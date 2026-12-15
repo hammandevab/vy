@@ -509,6 +509,10 @@ pub struct Three {
     /// built while the page holds back too, or the rider would sit on
     /// nothing (granskning 0088, fynd 6).
     pub ridden: bool,
+    /// The factions the two teams of the match are of (Arena 24): their
+    /// agents' parts are built as soon as the grenades' models are, before
+    /// the other factions' and the sounds (`Three::worn_ready`).
+    pub worn: [u8; 2],
     /// Every figure drawn, out of view too: for the tests of which part
     /// is drawn.
     #[cfg(test)]
@@ -666,12 +670,24 @@ fn first_parts() -> impl Iterator<Item = Job> {
     })
 }
 
-/// The other parts of every agent, built after what a map needs; but
-/// a head under a helmet that is the agent's head (one who wears nothing
-/// on it), which is drawn as the head ([`Three::body`]).
+/// The other parts of every agent of the two sides, built after what a
+/// map needs; but a head under a helmet that is the agent's head (one who
+/// wears nothing on it), which is drawn as the head ([`Three::body`]).
 fn other_parts() -> impl Iterator<Item = Job> {
-    (0..figures::AGENTS * part::PARTS)
-        .map(|k| Job::Part(k / part::PARTS, k % part::PARTS))
+    agents_parts(0..2 * figures::TO_A_SIDE)
+}
+
+/// The parts of the factions' agents (Arena 24), after the grenades'
+/// fire and smoke: until one is up, a figure is drawn as its faction's
+/// first, or the blue side's.
+fn faction_parts() -> impl Iterator<Item = Job> {
+    agents_parts(2 * figures::TO_A_SIDE..figures::AGENTS)
+}
+
+/// The parts of `agents` that [`other_parts`] says.
+fn agents_parts(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
+    agents
+        .flat_map(|a| (0..part::PARTS).map(move |p| Job::Part(a, p)))
         .filter(|j| !first_parts().any(|f| f == *j))
         .filter(|&j| j != Job::Part(0, part::HEAD_BARE))
         .filter(|&j| j != Job::Part(figures::TO_A_SIDE, part::HEAD_BARE))
@@ -722,7 +738,8 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     // round.
     .chain((weapons::LAUNCHER..weapons::WEAPONS.len() as u8).map(Job::Arm))
     .chain(other_parts())
-    .chain([Job::Vest, Job::Flame, Job::Scorch]);
+    .chain([Job::Vest, Job::Flame, Job::Scorch])
+    .chain(faction_parts());
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -824,6 +841,7 @@ impl Three {
             props: [Up::Not; props::SHAPES],
             hold: false,
             ridden: false,
+            worn: [arena_rules::faction::NONE; 2],
             #[cfg(test)]
             see_all: false,
             built: 0,
@@ -1087,6 +1105,27 @@ impl Three {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
     }
 
+    /// The parts of the agents of the factions [`Three::worn`].
+    fn worn_jobs(&self) -> impl Iterator<Item = Job> + use<> {
+        let worn = self.worn;
+        worn.into_iter()
+            .filter(|&f| f < arena_rules::faction::COUNT)
+            .flat_map(|f| {
+                let first = 2 * figures::TO_A_SIDE + usize::from(f) * figures::TO_A_FACTION;
+                agents_parts(first..first + figures::TO_A_FACTION)
+            })
+    }
+
+    /// Whether every part agent `a` wears is uploaded (as it is seen near).
+    fn agent_up(&self, a: usize) -> bool {
+        agents_parts(a..a + 1).all(|j| self.done(j))
+    }
+
+    /// Whether the parts of the factions the match is of are uploaded.
+    pub fn worn_ready(&self) -> bool {
+        self.worn_jobs().all(|j| self.done(j))
+    }
+
     /// Whether everything the map `k` is drawn with is uploaded.
     pub fn ready(&self, k: usize) -> bool {
         jobs(k).take(OWN_JOBS + SHARED_JOBS).all(|j| self.done(j))
@@ -1124,10 +1163,19 @@ impl Three {
                     | Job::FarPart(..)
             ) || (!self.ridden && matches!(j, Job::Prop(_, s) if is_bike(*s)))
         };
-        let Some(job) = jobs(first).find(|j| {
-            !self.done(*j)
-                && (others || j.map().is_none_or(|k| k == first))
-                && !(self.hold && dear(j))
+        // (After what the map, the hands and the grenades need, before the
+        // other factions' and the parts seen from far off.)
+        let worn = if self.nades_ready() {
+            self.worn_jobs().find(|j| !self.done(*j))
+        } else {
+            None
+        };
+        let Some(job) = worn.or_else(|| {
+            jobs(first).find(|j| {
+                !self.done(*j)
+                    && (others || j.map().is_none_or(|k| k == first))
+                    && !(self.hold && dear(j))
+            })
         }) else {
             return Ok(None);
         };
@@ -2721,12 +2769,25 @@ impl Three {
         // An agent not yet built is drawn as the first of its side, and a
         // head under a helmet not yet built as the head; one far off as
         // its parts seen from far off, those that are up.
-        let first = agent - agent % figures::TO_A_SIDE;
+        // A faction's agent (Arena 24) is drawn whole or not at all: until
+        // all its parts are up, as the first of the faction, and before
+        // that as the blue side's first. (A figure of half one agent and
+        // half another was seen for a moment at the start of a match.)
+        let agent = if agent < 2 * figures::TO_A_SIDE || self.agent_up(agent) {
+            agent
+        } else if self.agent_up(figures::first_of(agent)) {
+            figures::first_of(agent)
+        } else {
+            0
+        };
+        let first = figures::first_of(agent);
+        let side_first = if first < 2 * figures::TO_A_SIDE { first } else { 0 };
         let model = |a: usize, p: usize| {
             far.then(|| self.far_parts[a][p].id())
                 .flatten()
                 .or_else(|| self.parts[a][p].id())
                 .or_else(|| self.parts[first][p].id())
+                .or_else(|| self.parts[side_first][p].id())
         };
         let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
             // Under a helmet: the agent's own head without what it wears
@@ -3119,14 +3180,15 @@ const RIDDEN_GRIPS: [f32; 2] = [-0.22, 0.5];
 /// one its place in the world's list says, so that it keeps its clothes
 /// when others come and go, and every page sees the same (granskning
 /// 0085, fynd 5). Where everyone is on their own, everyone else is of the
-/// other side, and the player of the blue.
-fn agent(c: &Client, i: usize) -> usize {
-    let side = if c.world.setup.mode == mode::LAST {
-        usize::from(i != usize::from(c.you))
-    } else {
-        usize::from(c.world.fig[i.min(SLOTS - 1)].team().min(1))
-    };
-    figures::agent_of(side, i)
+/// other side, and the player of the blue; where the teams are of
+/// factions, of the team's faction.
+pub(crate) fn agent(c: &Client, i: usize) -> usize {
+    if c.world.setup.mode == mode::LAST {
+        return figures::agent_of(usize::from(i != usize::from(c.you)), i);
+    }
+    // A team of a faction wears the faction's (Arena 24).
+    let team = c.world.fig[i.min(SLOTS - 1)].team();
+    figures::agent_of_faction(c.faction_of_team(team), usize::from(team.min(1)), i)
 }
 
 /// How near the eye the scene is drawn from, and how far.

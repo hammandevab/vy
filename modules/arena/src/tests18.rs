@@ -31,17 +31,22 @@ fn every_agent_wears_every_part() {
 }
 
 /// The three agents of a side are three: each wears a head and a chest
-/// of its own, and the two sides wear different ones.
+/// of its own, and the two sides wear different ones. Each faction's two
+/// (Arena 24) wear a head of its own and the faction's chest, which no
+/// other wears.
 #[test]
 fn the_agents_of_a_side_are_three() {
-    for p in [part::HEAD, part::CHEST] {
-        let shapes: alloc::vec::Vec<usize> = (0..AGENTS)
-            .map(|a| figures::shape_of(a, p).unwrap())
-            .collect();
-        for i in 0..AGENTS {
-            for j in i + 1..AGENTS {
-                assert_ne!(shapes[i], shapes[j], "agents {i} and {j} share part {p}");
-            }
+    let heads: alloc::vec::Vec<usize> = (0..AGENTS)
+        .map(|a| figures::shape_of(a, part::HEAD).unwrap())
+        .collect();
+    let chests: alloc::vec::Vec<usize> = (0..AGENTS)
+        .map(|a| figures::shape_of(a, part::CHEST).unwrap())
+        .collect();
+    for i in 0..AGENTS {
+        for j in i + 1..AGENTS {
+            assert_ne!(heads[i], heads[j], "agents {i} and {j} share a head");
+            let one = i >= 2 * TO_A_SIDE && figures::first_of(i) == figures::first_of(j);
+            assert_eq!(chests[i] == chests[j], one, "agents {i} and {j}'s chests");
         }
     }
     // In turn: the first of a side, the second, the third, and then the
@@ -49,7 +54,7 @@ fn the_agents_of_a_side_are_three() {
     let order: alloc::vec::Vec<usize> = (0..5).map(|k| figures::agent_of(1, k)).collect();
     assert_eq!(order, [3, 4, 5, 3, 4]);
     assert_eq!(figures::agent_of(0, 2), 2);
-    assert_eq!(TO_A_SIDE * 2, AGENTS);
+    assert_eq!(TO_A_SIDE * 2 + 5 * figures::TO_A_FACTION, AGENTS);
 }
 
 /// The sculpted hand closes where `models::FINGERS` bends its fingers:

@@ -3167,8 +3167,15 @@ impl App for Page {
         } else {
             music::MENU_PACE
         };
+        // A team of a faction wears its own (Arena 24): those parts are
+        // built first.
+        self.three.worn = if alone || !self.client.live {
+            [arena_rules::faction::NONE; 2]
+        } else {
+            [0, 1].map(|t| self.client.faction_of_team(t))
+        };
         if calm {
-            if !self.three.ready(map) || !self.three.nades_ready() {
+            if !self.three.ready(map) || !self.three.nades_ready() || !self.three.worn_ready() {
                 self.three.build(map, !playing)?;
             } else if !self.bank.done() {
                 self.bank.work(if self.client.live {

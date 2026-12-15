@@ -1,5 +1,6 @@
-//! The agents: six figures, three to a side, each part of their bodies
-//! sculpted (`res/make_figures.py`) and kept in `res/figurer.vyf`.
+//! The agents: six figures, three to a side, and two to each of the five
+//! factions (Arena 24), each part of their bodies sculpted
+//! (`res/make_figures.py`) and kept in `res/figurer.vyf`.
 //!
 //! The file holds each shape once, its corners with what each is made of
 //! (its stuff) and how much of the sky's light reaches it there; the page
@@ -14,10 +15,14 @@ type Rgb = [u8; 3];
 
 static PACK: &[u8] = include_bytes!("../res/figurer.vyf");
 
-/// How many agents there are: the blue side's three, then the red's.
-pub const AGENTS: usize = 6;
+/// How many agents there are: the blue side's three, the red's, and
+/// then each faction's two, in the order of `arena_rules::faction`.
+pub const AGENTS: usize = 2 * TO_A_SIDE + FACTIONS * TO_A_FACTION;
 /// Of them, to a side.
 pub const TO_A_SIDE: usize = 3;
+/// The factions that have agents of their own, and to each.
+const FACTIONS: usize = arena_rules::faction::COUNT as usize;
+pub const TO_A_FACTION: usize = 2;
 
 /// What a corner of a figure is made of (`res/make_figures.py`).
 pub mod stuff {
@@ -113,6 +118,18 @@ const fn palette(w: Wear) -> [Rgb; stuff::STUFFS] {
     p
 }
 
+/// `p` with stuff `s` coloured `c`, for each of `with`: what a faction
+/// wears that the others do not (metal that is not steel, a lens that
+/// shines).
+const fn with(mut p: [Rgb; stuff::STUFFS], with: &[(usize, Rgb)]) -> [Rgb; stuff::STUFFS] {
+    let mut k = 0;
+    while k < with.len() {
+        p[with[k].0] = with[k].1;
+        k += 1;
+    }
+    p
+}
+
 const BLUE_ACCENT: Rgb = [64, 116, 206];
 const RED_ACCENT: Rgb = [184, 50, 40];
 
@@ -120,7 +137,12 @@ const RED_ACCENT: Rgb = [184, 50, 40];
 /// with a headset, one in a beanie and a softshell with a pack, one in
 /// a cap and a light vest; on the red side one in a knit cap and a
 /// chest rig with a scarf, one with a scarf wound about his head and a
-/// belt of cartridges, one shaved and bearded in an open vest.
+/// belt of cartridges, one shaved and bearded in an open vest. Then the
+/// factions': the infiltrators in black, their goggles' lenses green; the
+/// barbarians in leather and fur, painted; the mages in robes of purple
+/// and of blue, runes on them; the chemists in suits of yellow and of
+/// white; the cyborgs in plates of white and of gunmetal, their lights
+/// blue and red.
 pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
     palette(Wear {
         skin: [198, 150, 116],
@@ -236,6 +258,231 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
         pad: [70, 60, 48],
         shell: [120, 96, 66],
     }),
+    // The infiltrators.
+    with(
+        palette(Wear {
+            skin: [204, 160, 128],
+            hair: [30, 26, 24],
+            iris: [60, 80, 100],
+            shirt: [34, 36, 42],
+            legs: [30, 32, 38],
+            vest: [22, 24, 28],
+            pouch: [40, 42, 48],
+            strap: [20, 20, 22],
+            accent: [46, 160, 150],
+            glove: [24, 24, 26],
+            boot: [22, 22, 24],
+            belt: [24, 24, 26],
+            hat: [26, 27, 30],
+            scarf: [40, 42, 46],
+            scarf2: [30, 32, 36],
+            pad: [36, 38, 42],
+            shell: [36, 38, 44],
+        }),
+        &[(stuff::LENS, [70, 230, 140]), (stuff::METAL, [96, 100, 106])],
+    ),
+    with(
+        palette(Wear {
+            skin: [150, 108, 80],
+            hair: [20, 18, 16],
+            iris: [40, 30, 24],
+            shirt: [40, 42, 50],
+            legs: [34, 36, 42],
+            vest: [24, 26, 30],
+            pouch: [44, 46, 52],
+            strap: [20, 20, 22],
+            accent: [46, 160, 150],
+            glove: [26, 26, 28],
+            boot: [22, 22, 24],
+            belt: [24, 24, 26],
+            hat: [46, 50, 58],
+            scarf: [40, 42, 46],
+            scarf2: [28, 30, 34],
+            pad: [36, 38, 42],
+            shell: [36, 38, 44],
+        }),
+        &[(stuff::LENS, [70, 230, 140]), (stuff::METAL, [96, 100, 106])],
+    ),
+    // The barbarians.
+    with(
+        palette(Wear {
+            skin: [196, 146, 108],
+            hair: [150, 82, 42],
+            iris: [70, 110, 90],
+            shirt: [120, 90, 60],
+            legs: [92, 70, 50],
+            vest: [80, 60, 40],
+            pouch: [104, 80, 54],
+            strap: [86, 58, 36],
+            accent: [168, 38, 32],
+            glove: [90, 66, 44],
+            boot: [70, 50, 34],
+            belt: [60, 42, 28],
+            hat: [90, 64, 40],
+            scarf: [126, 110, 92],
+            scarf2: [96, 80, 60],
+            pad: [222, 210, 184],
+            shell: [120, 96, 66],
+        }),
+        &[(stuff::METAL, [138, 120, 92])],
+    ),
+    with(
+        palette(Wear {
+            skin: [160, 112, 78],
+            hair: [40, 30, 24],
+            iris: [44, 32, 24],
+            shirt: [120, 90, 60],
+            legs: [78, 60, 44],
+            vest: [80, 60, 40],
+            pouch: [96, 74, 50],
+            strap: [74, 50, 32],
+            accent: [44, 74, 156],
+            glove: [84, 60, 40],
+            boot: [64, 46, 32],
+            belt: [56, 40, 26],
+            hat: [96, 70, 46],
+            scarf: [92, 74, 58],
+            scarf2: [80, 64, 48],
+            pad: [216, 204, 176],
+            shell: [120, 96, 66],
+        }),
+        &[(stuff::METAL, [138, 120, 92])],
+    ),
+    // The mages.
+    with(
+        palette(Wear {
+            skin: [214, 176, 146],
+            hair: [128, 118, 108],
+            iris: [90, 70, 140],
+            shirt: [62, 44, 108],
+            legs: [44, 36, 64],
+            vest: [50, 40, 80],
+            pouch: [70, 56, 40],
+            strap: [60, 46, 30],
+            accent: [90, 214, 236],
+            glove: [52, 40, 84],
+            boot: [48, 36, 28],
+            belt: [60, 46, 30],
+            hat: [62, 44, 108],
+            scarf: [172, 140, 60],
+            scarf2: [204, 172, 82],
+            pad: [70, 60, 48],
+            shell: [120, 96, 66],
+        }),
+        &[(stuff::METAL, [196, 166, 92])],
+    ),
+    with(
+        palette(Wear {
+            skin: [126, 88, 62],
+            hair: [228, 224, 218],
+            iris: [44, 32, 24],
+            shirt: [32, 56, 104],
+            legs: [30, 40, 66],
+            vest: [36, 50, 84],
+            pouch: [70, 56, 40],
+            strap: [60, 46, 30],
+            accent: [244, 176, 64],
+            glove: [34, 48, 86],
+            boot: [48, 36, 28],
+            belt: [60, 46, 30],
+            hat: [32, 56, 104],
+            scarf: [142, 40, 52],
+            scarf2: [196, 164, 74],
+            pad: [70, 60, 48],
+            shell: [120, 96, 66],
+        }),
+        &[(stuff::METAL, [196, 166, 92])],
+    ),
+    // The chemists.
+    with(
+        palette(Wear {
+            skin: [206, 164, 130],
+            hair: [70, 50, 36],
+            iris: [58, 84, 110],
+            shirt: [204, 178, 52],
+            legs: [180, 156, 46],
+            vest: [150, 130, 40],
+            pouch: [70, 72, 64],
+            strap: [40, 40, 40],
+            accent: [120, 200, 60],
+            glove: [36, 40, 36],
+            boot: [36, 40, 36],
+            belt: [40, 40, 40],
+            hat: [190, 166, 50],
+            scarf: [60, 62, 66],
+            scarf2: [44, 46, 50],
+            pad: [46, 48, 52],
+            shell: [38, 42, 50],
+        }),
+        &[(stuff::METAL, [184, 188, 180]), (stuff::LENS, [120, 170, 130])],
+    ),
+    with(
+        palette(Wear {
+            skin: [176, 128, 96],
+            hair: [30, 24, 20],
+            iris: [40, 30, 24],
+            shirt: [214, 214, 206],
+            legs: [190, 190, 182],
+            vest: [170, 170, 164],
+            pouch: [70, 72, 64],
+            strap: [44, 44, 44],
+            accent: [232, 120, 40],
+            glove: [56, 80, 56],
+            boot: [40, 44, 40],
+            belt: [44, 44, 44],
+            hat: [204, 204, 196],
+            scarf: [60, 62, 66],
+            scarf2: [44, 46, 50],
+            pad: [46, 48, 52],
+            shell: [38, 42, 50],
+        }),
+        &[(stuff::METAL, [170, 120, 60]), (stuff::LENS, [120, 170, 130])],
+    ),
+    // The cyborgs.
+    with(
+        palette(Wear {
+            skin: [190, 150, 124],
+            hair: [40, 40, 44],
+            iris: [58, 84, 110],
+            shirt: [40, 44, 52],
+            legs: [44, 48, 56],
+            vest: [36, 40, 46],
+            pouch: [56, 60, 68],
+            strap: [30, 32, 36],
+            accent: [60, 200, 255],
+            glove: [92, 96, 102],
+            boot: [40, 42, 46],
+            belt: [36, 38, 42],
+            hat: [40, 44, 52],
+            scarf: [60, 62, 66],
+            scarf2: [44, 46, 50],
+            pad: [50, 54, 60],
+            shell: [184, 190, 198],
+        }),
+        &[(stuff::METAL, [110, 116, 124]), (stuff::LENS, [90, 224, 255])],
+    ),
+    with(
+        palette(Wear {
+            skin: [132, 96, 74],
+            hair: [30, 30, 32],
+            iris: [40, 30, 24],
+            shirt: [34, 36, 40],
+            legs: [38, 40, 44],
+            vest: [30, 32, 36],
+            pouch: [50, 52, 58],
+            strap: [26, 26, 28],
+            accent: [255, 74, 54],
+            glove: [74, 78, 86],
+            boot: [34, 36, 40],
+            belt: [32, 34, 38],
+            hat: [34, 36, 40],
+            scarf: [60, 62, 66],
+            scarf2: [44, 46, 50],
+            pad: [46, 48, 52],
+            shell: [72, 76, 84],
+        }),
+        &[(stuff::METAL, [120, 124, 130]), (stuff::LENS, [255, 84, 60])],
+    ),
 ];
 
 /// The file's head: how many shapes, agents and parts, and the table of
@@ -398,6 +645,27 @@ pub fn figure_bytes(agent: usize, part: usize, far: bool) -> alloc::vec::Vec<u8>
 /// (0 the blue, 1 the red): the place says which of the side's three.
 pub fn agent_of(side: usize, i: usize) -> usize {
     side.min(1) * TO_A_SIDE + i % TO_A_SIDE
+}
+
+/// Which agent the figure in place `i` is when its team is of `faction`
+/// (`arena_rules::faction`, Arena 24): one of the faction's two, by the
+/// place; of no faction, as [`agent_of`] has it for `side`.
+pub fn agent_of_faction(faction: u8, side: usize, i: usize) -> usize {
+    let f = usize::from(faction);
+    if f >= FACTIONS {
+        return agent_of(side, i);
+    }
+    2 * TO_A_SIDE + f * TO_A_FACTION + i % TO_A_FACTION
+}
+
+/// The agent drawn in `agent`'s place until its own parts are built: the
+/// first of its faction's, or of its side's.
+pub fn first_of(agent: usize) -> usize {
+    if agent < 2 * TO_A_SIDE {
+        agent - agent % TO_A_SIDE
+    } else {
+        agent - (agent - 2 * TO_A_SIDE) % TO_A_FACTION
+    }
 }
 
 /// The corners of agent `agent`'s part `part` made of `stuff`, for tests.

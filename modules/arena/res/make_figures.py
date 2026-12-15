@@ -103,7 +103,40 @@ AGENTS = [
          fore='loose', hand='glove', thigh='cargo', shin='plain', pelvis='pouch'),
     dict(team=1, head='shaved', beard='full', chest='tee', arm='tee',
          fore='bare', hand='fingerless', thigh='plain', shin='kneepad', pelvis='pouch'),
+    # The factions (Arena 24), two to each, after the six: what tells them
+    # apart is what they wear, each its own chest and two heads; the limbs
+    # are those above where they serve, coloured by the faction
+    # (`figures::PALETTES`). The infiltrators: dark and close-fitting.
+    dict(team=0, head='balaclava', beard=None, chest='stealth', arm='sleeve',
+         fore='sleeve', hand='glove', thigh='cargo', shin='plain', pelvis='holster'),
+    dict(team=0, head='hood', beard=None, chest='stealth', arm='sleeve',
+         fore='sleeve', hand='glove', thigh='cargo', shin='plain', pelvis='holster'),
+    # The barbarians: furs and leather on bare skin.
+    dict(team=0, head='wild', beard='full', chest='furs', arm='tee',
+         fore='bracer', hand='fingerless', thigh='plain', shin='plain', pelvis='pouch'),
+    dict(team=0, head='horned', beard='short', chest='furs', arm='tee',
+         fore='bracer', hand='fingerless', thigh='plain', shin='plain', pelvis='pouch'),
+    # The mages: robes, a cowl, a circlet, runes.
+    dict(team=0, head='cowl', beard='short', chest='robe', arm='loose',
+         fore='loose', hand='glove', thigh='plain', shin='plain', pelvis='tabard'),
+    dict(team=0, head='circlet', beard='full', chest='robe', arm='loose',
+         fore='loose', hand='glove', thigh='plain', shin='plain', pelvis='tabard'),
+    # The chemists: a suit against what they spread, masks, tanks.
+    dict(team=0, head='gasmask', beard=None, chest='hazmat', arm='sleeve',
+         fore='sleeve', hand='glove', thigh='plain', shin='plain', pelvis='pouch'),
+    dict(team=0, head='respirator', beard=None, chest='hazmat', arm='sleeve',
+         fore='sleeve', hand='glove', thigh='plain', shin='plain', pelvis='pouch'),
+    # The cyborgs: plates, limbs of metal, a light for an eye.
+    dict(team=0, head='halfplate', beard=None, chest='cyber', arm='mech',
+         fore='mech', hand='glove', thigh='cargo', shin='kneepad', pelvis='holster'),
+    dict(team=0, head='visor', beard=None, chest='cyber', arm='mech',
+         fore='mech', hand='glove', thigh='cargo', shin='kneepad', pelvis='holster'),
 ]
+
+# The heads that wear something a helmet takes the place of: under one,
+# the head without it (`models::part::HEAD_BARE`).
+COVERED = ('cap', 'wrap', 'knit', 'beanie', 'headset', 'balaclava', 'hood', 'horned', 'cowl',
+           'circlet', 'gasmask', 'respirator', 'halfplate', 'visor')
 
 
 def folds(p, amount, scale=0.05, seed=1):
@@ -201,6 +234,18 @@ def pelvis(a):
             out.shell(base, smax(loop, -plane(p, (0, 0, 1), (0, 0, 0)), 0.002), 0.011, LEGS, 0.002)
         out.add(box(p, (0, 0.115, 0.118), (0.032, 0.022, 0.006), 0.004), METAL, 0.002)
         out.add(box(p, (0, 0.115, 0.123), (0.022, 0.013, 0.003), 0.002), BELT, 0.001)
+        if a['pelvis'] == 'tabard':
+            # A sash over the belt, and cloth hanging from it before and
+            # behind to above the knees, runes along their hems.
+            out.shell(base, slab(p, (0, 1, 0), (0, 0.1, 0), 0.03), 0.014, SCARF, 0.004)
+            for z, tilt in ((0.118, -0.08), (-0.112, 0.08)):
+                panel = box(p, (0, -0.045, z), (0.072, 0.14, 0.005), 0.004, rot(rx=tilt))
+                panel = panel - folds(p, 0.004, 0.03, 115)
+                out.add(panel, SCARF2, 0.004)
+                hem = box(p, (0, -0.172, z + tilt * -0.13), (0.072, 0.012, 0.0065), 0.003, rot(rx=tilt))
+                out.add(hem, ACCENT, 0.002)
+            out.add(sphere(p, (0.05, 0.1, 0.14), 0.016), ACCENT, 0.004)
+            return out
         if a['pelvis'] == 'holster':
             # A holster on the right thigh's top, a pistol's grip in it.
             out.add(box(p, (0.185, -0.03, 0.01), (0.028, 0.085, 0.05), 0.012), DARK, 0.006)
@@ -221,11 +266,13 @@ def pelvis(a):
 
 def chest(a):
     kind = a['chest']
-    broad = 1.06 if kind == 'tee' else 1.0
+    broad = {'tee': 1.06, 'furs': 1.1, 'cyber': 1.04}.get(kind, 1.0)
 
     def f(p):
         base = smin(torso_body(p, broad), neck_body(p), 0.03)
-        cloth_amt = 0.012 if kind == 'bandolier' else 0.007
+        if kind == 'furs':
+            return furs(p, base)
+        cloth_amt = {'bandolier': 0.012, 'hazmat': 0.014, 'robe': 0.011, 'stealth': 0.004}.get(kind, 0.007)
         body = base - folds(p, cloth_amt, 0.07, 5)
         # Creases at the waist where the shirt gathers.
         y = p[:, 1]
@@ -250,8 +297,151 @@ def chest(a):
             bandolier(p, base, out)
         elif kind == 'tee':
             open_vest(p, base, out)
+        elif kind == 'stealth':
+            stealth(p, base, out)
+        elif kind == 'robe':
+            robe(p, base, out)
+        elif kind == 'hazmat':
+            hazmat(p, base, out)
+        elif kind == 'cyber':
+            cyber(p, base, out)
         return out
     return f, (-0.3, -0.09, -0.3), (0.3, 0.6, 0.26), 0.004, 3600
+
+
+def furs(p, base):
+    """Bare to the waist, broad: a mantle of fur over the shoulders and
+    the upper back, a strap of leather across the chest from it, studded,
+    and a wide belt with a round buckle."""
+    y, z = p[:, 1], p[:, 2]
+    body = base
+    for s in (-1, 1):
+        # The chest's muscles, and the belly's in two rows.
+        body = smin(body, ellipsoid(p, (s * 0.066, 0.3, 0.083), (0.07, 0.05, 0.035)), 0.03)
+        for yy in (0.12, 0.19):
+            body = smin(body, ellipsoid(p, (s * 0.032, yy, 0.096), (0.028, 0.03, 0.016)), 0.02)
+    body = body - F(0.0009) * noise(p, 0.006, 101)
+    out = Field(p, body, SKIN)
+    # Marks painted on the skin: two bands down the chest.
+    out.paint((np.abs(np.abs(p[:, 0]) - 0.1) < 0.012) & (y > 0.16) & (y < 0.3) & (z > 0.05), ACCENT)
+    # The mantle: from a line low at the back and high before, up about
+    # the neck; shaggy.
+    edge = 0.29 + 0.08 * np.clip(z / 0.12, 0, 1)
+    region = smax((edge - y).astype(F), (y - 0.48).astype(F), 0.01)
+    shag = F(0.008) * fbm(p, 0.03, 2, 103)
+    out.shell(body - shag, region, 0.034, SCARF, 0.008)
+    # The strap from the left shoulder to the right hip, studs on it.
+    n = np.array([0.55, 0.83, 0.0])
+    n = n / np.linalg.norm(n)
+    out.shell(body, smax(slab(p, n, (0, 0.2, 0), 0.024), (y - 0.36).astype(F), 0.004), 0.009, STRAP, 0.004)
+    along = np.array([n[1], -n[0], 0.0])
+    for k in range(-2, 3):
+        c = np.array([0, 0.2, 0.0]) + along * (k * 0.045)
+        out.add(sphere(p, (c[0], c[1], 0.118 - 0.006 * abs(k)), 0.007), METAL, 0.002)
+    # The belt, and its buckle.
+    out.shell(body, slab(p, (0, 1, 0), (0, 0.03, 0), 0.034), 0.012, BELT, 0.004)
+    out.add(cylinder(p, (0, 0.03, 0.118), (0, 0, 1), 0.03, 0.006, 0.003), METAL, 0.003)
+    out.cut(cylinder(p, (0, 0.03, 0.126), (0, 0, 1), 0.016, 0.004, 0.002), 0.002)
+    return out
+
+
+def stealth(p, base, out):
+    """Close-fitting, a harness of thin straps crossing at a round buckle
+    on the chest, a slim row of pouches at the belly, a knife on the left
+    strap, grip down, and a flat pack behind."""
+    y = p[:, 1]
+    # Panels of a darker stuff down the sides.
+    out.paint((np.abs(p[:, 0]) > 0.12) & (y < 0.36), VEST)
+    for s in (-1, 1):
+        out.add(chain(p, [(s * 0.1, 0.44, 0.02), (s * 0.085, 0.37, 0.11), (0, 0.28, 0.135),
+                          (-s * 0.09, 0.16, 0.13), (-s * 0.13, 0.05, 0.11)], [0.008] * 5), STRAP, 0.004)
+        out.add(chain(p, [(s * 0.1, 0.44, 0.02), (s * 0.09, 0.37, -0.11), (s * 0.06, 0.1, -0.12)],
+                      [0.008] * 3), STRAP, 0.004)
+    out.add(torus(p, (0, 0.28, 0.138), rot(rx=math.pi / 2), 0.018, 0.005), METAL, 0.002)
+    out.add(cylinder(p, (0, 0.28, 0.139), (0, 0, 1), 0.01, 0.004, 0.002), DARK, 0.002)
+    for x in (-0.06, 0.0, 0.06):
+        out.add(box(p, (x, 0.09, 0.128), (0.025, 0.028, 0.012), 0.006), POUCH, 0.003)
+    # The knife: its sheath on the left strap, the grip below it.
+    out.add(box(p, (-0.07, 0.34, 0.128), (0.012, 0.05, 0.008), 0.004, rot(rz=-0.6, rx=-0.15)), DARK, 0.003)
+    out.add(capsule(p, (-0.04, 0.29, 0.135), (-0.025, 0.265, 0.138), 0.008), METAL, 0.002)
+    out.add(box(p, (0, 0.25, -0.15), (0.1, 0.12, 0.025), 0.02), POUCH, 0.01)
+
+
+def robe(p, base, out):
+    """A robe of heavy cloth, its front crossed over and trimmed with
+    runes, a sash at the waist, a cowl lying about the neck and the
+    shoulders, and an amulet on a chain."""
+    y = p[:, 1]
+    # The front's edge from the left shoulder down to the right of the
+    # waist, a trim along it, runes on the trim.
+    n = np.array([0.62, 0.78, 0.0])
+    n = n / np.linalg.norm(n)
+    front = smax(slab(p, n, (0.02, 0.22, 0), 0.016), plane(p, (0, 0, -1), (0, 0, 0.02)), 0.004)
+    out.shell(base, front, 0.008, SCARF2, 0.003)
+    along = np.array([n[1], -n[0], 0.0])
+    for k in range(-3, 4):
+        c = np.array([0.02, 0.22, 0.0]) + along * (k * 0.04)
+        if 0.02 < c[1] < 0.42:
+            out.add(box(p, (c[0], c[1], 0.128), (0.006, 0.006, 0.003), 0.001, rot(rz=0.6 + k)), ACCENT, 0.0)
+    # The sash, its knot and ends at the left.
+    out.shell(base, slab(p, (0, 1, 0), (0, 0.05, 0), 0.035), 0.014, SCARF, 0.005)
+    out.add(ellipsoid(p, (-0.09, 0.05, 0.12), (0.03, 0.024, 0.02)), SCARF, 0.006)
+    out.add(chain(p, [(-0.09, 0.04, 0.125), (-0.1, -0.03, 0.13), (-0.105, -0.08, 0.125)],
+                  [0.014, 0.014, 0.011]) - folds(p, 0.003, 0.02, 117), SCARF, 0.004)
+    # The cowl: a thick roll of cloth about the neck, lying on the
+    # shoulders, folded.
+    cowl = torus(p, (0, 0.42, -0.01), rot(rx=-0.25), 0.1, 0.036) - folds(p, 0.01, 0.03, 119)
+    out.add(cowl, SHIRT, 0.01)
+    # The amulet.
+    out.add(torus(p, (0, 0.4, 0.05), rot(rx=-1.0), 0.07, 0.0018), METAL, 0.001)
+    out.add(cylinder(p, (0, 0.33, 0.13), (0, 0.25, 1), 0.016, 0.004, 0.002), METAL, 0.002)
+    out.add(sphere(p, (0, 0.33, 0.136), 0.008), ACCENT, 0.001)
+
+
+def hazmat(p, base, out):
+    """A baggy suit of rubbered stuff: a zip under a flap down the front,
+    a band of the hazard's colour across the chest, and on the back two
+    tanks in a harness, their hose over the right shoulder."""
+    y = p[:, 1]
+    out.add(box(p, (0.012, 0.22, 0.125), (0.014, 0.2, 0.006), 0.004), SHIRT, 0.006)
+    out.shell(base, slab(p, (0, 1, 0), (0, 0.3, 0), 0.016), 0.005, ACCENT, 0.003)
+    out.shell(base, slab(p, (0, 1, 0), (0, 0.04, 0), 0.026), 0.008, BELT, 0.003)
+    for x in (-0.055, 0.055):
+        out.add(cylinder(p, (x, 0.24, -0.2), (0, 1, 0), 0.048, 0.13, 0.03), METAL, 0.004)
+        out.add(cylinder(p, (x, 0.39, -0.2), (0, 1, 0), 0.014, 0.025, 0.004), DARK, 0.002)
+    for yy in (0.16, 0.32):
+        out.add(box(p, (0, yy, -0.2), (0.11, 0.012, 0.055), 0.004), STRAP, 0.003)
+    for s in (-1, 1):
+        out.add(chain(p, [(s * 0.08, 0.32, -0.15), (s * 0.11, 0.45, -0.03), (s * 0.12, 0.42, 0.07),
+                          (s * 0.12, 0.3, 0.12), (s * 0.12, 0.12, 0.11)], [0.011] * 5), STRAP, 0.005)
+    out.add(chain(p, [(0.055, 0.42, -0.2), (0.1, 0.5, -0.12), (0.14, 0.48, 0.0), (0.12, 0.42, 0.1),
+                      (0.07, 0.44, 0.13)], [0.011] * 5), DARK, 0.004)
+
+
+def cyber(p, base, out):
+    """A suit under plates: the chest's plate shaped on what is beneath,
+    a core of light in its middle, plates over the belly in rows, guards
+    on the shoulders, and a spine of plates down the back with cables."""
+    y, z = p[:, 1], p[:, 2]
+    front = smax(smax((0.2 - y).astype(F), (y - 0.41).astype(F), 0.004), (0.01 - z).astype(F), 0.004)
+    out.shell(base, front, 0.016, SHELL, 0.004)
+    out.cut(slab(p, (1, 0, 0), (0, 0, 0), 0.003), 0.001)
+    out.add(cylinder(p, (0, 0.3, 0.14), (0, 0, 1), 0.024, 0.006, 0.003), METAL, 0.002)
+    out.add(cylinder(p, (0, 0.3, 0.146), (0, 0, 1), 0.015, 0.004, 0.002), LENS, 0.001)
+    for yy in (0.06, 0.12, 0.175):
+        row = smax(smax(slab(p, (0, 1, 0), (0, yy, 0), 0.022), (0.03 - z).astype(F), 0.003),
+                   (np.abs(p[:, 0]) - 0.11).astype(F), 0.003)
+        out.shell(base, row, 0.012, SHELL, 0.003)
+    for s in (-1, 1):
+        guard = ellipsoid(p, (s * 0.2, 0.39, 0.0), (0.075, 0.05, 0.08))
+        guard = smax(np.abs(guard) - 0.006, (0.35 - y).astype(F), 0.006)
+        out.add(guard, METAL, 0.004)
+    for k in range(6):
+        out.add(box(p, (0, 0.08 + k * 0.06, -0.122 + 0.008 * math.sin(k)), (0.03, 0.022, 0.014), 0.006),
+                METAL, 0.003)
+    for s in (-1, 1):
+        out.add(chain(p, [(s * 0.03, 0.38, -0.13), (s * 0.1, 0.42, -0.1), (s * 0.16, 0.4, -0.06)],
+                      [0.006] * 3), DARK, 0.003)
 
 
 def plate_carrier(p, base, out):
@@ -512,15 +702,20 @@ def head(a, bare=False):
             br = chain(p, [(s * 0.013, 0.1825, 0.093), (s * 0.033, 0.186, 0.094), (s * 0.05, 0.181, 0.085)],
                        [0.0035, 0.004, 0.003])
             out.add(br, BROW, 0.002)
-        if kind in ('hair', 'headset', 'cap', 'beanie', 'knit'):
+        if kind in ('hair', 'headset', 'cap', 'beanie', 'knit', 'wild', 'horned', 'circlet'):
             # Thick over the scalp, thinning to nothing at its edge.
             hl = hairline(p)
             thick = (F(0.0075) + F(0.0022) * noise(p, 0.006, 41)) * np.clip(-hl / 0.018, 0, 1)
             hair = b2 - thick
             out.d = np.minimum(out.d, hair)
             out.paint((hl < 0.001) & (out.m == SKIN), HAIR)
-        if kind == 'shaved':
+        if kind in ('shaved', 'halfplate'):
             out.paint((hairline(p, 0.212, 0.1) < 0) & (out.m == SKIN), HAIR)
+        if kind in ('wild', 'circlet'):
+            long_hair(p, b2, out, kind == 'wild')
+        if kind == 'wild':
+            # A band of paint across the eyes.
+            out.paint((np.abs(y - 0.163) < 0.014) & (p[:, 2] > 0.05) & (out.m == SKIN), ACCENT)
         if beard:
             thick = 0.0028 if beard == 'short' else 0.0085
             bd = np.abs(b2 - thick * 0.5) - thick * 0.5
@@ -536,8 +731,178 @@ def head(a, bare=False):
             ball_cap(p, b2, out)
         elif kind == 'wrap':
             wrap(p, b2, out)
+        elif kind == 'balaclava':
+            balaclava(p, b2, out)
+        elif kind == 'hood':
+            hood(p, b2, out)
+        elif kind == 'horned':
+            horned(p, b2, out)
+        elif kind == 'cowl':
+            cowl(p, b2, out)
+        elif kind == 'circlet':
+            circlet(p, out)
+        elif kind == 'gasmask':
+            gasmask(p, base, b2, out)
+        elif kind == 'respirator':
+            respirator(p, base, b2, out)
+        elif kind == 'halfplate':
+            halfplate(p, b2, out)
+        elif kind == 'visor':
+            visor(p, out)
         return out
-    return f, (-0.13, -0.08, -0.14), (0.13, 0.33, 0.17), 0.0026, 2400 if bare else 2900
+    # (The horns reach out past the others, and the aerial over them.)
+    wide = 0.17 if kind == 'horned' else 0.13
+    top = 0.345 if kind in ('horned', 'visor') else 0.33
+    return f, (-wide, -0.08, -0.14), (wide, top, 0.17), 0.0026, 2400 if bare else 2900
+
+
+def long_hair(p, b2, out, wild):
+    """Hair to the shoulders behind, in locks; wilder for one."""
+    d = smin(ellipsoid(p, (0, 0.15, -0.055), (0.088, 0.115, 0.07)),
+             ellipsoid(p, (0, 0.05, -0.06), (0.08, 0.08, 0.05)), 0.04)
+    d = smax(d, -plane(p, (0, 1, 0), (0, -0.02, 0)), 0.01)
+    d = smax(d, -(b2 - 0.004), 0.004)
+    d = smax(d, (p[:, 2] - 0.0).astype(F), 0.02)
+    locks = np.sin(np.arctan2(p[:, 0], -p[:, 2]) * (26 if wild else 40) + noise(p, 0.04, 121) * 3)
+    d = d - F(0.004 if wild else 0.002) * locks - F(0.008 if wild else 0.002) * fbm(p, 0.03, 2, 123)
+    out.add(d, HAIR, 0.006)
+
+
+def balaclava(p, b2, out):
+    """Knit over all the head but a slit for the eyes; goggles for the
+    night pushed up on the brow, on a strap about the head."""
+    y = p[:, 1]
+    d = np.abs(b2 - 0.004) - 0.004
+    d = smax(d, (-0.03 - y).astype(F), 0.004)
+    d = smax(d, -ellipsoid(p, (0, 0.165, 0.095), (0.058, 0.021, 0.05)), 0.004)
+    d = d - F(0.0012) * np.sin(y * 900)
+    out.add(d, HAT, 0.003)
+    rho = np.sqrt(p[:, 0] ** 2 + (p[:, 2] + 0.01) ** 2)
+    strap = np.maximum(np.abs(rho - 0.097) - 0.003, np.abs(y - 0.205) - 0.008).astype(F)
+    out.add(strap, DARK, 0.002)
+    out.add(box(p, (0, 0.215, 0.098), (0.034, 0.016, 0.014), 0.006, rot(rx=-0.5)), DARK, 0.003)
+    for s in (-1, 1):
+        out.add(cylinder(p, (s * 0.02, 0.232, 0.116), (0, 0.6, 0.8), 0.013, 0.016, 0.004), DARK, 0.002)
+        out.add(cylinder(p, (s * 0.02, 0.244, 0.131), (0, 0.6, 0.8), 0.01, 0.002, 0.001), LENS, 0.001)
+
+
+def hood(p, b2, out):
+    """A hood up over the head, the face open but for a cloth over the
+    nose and the mouth."""
+    y, z = p[:, 1], p[:, 2]
+    outer = ellipsoid(p, (0, 0.18, -0.02), (0.102, 0.118, 0.122))
+    d = smax(np.abs(outer + 0.006) - 0.006, (-0.04 - y).astype(F), 0.006)
+    d = smax(d, -ellipsoid(p, (0, 0.135, 0.11), (0.07, 0.095, 0.07)), 0.006)
+    d = d - folds(p, 0.004, 0.03, 125)
+    out.add(d, HAT, 0.004)
+    mask = smax(np.abs(b2 - 0.004) - 0.004, (y - 0.14).astype(F), 0.004)
+    mask = smax(mask, (0.02 - z).astype(F), 0.006)
+    out.add(mask - folds(p, 0.002, 0.015, 127), SCARF2, 0.003)
+
+
+def horned(p, b2, out):
+    """A cap of leather, and a horn curving out and up from each side."""
+    cap_over(p, b2, out, HAT, 0.008, 0.21, 0.12)
+    for s in (-1, 1):
+        out.add(chain(p, [(s * 0.07, 0.235, -0.01), (s * 0.115, 0.26, 0.01), (s * 0.145, 0.295, 0.04),
+                          (s * 0.15, 0.325, 0.07)], [0.02, 0.014, 0.008, 0.003]), PAD, 0.006)
+        for k in range(3):
+            out.add(torus(p, (s * (0.082 + 0.012 * k), 0.24 + 0.006 * k, -0.006 + 0.004 * k),
+                          rot(rz=math.pi / 2 - s * 0.5), 0.019 - 0.002 * k, 0.0022), BELT, 0.001)
+    out.add(box(p, (0, 0.22, 0.092), (0.03, 0.01, 0.006), 0.003, rot(rx=-0.4)), METAL, 0.002)
+
+
+def cowl(p, b2, out):
+    """A deep hood, its point falling behind, a band of runes about its
+    edge."""
+    y, z = p[:, 1], p[:, 2]
+    outer = smin(ellipsoid(p, (0, 0.185, -0.01), (0.108, 0.125, 0.128)),
+                 cone(p, (0, 0.24, -0.06), (0, 0.17, -0.165), 0.06, 0.008), 0.03)
+    d = smax(np.abs(outer + 0.006) - 0.007, (-0.05 - y).astype(F), 0.008)
+    face_open = ellipsoid(p, (0, 0.13, 0.13), (0.072, 0.1, 0.075))
+    d = smax(d, -face_open, 0.006)
+    d = d - folds(p, 0.005, 0.035, 129)
+    out.add(d, SHIRT, 0.004)
+    edge = smax(np.abs(face_open + 0.004) - 0.005, np.abs(outer + 0.006) - 0.009, 0.002)
+    out.add(edge, SCARF2, 0.002)
+    out.paint((out.m == SCARF2) & (np.sin(p[:, 1] * 260) > 0.6), ACCENT)
+    # The inside of the hood in shadow.
+    out.paint((out.m == SHIRT) & (outer < -0.006) & (z > 0.0), DARK)
+
+
+def circlet(p, out):
+    """A band of metal about the brow, a stone at its front."""
+    out.add(torus(p, (0, 0.2, -0.004), rot(rx=0.12), 0.094, 0.0035), METAL, 0.002)
+    out.add(ellipsoid(p, (0, 0.203, 0.094), (0.008, 0.011, 0.006)), ACCENT, 0.002)
+
+
+def gasmask(p, base, b2, out):
+    """A mask of rubber over all the face, its two round lenses, a filter
+    before the mouth; the suit's hood over the rest of the head."""
+    y, z = p[:, 1], p[:, 2]
+    shape = smin(base, ellipsoid(p, (0, 0.115, 0.085), (0.05, 0.06, 0.045)), 0.03)
+    # Solid over the face, not a shell: the face under it would be a
+    # hollow of its own.
+    mask = smax(shape - 0.014, smax((0.02 - z).astype(F), (y - 0.215).astype(F), 0.01), 0.006)
+    mask = smax(mask, (0.035 - y).astype(F), 0.006)
+    out.add(mask, DARK, 0.004)
+    for s in (-1, 1):
+        out.add(cylinder(p, (s * 0.032, 0.164, 0.104), (s * 0.15, 0, 1), 0.021, 0.007, 0.004), METAL, 0.003)
+        out.add(cylinder(p, (s * 0.032, 0.164, 0.11), (s * 0.15, 0, 1), 0.016, 0.003, 0.002), LENS, 0.002)
+    out.add(cylinder(p, (0, 0.085, 0.13), (0, -0.4, 1), 0.026, 0.022, 0.008), ACCENT, 0.004)
+    out.add(cylinder(p, (0, 0.077, 0.152), (0, -0.4, 1), 0.016, 0.003, 0.002), DARK, 0.002)
+    # (From within the skin: a gap between the two would be a sliver.)
+    hoodd = smax(np.abs(b2 - 0.008) - 0.0085, smax((z - 0.03).astype(F), (-0.03 - y).astype(F), 0.01), 0.01)
+    out.add(hoodd - folds(p, 0.004, 0.03, 131), SHIRT, 0.004)
+
+
+def respirator(p, base, b2, out):
+    """Goggles on a strap, a half mask over the nose and the mouth with a
+    filter at each side, and a close hood."""
+    y, z = p[:, 1], p[:, 2]
+    shape = smin(base, ellipsoid(p, (0, 0.11, 0.08), (0.045, 0.045, 0.045)), 0.02)
+    half = smax(np.abs(shape - 0.006) - 0.006, smax((0.03 - z).astype(F), (y - 0.14).astype(F), 0.006), 0.006)
+    half = smax(half, (0.055 - y).astype(F), 0.006)
+    out.add(half, DARK, 0.004)
+    for s in (-1, 1):
+        out.add(cylinder(p, (s * 0.045, 0.09, 0.1), (s * 0.7, 0, 0.7), 0.021, 0.014, 0.007), ACCENT, 0.004)
+        out.add(cylinder(p, (s * 0.032, 0.165, 0.098), (s * 0.15, 0, 1), 0.019, 0.01, 0.005), DARK, 0.003)
+        out.add(cylinder(p, (s * 0.032, 0.165, 0.106), (s * 0.15, 0, 1), 0.015, 0.004, 0.002), LENS, 0.002)
+    # The goggles' strap runs under the hood, which comes from within the
+    # skin (a gap between the two would be a sliver).
+    hoodd = smax(np.abs(b2 - 0.008) - 0.0085, smax((z - 0.04).astype(F), (-0.03 - y).astype(F), 0.01), 0.01)
+    hoodd = smax(hoodd, -ellipsoid(p, (0, 0.13, 0.1), (0.075, 0.1, 0.06)), 0.006)
+    out.add(hoodd - folds(p, 0.003, 0.03, 133), SHIRT, 0.004)
+
+
+def halfplate(p, b2, out):
+    """A plate of metal over the left of the skull and the face, its seams,
+    a lens of light for the left eye, a port where the ear was."""
+    y = p[:, 1]
+    region = smax((p[:, 0] + 0.004).astype(F), (0.075 - y).astype(F), 0.004)
+    out.shell(b2, region, 0.006, SHELL, 0.003)
+    out.cut(np.maximum(np.abs(y - 0.215) - 0.0015, (p[:, 0] + 0.006)).astype(F), 0.001)
+    out.cut(np.maximum(np.abs(p[:, 2] + 0.03) - 0.0015, (p[:, 0] + 0.006)).astype(F), 0.001)
+    out.add(cylinder(p, (-0.032, 0.164, 0.092), (-0.15, 0, 1), 0.017, 0.006, 0.002), METAL, 0.002)
+    out.add(sphere(p, (-0.032, 0.164, 0.094), 0.011), LENS, 0.001)
+    out.add(cylinder(p, (-0.085, 0.152, -0.01), (1, 0, 0), 0.02, 0.008, 0.003), METAL, 0.002)
+    out.add(cylinder(p, (-0.093, 0.152, -0.01), (1, 0, 0), 0.01, 0.003, 0.001), LENS, 0.001)
+
+
+def visor(p, out):
+    """A dome over all the head, a band of light for the eyes across it,
+    a guard over the jaw, and an aerial at the left."""
+    y, z = p[:, 1], p[:, 2]
+    outer = ellipsoid(p, (0, 0.175, -0.008), (0.1, 0.12, 0.116))
+    dome = smax(np.abs(outer + 0.006) - 0.006, (0.05 - y).astype(F), 0.006)
+    jaw = smax(np.abs(ellipsoid(p, (0, 0.1, 0.02), (0.085, 0.07, 0.09)) + 0.005) - 0.006,
+               smax((y - 0.12).astype(F), (0.02 - y).astype(F), 0.004), 0.006)
+    out.add(smin(dome, jaw, 0.01), SHELL, 0.004)
+    band = smax(np.abs(outer + 0.002) - 0.004, smax(np.abs(y - 0.163) - 0.015, (0.0 - z).astype(F), 0.004), 0.002)
+    out.add(band, LENS, 0.002)
+    for s in (-1, 1):
+        out.add(cylinder(p, (s * 0.1, 0.165, -0.01), (1, 0, 0), 0.025, 0.006, 0.003), METAL, 0.002)
+    out.add(capsule(p, (-0.1, 0.18, -0.04), (-0.105, 0.33, -0.06), 0.0028), METAL, 0.001)
 
 
 def headset(p, out):
@@ -653,6 +1018,8 @@ def upper_arm(a):
     strong = 1.12 if kind == 'tee' else 1.0
 
     def f(p):
+        if kind == 'mech':
+            return mech_limb(p, upper_body(p, 1.04), (-0.03, -0.13), (-0.15, -0.26), 0.062, 0.0)
         base = upper_body(p, strong)
         sleeve = 0.004 if kind != 'loose' else 0.009
         body = base - sleeve
@@ -689,6 +1056,19 @@ def forearm(a):
     def f(p):
         base = fore_body(p)
         y = p[:, 1]
+        if kind == 'mech':
+            out = mech_limb(p, base, (-0.02, -0.11), (-0.13, -0.215), 0.046, -0.235)
+            out.add(box(p, (0.0, -0.12, 0.044), (0.006, 0.05, 0.003), 0.002), LENS, 0.001)
+            return out
+        if kind == 'bracer':
+            arm = base - F(0.0008) * noise(p, 0.004, 71)
+            out = Field(p, arm, SKIN)
+            out.shell(arm, slab(p, (0, 1, 0), (0, -0.165, 0), 0.06), 0.009, STRAP, 0.003)
+            for yy in (-0.13, -0.165, -0.2):
+                out.add(sphere(p, (0.0, yy, 0.036), 0.005), METAL, 0.001)
+                out.add(sphere(p, (0.036, yy, 0.0), 0.005), METAL, 0.001)
+            out.add(torus(p, (0, -0.1, 0.0), None, 0.044, 0.01) - F(0.004) * fbm(p, 0.01, 2, 135), SCARF, 0.004)
+            return out
         if kind == 'bare':
             arm = base - F(0.0008) * noise(p, 0.004, 71)
             out = Field(p, arm, SKIN)
@@ -718,6 +1098,23 @@ def forearm(a):
             out.shell(body, slab(p, (0, 1, 0), (0, -0.06, 0), 0.008), 0.004, STRAP, 0.002)
         return out
     return f, (-0.08, -0.3, -0.08), (0.08, 0.06, 0.08), 0.0026, 900
+
+
+def mech_limb(p, base, first, second, top_r, ring):
+    """A limb of metal: a dark sheath at the joints, two plates over it
+    from `first` and from `second` (their tops and bottoms in y), a
+    piston down its front, a ring `top_r` about at its top and one at
+    `ring` (none at 0)."""
+    y = p[:, 1]
+    out = Field(p, base - 0.002, DARK)
+    for top, low in (first, second):
+        band = smax((y - top).astype(F), (low - y).astype(F), 0.004)
+        out.shell(base, band, 0.012, SHELL, 0.004)
+    out.add(capsule(p, (0.0, first[0] - 0.01, 0.05), (0.0, second[1] + 0.01, 0.047), 0.006), METAL, 0.002)
+    out.add(torus(p, (0, first[0] + 0.012, 0.0), None, top_r, 0.006), METAL, 0.002)
+    if ring:
+        out.add(torus(p, (0, ring, 0.0), None, 0.034, 0.006), METAL, 0.002)
+    return out
 
 
 def finger_joints(x, y, bones, bends):
@@ -888,7 +1285,7 @@ def jobs():
         use(i, PELVIS, ('pelvis', a['pelvis']), 'pelvis')
         use(i, CHEST, ('chest', a['chest']), 'chest')
         use(i, HEAD, ('head', a['head'], a['beard']), 'head')
-        if a['head'] in ('cap', 'wrap', 'knit', 'beanie', 'headset'):
+        if a['head'] in COVERED:
             use(i, HEAD_BARE, ('bare', a['beard']), 'bare')
         else:
             table[i][HEAD_BARE] = table[i][HEAD]
@@ -946,39 +1343,71 @@ def octa(n):
     return np.clip(np.round(np.stack([ox, oy], 1) * 127), -127, 127).astype(np.int8)
 
 
-def pack(built, table):
+def shape_bytes(b):
+    """A shape as the file holds it."""
+    key, V, N, uv, S, ao, T = b
+    assert len(V) < 65536 and len(T) < 65536, key
+    out = bytearray(struct.pack('<HH', len(V), len(T)))
+    pos = np.clip(np.round(V * 32768), -32767, 32767).astype('<i2')
+    nrm = octa(N.astype(np.float64))
+    uvq = np.clip(np.round(uv * 4096), -32767, 32767).astype('<i2')
+    st = S.astype(np.uint8)
+    light = np.clip(np.round(ao * 255), 0, 255).astype(np.uint8)
+    rec = np.zeros(len(V), dtype=[('p', '<i2', 3), ('n', 'i1', 2), ('uv', '<i2', 2), ('s', 'u1'), ('l', 'u1')])
+    rec['p'] = pos
+    rec['n'] = nrm
+    rec['uv'] = uvq
+    rec['s'] = st
+    rec['l'] = light
+    out += rec.tobytes()
+    out += T.astype('<u2').tobytes()
+    return bytes(out)
+
+
+def pack(near, far, table):
     out = bytearray(b'VYF2')
-    out += struct.pack('<BBB', len(built), len(AGENTS), PARTS)
+    out += struct.pack('<BBB', len(near) + len(far), len(AGENTS), PARTS)
     for row in table:
         out += bytes(row)
-    for key, V, N, uv, S, ao, T in built:
-        assert len(V) < 65536 and len(T) < 65536, key
-        out += struct.pack('<HH', len(V), len(T))
-        pos = np.clip(np.round(V * 32768), -32767, 32767).astype('<i2')
-        nrm = octa(N.astype(np.float64))
-        uvq = np.clip(np.round(uv * 4096), -32767, 32767).astype('<i2')
-        st = S.astype(np.uint8)
-        light = np.clip(np.round(ao * 255), 0, 255).astype(np.uint8)
-        rec = np.zeros(len(V), dtype=[('p', '<i2', 3), ('n', 'i1', 2), ('uv', '<i2', 2), ('s', 'u1'), ('l', 'u1')])
-        rec['p'] = pos
-        rec['n'] = nrm
-        rec['uv'] = uvq
-        rec['s'] = st
-        rec['l'] = light
-        out += rec.tobytes()
-        out += T.astype('<u2').tobytes()
+    for b in near + far:
+        out += b
     return bytes(out)
+
+
+def kept(table):
+    """The shapes the file holds already, near and far, as it holds them,
+    when the agents it has are the first of those now and wear the same:
+    a new agent's shapes come after them, and they need not be built
+    again, which takes long. With `--again`, or another table, none: run
+    it so when a part's making has changed."""
+    if '--again' in sys.argv or not OUT.exists():
+        return [], []
+    d = OUT.read_bytes()
+    n, agents, parts = d[4], d[5], d[6]
+    rows = [list(d[7 + a * parts:7 + (a + 1) * parts]) for a in range(agents)]
+    if d[:4] != b'VYF2' or parts != PARTS or agents > len(AGENTS) or rows != table[:agents]:
+        return [], []
+    o = 7 + agents * parts
+    blobs = []
+    for _ in range(n):
+        nv, nt = struct.unpack_from('<HH', d, o)
+        size = 4 + nv * 14 + nt * 6
+        blobs.append(d[o:o + size])
+        o += size
+    return blobs[:n // 2], blobs[n // 2:]
 
 
 def main():
     shapes, table = jobs()
+    near, far = kept(table)
+    todo = shapes[len(near):]
     with Pool() as pool:
-        both = pool.map(build, shapes)
-    built = [near for near, _ in both] + [far for _, far in both]
-    data = pack(built, table)
+        both = pool.map(build, todo)
+    near = near + [shape_bytes(n) for n, _ in both]
+    far = far + [shape_bytes(f) for _, f in both]
+    data = pack(near, far, table)
     OUT.write_bytes(data)
-    tris = sum(len(b[6]) for b in built)
-    print(f'{OUT.name}: {len(built)} shapes, {tris} triangles, {len(data)} bytes')
+    print(f'{OUT.name}: {len(near) + len(far)} shapes ({2 * len(todo)} built), {len(data)} bytes')
 
 
 if __name__ == '__main__':
