@@ -21,9 +21,14 @@ vy-dev new min-sida                  # vy-sdk ur git på releasens tagg; --sdk <
 cd min-sida
 cargo build --release --target wasm32-unknown-unknown
 vy-cli check-abi target/wasm32-unknown-unknown/release/min_sida.wasm
-vy-cli render target/wasm32-unknown-unknown/release/min_sida.wasm --out preview.png --size 800x600
+vy-cli render target/wasm32-unknown-unknown/release/min_sida.wasm --out preview.png --size 800x600 --grant ime
 vy-dev build                         # utkastet mot modulen och ett signerat paket
 ```
+
+`vy-cli render` ger sidan de capabilities som `--grant` räknar upp (mallens textfält vill ha
+`ime`). En sida med bilder eller ljud får dem med `--resource <fil>`, en gång per resurs i
+manifestets ordning; utan dem svarar värden `E_RESOURCE`. `--frames <antal>` kör så många frames
+innan bilden tas, för en sida som laddar upp en värld över flera frames eller rör sig.
 
 `vy-dev new` pinnar `vy-sdk` på taggen för sin egen version (`tag = "v0.3.0"` för vy-dev 0.3.0),
 så att projektet bygger mot samma SDK som releasen det kom ur; med `--sdk` blir det en sökväg till

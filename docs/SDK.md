@@ -209,6 +209,155 @@ ABI 1.1 är fryst och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md
 använder sprites eller 3D-lagret skriver `"abi": "1.1"` i sitt manifest; en äldre klient visar då
 sidans `fallback`, så skriv där vad sidan kräver.
 
+**Ögat och matriserna.** Båda matriserna är 3 × 4, rad för rad, med förflyttningen i fjärde
+kolumnen (index 3, 7 och 11). `Mesh::matrix` tar modellen till världen; `Scene::view` tar världen
+till ögat, där x är åt höger, y uppåt och z längs blicken. Ett öga i punkten *e* som tittar längs
+världens z har alltså `view` = identiteten med −*e* i fjärde kolumnen. `focal` är hur många logiska
+pixlar en enhet på avståndet 1 täcker (`höjd / 2 / tan(halva synvinkeln)`), och `centre` är var
+blicken träffar fönstret. `Scene` har inget standardvärde, så alla sjutton fälten skrivs ut, och
+`scene` ska vara först i listan: före varje `rect` och `text`. `Mesh::new(matrix)` ger en ritning
+utan bild som kastar och tar emot skugga; fälten `image` (en bild ur paketet), `tint`, `gloss`,
+`unlit`, `casts` och `receives` ändrar det. En modell byggs med `Model::new()`, `.vertex(läge,
+normal, uv, färg)`, som ger hörnets nummer, och `.triangle(a, b, c)`.
+
+En hel liten 3D-sida: en kub som snurrar på ett golv, i solens ljus och med dess skugga. Den
+behöver inga capabilities, men manifestet ska ange `"abi": "1.1"`. Testet
+`sdk_guide_3d_example_builds` i `vy-dev` bygger exakt den här koden till wasm och kör den, så den är
+aktuell. Ingen `libm` behövs: vridningen tas ett steg per millisekund i stället för med `sin` och
+`cos`.
+
+<!-- exempel: kub/src/lib.rs -->
+```rust
+//! Kub: en kub som snurrar på ett golv i 3D-lagret (ABI 1.1), i solens
+//! ljus och med dess skugga.
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use vy_sdk::m3::{self, Mesh, Model, ModelId, Scene};
+use vy_sdk::prelude::*;
+
+/// Ett tolftedels varv per sekund: cos och sin för vinkeln en millisekund.
+const STEP: (f32, f32) = (0.999_999_86, 0.000_523_6);
+
+/// En låda med mitten i origo och halva sidorna `h`, i färgen `color`.
+/// Varje sida har fyra egna hörn, så att den får sin egen normal.
+fn cuboid(h: [f32; 3], color: [u8; 3]) -> Model {
+    let mut m = Model::new();
+    // Varje sida: normalen och två axlar i sidans plan, med u × v = normalen,
+    // så att hörnen går moturs sedda utifrån.
+    let sides: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+        ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    ];
+    for (n, u, v) in sides {
+        let mut k = [0u16; 4];
+        let corners = [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        for (i, (a, b)) in corners.into_iter().enumerate() {
+            let p = core::array::from_fn(|j| (n[j] + u[j] * a + v[j] * b) * h[j]);
+            let uv = [(a + 1.0) / 2.0, (b + 1.0) / 2.0];
+            k[i] = m.vertex(p, n, uv, color).unwrap_or(0);
+        }
+        m.triangle(k[0], k[1], k[2]);
+        m.triangle(k[0], k[2], k[3]);
+    }
+    m
+}
+
+struct Page {
+    window: Window,
+    cube: ModelId,
+    floor: ModelId,
+    /// Kubens vridning kring y: cos och sin.
+    turn: (f32, f32),
+}
+
+impl App for Page {
+    fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
+        // Modellerna laddas upp en gång; varje frame ritar dem med en matris.
+        let cube = m3::upload(&cuboid([0.5; 3], [200, 80, 60]).to_bytes())?;
+        let floor = m3::upload(&cuboid([3.0, 0.05, 3.0], [120, 130, 120]).to_bytes())?;
+        Ok(Self { window, cube, floor, turn: (1.0, 0.0) })
+    }
+
+    fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
+        for _ in 0..dt_ms.clamp(0, 100) {
+            let (c, s) = self.turn;
+            self.turn = (c * STEP.0 - s * STEP.1, s * STEP.0 + c * STEP.1);
+        }
+        let (w, h) = (self.window.width, self.window.height);
+        f.scene(&Scene {
+            // Ögat i (0, 0,8, −3), blicken längs världens z.
+            view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.8, 0.0, 0.0, 1.0, 3.0],
+            // Omkring 60 graders synvinkel på höjden.
+            focal: h * 0.87,
+            centre: [w / 2.0, h / 2.0],
+            near: 0.05,
+            far: 50.0,
+            sun_dir: [0.4, 0.8, -0.447],
+            sun: [1.0, 0.95, 0.85],
+            sky: [0.35, 0.4, 0.5],
+            ground: [0.15, 0.13, 0.1],
+            fog: [0.7, 0.75, 0.8],
+            fog_start: 20.0,
+            fog_full: 50.0,
+            fog_most: 0.0,
+            shadow_centre: [0.0, 0.0, 0.0],
+            shadow_radius: 4.0,
+            shadow_reach: 10.0,
+            clear: [0.7, 0.75, 0.8],
+        })?;
+        let mut floor = Mesh::IDENTITY;
+        floor[7] = -0.55;
+        f.mesh(self.floor, &Mesh::new(floor))?;
+        let (c, s) = self.turn;
+        let cube = [c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, 0.0];
+        f.mesh(self.cube, &Mesh::new(cube))?;
+        // Det som syns har ett namn i trädet.
+        f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), "En röd kub som snurrar på ett golv")?;
+        // Den snurrar: be om nästa frame, annars ritas sidan bara vid händelser.
+        request_frame();
+        Ok(())
+    }
+
+    fn event(&mut self, _event: Event<'_>) -> bool {
+        false
+    }
+
+    fn resize(&mut self, window: Window) {
+        self.window = window;
+    }
+}
+
+vy_sdk::export!(Page);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vy_sdk::mock;
+
+    #[test]
+    fn the_cube_turns_and_keeps_its_size() {
+        mock::reset();
+        let window = Window { width: 800.0, height: 600.0, scale: 1.0 };
+        let mut page = Page::init(window, 1).unwrap();
+        assert!(mock::run_frame(&mut page, 0).unwrap() > 0);
+        mock::run_frame(&mut page, 1000).unwrap();
+        let (c, s) = page.turn;
+        assert!(s > 0.0, "it has turned");
+        assert!((c * c + s * s - 1.0).abs() < 1e-3, "and not grown");
+    }
+}
+```
+
+Bygg och titta på den som sidan ovan, men med `"abi": "1.1"` i manifestet och fler frames, så att
+kuben hinner vrida sig: `vy-cli render target/wasm32-unknown-unknown/release/kub.wasm --out kub.png
+--size 800x600 --frames 30`.
+
 ### Muslåsning (ABI 1.2)
 
 `pointer_lock(true)` ber Vy att låsa musen åt sidan (SPEC bilaga E). Det kräver ingen capability,
