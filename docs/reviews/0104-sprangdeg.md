@@ -172,3 +172,32 @@ Jag ritade inga bilder; de i trädet stämmer.
 
 Rätta fynd 1, 2, 3 och 4, ta bort `#[ignore]` från deras tester och slå sedan ihop. Fynd 5–9 kan tas
 i nästa vända.
+
+## Efter granskningen
+
+Byggaren rättade fynd 1–7 och 9 och beslutade om fynd 8. Testerna ovan är inte längre ignorerade
+och är gröna.
+
+- **1.** Utan sprängdeg går en bot någon annanstans i Utslagning. I Zoner tar en anfallare den
+  andra zonen en gång per runda, och skjuter annars ner barrikaden; i Flaggan skjuter den.
+  Byggarens beslut: barrikaderna ska hålla, som ägaren bad om, så en ensam bot som skjuter tar
+  omkring 20 s. Testet håller nu att ingen står en halv minut och att anfallarna vinner rundor;
+  längst var 21 s i de tre rummen.
+- **2.** Varje bot springer bort från lagd sprängdeg inom fem och en halv meter, vems den än är,
+  tills den är utom räckhåll. Med sprängdeg hos alla och allt byggt slog bottarna inte ut någon av
+  sina egna på 20 minuter.
+- **3.** Den som tar över en bot får dess sprängdeg, och botten har ingen kvar.
+- **4.** En eld tar en fjärdedel av det den tog av en barrikad; en napalm räcker inte.
+- **5.** Smällen tar bort det den spränger först och skadar sedan, så den som står bakom en
+  barrikad som sprängs skadas som om ingen stod där. Högst 330 i stället för 250: den som står
+  inom två meter utan väst och inom en meter med väst slås ut.
+- **6.** Höger musknapp gör inget med sprängdeg i handen.
+- **7.** Listan säger "Sprängdeg", "Mina" och "Eld" (`weapons::BLAST`, `MINED`, `BURNT`).
+- **8.** Byggarens beslut: butiken säljer sprängdeg bara på banor där något går sönder, alltså inte
+  på Gården. Bottarna köper den bara när det andra laget har en människa, eftersom bara människor
+  bygger.
+- **9.** En annan figur som håller sprängdeg ritas med paketet. Kommentaren till `rides` står över
+  den, och anteckningen säger Utrustning och 893 kB.
+
+Regler 396 gröna, sidan 343, `vy-room` 17, clippy och rustfmt rena, konformansens 81 fall ok.
+`arena.wasm` är 7 072 680 byte.

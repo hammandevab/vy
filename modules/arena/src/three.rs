@@ -2953,7 +2953,10 @@ impl Three {
             }
         }
         let flash = (v.now - pace.fired_at < 50).then_some(pace.fired_at);
-        let arm = (wid, fig.blade);
+        // Explosive in hand is drawn there, in place of the knife it moves
+        // as (granskning 0104, fynd 9): no weapon's model is number MAX.
+        let c4 = alive && fig.hand == weapons::C4_HAND;
+        let arm = if c4 { (u8::MAX, 0) } else { (wid, fig.blade) };
         let far = away(v.eye.at, at) > FIGURE_FAR;
         self.posed(
             f,
@@ -2965,6 +2968,9 @@ impl Three {
             flash,
             far,
         )?;
+        if c4 && pose.armed && !far {
+            self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
+        }
         // Its bike under it, the cranks turning with its feet.
         if alive && fig.riding() {
             let paint = fig.hand - weapons::BIKE_HAND;
@@ -4438,6 +4444,12 @@ pub fn weapon_name(id: u8) -> &'static str {
         "Spränggranat"
     } else if id == weapons::STORM {
         "Ringen"
+    } else if id == weapons::BLAST {
+        "Sprängdeg"
+    } else if id == weapons::MINED {
+        "Mina"
+    } else if id == weapons::BURNT {
+        "Eld"
     } else if id == weapons::BIKE {
         "Cykel"
     } else {

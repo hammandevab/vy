@@ -302,7 +302,6 @@ fn review_0104_the_page_takes_and_sets_explosive() {
 /// keeps the explosive in hand; the room sets the explosive. The page
 /// should do nothing, or set it as the left button does.
 #[test]
-#[ignore = "fynd 6"]
 fn review_0104_the_right_button_with_explosive_is_no_knife_blow() {
     let mut d = Desk::new();
     d.enter();
@@ -441,7 +440,6 @@ fn review_0104_explosive_beeps_eight_times_and_booms() {
 /// whom to have been put out by a bursting grenade ("Spränggranat"), as
 /// a mine's is.
 #[test]
-#[ignore = "fynd 7"]
 fn review_0104_one_put_out_by_explosive_is_not_said_to_be_by_a_grenade() {
     let mut net = Net::new();
     let mut c = Client::new();
