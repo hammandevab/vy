@@ -151,7 +151,8 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
     let Some(l) = solid else {
         return match theme {
             2 | 5 => ground::SAND,
-            6 | 7 => ground::GRASS,
+            // (The jungle's earth and fallen leaves, Arena 29.)
+            6 | 7 | 9 => ground::GRASS,
             _ => ground::HARD,
         };
     };
@@ -166,7 +167,9 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
         | look::CONTAINER_GREEN
         | look::METAL
         | look::WELDED..=look::LAMP => ground::METAL,
-        look::LEAVES | look::HAY => ground::GRASS,
+        // (The jungle's water a hand deep is soft underfoot too: it has
+        // no sound of its own yet, Arena 29.)
+        look::LEAVES | look::HAY | look::JUNGLE | look::WATER => ground::GRASS,
         _ => ground::HARD,
     }
 }

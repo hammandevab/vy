@@ -40,8 +40,9 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// comes back, Arena 26. 25 since a player's own part says whether it
 /// carries explosive, its hand may hold it (8), and what lies may be
 /// explosive set (kind 10), Arena 27. 26 since map 4 is Fabriken, which a
-/// page of 25 does not have, Arena 28.)
-pub const VERSION: u8 = 26;
+/// page of 25 does not have, Arena 28. 27 since map 5 is Djungeln,
+/// Arena 29.)
+pub const VERSION: u8 = 27;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it

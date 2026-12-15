@@ -1037,6 +1037,12 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                 let p = quad.map_or_all(&model.positions);
                 let lo = |k: usize| p.iter().map(|v| units(v[k])).min().unwrap();
                 let hi = |k: usize| p.iter().map(|v| units(v[k])).max().unwrap();
+                // (The jungle's crowns over its blocks, Arena 29, are
+                // rounds and trunks, held to nothing here: the faces of
+                // its blocks are the quads flat across an axis.)
+                if l == look::JUNGLE && (0..3).all(|k| lo(k) != hi(k)) {
+                    continue;
+                }
                 // The model's x is the rules' x, its y is up, its z is
                 // the rules' y.
                 let (face, plane, rect) = if n[0] != 0.0 {
