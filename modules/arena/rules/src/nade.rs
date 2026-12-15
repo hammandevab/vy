@@ -17,8 +17,10 @@ use crate::{bot, hap, State, SLOTS};
 pub use crate::weapons::nade::*;
 
 /// The most grenades in the air or lying at once; a throw with no place
-/// for it is not made.
-pub const NADES: usize = 12;
+/// for it is not made. (Twenty since Arena 25: the staffs' bolts take
+/// places too, and five mages may keep fifteen in the air, granskning
+/// 0102, fynd 4.)
+pub const NADES: usize = 20;
 /// The most mines lying at once: three for each of ten (granskning 0100,
 /// fynd 5). One more takes the place of its layer's oldest, else of the
 /// oldest of the team with the most lying.
@@ -112,8 +114,13 @@ pub const GAS_HARM: u8 = 4;
 pub const BOLT: u8 = 9;
 pub const BOLT_SPEED: i32 = 2_400;
 pub const BOLT_REACH: i32 = 3 * M / 2;
-pub const BOLT_MOST: i64 = 48;
-pub const BOLT_LIFE: i64 = 2_500;
+pub const BOLT_MOST: i64 = 55;
+pub const BOLT_LIFE: i64 = 1_200;
+/// A bolt bursts this far before where it met a body: its burst is
+/// counted from that far nearer the middle of each it reaches, so a
+/// bolt that meets one takes all of [`BOLT_MOST`] (granskning 0102,
+/// fynd 1: it took 21 of 48 in the chest).
+pub const BOLT_NEAR: i64 = M as i64 / 2;
 /// A bike left at speed rolling on by itself (Arena 24, `crate::ride`):
 /// not a grenade, but it is looked at in a grenade's beats and goes to
 /// the page as one, its paint in `v.2`. It never goes off.
@@ -994,7 +1001,12 @@ impl State {
                     if !shot::clear(&ground, o, chest) && !shot::clear(&ground, o, head) {
                         continue;
                     }
-                    let (harm, worn) = bursts_in(apart(o, chest), g.armour, reach, most);
+                    let far = if n.kind == BOLT {
+                        (apart(o, chest) - BOLT_NEAR).max(0)
+                    } else {
+                        apart(o, chest)
+                    };
+                    let (harm, worn) = bursts_in(far, g.armour, reach, most);
                     let (harm, worn) = if own {
                         (
                             crate::team_harm(harm, crate::TEAM_HARM_NADE),

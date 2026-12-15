@@ -515,7 +515,6 @@ fn marked_after(weapon: Option<u8>) -> bool {
 /// the room tells of (`Pace::fired_at`), and the room tells of the
 /// silenced pistol's too.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0102_a_mage_sees_no_mark_over_one_who_fires_a_silenced_pistol() {
     assert!(!marked_after(None), "a mark over one who did not fire");
     assert!(marked_after(Some(weapons::PISTOL)), "no mark over a pistol");

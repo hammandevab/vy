@@ -216,7 +216,10 @@ pub fn reload_plan(id: u8) -> &'static [(u16, usize)] {
             (610, SHELL),
             (830, PUMP),
         ],
-        weapons::SNIPER | weapons::HUNTER => &[
+        // The staff's chamber opened, its crystal in, closed (granskning
+        // 0102, fynd 8: it had the rifle's magazine).
+        weapons::STAFF => &[(120, CYL_OPEN), (480, SHELL), (840, CYL_CLOSE)],
+        weapons::SNIPER | weapons::HUNTER | weapons::RAIL => &[
             (90, BOLT_OPEN),
             (300, MAG_OUT),
             (580, MAG_IN),

@@ -645,10 +645,10 @@ impl Default for Client {
     }
 }
 
-/// Units as metres.
 /// How loud a silenced pistol's shot is against another's (Arena 25).
 pub const QUIET_GAIN: f32 = 0.35;
 
+/// Units as metres.
 pub fn m(v: i64) -> f32 {
     v as f32 / M as f32
 }
@@ -1606,8 +1606,12 @@ impl Client {
             ];
             match h.kind {
                 hap::SHOT => {
-                    if let Some(p) = self.pace.get_mut(usize::from(h.a)) {
-                        p.fired_at = now;
+                    // A mage sees the one who fired, but not a silenced
+                    // pistol (granskning 0102, fynd 2).
+                    if !weapons::quiet(h.c & !weapons::HEAVY) {
+                        if let Some(p) = self.pace.get_mut(usize::from(h.a)) {
+                            p.fired_at = now;
+                        }
                     }
                     // A hard fight about the player rings its ears a little:
                     // a dozen shots of others near it within two seconds. Not

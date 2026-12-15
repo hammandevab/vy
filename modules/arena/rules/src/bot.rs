@@ -35,7 +35,15 @@ pub fn name(slot: usize) -> &'static [u8] {
 /// faction sells in its place (Arena 25), or nothing.
 fn instead(fac: u8, wanted: u8) -> Option<u8> {
     let like: &[u8] = match wanted {
-        weapons::SNIPER => &[weapons::SNIPER, weapons::RAIL, weapons::HUNTER],
+        // (And a rifle where the faction sells no long one that aims,
+        // granskning 0102, fynd 5.)
+        weapons::SNIPER => &[
+            weapons::SNIPER,
+            weapons::RAIL,
+            weapons::HUNTER,
+            weapons::AUTO_RIFLE,
+            weapons::RIFLE,
+        ],
         weapons::AUTO_RIFLE => &[weapons::AUTO_RIFLE, weapons::RIFLE],
         weapons::RIFLE => &[weapons::RIFLE, weapons::AUTO_RIFLE],
         weapons::SHOTGUN => &[weapons::SHOTGUN, weapons::SMG],
@@ -52,7 +60,9 @@ pub fn buy(s: &mut State, i: usize) {
     let f = s.fig[i];
     let money = f.money;
     let fac = s.faction_of(i);
-    if f.primary == NONE {
+    // An axe or a staff (taken over from a player) is no long weapon to a
+    // bot: it buys one in its place (granskning 0102, fynd 6).
+    if f.primary == NONE || matches!(f.primary, weapons::AXE | weapons::STAFF) {
         let choice = if money >= 4_750 + 1_000 && f.mind.skill == 3 && s.below(4) == 0 {
             instead(fac, weapons::SNIPER)
         } else if money >= 3_100 + 650 && (i + usize::from(s.round)).is_multiple_of(3) {
@@ -93,12 +103,16 @@ pub fn buy(s: &mut State, i: usize) {
     // room of easy bots (Arena 9: they took a bursting one only, and
     // seldom).
     if s.setup.bots > 0 {
+        // A chemist takes napalm half the time, two for its price
+        // (granskning 0102, fynd 5).
+        let fire = if fac == faction::CHEMISTS { 2 } else { 0 };
         for (kind, least, one_in) in [
             (nade::HE, 1_000, 2),
             (nade::FLASH, 900, 2),
             (nade::SMOKE, 1_200, 3),
+            (nade::FIRE, 600, fire),
         ] {
-            if s.fig[i].money >= least && s.below(one_in) == 0 {
+            if one_in > 0 && s.fig[i].money >= least && s.below(one_in) == 0 {
                 s.buy(i, gear::NADE + kind);
             }
         }
@@ -210,7 +224,7 @@ fn known(s: &State, i: usize, p: P) -> Option<P> {
                 && g.alive
                 && s.foes(i, j)
                 && (now < g.scanned_until
-                    || (mage && now - g.last_shot < MAGE_HEARS_MS && !weapons::quiet(g.weapon())))
+                    || (mage && now - g.last_shot < MAGE_HEARS_MS && !g.quiet))
         })
         .map(|j| s.fig[j].pos(now))
         .min_by_key(|&q| dist2(p, q))
@@ -293,10 +307,10 @@ fn sees(s: &State, eye: V, yaw: u16, b: &Body, smoke: bool) -> bool {
 }
 
 /// The slot of the best weapon figure `f` has rounds for: the long one,
-/// the pistol, or the knife.
+/// the pistol, or the knife. An axe needs none (granskning 0102, fynd 6).
 fn best(f: &crate::Figure) -> u8 {
     let rounds = |slot: usize| u32::from(f.mag[slot]) + u32::from(f.spare[slot]) > 0;
-    if f.primary != NONE && rounds(0) {
+    if f.primary != NONE && (rounds(0) || weapons::melee(f.primary)) {
         0
     } else if f.secondary != NONE && rounds(1) {
         1

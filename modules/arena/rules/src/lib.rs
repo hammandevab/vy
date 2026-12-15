@@ -835,6 +835,9 @@ pub struct Figure {
     /// Shots in the burst it fires, and when the last of them was fired.
     pub burst: u8,
     pub last_shot: i64,
+    /// Whether that shot was a quiet one (`weapons::quiet`): a mage hears
+    /// the shot, not what is in hand after it (granskning 0102, fynd 7).
+    pub quiet: bool,
     /// Every shot it has fired: which way each strays.
     pub shots: u16,
     /// The time its player's page stamped the last shot with: shots are
@@ -925,6 +928,7 @@ impl Figure {
         ram_step: (0, 0),
         burst: 0,
         last_shot: i64::MIN / 2,
+        quiet: false,
         shots: 0,
         last_stamp: i64::MIN / 2,
         gap: 0,
@@ -3092,6 +3096,7 @@ impl State {
                 f.burst = (f.burst + 1).min(29);
             }
             f.last_shot = at;
+            f.quiet = weapons::quiet(wid);
             f.next_shot = at + i64::from(w.interval);
             f.yaw = yaw;
             f.pitch = pitch;

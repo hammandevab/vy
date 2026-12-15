@@ -204,3 +204,19 @@ bara i en kopia under `/tmp`.
 
 Rätta fynd 2 och 3, bestäm dig om fynd 1, ta bort `#[ignore]` från deras tester och slå sedan
 ihop. Fynd 4–8 kan tas i nästa vända; 5 och 6 är det du ser när du spelar med bottar.
+
+## Efter granskningen
+
+Rättat av byggagenten; alla åtta ignorerade tester är gröna utan `#[ignore]`. Fynd 1 var ägarens
+beslut, och byggagenten tog det på hans uppdrag: båda vapnen ska löna sig.
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| 1 | Yxan tar 70, 105 i en barbars hand: ett hugg slår ut den som har full hälsa, med eller utan väst. Stavens smäll räknas en halv meter närmare än där den small (`nade::BOLT_NEAR`), så ett skott som träffar tar 54 av 55 och två slår ut på 451 ms (pistolen 453); med väst tre. Testet skriver ut alla siffror. |
+| 2 | Sidan minns tiden för ett skott bara när det inte är ljuddämpat, så magikerna får inget märke över den som skjuter med den ljuddämpade pistolen. |
+| 3 | Att bygga de tre andra efter de gamla vapnen prövades: då var yxan, staven och rälsgeväret inte klara i sina egna fall, ens med tio frames till. Ordningen är kvar, och `marken` och `fjarilskniv` går tio frames längre, som granskaren såg att de behöver. Båda är omritade och visar vad de säger: fyra vapen på marken, och fjärilskniven med de blå skaften. |
+| 4 | Rummet har tjugo platser för det som flyger i stället för tolv, och ett skott från staven lever 1,2 s i stället för 2,5: en stav har högst tre i luften, fem magiker femton. I testet tas högst 11 av 20, granaten kastas och eldklotet flyger. |
+| 5 | En bot som vill ha prickskyttegevär tar ett gevär där fraktionen inte säljer något som siktar; anteckningen säger att cyborgbottar köper rälsgeväret; kemistbottar köper napalm varannan runda. |
+| 6 | Bottar tar inte upp staven eller yxan. En bot som har yxan räknar den som sitt bästa vapen och svingar den, och byter den mot ett gevär när den köper. Testets köp görs vid starten i köptiden, där en bot får köpa. |
+| 7 | Figuren minns om dess senaste skott var tyst (`Figure::quiet`), och magikernas bottar frågar det. |
+| 8 | Yxan hugger sönder trä som kniven; butiken säger 105; den ljuddämpade pistolen har ingen mynningsflamma; staven laddas med en egen kammare och rälsgeväret som prickskyttegeväret; kommentaren står över `m` igen och `kopbild` säger prickskyttegevärets rad. Fallen med nya rumssvar och gamla bilder är omritade, utom de tre som avviker lika mycket på basen (`staden`, `stadentornet`, `stadencyklar`). |
