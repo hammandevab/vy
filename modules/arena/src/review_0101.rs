@@ -99,7 +99,6 @@ fn rolling_from(s: &State, me: usize, p: (i32, i32)) -> Nade {
 /// into the wall: here 120 ms after the room's word, a round trip that
 /// is not long, it draws the bike 0.73 m past where the room has it.
 #[test]
-#[ignore = "fynd 4: between the room's words the page rolls a bike into a wall"]
 fn review_0101_the_page_does_not_roll_a_bike_into_a_wall() {
     let mut r = Room::new();
     let mut c = Client::new();

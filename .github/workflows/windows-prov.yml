@@ -163,7 +163,7 @@ jobs:
       # (Enter in the menu), and the picture mode cannot press a key, so
       # the room is asked by hand here, as a page asks it: in with a name,
       # then a question with the ticket and no revision. The answer is a
-      # world: version 21 of the wire (arena_rules::wire::VERSION) and the
+      # world: version 22 of the wire (arena_rules::wire::VERSION) and the
       # player's place, the first. The server writes no line for a
       # question it answers; its status page counts them.
       - name: Arena opens from its server, and the server's rooms answer

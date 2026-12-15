@@ -2322,7 +2322,10 @@ impl Three {
             // (Arena 24); where it stops the room lays it, and it falls.
             if n.kind == nade::BIKE_ROLL {
                 let mid = [at[0], at[1] + 0.6, at[2]];
-                if away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, mid, 1.6) {
+                // (Not while it is still about the eye of the one who
+                // left it, granskning 0101, fynd 6.)
+                let near = away(v.eye.at, mid) < 1.0;
+                if near || away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, mid, 1.6) {
                     continue;
                 }
                 let yaw = arena_rules::trig::yaw_of(i64::from(n.v.0), i64::from(n.v.1));
