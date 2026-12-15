@@ -15,6 +15,7 @@ fn room() -> (State, usize, usize) {
     let me = s.join_with(b"Prov", Some(Setup::on(0))).unwrap();
     s.advance(FREEZE + 1);
     assert_eq!(s.phase, Phase::Play);
+    s.without_factions();
     let foe = (0..SLOTS)
         .find(|&j| s.fig[j].team != s.fig[me].team)
         .unwrap();

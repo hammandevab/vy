@@ -28,6 +28,7 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
         "Pistoler",
         &[
             ware(weapons::PISTOL, "Pistol"),
+            ware(weapons::SILENCED, "Ljuddämpad pistol"),
             ware(weapons::REVOLVER, "Revolver"),
             ware(weapons::HEAVY_PISTOL, "Tung pistol"),
         ],
@@ -39,6 +40,7 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
             ware(weapons::SMG, "K-pist"),
             ware(weapons::LMG, "Lätt kulspruta"),
             ware(weapons::LAUNCHER, "Granatkastare"),
+            ware(weapons::AXE, "Stridsyxa"),
         ],
     ),
     (
@@ -48,6 +50,8 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
             ware(weapons::RIFLE, "Karbin"),
             ware(weapons::AUTO_RIFLE, "Automatkarbin"),
             ware(weapons::SNIPER, "Prickskyttegevär"),
+            ware(weapons::STAFF, "Stav"),
+            ware(weapons::RAIL, "Rälsgevär"),
         ],
     ),
     (
@@ -88,15 +92,39 @@ pub const MOST: usize = 5;
 /// The most a group sells.
 pub const MOST_WARES: usize = 2 * MOST;
 
-/// What `item` costs.
-pub fn price(item: u8) -> u16 {
+/// What group `g` of the shop sells to one of `faction`: its weapons
+/// of the faction's arsenal, and all else (Arena 25).
+pub fn wares(faction: u8, g: usize) -> Vec<Ware> {
+    GROUPS[g]
+        .1
+        .iter()
+        .copied()
+        .filter(|w| arena_rules::faction::sells(faction, w.item))
+        .collect()
+}
+
+/// The most rows group `g` has for any faction, or none: one that has
+/// more than [`MOST`] for one has two columns for all.
+fn most_in(g: usize) -> usize {
+    (0..arena_rules::faction::COUNT)
+        .chain([arena_rules::faction::NONE])
+        .map(|f| wares(f, g).len())
+        .max()
+        .unwrap_or(0)
+}
+
+/// What `item` costs one of `faction`: a grenade half for a chemist
+/// (Arena 25).
+pub fn price(item: u8, faction: u8) -> u16 {
     match item {
         gear::VEST => gear::VEST_PRICE,
         gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
         b if b > gear::BLADE && b < gear::BLADE + blade::KINDS as u8 => {
             blade::PRICE[usize::from(b - gear::BLADE)]
         }
-        n if n >= gear::NADE => nade::PRICE[usize::from(n - gear::NADE) % nade::KINDS],
+        n if n >= gear::NADE => {
+            arena_rules::faction::nade_price(faction, usize::from(n - gear::NADE) % nade::KINDS)
+        }
         w => weapons::get(w).price,
     }
 }
@@ -172,7 +200,7 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
     let mut rows = [[Rect::default(); MOST_WARES]; GROUPS.len()];
     // Three in a row: a group in two columns is wider, and the others in
     // its row share what is left.
-    let two = |g: usize| GROUPS[g].1.len() > MOST;
+    let two = |g: usize| most_in(g) > MOST;
     let weight = |g: usize| {
         let row0 = g / cols * cols;
         let wide_ones = (row0..(row0 + cols).min(GROUPS.len()))
@@ -230,9 +258,8 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
 impl Layout {
     /// The group and the place in it of what is under `(x, y)`.
     pub fn at(&self, x: f32, y: f32) -> Option<(usize, usize)> {
-        (0..GROUPS.len()).find_map(|g| {
-            (0..GROUPS[g].1.len()).find_map(|k| self.rows[g][k].contains(x, y).then_some((g, k)))
-        })
+        (0..GROUPS.len())
+            .find_map(|g| (0..most_in(g)).find_map(|k| self.rows[g][k].contains(x, y).then_some((g, k))))
     }
 }
 
@@ -308,6 +335,40 @@ pub fn words(item: u8) -> Vec<String> {
                 w.magazine
             ));
             out.push(String::from("I en båge: sikta högre långt bort."));
+        }
+        // The factions' own (Arena 25).
+        Some((weapons::AXE, _)) => {
+            let w = weapons::get(weapons::AXE);
+            let tenths = w.reach * 10 / arena_rules::geo::M;
+            out.push(alloc::format!(
+                "Hugger som kniven, {},{} m långt.",
+                tenths / 10,
+                tenths % 10
+            ));
+            out.push(alloc::format!("Skada {} · genom västen", w.damage));
+            out.push(String::from("Barbarernas egen."));
+        }
+        Some((weapons::STAFF, _)) => {
+            let w = weapons::get(weapons::STAFF);
+            out.push(String::from("Lysande skott som smäller lite där de träffar."));
+            out.push(alloc::format!(
+                "Skada upp till {} · magasin {}",
+                arena_rules::nade::BOLT_MOST,
+                w.magazine
+            ));
+            out.push(String::from("Magikernas egen."));
+        }
+        Some((weapons::RAIL, _)) => {
+            let w = weapons::get(weapons::RAIL);
+            out.push(alloc::format!("Skada {} · magasin {}", w.damage, w.magazine));
+            out.push(String::from("Skjuter genom de flesta väggar."));
+            out.push(String::from("Cyborgernas egen."));
+        }
+        Some((weapons::SILENCED, _)) => {
+            let w = weapons::get(weapons::SILENCED);
+            out.push(alloc::format!("Skada {} · magasin {}", w.damage, w.magazine));
+            out.push(String::from("Hörs knappt, och skottet syns inte."));
+            out.push(String::from("Infiltratörernas egen."));
         }
         Some((id, _)) => {
             let w = weapons::get(id);
