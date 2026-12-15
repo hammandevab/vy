@@ -14,6 +14,11 @@
 //! accurate and dearer); the light machine gun; two with a scope (the
 //! hunting rifle, light and cheap, and the heavy rifle); and the grenade
 //! launcher, whose rounds burst where they land (Arena 18).
+//!
+//! And four of the factions' own (Arena 25, `crate::faction::sells`): the
+//! infiltrators' silenced pistol, the barbarians' battle axe, the mages'
+//! staff, whose bolts fly and burst a little where they meet something,
+//! and the cyborgs' rail gun, whose shot goes through most walls.
 
 use crate::geo::M;
 
@@ -167,7 +172,7 @@ pub const STORM: u8 = WEAPONS.len() as u8 + 1;
 
 /// Every weapon, by number. 0 is the knife, 1 the pistol each figure
 /// starts with.
-pub const WEAPONS: [Weapon; 12] = [
+pub const WEAPONS: [Weapon; 16] = [
     Weapon {
         name: "Kniv",
         slot: Slot::Knife,
@@ -459,6 +464,112 @@ pub const WEAPONS: [Weapon; 12] = [
         pierce: 0,
         scope: 0,
     },
+    // The infiltrators' (Arena 25): the pistol each of them starts with,
+    // a little weaker, heard much less and its shot not seen
+    // ([`quiet`]).
+    Weapon {
+        name: "Ljuddämpad pistol",
+        slot: Slot::Secondary,
+        price: 300,
+        damage: 28,
+        pellets: 1,
+        through_armour: 470,
+        falloff: 24,
+        reach: m(1500),
+        interval: 160,
+        automatic: false,
+        magazine: 16,
+        spare: 80,
+        reload: 2200,
+        draw: 450,
+        speed: 308,
+        spread: 60,
+        running: 420,
+        burst: 40,
+        kick: 5,
+        reward: 300,
+        pierce: 500,
+        scope: 0,
+    },
+    // The barbarians' (Arena 25): a blade, as the knife ([`melee`]), that
+    // reaches further and cuts through armour, slower.
+    Weapon {
+        name: "Stridsyxa",
+        slot: Slot::Primary,
+        price: 1500,
+        damage: 55,
+        pellets: 1,
+        through_armour: 1000,
+        falloff: 0,
+        reach: m(22),
+        interval: 600,
+        automatic: true,
+        magazine: 0,
+        spare: 0,
+        reload: 0,
+        draw: 550,
+        speed: 300,
+        spread: 0,
+        running: 0,
+        burst: 0,
+        kick: 0,
+        reward: 900,
+        pierce: 0,
+        scope: 0,
+    },
+    // The mages' (Arena 25): its bolts fly as the launcher's rounds do,
+    // slower and nearly straight, and burst a little where they meet
+    // something (`nade::BOLT`): `damage` is not used.
+    Weapon {
+        name: "Stav",
+        slot: Slot::Primary,
+        price: 2500,
+        damage: 0,
+        pellets: 1,
+        through_armour: 1000,
+        falloff: 0,
+        reach: m(3000),
+        interval: 450,
+        automatic: false,
+        magazine: 6,
+        spare: 24,
+        reload: 2600,
+        draw: 700,
+        speed: 285,
+        spread: 30,
+        running: 600,
+        burst: 20,
+        kick: 12,
+        reward: 300,
+        pierce: 0,
+        scope: 0,
+    },
+    // The cyborgs' (Arena 25): one slow shot that goes through what is
+    // not stone or concrete, with little lost on the way.
+    Weapon {
+        name: "Rälsgevär",
+        slot: Slot::Primary,
+        price: 4200,
+        damage: 95,
+        pellets: 1,
+        through_armour: 1000,
+        falloff: 0,
+        reach: m(4000),
+        interval: 1600,
+        automatic: false,
+        magazine: 4,
+        spare: 16,
+        reload: 3200,
+        draw: 900,
+        speed: 260,
+        spread: 10,
+        running: 1000,
+        burst: 0,
+        kick: 30,
+        reward: 200,
+        pierce: 9000,
+        scope: 0,
+    },
 ];
 
 pub const KNIFE: u8 = 0;
@@ -478,6 +589,33 @@ pub const HUNTER: u8 = 10;
 /// Its rounds are grenades that burst where they meet something
 /// (`nade::SHELL`, Arena 18).
 pub const LAUNCHER: u8 = 11;
+/// The factions' own (Arena 25).
+pub const SILENCED: u8 = 12;
+pub const AXE: u8 = 13;
+pub const STAFF: u8 = 14;
+pub const RAIL: u8 = 15;
+
+/// Whether weapon `id` is a blade that strikes, the knife's way: a
+/// swing at whom is near, never empty (Arena 25: the axe too).
+pub const fn melee(id: u8) -> bool {
+    id == KNIFE || id == AXE
+}
+
+/// Whether a shot of weapon `id` is heard little and not seen (Arena
+/// 25).
+pub const fn quiet(id: u8) -> bool {
+    id == SILENCED
+}
+
+/// The grenade kind weapon `id` fires, for one whose rounds fly
+/// (`nade::SHELL`, `nade::BOLT`).
+pub const fn flies(id: u8) -> Option<u8> {
+    match id {
+        LAUNCHER => Some(crate::nade::SHELL),
+        STAFF => Some(crate::nade::BOLT),
+        _ => None,
+    }
+}
 /// What a figure riding a bike has in hand (Arena 19): no weapon of the
 /// table (and none of the numbers past it, `nade::AS_WEAPON`, `STORM`),
 /// but its speed (`BIKE_SPEED`); it fires nothing.

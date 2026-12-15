@@ -57,6 +57,9 @@
 //! to three, and with `mines` the player holds three mines; with
 //! `roll:<x>,<y>,<way>` a bike left by the player at a bike's full speed
 //! rolls from there the way `way` says, in 256ths of a turn (Arena 24).
+//! With `fire` the player fires what it holds once, the way it faces,
+//! 150 ms before the moment, which comes that much later (Arena 25: a
+//! staff's bolt in the air).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -102,9 +105,15 @@ fn main() {
         seq += 1;
         room.input(slot, Input::Buy { seq, item });
     };
+    // A weapon as one bought, whatever the faction's shop sells (Arena
+    // 25), paid for.
+    let bought = |room: &mut State, id: u8| {
+        room.fig[slot].money -= weapons::get(id).price;
+        room.give(slot, id);
+    };
     if has("buy") {
         room.fig[slot].money = 4_000;
-        buy(&mut room, weapons::RIFLE);
+        bought(&mut room, weapons::RIFLE);
         buy(&mut room, gear::VEST_HELMET);
     }
     if has("nades") {
@@ -115,20 +124,20 @@ fn main() {
     }
     if has("scope") {
         room.fig[slot].money += 5_000;
-        buy(&mut room, weapons::SNIPER);
+        bought(&mut room, weapons::SNIPER);
     }
     if has("heavy") {
         room.fig[slot].money += 700;
-        buy(&mut room, weapons::HEAVY_PISTOL);
+        bought(&mut room, weapons::HEAVY_PISTOL);
     }
-    // A weapon of the rules by number, bought and in hand.
+    // A weapon of the rules by number in hand, as one bought, whatever
+    // the faction's shop sells (Arena 25).
     let weapon = args
         .iter()
         .skip(2)
         .find_map(|a| a.strip_prefix("weapon:").and_then(|k| k.parse::<u8>().ok()));
     if let Some(id) = weapon {
-        room.fig[slot].money += weapons::get(id).price;
-        buy(&mut room, id);
+        room.give(slot, id);
     }
     // A knife of another make, in hand.
     let blade = args
@@ -509,6 +518,13 @@ fn main() {
         // of the round (granskning 0096, fynd 8).
         for j in 0..SLOTS {
             if room.fig[j].present && room.fig[j].alive {
+                // (The pistol of the faction drawn before goes, Arena 25.)
+                if room.fig[j].secondary == weapons::SILENCED {
+                    let w = weapons::get(weapons::PISTOL);
+                    room.fig[j].secondary = weapons::PISTOL;
+                    room.fig[j].mag[1] = w.magazine;
+                    room.fig[j].spare[1] = w.spare;
+                }
                 room.gifts(j);
             }
         }
@@ -604,6 +620,22 @@ fn main() {
     if has("mines") {
         room.fig[slot].nades[usize::from(nade::MINE)] = nade::MINES_BOUGHT;
         room.fig[slot].hand = weapons::nade::SLOT + nade::MINE;
+    }
+    if has("fire") {
+        let f = room.fig[slot];
+        room.fig[slot].ready = now;
+        room.fig[slot].next_shot = now;
+        room.input(
+            slot,
+            Input::Shot {
+                seq: 241,
+                t: now,
+                yaw: f.yaw,
+                pitch: f.pitch,
+                force: 0,
+            },
+        );
+        room.advance(now + 150);
     }
     if has("fireball") {
         room.fig[slot].ability_ready = now;

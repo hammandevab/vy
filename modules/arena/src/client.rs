@@ -646,6 +646,9 @@ impl Default for Client {
 }
 
 /// Units as metres.
+/// How loud a silenced pistol's shot is against another's (Arena 25).
+pub const QUIET_GAIN: f32 = 0.35;
+
 pub fn m(v: i64) -> f32 {
     v as f32 / M as f32
 }
@@ -934,6 +937,17 @@ impl Client {
     /// 24).
     pub fn mines_carried(&self) -> u8 {
         self.world.mine.nades[usize::from(nade::MINE)]
+    }
+
+    /// How many of grenade `k` the player carries, as the room last said:
+    /// one at most but for mines, and a chemist's napalm (Arena 25).
+    pub fn nades_carried(&self, k: u8) -> u8 {
+        self.world
+            .mine
+            .nades
+            .get(usize::from(k))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Whether the player carries grenade `k`, as the room last said.
@@ -1376,7 +1390,7 @@ impl Client {
     /// the village answers when the salvo has ended, unless it fires
     /// again before that. Not the knife's.
     fn tail_after(&mut self, i: usize, id: u8, at: Option<[f32; 3]>, now: i64) {
-        if i >= SLOTS || id == weapons::KNIFE {
+        if i >= SLOTS || weapons::melee(id) {
             return;
         }
         let w = weapons::get(id);
@@ -1600,7 +1614,8 @@ impl Client {
                     // its own: a magazine of its own rang them twice, the
                     // light machine gun's every second (granskning 0097, fynd
                     // 5, the builder's decision).
-                    if usize::from(h.a) < SLOTS && h.a != self.you {
+                    let quiet = weapons::quiet(h.c & !weapons::HEAVY);
+                    if usize::from(h.a) < SLOTS && h.a != self.you && !quiet {
                         let from = self.drawn(usize::from(h.a), room);
                         if self.near(from, LOUD_M, room) > 0.0 {
                             self.loud.rotate_left(1);
@@ -1615,26 +1630,35 @@ impl Client {
                     // own; it is heard as the knife.)
                     let wid = h.c & !weapons::HEAVY;
                     // A launcher's round flies and is drawn as it does
-                    // (`nade::SHELL`): no line of light, nothing hit.
-                    let flies = wid == weapons::LAUNCHER;
+                    // (`nade::SHELL`), and a staff's bolt (Arena 25): no
+                    // line of light, nothing hit.
+                    let flies = weapons::flies(wid).is_some();
                     if h.a != self.you && flies {
                         let from = self.muzzle_of(usize::from(h.a), room);
                         self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
                         self.tail_after(usize::from(h.a), wid, Some(from), now);
                     } else if h.a != self.you {
                         let from = self.muzzle_of(usize::from(h.a), room);
-                        self.tracers.push(Tracer {
-                            from,
-                            to: at,
-                            since: now,
-                        });
+                        // A silenced pistol's shot is not seen, heard
+                        // little and answered by no echo (Arena 25).
+                        if !quiet {
+                            self.tracers.push(Tracer {
+                                from,
+                                to: at,
+                                since: now,
+                            });
+                        }
                         let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
-                        self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), 1.0);
-                        self.tail_after(usize::from(h.a), wid, Some(from), now);
+                        let gain = if quiet { QUIET_GAIN } else { 1.0 };
+                        self.cue(crate::sound::cue::SHOT + usize::from(wid), Some(from), gain);
+                        if !quiet {
+                            self.tail_after(usize::from(h.a), wid, Some(from), now);
+                        }
                         let end = (i64::from(h.at.0), i64::from(h.at.1), i64::from(h.at.2));
-                        if wid == weapons::KNIFE {
+                        if weapons::melee(wid) {
                             // Another's knife: on a body, or on what it
-                            // reached, or the swish alone (Arena 19).
+                            // reached, or the swish alone (Arena 19); an
+                            // axe too (Arena 25).
                             if h.b != NOBODY {
                                 self.cue(crate::sound::cue::FLESH, Some(at), 1.0);
                             } else if let Some(g) = self.met(end) {
@@ -1651,11 +1675,11 @@ impl Client {
                         self.plan_cycle(usize::from(h.a), wid, now, 0.8);
                     }
                     // The player's own knife on a body, as the room says.
-                    if h.a == self.you && wid == weapons::KNIFE && h.b != NOBODY {
+                    if h.a == self.you && weapons::melee(wid) && h.b != NOBODY {
                         self.cue(crate::sound::cue::FLESH, Some(at), 1.0);
                     }
                     if !flies {
-                        self.mark(at, h.b != NOBODY, wid == weapons::KNIFE, now);
+                        self.mark(at, h.b != NOBODY, weapons::melee(wid), now);
                     }
                 }
                 hap::HIT => {
@@ -1843,7 +1867,7 @@ impl Client {
                 hap::BANG => {
                     let kind = match h.b {
                         nade::HE | nade::SHELL => crate::sound::cue::BOOM,
-                        nade::FLASH => crate::sound::cue::POP,
+                        nade::FLASH | nade::BOLT => crate::sound::cue::POP,
                         nade::FIRE | nade::FIREBALL => crate::sound::cue::IGNITE,
                         _ => crate::sound::cue::HISS,
                     };
@@ -3156,7 +3180,7 @@ impl Client {
             pitch,
             force,
         });
-        if wid == weapons::KNIFE {
+        if weapons::melee(wid) {
             self.swing_at = now;
             self.swing_heavy = force > 0;
             self.swings = self.swings.wrapping_add(1);
@@ -3177,7 +3201,7 @@ impl Client {
         // it meets the room says (`hap::SHOT`): with someone in the swing
         // the page does not guess the wall behind (granskning 0089, fynd
         // 1).
-        if wid == weapons::KNIFE && !self.someone_in_swing(room, eye, d, w.reach) {
+        if weapons::melee(wid) && !self.someone_in_swing(room, eye, d, w.reach) {
             if let Some(g) = self.met(end) {
                 let me = usize::from(self.you).min(SLOTS - 1);
                 let ms = if force > 0 {
@@ -3188,19 +3212,27 @@ impl Client {
                 self.plan(me, now + ms, crate::sound::cue::BLADE + g, 0.9);
             }
         }
-        // (A launcher's round flies, and is drawn as it does.)
-        if w.magazine > 0 && wid != weapons::LAUNCHER {
-            self.tracers.push(Tracer {
-                from,
-                to,
-                since: now,
-            });
+        // (A launcher's round flies, and is drawn as it does; a staff's
+        // bolt too, and a silenced pistol's shot is not seen, Arena 25.)
+        let flies = weapons::flies(wid).is_some();
+        let quiet = weapons::quiet(wid);
+        if w.magazine > 0 && !flies {
+            if !quiet {
+                self.tracers.push(Tracer {
+                    from,
+                    to,
+                    since: now,
+                });
+            }
             self.impact(end, to);
         }
         let wid = wid.min(weapons::WEAPONS.len() as u8 - 1);
-        self.cue(crate::sound::cue::SHOT + usize::from(wid), None, 1.0);
+        let gain = if quiet { QUIET_GAIN } else { 1.0 };
+        self.cue(crate::sound::cue::SHOT + usize::from(wid), None, gain);
         let me = usize::from(self.you).min(SLOTS - 1);
-        self.tail_after(me, wid, None, now);
+        if !quiet {
+            self.tail_after(me, wid, None, now);
+        }
         self.plan_cycle(me, wid, now, 1.0);
         let throw = 1.0 + f32::from(w.kick) / 16.0;
         self.punch = (
@@ -3208,7 +3240,7 @@ impl Client {
             self.punch.1 + 18.0 * throw + (kick.1 as f32 * 0.06),
         );
         self.flash_until = now + 45;
-        if w.magazine > 0 && wid != weapons::LAUNCHER {
+        if w.magazine > 0 && !flies {
             self.cases.rotate_right(1);
             self.cases[0] = now;
         }

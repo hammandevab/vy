@@ -688,6 +688,7 @@ fn a_shot_meets_the_figure_where_it_was_when_fired() {
     // Everyone else away; one foe placed in the open in front.
     s.advance(FREEZE + 1);
     assert_eq!(s.phase, Phase::Play);
+    s.without_factions();
     let foe = (0..SLOTS)
         .find(|&j| s.fig[j].team != s.fig[me].team)
         .unwrap();

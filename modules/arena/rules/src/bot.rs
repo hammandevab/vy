@@ -31,31 +31,53 @@ pub fn name(slot: usize) -> &'static [u8] {
     NAMES[slot % SLOTS].as_bytes()
 }
 
-/// A bot buys at the start of a round.
+/// What a bot of faction `fac` buys for `wanted`: it, or what its
+/// faction sells in its place (Arena 25), or nothing.
+fn instead(fac: u8, wanted: u8) -> Option<u8> {
+    let like: &[u8] = match wanted {
+        weapons::SNIPER => &[weapons::SNIPER, weapons::RAIL, weapons::HUNTER],
+        weapons::AUTO_RIFLE => &[weapons::AUTO_RIFLE, weapons::RIFLE],
+        weapons::RIFLE => &[weapons::RIFLE, weapons::AUTO_RIFLE],
+        weapons::SHOTGUN => &[weapons::SHOTGUN, weapons::SMG],
+        weapons::SMG => &[weapons::SMG, weapons::SHOTGUN],
+        weapons::HEAVY_PISTOL => &[weapons::HEAVY_PISTOL, weapons::REVOLVER],
+        _ => &[],
+    };
+    like.iter().copied().find(|&w| faction::sells(fac, w))
+}
+
+/// A bot buys at the start of a round: what its faction's shop sells
+/// (Arena 25).
 pub fn buy(s: &mut State, i: usize) {
     let f = s.fig[i];
     let money = f.money;
+    let fac = s.faction_of(i);
     if f.primary == NONE {
         let choice = if money >= 4_750 + 1_000 && f.mind.skill == 3 && s.below(4) == 0 {
-            Some(weapons::SNIPER)
+            instead(fac, weapons::SNIPER)
         } else if money >= 3_100 + 650 && (i + usize::from(s.round)).is_multiple_of(3) {
             // A third of them, in turn, the dearer rifle when they can.
-            Some(weapons::AUTO_RIFLE)
+            instead(fac, weapons::AUTO_RIFLE)
         } else if money >= 2_700 + 650 {
-            Some(weapons::RIFLE)
+            instead(fac, weapons::RIFLE)
         } else if money >= 1_250 + 650 {
-            Some(if s.below(3) == 0 {
-                weapons::SHOTGUN
-            } else {
-                weapons::SMG
-            })
+            instead(
+                fac,
+                if s.below(3) == 0 {
+                    weapons::SHOTGUN
+                } else {
+                    weapons::SMG
+                },
+            )
         } else {
             None
         };
         if let Some(w) = choice {
             s.buy(i, w);
-        } else if money >= 700 && f.secondary == weapons::PISTOL && s.below(3) == 0 {
-            s.buy(i, weapons::HEAVY_PISTOL);
+        } else if money >= 700 && f.secondary == faction::first_pistol(fac) && s.below(3) == 0 {
+            if let Some(w) = instead(fac, weapons::HEAVY_PISTOL) {
+                s.buy(i, w);
+            }
         }
     }
     if s.fig[i].armour < 100 {
@@ -176,7 +198,8 @@ fn use_ability(s: &mut State, i: usize, foe: Option<usize>) {
 
 /// Where the nearest of the other team stands that bot `i` at `p` knows
 /// of without seeing it (Arena 23): one its team's scan shows, and to a
-/// mage one that fired within [`MAGE_HEARS_MS`].
+/// mage one that fired within [`MAGE_HEARS_MS`], not with a silenced
+/// pistol (Arena 25).
 fn known(s: &State, i: usize, p: P) -> Option<P> {
     let now = s.t;
     let mage = s.faction_of(i) == faction::MAGES;
@@ -186,7 +209,8 @@ fn known(s: &State, i: usize, p: P) -> Option<P> {
             g.present
                 && g.alive
                 && s.foes(i, j)
-                && (now < g.scanned_until || (mage && now - g.last_shot < MAGE_HEARS_MS))
+                && (now < g.scanned_until
+                    || (mage && now - g.last_shot < MAGE_HEARS_MS && !weapons::quiet(g.weapon())))
         })
         .map(|j| s.fig[j].pos(now))
         .min_by_key(|&q| dist2(p, q))
@@ -977,7 +1001,8 @@ fn wanted_drop(s: &State, i: usize, p: P, z: i32) -> Option<Spot> {
         }
         let wants = if crate::drops::is_gear(d.weapon) {
             s.wants_gear(i, d.weapon)
-        } else if d.weapon == crate::weapons::LAUNCHER {
+        } else if crate::weapons::flies(d.weapon).is_some() {
+            // (Nor a staff, Arena 25.)
             false
         } else if crate::drops::slot_of(d.weapon) == 0 {
             f.primary == NONE
