@@ -709,7 +709,7 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 ## Arena (`arena`)
 
 Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av vapen och granater i
-början av varje runda, som i den sortens spel. Tre spel finns. I **Utslagning** vinner det lag
+början av varje runda, som i den sortens spel. Fyra spel finns. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
 som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana.

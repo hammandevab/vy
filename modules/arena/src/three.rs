@@ -2260,25 +2260,34 @@ impl Three {
         };
         let by = usize::from(w.flag.by);
         let eye_in = c.followed().unwrap_or(usize::from(c.you));
-        let foot = if w.fig.get(by).is_some_and(|g| g.present && g.alive()) {
+        // Carried, the pole stands on the back from the waist, a little
+        // behind the way the carrier faces (granskning 0103, fynd 8);
+        // standing or lying, it is the whole pole from the floor.
+        let (foot, long) = if let Some(g) = w.fig.get(by).filter(|g| g.present && g.alive()) {
             if by == eye_in {
                 return Ok(());
             }
             let p = c.drawn(by, v.room);
-            [p[0], p[1] + 0.4, p[2]]
+            let yaw = yaw_radians(g.yaw);
+            let back = 0.3;
+            (
+                [p[0] - back * sin(yaw), p[1] + 0.85, p[2] - back * cos(yaw)],
+                1.75,
+            )
         } else {
-            [
+            let at = [
                 models::metres(w.flag.p.0),
                 models::metres(w.flag.p.2),
                 models::metres(w.flag.p.1),
-            ]
+            ];
+            (at, 2.2)
         };
-        if !in_view(&v.eye, [foot[0], foot[1] + 1.2, foot[2]], 2.0) {
+        if !in_view(&v.eye, [foot[0], foot[1] + long / 2.0, foot[2]], 2.0) {
             return Ok(());
         }
         let mut pole = Mesh::new(mul(
-            &shift([foot[0], foot[1] + 1.1, foot[2]]),
-            &sized([0.045, 2.2, 0.045]),
+            &shift([foot[0], foot[1] + long / 2.0, foot[2]]),
+            &sized([0.045, long, 0.045]),
         ));
         pole.tint = [0.62, 0.62, 0.66];
         pole.gloss = 0.5;
@@ -2288,7 +2297,7 @@ impl Three {
         let across = libm::atan2f(foot[0] - v.eye.at[0], foot[2] - v.eye.at[2]);
         let stir = 0.25 * sin(v.room as f32 / 420.0);
         let mut cloth = Mesh::new(mul(
-            &shift([foot[0], foot[1] + 1.95, foot[2]]),
+            &shift([foot[0], foot[1] + long - 0.25, foot[2]]),
             &mul(
                 &turn_y(across + stir),
                 &mul(&shift([0.38, 0.0, 0.0]), &sized([0.72, 0.46, 0.03])),

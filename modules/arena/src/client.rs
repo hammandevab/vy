@@ -1854,6 +1854,11 @@ impl Client {
                     }
                     let text = match h.a {
                         0 | 1 => format!("{} vann matchen", TEAMS[usize::from(h.a)]),
+                        // Seven rounds of the flag and even (granskning
+                        // 0103, fynd 7).
+                        _ if self.world.setup.mode == mode::FLAG => {
+                            String::from("Oavgjort efter sju rundor")
+                        }
                         _ => String::from("Matchen är slut"),
                     };
                     self.message = Some((text, now));

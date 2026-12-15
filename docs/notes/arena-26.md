@@ -16,9 +16,15 @@ arenor där flaggan står i mitten och när man dör så hamnar man vid start ig
   senare (`Figure::back_at`), hel, med de vapen den senast köpt eller började rundan med
   (`Figure::kit`) och sin förmåga som den var. Inget faller av den när den slås ut. Ett lag som
   ingen står i förlorar inte rundan.
-- En runda är tre minuter; går tiden ut vinner ingen. Först till fyra rundor vinner matchen.
-- Bottarna springer till flaggan, hem med den eller efter den som bär den, och stannar bara för
-  att slåss med den som står inom tolv meter; annars skjuter de medan de springer.
+- En runda är tre minuter; går tiden ut vinner ingen. Först till fyra rundor vinner matchen, och
+  den är som mest sju: efter den sjunde vinner den som leder, och lika är oavgjort.
+- Den som kommer in mitt i en runda står vid sin start med en gång. Lämnar den som bär flaggan
+  rummet faller flaggan till marken under den.
+- Bottarna springer till flaggan, hem med den eller efter den som bär den (eller till bärarens
+  start, när de är över femton meter bort), och stannar bara för att slåss med den som står inom
+  tolv meter; annars skjuter de medan de springer. Till flaggan går de efter en egen karta över
+  rutnätet mot just den punkten (`Nav::toward_point`), eller rakt dit när de ser den.
+- Flaggan tas av den som står inom en meter av den längs marken och två meter upp eller ner.
 - Trådens version 24: svaret säger var flaggan är, vem som bär den och när spelaren kommer
   tillbaka. En ny händelse, `hap::FLAG`, säger när flaggan togs, föll eller gick tillbaka.
 - Sidan: menyn har Flaggan som fjärde spel och öppna rum FLAGG1–9; flaggan ritas på sin stång,
@@ -32,6 +38,8 @@ mellan, så att ingen start ser den andra från någon höjd (samma test som Kan
 gårdar). Längs norr en balkong av sandsten med en trappa upp från öster och en grön container med
 en rabatt; längs söder lådor mot muren och en låg mur; kring mitten en låg mur, två tegelpelare och
 två rabatter framför flaggans stenyta. Häckar längs muren och en bänk vid starten. Inget går sönder.
+Skärmarna, pelarna, containern och lådorna står på hela meter, så att bottarnas rutnät följer
+deras sidor (granskning 0103, fynd 4).
 
 ## Först till tio
 

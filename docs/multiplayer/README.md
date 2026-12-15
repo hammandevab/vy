@@ -221,7 +221,7 @@ köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapn
 - En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
   20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
   sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och
-  med lika många ingen. Först till fem rundor vinner matchen, och nästa match spelas på nästa bana.
+  med lika många ingen. Först till tio rundor vinner matchen (fem före Arena 26), och nästa match spelas på nästa bana.
 - Pengar som i förebilden: 800 att börja med, 3 250 för en vunnen runda, 1 400 och 500 till per
   förlust i rad (högst 3 400) för en förlorad, och en summa per utslagen motståndare som beror på
   vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
