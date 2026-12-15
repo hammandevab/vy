@@ -128,8 +128,8 @@ fn a_game_on_staden_lays_its_bikes() {
 /// A figure at a bike takes it by its own word and rides: the bike is
 /// gone from the ground, the figure has it in hand and goes three fifths
 /// faster than with a knife. It fires nothing and takes up no weapon
-/// while it rides. Off again, the bike stands at its feet the way it
-/// faced, and it has its knife in hand.
+/// while it rides. Off again standing still, the bike stands at its feet
+/// the way it faced, and it has its knife in hand.
 #[test]
 fn a_figure_rides_a_bike_and_gets_off_it() {
     let (mut s, me) = room();
@@ -175,10 +175,27 @@ fn a_figure_rides_a_bike_and_gets_off_it() {
     assert!(s.fig[me].riding());
     assert_eq!(s.fig[me].primary, NONE);
     assert!(s.drops[DROPS - 1].lies());
-    // Off.
+    // Off, standing still (one left at speed rolls on, Arena 24:
+    // `tests_ride`).
+    let t = s.t;
+    s.input(
+        me,
+        Input::Move {
+            seq: 6,
+            t,
+            dir: 0,
+            moving: false,
+            walking: false,
+            duck: false,
+            jump: false,
+            sprint: false,
+            slide: false,
+        },
+    );
+    s.advance(t + 100);
     s.fig[me].yaw = 64 << 8;
     let b = s.fig[me].body(s.t);
-    s.input(me, Input::Drop { seq: 6 });
+    s.input(me, Input::Drop { seq: 7 });
     assert!(!s.fig[me].riding());
     assert_eq!(s.fig[me].weapon(), KNIFE);
     let left = bikes(&s);
@@ -191,7 +208,7 @@ fn a_figure_rides_a_bike_and_gets_off_it() {
     assert_eq!(it.spare, d.spare);
     assert_eq!(left.len(), maps::get(staden()).bikes.len());
     // And on again.
-    mount(&mut s, me, it, 7);
+    mount(&mut s, me, it, 8);
     assert!(s.fig[me].riding());
 }
 

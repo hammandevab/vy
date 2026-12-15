@@ -192,7 +192,7 @@ impl State {
     pub(crate) fn alight(&mut self, i: usize) {
         let now = self.t;
         let f = self.fig[i];
-        if !f.riding() {
+        if !f.riding() || self.roll_off(i) {
             return;
         }
         let b = f.body(now);
@@ -277,7 +277,7 @@ impl State {
     }
 
     /// What a figure takes in hand when the weapon it held is gone.
-    fn in_hand_after_drop(&mut self, i: usize) {
+    pub(crate) fn in_hand_after_drop(&mut self, i: usize) {
         let now = self.t;
         let f = &mut self.fig[i];
         f.hand = f.armed_hand();

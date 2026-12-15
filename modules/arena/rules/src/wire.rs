@@ -29,8 +29,12 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// a move may ask for a sprint and a figure carries its breath, Arena
 /// 20. 18 since a slide is asked for with two quick presses of the duck,
 /// a flag of the move, Arena 21. 19 since an answer says what breaks and
-/// is gone, Arena 22.)
-pub const VERSION: u8 = 21;
+/// is gone, Arena 22. 20 since a view says each team's faction and the
+/// abilities, Arena 23. 21 since the mines are the fifth grenade, and a
+/// view carries those its player may know of, Arena 24. 22 since a
+/// grenade may be a bike rolling on by itself, its paint in `v.2`: a page
+/// of 21 would draw it as a grenade.)
+pub const VERSION: u8 = 22;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
