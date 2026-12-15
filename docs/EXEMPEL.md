@@ -1018,8 +1018,13 @@ häckar, formade som figurerna i stället för lådor, och en liten marknad och 
 containrar. Där står också åtta cyklar (Arena 19), i sex färger: E vid en cykel sätter spelaren på
 den, och den åker tre femtedelar fortare än den som springer med kniven, men skjuter inte och
 duckar inte; den hörs när den rullar och tjuter när den sladdar åt sidan (Arena 21). E igen, eller
-ett vapen i handen, och cykeln blir stående där. Den som slås ut
-på en cykel lämnar den där den föll, och bottarna tar inga. Alla tio vaknar på var sitt ställe, minst tjugo meter från
+ett vapen i handen, och cykeln blir stående där; i full fart rullar den i stället vidare av sig
+själv, allt långsammare, sex–sju meter på öppen mark, och lägger sig där den stannar (Arena 24).
+Den som slås ut på en cykel lämnar den där den föll, och i full fart rullar den vidare på samma
+sätt; bottarna tar inga. Den som kör på någon stannar där, som mot vem som helst i vägen, och i
+full fart (inte sakta, och inte på den som cyklar bort lika fort) tar den 20 av hälsan, en gång;
+en rullande cykel tar upp till 30 av den den kör på. Ingen av dem skadar det egna laget, och den
+rullande aldrig den som hoppade av. Alla tio vaknar på var sitt ställe, minst tjugo meter från
 varandra, med kniven, full hälsa och inga pengar; ingen butik finns och ingen bot tas över. Det
 ligger något på 62 ställen när spelet börjar, de flesta inne i husen eller uppe i tornet: ett vapen
 med fullt magasin, en granat eller en väst med hjälm. Det tas upp som andra vapen
@@ -1223,13 +1228,14 @@ SPEC-E.2.8). Trettio är på Kanalen: butiken med sidans egen pekare, laget mitt
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
-(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Tretton
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fjorton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),
 spelaren utanför ringen och ställningen när spelaren är ute; en cykel som står på huvudgatan,
-spelaren på en cykel med styret och händerna nederst, och de andra tätt runt spelaren på var sin
-cykel. Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln framför spelaren
+spelaren på en cykel med styret och händerna nederst, de andra tätt runt spelaren på var sin
+cykel, stilla, och en cykel som rullar vidare på huvudgatan sedan spelaren hoppat av i full fart
+(`cykelrullar`, Arena 24). Fyra finns för vad en bild kostar att rita (nästa stycke): fyra rökmoln framför spelaren
 med ställningen uppe (55 % av vad en bild får kosta), sex moln, där luften blir tjock i stället
 för att bollarna ritas (61 %), samma sex moln i 1920 × 1080, där alla ritas (64 %), och en utsikt
 genom kikarsiktet längs kanalen (48 %). Till och med Arena 18 visade nio fall banorna som togs bort
