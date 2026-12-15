@@ -676,7 +676,13 @@ fn review_0103_the_page_says_ten_rounds_everywhere() {
     }
     let ex = include_str!("../../../docs/EXEMPEL.md");
     let arena = &ex[ex.find("## Arena (`arena`)").unwrap()..];
-    if arena[..600].contains("Tre spel finns") {
+    // (The first 600 letters, not bytes: a byte may fall inside one,
+    // granskning 0107, fynd 4.)
+    let head = arena
+        .char_indices()
+        .nth(600)
+        .map_or(arena, |(i, _)| &arena[..i]);
+    if head.contains("Tre spel finns") {
         out.push("EXEMPEL.md: Tre spel finns");
     }
     assert!(out.is_empty(), "{out:#?}");

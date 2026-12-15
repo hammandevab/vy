@@ -926,11 +926,12 @@ räcken som stolpar och ledstänger, och hyllor med gods (trådens version 26;
 varje läger går stigar norrut till en by på pålar vid en lagun, söderut till ett tempel, en pyramid i
 tre avsatser, och österut till en ficka med en klippa framför mitten. Mitten är en glänta med en
 klippa i hjärtat och murar av en ruin. Norr om den rinner en bäck med en spång, och söder om den
-slingrar sig en ravin. Varje stig svänger innan den öppnar sig mot nästa plats, så den längsta fria
-siktlinjen är 31 meter, och ingen linje på 20 meter eller mer når in i ett läger. Zonerna ligger på
-försvararnas halva: A på gården framför templet, B i byn. Försvararna når båda på en tredjedel av
-anfallarnas väg, och för anfallarna är de lika långt bort. Hyddornas golv, gångarna mellan dem och
-templets avsatser går att stå på. Banan har eget ljus (sol högt i en fuktig dis) och egna bilder:
+slingrar sig en ravin, och stigen österut från varje tempel går ner i den. Varje stig svänger innan
+den öppnar sig mot nästa plats, så den längsta fria siktlinjen är 32 meter, och ingen linje på 20
+meter eller mer når in i ett läger. Zonerna ligger på försvararnas halva: A på gården framför templet,
+med rasade murar, en staty och en fallen pelare som skydd, B i byn, med en trave lådor och en
+vedtrave. Försvararna har 28 meter till var zon, anfallarna 99 och 101, lika långt till båda.
+Hyddornas golv, gångarna mellan dem och templets avsatser går att stå på. Banan har eget ljus (sol högt i en fuktig dis) och egna bilder:
 djungelns blad, marken av jord och fallna löv, och bäckens vatten. Planlösningen skrivs i
 `tools/djungeln.py` (trådens version 27; `docs/notes/arena-29.md`).
 

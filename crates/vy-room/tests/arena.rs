@@ -176,11 +176,32 @@ fn the_module_and_the_rules_give_the_same_bytes_with_zones_grenades_and_a_host()
 fn the_module_and_the_rules_give_the_same_bytes_with_zones_on_the_shipyard() {
     same_bytes(Some(Setup {
         mode: mode::ZONES,
-        map: arena_rules::maps::for_game(mode::ZONES).last().unwrap(),
+        map: zone_map("Varvet"),
         bots: 2,
         fill: true,
         takeover: false,
     }));
+}
+
+/// The same in the zone game in the jungle (Arena 29), its trails and
+/// clearings cut through blocks of growth (granskning 0107, fynd 8: the
+/// test before took the last map of the game, which Djungeln is now).
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_with_zones_in_the_jungle() {
+    same_bytes(Some(Setup {
+        mode: mode::ZONES,
+        map: zone_map("Djungeln"),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    }));
+}
+
+/// The map of the zone game named `name`.
+fn zone_map(name: &str) -> u8 {
+    arena_rules::maps::for_game(mode::ZONES)
+        .find(|&k| arena_rules::maps::MAPS[usize::from(k)].name == name)
+        .unwrap()
 }
 
 /// The map of the last one standing named `name`.
