@@ -232,6 +232,7 @@ impl State {
         f.armour = 0;
         f.helmet = false;
         f.nades = [0; crate::nade::KINDS];
+        f.c4 = 0;
         f.blind = 0;
         f.blind_t = 0;
         f.blind_by = NOBODY;

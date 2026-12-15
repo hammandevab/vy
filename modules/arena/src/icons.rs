@@ -162,6 +162,33 @@ pub fn of_how(how: i32) -> impl Iterator<Item = Mark> {
     .map(|(_, m)| m)
 }
 
+/// Explosive (Arena 27): a block in tape, two wires and a red lamp.
+pub fn c4(f: &mut Frame, r: Rect) -> Result<(), VyError> {
+    let (w, h) = (r.w.min(r.h * 1.1), r.h * 0.5);
+    let (x, y) = (r.x + (r.w - w) / 2.0, r.y + (r.h - h) / 2.0 + 2.0);
+    f.rect(Rect::new(x, y, w, h), 2.0, Color::rgb(0xC2, 0xAE, 0x7C))?;
+    f.rect(
+        Rect::new(x + w * 0.42, y, w * 0.16, h),
+        0.0,
+        Color::rgb(0x2A, 0x2A, 0x2E),
+    )?;
+    f.rect(
+        Rect::new(x + 2.0, y - 3.0, w * 0.5, 1.5),
+        0.0,
+        Color::rgb(0xD0, 0x30, 0x24),
+    )?;
+    f.rect(
+        Rect::new(x + 2.0, y - 6.0, w * 0.6, 1.5),
+        0.0,
+        Color::rgb(0x2C, 0x52, 0xC8),
+    )?;
+    f.rect(
+        Rect::new(x + w - 6.0, y - 5.0, 4.0, 4.0),
+        2.0,
+        Color::rgb(0xFF, 0x3A, 0x2A),
+    )
+}
+
 /// A grenade of kind `kind` (`nade`) standing in `r`: the bursting one
 /// round and dark green with its lever, the blinding one a pale can, the
 /// smoking one a grey-green can with a band, the napalm a squat red can

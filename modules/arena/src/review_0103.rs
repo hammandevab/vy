@@ -322,7 +322,8 @@ fn said(texts: &[String], want: &str) -> bool {
 /// a view of version 23 is "another version of Arena". (Green.)
 #[test]
 fn review_0103_the_page_reads_the_flag_of_version_24() {
-    assert_eq!(wire::VERSION, 24);
+    // (Version 25 since Arena 27 reads the flag the same.)
+    assert_eq!(wire::VERSION, 25);
     let (mut d, me, foe) = flag_room();
     d.until_play();
     let same = |d: &mut Desk, what: &str| {
@@ -354,7 +355,7 @@ fn review_0103_the_page_reads_the_flag_of_version_24() {
     let mut view = [0u8; wire::MAX_VIEW];
     let n = wire::write_view(d.room(), me as u8, &mut view);
     let mut old = view[..n].to_vec();
-    old[0] = 23;
+    old[0] = wire::VERSION - 1;
     d.instead = Some(old);
     d.frames(20);
     assert_eq!(
