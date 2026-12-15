@@ -2772,8 +2772,12 @@ impl State {
                 self.end_match(self.winner);
             }
             Phase::RoundEnd if now >= self.phase_end => {
-                let win = if self.flag_game() { flag::WIN } else { WIN };
-                if let Some(t) = (0..2u8).find(|&t| self.score[usize::from(t)] >= win) {
+                let over = if self.flag_game() {
+                    self.flag_match_over()
+                } else {
+                    (0..2u8).find(|&t| self.score[usize::from(t)] >= WIN)
+                };
+                if let Some(t) = over {
                     self.end_match(t);
                 } else {
                     self.start_round();
@@ -4030,6 +4034,7 @@ impl State {
                 bot::buy(self, i);
             }
         }
+        self.flag_comes_in(i);
     }
 
     /// Where figure `i` stands when it comes in, and which way it faces:
@@ -4081,6 +4086,8 @@ impl State {
     }
 
     fn unseat(&mut self, i: usize) {
+        // One who goes with the flag lets it fall (Arena 26).
+        self.flag_falls(i);
         // One who goes on a bike leaves it where it was (granskning 0088,
         // fynd 3).
         if self.fig[i].riding() && self.fig[i].alive {

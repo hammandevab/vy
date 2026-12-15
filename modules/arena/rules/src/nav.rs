@@ -25,6 +25,8 @@ pub const SQUARES: usize = 96;
 pub const SPOTS: usize = 14;
 /// No way there.
 pub const FAR: u16 = u16::MAX;
+/// The field for a point that is no spot ([`Nav::toward_point`]).
+const POINT: usize = SPOTS;
 /// What a square that has no way to a spot holds: the squares are kept
 /// one more than they are, so that a new room is all zeros.
 const NONE: u16 = 0;
@@ -78,7 +80,11 @@ pub struct Nav {
     open: [bool; CELLS],
     /// For each spot, one more than the squares to it from every square,
     /// once it is worked out: the first time a bot heads there.
-    dist: [[u16; CELLS]; SPOTS],
+    /// The last of them, [`POINT`], is for one point that is no spot:
+    /// the flag (Arena 26), worked out afresh when its square changes;
+    /// `point` is that square, or none.
+    dist: [[u16; CELLS]; SPOTS + 1],
+    point: u16,
     built: [bool; SPOTS],
     starts: [u16; SPOTS],
     spots: u8,
@@ -110,7 +116,8 @@ impl Nav {
             ways: [0; CELLS],
             from: [0; CELLS],
             open: [false; CELLS],
-            dist: [[NONE; CELLS]; SPOTS],
+            dist: [[NONE; CELLS]; SPOTS + 1],
+            point: u16::MAX,
             built: [false; SPOTS],
             starts: [u16::MAX; SPOTS],
             spots: 0,
@@ -176,6 +183,7 @@ impl Nav {
     /// ask seconds later.
     pub fn build(&mut self, map: &Map) {
         self.map = u8::MAX;
+        self.point = u16::MAX;
         self.hx = map.hx;
         self.hy = map.hy;
         let w = ((2 * map.hx / M) as usize).min(SQUARES);
@@ -379,13 +387,18 @@ impl Nav {
         }
         self.ready();
         self.built[k] = true;
+        self.flood(k, self.starts[k]);
+    }
+
+    /// The squares to square `start` from every square, in field `k` (a
+    /// spot's, or [`POINT`]'s).
+    fn flood(&mut self, k: usize, start: u16) {
         let cells = usize::from(self.w) * usize::from(self.h);
         let w = i32::from(self.w);
         let offs: [i32; 8] = core::array::from_fn(|way| WAYS[way].1 * w + WAYS[way].0);
         let from = &self.from;
         let field = &mut self.dist[k];
         field[..cells].fill(NONE);
-        let start = self.starts[k];
         if start == u16::MAX {
             return;
         }
@@ -464,6 +477,24 @@ impl Nav {
             return None;
         }
         self.fill(k);
+        self.walk(k, p, ahead)
+    }
+
+    /// The same on the way to point `goal`, which need be no spot (Arena
+    /// 26: a bot after the flag wherever it lies; granskning 0103, fynd
+    /// 2): its square's field is worked out when it is not the last one's.
+    pub fn toward_point(&mut self, p: P, goal: P, ahead: usize) -> Option<P> {
+        self.ready();
+        let c = self.nearest_open(goal)? as u16;
+        if self.point != c {
+            self.point = c;
+            self.flood(POINT, c);
+        }
+        self.walk(POINT, p, ahead)
+    }
+
+    /// Where to head from `p` by field `k`.
+    fn walk(&self, k: usize, p: P, ahead: usize) -> Option<P> {
         let field = &self.dist[k];
         // The square it is in, when there is a way from it; else the
         // nearest the teams can walk to.

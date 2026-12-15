@@ -1,7 +1,8 @@
 //! Arena: two teams of five in a room on a server, seen through each
 //! player's own eyes. A round begins with a few seconds to buy; a team
-//! that puts out the other wins it, and the first to five rounds wins the
-//! match. Each of the two games has maps of its own, which take turns.
+//! that puts out the other wins it, and the first to ten rounds wins the
+//! match. Each game has a map of its own; in the game of the flag one
+//! plays against one (Arena 26).
 //!
 //! - Click to play: the page asks Vy to lock the mouse (ABI 1.2, SPEC
 //!   appendix E), and the mouse turns the view. It stays locked until
@@ -1788,18 +1789,22 @@ impl Page {
         let flag_game = w.setup.mode == mode::FLAG;
         if let Some((text, _)) = &c.message {
             lines.push(text.clone());
-        } else if flag_game && w.phase == Phase::Play {
+        }
+        if flag_game && w.phase == Phase::Play {
             // The game of the flag (Arena 26): when the player comes back,
-            // and who has the flag.
+            // under who put it out (granskning 0103, fynd 5); and who has
+            // the flag, when nothing else is said.
             let by = usize::from(w.flag.by);
             if me.is_some_and(|f| !f.alive()) && w.back_at != i64::MAX {
                 let left = ((w.back_at - room).max(0) + 999) / 1000;
                 lines.push(format!("Tillbaka vid din start om {left}"));
+            } else if c.message.is_some() {
             } else if by == usize::from(c.you) {
                 lines.push(String::from("Du har flaggan – bär hem den till din start"));
             } else if let Some(g) = w.fig.get(by).filter(|g| g.present) {
                 lines.push(format!("{} har flaggan", g.name()));
             }
+        } else if c.message.is_some() {
         } else if me.is_some_and(|f| !f.alive()) && w.phase == Phase::Play && followed.is_none() {
             lines.push(String::from("Du är ute tills nästa runda"));
         }

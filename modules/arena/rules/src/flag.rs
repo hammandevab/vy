@@ -18,8 +18,10 @@ const NEVER: i64 = i64::MAX;
 
 /// The places of each team: one player against one.
 pub const PLACES: usize = 1;
-/// Rounds won that win the match: four of seven.
+/// Rounds won that win the match: four of seven; and the most rounds a
+/// match has.
 pub const WIN: u8 = 4;
+pub const ROUNDS: u8 = 7;
 /// How long the play of a round lasts; nobody wins one in which nobody
 /// brought the flag home.
 pub const ROUND_TIME: i64 = 180_000;
@@ -28,11 +30,14 @@ pub const RESPAWN: i64 = 3_000;
 /// The flag is taken by one standing within this of it along the floor,
 /// and less than [`REACH_UP`] above or below it.
 pub const REACH: i32 = M;
-pub const REACH_UP: i32 = M;
+pub const REACH_UP: i32 = 2 * M;
 /// Left lying away from the middle this long, the flag goes back there.
 pub const RETURNS: i64 = 15_000;
 /// The flag is looked at this often in a round's play.
 pub const BEAT: i64 = 100;
+/// A bot further than this from one of the other team who carries the
+/// flag goes to that one's start to meet it there, rather than after it.
+pub const MEET: i32 = 15 * M;
 
 /// What happened to the flag, as said in a happening of
 /// [`hap::FLAG`]: `a` the one it happened by, `b` which.
@@ -112,17 +117,57 @@ impl State {
             return;
         }
         let now = self.t;
-        if usize::from(self.flag.by) == j {
-            let b = self.fig[j].body(now);
-            let feet = self.ground().stand(b.p, b.z).z;
-            self.flag = Flag {
-                p: (b.p.0, b.p.1, feet),
-                by: NOBODY,
-                since: now,
-            };
-            self.happened(hap::FLAG, j as u8, what::DROPPED, 0, self.flag.p);
-        }
+        self.flag_falls(j);
         self.fig[j].back_at = now + RESPAWN;
+    }
+
+    /// The flag figure `j` carries, if it does, falls to what is under it
+    /// where it is, and the room says so: when it is put out, and when it
+    /// leaves or its place is taken (granskning 0103, fynd 3).
+    pub(crate) fn flag_falls(&mut self, j: usize) {
+        if usize::from(self.flag.by) != j {
+            return;
+        }
+        let now = self.t;
+        let b = self.fig[j].body(now);
+        let feet = self.ground().stand(b.p, b.z).z;
+        self.flag = Flag {
+            p: (b.p.0, b.p.1, feet),
+            by: NOBODY,
+            since: now,
+        };
+        self.happened(hap::FLAG, j as u8, what::DROPPED, 0, self.flag.p);
+    }
+
+    /// One who comes in during a round's play in the game of the flag
+    /// (a person in a bot's place, a bot in the place of one who left) is
+    /// at its start at once, as one put out comes back (granskning 0103,
+    /// fynd 1).
+    pub(crate) fn flag_comes_in(&mut self, i: usize) {
+        if self.flag_game() && self.phase == Phase::Play && !self.fig[i].alive {
+            self.fig[i].back_at = self.t;
+        }
+    }
+
+    /// Whether the match of the flag is over after this round: one has
+    /// four, or seven rounds are played, and then the one with more won
+    /// it, or nobody (granskning 0103, fynd 7, the builder's decision:
+    /// rounds whose time ran out are nobody's, and a match did not end).
+    pub(crate) fn flag_match_over(&self) -> Option<u8> {
+        let [a, b] = self.score;
+        if a >= WIN {
+            Some(0)
+        } else if b >= WIN {
+            Some(1)
+        } else if self.round >= ROUNDS {
+            Some(match a.cmp(&b) {
+                core::cmp::Ordering::Greater => 0,
+                core::cmp::Ordering::Less => 1,
+                core::cmp::Ordering::Equal => NOBODY,
+            })
+        } else {
+            None
+        }
     }
 
     /// The soonest one put out comes back.
@@ -211,9 +256,8 @@ impl State {
         if carrier < SLOTS {
             let f = self.fig[carrier];
             if !f.present || !f.alive {
-                // (Left the room carrying it: it falls where it was.)
-                self.flag.by = NOBODY;
-                self.flag.since = now;
+                // (Not carried any more: it falls where it was.)
+                self.flag_falls(carrier);
             } else {
                 let b = f.body(now);
                 self.flag.p = (b.p.0, b.p.1, b.z);
@@ -251,15 +295,26 @@ impl State {
     }
 
     /// Where a bot of figure `i` goes in the game of the flag: home with
-    /// the flag it carries, after the one who carries it, or to it where
-    /// it lies or stands; and whether it carries it.
+    /// the flag it carries; after one of the other team who carries it
+    /// when near it, else to that one's start to meet it there; after
+    /// its own who carries it; or to the flag where it lies or stands. And
+    /// whether it carries it.
     pub(crate) fn flag_goal(&self, i: usize) -> ((i32, i32), bool) {
         let by = usize::from(self.flag.by);
         if by == i {
             let side = self.side(self.fig[i].team);
             (self.the_map().spawn(side, 2), true)
         } else if by < SLOTS {
-            (self.fig[by].pos(self.t), false)
+            let them = self.fig[by].pos(self.t);
+            let me = self.fig[i].pos(self.t);
+            let (dx, dy) = (i64::from(them.0 - me.0), i64::from(them.1 - me.1));
+            let near = dx * dx + dy * dy <= i64::from(MEET).pow(2);
+            if self.fig[by].team != self.fig[i].team && !near {
+                let side = self.side(self.fig[by].team);
+                (self.the_map().spawn(side, 2), false)
+            } else {
+                (them, false)
+            }
         } else {
             ((self.flag.p.0, self.flag.p.1), false)
         }

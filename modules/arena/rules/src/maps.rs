@@ -835,17 +835,20 @@ const GARDEN: Both = Side::new()
     .b(-84, 160, -20, 170, 24, LEAVES)
     .b(-60, -170, -20, -160, 24, LEAVES)
     .b(-260, -30, -252, 30, 9, WOOD)
-    // The screens before the start.
-    .b(-195, -45, -185, 45, 80, BRICK)
-    .b(-165, 25, -155, 95, 80, BRICK)
-    .b(-165, -95, -155, -25, 80, BRICK)
+    // The screens before the start. (Their faces on whole metres, the
+    // edges of the squares of the bots' lattice: on the middles of them
+    // the lattice took the squares by a face to be on the screen's top,
+    // and sent bots through it, granskning 0103, fynd 4.)
+    .b(-200, -50, -190, 50, 80, BRICK)
+    .b(-170, 30, -160, 100, 80, BRICK)
+    .b(-170, -100, -160, -30, 80, BRICK)
     // The north: a balcony and its stair, and a container.
     .b(-200, 140, -130, 170, 30, SANDSTONE)
     .o(-200, 140, -130, 170, 30, 32, PAVING)
     .stair(1, -130, 140, 170, 0, 6, CONCRETE)
-    .b(-100, 100, -90, 124, 12, LEAVES)
-    .b(-90, 100, -30, 124, 48, CONTAINER_GREEN)
-    .b(-30, 100, -18, 112, 24, CRATE)
+    .b(-100, 100, -90, 120, 12, LEAVES)
+    .b(-90, 100, -30, 120, 48, CONTAINER_GREEN)
+    .b(-30, 100, -20, 110, 24, CRATE)
     // The south: crates against the wall, and a low wall.
     .b(-110, -170, -86, -146, 24, CRATE)
     .o(-110, -170, -98, -158, 24, 48, CRATE)
@@ -853,8 +856,8 @@ const GARDEN: Both = Side::new()
     .b(-138, -130, -128, -70, 20, SANDSTONE)
     // About the middle: a low wall, two pillars, and the flag's square.
     .b(-104, -24, -96, 24, 22, CONCRETE)
-    .b(-62, 58, -50, 70, 80, BRICK)
-    .b(-62, -70, -50, -58, 80, BRICK)
+    .b(-60, 60, -50, 70, 80, BRICK)
+    .b(-60, -70, -50, -60, 80, BRICK)
     .b(-70, -10, -60, 10, 12, LEAVES)
     .b(-40, -40, 0, 40, 4, PAVING)
     .both();
@@ -867,8 +870,8 @@ crate::fine_of!(GARDEN_FINE, &GARDEN_SOLIDS, 260 * T, 170 * T);
 // zones, as many as the bots' ways are worked out for, `nav::SPOTS`.)
 const GARDEN_SPOTS: [(i32, i32); 6] = [
     tp(-230, 0),
-    tp(-175, -100),
-    tp(-175, 60),
+    tp(-180, -110),
+    tp(-180, 60),
     tp(-60, 145),
     tp(-60, -130),
     tp(-160, 155),

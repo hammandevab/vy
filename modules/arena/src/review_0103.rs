@@ -436,7 +436,6 @@ fn review_0103_the_page_says_where_the_flag_is_in_every_turn() {
 /// so the countdown is never seen. (The case `flaggtillbaka` shows it
 /// because its moment puts the player out without anyone doing it.)
 #[test]
-#[ignore = "fynd 5"]
 fn review_0103_one_put_out_sees_when_it_comes_back() {
     let (mut d, me, foe) = flag_room();
     d.until_play();
@@ -659,7 +658,6 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
 /// browser is shown), docs/multiplayer and EXEMPEL.md still say five, or
 /// three games.
 #[test]
-#[ignore = "fynd 6"]
 fn review_0103_the_page_says_ten_rounds_everywhere() {
     let mut out = Vec::new();
     let head = include_str!("lib.rs");

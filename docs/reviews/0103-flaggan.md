@@ -204,3 +204,31 @@ jag inte, och jag ritade inga bilder; de i trädet stämmer med 0,000 %.
 
 Rätta fynd 1, 2, 4 och 5, bestäm dig om fynd 7, ta bort `#[ignore]` från deras tester och slå
 sedan ihop. Fynd 3, 6 och 8 kan tas i nästa vända.
+
+## Efter granskningen
+
+Byggaren rättade alla åtta fynd på grenen. Testerna ovan är inte längre ignorerade och är gröna.
+
+- **1.** Den som kommer in mitt i en runda, en människa i en bots ställe eller en bot efter en som
+  gick, står vid sin start med en gång, som den som slagits ut kommer tillbaka (`flag_comes_in`).
+- **2.** Bottarna går till flaggan själv, inte till punkten på sina vägar närmast den: rutnätet har
+  en extra karta mot en punkt (`Nav::toward_point`), och ser botten flaggan fritt på samma höjd går
+  den rakt dit. Flaggan nås nu två meter upp eller ner (`REACH_UP`, en meter förut). På 171 platser
+  togs den från alla där man går; bara nio på häckarnas och containerns toppar blir liggande tills
+  den går tillbaka efter 15 s.
+- **3.** Flaggan faller till marken under bäraren när den lämnar rummet eller tas över, och rummet
+  säger att den föll (`flag_falls`), så sidan skriver det och spelar ljudet.
+- **4.** Gårdens skärmar, pelare, container och lådor står på hela meter, så att rutnätets kanter
+  följer deras sidor, och de två starternas punkter flyttades fram. 1 416 försök mot de tolv höga
+  sakerna: ingen bot står kvar efter 5 s. Mot en människa som spelar stod botten som längst 4,6 s.
+  En bot långt (över 15 m) från den som bär flaggan möter den vid bärarens start (`MEET`).
+- **5.** Raden "Tillbaka vid din start om N" står kvar under meddelandet om vem som slog ut en.
+- **6.** "Fem rundor" och "Tre spel" är rättade i sidans text, sidans beskrivning, rummens
+  README och EXEMPEL.md.
+- **7.** Byggarens beslut: en match är som mest sju rundor. Efter den sjunde vinner den som leder,
+  och lika är oavgjort ("Oavgjort efter sju rundor"). Rundor där tiden gick ut räknas som rundor.
+- **8.** Den som bär flaggan har stången på ryggen, tre decimeter bakom sig från midjan och upp
+  (`flaggtagen` ritad om).
+
+Fallen `flaggan`, `flaggbar`, `flaggtagen` och `flaggtillbaka` ritades om för den flyttade banan
+och stången. `arena.wasm` är 7,07 MB.

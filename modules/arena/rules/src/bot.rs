@@ -759,6 +759,8 @@ pub fn think(s: &mut State, i: usize) {
     };
     let toward = if dist2(p, target) < i64::from(there).pow(2) {
         None
+    } else if flag.is_some() && !blind {
+        Some(flag_way(s, p, body.z, target))
     } else if dist2(map.spot(best.1), target) < dist2(p, target) {
         by_way = true;
         s.nav.toward(p, best.1, 3)
@@ -857,18 +859,37 @@ fn flag_walk(s: &mut State, i: usize, p: P) -> Option<(u8, bool)> {
     if dist2(p, goal) < i64::from(there).pow(2) {
         return None;
     }
-    let map = s.the_map();
-    let k = (0..s.nav.spots()).min_by_key(|&k| dist2(map.spot(k), goal))?;
-    let q = if dist2(map.spot(k), goal) < dist2(p, goal) {
-        s.nav.toward(p, k, 3)?
-    } else {
-        goal
-    };
+    let z = s.fig[i].body(s.t).z;
+    let q = flag_way(s, p, z, goal);
     let yaw = trig::yaw_of(
         i64::from(q.0) - i64::from(p.0),
         i64::from(q.1) - i64::from(p.1),
     );
     Some(((yaw >> 8) as u8, true))
+}
+
+/// The next point on a bot's way from `p` (its feet at `z`) to `goal` in
+/// the game of the flag: straight there when nothing stands between at
+/// the waist, else by the bots' lattice to the goal itself
+/// (`nav::Nav::toward_point`). A bot used to head for the spot nearest
+/// the goal, and stop there or behind a wall (granskning 0103, fynd 2).
+fn flag_way(s: &mut State, p: P, z: i32, goal: P) -> P {
+    let ground = s.ground();
+    // The goal's height: the flag's where it lies (on the balcony, say),
+    // else the bot's own.
+    let gz = if (s.flag.p.0, s.flag.p.1) == goal {
+        s.flag.p.2
+    } else {
+        z
+    };
+    let at_waist = |q: P, z: i32| (i64::from(q.0), i64::from(q.1), i64::from(z + M / 2));
+    if (gz - z).abs() <= STEP && shot::clear(&ground, at_waist(p, z), at_waist(goal, gz)) {
+        return goal;
+    }
+    s.nav
+        .toward_point(p, goal, 3)
+        .filter(|&q| dist2(q, p) > i64::from(M / 4).pow(2))
+        .unwrap_or(goal)
 }
 
 /// Where everyone is on their own, the bot at `i` sees nobody: it goes
