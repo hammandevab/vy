@@ -55,10 +55,12 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
         ],
     ),
     (
-        "Skydd",
+        "Utrustning",
         &[
             ware(gear::VEST, "Väst"),
             ware(gear::VEST_HELMET, "Väst och hjälm"),
+            // (Arena 27.)
+            ware(gear::C4, "Sprängdeg"),
         ],
     ),
     (
@@ -119,6 +121,7 @@ pub fn price(item: u8, faction: u8) -> u16 {
     match item {
         gear::VEST => gear::VEST_PRICE,
         gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
+        gear::C4 => gear::C4_PRICE,
         b if b > gear::BLADE && b < gear::BLADE + blade::KINDS as u8 => {
             blade::PRICE[usize::from(b - gear::BLADE)]
         }
@@ -412,6 +415,11 @@ pub fn words(item: u8) -> Vec<String> {
         None => match item {
             gear::VEST => out.push(String::from("Tar det mesta av skadan i kroppen.")),
             gear::VEST_HELMET => out.push(String::from("Väst, och hjälm mot skott i huvudet.")),
+            gear::C4 => {
+                out.push(String::from("Läggs på marken och smäller efter 4 s."));
+                out.push(String::from("Spränger barrikader, dörrar och väggar."));
+                out.push(String::from("Skadar alla inom 5 m. Tangent 9."));
+            }
             n if n == gear::NADE + nade::HE => {
                 out.push(String::from("Skadar alla nära där den smäller."))
             }

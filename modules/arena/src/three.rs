@@ -712,6 +712,13 @@ fn far_parts_of(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
         .map(|(a, p)| Job::FarPart(a, p))
 }
 
+/// Whether the lamp of explosive `left` ms from going off is lit: a
+/// blink a second at first, five a second in its last second (Arena 27).
+fn blink(left: i64) -> bool {
+    let every = if left > 1_000 { 1_000 } else { 200 };
+    left.rem_euclid(every) < every / 3
+}
+
 /// Whether prop shape `s` is a bike's (`props::shape::BIKE_PAINT`).
 fn is_bike(s: usize) -> bool {
     s % props::NEAR_SHAPES >= props::shape::BIKE_PAINT
@@ -2299,6 +2306,44 @@ impl Three {
         Ok(())
     }
 
+    /// A pack of explosive at `frame` (Arena 27): a block of it in tape,
+    /// two wires and a lamp, lit or not. Made of the cube, as the flag is.
+    fn c4_pack(&self, f: &mut Frame, frame: &M34, lit: bool) -> Result<(), VyError> {
+        let Some(id) = self.cube.id() else {
+            return Ok(());
+        };
+        let parts: [([f32; 3], [f32; 3], [f32; 3]); 5] = [
+            ([0.0, 0.03, 0.0], [0.12, 0.06, 0.18], [0.74, 0.66, 0.46]),
+            ([0.0, 0.03, 0.0], [0.125, 0.064, 0.03], [0.16, 0.16, 0.18]),
+            ([0.03, 0.065, -0.04], [0.006, 0.006, 0.1], [0.8, 0.12, 0.1]),
+            (
+                [-0.03, 0.065, -0.04],
+                [0.006, 0.006, 0.1],
+                [0.12, 0.25, 0.8],
+            ),
+            ([0.0, 0.068, 0.04], [0.03, 0.012, 0.03], [0.1, 0.1, 0.1]),
+        ];
+        for (at, size, tint) in parts {
+            let mut m = Mesh::new(mul(frame, &mul(&shift(at), &sized(size))));
+            m.tint = tint;
+            m.gloss = 0.2;
+            m.casts = false;
+            put(f, id, &m)?;
+        }
+        let mut lamp = Mesh::new(mul(
+            frame,
+            &mul(&shift([0.0, 0.078, 0.04]), &sized([0.012; 3])),
+        ));
+        lamp.tint = if lit {
+            [4.0, 0.3, 0.2]
+        } else {
+            [0.35, 0.05, 0.04]
+        };
+        lamp.unlit = true;
+        lamp.casts = false;
+        put(f, id, &lamp)
+    }
+
     /// The mines the player knows of (Arena 24): its own and its team's,
     /// lying where they lie, their light red and blinking once armed; and
     /// one of the other team's the room tells of near the player, its
@@ -2376,6 +2421,17 @@ impl Three {
                 continue;
             }
             let at = c.nade_drawn(k, v.room);
+            // Explosive set on the floor (Arena 27): its light blinks the
+            // faster the nearer it is to going off.
+            if n.kind == nade::C4 {
+                let lit = blink(n.fuse - v.room);
+                let frame = mul(
+                    &shift([at[0], at[1] + 0.03, at[2]]),
+                    &turn_y(k as f32 * 1.3),
+                );
+                self.c4_pack(f, &frame, lit)?;
+                continue;
+            }
             // A bike rolling on by itself: upright, the way it rolls
             // (Arena 24); where it stops the room lays it, and it falls.
             if n.kind == nade::BIKE_ROLL {
@@ -3134,8 +3190,11 @@ impl Three {
             ),
         );
         let nade = c.nade_in_hand();
+        // Explosive is held in the fist as a grenade is (Arena 27).
+        let c4 = c.hand == weapons::C4_HAND;
         let (grip_frame, grips) = match nade {
             Some(_) => (nade_frame, [None, Some(round_nade())]),
+            None if c4 => (nade_frame, [None, Some(round_nade())]),
             None => (grip_frame, grips(wid, make)),
         };
         // The arms: from shoulders beside the eye to the weapon.
@@ -3182,7 +3241,7 @@ impl Three {
             // and so does the hand round a knife's handle: every finger
             // round it and the thumb along it towards the blade. Only a
             // gun's trigger hand has its first finger along the trigger.
-            let shape = if k == 0 || hold(wid) == Hold::Blade || nade.is_some() {
+            let shape = if k == 0 || hold(wid) == Hold::Blade || nade.is_some() || c4 {
                 part::HAND_ON_FORE
             } else {
                 part::HAND
@@ -3194,7 +3253,10 @@ impl Three {
             ];
             self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
         }
-        if let Some(kind) = nade {
+        if c4 {
+            let frame = mul(&nade_frame, &mul(&shift([0.0, 0.01, 0.02]), &turn_x(-0.4)));
+            self.c4_pack(f, &frame, false)?;
+        } else if let Some(kind) = nade {
             if let Some(id) = self.nades[usize::from(kind).min(nade::KINDS - 1)].id() {
                 // A mine is held flat on the palm, smaller than it would
                 // look at the size of a grenade (Arena 24).

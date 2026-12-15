@@ -1638,7 +1638,9 @@ impl Page {
                     let tw = text_measure(self.s.big, 0.0, &text)?.w;
                     name_x = name_x.max(x + 14.0 + tw + 10.0);
                 }
-                let name = if wid == weapons::KNIFE {
+                let name = if c.hand == weapons::C4_HAND {
+                    "Sprängdeg"
+                } else if wid == weapons::KNIFE {
                     weapons::blade::NAMES[usize::from(fig.blade).min(weapons::blade::KINDS - 1)]
                 } else {
                     wpn.name
@@ -1712,7 +1714,12 @@ impl Page {
             let lit = Color::rgba(0x3A, 0x4C, 0x70, 0xF0);
             let (cw, row) = (176.0, 30.0);
             let cx = ww - 14.0 - cw;
-            let nades: Vec<usize> = (0..nade::KINDS).filter(|&k| c.has_nade(k as u8)).collect();
+            // The grenades carried, and after them the explosive, as the
+            // number one past them (Arena 27).
+            let mut nades: Vec<usize> = (0..nade::KINDS).filter(|&k| c.has_nade(k as u8)).collect();
+            if c.world.mine.c4 > 0 {
+                nades.push(nade::KINDS);
+            }
             let mut slots: Vec<(u8, u8, u8)> = Vec::new();
             if fig.primary != weapons::NONE {
                 slots.push((0, fig.primary, 0));
@@ -1742,20 +1749,33 @@ impl Page {
                 let mut gx = ww - 14.0;
                 let gy = y - 8.0 - 6.0 - row;
                 for &k in nades.iter().rev() {
-                    let key = self.menu.keys.first(act::nade(k as u8));
+                    let c4 = k == nade::KINDS;
+                    let key = self
+                        .menu
+                        .keys
+                        .first(if c4 { act::C4 } else { act::nade(k as u8) });
                     let pic = (6.0 + text_measure(self.s.small, 0.0, &key)?.w + 4.0).max(24.0);
                     // The mines' with room for how many beside the
                     // picture (granskning 0100, fynd 9), and a chemist's
                     // two napalm (Arena 25).
-                    let carried = c.nades_carried(k as u8);
+                    let carried = if c4 { 1 } else { c.nades_carried(k as u8) };
                     let mines = k == usize::from(nade::MINE) || carried > 1;
                     let wide = pic + if mines { 40.0 } else { 28.0 };
                     gx -= wide + 4.0;
                     let r = Rect::new(gx + 4.0, gy, wide, row - 4.0);
-                    let in_hand = c.nade_in_hand() == Some(k as u8);
+                    let in_hand = if c4 {
+                        c.hand == arena_rules::weapons::C4_HAND
+                    } else {
+                        c.nade_in_hand() == Some(k as u8)
+                    };
                     f.rect(r, 6.0, if in_hand { lit } else { PANEL })?;
                     f.text(r.x + 6.0, r.y + 5.0, 0.0, self.s.small, &key)?;
-                    icons::nade(f, Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0), k as u8)?;
+                    let pic_at = Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0);
+                    if c4 {
+                        icons::c4(f, pic_at)?;
+                    } else {
+                        icons::nade(f, pic_at, k as u8)?;
+                    }
                     // How many mines (Arena 24), beside the picture.
                     if mines {
                         let n = format!("{carried}");
@@ -2751,6 +2771,7 @@ impl Page {
         match item {
             gear::VEST => f.armour >= 100,
             gear::VEST_HELMET => f.armour >= 100 && f.has(flag::HELMET),
+            gear::C4 => c.world.mine.c4 > 0,
             b if b > gear::BLADE => f.blade == b - gear::BLADE,
             n if n >= gear::NADE => c.has_nade(n - gear::NADE),
             w => f.primary == w || f.secondary == w,
@@ -3067,6 +3088,7 @@ impl Page {
             act::HE | act::FLASH | act::SMOKE => self.take(now, nade::SLOT + (a - act::HE) as u8),
             act::NAPALM => self.take(now, nade::SLOT + nade::FIRE),
             act::MINE => self.take(now, nade::SLOT + nade::MINE),
+            act::C4 => self.take(now, arena_rules::weapons::C4_HAND),
             _ => {}
         }
     }
