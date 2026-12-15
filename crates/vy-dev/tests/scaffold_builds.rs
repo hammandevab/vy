@@ -127,6 +127,32 @@ fn sdk_guide_3d_example_builds() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The game of docs/SPEL.md (section 10, "Undan") builds to wasm without
+/// warnings, starts, runs in the real runtime with Right held and the
+/// clock going, says its time in the tree, and passes its own native
+/// tests: the part an outside agent reads to make a game cannot go stale
+/// (granskning 0105, fynd 1).
+#[test]
+fn game_guide_example_builds() {
+    let guide = std::fs::read_to_string(root().join("docs/SPEL.md")).unwrap();
+    let code = fenced_after(&guide, "<!-- exempel: undan/src/lib.rs -->", "rust");
+    let (dir, project) = scaffold("undan");
+    std::fs::write(project.join("src/lib.rs"), code).unwrap();
+    let wasm = build_wasm(&project, "undan");
+    let mut rt = start(&project, &wasm);
+    // The right arrow (USB HID 0x4F; vy-abi names only the keys the host
+    // itself uses).
+    assert!(rt.event(event::KEY_DOWN, 0x4F, 0, 0, 0).unwrap());
+    for k in 1..=150 {
+        rt.set_clock_ms(k * 16);
+        rt.frame().unwrap();
+    }
+    let said: Vec<String> = rt.semantic_tree().iter().map(|n| n.text.clone()).collect();
+    assert!(said.iter().any(|t| t == "Undan: 2 s"), "{said:?}");
+    native_tests_pass(&project);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Tab to the first focusable node (the text field), type `text`, press
 /// Enter and draw: what the tree says afterwards.
 fn type_and_enter(rt: &mut vy_runtime::Runtime, text: &str) -> Vec<(i32, String)> {
