@@ -1,6 +1,6 @@
 //! `vy-dev`: `new`, `build` and `serve` for a page project.
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use vy_dev::scaffold::{derive_name, lib_name, Scaffold};
@@ -201,10 +201,18 @@ fn cmd_serve(args: &[String]) -> Result<ExitCode> {
 
 /// `vy-dev handbook`: the build handbook to standard out, or to a file.
 fn cmd_handbook(args: &[String]) -> Result<ExitCode> {
+    use std::io::Write;
     let text = vy_dev::handbook::handbook();
     match args {
-        [] => print!("{text}"),
-        [flag, path] if flag == "--out" => std::fs::write(path, &text)?,
+        // A reader that stops reading (`| head`) is no error (granskning
+        // 0098, fynd 7).
+        [] => match std::io::stdout().lock().write_all(text.as_bytes()) {
+            Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => return Err(e.into()),
+            _ => {}
+        },
+        [flag, path] if flag == "--out" => {
+            std::fs::write(path, &text).with_context(|| format!("writing {path}"))?
+        }
         _ => bail!("usage: vy-dev handbook [--out <file.md>]"),
     }
     Ok(ExitCode::SUCCESS)

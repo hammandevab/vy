@@ -50,6 +50,12 @@ fn scaffold(name: &str) -> (PathBuf, PathBuf) {
 
 /// Build the project for wasm32 without warnings; returns the module.
 fn build_wasm(project: &Path, lib: &str) -> Vec<u8> {
+    build_wasm_for(project, lib, "1.0")
+}
+
+/// The project built to wasm without warnings, passing the ABI check as
+/// a module of ABI `abi`.
+fn build_wasm_for(project: &Path, lib: &str, abi: &str) -> Vec<u8> {
     let out = cargo(
         project,
         &["build", "--release", "--target", "wasm32-unknown-unknown"],
@@ -64,7 +70,10 @@ fn build_wasm(project: &Path, lib: &str) -> Vec<u8> {
     let wasm = std::fs::read(&wasm_path).unwrap();
     let report = vy_runtime::check_abi_bytes(&wasm).unwrap();
     assert!(report.ok(), "{report}");
-    assert!(report.to_string().ends_with("ABI 1.0: OK\n"));
+    assert!(
+        report.to_string().ends_with(&format!("ABI {abi}: OK\n")),
+        "{report}"
+    );
     wasm
 }
 
@@ -88,6 +97,34 @@ fn start(project: &Path, wasm: &[u8]) -> vy_runtime::Runtime {
     rt.init(800, 600, 1.0).unwrap();
     assert!(!rt.frame().unwrap().is_empty());
     rt
+}
+
+/// The 3D page of docs/SDK.md (section 4, "Ett helt exempel" under the
+/// 3D layer) builds to wasm without warnings as a module of ABI 1.1,
+/// starts, draws a scene and its meshes frame after frame, and passes its
+/// own native test (granskning 0098, fynd 2).
+#[test]
+fn sdk_guide_3d_example_builds() {
+    let guide = std::fs::read_to_string(root().join("docs/SDK.md")).unwrap();
+    let code = fenced_after(&guide, "<!-- exempel: kub/src/lib.rs -->", "rust");
+    let (dir, project) = scaffold("kub");
+    std::fs::write(project.join("src/lib.rs"), code).unwrap();
+    let manifest = std::fs::read_to_string(project.join("manifest.json")).unwrap();
+    assert!(manifest.contains("\"abi\": \"1.0\""), "{manifest}");
+    let manifest = manifest.replace("\"abi\": \"1.0\"", "\"abi\": \"1.1\"");
+    std::fs::write(project.join("manifest.json"), manifest).unwrap();
+    let wasm = build_wasm_for(&project, "kub", "1.1");
+    let mut rt = start(&project, &wasm);
+    for _ in 0..5 {
+        let list = rt.frame().unwrap();
+        assert!(
+            list.len() > 200,
+            "a scene and two meshes: {} bytes",
+            list.len()
+        );
+    }
+    native_tests_pass(&project);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Tab to the first focusable node (the text field), type `text`, press

@@ -21,7 +21,10 @@ Arbeta i små steg som var och en går att bygga och se:
 2. Skriv `src/lib.rs`. Börja med det som syns, och bygg sedan på steg för steg.
 3. `cargo build --release --target wasm32-unknown-unknown` bygger modulen.
 4. `vy-cli check-abi <modul.wasm>` kontrollerar att modulen bara använder värdens anrop.
-5. `vy-cli render <modul.wasm> --out preview.png --size 800x600` ritar första bilden. Be om den.
+5. `vy-cli render <modul.wasm> --out preview.png --size 800x600 --grant ime` ritar en bild. Be om
+   den. `--grant` ger de capabilities manifestet ber om (mallens textfält vill ha `ime`),
+   `--resource <fil>` en gång per resurs i manifestets ordning lämnar fram bilderna och ljuden,
+   och `--frames <antal>` kör så många frames först, för en sida som bygger eller rör sig.
 6. `cargo test` kör sidans tester nativt, mot SDK:ts mock (del 2, avsnitt 10).
 7. `vy-dev build` gör ett signerat paket, och `vy-dev serve` visar sidan i klienten medan ni
    bygger.
@@ -39,10 +42,11 @@ Arbeta i små steg som var och en går att bygga och se:
 **Spel.** Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
 Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
-minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan sidans server veta
-genom Vy-ID (ABI 1.4, del 7 och 10). Fullständiga exempel finns i repots `modules/`: `hopp3d`
-(ett 3D-spel för en spelare), `tassar` (ett spel med rum) och `arena` (ett skjutspel i
-förstaperson med rum, bottar och Vy-ID).
+minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
+veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
+repots `modules/`, på taggen för den version av Vy ni bygger för (på `main` kan en sida kräva en
+ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
+vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 
@@ -52,6 +56,22 @@ förstaperson med rum, bottar och Vy-ID).
 - Manifestet ber bara om det sidan använder.
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
+**Ett spel med rum, på den egna datorn.** `vy-dev serve` har inga rum och ingen ID-tjänst. Så
+här går det i stället:
+
+1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
+   så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med
+   `cargo build --release --target wasm32-unknown-unknown`.
+2. Sidan signeras med serverns adress som ursprung, så att den får prata med rummen:
+   `vy-publish build --manifest manifest.json --module <sidan.wasm> --key <nyckel> --out
+   sajt/<namn>.vyp --origin http://localhost:8080`.
+3. Lägg regelmodulen bredvid paketet som `sajt/<namn>.room.wasm`, och starta
+   `vy-serve --dir sajt --port 8080`. Servern säger vilka sidor den har rum för när den startar.
+
 **Publicera.** En sida som andra ska öppna signeras med en egen nyckel och serveras av
 `vy-serve` på en värd. Nyckeln läggs i DNS (del 1, "Publicera"). Ett spel med rum lägger
-regelmodulen bredvid paketet som `<namn>.room.wasm`.
+regelmodulen bredvid paketet som `<namn>.room.wasm`, som ovan.
+
+**Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
+`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på taggen
+för deras version, i stället för att gissa vad den säger. `docs/SDK.md` är del 2.

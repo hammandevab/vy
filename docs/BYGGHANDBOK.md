@@ -21,7 +21,10 @@ Arbeta i små steg som var och en går att bygga och se:
 2. Skriv `src/lib.rs`. Börja med det som syns, och bygg sedan på steg för steg.
 3. `cargo build --release --target wasm32-unknown-unknown` bygger modulen.
 4. `vy-cli check-abi <modul.wasm>` kontrollerar att modulen bara använder värdens anrop.
-5. `vy-cli render <modul.wasm> --out preview.png --size 800x600` ritar första bilden. Be om den.
+5. `vy-cli render <modul.wasm> --out preview.png --size 800x600 --grant ime` ritar en bild. Be om
+   den. `--grant` ger de capabilities manifestet ber om (mallens textfält vill ha `ime`),
+   `--resource <fil>` en gång per resurs i manifestets ordning lämnar fram bilderna och ljuden,
+   och `--frames <antal>` kör så många frames först, för en sida som bygger eller rör sig.
 6. `cargo test` kör sidans tester nativt, mot SDK:ts mock (del 2, avsnitt 10).
 7. `vy-dev build` gör ett signerat paket, och `vy-dev serve` visar sidan i klienten medan ni
    bygger.
@@ -39,10 +42,11 @@ Arbeta i små steg som var och en går att bygga och se:
 **Spel.** Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
 Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
-minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan sidans server veta
-genom Vy-ID (ABI 1.4, del 7 och 10). Fullständiga exempel finns i repots `modules/`: `hopp3d`
-(ett 3D-spel för en spelare), `tassar` (ett spel med rum) och `arena` (ett skjutspel i
-förstaperson med rum, bottar och Vy-ID).
+minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
+veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
+repots `modules/`, på taggen för den version av Vy ni bygger för (på `main` kan en sida kräva en
+ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
+vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 
@@ -52,9 +56,25 @@ förstaperson med rum, bottar och Vy-ID).
 - Manifestet ber bara om det sidan använder.
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
+**Ett spel med rum, på den egna datorn.** `vy-dev serve` har inga rum och ingen ID-tjänst. Så
+här går det i stället:
+
+1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
+   så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med
+   `cargo build --release --target wasm32-unknown-unknown`.
+2. Sidan signeras med serverns adress som ursprung, så att den får prata med rummen:
+   `vy-publish build --manifest manifest.json --module <sidan.wasm> --key <nyckel> --out
+   sajt/<namn>.vyp --origin http://localhost:8080`.
+3. Lägg regelmodulen bredvid paketet som `sajt/<namn>.room.wasm`, och starta
+   `vy-serve --dir sajt --port 8080`. Servern säger vilka sidor den har rum för när den startar.
+
 **Publicera.** En sida som andra ska öppna signeras med en egen nyckel och serveras av
 `vy-serve` på en värd. Nyckeln läggs i DNS (del 1, "Publicera"). Ett spel med rum lägger
-regelmodulen bredvid paketet som `<namn>.room.wasm`.
+regelmodulen bredvid paketet som `<namn>.room.wasm`, som ovan.
+
+**Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
+`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på taggen
+för deras version, i stället för att gissa vad den säger. `docs/SDK.md` är del 2.
 
 ## Delarna
 
@@ -95,9 +115,14 @@ vy-dev new min-sida                  # vy-sdk ur git på releasens tagg; --sdk <
 cd min-sida
 cargo build --release --target wasm32-unknown-unknown
 vy-cli check-abi target/wasm32-unknown-unknown/release/min_sida.wasm
-vy-cli render target/wasm32-unknown-unknown/release/min_sida.wasm --out preview.png --size 800x600
+vy-cli render target/wasm32-unknown-unknown/release/min_sida.wasm --out preview.png --size 800x600 --grant ime
 vy-dev build                         # utkastet mot modulen och ett signerat paket
 ```
+
+`vy-cli render` ger sidan de capabilities som `--grant` räknar upp (mallens textfält vill ha
+`ime`). En sida med bilder eller ljud får dem med `--resource <fil>`, en gång per resurs i
+manifestets ordning; utan dem svarar värden `E_RESOURCE`. `--frames <antal>` kör så många frames
+innan bilden tas, för en sida som laddar upp en värld över flera frames eller rör sig.
 
 `vy-dev new` pinnar `vy-sdk` på taggen för sin egen version (`tag = "v0.3.0"` för vy-dev 0.3.0),
 så att projektet bygger mot samma SDK som releasen det kom ur; med `--sdk` blir det en sökväg till
@@ -409,6 +434,155 @@ djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorter
 ABI 1.1 är fryst och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). En sida som
 använder sprites eller 3D-lagret skriver `"abi": "1.1"` i sitt manifest; en äldre klient visar då
 sidans `fallback`, så skriv där vad sidan kräver.
+
+**Ögat och matriserna.** Båda matriserna är 3 × 4, rad för rad, med förflyttningen i fjärde
+kolumnen (index 3, 7 och 11). `Mesh::matrix` tar modellen till världen; `Scene::view` tar världen
+till ögat, där x är åt höger, y uppåt och z längs blicken. Ett öga i punkten *e* som tittar längs
+världens z har alltså `view` = identiteten med −*e* i fjärde kolumnen. `focal` är hur många logiska
+pixlar en enhet på avståndet 1 täcker (`höjd / 2 / tan(halva synvinkeln)`), och `centre` är var
+blicken träffar fönstret. `Scene` har inget standardvärde, så alla sjutton fälten skrivs ut, och
+`scene` ska vara först i listan: före varje `rect` och `text`. `Mesh::new(matrix)` ger en ritning
+utan bild som kastar och tar emot skugga; fälten `image` (en bild ur paketet), `tint`, `gloss`,
+`unlit`, `casts` och `receives` ändrar det. En modell byggs med `Model::new()`, `.vertex(läge,
+normal, uv, färg)`, som ger hörnets nummer, och `.triangle(a, b, c)`.
+
+En hel liten 3D-sida: en kub som snurrar på ett golv, i solens ljus och med dess skugga. Den
+behöver inga capabilities, men manifestet ska ange `"abi": "1.1"`. Testet
+`sdk_guide_3d_example_builds` i `vy-dev` bygger exakt den här koden till wasm och kör den, så den är
+aktuell. Ingen `libm` behövs: vridningen tas ett steg per millisekund i stället för med `sin` och
+`cos`.
+
+<!-- exempel: kub/src/lib.rs -->
+```rust
+//! Kub: en kub som snurrar på ett golv i 3D-lagret (ABI 1.1), i solens
+//! ljus och med dess skugga.
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use vy_sdk::m3::{self, Mesh, Model, ModelId, Scene};
+use vy_sdk::prelude::*;
+
+/// Ett tolftedels varv per sekund: cos och sin för vinkeln en millisekund.
+const STEP: (f32, f32) = (0.999_999_86, 0.000_523_6);
+
+/// En låda med mitten i origo och halva sidorna `h`, i färgen `color`.
+/// Varje sida har fyra egna hörn, så att den får sin egen normal.
+fn cuboid(h: [f32; 3], color: [u8; 3]) -> Model {
+    let mut m = Model::new();
+    // Varje sida: normalen och två axlar i sidans plan, med u × v = normalen,
+    // så att hörnen går moturs sedda utifrån.
+    let sides: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+        ([1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        ([0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    ];
+    for (n, u, v) in sides {
+        let mut k = [0u16; 4];
+        let corners = [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        for (i, (a, b)) in corners.into_iter().enumerate() {
+            let p = core::array::from_fn(|j| (n[j] + u[j] * a + v[j] * b) * h[j]);
+            let uv = [(a + 1.0) / 2.0, (b + 1.0) / 2.0];
+            k[i] = m.vertex(p, n, uv, color).unwrap_or(0);
+        }
+        m.triangle(k[0], k[1], k[2]);
+        m.triangle(k[0], k[2], k[3]);
+    }
+    m
+}
+
+struct Page {
+    window: Window,
+    cube: ModelId,
+    floor: ModelId,
+    /// Kubens vridning kring y: cos och sin.
+    turn: (f32, f32),
+}
+
+impl App for Page {
+    fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
+        // Modellerna laddas upp en gång; varje frame ritar dem med en matris.
+        let cube = m3::upload(&cuboid([0.5; 3], [200, 80, 60]).to_bytes())?;
+        let floor = m3::upload(&cuboid([3.0, 0.05, 3.0], [120, 130, 120]).to_bytes())?;
+        Ok(Self { window, cube, floor, turn: (1.0, 0.0) })
+    }
+
+    fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
+        for _ in 0..dt_ms.clamp(0, 100) {
+            let (c, s) = self.turn;
+            self.turn = (c * STEP.0 - s * STEP.1, s * STEP.0 + c * STEP.1);
+        }
+        let (w, h) = (self.window.width, self.window.height);
+        f.scene(&Scene {
+            // Ögat i (0, 0,8, −3), blicken längs världens z.
+            view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.8, 0.0, 0.0, 1.0, 3.0],
+            // Omkring 60 graders synvinkel på höjden.
+            focal: h * 0.87,
+            centre: [w / 2.0, h / 2.0],
+            near: 0.05,
+            far: 50.0,
+            sun_dir: [0.4, 0.8, -0.447],
+            sun: [1.0, 0.95, 0.85],
+            sky: [0.35, 0.4, 0.5],
+            ground: [0.15, 0.13, 0.1],
+            fog: [0.7, 0.75, 0.8],
+            fog_start: 20.0,
+            fog_full: 50.0,
+            fog_most: 0.0,
+            shadow_centre: [0.0, 0.0, 0.0],
+            shadow_radius: 4.0,
+            shadow_reach: 10.0,
+            clear: [0.7, 0.75, 0.8],
+        })?;
+        let mut floor = Mesh::IDENTITY;
+        floor[7] = -0.55;
+        f.mesh(self.floor, &Mesh::new(floor))?;
+        let (c, s) = self.turn;
+        let cube = [c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, 0.0];
+        f.mesh(self.cube, &Mesh::new(cube))?;
+        // Det som syns har ett namn i trädet.
+        f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), "En röd kub som snurrar på ett golv")?;
+        // Den snurrar: be om nästa frame, annars ritas sidan bara vid händelser.
+        request_frame();
+        Ok(())
+    }
+
+    fn event(&mut self, _event: Event<'_>) -> bool {
+        false
+    }
+
+    fn resize(&mut self, window: Window) {
+        self.window = window;
+    }
+}
+
+vy_sdk::export!(Page);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vy_sdk::mock;
+
+    #[test]
+    fn the_cube_turns_and_keeps_its_size() {
+        mock::reset();
+        let window = Window { width: 800.0, height: 600.0, scale: 1.0 };
+        let mut page = Page::init(window, 1).unwrap();
+        assert!(mock::run_frame(&mut page, 0).unwrap() > 0);
+        mock::run_frame(&mut page, 1000).unwrap();
+        let (c, s) = page.turn;
+        assert!(s > 0.0, "it has turned");
+        assert!((c * c + s * s - 1.0).abs() < 1e-3, "and not grown");
+    }
+}
+```
+
+Bygg och titta på den som sidan ovan, men med `"abi": "1.1"` i manifestet och fler frames, så att
+kuben hinner vrida sig: `vy-cli render target/wasm32-unknown-unknown/release/kub.wasm --out kub.png
+--size 800x600 --frames 30`.
 
 #### Muslåsning (ABI 1.2)
 
@@ -1434,41 +1608,6 @@ ska bli normativ text avgör ägaren när han har spelat (sist på sidan).
 och ett arenaspel i 3D för 2–10 spelare på en server med flera rundor per match. Samma dag sa han
 ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 
-### Det viktigaste att veta först
-
-**Från den publika Railway-adressen frågar Vy först.** En sida får rättigheter när klienten litar
-på utgivarens nyckel, och vid första besöket ska nyckeln stå både på servern och i DNS
-(SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en DNS-post, så en sida
-därifrån körs i begränsat läge (SPEC-7.4.3). Ägaren valde den 6 december 2026 att behålla Railway
-("Kör på railway som innan") och att regeln ändras: en sida som bara DNS håller utanför, och vars
-nyckel servern själv publicerar, får fråga om `net` till sin egen server och inget annat
-(SPEC-7.4.7, hotanalysen `docs/reviews/hotanalys-obekraftad-nyckel.md`). Användaren ser frågan
-"Utgivaren av <värd> är inte bekräftad. Får sidor därifrån skicka och ta emot data från sin
-server?" (kortare i ett smalt fönster), och svaret sparas för adressen och nyckeln.
-
-Det kräver en klient med regeln, v0.4.1 eller senare. Vy 0.4.0 frågar inte. Där kan
-Arena ändå spelas med ett klick på den grå knappen `net` i adressfältet, genom en brist som 0.4.0
-har (samma klick ger där vilken sida som helst vilken rättighet som helst; rättat i klienten med
-regeln, hotanalysen säger mer). Vägarna att spela är därför:
-
-- **På den egna datorn.** `localhost` har inget DNS och är undantaget. Provbygget för Windows har
-  Arena med en liten server (`Spela Arena.cmd`), och `docs/EXEMPEL.md` säger hur det körs ur
-  repot.
-- **Från den publika servern**, med v0.4.1 eller senare (eller `Spela Arena via servern.cmd` i
-  provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum. Svaret på frågan gäller
-  sajtens nyckel, och den är densamma mellan byggen bara om `VY_KEY` är satt hos Railway.
-- **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
-  Då litar varje klient på sidan utan fråga, också 0.4.0. Sajten ska då byggas för den
-  adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras
-  Arena för Railways eget värdnamn, och sidan når inte sin server från den nya adressen), och
-  `VY_HOST_NAME=<värd>` för länkarna. `GET /_vy/room/arena` på servern visar vilken adress sidan
-  är signerad att nå.
-
-**Den publika servern har rum.** Bygget av serverns bild lägger regelmodulen bredvid sidan för
-varje adress det får (`VY_SITE_ORIGIN`, annars `RAILWAY_PUBLIC_DOMAIN`), och lämnar den utanför
-bara när ingen adress är given (`Dockerfile`). Mellan den 5 och 6 december lämnades den utanför
-också under `up.railway.app`, eftersom ingen sida kunde nå den därifrån.
-
 ### Läget före
 
 - En sidas modul körs hos spelaren, i flikens sandbox. Servern lämnade ut signerade paket och
@@ -1603,93 +1742,6 @@ Vad det kostar: en sekund av ett rum med tio figurer mitt i en runda kostar omkr
 bränsle, under en millisekund av en processorkärna (hela taket på 100 miljoner tog granskaren 19
 millisekunder). Ett rum där alla står still kostar en händelse var trettionde sekund.
 
-### Arena
-
-Sedan v0.5.0 är Arena ett spel i förstaperson, med inspiration från den sortens lagspel där man
-köper vapen i början av varje runda (`docs/EXEMPEL.md` har styrningen och vapnen).
-
-- Två lag om fem. Den som kommer in hamnar i laget med färst människor, i en bots ställe; bottar
-  fyller lagen så länge någon människa är kvar (om rummet har bottar). Går den sista blir rummet
-  tomt och vilar.
-- **Vad ett rum spelar** bestämmer den som kommer in först: spelet (utslagning eller zoner),
-  banan (en bestämd eller alla i tur och ordning) och bottarna (inga, lätta, medel, svåra). Sidan
-  säger det när den går in: efter rumskoden kommer en byte som säger att ett val följer (1 för ett
-  eget rum, 2 för ett öppet), fyra byte val och sedan namnet (`arena_rules::wire::write_join`).
-  En sida som bara skickar namnet, som före den här versionen, får ett rum som spelar som rum
-  alltid har gjort. I ett eget rum är den som varit där längst värd och kan byta valet; det
-  börjar en ny match. Ett öppet rum har ingen värd och ändras inte av någon som är i det, och
-  det spelar spelet som alla öppna rum spelar det: alla banor i tur och ordning, bottar på
-  medel. De öppna rummens koder är sidans egna (`UT1`, `ZON1` och uppåt); servern vet inte vad
-  ett öppet rum är. Regelmodulen håller isär dem ändå: den som ber om ett öppet rum släpps bara
-  in i ett rum som är öppet och spelar samma spel, och annars svarar servern att rummet är
-  fullt, så sidan tar nästa kod. Den som gör ett eget rum under ett öppet rums kod, eller öppnar
-  det med en ändrad sida, får alltså ingen som valde "Spela nu" (granskning 0052, fynd 5). Den
-  som skriver ett öppet rums kod för hand kommer in i det.
-- **Zonspelet.** Lagen anfaller varannan runda. Anfallarna börjar vid den ena änden, försvararna
-  vid den andra, där banans två zoner ligger. En zon räknas upp 100 ms i taget medan minst en
-  anfallare och ingen försvarare står i den, står stilla medan båda lagen gör det, och räknas ner
-  annars (50 ms per 100, eller 200 med en försvarare ensam i zonen). 25 sekunder vinner rundan
-  för anfallarna; tar de två minuterna slut vinner försvararna, om inte en zon tas just då
-  (rundan går då vidare, högst en halv minut), och ett lag som slås ut har förlorat. Faller de
-  sista i båda lagen på en gång är rundan ingens, också i utslagning.
-- **Granaterna** flyger i hela tal, 20 ms i taget, med tyngd och studs mot banans ytor, och går
-  av 1,6 sekunder efter kastet. Rummet räknar skadan (spränggranaten), hur länge var och en är
-  bländad efter avstånd och blickens håll (bländgranaten) och var molnet står (rökgranaten).
-  Rök skymmer sikten för bottarna som en vägg gör; för människor ritar sidan molnet, och rummet
-  kan inte hindra en ändrad sida från att låta bli. Detsamma gäller bländningen: en ändrad sida
-  ritar inget vitt, och kan dessutom säga att figuren ser bort när granaten går av och bli
-  bländad en tredjedel så länge. Det är samma gräns som för allt annat som bara ritas: rummet
-  skickar var figurerna är, också bakom en vägg. En granat som går av när rundan är avgjord
-  skadar ingen.
-- En runda börjar med sex sekunder då alla står still, vänder sig och handlar; butiken är öppen i
-  20 sekunder från rundans start och bara nära lagets startplats. Sedan går rundan i högst 105
-  sekunder. Det lag som slår ut det andra vinner; tar tiden slut vinner laget med flest kvar, och
-  med lika många ingen. Först till fem rundor vinner matchen, och nästa match spelas på nästa bana.
-- Pengar som i förebilden: 800 att börja med, 3 250 för en vunnen runda, 1 400 och 500 till per
-  förlust i rad (högst 3 400) för en förlorad, och en summa per utslagen motståndare som beror på
-  vapnet. Den som står kvar när rundan tar slut behåller sina vapen och sin väst.
-- Skotten träffar direkt: rummet följer varje skott från ögat till det första det möter, i hela
-  tal, och prövar det mot var figurerna var när spelaren sköt (högst 400 ms bakåt). Väggar och
-  tak stoppar skott; låga lådor och murar skyddar kroppen men inte huvudet. Ett skott i huvudet
-  tar fyra gånger så mycket.
-- Banorna har höjd: trappor, lådor, avsatser, tak och låga murar. En figur hoppar en meter,
-  duckar till 1,25 meter och kommer upp på det som är högst 1,3 meter. Den som duckar är ett mindre
-  mål med ögat lägre, och träffas där kroppen då är. Varje lag börjar bakom en mur med tre
-  utgångar, och testerna håller att ingen ser från den ena gården in i den andra.
-- Bottarna har tre nivåer (hur fort de reagerar, hur brett de siktar, hur fort siktet sätter sig
-  och om de siktar på huvudet); den svåraste är som bottarna var i v0.5.0.
-- Bottarna köper för sina pengar, går till platser på banan längs en väg som räknats ut för
-  banan (ett rutnät på en halv meter som känner trappor, avsatser och kanter), vänder sig mot den
-  de ser eller den som skjuter på dem, och skjuter efter en tid som beror på hur skickliga de är,
-  med ett sikte som blir bättre ju längre de tittar. De siktar på huvudet eller bröstet, duckar
-  när de skjuter på långt håll, hoppar när de har fastnat och väntar upp till två sekunder innan
-  de ger sig av när rundan börjar. Längs en väg bestämmer de sig på nytt när de är framme vid
-  rutan de skickades till, så att de inte går förbi en sväng, och de tar bara sikte längre fram än
-  nästa ruta över plan mark (granskning 0050, fynd 2).
-- Figurerna, banorna och vapnens namn är egna.
-
-Servern bestämmer allt. Sidan ritar läget, och fyra saker gör att det känns som ett spel vid
-musen och tangentbordet (`modules/arena/src/client.rs`):
-
-- Varje förflyttning och varje skott stämplas med rummets tid som sidan ser den. Rummet tar dem
-  från den tiden, så den egna figuren går direkt på skärmen och hamnar där rummet sedan har den, och
-  ett skott möter det spelaren såg.
-- Sidan går den egna figuren från rummets senaste bana för den genom alla förflyttningar som
-  rummet inte har fått än, med rummets egen gångregel.
-- En annans figur som visar sig ha svängt glider över på sin nya bana i stället för att hoppa.
-- Allt rummet inte har fått sägs igen i varje fråga, med sitt nummer; rummet tar varje nummer en
-  gång. En fråga som tappas kostar bara tid, och ett skott blir aldrig två.
-- Rummet minns 24 banor per figur och prövar skott mot var den var upp till 400 ms bakåt. En
-  förflyttning, ett vapenbyte, ett sikte eller ett köp som skulle tränga ut en så färsk bana ur
-  minnet tas inte: den som skickar sådant fortare än en hand gör det blir inte svårare att träffa
-  (granskning 0050, fynd 3). Sidan ser på rummets svar vad som inte togs: en förflyttning säger den
-  igen, och vapnet i handen är alltid rummets.
-
-En begäran kostar rummet bränsle. Tio sekunder med nio bottar räknas på omkring 22 miljoner av
-100 miljoner, och testerna (`crates/vy-room/tests/arena.rs`) håller det under en tredjedel. Det
-dyraste är bottarnas syn: en siktlinje prövas bara mot de lådor som kan ligga i vägen, och en bot
-letar efter två motståndare åt gången.
-
 ### ABI 1.2
 
 ABI 1.2 är muslåsningen (`SPEC.md` bilaga E, `docs/reviews/hotanalys-muslasning.md`): pekaren
@@ -1700,17 +1752,6 @@ den första klient som har den.
 
 Kanalen där servern skickar själv (`docs/reviews/hotanalys-kanal.md`) kom inte med: spelet
 fungerar med frågor, och kanalen får vänta till en senare version.
-
-### Vad som är ägarens beslut
-
-- **Kanalen**, och när den ska byggas.
-- **Normativ text för rummen.** Om rummen ska in i `SPEC.md` som en egen del, och om regelmodulen
-  ska bindas till paketets signatur med ett fält i manifestet (v0.4.0 avvisar ett manifest med ett
-  fält den inte känner, SPEC-4.3.3). I dag är regelmodulen en fil bredvid paketet som operatören
-  har lagt där.
-
-Två förbättringar av klienten som var tänkta som 0.4.1 följer med i 0.5.0: att ett nyare manifest
-läses milt, och att en fliks anrop görs samtidigt i stället för i kö.
 
 
 # Del 10: Vy-ID
@@ -1988,26 +2029,6 @@ vy-cli id login localhost:8080 ada --file annan-dator.id
 ```
 
 Filen som `--file` pekar ut **är** identiteten: den som läser den är kontot.
-
-### På Railway
-
-Bilden pekar ut `/data/id` för kontona. Utan en volym där skulle tjänsten börja om från noll vid
-varje ny version: kontona försvann, tjänsten fick en ny nyckel och alla namn blev lediga för vem som
-helst. Därför är sajten **ingen ID-tjänst på Railway förrän en volym är monterad** som rymmer
-katalogen: servern läser `RAILWAY_VOLUME_MOUNT_PATH`, som Railway sätter när en volym finns, och
-säger annars i loggen varför den inte är en ID-tjänst. Sidorna och rummen serveras som vanligt.
-
-Lägg till en volym i Railway med monteringsvägen `/data`. Sedan säger loggen vid start hur många
-konton tjänsten har och vilken nyckel den signerar med. Två saker att veta:
-
-- **Värdnamnet är permanent i praktiken.** Det står i varje certifikat och under varje signatur.
-  Byter sajten namn slutar alla sparade identiteter att gälla; kontona finns kvar och öppnas med
-  namn och lösenord under det nya namnet. Bestäm namnet innan folk skaffar konton.
-- **Ett kort avbrott vid varje ny version.** Med en volym kör Railway inte den gamla och den nya
-  versionen samtidigt, så sajten är borta några sekunder när en ny version tas i drift.
-
-Går katalogen inte att använda (nyckeln saknas medan kontona finns, en annan tjänst har den, den
-går inte att skriva i) startar sajten ändå, utan ID-tjänst, och loggen säger varför.
 
 ### En sida frågar: så ser det ut i koden
 
