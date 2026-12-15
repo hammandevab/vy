@@ -68,6 +68,11 @@ pub const PARTS: &[Part] = &[
         include_str!("../../../docs/identitet/README.md"),
         &["På Railway"],
     ),
+    (
+        "Ett spel från grunden",
+        include_str!("../../../docs/SPEL.md"),
+        &[],
+    ),
 ];
 
 /// The ABI versions under work (`SPEC.md`'s status line): a section whose
