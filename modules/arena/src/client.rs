@@ -1812,10 +1812,20 @@ impl Client {
                     // zone (2) or by keeping them until the time was
                     // out (1).
                     let zones = self.world.setup.mode == arena_rules::mode::ZONES;
+                    let flag = self.world.setup.mode == mode::FLAG;
                     let text = match (h.a, h.b) {
                         (0 | 1, 2) => {
                             format!("{} höll zonen och vann rundan", TEAMS[usize::from(h.a)])
                         }
+                        // The game of the flag: brought home (3), or the
+                        // time out with nobody's (Arena 26).
+                        (0 | 1, 3) => {
+                            format!(
+                                "{} tog hem flaggan och vann rundan",
+                                TEAMS[usize::from(h.a)]
+                            )
+                        }
+                        (_, 1) if flag => String::from("Tiden är ute: ingen tog hem flaggan"),
                         (0 | 1, 1) if zones => {
                             format!(
                                 "Tiden är ute: {} försvarade zonerna",
@@ -1864,6 +1874,41 @@ impl Client {
                         format!("{} tog över {}", name(h.a), name(h.b))
                     };
                     self.message = Some((text, now));
+                }
+                // The flag (Arena 26): taken, fallen, or back in the
+                // middle by itself; brought home is the round's.
+                hap::FLAG => {
+                    let mine = self.me().map(FigureView::team);
+                    let theirs = w.fig.get(usize::from(h.a)).filter(|f| f.present);
+                    let ours = theirs.is_some_and(|f| Some(f.team()) == mine);
+                    let name = theirs.map(|f| String::from(f.name())).unwrap_or_default();
+                    let text = match h.b {
+                        arena_rules::flag::what::TAKEN if h.a == self.you => {
+                            self.cue(crate::sound::cue::PICK, None, 1.0);
+                            Some(String::from("Du har flaggan – bär hem den till din start"))
+                        }
+                        arena_rules::flag::what::TAKEN => {
+                            let kind = if ours {
+                                crate::sound::cue::TICK
+                            } else {
+                                crate::sound::cue::ALARM
+                            };
+                            self.cue(kind, None, 1.0);
+                            Some(format!("{name} tog flaggan"))
+                        }
+                        arena_rules::flag::what::DROPPED => {
+                            self.cue(crate::sound::cue::DROP, Some(at), 1.0);
+                            (h.a != self.you).then(|| String::from("Flaggan föll"))
+                        }
+                        arena_rules::flag::what::RETURNED => {
+                            self.cue(crate::sound::cue::TICK, None, 1.0);
+                            Some(String::from("Flaggan är tillbaka i mitten"))
+                        }
+                        _ => None,
+                    };
+                    if let Some(text) = text {
+                        self.message = Some((text, now));
+                    }
                 }
                 hap::THROW if h.a != self.you => {
                     self.cue(crate::sound::cue::THROW, Some(at), 1.0);

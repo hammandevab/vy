@@ -812,14 +812,77 @@ const YARD_SPOTS: [(i32, i32); 6] = [
     tp(-430, 260),
 ];
 
+/// The garden, 52 by 34 metres, of the game of the flag (Arena 26): one
+/// against one, the flag on a low square of paving in the middle. Each
+/// player's start lies behind three high brick screens, staggered so that
+/// no start sees the other (as the yards of the maps of two teams are
+/// hidden from each other): one before it and two behind that, with a
+/// way between them. Hedges along the walls, and a bench at the start.
+/// Along the north a balcony of sandstone with a stair up from the east,
+/// and a green container nearer the middle with a bed of flowers at its
+/// end; along the south crates
+/// against the wall and a low wall; about the middle a low wall, two
+/// brick pillars, and two beds of flowers before the flag. From the
+/// first player's end.
+const GARDEN: Both = Side::new()
+    // The wall about it all, outside the floor.
+    .b(-280, -190, -260, 190, 80, BRICK)
+    .b(-280, 170, 0, 190, 80, BRICK)
+    .b(-280, -190, 0, -170, 80, BRICK)
+    // Hedges along the walls, and a bench at the start.
+    .b(-260, 80, -250, 170, 24, LEAVES)
+    .b(-260, -170, -250, -80, 24, LEAVES)
+    .b(-84, 160, -20, 170, 24, LEAVES)
+    .b(-60, -170, -20, -160, 24, LEAVES)
+    .b(-260, -30, -252, 30, 9, WOOD)
+    // The screens before the start.
+    .b(-195, -45, -185, 45, 80, BRICK)
+    .b(-165, 25, -155, 95, 80, BRICK)
+    .b(-165, -95, -155, -25, 80, BRICK)
+    // The north: a balcony and its stair, and a container.
+    .b(-200, 140, -130, 170, 30, SANDSTONE)
+    .o(-200, 140, -130, 170, 30, 32, PAVING)
+    .stair(1, -130, 140, 170, 0, 6, CONCRETE)
+    .b(-100, 100, -90, 124, 12, LEAVES)
+    .b(-90, 100, -30, 124, 48, CONTAINER_GREEN)
+    .b(-30, 100, -18, 112, 24, CRATE)
+    // The south: crates against the wall, and a low wall.
+    .b(-110, -170, -86, -146, 24, CRATE)
+    .o(-110, -170, -98, -158, 24, 48, CRATE)
+    .b(-84, -110, -72, -98, 24, CRATE)
+    .b(-138, -130, -128, -70, 20, SANDSTONE)
+    // About the middle: a low wall, two pillars, and the flag's square.
+    .b(-104, -24, -96, 24, 22, CONCRETE)
+    .b(-62, 58, -50, 70, 80, BRICK)
+    .b(-62, -70, -50, -58, 80, BRICK)
+    .b(-70, -10, -60, 10, 12, LEAVES)
+    .b(-40, -40, 0, 40, 4, PAVING)
+    .both();
+const GARDEN_SOLIDS: [Solid; GARDEN.n] = GARDEN.exact();
+crate::index_of!(GARDEN_INDEX, &GARDEN_SOLIDS, 260 * T, 170 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(GARDEN_FINE, &GARDEN_SOLIDS, 260 * T, 170 * T);
+
+// (Six, as each map of two teams has: with the same turned and the two
+// zones, as many as the bots' ways are worked out for, `nav::SPOTS`.)
+const GARDEN_SPOTS: [(i32, i32); 6] = [
+    tp(-230, 0),
+    tp(-175, -100),
+    tp(-175, 60),
+    tp(-60, 145),
+    tp(-60, -130),
+    tp(-160, 155),
+];
+
 /// The games of the first maps, and of those of the zone game.
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
 const LAST_ONLY: u8 = 1 << crate::mode::LAST;
+const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 3] = [
+pub const MAPS: [Map; 4] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -900,6 +963,39 @@ pub const MAPS: [Map; 3] = [
         loot: crate::staden::STADEN.loot(),
         props: crate::staden::STADEN.props(),
         bikes: &crate::staden::STADEN_BIKES,
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
+    },
+    // In the game of the flag the first zone's middle is where the flag
+    // stands, and each start's place to buy is where its player brings
+    // the flag (Arena 26).
+    Map {
+        name: "Gården",
+        hx: 260 * T,
+        hy: 170 * T,
+        solids: &GARDEN_SOLIDS,
+        index: &GARDEN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &GARDEN_FINE,
+        spawns: [
+            tp(-240, -40),
+            tp(-230, -20),
+            tp(-245, 0),
+            tp(-230, 20),
+            tp(-240, 40),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-260 * T, -70 * T, -205 * T, 70 * T),
+        spots: &GARDEN_SPOTS,
+        zones: [(0, 0), (0, 0)],
+        theme: 6,
+        games: FLAG_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
+        bikes: &[],
         breaks: &[],
         unbuilt: 0,
         indexes: None,

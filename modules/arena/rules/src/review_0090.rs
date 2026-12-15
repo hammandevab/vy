@@ -19,11 +19,13 @@ fn map_of(name: &str) -> u8 {
 #[test]
 fn review_0090_one_map_for_each_game_and_the_turn_stays_on_it() {
     let names: Vec<&str> = maps::MAPS.iter().map(|m| m.name).collect();
-    assert_eq!(names, ["Kanalen", "Varvet", "Staden"]);
+    // (Gården since Arena 26, the map of the game of the flag.)
+    assert_eq!(names, ["Kanalen", "Varvet", "Staden", "Gården"]);
     for (game, name) in [
         (mode::OUT, "Kanalen"),
         (mode::ZONES, "Varvet"),
         (mode::LAST, "Staden"),
+        (mode::FLAG, "Gården"),
     ] {
         let k = map_of(name);
         assert_eq!(maps::for_game(game).collect::<Vec<_>>(), [k]);
@@ -288,7 +290,9 @@ fn review_0090_the_maps_use_two_of_the_eight_lights() {
     let mut themes: Vec<u8> = maps::MAPS.iter().map(|m| m.theme).collect();
     themes.sort_unstable();
     themes.dedup();
-    assert_eq!(themes, [0, 1]);
+    // (And since Arena 26 a third, 6, the village's summer day and its
+    // grass, on Gården.)
+    assert_eq!(themes, [0, 1, 6]);
     for l in 0..maps::look::LOOKS as u8 {
         let used = maps::MAPS
             .iter()

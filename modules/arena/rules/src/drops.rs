@@ -222,6 +222,10 @@ impl State {
         if self.fig[i].riding() {
             self.alight(i);
         }
+        // In the game of the flag what it had comes back with it (Arena 26).
+        if self.flag_game() {
+            return;
+        }
         let f = &self.fig[i];
         let slot = if f.primary != NONE {
             0

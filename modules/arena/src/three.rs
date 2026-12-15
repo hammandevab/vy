@@ -2058,6 +2058,7 @@ impl Three {
         }
 
         self.zones(f, c, v)?;
+        self.flag(f, c, v)?;
         self.storm(c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
         self.mines(f, c, v)?;
@@ -2243,6 +2244,55 @@ impl Three {
                 put(f, id, &m)?;
             }
         }
+        Ok(())
+    }
+
+    /// The flag (Arena 26): on its pole where it stands or lies, and on the
+    /// back of the one who carries it, the pole over its shoulder; not on
+    /// the figure the eye is in. Its cloth stirs.
+    fn flag(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let w = &c.world;
+        if w.setup.mode != mode::FLAG {
+            return Ok(());
+        }
+        let Some(id) = self.cube.id() else {
+            return Ok(());
+        };
+        let by = usize::from(w.flag.by);
+        let eye_in = c.followed().unwrap_or(usize::from(c.you));
+        let foot = if w.fig.get(by).is_some_and(|g| g.present && g.alive()) {
+            if by == eye_in {
+                return Ok(());
+            }
+            let p = c.drawn(by, v.room);
+            [p[0], p[1] + 0.4, p[2]]
+        } else {
+            [
+                models::metres(w.flag.p.0),
+                models::metres(w.flag.p.2),
+                models::metres(w.flag.p.1),
+            ]
+        };
+        if !in_view(&v.eye, [foot[0], foot[1] + 1.2, foot[2]], 2.0) {
+            return Ok(());
+        }
+        let mut pole = Mesh::new(mul(
+            &shift([foot[0], foot[1] + 1.1, foot[2]]),
+            &sized([0.045, 2.2, 0.045]),
+        ));
+        pole.tint = [0.62, 0.62, 0.66];
+        pole.gloss = 0.5;
+        put(f, id, &pole)?;
+        let stir = 0.12 * sin(v.room as f32 / 420.0);
+        let mut cloth = Mesh::new(mul(
+            &shift([foot[0], foot[1] + 1.95, foot[2]]),
+            &mul(
+                &turn_y(stir),
+                &mul(&shift([0.38, 0.0, 0.0]), &sized([0.72, 0.46, 0.03])),
+            ),
+        ));
+        cloth.tint = [1.0, 0.74, 0.12];
+        put(f, id, &cloth)?;
         Ok(())
     }
 

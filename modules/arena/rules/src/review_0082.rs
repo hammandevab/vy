@@ -232,6 +232,6 @@ fn review_0082_the_lattice_in_bytes_is_the_lattice_in_units() {
         );
     }
     // (Kanalen and Varvet since Arena 19; the eight maps of two teams
-    // before.)
-    assert_eq!(maps, 2);
+    // before; and Gården since Arena 26.)
+    assert_eq!(maps, 3);
 }
