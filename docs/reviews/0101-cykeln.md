@@ -160,3 +160,16 @@ inte, eftersom det skriver om `cases.toml`; fallen stämmer med grenens `arena.w
 
 Rätta fynd 1 och 2, ta bort `#[ignore]` från fynd 2:s tester och slå sedan ihop. Fynd 3 kan följa
 med rättningen av 2. Ta fynd 4–6 i nästa vända.
+
+## Efter granskningen
+
+Rättat av byggagenten; alla sex ignorerade tester är gröna utan `#[ignore]`.
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| 1 | Kommentarerna i `ci.yml` och `windows-prov.yml` säger version 22. |
+| 2 | Påkörningen avgörs nu när en cyklist i fart stannar (`State::anchor`, `ride::stopped`): den den står emot, eller som kommer emot den inom rummets 100 ms, framför den inom sextio grader, och som den kom emot minst tre femtedelar så fort, skadas. Slaget var 100:e ms och tittet före löpets slut är borta. Rummet räknar en cyklist som 512 i stället för 400 när det planerar vem som kan komma i vägen (`time_to_meet`), så två cyklister möts och stannar. Alla tre testerna gröna (30 av 30). |
+| 3 | Följer av 2: rummet tittar bara när en cyklist i fart stannar, aldrig på en som står still. |
+| 4 | Rummet och sidan rullar cykeln med samma funktion (`ride::rolled`): sidan stannar den vid väggen, och vid en kant där golvet faller mer än ett steg stannar den i stället för att falla. Granskarens test av alla rullningar på Staden pekar nu på 0 fall längre än ett steg. |
+| 5 | En rullande cykel vars förare går blir ingens (`disown_rolling`), som minan i granskning 0100. |
+| 6 | Den rullande cykelns däck hörs, glesare och svagare ju långsammare den går, och den ritas inte medan den är kvar runt ögat på den som hoppade av. `rammed` sätts bara när någon skadas. |

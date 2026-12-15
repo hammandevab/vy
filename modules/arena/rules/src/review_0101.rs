@@ -203,7 +203,6 @@ fn meet(along: i32, aside: i32, their: Option<u8>, rides: bool) -> Met {
 /// only when they already touch, so the last ms before its run ends is
 /// never looked at.
 #[test]
-#[ignore = "fynd 2: one who runs at a rider is mostly not harmed"]
 fn review_0101_one_who_runs_at_a_rider_is_harmed() {
     let (mut met, mut harmed) = (0, 0);
     for k in 0..30 {
@@ -223,7 +222,6 @@ fn review_0101_one_who_runs_at_a_rider_is_harmed() {
 /// Whether either is harmed is left to where the 100 ms beat finds them:
 /// here one or both in 22 of 30, both in 8.
 #[test]
-#[ignore = "fynd 2: two riders head on ride through each other"]
 fn review_0101_two_riders_head_on_stop_and_both_are_harmed() {
     let (mut through, mut both) = (0, 0);
     for k in 0..30 {
@@ -240,7 +238,6 @@ fn review_0101_two_riders_head_on_stop_and_both_are_harmed() {
 /// does; but it is harmed only within `RAM_WIDE`, 0.5 m, of the line,
 /// and the two bodies stop each other out to 0.65 m.
 #[test]
-#[ignore = "fynd 2: run into off its middle, the bike stops and harms nobody"]
 fn review_0101_one_that_stops_the_bike_off_its_middle_is_harmed() {
     for aside in [
         0,
@@ -584,7 +581,9 @@ fn review_0101_a_rolling_bike_lies_where_it_can_be_taken() {
         x += 3 * M;
     }
     assert_eq!(n, 15_152);
-    assert_eq!((fell_far, most), (1_524, 6 * M));
+    // (1 524 rolls fell further than a step, as far as six metres in one
+    // beat, before fynd 4 was put right: now a bike stops at an edge.)
+    assert_eq!((fell_far, most), (0, 19_200));
 }
 
 /// No bike is lost or made: left at speed with the room's twelve
@@ -701,7 +700,6 @@ fn still_minute(riding: bool) -> (u32, u32) {
 /// rider standing still makes the room run 600 ticks a minute where one
 /// on foot makes it run 60 (the ring's beat).
 #[test]
-#[ignore = "fynd 3: a rider standing still costs the room ten times the ticks"]
 fn review_0101_a_rider_standing_still_costs_the_room_no_more_than_one_on_foot() {
     let (foot, _) = still_minute(false);
     let (bike, beat) = still_minute(true);
@@ -716,7 +714,6 @@ fn review_0101_a_rider_standing_still_costs_the_room_no_more_than_one_on_foot() 
 /// someone by it, is nobody's (as a mine of one who left is since
 /// granskning 0100, fynd 7): not the newcomer's who has the place now.
 #[test]
-#[ignore = "fynd 5: the newcomer in a leaver's place gets its rolling bike's hit"]
 fn review_0101_a_rolling_bike_of_one_who_left_is_not_the_newcomer_s() {
     let (mut s, who) = room("Kanalen", mode::LAST, 7);
     let start = open_ride(&s, EAST, 2_000, 3 * M);

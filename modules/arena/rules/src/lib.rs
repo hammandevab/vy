@@ -163,7 +163,8 @@ pub const NEW_MATCHES: i64 = 2;
 pub const BLOCK_SOON: i64 = 50;
 /// The courses a figure's memory keeps free for its player's moves.
 const BLOCK_SPARE: usize = 6;
-/// No figure goes faster along the floor than this, in units a ms.
+/// No figure on foot goes faster along the floor than this, in units a
+/// ms (one on a bike goes `weapons::BIKE_SPEED`).
 pub const FASTEST: i64 = 400;
 /// A figure is lifted onto another that rises under its feet by this
 /// much at most: one that stands up from ducking.
@@ -819,8 +820,11 @@ pub struct Figure {
     /// team's scan shows it through walls (Arena 23).
     pub tough_until: i64,
     pub scanned_until: i64,
-    /// When a bike last ran into it (`ride::RAM_AGAIN`).
+    /// When a bike last ran into it (`ride::RAM_AGAIN`); and how fast it
+    /// went before it was stopped on a bike, while that is to be looked
+    /// at (`ride::stopped`), else none.
     pub rammed: i64,
+    pub ram_step: P,
     /// How many times its building has waited for somebody in the way
     /// (granskning 0095, fynd 1).
     pub build_waits: u8,
@@ -914,6 +918,7 @@ impl Figure {
         tough_until: i64::MIN / 2,
         scanned_until: i64::MIN / 2,
         rammed: i64::MIN / 2,
+        ram_step: (0, 0),
         burst: 0,
         last_shot: i64::MIN / 2,
         shots: 0,
@@ -1414,8 +1419,8 @@ pub struct State {
     /// (`nade::MINE_BEAT`).
     pub mines: [nade::Landmine; nade::MINES],
     pub mine_at: i64,
-    /// When the riders are next looked at (`ride::RIDE_BEAT`), while
-    /// anyone rides.
+    /// When the riders stopped since are looked at (`ride::stopped`):
+    /// now, once one is; else never.
     pub ride_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
@@ -2099,7 +2104,16 @@ impl State {
         if gap <= 0 {
             return BLOCK_EVERY;
         }
-        (gap / (2 * FASTEST)).max(1)
+        // (A bike goes faster than anyone on foot: two that ride come
+        // together sooner, granskning 0101, fynd 2.)
+        let top = |k: usize| {
+            if self.fig[k].riding() {
+                i64::from(weapons::BIKE_SPEED)
+            } else {
+                FASTEST
+            }
+        };
+        (gap / (top(i) + top(j))).max(1)
     }
 
     /// When figure `i`, whose course began at `from`, takes it afresh:
@@ -2149,6 +2163,7 @@ impl State {
         let ground = c.ground(&map);
         let f = &mut self.fig[i];
         let run = ground.run(&b, &f.want);
+        let was = f.run.0;
         f.b = b;
         f.t = now;
         f.run = (run.s, run.vz);
@@ -2157,10 +2172,11 @@ impl State {
         } else {
             now + run.n + 1
         };
-        // A rider is looked at before it runs into anyone (Arena 24).
-        if f.riding() && f.alive {
-            let at = ride::look_at(now, f.run.0, f.run_end);
-            self.ride_at = self.ride_at.min(at);
+        // A rider going fast that is stopped is looked at: it may have run
+        // into someone (Arena 24; granskning 0101, fynd 2).
+        if f.riding() && f.alive && ride::stopped(was, f.run.0) {
+            f.ram_step = was;
+            self.ride_at = self.ride_at.min(now);
         }
     }
 
@@ -4064,6 +4080,7 @@ impl State {
         if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {
             return;
         }
+        self.disown_rolling(i);
         self.unseat(i);
         self.happened(hap::LEAVE, i as u8, 0, 0, (0, 0, 0));
         if self.people() == 0 {
