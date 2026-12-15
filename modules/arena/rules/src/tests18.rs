@@ -51,7 +51,8 @@ fn the_launcher_is_a_long_weapon_of_four_rounds() {
         (w.slot, w.price, w.magazine),
         (weapons::Slot::Primary, 3_200, 4)
     );
-    assert_eq!(weapons::WEAPONS.len(), 12);
+    // (Sixteen since the factions' own, Arena 25.)
+    assert_eq!(weapons::WEAPONS.len(), 16);
     assert!(usize::from(nade::SHELL) >= nade::KINDS);
 }
 

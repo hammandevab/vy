@@ -67,6 +67,8 @@ impl Net {
         // first three maps only: the trials here were made on them.
         room.map = first_map(seed);
         let slot = room.join(b"Prov").unwrap();
+        // (Of before the factions' own weapons, Arena 25.)
+        room.without_factions();
         Net {
             room,
             slot,
@@ -2005,6 +2007,9 @@ impl Table {
             let Some(i) = room.join_as(name, setup, wire::join_is_open(said)) else {
                 return (503, Vec::new());
             };
+            // (What these trials hold to is what every faction has:
+            // the weapons and the pistol of before Arena 25.)
+            room.without_factions();
             *slot = i;
             self.at = Some(k);
             let mut answer = vec![0x11u8; 16];
@@ -2770,13 +2775,24 @@ fn review_0052_the_settings_do_what_they_say() {
         // first, and it may not be the one the page began with. Twice
         // as many frames since the takes are at 48 000 a second, and more
         // since a match's factions are dressed before the sounds, Arena
-        // 24.)
-        for _ in 0..800 {
+        // 24, and the factions' own weapons' shots, Arena 25.)
+        for _ in 0..1_200 {
             if t.page.bank.done() {
                 break;
             }
             t.frame();
         }
+        assert!(t.page.bank.done());
+        // (Nobody else heard: the others out. Since Arena 25 these trials
+        // are without factions, and an infiltrator's quiet steps were
+        // under what is played.)
+        let me = t.slot();
+        for (j, f) in t.room().fig.iter_mut().enumerate() {
+            if j != me {
+                f.alive = false;
+            }
+        }
+        t.frames(2);
         mock::with(|h| h.plays.clear());
         t.page.client.cues.clear();
         // The same things to hear, at this loudness.
@@ -5282,7 +5298,7 @@ fn review_0057_the_shop_s_digits_buy_each_of_the_seven_knives() {
         assert_eq!(t.room().fig[me].money, money);
     }
     // The prices go up from 1 to 7, as the notes say.
-    let prices: Vec<u16> = knives.iter().map(|w| crate::shop::price(w.item)).collect();
+    let prices: Vec<u16> = knives.iter().map(|w| crate::shop::price(w.item, arena_rules::faction::NONE)).collect();
     assert!(prices.windows(2).all(|p| p[0] < p[1]), "{prices:?}");
 }
 
@@ -8368,8 +8384,9 @@ const REVIEW_0066_AT_FIRST: i32 = 297;
 /// before a bike's rolling and squeal, Arena 21, and 13 892 562 before
 /// wood and plaster breaking and a barricade nailed up, Arena 22, and
 /// 14 551 324 before the factions' four, Arena 23, and 15 302 458 before
-/// the ears ringing.)
-const REVIEW_0066_HELD_BYTES: usize = 15_546_014;
+/// the ears ringing, and 15 546 014 before the shots of the factions' own
+/// weapons, Arena 25.)
+const REVIEW_0066_HELD_BYTES: usize = 15_900_778;
 
 /// Claim 5, the page's side, with the music on and made. A whole match
 /// of nine rounds, won and lost in turn and won at the last: each

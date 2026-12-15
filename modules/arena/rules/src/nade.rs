@@ -104,6 +104,16 @@ pub const FIREBALL_FIRE_MS: i64 = 3_500;
 pub const GAS: u8 = 7;
 pub const GAS_MS: i64 = 7_000;
 pub const GAS_HARM: u8 = 4;
+/// A mage's staff's bolt (Arena 25, `weapons::STAFF`): it flies as a
+/// launcher's round, faster and so nearly straight, and where it meets
+/// something or someone bursts a little, within [`BOLT_REACH`] at most
+/// [`BOLT_MOST`]; one that meets nothing bursts [`BOLT_LIFE`] after it
+/// was fired.
+pub const BOLT: u8 = 9;
+pub const BOLT_SPEED: i32 = 2_400;
+pub const BOLT_REACH: i32 = 3 * M / 2;
+pub const BOLT_MOST: i64 = 48;
+pub const BOLT_LIFE: i64 = 2_500;
 /// A bike left at speed rolling on by itself (Arena 24, `crate::ride`):
 /// not a grenade, but it is looked at in a grenade's beats and goes to
 /// the page as one, its paint in `v.2`. It never goes off.
@@ -112,15 +122,15 @@ pub const BIKE_ROLL: u8 = 8;
 /// Whether grenades of `kind` fly as a launcher's round: straight on to
 /// what they meet first, and burst there.
 pub const fn flies(kind: u8) -> bool {
-    kind == SHELL || kind == FIREBALL
+    kind == SHELL || kind == FIREBALL || kind == BOLT
 }
 
 /// How long a round of `kind` flies at most ([`flies`]).
 const fn life_of(kind: u8) -> i64 {
-    if kind == FIREBALL {
-        FIREBALL_LIFE
-    } else {
-        SHELL_LIFE
+    match kind {
+        FIREBALL => FIREBALL_LIFE,
+        BOLT => BOLT_LIFE,
+        _ => SHELL_LIFE,
     }
 }
 /// A grenade is this far from what it touches: its own size.
@@ -592,16 +602,12 @@ fn free(ground: &Ground<'_>, p: (i64, i64, i64)) -> bool {
 }
 
 impl State {
-    /// Figure `i` fires a launcher's round ([`SHELL`]) the way `yaw` and
-    /// `pitch` say: from half a metre before its eye, or from the eye
-    /// when something is nearer, at [`SHELL_SPEED`]. With no place for
-    /// it in the table, the round is spent and nothing flies.
-    pub(crate) fn launch(&mut self, i: usize, at: i64, yaw: u16, pitch: i16) {
-        self.launch_as(i, at, yaw, pitch, SHELL);
-    }
-
-    /// The same with a round of `kind` that [`flies`]: a mage's fireball
-    /// too (Arena 23).
+    /// Figure `i` fires a round of `kind` that [`flies`] the way `yaw`
+    /// and `pitch` say: from half a metre before its eye, or from the eye
+    /// when something is nearer, at its speed: a launcher's round
+    /// ([`SHELL`]), a mage's fireball (Arena 23) or a staff's bolt (Arena
+    /// 25). With no place for it in the table, the round is spent and
+    /// nothing flies.
     pub(crate) fn launch_as(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, kind: u8) {
         let now = self.t;
         let Some(k) = self.nades.iter().position(|n| n.kind == FREE) else {
@@ -621,10 +627,10 @@ impl State {
         } else {
             eye
         };
-        let speed = if kind == FIREBALL {
-            FIREBALL_SPEED
-        } else {
-            SHELL_SPEED
+        let speed = match kind {
+            FIREBALL => FIREBALL_SPEED,
+            BOLT => BOLT_SPEED,
+            _ => SHELL_SPEED,
         };
         self.nades[k] = Nade {
             kind,
@@ -741,7 +747,9 @@ impl State {
         };
         self.nade_seq = self.nade_seq.wrapping_add(1);
         let f = &mut self.fig[i];
-        f.nades[usize::from(kind)] = 0;
+        // (A chemist may carry two napalm, Arena 25.)
+        let k = usize::from(kind);
+        f.nades[k] = f.nades[k].saturating_sub(1);
         f.yaw = yaw;
         f.pitch = pitch;
         f.hand = f.armed_hand();
@@ -964,11 +972,12 @@ impl State {
             // seconds after a round it harms as a shot then puts out
             // (Arena 11: the owner wanted to fight on after a round is
             // won; granskning 0072, fynd 4).
-            HE | SHELL | FIREBALL if !self.may_fight() => {}
-            HE | SHELL | FIREBALL => {
+            HE | SHELL | FIREBALL | BOLT if !self.may_fight() => {}
+            HE | SHELL | FIREBALL | BOLT => {
                 let (reach, most, weapon) = match n.kind {
                     SHELL => (SHELL_REACH, SHELL_MOST, weapons::LAUNCHER),
                     FIREBALL => (FIREBALL_REACH, FIREBALL_MOST, AS_WEAPON),
+                    BOLT => (BOLT_REACH, BOLT_MOST, weapons::STAFF),
                     _ => (HE_REACH, HE_MOST, AS_WEAPON),
                 };
                 let by = usize::from(n.by);

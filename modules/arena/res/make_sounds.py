@@ -378,7 +378,54 @@ GUNS = {
                     blast_t60=0.05, boom=1.0, boom_f=62.0, boom_t60=0.14,
                     mech=[(0.012, 0.3, 900.0), (0.09, 0.25, 1300.0)],
                     drive=2.0, wet=0.4, roll=0.2, seconds=1.0),
+    # The infiltrators' silenced pistol (Arena 25): no crack and hardly a
+    # blast, a dull cough through the can, the slide's clack louder than
+    # the shot.
+    "silenced": Gun(crack=0.0, punch=0.002, blast=0.18, grit=0.45, lo=250.0, hi=2600.0,
+                    blast_t60=0.03, boom=0.2, boom_f=210.0, boom_t60=0.05,
+                    mech=[(0.004, 0.55, 2200.0), (0.024, 0.4, 2700.0)],
+                    drive=1.2, wet=0.12, case=(0.3, 3900.0), seconds=0.55),
 }
+
+
+def axe(take):
+    """The barbarians' axe through the air (Arena 25): the knife's swish,
+    slower and lower, a heavier thing."""
+    y = knife(take + 5).astype(np.float64)
+    m = int(len(y) * 1.45)
+    y = np.interp(np.linspace(0.0, len(y) - 1, m), np.arange(len(y)), y)
+    y = lowpass(y, 2_600.0) * 1.3
+    return finish(y, peak=0.85)
+
+
+def zap(take):
+    """A mage's staff letting a bolt go (Arena 25): a bright tone that
+    falls, a shimmer over it, and a soft push of air."""
+    k = Take("zap", take, 0.6)
+    n = k.n()
+    m = int(0.32 * SR)
+    tone = sweep(m, k.u(1_900.0, 2_200.0), k.u(520.0, 600.0), 0.07, k.rng) * decay(m, 0.3, attack=0.004)
+    over = sweep(m, k.u(3_800.0, 4_200.0), 1_200.0, 0.05, k.rng) * decay(m, 0.18, attack=0.002) * 0.35
+    shimmer = bandpass(k.noise(0.6), 3_000.0, 7_000.0) * decay(n, 0.25, attack=0.01) * 0.2
+    push = lowpass(k.noise(0.6), 300.0) * decay(n, 0.12, attack=0.003) * 1.5
+    y = pad(tone + over, n, 0.0) + shimmer + push
+    return finish(room(y, NEAR, 0.3), peak=0.75)
+
+
+def rail(take):
+    """The cyborgs' rail gun (Arena 25): a whine that climbs as it
+    charges, a hard electric crack, and a buzz that dies away."""
+    k = Take("rail", take, 1.3)
+    n = k.n()
+    c = int(0.12 * SR)
+    charge = sweep(c, 300.0, k.u(2_800.0, 3_200.0), 0.05, k.rng) * swell(c, 0.9, 0.1) * 0.35
+    crack = highpass(k.noise(1.3), 1_500.0) * decay(n, 0.06, attack=0.0005) * 1.6
+    t = times(n)
+    buzz = np.sign(np.sin(2 * np.pi * 120.0 * t)) * 0.25 + np.sin(2 * np.pi * 360.0 * t) * 0.2
+    buzz = lowpass(buzz, 1_800.0) * decay(n, 0.5, attack=0.002)
+    thump = lowpass(k.noise(1.3), 160.0) * decay(n, 0.2, attack=0.002) * 2.5
+    y = pad(charge, n, 0.0) + pad(crack + buzz + thump, n, 0.12)[:n]
+    return finish(room(drive(y, 1.8), NEAR, 0.35), peak=0.9)
 
 
 def body_seconds(g, big=False):
@@ -1262,7 +1309,9 @@ def cue_sound(name, take):
 # takes.
 
 WEAPONS = ["knife", "pistol", "heavy", "smg", "shotgun", "carbine", "sniper", "revolver", "auto", "lmg", "hunter",
-           "launcher"]
+           "launcher", "silenced", "axe", "staff", "rail"]
+# The factions' own that are made apart from the guns (Arena 25).
+APART = {"axe": axe, "staff": zap, "rail": rail}
 # Shots heard from far off, by kind: light weapons, rifles, heavy ones.
 FAR_OF = ["pistol", "carbine", "sniper"]
 MECH = ["mag_out", "mag_in", "bolt", "pistol_out", "pistol_in", "slide", "shell", "pump",
@@ -1277,6 +1326,8 @@ def catalogue():
     for w in WEAPONS:
         if w == "knife":
             out.append(("shot/knife", [lambda t=t: knife(t) for t in range(3)]))
+        elif w in APART:
+            out.append(("shot/" + w, [lambda w=w, t=t: APART[w](t) for t in range(2)]))
         else:
             takes = 3 if w in ("pistol", "smg", "carbine", "auto", "lmg") else 2
             out.append(("shot/" + w, [lambda w=w, t=t: gunshot(w, t) for t in range(takes)]))

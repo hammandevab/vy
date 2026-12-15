@@ -896,11 +896,15 @@ impl Page {
             } else {
                 c.gain * dull
             };
-            // A shot from far off is heard as one.
+            // A shot from far off is heard as one; not an axe's, nor a
+            // silenced pistol's (Arena 25).
+            let wid = kind.wrapping_sub(cue::SHOT) as u8;
             if (cue::SHOT + 1..cue::FAR).contains(&kind)
+                && !weapons::melee(wid)
+                && !weapons::quiet(wid)
                 && c.at.is_some_and(|p| ear.far(p) > sound::FAR_M)
             {
-                kind = cue::FAR + sound::far_of((kind - cue::SHOT) as u8);
+                kind = cue::FAR + sound::far_of(wid);
             }
             let Some((left, right)) = ear.hear(kind, c.at, gain * self.menu.volume()) else {
                 continue;
@@ -1736,8 +1740,10 @@ impl Page {
                     let key = self.menu.keys.first(act::nade(k as u8));
                     let pic = (6.0 + text_measure(self.s.small, 0.0, &key)?.w + 4.0).max(24.0);
                     // The mines' with room for how many beside the
-                    // picture (granskning 0100, fynd 9).
-                    let mines = k == usize::from(nade::MINE);
+                    // picture (granskning 0100, fynd 9), and a chemist's
+                    // two napalm (Arena 25).
+                    let carried = c.nades_carried(k as u8);
+                    let mines = k == usize::from(nade::MINE) || carried > 1;
                     let wide = pic + if mines { 40.0 } else { 28.0 };
                     gx -= wide + 4.0;
                     let r = Rect::new(gx + 4.0, gy, wide, row - 4.0);
@@ -1747,7 +1753,7 @@ impl Page {
                     icons::nade(f, Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0), k as u8)?;
                     // How many mines (Arena 24), beside the picture.
                     if mines {
-                        let n = format!("{}", c.mines_carried());
+                        let n = format!("{carried}");
                         f.text(r.x + pic + 24.0, r.y + 5.0, 0.0, self.s.small, &n)?;
                     }
                 }
@@ -2724,7 +2730,7 @@ impl Page {
         let (x0, y0) = (libm::ceilf(pic.x), libm::ceilf(pic.y));
         let (x1, y1) = (libm::floorf(pic.right()), libm::floorf(pic.bottom()));
         let pic = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
-        Some((pic, shop::GROUPS[g].1[k]))
+        Some((pic, *shop::wares(self.client.faction(), g).get(k)?))
     }
 
     /// The shop's picture of a weapon as its model, when the shop is up,
@@ -2767,7 +2773,9 @@ impl Page {
             &title,
         )?;
         let under = l.at(self.cursor.0, self.cursor.1);
-        for (g, (name, wares)) in shop::GROUPS.iter().enumerate() {
+        let fac = self.client.faction();
+        for (g, (name, _)) in shop::GROUPS.iter().enumerate() {
+            let wares = shop::wares(fac, g);
             let picked = self.shop_group == Some(g);
             // (Opaque and square, as the panel is: rows that are not cost
             // the client three times the panel in a small window at two
@@ -2790,7 +2798,7 @@ impl Page {
             )?;
             for (k, ware) in wares.iter().enumerate() {
                 let r = l.rows[g][k];
-                let cost = shop::price(ware.item);
+                let cost = shop::price(ware.item, fac);
                 let has = self.has_item(ware.item);
                 let can = c.may_buy() && money >= cost && !has;
                 let over = under == Some((g, k));
@@ -3525,7 +3533,9 @@ impl App for Page {
                     if a == Some(act::SHOP) {
                         self.open_shop(false);
                     } else if let Some((g, k)) = self.shop_at(at.0, at.1) {
-                        self.client.buy(shop::GROUPS[g].1[k].item);
+                        if let Some(w) = shop::wares(self.client.faction(), g).get(k) {
+                            self.client.buy(w.item);
+                        }
                     }
                     return true;
                 }
@@ -3556,8 +3566,9 @@ impl App for Page {
                         let n = (code - KEY_1) as usize;
                         match self.shop_group {
                             None if n < shop::GROUPS.len() => self.shop_group = Some(n),
-                            Some(g) if n < shop::GROUPS[g].1.len() => {
-                                self.client.buy(shop::GROUPS[g].1[n].item);
+                            Some(g) if n < shop::wares(self.client.faction(), g).len() => {
+                                let w = shop::wares(self.client.faction(), g)[n];
+                                self.client.buy(w.item);
                                 self.shop_group = None;
                             }
                             _ => {}

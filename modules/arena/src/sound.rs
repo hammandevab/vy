@@ -178,8 +178,9 @@ pub fn far_of(id: u8) -> usize {
         | weapons::HEAVY_PISTOL
         | weapons::SMG
         | weapons::REVOLVER
-        | weapons::LAUNCHER => 0,
-        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER => 2,
+        | weapons::LAUNCHER
+        | weapons::STAFF => 0,
+        weapons::SHOTGUN | weapons::SNIPER | weapons::HUNTER | weapons::RAIL => 2,
         _ => 1,
     }
 }
@@ -195,7 +196,7 @@ pub const FAR_M: f32 = 32.0;
 pub fn reload_plan(id: u8) -> &'static [(u16, usize)] {
     use cue::*;
     match id {
-        weapons::PISTOL | weapons::HEAVY_PISTOL => {
+        weapons::PISTOL | weapons::HEAVY_PISTOL | weapons::SILENCED => {
             &[(110, PISTOL_OUT), (540, PISTOL_IN), (840, SLIDE)]
         }
         weapons::REVOLVER => &[(90, CYL_OPEN), (430, SHELL), (820, CYL_CLOSE)],
@@ -229,7 +230,7 @@ pub fn reload_plan(id: u8) -> &'static [(u16, usize)] {
             (760, LID),
             (880, BOLT),
         ],
-        weapons::KNIFE => &[],
+        weapons::KNIFE | weapons::AXE => &[],
         _ => &[(110, MAG_OUT), (540, MAG_IN), (840, BOLT)],
     }
 }
@@ -251,6 +252,9 @@ pub fn reach(k: usize) -> (f32, f32) {
     use cue::*;
     match k {
         0 => (500.0, 4.0),
+        // The axe as the knife, the silenced pistol near (Arena 25).
+        k if k == SHOT + weapons::AXE as usize => (500.0, 4.0),
+        k if k == SHOT + weapons::SILENCED as usize => (600.0, 6.0),
         1..FAR => (1_000.0, 20.0),
         FAR..TAIL => (350.0, 60.0),
         TAIL..STEP => (450.0, 60.0),

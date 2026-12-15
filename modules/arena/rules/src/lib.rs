@@ -102,6 +102,8 @@ mod tests23;
 #[cfg(test)]
 mod tests24;
 #[cfg(test)]
+mod tests25;
+#[cfg(test)]
 mod tests3;
 #[cfg(test)]
 mod tests4;
@@ -1529,6 +1531,15 @@ impl State {
             f.armour = FULL;
             f.helmet = true;
         }
+        // The pistol the faction begins with, for the one every figure
+        // has (Arena 25).
+        let first = faction::first_pistol(fac);
+        if f.secondary == weapons::PISTOL && first != weapons::PISTOL {
+            let w = weapons::get(first);
+            f.secondary = first;
+            f.mag[1] = w.magazine;
+            f.spare[1] = w.spare;
+        }
         f.ability_ready = ready;
         f.ability_t = i64::MIN / 2;
         f.tough_until = i64::MIN / 2;
@@ -1939,6 +1950,22 @@ impl State {
             let b = self.body_at(i, next);
             self.set_course(i, next, b);
             t = next;
+        }
+    }
+
+    /// The match without factions, as before Arena 23, for the tests
+    /// (the page's too) of what every faction has: every weapon of the
+    /// table that is nobody's own sold, and the plain pistol (Arena 25).
+    /// No input does this.
+    pub fn without_factions(&mut self) {
+        self.faction = [faction::NONE; 2];
+        for f in self.fig.iter_mut() {
+            if f.secondary == weapons::SILENCED {
+                let w = weapons::get(weapons::PISTOL);
+                f.secondary = weapons::PISTOL;
+                f.mag[1] = w.magazine;
+                f.spare[1] = w.spare;
+            }
         }
     }
 
@@ -3070,10 +3097,11 @@ impl State {
                 f.mag[slot] -= 1;
             }
         }
-        // A launcher's round flies (`nade::SHELL`): it is no shot that
-        // reaches at once. It is heard and seen fired as a shot that
-        // meets nothing, at the eye.
-        if wid == weapons::LAUNCHER {
+        // A launcher's round flies (`nade::SHELL`), and a staff's bolt
+        // (`nade::BOLT`, Arena 25): it is no shot that reaches at once.
+        // It is heard and seen fired as a shot that meets nothing, at the
+        // eye.
+        if let Some(kind) = weapons::flies(wid) {
             // It strays as the crosshair says, as a shot does (granskning
             // 0086, fynd 4).
             let kick = weapons::kick(&w, self.fig[i].burst);
@@ -3086,7 +3114,7 @@ impl State {
             let p = (i32::from(pitch) + kick.1 + i32::from(sy) * spread / 1000)
                 .clamp(-i32::from(trig::PITCH_MAX), i32::from(trig::PITCH_MAX))
                 as i16;
-            self.launch(i, at, y, p);
+            self.launch_as(i, at, y, p, kind);
             let eye = self.eye_at(i, at);
             self.happened(
                 hap::SHOT,
@@ -3521,6 +3549,11 @@ impl State {
             return None;
         }
         let f = &self.fig[i];
+        // What the faction's shop sells (Arena 25).
+        let fac = self.faction_of(i);
+        if !faction::sells(fac, item) {
+            return None;
+        }
         match item {
             gear::VEST => (f.armour < FULL).then_some(gear::VEST_PRICE),
             gear::VEST_HELMET => {
@@ -3546,7 +3579,7 @@ impl State {
             }
             gear::NADE..=gear::LAST_NADE => {
                 let k = usize::from(item - gear::NADE);
-                (f.nades[k] == 0).then_some(nade::PRICE[k])
+                (f.nades[k] == 0).then_some(faction::nade_price(fac, k))
             }
             _ => None,
         }
@@ -3562,7 +3595,7 @@ impl State {
         if self.fig[i].money < price {
             return;
         }
-        let now = self.t;
+        let fac = self.faction_of(i);
         let f = &mut self.fig[i];
         f.money -= price;
         match item {
@@ -3572,43 +3605,46 @@ impl State {
                 f.helmet = true;
             }
             gear::NADE..=gear::LAST_NADE => {
-                let k = item - gear::NADE;
-                f.nades[usize::from(k)] = if k == nade::MINE {
-                    nade::MINES_BOUGHT
-                } else {
-                    1
-                };
+                let k = usize::from(item - gear::NADE);
+                f.nades[k] = faction::nades_bought(fac, k);
             }
             gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
-            _ => {
-                let w = weapons::get(item);
-                let slot = match w.slot {
-                    Slot::Primary => 0,
-                    _ => 1,
-                };
-                // What it had there falls at its feet.
-                let had = if slot == 0 { f.primary } else { f.secondary };
-                if had != NONE {
-                    let b = f.body(now);
-                    let feet = self.ground().stand(b.p, b.z).z;
-                    self.let_fall(i, slot, (b.p.0, b.p.1, feet));
-                }
-                let f = &mut self.fig[i];
-                if slot == 0 {
-                    f.primary = item;
-                } else {
-                    f.secondary = item;
-                }
-                f.mag[slot] = w.magazine;
-                f.spare[slot] = w.spare;
-                f.hand = slot as u8;
-                f.ready = now + i64::from(w.draw);
-                f.reload_end = NEVER;
-                f.burst = 0;
-                f.scoped = false;
-                self.rewalk(i);
-            }
+            _ => self.give(i, item),
         }
+    }
+
+    /// Weapon `item` in figure `i`'s hand as one bought is, whatever its
+    /// faction's shop sells: what a purchase does, and for the moments
+    /// of the page's conformance cases and the tests (Arena 25). What
+    /// it had in that slot falls at its feet.
+    pub fn give(&mut self, i: usize, item: u8) {
+        let now = self.t;
+        let w = weapons::get(item);
+        let slot = match w.slot {
+            Slot::Primary => 0,
+            _ => 1,
+        };
+        let f = &self.fig[i];
+        let had = if slot == 0 { f.primary } else { f.secondary };
+        if had != NONE {
+            let b = f.body(now);
+            let feet = self.ground().stand(b.p, b.z).z;
+            self.let_fall(i, slot, (b.p.0, b.p.1, feet));
+        }
+        let f = &mut self.fig[i];
+        if slot == 0 {
+            f.primary = item;
+        } else {
+            f.secondary = item;
+        }
+        f.mag[slot] = w.magazine;
+        f.spare[slot] = w.spare;
+        f.hand = slot as u8;
+        f.ready = now + i64::from(w.draw);
+        f.reload_end = NEVER;
+        f.burst = 0;
+        f.scoped = false;
+        self.rewalk(i);
     }
 
     /// Figure `i`'s player moves from `at`: the figure is taken on from

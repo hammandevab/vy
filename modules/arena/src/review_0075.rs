@@ -186,6 +186,9 @@ impl Desk {
             let Some(i) = room.join_as(name, setup, wire::join_is_open(said)) else {
                 return (503, Vec::new());
             };
+            // (What these trials hold to is what every faction has:
+            // the weapons and the pistol of before Arena 25.)
+            room.without_factions();
             *slot = i;
             self.at = Some(k);
             let mut answer = vec![0x11u8; 16];
