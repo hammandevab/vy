@@ -376,3 +376,80 @@ fn a_mine_is_laid_with_a_pull_and_known_to_the_team() {
     let n = wire::write_view(&r.room, other as u8, &mut view);
     assert_eq!(wire::read_view(&view[..n]).unwrap().n_mines, 0);
 }
+
+/// A bike left rolling (Arena 24): between the room's words the page
+/// takes it on as the room does on open floor, and draws it there, of its
+/// paint; where it stops the room lays it, and the page lets it fall.
+#[test]
+fn a_rolling_bike_is_taken_on_between_the_rooms_words() {
+    use arena_rules::geo::STAND;
+    use arena_rules::nade::{Nade, BEAT, BIKE_ROLL};
+    use arena_rules::weapons::{self, gear};
+    let mut r = Room::new();
+    let mut c = Client::new();
+    let mut now = r.playing(&mut c);
+    let me = r.slot;
+    // Somewhere with eight metres of open floor east.
+    let g = r.room.ground();
+    let map = &MAPS[usize::from(r.room.map)];
+    let open = |x: i32, y: i32| {
+        (0..=32).all(|k| {
+            let p = (x + k * M / 4, y);
+            g.support(p, 0) == 0 && g.fits(p, 0, STAND)
+        })
+    };
+    let (x, y) = (-map.hy..map.hy)
+        .step_by(M as usize)
+        .flat_map(|y| {
+            (-map.hx..map.hx - 8 * M)
+                .step_by(M as usize)
+                .map(move |x| (x, y))
+        })
+        .find(|&(x, y)| open(x, y))
+        .expect("open floor");
+    let t = r.room.t;
+    r.room.nades[0] = Nade {
+        kind: BIKE_ROLL,
+        by: me as u8,
+        team: r.room.fig[me].team,
+        id: 77,
+        p: (x, y, 0),
+        v: (weapons::BIKE_SPEED, 0, 2),
+        step_at: t + BEAT,
+        fuse: i64::MAX,
+    };
+    now = r.trip(&mut c, now + 50);
+    assert_eq!(c.world.n_nades, 1);
+    let n = c.world.nades[0];
+    assert_eq!(n.kind, BIKE_ROLL);
+    assert_eq!(arena_rules::ride::paint_of(&n), 2);
+    // Taken on a beat, the page has it where the room has it then.
+    c.age(now, 0.0);
+    let drawn = c.nade_drawn(0, n.step_at);
+    r.room.advance(n.step_at);
+    let room = r.room.nades[0];
+    assert_eq!(room.kind, BIKE_ROLL);
+    assert!(room.p.0 > n.p.0, "on east");
+    let at = [
+        crate::models::metres(room.p.0),
+        crate::models::metres(room.p.2),
+        crate::models::metres(room.p.1),
+    ];
+    for k in 0..3 {
+        assert!((drawn[k] - at[k]).abs() < 0.001, "{drawn:?} {at:?}");
+    }
+    // Stopped, it lies, of its paint, and falls over on the page.
+    while r.room.nades[0].kind == BIKE_ROLL {
+        now = r.trip(&mut c, now + 100);
+        assert!(now < 60_000, "it stops");
+    }
+    now = r.trip(&mut c, now + 50);
+    assert_eq!(c.world.n_nades, 0);
+    let bike = *c.world.drops[..c.world.n_drops]
+        .iter()
+        .find(|d| d.weapon == gear::BIKE && d.by == me as u8)
+        .expect("the bike lies");
+    assert_eq!(bike.spare, 2);
+    assert!(c.bike_lean(&bike, now) < 0.5, "standing as it stopped");
+    assert!(c.bike_lean(&bike, now + 2_000) > 1.2, "then over");
+}

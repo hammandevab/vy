@@ -1153,8 +1153,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // with the bikes; 16 with the three maps left, Arena 19; 17 with the
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
     // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
-    // factions, Arena 23; 21 with the mines, Arena 24.)
-    assert_eq!(wire::VERSION, 21);
+    // factions, Arena 23; 21 with the mines, 22 with a bike rolling on by
+    // itself, Arena 24.)
+    assert_eq!(wire::VERSION, 22);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:

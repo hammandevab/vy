@@ -54,7 +54,9 @@
 //! before, and with `gas:<x>,<y>` a cloud of the other team's gas
 //! stands there (Arena 23).
 //! With `mine:<x>,<y>` an armed mine of the player's team lies there, up
-//! to three, and with `mines` the player holds three mines (Arena 24).
+//! to three, and with `mines` the player holds three mines; with
+//! `roll:<x>,<y>,<way>` a bike left by the player at a bike's full speed
+//! rolls from there the way `way` says, in 256ths of a turn (Arena 24).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -245,8 +247,11 @@ fn main() {
         let team = room.fig[slot].team;
         for j in 0..arena_rules::SLOTS {
             // (A bot rides no bike of its own will: these hold still on
-            // theirs, or they would take a weapon in hand and get off.)
+            // theirs, or they would take a weapon in hand and get off;
+            // and they stand, or they would run into each other, and one
+            // run into would get off, Arena 24.)
             if j != slot && room.fig[j].team == team && room.fig[j].alive {
+                room.fig[j].moving = false;
                 mount(&mut room, j);
                 room.fig[j].mind.think_at = i64::MAX;
             }
@@ -573,6 +578,27 @@ fn main() {
                 since: room.fig[slot].since,
             };
             room.mine_at = room.mine_at.min(now);
+        }
+    }
+    // A bike rolling on by itself, of the second paint (Arena 24).
+    if let Some(place) = args.iter().skip(2).find_map(|a| a.strip_prefix("roll:")) {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y, way] = n[..] {
+            let b = room.fig[slot].body(now);
+            let on = room.ground().stand((x * 6_400, y * 6_400), b.z);
+            let v = arena_rules::step_of(way as u8, weapons::BIKE_SPEED);
+            if let Some(k) = room.nades.iter().position(|n| n.kind == nade::FREE) {
+                room.nades[k] = nade::Nade {
+                    kind: nade::BIKE_ROLL,
+                    by: slot as u8,
+                    team: room.fig[slot].team,
+                    id: 241,
+                    p: (on.p.0, on.p.1, on.z),
+                    v: (v.0, v.1, 1),
+                    step_at: now + nade::BEAT,
+                    fuse: i64::MAX,
+                };
+            }
         }
     }
     if has("mines") {

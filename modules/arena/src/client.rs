@@ -1977,6 +1977,18 @@ impl Client {
             // gone, a few at most: one that is far behind catches up over
             // the next frames.
             for _ in 0..4 {
+                if !f.primed && f.kind == nade::BIKE_ROLL {
+                    // A bike rolling on by itself goes straight along the
+                    // floor, slower each beat; the room says where it is
+                    // stopped (Arena 24).
+                    let (p, v) = (f.p, f.v);
+                    let beat = nade::BEAT as i32;
+                    let w = arena_rules::ride::slowed((v.0, v.1));
+                    f.q = (p.0 + v.0 * beat, p.1 + v.1 * beat, p.2);
+                    f.w = (w.0, w.1, v.2);
+                    f.lies_next = false;
+                    f.primed = true;
+                }
                 if !f.primed {
                     (f.q, f.w) = (f.p, f.v);
                     // A launcher's round, and a mage's fireball, stops
