@@ -826,8 +826,17 @@ grönt moln som skadar det andra laget i sju sekunder, men inte genom väggar. C
 och hjälm varje runda, och Skanning visar det andra laget inom trettio meter genom väggar i tre
 sekunder; lagets bottar går dit, men skjuter inte genom väggarna. Sidan säger i köptiden vilka lagen är, och visar förmågan och hur redo den är över
 hälsan. Svaret säger lagens fraktioner, när spelarens förmåga är redo och vad förmågorna gör med
-varje figur (trådens version 20). De lättaste bottarna använder inte förmågorna. Egna gubbar och
-vapen för varje fraktion kommer i nästa steg (`docs/notes/arena-23.md`).
+varje figur (trådens version 20). De lättaste bottarna använder inte förmågorna.
+
+Varje fraktion har sina egna kläder (Arena 24), två agenter var som laget bär i tur och ordning:
+infiltratörerna i svart med mörkerglasögon eller huva, barbarerna i päls och läder med vildt hår
+eller horn och krigsmålning, magikerna i kåpor med runor och luva eller diadem, kemisterna i
+skyddsdräkt med gasmask eller andningsskydd och tankar på ryggen, cyborgerna med plåtar, armar av
+metall och ett lysande öga eller ett visir. Spelaren ser sin fraktions armar framför sig. I Sist
+kvar bär alla de sex agenterna som förut. Sidan bygger fraktionernas delar efter granaterna, och
+matchens två fraktioner före ljuden; en agent vars delar inte är klara ritas som sin fraktions
+förste, eller som det blå lagets. Fallen `klader-*` visar varje fraktion. Fraktionernas egna vapen
+kommer i nästa steg (`docs/notes/arena-23.md`).
 
 **Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
 (DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter

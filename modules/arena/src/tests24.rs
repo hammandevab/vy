@@ -314,7 +314,10 @@ fn a_team_of_a_faction_wears_the_faction_s_agents() {
         let team = usize::from(c.world.fig[i].team().min(1));
         let a = crate::three::agent(&c, i);
         let first = 2 * TO_A_SIDE + usize::from(factions[team]) * TO_A_FACTION;
-        assert!((first..first + TO_A_FACTION).contains(&a), "figure {i} of team {team}: agent {a}");
+        assert!(
+            (first..first + TO_A_FACTION).contains(&a),
+            "figure {i} of team {team}: agent {a}"
+        );
         assert_eq!(figures::first_of(a), first);
         worn[team].push(a);
     }
@@ -325,6 +328,10 @@ fn a_team_of_a_faction_wears_the_faction_s_agents() {
     for i in 0..SLOTS {
         let a = crate::three::agent(&c, i);
         assert!(a < 2 * TO_A_SIDE, "{a}");
-        assert_eq!(a < TO_A_SIDE, i == usize::from(c.you), "figure {i}: agent {a}");
+        assert_eq!(
+            a < TO_A_SIDE,
+            i == usize::from(c.you),
+            "figure {i}: agent {a}"
+        );
     }
 }

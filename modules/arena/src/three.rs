@@ -2781,7 +2781,11 @@ impl Three {
             0
         };
         let first = figures::first_of(agent);
-        let side_first = if first < 2 * figures::TO_A_SIDE { first } else { 0 };
+        let side_first = if first < 2 * figures::TO_A_SIDE {
+            first
+        } else {
+            0
+        };
         let model = |a: usize, p: usize| {
             far.then(|| self.far_parts[a][p].id())
                 .flatten()
