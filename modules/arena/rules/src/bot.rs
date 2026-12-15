@@ -145,20 +145,24 @@ fn use_ability(s: &mut State, i: usize, foe: Option<usize>) {
             );
             let aim = trig::yaw_of(vx, vy);
             let off = i32::from(me.yaw.wrapping_sub(aim) as i16).abs();
-            // A fireball and gas burst where they land: not with one of
-            // its own team on the way or near the foe.
-            let clear = fac == faction::BARBARIANS || {
-                let eye = shot::eye_of(&me.body(now));
-                no_mate_near(s, i, j, eye, at)
-                    && !(0..SLOTS).any(|k| {
-                        let g = &s.fig[k];
-                        k != i
-                            && g.present
-                            && g.alive
-                            && g.team == me.team
-                            && dist2(g.body(now).p, at) < i64::from(4 * M).pow(2)
-                    })
-            };
+            // A fireball bursts where it lands, on whoever is there: not
+            // with one of its own team on the way or near the foe, nor at
+            // a foe so near that the bot is in it (granskning 0097, fynd
+            // 3). Gas harms the other team only (fynd 4).
+            let near = vx * vx + vy * vy < i64::from(FIREBALL_NEAREST).pow(2);
+            let clear = fac != faction::MAGES
+                || !near && {
+                    let eye = shot::eye_of(&me.body(now));
+                    no_mate_near(s, i, j, eye, at)
+                        && !(0..SLOTS).any(|k| {
+                            let g = &s.fig[k];
+                            k != i
+                                && g.present
+                                && g.alive
+                                && g.team == me.team
+                                && dist2(g.body(now).p, at) < i64::from(4 * M).pow(2)
+                        })
+                };
             vx * vx + vy * vy < i64::from(25 * M).pow(2) && off < 2_000 && clear
         }
         (faction::CYBORGS, None) => into > 8_000,
@@ -191,6 +195,9 @@ fn known(s: &State, i: usize, p: P) -> Option<P> {
 /// How long a mage knows where one of the other team who fired stands:
 /// as the page shows it to a player (`MAGE_SEES_MS`).
 const MAGE_HEARS_MS: i64 = 2_000;
+
+/// The nearest a mage bot throws its fireball at a foe: past its burst.
+const FIREBALL_NEAREST: i32 = 4 * M;
 
 /// How long a bot may go about within [`HEADWAY`] of where it was,
 /// moving, before it gives up on what it makes for, and how long it then

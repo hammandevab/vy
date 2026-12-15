@@ -92,6 +92,8 @@ mod review_0095;
 #[cfg(test)]
 mod review_0096;
 #[cfg(test)]
+mod review_0097;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests14;
@@ -1791,7 +1793,11 @@ impl Page {
                 String::from(fig.name())
             };
             // The one who put the player out is followed first, for a while.
-            let name = if c.killer.0 == j as u8 && me.is_some_and(|m| m.team() != fig.team()) {
+            // (Where everyone is on their own, a team is no more than the
+            // slot's parity: granskning 0097, fynd 6.)
+            let foe =
+                c.world.setup.mode == mode::LAST || me.is_some_and(|m| m.team() != fig.team());
+            let name = if c.killer.0 == j as u8 && foe {
                 format!("Slog ut dig: {who} · {} hp", fig.hp)
             } else {
                 format!("Följer {who} · {} hp", fig.hp)

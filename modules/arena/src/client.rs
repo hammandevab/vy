@@ -1566,8 +1566,11 @@ impl Client {
                         p.fired_at = now;
                     }
                     // A hard fight about the player rings its ears a little:
-                    // a dozen shots near it within two seconds, its own too.
-                    if usize::from(h.a) < SLOTS {
+                    // a dozen shots of others near it within two seconds. Not
+                    // its own: a magazine of its own rang them twice, the
+                    // light machine gun's every second (granskning 0097, fynd
+                    // 5, the builder's decision).
+                    if usize::from(h.a) < SLOTS && h.a != self.you {
                         let from = self.drawn(usize::from(h.a), room);
                         if self.near(from, LOUD_M, room) > 0.0 {
                             self.loud.rotate_left(1);
@@ -3232,7 +3235,12 @@ impl Client {
         let allowed = self.world.setup.takeover
             && self.world.setup.mode != mode::LAST
             && self.world.phase == Phase::Play;
-        (allowed && crate::three::is_bot(self, j)).then_some(j)
+        // Only one of the team: the eye follows the other team's who put
+        // the player out for a while (granskning 0097, fynd 1).
+        let mate = self
+            .me()
+            .is_some_and(|m| self.world.fig[j.min(SLOTS - 1)].team() == m.team());
+        (allowed && mate && crate::three::is_bot(self, j)).then_some(j)
     }
 
     /// Take over the bot followed, if the player may.
