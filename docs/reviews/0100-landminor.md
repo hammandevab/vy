@@ -194,3 +194,21 @@ inte. Prestandagrinden och `cargo test --workspace` i roten körde jag inte.
 
 Rätta fynd 1–3, ta bort `#[ignore]` från deras tester och slå sedan ihop. Bestäm fynd 4. Ta fynd 5–8
 i nästa vända. Fynd 5 och 6 är små, och fynd 8 bör med innan fler ändringar görs i Sist kvar.
+
+## Efter granskningen
+
+Rättat av byggagenten; alla sju ignorerade tester är gröna utan `#[ignore]`.
+
+| Fynd | Vad som gjordes |
+| --- | --- |
+| 1 | Läggningen är ingen händelse längre (`hap::MINE` är borta), och läggarens kurs börjar om bara när handen byts efter den sista minan. Laget hör en ny mina när den kommer i listan över minor den känner till. |
+| 2 | Följer av 1: det finns ingen händelse att blanka. Testet prövar nu att det första laget varken får minan eller någon händelse vid den. |
+| 3 | Minan läggs framför bara där det finns plats (`fits`) och inget står emellan i midjehöjd, annars vid fötterna, som ett släppt vapen. Den går av bara om linjen från den till bröstet eller huvudet är fri, samma linje som smällen frågar. Två tester placerade figurer i en vägg (Sist kvar spelas på Staden, inte Kanalen, och läggaren i fynd 7 stod i husets hörn); de står nu fritt. |
+| 4 | Ägarens beslut tog jag enligt hans stående besked: (b). Den som står inom två meter (`MINE_SEEN`) får det andra lagets mina i svaret och ser ett svagt ljus. Priset står kvar. |
+| 5 | Plats för 30 minor. Är alla tagna tar en ny platsen av läggarens äldsta, annars av den äldsta i laget som har flest. |
+| 6 | Ett fönster för lågt för rader på 22 får lägre rader, ner till 16; i 640 × 480 blir de 17,5 och allt får plats. Andra fönster är som förut. |
+| 7 | Minan minns läggarens `since`. Har platsen fått en ny är minan ingens: den skadar alla, och ingen får dödandet. |
+| 8 | `vy-room`: med en inställning köper den första spelaren minor när den har råd och får, och lägger dem; testet kräver att minst en låg utom i Sist kvar, där det inte finns någon butik. Tärningen tar alla fem granater och plats 7. `minor` visar nu båda minorna, längre bort. Sidans test tar minan i handen en gång. |
+| 9 | Antalet står bredvid bilden. Efter den sista minan väntar sidan vapnets dragtid och skickar rörelsen igen. Minorna vrids efter sin plats. Resten lämnas. |
+
+`stadentornettrangsel` ligger kvar på 98 % av budgeten; det får nästa ändring i Sist kvar ta.

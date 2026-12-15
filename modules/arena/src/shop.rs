@@ -157,6 +157,11 @@ pub fn layout(ww: f32, wh: f32, top: impl Fn(f32) -> f32) -> Layout {
     } else {
         under
     };
+    // A window too low for rows of 22 has lower ones, as low as fit in
+    // it, down to 16 (640 by 480 since the mines, granskning 0100, fynd 6).
+    let fit = (wh - 4.0 - fixed - under - (grid_rows - 1) as f32 * 10.0 - 34.0 * grid_rows as f32)
+        / (MOST * grid_rows) as f32;
+    let row = row.min(fit.max(16.0));
     let ph = fixed + grid(row) + under;
     let pw = (ww - 24.0).min(if wide { 1080.0 } else { 780.0 });
     let panel = Rect::new((ww - pw) / 2.0, top(ph), pw, ph);

@@ -13,9 +13,7 @@ use crate::geo::{Body, Solid, Want};
 use crate::motion::Motion;
 use crate::nade::{Cloud, Fire, Landmine, Nade, CLOUDS, FIRES, FREE, KINDS, MINE, MINES, NADES};
 use crate::storm::Storm;
-use crate::{
-    hap, Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS,
-};
+use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
 /// The version of both layouts, their first byte. (11 since a view may
 /// carry 64 weapons on the ground, Arena 13: a page that reads 48 at most
@@ -996,15 +994,25 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u32(time32(n.fuse));
     }
     // The mines the player may know of (Arena 24): its own, and its
-    // team's where there are teams; not the others'.
+    // team's where there are teams; of the others', those within
+    // `MINE_SEEN` of its figure standing (granskning 0100, fynd 4).
     let team = me.map(|f| f.team);
-    let known = |m: &&Landmine| m.lies() && (m.by == you || (!s.alone() && team == Some(m.team)));
+    let near = me.filter(|f| f.present && f.alive).map(|f| f.pos(s.t));
+    let known = |m: &&Landmine| {
+        let ours = m.by == you || (!s.alone() && team == Some(m.team));
+        let seen = near.is_some_and(|p| {
+            let (dx, dy) = (i64::from(m.p.0 - p.0), i64::from(m.p.1 - p.1));
+            dx * dx + dy * dy <= i64::from(crate::nade::MINE_SEEN).pow(2)
+        });
+        m.lies() && (ours || seen)
+    };
     w.u8(s.mines.iter().filter(known).count() as u8);
     for m in s.mines.iter().filter(known) {
         w.i32(m.p.0);
         w.i32(m.p.1);
         w.i32(m.p.2);
         w.u8(m.by);
+        w.u8(m.team);
         w.u32(time32(m.armed));
     }
     w.u8(s.clouds.iter().filter(|c| c.until > s.t).count() as u8);
@@ -1057,20 +1065,7 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u8(n as u8);
     for k in 0..n {
         let seq = s.hap_seq.wrapping_sub((n - k) as u32);
-        let mut h = s.haps[seq as usize % HAPS];
-        // A mine laid is the news of its team only (Arena 24): to the
-        // others it is nothing, in its place in the order.
-        let layer = s.fig.get(usize::from(h.a));
-        if h.kind == hap::MINE && h.a != you && (s.alone() || layer.map(|f| f.team) != team) {
-            h = Hap {
-                kind: 0,
-                a: 0,
-                b: 0,
-                c: 0,
-                at: (0, 0, 0),
-                ..h
-            };
-        }
+        let h = s.haps[seq as usize % HAPS];
         w.u32(time32(h.t));
         w.u8(h.kind);
         w.u8(h.a);
@@ -1250,8 +1245,9 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         world.mines[k] = Landmine {
             p: (r.i32()?, r.i32()?, r.i32()?),
             by: r.u8()?,
-            team: 0,
+            team: r.u8()?,
             armed: time64(r.u32()?),
+            since: 0,
         };
     }
     world.n_mines = n;

@@ -48,7 +48,6 @@ fn review_0100_keys_kept_before_the_mines_take_8_only_where_it_is_free() {
 /// under its edge. (With four rows it was 478 high, and fitted.) In the
 /// other windows every row is in the window.
 #[test]
-#[ignore = "fynd 6"]
 fn review_0100_every_row_of_the_shop_is_in_the_window() {
     let mut out = Vec::new();
     for (w, h) in [

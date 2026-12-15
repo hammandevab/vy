@@ -258,6 +258,7 @@ fn same_bytes(setup: Option<Setup>) {
     let mut seq = [0u16; 2];
     let mut now = opened + 400;
     let (mut hits, mut rounds, mut outs, mut throws, mut bangs) = (0u32, 0u32, 0u32, 0u32, 0u32);
+    let mut mines = 0usize;
     let mut seen = 0u32;
     let mut changed = false;
     while now < opened + 420_000 {
@@ -265,6 +266,34 @@ fn same_bytes(setup: Option<Setup>) {
         let who = dice.below(2) as usize;
         let room_now = (now - opened) as i64;
         let mut inputs: Vec<Input> = Vec::new();
+        // With a setup the first player buys three mines when it has the
+        // money and may, takes them in hand and lays them, so that the
+        // module lays and looks at mines too (Arena 24; granskning 0100,
+        // fynd 8). Where there is no shop, none.
+        let mine = usize::from(arena_rules::nade::MINE);
+        let first = &home.fig[slots[0]];
+        if setup.is_some() && who == 0 {
+            seq[0] = seq[0].wrapping_add(1);
+            if first.nades[mine] == 0 && first.money >= 3_000 && home.may_buy(slots[0]) {
+                inputs.push(Input::Buy {
+                    seq: seq[0],
+                    item: arena_rules::weapons::gear::NADE + mine as u8,
+                });
+            } else if first.nades[mine] > 0 && first.hand != 7 {
+                inputs.push(Input::Hand {
+                    seq: seq[0],
+                    slot: 7,
+                });
+            } else {
+                inputs.push(Input::Shot {
+                    seq: seq[0],
+                    t: room_now,
+                    yaw: dice.below(65_536) as u16,
+                    pitch: 0,
+                    force: 0,
+                });
+            }
+        }
         for _ in 0..dice.below(3) {
             seq[who] = seq[who].wrapping_add(1);
             let back = dice.below(300) as i64;
@@ -296,13 +325,14 @@ fn same_bytes(setup: Option<Setup>) {
                     seq: seq[who],
                     item: [3u8, 5, 100][dice.below(3) as usize],
                 },
+                // Every grenade, the mines too (granskning 0100, fynd 8).
                 8 => Input::Buy {
                     seq: seq[who],
-                    item: 110 + dice.below(3) as u8,
+                    item: 110 + dice.below(5) as u8,
                 },
                 _ => Input::Hand {
                     seq: seq[who],
-                    slot: dice.below(6) as u8,
+                    slot: dice.below(8) as u8,
                 },
             });
         }
@@ -356,6 +386,7 @@ fn same_bytes(setup: Option<Setup>) {
             }
         }
         seen = world.hap_seq;
+        mines = mines.max(home.mines.iter().filter(|m| m.lies()).count());
     }
     // It was a game, not an empty room: rounds were played and shots hit.
     assert!(rounds >= 2, "{rounds} rounds");
@@ -367,6 +398,11 @@ fn same_bytes(setup: Option<Setup>) {
             throws >= 5 && bangs >= 5,
             "{throws} thrown, {bangs} gone off"
         );
+        // And mines were laid where there is a shop (Arena 24,
+        // granskning 0100, fynd 8).
+        if setup.is_some_and(|s| s.mode != mode::LAST) {
+            assert!(mines >= 1, "no mine was laid");
+        }
         assert!(changed, "the host changed the game");
         assert_eq!(
             (home.setup.mode, home.setup.map),

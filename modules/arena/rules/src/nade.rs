@@ -19,8 +19,10 @@ pub use crate::weapons::nade::*;
 /// The most grenades in the air or lying at once; a throw with no place
 /// for it is not made.
 pub const NADES: usize = 12;
-/// The most mines lying at once; one more is not laid.
-pub const MINES: usize = 12;
+/// The most mines lying at once: three for each of ten (granskning 0100,
+/// fynd 5). One more takes the place of its layer's oldest, else of the
+/// oldest of the team with the most lying.
+pub const MINES: usize = 30;
 /// A mine is armed this long after it is laid; armed, it is looked at
 /// every [`MINE_BEAT`], and bursts as a grenade does when one it is
 /// against stands within [`MINE_REACH`] of it along the floor and
@@ -32,6 +34,12 @@ pub const MINE_HIGH: i32 = 6 * M / 10;
 /// How far before the feet a mine is laid, and how soon the next.
 pub const MINE_AHEAD: i32 = M / 2;
 pub const MINE_AGAIN: i64 = 600;
+/// One of the other team sees a mine within this of it: a faint light
+/// on the floor (granskning 0100, fynd 4).
+pub const MINE_SEEN: i32 = 2 * M;
+/// The team of a mine whose layer has left (granskning 0100, fynd 7):
+/// it is nobody's, and harms everyone.
+const NO_TEAM: u8 = 2;
 /// The most clouds of smoke at once; one more takes the oldest's place.
 pub const CLOUDS: usize = 6;
 /// The most fires at once; one more takes the place of the one that
@@ -149,6 +157,10 @@ pub struct Landmine {
     pub team: u8,
     /// When it is armed; never where there is no mine.
     pub armed: i64,
+    /// The number its layer came in with (`Figure::since`): another in
+    /// the place since is not its layer (granskning 0100, fynd 7). The
+    /// room's alone; a page is not told it.
+    pub since: u32,
 }
 
 impl Landmine {
@@ -157,6 +169,7 @@ impl Landmine {
         by: 0,
         team: 0,
         armed: NEVER,
+        since: 0,
     };
 
     /// Whether there is a mine here.
@@ -769,13 +782,15 @@ impl State {
     }
 
     /// Figure `i` lays a mine from its hand on the floor before its feet,
-    /// the way `yaw` says, or at its feet where the floor there is not
-    /// the one it stands on; and takes the next in hand, or its weapon
-    /// when it was the last. With no room for another mine in the room,
-    /// none is laid.
+    /// the way `yaw` says, where there is room for it there and nothing
+    /// between, else at its feet (as a weapon is dropped,
+    /// `State::drop_held`; granskning 0100, fynd 3); and takes the next in
+    /// hand, or its weapon when it was the last. Nothing else is said of
+    /// it: the other team cannot tell when or where (fynd 1); its own
+    /// team sees it among the mines it may know of.
     fn lay_mine(&mut self, i: usize, yaw: u16) {
         let now = self.t;
-        let Some(k) = self.mines.iter().position(|m| !m.lies()) else {
+        let Some(k) = self.mine_place(i) else {
             return;
         };
         let b = self.fig[i].body(now);
@@ -786,8 +801,14 @@ impl State {
             b.p.0 + d.0 * MINE_AHEAD / ONE,
             b.p.1 + d.1 * MINE_AHEAD / ONE,
         );
+        let waist = i64::from(b.z + M / 2);
+        let from: V = (i64::from(b.p.0), i64::from(b.p.1), waist);
+        let to: V = (i64::from(ahead.0), i64::from(ahead.1), waist);
         let there = ground.stand(ahead, b.z);
-        let on = if (there.z - feet.z).abs() < MINE_HIGH / 2 {
+        let on = if (there.z - feet.z).abs() < MINE_HIGH / 2
+            && ground.fits(ahead, there.z, M / 3)
+            && shot::clear(&ground, from, to)
+        {
             there
         } else {
             feet
@@ -799,21 +820,44 @@ impl State {
             by: i as u8,
             team: f.team,
             armed: now + MINE_ARM,
+            since: f.since,
         };
         self.mine_at = self.mine_at.min(now + MINE_ARM);
-        self.happened(hap::MINE, i as u8, 0, 0, p);
         let f = &mut self.fig[i];
         let k = usize::from(MINE);
         f.nades[k] = f.nades[k].saturating_sub(1);
         f.yaw = yaw;
+        f.burst = 0;
         if f.nades[k] > 0 {
             f.ready = now + MINE_AGAIN;
         } else {
+            // The weapon in hand: it goes at the weapon's speed, which
+            // everyone sees.
             f.hand = f.armed_hand();
             f.ready = now + i64::from(weapons::get(f.weapon()).draw);
+            self.rewalk(i);
         }
-        f.burst = 0;
-        self.rewalk(i);
+    }
+
+    /// The place for a mine figure `i` lays: a free one; else that of its
+    /// own oldest; else that of the oldest of the team with the most
+    /// lying (granskning 0100, fynd 5).
+    fn mine_place(&self, i: usize) -> Option<usize> {
+        if let Some(k) = self.mines.iter().position(|m| !m.lies()) {
+            return Some(k);
+        }
+        let oldest = |of: &dyn Fn(&Landmine) -> bool| {
+            (0..MINES)
+                .filter(|&k| of(&self.mines[k]))
+                .min_by_key(|&k| self.mines[k].armed)
+        };
+        let me = (i as u8, self.fig[i].since);
+        if let Some(k) = oldest(&|m| (m.by, m.since) == me) {
+            return Some(k);
+        }
+        let lying = |t: u8| self.mines.iter().filter(|m| m.team == t).count();
+        let most = (0..=NO_TEAM).max_by_key(|&t| (lying(t), t))?;
+        oldest(&|m| m.team == most)
     }
 
     /// The mines looked at: one armed goes off under one it is against
@@ -833,6 +877,12 @@ impl State {
                 continue;
             }
             let alone = self.alone();
+            let ground = self.ground();
+            let o: V = (
+                i64::from(m.p.0),
+                i64::from(m.p.1),
+                i64::from(m.p.2) + i64::from(M) / 4,
+            );
             let on = (0..SLOTS).any(|j| {
                 let g = &self.fig[j];
                 if !g.present
@@ -844,15 +894,22 @@ impl State {
                 }
                 let b = g.body(now);
                 let (dx, dy) = (i64::from(b.p.0 - m.p.0), i64::from(b.p.1 - m.p.1));
+                // Nothing between, as the burst asks (granskning 0100,
+                // fynd 3): none goes off through a wall.
+                let (chest, head) = (shot::chest_of(&b), shot::head_of(&b));
                 dx * dx + dy * dy <= i64::from(MINE_REACH).pow(2)
                     && (b.z - m.p.2).abs() <= MINE_HIGH
+                    && (shot::clear(&ground, o, chest) || shot::clear(&ground, o, head))
             });
             if on {
                 self.mines[k] = Landmine::NONE;
+                // Its layer's while the layer is in the room (fynd 7).
+                let layer = &self.fig[usize::from(m.by).min(SLOTS - 1)];
+                let theirs = layer.present && layer.since == m.since;
                 let n = Nade {
                     kind: HE,
                     by: m.by,
-                    team: m.team,
+                    team: if theirs { m.team } else { NO_TEAM },
                     id: self.nade_seq,
                     p: m.p,
                     v: (0, 0, 0),

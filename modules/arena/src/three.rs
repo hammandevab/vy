@@ -2242,13 +2242,22 @@ impl Three {
     }
 
     /// The mines the player knows of (Arena 24): its own and its team's,
-    /// lying where they lie, their light red and blinking once armed.
+    /// lying where they lie, their light red and blinking once armed; and
+    /// one of the other team's the room tells of near the player, its
+    /// light faint (granskning 0100, fynd 4).
     fn mines(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         let Some(id) = self.nades[usize::from(nade::MINE)].id() else {
             return Ok(());
         };
         let w = &c.world;
-        for (k, mine) in w.mines[..w.n_mines].iter().enumerate() {
+        let alone = w.setup.mode == arena_rules::mode::LAST;
+        let team = c.me().map(|f| f.team());
+        for mine in &w.mines[..w.n_mines] {
+            let theirs = if alone {
+                mine.by != w.you
+            } else {
+                Some(mine.team) != team
+            };
             let at = [
                 models::metres(mine.p.0),
                 models::metres(mine.p.2),
@@ -2257,7 +2266,9 @@ impl Three {
             if away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
-            let turn = (k as f32 * 1.3) % TAU;
+            // Each its own way, by where it lies (fynd 9).
+            let turn =
+                (mine.p.0.wrapping_mul(31).wrapping_add(mine.p.1)).rem_euclid(628) as f32 / 100.0;
             let mut m = Mesh::new(mul(&shift(at), &turn_y(turn)));
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.3;
@@ -2274,7 +2285,11 @@ impl Three {
                     );
                     let mut m =
                         Mesh::new(mul(&shift(at), &mul(&light, &sized([0.02, 0.02, 0.02]))));
-                    m.tint = [3.0, 0.4, 0.3];
+                    m.tint = if theirs {
+                        [0.9, 0.12, 0.09]
+                    } else {
+                        [3.0, 0.4, 0.3]
+                    };
                     m.unlit = true;
                     m.casts = false;
                     put(f, ball, &m)?;

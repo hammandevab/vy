@@ -570,6 +570,7 @@ fn main() {
                 by: slot as u8,
                 team: room.fig[slot].team,
                 armed: now - 1_000,
+                since: room.fig[slot].since,
             };
             room.mine_at = room.mine_at.min(now);
         }
