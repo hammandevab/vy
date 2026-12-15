@@ -279,7 +279,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [36, 38, 42],
             shell: [36, 38, 44],
         }),
-        &[(stuff::LENS, [70, 230, 140]), (stuff::METAL, [96, 100, 106])],
+        &[
+            (stuff::LENS, [70, 230, 140]),
+            (stuff::METAL, [96, 100, 106]),
+        ],
     ),
     with(
         palette(Wear {
@@ -301,7 +304,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [36, 38, 42],
             shell: [36, 38, 44],
         }),
-        &[(stuff::LENS, [70, 230, 140]), (stuff::METAL, [96, 100, 106])],
+        &[
+            (stuff::LENS, [70, 230, 140]),
+            (stuff::METAL, [96, 100, 106]),
+        ],
     ),
     // The barbarians.
     with(
@@ -414,7 +420,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [46, 48, 52],
             shell: [38, 42, 50],
         }),
-        &[(stuff::METAL, [184, 188, 180]), (stuff::LENS, [120, 170, 130])],
+        &[
+            (stuff::METAL, [184, 188, 180]),
+            (stuff::LENS, [120, 170, 130]),
+        ],
     ),
     with(
         palette(Wear {
@@ -436,7 +445,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [46, 48, 52],
             shell: [38, 42, 50],
         }),
-        &[(stuff::METAL, [170, 120, 60]), (stuff::LENS, [120, 170, 130])],
+        &[
+            (stuff::METAL, [170, 120, 60]),
+            (stuff::LENS, [120, 170, 130]),
+        ],
     ),
     // The cyborgs.
     with(
@@ -459,7 +471,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [50, 54, 60],
             shell: [184, 190, 198],
         }),
-        &[(stuff::METAL, [110, 116, 124]), (stuff::LENS, [90, 224, 255])],
+        &[
+            (stuff::METAL, [110, 116, 124]),
+            (stuff::LENS, [90, 224, 255]),
+        ],
     ),
     with(
         palette(Wear {
@@ -481,7 +496,10 @@ pub const PALETTES: [[Rgb; stuff::STUFFS]; AGENTS] = [
             pad: [46, 48, 52],
             shell: [72, 76, 84],
         }),
-        &[(stuff::METAL, [120, 124, 130]), (stuff::LENS, [255, 84, 60])],
+        &[
+            (stuff::METAL, [120, 124, 130]),
+            (stuff::LENS, [255, 84, 60]),
+        ],
     ),
 ];
 
