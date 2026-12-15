@@ -47,16 +47,19 @@ pub mod act {
     pub const SPRINT: usize = 23;
     /// The faction's ability (Arena 23).
     pub const ABILITY: usize = 24;
+    /// The mines (Arena 24).
+    pub const MINE: usize = 25;
 
     /// The act that takes grenade `kind` (`nade`): the three of the first
     /// rounds in order, and the napalm, which came last (Arena 14).
     pub fn nade(kind: u8) -> usize {
         match kind {
             arena_rules::nade::FIRE => NAPALM,
+            arena_rules::nade::MINE => MINE,
             k => HE + usize::from(k),
         }
     }
-    pub const ACTS: usize = 25;
+    pub const ACTS: usize = 26;
 }
 
 /// What the menu calls each act.
@@ -86,6 +89,7 @@ pub const NAMES: [&str; act::ACTS] = [
     "Napalm",
     "Spurta",
     "Förmåga",
+    "Landmina",
 ];
 
 /// What each act is called where there is little room: on the tab of
@@ -116,6 +120,7 @@ pub const SHORT: [&str; act::ACTS] = [
     "Napalm",
     "Spurta",
     "Förmåga",
+    "Mina",
 ];
 
 /// The mouse's buttons are set as this and their number: 1 the left, 2
@@ -155,6 +160,7 @@ const FIRST: [[i32; 2]; act::ACTS] = [
     [0x24, NONE],      // 7
     [0x19, NONE],      // V
     [0x1B, NONE],      // X
+    [0x25, NONE],      // 8
 ];
 
 /// Acts there were before the last two came, and the key that fired as

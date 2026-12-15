@@ -95,6 +95,8 @@ mod tests22;
 #[cfg(test)]
 mod tests23;
 #[cfg(test)]
+mod tests24;
+#[cfg(test)]
 mod tests3;
 #[cfg(test)]
 mod tests4;
@@ -1079,6 +1081,9 @@ pub mod hap {
     /// A figure (`a`) used its faction's (`b`) ability, where it stood
     /// (Arena 23).
     pub const ABILITY: u8 = 15;
+    /// A mine is laid (Arena 24): `a` laid it, `at` where it lies. The
+    /// page of its team shows it (`wire::MineView`).
+    pub const MINE: u8 = 16;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of
@@ -1398,6 +1403,10 @@ pub struct State {
     /// them (`nade::FIRE_BEAT`).
     pub fires: [nade::Fire; nade::FIRES],
     pub fire_at: i64,
+    /// The mines lying (Arena 24), and when they are next looked at
+    /// (`nade::MINE_BEAT`).
+    pub mines: [nade::Landmine; nade::MINES],
+    pub mine_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
@@ -1467,6 +1476,8 @@ impl State {
             storm_at: NEVER,
             fires: [nade::Fire::NONE; nade::FIRES],
             fire_at: NEVER,
+            mines: [nade::Landmine::NONE; nade::MINES],
+            mine_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
             match_due: i64::MIN / 4,
@@ -2246,6 +2257,8 @@ impl State {
         self.clouds = [nade::Cloud::NONE; nade::CLOUDS];
         self.fires = [nade::Fire::NONE; nade::FIRES];
         self.fire_at = NEVER;
+        self.mines = [nade::Landmine::NONE; nade::MINES];
+        self.mine_at = NEVER;
         self.drops = [drops::Drop::NONE; drops::DROPS];
         self.harm = [[0; SLOTS]; SLOTS];
         self.storm_at = NEVER;
@@ -2771,6 +2784,9 @@ impl State {
         if now >= self.fire_at {
             self.fire_beat();
         }
+        if now >= self.mine_at {
+            self.mine_beat();
+        }
 
         self.settle();
 
@@ -2869,6 +2885,9 @@ impl State {
         }
         if self.fire_at != NEVER {
             next = next.min(soonest(self.fire_at));
+        }
+        if self.mine_at != NEVER {
+            next = next.min(soonest(self.mine_at));
         }
         for n in self.nades.iter().filter(|n| n.kind != nade::FREE) {
             next = next.min(soonest(n.step_at.min(n.fuse)));
@@ -3514,7 +3533,14 @@ impl State {
                 f.armour = FULL;
                 f.helmet = true;
             }
-            gear::NADE..=gear::LAST_NADE => f.nades[usize::from(item - gear::NADE)] = 1,
+            gear::NADE..=gear::LAST_NADE => {
+                let k = item - gear::NADE;
+                f.nades[usize::from(k)] = if k == nade::MINE {
+                    nade::MINES_BOUGHT
+                } else {
+                    1
+                };
+            }
             gear::BLADE..=gear::LAST_BLADE => f.blade = item - gear::BLADE,
             _ => {
                 let w = weapons::get(item);

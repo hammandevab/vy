@@ -26,6 +26,9 @@ use crate::shot::{self, V};
 use crate::weapons::{self, gear, Slot, NONE};
 use crate::{nade, Phase, State, NOBODY};
 
+/// How many mines a figure finds where mines lie (Arena 24).
+pub const MINES_FOUND: u8 = 2;
+
 /// Whether what lies is gear and not a weapon: a grenade, or a vest with
 /// a helmet.
 pub fn is_gear(what: u8) -> bool {
@@ -40,7 +43,7 @@ pub fn is_gear(what: u8) -> bool {
 /// rifle more often than not.
 pub fn loot(chance: u64, good: bool) -> (u8, u8, u8) {
     use weapons::*;
-    const COMMON: [(u8, u16); 14] = [
+    const COMMON: [(u8, u16); 15] = [
         (PISTOL, 14),
         (REVOLVER, 8),
         (HEAVY_PISTOL, 10),
@@ -55,6 +58,8 @@ pub fn loot(chance: u64, good: bool) -> (u8, u8, u8) {
         (gear::NADE + nade::FLASH, 5),
         (gear::NADE + nade::SMOKE, 4),
         (gear::VEST_HELMET, 11),
+        // Mines, two at a place (Arena 24).
+        (gear::NADE + nade::MINE, 3),
     ];
     const GOOD: [(u8, u16); 9] = [
         (RIFLE, 20),
@@ -332,7 +337,12 @@ impl State {
                     f.armour = 100;
                     f.helmet = true;
                 } else {
-                    f.nades[usize::from(d.weapon - gear::NADE)] = 1;
+                    let k = usize::from(d.weapon - gear::NADE);
+                    f.nades[k] = if k == usize::from(nade::MINE) {
+                        (f.nades[k] + MINES_FOUND).min(nade::MINES_BOUGHT)
+                    } else {
+                        1
+                    };
                 }
             }
             return;
@@ -366,11 +376,16 @@ impl State {
     }
 
     /// Whether figure `i` takes the gear `what`: a vest with a helmet
-    /// when it has less, a grenade of a kind it has none of.
+    /// when it has less, a grenade of a kind it has none of, mines when
+    /// it has fewer than it may carry.
     pub fn wants_gear(&self, i: usize, what: u8) -> bool {
         let f = &self.fig[i];
         if what == gear::BIKE {
             return false;
+        }
+        // (A bot lays no mines, and goes for none.)
+        if what == gear::NADE + nade::MINE {
+            return !f.bot && f.nades[usize::from(nade::MINE)] < nade::MINES_BOUGHT;
         }
         if what == gear::VEST_HELMET {
             f.armour < 100 || !f.helmet

@@ -1595,6 +1595,12 @@ impl Page {
             if c.riding() {
                 f.text(x + 14.0, y, 0.0, self.s.big, "cyklar")?;
                 f.text(x + 150.0, y + 10.0, 130.0, self.s.small, "Cykel")?;
+            } else if c.nade_in_hand() == Some(nade::MINE) {
+                // A mine is laid, not thrown, and the panel says how many
+                // are left (Arena 24).
+                f.text(x + 14.0, y, 0.0, self.s.big, "lägg")?;
+                let left = format!("Landmina · {} kvar", c.mines_carried());
+                f.text(x + 150.0, y + 10.0, 130.0, self.s.small, &left)?;
             } else if let Some(k) = c.nade_in_hand() {
                 f.text(x + 14.0, y, 0.0, self.s.big, "kasta")?;
                 f.text(
@@ -1732,6 +1738,11 @@ impl Page {
                     f.rect(r, 6.0, if in_hand { lit } else { PANEL })?;
                     f.text(r.x + 6.0, r.y + 5.0, 0.0, self.s.small, &key)?;
                     icons::nade(f, Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0), k as u8)?;
+                    // How many mines (Arena 24), at the picture's foot.
+                    if k == usize::from(nade::MINE) {
+                        let n = format!("{}", c.mines_carried());
+                        f.text(r.x + r.w - 10.0, r.y + r.h - 16.0, 0.0, self.s.small, &n)?;
+                    }
                 }
             }
         }
@@ -2991,6 +3002,7 @@ impl Page {
             act::LONG | act::PISTOL | act::KNIFE => self.take(now, (a - act::LONG) as u8),
             act::HE | act::FLASH | act::SMOKE => self.take(now, nade::SLOT + (a - act::HE) as u8),
             act::NAPALM => self.take(now, nade::SLOT + nade::FIRE),
+            act::MINE => self.take(now, nade::SLOT + nade::MINE),
             _ => {}
         }
     }

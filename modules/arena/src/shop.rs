@@ -64,6 +64,7 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
             ware(gear::NADE + nade::FLASH, "Bländgranat"),
             ware(gear::NADE + nade::SMOKE, "Rökgranat"),
             ware(gear::NADE + nade::FIRE, "Napalm"),
+            ware(gear::NADE + nade::MINE, "Landminor (3)"),
         ],
     ),
     (
@@ -338,6 +339,14 @@ pub fn words(item: u8) -> Vec<String> {
             n if n == gear::NADE + nade::FIRE => out.push(String::from(
                 "Brinner där den landar och skadar den som står i elden.",
             )),
+            n if n == gear::NADE + nade::MINE => {
+                out.push(String::from(
+                    "Tre minor att lägga på marken framför fötterna.",
+                ));
+                out.push(String::from(
+                    "En sekund och en halv efter smäller de under den i det andra laget som kliver på.",
+                ));
+            }
             _ => out.push(String::from("Ett moln som ingen ser igenom.")),
         },
     }

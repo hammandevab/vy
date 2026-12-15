@@ -11,9 +11,11 @@
 use crate::drops::{Drop, DROPS};
 use crate::geo::{Body, Solid, Want};
 use crate::motion::Motion;
-use crate::nade::{Cloud, Fire, Nade, CLOUDS, FIRES, FREE, KINDS, NADES};
+use crate::nade::{Cloud, Fire, Landmine, Nade, CLOUDS, FIRES, FREE, KINDS, MINE, MINES, NADES};
 use crate::storm::Storm;
-use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
+use crate::{
+    hap, Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS,
+};
 
 /// The version of both layouts, their first byte. (11 since a view may
 /// carry 64 weapons on the ground, Arena 13: a page that reads 48 at most
@@ -30,7 +32,7 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// 20. 18 since a slide is asked for with two quick presses of the duck,
 /// a flag of the move, Arena 21. 19 since an answer says what breaks and
 /// is gone, Arena 22.)
-pub const VERSION: u8 = 20;
+pub const VERSION: u8 = 21;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -665,6 +667,10 @@ pub struct World {
     /// and the clouds of smoke (`until` 0 for none).
     pub nades: [Nade; NADES],
     pub n_nades: usize,
+    /// The mines the player may know of, the first `n_mines` of them
+    /// (Arena 24): its own, and its team's.
+    pub mines: [Landmine; MINES],
+    pub n_mines: usize,
     pub clouds: [Cloud; CLOUDS],
     /// The fires of napalm burning (`until` 0 for none).
     pub fires: [Fire; FIRES],
@@ -727,6 +733,8 @@ impl World {
             zone_up: [false; 2],
             nades: [Nade::NONE; NADES],
             n_nades: 0,
+            mines: [Landmine::NONE; MINES],
+            n_mines: 0,
             clouds: [Cloud::NONE; CLOUDS],
             fires: [Fire::NONE; FIRES],
             drops: [Drop::NONE; DROPS],
@@ -873,10 +881,12 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
             w.u16(f.shots);
             w.u32(time32(f.settled));
             w.u8(u8::from(s.may_buy(usize::from(you))));
+            // One bit for each grenade, and two for how many mines.
             w.u8(f.nades[0].min(1)
                 | f.nades[1].min(1) << 1
                 | f.nades[2].min(1) << 2
-                | f.nades[3].min(1) << 3);
+                | f.nades[3].min(1) << 3
+                | f.nades[usize::from(MINE)].min(3) << 4);
             w.u32(time32(f.blind_t));
             w.u32(time32(f.blind));
             w.u8(f.build);
@@ -985,6 +995,18 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
         w.u32(time32(n.step_at));
         w.u32(time32(n.fuse));
     }
+    // The mines the player may know of (Arena 24): its own, and its
+    // team's where there are teams; not the others'.
+    let team = me.map(|f| f.team);
+    let known = |m: &&Landmine| m.lies() && (m.by == you || (!s.alone() && team == Some(m.team)));
+    w.u8(s.mines.iter().filter(known).count() as u8);
+    for m in s.mines.iter().filter(known) {
+        w.i32(m.p.0);
+        w.i32(m.p.1);
+        w.i32(m.p.2);
+        w.u8(m.by);
+        w.u32(time32(m.armed));
+    }
     w.u8(s.clouds.iter().filter(|c| c.until > s.t).count() as u8);
     for c in s.clouds.iter().filter(|c| c.until > s.t) {
         w.i32(c.p.0);
@@ -1035,7 +1057,20 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u8(n as u8);
     for k in 0..n {
         let seq = s.hap_seq.wrapping_sub((n - k) as u32);
-        let h = s.haps[seq as usize % HAPS];
+        let mut h = s.haps[seq as usize % HAPS];
+        // A mine laid is the news of its team only (Arena 24): to the
+        // others it is nothing, in its place in the order.
+        let layer = s.fig.get(usize::from(h.a));
+        if h.kind == hap::MINE && h.a != you && (s.alone() || layer.map(|f| f.team) != team) {
+            h = Hap {
+                kind: 0,
+                a: 0,
+                b: 0,
+                c: 0,
+                at: (0, 0, 0),
+                ..h
+            };
+        }
         w.u32(time32(h.t));
         w.u8(h.kind);
         w.u8(h.a);
@@ -1093,7 +1128,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         may_buy: r.u8()? != 0,
         nades: {
             let b = r.u8()?;
-            [b & 1, b >> 1 & 1, b >> 2 & 1, b >> 3 & 1]
+            [b & 1, b >> 1 & 1, b >> 2 & 1, b >> 3 & 1, b >> 4 & 3]
         },
         blind_t: time64(r.u32()?),
         blind: time64(r.u32()?),
@@ -1207,6 +1242,19 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         };
     }
     world.n_nades = n;
+    let n = usize::from(r.u8()?);
+    if n > MINES {
+        return None;
+    }
+    for k in 0..n {
+        world.mines[k] = Landmine {
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            by: r.u8()?,
+            team: 0,
+            armed: time64(r.u32()?),
+        };
+    }
+    world.n_mines = n;
     let n = usize::from(r.u8()?);
     if n > CLOUDS {
         return None;

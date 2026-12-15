@@ -838,6 +838,17 @@ matchens två fraktioner före ljuden; en agent vars delar inte är klara ritas 
 förste, eller som det blå lagets. Fallen `klader-*` visar varje fraktion. Fraktionernas egna vapen
 kommer i nästa steg (`docs/notes/arena-23.md`).
 
+**Landminor** (Arena 24). Sist bland granaterna i butiken: tre minor för 3 000, och inga fler förrän
+de är lagda. Tangenten 8 tar en mina i handen, och avtryckaren lägger den på marken en halv meter
+framför fötterna; nästa är i handen en stund efter, och efter den sista vapnet. En mina är
+armerad en och en halv sekund efter att den lagts, och smäller som en spränggranat när någon i det
+andra laget står på den; där alla är för sig själva smäller den under vem som helst utom den som
+lade den. Det egna laget ser sina minor, med ett rött ljus som blinkar när de är armerade, och hör
+när en lagkamrat lägger en; det andra laget får varken minorna eller ljudet i rummets svar. Minorna
+försvinner när nästa runda börjar. I Sist kvar ligger minor där vapnen ligger, två åt gången, och
+den som har färre än tre tar dem; bottarna lägger inga. Fallet `minor` visar en mina i handen och
+två armerade på kajen (trådens version 21).
+
 **Det som går sönder, och barrikaderna** (Arena 22). Kanalen och Varvet har dörrar av bräder
 (DOOR), tunna väggar av gips på reglar (PANEL) och platser för barrikader (BARRICADE): tre nya sorter
 av solid, och de enda som går sönder. Kanalen har en port där varje kulvert mynnar i sin gård, en

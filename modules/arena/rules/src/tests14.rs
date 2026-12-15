@@ -32,10 +32,11 @@ fn lying(s: &mut State, by: usize, p: (i32, i32)) {
 }
 
 /// It costs 800, and is a fourth grenade a figure may carry in its own
-/// slot.
+/// slot (and the mines a fifth since Arena 24).
 #[test]
 fn napalm_is_a_fourth_grenade_for_800() {
-    assert_eq!(nade::KINDS, 4);
+    assert_eq!(nade::FIRE, 3);
+    assert_eq!(nade::KINDS, 5);
     assert_eq!(nade::PRICE[usize::from(nade::FIRE)], 800);
     let (mut s, a, _) = two();
     s.fig[a].nades[usize::from(nade::FIRE)] = 1;
@@ -156,7 +157,9 @@ fn every_grenade_is_bought_napalm_too() {
     let me = s.join(b"Ett").unwrap();
     assert_eq!(s.phase, crate::Phase::Freeze, "in the time to buy");
     for kind in 0..kinds::KINDS as u8 {
-        s.fig[me].money = 1_000;
+        // (Three mines are 3 000, Arena 24.)
+        let money = kinds::PRICE[usize::from(kind)].max(1_000);
+        s.fig[me].money = money;
         s.input(
             me,
             Input::Buy {
@@ -164,10 +167,15 @@ fn every_grenade_is_bought_napalm_too() {
                 item: gear::NADE + kind,
             },
         );
-        assert_eq!(s.fig[me].nades[usize::from(kind)], 1, "kind {kind}");
+        let one = if kind == kinds::MINE {
+            kinds::MINES_BOUGHT
+        } else {
+            1
+        };
+        assert_eq!(s.fig[me].nades[usize::from(kind)], one, "kind {kind}");
         assert_eq!(
             s.fig[me].money,
-            1_000 - kinds::PRICE[usize::from(kind)],
+            money - kinds::PRICE[usize::from(kind)],
             "kind {kind}"
         );
         // Once: a second is not bought.
@@ -178,7 +186,7 @@ fn every_grenade_is_bought_napalm_too() {
                 item: gear::NADE + kind,
             },
         );
-        assert_eq!(s.fig[me].money, 1_000 - kinds::PRICE[usize::from(kind)]);
+        assert_eq!(s.fig[me].money, money - kinds::PRICE[usize::from(kind)]);
     }
-    assert_eq!(gear::LAST_NADE, gear::NADE + kinds::FIRE);
+    assert_eq!(gear::LAST_NADE, gear::NADE + kinds::MINE);
 }

@@ -1963,6 +1963,9 @@ pub fn grenade(kind: u8) -> Model {
     if kind == arena_rules::nade::SHELL {
         return shell();
     }
+    if kind == arena_rules::nade::MINE {
+        return mine();
+    }
     let top = match kind {
         0 => {
             // An egg of olive, grooved.
@@ -2116,6 +2119,39 @@ pub fn grenade(kind: u8) -> Model {
     block(&mut m, [cx + r, cy, 0.0], [0.003, 0.003, 2.0 * r], dark);
     block(&mut m, [cx, cy, -r], [2.0 * r, 0.003, 0.003], dark);
     block(&mut m, [cx, cy, r], [2.0 * r, 0.003, 0.003], dark);
+    m
+}
+
+/// A mine (`nade::MINE`, Arena 24), lying on the floor at the origin, in
+/// metres: a flat drum of olive with a rim, a plate on top that is pressed,
+/// and a red light at its side.
+fn mine() -> Model {
+    let mut m = Model::new();
+    let olive: Rgb = [74, 82, 52];
+    let dark: Rgb = [46, 50, 34];
+    let plate: Rgb = [112, 116, 98];
+    loft(
+        &mut m,
+        &[
+            ring(0.0, 0.0, 0.0, dark),
+            ring(0.0, 0.1, 0.1, dark),
+            ring(0.005, 0.106, 0.106, olive),
+            ring(0.034, 0.106, 0.106, olive),
+            ring(0.041, 0.096, 0.096, olive),
+            ring(0.041, 0.052, 0.052, dark),
+            ring(0.046, 0.05, 0.05, plate),
+            ring(0.054, 0.046, 0.046, plate),
+            ring(0.056, 0.0, 0.0, plate),
+        ],
+        16,
+        1,
+    );
+    block(
+        &mut m,
+        [0.104, 0.02, 0.0],
+        [0.006, 0.006, 0.006],
+        [230, 48, 36],
+    );
     m
 }
 

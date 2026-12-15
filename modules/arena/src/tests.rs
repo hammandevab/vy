@@ -1304,7 +1304,7 @@ fn a_grenade_in_the_air_is_followed_as_the_room_flies_it() {
     let mut now = into_the_round(&mut net, &mut c);
     // The player throws a smoke grenade, a little upwards.
     let slot = net.slot;
-    net.room.fig[slot].nades = [0, 0, 1, 0];
+    net.room.fig[slot].nades = [0, 0, 1, 0, 0];
     net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
     let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
     net.room.input(
@@ -1395,7 +1395,7 @@ fn an_answer_puts_a_grenade_in_the_air_where_the_room_has_it() {
     let mut c = Client::new();
     let mut now = into_the_round(&mut net, &mut c);
     let slot = net.slot;
-    net.room.fig[slot].nades = [0, 0, 1, 0];
+    net.room.fig[slot].nades = [0, 0, 1, 0, 0];
     net.room.fig[slot].hand = nade::SLOT + nade::SMOKE;
     let (t, yaw) = (net.room.t, net.room.fig[slot].yaw);
     net.room.input(
@@ -2270,7 +2270,7 @@ fn a_whole_game(frames: u32, seed: u64) -> Table {
         let room = t.room();
         if room.fig[me].alive {
             room.fig[me].hp = 100;
-            room.fig[me].nades = [1, 1, 1, 0];
+            room.fig[me].nades = [1, 1, 1, 0, 0];
         }
         // The keys held: walk about, sneak, duck.
         if dice.one_in(40) {
@@ -2768,8 +2768,10 @@ fn review_0052_the_settings_do_what_they_say() {
         t.enter_a_room();
         // (Once every sound is made: the models of the room's map come
         // first, and it may not be the one the page began with. Twice
-        // as many frames since the takes are at 48 000 a second.)
-        for _ in 0..400 {
+        // as many frames since the takes are at 48 000 a second, and more
+        // since a match's factions are dressed before the sounds, Arena
+        // 24.)
+        for _ in 0..800 {
             if t.page.bank.done() {
                 break;
             }
@@ -2841,7 +2843,7 @@ fn review_0052_the_keys_do_one_thing_each() {
         t.frames(10);
     }
     t.room().fig[me].money = 5_000;
-    t.room().fig[me].nades = [1, 1, 1, 0];
+    t.room().fig[me].nades = [1, 1, 1, 0, 0];
     t.frames(10);
     assert!(t.page.client.has_nade(0) && t.page.client.may_buy());
     // The shop open: 3 and 2 buy the second thing of the third group,
@@ -2882,7 +2884,7 @@ fn review_0052_the_keys_do_one_thing_each() {
         "not yet"
     );
     t.frames(3);
-    assert_eq!(t.room().fig[me].nades, [1, 1, 1, 0]);
+    assert_eq!(t.room().fig[me].nades, [1, 1, 1, 0, 0]);
     // And then the rifle is back.
     t.frames(30);
     t.click(W / 2.0, H / 2.0);
@@ -2890,7 +2892,7 @@ fn review_0052_the_keys_do_one_thing_each() {
     let f = t.room().fig[me];
     assert_eq!(
         (f.nades, f.hand),
-        ([1, 0, 1, 0], 0),
+        ([1, 0, 1, 0, 0], 0),
         "thrown, the rifle in hand"
     );
     assert_eq!(t.page.client.hand, 0);
@@ -4075,7 +4077,7 @@ fn a_grenade_goes_as_hard_as_it_was_held() {
         let mut c = Client::new();
         let mut now = into_the_round(&mut net, &mut c);
         let me = net.slot;
-        net.room.fig[me].nades = [1, 1, 1, 0];
+        net.room.fig[me].nades = [1, 1, 1, 0, 0];
         now = net.round_trip(&mut c, now);
         c.take(now, nade::SLOT + nade::SMOKE);
         now = net.round_trip(&mut c, now);
@@ -4107,7 +4109,7 @@ fn a_grenade_goes_as_hard_as_it_was_held() {
     let mut net = Net::new(3);
     let mut c = Client::new();
     let mut now = into_the_round(&mut net, &mut c);
-    net.room.fig[net.slot].nades = [1, 1, 1, 0];
+    net.room.fig[net.slot].nades = [1, 1, 1, 0, 0];
     now = net.round_trip(&mut c, now);
     c.take(now, nade::SLOT + nade::HE);
     now = net.round_trip(&mut c, now);
@@ -4880,7 +4882,7 @@ fn review_0055_in_the_shop_4_5_and_6_take_no_grenade() {
         t.frames(10);
     }
     t.room().fig[me].money = 5_000;
-    t.room().fig[me].nades = [1, 1, 1, 0];
+    t.room().fig[me].nades = [1, 1, 1, 0, 0];
     t.frames(10);
     assert!(t.page.client.may_buy());
     let hand = t.page.client.hand;
@@ -6819,7 +6821,7 @@ fn review_0061_a_key_s_name_stays_clear_of_its_picture() {
     t.page.menu.keys.bind(act::KNIFE, 0, 0x4C);
     t.enter_a_room();
     let me = t.slot();
-    t.room().fig[me].nades = [0, 1, 0, 0];
+    t.room().fig[me].nades = [0, 1, 0, 0, 0];
     t.frames(5);
     let ops = review_0061_ops(&mut t);
     let mut over = Vec::new();
@@ -6924,7 +6926,7 @@ fn review_0061_what_is_carried_is_not_half_under_the_shop() {
         f.primary = weapons::RIFLE;
         f.mag[0] = 30;
         f.spare[0] = 90;
-        f.nades = [1, 1, 1, 0];
+        f.nades = [1, 1, 1, 0, 0];
     }
     t.frames(5);
     t.key(0x05);

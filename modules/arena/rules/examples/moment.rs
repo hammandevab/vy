@@ -53,6 +53,8 @@
 //! walls, with `fireball` the player has thrown its fireball 200 ms
 //! before, and with `gas:<x>,<y>` a cloud of the other team's gas
 //! stands there (Arena 23).
+//! With `mine:<x>,<y>` an armed mine of the player's team lies there, up
+//! to three, and with `mines` the player holds three mines (Arena 24).
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -549,6 +551,32 @@ fn main() {
                 team: 1 - team as u8,
             };
         }
+    }
+    // Mines of the player's team lying armed (Arena 24), and three in
+    // its hand to lay.
+    for (k, place) in args
+        .iter()
+        .skip(2)
+        .filter_map(|a| a.strip_prefix("mine:"))
+        .enumerate()
+        .take(3)
+    {
+        let n: Vec<i32> = place.split(',').filter_map(|v| v.parse().ok()).collect();
+        if let [x, y] = n[..] {
+            let b = room.fig[slot].body(now);
+            let on = room.ground().stand((x * 6_400, y * 6_400), b.z);
+            room.mines[k] = nade::Landmine {
+                p: (on.p.0, on.p.1, on.z),
+                by: slot as u8,
+                team: room.fig[slot].team,
+                armed: now - 1_000,
+            };
+            room.mine_at = room.mine_at.min(now);
+        }
+    }
+    if has("mines") {
+        room.fig[slot].nades[usize::from(nade::MINE)] = nade::MINES_BOUGHT;
+        room.fig[slot].hand = weapons::nade::SLOT + nade::MINE;
     }
     if has("fireball") {
         room.fig[slot].ability_ready = now;

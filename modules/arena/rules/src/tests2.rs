@@ -374,7 +374,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
         seq,
         item: gear::NADE + nade::SMOKE,
     });
-    assert_eq!(s.fig[me].nades, [0, 1, 1, 0], "one of a kind");
+    assert_eq!(s.fig[me].nades, [0, 1, 1, 0, 0], "one of a kind");
     assert_eq!(s.fig[me].money, money - 200 - 300);
     assert_eq!(s.price(me, gear::NADE + nade::FLASH), None);
     assert_eq!(s.price(me, gear::NADE + nade::HE), Some(300));
@@ -417,7 +417,7 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
         (n.kind, n.by, n.fuse),
         (nade::FLASH, me as u8, t + nade::FUSE)
     );
-    assert_eq!(s.fig[me].nades, [0, 0, 1, 0]);
+    assert_eq!(s.fig[me].nades, [0, 0, 1, 0, 0]);
     assert_eq!(s.fig[me].nade_in_hand(), None, "the weapon again");
     assert_eq!(
         last(&s, hap::THROW).map(|h| (h.a, h.b)),
@@ -471,12 +471,12 @@ fn a_grenade_is_bought_taken_in_hand_and_thrown() {
     assert!(c.p.2 <= nade::R + nade::CLOUD_UP + M / 20, "{c:?}");
     // Carried over a round by one who stands; lost by one put out.
     let mut one = s.clone();
-    one.fig[me].nades = [1, 0, 0, 0];
+    one.fig[me].nades = [1, 0, 0, 0, 0];
     one.start_round();
-    assert_eq!(one.fig[me].nades, [1, 0, 0, 0]);
+    assert_eq!(one.fig[me].nades, [1, 0, 0, 0, 0]);
     one.fig[me].alive = false;
     one.start_round();
-    assert_eq!(one.fig[me].nades, [0, 0, 0, 0]);
+    assert_eq!(one.fig[me].nades, [0, 0, 0, 0, 0]);
 }
 
 /// A grenade thrown anywhere in any map stays over the floor and within
@@ -1025,7 +1025,7 @@ fn what_is_new_reads_back_as_it_was_written() {
     let zone = s.the_map().zones[0];
     s.place(att, zone, 0);
     s.advance(s.t + 3_000);
-    s.fig[att].nades = [1, 0, 1, 0];
+    s.fig[att].nades = [1, 0, 1, 0, 0];
     s.fig[att].blind_t = s.t - 100;
     s.fig[att].blind = s.t + 2_000;
     s.nades[3] = Nade {
@@ -1066,7 +1066,7 @@ fn what_is_new_reads_back_as_it_was_written() {
     assert_eq!(w.zone, s.zone);
     assert_eq!(w.zone_up, [true, false]);
     assert_eq!(w.side(s.attack), 0);
-    assert_eq!(w.mine.nades, [1, 0, 1, 0]);
+    assert_eq!(w.mine.nades, [1, 0, 1, 0, 0]);
     assert_eq!(
         (w.mine.blind_t, w.mine.blind),
         (s.fig[att].blind_t, s.fig[att].blind)
@@ -1153,8 +1153,8 @@ fn what_is_new_reads_back_as_it_was_written() {
     // with the bikes; 16 with the three maps left, Arena 19; 17 with the
     // sprint, Arena 20; 18 with the slide asked for by two presses of the
     // duck, Arena 21; 19 with what breaks, Arena 22; 20 with the
-    // factions, Arena 23.)
-    assert_eq!(wire::VERSION, 20);
+    // factions, Arena 23; 21 with the mines, Arena 24.)
+    assert_eq!(wire::VERSION, 21);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -1292,7 +1292,7 @@ fn review_0052_a_grenade_thrown_with_the_face_to_a_wall_does_not_go_through_it()
                 }
                 for pitch in [0i16, 1_500, -1_500] {
                     s.place(me, p, 16_384);
-                    s.fig[me].nades = [1, 1, 1, 0];
+                    s.fig[me].nades = [1, 1, 1, 0, 0];
                     s.fig[me].hand = nade::SLOT + nade::SMOKE;
                     s.nades = [Nade::NONE; nade::NADES];
                     s.throw(me, 16_384, pitch, crate::nade::BOT_FORCE);
@@ -1366,7 +1366,7 @@ fn review_0052_a_grenade_thrown_at_a_wall_from_a_step_back_comes_back_from_it() 
                 }
                 for pitch in [0i16, 1_500, -800] {
                     s.place(me, p, 16_384);
-                    s.fig[me].nades = [1, 1, 1, 0];
+                    s.fig[me].nades = [1, 1, 1, 0, 0];
                     s.fig[me].hand = nade::SLOT + nade::HE;
                     s.nades = [Nade::NONE; nade::NADES];
                     s.throw(me, 16_384, pitch, crate::nade::BOT_FORCE);
@@ -1444,7 +1444,7 @@ fn review_0052_no_throw_from_beside_any_solid_ends_up_in_one() {
                             for pitch in [0i16, -3_000, 7_000] {
                                 let yaw = (i32::from(to) + turn) as u16;
                                 s.place(me, p, yaw);
-                                s.fig[me].nades = [1, 1, 1, 0];
+                                s.fig[me].nades = [1, 1, 1, 0, 0];
                                 s.fig[me].hand = nade::SLOT + nade::FLASH;
                                 s.nades = [Nade::NONE; nade::NADES];
                                 s.throw(me, yaw, pitch, crate::nade::BOT_FORCE);
@@ -2170,7 +2170,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
     let mut made = 0;
     for round in 0..3u8 {
         for i in 0..SLOTS {
-            s.fig[i].nades = [1, 1, 1, 0];
+            s.fig[i].nades = [1, 1, 1, 0, 0];
             s.fig[i].hand = nade::SLOT + (round + i as u8) % 3;
             let seq = s.nade_seq;
             s.throw(i, (i as u16) * 6_000, 3_000, crate::nade::BOT_FORCE);
@@ -2180,7 +2180,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
             } else {
                 // Not made: still in hand, still carried.
                 assert_eq!(s.fig[i].nade_in_hand(), Some((round + i as u8) % 3));
-                assert_eq!(s.fig[i].nades, [1, 1, 1, 0]);
+                assert_eq!(s.fig[i].nades, [1, 1, 1, 0, 0]);
             }
         }
     }
@@ -2188,7 +2188,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
     assert!(s.nades.iter().all(|n| n.kind != nade::FREE));
     // The player's own, through the wire of inputs, is not made either
     // and is not lost.
-    s.fig[me].nades = [1, 0, 0, 0];
+    s.fig[me].nades = [1, 0, 0, 0, 0];
     s.fig[me].hand = nade::SLOT;
     s.fig[me].ready = s.t;
     let t = s.t;
@@ -2204,7 +2204,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
     );
     assert_eq!(
         (s.fig[me].nades, s.fig[me].nade_in_hand()),
-        ([1, 0, 0, 0], Some(0))
+        ([1, 0, 0, 0, 0], Some(0))
     );
     // They all go off, and the table is free again; the answer had room
     // for all of it.

@@ -2220,7 +2220,7 @@ fn review_0055_with_no_gun_the_hand_holds_the_knife() {
     assert_eq!(s.fig[a].primary, weapons::NONE);
     review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
     assert_eq!((s.fig[a].secondary, s.fig[a].hand), (weapons::NONE, 2));
-    s.fig[a].nades = [1, 0, 0, 0];
+    s.fig[a].nades = [1, 0, 0, 0, 0];
     review_0055_ask(&mut s, a, |seq| Input::Hand {
         seq,
         slot: nade::SLOT,
@@ -2234,7 +2234,7 @@ fn review_0055_with_no_gun_the_hand_holds_the_knife() {
         pitch: 0,
         force: FORCE,
     });
-    assert_eq!(s.fig[a].nades, [0, 0, 0, 0], "thrown");
+    assert_eq!(s.fig[a].nades, [0, 0, 0, 0, 0], "thrown");
     let mut wrong = Vec::new();
     let f = s.fig[a];
     if f.weapon() != weapons::KNIFE {
@@ -2248,7 +2248,7 @@ fn review_0055_with_no_gun_the_hand_holds_the_knife() {
     let (mut s, a, b, at) = review_0055_two_in_a_round();
     s.place(a, at, 0);
     review_0055_ask(&mut s, a, |seq| Input::Drop { seq });
-    s.fig[a].nades = [0, 0, 1, 0];
+    s.fig[a].nades = [0, 0, 1, 0, 0];
     review_0055_ask(&mut s, a, |seq| Input::Hand {
         seq,
         slot: nade::SLOT + 2,
