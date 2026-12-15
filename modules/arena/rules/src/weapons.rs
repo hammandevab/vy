@@ -492,12 +492,13 @@ pub const WEAPONS: [Weapon; 16] = [
         scope: 0,
     },
     // The barbarians' (Arena 25): a blade, as the knife ([`melee`]), that
-    // reaches further and cuts through armour, slower.
+    // reaches further and cuts through armour, slower; a barbarian's blow
+    // with it puts out one at full health (granskning 0102, fynd 1).
     Weapon {
         name: "Stridsyxa",
         slot: Slot::Primary,
         price: 1500,
-        damage: 55,
+        damage: 70,
         pellets: 1,
         through_armour: 1000,
         falloff: 0,

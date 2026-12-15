@@ -330,7 +330,8 @@ pub struct Crossings {
 /// break, each pellet that reaches it (Arena 22): its harm, and the
 /// knife's three times that, for a blade splits wood and plaster.
 pub fn wall_harm(w: &crate::weapons::Weapon, wid: u8) -> u16 {
-    if wid == crate::weapons::KNIFE {
+    // (The axe is a blade too, granskning 0102, fynd 8.)
+    if crate::weapons::melee(wid) {
         w.damage.saturating_mul(3)
     } else {
         w.damage

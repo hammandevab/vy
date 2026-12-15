@@ -410,8 +410,15 @@ impl State {
                     return self.wants_gear(i, d.weapon);
                 }
                 // A bot does not take up a launcher: it would fire it as a
-                // rifle, at a foe close by (granskning 0086, fynd 3).
-                if f.bot && d.weapon == crate::weapons::LAUNCHER {
+                // rifle, at a foe close by (granskning 0086, fynd 3); nor a
+                // staff, whose bolts burst as the launcher's rounds do, nor
+                // an axe (granskning 0102, fynd 6).
+                if f.bot
+                    && matches!(
+                        d.weapon,
+                        crate::weapons::LAUNCHER | crate::weapons::STAFF | crate::weapons::AXE
+                    )
+                {
                     return false;
                 }
                 let slot = slot_of(d.weapon);

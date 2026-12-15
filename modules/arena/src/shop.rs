@@ -346,7 +346,11 @@ pub fn words(item: u8) -> Vec<String> {
                 tenths / 10,
                 tenths % 10
             ));
-            out.push(alloc::format!("Skada {} · genom västen", w.damage));
+            // What it takes in a barbarian's hand, the only ones who buy
+            // it (granskning 0102, fynd 8).
+            let barbarian =
+                u32::from(w.damage) * u32::from(arena_rules::faction::BARBARIAN_KNIFE) / 1000;
+            out.push(alloc::format!("Skada {barbarian} · genom västen"));
             out.push(String::from("Barbarernas egen."));
         }
         Some((weapons::STAFF, _)) => {

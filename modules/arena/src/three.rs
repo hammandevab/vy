@@ -725,7 +725,9 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain(first_parts())
         .chain((0..FIRST_ARMS).map(Job::Arm))
         // The factions' own weapons (Arena 25): the infiltrators begin
-        // with theirs, and the others are bought at once.
+        // with theirs, and the others are bought at once. (After them the
+        // weapons there were before come ten frames later: the cases that
+        // show those run so much longer, granskning 0102, fynd 3.)
         .chain((weapons::SILENCED..weapons::WEAPONS.len() as u8).map(Job::Arm));
     let later = [
         Job::Cloud,
@@ -2879,7 +2881,9 @@ impl Three {
             m.gloss = 0.5;
             put(f, id, &m)?;
             // A flash at its muzzle when it has just fired.
-            if let Some(when) = flash.filter(|_| weapons::get(wid).magazine > 0) {
+            // (Not a silenced pistol's, granskning 0102, fynd 8.)
+            let flashes = weapons::get(wid).magazine > 0 && !weapons::quiet(wid);
+            if let Some(when) = flash.filter(|_| flashes) {
                 if let Some(fl) = self.flash.id() {
                     let at = mul(&gun, &shift([0.0, 0.03, muzzle(wid)]));
                     let mut g = Glass::new(mul(&at, &models::flash_turn(when)), 1.0);
@@ -3166,7 +3170,7 @@ impl Three {
                 m.gloss = 0.55;
                 m.casts = false;
                 // Lit by its own flash for as long as that burns.
-                if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
+                if v.now < c.flash_until && weapons::get(wid).magazine > 0 && !weapons::quiet(wid) {
                     m.tint = [1.25, 1.12, 1.0];
                 }
                 m
@@ -3216,7 +3220,7 @@ impl Three {
                 }
             }
         }
-        if v.now < c.flash_until && weapons::get(wid).magazine > 0 {
+        if v.now < c.flash_until && weapons::get(wid).magazine > 0 && !weapons::quiet(wid) {
             if let Some(fl) = self.flash.id() {
                 let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
                 let mut g = Glass::new(mul(&at, &models::flash_turn(c.flash_until)), 1.0);
