@@ -36,7 +36,8 @@ som han vill på Windows.
    bottarna och sex konformansfall.
 2. Del 1b: egna gubbar för varje fraktion, två varianter var, gjorda i `res/make_figures.py`.
    Sist kvar behåller dagens sex.
-3. Del 2: varje fraktions egen vapenuppsättning i butiken, med modeller.
+3. Del 2: varje fraktions egen vapenuppsättning i butiken, med modeller (Arena 25,
+   `arena-25.md`).
 
 ## Vad som blev i del 1
 

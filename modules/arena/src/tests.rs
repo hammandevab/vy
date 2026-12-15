@@ -5298,7 +5298,10 @@ fn review_0057_the_shop_s_digits_buy_each_of_the_seven_knives() {
         assert_eq!(t.room().fig[me].money, money);
     }
     // The prices go up from 1 to 7, as the notes say.
-    let prices: Vec<u16> = knives.iter().map(|w| crate::shop::price(w.item, arena_rules::faction::NONE)).collect();
+    let prices: Vec<u16> = knives
+        .iter()
+        .map(|w| crate::shop::price(w.item, arena_rules::faction::NONE))
+        .collect();
     assert!(prices.windows(2).all(|p| p[0] < p[1]), "{prices:?}");
 }
 
