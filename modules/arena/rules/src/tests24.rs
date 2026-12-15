@@ -3,7 +3,7 @@
 
 use crate::geo::{M, P};
 use crate::maps::MAPS;
-use crate::nade::{MINE, MINES_BOUGHT, MINE_AHEAD, MINE_ARM, MINE_BEAT};
+use crate::nade::{MINE, MINES_BOUGHT, MINE_AHEAD, MINE_ARM, MINE_BEAT, MINE_SEEN};
 use crate::weapons::{self, gear};
 use crate::{hap, mode, wire, Input, Phase, Setup, State, FREEZE, FULL, SLOTS};
 
@@ -140,10 +140,7 @@ fn three_mines_are_bought_together_and_laid_one_by_one() {
         assert_eq!(s.fig[me].nades[MINES], 2 - k as u8);
     }
     assert_eq!(s.fig[me].hand, s.fig[me].armed_hand(), "the weapon again");
-    let laid = (0..crate::HAPS)
-        .filter(|&k| s.haps[k].kind == hap::MINE)
-        .count();
-    assert_eq!(laid, 3, "each said");
+    assert_eq!(s.mines.iter().filter(|m| m.lies()).count(), 3);
 }
 
 /// An armed mine bursts under one of the other team who steps on it, as
@@ -186,12 +183,15 @@ fn a_mine_bursts_under_one_of_the_other_team_once_it_is_armed() {
 #[test]
 fn where_everyone_is_on_their_own_a_mine_bursts_under_anyone_but_its_own() {
     let (mut s, me, _, foes) = room(mode::LAST);
+    // (Everyone on their own plays Staden: its main street.)
+    assert_eq!(s.the_map().name, "Staden");
+    s.place_on(me, at(-575, 10), 0, 16_384);
     let p = lay(&mut s, me, 1);
     s.advance(s.t + MINE_ARM + MINE_BEAT);
     s.place_on(me, (p.0, p.1), p.2, 0);
     s.advance(s.t + 5 * MINE_BEAT);
     assert!(lies_at(&s, p), "not under its own");
-    s.place_on(me, at(-95, 60), QUAY, 0);
+    s.place_on(me, at(-575, 60), 0, 0);
     s.place_on(foes[0], (p.0, p.1), p.2, 0);
     s.advance(s.t + 2 * MINE_BEAT);
     assert!(!lies_at(&s, p), "under another");
@@ -199,7 +199,9 @@ fn where_everyone_is_on_their_own_a_mine_bursts_under_anyone_but_its_own() {
 
 /// The page of its team is told of a mine, where it lies and when it is
 /// armed; the other team's is not, so that nobody sees one by reading
-/// the room's answers. The player's own view says how many it carries.
+/// the room's answers, but where one of it stands within `MINE_SEEN`
+/// (granskning 0100, fynd 4). Nothing happens that tells of the laying
+/// (fynd 1). The player's own view says how many it carries.
 #[test]
 fn a_mine_is_known_to_its_team_only() {
     let (mut s, me, mate, foes) = room(mode::OUT);
@@ -216,18 +218,18 @@ fn a_mine_is_known_to_its_team_only() {
     assert_eq!(seen(&s, mate, &mut out).0, 1, "its team");
     for f in foes {
         assert_eq!(seen(&s, f, &mut out).0, 0, "not the other team");
-        // Nor the happening that told of it, which is nothing to them.
         let n = wire::write_view(&s, f as u8, &mut out);
         let w = wire::read_view(&out[..n]).unwrap();
-        assert!(w.haps[..w.n_haps]
-            .iter()
-            .all(|h| h.kind != hap::MINE && h.at != p));
+        assert!(w.haps[..w.n_haps].iter().all(|h| h.at != p));
     }
-    let n = wire::write_view(&s, mate as u8, &mut out);
-    let w = wire::read_view(&out[..n]).unwrap();
-    assert!(w.haps[..w.n_haps]
-        .iter()
-        .any(|h| h.kind == hap::MINE && h.at == p));
+    // One of the other team two metres off sees it, and one a little
+    // further does not.
+    let foe = foes[0];
+    s.place_on(foe, (p.0 + MINE_SEEN, p.1), p.2, 0);
+    let (n, m, _) = seen(&s, foe, &mut out);
+    assert_eq!((n, m.p, m.team), (1, p, s.fig[me].team));
+    s.place_on(foe, (p.0 + MINE_SEEN + M / 10, p.1), p.2, 0);
+    assert_eq!(seen(&s, foe, &mut out).0, 0);
 }
 
 /// The mines lying are gone when the next round begins.

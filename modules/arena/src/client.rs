@@ -1051,6 +1051,26 @@ impl Client {
         let phase_before = self.world.phase;
         let was_out = self.live && self.world.me().is_some_and(|f| !f.alive());
         let hp_before = self.world.me().map(|f| f.hp);
+        // A mine of the team new in the room's word, laid by another of
+        // it a moment ago: heard where it lies (Arena 24; the room says
+        // nothing else of it, granskning 0100, fynd 1).
+        if self.live && !first {
+            let team = self.world.me().map(|f| f.team());
+            let room = world.now;
+            for mine in &world.mines[..world.n_mines] {
+                let new = !self.world.mines[..self.world.n_mines]
+                    .iter()
+                    .any(|k| k.p == mine.p && k.armed == mine.armed);
+                let laid = mine.armed - nade::MINE_ARM;
+                let alone = world.setup.mode == mode::LAST;
+                let ours = !alone && Some(mine.team) == team && mine.by != world.you;
+                if new && ours && room - laid < 1_000 {
+                    let p = mine.p;
+                    let at = [m(i64::from(p.0)), m(i64::from(p.2)), m(i64::from(p.1))];
+                    self.cue(crate::sound::cue::DROP, Some(at), 0.8);
+                }
+            }
+        }
         self.world = world;
         // Harm: what it took is shown light on the bar for a moment,
         // from where the bar stood (a second hit before the first has
@@ -1866,11 +1886,6 @@ impl Client {
                 }
                 // A faction's ability used (Arena 23): heard where it was,
                 // the player's own in its ears.
-                // A teammate laid a mine (Arena 24); the player's own was
-                // heard when it was laid.
-                hap::MINE if h.a != self.you => {
-                    self.cue(crate::sound::cue::DROP, Some(at), 0.8);
-                }
                 hap::ABILITY => {
                     use arena_rules::faction;
                     let kind = match h.b {
@@ -2985,11 +3000,15 @@ impl Client {
             self.cue(crate::sound::cue::DROP, None, 1.0);
             self.ready = room + nade::MINE_AGAIN;
             if self.mines_carried() <= 1 {
+                // After the last, the weapon, drawn as after a throw
+                // (granskning 0100, fynd 9).
                 self.hand = match self.me() {
                     Some(f) if f.primary != weapons::NONE => 0,
                     Some(f) if f.secondary != weapons::NONE => 1,
                     _ => 2,
                 };
+                self.ready = room + i64::from(weapons::get(self.weapon()).draw);
+                self.moving_again(now);
             }
             return true;
         }

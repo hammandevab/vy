@@ -1083,9 +1083,6 @@ pub mod hap {
     /// A figure (`a`) used its faction's (`b`) ability, where it stood
     /// (Arena 23).
     pub const ABILITY: u8 = 15;
-    /// A mine is laid (Arena 24): `a` laid it, `at` where it lies. The
-    /// page of its team shows it (`wire::MineView`).
-    pub const MINE: u8 = 16;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of

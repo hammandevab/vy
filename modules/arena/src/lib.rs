@@ -1733,17 +1733,20 @@ impl Page {
                 for &k in nades.iter().rev() {
                     let key = self.menu.keys.first(act::nade(k as u8));
                     let pic = (6.0 + text_measure(self.s.small, 0.0, &key)?.w + 4.0).max(24.0);
-                    let wide = pic + 28.0;
+                    // The mines' with room for how many beside the
+                    // picture (granskning 0100, fynd 9).
+                    let mines = k == usize::from(nade::MINE);
+                    let wide = pic + if mines { 40.0 } else { 28.0 };
                     gx -= wide + 4.0;
                     let r = Rect::new(gx + 4.0, gy, wide, row - 4.0);
                     let in_hand = c.nade_in_hand() == Some(k as u8);
                     f.rect(r, 6.0, if in_hand { lit } else { PANEL })?;
                     f.text(r.x + 6.0, r.y + 5.0, 0.0, self.s.small, &key)?;
                     icons::nade(f, Rect::new(r.x + pic, r.y + 2.0, 22.0, r.h - 4.0), k as u8)?;
-                    // How many mines (Arena 24), at the picture's foot.
-                    if k == usize::from(nade::MINE) {
+                    // How many mines (Arena 24), beside the picture.
+                    if mines {
                         let n = format!("{}", c.mines_carried());
-                        f.text(r.x + r.w - 10.0, r.y + r.h - 16.0, 0.0, self.s.small, &n)?;
+                        f.text(r.x + pic + 24.0, r.y + 5.0, 0.0, self.s.small, &n)?;
                     }
                 }
             }

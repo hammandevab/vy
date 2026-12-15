@@ -351,8 +351,10 @@ fn a_mine_is_laid_with_a_pull_and_known_to_the_team() {
     r.room.fig[me].nades[usize::from(MINE)] = MINES_BOUGHT;
     now = r.trip(&mut c, now + 50);
     assert_eq!(c.mines_carried(), MINES_BOUGHT);
+    // Taken in hand once; the next is in hand by itself after each
+    // (granskning 0100, fynd 8).
+    c.take(now, arena_rules::weapons::nade::SLOT + MINE);
     for laid in 1..=usize::from(MINES_BOUGHT) {
-        c.take(now, arena_rules::weapons::nade::SLOT + MINE);
         // (In hand once the room has said so, a round trip later.)
         now = r.trip(&mut c, now + 700);
         now = r.trip(&mut c, now + 700);

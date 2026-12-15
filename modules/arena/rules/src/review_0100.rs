@@ -130,7 +130,6 @@ fn walk(s: &mut State, i: usize, seq: u16, dir: u8, moving: bool) {
 /// at that very millisecond, from where it stood, facing the way it laid
 /// it. Half a metre that way is the mine, within a few centimetres.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0100_the_other_team_cannot_tell_when_and_where_a_mine_was_laid() {
     let (mut s, me, _, foes) = room(mode::OUT);
     let p = lay(&mut s, me, 1, 16_384).expect("laid");
@@ -172,26 +171,23 @@ fn review_0100_the_other_team_cannot_tell_when_and_where_a_mine_was_laid() {
 /// empty place is of the first team: to that team the laying is no
 /// longer blank, and says where the mine lies.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0100_a_mine_stays_hidden_from_the_other_team_when_its_layer_leaves() {
     let (mut s, me, _, foes) = room(mode::OUT);
     assert_eq!(s.fig[me].team, 0, "the first team looks");
     let layer = foes[0];
     s.fig[layer].nades[MINES] = MINES_BOUGHT;
     let p = lay(&mut s, layer, 1, 0).expect("laid");
-    assert!(
-        view(&s, me).haps.iter().all(|h| h.kind != hap::MINE),
-        "hidden while it is there"
-    );
+    // (Since the rectification of fynd 1 nothing happens that tells of
+    // the laying, and the first team stands further off than it sees.)
+    let told = |s: &State| {
+        let w = view(s, me);
+        w.n_mines > 0 || w.haps[..w.n_haps].iter().any(|h| h.at == p)
+    };
+    assert!(!told(&s), "hidden while it is there");
     s.leave(layer);
     s.advance(s.t + 50);
-    let w = view(&s, me);
-    let told = w.haps[..w.n_haps]
-        .iter()
-        .find(|h| h.kind == hap::MINE)
-        .map(|h| h.at);
-    assert_eq!(
-        told, None,
+    assert!(
+        !told(&s),
         "the layer left: the other team is told of its mine at {p:?}"
     );
 }
@@ -233,7 +229,6 @@ fn up_to_the_panel(s: &mut State, i: usize, seq: u16) -> P {
 /// one of the other team on the far side sets it off, and the burst,
 /// from within the wall, harms nobody on either side.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0100_a_mine_is_not_laid_inside_a_thin_wall() {
     let (mut s, me, _, foes) = room(mode::OUT);
     let w = panel(&s);
@@ -262,7 +257,6 @@ fn review_0100_a_mine_is_not_laid_inside_a_thin_wall() {
 /// at an angle (on the layer's side), it goes off for one who stands on
 /// the other side, and the burst, which does ask, harms nobody there.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0100_a_mine_is_not_set_off_through_a_wall() {
     let (mut s, me, _, foes) = room(mode::OUT);
     let w = panel(&s);
@@ -289,12 +283,13 @@ fn review_0100_a_mine_is_not_set_off_through_a_wall() {
 /// that place, who is out until the next round, is given the kill and
 /// its reward.
 #[test]
-#[ignore = "fynd 7"]
 fn review_0100_a_mine_of_one_who_left_is_not_the_newcomer_s() {
     let (mut s, me, _, foes) = room(mode::OUT);
     let layer = foes[0];
     s.fig[layer].nades[MINES] = MINES_BOUGHT;
-    s.place_on(layer, at(-95, 100), QUAY, 16_384);
+    // (Clear of the house whose corner is at x -9.5: a figure in it lays
+    // its mine where nothing reaches it since fynd 3.)
+    s.place_on(layer, at(-85, 100), QUAY, 16_384);
     let p = lay(&mut s, layer, 1, 16_384).expect("laid");
     s.leave(layer);
     let new = s.join(b"Ny").unwrap();
@@ -318,7 +313,6 @@ fn review_0100_a_mine_of_one_who_left_is_not_the_newcomer_s() {
 /// thirteenth is not laid and stays in the hand, with nothing said (the
 /// page plays the laying as it is asked for).
 #[test]
-#[ignore = "fynd 5"]
 fn review_0100_each_team_may_lay_its_mines() {
     let (mut s, me, _, foes) = room(mode::OUT);
     for k in 0..nade::MINES {
@@ -327,6 +321,7 @@ fn review_0100_each_team_may_lay_its_mines() {
             by: me as u8,
             team: s.fig[me].team,
             armed: s.t,
+            since: s.fig[me].since,
         };
     }
     s.mine_at = s.t;
@@ -504,6 +499,7 @@ fn review_0100_mines_lying_cost_ten_ticks_a_second() {
                     by: 0,
                     team: 0,
                     armed: with.t,
+                    since: 0,
                 };
             }
             with.mine_at = with.t;
@@ -719,6 +715,7 @@ fn review_0100_the_fullest_answer_has_room_for_the_mines() {
             by: me as u8,
             team: s.fig[me].team,
             armed: s.t,
+            since: s.fig[me].since,
         };
     }
     let mut buf = [0u8; wire::MAX_VIEW];
