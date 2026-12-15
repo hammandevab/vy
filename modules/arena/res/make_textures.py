@@ -815,6 +815,125 @@ def rock(u, v, x, y):
     return c
 
 
+def _leaf(cu, cv, n, s0):
+    """The leaf of a field of them, `n` cells across, at `cu, cv` in cells:
+    its cell, where across it (-1..1) and along it (-1..1) the point
+    lies, or None where no leaf of the field covers it."""
+    i0, j0 = int(cu), int(cv)
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            i, j = i0 + di, j0 + dj
+            ii, jj = i % n, j % n
+            px = i + rnd(ii, jj, s0)
+            py = j + rnd(ii, jj, s0 + 1)
+            ang = rnd(ii, jj, s0 + 2) * math.pi
+            half = 0.6 + 0.4 * rnd(ii, jj, s0 + 3)
+            wide = half * (0.36 + 0.14 * rnd(ii, jj, s0 + 4))
+            dx, dy = cu - px, cv - py
+            a = dx * math.cos(ang) + dy * math.sin(ang)
+            b = -dx * math.sin(ang) + dy * math.cos(ang)
+            t = a / half
+            if abs(t) >= 1:
+                continue
+            # Broad at its foot, to a point at its tip.
+            w = wide * math.sqrt(1 - t * t) * (1.0 - 0.3 * t)
+            if abs(b) < w:
+                return (ii, jj, b / w, t)
+    return None
+
+
+def jungle(u, v, x, y):
+    """The thick of the jungle (Arena 29): broad leaves over one another in
+    three layers, large in front, in greens of their own, darker the
+    deeper they are; the dark between them, a trunk now and then, lianas
+    hanging, and flecks of sun on the leaves in front."""
+    depth, c = 0.0, None
+    for layer, (n, s0) in enumerate(((5, 301), (8, 311), (13, 321))):
+        hit = _leaf(u * n, v * n, n, s0)
+        if hit is None:
+            continue
+        ii, jj, across, along = hit
+        d = (2 - layer) + 0.8 * rnd(ii, jj, s0 + 5)
+        if c is not None and d <= depth:
+            continue
+        tone = rnd(ii, jj, s0 + 6)
+        green = mix((30, 66, 30), (92, 132, 50), tone)
+        if rnd(ii, jj, s0 + 7) > 0.85:
+            green = mix(green, (124, 128, 46), 0.5)
+        k = 0.42 + 0.22 * d
+        if abs(across) < 0.07:
+            k *= 1.25
+        elif abs(across) > 0.8:
+            k *= 0.75
+        k *= 0.9 + 0.2 * (0.5 - 0.5 * along)
+        depth, c = d, mul(green, k)
+    # A trunk behind the front leaves, and lianas before them.
+    for (at, seed) in ((0.27, 331), (0.74, 333)):
+        wob = 0.012 * math.sin(v * 2 * math.pi * 2 + seed)
+        if abs(u - at - wob) < 0.022 and depth < 1.4:
+            bark = 0.75 + 0.35 * fbm2(u, v, 64, 4, 3, seed)
+            depth, c = 1.4, mul((82, 70, 54), bark)
+    for (at, seed) in ((0.12, 341), (0.5, 343), (0.88, 345)):
+        wob = 0.02 * math.sin(v * 2 * math.pi * 3 + seed)
+        if abs(u - at - wob) < 0.004 and rnd(int(v * 8), seed, seed) > 0.3:
+            depth, c = 2.9, (44, 66, 32)
+    if c is None:
+        c = mul((12, 24, 14), 0.8 + 0.4 * fbm(u, v, 16, 2, 347))
+    elif depth > 2.0:
+        fleck = fbm(u, v, 8, 3, 349)
+        if fleck > 0.62:
+            c = mul(c, 1.0 + (fleck - 0.62) * 1.6)
+    _height[0] = min(1.0, depth / 3.0)
+    return c
+
+
+def forest(u, v, x, y):
+    """The jungle's floor (Arena 29): dark damp earth, fallen leaves over
+    it, brown and a few still green, roots across, moss in patches."""
+    n = fbm(u, v, 8, 5, 361)
+    c = mul((62, 46, 32), 0.8 + 0.4 * n)
+    h = 0.2 + 0.2 * n
+    moss = fbm(u, v, 4, 4, 363)
+    if moss > 0.6:
+        c = mix(c, (64, 88, 40), min(0.8, (moss - 0.6) * 3))
+        h += 0.1
+    root = ridge(u, v, 3, 3, 365)
+    if root < 0.02:
+        c = mul((86, 66, 46), 0.8 + 0.2 * fbm(u, v, 32, 2, 367))
+        h = 0.7 - root * 10
+    for (n_, s0) in ((9, 371), (15, 381)):
+        hit = _leaf(u * n_, v * n_, n_, s0)
+        if hit is None:
+            continue
+        ii, jj, across, along = hit
+        if rnd(ii, jj, s0 + 8) < 0.45:
+            continue
+        tone = rnd(ii, jj, s0 + 6)
+        leaf = mix((74, 50, 30), (118, 84, 46), tone)
+        if rnd(ii, jj, s0 + 7) > 0.9:
+            leaf = (66, 92, 40)
+        k = 0.85 + 0.25 * rnd(ii, jj, s0 + 5)
+        if abs(across) < 0.06:
+            k *= 0.8
+        c = mul(leaf, k)
+        h = 0.55 + 0.2 * rnd(ii, jj, s0 + 5)
+        break
+    _height[0] = min(1.0, h)
+    return c
+
+
+def water(u, v, x, y):
+    """A jungle stream's shallow water (Arena 29): green-brown over a dark
+    bed, ripples across it, the sky caught on their crests."""
+    n = fbm(u, v, 4, 4, 401)
+    rip = 0.5 + 0.5 * math.sin((v * 12 + 1.5 * fbm(u, v, 4, 3, 403)) * 2 * math.pi)
+    c = mix((30, 52, 44), (58, 88, 72), 0.6 * n + 0.3 * rip)
+    crest = fbm(u * 2 % 1.0, v, 16, 3, 405)
+    if rip > 0.9 and crest > 0.45:
+        c = mix(c, (128, 160, 150), min(0.6, (rip - 0.9) * 6 * (crest - 0.45) * 4))
+    return c
+
+
 IMAGES = [
     ("asphalt.png", asphalt),
     ("cobble.png", cobble),
@@ -841,6 +960,9 @@ IMAGES = [
     ("grating.png", grating),
     ("cladding.png", cladding),
     ("goods.png", goods),
+    ("jungle.png", jungle),
+    ("forest.png", forest),
+    ("water.png", water),
 ]
 
 
@@ -864,6 +986,8 @@ HEIGHTS = {
     "rock.png",
     "grating.png",
     "cladding.png",
+    "jungle.png",
+    "forest.png",
 }
 
 

@@ -232,6 +232,7 @@ fn review_0082_the_lattice_in_bytes_is_the_lattice_in_units() {
         );
     }
     // (Kanalen and Varvet since Arena 19; the eight maps of two teams
-    // before; Gården since Arena 26, and Fabriken since Arena 28.)
-    assert_eq!(maps, 4);
+    // before; Gården since Arena 26, Fabriken since Arena 28, and
+    // Djungeln since Arena 29.)
+    assert_eq!(maps, 5);
 }

@@ -563,6 +563,12 @@ pub fn look_weights(
                 // builds a part of the rails.
                 let long = (s.x1 - s.x0).max(s.y1 - s.y0) / M;
                 1 + 50 * long.max(1) as usize
+            } else if s.look == arena_rules::maps::look::JUNGLE {
+                // A block of the jungle and the crowns along its edges
+                // (Arena 29): a crown is thirty triangles, and there are
+                // as many as five along each five metres of its edges.
+                let edges = (s.x1 - s.x0 + s.y1 - s.y0) / M;
+                1 + grid.crowd(s) + 14 * edges.max(1) as usize
             } else if s.look == arena_rules::maps::look::CLADDING {
                 // The factory's walls (Arena 28) stand against one another
                 // at every door and corner, and each is cut by all of them:
@@ -658,6 +664,85 @@ fn rail(m: &mut Model, s: &Solid, lay: Lay) {
             // (The middle bar from post to post: its end in the plane of
             // the end post's face is two faces in one place.)
             piece(m, a, post(k + 1), 0.02, half - 0.02, half + 0.02);
+        }
+    }
+}
+
+/// The crowns of the jungle's trees over a block of it (Arena 29): every
+/// five metres or so along each of its edges that meets open ground,
+/// a round of leaves standing on its top and leaning out over the edge,
+/// so that the trails go under leaves; now and then one on a trunk,
+/// higher. The rules have nothing up there: nobody stands as high.
+fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
+    let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
+    let top = metres(s.z1);
+    // Whether a point beside the block (the rules' x and y, metres) is
+    // open: on the floor and in no other block of the jungle.
+    let open = |px: f32, pz: f32| -> bool {
+        let (rx, ry) = ((px * M as f32) as i32, (pz * M as f32) as i32);
+        rx.abs() < hx
+            && ry.abs() < hy
+            && !near.iter().any(|t| {
+                t.look == arena_rules::maps::look::JUNGLE
+                    && t.x0 <= rx
+                    && rx < t.x1
+                    && t.y0 <= ry
+                    && ry < t.y1
+            })
+    };
+    const STEP: f32 = 5.0;
+    let nx = libm::ceilf((x1 - x0) / STEP).max(1.0) as u32;
+    let nz = libm::ceilf((z1 - z0) / STEP).max(1.0) as u32;
+    let (sx, sz) = ((x1 - x0) / nx as f32, (z1 - z0) / nz as f32);
+    let seed = (s.x0 as u32).wrapping_mul(31) ^ (s.y0 as u32).wrapping_mul(17);
+    for i in 0..nx {
+        for j in 0..nz {
+            let k = seed.wrapping_add(i * 977 + j * 131);
+            let cx = x0 + sx * (i as f32 + 0.3 + 0.4 * chance(k, 1));
+            let cz = z0 + sz * (j as f32 + 0.3 + 0.4 * chance(k, 2));
+            let edge = [
+                (cx - x0, x0 - 1.5, cz),
+                (x1 - cx, x1 + 1.5, cz),
+                (cz - z0, cx, z0 - 1.5),
+                (z1 - cz, cx, z1 + 1.5),
+            ];
+            if !edge.iter().any(|&(d, ox, oz)| d <= 2.6 && open(ox, oz)) {
+                continue;
+            }
+            let r = 2.3 + 0.9 * chance(k, 3);
+            let tall = chance(k, 4) < 0.16;
+            let foot = if tall { top + 3.0 } else { top };
+            let ring = |y: f32, w: f32, c: Rgb| Ring {
+                at: [cx, y, cz],
+                r: [w, w * (0.85 + 0.3 * chance(k, 5))],
+                c,
+            };
+            if tall {
+                let bark: Rgb = [150, 130, 110];
+                loft(
+                    m,
+                    &[ring(top - 0.5, 0.4, bark), ring(foot + 0.5, 0.3, bark)],
+                    5,
+                    1,
+                );
+            }
+            let t = chance(k, 6);
+            let (dark, light): (Rgb, Rgb) = (
+                [(170.0 + 40.0 * t) as u8, 196, (160.0 + 30.0 * t) as u8],
+                [(226.0 + 29.0 * t) as u8, 255, (214.0 + 30.0 * t) as u8],
+            );
+            let w = if tall { r * 1.25 } else { r };
+            loft(
+                m,
+                &[
+                    ring(foot - 0.4, w * 0.55, dark),
+                    ring(foot + 0.6, w, dark),
+                    ring(foot + 1.6, w * 0.82, light),
+                    ring(foot + 2.4, 0.0, light),
+                ],
+                5,
+                1,
+            );
         }
     }
 }
@@ -793,6 +878,11 @@ pub fn solids_by(
         // of the map's list, as the faces are cut by them in turn.
         let slope = Slope::of(s);
         let near = touching(all, grid, i, s, &mut maybe);
+        // The jungle's crowns over its edges (Arena 29), and its block
+        // as any other under them.
+        if s.look == arena_rules::maps::look::JUNGLE {
+            canopy(&mut out[0], s, &near, hx, hy);
+        }
         let at_edge = |axis: usize, sign: i32| at_edge(s, axis, sign, hx, hy);
         let toward = |axis: usize, sign: i32| toward(sun, axis, sign);
         // A solid whose face at the edge, which is not drawn, looks
@@ -1705,6 +1795,30 @@ fn fir(m: &mut Model, at: [f32; 2], h: f32) {
             ring(h, 0.0, light),
         ],
         6,
+        1,
+    );
+}
+
+/// A tree of the jungle of `h` metres at `at` on the floor (Arena 29): a
+/// tall trunk, and a broad crown `r` metres about, darker below.
+fn broadleaf(m: &mut Model, at: [f32; 2], h: f32, r: f32) {
+    let ring = |y: f32, w: f32, c: Rgb| Ring {
+        at: [at[0], y, at[1]],
+        r: [w, w],
+        c,
+    };
+    let bark: Rgb = [92, 78, 60];
+    loft(m, &[ring(0.0, 0.6, bark), ring(h * 0.62, 0.4, bark)], 5, 1);
+    let (dark, light): (Rgb, Rgb) = ([30, 64, 32], [60, 100, 46]);
+    loft(
+        m,
+        &[
+            ring(h * 0.55, r * 0.4, dark),
+            ring(h * 0.7, r, dark),
+            ring(h * 0.86, r * 0.88, light),
+            ring(h, 0.0, light),
+        ],
+        7,
         1,
     );
 }
@@ -2990,6 +3104,20 @@ pub fn horizon(theme: u8, hx: f32, hz: f32, part: usize) -> Model {
                         let (fx, fz) = (x + (j as f32 - 0.5) * 5.0, z + chance(k + j, 6) * 4.0);
                         let h = 9.0 + 7.0 * chance(k + j, 7);
                         fir(&mut m, [fx, fz], h);
+                    }
+                }
+            }
+            4 => {
+                // The jungle's (Arena 29): tall trees with broad crowns
+                // over the growth, and low hills dark with it behind.
+                if r1 < 0.3 {
+                    let (w, d, h) = (16.0 + 16.0 * r2, 12.0 + 10.0 * r3, 8.0 + 8.0 * r2);
+                    mound(&mut m, [x, z], w, d, h, [34, 62, 34], [58, 92, 46]);
+                } else {
+                    for j in 0..2 {
+                        let (tx, tz) = (x + (j as f32 - 0.5) * 7.0, z + chance(k + j, 6) * 5.0);
+                        let h = 16.0 + 12.0 * chance(k + j, 7);
+                        broadleaf(&mut m, [tx, tz], h, 4.0 + 3.0 * chance(k + j, 8));
                     }
                 }
             }

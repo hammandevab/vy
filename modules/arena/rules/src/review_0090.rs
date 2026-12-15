@@ -21,36 +21,28 @@ fn review_0090_one_map_for_each_game_and_the_turn_stays_on_it() {
     let names: Vec<&str> = maps::MAPS.iter().map(|m| m.name).collect();
     // (Gården since Arena 26, the map of the game of the flag; Fabriken
     // since Arena 28, a second map of the game where one team puts out
-    // the other, which goes in turn with Kanalen.)
-    assert_eq!(names, ["Kanalen", "Varvet", "Staden", "Gården", "Fabriken"]);
-    let (canal, works) = (map_of("Kanalen"), map_of("Fabriken"));
+    // the other, which goes in turn with Kanalen; Djungeln since Arena
+    // 29, a second of the zone game, in turn with Varvet.)
     assert_eq!(
-        maps::for_game(mode::OUT).collect::<Vec<_>>(),
-        [canal, works]
+        names,
+        ["Kanalen", "Varvet", "Staden", "Gården", "Fabriken", "Djungeln"]
     );
-    assert_eq!(maps::first_for(mode::OUT), canal);
-    for from in 0..=255u8 {
-        let next = maps::next_for(mode::OUT, from);
-        let want = if from % maps::MAPS.len() as u8 == canal {
-            works
-        } else if from % maps::MAPS.len() as u8 == works {
-            canal
-        } else {
-            next
-        };
-        assert!(next == canal || next == works, "after {from}");
-        assert_eq!(next, want, "after {from}");
-    }
-    for (game, name) in [
-        (mode::ZONES, "Varvet"),
-        (mode::LAST, "Staden"),
-        (mode::FLAG, "Gården"),
+    for (game, of) in [
+        (mode::OUT, &["Kanalen", "Fabriken"][..]),
+        (mode::ZONES, &["Varvet", "Djungeln"][..]),
+        (mode::LAST, &["Staden"][..]),
+        (mode::FLAG, &["Gården"][..]),
     ] {
-        let k = map_of(name);
-        assert_eq!(maps::for_game(game).collect::<Vec<_>>(), [k]);
-        assert_eq!(maps::first_for(game), k);
+        let ks: Vec<u8> = of.iter().map(|n| map_of(n)).collect();
+        assert_eq!(maps::for_game(game).collect::<Vec<_>>(), ks);
+        assert_eq!(maps::first_for(game), ks[0]);
         for from in 0..=255u8 {
-            assert_eq!(maps::next_for(game, from), k, "{game} after {from}");
+            let next = maps::next_for(game, from);
+            assert!(ks.contains(&next), "{game} after {from}");
+            // Each in turn: from one of the game's maps to the next.
+            if let Some(i) = ks.iter().position(|&k| k == from % maps::MAPS.len() as u8) {
+                assert_eq!(next, ks[(i + 1) % ks.len()], "{game} after {from}");
+            }
         }
     }
 }
@@ -316,8 +308,9 @@ fn review_0090_the_maps_use_two_of_the_eight_lights() {
     themes.dedup();
     // (And since Arena 26 a third, 6, the village's summer day and its
     // grass, on Gården; since Arena 28 a fourth, 8, the inside of the
-    // hall, on Fabriken.)
-    assert_eq!(themes, [0, 1, 6, 8]);
+    // hall, on Fabriken; since Arena 29 a fifth, 9, the jungle's damp
+    // heat, on Djungeln.)
+    assert_eq!(themes, [0, 1, 6, 8, 9]);
     for l in 0..maps::look::LOOKS as u8 {
         let used = maps::MAPS
             .iter()

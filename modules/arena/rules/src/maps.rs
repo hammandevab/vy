@@ -74,7 +74,12 @@ pub mod look {
     /// A rack of goods on pallets (Arena 28): in the rules a block as
     /// high, which the page draws as uprights, shelves and goods.
     pub const RACK: u8 = 33;
-    pub const LOOKS: usize = 34;
+    /// The jungle's (Arena 29): its thick growth, trees and rock as one
+    /// block that nothing goes through, which the page draws as leaves
+    /// with crowns over them; and water a hand deep on the floor.
+    pub const JUNGLE: u8 = 34;
+    pub const WATER: u8 = 35;
+    pub const LOOKS: usize = 36;
 
     /// How much a solid of `look` takes before it breaks, in the units of
     /// a weapon's harm; `None` for what does not break.
@@ -204,11 +209,12 @@ pub struct Map {
     /// is to take and hold one of them ([`ZONE_R`] about each): on the
     /// second team's half, where the defenders begin.
     pub zones: [(i32, i32); 2],
-    /// The floor, sky and light the page draws, of the page's eight
+    /// The floor, sky and light the page draws, of the page's ten
     /// (`three::weather`): 0 a clear morning (Varvet), 1 a warm afternoon
     /// (Kanalen, Staden), 2 a high hard sun, 3 an evening, 4 a grey day,
-    /// 5 dusk, 6 a summer's day with grass, 7 autumn with yellow grass.
-    /// The maps left use 0 and 1 since Arena 19; the others, and their
+    /// 5 dusk, 6 a summer's day with grass (Gården), 7 autumn with yellow
+    /// grass, 8 inside the factory's hall (Fabriken, Arena 28), 9 the
+    /// jungle's damp heat (Djungeln, Arena 29). The others, and their
     /// floors of sand and grass, wait for new maps (granskning 0090,
     /// fynd 7).
     pub theme: u8,
@@ -1201,6 +1207,128 @@ const FACTORY_SPOTS: [(i32, i32); 6] = [
     tp(-80, 355),
 ];
 
+/// The jungle, 96 by 80 metres, of the zone game (Arena 29): thick growth
+/// six metres high everywhere but where trails and clearings are cut
+/// through it (the owner, 15 December: new maps large, and not of brick
+/// and containers again; ways like a maze, with open places besides).
+/// From the first team's end: its camp; trails north to a village on
+/// stilts over a lagoon's edge, south to a temple, a pyramid of three
+/// tiers, and east to a pocket before the middle; the middle, a clearing
+/// with an outcrop at its heart; north of it a river with a stream and a
+/// footbridge, south a ravine that winds. Every trail turns before it
+/// opens on the next place, so that nobody looks far along it. The zones
+/// are on the other half: A before its temple, B in its village. Written
+/// by `tools/djungeln.py`.
+const JUNGLE_MAP: Both = Side::new()
+    .b(-390, 20, -320, 60, 120, JUNGLE)
+    .b(-220, 70, -110, 80, 120, JUNGLE)
+    .b(-430, 60, -320, 80, 120, JUNGLE)
+    .b(-430, 80, -270, 100, 120, JUNGLE)
+    .b(-230, 80, -110, 90, 120, JUNGLE)
+    .b(-230, 90, -90, 150, 120, JUNGLE)
+    .b(-50, 90, 0, 150, 120, JUNGLE)
+    .b(-370, 100, -270, 110, 120, JUNGLE)
+    .b(-370, 110, -350, 210, 120, JUNGLE)
+    .b(-480, 140, -410, 210, 120, JUNGLE)
+    .b(-480, 210, -460, 370, 120, JUNGLE)
+    .b(-480, 370, 0, 400, 120, JUNGLE)
+    .b(-480, -400, 0, -370, 120, JUNGLE)
+    .b(-480, -370, -460, -210, 120, JUNGLE)
+    .b(-280, 350, 0, 370, 120, JUNGLE)
+    .b(-280, 320, -180, 350, 120, JUNGLE)
+    .b(-210, 250, -180, 320, 120, JUNGLE)
+    .b(-280, 210, -250, 280, 120, JUNGLE)
+    .b(-480, -210, -410, -140, 120, JUNGLE)
+    .b(-370, -210, -350, -110, 120, JUNGLE)
+    .b(-310, 150, -180, 210, 120, JUNGLE)
+    .b(-100, 170, -40, 200, 120, JUNGLE)
+    .b(-230, -150, -90, -90, 120, JUNGLE)
+    .b(-50, -220, 0, -90, 120, JUNGLE)
+    .b(-480, -140, -470, 140, 120, JUNGLE)
+    .b(-370, -110, -270, -100, 120, JUNGLE)
+    .b(-430, -100, -270, -80, 120, JUNGLE)
+    .b(-230, -90, -110, -80, 120, JUNGLE)
+    .b(-430, -80, -320, -60, 120, JUNGLE)
+    .b(-220, -80, -110, -30, 120, JUNGLE)
+    .b(-130, 10, -110, 70, 120, JUNGLE)
+    .b(-390, -60, -320, -20, 120, JUNGLE)
+    .b(-220, -30, -170, 30, 120, JUNGLE)
+    .b(-310, -210, -160, -150, 120, JUNGLE)
+    .b(-260, -220, -160, -210, 120, JUNGLE)
+    .b(-260, -250, -200, -220, 120, JUNGLE)
+    .b(-160, -290, -150, -220, 120, JUNGLE)
+    .b(-110, -240, 0, -220, 120, JUNGLE)
+    .b(-110, -300, -40, -240, 120, JUNGLE)
+    .b(-260, -340, -150, -290, 120, JUNGLE)
+    .b(-260, -370, 0, -340, 120, JUNGLE)
+    .b(-450, 20, -430, 40, 24, WOOD)
+    .b(-455, -40, -435, -30, 20, WOOD)
+    .b(-290, -40, -250, 40, 50, ROCK)
+    .b(-320, 60, -300, 80, 70, LEAVES)
+    .b(-250, -80, -220, -60, 70, LEAVES)
+    .b(-30, -30, 0, 30, 50, ROCK)
+    .b(-90, -10, -50, 10, 50, SANDSTONE)
+    .b(-80, 50, -40, 60, 20, WOOD)
+    .b(-110, -70, -90, -50, 70, LEAVES)
+    .b(-440, 310, -436, 314, 46, WOOD)
+    .b(-394, 310, -390, 314, 46, WOOD)
+    .b(-440, 346, -436, 350, 46, WOOD)
+    .b(-394, 346, -390, 350, 46, WOOD)
+    .o(-440, 310, -390, 350, 46, 50, WOOD)
+    .o(-440, 348, -390, 350, 50, 90, WOOD)
+    .o(-440, 310, -438, 348, 50, 90, WOOD)
+    .o(-443, 307, -387, 353, 90, 106, HAY)
+    .b(-350, 310, -346, 314, 46, WOOD)
+    .b(-304, 310, -300, 314, 46, WOOD)
+    .b(-350, 346, -346, 350, 46, WOOD)
+    .b(-304, 346, -300, 350, 46, WOOD)
+    .o(-350, 310, -300, 350, 46, 50, WOOD)
+    .o(-350, 348, -300, 350, 50, 90, WOOD)
+    .o(-302, 310, -300, 348, 50, 90, WOOD)
+    .o(-353, 307, -297, 353, 90, 106, HAY)
+    .b(-330, 230, -326, 234, 46, WOOD)
+    .b(-284, 230, -280, 234, 46, WOOD)
+    .b(-330, 266, -326, 270, 46, WOOD)
+    .b(-284, 266, -280, 270, 46, WOOD)
+    .o(-330, 230, -280, 270, 46, 50, WOOD)
+    .o(-330, 268, -280, 270, 50, 90, WOOD)
+    .o(-282, 230, -280, 268, 50, 90, WOOD)
+    .o(-333, 227, -277, 273, 90, 106, HAY)
+    .o(-390, 330, -350, 345, 46, 50, WOOD)
+    .o(-310, 270, -295, 310, 46, 50, WOOD)
+    .stair(0, -330, 234, 266, 0, 10, WOOD)
+    .b(-420, 240, -395, 270, 70, LEAVES)
+    .b(-460, 240, -440, 260, 24, ROCK)
+    .b(-430, -350, -310, -270, 24, SANDSTONE)
+    .o(-410, -340, -330, -280, 24, 48, SANDSTONE)
+    .o(-390, -330, -350, -290, 48, 72, SANDSTONE)
+    .b(-440, -240, -390, -230, 50, SANDSTONE)
+    .b(-340, -240, -290, -230, 50, SANDSTONE)
+    .b(-290, -320, -280, -290, 24, SANDSTONE)
+    .b(-180, 270, -110, 300, 1, WATER)
+    .b(-80, 270, 0, 300, 1, WATER)
+    .b(-110, 265, -80, 305, 6, WOOD)
+    .b(-150, 220, -120, 270, 50, ROCK)
+    .b(-50, 310, -20, 330, 50, ROCK)
+    .b(-160, 310, -130, 330, 70, LEAVES)
+    .b(-100, -200, -70, -180, 50, ROCK)
+    .b(-150, -280, -130, -260, 24, ROCK)
+    .both();
+
+const JUNGLE_SOLIDS: [Solid; JUNGLE_MAP.n] = JUNGLE_MAP.exact();
+crate::index_of!(JUNGLE_INDEX, &JUNGLE_SOLIDS, 480 * T, 400 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(JUNGLE_FINE, &JUNGLE_SOLIDS, 480 * T, 400 * T);
+
+const JUNGLE_SPOTS: [(i32, i32); 6] = [
+    tp(-300, -60),
+    tp(-370, 290),
+    tp(-360, -220),
+    tp(-70, 30),
+    tp(-90, 240),
+    tp(-130, -320),
+];
+
 /// The games of the first maps, and of those of the zone game.
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
@@ -1209,7 +1337,7 @@ const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 5] = [
+pub const MAPS: [Map; 6] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1356,6 +1484,36 @@ pub const MAPS: [Map; 5] = [
         breaks: &FACTORY_BREAKS,
         unbuilt: crate::geo::unbuilt_of(&FACTORY_SOLIDS),
         indexes: Some(&FACTORY_INDEXES),
+    },
+    Map {
+        name: "Djungeln",
+        hx: 480 * T,
+        hy: 400 * T,
+        solids: &JUNGLE_SOLIDS,
+        index: &JUNGLE_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &JUNGLE_FINE,
+        spawns: [
+            tp(-420, -45),
+            tp(-440, -20),
+            tp(-455, 5),
+            tp(-420, 15),
+            tp(-415, 45),
+        ],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (-470 * T, -60 * T, -390 * T, 60 * T),
+        spots: &JUNGLE_SPOTS,
+        zones: [tp(360, 240), tp(370, -290)],
+        theme: 9,
+        games: ZONES_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
+        bikes: &[],
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
     },
 ];
 

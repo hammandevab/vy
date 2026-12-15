@@ -1635,8 +1635,9 @@ mod tests {
         assert_eq!(setup_of(0, 0, 2, true), Setup::DEFAULT);
         assert_eq!(chosen(Setup::DEFAULT), (0, 0, 2, true));
         // (One map of each game since Arena 19; Utslagning's two since
-        // Arena 28, Kanalen and Fabriken.)
-        assert!(maps_of(1).len() == 1 && maps_of(0).len() == 2);
+        // Arena 28, Kanalen and Fabriken, and Zoner's since Arena 29,
+        // Varvet and Djungeln.)
+        assert!(maps_of(1).len() == 2 && maps_of(0).len() == 2);
     }
 
     /// The slider's steps go from the least turning to the most, each
