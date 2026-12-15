@@ -82,8 +82,9 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
 ];
 
 /// The most rows a group has: one that sells more has them in two
-/// columns (the knives).
-pub const MOST: usize = 4;
+/// columns (the knives). Five since the mines are a fifth grenade (Arena
+/// 24): in two columns the grenades left the vests no room.
+pub const MOST: usize = 5;
 /// The most a group sells.
 pub const MOST_WARES: usize = 2 * MOST;
 

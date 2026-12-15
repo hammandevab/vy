@@ -212,7 +212,7 @@ cases = [
                       '{kind = "key_down", code = 44, after_frames = 6},  # mellanslag: hopp']),
     case("arena-1366x768@1-utkik", "sist kvar på Staden (frö 3, 20 s) i en vanlig bärbar skärm: från tornets utsiktsplats, blicken ner över raderna österut (granskning 0058, fynd 1, på Byn)", 1366, 768, 129, 3, 20000, how=["map:2", "at:-420,-530,16384,90"],
          events=IN + turn(0, 900, 71, "blicken ner över taken, 22 grader")),
-    case("arena-1280x800@1-ringen", "sist kvar på Staden (frö 5, 110 s): ringen har dragit ihop sig och spelaren står utanför den i huvudgatans västra ände, blicken in mot den längs gatan: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 5, 110000, how=["map:2", "at:-575,10,16384"],
+    case("arena-1280x800@1-ringen", "sist kvar på Staden (frö 3, 110 s; frö 5 före minorna, Arena 24, vars match nu är slut då): ringen har dragit ihop sig och spelaren står utanför den i huvudgatans västra ände, blicken in mot den längs gatan: ringens vägg av ljus, kanten som lyser och vägen in", 1280, 800, 129, 3, 110000, how=["map:2", "at:-575,10,16384"],
          events=IN + turn(0, 100, 71)),
     case("arena-800x600@1-sisttabell", "sist kvar på Staden (frö 3, 60 s) i ett mindre fönster: Tab visar en lista för alla, de som står först", 800, 600, 113, 3, 60000, how=["map:2"],
          events=IN + ['{kind = "key_down", code = 43, after_frames = 53},  # Tab är sidans medan musen är låst']),
