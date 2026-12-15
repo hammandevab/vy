@@ -19,10 +19,29 @@ fn map_of(name: &str) -> u8 {
 #[test]
 fn review_0090_one_map_for_each_game_and_the_turn_stays_on_it() {
     let names: Vec<&str> = maps::MAPS.iter().map(|m| m.name).collect();
-    // (Gården since Arena 26, the map of the game of the flag.)
-    assert_eq!(names, ["Kanalen", "Varvet", "Staden", "Gården"]);
+    // (Gården since Arena 26, the map of the game of the flag; Fabriken
+    // since Arena 28, a second map of the game where one team puts out
+    // the other, which goes in turn with Kanalen.)
+    assert_eq!(names, ["Kanalen", "Varvet", "Staden", "Gården", "Fabriken"]);
+    let (canal, works) = (map_of("Kanalen"), map_of("Fabriken"));
+    assert_eq!(
+        maps::for_game(mode::OUT).collect::<Vec<_>>(),
+        [canal, works]
+    );
+    assert_eq!(maps::first_for(mode::OUT), canal);
+    for from in 0..=255u8 {
+        let next = maps::next_for(mode::OUT, from);
+        let want = if from % maps::MAPS.len() as u8 == canal {
+            works
+        } else if from % maps::MAPS.len() as u8 == works {
+            canal
+        } else {
+            next
+        };
+        assert!(next == canal || next == works, "after {from}");
+        assert_eq!(next, want, "after {from}");
+    }
     for (game, name) in [
-        (mode::OUT, "Kanalen"),
         (mode::ZONES, "Varvet"),
         (mode::LAST, "Staden"),
         (mode::FLAG, "Gården"),
@@ -44,6 +63,11 @@ fn review_0090_one_map_for_each_game_and_the_turn_stays_on_it() {
 fn review_0090_an_old_map_number_is_each_in_turn() {
     for game in [mode::OUT, mode::ZONES, mode::LAST] {
         for old in 3..=10u8 {
+            // (Fabriken, 4, is one of the maps of the game where one team
+            // puts out the other since Arena 28.)
+            if usize::from(old) < maps::MAPS.len() && maps::MAPS[usize::from(old)].plays(game) {
+                continue;
+            }
             let s = Setup {
                 mode: game,
                 map: old,
@@ -291,8 +315,9 @@ fn review_0090_the_maps_use_two_of_the_eight_lights() {
     themes.sort_unstable();
     themes.dedup();
     // (And since Arena 26 a third, 6, the village's summer day and its
-    // grass, on Gården.)
-    assert_eq!(themes, [0, 1, 6]);
+    // grass, on Gården; since Arena 28 a fourth, 8, the inside of the
+    // hall, on Fabriken.)
+    assert_eq!(themes, [0, 1, 6, 8]);
     for l in 0..maps::look::LOOKS as u8 {
         let used = maps::MAPS
             .iter()

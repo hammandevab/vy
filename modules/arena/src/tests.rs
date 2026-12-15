@@ -1008,7 +1008,11 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
         // rule does not know: they are held to it nowhere, and they hide
         // what stands against them up to the lowest of their slope
         // (`models::hides_to`). The slope is `models_draw_a_ramp_as_a_slope`'s.
-        for l in (0..look::LOOKS as u8).filter(|&l| look::ramp(l).is_none()) {
+        // (A rail is drawn as posts and bars, Arena 28: its faces are held
+        // to nothing, and what it stands against is hidden as by any.)
+        for l in (0..look::LOOKS as u8)
+            .filter(|&l| look::ramp(l).is_none() && l != look::RAIL && l != look::RACK)
+        {
             let lay = if l == look::CRATE {
                 Lay::Each
             } else {
@@ -1063,7 +1067,11 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                     .any(|r| r[0] < a && a < r[2] && r[1] < b && b < r[3])
             })
         };
-        for (i, s) in all.iter().enumerate().filter(|(_, s)| !ramp(s)) {
+        for (i, s) in all
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !ramp(s) && s.look != look::RAIL && s.look != look::RACK)
+        {
             // The others that touch it: only they can hold a point just
             // outside it.
             let near: Vec<&Solid> = all

@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -259,6 +259,12 @@ cases = [
     case("arena-1280x800@1-sprangdeg", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 27): spelaren håller sprängdeg framför den byggda barrikaden, ett paket i tejp med två sladdar och en lampa, och rutan för den nere till höger", 1280, 800, 129, 3, 9000, how=["map:0", "at:-80,140,16384,25", "built", "c4"],
          events=IN),
     case("arena-1280x800@1-sprangdeglagd", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 27): sprängdeg lagd vid den byggda barrikaden, två sekunder från att smälla, lampan röd", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "built", "c4at:-68,140"],
+         events=IN),
+    case("arena-1280x800@1-fabriken", "Fabriken (frö 3, 8 s, Arena 28): spelaren i Linjen, korridoren från Lastgården mot mitten, blicken österut förbi pressen och transportbandet; ljuset i strimmor genom takfönstren", 1280, 800, 169, 3, 8000, how=["map:4", "at:-270,-15,16384"],
+         events=IN),
+    case("arena-1280x800@1-fabrikenbalkong", "Fabriken (frö 3, 8 s, Arena 28): spelaren uppe på balkongen över mitten, blicken sydost över ugnen", 1280, 800, 169, 3, 8000, how=["map:4", "at:-100,105,24000,35"],
+         events=IN),
+    case("arena-1280x800@1-fabrikenlagret", "Fabriken (frö 3, 8 s, Arena 28): spelaren i lagret, blicken österut längs en gång mellan hyllorna", 1280, 800, 169, 3, 8000, how=["map:4", "at:-440,250,16384"],
          events=IN),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

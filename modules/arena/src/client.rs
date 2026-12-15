@@ -1966,7 +1966,10 @@ impl Client {
                 }
                 // What breaks breaks, and a barricade is nailed up (Arena 22).
                 hap::BROKE => {
-                    let kind = if h.c == arena_rules::maps::look::PANEL {
+                    let kind = if matches!(
+                        h.c,
+                        arena_rules::maps::look::PANEL | arena_rules::maps::look::WELDED
+                    ) {
                         crate::sound::cue::CRUMBLE
                     } else {
                         crate::sound::cue::SPLINTER

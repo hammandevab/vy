@@ -2238,7 +2238,7 @@ impl Page {
         let floor = match map.theme {
             2 | 5 => Color::rgb(0x7E, 0x70, 0x56),
             6 | 7 => Color::rgb(0x3E, 0x52, 0x34),
-            1 | 4 => Color::rgb(0x56, 0x54, 0x50),
+            1 | 4 | 8 => Color::rgb(0x56, 0x54, 0x50),
             _ => Color::rgb(0x46, 0x4A, 0x50),
         };
         f.rect(mapr, 0.0, floor)?;

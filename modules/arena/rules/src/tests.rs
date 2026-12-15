@@ -587,6 +587,9 @@ fn harm_follows_zone_armour_and_distance() {
 fn room(seed: u64) -> (State, usize) {
     let mut s = State::new();
     s.open(seed);
+    // On Kanalen, as these were written (a seed opens Fabriken too since
+    // Arena 28).
+    s.map = 0;
     let me = s.join(b"Prov").unwrap();
     (s, me)
 }

@@ -140,7 +140,22 @@ fn review_0090_the_first_map_is_built_in_56_frames() {
 /// has one map.)
 #[test]
 fn review_0090_each_in_turn_and_the_one_map_are_the_same_room() {
-    for game in 0..3 {
+    // (Utslagning has two maps since Arena 28: "Alla i tur" goes from
+    // one to the other, and a map chosen stays.)
+    assert_eq!(menu::maps_of(0).len(), 2);
+    let mut s = State::new();
+    s.open(7);
+    s.join_with(b"Prov", Some(menu::setup_of(0, 0, 2, true)))
+        .unwrap();
+    assert_ne!(maps::next_for(mode::OUT, s.map), s.map, "in turn");
+    for map in 1..=2 {
+        let setup = menu::setup_of(0, map, 2, true);
+        let mut s = State::new();
+        s.open(7);
+        s.join_with(b"Prov", Some(setup)).unwrap();
+        assert_eq!(s.map, setup.map);
+    }
+    for game in 1..3 {
         assert_eq!(menu::maps_of(game).len(), 1, "game {game}");
         let mut played = Vec::new();
         for map in 0..=1 {

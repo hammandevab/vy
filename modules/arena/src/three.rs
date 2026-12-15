@@ -51,6 +51,9 @@ pub mod image {
     pub const LEAVES: u16 = 19;
     pub const HAY: u16 = 20;
     pub const ROCK: u16 = 21;
+    /// The factory's (Arena 28): yellow and black stripes, and grating.
+    pub const HAZARD: u16 = 22;
+    pub const GRATING: u16 = 23;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -105,6 +108,39 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::DOOR => (image::WOOD, Lay::Each, [0.72, 0.46, 0.32], 0.1),
         look::PANEL => (image::PLASTER, Lay::Each, [0.96, 0.94, 0.9], 0.04),
         look::BARRICADE => (image::WOOD, Lay::Each, [1.05, 0.9, 0.7], 0.05),
+        // The factory's (Arena 28): a steel door welded shut, dark and
+        // oily; corrugated sheet on the walls, pale grey-green; steel
+        // painted blue-grey; grating, dark; the machines' green-grey
+        // paint; steel painted yellow.
+        look::WELDED => (image::METAL, Lay::Each, [0.42, 0.44, 0.46], 0.45),
+        look::CLADDING => (
+            image::CONTAINER,
+            Lay::World { tile: 3.4 },
+            [0.74, 0.8, 0.78],
+            0.3,
+        ),
+        look::STEEL => (
+            image::METAL,
+            Lay::World { tile: 1.6 },
+            [0.5, 0.6, 0.78],
+            0.5,
+        ),
+        look::GRATING => (image::GRATING, Lay::World { tile: 1.0 }, [1.0; 3], 0.5),
+        look::MACHINE => (
+            image::METAL,
+            Lay::World { tile: 2.2 },
+            [0.5, 0.66, 0.56],
+            0.4,
+        ),
+        look::HAZARD => (image::HAZARD, Lay::World { tile: 1.0 }, [1.0; 3], 0.35),
+        look::LAMP => (image::METAL, Lay::Each, [4.2, 3.7, 2.8], 0.0),
+        look::RACK => (image::CRATE, Lay::World { tile: 1.2 }, [1.0; 3], 0.1),
+        look::RAIL => (
+            image::METAL,
+            Lay::World { tile: 1.2 },
+            [1.4, 1.05, 0.2],
+            0.5,
+        ),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -177,6 +213,37 @@ fn break_parts(l: u8, lo: V3, hi: V3) -> Vec<(M34, u8, f32)> {
                 }
             }
         }
+        look::WELDED => {
+            // The door, and on either face its frame welded round and a
+            // band of yellow across it: what explosive opens (Arena 28).
+            out.push((
+                mul(&shift(mid), &sized(box_of(w, h, d + 0.02))),
+                look::WELDED,
+                1.0,
+            ));
+            for face in [1.0f32, -1.0] {
+                let t = face * (d * 0.5 + 0.02);
+                for (a, y, bw, bh) in [
+                    (0.0, h - 0.04, w, 0.08),
+                    (-w * 0.5 + 0.04, h * 0.5, 0.08, h),
+                    (w * 0.5 - 0.04, h * 0.5, 0.08, h),
+                ] {
+                    out.push((
+                        mul(&shift(at(a, y, t)), &sized(box_of(bw, bh, 0.03))),
+                        look::STEEL,
+                        1.4,
+                    ));
+                }
+                out.push((
+                    mul(
+                        &shift(at(0.0, h * 0.45, t)),
+                        &sized(box_of(w * 0.9, 0.22, 0.03)),
+                    ),
+                    look::HAZARD,
+                    1.0,
+                ));
+            }
+        }
         look::DOOR => {
             out.push((mul(&shift(mid), &sized(size)), look::DOOR, 1.0));
             // A handle a little in from the side, at a metre, on each face.
@@ -224,6 +291,8 @@ fn look_of(theme: u8) -> Look {
     let (exposure, haze) = match theme {
         3 => (1.6, 0.6),
         4 => (1.0, 0.15),
+        // Inside the hall: brought up, and the dust in the light shines.
+        8 => (1.6, 0.55),
         _ => (0.95, 0.3),
     };
     Look {
@@ -240,6 +309,7 @@ fn look_of(theme: u8) -> Look {
 fn shade_of(theme: u8) -> Shade {
     let shafts = match theme {
         3 | 5 | 7 => 0.7,
+        8 => 1.0,
         4 => 0.0,
         _ => 0.4,
     };
@@ -258,7 +328,7 @@ fn shade_of(theme: u8) -> Shade {
 fn grade_of(theme: u8) -> Grade {
     let warmth = match theme {
         3 | 5 => 0.2,
-        7 | 1 => 0.1,
+        7 | 1 | 8 => 0.1,
         4 => -0.15,
         _ => 0.03,
     };
@@ -273,7 +343,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 16] = [
+pub(crate) const RELIEFS: [(u16, f32); 17] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -290,6 +360,7 @@ pub(crate) const RELIEFS: [(u16, f32); 16] = [
     (image::WOOD, 0.01),
     (image::PAVING, 0.025),
     (image::ROCK, 0.1),
+    (image::GRATING, 0.03),
 ];
 
 fn weather(theme: u8) -> Weather {
@@ -398,6 +469,23 @@ fn weather(theme: u8) -> Weather {
             fog_full: 210.0,
             fog_most: 0.82,
             sky_tint: [1.3, 1.22, 1.14],
+        },
+        // Inside the hall of the factory (Arena 28): the sun high through
+        // the skylights in shafts across the dusty air, the rest lit dimly
+        // by what comes in and bounces off the concrete; the air thick
+        // with dust not far off.
+        8 => Weather {
+            floor: image::CONCRETE,
+            floor_tint: [0.8, 0.79, 0.76],
+            sun_dir: [0.22, 0.9, 0.36],
+            sun: [1.45, 1.3, 1.05],
+            sky: [0.46, 0.47, 0.5],
+            ground: [0.3, 0.29, 0.27],
+            fog: [0.5, 0.48, 0.44],
+            fog_start: 12.0,
+            fog_full: 130.0,
+            fog_most: 0.55,
+            sky_tint: [1.0, 1.04, 1.1],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
@@ -1274,13 +1362,17 @@ impl Three {
             Job::Horizon(k, p) => {
                 let map = &MAPS[k];
                 // The village and the works have hills and firs about
-                // them.
-                models::horizon(
-                    if map.theme >= 6 { 3 } else { map.theme % 3 },
-                    models::metres(map.hx),
-                    models::metres(map.hy),
-                    p,
-                )
+                // them; nothing is seen out of the factory's hall.
+                if map.theme == 8 {
+                    Model::new()
+                } else {
+                    models::horizon(
+                        if map.theme >= 6 { 3 } else { map.theme % 3 },
+                        models::metres(map.hx),
+                        models::metres(map.hy),
+                        p,
+                    )
+                }
             }
             Job::Marks(k) => {
                 // The zones' letters where the zone game is played.
@@ -1762,6 +1854,11 @@ impl Three {
             m.image = Some(ResourceId(img));
             m.tint = tint;
             m.gloss = gloss;
+            // A lamp shines, and casts no shadow (Arena 28).
+            if l == look::LAMP {
+                m.unlit = true;
+                m.casts = false;
+            }
             for part in self.looks[k][usize::from(l)] {
                 mesh(f, part, m)?;
             }
@@ -4412,14 +4509,15 @@ fn cube_cost(eye: &Eye, at: V3, size: f32) -> Option<f32> {
 fn struck(on: u8) -> (V3, V3, bool) {
     match on {
         look::BRICK | look::HOUSE_BRICK => ([1.1, 0.68, 0.52], [0.62, 0.42, 0.34], false),
-        look::CRATE | look::WOOD | look::FLOOR | look::DOOR | look::BARRICADE => {
+        look::CRATE | look::WOOD | look::FLOOR | look::DOOR | look::BARRICADE | look::RACK => {
             ([1.3, 1.1, 0.8], [0.6, 0.52, 0.4], false)
         }
         look::CONTAINER_BLUE
         | look::CONTAINER_RED
         | look::CONTAINER_GREEN
         | look::METAL
-        | look::ROOF => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
+        | look::ROOF
+        | look::WELDED..=look::LAMP => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
         look::LEAVES | look::HAY => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
         crate::client::GROUND => ([0.85, 0.82, 0.78], [0.36, 0.34, 0.31], false),

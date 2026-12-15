@@ -415,8 +415,9 @@ fn review_0092_the_yards_are_hidden_from_every_height_two_climbs_reach() {
             assert_eq!(seen, 0, "{} up to {most}: e.g. {first:?}", map.name);
         }
     }
-    // (And Gården since Arena 26, its starts behind their screens.)
-    assert_eq!(tried, 3, "Kanalen, Varvet and Gården have yards");
+    // (And Gården since Arena 26, its starts behind their screens, and
+    // Fabriken since Arena 28.)
+    assert_eq!(tried, 4, "Kanalen, Varvet, Gården and Fabriken have yards");
 }
 
 /// A climb takes nobody higher than walking and jumping did, and to few
