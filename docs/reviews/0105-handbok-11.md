@@ -140,3 +140,30 @@ kontrollerade jag genom att läsa testernas namn och kod, inte genom att köra d
 Slå ihop efter fynd 2 och 3, som är några meningar var. Ta fynd 1 innan handboken ges till någon
 utanför projektet som vägen till ett eget spel, eller byt namn på delen till dess. Fynd 4–6 kan tas
 när som helst. Fynd 7 är ditt beslut.
+
+## Efter granskningen
+
+Byggaren rättade fynd 1–6 och beslutade om fynd 7.
+
+- **1.** Avsnitt 10 tar nu ett litet spel, Undan, från `vy-dev new` till ett paket i sju steg med
+  kommandon och vad man ska se: världen som en modul i heltal med fast steg, sidan som ritar och
+  styrs med `key_down`, manifestet (`abi`, `memory_max`, `storage`) och `vy-dev build`. Hela
+  sidan står i delen med sina tre tester. `game_guide_example_builds` bygger den till wasm utan
+  varningar, kör den i klienten med höger nedtryckt i 2,4 s, läser "Undan: 2 s" i trädet och kör
+  dess egna tester.
+- **2.** Ljud står nu som inbyggt i modulen (`include_bytes!`, `vy_sdk::qoa`, `snd::sample`), och
+  bilder som resurser.
+- **3.** En mening överst säger att Arena och Hopp 3D på `main` kan kräva en ABI som ingen släppt
+  klient kör, och att ramperna, det som går sönder och minorna kom efter v0.8.0.
+- **4.** Alla sex exporter står, och att `room_info` får saknas.
+- **5.** De sju meningarna är rättade: vad en för dyr bild ger, del 2 avsnitt 4, `.both()` som
+  vrider, `Ground::step`, skälet till heltal (och att Hopp 3D räknar i `f32`), rummets tid och
+  fältet `fetch`.
+- **6.** `the_game_part_names_parts_and_files_that_are_there` prövar att varje "del N" i SPEL.md är
+  den del texten menar och att varje sökväg finns.
+- **7.** Byggarens beslut: kartan över Arena blir kvar. Ägaren bad om ett uppslag som en assistent
+  kan bygga ett helt spel efter, och kartan visar vilken fil den ska be om. Meningen överst säger
+  att namnen är Arenas egna och kan ändras.
+
+`cargo test -p vy-dev` är grönt (43 tester och de två nya), clippy och rustfmt rena, och
+`docs/BYGGHANDBOK.md` är gjord om.

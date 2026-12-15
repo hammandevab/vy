@@ -3,7 +3,12 @@
 Hur ett spel på Vy byggs, efter de två spel som finns i repot: **Hopp 3D** (`modules/hopp3d`, en
 spelare, plattformar i 3D) och **Arena** (`modules/arena`, förstaperson för upp till tio i ett
 rum på servern, med bottar). Läs del 2 (SDK:t) och del 4 (3D-lagret) först. Här står hur
-delarna sätts ihop till ett spel, vad som är svårt och hur det hålls rätt med tester.
+delarna sätts ihop till ett spel, vad som är svårt och hur det hålls rätt med tester. Avsnitt 10
+tar ett litet spel från en tom katalog till en sida som går, med koden i sin helhet.
+
+Arena och Hopp 3D på `main` kan kräva en ABI som ingen släppt klient kör (se förordet). Läs deras
+källor på taggen för din version; ramperna, det som går sönder och minorna i Arena kom efter
+v0.8.0. Namnen och filerna nedan är Arenas egna och kan ändras.
 
 ## 1. Delarna i ett spel
 
@@ -34,9 +39,11 @@ med samma inmatning (determinism, del 2).
   (`State::advance_by_ticks`). Varje ny regel prövas mot det, med slumpade inmatningar, och testet
   jämför hela världen byte för byte. En ny sak som tar tid, som en granat eller en flagga som
   ligger, behöver ett "nästa gång" i `next_event`. Annars hoppar motorn förbi den.
-- **Heltal.** Arena räknar i heltal, 64 000 enheter på metern (`geo::M`). Sidan och rummet ska
-  räkna lika, och flyttal kan skilja mellan maskiner. Sinus, kvadratrot och vinklar finns som
-  heltal i `rules/src/trig.rs` och `geo::isqrt`.
+- **Heltal när reglerna hoppar i tid eller körs i ett rum.** Arena räknar i heltal, 64 000
+  enheter på metern (`geo::M`). Med heltal är en rörelse `a + k · s` exakt, hur många steg den än
+  delas i, så `advance` blir lika med `advance_by_ticks` (del 9 har resten). Sinus, kvadratrot och
+  vinklar finns som heltal i `rules/src/trig.rs` och `geo::isqrt`. Ett spel för en spelare som tar
+  varje steg kan räkna i `f32`, som Hopp 3D gör (`modules/hopp3d/src/world.rs`).
 
 ## 3. Världen: kroppar, banor och kollision
 
@@ -44,12 +51,13 @@ med samma inmatning (determinism, del 2).
   och höjd, och ett utseende). Den skrivs med konstanta funktioner i `maps.rs`:
   - `Side::new().b(...)` ställer en låda på golvet, och `.o(...)` lägger en låda mellan två höjder.
   - `.stair(...)` och `.ramp(...)` ger trappor och ramper.
-  - `.both()` speglar ena halvan till den andra, så att lagen får samma bana.
+  - `.both()` vrider ena halvan ett halvt varv runt mitten till den andra, så att lagen får
+    samma bana sedd från var sin ände.
 
   Ett rutnät över banan (`index_of!`) gör att kollisionen bara ser de lådor som är nära.
 - **Figuren är en kropp.** Den har fötter, höjd och ducka (`geo::Body`). `Ground::step` är
-  definitionen av hur en figur rör sig: ett steg längs golvet, upp på det som är lägre än ett steg
-  och ner annars. Ett hopp har en hastighet uppåt som ändras med jämna slag. Allt är heltal, och
+  definitionen av hur en figur rör sig: ett steg längs golvet, upp eller ner högst ett steg. Är
+  det längre ner börjar figuren falla, och det som är högre stoppar den. Ett hopp har en hastighet uppåt som ändras med jämna slag. Allt är heltal, och
   samma funktion körs i sidan (för spelarens egen figur) och i rummet.
 - **Skott och syn.** En stråle mot lådorna och mot figurernas former (`rules/src/shot.rs`). Ett
   skott som går genom något tunt tappar kraft efter vad det går igenom.
@@ -67,9 +75,11 @@ med samma inmatning (determinism, del 2).
   synlig del, med en matris. Det som rör sig ritas om med en ny matris, inte med en ny modell.
 - **Bygg lite i taget.** En bild får kosta ungefär 8 ms. Att räkna fram modeller tar tid, så både
   Hopp 3D och Arena har en kö av jobb och tar några per bild: det närmaste och det som behövs för
-  att spela först, resten efter. Ritningen ritar det som är klart. En sida som bygger allt i
-  första bilden stängs av för att den tar för lång tid.
-- **Rita bara det som syns.** Varje ritad triangel kostar bränsle (del 4). Hoppa över det som är
+  att spela först, resten efter. Ritningen ritar det som är klart. En bild som når den hårda
+  gränsen ger ingen bild, och två i rad över budgeten ger sidan en tvingad paus (SPEC-5.3.3).
+  Klienten stoppar aldrig en sida som har startat (SPEC-11.3.10), men ett konformansfall med en
+  sådan bild underkänns (SPEC-12.2.4).
+- **Rita bara det som syns.** Varje ritad triangel kostar bränsle (del 2, avsnitt 4). Hoppa över det som är
   bakom kameran eller för långt bort, och ta bort det minst viktiga först när bilden blir dyr.
   Hopp 3D tar det bortersta gräset först, sedan molnen.
 - **Ljus och glas** (del 8): solen och dimman i scenen, punktljus för mynningsflammor och eld,
@@ -77,7 +87,8 @@ med samma inmatning (determinism, del 2).
   (`three::weather`), och varje bana väljer en miljö.
 - **Förstaperson.** Armarna och vapnet ritas sist, nära ögat. Figurerna är delar (huvud, bål,
   armar, ben), var och en en modell, och ställs i pose av ett skelett i sidan (`rig.rs`).
-- **Bilder.** Texturer och ljud är resurser i manifestet (PNG och QOA) och hämtas med sidan.
+- **Bilder.** Texturer är resurser i manifestet (PNG) och hämtas med sidan. Ljud är inga
+  resurser: se avsnitt 6.
 - **HUD.** Tvådimensionellt ovanpå 3D-lagret med de vanliga ritanropen: hälsa, ammunition, karta
   och meddelanden.
 
@@ -94,11 +105,12 @@ med samma inmatning (determinism, del 2).
 
 ## 6. Ljud
 
-Ljud är resurser som laddas upp till klienten en gång (del 6). Spelet säger *vad* som hörs och
-var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
+Ljud byggs in i modulen som QOA med `include_bytes!`, avkodas med `vy_sdk::qoa` och lämnas till
+klienten en gång med `snd::sample` (del 2, "Ljud", och del 6). Inget anrop läser en resurs som
+byte, så ett ljud kan inte ligga i manifestet. Spelet säger *vad* som hörs och var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
 Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plats. Musik spelas i
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
-och packar dem till en resurs.
+och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
 
 ## 7. Flera spelare: rum
 
@@ -107,11 +119,12 @@ står till (del 9).
 
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak
-  (`modules/arena/room`, exporterna `room_open`, `room_join`, `room_sync`, `room_leave`,
-  `room_info`). Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets
+  (`modules/arena/room`). Servern kräver sex exporter: `room_abi`, `room_alloc`, `room_open`,
+  `room_join`, `room_sync` och `room_leave`; `room_info` får saknas (tabellen i del 9). Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets
   kostnad nere.
 - **Inmatning med nummer och tid.** Sidan skickar varje sak spelaren gör med ett löpnummer och
-  sidans tid. Rummet tar det som är nytt och låter ett drag gälla från när det gjordes, högst
+  rummets tid, så som sidan räknar den ur rummets svar: med sidans egen klocka kan rummet inte
+  jämföra. Rummet tar det som är nytt och låter ett drag gälla från när det gjordes, högst
   `LAG` (400 ms) bakåt, så att den med långsamt nät inte förlorar på det.
 - **Förutsägelse.** Sidan låter spelarens egen figur gå direkt med samma `Ground::step` som
   rummet. När svaret kommer rättar den sig mjukt mot rummet. De andra figurerna ritas efter
@@ -139,7 +152,8 @@ står till (del 9).
   ritade och vilka ljud den bad om (del 2, avsnitt 10).
 - **Bilder.** Ett exempel i regelcrate:n skriver ut ett ögonblick ur ett rum som de bytes rummet
   svarar med (`rules/examples/moment.rs`). Konformansfallen ger sidan de svaren i stället för en
-  server, och klienten jämför bilden med en guldbild.
+  server, med fältet `fetch = [{url, status, hex}]` i fallet, och klienten jämför bilden med en
+  guldbild.
 
 ## 9. En karta över Arena
 
@@ -161,15 +175,343 @@ står till (del 9).
 
 ## 10. Ett nytt spel, steg för steg
 
-1. **En värld utan sida.** En crate med världen och ett test som låter den gå. Bestäm enheten
-   (heltal) och steget.
-2. **Sidan ritar världen enkelt.** Lådor i 2D eller några få modeller i 3D-lagret. Pröva med
-   `vy-cli render`.
-3. **Styrningen.** Tangenter och mus, och muslåsning om det är förstaperson.
-4. **Modeller som byggs lite i taget,** med en kö. Mät bildens kostnad med konformansens
-   `--stats`.
-5. **Ljud** vid händelserna.
-6. **Rum,** om flera ska spela. Gör regelcrate:n till en regelmodul, skriv tråden med en version,
-   låt sidan förutsäga och rätta. Pröva `advance` mot `advance_by_ticks` från början.
-7. **Bottar** om rummet ska gå att spela ensam.
-8. **Konformansfall** för det som ska se ut på ett visst sätt, och tester för det som ska hålla.
+Ett litet spel, **Undan**, från en tom katalog till en sida som går: stenar faller, och spelaren
+går åt sidan med piltangenterna. Koden nedan är hela sidan. Ett test i repot bygger den till wasm,
+kör den i klienten och kör dess egna tester, så den är rätt för den version handboken hör till.
+Kommandona är de i förordet och i del 1.
+
+1. **Projektet.** `vy-dev new undan` gör katalogen `undan` med en crate (`src/lib.rs`), ett
+   manifestutkast (`manifest.json`) och en `CLAUDE.md`. Ersätt `src/lib.rs` med koden nedan.
+2. **Världen först.** Modulen `world` i koden är spelets regler: ren Rust utan `vy-sdk`, i
+   heltal och med ett fast steg om 4 ms. Den får vad spelaren håller i varje steg och vet inget
+   om bilder eller klockor. Dess tester (längst ner) visar att samma frö och samma tangenter ger
+   samma värld, och att världen tar lika många steg hur bilderna än kommer. Kör `cargo test`.
+   Växer världen, flytta den till en egen crate i projektets `[workspace]`, som Arena gör med
+   `members = ["rules", "room"]` och `arena-rules = { path = "rules" }`.
+3. **Sidan ritar världen.** `frame` samlar `dt_ms`, tar hela steg och ritar banan, stenarna och
+   spelaren med `Frame::rect`, och tiden med `Frame::text` och en nod i det semantiska trädet.
+   `request_frame` ber om nästa bild så länge spelet pågår. Bygg och titta:
+   `cargo build --release --target wasm32-unknown-unknown`, sedan
+   `vy-cli check-abi target/wasm32-unknown-unknown/release/undan.wasm` och
+   `vy-cli render target/wasm32-unknown-unknown/release/undan.wasm --out preview.png --size
+   800x600 --frames 60 --grant ime`. Bilden ska visa den gula spelaren nere i en mörkblå bana
+   och raden "Undan: 0 s" överst.
+4. **Styrningen.** `key_down` frågar vilka tangenter som hålls, varje bild; `event` tar
+   Mellanslag när spelet är slut och svarar `true` på tangenter så att en bild ritas.
+5. **Manifestet.** Mallens utkast säger `"abi": "1.0"`, vilket räcker för Undan: sätt det till
+   den högsta ABI sidan använder (`check-abi` säger vilken), annars vägrar `vy-dev build`.
+   `memory_max` är minnet i sidor om 64 KB; mallen ger 32 (2 MB), Hopp 3D har 512 och Arena 192.
+   Ska sidan spara något, som det bästa resultatet eller egna tangenter, be om `storage`
+   (`"storage": {"quota_kb": 64}` under `capabilities`) och använd `state_put` och `state_get`
+   (del 2, avsnitt 4).
+6. **Paketet.** `vy-dev build` prövar utkastet mot modulen och gör ett signerat paket, och
+   `vy-dev serve` visar sidan i klienten medan du bygger. Att publicera för andra står i
+   förordet och i del 1.
+7. **Därefter, efter behov.** 3D-lagret och modeller som byggs lite i taget (avsnitt 4 och
+   del 4), ljud vid händelserna (avsnitt 6), rum när flera ska spela (avsnitt 7 och del 9,
+   med `advance` mot `advance_by_ticks` från början), bottar om ett rum ska gå att spela ensam,
+   och konformansfall för det som ska se ut på ett visst sätt (avsnitt 8).
+
+<!-- exempel: undan/src/lib.rs -->
+```rust
+//! Undan: ta dig undan stenarna som faller. Vänster och höger (eller A och
+//! D) flyttar, Mellanslag börjar om när en sten har träffat.
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+use alloc::format;
+use vy_sdk::event::key;
+use vy_sdk::key_down;
+use vy_sdk::prelude::*;
+
+/// Världen: ren Rust utan vy-sdk, i heltal, ett fast steg i taget. Den
+/// vet inget om bilder, tangenter eller klockor; den får vad spelaren
+/// håller i varje steg. I ett större spel blir den en egen crate.
+mod world {
+    /// Ett steg är 4 ms, hur bilderna än kommer.
+    pub const STEP_MS: i32 = 4;
+    /// Längder i tusendels punkt; banan är 400 × 600 punkter.
+    pub const U: i32 = 1_000;
+    pub const W: i32 = 400 * U;
+    pub const H: i32 = 600 * U;
+    /// En sten och spelaren är lika stora, och spelaren står här.
+    pub const SIZE: i32 = 24 * U;
+    pub const PLAYER_Y: i32 = H - 2 * SIZE;
+    /// Spelaren går 300 punkter i sekunden: 1,2 punkter per steg.
+    const RUN: i32 = 1_200;
+    const MOST: usize = 32;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct Stone {
+        pub x: i32,
+        pub y: i32,
+        pub fall: i32,
+    }
+
+    /// Vad spelaren håller i ett steg.
+    #[derive(Clone, Copy, Default)]
+    pub struct Keys {
+        pub left: bool,
+        pub right: bool,
+    }
+
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct World {
+        pub x: i32,
+        stones: [Stone; MOST],
+        n: usize,
+        pub steps: u32,
+        pub over: bool,
+        seed: u32,
+    }
+
+    impl World {
+        /// En ny värld. Slumpen är världens egen, ur fröet: samma frö och
+        /// samma tangenter ger samma värld.
+        pub fn new(seed: u32) -> World {
+            World {
+                x: (W - SIZE) / 2,
+                stones: [Stone { x: 0, y: 0, fall: 0 }; MOST],
+                n: 0,
+                steps: 0,
+                over: false,
+                seed: seed.max(1),
+            }
+        }
+
+        pub fn stones(&self) -> &[Stone] {
+            &self.stones[..self.n]
+        }
+
+        /// Hela sekunder som spelaren har klarat sig.
+        pub fn seconds(&self) -> u32 {
+            self.steps * STEP_MS as u32 / 1_000
+        }
+
+        fn next(&mut self) -> u32 {
+            let mut s = self.seed;
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            self.seed = s;
+            s
+        }
+
+        pub fn step(&mut self, k: Keys) {
+            if self.over {
+                return;
+            }
+            self.steps += 1;
+            let dx = i32::from(k.right) - i32::from(k.left);
+            self.x = (self.x + dx * RUN).clamp(0, W - SIZE);
+            // Stenarna faller; de som är nedanför banan är borta.
+            let mut kept = 0;
+            for i in 0..self.n {
+                let mut s = self.stones[i];
+                s.y += s.fall;
+                if s.y < H {
+                    self.stones[kept] = s;
+                    kept += 1;
+                }
+            }
+            self.n = kept;
+            // En ny sten allt oftare, och allt fortare.
+            let every = 150u32.saturating_sub(self.steps / 100).max(40);
+            if self.steps % every == 0 && self.n < MOST {
+                let x = (self.next() % (W - SIZE) as u32) as i32;
+                let fall = 800 + (self.steps / 50) as i32;
+                self.stones[self.n] = Stone { x, y: -SIZE, fall };
+                self.n += 1;
+            }
+            let x = self.x;
+            self.over = self.stones().iter().any(|s| {
+                s.x < x + SIZE && x < s.x + SIZE && s.y < PLAYER_Y + SIZE && PLAYER_Y < s.y + SIZE
+            });
+        }
+    }
+}
+
+const BG: Color = Color::rgb(0x12, 0x16, 0x20);
+const FIELD: Color = Color::rgb(0x1E, 0x26, 0x36);
+const STONE: Color = Color::rgb(0x9A, 0xA4, 0xB4);
+const PLAYER: Color = Color::rgb(0xF2, 0xC1, 0x4E);
+/// D har inget namn i `vy_sdk::event::key`; dess kod (USB HID).
+const KEY_D: i32 = 0x07;
+
+struct Game {
+    window: Window,
+    world: world::World,
+    /// Millisekunder som ännu inte blivit ett steg.
+    left_over: i32,
+    rounds: u32,
+    text: StyleId,
+}
+
+impl Game {
+    fn keys() -> world::Keys {
+        world::Keys {
+            left: key_down(key::LEFT) || key_down(key::A),
+            right: key_down(key::RIGHT) || key_down(KEY_D),
+        }
+    }
+
+    /// Banan i fönstret: skalad så att den får plats, i mitten.
+    fn field(&self) -> (Rect, f32) {
+        let (w, h) = (world::W as f32, world::H as f32);
+        let k = ((self.window.width - 32.0) / w)
+            .min((self.window.height - 32.0) / h)
+            .max(0.0);
+        let r = Rect::new(
+            (self.window.width - w * k) / 2.0,
+            (self.window.height - h * k) / 2.0,
+            w * k,
+            h * k,
+        );
+        (r, k)
+    }
+}
+
+impl App for Game {
+    fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
+        Ok(Self {
+            window,
+            world: world::World::new(7),
+            left_over: 0,
+            rounds: 0,
+            text: text_style(Font::Sans, 20.0, 600, Color::rgb(0xFF, 0xFF, 0xFF))?,
+        })
+    }
+
+    fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
+        // Fasta steg: samla tiden och ta hela steg, högst en kvarts sekund
+        // åt gången (efter en paus hoppar världen inte iväg).
+        self.left_over += dt_ms.clamp(0, 250);
+        let keys = Self::keys();
+        while self.left_over >= world::STEP_MS {
+            self.world.step(keys);
+            self.left_over -= world::STEP_MS;
+        }
+        let (field, k) = self.field();
+        let at = |x: i32, y: i32| (field.x + x as f32 * k, field.y + y as f32 * k);
+        let size = world::SIZE as f32 * k;
+        f.rect(
+            Rect::new(0.0, 0.0, self.window.width, self.window.height),
+            0.0,
+            BG,
+        )?;
+        f.rect(field, 8.0, FIELD)?;
+        for s in self.world.stones() {
+            let (x, y) = at(s.x, s.y.max(0));
+            let h = size.min(field.y + field.h - y);
+            if h > 0.0 {
+                f.rect(Rect::new(x, y, size, h), 4.0, STONE)?;
+            }
+        }
+        let (x, y) = at(self.world.x, world::PLAYER_Y);
+        f.rect(Rect::new(x, y, size, size), 6.0, PLAYER)?;
+        let says = if self.world.over {
+            format!(
+                "Träffad efter {} s. Mellanslag börjar om.",
+                self.world.seconds()
+            )
+        } else {
+            format!("Undan: {} s", self.world.seconds())
+        };
+        let line = Rect::new(field.x + 12.0, field.y + 12.0, field.w - 24.0, 28.0);
+        f.text(line.x, line.y, line.w, self.text, &says)?;
+        f.sem.node(Role::Text, line, &says)?;
+        // Ett spel ritar varje bild, inte bara när något händer.
+        if !self.world.over {
+            request_frame();
+        }
+        Ok(())
+    }
+
+    fn event(&mut self, event: Event<'_>) -> bool {
+        match event {
+            Event::KeyDown {
+                code: key::SPACE,
+                repeat: false,
+                ..
+            } if self.world.over => {
+                self.rounds += 1;
+                self.world = world::World::new(7 + self.rounds);
+                self.left_over = 0;
+                true
+            }
+            Event::KeyDown { .. } | Event::KeyUp { .. } => true,
+            _ => false,
+        }
+    }
+
+    fn resize(&mut self, window: Window) {
+        self.window = window;
+    }
+}
+
+vy_sdk::export!(Game);
+
+#[cfg(test)]
+mod tests {
+    use super::world::{Keys, World, STEP_MS};
+    use super::*;
+    use vy_sdk::mock;
+
+    /// Samma frö och samma tangenter ger samma värld, steg för steg.
+    #[test]
+    fn the_world_is_the_same_every_time() {
+        let run = || {
+            let mut w = World::new(3);
+            for n in 0..5_000u32 {
+                w.step(Keys {
+                    left: n % 700 < 300,
+                    right: n % 900 > 600,
+                });
+            }
+            w
+        };
+        assert_eq!(run(), run());
+    }
+
+    /// Hur bilderna än kommer tar världen lika många steg: en bild om
+    /// 400 ms och hundra om 4 ms ger samma värld.
+    #[test]
+    fn frames_of_any_length_make_the_same_steps() {
+        let window = Window {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        };
+        mock::reset();
+        let mut one = Game::init(window, 0).unwrap();
+        mock::run_frame(&mut one, 200).unwrap();
+        mock::run_frame(&mut one, 200).unwrap();
+        let mut many = Game::init(window, 0).unwrap();
+        for _ in 0..100 {
+            mock::run_frame(&mut many, STEP_MS).unwrap();
+        }
+        assert_eq!(one.world, many.world);
+        assert_eq!(one.world.steps, 100);
+    }
+
+    /// Höger hållen flyttar spelaren åt höger, och den stannar vid kanten.
+    #[test]
+    fn right_held_goes_right() {
+        let window = Window {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        };
+        mock::reset();
+        let mut game = Game::init(window, 0).unwrap();
+        let from = game.world.x;
+        mock::with(|h| h.keys_down.push(key::RIGHT));
+        for _ in 0..60 {
+            mock::run_frame(&mut game, 16).unwrap();
+        }
+        assert!(game.world.x > from);
+        assert!(game.world.x <= world::W - world::SIZE);
+    }
+}
+```

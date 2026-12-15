@@ -168,6 +168,62 @@ mod tests {
     /// `docs/BYGGHANDBOK.md` is the handbook as the documents stand: run
     /// `cargo run -p vy-dev -- handbook --out docs/BYGGHANDBOK.md` after
     /// changing one of them.
+    /// Part 11 (docs/SPEL.md) names other parts by number and files by
+    /// path: each part it names is the one it means, and each file is
+    /// there, at the root, in Arena or in Hopp 3D (granskning 0105, fynd 6).
+    #[test]
+    fn the_game_part_names_parts_and_files_that_are_there() {
+        let text = include_str!("../../../docs/SPEL.md");
+        let meant: &[(usize, &str)] = &[
+            (1, "Arbetsgången"),
+            (2, "SDK"),
+            (4, "3D"),
+            (5, "mus"),
+            (6, "ljud"),
+            (8, "ljus"),
+            (9, "Rum"),
+        ];
+        let mut named = 0;
+        for (at, _) in text.match_indices("del ") {
+            let n: String = text[at + 4..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            let Ok(n) = n.parse::<usize>() else {
+                continue;
+            };
+            let (_, word) = meant
+                .iter()
+                .find(|(k, _)| *k == n)
+                .unwrap_or_else(|| panic!("del {n}: say which it is in this test"));
+            let title = PARTS[n - 1].0.to_lowercase();
+            assert!(title.contains(&word.to_lowercase()), "del {n} is {title}");
+            named += 1;
+        }
+        assert!(named >= 10, "{named}");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut files = 0;
+        for piece in text.split('`').skip(1).step_by(2) {
+            let path = piece.split(' ').next().unwrap_or("");
+            let is_path = path.contains('/')
+                && !path.contains("::")
+                && !path.contains('{')
+                && !path.starts_with("http")
+                && path
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
+            if !is_path || path.starts_with("target/") || path.starts_with("undan/") {
+                continue;
+            }
+            let there = [".", "modules/arena", "modules/hopp3d"]
+                .iter()
+                .any(|base| root.join(base).join(path).exists());
+            assert!(there, "{path} is nowhere");
+            files += 1;
+        }
+        assert!(files >= 10, "{files}");
+    }
+
     #[test]
     fn the_handbook_in_docs_is_made_from_its_parts() {
         let kept = include_str!("../../../docs/BYGGHANDBOK.md");
