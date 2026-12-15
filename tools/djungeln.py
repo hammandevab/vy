@@ -85,7 +85,7 @@ cut(-35, -21, -31, -15)       # up to the pocket, round a bend
 cut(-35, -15, -23, -11)
 cut(-27, -11, -23, -8)
 cut(-26, -29, -20, -25)       # east to the ravine
-cut(-20, -29, -16, -22)
+cut(-20, -29, -15, -22)       # into the ravine (granskning 0107, fynd 1)
 
 # ---- The middle: a clearing x -11..11, y -9..9 (half of it here) -------
 cut(-11, -9, 0, 9)
@@ -108,6 +108,9 @@ box(-45, 2, -43, 4, 1.2, "WOOD", note="crates")
 box(-45.5, -4, -43.5, -3, 1.0, "WOOD", note="log")
 # The pocket west of the middle: a rock in it, and growth.
 box(-29, -4, -25, 4, 2.5, "ROCK", note="rock")
+# Growth in the bend of the way to the middle, so that nobody looks
+# along it from the middle into the pocket (granskning 0107, fynd 5).
+box(-17, 1, -15, 4, 3.5, "LEAVES")
 box(-32, 6, -30, 8, 3.5, "LEAVES")
 box(-25, -8, -22, -6, 3.5, "LEAVES")
 # The middle: an outcrop at its heart, a wall of ruin either side of it
@@ -119,39 +122,60 @@ box(-11, -7, -9, -5, 3.5, "LEAVES")
 # The village: huts on stilts over the lagoon's edge, walkways between.
 # Each hut stands on four stilts, its floor 2.5 m up, a wall at its back
 # (north) and at one side, a roof of thatch over it.
-huts = [(-44, 31, "west"), (-35, 31, "east"), (-33, 23, "east")]
-for (x0, y0, side) in huts:
+# The hut by the stair has a door in its back wall where the walkway to
+# the next leaves it (granskning 0107, fynd 3).
+huts = [(-44, 31, "west", None), (-35, 31, "east", None), (-33, 23, "east", (-32.5, -31))]
+for (x0, y0, side, door) in huts:
     x1, y1 = x0 + 5, y0 + 4
     for (px, py) in [(x0, y0), (x1 - 0.4, y0), (x0, y1 - 0.4), (x1 - 0.4, y1 - 0.4)]:
         box(px, py, px + 0.4, py + 0.4, 2.3, "WOOD", note="stilt")
     box(x0, y0, x1, y1, 2.5, "WOOD", z0=2.3, note="platform")
-    box(x0, y1 - 0.2, x1, y1, 4.5, "WOOD", z0=2.5, note="back wall")
+    if door is None:
+        box(x0, y1 - 0.2, x1, y1, 4.5, "WOOD", z0=2.5, note="back wall")
+    else:
+        box(x0, y1 - 0.2, door[0], y1, 4.5, "WOOD", z0=2.5, note="back wall")
+        box(door[1], y1 - 0.2, x1, y1, 4.5, "WOOD", z0=2.5)
     sx = x0 if side == "west" else x1 - 0.2
     box(sx, y0, sx + 0.2, y1 - 0.2, 4.5, "WOOD", z0=2.5, note="side wall")
     box(x0 - 0.3, y0 - 0.3, x1 + 0.3, y1 + 0.3, 5.3, "HAY", z0=4.5, note="thatch")
 box(-39, 33, -35, 34.5, 2.5, "WOOD", z0=2.3, note="walkway")
-box(-31, 27, -29.5, 31, 2.5, "WOOD", z0=2.3, note="walkway")
+box(-32.5, 27, -31, 31, 2.5, "WOOD", z0=2.3, note="walkway")
 stair(0, -33, 23.4, 26.6, 10, look="WOOD")
 box(-42, 24, -39.5, 27, 3.5, "LEAVES")
+box(-25, 24, -23, 28, 3.5, "LEAVES", note="growth in the bend to the river")
 box(-46, 24, -44, 26, 1.2, "ROCK")
+# A stack of crates by the first hut and a pile of logs between the
+# huts: cover in the zone (granskning 0107, fynd 6).
+box(-44, 28.5, -42, 29.5, 2.0, "WOOD", note="crates stacked")
+box(-36.5, 28.5, -34.5, 29.5, 1.8, "WOOD", note="a pile of logs")
 # The temple: a pyramid of three tiers, broken walls before it.
 box(-43, -35, -31, -27, 1.2, "SANDSTONE", note="tier 1")
 box(-41, -34, -33, -28, 2.4, "SANDSTONE", z0=1.2, note="tier 2")
 box(-39, -33, -35, -29, 3.6, "SANDSTONE", z0=2.4, note="tier 3")
-box(-44, -24, -39, -23, 2.5, "SANDSTONE", note="broken wall")
-box(-34, -24, -29, -23, 2.5, "SANDSTONE")
-box(-29, -32, -28, -29, 1.2, "SANDSTONE", note="fallen stone")
-# The river: a rock either side of a rope bridge three metres up, growth.
-# The river: a stream across it, a footbridge, rocks on its banks.
+box(-44, -24, -40, -23, 2.5, "SANDSTONE", note="broken wall")
+box(-34, -24, -31, -23, 2.5, "SANDSTONE")
+# A statue between them, and a fallen column before the pyramid: cover
+# in the zone (granskning 0107, fynd 6).
+box(-37.75, -24.25, -36.25, -22.75, 3.0, "SANDSTONE", note="statue")
+box(-38, -26.5, -36, -26, 1.0, "SANDSTONE", note="fallen column")
+box(-29, -35, -28, -32, 1.2, "SANDSTONE", note="fallen stone")
+# A wall of the ruin before the way to the ravine, higher than an eye on
+# the pyramid's top looks over (granskning 0107, fynd 1 and 5).
+box(-29.5, -28.5, -27.5, -24.5, 4.5, "SANDSTONE", note="ruin")
+box(-24, -29, -22, -27, 3.5, "LEAVES", note="growth in the way to the ravine")
+# The river: a stream across it, which turns north into the jungle
+# before the half's edge (granskning 0107, fynd 7), a footbridge, rocks
+# on its banks.
 box(-18, 27, -11, 30, 0.05, "WATER", note="stream")
-box(-8, 27, 0, 30, 0.05, "WATER")
+box(-8, 27, -3, 30, 0.05, "WATER")
+box(-6, 30, -3, 35, 0.05, "WATER")
 box(-11, 26.5, -8, 30.5, 0.3, "WOOD", note="footbridge")
-box(-15, 22, -12, 27, 2.5, "ROCK", note="rocks on the bank")
-box(-5, 31, -2, 33, 2.5, "ROCK")
+box(-15, 22, -12, 29, 2.5, "ROCK", note="rocks on the bank")
+box(-3, 31, 0, 32.5, 2.5, "ROCK")
 box(-16, 31, -13, 33, 3.5, "LEAVES")
 # The ravine.
 box(-10, -20, -7, -18, 2.5, "ROCK", note="rock at the bend")
-box(-15, -28, -13, -26, 1.2, "ROCK")
+box(-15, -27, -13, -25, 1.2, "ROCK")
 
 
 def blocks():

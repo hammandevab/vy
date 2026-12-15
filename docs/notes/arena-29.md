@@ -15,24 +15,29 @@ Skärgården för Flaggan.
     låter stå kvar). `python3 tools/djungeln.py plan.png` ritar den, `check` söker springor som
     testet, och `rust` skriver halvan till `maps.rs`.
   - Från varje läger går tre stigar: norrut till en by med tre hyddor på pålar (golv 2,5 m upp, en
-    trappa och gångar mellan dem), söderut till ett tempel (en pyramid i tre avsatser om 1,2 m och
+    trappa och gångar mellan dem; hyddan vid trappan har en dörr i bakväggen mot gången), söderut till ett tempel (en pyramid i tre avsatser om 1,2 m och
     två rasade murar), och österut till en ficka med en klippa framför mitten.
   - Mitten är en glänta, 22 × 18 meter, med en klippa i hjärtat och en mur av en ruin på var sida
     om den, tvärs över vägarna norrut och söderut.
-  - Norr om mitten finns floden med en bäck, en spång och stenar. Söder om den slingrar sig en
-    ravin. På den andra halvan är det tvärtom, eftersom banan är vriden ett halvt varv.
+  - Norr om mitten finns floden med en bäck, en spång och stenar. Bäcken svänger norrut in i
+    djungeln innan halvans kant. Söder om mitten slingrar sig en ravin, och stigen österut från
+    templet går ner i den. På den andra halvan är det tvärtom, eftersom banan är vriden ett halvt
+    varv.
   - Varje stig svänger innan den öppnar sig mot nästa plats. Den längsta fria siktlinjen, öga mot
-    öga, är 30,6 meter, och ingen linje på 20 meter eller mer når in i ett läger
+    öga, med ändarna flyttade en kvarts meter åt gången, är 32,0 meter
+    (`review_0107_the_longest_sightlines`), och ingen linje på 20 meter eller mer når in i ett läger
     (`tests29::on_the_jungle_nobody_looks_far`).
-  - Zonerna ligger på försvararnas halva: A på gården framför templet, B i byn. Bottarnas vägar dit
-    är 29 och 33 rutor för försvararna och 99 och 89 för anfallarna
-    (`tests29::the_defenders_reach_the_zones_first_and_both_are_as_far`).
+  - Zonerna ligger på försvararnas halva: A på gården framför templet, B i byn. I A står två
+    rasade murar, en staty och en fallen pelare, i B en trave lådor och en vedtrave. Försvararna går
+    28 meter till var zon, anfallarna 99 till A (norrut genom ravinen) och 101 till B
+    (`review_0107_the_ways_to_the_zones`).
 - **Nya utseenden:** djungelns täta block (`look::JUNGLE`, inget skott går igenom) och vatten en
   hand djupt (`look::WATER`, fem centimeter, man går i det). Hyddorna är trä med halmtak, templet
   sandsten.
 - **Sidan** ritar djungelns block med en egen bild, blad i tre lager, och trädkronor längs de
   kanter som möter öppen mark: var femte meter en rund krona som lutar ut över stigen, ibland en
-  på en stam, högre (`models::canopy`). Kronorna står över sex meter, där ingen står i reglerna.
+  på en stam, högre (`models::canopy`). Kronorna går ner till 5,5 meter, över det högsta huvudet
+  som står (5,4 meter, på templets topp), så de döljer inget som reglerna visar.
   Bortom banan står höga lövträd och låga kullar (`models::horizon`, variant 4).
 - **Tre nya bilder** ur `res/make_textures.py`: `jungle.png` (bladen), `forest.png` (jord och
   fallna löv, golvet) och `water.png` (bäcken).
@@ -42,8 +47,8 @@ Skärgården för Flaggan.
 
 ## Vad det kostade
 
-- `arena.wasm` är 7,12 MB (taket 7,4) och regelmodulen 967 kB.
-- Halvan har 102 solider av 240.
+- `arena.wasm` är 7,12 MB (taket 7,4) och regelmodulen 968 kB.
+- Halvan har 111 solider av 240.
 - Kronorna gjorde att en del av djungeln tog 102 % av en bilds budget att bygga. Nu är de färre (var
   femte meter i stället för var fjärde, fem sidor i stället för sex) och väger mer i
   `models::look_weights`, så djungeln byggs i fem delar. De tre fallen kostar 72–74 %.
@@ -52,6 +57,13 @@ Skärgården för Flaggan.
   sidans modeller hoppar över kronorna, som inte ligger längs axlarna.
 
 ## Det som återstår
+
+- Bottarna tar sällan en zon på Djungeln: i 3–12 rundor av 360 i granskningens prov, mot 52 på
+  Varvet. De vinner som anfallare 36–53 rundor av 120, nästan alla genom att slå ut alla
+  (granskning 0107, fynd 2; testet `review_0107_the_zone_game_of_bots_against_varvet` är ignorerat).
+  Talet hoppar mellan 3 och 12 när en zon flyttas en och en halv meter, så det är inte banan
+  ensam. Troligen bottarnas sätt i en labyrint: de kallar på hjälp när två anfallare är inom 18
+  meter fågelvägen, också genom djungeln.
 
 - Vatten har inget eget ljud. Man hör gräs när man går i bäcken.
 - Buskarna är `look::LEAVES`, granbarr, som på Gården. Breda blad passar djungeln bättre.

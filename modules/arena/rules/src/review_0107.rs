@@ -318,7 +318,6 @@ fn reached_in(r: &Reach, rect: (f64, f64, f64, f64), z: i32, turned: bool) -> us
 /// (`review_0107_the_walkway_from_the_hut_by_the_stair`). Held: every hut's
 /// floor and every walkway is reached, on both halves.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0107_every_hut_and_walkway_is_reached() {
     let (_, r) = reach();
     let floor = up(2.5);
@@ -572,7 +571,9 @@ fn review_0107_the_temple_and_the_stream() {
         (b.p, b.z, most, top_at)
     };
     // The temple of the first half from the court before it, south.
-    let (p, z, most, when) = go(at(-37.0, -24.5), south, 4_000, true);
+    // (From east of the statue the builder set there after the review,
+    // fynd 6.)
+    let (p, z, most, when) = go(at(-35.5, -25.5), south, 4_000, true);
     println!(
         "at the temple, running south with a jump each half second: at {} after 4 s; highest stood on {:.2} m, at {} ms",
         show((p, z)),
@@ -581,7 +582,9 @@ fn review_0107_the_temple_and_the_stream() {
     );
     assert_eq!(most, up(3.6), "on the top tier");
     // Along the stream, east, and the same on dry ground in the middle.
-    let (p, z, most, _) = go(at(-17.4, 28.5), east, 3_000, false);
+    // (Along its north side: since the builder's fix of fynd 5 the rock
+    // on the bank stands in it up to 29 m.)
+    let (p, z, most, _) = go(at(-17.4, 29.5), east, 3_000, false);
     let wet = m(i64::from(p.0)) + 17.4;
     println!(
         "along the stream east for 3 s: at {} ({wet:.1} m), highest {:.2} m",
@@ -704,7 +707,6 @@ fn longest_lines(g: &Ground, r: &Reach) -> Vec<Line> {
 /// a pocket; tests29 misses it between its points. Held: 32 m, as
 /// tests29 holds.
 #[test]
-#[ignore = "fynd 5"]
 fn review_0107_the_longest_sightlines() {
     let (g, r) = reach();
     let lines = longest_lines(&g, &r);
@@ -1054,9 +1056,9 @@ fn review_0107_the_ways_to_the_zones() {
     for d in [a_pocket, a_any, b_outer, b_pocket, b_any, d_a, d_b] {
         assert!(d.is_some());
     }
-    // (Fynd 1: there is no way to A along the north but through their
-    // pocket or their camp.)
-    assert!(a_outer.is_none());
+    // (Fynd 1: there was no way to A along the north but through their
+    // pocket or their camp. Since the builder's fix there is.)
+    assert!(a_outer.is_some());
 }
 
 /// Fynd 1. The plan: a trail east from each temple's court to the
@@ -1074,7 +1076,6 @@ fn review_0107_the_ways_to_the_zones() {
 /// the ravine by the trail, and the attackers reach A without going
 /// through the defenders' pocket or camp.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0107_the_temple_trail_meets_the_ravine() {
     let map = jungle();
     let nav = nav_of(map);
@@ -1109,41 +1110,9 @@ fn review_0107_the_temple_trail_meets_the_ravine() {
     rows.push(format!(
         "the attackers to zone A, not by the defenders' pocket or camp: {to_a:?}"
     ));
-    // The same with the metre of jungle between the trail and the ravine
-    // gone (`.b(-160, -290, -150, -220, 120, JUNGLE)` and its twin, the
-    // plan's `cut(-16, -29, -15, -22)`), for the bots' ways alone.
-    let gap = |w: &Solid| w.look == look::JUNGLE && w.x1 - w.x0 == M && w.y1 - w.y0 == 7 * M;
-    let solids: Vec<Solid> = map
-        .solids
-        .iter()
-        .map(|w| if gap(w) { Solid::EMPTY } else { *w })
-        .collect();
-    assert_eq!(map.solids.iter().filter(|w| gap(w)).count(), 2);
-    let cut = Map {
-        solids: Box::leak(solids.into_boxed_slice()),
-        ..*map
-    };
-    let cut_nav = nav_of(&cut);
-    let speed = knife_speed();
-    let by_north = way_len(
-        &cut_nav,
-        cut.spawn(0, 2),
-        &|p: P| cut.in_zone(0, p, 0),
-        &|p: P| {
-            let r = region(p);
-            r.starts_with("fickan") && r.ends_with("(f)")
-                || r == "lägret (f)"
-                || r == "templet-fickan (f)"
-                || r == "stigen till templet (f)"
-        },
-    );
-    rows.push(format!(
-        "with that metre cut: the attackers to zone A by the north {}",
-        by_north.map_or("none".to_string(), |d| format!(
-            "{d:.0} m, {:.1} s",
-            d / speed
-        ))
-    ));
+    // (The metre of jungle between the trail and the ravine was cut by
+    // the builder after the review, `cut(-20, -29, -15, -22)` in the plan:
+    // what was tried here on the bots' ways alone is the map now.)
     println!("{}", rows.join("\n"));
     assert!(
         to_a.is_some() && rows[..2].iter().all(|r| !r.ends_with("None")),
@@ -1176,7 +1145,9 @@ fn review_0107_dead_ends() {
     }
     println!("ways into each place: {}", rows.join(", "));
     println!("dead ends: {dead:?}");
-    assert_eq!(dead, ["templet-ravinen", "templet-ravinen (f)"]);
+    // (The trails east from the temples were the dead ends until the
+    // builder's fix of fynd 1.)
+    assert!(dead.is_empty(), "{dead:?}");
 }
 
 /// How the zones are covered: each zone's places (on the floor within

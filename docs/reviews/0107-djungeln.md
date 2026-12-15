@@ -207,3 +207,58 @@ sekunderna av en runda (`review_0107_bots_that_stand_on_varvet_and_on_the_jungle
 Rätta fynd 1, 3 och 4 och ta bort `#[ignore]` från testerna för 1 och 3. Mät sedan fynd 2 igen:
 slå ihop när bottarna tar zoner, eller när du har bestämt att det får vänta. Fynd 5, 7 och 8 kan
 vänta till nästa vända. Fynd 6 är ditt beslut.
+
+## Efter granskningen
+
+Byggaren rättade fynd 1, 3, 4, 5, 7 och 8, gjorde en del av fynd 6 och beslutade om fynd 2.
+
+- **1.** Metern djungel är huggen (`cut(-20, -29, -15, -22)` i planen). Stigen från templet går ner i
+  ravinen. Anfallarna når A norrut på 99 m och genom fickan på 112. Det finns inga återvändsgränder.
+  - En mur av ruinen, 4,5 m hög, står framför stigen på templets gård. Den hindrar att man ser från
+    pyramidens topp genom stigen in i ravinen.
+  - Den östra rasade muren är flyttad en meter så att den inte står för nära ruinen.
+- **2.** Byggarens beslut: väntar.
+  - Med fynd 1 och 6 tar bottarna en zon i 3–12 rundor av 360, mot 52 på Varvet. Talet hoppar
+    mellan dem när zon B flyttas en och en halv meter, så banan förklarar det inte ensam.
+  - Anfallarna vinner 36–53 av 120. Testet är kvar ignorerat.
+  - Det står under "Det som återstår" i `docs/notes/arena-29.md`, med en gissning om bottarnas rop
+    på hjälp genom djungeln.
+- **3.** Hyddan vid trappan har en dörr i bakväggen där gången börjar. Gången ligger 1,5 m längre
+  västerut, så att den inte når sidoväggen i den andra hyddan. Alla tre hyddor och båda gångarna
+  nås.
+- **4.** `review_0103_the_page_says_ten_rounds_everywhere` läser de första 600 tecknen, inte byten.
+- **5.** Nu är den längsta linjen 32,0 m och testet grönt.
+  - Det står nya buskar i svängen mellan byn och floden och i svängen mellan fickan och mitten.
+  - Stenen vid bäcken är förlängd, och ruinen från fynd 1 tar också sina linjer.
+- **6.** Delvis gjort, ditt beslut om resten.
+  - **I A:** en staty mellan de rasade murarna och en fallen pelare framför pyramiden. Zonens mitt
+    flyttade 1,5 m för statyn.
+  - **I B:** en trave lådor vid den första hyddan och en vedtrave mellan hyddorna.
+  - **Vad som ses:** 48 % av A ses nu från lägrets stig (förut 83 %), 40 % från fickans och inget
+    från ravinens. B: 71, 39 och 56 % (förut 77, – och 86).
+  - **Försvararnas läger** är kvar: 28 m till var zon mot anfallarnas 99–101.
+- **7.** Bäcken svänger norrut in i djungeln före mittlinjen. Stenen på stranden står på andra sidan.
+- **8.**
+  - `vy-room` prövar nu Varvet med namn, och ett nytt test, `..._with_zones_in_the_jungle`, prövar
+    Djungeln.
+  - Anteckningen säger 5,5 m om kronorna och 32 m om linjerna.
+  - EXEMPEL.md säger metrarna i stället för "en tredjedel".
+  - Den gamla kommentaren om repbron i `djungeln.py` är borta.
+  - Hyddorna nås nu, så `tests29::places` räknar rätt.
+
+Byggarens rättningar ändrade fyra av granskningens gröna tester:
+
+- `the_ways_to_the_zones` håller att vägen norrut nu finns.
+- `dead_ends` håller att det inte finns några återvändsgränder.
+- `the_temple_trail_meets_the_ravine` prövar inte längre en huggen meter för sig, eftersom den nu är
+  huggen i banan.
+- `the_temple_and_the_stream` springer från öster om statyn och går längs bäckens norra kant, där
+  stenen inte står i vattnet.
+
+Testerna för fynd 1, 3 och 5 är inte längre ignorerade. Två platser för bottarna flyttade ut ur
+statyn och vedtraven.
+
+Alla tester är gröna: reglerna 433 (3 ignorerade, varav fynd 2), sidan 349 och `vy-room` 48.
+Clippy, för maskinen och för wasm32, och rustfmt är rena. Djungelns tre fall har nya bilder, och
+kamerorna står inte längre i statyn och lådtraven. Dyraste fallet är som förut
+`stadentornettrangsel`, 99 %.
