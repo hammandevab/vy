@@ -2,14 +2,13 @@
 //! little, and one left at speed rolls on by itself, harms whom it runs
 //! into, and falls where it stops (the owner, 14 December).
 //!
-//! Both are looked at in beats, as the mines are: the riders every
-//! [`RIDE_BEAT`] while anyone rides, and a rider going fast also the last
-//! tick before its run ends, where it is stopped by whom it runs into
-//! (the bodies are in each other's way, `State::blocks_for`); a rolling
-//! bike every grenade's beat (`nade::BEAT`), as a grenade of its own kind
-//! ([`nade::BIKE_ROLL`]).
+//! A rider going fast is looked at when it is stopped (`State::anchor`):
+//! whom it is up against then, before it the way it went, it ran into
+//! (the bodies are in each other's way, `State::blocks_for`; granskning
+//! 0101, fynd 2). A rolling bike is looked at every grenade's beat
+//! (`nade::BEAT`), as a grenade of its own kind ([`nade::BIKE_ROLL`]).
 
-use crate::geo::{isqrt, M, STEP};
+use crate::geo::{isqrt, Ground, FIGURE, M, P, STEP};
 use crate::nade::{Nade, BEAT, BIKE_ROLL, FREE};
 use crate::shot::{self, V};
 use crate::weapons::{self, gear};
@@ -17,21 +16,22 @@ use crate::{bot, drops, hap, State, SLOTS};
 
 const NEVER: i64 = i64::MAX;
 
-/// Riders are looked at this often while anyone rides.
-pub const RIDE_BEAT: i64 = 100;
 /// A rider at least this fast (three fifths of a bike's speed, in units
-/// a ms along the floor: riding, not riding slowly), and coming at least
-/// as fast to the other (not one riding away as fast), harms one it runs
-/// into, of the other team: one whose middle is within [`RAM_AHEAD`]
-/// before the rider's (two bodies' width, corner to corner) and
-/// [`RAM_WIDE`] to either side, and less than a metre up or down; by
-/// [`RAM_MOST`] coming at a bike's full speed or faster, less slower; and
-/// the same one not again within [`RAM_AGAIN`].
+/// a ms along the floor: riding, not riding slowly) and stopped harms
+/// one of the other team it is up against ([`TOUCH`]), before it within
+/// sixty degrees of the way it went and less than a metre up or down,
+/// that it came at as fast (not one riding away as fast): by
+/// [`RAM_MOST`] coming at a bike's full speed or faster, less slower;
+/// and the same one not again within [`RAM_AGAIN`].
 pub const RAM_FAST: i32 = weapons::BIKE_SPEED * 6 / 10;
-pub const RAM_AHEAD: i32 = M;
-pub const RAM_WIDE: i32 = M / 2;
 pub const RAM_MOST: u8 = 20;
 pub const RAM_AGAIN: i64 = 1_000;
+/// Two figures are up against each other this near, middle to middle
+/// along x or y: their squares touch, and a little more.
+pub const TOUCH: i32 = 2 * FIGURE + M / 20;
+/// The team of a rolling bike whose rider has left (granskning 0101, fynd
+/// 5): it is nobody's, and harms everyone.
+const NO_TEAM: u8 = 2;
 /// A bike left as fast as [`RAM_FAST`] rolls on: it keeps this much of
 /// its speed each beat, in 256ths, and lies when it is slower than
 /// [`ROLL_STILL`]; about six metres from a bike's full speed. It lies
@@ -62,17 +62,30 @@ pub fn paint_of(n: &Nade) -> u8 {
     n.v.2.clamp(0, i32::from(weapons::BIKE_PAINTS) - 1) as u8
 }
 
-/// When a rider whose run is `step` a ms until `run_end` is next looked
-/// at, from `now`: a beat on, and where it goes fast the last tick of
-/// its run, before it is stopped (no sooner than the next tick: one
-/// stopped then is already up against what stops it).
-pub(crate) fn look_at(now: i64, step: (i32, i32), run_end: i64) -> i64 {
-    let beat = now + RIDE_BEAT;
-    if speed(step) >= RAM_FAST && run_end != NEVER && run_end - 1 > now {
-        beat.min(run_end - 1)
-    } else {
-        beat
-    }
+/// Whether a rider that went `before` a ms and now goes `after` was
+/// stopped going fast: it went at least [`RAM_FAST`], and goes less than
+/// half of that the way it went.
+pub(crate) fn stopped(before: P, after: P) -> bool {
+    let fast = speed(before);
+    let along = (i64::from(after.0) * i64::from(before.0)
+        + i64::from(after.1) * i64::from(before.1))
+        / i64::from(fast.max(1));
+    fast >= RAM_FAST && along < i64::from(fast) / 2
+}
+
+/// Where a bike rolling on by itself at `p`, going `v` a ms, is a beat
+/// on, on `ground`: on along the floor, up what is no more than a step;
+/// none where it is stopped, by a wall or what is higher, or at an edge
+/// where the floor falls away more than a step (granskning 0101, fynd
+/// 4). The room's and the page's.
+pub fn rolled(ground: &Ground<'_>, p: (i32, i32, i32), v: (i32, i32)) -> Option<(i32, i32, i32)> {
+    let to = (p.0 + v.0 * BEAT as i32, p.1 + v.1 * BEAT as i32);
+    let on = ground.stand(to, p.2).z;
+    let up = i64::from(STEP + M / 10);
+    let a: V = (i64::from(p.0), i64::from(p.1), i64::from(p.2) + up);
+    let b: V = (i64::from(to.0), i64::from(to.1), i64::from(on) + up);
+    let free = on >= p.2 - STEP && ground.fits(to, on, ROLL_HIGH) && shot::clear(ground, a, b);
+    free.then_some((to.0, to.1, on))
 }
 
 /// The speed a rolling bike keeps from a beat to the next.
@@ -119,14 +132,10 @@ impl State {
         let now = self.t;
         let mut n = self.nades[k];
         let ground = self.ground();
-        let to = (n.p.0 + n.v.0 * BEAT as i32, n.p.1 + n.v.1 * BEAT as i32);
-        let on = ground.stand(to, n.p.2).z;
-        let up = i64::from(STEP + M / 10);
-        let a: V = (i64::from(n.p.0), i64::from(n.p.1), i64::from(n.p.2) + up);
-        let b: V = (i64::from(to.0), i64::from(to.1), i64::from(on) + up);
-        let walled = !ground.fits(to, on, ROLL_HIGH) || !shot::clear(&ground, a, b);
-        if !walled {
-            n.p = (to.0, to.1, on);
+        let on = rolled(&ground, n.p, (n.v.0, n.v.1));
+        let walled = on.is_none();
+        if let Some(p) = on {
+            n.p = p;
         }
         let fast = speed((n.v.0, n.v.1));
         let by = usize::from(n.by).min(SLOTS - 1);
@@ -185,21 +194,23 @@ impl State {
         };
     }
 
-    /// The riders looked at: one fast harms whom it runs into.
+    /// The riders stopped since they were last looked at (`ram_step`):
+    /// each harms whom it ran into.
     pub(crate) fn ride_beat(&mut self) {
         let now = self.t;
+        self.ride_at = NEVER;
         for i in 0..SLOTS {
+            let step = self.fig[i].ram_step;
+            if step == (0, 0) {
+                continue;
+            }
+            self.fig[i].ram_step = (0, 0);
             let f = self.fig[i];
             if !f.present || !f.alive || !f.riding() || !self.may_fight() {
                 continue;
             }
-            let step = f.step();
-            let fast = speed(step);
-            if fast < RAM_FAST {
-                continue;
-            }
             let p = f.body(now);
-            let one = i64::from(fast);
+            let one = i64::from(speed(step).max(1));
             let d = (i64::from(step.0), i64::from(step.1));
             for j in 0..SLOTS {
                 let g = self.fig[j];
@@ -207,29 +218,40 @@ impl State {
                     continue;
                 }
                 let q = g.body(now);
-                let r = (i64::from(q.p.0 - p.p.0), i64::from(q.p.1 - p.p.1));
-                let ahead = (r.0 * d.0 + r.1 * d.1) / one;
-                let aside = (r.0 * d.1 - r.1 * d.0).abs() / one;
-                // How fast the two come together: one riding the same way
-                // as fast is not run into.
                 let w = g.step();
+                // Up against it, or coming up against it: a body stops
+                // where the other will be within a while
+                // (`crate::BLOCK_EVERY`), before they touch.
+                let r0 = (i64::from(q.p.0 - p.p.0), i64::from(q.p.1 - p.p.1));
+                let r = (0..=4)
+                    .map(|k| {
+                        let t = crate::BLOCK_EVERY * k / 4;
+                        (r0.0 + i64::from(w.0) * t, r0.1 + i64::from(w.1) * t)
+                    })
+                    .find(|r| r.0.abs().max(r.1.abs()) <= i64::from(TOUCH));
+                let Some(r) = r else {
+                    continue;
+                };
+                let touching = (q.z - p.z).abs() < M;
+                let ahead = (r.0 * d.0 + r.1 * d.1) / one;
+                let far = isqrt(r.0 * r.0 + r.1 * r.1);
+                // How fast the two came together: one riding away as fast
+                // was not run into.
                 let closing = (d.0 * i64::from(step.0 - w.0) + d.1 * i64::from(step.1 - w.1)) / one;
-                if ahead > 0
-                    && ahead < i64::from(RAM_AHEAD)
-                    && aside < i64::from(RAM_WIDE)
-                    && (q.z - p.z).abs() < M
-                    && closing >= i64::from(RAM_FAST)
-                {
+                if touching && 2 * ahead >= far && closing >= i64::from(RAM_FAST) {
                     let harm = harm_at(RAM_MOST, closing as i32);
-                    self.fig[j].rammed = now;
                     self.bumped(i, f.team, j, harm, (q.p.0, q.p.1, q.z));
                 }
             }
         }
-        self.ride_at = NEVER;
-        for f in &self.fig {
-            if f.present && f.alive && f.riding() {
-                self.ride_at = self.ride_at.min(look_at(now, f.run.0, f.run_end));
+    }
+
+    /// A rolling bike of figure `i`, which leaves, is nobody's
+    /// (granskning 0101, fynd 5).
+    pub(crate) fn disown_rolling(&mut self, i: usize) {
+        for n in self.nades.iter_mut() {
+            if n.kind == BIKE_ROLL && usize::from(n.by) == i {
+                n.team = NO_TEAM;
             }
         }
     }
@@ -246,6 +268,7 @@ impl State {
         if harm == 0 {
             return;
         }
+        self.fig[j].rammed = self.t;
         // Its rider may have left, and someone else have the place: then
         // it is nobody's, as a grenade's (`goes_off`).
         let from = if self.fig[by].present && self.fig[by].team == team {

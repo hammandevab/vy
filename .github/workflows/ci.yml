@@ -165,7 +165,7 @@ jobs:
           docker logs vy 2>&1 | grep -q "rooms for: arena"
           docker logs vy 2>&1 | grep -qx "arena may reach: http://localhost:8099"
       # A player by hand: in with a name, and a question with the ticket and
-      # no revision. The answer is a world: version 21 of the wire
+      # no revision. The answer is a world: version 22 of the wire
       # (arena_rules::wire::VERSION) and the player's place, the first.
       - name: A room takes a player and answers
         run: |

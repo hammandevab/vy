@@ -543,6 +543,9 @@ pub struct Client {
     /// When the page first saw each thing on the ground, by its number:
     /// a bike let go falls over from then (the owner, 14 December).
     pub fell: Vec<(u16, i64)>,
+    /// When the tyres of each bike rolling on by itself were last heard,
+    /// by its number (granskning 0101, fynd 6).
+    bike_heard: Vec<(u16, i64)>,
     /// When the player's ears began to ring and how hard, 0 to 1; and when
     /// the last shots near it were fired, a fight's worth (the owner, 14
     /// December).
@@ -721,6 +724,7 @@ impl Client {
             follow: NOBODY,
             killer: (NOBODY, 0),
             fell: Vec::new(),
+            bike_heard: Vec::new(),
             deaf: (i64::MIN / 2, 0.0),
             loud: [i64::MIN / 2; LOUD_SHOTS],
             mvp: None,
@@ -1978,15 +1982,16 @@ impl Client {
             // the next frames.
             for _ in 0..4 {
                 if !f.primed && f.kind == nade::BIKE_ROLL {
-                    // A bike rolling on by itself goes straight along the
-                    // floor, slower each beat; the room says where it is
-                    // stopped (Arena 24).
+                    // A bike rolling on by itself goes along the floor,
+                    // slower each beat, as the room rolls it, and stops
+                    // where the room stops it (Arena 24; granskning 0101,
+                    // fynd 4); the room says whom it ran into.
                     let (p, v) = (f.p, f.v);
-                    let beat = nade::BEAT as i32;
                     let w = arena_rules::ride::slowed((v.0, v.1));
-                    f.q = (p.0 + v.0 * beat, p.1 + v.1 * beat, p.2);
+                    let on = arena_rules::ride::rolled(&ground, p, (v.0, v.1));
+                    f.q = on.unwrap_or(p);
                     f.w = (w.0, w.1, v.2);
-                    f.lies_next = false;
+                    f.lies_next = on.is_none();
                     f.primed = true;
                 }
                 if !f.primed {
@@ -2010,6 +2015,37 @@ impl Client {
                 f.at += nade::BEAT;
                 f.primed = false;
             }
+        }
+    }
+
+    /// The tyres of a bike rolling on by itself heard where it is drawn,
+    /// as a rider's are, the slower the seldomer and the softer.
+    fn hear_rolling(&mut self, now: i64, room: i64) {
+        let w = &self.world;
+        let rolling: Vec<(usize, u16, i32)> = (0..w.n_nades.min(nade::NADES))
+            .filter(|&k| w.nades[k].kind == nade::BIKE_ROLL && !self.flights[k].lies)
+            .map(|k| {
+                let v = self.flights[k].v;
+                (k, w.nades[k].id, arena_rules::ride::speed((v.0, v.1)))
+            })
+            .collect();
+        self.bike_heard
+            .retain(|&(id, _)| rolling.iter().any(|&(_, n, _)| n == id));
+        for (k, id, fast) in rolling {
+            if fast <= 0 {
+                continue;
+            }
+            // A tyre's turn heard every metre and a half it goes.
+            let every = i64::from(3 * M / 2) / i64::from(fast);
+            let last = self.bike_heard.iter().find(|h| h.0 == id).map(|h| h.1);
+            if last.is_some_and(|t| now - t < every) {
+                continue;
+            }
+            self.bike_heard.retain(|h| h.0 != id);
+            self.bike_heard.push((id, now));
+            let at = self.nade_drawn(k, room);
+            let gain = (fast as f32 / arena_rules::weapons::BIKE_SPEED as f32).clamp(0.3, 1.0);
+            self.cue(crate::sound::cue::RIDE, Some(at), gain);
         }
     }
 
@@ -2399,6 +2435,7 @@ impl Client {
         if self.live {
             let room = self.room_now(now);
             self.fly(room);
+            self.hear_rolling(now, room);
         }
         self.tracers.retain(|t| now - t.since < TRACER_MS);
         self.marks
