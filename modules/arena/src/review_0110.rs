@@ -78,7 +78,6 @@ fn meets(o: [f32; 3], d: [f32; 3], t: &Tri) -> bool {
 /// sees past the stones and is stopped by what is not drawn. Held: up to
 /// 2.1 m, no edge more than 10 cm from the stones, near and far.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0110_the_cairn_s_stones_fill_its_block() {
     let mut worst: f32 = 0.0;
     for (k, which) in [(shape::CAIRN, "near"), (shape::CAIRN + NEAR_SHAPES, "far")] {

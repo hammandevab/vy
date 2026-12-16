@@ -297,19 +297,30 @@ impl State {
 
     /// Where a bot of figure `i` goes in the game of the flag: home with
     /// the flag it carries; after one of the other team who carries it
-    /// when near it, else to that one's start to meet it there; after
-    /// its own who carries it; or to the flag where it lies or stands. And
-    /// whether it carries it.
+    /// when near it and in sight, else to that one's start to meet it
+    /// there; after its own who carries it; or to the flag where it lies
+    /// or stands. And whether it carries it. (In sight since Arena 31:
+    /// on Skärgården a bot after the carrier round the bends seldom saw
+    /// it to fire, and won a round of 25, granskning 0110, fynd 2.)
     pub(crate) fn flag_goal(&self, i: usize) -> ((i32, i32), bool) {
         let by = usize::from(self.flag.by);
         if by == i {
             let side = self.side(self.fig[i].team);
             (self.the_map().spawn(side, 2), true)
         } else if by < SLOTS {
-            let them = self.fig[by].pos(self.t);
-            let me = self.fig[i].pos(self.t);
-            let (dx, dy) = (i64::from(them.0 - me.0), i64::from(them.1 - me.1));
-            let near = dx * dx + dy * dy <= i64::from(MEET).pow(2);
+            let them = self.fig[by].body(self.t);
+            let me = self.fig[i].body(self.t);
+            let (dx, dy) = (i64::from(them.p.0 - me.p.0), i64::from(them.p.1 - me.p.1));
+            let eye = |b: crate::geo::Body| {
+                (
+                    i64::from(b.p.0),
+                    i64::from(b.p.1),
+                    i64::from(b.z) + crate::shot::EYE,
+                )
+            };
+            let near = dx * dx + dy * dy <= i64::from(MEET).pow(2)
+                && crate::shot::clear(&self.ground(), eye(me), eye(them));
+            let them = them.p;
             if self.fig[by].team != self.fig[i].team && !near {
                 let side = self.side(self.fig[by].team);
                 (self.the_map().spawn(side, 2), false)

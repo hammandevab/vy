@@ -292,18 +292,25 @@ fn seen_across(map: &maps::Map, most: i32) -> (u32, Option<(geo::P, i64, geo::P)
         }
         y += step;
     }
-    let stands = |p: &geo::P| ground.fits(*p, 0, STAND) && ground.support(*p, 0) == 0;
+    // (The yard's ground is where the team begins: a metre up on
+    // Skärgården's home islands, granskning 0110, fynd 7.)
+    let lvl = map.spawn_z;
+    let stands = |p: &geo::P| ground.fits(*p, lvl, STAND) && ground.support(*p, lvl) == lvl;
     let heads: Vec<geo::P> = places.iter().copied().filter(stands).collect();
     let (mut seen, mut first) = (0, None);
     for a in &places {
-        for z in heights(&ground, *a, most) {
+        for z in heights(&ground, *a, most + lvl) {
             for eye in [
                 i64::from(z) + shot::EYE,
                 i64::from(z) + shot::EYE + i64::from(M),
             ] {
                 let e = (i64::from(a.0), i64::from(a.1), eye);
                 for b in &heads {
-                    let head = (-i64::from(b.0), -i64::from(b.1), shot::UP.head);
+                    let head = (
+                        -i64::from(b.0),
+                        -i64::from(b.1),
+                        i64::from(lvl) + shot::UP.head,
+                    );
                     if shot::clear(&ground, e, head) {
                         seen += 1;
                         first.get_or_insert((*a, eye, (-b.0, -b.1)));

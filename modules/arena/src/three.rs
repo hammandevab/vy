@@ -584,7 +584,7 @@ fn weather(theme: u8) -> Weather {
         11 => Weather {
             floor: image::SEA,
             floor_tint: [1.0; 3],
-            sun_dir: [-0.55, 0.55, 0.62],
+            sun_dir: [-0.62, 0.36, 0.7],
             sun: [1.3, 1.06, 0.78],
             sky: [0.56, 0.62, 0.74],
             ground: [0.3, 0.34, 0.36],

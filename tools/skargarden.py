@@ -27,30 +27,35 @@ import sys
 #   '1' '2' '3' granite a metre, two and three metres up
 #   'c' the cave: the sea under a roof of granite three metres up
 #   'T' pines on granite, a thicket nothing goes through
+#   't' the same along the north and south edges, lower: the low evening
+#       sun's light, come in through the pines and the rock touching
+#       them, goes out through their tops there, where the page draws a
+#       face that casts, and not through the map's edge, where it draws
+#       none (`tests18`, granskning 0110, fynd 6)
 #   'R' a crag of granite four and a half metres high
 #   's' a skerry fifteen centimetres up, 'f' the flag's thirty, a step
 GRID = [
     # 0         1         2
     # 0123456789012345678901
-    "TTTTTTTTTTTTTTTTTTTTTT",  # 0   y 28..30
-    "TTTTTTTTTTTTTTTTTTTTTT",  # 1   y 26..28
-    "TTTTTTTT33TTTTTTTTTTTT",  # 2   y 24..26
+    "tttttttttttttttttttttt",  # 0   y 28..30
+    "tttttttttttttttttttttt",  # 1   y 26..28
+    "TTTTTTTTTTTTTTTTTTTTTT",  # 2   y 24..26
     "TTTTTTTTT333TTTTTTTTTT",  # 3   y 22..24
     "TTTTTTTTT333~~~~~TTTTT",  # 4   y 20..22
     "TTTTTTTTT333T~~~~~TTTT",  # 5   y 18..20
-    "TTTTTT~~~cccc~~TT~~TTT",  # 6   y 16..18
-    "TTTTTT~~~cccc~~TT~~TTT",  # 7   y 14..16
+    "TTTTTT~~~cccc~~TTT~TTT",  # 6   y 16..18
+    "TTTTTT~~~cccc~~TTT~TTT",  # 7   y 14..16
     "TTTTTT~~T3333~~~~~~TTT",  # 8   y 12..14
     "TTTTTT~~T2222TTT~~~TTT",  # 9   y 10..12
-    "TTTTTT~RT222222~~~~TTT",  # 10  y 8..10
-    "TTTTTT~~T2T222TTT~~~TT",  # 11  y 6..8
+    "TTTTTT~RT222222~~~R~TT",  # 10  y 8..10
+    "TTTTTT~~T2T222TTT~R~TT",  # 11  y 6..8
     "TTTT11~~T2T222TTT~~~~~",  # 12  y 4..6
     "~1111TTT22R222TT~~~sss",  # 13  y 2..4
     "~1111111~2R222TT~~~sff",  # 14  y 0..2
     "~1111111~2R222TT~~~sff",  # 15  y -2..0
     "~11111TTTTR222TT~~~sss",  # 16  y -4..-2
     "TTTT1TTT222222TT~~~~~~",  # 17  y -6..-4
-    "TTTT~TTTTTTTTTT~~~~~~~",  # 18  y -8..-6
+    "TTTT~TTTTTTTTT~~~~~~~~",  # 18  y -8..-6
     "TTTT~~~~~~~~~~~~~~~~TT",  # 19  y -10..-8
     "TTTT~~~~~~~~~~~~~~~TTT",  # 20  y -12..-10
     "TTTTTTTTT~~TTT~~~~TTTT",  # 21  y -14..-12
@@ -60,13 +65,13 @@ GRID = [
     "TTTTTT11111TT~~~TTTTTT",  # 25  y -22..-20
     "TTTTTTTTTTTTTTTTTTTTTT",  # 26  y -24..-22
     "TTTTTTTTTTTTTTTTTTTTTT",  # 27  y -26..-24
-    "TTTTTTTTTTTTTTTTTTTTTT",  # 28  y -28..-26
-    "TTTTTTTTTTTTTTTTTTTTTT",  # 29  y -30..-28
+    "tttttttttttttttttttttt",  # 28  y -28..-26
+    "tttttttttttttttttttttt",  # 29  y -30..-28
 ]
 W, H = 22, 30
-HEIGHT = {"1": 1.0, "2": 2.0, "3": 3.0, "s": 0.15, "f": 0.3, "T": 6.0, "R": 4.5}
+HEIGHT = {"1": 1.0, "2": 2.0, "3": 3.0, "s": 0.15, "f": 0.3, "T": 6.0, "t": 3.6, "R": 4.5}
 LOOK = {"1": "GRANITE", "2": "GRANITE", "3": "GRANITE", "s": "GRANITE",
-        "f": "GRANITE", "T": "PINES", "R": "GRANITE"}
+        "f": "GRANITE", "T": "PINES", "t": "PINES", "R": "GRANITE"}
 CAVE = (2.2, 3.0)
 
 items = []   # what stands on the ground: (x0, y0, x1, y1, z0, z1, look, note)
@@ -139,7 +144,14 @@ box(B0 + 0.2, C1 - 0.2, -12, C1, 3.5, "FALU", z0=0.5, note="north wall, door to 
 box(-10, C1 - 0.2, B1 - 0.2, C1, 3.5, "FALU", z0=0.5)
 box(B0 - 0.3, C0 - 0.3, B1 + 0.3, C1 + 0.3, 4.4, "ROOF", z0=3.5, note="roof")
 corners(B0, C0, B1, C1, 0.5, 3.5)
-box(-14, -11.8, -10, -10.8, 1.2, "WOOD", z0=0.5, note="a boat on its trestles")
+box(-14, -11.8, -10, -10.8, 0.8, "WOOD", z0=0.5, note="a boat on the floor, a step high")
+# Fish boxes stacked by the north door, so that nobody looks in at one
+# door and out at the other (granskning 0110, fynd 4).
+box(-13.6, -7.9, -12, -6.2, 2.6, "WOOD", z0=0.5, note="fish boxes")
+# Over its doors, two metres high, the wall goes on to the roof, so that
+# nobody looks in at the one and out at the other over the boxes.
+box(B0, C0 + 0.2, B0 + 0.2, -8, 3.5, "FALU", z0=2.5, note="over the west door")
+box(-12, C1 - 0.2, -10, C1, 3.5, "FALU", z0=2.5, note="over the north door")
 stair(3, -6, -12, -10, 2)                   # out of the north door to the sea
 
 # ---- The middle ----------------------------------------------------------
@@ -452,7 +464,8 @@ def write_rust(path=MAPS_RS):
 if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "plan.png"
     if what == "rust":
-        print(write_rust(), "solids a half written into maps.rs")
+        n = write_rust()
+        print(f"{n} lines, {len(half())} solids a half, written into maps.rs")
     elif what == "check":
         for b in narrow():
             print("narrow", b)

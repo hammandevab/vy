@@ -791,9 +791,9 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
 /// height (Arena 31), seed `k`: a crown flat as an umbrella and wider
 /// than it is high, in two clumps, one higher and to the side, on a
 /// trunk whose upper part is the orange of a pine's bark, seen for a
-/// metre or two over the thicket on the taller ones. No wider than 1.8
-/// m from its middle, as a fir's top, so that it leans out over the ways
-/// no more than half a metre.
+/// metre or two over the thicket on the taller ones. It leans out over
+/// the ways by up to about 1.3 m, its lowest at 6.15 m, over every head
+/// (granskning 0110, fynd 7).
 fn pine_top(m: &mut Model, at: [f32; 3], k: u32) {
     let [cx, top, cz] = at;
     let tall = chance(k, 4) < 0.45;

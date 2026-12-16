@@ -163,18 +163,7 @@ fn review_0090_each_in_turn_and_the_one_map_are_the_same_room() {
             assert_eq!(s.map, setup.map);
         }
     }
-    // (No game has one map since Arena 31.)
-    for game in (0..4).filter(|&g| menu::maps_of(g).len() == 1) {
-        let mut played = Vec::new();
-        for map in 0..=1 {
-            let setup = menu::setup_of(game, map, 2, true);
-            let mut s = State::new();
-            s.open(7);
-            s.join_with(b"Prov", Some(setup)).unwrap();
-            // The map now, and the one the next match turns to.
-            played.push((s.map, maps::next_for(setup.mode, s.map)));
-        }
-        assert_eq!(played[0], played[1], "game {game}");
-        assert_eq!(played[0].0, played[0].1, "game {game}");
-    }
+    // (A game of one map kept to it whether "Alla i tur" or the map was
+    // chosen, as the flag's did on Gården; since Arena 31 every game has
+    // two, held above. Granskning 0110, fynd 7.)
 }

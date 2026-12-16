@@ -28,12 +28,16 @@ Fjället ville han ha något som går över och under, som en tunnel; Skärgård
       En slänt går upp på åsen över grottan, tre meter upp, och från åsen går en trappa ner till
       viken. En trappa går också från mellanön ner till viken.
     - Bryggan i söder: två steg ner från hemön, längs bryggan in i ett rött båthus genom
-      västra dörren. Inne ligger en båt på sina bockar, och man går ut genom norra dörren mot
-      mitten.
+      västra dörren. Inne ligger en båt på golvet, ett steg hög, och lådor med fisk står staplade
+      vid norra dörren, där man går ut mot mitten. Över dörrarna, två meter upp, går väggen
+      vidare till taket.
   - Hällar söder om bryggan, en meter upp, går runt båthuset till sundet öster om det.
   - Varje väg svänger innan den öppnar sig mot nästa plats. Den längsta fria siktlinjen, öga mot
-    öga, med platser varannan meter, är under 32 meter som på Djungeln, och ingen linje på 20 meter
-    eller mer når en hemö (`tests31::on_the_archipelago_nobody_looks_far`).
+    öga, är 31,4 meter med platser en halv meter isär, under 32 som på Djungeln
+    (`review_0110_the_longest_line_is_under_32_metres`). Ingen linje på 20 meter eller mer når en
+    hemö (`tests31::on_the_archipelago_nobody_looks_far`). En klippa står i vikens väg ner till
+    mitten, en tallholme mitt i viken, och fisklådorna i båthuset, så att ingen ser snett över
+    mitten eller genom båthusets båda dörrar.
   - Ingen kommer upp på klipporna, tallarna eller taken. Den högsta plats man står på är åsen,
     tre meter upp. Klipporna vid åsen blev tallar: från en klippa 4,5 meter hög kom man upp på
     tallarna och gick över hela banan.
@@ -56,31 +60,47 @@ Fjället ville han ha något som går över och under, som en tunnel; Skärgård
     i två klungor, ofta på en bit orange stam (`models::pine_top`).
   - Bortom banan ligger låga öar med tallar, ibland en röd stuga och ett vitt sjömärke
     (`models::horizon`, variant 6).
-  - Rösena runt flaggan ritas som högar av rundade stenar av granit med lav
-    (`props::shape::CAIRN`, ur `res/make_props.py`). Stenarna fyller reglernas block till några
-    centimeter när, upp över huvudhöjd på skäret (2,1 meter), och de gamla formerna i `ting.vyp`
+  - Rösena runt flaggan ritas som stenhällar lagda i fyrkant, två i varje varv och varje varv
+    på tvären mot det under, med avfasade kanter och en mindre sten överst
+    (`props::shape::CAIRN`, polygoner i `res/make_props.py`). De fyller reglernas block till
+    högst tio centimeter upp till 2,1 meter, så det som stoppar en figur eller ett skott är det
+    som syns (`review_0110_the_cairn_s_stones_fill_its_block`). De gamla formerna i `ting.vyp`
     är byte för byte som förut.
-  - Ljuset (tema 11) är en sommarkväll med solen i nordväst och varmt ljus.
+  - Ljuset (tema 11) är en sommarkväll med solen tjugo grader upp i nordväst och varmt ljus.
+  - Lilla kartan ritar klipporna och rösena mörka, graniten man går på ljusare ju högre den är,
+    och bryggan, trapporna och golven av trä bruna.
 - **Tråden** har version 29, eftersom bana 7 är ny.
 
 ## Vad det kostade
 
-- `arena.wasm` är 7 284 778 byte (taket 7,4 MB) och regelmodulen 1 100 025 byte. Rösets form
-  är 2 622 trianglar nära och 952 på håll.
-- Halvan har 138 solider av 240, och banan 276 av de 512 bottarnas rutnät tar.
+- `arena.wasm` är 7 262 682 byte (taket 7,4 MB) och regelmodulen 1 101 040 byte. Rösets form
+  är 484 trianglar nära och 132 på håll.
+- Halvan har 141 solider av 240, och banan 282 av de 512 bottarnas rutnät tar.
 - Fem nya fall: `skargarden`, `skargardengrottan`, `skargardenflaggan`, `skargardenboden` och
   `skargardenstugan`. De kostar 73 % av en bilds budget.
-- Solen står högre än en verklig kväll, 34 grader i stället för 20. Med den lägre solen gick
-  ljuset in genom tallarna och åsen och ut genom banans kant, där sidan inte ritar någon yta
-  (`tests18`, `review_0087`).
+- Tallarna längs norra och södra kanten är 3,6 meter höga, inte sex. Med kvällssolen gick ljuset
+  annars in genom tallarna och åsen och ut genom banans kant, där sidan inte ritar någon yta
+  (`tests18`, `review_0087`). Nu går det ut genom de lägre tallarnas topp, som kastar skugga.
+  Ingen kommer upp på dem: åsen rör dem inte.
+- I Flaggan följer en bott den andra som bär flaggan bara när den ser den inom 15 meter. Annars
+  går den till dennes start för att möta den där. Förut följde den efter runt svängarna utan att
+  se den.
 - Ändrade tester:
   - Listorna över banor, ljus, gårdar och menyns banor räknar med Skärgården, och Flaggan har två
     banor.
-  - Testet av hoppet i frystiden och testet av gårdarna står på marken där laget börjar, en meter
-    upp på Skärgården, i stället för på golvet.
+  - Testet av hoppet i frystiden och testerna av gårdarna (`tests`, `review`, `review_0092`)
+    står på marken där laget börjar, en meter upp på Skärgården, i stället för på golvet.
   - Testet av sidans modeller hoppar över tallkronorna.
 
 ## Det som återstår
+
+- Mot en människa som spelar bra vinner boten sällan på Skärgården: en runda av 25 i granskningens
+  prov, mot elva av 32 på Gården (granskning 0110, fynd 2, testet ignorerat). Banan är lång och
+  krokig, spelaren är framme vid flaggan en sekund före boten, och boten träffar sämre. Att den nu
+  möter bäraren vid dennes start ändrade inte talen.
+- En flagga som fallit på åsen över grottan eller i stugans sydöstra hörn når bottarna inte förrän
+  den har gått tillbaka till mitten, efter 15 sekunder (fynd 3, testet ignorerat). Båten är nu ett
+  steg hög, så den når de.
 
 - Havet har inget eget ljud. Man hör gräs när man går i det.
 - Öarnas kanter är raka. Rundade hällar ner i vattnet vore vackrare.

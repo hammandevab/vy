@@ -82,7 +82,6 @@ fn places(map: &Map) -> Vec<(P, i32)> {
 /// corners of the pines by the bay; most of them are still clear with
 /// both ends moved ten centimetres aside, some with 25.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0110_the_longest_line_is_under_32_metres() {
     let (_, map) = archipelago();
     let g = map.ground();
@@ -150,13 +149,16 @@ fn review_0110_the_longest_line_is_under_32_metres() {
     for (d, a, b) in v.iter().take(12) {
         println!("  {d:.1} m: {} - {}", show(a.0, a.1), show(b.0, b.1));
     }
-    let (d, a, b) = v[0];
-    assert!(
-        d <= 32.0,
-        "{d:.1} m from {} to {}",
-        show(a.0, a.1),
-        show(b.0, b.1)
-    );
+    // (None of 30 m or more is under 32 too: since the rättning there
+    // are none.)
+    if let Some(&(d, a, b)) = v.first() {
+        assert!(
+            d <= 32.0,
+            "{d:.1} m from {} to {}",
+            show(a.0, a.1),
+            show(b.0, b.1)
+        );
+    }
 }
 
 /// Nobody looks onto a home island from 20 m or more: from every place a
