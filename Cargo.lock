@@ -3334,6 +3334,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-brev"
+version = "0.8.0"
+dependencies = [
+ "curve25519-dalek",
+ "ed25519-dalek",
+ "getrandom 0.2.17",
+ "ring",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "vy-cli"
 version = "0.8.0"
 dependencies = [
