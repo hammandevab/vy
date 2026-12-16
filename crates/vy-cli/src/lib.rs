@@ -779,7 +779,14 @@ impl HeadlessWallet {
                 return Ok(());
             }
             for asked in asked {
-                let Some(letters) = letters else {
+                use vy_runtime::MsgKind;
+                // Plain text for a sealed page is refused before the
+                // wallet opens or seals anything (SPEC-K.2.1).
+                let plain = asked.kind == MsgKind::Open
+                    || (asked.kind == MsgKind::Seal && seal_parts(&asked.bytes).2 == 0);
+                let sealed = !matches!(asked.kind, MsgKind::Device | MsgKind::Seal | MsgKind::Open);
+                let refused = plain && rt.sealing() != vy_runtime::Sealing::Plain;
+                let (Some(letters), false, false) = (letters, refused, sealed) else {
                     rt.msg_done(asked.id, Err(E_DENIED))?;
                     continue;
                 };
@@ -816,7 +823,7 @@ impl HeadlessWallet {
                     vy_runtime::MsgKind::Open => {
                         draw(&mut |m| m.open(identity, origin, b, now).map(|t| t.to_vec()))
                     }
-                    vy_runtime::MsgKind::Seal => {
+                    _ => {
                         let (to, recipient, art, text) = seal_parts(b);
                         let mut seal = |approved: bool| {
                             let letter = Letter {
