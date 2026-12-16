@@ -199,6 +199,34 @@ pub enum Event<'a> {
         /// (a certificate that has run out: try again later) or `Oom`.
         answer: Result<&'a [u8], VyError>,
     },
+    /// The height of a sealed letter (SPEC-K.2.4, ABI 1.8): the answer to
+    /// [`crate::sealed::measure`].
+    MsgSize {
+        /// The request, as `sealed::measure` returned it.
+        request: i32,
+        /// The height in logical pixels, or why there is none.
+        height: Result<f32, VyError>,
+        /// The width it was laid out at: a multiple of 64.
+        width: i32,
+    },
+    /// What the client's compose box sent (SPEC-K.2.8, ABI 1.8): read it
+    /// with [`crate::sealed::sent`] and give the envelope to the relay.
+    MsgSent {
+        /// The talk the user wrote in.
+        talk: i32,
+        /// The answer's bytes, for this event only, or why there are
+        /// none: `Net` (a certificate that has run out; the text stays in
+        /// the box) or `Oom`.
+        answer: Result<&'a [u8], VyError>,
+    },
+    /// The search hit the user went to in the client's search box
+    /// (SPEC-K.2.9, ABI 1.8): show the letter, with the hit at `y` in it.
+    MsgShow {
+        /// The letter's handle.
+        letter: i32,
+        /// The hit's y in the letter, in logical pixels.
+        y: f32,
+    },
     /// The mouse was locked for the page, or let go (SPEC-E.2.2, ABI 1.2).
     PointerLock {
         /// True: locked; the page gets [`Event::PointerDelta`] and no
@@ -300,7 +328,7 @@ impl<'a> Event<'a> {
         let unknown = Event::Unknown { kind, a, b, c, d };
         let at = match kind {
             kind::TEXT_INPUT | kind::IME_COMPOSE => Some((a, b)),
-            kind::ID_SIGNED | kind::MSG_DONE => Some((c, d)),
+            kind::ID_SIGNED | kind::MSG_DONE | kind::MSG_SENT => Some((c, d)),
             _ => None,
         };
         let buf = at.and_then(|(p, l)| bytes(p, l));
@@ -365,6 +393,23 @@ impl<'a> Event<'a> {
                     }
                 }
             }
+            kind::MSG_SIZE => Event::MsgSize {
+                request: a,
+                height: check(b).map(|_| from_x100(c)),
+                width: d,
+            },
+            kind::MSG_SENT => {
+                let answer = match (check(b), buf) {
+                    (Err(why), _) => Err(why),
+                    (Ok(_), Some(bytes)) if !bytes.is_empty() => Ok(bytes),
+                    _ => return unknown,
+                };
+                Event::MsgSent { talk: a, answer }
+            }
+            kind::MSG_SHOW => Event::MsgShow {
+                letter: a,
+                y: from_x100(b),
+            },
             kind::POINTER_LOCK => Event::PointerLock {
                 locked: a == 1,
                 why: b,

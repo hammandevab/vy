@@ -265,6 +265,15 @@ pub struct MockHost {
     /// What a Brev import answers a call that would get an id, when not
     /// 0: `E_GESTURE` or `E_RATE`.
     pub msg_refusal: i32,
+    /// Every call of sealed text (ABI 1.8, SPEC appendix K) that the mock
+    /// answered, in order: the import, its numbers and the bytes it read.
+    /// A request that gets an id (`msg_hold`, `msg_measure`, `msg_talk`,
+    /// `msg_forward`) gets its place among the requests plus one; the
+    /// mock keeps no text, and a test delivers the answers itself.
+    pub sealed_calls: Vec<(&'static str, Vec<f64>, Vec<u8>)>,
+    /// What a sealed import answers, when not 0: `E_DENIED` for a page
+    /// that is not sealed, `E_QUOTA`, `E_RATE` and so on.
+    pub sealed_refusal: i32,
     /// The living sounds: id to `(bytes, rate)` (SPEC-F.2.2).
     pub sounds: BTreeMap<i32, (usize, i32)>,
     /// The last sound id given.
@@ -1314,6 +1323,27 @@ impl MockHost {
         };
         self.refuse(import, code);
         code
+    }
+
+    /// A call of sealed text (SPEC-K.2.3 to SPEC-K.2.12): `sealed_refusal`
+    /// when it is set; else recorded, and a request's id or 0.
+    pub(crate) fn sealed(&mut self, import: &'static str, nums: &[f64], bytes: &[u8]) -> i32 {
+        const REQUESTS: [&str; 4] = ["msg_hold", "msg_measure", "msg_talk", "msg_forward"];
+        if self.sealed_refusal != err::OK {
+            let code = self.sealed_refusal;
+            self.refuse(import, code);
+            return code;
+        }
+        self.sealed_calls
+            .push((import, nums.to_vec(), bytes.to_vec()));
+        if REQUESTS.contains(&import) {
+            self.sealed_calls
+                .iter()
+                .filter(|(name, _, _)| REQUESTS.contains(name))
+                .count() as i32
+        } else {
+            err::OK
+        }
     }
 
     /// `pointer_lock`: recorded; `E_ARG` for `on` other than 0 or 1, and
