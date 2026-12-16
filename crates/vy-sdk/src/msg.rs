@@ -27,9 +27,10 @@ use crate::raw;
 use alloc::vec::Vec;
 use vy_abi::msg;
 
-/// What [`Opened::status`] says (SPEC-J.2.4): an account the client knows
-/// with this key, a first letter from one it did not know, and a known
-/// account with a new key.
+/// What [`Opened::status`] says (SPEC-J.2.4): an account the user has
+/// written to, with the same key and device; one the user has not written
+/// to, a request from its first letter of any art; and one with another
+/// key or device than before.
 pub use vy_abi::msg::{CHANGED, KNOWN, NEW};
 
 /// A letter's art (SPEC-J.2.3, beslut 23): text, which the user wrote and
@@ -156,9 +157,9 @@ pub fn sealed(answer: &[u8]) -> Option<Sealed<'_>> {
 pub struct Opened<'a> {
     /// The session, for an answer with [`seal_in`].
     pub session: [u8; 16],
-    /// [`KNOWN`], [`NEW`] (a first letter from an account the client did
-    /// not know: a request) or [`CHANGED`] (a known account with a new
-    /// key).
+    /// [`KNOWN`], [`NEW`] (an account the user has not written to: a
+    /// request, also after a letter of page data) or [`CHANGED`] (another
+    /// key or device than before).
     pub status: u8,
     /// The account's ID service: its host.
     pub service: &'a str,

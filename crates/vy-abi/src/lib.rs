@@ -1614,11 +1614,14 @@ pub mod msg {
     pub const MAX_ENVELOPE: i32 = 34_322;
     /// The length of a session's id and of a device's.
     pub const ID_LEN: usize = 16;
-    /// `msg_open`'s answer: an account the wallet knows, the same key.
+    /// `msg_open`'s answer: an account the user has written to, with the
+    /// same key and device as then.
     pub const KNOWN: u8 = 0;
-    /// `msg_open`'s answer: a first letter from an account it did not know.
+    /// `msg_open`'s answer: an account the user has not written to: a
+    /// request, from its first letter of any art until the user writes.
     pub const NEW: u8 = 1;
-    /// `msg_open`'s answer: a known account with a new key.
+    /// `msg_open`'s answer: an account with another key or device than
+    /// before, until the user writes to it again.
     pub const CHANGED: u8 = 2;
     /// The most requests of an instance that wait for their answer
     /// (SPEC-J.2.6).

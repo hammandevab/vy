@@ -38,7 +38,7 @@ text står i `SPEC.md` bilaga J; detta är registret.
 | `msg_seal` och `msg_open`: nyttolastens art | 1 byte: 0 text, 1 sidans data | SPEC-J.2.3 |
 | `msg_seal`: texten, och allt `msg_seal` läser | högst 32768 byte, högst 40960 byte | SPEC-J.2.3 |
 | `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |
-| lägen i svaret från `msg_open` | 0 känt konto, 1 första brevet, 2 ny nyckel | SPEC-J.2.4 |
+| lägen i svaret från `msg_open` | 0 skrivit till, 1 förfrågan, 2 ny nyckel eller enhet | SPEC-J.2.4 |
 | begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |
 | begäranden per minut | 600 | SPEC-J.2.6 |
 | tryckets fönster när klienten behöver fråga | 1000 ms | SPEC-J.2.2, SPEC-J.2.3 |

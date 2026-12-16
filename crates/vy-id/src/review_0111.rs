@@ -115,7 +115,6 @@ fn envelope_of(answer: &[u8]) -> &[u8] {
 /// first letter the page did not keep: a reload, a text that is not UTF-8,
 /// or a page with no room for one more conversation.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0111_a_strangers_text_after_page_data_is_still_a_request() {
     let mut mallory = Side::new("mallory", 7, 17);
     let mut bo = Side::new("bosse", 2, 12);

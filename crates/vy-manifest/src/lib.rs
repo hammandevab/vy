@@ -1617,6 +1617,29 @@ mod tests {
         );
     }
 
+    /// SPEC-J.2.3: a client may answer `E_DENIED` instead of sealing text
+    /// from a sealed origin, where what the user writes is sealed only in
+    /// the client's own box (bilaga K, steg 2). In 1.7 no origin is: the
+    /// capability takes no parameter, so a page cannot ask for it, and the
+    /// client has nothing else that would make one (vy-id,
+    /// `spec_j_2_3_a_1_7_wallet_seals_text_wherever_it_seals_data`).
+    #[test]
+    fn spec_j_2_3_no_page_can_ask_for_a_sealed_origin_in_1_7() {
+        for asked in [
+            r#"{"sealed": true}"#,
+            r#"{"text": "sealed"}"#,
+            r#"{"sealed_text": true}"#,
+        ] {
+            let json = format!(r#", "capabilities": {{"messaging": {asked}}}"#);
+            assert!(
+                Draft::from_json(&minimal_json(&json)).is_err(),
+                "{asked} is not a field of messaging in 1.7"
+            );
+        }
+        let d = Draft::from_json(&minimal_json(r#", "capabilities": {"messaging": {}}"#)).unwrap();
+        assert!(d.capabilities.requests("messaging"));
+    }
+
     /// SPEC-8.2.6, SPEC-J.2.1: `messaging` {} is a capability from ABI
     /// 1.7: a manifest that declares 1.7 may ask for it and one that
     /// declares less may not; it is encoded as the others are and takes no

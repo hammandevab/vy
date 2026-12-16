@@ -584,8 +584,10 @@ fn brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out() {
     let second = cy.seal(TO_SESSION, &session, b"andra", false).unwrap();
     let opened = ada.open(sealed(&second).2).unwrap();
     assert_eq!((opened.status, &opened.text[..]), (NEW, &b"andra"[..]));
+    // Ada has not written to Cy: every letter is a request until she does
+    // (granskning 0111, fynd 1).
     let opened = ada.open(first).unwrap();
-    assert_eq!((opened.status, &opened.text[..]), (KNOWN, &b"forsta"[..]));
+    assert_eq!((opened.status, &opened.text[..]), (NEW, &b"forsta"[..]));
 }
 
 /// Granskning 0109, fynd 1, kept: a letter from a new device of a known
@@ -761,4 +763,100 @@ fn brev_wallet_the_art_of_a_letter_holds_both_ways() {
     // Nothing was sealed for those: the next letter opens with no gap.
     let next = seal(&mut ada, TO_SESSION, &session, ART_TEXT, b"vidare").unwrap();
     assert_eq!(bo.open(sealed(&next).2).unwrap().text, b"vidare");
+}
+
+/// SPEC-J.2.4 (granskning 0111, fynd 1): an account the user has not
+/// written to is a request from its first letter, of whatever art, and
+/// stays one letter after letter until the user writes to it; the next
+/// letter from it after that is known. A first letter of the page's data,
+/// which the page keeps from the user, does not make the text after it
+/// known.
+#[test]
+fn spec_j_2_4_an_account_is_a_request_until_the_user_writes_to_it() {
+    let mut cy = Side::new("cyrus", 3, 13);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let first = cy
+        .mail
+        .seal(
+            &cy.id,
+            ORIGIN,
+            Letter {
+                to: TO_BUNDLE,
+                recipient: &bundle,
+                art: ART_DATA,
+                text: b"{}",
+                approved: true,
+            },
+            NOW,
+        )
+        .unwrap();
+    let (session, _, envelope) = sealed(&first);
+    assert_eq!(bo.open(envelope).unwrap().status, NEW);
+    for text in [&b"hej"[..], b"hallo?", b"svara nu"] {
+        let letter = cy.seal(TO_SESSION, &session, text, true).unwrap();
+        let opened = bo.open(sealed(&letter).2).unwrap();
+        assert_eq!((opened.art, opened.status), (ART_TEXT, NEW), "{text:?}");
+    }
+    // Bo answers: the client asks him first, and after his yes Cy is
+    // someone he has written to.
+    assert!(matches!(
+        bo.seal(TO_SESSION, &session, b"hej Cy", false),
+        Err(Refused::Yes(Peer { changed: false, .. }))
+    ));
+    bo.seal(TO_SESSION, &session, b"hej Cy", true).unwrap();
+    let letter = cy.seal(TO_SESSION, &session, b"tack", true).unwrap();
+    assert_eq!(bo.open(sealed(&letter).2).unwrap().status, KNOWN);
+}
+
+/// SPEC-J.2.3: a client may answer `E_DENIED` instead of sealing text
+/// from an origin where the user has said that text is sealed only in the
+/// client's own box; a 1.7 client has no such origin (bilaga K is steg 2),
+/// so it never answers so today. The wallet keeps no such mark: at every
+/// origin, text is sealed wherever the page's data is, and what refuses a
+/// letter is never its art. A page cannot ask for a sealed origin either
+/// (vy-manifest, `spec_j_2_3_no_page_can_ask_for_a_sealed_origin_in_1_7`).
+#[test]
+fn spec_j_2_3_a_1_7_wallet_seals_text_wherever_it_seals_data() {
+    for origin in [ORIGIN, "vy://annan.exempel.test", "vy://localhost:8443"] {
+        for (first, then) in [(ART_TEXT, ART_DATA), (ART_DATA, ART_TEXT)] {
+            let mut ada = Side::new("ada", 1, 11);
+            let mut bo = Side::new("bosse", 2, 12);
+            let publication = bo
+                .mail
+                .device(&bo.id, origin, OP_PUBLISH, CHALLENGE, NOW)
+                .unwrap();
+            let bundle = vy_brev::verify_publication(&publication, origin, CHALLENGE)
+                .unwrap()
+                .bundle();
+            let mut seal = |to: u8, recipient: &[u8], art: u8, approved: bool| {
+                ada.mail.seal(
+                    &ada.id,
+                    origin,
+                    Letter {
+                        to,
+                        recipient,
+                        art,
+                        text: b"x",
+                        approved,
+                    },
+                    NOW,
+                )
+            };
+            for art in [ART_TEXT, ART_DATA] {
+                assert!(
+                    matches!(seal(TO_BUNDLE, &bundle, art, false), Err(Refused::Yes(_))),
+                    "{origin}: art {art} asks the user, as the other art does"
+                );
+            }
+            let answer = seal(TO_BUNDLE, &bundle, first, true).unwrap();
+            let session = sealed(&answer).0;
+            for art in [then, first] {
+                assert!(
+                    seal(TO_SESSION, &session, art, false).is_ok(),
+                    "{origin}: art {art} is sealed where the other art is"
+                );
+            }
+        }
+    }
 }
