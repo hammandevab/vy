@@ -6,7 +6,8 @@
 > behövs, och svarar annars `E_DENIED`; `E_NET` från `msg_seal` och `msg_open` när avsändarens
 > certifikat har gått ut och plånboken inte har pinnat nyckeln (beslut 17); klientens egna mått
 > står i SPEC-9.3.6, SPEC-9.5.6 och SPEC-11.3.11; och J.2.10 säger hur en klient utan användare
-> svarar.
+> svarar. Sedan steg 1b (dold avsändare) säger J.2.9 att kuvertet döljer sin avsändare, och J.2.4:s
+> gräns för ett kuvert är 34 322 byte.
 
 > **Förslag, inte normativt.** Det här är texten som bilaga J i `SPEC.md` skulle få, skriven i
 > specens stil så att den kan läsas och prövas. Inget av den står i `SPEC.md`, och ingen kod

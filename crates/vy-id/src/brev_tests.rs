@@ -405,7 +405,7 @@ fn brev_wallet_trusts_only_its_own_id_service() {
     .unwrap();
     let mut session = cy_device.initiate(&ada_bundle).unwrap();
     assert_eq!(
-        ada.open(&session.seal(b"fran Cy").unwrap()),
+        ada.open(&cy_device.seal(&mut session, b"fran Cy").unwrap()),
         Err(Refused::Arg)
     );
     // Bo, of Ada's service, on a bundle of its own: Cy's letter used the
@@ -618,4 +618,86 @@ fn brev_wallet_keeps_a_new_device_unconfirmed_until_a_yes() {
     // The old device writes again: now it is the one that changed.
     assert_eq!(ada.open(sealed(&from_old).2).unwrap().status, CHANGED);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Steg 1b (sealed sender, beslut 8): the envelope `msg_seal` hands the
+/// page, which is what goes to the relay, holds nothing of who wrote it: no
+/// byte of the sender's account number, name, account key, Vy-ID
+/// certificate or device, first letter or later, either way. The
+/// recipient's wallet still says who it is from, out of the certificates
+/// sealed inside, and the envelope opens only for its recipient's device.
+#[test]
+fn brev_wallet_an_envelope_names_its_sender_inside_only() {
+    let mut ada = Side::new("adalovelace", 1, 11);
+    let mut bo = Side::new("bossebrevbarare", 2, 12);
+    let mut cy = Side::new("cyrus", 4, 14);
+    cy.bundle();
+    let bundle = bo.bundle();
+    let first = ada.seal(TO_BUNDLE, &bundle, b"hej", true).unwrap();
+    let (session, bo_device, first_envelope) = sealed(&first);
+    let ada_device = ada.mail.device_cert(ORIGIN).unwrap().id();
+    assert_eq!(vy_brev::peek(first_envelope), Ok(bo_device));
+    // Only Bo's device opens it, and its wallet names Ada.
+    assert_eq!(cy.open(first_envelope), Err(Refused::Arg));
+    let opened = bo.open(first_envelope).unwrap();
+    assert_eq!((opened.status, &opened.name[..]), (NEW, "adalovelace"));
+    assert_eq!((opened.account, opened.device), ([1; 16], ada_device));
+    let reply = bo.seal(TO_SESSION, &session, b"svar", true).unwrap();
+    let later = ada.seal(TO_SESSION, &session, b"senare", false).unwrap();
+    assert_eq!(bo.open(sealed(&later).2).unwrap().name, "adalovelace");
+    assert_eq!(ada.open(sealed(&reply).2).unwrap().name, "bossebrevbarare");
+
+    let holds = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).any(|w| w == needle);
+    for (answer, from) in [(&first, &ada), (&later, &ada), (&reply, &bo)] {
+        let envelope = sealed(answer).2;
+        let device = from.mail.device_cert(ORIGIN).unwrap();
+        let who = from.id.who();
+        for (what, needle) in [
+            ("the account's number", &who.uid[..]),
+            ("the account's name", who.name.as_bytes()),
+            ("the account's key", &who.key[..]),
+            ("the Vy-ID certificate", &from.id.cert()[..40]),
+            ("the device's id", &device.id()[..]),
+            ("the device's certificate", &device.to_bytes()[..40]),
+            ("the device's identity key", &device.identity[..]),
+            ("the session", &session[..]),
+        ] {
+            assert!(!holds(envelope, needle), "{what} is in the envelope");
+        }
+    }
+}
+
+/// Steg 1b and beslut 18: the relay reads no body over 1 024 bytes, and
+/// an envelope now carries its sender's certificates. A first letter of
+/// 280 bytes, the most the page takes, fits with the version byte before
+/// it while the account's name and the ID service's host are at most 60
+/// bytes together; with one byte more it is a block longer, and the relay
+/// refuses it unread (413). docs/brev/README.md, steg 1b, says so.
+#[test]
+fn brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short() {
+    let longest = |host_len: usize| {
+        let host: String = "h".repeat(host_len - ".test".len()) + ".test";
+        let side = |name: &str, uid: u8, seed: u8| {
+            let said = Cert {
+                level: level::PASSWORD,
+                uid: [uid; 16],
+                key: [0; 32],
+                issued: NOW - 60,
+                expires: NOW + 7 * 24 * 3600,
+                name: name.to_string(),
+                issuer: host.clone(),
+            };
+            let id = Identity::told(said, [seed; 32], &SERVICE_SEED).unwrap();
+            let mail = Mailbox::new(&id);
+            Side { id, mail }
+        };
+        let mut writer = side("abcdefghijklmnopqrst", 1, 11);
+        let mut reader = side("bo_med_ett_langt_nm", 2, 12);
+        let bundle = reader.bundle();
+        let first = writer.seal(TO_BUNDLE, &bundle, &[b'x'; 280], true).unwrap();
+        1 + sealed(&first).2.len()
+    };
+    assert_eq!(longest(40), 1 + 882, "name 20 and host 40 bytes");
+    assert!(longest(40) <= 1024);
+    assert_eq!(longest(41), 1 + 1042, "one byte more: a block more");
 }

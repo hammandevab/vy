@@ -15,6 +15,13 @@
 //! ([`crate::keep::Keep::brev_path`]), never a letter's text: what a page
 //! is given of a letter lives in the page's memory only.
 //!
+//! Since steg 1b every envelope hides its sender from the relay (sealed
+//! sender, beslut 8): the device seals it with its certificates inside,
+//! and the wallet opens the outer layer (`vy_brev::Device::unseal`) before
+//! it looks for a session. Who a letter is from is decided on what the
+//! envelope's certificates say and its tag proves, as before on what a
+//! first letter's said.
+//!
 //! Every answer here is the bytes a page is given in `MSG_DONE`
 //! (SPEC-J.2.2 to SPEC-J.2.4), or why there are none ([`Refused`]).
 
@@ -64,8 +71,10 @@ pub const NEW: u8 = 1;
 /// (granskning 0109, fynd 1).
 pub const CHANGED: u8 = 2;
 
-/// The first bytes of the file: `VYM2` pins the device too.
-const FILE_MAGIC: &[u8; 4] = b"VYM2";
+/// The first bytes of the file: `VYM2` pinned the device too, and `VYM3`
+/// keeps sessions without a first letter's introduction (steg 1b): a file
+/// of before is not read, and the wallet makes a new device.
+const FILE_MAGIC: &[u8; 4] = b"VYM3";
 
 /// Who a letter is to or from, as the client shows it in its own row
 /// (SPEC-J.2.3): never a key.
@@ -493,18 +502,25 @@ impl Mailbox {
                 changed,
             }));
         }
-        // The identity's newest certificate goes with what this device
-        // still introduces itself with.
+        // The identity's newest certificate goes in every envelope the
+        // device seals.
         at.device.set_account_cert(identity.cert());
-        let session = match session {
-            Ok(i) => at.used(i),
+        match session {
+            Ok(i) => {
+                at.used(i);
+            }
             Err(bundle) => {
                 let made = at.device.initiate(bundle).map_err(|_| Refused::Denied)?;
-                at.add(made, true)
+                at.add(made, true);
             }
-        };
-        session.set_intro_account_cert(identity.cert());
-        let envelope = session.seal(text).map_err(|_| Refused::Arg)?;
+        }
+        let Origin {
+            device: mine,
+            sessions,
+            ..
+        } = &mut *at;
+        let session = sessions.last_mut().expect("used or added last");
+        let envelope = mine.seal(session, text).map_err(|_| Refused::Arg)?;
         let mut out = Vec::with_capacity(32 + envelope.len());
         out.extend_from_slice(&session.id());
         out.extend_from_slice(&session.peer_device());
@@ -530,11 +546,10 @@ impl Mailbox {
         now: u64,
     ) -> Result<Zeroizing<Vec<u8>>, Refused> {
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
-        let route = vy_brev::peek(envelope).map_err(|_| Refused::Arg)?;
-        if route.recipient != at.device.id() {
-            return Err(Refused::Arg);
-        }
-        let found = at.sessions.iter().position(|s| match route.lookup {
+        // The outer layer first: for this device, sealed by the device its
+        // certificate names. Nothing is changed by it.
+        let letter = at.device.unseal(envelope).map_err(|_| Refused::Arg)?;
+        let found = at.sessions.iter().position(|s| match letter.lookup() {
             Lookup::Session(id) => s.id() == id,
             Lookup::BaseKey(base) => s.base_key() == Some(base),
         });
@@ -572,7 +587,7 @@ impl Mailbox {
         let (i, text) = match found {
             Some(i) => {
                 let text = at.sessions[i]
-                    .open_checked(envelope, check)
+                    .open_checked(&letter, check)
                     .map_err(|_| Refused::Arg)?
                     .map_err(refused)?;
                 (i, text)
@@ -580,7 +595,7 @@ impl Mailbox {
             None => {
                 let (session, text) = at
                     .device
-                    .accept_checked(envelope, check)
+                    .accept_checked(&letter, check)
                     .map_err(|_| Refused::Arg)?
                     .map_err(refused)?;
                 let yes = established(&at.pins, &session);
