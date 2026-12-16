@@ -345,6 +345,8 @@ struct Tab {
     /// The page's requests of Brev that have no answer yet, oldest first
     /// (SPEC-J.2.5).
     msg_pending: Vec<brev::MsgPending>,
+    /// A sealed page's letters, drafts and search (SPEC-K.2.13).
+    sealed: Option<vy_sealed::Instance>,
     /// The question of Brev the user is asked for this tab (SPEC-J.2.1,
     /// SPEC-J.2.3).
     msg_ask: Option<brev::MsgAsk>,
@@ -482,6 +484,7 @@ impl Tab {
             id_times: std::collections::VecDeque::new(),
             msg_state: crate::ipc::ID_OFF,
             msg_pending: Vec::new(),
+            sealed: None,
             msg_ask: None,
             msg_press_ms: None,
             msg_times: std::collections::VecDeque::new(),
@@ -2030,9 +2033,26 @@ impl Shell {
         let active = Some(id) == self.active_tab();
         let id_state = self.id_state_of(grant_scope.as_deref(), &grantable);
         let msg_state = self.msg_state_of(grant_scope.as_deref(), &grantable);
+        // A sealed page seals its origin until the user says otherwise
+        // (SPEC-K.2.1, SPEC-9.5.7); its tab is told in the high half.
+        let messaging = page
+            .manifest
+            .as_ref()
+            .and_then(|m| m.capabilities.messaging);
+        let sealed = messaging.is_some_and(|m| m.sealed);
+        let origin = page.origin.as_deref().unwrap_or_default();
+        if sealed {
+            self.grants.seal(origin);
+        }
+        let sealing = if sealed {
+            0x20
+        } else {
+            u8::from(self.grants.is_sealed(origin)) << 4
+        };
         let Some(tab) = find_tab(&mut self.tabs, id) else {
             return;
         };
+        tab.sealed = sealed.then(vy_sealed::Instance::new);
         tab.title = page
             .manifest
             .as_ref()
@@ -2104,7 +2124,7 @@ impl Shell {
                     clock_ms,
                     clipboard: Some(Vec::new()),
                     identity: id_state,
-                    messaging: msg_state,
+                    messaging: msg_state | sealing,
                 };
                 tab.code = offer.map(|offer| {
                     let (code, pending) = offer.send();
@@ -2190,6 +2210,7 @@ impl Shell {
                     }
                     tab.display_list = display_list;
                     tab.rendered = None;
+                    brev::sealed_redraw(tab);
                     tab.wants_more = wants_more;
                     tab.tick_pending = false;
                     tab.frames += 1;
@@ -2352,7 +2373,9 @@ impl Shell {
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.focus = node;
+                    brev::sealed_redraw(tab);
                 }
+                self.frame_dirty = true;
             }
             ToShell::Code {
                 cached,
@@ -4697,6 +4720,9 @@ impl Shell {
     }
 
     fn send_page_event(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) {
+        if self.sealed_key(kind, a, b) {
+            return;
+        }
         let now = self.now_ms();
         let synthetic = self.synthetic;
         // A gesture lets the page read the clipboard for a second
@@ -5592,6 +5618,12 @@ impl Shell {
         if !tab.running() {
             return;
         }
+        if tab.sealed.is_some() && self.sealed_input(vy_sealed::Input::Text(&text)) {
+            return;
+        }
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return;
+        };
         for chunk in clipboard::paste_chunks(&text) {
             tab.send(&ToTab::TextInput {
                 text: chunk,
@@ -6469,6 +6501,9 @@ impl Shell {
                 panel.text(text);
             }
             self.frame_dirty = true;
+            return;
+        }
+        if self.sealed_input(vy_sealed::Input::Text(text)) {
             return;
         }
         let now = self.now_ms();

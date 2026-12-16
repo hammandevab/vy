@@ -3538,6 +3538,7 @@ dependencies = [
  "vy-proto",
  "vy-render",
  "vy-runtime",
+ "vy-sealed",
  "wat",
  "windows-sys 0.61.2",
  "winit",

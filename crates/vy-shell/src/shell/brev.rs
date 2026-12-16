@@ -19,6 +19,8 @@ use crate::ipc::{ToTab, ID_ASK, ID_OFF, ID_ON, MSG_DEVICE, MSG_OPEN, MSG_SEAL};
 use vy_abi::{err, msg};
 use vy_id::brev::{Peer, Refused};
 use vy_id::wallet::{BrevAsk, Zeroizing};
+use vy_runtime::MsgKind;
+use vy_sealed::{Input, Typed};
 
 /// A request of Brev that has no answer yet (SPEC-J.2.5).
 pub(super) struct MsgPending {
@@ -115,6 +117,46 @@ fn formed(kind: u8, bytes: &[u8]) -> bool {
     }
 }
 
+/// To whom `msg_talk` asks for a talk (SPEC-K.2.7): a bundle or a
+/// session's id, and nothing more.
+fn talk_parts(bytes: &[u8]) -> Option<(u8, &[u8])> {
+    let (&to, rest) = bytes.split_first()?;
+    let ok = match to {
+        msg::TO_BUNDLE => rest
+            .split_first_chunk::<2>()
+            .is_some_and(|(n, r)| usize::from(u16::from_le_bytes(*n)) == r.len() && !r.is_empty()),
+        msg::TO_SESSION => rest.len() == msg::ID_LEN,
+        _ => false,
+    };
+    let at = if to == msg::TO_BUNDLE { 2 } else { 0 };
+    ok.then(|| (to, &rest[at..]))
+}
+
+/// Whether `bytes` are what the sealed import `kind` passes on, as the
+/// runtime tried them (SPEC-K.2.3 to SPEC-K.2.12, SPEC-K.2.13).
+fn sealed_formed(kind: u8, bytes: &[u8]) -> bool {
+    match MsgKind::from_code(kind) {
+        Some(MsgKind::Hold) => formed(MSG_OPEN, bytes),
+        Some(MsgKind::Measure) => bytes.len() == 9,
+        Some(MsgKind::Talk) => talk_parts(bytes).is_some(),
+        Some(MsgKind::Forward) => bytes.len() == 8,
+        _ => false,
+    }
+}
+
+/// The client's pixels for what tab's last list draws of sealed text,
+/// with the caret where focus is (SPEC-K.3.1, SPEC-K.3.2): the page is
+/// drawn again without being called.
+pub(super) fn sealed_redraw(tab: &mut super::Tab) {
+    let Some(s) = tab.sealed.as_mut() else {
+        return;
+    };
+    s.set_scale(tab.sent_size.2);
+    let focus = tab.focus.and_then(|f| u32::try_from(f).ok());
+    tab.images.set_sealed(s.pixels_of(&tab.display_list, focus));
+    tab.rendered = None;
+}
+
 /// The code a page is told for why the wallet gave it no bytes.
 fn code_of(why: &Refused) -> i32 {
     match why {
@@ -178,6 +220,30 @@ impl Shell {
     /// the request the id `request` (SPEC-J.2.2 to SPEC-J.2.4).
     pub(super) fn msg_requested(&mut self, id: TabId, request: i32, kind: u8, bytes: Vec<u8>) {
         let bytes = Zeroizing::new(bytes);
+        // `msg_copy` and `msg_drop` are no requests (SPEC-K.2.11,
+        // SPEC-K.2.12): done here, for a sealed page that has `messaging`.
+        if matches!(
+            MsgKind::from_code(kind),
+            Some(MsgKind::Copy | MsgKind::Drop)
+        ) {
+            let on = self.tab(id).is_some_and(|t| t.msg_state == ID_ON);
+            let Some(s) = self.tab_mut(id).and_then(|t| t.sealed.as_mut()) else {
+                return;
+            };
+            let h = i32::from_le_bytes(
+                bytes
+                    .get(..4)
+                    .and_then(|b| b.try_into().ok())
+                    .unwrap_or_default(),
+            );
+            if kind == MsgKind::Drop.code() {
+                let _ = s.drop_handle(h);
+            } else if let Some(text) = s.store().text(h).filter(|_| on) {
+                let text = text.to_string();
+                self.config.clipboard.write(&text);
+            }
+            return;
+        }
         let now = self.now_ms();
         let shown = self.index_of(id) == Some(self.active) && self.focused;
         let has_user = self.wallet.is_some();
@@ -186,7 +252,19 @@ impl Shell {
             return;
         };
         let state = self.msg_state_of(tab.grant_scope.as_deref(), &tab.grantable);
-        let sane = formed(kind, &bytes)
+        // No plain text for a sealed page or origin (SPEC-K.2.1), and the
+        // imports of bilaga K only for a sealed page.
+        let sealed = tab.sealed.is_some();
+        let plain = kind == MSG_OPEN || seal_parts(&bytes).is_some_and(|p| p.2 == msg::ART_TEXT);
+        let sealed_origin = sealed
+            || tab
+                .origin
+                .as_deref()
+                .is_some_and(|o| self.grants.is_sealed(o));
+        let refused =
+            (plain && kind != MSG_DEVICE && sealed_origin) || (kind > MSG_OPEN && !sealed);
+        let sane = !refused
+            && (formed(kind, &bytes) || sealed_formed(kind, &bytes))
             && tab.origin.is_some()
             && tab.msg_pending.len() < msg::MAX_PENDING as usize
             && !tab.msg_pending.iter().any(|p| p.request == request);
@@ -214,6 +292,7 @@ impl Shell {
                 "[host] msg {request}: E_DENIED (decided by the main process)"
             ));
             tab.send(&ToTab::MsgDone {
+                kind: 0,
                 id: request,
                 code: err::E_DENIED,
                 bytes: Vec::new(),
@@ -478,12 +557,47 @@ impl Shell {
                         approved: p.approved,
                     }
                 }
-                _ => BrevAsk::Open {
+                MSG_OPEN => BrevAsk::Open {
                     envelope: p.bytes.to_vec(),
+                },
+                // Bilaga K: a held letter is opened by the wallet first,
+                // a talk tried; a size is the client's alone.
+                _ => match MsgKind::from_code(p.kind)? {
+                    MsgKind::Hold => BrevAsk::Open {
+                        envelope: p.bytes.to_vec(),
+                    },
+                    MsgKind::Talk => {
+                        let (to, recipient) = talk_parts(&p.bytes)?;
+                        BrevAsk::Talk {
+                            to,
+                            recipient: recipient.to_vec(),
+                            approved: p.approved,
+                        }
+                    }
+                    _ => return None,
                 },
             };
             Some((origin, ask))
         });
+        if self
+            .tab(id)
+            .and_then(|t| t.msg_pending.iter().find(|p| p.request == request))
+            .is_some_and(|p| p.kind == MsgKind::Measure.code())
+        {
+            let answer = self
+                .tab_mut(id)
+                .and_then(|t| {
+                    let p = t.msg_pending.iter().find(|p| p.request == request)?;
+                    let bytes = p.bytes.to_vec();
+                    let scale = t.sent_size.2;
+                    let s = t.sealed.as_mut()?;
+                    s.set_scale(scale);
+                    Some(s.measure(&bytes).map(|a| a.to_vec()).map_err(|r| r.code()))
+                })
+                .unwrap_or(Err(err::E_DENIED));
+            self.msg_answer(id, request, answer);
+            return;
+        }
         let sent = match (job, &self.wallet) {
             (Some((origin, ask)), Some(wallet)) => wallet.brev(ticket, &origin, ask),
             _ => false,
@@ -495,6 +609,9 @@ impl Shell {
 
     /// The wallet answered the job `ticket`.
     pub(super) fn msg_heard(&mut self, ticket: u64, answer: Result<Vec<u8>, Refused>) {
+        if self.sealed_heard(ticket, &answer) {
+            return;
+        }
         let now = self.now_ms();
         let shown_tab = self
             .tabs
@@ -512,7 +629,8 @@ impl Shell {
         };
         let peer = match answer {
             Ok(bytes) => {
-                self.msg_answer(id, request, Ok(bytes));
+                let bytes = self.sealed_answer(id, request, bytes);
+                self.msg_answer(id, request, bytes);
                 return;
             }
             Err(Refused::Yes(peer)) => peer,
@@ -554,6 +672,136 @@ impl Shell {
         self.msg_ask(id, MsgAsk::Peer { request, peer });
     }
 
+    /// What the wallet gave for a request of bilaga K, as the page gets
+    /// it: a handle for a held letter's text, a talk's handle; anything
+    /// else as it is (SPEC-K.2.3, SPEC-K.2.7).
+    fn sealed_answer(&mut self, id: TabId, request: i32, bytes: Vec<u8>) -> Result<Vec<u8>, i32> {
+        let Some(tab) = self.tab_mut(id) else {
+            return Err(err::E_DENIED);
+        };
+        let Some(p) = tab.msg_pending.iter().find(|p| p.request == request) else {
+            return Err(err::E_DENIED);
+        };
+        let (kind, asked, approved) = (MsgKind::from_code(p.kind), p.bytes.to_vec(), p.approved);
+        let Some(s) = tab.sealed.as_mut() else {
+            return Ok(bytes);
+        };
+        let made = match kind {
+            Some(MsgKind::Hold) => s.hold(&Zeroizing::new(bytes)),
+            Some(MsgKind::Talk) => match <[u8; 16]>::try_from(&bytes[..]) {
+                Ok(device) => s.talk(asked, device, approved),
+                Err(_) => return Err(err::E_ARG),
+            },
+            _ => return Ok(bytes),
+        };
+        made.map_err(|r| r.code())
+    }
+
+    /// A key for the active tab: the client's box takes it while the node
+    /// bound to it has focus, all but Tab and Escape (SPEC-K.4.1).
+    pub(super) fn sealed_key(&mut self, kind: i32, a: i32, b: i32) -> bool {
+        use vy_abi::{event, key};
+        if (kind != event::KEY_DOWN && kind != event::KEY_UP) || a == key::TAB || a == key::ESCAPE {
+            return false;
+        }
+        if kind == event::KEY_DOWN {
+            return self.sealed_input(Input::Key(a, b));
+        }
+        let tab = self.tabs.get(self.active);
+        tab.and_then(|t| Some((t.sealed.as_ref()?, t.focus?)))
+            .is_some_and(|(s, f)| s.has_box(f as u32))
+    }
+
+    /// What the user typed or pressed for the active tab, when the node
+    /// with focus is bound to the client's box: whether the box took it.
+    /// Enter seals the draft to the talk, and the page gets `MSG_SENT`
+    /// when the wallet has answered; Enter in the search box gives the
+    /// page `MSG_SHOW` (SPEC-K.2.8, SPEC-K.2.9).
+    pub(super) fn sealed_input(&mut self, input: Input<'_>) -> bool {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let (Some(s), Some(focus)) = (tab.sealed.as_mut(), tab.focus) else {
+            return false;
+        };
+        let Some(typed) = s.input(focus as u32, input) else {
+            return false;
+        };
+        match typed {
+            Typed::Send {
+                talk,
+                text,
+                recipient,
+                approved,
+            } => {
+                self.id_ticket += 1;
+                let ticket = self.id_ticket;
+                let ask = talk_parts(&recipient).map(|(to, peer)| BrevAsk::Seal {
+                    to,
+                    recipient: peer.to_vec(),
+                    art: msg::ART_TEXT,
+                    text: Zeroizing::new(text.as_bytes().to_vec()),
+                    approved,
+                });
+                s.park(ticket, talk, text);
+                let sent = match (ask, tab.origin.as_deref(), &self.wallet) {
+                    (Some(ask), Some(origin), Some(w)) => w.brev(ticket, origin, ask),
+                    _ => false,
+                };
+                if !sent {
+                    self.sealed_heard(ticket, &Err(Refused::Denied));
+                }
+            }
+            Typed::Show { letter, y_x100 } => {
+                tab.send(&ToTab::MsgDone {
+                    kind: crate::ipc::SEALED_SHOW,
+                    id: letter,
+                    code: y_x100,
+                    bytes: Vec::new(),
+                });
+                tab.tick_due = true;
+            }
+            Typed::Redraw | Typed::Nothing => {}
+        }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            sealed_redraw(tab);
+        }
+        self.frame_dirty = true;
+        true
+    }
+
+    /// The wallet answered what a compose box handed it, if `ticket` was
+    /// that: the page gets `MSG_SENT`, or the text is in the box again.
+    fn sealed_heard(&mut self, ticket: u64, answer: &Result<Vec<u8>, Refused>) -> bool {
+        for tab in &mut self.tabs {
+            let Some(s) = tab.sealed.as_mut() else {
+                continue;
+            };
+            let Some((talk, text)) = s.unpark(ticket) else {
+                continue;
+            };
+            let sent = match answer {
+                Ok(sealed) => s.sent(talk, text, sealed).map_err(|r| r.code()),
+                Err(why) => {
+                    s.unsent(talk, text);
+                    Err(code_of(why))
+                }
+            };
+            let (code, bytes) = sent.map_or_else(|c| (c, Vec::new()), |b| (err::OK, b));
+            tab.send(&ToTab::MsgDone {
+                kind: crate::ipc::SEALED_SENT,
+                id: talk,
+                code,
+                bytes,
+            });
+            tab.tick_due = true;
+            sealed_redraw(tab);
+            self.frame_dirty = true;
+            return true;
+        }
+        false
+    }
+
     /// Answer the request `request` of tab `id`, once (SPEC-J.2.5).
     fn msg_answer(&mut self, id: TabId, request: i32, answer: Result<Vec<u8>, i32>) {
         let now = self.now_ms();
@@ -574,6 +822,7 @@ impl Shell {
         };
         if tab.running() {
             tab.send(&ToTab::MsgDone {
+                kind: 0,
                 id: request,
                 code,
                 bytes,

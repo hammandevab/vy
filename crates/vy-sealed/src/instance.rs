@@ -93,6 +93,11 @@ pub struct Instance {
     last: BTreeMap<i32, (i32, u8)>,
     /// What the boxes or the marks show changed since the last pixels.
     changed: bool,
+    /// The compose and search boxes of the last list drawn.
+    boxes: Vec<Op>,
+    /// What was handed to the wallet to seal, by its ticket: the talk and
+    /// the draft, until the wallet answers.
+    sends: BTreeMap<u64, (i32, Zeroizing<String>)>,
 }
 
 impl Default for Instance {
@@ -138,6 +143,8 @@ impl Instance {
             marks: BTreeMap::new(),
             last: BTreeMap::new(),
             changed: false,
+            boxes: Vec::new(),
+            sends: BTreeMap::new(),
         }
     }
 
@@ -395,6 +402,45 @@ impl Instance {
         Typed::Redraw
     }
 
+    /// What the user typed or pressed while node `focus` has focus: `None`
+    /// when no box of the last list drawn is bound to it, and the key or
+    /// the text is the page's (SPEC-K.4.1).
+    pub fn input(&mut self, focus: u32, input: Input<'_>) -> Option<Typed> {
+        let bx = self.boxes.iter().find(|op| match op {
+            Op::Compose(c) => c.node == focus,
+            Op::Find(f) => f.node == focus,
+            _ => false,
+        })?;
+        Some(match *bx {
+            Op::Compose(c) => self.compose_input(&c, input),
+            _ => self.find_input(input),
+        })
+    }
+
+    /// Whether node `focus` is bound to a box of the last list drawn.
+    pub fn has_box(&self, focus: u32) -> bool {
+        self.boxes.iter().any(|op| match op {
+            Op::Compose(c) => c.node == focus,
+            Op::Find(f) => f.node == focus,
+            _ => false,
+        })
+    }
+
+    /// Keep what `ticket` seals until the wallet answers it.
+    pub fn park(&mut self, ticket: u64, talk: i32, text: Zeroizing<String>) {
+        self.sends.insert(ticket, (talk, text));
+    }
+
+    /// What `ticket` sealed, once the wallet has answered it.
+    pub fn unpark(&mut self, ticket: u64) -> Option<(i32, Zeroizing<String>)> {
+        self.sends.remove(&ticket)
+    }
+
+    /// [`Instance::pixels`] for a list as its bytes.
+    pub fn pixels_of(&mut self, list: &[u8], focus: Option<u32>) -> Sealed {
+        self.pixels(&vy_dl::decode(list).unwrap_or_default(), focus)
+    }
+
     /// Whether what the boxes or the marks show changed since the last
     /// [`Instance::pixels`]: a renderer that keeps the last frame draws the
     /// next one whole.
@@ -407,6 +453,11 @@ impl Instance {
     /// and the search box, with the caret in the box bound to `focus`.
     pub fn pixels(&mut self, ops: &[Op], focus: Option<u32>) -> Sealed {
         self.changed = false;
+        self.boxes = ops
+            .iter()
+            .filter(|op| matches!(op, Op::Compose(_) | Op::Find(_)))
+            .cloned()
+            .collect();
         let mut out = Sealed {
             scale: self.scale,
             ..Sealed::default()
