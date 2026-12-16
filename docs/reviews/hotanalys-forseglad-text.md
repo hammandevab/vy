@@ -3,12 +3,13 @@
 Skriven av den som föreslår importerna, före all kod, som CLAUDE.md kräver för en ny ABI-import.
 Förslaget står i `docs/brev/bilaga-K-forslag.md`, bakgrunden i `docs/brev/README.md` (beslut 3,
 leveranssteg 2) och hoten mot Brev i stort i `docs/reviews/hotanalys-brev.md`, där punkt 15 skisserar
-det här. Inget av steg 2 är byggt. Ägarbesluten som nämns (22–35) står sist i förslaget: 23, nyttolastens
-art, är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, och byggt i bilaga J; de
-andra är öppna.
+det här. Steg 2 byggs nu: ägaren sade ja den 16 december 2026 (beslut 22). Ägarbesluten som nämns
+(22–35) står sist i förslaget, och alla är tagna samma dag: 22 av ägaren, 23 och 24–35 av ägarens
+ombud enligt rekommendationen. 23, nyttolastens art, är byggt i bilaga J.
 
-Läget: steg 1 och 1b är byggda på grenen `brev-1` och väntar på en extern kryptogranskning (beslut 4
-och 19). Steg 2 ändrar ingenting i kryptografin. Det flyttar texten ut ur sidan.
+Läget: steg 1 och 1b är byggda och slås ihop med main; den externa kryptogranskningen görs före en
+publik lansering (beslut 4 och 19, ändrade av ägaren den 16 december 2026). Steg 2 ändrar ingenting
+i kryptografin. Det flyttar texten ut ur sidan.
 
 ## Vad
 

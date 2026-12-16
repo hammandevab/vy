@@ -135,11 +135,11 @@ crates/vy-audio      ljudet: sidornas ljud blandat och skickat till systemets ut
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
 crates/vy-cli        headless: render, check-abi, conformance, bench, id
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket
-crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum under /_vy/room/, ID-tjänst under /_vy/id/ och Brevs relä under /_vy/brev/ (av som standard, VY_BREV_RELAY=1)
+crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum under /_vy/room/, ID-tjänst under /_vy/id/ och Brevs relä under /_vy/brev/ (av som standard; på i bilden med VY_BREV_RELAY=1, beslut 20)
 crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
 crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
 crates/vy-id         Vy-ID: identiteten som en nyckel i klienten, kontona som håller den, och intygen en sidas server kontrollerar
-crates/vy-brev       Brev: kuvertet med dold avsändare, X3DH och Double Ratchet på ring och curve25519-dalek (ogranskad; docs/brev/README.md)
+crates/vy-brev       Brev: kuvertet med dold avsändare, X3DH och Double Ratchet på ring och curve25519-dalek (ogranskad till publik lansering, beslut 4; docs/brev/README.md)
 vendor/tiny_http     tiny_http 0.12.0 med en rättning (VY.md där); byggs in genom [patch.crates-io]
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev

@@ -277,8 +277,10 @@ Det här ändras inte:
   läser adresserna som de väntande kuverten kom från.
 - **Ett hemnätverk fyller vem som helsts kö** (granskning 0111, fynd 5): reläet räknar en IPv6-adress
   per /64, och tjugo /64 ur ett /56 lägger 1 000 kuvert i en kö. Ägarens ombud väntar på
-  leveransnyckeln (beslut 21) i stället för att räkna per /48; reläet slås inte på publikt före det
-  (`review_0111_one_home_network_cannot_fill_a_queue`, ignorerat).
+  leveransnyckeln (beslut 21, steg 4) i stället för att räkna per /48. Reläet är på i provsajtens
+  bild sedan den 16 december 2026 (beslut 20), så gränsen gäller där till dess; den stör att brev
+  kommer fram, inte vad någon kan läsa (`review_0111_one_home_network_cannot_fill_a_queue`,
+  ignorerat).
 - **Mottagaren** står i kuvertet, och reläet måste veta den för att lägga kuvertet i rätt kö.
 
 Avsändaren bevisas nu för mottagaren av två saker i kuvertet: enhetscertifikatet, som kontots nyckel
