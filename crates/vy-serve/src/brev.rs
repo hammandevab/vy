@@ -2,10 +2,12 @@
 //! each device, and the public keys a device publishes. Nothing here can
 //! open an envelope, and nothing of one is ever logged.
 //!
-//! A site has a relay when it is an ID service: a device is registered
-//! with a Vy-ID certificate of this site's own service, and the relay's
-//! origin is the one the service signs as (`vy://<host>`), which is the
-//! origin a page fetched from this site has.
+//! A site has a relay when it is an ID service and the relay is turned on
+//! (`Config::brev_relay`, `VY_BREV_RELAY=1`; off by default): a device is
+//! registered with a Vy-ID certificate of this site's own service, and the
+//! relay's origin is the one the service signs as (`vy://<host>`), which
+//! is the origin a page fetched from this site has. Without it everything
+//! under [`BREV_PREFIX`] is 404.
 //!
 //! Every request is a `POST` to `/_vy/brev/<verb>` with a body of at most
 //! [`vy_id::MAX_BODY`] bytes that begins with the version 1; every
@@ -22,17 +24,33 @@
 //! | `ack` | challenge, proof, a count (one byte) and that many ids | – |
 //! | `delete` | challenge, proof | – |
 //!
-//! A queue holds at most [`Limits::max_envelopes`] envelopes and
-//! [`Limits::max_bytes`] bytes, each for [`Limits::ttl_ms`]; a `fetch`
-//! that finds nothing waits up to [`Limits::wait_ms`] for an envelope when
-//! it asks to and fewer than [`Limits::max_waiting`] already do. The queues
-//! and the keys are kept in `brev/` of the ID service's directory, one
-//! directory per device: `device` (what it published, all public) and
-//! `q/`, a file per envelope.
+//! What it holds to (granskning 0109, fynd 3): `nonce` and `keys` are
+//! counted per address, and so is `send`, an IPv6 address by its /64 as
+//! the ID service counts. One address may have at most
+//! [`Limits::max_envelopes`] envelopes waiting in one queue and
+//! [`Limits::max_from_one`] in all; a queue holds at most
+//! [`Limits::max_queue`] envelopes and [`Limits::max_bytes`] bytes, and
+//! all queues together at most [`Limits::max_total`] envelopes, each for
+//! [`Limits::ttl_ms`]. A `fetch` that finds nothing waits up to
+//! [`Limits::wait_ms`] for an envelope when it asks to, fewer than
+//! [`Limits::max_waiting`] already do, and no other `fetch` of the same
+//! account or from the same address waits.
+//!
+//! A new device of an account takes the place of the one it had (beslut
+//! 9), and the old one is replaced, not removed (fynd 1): its bundle is
+//! handed out no more and `send` to it is 410, which tells the sender's
+//! page to fetch the new bundle; its own `fetch` still gets what waits in
+//! its queue, and then 410, which tells its page that another device has
+//! taken over. A replaced device is forgotten after [`Limits::ttl_ms`].
+//!
+//! The queues and the keys are kept in `brev/` of the ID service's
+//! directory, one directory per device: `device` (what it published, all
+//! public), `replaced` (when it was, for a replaced one) and `q/`, a file
+//! per envelope. Who sent an envelope is kept in memory only.
 
 use crate::Reply;
 use std::collections::{HashMap, VecDeque};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -54,6 +72,22 @@ const NONCES: usize = 10_000;
 /// The most requests for a challenge or a bundle from one address in a
 /// minute.
 const PER_MINUTE: u32 = 120;
+/// The most envelopes one address sends in a minute.
+const SENDS_PER_MINUTE: u32 = 60;
+/// The most addresses counted in a minute: past it, an address not
+/// counted yet is refused until the minute is over, and those counted
+/// keep their count.
+const ADDRESSES: usize = 100_000;
+/// How long after its certificate ran out a device may still register:
+/// the wallet renews the certificate when it has less than a day left,
+/// before it publishes (SPEC-9.5.6), so one that ran out longer ago is an
+/// account nobody renews, as a deleted one is not (fynd 7). A device
+/// registered before is read again at a start whatever its certificate
+/// says.
+pub const DEVICE_GRACE_S: u64 = 24 * 3600;
+/// The most replaced devices an account has on the relay: past it the
+/// one replaced longest ago goes, with its queue.
+const MAX_REPLACED: usize = 2;
 /// The most envelopes and bytes one `fetch` answers with.
 const FETCH_MOST: usize = 64;
 const FETCH_BYTES: usize = 256 * 1024;
@@ -61,16 +95,27 @@ const FETCH_BYTES: usize = 256 * 1024;
 /// What the relay holds to.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// Envelopes in one device's queue.
+    /// Envelopes one sender's address (an IPv6 address by its /64) may
+    /// have waiting in one device's queue: one address cannot fill a
+    /// queue (fynd 3).
     pub max_envelopes: usize,
+    /// Envelopes in one device's queue, from everyone (beslut 7).
+    pub max_queue: usize,
     /// Bytes of envelopes in one device's queue.
     pub max_bytes: usize,
-    /// How long an envelope waits to be fetched and acknowledged.
+    /// Envelopes one sender's address may have waiting in all queues.
+    pub max_from_one: usize,
+    /// Envelopes in all queues together: each is a file on the volume
+    /// that the ID service's accounts are on (fynd 3).
+    pub max_total: usize,
+    /// How long an envelope waits to be fetched and acknowledged, and how
+    /// long a replaced device is kept.
     pub ttl_ms: u64,
     /// How long a `fetch` waits for an envelope.
     pub wait_ms: u64,
     /// How many `fetch` requests wait at once: each holds one of the
-    /// server's threads (`crate::WORKERS`).
+    /// server's threads (`crate::WORKERS`). One account or address holds
+    /// at most one of them.
     pub max_waiting: usize,
     /// How long a challenge holds.
     pub nonce_ms: u64,
@@ -78,16 +123,61 @@ pub struct Limits {
 
 impl Default for Limits {
     /// Beslut 7 and 11 in docs/brev/README.md: a thousand envelopes and
-    /// 32 MiB for 30 days, a wait of at most 20 s, two at a time.
+    /// 32 MiB a queue for 30 days, a wait of at most 20 s, two at a time;
+    /// and since granskning 0109, fifty from one address in a queue and a
+    /// thousand in all, and 50 000 on the relay: about 200 MB on a disk
+    /// with blocks of 4 KiB.
     fn default() -> Limits {
         Limits {
-            max_envelopes: 1000,
+            max_envelopes: 50,
+            max_queue: 1000,
             max_bytes: 32 * 1024 * 1024,
+            max_from_one: 1000,
+            max_total: 50_000,
             ttl_ms: 30 * 24 * 3600 * 1000,
             wait_ms: 20_000,
             max_waiting: 2,
             nonce_ms: 120_000,
         }
+    }
+}
+
+/// An asker's address as the relay counts it: an IPv4 address (also one
+/// written as IPv6) whole, an IPv6 address by its /64, as the ID service
+/// counts (`vy_id::service`): one machine has a whole /64 to take
+/// addresses from.
+fn counted(from: Option<IpAddr>) -> Option<IpAddr> {
+    from.map(|a| match a {
+        IpAddr::V4(_) => a,
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))),
+        },
+    })
+}
+
+/// Requests from each address in the current minute.
+#[derive(Default)]
+struct PerMinute {
+    minute: u64,
+    counts: HashMap<Option<IpAddr>, u32>,
+}
+
+impl PerMinute {
+    /// One more from `from` (counted) at `now`: whether it is within
+    /// `most`.
+    fn hit(&mut self, from: Option<IpAddr>, now: u64, most: u32) -> bool {
+        let minute = now / 60_000;
+        if self.minute != minute {
+            self.minute = minute;
+            self.counts.clear();
+        }
+        if !self.counts.contains_key(&from) && self.counts.len() >= ADDRESSES {
+            return false;
+        }
+        let n = self.counts.entry(from).or_insert(0);
+        *n = n.saturating_add(1);
+        *n <= most
     }
 }
 
@@ -97,6 +187,8 @@ struct Queued {
     expires: u64,
     len: usize,
     hash: [u8; 32],
+    /// Who sent it, counted: `None` for one read from the disk at a start.
+    from: Option<Option<IpAddr>>,
 }
 
 /// A registered device.
@@ -108,6 +200,8 @@ struct Dev {
     bytes: usize,
     /// Hashes of envelopes acknowledged lately.
     seen: VecDeque<[u8; 32]>,
+    /// When another device of the account took its place, in ms.
+    replaced: Option<u64>,
 }
 
 struct State {
@@ -117,10 +211,17 @@ struct State {
     issuer: Option<(String, [u8; 32])>,
     devices: HashMap<[u8; DEVICE_ID], Dev>,
     nonces: HashMap<[u8; NONCE], u64>,
-    waiting: usize,
+    /// The account and the address of each `fetch` that waits.
+    waiting: Vec<([u8; 16], Option<IpAddr>)>,
     next_id: u64,
-    /// Requests from each address in the current minute.
-    per_ip: (u64, HashMap<Option<IpAddr>, u32>),
+    /// `nonce` and `keys` from each address in the current minute.
+    asks: PerMinute,
+    /// `send` from each address in the current minute.
+    sends: PerMinute,
+    /// Envelopes in all queues.
+    queued: usize,
+    /// Envelopes in all queues from each address.
+    held_by: HashMap<Option<IpAddr>, usize>,
     limits: Limits,
 }
 
@@ -149,6 +250,11 @@ fn ok(body: Vec<u8>) -> Reply {
     .header("Cache-Control", "no-store")
 }
 
+/// What a replaced device and whoever writes to it are told.
+fn gone() -> Reply {
+    text(410, "replaced by a new device")
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -170,11 +276,17 @@ fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// The account of a Vy-ID certificate that `issuer` signed for `key`: its
-/// number and name. Its time is not asked about (beslut 17).
-fn account(issuer: &(String, [u8; 32]), cert: &[u8], key: &[u8; 32]) -> Option<([u8; 16], String)> {
+/// number, its name and until when it holds, in seconds since 1970. Its
+/// time is not asked about here: a start reads every device registered
+/// before (beslut 17), and `device` asks itself (fynd 7).
+fn account(
+    issuer: &(String, [u8; 32]),
+    cert: &[u8],
+    key: &[u8; 32],
+) -> Option<([u8; 16], String, u64)> {
     let (said, _, _) = vy_id::Cert::parse(cert).ok()?;
     let held = vy_id::verify_cert(cert, &issuer.1, said.issued).ok()?;
-    (held.issuer == issuer.0 && &held.key == key).then_some((held.uid, held.name))
+    (held.issuer == issuer.0 && &held.key == key).then_some((held.uid, held.name, held.expires))
 }
 
 impl State {
@@ -194,31 +306,31 @@ impl State {
         self.nonces.remove(&nonce).is_some_and(|until| now < until)
     }
 
-    /// One more request from `from` in this minute: false past the limit.
-    fn count(&mut self, from: Option<IpAddr>, now: u64) -> bool {
-        let minute = now / 60_000;
-        if self.per_ip.0 != minute || self.per_ip.1.len() > 100_000 {
-            self.per_ip = (minute, HashMap::new());
-        }
-        let n = self.per_ip.1.entry(from).or_insert(0);
-        *n += 1;
-        *n <= PER_MINUTE
-    }
-
     /// Envelopes past their time are dropped from every queue, and their
-    /// files with them.
+    /// files with them; so are devices replaced longer ago than that.
     fn expire(&mut self, now: u64) {
-        let dir = self.dir.clone();
-        for (id, dev) in &mut self.devices {
-            let gone: Vec<u64> = dev
-                .queue
-                .iter()
-                .filter(|q| q.expires <= now)
-                .map(|q| q.id)
-                .collect();
-            for g in gone {
-                remove(dev, dir.as_deref(), id, g);
-            }
+        let ttl = self.limits.ttl_ms;
+        let gone: Vec<([u8; DEVICE_ID], u64)> = self
+            .devices
+            .iter()
+            .flat_map(|(id, dev)| {
+                dev.queue
+                    .iter()
+                    .filter(|q| q.expires <= now)
+                    .map(|q| (*id, q.id))
+            })
+            .collect();
+        for (id, q) in gone {
+            self.take_out(&id, q);
+        }
+        let old: Vec<[u8; DEVICE_ID]> = self
+            .devices
+            .iter()
+            .filter(|(_, d)| d.replaced.is_some_and(|at| at.saturating_add(ttl) <= now))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in old {
+            self.drop_device(&id);
         }
     }
 
@@ -258,29 +370,63 @@ impl State {
         }
         [&count.to_le_bytes()[..], &out].concat()
     }
+
+    /// Envelope `qid` taken out of the queue of `device`, its file removed
+    /// and its hash remembered.
+    fn take_out(&mut self, device: &[u8; DEVICE_ID], qid: u64) -> bool {
+        let dir = self.device_dir(device);
+        let Some(dev) = self.devices.get_mut(device) else {
+            return false;
+        };
+        let Some(i) = dev.queue.iter().position(|q| q.id == qid) else {
+            return false;
+        };
+        let q = dev.queue.remove(i);
+        dev.bytes -= q.len;
+        if dev.seen.len() == SEEN {
+            dev.seen.pop_front();
+        }
+        dev.seen.push_back(q.hash);
+        if let Some(dir) = dir {
+            let _ = std::fs::remove_file(queue_file(&dir, &q));
+        }
+        self.queued -= 1;
+        if let Some(from) = q.from {
+            self.unhold(from, 1);
+        }
+        true
+    }
+
+    fn unhold(&mut self, from: Option<IpAddr>, n: usize) {
+        if let Some(held) = self.held_by.get_mut(&from) {
+            *held = held.saturating_sub(n);
+            if *held == 0 {
+                self.held_by.remove(&from);
+            }
+        }
+    }
+
+    /// Device `id` forgotten: its keys, its queue and its directory.
+    fn drop_device(&mut self, id: &[u8; DEVICE_ID]) {
+        let Some(dev) = self.devices.remove(id) else {
+            return;
+        };
+        self.queued -= dev.queue.len();
+        for q in &dev.queue {
+            if let Some(from) = q.from {
+                self.unhold(from, 1);
+            }
+        }
+        if let Some(dir) = self.device_dir(id) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
 }
 
 fn queue_file(device_dir: &Path, q: &Queued) -> PathBuf {
     device_dir
         .join("q")
         .join(format!("{:016x}-{:016x}", q.id, q.expires))
-}
-
-/// Envelope `id` taken out of `dev`'s queue, and its file removed.
-fn remove(dev: &mut Dev, dir: Option<&Path>, device: &[u8; DEVICE_ID], id: u64) -> bool {
-    let Some(i) = dev.queue.iter().position(|q| q.id == id) else {
-        return false;
-    };
-    let q = dev.queue.remove(i);
-    dev.bytes -= q.len;
-    if let Some(dir) = dir {
-        let _ = std::fs::remove_file(queue_file(&dir.join(hex(device)), &q));
-    }
-    if dev.seen.len() == SEEN {
-        dev.seen.pop_front();
-    }
-    dev.seen.push_back(q.hash);
-    true
 }
 
 impl Relay {
@@ -291,9 +437,12 @@ impl Relay {
                 issuer: None,
                 devices: HashMap::new(),
                 nonces: HashMap::new(),
-                waiting: 0,
+                waiting: Vec::new(),
                 next_id: 1,
-                per_ip: (0, HashMap::new()),
+                asks: PerMinute::default(),
+                sends: PerMinute::default(),
+                queued: 0,
+                held_by: HashMap::new(),
                 limits: Limits::default(),
             }),
             arrived: Condvar::new(),
@@ -319,6 +468,7 @@ impl Relay {
         let issuer = (host.to_string(), key);
         let mut devices = HashMap::new();
         let mut next_id = 1;
+        let mut queued = 0;
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -332,10 +482,14 @@ impl Relay {
                 if path.file_name().and_then(|n| n.to_str()) != Some(hex(&id).as_str()) {
                     continue;
                 }
-                let Some((uid, name)) = account(&issuer, &dev.account_cert, &dev.cert.account)
+                let Some((uid, name, _)) = account(&issuer, &dev.account_cert, &dev.cert.account)
                 else {
                     continue;
                 };
+                let replaced = std::fs::read(path.join("replaced"))
+                    .ok()
+                    .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
+                    .map(u64::from_le_bytes);
                 let mut queue = Vec::new();
                 let mut bytes = 0;
                 if let Ok(files) = std::fs::read_dir(path.join("q")) {
@@ -364,10 +518,12 @@ impl Relay {
                             expires,
                             len: envelope.len(),
                             hash: sha256(&envelope),
+                            from: None,
                         });
                     }
                 }
                 queue.sort_by_key(|q| q.id);
+                queued += queue.len();
                 devices.insert(
                     id,
                     Dev {
@@ -377,6 +533,7 @@ impl Relay {
                         queue,
                         bytes,
                         seen: VecDeque::new(),
+                        replaced,
                     },
                 );
             }
@@ -386,6 +543,9 @@ impl Relay {
         state.issuer = Some(issuer);
         state.next_id = next_id;
         state.devices = devices;
+        state.queued = queued;
+        state.held_by.clear();
+        state.expire(now);
         state.devices.len()
     }
 
@@ -400,10 +560,7 @@ impl Relay {
             .map(|(id, _)| *id)
             .collect();
         for id in gone {
-            state.devices.remove(&id);
-            if let Some(dir) = state.device_dir(&id) {
-                let _ = std::fs::remove_dir_all(dir);
-            }
+            state.drop_device(&id);
         }
     }
 
@@ -441,10 +598,11 @@ impl Relay {
             return text(400, "malformed");
         }
         let body = &body[1..];
+        let from = counted(from);
         state.expire(now);
         match verb {
             "nonce" => {
-                if !state.count(from, now) {
+                if !state.asks.hit(from, now, PER_MINUTE) {
                     return text(429, "too many requests");
                 }
                 state.nonces.retain(|_, until| now < *until);
@@ -461,13 +619,19 @@ impl Relay {
             }
             "device" => self.register(&mut state, body, now),
             "keys" => {
-                if !state.count(from, now) {
+                if !state.asks.hit(from, now, PER_MINUTE) {
                     return text(429, "too many requests");
                 }
                 let Ok(name) = std::str::from_utf8(body) else {
                     return text(400, "malformed");
                 };
-                let Some((&id, _)) = state.devices.iter().find(|(_, d)| d.name == name) else {
+                // The account's device: a replaced one is handed out no
+                // more.
+                let Some((&id, _)) = state
+                    .devices
+                    .iter()
+                    .find(|(_, d)| d.name == name && d.replaced.is_none())
+                else {
                     return text(404, "no such account");
                 };
                 let dir = state.device_dir(&id);
@@ -482,8 +646,8 @@ impl Relay {
                 }
                 ok(bundle)
             }
-            "send" => self.send(&mut state, body, now),
-            "fetch" => self.fetch(state, body, now),
+            "send" => self.send(&mut state, body, from, now),
+            "fetch" => self.fetch(state, body, from, now),
             "ack" => {
                 if body.len() < NONCE + PROOF + 1 {
                     return text(400, "malformed");
@@ -497,11 +661,9 @@ impl Relay {
                 let Some(id) = state.proven(nonce, proof, now) else {
                     return text(403, "refused");
                 };
-                let dir = state.dir.clone();
-                let dev = state.devices.get_mut(&id).expect("proven");
                 for chunk in rest[1..].chunks(8) {
                     let qid = u64::from_le_bytes(chunk.try_into().expect("8 bytes"));
-                    remove(dev, dir.as_deref(), &id, qid);
+                    state.take_out(&id, qid);
                 }
                 ok(Vec::new())
             }
@@ -513,10 +675,7 @@ impl Relay {
                 let Some(id) = state.proven(nonce, proof, now) else {
                     return text(403, "refused");
                 };
-                state.devices.remove(&id);
-                if let Some(dir) = state.device_dir(&id) {
-                    let _ = std::fs::remove_dir_all(dir);
-                }
+                state.drop_device(&id);
                 ok(Vec::new())
             }
             _ => text(404, "not found"),
@@ -524,9 +683,12 @@ impl Relay {
     }
 
     /// `device`: a publication over a fresh challenge, by a device that an
-    /// account of this site's ID service vouches for. A new device of an
-    /// account takes the place of the one it had (beslut 9), and its queue
-    /// goes with it.
+    /// account of this site's ID service vouches for with a certificate in
+    /// its time, or one that ran out at most [`DEVICE_GRACE_S`] ago (fynd
+    /// 7). A new device of an account takes the place of the one it had
+    /// (beslut 9): that one is replaced, with its queue kept for it
+    /// (fynd 1). A replaced device that registers again takes its place
+    /// back.
     fn register(&self, state: &mut State, body: &[u8], now: u64) -> Reply {
         if body.len() <= NONCE {
             return text(400, "malformed");
@@ -541,27 +703,52 @@ impl Relay {
         let Ok(published) = vy_brev::verify_publication(publication, &origin, nonce) else {
             return text(403, "refused");
         };
-        let Some((uid, name)) = account(&issuer, &published.account_cert, &published.cert.account)
+        let Some((uid, name, expires)) =
+            account(&issuer, &published.account_cert, &published.cert.account)
         else {
             return text(403, "refused");
         };
+        if (now / 1000).saturating_sub(DEVICE_GRACE_S) > expires {
+            return text(403, "the account's certificate has run out");
+        }
         let id = published.cert.id();
-        let replaced: Vec<[u8; DEVICE_ID]> = state
+        // The account's device until now is replaced, not removed.
+        let current: Vec<[u8; DEVICE_ID]> = state
+            .devices
+            .iter()
+            .filter(|(other, d)| d.uid == uid && **other != id && d.replaced.is_none())
+            .map(|(other, _)| *other)
+            .collect();
+        for other in current {
+            if let Some(dir) = state.device_dir(&other) {
+                if write_whole(&dir.join("replaced"), &now.to_le_bytes()).is_err() {
+                    return text(503, "the keys could not be kept");
+                }
+            }
+            if let Some(d) = state.devices.get_mut(&other) {
+                d.replaced = Some(now);
+            }
+        }
+        let mut replaced: Vec<(u64, [u8; DEVICE_ID])> = state
             .devices
             .iter()
             .filter(|(other, d)| d.uid == uid && **other != id)
-            .map(|(other, _)| *other)
+            .filter_map(|(other, d)| d.replaced.map(|at| (at, *other)))
             .collect();
-        for other in replaced {
-            state.devices.remove(&other);
-            if let Some(dir) = state.device_dir(&other) {
-                let _ = std::fs::remove_dir_all(dir);
-            }
+        replaced.sort();
+        while replaced.len() > MAX_REPLACED {
+            let (_, oldest) = replaced.remove(0);
+            state.drop_device(&oldest);
         }
         let dir = state.device_dir(&id);
         if let Some(dev) = state.devices.get_mut(&id) {
             dev.published.update(published);
             dev.name = name;
+            if dev.replaced.take().is_some() {
+                if let Some(dir) = &dir {
+                    let _ = std::fs::remove_file(dir.join("replaced"));
+                }
+            }
         } else {
             state.devices.insert(
                 id,
@@ -572,6 +759,7 @@ impl Relay {
                     queue: Vec::new(),
                     bytes: 0,
                     seen: VecDeque::new(),
+                    replaced: None,
                 },
             );
         }
@@ -585,9 +773,13 @@ impl Relay {
     }
 
     /// `send`: an envelope of the form, to a device the relay has, into
-    /// its queue: refused when the queue is full or the same envelope is
-    /// there or was taken lately.
-    fn send(&self, state: &mut State, envelope: &[u8], now: u64) -> Reply {
+    /// its queue: refused past the limits per address, per queue and for
+    /// the relay, when the same envelope is there or was taken lately,
+    /// and with 410 when the device has been replaced.
+    fn send(&self, state: &mut State, envelope: &[u8], from: Option<IpAddr>, now: u64) -> Reply {
+        if !state.sends.hit(from, now, SENDS_PER_MINUTE) {
+            return text(429, "too many requests");
+        }
         let Ok(route) = vy_brev::peek(envelope) else {
             return text(400, "malformed");
         };
@@ -596,28 +788,42 @@ impl Relay {
         let Some(dir) = state.device_dir(&route.recipient) else {
             return text(404, "not found");
         };
+        let held = state.held_by.get(&from).copied().unwrap_or(0);
+        let full = state.queued >= limits.max_total;
         let Some(dev) = state.devices.get_mut(&route.recipient) else {
             return text(404, "no such device");
         };
+        if dev.replaced.is_some() {
+            return gone();
+        }
         let hash = sha256(envelope);
         if dev.queue.iter().any(|q| q.hash == hash) || dev.seen.contains(&hash) {
             return text(409, "sent before");
         }
-        if dev.queue.len() >= limits.max_envelopes || dev.bytes + envelope.len() > limits.max_bytes
-        {
+        if dev.queue.len() >= limits.max_queue || dev.bytes + envelope.len() > limits.max_bytes {
             return text(429, "the queue is full");
+        }
+        let mine = dev.queue.iter().filter(|q| q.from == Some(from)).count();
+        if mine >= limits.max_envelopes || held >= limits.max_from_one {
+            return text(429, "too many envelopes from this address");
+        }
+        if full {
+            return text(503, "the relay is full");
         }
         let q = Queued {
             id,
             expires: now + limits.ttl_ms,
             len: envelope.len(),
             hash,
+            from: Some(from),
         };
         if write_whole(&queue_file(&dir, &q), envelope).is_err() {
             return text(503, "the envelope could not be kept");
         }
         dev.bytes += q.len;
         dev.queue.push(q);
+        state.queued += 1;
+        *state.held_by.entry(from).or_insert(0) += 1;
         state.next_id = id + 1;
         self.arrived.notify_all();
         ok(id.to_le_bytes().to_vec())
@@ -626,8 +832,16 @@ impl Relay {
     /// `fetch`: the envelopes after the cursor in the proven device's
     /// queue; with nothing there and a wish to wait, a wait of at most
     /// [`Limits::wait_ms`] for one, when fewer than
-    /// [`Limits::max_waiting`] already wait.
-    fn fetch(&self, mut state: MutexGuard<'_, State>, body: &[u8], now: u64) -> Reply {
+    /// [`Limits::max_waiting`] already wait and none of them is the same
+    /// account's or from the same address. A replaced device never waits:
+    /// it gets what is left in its queue, and then 410.
+    fn fetch(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        body: &[u8],
+        from: Option<IpAddr>,
+        now: u64,
+    ) -> Reply {
         if body.len() != NONCE + PROOF + 9 {
             return text(400, "malformed");
         }
@@ -639,10 +853,20 @@ impl Relay {
             return text(403, "refused");
         };
         let found = state.after(&id, cursor);
-        if !found.is_empty() || !wait || state.waiting >= state.limits.max_waiting {
+        let dev = &state.devices[&id];
+        if dev.replaced.is_some() {
+            return if found.is_empty() { gone() } else { ok(found) };
+        }
+        let me = (dev.uid, from);
+        let busy = state.waiting.len() >= state.limits.max_waiting
+            || state
+                .waiting
+                .iter()
+                .any(|(uid, addr)| *uid == me.0 || *addr == me.1);
+        if !found.is_empty() || !wait || busy {
             return ok(if found.is_empty() { vec![0, 0] } else { found });
         }
-        state.waiting += 1;
+        state.waiting.push(me);
         let deadline = Instant::now() + Duration::from_millis(state.limits.wait_ms);
         let mut found = Vec::new();
         loop {
@@ -660,17 +884,20 @@ impl Relay {
                 break;
             }
         }
-        state.waiting -= 1;
+        if let Some(i) = state.waiting.iter().position(|w| *w == me) {
+            state.waiting.remove(i);
+        }
         ok(if found.is_empty() { vec![0, 0] } else { found })
     }
 
-    /// The device of `name`, when one is registered: its certificate.
+    /// The current device of `name`, when one is registered: its
+    /// certificate.
     #[cfg(test)]
     pub(crate) fn device_of(&self, name: &str) -> Option<vy_brev::DeviceCert> {
         self.state()
             .devices
             .values()
-            .find(|d| d.name == name)
+            .find(|d| d.name == name && d.replaced.is_none())
             .map(|d| d.published.cert)
     }
 
@@ -678,5 +905,11 @@ impl Relay {
     #[cfg(test)]
     pub(crate) fn queued(&self, id: &[u8; DEVICE_ID]) -> usize {
         self.state().devices.get(id).map_or(0, |d| d.queue.len())
+    }
+
+    /// How many envelopes wait in all queues.
+    #[cfg(test)]
+    pub(crate) fn queued_in_all(&self) -> usize {
+        self.state().queued
     }
 }

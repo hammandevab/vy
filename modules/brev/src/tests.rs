@@ -354,3 +354,364 @@ fn the_composer_has_a_limit() {
     assert!(!p.event(Event::TextInput { text: "y" }));
     assert_eq!(p.input.len(), MAX_INPUT);
 }
+
+/// How many requests the page has begun, all told.
+fn posted() -> i32 {
+    mock::with(|h| h.last_fetch)
+}
+
+/// One frame at `ms` on the host's clock.
+fn frame_at(page: &mut Page, ms: i64) {
+    mock::with(|h| h.now_ms = ms);
+    mock::run_frame(page, 16).unwrap();
+}
+
+/// A round with the relay from its challenge: the challenge answered, the
+/// proof given, and the `fetch` asked for: its cursor.
+fn round(page: &mut Page) -> u64 {
+    assert_eq!(last_post().0, "nonce");
+    relay_says(page, 200, &nonce_answer());
+    let (import, _, id) = last_ask();
+    assert_eq!(import, "msg_device");
+    page.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[3; 80]),
+    });
+    let (verb, body) = last_post();
+    assert_eq!(verb, "fetch");
+    let at = 1 + relay::NONCE + 80;
+    u64::from_le_bytes(body[at..at + 8].try_into().unwrap())
+}
+
+/// A queue as the relay answers `fetch`: ids and envelopes.
+fn queue(envelopes: &[(u64, &[u8])]) -> Vec<u8> {
+    let mut q = vec![1];
+    q.extend_from_slice(&(envelopes.len() as u16).to_le_bytes());
+    for (id, e) in envelopes {
+        q.extend_from_slice(&id.to_le_bytes());
+        q.extend_from_slice(&(e.len() as u16).to_le_bytes());
+        q.extend_from_slice(e);
+    }
+    q
+}
+
+/// Granskning 0109, fynd 4: an empty answer that came at once (the relay
+/// had no room to wait) is followed by a pause, five seconds and then
+/// twice as long each time; an empty answer after the relay's whole wait
+/// by the next round at once.
+#[test]
+fn an_empty_answer_at_once_is_followed_by_a_pause() {
+    let mut p = ready();
+    mock::with(|h| h.now_ms = 1_000);
+    relay_says(&mut p, 200, &[1, 0, 0]);
+    let asked = posted();
+    for t in [2_000, 4_000, 5_999] {
+        frame_at(&mut p, t);
+        assert_eq!(posted(), asked, "at {t}");
+    }
+    frame_at(&mut p, 6_000);
+    assert_eq!(round(&mut p), 0);
+    mock::with(|h| h.now_ms = 7_000);
+    relay_says(&mut p, 200, &[1, 0, 0]);
+    frame_at(&mut p, 16_999);
+    assert_eq!(posted(), asked + 2, "ten seconds the second time");
+    frame_at(&mut p, 17_000);
+    round(&mut p);
+    mock::with(|h| h.now_ms = 37_000);
+    relay_says(&mut p, 200, &[1, 0, 0]);
+    assert_eq!(last_post().0, "nonce", "the relay waited: at once");
+}
+
+/// Fynd 4: a relay that answers 429 or 503, or is gone for a moment, makes
+/// the page offline for a while, not for good: it tries again after two
+/// seconds, then four, and at once when the user presses "Försök igen
+/// nu". (The review's own test of this begins from an empty answer that
+/// came at once, which is not asked again at once; here the clock moves
+/// before the error.)
+#[test]
+fn an_offline_page_tries_again_after_a_pause_and_at_a_press() {
+    let mut p = ready();
+    mock::with(|h| h.now_ms = 30_000);
+    relay_says(&mut p, 429, b"too many requests\n");
+    assert!(matches!(p.phase, Phase::Offline(_)));
+    let asked = posted();
+    frame_at(&mut p, 31_999);
+    assert_eq!(posted(), asked);
+    frame_at(&mut p, 32_000);
+    assert_eq!(p.phase, Phase::Ready);
+    round(&mut p);
+    relay_says(&mut p, 503, b"busy\n");
+    assert!(matches!(p.phase, Phase::Offline(_)));
+    let asked = posted();
+    frame_at(&mut p, 35_999);
+    assert_eq!(posted(), asked, "four seconds the second time");
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let button = mock::with(|h| {
+        h.sem
+            .iter()
+            .any(|n| n.id == ID_CONNECT && n.text == "Försök igen nu")
+    });
+    assert!(button);
+    assert!(press(&mut p, |l| l.connect));
+    assert_eq!(p.phase, Phase::Ready);
+    assert_eq!(round(&mut p), 0, "at once, from where it was");
+}
+
+/// Fynd 4: the page opens no more envelopes than the client takes (16
+/// waiting, SPEC-J.2.6), and the next fetch starts after the last it took:
+/// the rest come again.
+#[test]
+fn every_envelope_is_fetched_also_past_sixteen() {
+    let mut p = ready();
+    let many: Vec<(u64, &[u8])> = (1..=20u64).map(|id| (id, &b"envl"[..])).collect();
+    relay_says(&mut p, 200, &queue(&many));
+    let opens = mock::with(|h| {
+        h.msg_requests
+            .iter()
+            .filter(|(name, _)| *name == "msg_open")
+            .count()
+    });
+    assert_eq!(opens, MAX_ASKS);
+    assert_eq!(p.cursor, 16);
+    let first = mock::with(|h| h.msg_requests.len() as i32) - 15;
+    for request in first..first + 16 {
+        p.event(Event::MsgDone {
+            request,
+            answer: Err(VyError::Arg),
+        });
+    }
+    // Acknowledged, and then the rest from 17 on.
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    let ids: Vec<u64> = (1..=16).collect();
+    assert_eq!(
+        last_post(),
+        (String::from("ack"), relay::ack(&NONCE, &[6; 80], &ids))
+    );
+    relay_says(&mut p, 200, &[1]);
+    assert_eq!(round(&mut p), 16);
+}
+
+/// Beslut 17 with fynd 4: an envelope whose sender's certificate had run
+/// out (`Net`) stays in the queue, and once a letter has opened it is
+/// fetched and opened again: the sender may have renewed.
+#[test]
+fn a_held_letter_is_fetched_again_once_a_letter_opens() {
+    let mut p = ready();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Err(VyError::Net),
+    });
+    assert_eq!(round(&mut p), 5);
+    relay_says(&mut p, 200, &queue(&[(6, b"bbbb")]));
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&opened(4, msg::NEW, "bosse", "andra")),
+    });
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    relay_says(&mut p, 200, &[1]);
+    assert_eq!(round(&mut p), 4, "from before the held one");
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
+    let (import, bytes, _) = last_ask();
+    assert_eq!((import, bytes.as_slice()), ("msg_open", &b"aaaa"[..]));
+}
+
+/// Fynd 1: a letter from a device of a contact that is not the one the
+/// client knew (`CHANGED`) marks the contact "ny enhet, bekräfta" until
+/// the user has written to it, which the client asks about first; a no
+/// leaves the mark.
+#[test]
+fn a_new_device_is_marked_until_the_user_has_written() {
+    let mut p = ready();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&opened(4, msg::CHANGED, "bosse", "det ar jag")),
+    });
+    assert_eq!(p.contacts[0].note, Note::Changed);
+    assert_eq!(p.contacts[0].second_line(), "ny enhet, bekräfta");
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let shown = mock::with(|h| h.sem.iter().any(|n| n.text.contains("ny enhet")));
+    assert!(shown);
+    p.event(Event::Focus {
+        node: NodeId(ID_COMPOSER),
+        gained: true,
+        keyboard: true,
+    });
+    for answer in [Err(VyError::Denied), Ok(&[4u8; 40][..])] {
+        p.event(Event::TextInput { text: "vem?" });
+        p.event(Event::KeyDown {
+            code: key::ENTER,
+            modifiers: Modifiers(0),
+            repeat: false,
+        });
+        let (import, _, id) = last_ask();
+        assert_eq!(import, "msg_seal");
+        let still = answer.is_err();
+        p.event(Event::MsgDone {
+            request: id,
+            answer,
+        });
+        assert_eq!(p.contacts[0].note == Note::Changed, still);
+    }
+}
+
+/// Fynd 1: the relay says 410 to a letter for a device that has been
+/// replaced. The letter is not sent, its text is back in the composer,
+/// the account's new bundle is fetched, and the contact is marked as a
+/// new device: the next letter goes to the bundle, which the client asks
+/// about.
+#[test]
+fn a_letter_to_a_replaced_device_fetches_the_new_bundle() {
+    let mut p = ready();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&opened(4, msg::KNOWN, "bosse", "hej")),
+    });
+    p.event(Event::Focus {
+        node: NodeId(ID_COMPOSER),
+        gained: true,
+        keyboard: true,
+    });
+    p.event(Event::TextInput { text: "svar" });
+    p.event(Event::KeyDown {
+        code: key::ENTER,
+        modifiers: Modifiers(0),
+        repeat: false,
+    });
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[4u8; 40]),
+    });
+    assert_eq!(last_post().0, "send");
+    relay_says(&mut p, 410, b"replaced by a new device\n");
+    assert!(matches!(
+        p.contacts[0].letters[1].state,
+        State::Failed("mottagaren har en ny enhet: skicka igen")
+    ));
+    assert_eq!(p.input, "svar");
+    assert_eq!(last_post(), (String::from("keys"), b"\x01bosse".to_vec()));
+    relay_says(&mut p, 200, b"\x01the new bundle");
+    let c = &p.contacts[0];
+    assert_eq!((c.session, c.note), (None, Note::Changed));
+    p.event(Event::KeyDown {
+        code: key::ENTER,
+        modifiers: Modifiers(0),
+        repeat: false,
+    });
+    let (import, bytes, _) = last_ask();
+    assert_eq!((import, bytes[0]), ("msg_seal", TO_BUNDLE));
+}
+
+/// Fynd 1: the relay says 410 to the page's own fetch when another device
+/// of the account has taken over. The page says so, and "Använd Brev här"
+/// publishes its device again.
+#[test]
+fn a_replaced_device_says_so_and_can_take_it_back() {
+    let mut p = ready();
+    relay_says(&mut p, 410, b"replaced by a new device\n");
+    assert_eq!(p.phase, Phase::Replaced);
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let said = mock::with(|h| {
+        h.sem
+            .iter()
+            .any(|n| n.text == "Brev används på en annan enhet")
+            && h.sem.iter().any(|n| n.text == "Använd Brev här")
+    });
+    assert!(said);
+    assert!(press(&mut p, |l| l.connect));
+    assert_eq!(last_post().0, "nonce");
+    relay_says(&mut p, 200, &nonce_answer());
+    let (import, bytes, _) = last_ask();
+    assert_eq!((import, bytes[0]), ("msg_device", OP_PUBLISH));
+}
+
+/// Fynd 5: every contact is a button with an id of its own, so Tab
+/// reaches it; Enter or the space bar on it opens its conversation; and
+/// the focus is drawn, on a contact and on a button (SPEC-10.3).
+#[test]
+fn contacts_are_chosen_with_the_keyboard_and_the_focus_is_drawn() {
+    let mut p = ready();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa"), (6, b"bbbb")]));
+    let first = mock::with(|h| h.msg_requests.len() as i32) - 1;
+    for (request, name) in [(first, "bosse"), (first + 1, "cyrus")] {
+        // Two accounts: the account's number after the service's host.
+        let mut letter = opened(request as u8, msg::NEW, name, "hej");
+        letter[33..49].fill(request as u8);
+        p.event(Event::MsgDone {
+            request,
+            answer: Ok(&letter),
+        });
+    }
+    assert_eq!(p.selected, Some(0));
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let buttons: Vec<i32> = mock::with(|h| {
+        h.sem
+            .iter()
+            .filter(|n| n.role == Role::Button as i32 && n.text.starts_with("cyrus"))
+            .map(|n| n.id)
+            .collect()
+    });
+    assert_eq!(buttons, [ID_CONTACT - 1]);
+    p.event(Event::Focus {
+        node: NodeId(ID_CONTACT - 1),
+        gained: true,
+        keyboard: true,
+    });
+    assert!(p.contacts[1].unread);
+    assert!(p.event(Event::KeyDown {
+        code: key::SPACE,
+        modifiers: Modifiers(0),
+        repeat: false,
+    }));
+    assert_eq!(p.selected, Some(1));
+    assert!(!p.contacts[1].unread);
+    // The ring: a line of the accent along the top of the row.
+    mock::run_frame(&mut p, 16).unwrap();
+    let row = Rect::new(0.0, p.layout().list.y + ROW_H, p.layout().side.w, ROW_H).inset(1.0);
+    let ring = |r: Rect| {
+        mock::with(|h| {
+            h.frame_ops().iter().any(|o| {
+                matches!(o, mock::Op::Rect { x, y, w, h, color, .. }
+                    if (*x, *y, *w, *h) == (r.x, r.y, r.w, r.h) && *color == ACCENT.0)
+            })
+        })
+    };
+    assert!(ring(Rect::new(row.x, row.y, row.w, 2.0)));
+    // A button's ring, and Enter on it.
+    p.event(Event::Focus {
+        node: NodeId(ID_SEND),
+        gained: true,
+        keyboard: true,
+    });
+    mock::run_frame(&mut p, 16).unwrap();
+    assert!(ring(p.layout().send.inset(-4.0)));
+    p.input = String::from("hej cyrus");
+    p.event(Event::KeyDown {
+        code: key::ENTER,
+        modifiers: Modifiers(0),
+        repeat: false,
+    });
+    let (import, bytes, _) = last_ask();
+    assert_eq!((import, bytes[0]), ("msg_seal", TO_SESSION));
+}

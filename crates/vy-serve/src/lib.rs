@@ -92,6 +92,11 @@ pub struct Config {
     /// address in `X-Real-IP` and replaces any a caller sends (Railway's
     /// edge does). Without it the address is the connection's own.
     pub behind_proxy: bool,
+    /// Brev's relay under `/_vy/brev/` (docs/brev/README.md) is on for a
+    /// site that is an ID service. Off by default, and off it answers 404
+    /// there whatever the site is (granskning 0109): `vy-serve` turns it
+    /// on with `VY_BREV_RELAY=1` or `--brev-relay`.
+    pub brev_relay: bool,
 }
 
 impl Config {
@@ -105,6 +110,7 @@ impl Config {
             public_key_file: None,
             id_dir: None,
             behind_proxy: false,
+            brev_relay: false,
         }
     }
 }
@@ -335,6 +341,8 @@ pub struct Site {
     id: id::Hosted,
     kept: keep::Kept,
     relay: brev::Relay,
+    /// The relay is turned on (`Config::brev_relay`).
+    brev_relay: bool,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -423,6 +431,7 @@ impl Site {
             id: id::Hosted::new(),
             kept: keep::Kept::new(),
             relay: brev::Relay::new(),
+            brev_relay: config.brev_relay,
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -442,9 +451,10 @@ impl Site {
         let host = self.host_name.lock().unwrap().clone();
         let opened = self.id.open(dir, &host).map_err(Error::Io)?;
         // What pages keep for an account is kept beside the accounts, and
-        // so are Brev's queues (docs/brev/README.md).
+        // so are Brev's queues (docs/brev/README.md), when the relay is
+        // on: off, it is never opened and answers 404.
         self.kept.open(dir);
-        if let Some((host, key)) = self.id.issuer() {
+        if let Some((host, key)) = self.id.issuer().filter(|_| self.brev_relay) {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64);
@@ -1323,10 +1333,14 @@ mod tests {
         })
     }
 
+    /// The tests' site: with a key file and a host name, and with Brev's
+    /// relay on, as a site that is an ID service has it once it is turned
+    /// on (`brev_tests::brev_relay_is_off_unless_it_is_turned_on`).
     pub(crate) fn config(dir: &Path) -> Config {
         Config {
             public_key_file: Some(dir.join("dev.key.pub")),
             host_name: Some("vy.example".into()),
+            brev_relay: true,
             ..Config::local(dir)
         }
     }

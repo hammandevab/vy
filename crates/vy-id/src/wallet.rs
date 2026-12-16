@@ -533,6 +533,10 @@ fn run(
                 }
                 let answer = match (identity.as_ref(), mailbox.as_mut()) {
                     (Some(identity), Some(mailbox)) => {
+                        // An envelope that does not open changes nothing,
+                        // and the file is not written again for it
+                        // (granskning 0109, fynd 2).
+                        let opening = matches!(ask, BrevAsk::Open { .. });
                         let answer = match ask {
                             BrevAsk::Device { op, challenge } => {
                                 mailbox.device(identity, &origin, op, &challenge, now)
@@ -557,10 +561,11 @@ fn run(
                         };
                         // Every answer but a refusal before anything was
                         // done may have changed a key or a session.
-                        if !matches!(
+                        let unchanged = matches!(
                             answer,
                             Err(Refused::Denied | Refused::Yes(_) | Refused::Expired)
-                        ) {
+                        ) || (opening && matches!(answer, Err(Refused::Arg)));
+                        if !unchanged {
                             if let Err(e) = mailbox.save(&brev_path) {
                                 eprintln!(
                                     "vy-id: Brev's keys for this run only: {} is not written: {e}",
