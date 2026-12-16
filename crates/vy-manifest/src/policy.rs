@@ -155,7 +155,8 @@ impl CapabilityRequests {
     /// The verdicts for a page in restricted mode whose key its origin
     /// serves but DNS does not confirm (SPEC-7.4.7): `net` is a question
     /// when it names the page's own origin and nothing else, `identity`
-    /// is the question it always is (SPEC-G.2.7), and every other request
+    /// is the question it always is (SPEC-G.2.7), so is `messaging`
+    /// (SPEC-J.2.1, beslut 36 in docs/brev/README.md), and every other request
     /// is [`Grant::Denied`], to stay so whatever the user has decided
     /// before. The [`Trust`] is the signature's verification
     /// under the key the origin serves; which key that is, and why DNS
@@ -172,7 +173,10 @@ impl CapabilityRequests {
                 let grant = match r {
                     Requested::Net(n) if !n.origins.is_empty() && net_is_own(n) => Grant::Ask,
                     Requested::Identity => Grant::Ask,
-                    // Never in restricted mode, also not here (SPEC-J.2.1).
+                    // Asked as `identity` is, the publisher said to be
+                    // unconfirmed (SPEC-J.2.1); after a lookup that failed
+                    // the protocol layer denies it (SPEC-7.4.8).
+                    Requested::Messaging => Grant::Ask,
                     _ => Grant::Denied,
                 };
                 (r.name(), grant)

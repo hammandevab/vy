@@ -552,7 +552,7 @@ impl Tab {
             // SPEC-J.2.3).
             (Some(origin), false) if self.msg_ask.is_some() => {
                 let host = origin.strip_prefix("vy://").unwrap_or(origin);
-                Some(self.msg_ask.as_ref()?.question(host))
+                Some(self.msg_ask.as_ref()?.question(host, self.unconfirmed))
             }
             _ => self.asks.front().map(|cap| match *cap {
                 "net" if self.unconfirmed => chrome::Ask::Unconfirmed(
