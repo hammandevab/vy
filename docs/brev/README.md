@@ -2,16 +2,18 @@
 
 > **Steg 1 och 1b.** Säker text mellan två Vy-ID genom reläet, bara i minnet: plånboken, reläet, ABI 1.7
 > (SPEC bilaga J, under arbete), frågorna i klienten och sidan `modules/brev`, och sedan steg 1b
-> dold avsändare: reläet ser inte vem som skickar ett kuvert. Inget här skyddar
-> ett riktigt meddelande än. **Protokollkoden i `crates/vy-brev` har inte granskats av någon
-> kryptograf, och ska granskas av en utanför projektet innan den används på riktigt.** Ingen
-> klient med ABI 1.7 är släppt, och ingen släpps förrän ägaren fryser bilaga J. Produktspecifikationen kräver detsamma ("extern kryptografisk granskning före publik
-> lansering").
+> dold avsändare: reläet ser inte vem som skickar ett kuvert. **Steg 2, förseglad text (bilaga K,
+> ABI 1.8), byggs nu** (beslut 22). Inget här skyddar ett riktigt meddelande än.
+> **Protokollkoden i `crates/vy-brev` har inte granskats av någon kryptograf.** Ägaren ändrade den
+> 16 december 2026 när det ska ske: en extern granskning görs före en publik lansering, inte före
+> prov eller sammanslagning med main (beslut 4 och 19). Produktspecifikationen säger detsamma
+> ("extern kryptografisk granskning före publik lansering"). Ingen klient med ABI 1.7 släpps förrän
+> ägaren fryser bilaga J, och `release.yml` vägrar så länge den är under arbete.
 >
-> **Brev stannar på grenen `brev-1`.** Den slås inte ihop med main förrän en extern
-> kryptogranskning är gjord (beslut 19, granskning 0109 fynd 6). ABI 1.6 kan då släppas utan att
-> blockeras av bilaga J. Reläet är av som standard: `vy-serve` öppnar `/_vy/brev/` bara med
-> `VY_BREV_RELAY=1` (beslut 20).
+> **Brev slås ihop med main och provas i Windows-provbygget** (beslut 19, ändrat av ägaren den 16
+> december 2026). Den publika sajten är ID-tjänst och kör reläet: bilden sätter `VY_BREV_RELAY=1`
+> och publicerar sidan Brev före en släppt klient (`VY_SITE_AHEAD`, beslut 20, ändrat samma dag).
+> `vy-serve` har reläet av som standard utan variabeln.
 
 ## På fem minuter
 
@@ -56,24 +58,24 @@ något som inte tål att sajten läser det.
 | Beslut | Rekommendation |
 | --- | --- |
 | libsignal (AGPL-3.0) eller egen implementation av Signals publicerade protokoll | Egen, på `ring` och dalek-cratesen, som spiken; extern granskning före riktig användning |
-| Extern kryptografisk granskning: när | Av spiken och steg 1 tillsammans, innan något riktigt brev skickas |
+| Extern kryptografisk granskning: när | **Ändrat av ägaren** den 16 december 2026: före publik lansering, inte före prov eller sammanslagning med main (beslut 4) |
 | Bilaga J som ABI 1.7 | Ja till förslaget för steg 1; förseglad text i en senare bilaga |
 | Postkvant (ML-KEM, PQXDH och SPQR): kräver en ny crate | Ja före publik lansering, inte i steg 1 |
 | Grupper: parvis kryptering eller MLS (RFC 9420) | Parvis upp till 100 medlemmar i steg 3; MLS när grupper på 1 000 behövs |
 | Nyttolastens art (text eller sidans data) i bilaga J innan den fryses (beslut 23) | **Beslutat**, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen: arten står i SPEC-J.2.3, J.2.4 och J.2.9 och är byggd |
-| Bilaga K som ABI 1.8, förseglad text (beslut 22–35, i `docs/brev/bilaga-K-forslag.md`) | Ja till förslaget, byggt efter den externa granskningen och i en egen crate |
+| Bilaga K som ABI 1.8, förseglad text (beslut 22–35, i `docs/brev/bilaga-K-forslag.md`) | **Beslutat**: ägaren sade ja till att bygga steg 2 nu den 16 december 2026 (beslut 22), och ägarens ombud tog 24–35 samma dag enligt rekommendationen; ägaren kan ändra dem |
 
 **Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
 kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står i kravkartan.
 
 **Nästa steg.**
 
-1. Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4), och av nyttolastens art.
-2. Steg 2, förseglad text: föreslaget som ABI 1.8 i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
-   `docs/reviews/hotanalys-forseglad-text.md`. Beslut 23 är taget och byggt i bilaga J; 22 och 24–35
-   tar ägaren. Inget av steg 2 är byggt. Sidan får
-   handtag i stället för text, klienten ritar breven och har skrivrutan och sökrutan, och texten
-   finns bara i fönstrets process.
+1. Ägaren provar Brev i Windows-provbygget mot den publika sajten, som är ID-tjänst och kör reläet.
+2. Steg 2, förseglad text, byggs nu som ABI 1.8 efter `docs/brev/bilaga-K-forslag.md` och hotanalysen
+   `docs/reviews/hotanalys-forseglad-text.md` (beslut 22; 23–35 är tagna). Sidan får handtag i
+   stället för text, klienten ritar breven och har skrivrutan och sökrutan, och texten finns bara i
+   fönstrets process.
+3. Extern kryptografisk granskning av spiken, steg 1, 1b och 2 före en publik lansering (beslut 4).
 
 ---
 
@@ -700,10 +702,10 @@ Inte gjort i steg 1b, och öppet:
 - **Känd gräns: ett hemnätverk fyller vem som helsts kö** (granskning 0111, fynd 5). Reläet räknar
   en IPv6-adress per /64, och en internetleverantör ger ofta ett /56 eller ett /48. Tjugo /64 lägger
   1 000 kuvert i en kö, och en kontakts brev får 429 tills sidan har öppnat och kvitterat dem, högst
-  600 i minuten, eller i 30 dagar. Ägarens ombud har valt att vänta på beslut 21 i stället för att
-  räkna andelen per /48: med en leveransnyckel kan i huvudsak kontakter fylla en kö. Det är ett skäl
-  till att ta beslut 21 innan reläet slås på publikt. Testet
-  `review_0111_one_home_network_cannot_fill_a_queue` står ignorerat tills dess.
+  600 i minuten, eller i 30 dagar. Ägarens ombud har valt att vänta på leveransnyckeln (beslut 21,
+  steg 4) i stället för att räkna andelen per /48: med den kan i huvudsak kontakter fylla en kö.
+  Reläet är på i provsajtens bild sedan den 16 december 2026 (beslut 20), så gränsen gäller där
+  tills dess. Testet `review_0111_one_home_network_cannot_fill_a_queue` står ignorerat.
 - **Adressen och tiden.** Sedan granskning 0111 (fynd 2) bär ingen anslutning både enhetens bevis och
   ett brev (avvikelse 14). Adressen och tiden återstår: en sida som hämtar sin kö med enhetens bevis
   och sedan skickar från samma adress visar reläet att någon på den adressen skickade något nu, och
@@ -802,15 +804,17 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
 stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
 Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står sist. Beslut 21 kom med
-steg 1b och är öppet. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: 23 är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen,
-och 22 och 24–35 är öppna.
+steg 1b. Den 16 december 2026 ändrade ägaren beslut 4, 19 och 20, och ägarens ombud tog beslut 21
+enligt rekommendationen. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: ägaren
+sade ja till 22 den 16 december 2026, och ägarens ombud tog 23 och 24–35 samma dag enligt
+rekommendationen. Ägaren kan ändra varje beslut som ombudet har tagit.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
 | 1 | libsignal (AGPL-3.0, användning utanför Signal stöds inte) mot egen implementation av Signals publicerade protokoll | Egen implementation på `ring` och dalek-cratesen, som spiken. Att ta libsignal kräver att hela Vy blir AGPL. |
 | 2 | Postkvant: PQXDH och SPQR kräver ML-KEM, alltså en ny crate (till exempel RustCrypto `ml-kem` eller `libcrux-ml-kem`) | Ja, före publik lansering men efter steg 1; välj crate efter en granskning av dess beroenden. |
 | 3 | Grupper: parvis, sender keys eller MLS (OpenMLS, MIT; mls-rs, Apache-2.0 eller MIT) | Parvis upp till 100 medlemmar i steg 3. MLS först när grupper på 1 000 (GRP-003) behövs, som eget beslut om en ny crate. |
-| 4 | Extern kryptografisk granskning: vem och när | Spiken och steg 1 tillsammans, innan något riktigt brev skickas; en kryptograf utan band till projektet. |
+| 4 | Extern kryptografisk granskning: vem och när | **Ändrat av ägaren** den 16 december 2026: "Ingen ska granska krypteringen i första läget"; en kryptograf utan band till projektet granskar spiken och steg 1, 1b och 2 före en publik lansering, inte före prov eller sammanslagning med main. Rekommendationen var att granska innan något riktigt brev skickas, och det gäller fortfarande: provet bär inga riktiga brev. |
 | 5 | Bilaga J som ABI 1.7: tre importer, en händelse, capabilityn `messaging` | Ja för steg 1. Förseglad text i en senare bilaga, när steg 1 har körts. |
 | 6 | Plånbokens tillstånd: enhetens nycklar och sessioner sparas i plånbokens fil (som identiteten), eller allt bara i minnet (en ny enhet vid varje start) | Spara nycklar och sessioner, aldrig brev. Allt i minnet gör varje omstart till ett nyckelbyte för alla kontakter och tappar brev som väntar. |
 | 7 | Reläets lagring och tid att leva | På volymen, 30 dagar som specen föreslår, högst 1 000 kuvert och 32 MiB per enhet. |
@@ -825,9 +829,9 @@ och 22 och 24–35 är öppna.
 | 16 | Ett relä eller federation (ett relä per värd) | Ett relä, på projektets sajt, i steg 1–3. |
 | 17 | Ett Vy-ID-certifikat vars tid har gått ut (det gäller en vecka) | Beslutat av koordinatorn: det godtas bara för en kontonyckel som plånboken redan har pinnat, och en pin görs bara med ett certifikat i sin tid. En första kontakt, en ny pin och ett nyckelbyte kräver alltså ett certifikat i sin tid, så en gammal läckt nyckel med ett utgånget certifikat kan inte börja som en ny identitet, medan en veckogammal rad från en känd kontakt öppnas. Ett första brev med ett utgånget certifikat avvisas med `E_NET` och lämnas i kön utan att något i plånboken ändras; det öppnas när avsändaren har förnyat och ett brev med det nya certifikatet har kommit. Koordinatorn skrev "bara om pinnen gjordes när certifikatet var giltigt"; jag läser det som att pinnen gjordes med ett certifikat i sin tid. Den strängare läsningen, att just brevets certifikat ska ha varit i sin tid när pinnen gjordes, skulle göra att det köade första brevet aldrig öppnas, vilket regelns andra halva säger att det ska. Plånboken förnyar själv identitetens certifikat innan den publicerar eller förseglar, när det har mindre än ett dygn kvar. |
 | 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst 280 byte i steg 1 (sidans `MAX_INPUT`): ett första brev bär också avsändarens två certifikat, och 280 byte ryms med marginal. En publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
-| 19 | Var Brev ligger innan det är granskat utifrån (granskning 0109, fynd 6): med ABI 1.7 på main kan ABI 1.6 inte släppas förrän bilaga J fryses | Beslutat av ägarens ombud: Brev stannar på grenen `brev-1` och slås inte ihop med main förrän en extern kryptogranskning är gjord. ABI 1.6 kan då släppas utan att blockeras. |
-| 20 | Reläet på en publik server (granskning 0109, domen) | Av som standard. `vy-serve` öppnar `/_vy/brev/` bara med `VY_BREV_RELAY=1` eller `--brev-relay`, och av svarar det 404 också på en sajt som är ID-tjänst. Bilden sätter inte variabeln. |
-| 21 | **Öppet.** Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Ta det med profilen i steg 4, innan reläet slås på publikt; främlingars första brev behöver då en egen väg, som Signals val att ta emot från alla. Ett skäl till: ett hemnätverk med ett /56 fyller i dag vem som helsts kö (granskning 0111, fynd 5), och ägarens ombud har valt att vänta på det här beslutet i stället för att räkna per /48. |
+| 19 | Var Brev ligger innan det är granskat utifrån (granskning 0109, fynd 6): med ABI 1.7 på main kan ABI 1.6 inte släppas förrän bilaga J fryses | **Ändrat av ägaren** den 16 december 2026: Brev slås ihop med main nu och provas i Windows-provbygget; den externa granskningen görs före en publik lansering (beslut 4). Ombudet hade beslutat att Brev skulle stanna på grenen till granskningen. Med bilaga J på main vägrar `release.yml` att släppa en klient tills ägaren fryser den. |
+| 20 | Reläet på en publik server (granskning 0109, domen) | **Ändrat av ägaren** den 16 december 2026: på i bilden. Dockerfile sätter `VY_BREV_RELAY=1`, sajten är ID-tjänst med sin volym på `/data`, och sidan Brev publiceras på sajten före en släppt klient (`VY_SITE_AHEAD`) så att Windows-provbygget når den och reläet på samma origin. `vy-serve` har reläet av som standard utan variabeln eller `--brev-relay`, och av svarar det 404 också på en ID-tjänst. Det som gäller för ett publikt relä före beslut 21 står i "Steg 1b" (en känd gräns: ett hemnätverk kan fylla en kö). |
+| 21 | Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | **Beslutat** av ägarens ombud den 16 december 2026, enligt rekommendationen: leveransnyckeln byggs med profilen i steg 4, före en publik lansering; främlingars första brev får då en egen väg, som Signals val att ta emot från alla. Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Till dess godtas på provsajten att ett hemnätverk med ett /56 kan fylla vem som helsts kö (granskning 0111, fynd 5): det stör att brev kommer fram, inte vad någon kan läsa, och ombudet räknar inte per /48 i stället. |
 
 Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
 Två val gjordes utan ägarbeslut, som tekniska:
