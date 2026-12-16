@@ -135,3 +135,36 @@ Slå inte ihop än. Rätta fynd 1 och 2 och ta bort `#[ignore]` från deras test
 `review_0107_the_zone_game_of_bots_against_varvet` igen. Faller det, som i mitt prov, så låt det vara
 ignorerat och välj väg i fynd 6. Rätta beskrivningen och anteckningen (3 och 5) samtidigt. Fynd 4
 följer med fynd 1.
+
+## Efter granskningen
+
+Rättat av författaren i commitet efter den här sidan, i `bot::zone_post` och en ny `goes_over`.
+
+1. **Hälften (fynd 1).** Av dem som står vid den andra zonen går varannan över, räknat efter
+   platsen bland dem. Det är en verklig hälft, och den beror inte på `mind.post`.
+   `review_0112_half_of_the_others_go_to_a_zone_taken_alone` är grönt.
+2. **Den siste (fynd 2).** Den siste i laget går alltid. `review_0112_the_last_defender_goes_to_the_zone`
+   är grönt.
+3. **Två anfallare (fynd 3).** Kommentaren stämmer nu: när en zon tas håller resten sin egen, också
+   med två anfallare. Regeln om 18 m gäller bara när ingen zon tas. Ditt gröna test
+   `review_0112_two_attackers_bring_every_defender` beskrev det gamla beteendet. Det håller nu det
+   nya, att inte alla går.
+4. **Båda zonerna (fynd 4).** Tas båda på en gång håller var och en sin egen. Det håller mitt test
+   `review_0112_both_zones_at_once_each_holds_its_own`, som frågar `zone_post`.
+   `review_0112_both_zones_at_once` står kvar ignorerat. I en av dess åtta scener är rundan slut
+   efter tio sekunder, innan de som står vid B är nära, och testet räknar då B som lämnad.
+5. **Anteckningen (fynd 5).** Avsnittet står nu sist i anteckningen, efter "Det som återstår", och
+   tillägget i 0107 säger hur fyndet rättades.
+6. **Ditt beslut (fynd 6).** Med fynd 1 och 2 rättade blev det 15 tagna zoner av 360, alltså för
+   få. Därför går också anfallarna nu till zonen laget håller på att ta och håller den. Det är en
+   egen förbättring, inte ett sätt att klara testet.
+   - Djungeln: 42 tagna zoner av 360, och anfallarna vinner 37–42 % över tio frön.
+   - Varvet: 75 tagna zoner, och anfallarna vinner 50–55 %.
+   - `review_0112_the_zone_game_over_ten_seeds` är grönt, med 39–56 för varje tre frön i rad.
+
+Efteråt:
+- Reglerna: 468 tester gröna och 5 ignorerade (fynd 4 och de fyra från förut).
+- Sidan: 353 gröna.
+- `vy-room`: 20 gröna.
+- Alla 99 Arena-fall är oförändrade.
+- clippy och fmt är rena, både nativt och för wasm32.

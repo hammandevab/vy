@@ -334,9 +334,32 @@ fn best(f: &crate::Figure) -> u8 {
     }
 }
 
+/// Whether bot `i`, a defender posted at the other zone, goes over to
+/// zone `z` that is being taken: every other one of those posted with
+/// it, by their places in the team (`ZONE_SHARE`), so that half of them
+/// go whichever zone it is and whichever match; and any of them when
+/// none of the team but it and those at `z` is alive.
+fn goes_over(s: &State, i: usize, z: usize) -> bool {
+    let me = s.fig[i];
+    let theirs = |g: &crate::Figure| g.present && g.alive && g.team == me.team;
+    let at_z = |g: &crate::Figure| usize::from(g.mind.zone % 2) == z;
+    let before = (0..i)
+        .filter(|&j| theirs(&s.fig[j]) && !at_z(&s.fig[j]))
+        .count();
+    let others = (0..SLOTS)
+        .filter(|&j| j != i && theirs(&s.fig[j]) && !at_z(&s.fig[j]))
+        .count();
+    others == 0 || before % 2 == ZONE_SHARE
+}
+
+/// Which of those posted at the other zone go over to one being taken:
+/// those of an odd place among them (1), the second and the fourth; or
+/// of an even (0), the first and the third.
+const ZONE_SHARE: usize = 1;
+
 /// Where the bot at `i` is to be in the zone game: its place at the
 /// zone it goes to, and whether it stands in that zone now.
-fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i32), bool) {
+pub(crate) fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i32), bool) {
     let me = &s.fig[i];
     let map = s.the_map();
     let now = s.t;
@@ -355,13 +378,19 @@ fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i32), bool) {
                 k = z;
             }
         }
-    } else if let Some(z) = (0..2)
-        .find(|&z| s.zone_up[z])
-        .filter(|&z| k == z || me.mind.post.is_multiple_of(2))
-    {
-        // To the zone that is being taken: those posted there, and half
-        // of the others; the rest hold their own.
-        k = z;
+        // And to the zone the team is taking: there it is to be held.
+        if let Some(z) = (0..2).find(|&z| s.zone_up[z]) {
+            k = z;
+        }
+    } else if s.zone_up[k] {
+        // Its own zone is being taken: it holds it.
+    } else if let Some(z) = (0..2).find(|&z| s.zone_up[z]) {
+        // The other zone is being taken: of those posted at this one half
+        // go over, and the last of the team whichever it holds; the rest
+        // hold their own (granskning 0112, fynd 1, 2 and 4).
+        if goes_over(s, i, z) {
+            k = z;
+        }
     } else {
         // To the zone two or more of the attackers are coming at: those
         // who stand there call for the others.

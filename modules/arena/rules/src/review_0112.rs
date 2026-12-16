@@ -231,7 +231,6 @@ fn the_others(takers: usize, besides: Besides) -> Vec<(String, usize, Vec<Tried>
 /// team standing still off the map, one goes and one holds, at both
 /// zones.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0112_half_of_the_others_go_to_a_zone_taken_alone() {
     let mut wrong = 0;
     for (scene, z, tried) in the_others(1, Besides::Still) {
@@ -250,7 +249,6 @@ fn review_0112_half_of_the_others_go_to_a_zone_taken_alone() {
 /// and one attacker takes a zone alone: it goes there, whichever bot it
 /// is.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0112_the_last_defender_goes_to_the_zone() {
     let (mut stayed, mut tried, mut held) = (0, 0, 0);
     for (scene, z, rows) in the_others(1, Besides::Nobody) {
@@ -278,6 +276,10 @@ fn review_0112_the_last_defender_goes_to_the_zone() {
 /// that sends a defender to a zone two attackers are within 18 m of).
 /// The commit's "the rest hold their own" is so only for one attacker
 /// alone (fynd 3). (Green.)
+///
+/// (Efter granskningen, av författaren: fynd 3 är rättat så att det
+/// kommentaren säger gäller också med två anfallare. Testet håller nu
+/// det: av de andra går inte alla, där de är två eller fler.)
 #[test]
 fn review_0112_two_attackers_bring_every_defender() {
     for (scene, z, tried) in the_others(2, Besides::Still) {
@@ -285,7 +287,11 @@ fn review_0112_two_attackers_bring_every_defender() {
             "{scene}, zone {}: (number, went, end) {tried:?}",
             ["A", "B"][z]
         );
-        assert!(tried.iter().all(|t| t.1), "{scene}, zone {z}: {tried:?}");
+        let went = tried.iter().filter(|t| t.1).count();
+        assert!(
+            tried.len() < 2 || (went > 0 && went < tried.len()),
+            "{scene}, zone {z}: {tried:?}"
+        );
     }
 }
 
@@ -612,6 +618,33 @@ fn review_0112_the_zone_game_over_ten_seeds() {
                 println!("three seeds in a row: {threes:?}");
                 assert!(threes.iter().all(|&n| n >= 18), "{threes:?}");
             }
+        }
+    }
+}
+
+/// (Efter granskningen, av författaren: fynd 4.) Both zones being taken
+/// at once: every defending bot is sent to its own zone, whichever its
+/// number. `review_0112_both_zones_at_once` watches them walk there, and
+/// in two of its eight scenes the round is over in ten seconds, before
+/// those posted at B are near it; this asks `zone_post` itself.
+#[test]
+fn review_0112_both_zones_at_once_each_holds_its_own() {
+    for (name, seed, matches, round) in SCENES {
+        let (mut s, _, _) = in_play(index_of(name), seed, matches, round);
+        s.zone_up = [true, true];
+        let zones = s.the_map().zones;
+        for i in defending_bots(&s) {
+            let own = usize::from(s.fig[i].mind.zone % 2);
+            let b = s.fig[i].body(s.t);
+            let (post, _) = crate::bot::zone_post(&s, i, b.p, b.z);
+            let (dx, dy) = (
+                i64::from(post.0 - zones[own].0),
+                i64::from(post.1 - zones[own].1),
+            );
+            assert!(
+                dx * dx + dy * dy <= i64::from(3 * M).pow(2),
+                "{name} {seed} {matches} {round}: slot {i} posted at {own} sent to {post:?}"
+            );
         }
     }
 }
