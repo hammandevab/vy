@@ -152,6 +152,7 @@ fn review_0069_every_job_is_answered_in_its_turn() {
             Done::Asserted { ticket, answer } => format!("{ticket}:{}", answer.is_ok()),
             Done::Who(who) => format!("who:{}", who.is_some()),
             Done::Refused(why) | Done::Trouble(why) => why,
+            Done::Brev { ticket, .. } => format!("brev {ticket}"),
         });
     }
     assert_eq!(

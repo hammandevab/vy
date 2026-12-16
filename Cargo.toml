@@ -75,6 +75,9 @@ tiny_http = "0.12"
 getrandom = "0.2"
 # Vy-ID (vy-id); motiveringar i docs/notes/vy-id-1.md.
 vy-id = { path = "crates/vy-id" }
+# Brev (vy-brev): the envelope and the session crypto, shared by the wallet
+# (vy-id) and the relay (vy-serve); docs/brev/README.md.
+vy-brev = { path = "crates/vy-brev" }
 # Argon2id for the key a password gives (RFC 9106), without the PHC string
 # format, its base64 and its password-hash traits: the parameters travel as
 # numbers. Pure Rust; brings blake2.

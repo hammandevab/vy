@@ -21,6 +21,8 @@
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "client")]
+pub mod brev;
+#[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "client")]
 pub mod keep;
@@ -426,6 +428,8 @@ pub const MAX_BODY: usize = 1024;
 /// The first byte of every request and answer.
 pub const VERSION: u8 = 1;
 
+#[cfg(test)]
+mod brev_tests;
 #[cfg(test)]
 mod review_0065;
 #[cfg(test)]

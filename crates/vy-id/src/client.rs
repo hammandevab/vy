@@ -195,6 +195,13 @@ impl Identity {
             .0
     }
 
+    /// The identity's key, for the one thing Brev has it sign: a device's
+    /// certificate (`crate::brev`). Made for the call and wiped when it is
+    /// dropped.
+    pub(crate) fn signing_key(&self) -> SigningKey {
+        SigningKey::from_bytes(&self.seed.0)
+    }
+
     /// The certificate as it travels.
     pub fn cert(&self) -> &[u8] {
         &self.cert
