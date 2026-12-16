@@ -2504,3 +2504,5 @@ mod sealed_tests;
 mod shell_lock_tests;
 #[cfg(test)]
 mod shell_rest_tests;
+#[cfg(test)]
+mod shell_storage_tests;
