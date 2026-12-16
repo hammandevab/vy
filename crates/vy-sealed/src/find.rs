@@ -79,6 +79,11 @@ impl Find {
         self.at = None;
     }
 
+    /// The hit the user is at, if any.
+    pub fn at(&self) -> Option<Hit> {
+        self.at.map(|i| self.hits[i])
+    }
+
     /// How many hits there are.
     pub fn count(&self) -> usize {
         self.hits.len()

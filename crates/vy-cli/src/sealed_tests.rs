@@ -24,20 +24,6 @@ fn spec_k_2_7_msg_talk_asks_as_msg_seal_does() {
     unimplemented!("SPEC-K.2.7")
 }
 
-/// SPEC-K.2.8: Enter in the compose box seals the draft as art 0, empties the box and gives the page MSG_SENT (vy-sealed, vy-shell).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_2_8_enter_in_the_compose_box_seals_as_text() {
-    unimplemented!("SPEC-K.2.8")
-}
-
-/// SPEC-K.2.9: only MSG_SHOW for the hit the user goes to (vy-sealed, vy-cli).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_2_9_search_results_are_drawn_never_returned() {
-    unimplemented!("SPEC-K.2.9")
-}
-
 /// SPEC-K.2.10: msg_forward needs a press and a yes in the client's row every time (vy-cli brev_shell_tests).
 #[test]
 #[ignore = "steg 2: bilaga K is being built"]
@@ -106,11 +92,4 @@ fn spec_9_5_7_sealed_text_is_never_on_disk() {
 #[ignore = "steg 2: bilaga K is being built"]
 fn spec_10_4_3_a_compose_textbox_needs_no_ime() {
     unimplemented!("SPEC-10.4.3")
-}
-
-/// SPEC-11.3.12: the client's boxes in the fixed look and the page's colour, with the client's caret and selection (vy-shell).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_11_3_12_the_boxes_are_drawn_in_the_fixed_look() {
-    unimplemented!("SPEC-11.3.12")
 }

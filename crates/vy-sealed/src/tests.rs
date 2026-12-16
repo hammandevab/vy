@@ -3,6 +3,7 @@
 
 use crate::*;
 use vy_abi::{err, sealed};
+use vy_dl::Op;
 use zeroize::Zeroizing;
 
 fn text(s: &str) -> Zeroizing<String> {
@@ -208,4 +209,273 @@ fn a_hit_is_shown_at_its_line() {
     assert_eq!(looks.y_of(0, 192, &words, 4), 0.0);
     let late = words.len() - 4;
     assert!(looks.y_of(0, 192, &words, late) > 0.0);
+}
+
+/// What the wallet's `msg_open` gives for a letter of `art` (SPEC-J.2.4).
+fn opened(art: u8, body: &[u8]) -> Vec<u8> {
+    let mut b = vec![7; 16];
+    b.push(0);
+    b.push(10);
+    b.extend_from_slice(b"id.exempel");
+    b.extend_from_slice(&[8; 16]);
+    b.push(2);
+    b.extend_from_slice(b"bo");
+    b.extend_from_slice(&[9; 16]);
+    b.push(art);
+    b.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    b.extend_from_slice(body);
+    b
+}
+
+fn measure(i: &mut Instance, h: i32, w: i32, look: u8) -> Result<[u8; 8], Refusal> {
+    let mut r = h.to_le_bytes().to_vec();
+    r.extend_from_slice(&w.to_le_bytes());
+    r.push(look);
+    i.measure(&r)
+}
+
+fn compose(talk: u32) -> vy_dl::Compose {
+    vy_dl::Compose {
+        x: 0.0,
+        y: 400.0,
+        w: 400.0,
+        h: 40.0,
+        talk,
+        node: 9,
+        look: 1,
+        color: 0x1020_30FF,
+        max: 280,
+    }
+}
+
+/// Beslut 23 and SPEC-K.2.3: text (art 0) never reaches the page, which
+/// gets the same bytes up to the art and a handle; the page's data (art 1)
+/// is never held as a letter and goes to the page as it is.
+#[test]
+fn page_data_never_draws_as_a_letter_and_text_never_reaches_the_page() {
+    let mut i = Instance::new();
+    let letter = opened(0, "hemligt brev\r\nrad två".as_bytes());
+    let answer = i.hold(&letter).unwrap();
+    let at = letter.len() - 5 - 22;
+    assert_eq!(answer[..at], letter[..at]);
+    assert_eq!(answer[at..], [&[0][..], &1i32.to_le_bytes()].concat());
+    assert!(!answer.windows(7).any(|w| w == b"hemligt"));
+    assert_eq!(i.store().text(1), Some("hemligt brev\nrad två"));
+    let data = opened(1, b"{\"typ\":\"kvitto\"}");
+    assert_eq!(i.hold(&data).unwrap(), data);
+    assert!(!i.store().is_letter(2));
+    assert_eq!(i.hold(&data[..20]), Err(Refusal::Arg));
+}
+
+/// SPEC-K.2.8: Enter in the compose box takes the draft as art 0 for the
+/// talk's recipient and empties the box; what the wallet sealed becomes
+/// `MSG_SENT`'s bytes with a handle for the sent letter, and the talk goes
+/// on in its session. With `E_NET` the text is in the box again.
+#[test]
+fn spec_k_2_8_enter_in_the_compose_box_seals_as_text() {
+    let mut i = Instance::new();
+    let to = [&[2u8][..], &[4; 16]].concat();
+    let answer = i.talk(to.clone(), [5; 16], true).unwrap();
+    assert_eq!(answer, [&1i32.to_le_bytes()[..], &[5; 16]].concat());
+    let c = compose(1);
+    assert_eq!(i.compose_input(&c, Input::Text("hej Ada")), Typed::Redraw);
+    assert_eq!(i.draft(1), Some("hej Ada"));
+    let Typed::Send {
+        talk,
+        text,
+        recipient,
+        approved,
+    } = i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0))
+    else {
+        panic!("Enter sends");
+    };
+    assert_eq!(
+        (talk, text.as_str(), &recipient, approved),
+        (1, "hej Ada", &to, true)
+    );
+    assert_eq!(i.draft(1), Some(""));
+    i.unsent(1, text);
+    assert_eq!(i.draft(1), Some("hej Ada"), "E_NET: the text stays");
+    let Typed::Send { text, .. } = i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0)) else {
+        panic!();
+    };
+    let sealed = [&[6u8; 16][..], &[5; 16], b"kuvert"].concat();
+    let sent = i.sent(1, text, &sealed).unwrap();
+    assert_eq!(
+        sent,
+        [
+            &[6u8; 16][..],
+            &2i32.to_le_bytes(),
+            &[5; 16],
+            &6u16.to_le_bytes(),
+            b"kuvert"
+        ]
+        .concat()
+    );
+    assert_eq!(i.store().text(2), Some("hej Ada"));
+    assert_eq!(
+        i.store().talk_of(1).unwrap().recipient,
+        [&[vy_abi::msg::TO_SESSION][..], &[6; 16]].concat()
+    );
+    assert_eq!(
+        i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0)),
+        Typed::Nothing
+    );
+    assert_eq!(
+        i.compose_input(&compose(7), Input::Text("x")),
+        Typed::Nothing
+    );
+}
+
+/// The compose box seals to its talk's recipient and nobody else's, and a
+/// forward to the recipient of the talk it names (hotanalysen, punkt 1).
+#[test]
+fn sealed_send_goes_only_to_the_conversations_members() {
+    let mut i = Instance::new();
+    i.talk(vec![2; 17], [5; 16], false).unwrap();
+    i.talk(vec![3; 17], [6; 16], true).unwrap();
+    let letter = i.hold(&opened(0, b"vidare")).unwrap();
+    let h = i32::from_le_bytes(letter[letter.len() - 4..].try_into().unwrap());
+    for (talk, to) in [(1u32, vec![2; 17]), (2, vec![3; 17])] {
+        i.compose_input(&compose(talk), Input::Text("ja"));
+        let Typed::Send { recipient, .. } =
+            i.compose_input(&compose(talk), Input::Key(vy_abi::key::ENTER, 0))
+        else {
+            panic!();
+        };
+        assert_eq!(recipient, to);
+    }
+    let Some(Typed::Send {
+        recipient, text, ..
+    }) = i.forward(h, 2)
+    else {
+        panic!();
+    };
+    assert_eq!((recipient, text.as_str()), (vec![3; 17], "vidare"));
+    assert!(i.forward(h, 9).is_none() && i.forward(1, 2).is_none());
+}
+
+/// SPEC-K.2.9: what the user types in the search box is searched for in
+/// the letters and drawn as marks in them; the page is told nothing of it
+/// but `MSG_SHOW` for the hit the user goes to with Enter or Shift+Enter.
+#[test]
+fn spec_k_2_9_search_results_are_drawn_never_returned() {
+    let mut i = Instance::new();
+    i.hold(&opened(0, b"Hej Bo")).unwrap();
+    i.hold(&opened(0, b"inget")).unwrap();
+    let long = "ord ".repeat(40) + "hej";
+    i.hold(&opened(0, long.as_bytes())).unwrap();
+    for h in 1..=3 {
+        measure(&mut i, h, 192, 1).unwrap();
+    }
+    assert_eq!(i.find_input(Input::Text("HEJ")), Typed::Redraw);
+    assert_eq!(i.query(), "HEJ");
+    let list = |h: u32, height: f32| {
+        Op::Letter(vy_dl::Letter {
+            x: 0.0,
+            y: 0.0,
+            w: 192.0,
+            h: height,
+            letter: h,
+            look: 1,
+            color: 0xFF,
+            flags: 0,
+        })
+    };
+    let heights: Vec<f32> = (1..=3)
+        .map(|h| {
+            let p = i.store().measured(h, 192.0, 1).unwrap();
+            p.height_x100 as f32 / 100.0
+        })
+        .collect();
+    let ops: Vec<_> = (1..=3).map(|h| list(h, heights[h as usize - 1])).collect();
+    let px = i.pixels(&ops, None);
+    let marks = |h: u32| px.letters[&(h, 192, 1)].1.marks.len();
+    assert_eq!((marks(1), marks(2)), (1, 0));
+    assert!(marks(3) >= 1);
+    let Typed::Show { letter, y_x100 } = i.find_input(Input::Key(vy_abi::key::ENTER, 0)) else {
+        panic!("Enter goes to a hit");
+    };
+    assert_eq!((letter, y_x100), (1, 0));
+    let Typed::Show { letter, y_x100 } =
+        i.find_input(Input::Key(vy_abi::key::ENTER, vy_abi::modifier::SHIFT))
+    else {
+        panic!();
+    };
+    assert_eq!(letter, 3);
+    assert!(y_x100 > 0, "a later line");
+    assert_eq!(i.find_input(Input::Key(0x2A, 0)), Typed::Redraw);
+    assert_eq!(i.query(), "HE");
+}
+
+/// SPEC-K.3.4 (hotanalysen, punkt 2): a letter is laid out and rasterized
+/// once, when it is measured; drawing it in a frame lays nothing out.
+#[test]
+fn a_letter_is_laid_out_once_when_it_is_measured() {
+    let mut i = Instance::new();
+    i.hold(&opened(0, "ett brev som ritas många gånger".as_bytes()))
+        .unwrap();
+    let size = measure(&mut i, 1, 256, 2).unwrap();
+    let height = i32::from_le_bytes(size[..4].try_into().unwrap()) as f32 / 100.0;
+    let op = Op::Letter(vy_dl::Letter {
+        x: 10.0,
+        y: 20.0,
+        w: 256.0,
+        h: height,
+        letter: 1,
+        look: 2,
+        color: 0xFF,
+        flags: 0,
+    });
+    let first = i.pixels(std::slice::from_ref(&op), None);
+    let glyphs = std::sync::Arc::clone(&first.letters[&(1, 256, 2)].1.glyphs);
+    assert!(!glyphs.is_empty());
+    for _ in 0..3 {
+        let again = i.pixels(std::slice::from_ref(&op), None);
+        assert!(std::sync::Arc::ptr_eq(
+            &again.letters[&(1, 256, 2)].1.glyphs,
+            &glyphs
+        ));
+    }
+    // One that the list lies about gets no pixels.
+    let Op::Letter(l) = op else { unreachable!() };
+    let lie = Op::Letter(vy_dl::Letter {
+        h: height + 5.0,
+        ..l
+    });
+    assert!(i.pixels(&[lie], None).letters.is_empty());
+}
+
+/// SPEC-11.3.12: the client's boxes are drawn in the fixed look the page
+/// chose, the colour is the page's (the op's, applied when drawn), and the
+/// caret is the client's, only in the box that has focus.
+#[test]
+fn spec_11_3_12_the_boxes_are_drawn_in_the_fixed_look() {
+    let mut i = Instance::new();
+    i.talk(vec![2; 17], [5; 16], true).unwrap();
+    let c = compose(1);
+    i.compose_input(&c, Input::Text("Hej"));
+    let unfocused = i.pixels(&[Op::Compose(c)], None);
+    let (op, drawn) = unfocused.compose.as_ref().unwrap();
+    assert_eq!(op, &c);
+    assert!(drawn.marks.is_empty(), "no caret without focus");
+    let focused = i.pixels(&[Op::Compose(c)], Some(9));
+    let drawn = &focused.compose.as_ref().unwrap().1;
+    assert_eq!(drawn.marks.len(), 1);
+    assert_eq!(drawn.marks[0].1, c.color, "the caret in the page's colour");
+    let mut looks = Looks::new();
+    let (engine, style) = looks.engine(1);
+    let mut n = 0;
+    engine
+        .rasterize(style, (0.0, 0.0), 1000.0, 1.0, "Hej", |_| n += 1)
+        .unwrap();
+    assert_eq!(drawn.glyphs.len(), n, "the fixed look's glyphs");
+    let bigger = vy_dl::Compose { look: 3, ..c };
+    let big = i.pixels(&[Op::Compose(bigger)], Some(9));
+    let big = &big.compose.as_ref().unwrap().1;
+    let span = |d: &vy_render::sealed::Drawn| {
+        let ys: Vec<_> = d.glyphs.iter().map(|g| g.2.placement.height).collect();
+        ys.into_iter().max().unwrap_or(0)
+    };
+    assert!(span(big) > span(drawn), "look 3 is 24 px, look 1 16");
 }
