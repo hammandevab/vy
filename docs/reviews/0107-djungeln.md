@@ -263,6 +263,13 @@ Clippy, för maskinen och för wasm32, och rustfmt är rena. Djungelns tre fall 
 kamerorna står inte längre i statyn och lådtraven. Dyraste fallet är som förut
 `stadentornettrangsel`, 99 %.
 
-**Senare (16 december, efter Arena 31):** fynd 2 är rättat. Försvararna går inte längre alla till zonen
-som tas. Anfallarna tar nu en zon i 34 rundor av 360 på Djungeln, och testet är grönt
-(`docs/notes/arena-29.md`).
+**Senare (16 december, efter Arena 31):** fynd 2 är rättat.
+
+- Försvararna:
+  - de som står vid zonen som tas går dit;
+  - av de andra går varannan över, och den siste alltid;
+  - resten håller sin egen zon.
+- Anfallarna går till zonen laget tar och håller den.
+
+Nu tar anfallarna en zon i 42 rundor av 360 på Djungeln, och testet är grönt (granskning 0112,
+`docs/notes/arena-29.md`).

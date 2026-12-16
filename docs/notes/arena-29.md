@@ -58,25 +58,36 @@ Skärgården för Flaggan.
 
 ## Det som återstår
 
-- ~~Bottarna tar sällan en zon på Djungeln~~ (rättat den 16 december, se nedan): i 3–12 rundor
-  av 360 i granskningens prov, mot 52 på Varvet. De vann som anfallare 36–53 rundor av 120, nästan
-  alla genom att slå ut alla (granskning 0107, fynd 2).
-
-## Efter Arena 31: zonerna på Djungeln
-
-När en zon tas gick alla försvarare dit, längs långa stigar, och kom fram en och en. Anfallarna
-slog ut dem och vann på att alla var ute, aldrig på zonen. Nu går de som står vid zonen och
-hälften av de andra; resten håller sin egen zon (`bot::zone_post`).
-
-- I granskningens prov tar anfallarna nu en zon i 34 rundor av 360 på Djungeln, mot 7 förut. På
-  Varvet är det 61 i stället för 52.
-- Anfallarna vinner 39–49 rundor av 120 på Djungeln och 52–70 på Varvet, ungefär som förut.
-- `review_0107_the_zone_game_of_bots_against_varvet` är grönt.
-- Ett försök att räkna anfallarna längs vägen, och inte fågelvägen, ändrade ingenting och togs
-  bort.
+- Bottarna tog sällan en zon på Djungeln, i 3–12 rundor av 360 i granskningens prov mot 52 på
+  Varvet (granskning 0107, fynd 2). Det är rättat; se sist.
 
 - Vatten har inget eget ljud. Man hör gräs när man går i bäcken.
 - Buskarna är `look::LEAVES`, granbarr, som på Gården. Breda blad passar djungeln bättre.
 - Mer detaljerade föremål (lianer, stockar, statyer i templet), som ägaren sa kommer senare.
 - Bottarna har ett rutnät med en höjd per punkt, så de går inte upp på hyddorna och avsatserna (som
   balkongerna på Fabriken).
+
+## Efter Arena 31: zonerna på Djungeln
+
+När en zon togs gick alla försvarare dit längs Djungelns långa stigar och kom fram en och en.
+Anfallarna slog ut dem och vann på att alla var ute, aldrig på zonen (granskning 0107, fynd 2).
+Nu (`bot::zone_post`, granskning 0112):
+
+- **Försvararna:**
+  - De som står vid zonen som tas försvarar den.
+  - Av de andra går varannan över, räknat efter platsen i laget. Det är en verklig hälft vid båda
+    zonerna och i varje match, inte alla eller ingen.
+  - Den siste i laget går alltid.
+  - Resten håller sin egen zon, också när två anfallare kommer.
+  - Tas båda zonerna på en gång håller var och en sin egen.
+- **Anfallarna** går till zonen laget håller på att ta och hjälper till att hålla den.
+
+**Mätningen**, i granskningens prov över tio frön:
+
+- **Tagna zoner:** anfallarna tar en zon i 42 rundor av 360 på Djungeln (förut 7) och i 75 på
+  Varvet (förut 52), vid mellersta skickligheten och testets tre frön.
+- **Vunna rundor:** anfallarna vinner 37–42 % av rundorna på Djungeln och 50–55 % på Varvet.
+- **Testerna:** `review_0107_the_zone_game_of_bots_against_varvet` är grönt, och
+  `review_0112_the_zone_game_over_ten_seeds` håller att varje tre frön i rad ger minst 18.
+- **Prövat och borttaget:** att räkna anfallarna längs vägen i stället för fågelvägen ändrade
+  ingenting.
