@@ -119,7 +119,6 @@ fn review_0115_the_start_files_and_documents_name_the_new_host() {
 /// först": the same, and a domain of the owner's as a way not yet taken)
 /// and docs/EXEMPEL.md (Arena: "som den publika Railway-adressen").
 #[test]
-#[ignore = "fynd 1"]
 fn review_0115_no_document_calls_railways_address_the_public_one() {
     for path in ["README.md", "docs/multiplayer/README.md", "docs/EXEMPEL.md"] {
         let text = flat(&read(path));
@@ -278,7 +277,6 @@ fn review_0115_a_new_name_keeps_the_accounts_and_drops_brevs_devices() {
 /// settings in the client, which are kept per origin and stay with the
 /// Railway name (docs/identitet/README.md, "Det en sida sparar").
 #[test]
-#[ignore = "fynd 2"]
 fn review_0115_the_note_says_what_stays_behind_with_the_old_name() {
     let note = flat(&read("docs/notes/vyber-se.md"));
     assert!(note.contains("Anslut till Brev"), "Brev's devices");
@@ -305,7 +303,6 @@ fn fitted() -> Vec<String> {
 /// Dockerfile takes it as an argument of the build, so it holds from the
 /// next build, not from a restart.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0115_the_note_says_which_pages_the_origin_is_for() {
     assert_eq!(fitted(), ["arena", "brev"]);
     let note = read("docs/notes/vyber-se.md");
@@ -401,7 +398,6 @@ fn review_0115_the_question_about_net_comes_only_without_the_record() {
 /// question from the first visit. Under Railway's name a new key gave a
 /// new question. The note says only that the record would stop matching.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0115_the_note_says_that_the_key_is_pinned() {
     let spec = read("SPEC.md");
     let pinned = spec
@@ -458,7 +454,6 @@ fn review_0115_the_brev_question_is_whole_for_both_names() {
 /// server has had, which is still one the site answers to: the commit
 /// made it ask with a name 21 characters shorter.
 #[test]
-#[ignore = "fynd 5"]
 fn review_0115_review_0114s_test_asks_with_the_longer_name() {
     let test = read("crates/vy-cli/tests/review_0114.rs");
     let (_, body) = test

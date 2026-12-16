@@ -13,7 +13,11 @@ ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 
 ## Det viktigaste att veta först
 
-**Från den publika Railway-adressen frågar Vy först.** En sida får rättigheter när klienten litar
+**Den publika servern ligger på `www.vyber.se`** sedan den 17 december 2026, med utgivarens
+nyckel i en TXT-post vid `_vy.www.vyber.se` (`docs/notes/vyber-se.md`): där litar klienten på
+sidan utan fråga. Det som följer gäller en adress utan en sådan post, som Railways eget namn.
+
+**Från en adress utan nyckel i DNS frågar Vy först.** En sida får rättigheter när klienten litar
 på utgivarens nyckel, och vid första besöket ska nyckeln stå både på servern och i DNS
 (SPEC-7.4.2, SPEC-7.4.5). Under `railway.app` går det inte att lägga en DNS-post, så en sida
 därifrån körs i begränsat läge (SPEC-7.4.3). Ägaren valde den 6 december 2026 att behålla Railway
@@ -34,7 +38,8 @@ regeln, hotanalysen säger mer). Vägarna att spela är därför:
 - **Från den publika servern**, med v0.4.1 eller senare (eller `Spela Arena via servern.cmd` i
   provbygget). Den som öppnar Arena därifrån samtidigt hamnar i samma rum. Svaret på frågan gäller
   sajtens nyckel, och den är densamma mellan byggen bara om `VY_KEY` är satt hos Railway.
-- **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`.
+- **En adress ägaren äger**, kopplad till Railway, med nyckeln i en TXT-post vid `_vy.<värd>`,
+  som `www.vyber.se` sedan den 17 december 2026.
   Då litar varje klient på sidan utan fråga, också 0.4.0. Sajten ska då byggas för den
   adressen: sätt `VY_SITE_ORIGIN=https://<värd>` som byggvariabel hos Railway (annars signeras
   Arena för Railways eget värdnamn, och sidan når inte sin server från den nya adressen), och
