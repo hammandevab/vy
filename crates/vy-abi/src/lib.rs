@@ -243,6 +243,42 @@ pub mod event {
         args: ["begärans id", "0, eller en felkod", "ptr", "len"],
     }];
 
+    /// The height of a sealed letter (SPEC-K.2.4): a = the request's id,
+    /// b = 0 or an error code, c = the height × 100, rounded up, d = the
+    /// width it was measured at. Since ABI 1.8.
+    pub const MSG_SIZE: i32 = 23;
+    /// What the client's compose box sent (SPEC-K.2.8): a = the talk's
+    /// handle, b = 0 or an error code, c = ptr and d = len of the answer.
+    /// Since ABI 1.8.
+    pub const MSG_SENT: i32 = 24;
+    /// The search hit the user went to (SPEC-K.2.9): a = the letter's
+    /// handle, b = its y in the letter × 100. Since ABI 1.8.
+    pub const MSG_SHOW: i32 = 25;
+
+    /// The kinds ABI 1.8 adds, in numeric order (SPEC appendix K).
+    pub const ADDED_1_8: [Kind; 3] = [
+        Kind {
+            kind: MSG_SIZE,
+            name: "MSG_SIZE",
+            args: [
+                "begärans id",
+                "0, eller en felkod",
+                "höjd × 100",
+                "bredden den mättes vid",
+            ],
+        },
+        Kind {
+            kind: MSG_SENT,
+            name: "MSG_SENT",
+            args: ["samtalets handtag", "0, eller en felkod", "ptr", "len"],
+        },
+        Kind {
+            kind: MSG_SHOW,
+            name: "MSG_SHOW",
+            args: ["brevets handtag", "y × 100 i brevet", "0", "0"],
+        },
+    ];
+
     /// Name of a kind of any minor version, or `None`.
     pub fn name_any(kind: i32) -> Option<&'static str> {
         name(kind).or_else(|| {
@@ -250,6 +286,7 @@ pub mod event {
                 .iter()
                 .chain(&ADDED_1_4)
                 .chain(&ADDED_1_7)
+                .chain(&ADDED_1_8)
                 .find(|k| k.kind == kind)
                 .map(|k| k.name)
         })
@@ -925,6 +962,16 @@ pub mod op {
     /// An image's height in its alpha, since ABI 1.6: image: u16;
     /// depth: f32 (SPEC-I.2.5).
     pub const RELIEF: u8 = 0x11;
+    /// A sealed letter, drawn by the client from its own store, since ABI
+    /// 1.8: x, y, w, h: f32; letter: u32; look: u8; color: u32; flags: u8
+    /// (SPEC-K.3.1).
+    pub const LETTER: u8 = 0x12;
+    /// The client's compose box, since ABI 1.8: x, y, w, h: f32; talk,
+    /// node: u32; look: u8; color, max: u32 (SPEC-K.3.2).
+    pub const COMPOSE: u8 = 0x13;
+    /// The client's search box, since ABI 1.8: x, y, w, h: f32; node: u32;
+    /// look: u8; color: u32 (SPEC-K.3.3).
+    pub const FIND: u8 = 0x14;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1057,6 +1104,28 @@ pub mod op {
             name: "RELIEF",
             fields: "image: u16; depth: f32",
             bytes: "7",
+        },
+    ];
+
+    /// The opcodes ABI 1.8 adds (SPEC-K.3.1 to SPEC-K.3.3).
+    pub const ADDED_1_8: [Desc; 3] = [
+        Desc {
+            code: LETTER,
+            name: "LETTER",
+            fields: "x, y, w, h: f32; letter: u32; look: u8; color: u32; flags: u8",
+            bytes: "27",
+        },
+        Desc {
+            code: COMPOSE,
+            name: "COMPOSE",
+            fields: "x, y, w, h: f32; talk: u32; node: u32; look: u8; color: u32; max: u32",
+            bytes: "34",
+        },
+        Desc {
+            code: FIND,
+            name: "FIND",
+            fields: "x, y, w, h: f32; node: u32; look: u8; color: u32",
+            bytes: "26",
         },
     ];
 }
@@ -1585,6 +1654,101 @@ pub const IMPORTS_1_7: &[Sig] = &[
         args: "ptr: i32, len: i32",
     },
 ];
+
+/// The imports ABI 1.8 adds, numbered on from the 51 of 1.7: imports 52
+/// to 61 (SPEC-K.2.3 to SPEC-K.2.12). Not yet in [`imports`]: they join
+/// it with the host that answers them.
+pub const IMPORTS_1_8: &[Sig] = &[
+    Sig {
+        name: "msg_hold",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "msg_measure",
+        params: &[I32, F32, I32],
+        result: Some(I32),
+        args: "letter: i32, w: f32, look: i32",
+    },
+    Sig {
+        name: "dl_letter",
+        params: &[I32, F32, F32, F32, I32, I32, I32],
+        result: Some(I32),
+        args: "letter: i32, x: f32, y: f32, w: f32, look: i32, color: i32, flags: i32",
+    },
+    Sig {
+        name: "sem_letter",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "node_id: i32, letter: i32",
+    },
+    Sig {
+        name: "msg_talk",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "dl_compose",
+        params: &[I32, I32, F32, F32, F32, F32, I32, I32, I32],
+        result: Some(I32),
+        args: "talk: i32, node_id: i32, x: f32, y: f32, w: f32, h: f32, look: i32, color: i32, max: i32",
+    },
+    Sig {
+        name: "dl_find",
+        params: &[I32, F32, F32, F32, F32, I32, I32],
+        result: Some(I32),
+        args: "node_id: i32, x: f32, y: f32, w: f32, h: f32, look: i32, color: i32",
+    },
+    Sig {
+        name: "msg_forward",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "letter: i32, talk: i32",
+    },
+    Sig {
+        name: "msg_copy",
+        params: &[I32],
+        result: Some(I32),
+        args: "letter: i32",
+    },
+    Sig {
+        name: "msg_drop",
+        params: &[I32],
+        result: Some(I32),
+        args: "handle: i32",
+    },
+];
+
+/// The limits and values of sealed text (SPEC appendix K.2).
+pub mod sealed {
+    /// The sizes of the four fixed looks, in logical pixels, for `look`
+    /// 0 to 3 (SPEC-K.2.4): the role `ui`, weight 400.
+    pub const LOOK_SIZES: [f32; 4] = [14.0, 16.0, 20.0, 24.0];
+    /// The weight of every fixed look.
+    pub const LOOK_WEIGHT: i32 = 400;
+    /// A measured width is a multiple of this many logical pixels.
+    pub const WIDTH_STEP: i32 = 64;
+    /// The narrowest width a letter is measured at.
+    pub const MIN_WIDTH: f32 = 192.0;
+    /// The widest.
+    pub const MAX_WIDTH: f32 = 16_384.0;
+    /// The pairs of width and look a letter is measured with, at most.
+    pub const MAX_PAIRS: usize = 4;
+    /// The letters an instance holds, at most (SPEC-K.2.2).
+    pub const MAX_LETTERS: usize = 4096;
+    /// The talks an instance holds, at most.
+    pub const MAX_TALKS: usize = 64;
+    /// The bytes of text an instance holds, at most: 16 MiB.
+    pub const MAX_TEXT_BYTES: usize = 16 << 20;
+    /// The most bytes of what `msg_talk` reads (SPEC-K.2.7), as `msg_seal`.
+    pub const MAX_TALK: i32 = 40_960;
+    /// The least side of a compose or find box (SPEC-K.2.8).
+    pub const MIN_BOX: f32 = 16.0;
+    /// `dl_letter`'s flag: the user may select in the letter (SPEC-K.4.3).
+    pub const FLAG_SELECT: i32 = 1;
+}
 
 /// The limits and values of Brev (SPEC appendix J.2).
 pub mod msg {
@@ -2732,6 +2896,88 @@ mod tests {
         assert_eq!((cap::name(8), cap::id("messaging")), (None, None));
         assert_eq!(event::ALL.len(), 14);
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-K.2.3 to SPEC-K.2.12, SPEC-K.3.1 to SPEC-K.3.3: the ten
+    /// imports, three event kinds and three opcodes of bilaga K, with
+    /// numbers no earlier version has, and the fixed looks and limits of
+    /// SPEC-K.2.2 and SPEC-K.2.4. The imports join [`imports`] with the
+    /// host that answers them.
+    #[test]
+    fn spec_k_2_sealed_numbers_follow_1_7() {
+        let names: std::vec::Vec<_> = IMPORTS_1_8.iter().map(|s| s.name).collect();
+        assert_eq!(
+            names,
+            [
+                "msg_hold",
+                "msg_measure",
+                "dl_letter",
+                "sem_letter",
+                "msg_talk",
+                "dl_compose",
+                "dl_find",
+                "msg_forward",
+                "msg_copy",
+                "msg_drop"
+            ]
+        );
+        for sig in IMPORTS_1_8 {
+            assert_eq!(import(sig.name), None, "{} is not answered yet", sig.name);
+            assert_eq!(
+                sig.args.split(", ").count(),
+                sig.params.len(),
+                "{}",
+                sig.name
+            );
+            assert_eq!(sig.result, Some(I32));
+        }
+        assert_eq!(
+            event::ADDED_1_8.map(|k| (k.kind, k.name)),
+            [(23, "MSG_SIZE"), (24, "MSG_SENT"), (25, "MSG_SHOW")]
+        );
+        for k in event::ALL
+            .iter()
+            .chain(&event::ADDED_1_2)
+            .chain(&event::ADDED_1_4)
+            .chain(&event::ADDED_1_7)
+        {
+            assert!(!(23..=25).contains(&k.kind), "{}", k.name);
+        }
+        assert_eq!(event::name_any(25), Some("MSG_SHOW"));
+        assert_eq!(
+            op::ADDED_1_8.map(|o| (o.code, o.name, o.bytes)),
+            [
+                (0x12, "LETTER", "27"),
+                (0x13, "COMPOSE", "34"),
+                (0x14, "FIND", "26")
+            ]
+        );
+        let earlier: std::vec::Vec<u8> = op::ALL
+            .iter()
+            .chain(&op::ADDED_1_1)
+            .chain(&op::ADDED_1_5)
+            .chain(&op::ADDED_1_6)
+            .map(|o| o.code)
+            .chain(op::RESERVED)
+            .collect();
+        for o in op::ADDED_1_8 {
+            assert!(!earlier.contains(&o.code), "{:#04x}", o.code);
+        }
+        assert_eq!(sealed::LOOK_SIZES, [14.0, 16.0, 20.0, 24.0]);
+        assert_eq!(
+            (sealed::WIDTH_STEP, sealed::MIN_WIDTH, sealed::MAX_WIDTH),
+            (64, 192.0, 16_384.0)
+        );
+        assert_eq!(
+            (
+                sealed::MAX_PAIRS,
+                sealed::MAX_LETTERS,
+                sealed::MAX_TALKS,
+                sealed::MAX_TEXT_BYTES
+            ),
+            (4, 4096, 64, 16 * 1024 * 1024)
+        );
+        assert_eq!(sealed::MAX_TALK, msg::MAX_SEAL);
     }
 
     /// SPEC-J.2.2 to SPEC-J.2.4, SPEC-J.2.6: `msg_device`, `msg_seal` and
