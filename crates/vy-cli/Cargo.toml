@@ -16,6 +16,8 @@ vy-dl.workspace = true
 vy-manifest.workspace = true
 vy-runtime.workspace = true
 vy-render.workspace = true
+# The client's part of sealed text, as the window has it (SPEC-K.2.15).
+vy-sealed.workspace = true
 # The shell's model without its window: `conformance` renders the chrome
 # cases through it (with this binary as the tab process) and `bench`
 # measures a tab process's cold start.

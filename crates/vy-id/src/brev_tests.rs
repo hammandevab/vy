@@ -860,3 +860,47 @@ fn spec_j_2_3_a_1_7_wallet_seals_text_wherever_it_seals_data() {
         }
     }
 }
+
+/// SPEC-K.2.7: `msg_talk` tries the recipient as `msg_seal` does, a new
+/// account needs the user's yes, and nothing is sealed or kept: the device
+/// it names is the one the talk's first letter goes to.
+#[test]
+fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let talk = |side: &mut Side, approved| {
+        side.mail
+            .talk(&side.id, ORIGIN, TO_BUNDLE, &bundle, approved, NOW)
+    };
+    assert!(matches!(talk(&mut ada, false), Err(Refused::Yes(p)) if p.name == "bosse"));
+    let before = ada.mail.to_bytes();
+    let device = talk(&mut ada, true).unwrap();
+    assert_eq!(*ada.mail.to_bytes(), *before, "nothing kept");
+    let first = ada
+        .mail
+        .seal(
+            &ada.id,
+            ORIGIN,
+            Letter {
+                to: TO_BUNDLE,
+                recipient: &bundle,
+                art: ART_TEXT,
+                text: b"hej",
+                approved: true,
+            },
+            NOW,
+        )
+        .unwrap();
+    let (session, to, envelope) = sealed(&first);
+    assert_eq!(to, device);
+    assert_eq!(bo.open(envelope).unwrap().text, b"hej");
+    let again = ada
+        .mail
+        .talk(&ada.id, ORIGIN, TO_SESSION, &session, false, NOW);
+    assert_eq!(again, Ok(device), "a yes given, a session made");
+    let unknown = ada
+        .mail
+        .talk(&ada.id, ORIGIN, TO_SESSION, &[9; 16], true, NOW);
+    assert_eq!(unknown, Err(Refused::Arg));
+}
