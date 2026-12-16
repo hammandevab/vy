@@ -1310,8 +1310,8 @@ också i startmenyn. Före det första trycket i sidan spelar klienten ingenting
 ber då om en spelning en enda gång, och väntar sedan på trycket.
 
 **Från en adress, och med rätten att nå servern.** Sidan behöver `net` mot sin egen origin. På
-`localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som den publika
-Railway-adressen, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
+`localhost` får den det utan fråga. Från en adress vars nyckel inte står i DNS, som Railways
+eget namn för servern, körs den i begränsat läge och Vy frågar först om sidan får kontakta sin egen
 server (SPEC-7.4.7). Muslåsningen kräver ingen capability och fungerar också i begränsat läge.
 
 **Nätet.** Sidan tar rummets klocka från det snabbaste av de senaste 24 svaren och flyttar sin

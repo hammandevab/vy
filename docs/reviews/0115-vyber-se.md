@@ -96,3 +96,15 @@ och pinnar nyckeln (fynd 4).
    (`..._review_0114s_test_asks_with_the_longer_name`)
 
 **Rekommendation.** Slå ihop efter fynd 2–4. Följ ordningen ovan när Railway startas om.
+
+## Efter granskningen
+
+Författaren rättade alla fem fynden i commitet efter den här sidan, och alla fem testerna är gröna.
+
+1. **Fynd 1.** README, `docs/multiplayer/README.md` och EXEMPEL säger att den publika servern ligger på `www.vyber.se`. Frågan gäller en adress utan nyckel i DNS, som Railways eget namn.
+2. **Fynd 2.** Anteckningen säger att Brevs enheter och köer och Arenas inställningar i klienten stannar hos det gamla namnet.
+3. **Fynd 3.** Raden om `VY_SITE_ORIGIN` nämner Arena och Brev, och säger att variabeln gäller från nästa bygge.
+4. **Fynd 4.** Anteckningen säger att klienten pinnar nyckeln, att posten måste stämma exakt (`/.well-known/vy-dns`) och att posten byts samtidigt som `VY_KEY`.
+5. **Fynd 5.** Testet i granskning 0114 frågar åter med Railways långa namn.
+
+Ordningen för ägaren står i koordinatorns meddelande till honom vid sammanslagningen.

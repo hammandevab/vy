@@ -530,7 +530,7 @@ fn review_0114_every_error_title_has_one_line_in_the_narrowest_window() {
 #[test]
 fn review_0114_the_brev_question_is_whole_for_the_names_it_was_whole_for() {
     assert!(read("crates/vy-shell/src/window.rs").contains("LogicalSize::new(1024.0, 720.0)"));
-    let host = "www.vyber.se";
+    let host = "vy-production-d83b.up.railway.app";
     let mut text = TextEngine::new();
     let styles = Styles::register(&mut text);
     for n in 1..=12 {
