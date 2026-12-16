@@ -75,3 +75,17 @@ Utanför commiten: sidorna Arena och Brev säger själva "Vy frågar", "en nyare
 "Vy-klienten". En sida är skriven för alla Vy-klienter, och en ändring där kräver nya guldbilder.
 
 **Rekommendation.** Merge efter fynd 1 och 2.
+
+## Efter granskningen
+
+Författaren rättade alla fem fynden i commitet efter den här sidan, och alla fem testerna är gröna.
+
+1. **Fynd 1.** Arbetsflödet letar efter "VyberWeb skrev ingenting".
+2. **Fynd 2.** `Instruktioner.txt` och "Prova Vy-ID.cmd" säger "VyberWebs" i stället för "Vys", och rubriken är understruken i sin längd.
+3. **Fynd 3.** Rubriken heter nu "Sidan kräver en nyare version". Texten under den säger VyberWeb.
+4. **Fynd 4.** Ägarens ombud valde det korta: frågan säger "Nycklarna stannar här". Den ryms då för lika långa namn som när den sa "i Vy".
+5. **Fynd 5.** Anteckningen är rättad:
+   - AppContainer-profilen nämns i stället för ett skrivbord.
+   - De sex meningarna i specen nämns.
+   - `Vy.app` och sidornas egna texter står kvar som inte ändrat.
+
