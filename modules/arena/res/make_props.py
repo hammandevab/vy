@@ -296,48 +296,6 @@ def hedge():
     return f, (-0.8, -0.05, -0.55), (0.8, 1.15, 0.55), 0.032, 320, 0.12
 
 
-def cairn():
-    """A cairn of the archipelago (Arena 31): rounded stones of granite
-    piled 2.4 m high on a foot 1.5 m square (the rules' 1.5 by 1.5 by
-    2.4), the larger below, in courses that fill the rules' box to within
-    a few centimetres up to over the height of a head on the skerry (2.1
-    m), and a narrower course and a cap over that; grey-green lichen on
-    some of them."""
-    rng = np.random.default_rng(31)
-    stones = []
-    # Courses: how high each is, how many stones about it, how far out.
-    for (y, n, out, r) in ((0.3, 5, 0.44, 0.42), (0.85, 5, 0.42, 0.38), (1.38, 4, 0.4, 0.36),
-                           (1.86, 4, 0.4, 0.34), (2.22, 3, 0.32, 0.27)):
-        turn = rng.uniform(0, math.tau)
-        for k in range(n):
-            a = turn + k / n * math.tau
-            c = (out * math.cos(a), y + rng.uniform(-0.04, 0.04), out * math.sin(a))
-            rr = (r * rng.uniform(0.9, 1.1), r * rng.uniform(0.62, 0.78), r * rng.uniform(0.9, 1.1))
-            stones.append((c, rr, k % 3 == 0))
-        stones.append(((0.0, y, 0.0), (r * 0.9, r * 0.7, r * 0.9), False))
-    stones.append(((0.02, 2.3, -0.03), (0.26, 0.12, 0.24), True))
-
-    def f(p):
-        y = p[:, 1]
-        d = np.full(len(p), 1e3, F)
-        pale = np.full(len(p), 1e3, F)
-        for c, r, light in stones:
-            e = ellipsoid(p, c, r)
-            d = smin(d, e, 0.04)
-            if light:
-                pale = np.minimum(pale, e)
-        d = d - 0.035 * (fbm(p, 0.3, 3, 61) - 0.5) - 0.012 * (noise(p, 0.06, 62) - 0.5)
-        # Within the rules' box, and on the ground.
-        d = smax(d, np.maximum(np.abs(p[:, 0]), np.abs(p[:, 2])) - 0.77, 0.04)
-        d = smax(d, y - 2.42, 0.04)
-        d = smax(d, -y, 0.02)
-        out = Field(p, d, GRANITE)
-        out.paint(pale < 0.03, GRANITE2)
-        out.paint(fbm(p, 0.25, 2, 63) > 0.68, LICHEN)
-        return out
-    return f, (-0.85, -0.05, -0.85), (0.85, 2.5, 0.85), 0.022, 1100, 0.12
-
-
 # ---- the bike (Arena 19) -------------------------------------------------------------
 
 # Where its parts are, in its frame: x along it (the front wheel ahead),
@@ -611,6 +569,94 @@ def skis():
     return near, far
 
 
+def stone(c, half, ch, stuff):
+    """A slab of stone about `c`, `half` across, its edges cut off `ch`
+    deep: its six faces, twelve bevels and eight corners, each flat."""
+    c = np.array(c, float)
+    h = np.array(half, float)
+    P, N, T = [], [], []
+
+    def poly(pts, n):
+        base = len(P)
+        n = np.array(n, float)
+        n /= np.linalg.norm(n)
+        for q in pts:
+            P.append(c + np.array(q, float))
+            N.append(n)
+        for k in range(1, len(pts) - 1):
+            T.append([base, base + k, base + k + 1])
+
+    def at(sx, sy, sz, inx, iny, inz):
+        return (sx * (h[0] - ch * inx), sy * (h[1] - ch * iny), sz * (h[2] - ch * inz))
+
+    for axis in range(3):
+        for sg in (-1, 1):
+            u, w = [k for k in range(3) if k != axis]
+            pts = []
+            for du, dw in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                s3 = [0, 0, 0]
+                ins = [1, 1, 1]
+                s3[axis], s3[u], s3[w] = sg, du, dw
+                ins[axis] = 0
+                pts.append(at(*s3, *ins))
+            n = [0, 0, 0]
+            n[axis] = sg
+            poly(pts, n)
+    # The bevels: between face a (sign sa) and face b (sign sb).
+    for a_ in range(3):
+        for b_ in range(a_ + 1, 3):
+            o = 3 - a_ - b_
+            for sa in (-1, 1):
+                for sb in (-1, 1):
+                    pts = []
+                    for so, (ia, ib) in ((-1, (0, 1)), (1, (0, 1)), (1, (1, 0)), (-1, (1, 0))):
+                        s3 = [0, 0, 0]
+                        ins = [0, 0, 0]
+                        s3[a_], s3[b_], s3[o] = sa, sb, so
+                        ins[a_], ins[b_], ins[o] = ia, ib, 1
+                        pts.append(at(*s3, *ins))
+                    n = [0, 0, 0]
+                    n[a_], n[b_] = sa, sb
+                    poly(pts, n)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for sz in (-1, 1):
+                pts = [at(sx, sy, sz, 0, 1, 1), at(sx, sy, sz, 1, 0, 1), at(sx, sy, sz, 1, 1, 0)]
+                poly(pts, [sx, sy, sz])
+    return np.array(P), np.array(N), np.full(len(P), stuff), np.array(T)
+
+
+def cairn():
+    """The shapes of a cairn of the archipelago (Arena 31), near and far:
+    slabs of granite laid square, two to a course and each course
+    crosswise to the one under it, as a wall is laid, filling the rules'
+    block (1.5 by 1.5 by 2.4) to its edges up to over the height of a
+    head on the skerry (2.1 m), so that what stops a figure or a shot is
+    what is seen; a smaller stone on the top. Their edges are cut off,
+    and some are greyer than others or have lichen on them. Made of
+    polygons, as a slab is flat: sculpted, it was five thousand
+    triangles."""
+    rng = np.random.default_rng(31)
+    E = 0.76                     # the slabs' outer faces, from the middle
+    tops = (0.0, 0.46, 0.88, 1.28, 1.7, 2.12)
+    slabs = []
+    for i in range(len(tops) - 1):
+        y0, y1 = tops[i], tops[i + 1]
+        cut = rng.uniform(-0.18, 0.18)
+        for side in (-1, 1):
+            lo, hi = (-E, cut - 0.01) if side < 0 else (cut + 0.01, E)
+            mid, half = (lo + hi) / 2, (hi - lo) / 2
+            stuff = (GRANITE, GRANITE, GRANITE2, LICHEN)[int(rng.integers(0, 4))]
+            if i % 2 == 0:
+                slabs.append(((mid, (y0 + y1) / 2, 0.0), (half, (y1 - y0) / 2, E), stuff))
+            else:
+                slabs.append(((0.0, (y0 + y1) / 2, mid), (E, (y1 - y0) / 2, half), stuff))
+    slabs.append(((0.03, 2.26, -0.02), (0.42, 0.14, 0.38), GRANITE2))
+    near = joined(*[stone(c, h, 0.035, st) for c, h, st in slabs])
+    far = joined(*[plate(c, h, st) for c, h, st in slabs])
+    return [coloured('cairn', *near)], [coloured('cairn_far', *far)]
+
+
 # ---- the file ------------------------------------------------------------------------
 
 def vehicle(field, lo, hi, cell, target):
@@ -633,7 +679,7 @@ JOBS = [
     (('bike_paint', 'bike_rest'), lambda: ('made', bike)),
     (('bike_cranks',), lambda: (cranks_field, (-0.26, 0.04, -0.2), (0.26, 0.56, 0.2), 0.006, 260, 0.03)),
     (('ski', 'pole'), lambda: ('made', skis)),
-    (('cairn',), cairn),
+    (('cairn',), lambda: ('made', cairn)),
 ]
 
 

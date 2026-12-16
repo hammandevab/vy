@@ -2312,11 +2312,20 @@ impl Page {
                     let up = (s.z0 / m).min(8) as u8;
                     Color::rgb(0x1C + 3 * up, 0x36 + 4 * up, 0x26 + 3 * up)
                 }
-                // The archipelago's pines, its granite paler the higher,
-                // its crags and cairns paler still, and its red boards
-                // (Arena 31).
+                // The archipelago's pines; its crags and cairns, which
+                // nobody stands on, dark; its granite paler the higher; its
+                // jetty, stairs and floors of boards brown; and its red
+                // boards (Arena 31, granskning 0110, fynd 5).
                 look::PINES => Color::rgb(0x22, 0x3C, 0x28),
-                look::GRANITE if s.z1 > 3 * m => Color::rgb(0xB4, 0xA8, 0xA0),
+                look::GRANITE
+                    if s.z1 > 3 * m
+                        || (s.z1 > 2 * m && (s.x1 - s.x0).max(s.y1 - s.y0) <= 2 * m) =>
+                {
+                    Color::rgb(0x5C, 0x54, 0x50)
+                }
+                look::WOOD if map.theme == arena_rules::maps::SEA_THEME && s.z1 <= 3 * m => {
+                    Color::rgb(0xA8, 0x84, 0x58)
+                }
                 look::GRANITE => {
                     let up = (s.z1 / (m / 4)).min(12) as u8;
                     Color::rgb(0x80 + 4 * up, 0x74 + 4 * up, 0x70 + 4 * up)

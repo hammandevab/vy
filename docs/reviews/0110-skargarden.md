@@ -220,3 +220,39 @@ helt.
 Rätta fynd 1 och ta bort `#[ignore]` från dess test. Besluta om fynd 2: rätta eller vänta, som med
 Djungelns zoner. Fynd 3, 4, 5 och 7 kan följa med eller vänta till nästa vända. Fynd 6 är ditt
 beslut.
+
+## Efter granskningen
+
+Rättat i commitet efter den här sidan, av författaren:
+
+1. **Rösena (fynd 1).** Rösena är nu stenhällar lagda i fyrkant, polygoner med avfasade kanter, 484
+   trianglar nära och 132 på håll. De fyller blocket till högst tio centimeter upp till 2,1 m.
+   `review_0110_the_cairn_s_stones_fill_its_block` är grönt.
+2. **Boten mot en människa (fynd 2).** Beslutat: vänta, som med Djungelns zoner. En bott följer nu
+   bäraren bara när den ser den, och går annars till bärarens start. Det ändrade inget på Gården
+   (21–11), och på Skärgården är det fortfarande 24–1. Testet står kvar ignorerat som backlogg.
+3. **Flaggan dit boten inte når (fynd 3).** Båten ligger nu på golvet, ett steg hög, så att bottarna
+   når den. Åsen över grottan och stugans hörn står kvar. Testet står kvar ignorerat.
+4. **Siktlinjerna (fynd 4).** En klippa står i vikens väg ner till mitten, tallholmen i viken är
+   bredare, och i båthuset står lådor med fisk vid norra dörren. Väggen går också vidare över
+   dörrarna. Längsta linjen är 31,4 m med alla platser en halv meter isär, och ingen är 32 m eller
+   längre. Testet är grönt. Granskarens test föll när ingen linje var 30 m eller längre, så det
+   hoppar nu över jämförelsen då.
+5. **Lilla kartan (fynd 5).** Klipporna och rösena är mörka, och trä under tre meter är brunt.
+6. **Solen (fynd 6).** Beslutat: en riktig kvällssol. Solen står 20 grader upp, och tallarna längs
+   norra och södra kanten är 3,6 m höga, så att ljuset går ut genom deras topp. `tests18` och
+   `review_0087` är gröna.
+7. **Kvarglömt (fynd 7).**
+   - Kommentarerna är rättade.
+   - `skargarden.py rust` skriver ut både rader och solider.
+   - Fallet `skargardenboden` beskriver båten på golvet och lådorna.
+   - Gårdarnas tester i `review` och `review_0092` frågar efter huvuden på hemöns granit.
+   - Den tomma loopen i sidans `review_0090` är borta.
+
+Allt är grönt efteråt:
+
+- Reglerna: 459 tester gröna och 5 ignorerade, varav 2 från den här granskningen.
+- Sidan: 353 gröna och 1 ignorerat.
+- fmt och clippy, både nativt och för wasm32.
+- Alla 99 Arena-fall. Det dyraste är som förut `stadentornettrangsel`, 99 %, och Skärgårdens fall kostar 73 %.
+- `vy-room` med testet för Flaggan på Skärgården.

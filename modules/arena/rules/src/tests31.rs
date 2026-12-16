@@ -286,7 +286,7 @@ fn from_every_place_of_the_archipelago_the_flag_and_both_starts_are_reached() {
     // Nobody stands on the crags, the pines or the roofs: the highest
     // place is the ridge over the cave, three metres up (with the
     // cottage's walls of 4.6 m two metres and more over Mellanön, and the
-    // crags of 4.5 m only by the sea and the slabs).
+    // crags of 4.5 m 2.5 m and more over what is beside them).
     let most = r.at.keys().map(|k| k.2).max().unwrap();
     assert!(most <= 3 * M, "{} cm", most * 100 / M);
     // (A place where a run or a jump ended with the figure's side over a

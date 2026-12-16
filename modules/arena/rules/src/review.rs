@@ -669,14 +669,21 @@ fn seen_across(
         }
         y += step;
     }
-    let stands = |p: &P| ground.fits(*p, 0, geo::STAND) && ground.support(*p, 0) == 0;
+    // (The yard's ground is where the team begins: a metre up on
+    // Skärgården's home islands, granskning 0110, fynd 7.)
+    let lvl = map.spawn_z;
+    let stands = |p: &P| ground.fits(*p, lvl, geo::STAND) && ground.support(*p, lvl) == lvl;
     let heads: Vec<P> = places.iter().copied().filter(stands).collect();
     let (mut seen, mut first) = (0, None);
     for a in &places {
         for z in eyes(&ground, *a) {
             let eye = (i64::from(a.0), i64::from(a.1), z);
             for b in &heads {
-                let head = (-i64::from(b.0), -i64::from(b.1), shot::UP.head);
+                let head = (
+                    -i64::from(b.0),
+                    -i64::from(b.1),
+                    i64::from(lvl) + shot::UP.head,
+                );
                 if shot::clear(&ground, eye, head) {
                     seen += 1;
                     first.get_or_insert((*a, z, (-b.0, -b.1)));
@@ -702,14 +709,16 @@ fn seen_across(
 #[test]
 fn review_no_one_in_a_yard_sees_into_the_other_from_a_jump_or_a_crate() {
     for map in maps::MAPS.iter() {
+        // (The yard's ground: a metre up on Skärgården, Arena 31.)
+        let lvl = map.spawn_z;
         let (seen, first) = seen_across(map, |ground, p| {
             let mut eyes = Vec::new();
-            if ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0 {
-                eyes.push(shot::EYE + i64::from(M));
+            if ground.fits(p, lvl, geo::STAND) && ground.support(p, lvl) == lvl {
+                eyes.push(i64::from(lvl) + shot::EYE + i64::from(M));
             }
             // What a jump from the ground gets it onto here.
-            let top = ground.support(p, M);
-            if top > 0 && ground.fits(p, top, geo::STAND) {
+            let top = ground.support(p, lvl + M);
+            if top > lvl && ground.fits(p, top, geo::STAND) {
                 eyes.push(i64::from(top) + shot::EYE);
             }
             eyes
@@ -726,16 +735,17 @@ fn review_no_one_in_a_yard_sees_into_the_other_from_a_jump_or_a_crate() {
 fn review_the_yards_are_hidden_from_the_ground_and_two_of_them_from_a_jump() {
     for map in maps::MAPS.iter() {
         let jumps = map.name != "Hamnen";
+        let lvl = map.spawn_z;
         let (seen, first) = seen_across(map, |ground, p| {
             let mut eyes = Vec::new();
-            if ground.fits(p, 0, geo::STAND) && ground.support(p, 0) == 0 {
-                eyes.push(shot::EYE);
+            if ground.fits(p, lvl, geo::STAND) && ground.support(p, lvl) == lvl {
+                eyes.push(i64::from(lvl) + shot::EYE);
                 if jumps {
-                    eyes.push(shot::EYE + i64::from(M));
+                    eyes.push(i64::from(lvl) + shot::EYE + i64::from(M));
                 }
             }
-            let top = ground.support(p, M);
-            if jumps && top > 0 && ground.fits(p, top, geo::STAND) {
+            let top = ground.support(p, lvl + M);
+            if jumps && top > lvl && ground.fits(p, top, geo::STAND) {
                 eyes.push(i64::from(top) + shot::EYE);
             }
             eyes
