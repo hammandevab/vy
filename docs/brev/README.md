@@ -161,7 +161,7 @@ inga bilder (SPEC-6.2.1), så sidan hämtar post genom att kedja sina anrop, med
 
 ### `crates/vy-brev`
 
-Spiken i den här körningen, och den delade koden sedan. Ren Rust, `#![forbid(unsafe_code)]`, inga nya
+Spiken i fas 0, och koden som plånboken och reläet delar sedan steg 1. Ren Rust, `#![forbid(unsafe_code)]`, inga nya
 beroenden.
 
 | Del | Vad |
@@ -456,7 +456,7 @@ att det hör till något annat än Brev.
 Varje steg är klart när dess tester är gröna, inget annat (CLAUDE.md: en uppgift är ett test). Namnen
 nedan är testerna som ska skrivas; de som finns är markerade.
 
-### Steg 0: spiken (den här körningen)
+### Steg 0: spiken (fas 0)
 
 I `crates/vy-brev/src/tests.rs`, **gröna**: `a_round_trip_both_ways`,
 `a_round_trip_without_a_one_time_prekey`, `padding_hides_the_length_within_a_block`,
@@ -590,12 +590,19 @@ Beslut 17 och 18 kom under steg 1 och står sist.
 | 17 | Ett Vy-ID-certifikat vars tid har gått ut (det gäller en vecka) | Beslutat av koordinatorn: det godtas bara för en kontonyckel som plånboken redan har pinnat, och en pin görs bara med ett certifikat i sin tid. En första kontakt, en ny pin och ett nyckelbyte kräver alltså ett certifikat i sin tid, så en gammal läckt nyckel med ett utgånget certifikat kan inte börja som en ny identitet, medan en veckogammal rad från en känd kontakt öppnas. Ett första brev med ett utgånget certifikat avvisas med `E_NET` och lämnas i kön utan att något i plånboken ändras; det öppnas när avsändaren har förnyat och ett brev med det nya certifikatet har kommit. Koordinatorn skrev "bara om pinnen gjordes när certifikatet var giltigt"; jag läser det som att pinnen gjordes med ett certifikat i sin tid. Den strängare läsningen, att just brevets certifikat ska ha varit i sin tid när pinnen gjordes, skulle göra att det köade första brevet aldrig öppnas, vilket regelns andra halva säger att det ska. Plånboken förnyar själv identitetens certifikat innan den publicerar eller förseglar, när det har mindre än ett dygn kvar. |
 | 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst omkring 400 byte (ett första brev bär också avsändarens två certifikat), och en publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
 
+Efter beslut 18 har steg 1 inte behövt något nytt ägarbeslut. Två val gjordes utan det, som tekniska:
+bilaga J tog `vy-shell` med `SPEC.md` och `CLAUDE.md` över SPEC-12.3.1:s 400 000 tokens, och
+fönstrets tester av låset, tangenterna och ljudet flyttades oförändrade till
+`crates/vy-cli/src/shell_lock_tests.rs`, som identitetens tester flyttats förut; och Brev står inte i
+`docs/EXEMPEL.md`, eftersom den har sin egen bilaga och sitt eget dokument och väntar på en klient som
+inte är släppt.
+
 ## Vad spiken är och inte är
 
 `crates/vy-brev` visar att Signals två protokoll går att bygga på det som redan finns i trädet, utan
-egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 19 tester, varav två
-egenskapstester med enbart std, och varje bit av ett kuvert vänd för sig. Den har inget relä, ingen
-plånbok, ingen sida och ingen ABI. Den har inte granskats av någon kryptograf. Avvikelserna från
+egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 22 tester, varav två
+egenskapstester med enbart std, och varje bit av ett kuvert vänd för sig. Reläet, plånboken, sidan
+och ABI:t står i steg 1 och använder den. Den har inte granskats av någon kryptograf. Avvikelserna från
 Signals text står ovan och i toppkommentaren i `crates/vy-brev/src/lib.rs`; det är där en granskare
 börjar.
 
