@@ -2931,7 +2931,7 @@ impl Shell {
                         detail = reason.clone();
                         PageView::Error {
                             title: if newer.is_some() {
-                                "Sidan kräver en nyare version av VyberWeb"
+                                "Sidan kräver en nyare version"
                             } else {
                                 "Modulen avvisades"
                             },

@@ -327,9 +327,9 @@ impl Ask<'_> {
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 vec![
                     format!(
-                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar i VyberWeb och sajten ser bara förseglade brev."
+                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar här och sajten ser bara förseglade brev."
                     ),
-                    format!("Den får veta vem du är ({name}). Nycklarna stannar i VyberWeb."),
+                    format!("Den får veta vem du är ({name}). Nycklarna stannar här."),
                     format!("Den får veta att du är {name}."),
                     "Den får veta vem du är.".to_string(),
                 ],
@@ -2591,7 +2591,7 @@ mod tests {
             "krypterade brev i ditt namn",
             "vem du är",
             "ada",
-            "Nycklarna stannar i VyberWeb",
+            "Nycklarna stannar här",
         ] {
             assert!(said.contains(part), "{said}");
         }
