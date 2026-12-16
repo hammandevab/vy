@@ -7745,7 +7745,8 @@ fn spec_11_3_10_a_frame_cut_short_at_the_hard_limit_is_called_again() {
 /// they returned; event 201 sets what `vy_alloc` returns from then on;
 /// every other event is logged from 4096 as kind, a, b, c, d, the count
 /// at 4092. At 16: `msg_device`'s request (action 1 and a 24-byte
-/// challenge); at 64: a `msg_seal` request to a session with a 5-byte text;
+/// challenge); at 64: a `msg_seal` request to a session with a 5-byte text
+/// of the art text;
 /// at 128: an envelope's 40 bytes (what the runtime passes on as it is).
 fn msg_runtime(messaging: IdGrant) -> Runtime {
     let bytes = wasm(&format!(
@@ -7755,7 +7756,7 @@ fn msg_runtime(messaging: IdGrant) -> Runtime {
             (import "vy" "msg_open" (func $open (param i32 i32) (result i32)))
             (memory (export "memory") 1)
             (data (i32.const 16) "\01challenge-from-the-relay")
-            (data (i32.const 64) "\02sixteen-byte-id!\05\00\00\00hello")
+            (data (i32.const 64) "\02sixteen-byte-id!\00\05\00\00\00hello")
             (data (i32.const 128) "an-envelope-that-the-runtime-never-reads")
             (global $room (mut i32) (i32.const 32768))
             {INIT_OK}
@@ -7803,7 +7804,7 @@ const MSG_SEAL: i32 = 1;
 const MSG_OPEN: i32 = 2;
 /// The lengths of the three requests in the page's memory.
 const DEVICE_LEN: i32 = 25;
-const SEAL_LEN: i32 = 26;
+const SEAL_LEN: i32 = 27;
 const OPEN_LEN: i32 = 40;
 
 /// SPEC-J.2.2: `msg_device` is new in 1.7, so a module that imports it
@@ -7909,9 +7910,10 @@ fn spec_j_2_2_msg_device_is_tried_in_order() {
 
 /// SPEC-J.2.3: `msg_seal` is `E_DENIED` without `messaging` granted, and
 /// `E_ARG` for more than 40 960 bytes, bytes outside memory, or bytes not
-/// of the form (a recipient and a text whose length is what it says, at
-/// most 32 768 bytes); else an id, with whether a press came within the
-/// second, for a client that has to ask about a new account.
+/// of the form (a recipient, the letter's art, 0 or 1, and a text whose
+/// length is what it says, at most 32 768 bytes); else an id, with
+/// whether a press came within the second, for a client that has to ask
+/// about a new account.
 #[test]
 fn spec_j_2_3_msg_seal_needs_messaging_and_its_form() {
     let mut rt = msg_runtime(IdGrant::Ask);
@@ -7946,22 +7948,29 @@ fn spec_j_2_3_msg_seal_needs_messaging_and_its_form() {
     );
     assert_eq!(
         &asked[0].bytes[..],
-        b"\x02sixteen-byte-id!\x05\x00\x00\x00hello"
+        b"\x02sixteen-byte-id!\x00\x05\x00\x00\x00hello"
     );
     // The form, as the runtime reads it.
-    let bundle = |n: usize, text: usize| {
+    let with_art = |n: usize, art: u8, text: usize| {
         let mut b = vec![1u8];
         b.extend_from_slice(&(n as u16).to_le_bytes());
         b.extend(std::iter::repeat_n(7, n));
+        b.push(art);
         b.extend_from_slice(&(text as u32).to_le_bytes());
         b.extend(std::iter::repeat_n(b'x', text));
         b
     };
+    let bundle = |n: usize, text: usize| with_art(n, 0, text);
     assert!(host::seal_form(&bundle(300, 0)));
     assert!(host::seal_form(&bundle(300, 32_768)));
     assert!(!host::seal_form(&bundle(300, 32_769)));
     assert!(!host::seal_form(&bundle(0, 5)), "a bundle of no bytes");
-    assert!(!host::seal_form(&bundle(300, 5)[..308]));
+    assert!(!host::seal_form(&bundle(300, 5)[..309]));
+    // The letter's art (beslut 23): text or the page's data, nothing else.
+    assert!(host::seal_form(&with_art(300, 1, 5)));
+    for art in [2, 0xFF] {
+        assert!(!host::seal_form(&with_art(300, art, 5)), "art {art}");
+    }
 }
 
 /// SPEC-J.2.4: `msg_open` is `E_DENIED` without `messaging` granted and

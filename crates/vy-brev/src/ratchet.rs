@@ -16,6 +16,7 @@
 use crate::device::DeviceCert;
 use crate::envelope::{self, Parsed, Prekey, Ratchet};
 use crate::keys::{kdf_ck, kdf_rk, open, seal, KeyPair, Secret, AEAD_TAG};
+use crate::payload::{self, Opened};
 use crate::sealed::Unsealed;
 use crate::wire::{R, W};
 use crate::x3dh::Shared;
@@ -292,7 +293,7 @@ impl Session {
         p: &Parsed<'_>,
         peer: DeviceCert,
         peer_account_cert: &[u8],
-    ) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
+    ) -> Result<(Session, Opened), Error> {
         let prekey = p.prekey.ok_or(Error::WrongSession)?;
         if peer.identity != prekey.identity {
             // The certificate is for another identity key than the one
@@ -310,7 +311,13 @@ impl Session {
             pn: 0,
         };
         let store = Store::new();
-        let (step, text) = decrypt(&chains, &store, &shared.ad, p)?;
+        let (step, plain) = decrypt(&chains, &store, &shared.ad, p)?;
+        // A payload of another form is no letter, and starts nothing.
+        let (art, text) = payload::read(&plain)?;
+        let opened = Opened {
+            art,
+            text: Zeroizing::new(text.to_vec()),
+        };
         let mut session = Session {
             id: shared.id,
             me,
@@ -323,7 +330,7 @@ impl Session {
             skipped: store,
         };
         session.keep(step);
-        Ok((session, text))
+        Ok((session, opened))
     }
 
     /// The session's id, which every later envelope in it carries.
@@ -355,8 +362,9 @@ impl Session {
         self.me
     }
 
-    /// RatchetEncrypt: `text` sealed in an inner message for the peer's
-    /// device. [`crate::Device::seal`] puts it in an envelope.
+    /// RatchetEncrypt: `text`, a letter's payload ([`crate::payload`]),
+    /// sealed in an inner message for the peer's device.
+    /// [`crate::Device::seal`] puts it in an envelope.
     pub(crate) fn seal_inner(&mut self, text: &[u8]) -> Result<Vec<u8>, Error> {
         if text.len() > MAX_PLAINTEXT {
             return Err(Error::TooLarge);
@@ -385,12 +393,14 @@ impl Session {
         Ok(out)
     }
 
-    /// RatchetDecrypt: the text of an envelope from the peer, its outer
-    /// layer opened by this device ([`crate::Device::unseal`]). It must be
-    /// from the peer's device and for this device and this session: a later
-    /// message with the session's id, or one of the peer's first messages
-    /// with the base key this session began with.
-    pub fn open(&mut self, letter: &Unsealed) -> Result<Zeroizing<Vec<u8>>, Error> {
+    /// RatchetDecrypt: the art and the text of an envelope from the peer,
+    /// its outer layer opened by this device ([`crate::Device::unseal`]).
+    /// It must be from the peer's device and for this device and this
+    /// session: a later message with the session's id, or one of the
+    /// peer's first messages with the base key this session began with.
+    /// Its payload must be of the form ([`crate::payload::read`]): one that
+    /// is not changes nothing.
+    pub fn open(&mut self, letter: &Unsealed) -> Result<Opened, Error> {
         self.open_checked(letter, |_, _| Ok::<(), Error>(()))?
     }
 
@@ -404,7 +414,7 @@ impl Session {
         &mut self,
         letter: &Unsealed,
         check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
-    ) -> Result<Result<Zeroizing<Vec<u8>>, E>, Error> {
+    ) -> Result<Result<Opened, E>, Error> {
         if letter.sender() != &self.peer {
             // Sealed by another device than the session's peer: whatever
             // it says, it is not this session's.
@@ -423,15 +433,20 @@ impl Session {
             (None, Some(session)) if session == self.id => {}
             _ => return Err(Error::WrongSession),
         }
-        let (step, text) = decrypt(&self.chains, &self.skipped, &self.ad, &p)?;
+        let (step, plain) = decrypt(&self.chains, &self.skipped, &self.ad, &p)?;
+        let (art, text) = payload::read(&plain)?;
         if let Err(no) = check(&self.peer, letter.account_cert()) {
             return Ok(Err(no));
         }
+        let opened = Opened {
+            art,
+            text: Zeroizing::new(text.to_vec()),
+        };
         self.peer_account_cert = letter.account_cert().to_vec();
         self.keep(step);
         // A message from the peer: it has the session.
         self.pending = None;
-        Ok(Ok(text))
+        Ok(Ok(opened))
     }
 
     /// The base key of the peer's first messages, for the one who

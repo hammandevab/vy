@@ -11,6 +11,7 @@
 
 use crate::envelope::{self, Prekey};
 use crate::keys::{random, sha256, KeyPair, Secret};
+use crate::payload::{self, Opened};
 use crate::ratchet::Session;
 use crate::sealed::{self, Unsealed};
 use crate::wire::{bound, R, W};
@@ -606,17 +607,19 @@ impl Device {
         )
     }
 
-    /// `text` in an envelope for the peer of `session`, one of this
-    /// device's: the session's next inner message, sealed with this
-    /// device's certificates inside so that only the peer's device reads
-    /// who sent it (sealed sender, [`crate::sealed`]).
-    pub fn seal(&self, session: &mut Session, text: &[u8]) -> Result<Vec<u8>, Error> {
+    /// `text` of `art` ([`crate::payload`], beslut 23) in an envelope for
+    /// the peer of `session`, one of this device's: the session's next
+    /// inner message, sealed with this device's certificates inside so
+    /// that only the peer's device reads who sent it (sealed sender,
+    /// [`crate::sealed`]).
+    pub fn seal(&self, session: &mut Session, art: u8, text: &[u8]) -> Result<Vec<u8>, Error> {
         if session.me() != self.id() {
             return Err(Error::WrongSession);
         }
+        let payload = payload::write(art, text)?;
         // The keys first: a failure leaves the session's chain as it was.
         let keys = sealed::prepare(&self.identity, session.peer())?;
-        let inner = session.seal_inner(text)?;
+        let inner = session.seal_inner(&payload)?;
         Ok(sealed::wrap(
             keys,
             &self.cert,
@@ -640,7 +643,7 @@ impl Device {
     /// not taken before, and open, and its envelope's sender must be the
     /// identity key it used. Only then is its one-time prekey wiped and its
     /// base key remembered: an envelope that fails changes nothing.
-    pub fn accept(&mut self, letter: &Unsealed) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
+    pub fn accept(&mut self, letter: &Unsealed) -> Result<(Session, Opened), Error> {
         self.accept_checked(letter, |_, _| Ok::<(), Error>(()))?
     }
 
@@ -655,7 +658,7 @@ impl Device {
         &mut self,
         letter: &Unsealed,
         check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
-    ) -> Result<Result<(Session, Zeroizing<Vec<u8>>), E>, Error> {
+    ) -> Result<Result<(Session, Opened), E>, Error> {
         let parsed = envelope::parse(letter.inner())?;
         let prekey = parsed.prekey.ok_or(Error::WrongSession)?;
         if parsed.recipient != self.id() {

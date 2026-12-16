@@ -2611,8 +2611,9 @@ fn spec_i_2_1_the_sdk_lays_shade_grade_and_relief_in_order() {
 
 /// SPEC-J.2.2 to SPEC-J.2.5: the page's side of Brev. `msg::publish`,
 /// `prove`, `seal_to`, `seal_in` and `open` hand the client the bytes of
-/// the appendix (an action and a challenge; a recipient and a text with
-/// its length; an envelope as it is), refused by the client, not the SDK;
+/// the appendix (an action and a challenge; a recipient, the letter's art
+/// and a text with its length; an envelope as it is), refused by the
+/// client, not the SDK;
 /// the answer comes as `Event::MsgDone`, and `msg::sealed` and
 /// `msg::opened` read it. `messaging` is capability 8.
 #[test]
@@ -2624,8 +2625,8 @@ fn spec_j_2_5_msg_requests_and_answers() {
     assert_eq!(msg::publish(b"challenge"), Ok(1));
     assert_eq!(msg::prove(b"challenge"), Ok(2));
     assert_eq!(msg::publish(b""), Err(VyError::Arg), "no challenge");
-    assert_eq!(msg::seal_to(b"bundle", "hej"), Ok(3));
-    assert_eq!(msg::seal_in(&[7; 16], "svar"), Ok(4));
+    assert_eq!(msg::seal_to(b"bundle", msg::ART_TEXT, "hej"), Ok(3));
+    assert_eq!(msg::seal_in(&[7; 16], msg::ART_DATA, "svar"), Ok(4));
     assert_eq!(msg::open(b"envelope"), Ok(5));
     assert_eq!(msg::open(b""), Err(VyError::Arg));
     crate::mock::with(|m| m.msg_refusal = vy_abi::err::E_GESTURE);
@@ -2649,12 +2650,12 @@ fn spec_j_2_5_msg_requests_and_answers() {
         got[2],
         (
             "msg_seal",
-            b"\x01\x06\x00bundle\x03\x00\x00\x00hej".to_vec()
+            b"\x01\x06\x00bundle\x00\x03\x00\x00\x00hej".to_vec()
         )
     );
     let mut in_session = alloc::vec![2u8];
     in_session.extend_from_slice(&[7; 16]);
-    in_session.extend_from_slice(b"\x04\x00\x00\x00svar");
+    in_session.extend_from_slice(b"\x01\x04\x00\x00\x00svar");
     assert_eq!(got[3], ("msg_seal", in_session));
     assert_eq!(got[4], ("msg_open", b"envelope".to_vec()));
 
@@ -2676,6 +2677,7 @@ fn spec_j_2_5_msg_requests_and_answers() {
     open.push(3);
     open.extend_from_slice(b"ada");
     open.extend_from_slice(&[5; 16]);
+    open.push(msg::ART_DATA);
     open.extend_from_slice(&3u32.to_le_bytes());
     open.extend_from_slice(b"hej");
     let o = msg::opened(&open).unwrap();
@@ -2683,7 +2685,10 @@ fn spec_j_2_5_msg_requests_and_answers() {
         (o.session, o.status, o.service, o.account),
         ([3; 16], 1, "id.exempel.test", [4; 16])
     );
-    assert_eq!((o.name, o.device, o.text), ("ada", [5; 16], "hej"));
+    assert_eq!(
+        (o.name, o.device, o.art, o.text),
+        ("ada", [5; 16], msg::ART_DATA, "hej")
+    );
     assert_eq!(msg::opened(&open[..open.len() - 1]), None);
     let mut more = open.clone();
     more.push(0);

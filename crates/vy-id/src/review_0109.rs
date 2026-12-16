@@ -2,7 +2,9 @@
 //! tried. Two tests show findings and are ignored until they are mended
 //! (`docs/reviews/0109-brev.md`, fynd 1 and 2); the third holds.
 
-use crate::brev::{Letter, Mailbox, Peer, Refused, CHANGED, OP_PUBLISH, TO_BUNDLE, TO_SESSION};
+use crate::brev::{
+    Letter, Mailbox, Peer, Refused, ART_TEXT, CHANGED, OP_PUBLISH, TO_BUNDLE, TO_SESSION,
+};
 use crate::client::Identity;
 use crate::{level, Cert};
 
@@ -65,6 +67,7 @@ impl Side {
         let letter = Letter {
             to,
             recipient,
+            art: ART_TEXT,
             text,
             approved: yes,
         };
@@ -76,7 +79,8 @@ impl Side {
         let b = self.mail.open(&self.id, ORIGIN, envelope, NOW)?;
         let service = usize::from(b[17]);
         let name = usize::from(b[18 + service + 16]);
-        let text = 18 + service + 16 + 1 + name + 16 + 4;
+        // Since beslut 23 the letter's art comes after the device.
+        let text = 18 + service + 16 + 1 + name + 16 + 1 + 4;
         Ok((b[16], b[text..].to_vec()))
     }
 }
@@ -155,7 +159,7 @@ fn review_0109_one_account_cannot_push_out_every_session() {
     for i in 0..crate::brev::MAX_SESSIONS {
         let device = vy_brev::Device::new(&mallory.signing_key(), mallory.cert(), NOW, 0).unwrap();
         let mut s = device.initiate(&ada_published.bundle()).unwrap();
-        let envelope = device.seal(&mut s, b"hej").unwrap();
+        let envelope = device.seal(&mut s, crate::brev::ART_TEXT, b"hej").unwrap();
         assert!(ada.open(&envelope).is_ok(), "first letter {i}");
     }
     let later = bo.seal(TO_SESSION, &session, b"syns jag?", false).unwrap();

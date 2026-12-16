@@ -5,8 +5,8 @@
 //! tests).
 
 use crate::brev::{
-    Letter, Mailbox, Peer, Refused, CHANGED, KNOWN, NEW, OP_PROVE, OP_PUBLISH, TO_BUNDLE,
-    TO_SESSION,
+    Letter, Mailbox, Peer, Refused, ART_DATA, ART_TEXT, CHANGED, KNOWN, NEW, OP_PROVE, OP_PUBLISH,
+    TO_BUNDLE, TO_SESSION,
 };
 use crate::client::Identity;
 use crate::{level, Cert};
@@ -69,6 +69,7 @@ impl Side {
             Letter {
                 to,
                 recipient,
+                art: ART_TEXT,
                 text,
                 approved: yes,
             },
@@ -92,6 +93,7 @@ struct Opened {
     account: [u8; 16],
     name: String,
     device: [u8; 16],
+    art: u8,
     text: Vec<u8>,
 }
 
@@ -111,6 +113,7 @@ impl Opened {
         let n = take(1)[0] as usize;
         let name = String::from_utf8(take(n)).unwrap();
         let device = take(16).try_into().unwrap();
+        let art = take(1)[0];
         let n = u32::from_le_bytes(take(4).try_into().unwrap()) as usize;
         let text = take(n);
         assert_eq!(at, b.len(), "nothing after the text");
@@ -121,6 +124,7 @@ impl Opened {
             account,
             name,
             device,
+            art,
             text,
         }
     }
@@ -178,6 +182,7 @@ fn brev_wallet_seals_and_opens_a_letter_both_ways() {
             account: [1; 16],
             name: "ada".into(),
             device: ada.mail.device_cert(ORIGIN).unwrap().id(),
+            art: ART_TEXT,
             text: b"hej Bo".to_vec(),
         }
     );
@@ -294,6 +299,7 @@ fn brev_wallet_seals_and_opens_only_for_the_origin_it_fetched() {
                 Letter {
                     to: TO_SESSION,
                     recipient: &session,
+                    art: ART_TEXT,
                     text: b"x",
                     approved: true,
                 },
@@ -405,7 +411,7 @@ fn brev_wallet_trusts_only_its_own_id_service() {
     .unwrap();
     let mut session = cy_device.initiate(&ada_bundle).unwrap();
     assert_eq!(
-        ada.open(&cy_device.seal(&mut session, b"fran Cy").unwrap()),
+        ada.open(&cy_device.seal(&mut session, ART_TEXT, b"fran Cy").unwrap()),
         Err(Refused::Arg)
     );
     // Bo, of Ada's service, on a bundle of its own: Cy's letter used the
@@ -490,6 +496,7 @@ fn brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out() {
             Letter {
                 to: TO_SESSION,
                 recipient: &session,
+                art: ART_TEXT,
                 text: b"tva veckor senare",
                 approved: false,
             },
@@ -509,6 +516,7 @@ fn brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out() {
             Letter {
                 to: TO_SESSION,
                 recipient: &session,
+                art: ART_TEXT,
                 text: b"svar",
                 approved: true,
             },
@@ -670,8 +678,9 @@ fn brev_wallet_an_envelope_names_its_sender_inside_only() {
 /// Steg 1b and beslut 18: the relay reads no body over 1 024 bytes, and
 /// an envelope now carries its sender's certificates. A first letter of
 /// 280 bytes, the most the page takes, fits with the version byte before
-/// it while the account's name and the ID service's host are at most 60
-/// bytes together; with one byte more it is a block longer, and the relay
+/// it while the account's name and the ID service's host are at most 59
+/// bytes together (the letter's art, beslut 23, is one byte of the
+/// rest); with one byte more it is a block longer, and the relay
 /// refuses it unread (413). docs/brev/README.md, steg 1b, says so.
 #[test]
 fn brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short() {
@@ -697,7 +706,59 @@ fn brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short() {
         let first = writer.seal(TO_BUNDLE, &bundle, &[b'x'; 280], true).unwrap();
         1 + sealed(&first).2.len()
     };
-    assert_eq!(longest(40), 1 + 882, "name 20 and host 40 bytes");
-    assert!(longest(40) <= 1024);
-    assert_eq!(longest(41), 1 + 1042, "one byte more: a block more");
+    // The letter's art (beslut 23) is one of the bytes.
+    assert_eq!(longest(39), 1 + 882, "name 20 and host 39 bytes");
+    assert!(longest(39) <= 1024);
+    assert_eq!(longest(40), 1 + 1042, "one byte more: a block more");
+}
+
+/// Beslut 23 (SPEC-J.2.3, SPEC-J.2.4, SPEC-J.2.9), in steg 1: the art a
+/// page gives `msg_seal` is the art the other side's page is told by
+/// `msg_open`, text or the page's data, in a first letter and an answer,
+/// both ways. An art that is neither is refused before anything is
+/// sealed. With sealed text (bilaga K) the art is what lets a client keep
+/// text from its page and never draw the page's data as a letter; in steg
+/// 1 both go to the page, and this is what can be shown of it.
+#[test]
+fn brev_wallet_the_art_of_a_letter_holds_both_ways() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let seal = |side: &mut Side, to: u8, recipient: &[u8], art: u8, text: &[u8]| {
+        side.mail.seal(
+            &side.id,
+            ORIGIN,
+            Letter {
+                to,
+                recipient,
+                art,
+                text,
+                approved: true,
+            },
+            NOW,
+        )
+    };
+    let first = seal(&mut ada, TO_BUNDLE, &bundle, ART_DATA, b"{\"kvitto\": 1}").unwrap();
+    let (session, _, envelope) = sealed(&first);
+    let opened = bo.open(envelope).unwrap();
+    assert_eq!(
+        (opened.art, &opened.text[..]),
+        (ART_DATA, &b"{\"kvitto\": 1}"[..])
+    );
+    for (art, text) in [(ART_TEXT, &b"ett brev"[..]), (ART_DATA, b"data")] {
+        let answer = seal(&mut bo, TO_SESSION, &session, art, text).unwrap();
+        let opened = ada.open(sealed(&answer).2).unwrap();
+        assert_eq!((opened.art, &opened.text[..]), (art, text));
+        let back = seal(&mut ada, TO_SESSION, &session, art, text).unwrap();
+        assert_eq!(bo.open(sealed(&back).2).unwrap().art, art);
+    }
+    for art in [2, 0xFF] {
+        assert_eq!(
+            seal(&mut ada, TO_SESSION, &session, art, b"x"),
+            Err(Refused::Arg)
+        );
+    }
+    // Nothing was sealed for those: the next letter opens with no gap.
+    let next = seal(&mut ada, TO_SESSION, &session, ART_TEXT, b"vidare").unwrap();
+    assert_eq!(bo.open(sealed(&next).2).unwrap().text, b"vidare");
 }

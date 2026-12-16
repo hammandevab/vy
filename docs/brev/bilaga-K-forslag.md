@@ -11,10 +11,11 @@
 > får fler importer, händelser eller opkoder innan den fryses. Bilagan lägger ingen ny capability
 > till: den gäller en sida som har `messaging` och som har bett om förseglad text i sitt manifest.
 >
-> Bilagan förutsätter att beslut 23 är taget i bilaga J **innan den fryses**: nyttolasten i ett brev
-> har en art, 0 *text* (för användaren att läsa) eller 1 *sidans data* (för sidan), och `msg_seal` tar
-> arten. Utan den kan en klient med förseglad text inte skilja det användaren skrev från det sidan
-> skickar.
+> Bilagan bygger på beslut 23, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen och byggt i bilaga J
+> (SPEC-J.2.3, J.2.4 och J.2.9): nyttolasten i ett brev har en art, 0 *text* (för användaren att
+> läsa) eller 1 *sidans data* (för sidan), som `msg_seal` tar och `msg_open` säger. Utan den kan en
+> klient med förseglad text inte skilja det användaren skrev från det sidan skickar. Att klienten
+> svarar `E_DENIED` för text från en förseglad sida står här, i SPEC-K.2.1, inte i bilaga J.
 
 ## Vad steg 2 ändrar
 
@@ -86,7 +87,7 @@ process som har fönstret, som plånbokens nycklar (SPEC-J.2.7).
 | 24 | `MSG_SENT` | samtalets handtag | 0, eller en felkod | ptr | len |
 | 25 | `MSG_SHOW` | brevets handtag | y × 100 i brevet | – | – |
 
-- **[SPEC-K.2.1]** En sida är *förseglad* när dess manifest har `abi` 1.8 eller senare och begär `messaging` med `sealed` (SPEC-8.2.7). För en förseglad sida svarar `msg_open` `E_DENIED`, som SPEC-J.2.4 låter klienten svara, och `msg_seal` förseglar sidans data (art 1) men svarar `E_DENIED` för text (art 0, SPEC-J.2.3). Klienten minns för origin att en förseglad sida har körts där (SPEC-9.5.7) och svarar därefter likadant till varje sida från origin, också en som inte begär `sealed`, tills användaren själv tar bort det i klientens inställningar. Importerna i den här bilagan svarar `E_DENIED` till en sida som inte är förseglad, och till en förseglad när `messaging` inte är beviljad.
+- **[SPEC-K.2.1]** En sida är *förseglad* när dess manifest har `abi` 1.8 eller senare och begär `messaging` med `sealed` (SPEC-8.2.7). För en förseglad sida svarar `msg_open` `E_DENIED`, som SPEC-J.2.4 låter klienten svara, och `msg_seal` förseglar sidans data (art 1, SPEC-J.2.3) men svarar `E_DENIED` för text (art 0), ett svar som den här bilagan lägger till för en förseglad sida. Klienten minns för origin att en förseglad sida har körts där (SPEC-9.5.7) och svarar därefter likadant till varje sida från origin, också en som inte begär `sealed`, tills användaren själv tar bort det i klientens inställningar. Importerna i den här bilagan svarar `E_DENIED` till en sida som inte är förseglad, och till en förseglad när `messaging` inte är beviljad.
 - **[SPEC-K.2.2]** Ett *handtag* är ett `i32` större än 0 som klienten ger instansen för ett brev eller ett samtal. Handtagen numreras 1, 2, 3 och så vidare i den ordning klienten lägger de svar som bär dem, för brev och samtal tillsammans, och ett nummer används aldrig två gånger i instansen. Ett handtag gäller bara den instans som fick det och upphör när sidan lämnas eller laddas om och vid `msg_drop`. Ingenting om texten går att läsa ur numret, och två handtag för samma text är olika. En instans håller högst 4 096 brev, 64 samtal och 16 MiB text; ett svar som skulle ge fler får `b = E_QUOTA`, och brevet är då inte öppnat.
 - **[SPEC-K.2.3]** `msg_hold(ptr, len)` är ny i 1.8 med signaturen ovan, den femtioandra importen i förteckningen. Byten vid `ptr` är ett kuvert, som i SPEC-J.2.4. Den prövar i den här ordningen och returnerar det första som gäller: `E_DENIED` enligt SPEC-K.2.1; `E_ARG` när `len` är 0 eller över 34 322, eller byten inte ligger i modulens minne; `E_RATE` enligt SPEC-K.2.14; annars begärans id. Den kräver aldrig ett tryck. Svaret är `MSG_DONE` (SPEC-J.2.5): med `b = 0` byten som SPEC-J.2.4 säger till och med avsändarens enhets id, och sedan nyttolastens art i en byte; med art 0 (text) brevets handtag i fyra byte och ingenting av texten, med art 1 (sidans data) datans längd i fyra byte och datan. Med `b = E_ARG` och `b = E_NET` som i SPEC-J.2.4. Samma kuvert en gång till öppnas inte (sett förut), så ett brev får ett handtag.
 - **[SPEC-K.2.4]** `msg_measure(letter, w, style_id)` är ny i 1.8, den femtiotredje importen. Klienten lägger ut brevets text som `dl_text` skulle (SPEC-6.4.3) i stilen `style_id` vid bredden `b = ⌊w / 64⌋ · 64` logiska pixlar och svarar med höjden. Den prövar i den här ordningen: `E_DENIED` enligt SPEC-K.2.1; `E_ARG` när `letter` inte är ett brevs handtag i instansen, eller `w` inte är ett ändligt tal mellan 64 och 16 384; `E_STYLE` när stilen inte finns; `E_QUOTA` när brevet redan är mätt med fyra andra par av `b` och `style_id`; `E_RATE` enligt SPEC-K.2.14; annars begärans id. Svaret är `MSG_SIZE` med begärans id i `a`, `b = 0`, höjden × 100 avrundad uppåt i `c` och `b` i `d`. Ett par som redan är mätt besvaras igen och räknas inte en gång till.
@@ -198,12 +199,13 @@ textformningen och rasteriseringen finns i `vy-render`.
 
 ## Ägarbeslut för steg 2
 
-Numrerade efter besluten i `docs/brev/README.md` (1–21). Inget av dem är taget.
+Numrerade efter besluten i `docs/brev/README.md` (1–21). Beslut 23 är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen; 22 och 24–34
+är öppna, och dem tar ägaren.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
 | 22 | Bilaga K som ABI 1.8: tio importer, tre händelser, tre opkoder och ingen ny capability | Ja till förslaget, och bygg det efter den externa granskningen av steg 1 och 1b (beslut 4). Steg 2 ändrar inget i kryptografin, men den granskade delen växer. |
-| 23 | Nyttolastens art i bilaga J **innan den fryses**: en byte först i varje brevs nyttolast, 0 text och 1 sidans data; `msg_seal` tar arten, `msg_open` säger den, och SPEC-J.2.3 får svara `E_DENIED` för text från en förseglad origin, som SPEC-J.2.4 redan får | Ja, nu. Det ändrar SPEC-J.2.3, J.2.4 och J.2.9 och kuvertets format, och det går bara medan bilaga J är under arbete. Annars kräver steg 2 ett kuvert i version 2, som 1.7-klienter inte öppnar. |
+| 23 | Nyttolastens art i bilaga J **innan den fryses**: en byte först i varje brevs nyttolast, 0 text och 1 sidans data; `msg_seal` tar arten, `msg_open` säger den, och SPEC-J.2.3 får svara `E_DENIED` för text från en förseglad origin, som SPEC-J.2.4 redan får | **Beslutat**, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen: ja, nu. Byggt i SPEC-J.2.3, J.2.4 och J.2.9 (spec-commitet `42a78cc`) och i `vy_brev::payload`, plånboken, körmiljön, fönstret, SDK:t och sidan. Att klienten svarar `E_DENIED` för text från en förseglad origin står i SPEC-K.2.1. |
 | 24 | Hur en origin blir förseglad: sidan ber om det i manifestet (`messaging` {sealed: true}), och klienten minns det för origin så att en senare version utan `sealed` inte får klartext; bara användaren tar bort det, i klientens inställningar | Ja. Alternativen är sämre: att varje 1.8-klient nekar klartext till alla sidor bryter sidor för 1.7, och ett val bara i klientens inställningar skyddar bara den som hittar det. |
 | 25 | Mått: höjden för högst fyra par av bredd och stil per brev, bredden avrundad nedåt till 64 logiska pixlar, och ett brev ritas bara vid ett mätt par | Ja. Det sidan lär sig är ungefär antalet rader, som kuvertets längd redan nästan säger. En tabell över alla bredder vore enklare för sidan men ger en övertagen flikprocess radbrytningen vid varje bredd. |
 | 26 | Sökning i steg 2: klientens sökruta (`dl_find`), och sidan får bara veta vilket brev användaren stegar till; en *läsare* (en andra modul utan nät, lagring och klocka, bilaga J.3) först senare | Ja. Sökningen är P0 (CON-006), och sökrutan kräver ingen ny körmiljö. Läsaren behövs för sammanfattning och förhandsvisning och är en egen bilaga med egen hotanalys. |
@@ -231,7 +233,7 @@ Varje mening i bilagan får sina `spec_k_*`-tester. Utöver dem:
 | `sealed_send_goes_only_to_the_conversations_members` | `vy-sealed` | Enter förseglar till samtalets mottagare och ingen annan |
 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | beslut 28 |
 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | beslut 24 och SPEC-K.2.1 |
-| `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | beslut 23: arten håller åt båda hållen |
+| `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | beslut 23: arten håller åt båda hållen; den första halvan finns för steg 1 (`page_data_never_draws_as_a_letter` i `modules/brev`) |
 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | SPEC-K.5.1 |
 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | beslut 27 |

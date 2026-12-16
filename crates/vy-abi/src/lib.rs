@@ -1599,6 +1599,12 @@ pub mod msg {
     pub const TO_BUNDLE: u8 = 1;
     /// `msg_seal`'s first byte: in a session the page has the id of.
     pub const TO_SESSION: u8 = 2;
+    /// A letter's art, after the recipient in `msg_seal` and after the
+    /// sender's device in `msg_open`'s answer (SPEC-J.2.3, SPEC-J.2.4,
+    /// beslut 23): text, for the user to read.
+    pub const ART_TEXT: u8 = 0;
+    /// A letter's art: the page's own data.
+    pub const ART_DATA: u8 = 1;
     /// The most bytes of a text (SPEC-J.2.3).
     pub const MAX_TEXT: i32 = 32_768;
     /// The most bytes of what `msg_seal` reads (SPEC-J.2.3).
@@ -2738,6 +2744,7 @@ mod tests {
         assert_eq!(got, [sig("msg_device"), sig("msg_seal"), sig("msg_open")]);
         assert_eq!((msg::OP_PUBLISH, msg::OP_PROVE), (1, 2));
         assert_eq!((msg::TO_BUNDLE, msg::TO_SESSION), (1, 2));
+        assert_eq!((msg::ART_TEXT, msg::ART_DATA), (0, 1));
         assert_eq!(msg::MAX_CHALLENGE, 1024);
         assert_eq!(
             (msg::MAX_TEXT, msg::MAX_SEAL, msg::MAX_ENVELOPE),

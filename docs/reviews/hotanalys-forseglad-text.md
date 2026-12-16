@@ -3,8 +3,9 @@
 Skriven av den som föreslår importerna, före all kod, som CLAUDE.md kräver för en ny ABI-import.
 Förslaget står i `docs/brev/bilaga-K-forslag.md`, bakgrunden i `docs/brev/README.md` (beslut 3,
 leveranssteg 2) och hoten mot Brev i stort i `docs/reviews/hotanalys-brev.md`, där punkt 15 skisserar
-det här. Inget av steg 2 är byggt. Ägarbesluten som nämns (22–34) står sist i förslaget och är inte
-tagna.
+det här. Inget av steg 2 är byggt. Ägarbesluten som nämns (22–34) står sist i förslaget: 23, nyttolastens
+art, är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, och byggt i bilaga J; de
+andra är öppna.
 
 Läget: steg 1 och 1b är byggda på grenen `brev-1` och väntar på en extern kryptogranskning (beslut 4
 och 19). Steg 2 ändrar ingenting i kryptografin. Det flyttar texten ut ur sidan.
@@ -139,7 +140,7 @@ Inga är skrivna; förslaget säger var de ska stå. Varje mening i bilagan får
 | --- | --- | --- | --- |
 | 1 | `sealed_text_never_enters_module_memory` | `vy-cli` | efter varje frame i ett fall med tre brev och en skrivruta finns ingen byte av någon text eller av utkastet i modulens minne |
 | 1, 8 | `sealed_text_stays_in_the_window_process` | `vy-shell` | inget meddelande till flikprocessen bär en byte av en text, ett utkast eller en fråga |
-| 1 | `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | art 1 ritas aldrig som ett brev, och art 0 lämnas aldrig till en förseglad sida |
+| 1 | `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | art 1 ritas aldrig som ett brev, och art 0 lämnas aldrig till en förseglad sida; för steg 1 finns redan `page_data_never_draws_as_a_letter` (`modules/brev`) och `brev_wallet_the_art_of_a_letter_holds_both_ways` (`vy-id`) |
 | 1 | `sealed_send_goes_only_to_the_conversations_members` | `vy-sealed` | Enter förseglar till samtalets mottagare och ingen annan |
 | 2, 8 | `sealed_text_measures_at_most_four_widths_per_letter` | `vy-sealed`, `vy-shell` | det femte paret får `E_QUOTA`, också när flikprocessen frågar fönstret direkt |
 | 2 | `a_letter_is_drawn_only_at_a_measured_width`, `a_letter_costs_the_page_by_its_box` | `vy-runtime`, `vy-render` | inget ritas vid ett omätt par; kostnaden är rutans och lika för två texter med samma höjd |

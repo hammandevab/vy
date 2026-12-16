@@ -33,20 +33,27 @@ fn published(d: &mut Device) -> Published {
     verify_publication(&publication, ORIGIN, CHALLENGE).unwrap()
 }
 
-/// `text` in an envelope from `from`'s device in its session `s`.
+/// `text`, as text, in an envelope from `from`'s device in its session
+/// `s`.
 fn seal(from: &Device, s: &mut Session, text: &[u8]) -> Vec<u8> {
-    from.seal(s, text).unwrap()
+    from.seal(s, payload::TEXT, text).unwrap()
 }
 
-/// The envelope `e`, opened by `to`'s device in its session `s`.
+/// The envelope `e`, opened by `to`'s device in its session `s`: its
+/// text, which is text.
 fn open(to: &Device, s: &mut Session, e: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    s.open(&to.unseal(e)?)
+    let opened = s.open(&to.unseal(e)?)?;
+    assert_eq!(opened.art, payload::TEXT);
+    Ok(opened.text)
 }
 
-/// The first message in `e`, taken by `to`'s device: a new session.
+/// The first message in `e`, taken by `to`'s device: a new session, and
+/// the text, which is text.
 fn accept(to: &mut Device, e: &[u8]) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
     let letter = to.unseal(e)?;
-    to.accept(&letter)
+    let (session, opened) = to.accept(&letter)?;
+    assert_eq!(opened.art, payload::TEXT);
+    Ok((session, opened.text))
 }
 
 /// The inner message of `e`, which only `to`'s device reads.
@@ -128,16 +135,19 @@ fn a_round_trip_both_ways() {
     }
     let e = seal(&ada, &mut a, b"");
     assert_eq!(&open(&bo, &mut b, &e).unwrap()[..], b"");
-    let long = vec![0x61; MAX_PLAINTEXT];
+    let long = vec![0x61; payload::MAX_TEXT];
     let e = seal(&ada, &mut a, &long);
     assert!(e.len() <= MAX_ENVELOPE);
     assert_eq!(&open(&bo, &mut b, &e).unwrap()[..], &long[..]);
     assert_eq!(
-        ada.seal(&mut a, &vec![0; MAX_PLAINTEXT + 1]),
+        ada.seal(&mut a, payload::TEXT, &vec![0; payload::MAX_TEXT + 1]),
         Err(Error::TooLarge)
     );
     // A session is sealed by its own device only.
-    assert_eq!(bo.seal(&mut a, b"fel enhet"), Err(Error::WrongSession));
+    assert_eq!(
+        bo.seal(&mut a, payload::TEXT, b"fel enhet"),
+        Err(Error::WrongSession)
+    );
 }
 
 #[test]
@@ -959,7 +969,7 @@ fn a_check_that_says_no_changes_nothing() {
             Ok::<(), ()>(())
         })
         .unwrap();
-    assert_eq!(&seen.unwrap()[..], b"tredje");
+    assert_eq!(&seen.unwrap().text[..], b"tredje");
 }
 
 /// Every window of `len` bytes of `needle`, looked for in `hay`: whether
@@ -1133,4 +1143,67 @@ fn the_sender_is_proven_by_its_certificate_and_its_tag() {
     assert_eq!(b.open(&letter).err(), Some(Error::WrongSession));
     // Ada's own envelope still opens.
     assert_eq!(&open(&bo, &mut b, &later).unwrap()[..], b"senare");
+}
+
+/// Beslut 23 (SPEC-J.2.9): a letter's art is sealed with its text and
+/// comes out as it went in, text or the page's data, both ways and in a
+/// first message and a later one. A letter whose payload has another art,
+/// which only a client that is not this one could make, does not open and
+/// changes nothing: the first message leaves the one-time prekey, and the
+/// later one leaves the session where it was.
+#[test]
+fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
+    let ada = device("ada", 0);
+    let mut bo = device("bo", 1);
+    let mut at_relay = published(&mut bo);
+    let mut a = ada.initiate(&at_relay.bundle()).unwrap();
+
+    // A first message of another art, sealed as Ada's device would seal
+    // anything: refused, and Bo's one-time prekey is still there.
+    let strange = sealed::wrap_as(
+        ada.identity_for_tests(),
+        ada.cert(),
+        b"ada",
+        bo.cert(),
+        &a.seal_inner(&[2, b'x']).unwrap(),
+    );
+    let ids = bo.one_time_ids();
+    let letter = bo.unseal(&strange).unwrap();
+    assert_eq!(bo.accept(&letter).err(), Some(Error::Malformed));
+    assert_eq!(bo.one_time_ids(), ids);
+
+    let first = ada.seal(&mut a, payload::DATA, b"sidans data").unwrap();
+    let (mut b, opened) = bo.accept(&bo.unseal(&first).unwrap()).unwrap();
+    assert_eq!(
+        (opened.art, &opened.text[..]),
+        (payload::DATA, &b"sidans data"[..])
+    );
+    let reply = bo.seal(&mut b, payload::TEXT, b"en text").unwrap();
+    let opened = a.open(&ada.unseal(&reply).unwrap()).unwrap();
+    assert_eq!(
+        (opened.art, &opened.text[..]),
+        (payload::TEXT, &b"en text"[..])
+    );
+    let data = bo.seal(&mut b, payload::DATA, b"mer data").unwrap();
+    assert_eq!(
+        a.open(&ada.unseal(&data).unwrap()).unwrap().art,
+        payload::DATA
+    );
+
+    // A later message of another art: refused, and the session goes on.
+    let strange = sealed::wrap_as(
+        ada.identity_for_tests(),
+        ada.cert(),
+        b"ada",
+        bo.cert(),
+        &a.seal_inner(&[0x80]).unwrap(),
+    );
+    let letter = bo.unseal(&strange).unwrap();
+    // The first strange letter's key is skipped from before, unused.
+    let skipped = b.skipped_len();
+    assert_eq!(b.open(&letter).err(), Some(Error::Malformed));
+    assert_eq!(b.skipped_len(), skipped, "nothing was kept");
+    let next = seal(&ada, &mut a, b"och vidare");
+    assert_eq!(&open(&bo, &mut b, &next).unwrap()[..], b"och vidare");
+    assert_eq!(ada.seal(&mut a, 2, b"x").err(), Some(Error::Malformed));
 }

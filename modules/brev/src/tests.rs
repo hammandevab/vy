@@ -82,8 +82,14 @@ fn press(page: &mut Page, part: impl Fn(&Layout) -> Rect) -> bool {
     })
 }
 
-/// An answer of `msg_open`, as the client gives it (SPEC-J.2.4).
+/// An answer of `msg_open`, as the client gives it (SPEC-J.2.4): a letter
+/// of the art text.
 fn opened(session: u8, status: u8, name: &str, text: &str) -> Vec<u8> {
+    opened_as(msg::ART_TEXT, session, status, name, text)
+}
+
+/// An answer of `msg_open` for a letter of `art` (beslut 23).
+fn opened_as(art: u8, session: u8, status: u8, name: &str, text: &str) -> Vec<u8> {
     let mut b = vec![session; 16];
     b.push(status);
     b.push(15);
@@ -92,6 +98,7 @@ fn opened(session: u8, status: u8, name: &str, text: &str) -> Vec<u8> {
     b.push(name.len() as u8);
     b.extend_from_slice(name.as_bytes());
     b.extend_from_slice(&[8; 16]);
+    b.push(art);
     b.extend_from_slice(&(text.len() as u32).to_le_bytes());
     b.extend_from_slice(text.as_bytes());
     b
@@ -239,6 +246,7 @@ fn a_letter_comes_and_an_answer_goes() {
     assert_eq!(import, "msg_seal");
     let mut expected = vec![TO_SESSION];
     expected.extend_from_slice(&[4; 16]);
+    expected.push(msg::ART_TEXT);
     expected.extend_from_slice(&10u32.to_le_bytes());
     expected.extend_from_slice(b"Hej Bosse!");
     assert_eq!(bytes, expected);
@@ -714,4 +722,53 @@ fn contacts_are_chosen_with_the_keyboard_and_the_focus_is_drawn() {
     });
     let (import, bytes, _) = last_ask();
     assert_eq!((import, bytes[0]), ("msg_seal", TO_SESSION));
+}
+
+/// Beslut 23, the half of `page_data_never_draws_as_a_letter_and_text_
+/// never_reaches_the_page` that steg 1 can have: another page's data,
+/// which the client says is of the art data, is never drawn as a letter,
+/// nor made a conversation or a request; it is acknowledged like any
+/// envelope. A letter of the art text from the same sender right after
+/// is one. (That text never reaches the page is steg 2, bilaga K.)
+#[test]
+fn page_data_never_draws_as_a_letter() {
+    let mut p = ready();
+    relay_says(
+        &mut p,
+        200,
+        &queue(&[(77, b"envelope"), (78, b"envelope2")]),
+    );
+    // Both are asked at once: the last two requests.
+    let (import, _, second) = last_ask();
+    assert_eq!(import, "msg_open");
+    let data = opened_as(msg::ART_DATA, 4, msg::NEW, "bosse", "{\"kvitto\": 1}");
+    p.event(Event::MsgDone {
+        request: second - 1,
+        answer: Ok(&data),
+    });
+    assert!(p.contacts.is_empty(), "no conversation and no request");
+    assert_eq!(p.selected, None);
+    let letter = opened(4, msg::NEW, "bosse", "Hej Ada!");
+    p.event(Event::MsgDone {
+        request: second,
+        answer: Ok(&letter),
+    });
+    assert_eq!(p.contacts.len(), 1);
+    let texts: Vec<&str> = p.contacts[0]
+        .letters
+        .iter()
+        .map(|l| l.text.as_str())
+        .collect();
+    assert_eq!(texts, ["Hej Ada!"]);
+    // Both are acknowledged.
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    assert_eq!(
+        last_post(),
+        (String::from("ack"), relay::ack(&NONCE, &[6; 80], &[77, 78]))
+    );
 }
