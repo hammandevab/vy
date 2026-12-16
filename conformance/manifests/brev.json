@@ -1,0 +1,11 @@
+{
+  "abi": "1.7",
+  "name": "Brev",
+  "summary": "Brev, steg 1: brev mellan Vy-ID-konton, förseglade och öppnade av Vy-klienten med nycklar som aldrig kommer in i sidan (ABI 1.7, SPEC bilaga J). Kontakter läggs till med sitt Vy-ID-namn, och sajtens relä bär bara kuvert. Sidan ser texten i steg 1 och sparar ingenting: det den har finns bara i minnet.",
+  "lang": "sv",
+  "memory_max": 64,
+  "published": "2026-12-16",
+  "capabilities": {"ime": {}, "messaging": {}, "net": {"origins": ["https://brev.exempel.test"]}},
+  "fallback": "# Brev\n\nBrev mellan Vy-ID-konton, förseglade och öppnade av Vy-klienten med nycklar som stannar i den. Sidan kräver en Vy-klient med ABI 1.7; ingen sådan klient är släppt än.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/brev"
+}

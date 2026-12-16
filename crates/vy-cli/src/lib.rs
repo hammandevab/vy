@@ -874,6 +874,10 @@ pub struct FileRender {
     /// render has no user, so the answer to the page's question is no
     /// ([`Who::Nobody`], SPEC-G.2.8).
     pub identity: bool,
+    /// The page's manifest asks for `messaging` (`--grant messaging`): a
+    /// render has no user, and every question of Brev is answered no
+    /// (SPEC-J.2.10).
+    pub messaging: bool,
     /// Resources by id (`--resource`, `--resource-size`; SPEC-4.5.1).
     pub resources: Vec<Resource>,
     /// Where to write the semantic tree (`--dump-semantic`, SPEC-10.2.3).
@@ -881,15 +885,21 @@ pub struct FileRender {
 }
 
 /// The capabilities a render grants by their names (`--grant`, SPEC-8.2.1),
-/// and whether one of them is `identity`, which the runtime does not grant
-/// but the host answers for (SPEC-G.2.8): a page whose manifest asks for
-/// it is rendered as for a host with nobody to say yes, as the site's
-/// previews of a page that asks who the user is are. The first name that
-/// is no capability is the error.
-pub fn grants(names: &[&str]) -> std::result::Result<(Capabilities, bool), String> {
-    let identity = names.contains(&"identity");
-    let caps = Capabilities::from_names(names.iter().copied().filter(|n| *n != "identity"))?;
-    Ok((caps, identity))
+/// and whether `identity` and `messaging` are among them, which the
+/// runtime does not grant but the host answers for (SPEC-G.2.8,
+/// SPEC-J.2.10): a page whose manifest asks for one is rendered as for a
+/// host with nobody to say yes, as the site's previews of a page that
+/// asks who the user is are. The first name that is no capability is the
+/// error.
+pub fn grants(names: &[&str]) -> std::result::Result<(Capabilities, bool, bool), String> {
+    let asked = |name: &str| names.contains(&name);
+    let caps = Capabilities::from_names(
+        names
+            .iter()
+            .copied()
+            .filter(|n| *n != "identity" && *n != "messaging"),
+    )?;
+    Ok((caps, asked("identity"), asked("messaging")))
 }
 
 /// `render` for a module file; writes the PNG and optionally the semantic JSON.
@@ -905,6 +915,14 @@ pub fn render_to_files(module: &str, out: &Path, settings: &FileRender) -> Resul
     req.resources = &settings.resources;
     if settings.identity {
         req.identity = Who::Nobody;
+    }
+    if settings.messaging {
+        req.messaging = Some(Letters {
+            persona: None,
+            yes: false,
+            peer: false,
+            seed: [0; 32],
+        });
     }
     let output = render(&req)?;
     fs::write(out, output.image.encode_png()?)
@@ -928,10 +946,13 @@ mod tests {
     /// capability is still an error, the first of them.
     #[test]
     fn spec_g_2_8_a_render_is_granted_identity_and_has_nobody() {
-        let (caps, identity) = grants(&["identity", "net"]).unwrap();
-        assert!(identity && caps.net && !caps.storage);
-        let (caps, identity) = grants(&["storage"]).unwrap();
-        assert!(!identity && caps.storage);
+        let (caps, identity, messaging) = grants(&["identity", "net"]).unwrap();
+        assert!(identity && !messaging && caps.net && !caps.storage);
+        let (caps, identity, messaging) = grants(&["storage"]).unwrap();
+        assert!(!identity && !messaging && caps.storage);
+        // And `messaging` (SPEC-J.2.10), as the preview of Brev asks for it.
+        let (caps, identity, messaging) = grants(&["ime", "messaging", "net"]).unwrap();
+        assert!(!identity && messaging && caps.net && caps.ime);
         assert_eq!(
             grants(&["identity", "nope", "neither"]),
             Err("nope".to_string())
@@ -1095,6 +1116,7 @@ mod tests {
                 frames: 1,
                 capabilities: Capabilities::default(),
                 identity: false,
+                messaging: false,
                 resources: Vec::new(),
                 dump_semantic: Some(json.clone()),
             },
