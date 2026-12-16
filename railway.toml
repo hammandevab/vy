@@ -2,6 +2,8 @@
 # Railway sätter PORT och RAILWAY_PUBLIC_DOMAIN; vy-serve läser båda, så
 # vy://-länkarna i HTML-reserven pekar på tjänstens publika domän utan
 # ytterligare konfiguration. Sätt VY_HOST_NAME för en egen domän.
+# Den publika sajten ligger på www.vyber.se (docs/notes/vyber-se.md): hos
+# Railway är VY_HOST_NAME=www.vyber.se och VY_SITE_ORIGIN=https://www.vyber.se.
 [build]
 builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"

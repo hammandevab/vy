@@ -16,11 +16,12 @@
 > `vy-serve` har reläet av som standard utan variabeln.
 >
 > **Prova på Windows.** Provbygget har två startfiler, "Brev - person 1.cmd" och "Brev - person
-> 2.cmd", som öppnar `vy://vy-production-d83b.up.railway.app/brev` med var sin plånbok
-> (`VY_DATA_DIR`) och sajten förvald som ID-tjänst (`VY_ID_SERVICE`). Sajtens värd under
-> `up.railway.app` har ingen nyckel i DNS (`_vy.<värd>`, SPEC-7.4.5), så Vy frågar först om sidan
-> får kontakta sin server och sedan om Brev, båda med orden att utgivaren inte är bekräftad
-> (SPEC-7.4.7, SPEC-J.2.1, beslut 36).
+> 2.cmd", som öppnar `vy://www.vyber.se/brev` med var sin plånbok
+> (`VY_DATA_DIR`) och sajten förvald som ID-tjänst (`VY_ID_SERVICE`). Sajten ligger på ägarens
+> domän sedan den 17 december 2026, med utgivarens nyckel i DNS (`_vy.www.vyber.se`, SPEC-7.4.5).
+> Saknas posten frågar VyberWeb först om sidan får kontakta sin server och sedan om Brev, båda med
+> orden att utgivaren inte är bekräftad (SPEC-7.4.7, SPEC-J.2.1, beslut 36), som under
+> `up.railway.app`.
 
 ## På fem minuter
 
