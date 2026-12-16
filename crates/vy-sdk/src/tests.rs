@@ -2720,3 +2720,116 @@ fn spec_j_2_5_msg_requests_and_answers() {
     }
     assert_eq!(Capability::from_id(8), Some(Capability::Messaging));
 }
+
+/// SPEC-K.2.3 to SPEC-K.2.12: the page's side of sealed text. The ten
+/// imports are handed what the appendix says and refused by the client,
+/// not the SDK; `sealed::held`, `talked` and `sent` read the answers, and
+/// `MSG_SIZE`, `MSG_SENT` and `MSG_SHOW` decode to their events.
+#[test]
+fn spec_k_2_sealed_requests_and_answers() {
+    use crate::sealed::{self, Content};
+    crate::mock::reset();
+    assert_eq!(sealed::hold(b"envelope"), Ok(1));
+    assert_eq!(sealed::measure(1, 300.0, 2), Ok(2));
+    assert_eq!(
+        sealed::letter(1, 4.0, 8.0, 300.0, 2, Color(0x2220_1CFF), true),
+        Ok(())
+    );
+    assert_eq!(sealed::describe(NodeId(7), 1), Ok(()));
+    assert_eq!(sealed::talk_in(&[3; 16]), Ok(3));
+    assert_eq!(sealed::forward(1, 5), Ok(4));
+    assert_eq!(sealed::copy(1), Ok(()));
+    assert_eq!(sealed::drop_handle(1), Ok(()));
+    crate::mock::with(|m| m.sealed_refusal = vy_abi::err::E_DENIED);
+    assert_eq!(sealed::hold(b"envelope"), Err(VyError::Denied));
+    let calls = crate::mock::with(|m| m.sealed_calls.clone());
+    let names: alloc::vec::Vec<_> = calls.iter().map(|c| c.0).collect();
+    assert_eq!(
+        names,
+        [
+            "msg_hold",
+            "msg_measure",
+            "dl_letter",
+            "sem_letter",
+            "msg_talk",
+            "msg_forward",
+            "msg_copy",
+            "msg_drop"
+        ]
+    );
+    assert_eq!(calls[0].2, b"envelope");
+    assert_eq!(calls[2].1[6], f64::from(vy_abi::sealed::FLAG_SELECT));
+    let mut session = alloc::vec![vy_abi::msg::TO_SESSION];
+    session.extend_from_slice(&[3; 16]);
+    assert_eq!(calls[4].2, session);
+
+    // A letter of text: its handle and nothing of the text.
+    let mut answer = alloc::vec![9u8; 16];
+    answer.push(vy_abi::msg::NEW);
+    answer.extend_from_slice(b"\x0fbrev.exempel.se");
+    answer.extend_from_slice(&[4; 16]);
+    answer.extend_from_slice(b"\x03ada");
+    answer.extend_from_slice(&[5; 16]);
+    let mut text = answer.clone();
+    text.push(vy_abi::msg::ART_TEXT);
+    text.extend_from_slice(&7i32.to_le_bytes());
+    let got = sealed::held(&text).unwrap();
+    assert_eq!(
+        (got.status, got.service, got.name, got.content),
+        (
+            vy_abi::msg::NEW,
+            "brev.exempel.se",
+            "ada",
+            Content::Letter(7)
+        )
+    );
+    let mut data = answer.clone();
+    data.push(vy_abi::msg::ART_DATA);
+    data.extend_from_slice(&2u32.to_le_bytes());
+    data.extend_from_slice(b"{}");
+    assert_eq!(sealed::held(&data).unwrap().content, Content::Data(b"{}"));
+    assert_eq!(sealed::held(&data[..data.len() - 1]), None);
+    text.push(0);
+    assert_eq!(sealed::held(&text), None, "nothing after a handle");
+
+    let mut talk = 3i32.to_le_bytes().to_vec();
+    talk.extend_from_slice(&[6; 16]);
+    assert_eq!(sealed::talked(&talk), Some((3, [6; 16])));
+    let mut sent = alloc::vec![1u8; 16];
+    sent.extend_from_slice(&8i32.to_le_bytes());
+    sent.extend_from_slice(&[6; 16]);
+    sent.extend_from_slice(&3u16.to_le_bytes());
+    sent.extend_from_slice(b"env");
+    let s = sealed::sent(&sent).unwrap();
+    assert_eq!((s.letter, s.device, s.envelope), (8, [6; 16], &b"env"[..]));
+    assert_eq!(sealed::sent(&sent[..sent.len() - 1]), None);
+
+    let none = |_, _| None;
+    assert_eq!(
+        Event::decode(vy_abi::event::MSG_SIZE, 2, 0, 4_250, 256, none),
+        Event::MsgSize {
+            request: 2,
+            height: Ok(42.5),
+            width: 256
+        }
+    );
+    assert_eq!(
+        Event::decode(vy_abi::event::MSG_SIZE, 2, vy_abi::err::E_QUOTA, 0, 0, none),
+        Event::MsgSize {
+            request: 2,
+            height: Err(VyError::Quota),
+            width: 0
+        }
+    );
+    assert_eq!(
+        Event::decode(vy_abi::event::MSG_SHOW, 7, 1_200, 0, 0, none),
+        Event::MsgShow { letter: 7, y: 12.0 }
+    );
+    assert_eq!(
+        Event::decode(vy_abi::event::MSG_SENT, 3, vy_abi::err::E_NET, 0, 0, none),
+        Event::MsgSent {
+            talk: 3,
+            answer: Err(VyError::Net)
+        }
+    );
+}
