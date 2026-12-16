@@ -2007,7 +2007,8 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         assert!(err.contains("a shell case has no"), "{err}");
 
         // The suite's own: every case with an identity is of a page whose
-        // manifest asks for `identity`, and its persona can be made.
+        // manifest asks for `identity` (ABI 1.4), or for `messaging` (ABI
+        // 1.7, SPEC-J.2.10), and its persona can be made.
         let root = root();
         let cases = load_cases(&root).unwrap();
         let named: Vec<&Case> = cases.iter().filter(|c| c.identity.is_some()).collect();
@@ -2015,12 +2016,13 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         assert!(named.iter().any(|c| !c.identity.as_ref().unwrap().yes));
         for case in named {
             let package = load_case_package(&root, case).unwrap();
-            assert!(
-                package.manifest.capabilities.requests("identity"),
-                "{}",
-                case.name
-            );
-            assert_eq!(package.manifest.abi.minor, 4, "{}", case.name);
+            let asks = &package.manifest.capabilities;
+            let minor = match (asks.requests("identity"), asks.requests("messaging")) {
+                (true, false) => 4,
+                (false, true) => 7,
+                other => panic!("{}: {other:?}", case.name),
+            };
+            assert_eq!(package.manifest.abi.minor, minor, "{}", case.name);
             case.identity.as_ref().unwrap().persona().unwrap();
         }
         // And a page that asks is run without one too: nobody to ask about.
@@ -2565,5 +2567,109 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         let out = run(typed.capabilities, &typed.events, None);
         assert_eq!(out.clipboard, None);
         assert_eq!(status(&out), "Ctrl+C: urklippet nekades (E_DENIED).");
+    }
+
+    /// SPEC-J.2.10, SPEC-J.2.9: the envelope in `brev-800x600@1-samtal`
+    /// is what the case makes. Ada's device is the one the headless
+    /// wallet makes at its first draw from the case's seed; the relay's
+    /// bundle of it is the one Bosse seals his first letter to, with his
+    /// own keys, which are only here. Made again, byte for byte, it is the
+    /// queue the case's relay answers with. And a first letter of the
+    /// longest text the page takes fits in a body the relay reads
+    /// (beslut 18, `modules/brev`'s `MAX_INPUT`).
+    #[test]
+    fn spec_j_2_10_the_brev_cases_hold_what_their_seed_makes() {
+        use vy_id::brev::{Letter, Mailbox, TO_BUNDLE};
+        const TEXT: &str = "Hej Ada! Det här är mitt första brev genom reläet.";
+        let cases = load_cases(&root()).unwrap();
+        let case = cases
+            .iter()
+            .find(|c| c.name == "brev-800x600@1-samtal")
+            .unwrap();
+        let who = case.identity.as_ref().unwrap();
+        let ada = who.persona().unwrap();
+        let seed = case.messaging.as_ref().unwrap().seed;
+        let canned = |verb: &str| {
+            case.fetch
+                .iter()
+                .find(|f| f.url == format!("https://brev.exempel.test/_vy/brev/{verb}"))
+                .unwrap()
+                .body
+                .clone()
+        };
+        let challenge = &canned("nonce")[1..];
+        let now = who.issued;
+        let mut mail = Mailbox::new(&ada.identity);
+        let mut first = seed.to_vec();
+        first.extend_from_slice(&0u64.to_le_bytes());
+        let publication = vy_brev::seeded(&vy_runtime::sha256(&first), || {
+            mail.device(
+                &ada.identity,
+                &ada.origin,
+                vy_abi::msg::OP_PUBLISH,
+                challenge,
+                now,
+            )
+        })
+        .unwrap();
+        let mut published =
+            vy_brev::verify_publication(&publication, &ada.origin, challenge).unwrap();
+        let said = vy_id::Cert {
+            level: vy_id::level::PASSWORD,
+            uid: [0xB0; 16],
+            key: [0; 32],
+            issued: who.issued,
+            expires: who.expires,
+            name: "bosse".into(),
+            issuer: who.service.clone(),
+        };
+        let bosse = vy_id::client::Identity::told(said, [0xB1; 32], &who.service_key).unwrap();
+        let mut theirs = Mailbox::new(&bosse);
+        let bundle = published.bundle();
+        let letter = Letter {
+            to: TO_BUNDLE,
+            recipient: &bundle,
+            text: TEXT.as_bytes(),
+            approved: true,
+        };
+        let sealed = vy_brev::seeded(&[0xB2; 32], || {
+            theirs.seal(&bosse, &ada.origin, letter, now)
+        })
+        .unwrap();
+        let envelope = &sealed[32..];
+        let mut queue = vec![1, 1, 0];
+        queue.extend_from_slice(&1u64.to_le_bytes());
+        queue.extend_from_slice(&(envelope.len() as u16).to_le_bytes());
+        queue.extend_from_slice(envelope);
+        let hex: String = queue.iter().map(|b| format!("{b:02x}")).collect();
+        assert!(
+            canned("fetch") == queue,
+            "the case's queue is not what its seed makes; its fetch answer is\n  hex = \"{hex}\""
+        );
+        // With the version byte before it, the body is at most 1 024 bytes.
+        assert!(envelope.len() < 1024, "{}", envelope.len());
+
+        // The longest first letter the page takes, to a fresh bundle.
+        let page = std::fs::read_to_string(root().join("modules/brev/src/lib.rs")).unwrap();
+        let most: usize = page
+            .lines()
+            .find_map(|l| l.strip_prefix("pub const MAX_INPUT: usize = "))
+            .and_then(|n| n.trim_end_matches(';').parse().ok())
+            .expect("MAX_INPUT in modules/brev");
+        let longest = "å".repeat(most / 2);
+        let bundle = published.bundle();
+        let letter = Letter {
+            to: TO_BUNDLE,
+            recipient: &bundle,
+            text: longest.as_bytes(),
+            approved: true,
+        };
+        let mut fresh = Mailbox::new(&bosse);
+        let sealed = fresh.seal(&bosse, &ada.origin, letter, now).unwrap();
+        assert!(
+            sealed.len() - 32 < 1024,
+            "a first letter of {most} bytes is {} bytes",
+            sealed.len() - 32
+        );
     }
 }

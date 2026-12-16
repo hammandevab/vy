@@ -8068,3 +8068,73 @@ identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1
 events = [
   {kind = "pointer_down", x = 140, y = 225},
 ]
+
+# brev: Brev, steg 1 (modules/brev, docs/brev/README.md) – msg_device, msg_seal och msg_open,
+# ABI 1.7 (SPEC bilaga J). Sidan talar med sajtens relä (inspelade svar nedan) och ber klienten
+# försegla och öppna; klienten utan användare svarar med fallets identitet, svar och frö
+# (SPEC-J.2.10). Kuvertet i -samtal är förseglat till Adas enhet, som fröet gör den, av en Bosse
+# vars nycklar bara finns i testet `spec_j_2_10_the_brev_cases_hold_what_their_seed_makes`, som
+# räknar fram det igen och jämför. Nycklarna här är påhittade och finns bara här.
+
+[[case]]
+name = "brev-800x600@1"                          # tom start: klienten måste fråga, och sidan väntar på ett tryck
+module = "brev"
+width = 800
+height = 600
+scale = 1
+semantic = "brev"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "brev.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1796860800, expires = 1797465600, origin = "vy://brev.exempel.test", answer = "no"}
+messaging = {answer = "yes", peer = "yes", seed = "3333333333333333333333333333333333333333333333333333333333333333"}
+fetch = [{url = "https://brev.exempel.test/_vy/brev/nonce", hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}]
+events = [
+  {kind = "fetch_done"},                          # reläets fråga: msg_device ger E_GESTURE, knappen visas
+]
+
+[[case]]
+name = "brev-800x600@1-nej"                      # användaren säger nej till brev på sajten
+module = "brev"
+width = 800
+height = 600
+scale = 1
+semantic = "brev-nej"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "brev.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1796860800, expires = 1797465600, origin = "vy://brev.exempel.test", answer = "no"}
+messaging = {answer = "no", peer = "no", seed = "3333333333333333333333333333333333333333333333333333333333333333"}
+fetch = [{url = "https://brev.exempel.test/_vy/brev/nonce", hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"}]
+events = [
+  {kind = "fetch_done"},
+  {kind = "pointer_down", x = 400, y = 380},     # Anslut till Brev: klienten frågar, svaret är nej
+]
+
+[[case]]
+name = "brev-800x600@1-samtal"                   # ett brev från Bosse öppnas, och Adas svar förseglas och skickas
+module = "brev"
+width = 800
+height = 600
+scale = 1
+semantic = "brev-samtal"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "brev.exempel.test", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1796860800, expires = 1797465600, origin = "vy://brev.exempel.test", answer = "no"}
+messaging = {answer = "yes", peer = "yes", seed = "3333333333333333333333333333333333333333333333333333333333333333"}
+fetch = [
+  {url = "https://brev.exempel.test/_vy/brev/nonce", hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"},
+  {url = "https://brev.exempel.test/_vy/brev/device", hex = "010a"},
+  {url = "https://brev.exempel.test/_vy/brev/fetch", hex = "010100010000000000000076020101eae110e71dd2e93ced153e1371398eeee0b8c8568bcc111ac854b9305adfde06cdc476326d2a49459277f361457698550029d0741de1c0721e101ec2bea9fd10123eef960f016c79fd32f4ad9599ba7b010000000a000000e7ab0be31b4394820a9ae65e13a1c62210793157f0612c0119e14a3d6087403d0000000000000000f001000049ed9e63fbff2d4c20f82e2464b16d9cf616c0bd0a28d9f237c223016a4f539a4eb05e634af5e535d88095bdd806311f98f1beede7205f141f4cf9aedea82c08739aa675b288556faf5836cefc2baa1eb5d457a9143d0a07e0ca362a6ab168303f205332ee6b2806f62c78f039dc76c8cb61b6e0c39dc27b7eaa2d4edb8c6105ca0cecc749fd6ae3ae39403b78c5ad568907456900db04024cb267587a9bee63d8dbafd178df178177b9e66cb092bcbb323c2ab0394398c20b7d1c648aa94d6ef857fa3842fb78db7ceb402bfbca2d6dd3c76655d416f17262ec8202bb867a8af5aa40d70b200a21e22862194a47c0cf4e4b73690e70d7c5d020f989f4d25567008af00daa46d2021e9c23a07f027cac9c7a0457762dac23ce3a5385c73c09dda0bbd1681f269819614f35a4c891059a07cd43120c92a33acdeb4593c66760264d2a5b6ad01c2d9f2728ed9c06bac662c9cbde8b34edb711aac367ad5772079b4a7fe6c8cfdf5f403c57ad6c31c2f6f603a383b3150d936f67f0f4a821ec1096fc851dd30cb0e14071e8613076620b5906e5e020b897dda36a2a87fc03f9d8d78b25acfda3bac897488056f4bb5353d51a7bd4fde0986d69ce5ade937a3f6bef3c23cf34edf12bbfaaf9678610cd923882490d116159e94386e8c30c0920519f171e7e01c65fae4643e0f07c08dd5f7e"},
+  {url = "https://brev.exempel.test/_vy/brev/ack", hex = "01"},
+  {url = "https://brev.exempel.test/_vy/brev/send", hex = "010200000000000000"},
+]
+events = [
+  {kind = "fetch_done"},                          # reläets fråga: knappen visas
+  {kind = "pointer_down", x = 400, y = 380},     # Anslut: ja, publiceringen går till reläet
+  {kind = "fetch_done"},                          # device: registrerad, en ny fråga för kön
+  {kind = "fetch_done"},                          # fråga: beviset, fetch
+  {kind = "fetch_done"},                          # kön: Bosses brev öppnas, en fråga för kvittot
+  {kind = "fetch_done"},                          # fråga: beviset, ack
+  {kind = "fetch_done"},                          # ack: en fråga för nästa hämtning
+  {kind = "focus", node = -1003, gained = true, keyboard = false},
+  {kind = "text_input", text = "Hej Bosse! Fint att höra av dig."},
+  {kind = "key_down", code = 40},                 # Enter: klienten frågar om Bosse, ja, svaret förseglas
+  {kind = "fetch_done"},                          # fråga: beviset, nästa fetch
+  {kind = "fetch_done"},                          # send: skickat
+]

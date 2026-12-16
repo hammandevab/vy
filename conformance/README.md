@@ -10,6 +10,11 @@
   ID-tjänst, med påhittade nycklar som bara finns i fallet, och `answer` är användarens svar på
   klientens fråga, `"yes"` eller `"no"`. `level` (valfri, 1–255) är certifikatets nivå, 1 (namn och
   lösenord) när fallet inte anger den. Utan `identity` finns ingen att fråga om.
+  `messaging = {answer, peer, seed}` gäller en sida vars manifest begär `messaging` (SPEC-J.2.10):
+  `answer` är svaret på frågan om sajten får skicka och ta emot brev i användarens namn, `peer`
+  svaret på frågan om en ny motpart, och `seed` (32 byte i hexadecimal) är fröet till all slump
+  plånboken använder, så att samma fall ger samma kuvert byte för byte. Kontot är fallets
+  `identity`; utan den, eller utan `messaging`, är varje svar nej.
   Ett fall utan `storage` bland sina `capabilities` kör en sida som begär lagring utan den. Strängar skrivs `"…"` utan escapes eller som TOML-literalsträngar `'…'`,
   som får innehålla `"` (ett inspelat JSON-svar i `body`) men inte `'`. Händelserna är både indata (pekare, tangenter, text, rullning, fokus)
   och värdhändelser: `visibility`, `budget`, `resize`, `suspend`, `reinit` och `fetch_done`,
