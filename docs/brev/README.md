@@ -1,0 +1,559 @@
+# Brev: säkra brev mellan Vy-ID
+
+> **Fas 0.** Hotmodell, protokollval, licensgranskning, kravkarta och en spik av kryptografin.
+> Inget här skyddar ett riktigt meddelande än. **Protokollkoden i `crates/vy-brev` har inte
+> granskats av någon kryptograf, och ska granskas av en utanför projektet innan den används på
+> riktigt.** Produktspecifikationen kräver detsamma ("extern kryptografisk granskning före publik
+> lansering").
+
+## På fem minuter
+
+**Vad Brev är.** En budbärare som Signal, men en Vy-sida: brev mellan två personer och i grupper,
+krypterade hela vägen, med ditt Vy-ID som konto i stället för ett telefonnummer. Produkten beskrivs
+i ägarens specifikation (Implementation Specification 2.0, 252 krav). Dess tekniska val (Swift,
+Kotlin, SQLite, Go, APNs, FCM) gäller inte här: allt byggs på Vys sätt.
+
+**Hur säkert.** Sju saker, som ägaren valde:
+
+1. **Reläet är dumt.** Servern lagrar och skickar vidare förseglade kuvert per mottagarenhet, en tid.
+   Den ser aldrig en text och har ingen nyckel som öppnar ett brev.
+2. **Nycklarna finns bara i klientens plånbok**, i fönstrets process, aldrig i sidan och aldrig på
+   servern. Sidan ber klienten försegla och öppna, som den i dag ber om ett intyg (`id_sign`).
+3. **Förseglad text (steg 2).** Klientens lilla, granskade del öppnar brevet och ritar texten rakt in
+   i display listen. Sidan flyttar bara handtag den inte kan läsa. Då kan inte ens en elak version av
+   sidan läcka ett brev.
+4. **Ingenting i vila.** Sidan får ingen lagring: historiken finns i minnet medan fönstret är öppet.
+5. **Kod som går att kontrollera.** Signerade paket och reproducerbara byggen, som Vy redan har.
+6. **Vy-ID, inte telefonnummer.**
+7. **Ingen pixelström.** Varianten där servern ritar och klienten visar bilder är struken: då läser
+   servern allt.
+
+**Vad som är gjort nu.** Det här dokumentet; hotanalysen (`docs/reviews/hotanalys-brev.md`); ett
+förslag till ABI 1.7 (`docs/brev/bilaga-J-forslag.md`); och spiken `crates/vy-brev`: kuvertet, X3DH
+och Double Ratchet på `ring` och `curve25519-dalek`, utan några nya beroenden, med 19 gröna tester.
+Ingenting i `SPEC.md`, klienten, servern eller ABI:t är ändrat.
+
+**Det viktigaste att bestämma** (alla beslut, med motivering, står sist):
+
+| Beslut | Rekommendation |
+| --- | --- |
+| libsignal (AGPL-3.0) eller egen implementation av Signals publicerade protokoll | Egen, på `ring` och dalek-cratesen, som spiken; extern granskning före riktig användning |
+| Extern kryptografisk granskning: när | Av spiken och steg 1 tillsammans, innan något riktigt brev skickas |
+| Bilaga J som ABI 1.7 | Ja till förslaget för steg 1; förseglad text i en senare bilaga |
+| Postkvant (ML-KEM, PQXDH och SPQR): kräver en ny crate | Ja före publik lansering, inte i steg 1 |
+| Grupper: parvis kryptering eller MLS (RFC 9420) | Parvis upp till 100 medlemmar i steg 3; MLS när grupper på 1 000 behövs |
+
+**Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
+kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står i kravkartan.
+
+**Nästa steg.** Steg 1: säker text mellan två Vy-ID genom reläet, bara i minnet. Klart när testerna
+under "Steg 1" är gröna.
+
+---
+
+## Vad Brev är
+
+Brev är tre delar som delar ett format:
+
+- **Sidan** (`modules/brev`, byggs i steg 1): en vanlig Vy-sida med `"abi": "1.7"`. Den ritar
+  konversationerna, tar emot det användaren skriver och flyttar kuvert mellan plånboken och reläet.
+  Den har `net` mot sin egen origin och den nya capabilityn `messaging`, men ingen `storage`.
+- **Plånboken** i klienten (`vy_id::wallet`, utökad): håller användarens Vy-ID som i dag, och för
+  Brev en enhet per sajt med enhetens nycklar och sessionerna med andras enheter.
+- **Reläet** (`/_vy/brev/` i `vy-serve`): publika nyckelpaket och en kö av kuvert per enhet.
+
+Gemensamt för alla tre är `crates/vy-brev`: kuvertets format, nyckelpaketen och protokollkoden.
+
+## Säkerhetsmodellen
+
+| | Vad det betyder | Vad det inte skyddar mot |
+| --- | --- | --- |
+| Dumt relä | Reläet lagrar publika nyckelpaket och kuvert, med en tid att leva, och prövar Ed25519-signaturer på det enheter publicerar och på bevisen för att hämta en kö. | Metadata: reläet ser vilken enhet som får ett kuvert, när, hur stort (i block om 160 byte) och från vilken adress. |
+| Nycklar i plånboken | Enhetens nycklar och sessionernas kedjor finns i en tråd i fönstrets process. Sidan får publika nycklar, signaturer, kuvert och (i steg 1) text, aldrig en nyckel. | I steg 1 läser sidan texten. En elak version av sidan kan läsa det som kommer medan den körs. |
+| Förseglad text | Steg 2: sidan får handtag, klienten ritar texten. Sökning och sammanfattning görs av klienten eller av en läsare utan nät. | Det som syns på skärmen, och det som läcker genom mått och tid; se hotanalysen, punkt 15. |
+| Inget i vila | Sidan har ingen `storage`. Plånboken sparar aldrig en text. | Plånbokens fil med enhetens nycklar (ägarbeslut 6). En upplåst dator med Brev öppet. |
+| Kontrollerbar kod | Signerade paket, pinnad utgivarnyckel, transparenslogg för nycklar, reproducerbara byggen. | En elak version till en enda användare: loggen visar nycklar, inte paket (ägarbeslut 13). |
+| Vy-ID | Kontot är ett Vy-ID. Kontots nyckel går i god för varje enhet; ID-tjänstens certifikat säger vems kontot är. | En ID-tjänst som ljuger om vems en nyckel är, första gången två personer skriver; se hotanalysen, punkt 6. |
+| Ingen pixelström | Servern ritar ingenting. | – |
+
+Vy ger tre saker som en vanlig app inte har, och som Brev bygger på: sidan kan inte läsa pixlar
+(SPEC-6.1.1), så det klienten ritar åt den är osynligt för den; klientens egen rad kan ingen sida rita
+i (SPEC-9.6.1), så en fråga där är alltid klientens; och en flikprocess utan nät och filer
+(SPEC-9.1.3) kan be om saker men inte göra dem.
+
+## Arkitekturen
+
+```
+ Adas dator                                       Reläet (vy-serve)                     Bos dator
++--------------------------------------+        +---------------------------+        +---------------------------+
+| Brev-sidan (wasm)                    |        | /_vy/brev/                |        | Brev-sidan (wasm)         |
+|   ritar, tar emot tangenter,         | kuvert | nyckelpaket (publika)     | kuvert |                           |
+|   flyttar kuvert; ingen storage      | -----> | en kö per enhet, med TTL  | -----> |                           |
+|        |  msg_seal / msg_open        | HTTPS  | prövar signaturer         | HTTPS  |        |                  |
+|        v  (ABI 1.7, bilaga J)        |        | ingen nyckel som öppnar   |        |        v                  |
+| Klienten, fönstrets process          |        +---------------------------+        | Klienten                  |
+|   plånboken (vy_id::wallet):         |                                             |   plånboken               |
+|   Vy-ID-nyckeln, enheten för sajten, |                                             |                           |
+|   sessionerna (vy-brev)              |                                             |                           |
+|   frågor i klientens egen rad        |                                             |                           |
++--------------------------------------+                                             +---------------------------+
+```
+
+### Sidan
+
+| Gör | Gör inte |
+| --- | --- |
+| Ritar listan av konversationer och breven (steg 1), eller platser för dem (steg 2) | Har en nyckel, någonsin |
+| Hämtar en fråga från reläet och ber plånboken om enhetens publicering och bevis (`msg_device`) | Bestämmer vem ett brev får gå till utan användarens ja |
+| Hämtar en motparts nyckelpaket och ber plånboken försegla (`msg_seal`) | Sparar något på disk |
+| Hämtar sin kö och ber plånboken öppna (`msg_open`), kvitterar det den tagit emot | Öppnar ett kuvert själv |
+
+### Klienten och plånboken
+
+Plånboken är den tråd i fönstrets process som redan håller Vy-ID (`vy_id::wallet`,
+`docs/identitet/README.md`). Den utökas med Brev-delen, skriven med `crates/vy-brev`:
+
+- **En enhet per sajt och konto.** Den görs första gången en sajt med `messaging` frågar: en
+  X25519-identitetsnyckel, en Ed25519-nyckel som signerar för enheten, en signerad förnyckel och
+  engångsnycklar. Vy-ID-nyckeln signerar enhetens certifikat, och det är allt den signerar för Brev.
+  Ingen nyckel som öppnar något görs ur Vy-ID-nyckeln: den kan hämtas från ID-tjänsten med
+  lösenordet, och den som gissar lösenordet ska inte kunna läsa gamla brev.
+- **Sessioner**, en per motpartsenhet, med Double Ratchets kedjor.
+- **Pinnade konton**: plånboken minns vilken kontonyckel varje motpart hade, per sajt, och visar ett
+  byte i klientens egen yta.
+- **Frågor i klientens rad** (som `identity`, SPEC-11.3.8): om `messaging` första gången, om att skriva
+  till ett nytt konto, och om att godta en ny nyckel. Frågorna kräver ett tryck i sidan precis innan.
+- **Prövningen görs här**, inte i flikprocessen: manifestet, användarens svar, trycket, att fliken
+  visas, takten (SPEC-J.2.7 i förslaget).
+
+### Reläet: `/_vy/brev/` i `vy-serve`
+
+Byggs i steg 1, som `/_vy/id/` och `/_vy/keep/`: varje anrop en `POST` med en binär kropp som börjar
+med versionen 1. Formaten och prövningen ligger i `crates/vy-brev`, så att reläet och plånboken läser
+samma byte.
+
+| Verb | Kropp | Svar | Prövning |
+| --- | --- | --- | --- |
+| `nonce` | – | en fråga, 32 byte, som gäller två minuter, en gång | per adress |
+| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; en ny enhet för kontot ersätter den gamla (steg 1) |
+| `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
+| `send` | mottagarens enhet, kuvert, ett eller flera | vilka som togs emot | `vy_brev::peek`: bara kuvert av rätt form och till en enhet som finns; tak per kö; ingen avsändare krävs |
+| `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns | `verify_proof` med enhetens nyckel |
+| `ack` | fråga, bevis, kuvertens id | – | bara egen kö |
+| `delete` | fråga, bevis | – | tar bort enhetens kö och nyckelpaket |
+
+Det reläet sparar: nyckelpaketen (publika) och köerna, på volymen som ID-tjänstens konton, med en tid
+att leva (ägarbeslut 7). Det sparar inga kroppar i loggen och inga adresser längre än räknarna behöver.
+
+Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
+så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får
+inga bilder (SPEC-6.2.1), så sidan hämtar post genom att kedja sina anrop, med reläet som väntar.
+
+### `crates/vy-brev`
+
+Spiken i den här körningen, och den delade koden sedan. Ren Rust, `#![forbid(unsafe_code)]`, inga nya
+beroenden.
+
+| Del | Vad |
+| --- | --- |
+| `envelope` | Kuvertet: version, typ, mottagarens enhet, X3DH-delen i ett första brev eller sessionens id, ratchet-nyckeln, PN, N, längd och den förseglade texten. Varje längd prövas. `peek` säger vart ett kuvert ska utan att öppna det. |
+| `Device` | En enhets nycklar, dess certifikat, publiceringen för reläet och beviset för kön. X3DH åt båda hållen (`initiate`, `accept`). |
+| `Session` | Double Ratchet: `seal` och `open`. Ett kuvert som inte öppnas ändrar ingenting. |
+| `verify_publication`, `verify_proof`, `Published::bundle` | Det reläet behöver. |
+
+### Ett brev från Ada till Bo
+
+1. Bos sida hämtar en fråga från reläet, ber plånboken om enhetens publicering och lämnar den till
+   reläet. Första gången frågar Bos klient: "Får brev.exempel veta vem du är och skicka brev i ditt
+   namn?" Reläet prövar alla signaturer och sparar nyckelpaketet.
+2. Ada skriver till "bo". Hennes sida hämtar Bos nyckelpaket och lämnar det och texten till
+   plånboken. Plånboken prövar paketet: Bos kontonyckel har signerat enheten, ID-tjänsten har
+   signerat Bos certifikat. Bo är ny för Ada, så Adas klient frågar i sin rad: "Skriva till bo hos
+   id.exempel?". Efter ett ja gör plånboken X3DH och förseglar. Sidan får kuvertet och lämnar det
+   till reläet.
+3. Bos sida hämtar sin kö med ett bevis från plånboken och lämnar kuvertet till plånboken. Plånboken
+   gör sin halva av X3DH, öppnar, ser i det förseglade Adas certifikat och kontrollerar att det är
+   hennes nyckel som skrev. Sidan får "från ada hos id.exempel, ny" och texten. Sidan kvitterar, och
+   reläet glömmer kuvertet.
+4. Bo svarar: plånboken tar ett steg i ratcheten, och varje svar har nya nycklar.
+
+## Protokollval och licenser
+
+### Varför inte libsignal
+
+libsignal, Signals eget bibliotek, är licensierat under GNU AGPLv3, och dess README säger att
+användning utanför Signal inte stöds och att API:erna kan ändras utan förvarning. Vy är MIT. Att
+länka in libsignal gör Brev, och med det klienten, till AGPL: det kan bara ägaren besluta, och det
+vore ett byte av licens för hela projektet (beslut 1). Rekommendationen är att inte göra det.
+
+### Vad vi bygger i stället
+
+Signals protokoll är publicerade och fria att implementera: **X3DH** för det första mötet (Signal,
+revision 1, 2016) och **Double Ratchet** för breven (Signal; revision 4 från november 2025 lägger
+till en postkvant-del, som inte är med här). Spiken implementerar båda på primitiver som redan finns
+i trädet: X25519 med `curve25519-dalek`, HKDF, HMAC, SHA-256 och ChaCha20-Poly1305 med `ring`,
+Ed25519 med `ed25519-dalek`, och `zeroize`, `subtle` och `getrandom`. Ingen primitiv är egen.
+
+`ring`s X25519 går inte att använda: dess nycklar kan bara användas en gång, och X3DH:s
+identitetsnyckel, den signerade förnyckeln och Double Ratchets nycklar används flera gånger.
+
+### Avvikelser från Signals text, för granskningen
+
+1. **Förnyckelns signatur.** X3DH signerar den signerade förnyckeln med identitetsnyckeln genom
+   XEdDSA. Här signerar enhetens Ed25519-nyckel, som kontots nyckel (Vy-ID) går i god för i enhetens
+   certifikat. Två nycklar i stället för en, men ingen omvandling mellan kurvformer.
+2. **Kryptot för ett brev.** Double Ratchet rekommenderar SIV eller CBC med HMAC (avsnitt 7.2). Här
+   ChaCha20-Poly1305 med nyckel och nonce ur HKDF av brevnyckeln, vilket avsnitt 3.1 tillåter eftersom
+   varje brevnyckel används en gång.
+3. **Huvudet är inte krypterat** (avsnitt 4:s variant är inte med), och det finns ingen dold
+   avsändare. Mottagarens enhet ligger i det autentiserade huvudet, så ett första brev som skickas
+   vidare till en annan enhet öppnas inte där (X3DH avsnitt 4.8).
+4. **Avsändarens certifikat ligger i det förseglade** i ett första brev, inte i klartext, och
+   mottagaren kontrollerar att det gäller den identitetsnyckel X3DH använde.
+5. **Ett första brev utan engångsnyckel** kan spelas upp igen enligt X3DH avsnitt 4.2. Här minns
+   enheten de 4 096 senaste basnycklarna och avvisar en som kommer igen.
+6. **Utfyllnad** till block om 160 byte inuti det förseglade.
+7. **Gränser:** högst 1 000 överhoppade nycklar i en kedja och 1 000 sparade i en session (exemplet i
+   Double Ratchet avsnitt 8.4), högst 32 KiB text och 100 engångsnycklar.
+
+Vad som är kvar för en granskare att titta extra på står också i toppkommentaren i
+`crates/vy-brev/src/lib.rs`: att `zeroize` inte når kopior som kompilatorn gör när ett värde flyttas,
+och att `ring` inte utplånar sina egna nyckelscheman.
+
+### Postkvant
+
+Signal har PQXDH (2023) för det första mötet och sedan oktober 2025 SPQR, en postkvant-ratchet
+som tillsammans med Double Ratchet blir en "Triple Ratchet", båda med ML-KEM. Utan det kan den som
+sparar kuvert i dag öppna dem med en framtida kvantdator. `ring` 0.17 har inget ML-KEM, så det kräver
+en ny crate (beslut 2).
+
+### Grupper: parvis eller MLS
+
+Tre vägar:
+
+- **Parvis** (rekommenderas för steg 3): ett gruppbrev förseglas en gång per medlemsenhet med de
+  sessioner som redan finns. Ingen ny kryptografi. Kostnaden växer med gruppen: 100 medlemmar är 100
+  förseglingar och 100 kuvert per brev, vilket går; 1 000 (GRP-003) gör det inte bra. Gruppens
+  medlemslista och roller är en signerad, krypterad tillståndskedja med epoker, som medlemmarna
+  håller; reläet ser bara kuvert.
+- **Sender keys**, som Signal använder för grupper: en kedja per avsändare som skickas parvis. Ännu
+  ett protokoll att granska.
+- **MLS (RFC 9420)**: byggt för stora grupper, logaritmisk kostnad för medlemsändringar. Kräver en
+  ny crate: OpenMLS (MIT) eller mls-rs (Apache-2.0 eller MIT), båda med många egna beroenden; att
+  skriva MLS själv är för stort och för riskabelt. Beslut 3.
+
+### Licenser i trädet
+
+| Crate | Licens | Används till |
+| --- | --- | --- |
+| `ring` 0.17 | Apache-2.0 och ISC | HKDF, HMAC, SHA-256, ChaCha20-Poly1305 |
+| `curve25519-dalek` 5 | BSD-3-Clause | X25519 |
+| `ed25519-dalek` 3 | BSD-3-Clause | Ed25519 |
+| `subtle` 2 | BSD-3-Clause | jämförelse i konstant tid |
+| `zeroize` 1 | Apache-2.0 eller MIT | utplåning |
+| `getrandom` 0.2 | MIT eller Apache-2.0 | systemets slump |
+| libsignal | AGPL-3.0 | används inte (beslut 1) |
+| OpenMLS / mls-rs | MIT / Apache-2.0 eller MIT | används inte (beslut 3) |
+
+Alla sex i trädet finns redan i `Cargo.lock` genom `vy-id` och `ed25519-dalek`; `Cargo.lock` får bara
+posten för `vy-brev` själv.
+
+## Hottabell: Signal, pixelvarianten och Brev
+
+"Pixelvarianten" är den ägaren strök: servern kör appen och skickar bilder, klienten visar dem.
+
+| Hot | Signal | Pixelvarianten | Brev steg 1 | Brev steg 2 |
+| --- | --- | --- | --- | --- |
+| Någon avlyssnar nätet | TLS och E2EE: ser inget innehåll | Bara TLS | HTTPS och E2EE: ser inget innehåll | Som steg 1 |
+| Servern bryts in i, eller operatören läser | Ser inget innehåll | Ser allt: servern har texten för att rita den | Ser inget innehåll | Som steg 1 |
+| Servern ger ut fel nyckel (står mellan två) | Säkerhetsnummer, varning vid nyckelbyte | Behövs inte: servern läser ändå | Kontonyckeln pinnas, byte visas i klientens rad och kräver ett ja; Vy-ID-certifikatet binder nyckel till konto | Som steg 1 |
+| ID-katalogen ljuger första gången | Servern mappar nummer till nyckel; säkerhetsnummer | – | ID-tjänsten är den svaga punkten; säkerhetsnummer (steg 4) eller nyckeltransparens (beslut 12) | Som steg 1 |
+| Servern ser vem som skriver till vem | Dold avsändare döljer avsändaren i de flesta brev; adressen syns | Ser allt | Ser mottagarens enhet, session, storlek, tid och adress; ett första brev visar avsändarens identitetsnyckel | Som steg 1 om inte beslut 8 |
+| Appen eller sidan är buggig eller elak | Läser allt: appen har text och nycklar | Servern är appen: läser allt | Sidan läser texten medan den körs, aldrig nycklarna; signerade paket och reproducerbara byggen | Sidan ser ingen text |
+| En elak version till en enda person | Appbutiken; svårt att se | Osynligt | Loggen visar nycklar, inte paket (beslut 13) | Sidan ser ingen text; klientens del är det som granskas |
+| Stulen dator, avstängd | Databas på disk, nyckeln i systemets nyckelring | Inget på datorn | Ingen historik på disk; plånbokens fil har enhetens nycklar och sessioner (beslut 6) | Som steg 1 |
+| Stulen dator, upplåst och öppen | Allt som visas och finns | Allt | Det som visas | Det som visas |
+| En elak motpart | Kan kopiera det den får | Samma | Samma; tak för luckor, storlek och takt | Samma |
+| Skräppost | Förfrågningar, takt, captcha | Servern avgör | Förfrågningar (CNT-002), takt per adress; Vy-ID-konton kostar (tio om dygnet per adress) | Som steg 1 |
+| Elaka bilagor | Tolkas i appen | Tolkas på servern | Inga bilagor förrän steg 6, då med egen hotanalys | Som steg 1 |
+| Kvantdator i framtiden | PQXDH och SPQR | Bara TLS | Inget skydd (beslut 2) | Som steg 1 |
+| Sökning, AI och förhandsvisning läcker | Lokalt; länkar hämtas av avsändaren | Allt på servern | I sidan, i minnet; sidans `net` når bara reläets origin, där en elak sida också kan skicka texten | Klienten eller en läsare utan nät |
+| Sidokanaler i gränssnittet | – | – | – | Mått och tid; begränsade, se hotanalysen punkt 15 |
+
+## Kravkarta
+
+Steg: **1** säker text 1:1, **2** förseglad text, **3** grupper, **4** chattens funktioner,
+**5** flera enheter, **6** bilagor och bilder. Steg 4–6 kommer efter 2, så att varje funktion byggs
+en gång, i den form som klarar förseglad text. "Utanför" betyder att det inte går på Vy i dag, eller
+att det hör till något annat än Brev.
+
+### Områdena
+
+| Område | Var det hamnar | Steg |
+| --- | --- | --- |
+| IAM, identitet och konto | Vy-ID (finns): namn, konto, lösenord, borttagning. Enheter i plånboken och reläet. Telefon och SMS utanför; passkeys och MFA hör till Vy-ID:s steg 3 | 1, 5 |
+| MSG, meddelanden | Text: plånboken och reläet. Funktioner (svar, redigera, reaktioner) i nyttolasten. AI-funktionerna (MSG-033–040): bara lokalt, i läsaren, efter steg 2 | 1–4; AI senare |
+| CON, konversationer | I sidan, i minnet; sökning aldrig på servern (steg 2: i klienten eller läsaren) | 1, 4 |
+| GRP, grupper | Parvis kryptering, signerad gruppstat med epoker; communities och kanaler (GRP-014, 015) är publika domäner och egna förstudier | 3, 4 |
+| RTC, samtal | Utanför: kräver mikrofon, kamera, ljud i realtid och ett medierelä | – |
+| MED, media och filer | Kräver `file` (§16) och bilder ur minnet: ny ABI med egen hotanalys; video och kamera utanför | 6 |
+| STS, stories och status (inga P0) | Stories är parvisa brev med kort tid att leva; plats (STS-015–017) kräver `geo` | efter 6 |
+| CNT, kontakter | Kontakter läggs till med namn; ingen adressbok finns att läsa | 1, 4 |
+| PRV, integritet | Försvinnande är standard (inget i vila); applås är klientens sak | 1, 4 |
+| NTF, aviseringar | Ingen push: klienten har ingen pushkanal och ingen bakgrund; märke på fliken medan klienten är öppen | 1, 4 |
+| DEV, enheter och backup | Länkning och återkallelse i steg 5; backup strider mot "inget i vila" och är ett beslut | 5 |
+| UX (inga P0) | Tema och språk i sidan; skärmläsare och tangentbord genom Vys semantiska träd (SPEC-10) | 4 |
+| AI (inga P0) | Lokalt först: en läsare utan nät (steg 2). Moln-AI (AI-002) är en ny mottagare av klartext: utanför, se beslut 15 | efter 2 |
+| WRK (inga P0) | Uppgifter, kalender, beslutslogg och anteckningar som data i brev; samtidig redigering kräver en egen säkerhetsdesign | senare |
+| AUT (inga P0) | En bot är ett eget Vy-ID-konto med en egen enhet, någon annanstans; OAuth och webhooks hör till en integrationstjänst utanför reläet | senare |
+| OPS (inga P0) | Support och rapporter visar exakt vad som delas; donationer och betalplånboken (OPS-004) utanför; adminportalen ser bara räknare | senare |
+
+### Varje P0-krav
+
+**IAM**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| IAM-001 Registrering via telefonnummer | Utanför: kontot är ett Vy-ID (ägarens val 6) | – |
+| IAM-002 SMS- och samtalsverifiering | Utanför: inga telefonnummer, ingen SMS-leverantör; Vy-ID:s inloggning ersätter | – |
+| IAM-005 Unikt användarnamn | Vy-ID:s namn, unikt hos sin ID-tjänst (finns) | 1 |
+| IAM-006 Profilbild och profilinformation | Namnet från Vy-ID i steg 1; en krypterad profil i brev till kontakterna i steg 4; bilden kräver bilder ur minnet | 4, 6 |
+| IAM-007 QR-baserad kontaktdelning | Visa: sidan ritar koden (steg 4). Skanna: kräver kamera, utanför i dag | 4 |
+| IAM-008 Personlig kontaktlänk | Ingen import ger en sida sin egen adress i dag, så `vy://…/brev?till=ada` kan inte läsas av sidan: kräver en liten ny import, annars visar länken namnet att skriva in | 4 |
+| IAM-009 Dölj telefonnummer | Uppfyllt: inget nummer finns | 1 |
+| IAM-010 Ändra telefonnummer | Utanför: inget nummer. Ett byte av Vy-ID-namn finns inte i Vy-ID; kontakter pinnar kontots nyckel och nummer, så det vore möjligt utan nyckelbyte | – |
+| IAM-011 Radera konto | Vy-ID:s `delete` finns; reläets `delete` tar bort kö och nycklar, plånboken glömmer enheten | 1 |
+| IAM-012 PIN och registreringslås | Låset: en ny enhet syns som nyckelbyte (steg 1) och kräver en befintlig enhets ja (steg 5). En PIN för återställning (Signals SVR) kräver säkra enklaver: utanför | 1, 5 |
+| IAM-013 Passkeys / WebAuthn | Hör till Vy-ID:s steg 3 (säkrare inloggning); WebAuthn är ett webbläsar-API, en Vy-klient använder systemets egen | – |
+| IAM-014 Multifaktorautentisering | Vy-ID:s steg 3. Brevs nycklar kan ändå inte hämtas med lösenordet | – |
+| IAM-024 Enhetsbaserad sessionshantering | En enhet per konto och sajt i steg 1, synlig i klientens yta; lista och återkalla i steg 5 | 1, 5 |
+
+**MSG**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| MSG-001 Krypterade privata meddelanden | Plånboken, reläet, `vy-brev` | 1 |
+| MSG-002 Gruppmeddelanden | Parvis, se ovan | 3 |
+| MSG-003 Emojis, GIF och stickers | Emoji: typsnittsrollen `emoji` (SPEC-6.4.2), steg 1. Stickers ur sidans paket: steg 4. GIF och egna stickers kräver bilder ur minnet (steg 6); animation utanför i dag | 1, 4, 6 |
+| MSG-004 Röstmeddelanden | Uppspelning går (ABI 1.3); inspelning kräver mikrofon: utanför i dag | – |
+| MSG-005 Bilder och video | Bilder: `file` och bilder ur minnet, ny ABI, och krypterade blobbar. Video: ingen avkodare i klienten, utanför | 6 |
+| MSG-006 Dokument och filbilagor | `file` (§16), krypterade blobbar, filnyckeln i brevet | 6 |
+| MSG-007 Kontakt- och platsdelning | Kontakt (ett Vy-ID i brevet): steg 4. Plats kräver `geo`: utanför i dag | 4 |
+| MSG-008 Svara och citera | Nyttolasten (`reply_to`); i steg 2 ritar klienten citatet | 4 |
+| MSG-009 Vidarebefordra | Nyttolasten; i steg 2 kräver en ny mottagare ett ja i klientens rad | 4 |
+| MSG-010 Redigera meddelanden | Nyttolasten (revision) | 4 |
+| MSG-011 Redigeringshistorik | I minnet | 4 |
+| MSG-012 Radera för alla | En gravsten i nyttolasten; mottagarens kopia kan inte garanteras borta | 4 |
+| MSG-013 Emoji-reaktioner | Nyttolasten | 4 |
+| MSG-014 Leverans- och läsbekräftelser | Leveranskvitto (krypterat) i steg 1; läskvitto i steg 4 med PRV-002 | 1, 4 |
+| MSG-015 Skrivindikatorer | Krypterat; i steg 2 skickar klienten dem, sidan vet inte när användaren skriver | 4 |
+| MSG-016 Textformatering | I steg 2 läser klientens granskade del en liten fast formatering, inget språk (princip 6) | 4 |
+| MSG-017 Meddelandeutkast | I sidans minne; inget på disk | 1 |
+| MSG-018 Note to Self | En konversation med det egna kontot; utan lagring lever den bara medan fönstret är öppet, och blir meningsfull med flera enheter | 4, 5 |
+
+**CON**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| CON-001 Fästa konversationer | Sidan, i minnet; glöms vid stängning om inte beslut 6 ger krypterad lokal historik | 4 |
+| CON-002 Arkivera konversationer | Som CON-001 | 4 |
+| CON-003 Markera läst/oläst | Sidan, i minnet | 1 |
+| CON-004 Fästa meddelanden | Nyttolasten | 4 |
+| CON-006 Sökning i konversationer | Steg 1 i sidan; steg 2 i klienten eller läsaren; aldrig på servern | 1, 2 |
+| CON-007 Visa delade medier och filer | Följer bilagor | 6 |
+
+**GRP**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| GRP-001 Skapa privata grupper | Parvis kryptering, gruppstat hos medlemmarna | 3 |
+| GRP-002 Gruppnamn, bild och beskrivning | Namn och beskrivning i gruppstaten; bilden i steg 6 | 3, 6 |
+| GRP-004 Administratörsroller | Roller i den signerade gruppstaten; reläet ser dem inte | 3 |
+| GRP-005 Inbjudningslänkar och QR-koder | Som IAM-007 och IAM-008 | 3, 4 |
+| GRP-006 Godkännande av nya medlemmar | En administratör signerar ändringen | 3 |
+| GRP-007 Medlemsadministration | Signerade ändringar med epoker | 3 |
+| GRP-008 Behörighetsstyrning | I gruppstaten; varje medlems plånbok prövar | 3 |
+| GRP-009 Omnämnanden | Nyttolasten | 4 |
+
+**RTC**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| RTC-001 Krypterade röstsamtal | Utanför: kräver mikrofon och ljud i realtid in (ABI), ett medierelä (TURN/SFU) med UDP och egen nyckelhantering för mediaramar; inget av det finns i Vy | – |
+| RTC-002 Krypterade videosamtal | Utanför: dessutom kamera och videoavkodning | – |
+| RTC-007 Mikrofon- och kamerakontroll | Följer samtal | – |
+| RTC-008 Samtalshistorik | Följer samtal | – |
+| RTC-011 IP-skydd via relä | Brev går redan bara genom reläet, aldrig direkt mellan två datorer; för samtal följer det samtal | 1 |
+
+**MED**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| MED-001 Bilder och video | Som MSG-005 | 6 |
+| MED-002 Kamera och videoinspelning | Utanför: ingen kamera i Vy | – |
+| MED-006 Bildtexter | Med bilder | 6 |
+| MED-007 View Once | Klienten ritar och glömmer (steg 2-formen); en skärmbild kan inte hindras | 6 |
+| MED-010 Krypterad filöverföring | Slumpad nyckel per fil, krypterade bitar med ett manifest, blobbar på reläet | 6 |
+| MED-028 Automatisk borttagning av EXIF-metadata | Innan bilden förseglas | 6 |
+
+**CNT, PRV, NTF och DEV**
+
+| Krav | Var | Steg |
+| --- | --- | --- |
+| CNT-001 Kontaktimport med integritet | Uppfyllt: Vy har ingen adressbok att läsa, och reläet har bara nyckelpaket | 1 |
+| CNT-002 Kontaktförfrågningar och inbjudan | Ett första brev från en okänd är en förfrågan (läge 1 i `msg_open`); inga kvitton förrän användaren svarat | 1 |
+| CNT-003 Blockering och spamrapport | Blockering i plånboken (en enhet i steg 1); rapporten (OPS-002) visar exakt vad som delas | 1, 4 |
+| PRV-001 Försvinnande meddelanden | Standard: allt försvinner när fönstret stängs. En tid per chatt i steg 4 | 1, 4 |
+| PRV-002 Läskvitton och skrivindikatorer | Av-knapparna hindrar det som skickas | 4 |
+| PRV-003 Applås och skärmskydd | Klientens sak för alla sidor, inte Brevs; Vy-klienten har det inte i dag | – |
+| NTF-001 Push och samtalsavisering | Utanför: ingen pushkanal och ingen bakgrund i klienten, och en dold flik ritar inte (SPEC-6.2.1). Ett märke på fliken medan klienten är öppen; systemaviseringar kräver `notify` (§16) | 1 |
+| NTF-002 Tystning och ljud | Sidan; ljud genom ABI 1.3 efter ett tryck | 4 |
+| NTF-003 Förhandsvisning och låsskärm | Följer NTF-001: inga systemaviseringar, ingen låsskärm | – |
+| DEV-001 QR-länkning och återkallelse | En befintlig enhet godkänner en ny med en kod som skrivs in (QR kräver kamera); en återkallad enhet tas bort ur reläets lista | 5 |
+| DEV-002 Offline och historiksynk | Varje enhet fungerar själv; historik bara efter godkännande, och bara om historik finns (beslut 6) | 5 |
+| DEV-003 Krypterad backup | Strider mot "inget i vila": beslut 14 | – |
+
+### Utanför Vy, eller utanför Brev
+
+| Vad | Varför |
+| --- | --- |
+| Telefonnummer, SMS, samtalsverifiering (IAM-001, 002, 010) | Kontot är ett Vy-ID (ägarens val); SMS kräver en leverantör och ett nummer |
+| APNs och FCM (NTF-001, 003, specens del C) | Vy-klienten har ingen pushkanal och kör ingenting i bakgrunden; en push skulle också säga Apple och Google när någon får post |
+| Röst- och videosamtal (RTC) | Kräver mikrofon, kamera, ljud och video i realtid genom ABI:t och ett medierelä; en egen förstudie |
+| Video, kamera, inspelning (MSG-004, 005, MED-002) | Ingen kamera, mikrofon eller videoavkodare i klienten |
+| Plats (MSG-007, STS-015–017) | Ingen `geo` |
+| Betalplånboken (OPS-004), donationer och abonnemang (OPS-003) | Pengar och regelverk; inget med brev att göra |
+| Moln-AI (AI-002, MSG-033–037 i molnet) | En ny mottagare av klartext; strider mot ett dumt relä. Lokalt i en läsare går, efter steg 2 |
+| Passkeys och MFA (IAM-013, 014) | Hör till Vy-ID, inte Brev |
+| Applås (PRV-003) | Klientens sak för alla sidor |
+| Backup på server (DEV-003, DEV-008) | Strider mot "inget i vila"; beslut 14 |
+
+### Specens tekniska del, översatt till Vy
+
+| Specen säger | I Brev |
+| --- | --- |
+| Swift, Kotlin, delad Rust-kärna, desktop | En Vy-sida (wasm) och Vy-klienten på Linux, macOS och Windows; kärnan är `vy-brev` |
+| SQLite med kryptering, OS-nyckellager | Ingen databas: historiken i minnet; plånbokens fil som identitetens (beslut 6) |
+| Go eller Rust, PostgreSQL, Redis, objektlagring, kö | `vy-serve` (Rust); filer på volymen som ID-tjänstens; räknare i minnet; köer per enhet |
+| WebSocket för realtid | Hämtning som väntar en stund, eller kanalen ur `hotanalys-kanal.md` (beslut 11) |
+| HTTPS `/v1`, JSON, protobuf, bearer-token | `/_vy/brev/`, binära format i `vy-brev`; inga token: varje begäran bär ett bevis signerat av enheten över en färsk fråga |
+| TLS 1.3 utöver E2EE | `vy://` är HTTPS (SPEC-7.1.3) |
+| Signerade byggen, SBOM, reproducerbart | Signerade paket och reproducerbara byggen finns (SPEC-7.4, SPEC-9.7.1) |
+| Envelope v1 med `message_id`, `expires_at` | Kuvertet i `vy-brev`: identiteten är (ratchet-nyckel, N); tid att leva sätter reläet |
+
+## Leveranssteg
+
+Varje steg är klart när dess tester är gröna, inget annat (CLAUDE.md: en uppgift är ett test). Namnen
+nedan är testerna som ska skrivas; de som finns är markerade.
+
+### Steg 0: spiken (den här körningen)
+
+I `crates/vy-brev/src/tests.rs`, **gröna**: `a_round_trip_both_ways`,
+`a_round_trip_without_a_one_time_prekey`, `padding_hides_the_length_within_a_block`,
+`out_of_order_delivery`, `a_replay_is_rejected`, `a_tampered_byte_is_rejected`,
+`skipped_message_keys_are_capped`, `keys_are_wiped_on_drop`, `a_wrong_recipient_cannot_open`,
+`a_one_time_prekey_is_used_once`, `a_rotated_signed_prekey_still_takes_messages_on_their_way`,
+`a_publication_holds_only_for_its_relay_and_challenge`,
+`a_proof_holds_only_for_its_device_relay_and_challenge`,
+`a_device_certificate_holds_only_for_its_account`, `a_key_of_low_order_is_refused`,
+`the_envelope_is_versioned_and_length_checked`, `a_message_under_the_signed_prekey_is_refused`,
+`property_random_and_mangled_envelopes_never_open`,
+`property_random_conversations_open_each_message_once`.
+
+### Steg 1: säker text 1:1, bara i minnet
+
+Förutsätter ägarens ja till bilaga J (beslut 5) och ett `spec:`-commit med den.
+
+| Test | Var | Visar |
+| --- | --- | --- |
+| `spec_j_1_1_*`, `spec_j_2_1_*` … `spec_j_2_10_*` | `vy-runtime`, `vy-manifest`, `vy-cli` | en per numrerad mening i bilaga J, som för bilaga G |
+| `brev_relay_publication_needs_a_vy_id_cert_and_a_fresh_challenge` | `vy-serve` | `device` tar bara en publicering vars Vy-ID-certifikat är reläets egen tjänsts och vars fråga är färsk och oanvänd |
+| `brev_relay_hands_out_each_one_time_prekey_once` | `vy-serve` | `keys` |
+| `brev_relay_stores_only_envelopes_of_the_form` | `vy-serve` | `send` prövar med `peek`, och bara till en enhet som finns |
+| `brev_relay_fetch_and_ack_need_the_devices_proof` | `vy-serve` | ingen läser eller tömmer en annans kö |
+| `brev_relay_queue_has_a_cap_and_a_ttl` | `vy-serve` | tak per kö, tid att leva |
+| `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto i steg 1 |
+| `brev_relay_delete_removes_queue_and_keys` | `vy-serve` | IAM-011 |
+| `brev_relay_waiting_fetches_are_bounded` | `vy-serve` | en väntande hämtning binder inte trådarna |
+| `brev_relay_logs_no_body_and_no_key` | `vy-serve` | loggen |
+| `brev_wallet_device_keys_never_leave_the_thread` | `vy-id` | det plånboken säger innehåller ingen nyckel, som `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who` |
+| `brev_wallet_seals_and_opens_only_for_the_origin_it_fetched` | `vy-id` | en origins sessioner används aldrig för en annan |
+| `brev_wallet_pins_a_peers_account_key_and_reports_a_change` | `vy-id` | läge 2, och inget kuvert till en ny nyckel utan ja |
+| `brev_wallet_trusts_only_its_own_id_service` | `vy-id` | beslut 10 |
+| `brev_wallet_keeps_keys_and_sessions_never_messages` | `vy-id` | beslut 6 |
+| `messaging_is_never_granted_in_restricted_mode` | `vy-shell` | SPEC-J.2.1 |
+| `brev_questions_are_in_the_clients_row` | `vy-shell` | `messaging`, ny motpart, ny nyckel |
+| `manifest_asks_for_no_storage` | `modules/brev` | inget i vila |
+| `brev_page_*` och en guldbild | `modules/brev`, `conformance/` | sidan, med `vy_sdk::mock` och headless |
+| `brev_two_clients_through_one_relay` | `vy-cli` | två plånböcker, ett relä i processen, brev åt båda hållen, i fel ordning och dubbla |
+
+### Steg 2: förseglad text
+
+En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen står i bilaga J.3.
+
+| Test | Visar |
+| --- | --- |
+| `sealed_text_never_enters_module_memory` | efter varje bild söks modulens minne efter textens byte: de finns inte där |
+| `sealed_text_measures_at_most_four_widths_per_handle` | mätningen läcker högst så mycket |
+| `sealed_compose_sends_no_key_or_text_to_the_page` | skrivrutan tar tangenterna |
+| `sealed_send_goes_only_to_the_conversations_members` | sidan väljer inte mottagare |
+| `forward_to_a_new_recipient_needs_a_yes` | ja i klientens rad |
+| `plain_open_is_refused_for_a_sealed_origin` | klartextformen nekas |
+| `reader_has_no_imports_but_drawing`, `search_results_are_drawn_never_returned` | läsaren kan inte svara sidan |
+| `reader_runs_in_fixed_time_slots` | läsarens arbete syns inte i sidans klocka |
+
+### Steg 3: grupper
+
+| Test | Visar |
+| --- | --- |
+| `group_message_is_sealed_once_per_member_device` | parvis |
+| `removed_member_cannot_open_new_messages` | specens testkontrakt för GRP |
+| `new_member_gets_no_old_history` | specens del C, grupp och samtal |
+| `group_change_is_signed_by_an_admin_and_has_an_epoch`, `old_epoch_is_refused` | auktoriserade epoker |
+| `membership_change_is_shown_in_the_clients_surface` | ingen tyst ny medlem |
+| `group_of_100_seals_within_budget` | kostnaden håller |
+
+### Senare steg
+
+- **4, chattens funktioner:** svar, redigering, radering för alla, reaktioner, läskvitton och
+  skrivindikator med av-knappar, formatering, stickers ur paketet, säkerhetsnummer (CNT-005), tid per
+  chatt. Varje funktion som ett test på nyttolasten och ett i steg 2-formen.
+- **5, flera enheter:** länka med en kod, återkalla, sända till alla en mottagares enheter, kvitton
+  mellan egna enheter. Kräver beslut om historik (6).
+- **6, bilagor:** `file` och bilder ur minnet som ny ABI med hotanalys (avkodning i fönstrets process
+  är ny yta), krypterade blobbar på reläet, EXIF bort.
+- **Inte planerat:** samtal, video, push, betalning, moln-AI.
+
+## Ägarens beslut
+
+| Nr | Beslut | Rekommendation |
+| --- | --- | --- |
+| 1 | libsignal (AGPL-3.0, användning utanför Signal stöds inte) mot egen implementation av Signals publicerade protokoll | Egen implementation på `ring` och dalek-cratesen, som spiken. Att ta libsignal kräver att hela Vy blir AGPL. |
+| 2 | Postkvant: PQXDH och SPQR kräver ML-KEM, alltså en ny crate (till exempel RustCrypto `ml-kem` eller `libcrux-ml-kem`) | Ja, före publik lansering men efter steg 1; välj crate efter en granskning av dess beroenden. |
+| 3 | Grupper: parvis, sender keys eller MLS (OpenMLS, MIT; mls-rs, Apache-2.0 eller MIT) | Parvis upp till 100 medlemmar i steg 3. MLS först när grupper på 1 000 (GRP-003) behövs, som eget beslut om en ny crate. |
+| 4 | Extern kryptografisk granskning: vem och när | Spiken och steg 1 tillsammans, innan något riktigt brev skickas; en kryptograf utan band till projektet. |
+| 5 | Bilaga J som ABI 1.7: tre importer, en händelse, capabilityn `messaging` | Ja för steg 1. Förseglad text i en senare bilaga, när steg 1 har körts. |
+| 6 | Plånbokens tillstånd: enhetens nycklar och sessioner sparas i plånbokens fil (som identiteten), eller allt bara i minnet (en ny enhet vid varje start) | Spara nycklar och sessioner, aldrig brev. Allt i minnet gör varje omstart till ett nyckelbyte för alla kontakter och tappar brev som väntar. |
+| 7 | Reläets lagring och tid att leva | På volymen, 30 dagar som specen föreslår, högst 1 000 kuvert och 32 MiB per enhet. |
+| 8 | Dold avsändare: ett yttre lager förseglat till mottagarens identitetsnyckel | Ja, som ett steg 1b före publik användning; ännu en del att granska. |
+| 9 | En eller flera enheter per konto i steg 1 | En. En ny ersätter den gamla, och kontakterna ser ett nyckelbyte. Flera i steg 5. |
+| 10 | Vilka ID-tjänster plånboken litar på för andras certifikat | Bara den egna, samma som reläets, i steg 1–3. |
+| 11 | Realtid: hämtning som väntar, eller kanalen (`docs/reviews/hotanalys-kanal.md`) | En hämtning som väntar högst 20 s med högst två väntande i taget i steg 1, eftersom `vy-serve` har fyra trådar; kanalen när en andra sida behöver den. |
+| 12 | Nyckeltransparens för kontonycklar (mot en ID-tjänst som ljuger) | Senare; säkerhetsnummer i steg 4 först. |
+| 13 | Logg över paketens hash (mot en elak version till en enda person) | Ja, som en utökning av SPEC-7.6; det gäller alla sidor med hemligheter, inte bara Brev. |
+| 14 | Backup och historik på disk (DEV-003, CON-001) | Nej i steg 1–3. Om ja senare: krypterat med en nyckel användaren håller, och ett uttryckligt val. |
+| 15 | Stryka telefon, SMS, push, samtal, video, betalplånbok och moln-AI ur Brev | Ja. Samtal kan bli en egen förstudie; moln-AI och betalningar bör inte in i en säker budbärare. |
+| 16 | Ett relä eller federation (ett relä per värd) | Ett relä, på projektets sajt, i steg 1–3. |
+
+## Vad spiken är och inte är
+
+`crates/vy-brev` visar att Signals två protokoll går att bygga på det som redan finns i trädet, utan
+egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 19 tester, varav två
+egenskapstester med enbart std, och varje bit av ett kuvert vänd för sig. Den har inget relä, ingen
+plånbok, ingen sida och ingen ABI. Den har inte granskats av någon kryptograf. Avvikelserna från
+Signals text står ovan och i toppkommentaren i `crates/vy-brev/src/lib.rs`; det är där en granskare
+börjar.
+
+Källor: Signals specifikationer för X3DH, PQXDH och Double Ratchet (signal.org/docs), Signals
+inlägg om SPQR (oktober 2025), libsignals README (licens och stöd), RFC 9420 (MLS), och crates.io för
+licenserna.
