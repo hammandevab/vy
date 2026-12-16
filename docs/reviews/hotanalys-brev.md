@@ -1,0 +1,224 @@
+# Hotanalys – brev (`msg_device`, `msg_seal`, `msg_open`, `MSG_DONE`, capabilityn `messaging`, förslag till ABI 1.7)
+
+Skriven av den som föreslår importerna, före koden i klienten, som CLAUDE.md kräver för en ny
+ABI-import. Ägaren bad den 16 december 2026 om en budbärare som Signal, "helt enligt specen" men på
+Vys egen teknik, med den säkra varianten: ett dumt relä, nycklar bara i klientens plånbok, förseglad
+text i ett andra steg, ingenting i vila, kod som går att kontrollera och Vy-ID i stället för
+telefonnummer. Bakgrunden och kravkartan står i `docs/brev/README.md`, den föreslagna bilagan i
+`docs/brev/bilaga-J-forslag.md`.
+
+Läget: bilagan är ett förslag, inte en del av `SPEC.md`. Det som finns är spiken `crates/vy-brev`
+(kuvertet, X3DH och Double Ratchet på `ring`), och dess tester är gröna. Ingenting i klienten,
+körmiljön eller servern är byggt. **Protokollkoden har inte granskats av någon kryptograf och ska
+granskas av en utanför projektet innan något riktigt meddelande går genom den.** Där den här sidan
+säger att något begränsas av kryptografin gäller det under den förutsättningen.
+
+Steg 2 (förseglad text) är inte en del av förslaget till 1.7, men hoten mot det står här, under
+egna nummer, eftersom ägaren valde det som målet och 1.7 måste lämna vägen dit öppen.
+
+## Vad
+
+Tre importer, nummer 49–51, en händelse, nummer 22, och en capability, nummer 8 (numren gäller om
+ABI 1.6 inte får fler innan den fryses).
+
+- `msg_device(ptr, len)`: sidan lämnar en fråga från sitt relä och får enhetens publicering
+  (åtgärd 1) eller enhetens bevis (åtgärd 2) tillbaka i `MSG_DONE`. Publiceringen är publik:
+  kontots Vy-ID-certifikat, enhetens certifikat (kontots nyckel går i god för enhetens två
+  nycklar), en signerad förnyckel och engångsnycklar, allt signerat av enheten över sajtens origin
+  och frågan. Beviset är enhetens id och en signatur över origin och frågan, så att reläet lämnar
+  ut kön bara till enheten.
+- `msg_seal(ptr, len)`: sidan lämnar en mottagare (ett nyckelpaket från reläet eller en sessions
+  id) och en text, och får ett kuvert. Plånboken prövar paketet, pinnar motpartens kontonyckel och
+  frågar användaren innan den skriver till ett nytt konto eller till en ny nyckel.
+- `msg_open(ptr, len)`: sidan lämnar ett kuvert och får avsändaren (som plånboken prövat) och
+  texten, eller `E_ARG` utan skäl.
+- `messaging` begärs i manifestet (`"abi": "1.7"`). Den beviljas aldrig när sidan laddas och aldrig
+  i begränsat läge; klienten frågar användaren första gången sidan anropar `msg_device`.
+
+Sidan får aldrig en nyckel som öppnar något. Reläet, `/_vy/brev/` i `vy-serve`, lagrar publika
+nyckelpaket och kuvert per mottagarenhet med en tid att leva, och har ingen nyckel som öppnar ett
+brev. Kuvertets format, X3DH och Double Ratchet står i `crates/vy-brev`, delade av plånboken (som
+förseglar och öppnar) och reläet (som bara läser formen och prövar signaturer).
+
+## Vem kan missbruka
+
+1. **Brev-sidan själv i en buggig eller elak version**, eller en annan sida på samma origin, som
+   vill läsa användarens brev eller skicka dem vidare till sin egen server.
+2. **En sida som vill få ut nycklarna**: enhetens nycklar, sessionernas kedjor eller Vy-ID-nyckeln.
+3. **En annan sajt** som vill använda användarens Brev-enhet, sessioner eller nycklar, eller
+   skicka brev som ser ut att komma från användarens enhet hos Brev.
+4. **En sida som skriver i användarens namn utan att användaren vill**: skräppost, trakasserier
+   eller ett meddelande till ett konto som användaren aldrig valt.
+5. **Reläet**, eller den som bryter sig in i det: vill läsa, ändra, byta, spela upp igen, sortera
+   om eller kasta kuvert, eller ge ut en egen nyckel i en annans namn.
+6. **ID-tjänsten**: utfärdar ett certifikat för Bos konto med en nyckel som den själv har, och
+   står mellan Ada och Bo.
+7. **Den som avlyssnar nätet**.
+8. **En elak motpart**: skickar kuvert med fel form, enorma luckor i numreringen, nycklar av låg
+   ordning, eller samma kuvert igen.
+9. **Den som vill tömma resurser**: fyller en enhets kö, tömmer en enhets engångsnycklar, eller
+   låter plånboken räkna X3DH på skräp.
+10. **En flikprocess som tagits över** (sandlådan har ett hål) och vill försegla eller öppna åt en
+    annan origin, eller få nycklarna.
+11. **Den som får tag i datorn**: en stulen eller lånad dator, upplåst eller avstängd.
+12. **Den som tagit över sajtens webbserver men inte dess domän**, eller som har utgivarens nyckel,
+    och lämnar ut en elak version av sidan, kanske till en enda användare.
+13. **Den som vet vem som skriver till vem**: metadata hos reläet (vem, när, hur mycket, från vilken
+    adress).
+14. **En kvantdator i framtiden**, och den som sparar kuvert i dag för att öppna dem då.
+15. **Sidan i steg 2**, när den inte längre får texten: vill ändå räkna ut den genom att mäta,
+    söka, vidarebefordra, ta tid eller be om klartextformen.
+16. **Den som kör sviten**: ett konformansfall har nycklar och identiteter i klartext.
+
+## Hur begränsas det
+
+1. **Steg 1 begränsar det inte, och säger det.** I steg 1 får sidan texten (`msg_open`) och lämnar
+   den (`msg_seal`), och den har `net` mot sin egen origin, där reläet ligger. En elak version av
+   sidan kan alltså läsa och skicka vidare varje brev som kommer medan den körs. Det är samma läge
+   som i Signal, där appen har både text och nycklar: skyddet är att koden som körs är koden som
+   granskats. I Vy är det fyra saker som redan finns (punkt 12): signerade paket (SPEC-7.4.1), en
+   utgivarnyckel som pinnas vid första besöket och bara byts genom rotation (SPEC-7.4.4), en
+   transparenslogg för nycklarna (SPEC-7.6) och reproducerbara byggen (SPEC-9.7.1). Det som är
+   bättre än Signal redan i steg 1: sidan kan aldrig få en nyckel (punkt 2), så en elak version kan
+   bara läsa det som kommer medan den körs, inte det som kom före eller kommer efter, och inte från
+   en annan dator. Ingenting sparas på disk (sidan har ingen `storage`). Steg 2 tar bort hotet: se
+   punkt 15.
+2. **Nycklarna lämnar aldrig plånboken** (SPEC-J.2.7, som SPEC-G.2.5). Enhetens nycklar, förnycklar
+   och sessioner finns i plånbokens tråd i den process som har fönstret. Ingen import ger ut en
+   nyckel: det som går till sidan är publika nycklar, signaturer, kuvert och, i steg 1, text.
+   Vy-ID-nyckeln signerar en sak för Brev, enhetens certifikat, under etiketten `brev device 1`,
+   som inte är början på någon etikett Vy-ID signerar med (`vy-id ...`); `id_sign` kan inte få
+   den att signera ett enhetscertifikat, och `msg_device` kan inte få den att signera ett intyg.
+   Ingen nyckel som öppnar ett brev görs ur Vy-ID-nyckeln, eftersom den kan hämtas från
+   ID-tjänsten med lösenordet: den som gissar lösenordet kan göra en ny enhet, som kontakterna ser
+   som ett nyckelbyte (punkt 6), men öppnar inget som skickats till den gamla.
+3. **Allt är per origin och konto** (SPEC-J.2.1, SPEC-J.2.7). Plånboken gör en enhet för varje
+   origin och konto, signerar publiceringar och bevis över den origin den själv hämtade sidan från,
+   och använder aldrig en origins sessioner för en annan. Ett bevis eller en publicering gjord för
+   en origin gäller inte hos en annan (testet `a_proof_holds_only_for_its_device_relay_and_challenge`
+   och `a_publication_holds_only_for_its_relay_and_challenge`). En annan sajt får en egen enhet, och
+   bara om användaren säger ja till den.
+4. **Ett nytt konto kräver ett ja i klientens rad** (SPEC-J.2.3). Plånboken förseglar till ett konto
+   den inte har brevväxlat med för origin, eller vars nyckel har bytts, först när användaren har sagt
+   ja i klientens egen rad, efter ett tryck i sidan, med kontots namn och ID-tjänst utskrivna. En
+   sida kan alltså inte börja skriva till ett nytt konto i användarens namn. Till ett konto
+   användaren redan skriver med kan en elak sida skicka vad den vill i steg 1, högst 600 begäranden i
+   minuten (SPEC-J.2.6); det är samma sak som att den kan läsa (punkt 1). Steg 2 flyttar även
+   skrivandet till klientens del. Ett första brev från en okänd hamnar som en förfrågan (läge 1 i
+   `msg_open`), och sidan skickar inga kvitton förrän användaren svarat (CNT-002).
+5. **Reläet ser inget och kan inte ändra något utan att det märks.** Kuverten är förseglade med
+   ChaCha20-Poly1305 under nycklar som bara de två enheterna har; hela huvudet och sessionens
+   associerade data är autentiserade, så en ändrad byte var som helst gör att kuvertet inte öppnas
+   (`a_tampered_byte_is_rejected`, `property_random_and_mangled_envelopes_never_open`). Samma kuvert
+   en gång till öppnas inte (`a_replay_is_rejected`); ett första brev vars basnyckel enheten redan
+   tagit avvisas, och en engångsnyckel används en gång (`a_one_time_prekey_is_used_once`). Kuvert i
+   fel ordning öppnas (`out_of_order_delivery`). Ett kastat kuvert kan reläet inte dölja för alltid:
+   kedjans nummer visar luckan (Double Ratchet), och leveranskvitton (steg 1) är krypterade. Reläet
+   kan ge ut en egen nyckel i Bos namn bara om det också kan visa ett enhetscertifikat signerat med
+   Bos kontonyckel och ett Vy-ID-certifikat från en tjänst plånboken litar på; annars faller
+   `Device::initiate` på signaturen. Det kan byta en engångsnyckel, som inte är signerad i X3DH; då
+   öppnas inte det första brevet, och inget annat händer (testet i
+   `a_publication_holds_only_for_its_relay_and_challenge`).
+6. **ID-tjänsten är den svaga punkten, som telefonnumret är Signals.** En tjänst som ljuger om vems
+   en nyckel är kan stå mellan två användare som aldrig brevväxlat förut. Efter första brevet pinnar
+   plånboken kontots nyckel, och ett byte visas i klientens egen yta (läge 2 i `msg_open`) och kräver
+   ett nytt ja innan något skickas till den nya nyckeln (SPEC-J.2.3). Mot en tjänst som ljuger redan
+   första gången hjälper bara att jämföra säkerhetsnummer utanför Brev (CNT-005, steg 4) eller en
+   offentlig logg över kontonycklar (nyckeltransparens, ägarbeslut). I steg 1–3 litar plånboken bara
+   på sin egen ID-tjänst för andras certifikat (SPEC-J.2.8, ägarbeslut 10).
+7. **Nätet ser kuvert i HTTPS** (SPEC-7.1.3). Den som avlyssnar ser samma sak som reläet (punkt 13).
+8. **En elak motpart når inte längre än kryptografin och gränserna tillåter.** Ett kuvert har en
+   version, en form och en längd som prövas innan något räknas (`the_envelope_is_versioned_and_length_checked`);
+   en lucka över 1 000 nycklar i en kedja avvisas och lämnar sessionen orörd, och sessionen sparar
+   högst 1 000 överhoppade nycklar, de äldsta går först (`skipped_message_keys_are_capped`). En
+   publik nyckel av låg ordning, som ger en delad hemlighet av nollor, avvisas
+   (`a_key_of_low_order_is_refused`). Ett kuvert som inte öppnas ändrar ingenting i sessionen. Det
+   en motpart får läsa kan den kopiera, som i varje budbärare.
+9. **Resurser har tak.** Reläet tar emot kuvert bara av rätt form (`vy_brev::peek`), högst ett visst
+   antal och en viss mängd per kö, med en tid att leva, och räknar per adress som `/_vy/id/` gör
+   (steg 1:s tester). En engångsnyckel lämnas ut en gång; när de är slut går X3DH utan, som specen
+   tillåter. Plånboken räknar X3DH bara för ett kuvert som är till den, nämner en förnyckel den har
+   och har en basnyckel den inte sett, och högst 600 begäranden i minuten per instans. Att reläet
+   inte binder en av sina fyra trådar per väntande hämtning är ett krav på steg 1 (ägarbeslut 11).
+10. **Flikprocessen kan be, aldrig göra** (SPEC-J.2.7). Fönstrets process prövar själv manifestet,
+    användarens svar, trycket, att fliken visas, fönstrets fokus och takten, och förseglar och
+    öppnar bara för den origin den själv hämtade sidan från. En övertagen flikprocess kan som mest
+    göra det dess egen sida redan fick göra.
+11. **Inga brev i vila.** Sidan har ingen `storage`, och plånboken sparar aldrig en text
+    (SPEC-J.2.8). Det som sparas är enhetens nycklar och sessionernas kedjor, i en fil som bara
+    användaren kan läsa, bredvid identiteten (förslag SPEC-9.5.6; ägarbeslut 6). Den som tar filen
+    kan läsa brev som kommer efter det, tills enheten återkallas (steg 5), men inget som kom före:
+    kedjorna går bara framåt, och nycklar som använts är utplånade (`keys_are_wiped_on_drop`). Den
+    som tar en upplåst dator med Brev öppet läser det som visas; det kan ingen budbärare hindra.
+12. **Koden som körs är den som granskats.** Paketet är signerat, utgivarnyckeln pinnas och loggas,
+    och bygget är reproducerbart (punkt 1). `messaging` ges aldrig i begränsat läge, inte heller för
+    en sida vars utgivare inte är bekräftad i DNS (SPEC-J.2.1), strängare än `identity`: den som bara
+    tagit webbservern kan inte få en Brev-enhet. Det som inte täcks i dag: loggen visar varje nyckel,
+    inte varje paket, så en utgivare (eller den som har dess nyckel) kan lämna ut en elak version till
+    en enda användare utan att det syns. En logg över paketens hash (som SPEC-7.6 för nycklar) är ett
+    ägarbeslut (beslut 13).
+13. **Metadata finns, och står i dokumentet.** Reläet ser mottagarens enhet, sessionens id, storleken
+    i block om 160 byte, tiden och avsändarens adress. Ett första brev visar avsändarens
+    identitetsnyckel, som reläet kan slå upp bland sina nyckelpaket; avsändarens certifikat ligger
+    däremot inuti det förseglade. Det är mer än Signal med dold avsändare. Dold avsändare (ett yttre
+    lager förseglat till mottagarens identitetsnyckel) är ägarbeslut 8.
+14. **Inget skydd mot en framtida kvantdator i steg 1.** X25519 går att knäcka med en tillräckligt
+    stor kvantdator, och den som sparar kuvert i dag kan öppna dem då. Signal har PQXDH och SPQR
+    (ML-KEM). Det kräver en ny crate och är ägarbeslut 2.
+15. **Steg 2 flyttar texten ut ur sidan** (skiss i bilaga J.3). Sidan flyttar handtag den inte kan
+    läsa, och klientens granskade del ritar texten rakt in i display listen, som sidan aldrig läser
+    (SPEC-6.1.1: modulen ritar inga pixlar och ser inga). Vägarna kvar, och vad som stänger dem:
+    *mätning* – klienten svarar med höjden, aldrig bredden, och för högst fyra bredder per handtag;
+    det som läcker är ungefär antalet rader, som storleken på kuvertet redan säger. *Skrivning* –
+    klientens skrivruta tar tangenterna, och sidan får inga tangenter, ingen text och ingen tid för
+    tangenttryck. *Vidarebefordran* – en konversation är en mottagarlista som användaren godkänt i
+    klientens rad, och ett handtag går inte till någon utanför utan ett nytt ja där. *Sökning,
+    sammanfattning och förhandsvisning* – görs av klienten eller av en läsare utan nät, lagring och
+    klocka, vars enda utdata är pixlar som sidan inte ser, så att sidan inte kan fråga "finns ordet X"
+    och få svaret. *Tid* – läsaren körs i fasta tidsluckor, så att dess arbete inte syns i sidans
+    `dt_ms` eller `now_ms`; det är den svåraste vägen och prövas för sig. *Klartextformen* – en klient
+    med förseglad text svarar `E_DENIED` på den för origin (SPEC-J.2.4), så en äldre eller elak
+    version av sidan kan inte be om texten den vägen.
+16. **Ett fall är sin egen värld** (SPEC-J.2.10, som SPEC-G.2.8). Nycklarna i ett konformansfall kommer
+    från fallets frö och gäller ingenstans annars; ingen ID-tjänst litar på fallets tjänstenyckel.
+
+## Test som bevisar begränsningen
+
+Gröna i dag, i `crates/vy-brev/src/tests.rs` (spiken, `cargo test -p vy-brev`):
+
+| Punkt | Test | Vad det visar |
+| --- | --- | --- |
+| 5 | `a_round_trip_both_ways`, `a_round_trip_without_a_one_time_prekey` | X3DH och Double Ratchet åt båda hållen, med och utan engångsnyckel, tomma och längsta texten |
+| 5 | `out_of_order_delivery` | första brev i valfri ordning, och en gammal kedja som kommer efter en ny |
+| 5, 8 | `a_replay_is_rejected` | samma kuvert igen, ett överhoppat igen, och ett första brev igen till enheten, avvisas; sessionen är hel efteråt |
+| 5, 8 | `a_tampered_byte_is_rejected` | varje bit i ett första och ett senare kuvert vänd för sig, kapade och förlängda kuvert: inget öppnas, ingen engångsnyckel går åt |
+| 8, 9 | `skipped_message_keys_are_capped` | en lucka på 1 001 avvisas utan ändring; 1 000 går; lagret stannar vid 1 000 och de äldsta går först |
+| 2, 11 | `keys_are_wiped_on_drop` | varje hemlig byte i en session och en enhet är noll när den släpps, räknat byte för byte |
+| 3, 5 | `a_wrong_recipient_cannot_open` | en annan enhet kan inte öppna, inte heller när kuvertet adresseras om till den; en annan session inte heller |
+| 5, 9 | `a_one_time_prekey_is_used_once` | reläet lämnar ut varje engångsnyckel en gång; en som används två gånger avvisas |
+| 5 | `a_rotated_signed_prekey_still_takes_messages_on_their_way` | den förra förnyckeln tar emot brev på väg; den före den gör det inte |
+| 3, 5 | `a_publication_holds_only_for_its_relay_and_challenge` | en publicering gäller bara sin origin och fråga; varje signerad bit vänd faller; en bytt engångsnyckel ger ett brev som inte öppnas |
+| 3 | `a_proof_holds_only_for_its_device_relay_and_challenge` | beviset för kön gäller bara sin enhet, origin och fråga |
+| 2, 6 | `a_device_certificate_holds_only_for_its_account` | ett enhetscertifikat med en annan kontonyckel eller en annan identitetsnyckel faller |
+| 8 | `a_key_of_low_order_is_refused` | en publik nyckel av låg ordning ger `BadKey` |
+| 5, 8 | `a_message_under_the_signed_prekey_is_refused` | ett kuvert under den signerade förnyckeln, som reläet känner, till den som skrev först innan något svar kommit: avvisas utan panik, och sessionen är hel |
+| 8, 9 | `the_envelope_is_versioned_and_length_checked` | version, typ och längder prövas innan något räknas |
+| 13 | `padding_hides_the_length_within_a_block` | längden syns bara i block om 160 byte |
+| 5, 8 | `property_random_and_mangled_envelopes_never_open` | slumpade byte och slumpvis ändrade kuvert: ingen panik, inget öppnas, de äkta öppnas efteråt |
+| 5 | `property_random_conversations_open_each_message_once` | ett relä som fördröjer, kastar, sorterar om och dubblerar: varje kuvert öppnas en gång med sin text |
+
+Inte skrivna, och var de ska stå när steget byggs (`docs/brev/README.md`, "Leveranssteg"):
+
+| Punkt | Test | Var |
+| --- | --- | --- |
+| 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` |
+| 2, 10 | `brev_wallet_device_keys_never_leave_the_thread`, `spec_j_2_7_*` | `crates/vy-id`, `crates/vy-shell` |
+| 3 | `brev_wallet_seals_and_opens_only_for_the_origin_it_fetched`, `spec_j_2_2_*` | `crates/vy-id`, `crates/vy-runtime` |
+| 4 | `brev_new_peer_needs_a_yes_in_the_clients_row`, `spec_j_2_3_*` | `crates/vy-shell`, `crates/vy-runtime` |
+| 6 | `brev_wallet_pins_a_peers_account_key_and_reports_a_change`, `brev_wallet_trusts_only_its_own_id_service` | `crates/vy-id` |
+| 9 | `brev_relay_queue_has_a_cap_and_a_ttl`, `brev_relay_waiting_fetches_are_bounded`, `spec_j_2_6_*` | `crates/vy-serve`, `crates/vy-runtime` |
+| 5, 9 | `brev_relay_stores_only_envelopes_of_the_form`, `brev_relay_fetch_and_ack_need_the_devices_proof` | `crates/vy-serve` |
+| 12 | `messaging_is_never_granted_in_restricted_mode` (`spec_j_2_1_*`) | `crates/vy-shell` |
+| 11 | `brev_wallet_keeps_keys_and_sessions_never_messages` | `crates/vy-id` |
+| 15 | `sealed_text_never_enters_module_memory`, `sealed_text_measures_at_most_four_widths_per_handle`, `sealed_compose_sends_no_key_or_text_to_the_page`, `forward_to_a_new_recipient_needs_a_yes`, `reader_has_no_imports_but_drawing`, `reader_runs_in_fixed_time_slots`, `plain_open_is_refused_for_a_sealed_origin` | steg 2, senare bilaga |
+| 16 | `spec_j_2_10_*` (konformansfall med två användare) | `crates/vy-cli` |
