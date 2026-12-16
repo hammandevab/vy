@@ -18,5 +18,5 @@ rem Arena sparar inställningar och tangenter (docs/identitet/README.md, "Det
 rem en sida sparar"), och klienten fyller bara i en tjänst användaren valt:
 rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
 rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
-set "VY_ID_SERVICE=vy-production-d83b.up.railway.app"
-"%~dp0VyberWeb.exe" "vy://vy-production-d83b.up.railway.app/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"
+set "VY_ID_SERVICE=www.vyber.se"
+"%~dp0VyberWeb.exe" "vy://www.vyber.se/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"

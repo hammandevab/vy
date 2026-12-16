@@ -532,7 +532,7 @@ bästa tiderna lever så länge sidan är öppen.
 Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer vänster och höger pil
 (eller A och D) bana. Hoppet blir högre ju längre tangenten hålls.
 
-**På servern.** Tassar ligger på den publika servern, `vy://vy-production-d83b.up.railway.app/tassar`,
+**På servern.** Tassar ligger på den publika servern, `vy://www.vyber.se/tassar`,
 och öppnas med v0.4.0 eller senare. Ägaren lade den där den 4 december 2026, före frysningen av
 ABI 1.1, för att prova den som en sida hämtas på riktigt (`docs/notes/tassar-pa-servern.md`);
 sedan v0.4.0 ligger alla sidor för 1.1 där. En äldre klient (v0.3.x) kör ingenting av sidan: den

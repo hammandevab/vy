@@ -2,14 +2,14 @@
 chcp 65001 >nul
 rem Provbygget för Windows (.github/workflows/windows-prov.yml): öppnar
 rem exempelsidan Arena (modules/arena) från den publika servern, där rummen
-rem finns. Adressen har ingen nyckel i DNS, så VyberWeb frågar först om sidan får
+rem finns. Saknar adressen nyckel i DNS frågar VyberWeb först om sidan får
 rem kontakta sin egen server (SPEC-7.4.7): svara Tillåt. Svaret sparas, så
 rem frågan kommer bara första gången. Klientens logg hamnar i
 rem vy-logg-arena-servern.txt i samma mapp.
 cd /d "%~dp0"
 echo VyberWeb öppnas med Arena från servern på internet.
 echo.
-echo VyberWeb frågar först om sidan får kontakta sin egen server: svara Tillåt.
+echo Frågar VyberWeb om sidan får kontakta sin egen server: svara Tillåt.
 echo.
 echo   Startmenyn: välj spel och tryck Spela nu (eller Enter).
 echo   Eget rum: skriv en kod och ge den till den du vill spela med.
@@ -32,5 +32,5 @@ rem kontot när sajten är ID-tjänst (docs/identitet/README.md, "Det en sida
 rem sparar"), och klienten fyller bara i en tjänst som användaren har valt:
 rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
 rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
-set "VY_ID_SERVICE=vy-production-d83b.up.railway.app"
-"%~dp0VyberWeb.exe" "vy://vy-production-d83b.up.railway.app/arena" 2> "%~dp0vy-logg-arena-servern.txt"
+set "VY_ID_SERVICE=www.vyber.se"
+"%~dp0VyberWeb.exe" "vy://www.vyber.se/arena" 2> "%~dp0vy-logg-arena-servern.txt"
