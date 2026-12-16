@@ -83,6 +83,9 @@ mod x3dh;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod review_0111;
+
 pub use device::{bundle_peer, verify_proof, verify_publication, Device, DeviceCert, Published};
 pub use envelope::{peek, Lookup};
 pub use keys::seeded;
