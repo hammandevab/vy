@@ -25,6 +25,11 @@ use crate::raw;
 use alloc::vec::Vec;
 use vy_abi::msg;
 
+/// What [`Opened::status`] says (SPEC-J.2.4): an account the client knows
+/// with this key, a first letter from one it did not know, and a known
+/// account with a new key.
+pub use vy_abi::msg::{CHANGED, KNOWN, NEW};
+
 fn device(op: u8, challenge: &[u8]) -> Result<i32, VyError> {
     let mut bytes = Vec::with_capacity(1 + challenge.len());
     bytes.push(op);
@@ -142,9 +147,9 @@ pub fn sealed(answer: &[u8]) -> Option<Sealed<'_>> {
 pub struct Opened<'a> {
     /// The session, for an answer with [`seal_in`].
     pub session: [u8; 16],
-    /// [`vy_abi::msg::KNOWN`], [`vy_abi::msg::NEW`] (a first letter from
-    /// an account the client did not know: a request) or
-    /// [`vy_abi::msg::CHANGED`] (a known account with a new key).
+    /// [`KNOWN`], [`NEW`] (a first letter from an account the client did
+    /// not know: a request) or [`CHANGED`] (a known account with a new
+    /// key).
     pub status: u8,
     /// The account's ID service: its host.
     pub service: &'a str,

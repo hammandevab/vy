@@ -301,12 +301,13 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 /// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
 /// who the user is, for ABI 1.4 (SPEC-G.1.2), and since v0.8.0 Arena
 /// again, which draws with light and glass, for ABI 1.5 (SPEC-H.1.2).
-/// ABI 1.6 is under work. `tools/publish_site.sh` leaves out a draft that
+/// ABI 1.6 and 1.7 are under work. `tools/publish_site.sh` leaves out a draft that
 /// needs an ABI no released client has unless `VY_SITE_AHEAD` names it,
 /// and refuses a name that is not such a draft before it builds anything;
 /// today that is Arena, which draws with the shadow in corners, relief
 /// and the picture's colour (ABI 1.6) and which the public server's image
-/// names. (How a page ahead of its release is published is tried in
+/// names; and Brev, which has letters sealed by the client (ABI 1.7). (How a
+/// page ahead of its release is published is tried in
 /// `the_site_script_publishes_what_it_lists`.)
 #[test]
 fn a_site_holds_the_pages_a_released_client_opens() {
@@ -349,7 +350,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             // page they came with, draws with ABI 1.6 since motor 2.
             fourth.push(name);
         } else {
-            assert!(draft.contains("\"abi\": \"1.6\""), "{name}");
+            assert!(
+                draft.contains("\"abi\": \"1.6\"") || draft.contains("\"abi\": \"1.7\""),
+                "{name}"
+            );
             ahead.push(name);
         }
     }
@@ -360,7 +364,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
-    assert_eq!(ahead, ["arena"]);
+    // Brev needs ABI 1.7, under work too (SPEC appendix J).
+    ahead.sort();
+    assert_eq!(ahead, ["arena", "brev"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md).
@@ -396,7 +402,8 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
     assert!(
-        said.contains("not on the site: arena needs ABI 1.6"),
+        said.contains("not on the site: arena needs ABI 1.6")
+            && said.contains("not on the site: brev needs ABI 1.7"),
         "{said}"
     );
     // Named, Arena is on it too.
