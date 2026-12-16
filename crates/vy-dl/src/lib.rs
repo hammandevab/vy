@@ -145,7 +145,100 @@ pub enum Op {
     Grade(Grade),
     /// An image's height in its alpha, since ABI 1.6 (SPEC-I.2.5).
     Relief(Relief),
+    /// A sealed letter, drawn by the client from its own store, since
+    /// ABI 1.8 (SPEC-K.3.1).
+    Letter(Letter),
+    /// The client's compose box, since ABI 1.8 (SPEC-K.3.2).
+    Compose(Compose),
+    /// The client's search box, since ABI 1.8 (SPEC-K.3.3).
+    Find(Find),
 }
+
+impl Op {
+    /// For a `LETTER`, `COMPOSE` or `FIND` (SPEC appendix K): its name, its
+    /// bytes on the wire, its handle (the talk's for `COMPOSE`, the node
+    /// for `FIND`) and its box. `None` for every other op.
+    pub fn sealed_box(&self) -> Option<(&'static str, usize, u32, [f32; 4])> {
+        match *self {
+            Op::Letter(l) => Some(("LETTER", LETTER_BYTES, l.letter, [l.x, l.y, l.w, l.h])),
+            Op::Compose(c) => Some(("COMPOSE", COMPOSE_BYTES, c.talk, [c.x, c.y, c.w, c.h])),
+            Op::Find(f) => Some(("FIND", FIND_BYTES, f.node, [f.x, f.y, f.w, f.h])),
+            _ => None,
+        }
+    }
+}
+
+/// The fields of `LETTER` (SPEC-K.3.1). They are what the list holds:
+/// whoever draws takes the text from its own store and checks the handle,
+/// the pair and the height against what it measured itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Letter {
+    /// Left.
+    pub x: f32,
+    /// Top.
+    pub y: f32,
+    /// The width it was measured at, a multiple of 64.
+    pub w: f32,
+    /// The height it was measured to.
+    pub h: f32,
+    /// The letter's handle.
+    pub letter: u32,
+    /// The fixed look, 0 to 3 (SPEC-K.2.4).
+    pub look: u8,
+    /// `0xRRGGBBAA`.
+    pub color: u32,
+    /// Bit 0: the user may select in it (SPEC-K.4.3).
+    pub flags: u8,
+}
+
+/// The fields of `COMPOSE` (SPEC-K.3.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Compose {
+    /// Left.
+    pub x: f32,
+    /// Top.
+    pub y: f32,
+    /// Width.
+    pub w: f32,
+    /// Height.
+    pub h: f32,
+    /// The talk's handle.
+    pub talk: u32,
+    /// The `textbox` node it is bound to.
+    pub node: u32,
+    /// The fixed look, 0 to 3.
+    pub look: u8,
+    /// `0xRRGGBBAA`.
+    pub color: u32,
+    /// The most bytes of text.
+    pub max: u32,
+}
+
+/// The fields of `FIND` (SPEC-K.3.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Find {
+    /// Left.
+    pub x: f32,
+    /// Top.
+    pub y: f32,
+    /// Width.
+    pub w: f32,
+    /// Height.
+    pub h: f32,
+    /// The `textbox` node it is bound to.
+    pub node: u32,
+    /// The fixed look, 0 to 3.
+    pub look: u8,
+    /// `0xRRGGBBAA`.
+    pub color: u32,
+}
+
+/// Bytes of a `LETTER` op on the wire (SPEC-K.3.1).
+pub const LETTER_BYTES: usize = 27;
+/// Bytes of a `COMPOSE` op on the wire (SPEC-K.3.2).
+pub const COMPOSE_BYTES: usize = 34;
+/// Bytes of a `FIND` op on the wire (SPEC-K.3.3).
+pub const FIND_BYTES: usize = 26;
 
 /// The fields of `SCENE` (SPEC-D.6.1): 43 `f32`, in this order on the wire.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -515,6 +608,9 @@ pub struct DisplayList {
     look: bool,
     /// The images of the list's `RELIEF`, in order (SPEC-I.2.1).
     reliefs: Vec<u16>,
+    /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
+    compose: bool,
+    find: bool,
 }
 
 impl DisplayList {
@@ -545,6 +641,8 @@ impl DisplayList {
         self.lights = 0;
         self.look = false;
         self.reliefs.clear();
+        self.compose = false;
+        self.find = false;
         Ok(())
     }
 
@@ -1057,6 +1155,66 @@ impl DisplayList {
         Ok(())
     }
 
+    /// Whether the list has a `COMPOSE` and whether it has a `FIND`: each
+    /// is in a list once at most (SPEC-K.2.8, SPEC-K.2.9).
+    pub fn has_boxes(&self) -> (bool, bool) {
+        (self.compose, self.find)
+    }
+
+    /// `LETTER` (SPEC-K.3.1), written as given: `dl_letter` is what
+    /// refuses a handle, a pair or flags the instance does not have.
+    pub fn letter(&mut self, l: &Letter) -> Result<(), i32> {
+        self.gate(LETTER_BYTES)?;
+        self.buf.push(op::LETTER);
+        for v in [l.x, l.y, l.w, l.h] {
+            self.f(v);
+        }
+        self.u32(l.letter);
+        self.buf.push(l.look);
+        self.u32(l.color);
+        self.buf.push(l.flags);
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `COMPOSE` (SPEC-K.3.2); a second in the list is `E_ARG`.
+    pub fn compose(&mut self, c: &Compose) -> Result<(), i32> {
+        self.gate(COMPOSE_BYTES)?;
+        if self.compose {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::COMPOSE);
+        for v in [c.x, c.y, c.w, c.h] {
+            self.f(v);
+        }
+        self.u32(c.talk);
+        self.u32(c.node);
+        self.buf.push(c.look);
+        self.u32(c.color);
+        self.u32(c.max);
+        self.compose = true;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `FIND` (SPEC-K.3.3); a second in the list is `E_ARG`.
+    pub fn find(&mut self, f: &Find) -> Result<(), i32> {
+        self.gate(FIND_BYTES)?;
+        if self.find {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::FIND);
+        for v in [f.x, f.y, f.w, f.h] {
+            self.f(v);
+        }
+        self.u32(f.node);
+        self.buf.push(f.look);
+        self.u32(f.color);
+        self.find = true;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `CLIP_POP`. Pop without push is `E_DL_CLIP` (SPEC-6.1.4).
     pub fn clip_pop(&mut self) -> Result<(), i32> {
         self.gate(1)?;
@@ -1313,6 +1471,36 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 radius: c.f32()?,
             }),
             op::CLIP_POP => out.push(Op::ClipPop),
+            op::LETTER => out.push(Op::Letter(Letter {
+                x: c.f32()?,
+                y: c.f32()?,
+                w: c.f32()?,
+                h: c.f32()?,
+                letter: c.u32()?,
+                look: c.u8()?,
+                color: c.u32()?,
+                flags: c.u8()?,
+            })),
+            op::COMPOSE => out.push(Op::Compose(Compose {
+                x: c.f32()?,
+                y: c.f32()?,
+                w: c.f32()?,
+                h: c.f32()?,
+                talk: c.u32()?,
+                node: c.u32()?,
+                look: c.u8()?,
+                color: c.u32()?,
+                max: c.u32()?,
+            })),
+            op::FIND => out.push(Op::Find(Find {
+                x: c.f32()?,
+                y: c.f32()?,
+                w: c.f32()?,
+                h: c.f32()?,
+                node: c.u32()?,
+                look: c.u8()?,
+                color: c.u32()?,
+            })),
             // 0x07 and 0x08 are reserved (SPEC-C.1.3) and decode as unknown.
             other => return Err(DecodeError::UnknownOp(at, other)),
         }
@@ -2304,5 +2492,69 @@ mod tests {
         assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
         dl.look(&look()).unwrap();
         dl.relief(&relief(1)).unwrap();
+    }
+
+    /// SPEC-K.3.1 to SPEC-K.3.3: `LETTER` is 27 bytes, `COMPOSE` 34 and
+    /// `FIND` 26, each round-trips, and a list holds one `COMPOSE` and one
+    /// `FIND` at most; a second is `E_ARG` and writes nothing.
+    #[test]
+    fn spec_k_3_sealed_ops_have_their_sizes() {
+        let mut dl = open();
+        let letter = Letter {
+            x: 1.0,
+            y: 2.0,
+            w: 192.0,
+            h: 40.5,
+            letter: 7,
+            look: 3,
+            color: 0x1122_33FF,
+            flags: 1,
+        };
+        let compose = Compose {
+            x: 0.0,
+            y: 500.0,
+            w: 400.0,
+            h: 60.0,
+            talk: 2,
+            node: 9,
+            look: 1,
+            color: 0x0000_00FF,
+            max: 280,
+        };
+        let find = Find {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 30.0,
+            node: 10,
+            look: 0,
+            color: 0x4444_44FF,
+        };
+        let mut at = dl.bytes().len();
+        dl.letter(&letter).unwrap();
+        assert_eq!(dl.bytes().len() - at, LETTER_BYTES);
+        at = dl.bytes().len();
+        dl.compose(&compose).unwrap();
+        assert_eq!(dl.bytes().len() - at, COMPOSE_BYTES);
+        at = dl.bytes().len();
+        dl.find(&find).unwrap();
+        assert_eq!(dl.bytes().len() - at, FIND_BYTES);
+        assert_eq!(dl.has_boxes(), (true, true));
+        let n = dl.bytes().len();
+        assert_eq!(dl.compose(&compose), Err(err::E_ARG));
+        assert_eq!(dl.find(&find), Err(err::E_ARG));
+        assert_eq!((dl.bytes().len(), dl.op_count()), (n, 3));
+        dl.end().unwrap();
+        assert_eq!(
+            decode(dl.bytes()).unwrap(),
+            [Op::Letter(letter), Op::Compose(compose), Op::Find(find)]
+        );
+        dl.begin().unwrap();
+        assert_eq!(dl.has_boxes(), (false, false));
+        assert_eq!(
+            Op::Find(find).sealed_box(),
+            Some(("FIND", FIND_BYTES, 10, [0.0, 0.0, 200.0, 30.0]))
+        );
+        assert_eq!(Op::ClipPop.sealed_box(), None);
     }
 }
