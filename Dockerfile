@@ -56,7 +56,10 @@ ARG RAILWAY_PUBLIC_DOMAIN=
 # (ABI 1.5), låg här före sin release fram till v0.8.0. Nu ritar den med skugga
 # i vrår, relief och bildens färg (ABI 1.6), som ingen släppt klient har: den
 # ligger här före sin release igen, för ägaren som spelar den med ett
-# provbygge av klienten (VY_SITE_AHEAD, docs/notes/motor-2.md).
+# provbygge av klienten (VY_SITE_AHEAD, docs/notes/motor-2.md). Brev (ABI 1.7,
+# SPEC bilaga J, under arbete) ligger också här före sin release, med reläet
+# under sajtens egen origin, så att ägaren provar den med Windows-provbygget
+# (docs/brev/README.md, beslut 20, ändrat av ägaren den 16 december 2026).
 RUN set -eu; \
     key=""; \
     if [ -n "$VY_KEY" ]; then \
@@ -73,7 +76,7 @@ RUN set -eu; \
     if [ "$rooms" = 0 ]; then \
         echo "rooms: left out. With no address given no page can reach them; with the site's address in VY_SITE_ORIGIN, or RAILWAY_PUBLIC_DOMAIN, they are published."; \
     fi; \
-    VY_SITE_AHEAD="arena" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
+    VY_SITE_AHEAD="arena brev" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key
 
 FROM scratch
@@ -84,6 +87,9 @@ COPY --from=build /srv /srv
 # borta, en ny nyckel och alla namn lediga. På Railway är sajten därför ID-tjänst först
 # när en volym är monterad som rymmer katalogen (servern läser RAILWAY_VOLUME_MOUNT_PATH):
 # lägg till en volym med monteringsvägen /data.
-ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id
+# Brevs relä (/_vy/brev/) är på i bilden: kuverten ligger bredvid kontona i
+# /data/id, och utan en monterad volym svarar reläet 404 som ID-tjänsten
+# (docs/brev/README.md, beslut 20). vy-serve har det av utan variabeln.
+ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id VY_BREV_RELAY=1
 EXPOSE 8080
 ENTRYPOINT ["/vy-serve"]

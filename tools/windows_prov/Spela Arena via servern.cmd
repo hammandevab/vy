@@ -27,4 +27,10 @@ echo   Tangenter, mus, ljud och musik ställs in i menyn.
 echo   Ljud:    hörs när du har klickat i fönstret. Ctrl+M tystar.
 echo.
 echo Den som öppnar Arena från samma adress samtidigt hamnar i samma rum.
+rem Servern är också ID-tjänst. Arena sparar inställningar och tangenter på
+rem kontot när sajten är ID-tjänst (docs/identitet/README.md, "Det en sida
+rem sparar"), och klienten fyller bara i en tjänst som användaren har valt:
+rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
+rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
+set "VY_ID_SERVICE=vy-production-d83b.up.railway.app"
 "%~dp0vy-shell.exe" "vy://vy-production-d83b.up.railway.app/arena" 2> "%~dp0vy-logg-arena-servern.txt"

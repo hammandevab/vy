@@ -14,6 +14,14 @@
 > december 2026). Den publika sajten är ID-tjänst och kör reläet: bilden sätter `VY_BREV_RELAY=1`
 > och publicerar sidan Brev före en släppt klient (`VY_SITE_AHEAD`, beslut 20, ändrat samma dag).
 > `vy-serve` har reläet av som standard utan variabeln.
+>
+> **Prova på Windows.** Provbygget har två startfiler, "Brev - person 1.cmd" och "Brev - person
+> 2.cmd", som öppnar `vy://vy-production-d83b.up.railway.app/brev` med var sin plånbok
+> (`VY_DATA_DIR`) och sajten förvald som ID-tjänst (`VY_ID_SERVICE`). **Känd gräns:** sajtens
+> värd under `up.railway.app` har ingen nyckel i DNS (`_vy.<värd>`, SPEC-7.4.5), så en sida
+> därifrån är i begränsat läge och får aldrig `messaging` (SPEC-J.2.1, SPEC-7.4.7). Brev öppnas
+> där men kan inte ansluta, förrän sajten har en egen domän med TXT-posten eller ägaren beslutar
+> att `messaging` får frågas om där som `identity` (SPEC-G.2.7).
 
 ## På fem minuter
 

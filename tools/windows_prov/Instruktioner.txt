@@ -149,6 +149,9 @@ Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt
 Prova Vy-ID.cmd               startar samma lilla server och öppnar sidan Intyg,
                               där du skapar ett Vy-ID och loggar in
+Brev - person 1.cmd           öppnar Brev från servern som person 1, med en egen
+Brev - person 2.cmd           plånbok i brev-person-1\ och brev-person-2\, och
+                              loggen i vy-logg-brev-1.txt och vy-logg-brev-2.txt
 vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
 vy-id-konton\                 kontona du skapar med Prova Vy-ID.cmd (kommer till
                               när servern startas)
@@ -245,6 +248,28 @@ En äldre Vy (0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
 "net" också, men genom ett fel i 0.4.0 som är rättat i det här provbygget.
 
 Skicka filen vy-logg-arena-servern.txt om något ser fel ut.
+
+Brev
+----
+Brev skickar brev mellan två Vy-ID, förseglade av Vy och inte av sidan. Det
+är ett prov: skriv inget hemligt, Brev är inte granskat av någon kryptograf
+än. Brev kräver ABI 1.7, som bara finns i provbygget.
+
+Dubbelklicka på "Brev - person 1.cmd" och sedan på "Brev - person 2.cmd".
+Det ger två Vy-fönster på samma dator, med var sin plånbok och var sitt
+Vy-ID. I varje fönster:
+
+1. Vy frågar om sidan får kontakta sin egen server: svara Tillåt.
+2. Tryck "Anslut till Brev". Vy frågar i sin rad överst: välj "Logga in"
+   och sedan "Skapa konto", med ett eget namn i varje fönster.
+3. Vy frågar om sidan får använda Brev: svara Tillåt.
+4. Skriv den andra personens namn och tryck "Lägg till".
+5. Skriv ett brev och tryck "Skicka". Brevet kommer fram i det andra
+   fönstret.
+
+En vän på en annan dator kan vara person 2: den kör "Brev - person 1.cmd"
+på sin dator. Skicka vy-logg-brev-1.txt och vy-logg-brev-2.txt om något
+krånglar.
 
 Vy-ID
 -----
