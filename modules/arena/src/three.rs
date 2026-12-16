@@ -63,6 +63,11 @@ pub mod image {
     pub const JUNGLE: u16 = 26;
     pub const FOREST: u16 = 27;
     pub const WATER: u16 = 28;
+    /// The mountain's (Arena 30): snow, and a frozen lake's ice.
+    pub const SNOW: u16 = 29;
+    pub const ICE: u16 = 30;
+    /// Its thickets of firs under snow.
+    pub const FIRS: u16 = 31;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -149,6 +154,13 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         // damp, and water that shines.
         look::JUNGLE => (image::JUNGLE, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
         look::WATER => (image::WATER, Lay::World { tile: 3.0 }, [1.0; 3], 0.85),
+        // The mountain's (Arena 30): snow, ice that shines, the cable dark
+        // and the cable car's cabins red.
+        look::SNOW => (image::SNOW, Lay::World { tile: 3.0 }, [1.0; 3], 0.12),
+        look::ICE => (image::ICE, Lay::World { tile: 4.0 }, [1.0; 3], 0.9),
+        look::CABLE => (image::METAL, Lay::Each, [0.3, 0.3, 0.32], 0.5),
+        look::GONDOLA => (image::METAL, Lay::Each, [0.95, 0.24, 0.18], 0.45),
+        look::FIRS => (image::FIRS, Lay::World { tile: 4.0 }, [1.0; 3], 0.08),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -304,6 +316,8 @@ fn look_of(theme: u8) -> Look {
         // The jungle: a little brought up under its leaves, the damp air
         // shining towards the sun.
         9 => (1.15, 0.45),
+        // The snow: brought down, it is bright enough.
+        10 => (0.82, 0.25),
         _ => (0.95, 0.3),
     };
     Look {
@@ -323,6 +337,7 @@ fn shade_of(theme: u8) -> Shade {
         8 => 1.0,
         // Light through the leaves over the trails.
         9 => 0.8,
+        10 => 0.3,
         4 => 0.0,
         _ => 0.4,
     };
@@ -343,6 +358,8 @@ fn grade_of(theme: u8) -> Grade {
         3 | 5 => 0.2,
         7 | 1 | 8 => 0.1,
         4 => -0.15,
+        // The mountain's cold.
+        10 => -0.08,
         _ => 0.03,
     };
     Grade {
@@ -356,7 +373,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 20] = [
+pub(crate) const RELIEFS: [(u16, f32); 23] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -377,6 +394,9 @@ pub(crate) const RELIEFS: [(u16, f32); 20] = [
     (image::CLADDING, 0.03),
     (image::JUNGLE, 0.08),
     (image::FOREST, 0.02),
+    (image::SNOW, 0.02),
+    (image::ICE, 0.004),
+    (image::FIRS, 0.08),
 ];
 
 fn weather(theme: u8) -> Weather {
@@ -519,6 +539,22 @@ fn weather(theme: u8) -> Weather {
             fog_most: 0.72,
             sky_tint: [1.14, 1.24, 1.16],
         },
+        // The mountain (Arena 30): a winter's sun low in the south over the
+        // snow, a clear cold sky, blue in the shadows; the air clear far
+        // off, a thin haze over the valley.
+        10 => Weather {
+            floor: image::SNOW,
+            floor_tint: [1.0; 3],
+            sun_dir: [0.35, 0.5, -0.79],
+            sun: [1.15, 1.08, 0.98],
+            sky: [0.62, 0.7, 0.84],
+            ground: [0.56, 0.6, 0.68],
+            fog: [0.8, 0.86, 0.94],
+            fog_start: 30.0,
+            fog_full: 260.0,
+            fog_most: 0.7,
+            sky_tint: [1.12, 1.22, 1.4],
+        },
         // The ruins: the sun high and hard.
         _ => Weather {
             floor: image::SAND,
@@ -568,6 +604,11 @@ impl Up {
 /// clothes, the weapons, the small things.
 pub struct Three {
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
+    /// The looks each map has solids of, a bit each, once worked out
+    /// (none yet, 0): a look a map has none of is nothing, at once,
+    /// without a look through all its solids for each of its parts
+    /// (Arena 30: with five more looks that took a frame's room).
+    look_mask: [u64; MAPS.len()],
     /// The faces of each that look away from the sun, which cast no
     /// shadow (`models::solids_by`), built with it.
     away: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -770,6 +811,7 @@ enum Job {
 /// skirts, which it can be played without (they are shade on the floor),
 /// and which come once what every map needs is up; and but its bikes'
 /// shapes, which come after them (Arena 19).
+const _: () = assert!(look::LOOKS <= 64, "a look a bit of `Three::look_mask`");
 const OWN_JOBS: usize =
     4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS + props::SHAPES
         - 2 * (props::NEAR_SHAPES - props::shape::BIKE_PAINT);
@@ -947,6 +989,7 @@ impl Three {
     pub fn new() -> Three {
         Three {
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
+            look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             floors: [Up::Not; MAPS.len()],
             outskirts: [Up::Not; MAPS.len()],
@@ -1401,6 +1444,7 @@ impl Three {
                 } else {
                     models::horizon(
                         match map.theme {
+                            10 => 5,
                             9 => 4,
                             6.. => 3,
                             t => t % 3,
@@ -1423,7 +1467,10 @@ impl Three {
                 // it has, the map's grid and the look's weights are made
                 // once and kept for its other parts.
                 let map = &MAPS[k];
-                if !map.solids.iter().any(|s| s.look == l) {
+                if self.look_mask[k] == 0 {
+                    self.look_mask[k] = map.solids.iter().fold(0, |m, s| m | 1u64 << s.look);
+                }
+                if self.look_mask[k] & 1u64 << l == 0 {
                     Model::new()
                 } else {
                     if self.grid.as_ref().is_none_or(|g| g.0 != k) {
@@ -1886,7 +1933,12 @@ impl Three {
         marks.gloss = 0.03;
         mesh(f, self.marks[k], marks)?;
         for l in 0..look::LOOKS as u8 {
-            let (img, _, tint, gloss) = paint(l);
+            // (The mountain's slopes are snow, Arena 30.)
+            let (img, _, tint, gloss) = if MAPS[k].theme == 10 && look::ramp(l).is_some() {
+                paint(look::SNOW)
+            } else {
+                paint(l)
+            };
             let mut m = Mesh::new(Mesh::IDENTITY);
             m.image = Some(ResourceId(img));
             m.tint = tint;
@@ -2591,7 +2643,14 @@ impl Three {
                     &mul(&turn_y(f32::from(yaw) / 65_536.0 * TAU), &turn_z(0.1)),
                 );
                 let far = away(v.eye.at, at) > props::FAR;
-                self.bike(f, &base, arena_rules::ride::paint_of(n), 0.0, far, !far)?;
+                let paint = arena_rules::ride::paint_of(n);
+                if paint >= weapons::SKIS {
+                    // Skis slide on lying (Arena 30).
+                    let flat = mul(&shift(at), &turn_y(f32::from(yaw) / 65_536.0 * TAU));
+                    self.skis(f, &flat, paint, Skis::Lying, far, !far)?;
+                } else {
+                    self.bike(f, &base, paint, 0.0, far, !far)?;
+                }
                 continue;
             }
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
@@ -2683,6 +2742,14 @@ impl Three {
                     continue;
                 }
                 let yaw = f32::from(d.mag) / 256.0 * TAU;
+                // A pair of skis lies flat on the snow, its poles over it
+                // (Arena 30).
+                if d.spare >= weapons::SKIS {
+                    let flat = mul(&shift(on), &turn_y(yaw));
+                    let far = away(v.eye.at, on) > props::FAR;
+                    self.skis(f, &flat, d.spare, Skis::Lying, far, !far)?;
+                    continue;
+                }
                 // Over on its side, the bar and the pedal keep it a hand
                 // over the ground.
                 let lean = c.bike_lean(d, v.now);
@@ -3016,7 +3083,11 @@ impl Three {
             rise: pace.rise,
             landed: (v.now - c.down_at[i]).clamp(0, 10_000) as f32,
             pitch: f32::from(fig.pitch) / 65_536.0 * TAU,
-            hold: hold(wid),
+            hold: if fig.riding() && weapons::skis(fig.hand) {
+                Hold::Skis
+            } else {
+                hold(wid)
+            },
             fired: (v.now - pace.fired_at).clamp(0, 10_000) as f32,
             hurt: (v.now - pace.hurt_at).clamp(0, 10_000) as f32,
             reloading: fig.has(flag::RELOADING),
@@ -3105,11 +3176,17 @@ impl Three {
         if c4 && pose.armed && !far {
             self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
         }
-        // Its bike under it, the cranks turning with its feet.
+        // Its bike under it, the cranks turning with its feet; or its
+        // skis, and its poles in its hands (Arena 30).
         if alive && fig.riding() {
             let paint = fig.hand - weapons::BIKE_HAND;
             let far = away(v.eye.at, at) > props::FAR;
-            self.bike(f, &base, paint, rig::crank(pace.stride), far, !far)?;
+            if paint >= weapons::SKIS {
+                let on = Skis::On(pace.stride, speed);
+                self.skis(f, &base, paint, on, far, !far)?;
+            } else {
+                self.bike(f, &base, paint, rig::crank(pace.stride), far, !far)?;
+            }
         }
         Ok(())
     }
@@ -3273,7 +3350,7 @@ impl Three {
         let (right, down, ahead) = match hold(wid) {
             Hold::Blade => BLADE_AT,
             Hold::Short => (0.14, -0.16, 0.42),
-            Hold::Long | Hold::Bike => (0.13, -0.16, 0.3),
+            Hold::Long | Hold::Bike | Hold::Skis => (0.13, -0.16, 0.3),
         };
         let local = mul(
             &shift([right + bob[0], down + bob[1] - dip, ahead - kick]),
@@ -3545,11 +3622,142 @@ impl Three {
         Ok(())
     }
 
+    /// A pair of skis placed by `base`, the frame of the figure on them
+    /// (`rig::skis`, Arena 30), of `paint` (`props::bike_paint`): when a
+    /// figure is `on` them, the skis under its feet and each pole from its
+    /// tip in the snow up to the hand (`rig::pole_tip`, `rig::ski_hand`);
+    /// lying, the poles flat over the skis; worn by the player, the skis
+    /// alone. As their far shapes when `far`, casting a shadow when
+    /// `casts`.
+    fn skis(
+        &self,
+        f: &mut Frame,
+        base: &M34,
+        paint: u8,
+        on: Skis,
+        far: bool,
+        casts: bool,
+    ) -> Result<(), VyError> {
+        let put_shape = |f: &mut Frame, k: usize, at: M34, painted: bool| {
+            let k = if far { k + props::NEAR_SHAPES } else { k };
+            let Some(id) = self.props[k].id() else {
+                return Ok(());
+            };
+            let mut m = Mesh::new(at);
+            if painted {
+                m.tint = props::bike_paint(paint);
+                m.gloss = 0.5;
+            } else {
+                m.gloss = 0.3;
+            }
+            m.casts = casts;
+            put(f, id, &m)
+        };
+        for side in [-1.0f32, 1.0] {
+            let ski = mul(
+                base,
+                &mul(
+                    &shift([side * rig::skis::APART, 0.0, 0.0]),
+                    &rig::BIKE_FRAME,
+                ),
+            );
+            put_shape(f, props::shape::SKI, ski, true)?;
+            let pole = match on {
+                Skis::On(stride, speed) => {
+                    let tip = rig::pole_tip(stride, side, speed);
+                    let hand = rig::ski_hand(stride, side, speed);
+                    pole_frame(tip, hand)
+                }
+                // (Lying across the skis, along the figure's x.)
+                Skis::Lying => mul(
+                    &shift([-0.62, 0.035, 0.1 + side * 0.14]),
+                    &turn_z(-TAU / 4.0),
+                ),
+                // (The player's own are drawn in its hands, `Three::skied`.)
+                Skis::Worn => continue,
+            };
+            put_shape(f, props::shape::POLE, mul(base, &pole), false)?;
+        }
+        Ok(())
+    }
+
+    /// The player on skis, in the first person (Arena 30): the skis under
+    /// its feet, which it sees looking down, the poles in its hands at
+    /// the foot of the view, and the arms from the shoulders to them.
+    fn skied(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        let paint = c.hand.saturating_sub(weapons::BIKE_HAND);
+        let speed = c.pace[usize::from(c.you)].speed();
+        let feet = [
+            v.eye.at[0],
+            v.eye.at[1] - models::metres(arena_rules::shot::EYE as i32),
+            v.eye.at[2],
+        ];
+        let frame = mul(&shift(feet), &turn_y(v.eye.yaw));
+        self.skis(f, &frame, paint, Skis::Worn, false, false)?;
+        let you = self.dressed(c, usize::from(c.you));
+        let world = v.eye.world();
+        let front = turned(&world, [0.0, 0.0, 1.0]);
+        for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
+            // (Higher and further ahead than a figure's hands, at the foot
+            // of the view, as a bike's grips are: the pole from there
+            // down and back, past the edge of it.)
+            let go = (speed / 4.0).clamp(0.0, 1.0);
+            let back = (0.5 - 0.5 * cos(v.stride)) * go;
+            let up = models::metres(arena_rules::shot::EYE as i32);
+            let grip = [
+                side * 0.3,
+                up + RIDDEN_GRIPS[0] - 0.08 - 0.1 * back,
+                RIDDEN_GRIPS[1] - 0.25 * back,
+            ];
+            let reach = rig::skis::POLE - rig::skis::HELD;
+            let tip = add(
+                grip,
+                scale(unit([side * 0.1, -1.0, -0.5], [0.0, -1.0, 0.0]), reach),
+            );
+            let pole = mul(&frame, &pole_frame(tip, grip));
+            if let Some(id) = self.props[props::shape::POLE].id() {
+                let mut m = Mesh::new(pole);
+                m.gloss = 0.3;
+                m.casts = false;
+                put(f, id, &m)?;
+            }
+            // The thumb up along the pole, the palm in.
+            let (wrist, how) = closed(grip, [0.0, 1.0, 0.0], [-side, 0.0, 0.0], side > 0.0);
+            let Some((to_knuckles, palm)) = how else {
+                continue;
+            };
+            let shoulder = at(&world, [side * 0.2, -0.3, -0.04]);
+            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
+            let wrist = at(&frame, wrist);
+            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
+            let hand = crate::math::limb(
+                wrist,
+                unit(turned(&frame, to_knuckles), [0.0, -1.0, 0.0]),
+                turned(&frame, palm),
+            );
+            let hand = if k == 1 {
+                mul(&hand, &sized([-1.0, 1.0, 1.0]))
+            } else {
+                hand
+            };
+            let parts = [
+                (part::UPPER_ARM, rig::sided(upper, side)),
+                (part::FOREARM, rig::sided(fore, side)),
+                (part::HAND_ON_FORE, hand),
+            ];
+            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
+        }
+        Ok(())
+    }
+
     /// The player on a bike, in the first person: its bar and grips at
     /// the foot of the view, with the top of its frame, and the hands
     /// closed round the grips, the arms from the shoulders to them. The
     /// bar sways a little as the cranks turn.
     fn ridden(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        if weapons::skis(c.hand) {
+            return self.skied(f, c, v);
+        }
         // The page's own hand, which has the bike at once (granskning
         // 0088, fynd 2).
         let paint = c.hand.saturating_sub(weapons::BIKE_HAND);
@@ -3599,6 +3807,28 @@ impl Three {
         }
         Ok(())
     }
+}
+
+/// How a pair of skis is drawn (`Three::skis`, Arena 30): on a figure's
+/// feet, `stride` through a push of its poles at `speed`; lying; or on
+/// the player's own feet, its poles in its hands apart from them.
+#[derive(Clone, Copy)]
+enum Skis {
+    On(f32, f32),
+    Lying,
+    Worn,
+}
+
+/// A pole's shapes' frame (`props::shape::POLE`, from its tip up its y)
+/// with its tip at `tip` and its length on through `hand`, in the frame
+/// both are in (Arena 30).
+fn pole_frame(tip: V3, hand: V3) -> M34 {
+    let y = unit(sub(hand, tip), [0.0, 1.0, 0.0]);
+    let x = unit(cross(y, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]);
+    let z = cross(x, y);
+    [
+        x[0], y[0], z[0], tip[0], x[1], y[1], z[1], tip[1], x[2], y[2], z[2], tip[2],
+    ]
 }
 
 /// Where the middle of a bike's grips is drawn in the first person: how
@@ -4365,8 +4595,9 @@ fn grips(wid: u8, make: u8) -> [Option<Grip>; 2] {
             };
             [None, Some(closed([0.0; 3], along, [-1.0, 0.0, 0.0], true))]
         }
-        // A bike's hands are on its grips (`Three::ridden`).
-        Hold::Bike => [None, None],
+        // A bike's hands are on its grips (`Three::ridden`), and a skier's
+        // on its poles (`Three::skied`).
+        Hold::Bike | Hold::Skis => [None, None],
     }
 }
 
@@ -4556,8 +4787,12 @@ fn struck(on: u8) -> (V3, V3, bool) {
         | look::ROOF
         | look::WELDED..=look::LAMP => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
-        look::LEAVES | look::HAY | look::JUNGLE => ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false),
+        look::LEAVES | look::HAY | look::JUNGLE | look::FIRS => {
+            ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false)
+        }
         look::WATER => ([0.8, 0.9, 0.9], [0.7, 0.8, 0.82], false),
+        look::SNOW | look::ICE => ([1.2, 1.22, 1.26], [0.86, 0.88, 0.92], false),
+        look::CABLE | look::GONDOLA => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         crate::client::GROUND => ([0.85, 0.82, 0.78], [0.36, 0.34, 0.31], false),
         _ => ([1.0, 0.98, 0.94], [0.56, 0.54, 0.51], false),
     }
@@ -4590,6 +4825,16 @@ pub fn weapon_name(id: u8) -> &'static str {
         "Cykel"
     } else {
         weapons::get(id).name
+    }
+}
+
+/// The name of weapon `id` on `map`: on the snow a bike is a pair of
+/// skis (`weapons::SKIS`, Arena 30).
+pub fn weapon_name_on(id: u8, map: &arena_rules::maps::Map) -> &'static str {
+    if id == weapons::BIKE && map.theme == arena_rules::maps::SNOW_THEME {
+        "Skidor"
+    } else {
+        weapon_name(id)
     }
 }
 

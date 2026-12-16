@@ -1010,9 +1010,9 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
         // (`models::hides_to`). The slope is `models_draw_a_ramp_as_a_slope`'s.
         // (A rail is drawn as posts and bars, Arena 28: its faces are held
         // to nothing, and what it stands against is hidden as by any.)
-        for l in (0..look::LOOKS as u8)
-            .filter(|&l| look::ramp(l).is_none() && l != look::RAIL && l != look::RACK)
-        {
+        for l in (0..look::LOOKS as u8).filter(|&l| {
+            look::ramp(l).is_none() && l != look::RAIL && l != look::RACK && l != look::CABLE
+        }) {
             let lay = if l == look::CRATE {
                 Lay::Each
             } else {
@@ -1039,8 +1039,9 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                 let hi = |k: usize| p.iter().map(|v| units(v[k])).max().unwrap();
                 // (The jungle's crowns over its blocks, Arena 29, are
                 // rounds and trunks, held to nothing here: the faces of
-                // its blocks are the quads flat across an axis.)
-                if l == look::JUNGLE && (0..3).all(|k| lo(k) != hi(k)) {
+                // its blocks are the quads flat across an axis. So are
+                // the tops of the mountain's firs, Arena 30.)
+                if (l == look::JUNGLE || l == look::FIRS) && (0..3).all(|k| lo(k) != hi(k)) {
                     continue;
                 }
                 // The model's x is the rules' x, its y is up, its z is
@@ -1073,18 +1074,18 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                     .any(|r| r[0] < a && a < r[2] && r[1] < b && b < r[3])
             })
         };
-        for (i, s) in all
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| !ramp(s) && s.look != look::RAIL && s.look != look::RACK)
-        {
+        for (i, s) in all.iter().enumerate().filter(|(_, s)| {
+            !ramp(s) && s.look != look::RAIL && s.look != look::RACK && s.look != look::CABLE
+        }) {
             // The others that touch it: only they can hold a point just
-            // outside it.
+            // outside it. (Not a cable car's cable, drawn as a rod that
+            // hides nothing it touches, Arena 30.)
             let near: Vec<&Solid> = all
                 .iter()
                 .enumerate()
                 .filter(|(j, t)| {
                     *j != i
+                        && t.look != look::CABLE
                         && t.x0 <= s.x1
                         && t.x1 >= s.x0
                         && t.y0 <= s.y1
@@ -2009,6 +2010,12 @@ impl Table {
                 None => {
                     let mut room = State::new();
                     room.open(7 + self.rooms.len() as u64);
+                    // (The trials here of the last one standing were made
+                    // on Staden: a room that opened on Fabriken turns to
+                    // Fjället for that game since Arena 30.)
+                    if code.starts_with("SIST") {
+                        room.map = staden();
+                    }
                     self.rooms.push((code.clone(), room, now, 0));
                     if shown {
                         self.shown.push(code.clone());
@@ -5366,7 +5373,12 @@ fn the_menu_offers_the_last_one_standing_on_staden() {
         [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
     );
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
-    assert_eq!(crate::menu::maps_of(2), [staden()]);
+    // (And Fjället since Arena 30.)
+    let fjallet = arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Fjället")
+        .unwrap() as u8;
+    assert_eq!(crate::menu::maps_of(2), [staden(), fjallet]);
     for small in [0, 1, 3] {
         assert!(!crate::menu::maps_of(small).contains(&staden()));
     }

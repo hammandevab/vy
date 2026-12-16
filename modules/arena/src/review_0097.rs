@@ -331,7 +331,10 @@ fn review_0097_no_face_is_cut_where_nothing_else_is_drawn() {
         let mut first = None;
         // (A rail is drawn as posts and bars, Arena 28.)
         for s in drawn.iter().filter(|s| {
-            look::ramp(s.look).is_none() && s.look != look::RAIL && s.look != look::RACK
+            look::ramp(s.look).is_none()
+                && s.look != look::RAIL
+                && s.look != look::RACK
+                && s.look != look::CABLE
         }) {
             for (axis, sign) in [(0usize, -1i32), (0, 1), (1, -1), (1, 1)] {
                 let plane = match (axis, sign > 0) {

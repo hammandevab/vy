@@ -484,6 +484,87 @@ def cranks_field(p):
     return out
 
 
+# ---- skis (Arena 30) -------------------------------------------------------------------
+
+# A ski's line from its tail to its tip, along x (y up), and how wide and
+# thick it is; a pole from its tip at the foot up y to its grip.
+SKI_LINE = [(-0.82, 0.012), (-0.7, 0.01), (0.6, 0.01), (0.7, 0.013), (0.78, 0.026),
+            (0.84, 0.048), (0.88, 0.072), (0.9, 0.092)]
+SKI_W, SKI_T = 0.072, 0.02
+POLE_LONG = 1.25
+
+
+def swept(line, w, t, stuff):
+    """A bar of `w` across (z) and `t` thick swept along `line` in x and
+    y, its four sides flat each and its ends shut."""
+    pts = [np.array([x, y, 0.0]) for x, y in line]
+    frames = []
+    for k, q in enumerate(pts):
+        a = pts[max(k - 1, 0)]
+        b = pts[min(k + 1, len(pts) - 1)]
+        d = (b - a) / np.linalg.norm(b - a)
+        up = np.array([-d[1], d[0], 0.0])
+        frames.append((q, d, up))
+    across = np.array([0.0, 0.0, 1.0])
+    P, N, T = [], [], []
+    # The four sides: over, under, and the two edges.
+    for (sa, sb, nsign, nkind) in ((1, 1, 1, 'up'), (-1, -1, -1, 'up'), (1, -1, 1, 'z'), (-1, 1, -1, 'z')):
+        base = len(P)
+        for q, d, up in frames:
+            for e in (-1, 1):
+                if nkind == 'up':
+                    c = q + sa * up * t / 2 + e * across * w / 2
+                    n = nsign * up
+                else:
+                    c = q + nsign * across * w / 2 + e * up * t / 2
+                    n = nsign * across
+                P.append(c)
+                N.append(n)
+        for k in range(len(frames) - 1):
+            i0, i1 = base + 2 * k, base + 2 * k + 2
+            if nsign > 0:
+                T += [[i0, i1, i1 + 1], [i0, i1 + 1, i0 + 1]]
+            else:
+                T += [[i0, i1 + 1, i1], [i0, i0 + 1, i1 + 1]]
+    # The ends.
+    for (q, d, up), sgn in ((frames[0], -1), (frames[-1], 1)):
+        base = len(P)
+        for du, dz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            P.append(q + du * up * t / 2 + dz * across * w / 2)
+            N.append(sgn * d)
+        T += [[base, base + 1, base + 2], [base, base + 2, base + 3]] if sgn > 0 else \
+             [[base, base + 2, base + 1], [base, base + 3, base + 2]]
+    return np.array(P), np.array(N), np.full(len(P), stuff), np.array(T)
+
+
+def ski(near):
+    """A ski, its tip ahead along x: painted, and its binding dark."""
+    parts = [swept(SKI_LINE, SKI_W, SKI_T, PAINT),
+             plate((0.0, 0.045, 0.0), (0.13, 0.025, 0.038), TRIM)]
+    if near:
+        parts.append(plate((-0.2, 0.05, 0.0), (0.05, 0.03, 0.036), TRIM))
+    return joined(*parts)
+
+
+def pole(near):
+    """A pole from its tip up y: its shaft, the basket a hand over its
+    tip and the grip at its top."""
+    sides = 6 if near else 4
+    parts = [rod((0, 0, 0), (0, POLE_LONG - 0.15, 0), 0.0085, sides, CHROME),
+             rod((0, POLE_LONG - 0.17, 0), (0, POLE_LONG, 0), 0.016, sides, TRIM)]
+    P, N, S, T = ring((0.0, 0.0, 0.09), 0.045, 0.005, 12 if near else 6, 3, TRIM)
+    # (The ring is made about z: turned to lie about the pole's y.)
+    parts.append((P[:, [0, 2, 1]], N[:, [0, 2, 1]], S, T[:, ::-1]))
+    return joined(*parts)
+
+
+def skis():
+    """A pair of skis' shapes, near and far: a ski, and a pole."""
+    near = [coloured('ski', *ski(True)), coloured('pole', *pole(True))]
+    far = [coloured('ski_far', *ski(False)), coloured('pole_far', *pole(False))]
+    return near, far
+
+
 # ---- the file ------------------------------------------------------------------------
 
 def vehicle(field, lo, hi, cell, target):
@@ -505,6 +586,7 @@ JOBS = [
     (('hedge',), hedge),
     (('bike_paint', 'bike_rest'), lambda: ('made', bike)),
     (('bike_cranks',), lambda: (cranks_field, (-0.26, 0.04, -0.2), (0.26, 0.56, 0.2), 0.006, 260, 0.03)),
+    (('ski', 'pole'), lambda: ('made', skis)),
 ]
 
 

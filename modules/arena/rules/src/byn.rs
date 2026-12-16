@@ -569,10 +569,11 @@ impl Default for Free {
 }
 
 /// The ground of the game where the last one standing wins that the map
-/// named `name` is drawn from, building by building: Staden.
+/// named `name` is drawn from, building by building: Staden and Fjället.
 pub fn free_of(name: &str) -> Option<&'static Free> {
     match name {
         "Staden" => Some(&crate::staden::STADEN),
+        "Fjället" => Some(&crate::fjallet::FJALLET),
         _ => None,
     }
 }

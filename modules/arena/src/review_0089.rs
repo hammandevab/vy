@@ -213,6 +213,10 @@ fn stuff_of(l: u8) -> usize {
         }
         // (And the jungle's thick and water, Arena 29.)
         look::LEAVES | look::HAY | look::JUNGLE | look::WATER => ground::GRASS,
+        // (The mountain's snow crunches as sand, its cable car is metal,
+        // Arena 30.)
+        look::SNOW => ground::SAND,
+        look::CABLE | look::GONDOLA => ground::METAL,
         _ => ground::HARD,
     }
 }
@@ -222,7 +226,8 @@ fn stuff_of(l: u8) -> usize {
 /// the fort of sand; the village and the works of grass.
 fn floor_of(theme: u8) -> usize {
     match theme {
-        2 | 5 => ground::SAND,
+        // (And the mountain's snow, Arena 30.)
+        2 | 5 | 10 => ground::SAND,
         // (And the jungle's floor, Arena 29.)
         6 | 7 | 9 => ground::GRASS,
         _ => ground::HARD,

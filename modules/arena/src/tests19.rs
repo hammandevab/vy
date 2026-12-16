@@ -78,7 +78,9 @@ fn a_bike_is_three_shapes_near_and_far() {
         u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize / 3
     };
     let bike = [shape::BIKE_PAINT, shape::BIKE_REST, shape::BIKE_CRANKS];
-    assert_eq!(shape::BIKE_CRANKS + 1, NEAR_SHAPES);
+    // (After them a pair of skis' two, Arena 30: `skis_are_two_shapes`.)
+    assert_eq!(shape::BIKE_CRANKS + 1, shape::SKI);
+    assert_eq!(shape::POLE + 1, NEAR_SHAPES);
     assert_eq!(SHAPES, 2 * NEAR_SHAPES);
     let near: usize = bike.iter().map(|&k| tris(k)).sum();
     let far: usize = bike.iter().map(|&k| tris(k + NEAR_SHAPES)).sum();
@@ -92,6 +94,31 @@ fn a_bike_is_three_shapes_near_and_far() {
                 map.name
             );
             assert_eq!(props::uses(map, s + NEAR_SHAPES), props::uses(map, s));
+        }
+    }
+}
+
+/// A pair of skis is two shapes, a ski and a pole, each drawn twice
+/// (Arena 30): few triangles near and fewer far off, and built only for
+/// the map on the snow that has them, where the bike's are not.
+#[test]
+fn skis_are_two_shapes() {
+    let tris = |k: usize| {
+        let b = props::prop_bytes(k);
+        u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize / 3
+    };
+    let skis = [shape::SKI, shape::POLE];
+    let near: usize = skis.iter().map(|&k| tris(k)).sum();
+    let far: usize = skis.iter().map(|&k| tris(k + NEAR_SHAPES)).sum();
+    assert!(near < 600 && far < near, "near {near}, far {far}");
+    for map in MAPS.iter() {
+        let snow = map.name == "Fjället";
+        for s in skis {
+            assert_eq!(props::uses(map, s), snow, "{}", map.name);
+            assert_eq!(props::uses(map, s + NEAR_SHAPES), snow);
+        }
+        if snow {
+            assert!(!props::uses(map, shape::BIKE_PAINT));
         }
     }
 }

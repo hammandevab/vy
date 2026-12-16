@@ -38,6 +38,9 @@ pub enum Hold {
     /// Nothing: both hands on a bike's bar, the feet on its pedals
     /// (Arena 19, [`ride`]).
     Bike,
+    /// Nothing but its poles: the feet on a pair of skis (Arena 30,
+    /// [`ski`]).
+    Skis,
 }
 
 /// What a figure is doing at one moment.
@@ -258,10 +261,121 @@ pub fn ride(s: &Stance) -> Pose {
     }
 }
 
+/// Where a pair of skis is, in the frame of the figure on them (Arena
+/// 30): under its feet, one each side, their tips ahead along +z; and how
+/// far the figure goes for a push of its poles.
+pub mod skis {
+    /// From the middle of the figure to the middle of each ski.
+    pub const APART: f32 = 0.13;
+    /// How long a pole is, from its tip to the top of its grip
+    /// (`res/make_props.py`: `POLE_LONG`), and where on it the hand is,
+    /// under its top.
+    pub const POLE: f32 = 1.25;
+    pub const HELD: f32 = 0.08;
+    /// How far a push of the poles takes it, in metres: its stride
+    /// (`Stance::stride`) is a turn a push.
+    pub const PUSH: f32 = 3.2;
+}
+
+/// Where the hand on the figure's `side` (−1 its left, 1 its right) holds
+/// its pole, `stride` through a push of both poles at `speed` (metres a
+/// second): forward and up at the start of it, back and down at its end;
+/// before it, standing still.
+pub fn ski_hand(stride: f32, side: f32, speed: f32) -> V3 {
+    let go = (speed / 4.0).clamp(0.0, 1.0);
+    let back = (0.5 - 0.5 * cos(stride)) * go;
+    [side * 0.27, 1.0 - 0.18 * back, 0.36 - 0.5 * back]
+}
+
+/// Where the tip of the pole on `side` is: in the snow, out beside the
+/// ski, the pole from it to the hand ([`ski_hand`]) as long as a pole is
+/// under the hand.
+pub fn pole_tip(stride: f32, side: f32, speed: f32) -> V3 {
+    let hand = ski_hand(stride, side, speed);
+    let reach = skis::POLE - skis::HELD;
+    let out = side * 0.34;
+    let across = out - hand[0];
+    let back = libm::sqrtf((reach * reach - across * across - hand[1] * hand[1]).max(0.0));
+    [out, 0.0, hand[2] - back]
+}
+
+/// The figure on skis: its knees a little bent and leaning forward, the
+/// feet in the bindings, each hand on its pole as both push together
+/// with the stride (`Stance::stride` is how far through a push it is),
+/// the head up to the aim.
+pub fn ski(s: &Stance) -> Pose {
+    let go = (s.speed / 4.0).clamp(0.0, 1.0);
+    let back = (0.5 - 0.5 * cos(s.stride)) * go;
+    let lean = 0.22 + 0.22 * back;
+    let pelvis = mul(
+        &shift([0.0, 0.84 - 0.06 * back, -0.04]),
+        &turn_x(lean * 0.5),
+    );
+    let chest = mul(
+        &mul(&pelvis, &shift([0.0, WAIST, 0.0])),
+        &turn_x(lean * 0.6 - s.pitch * 0.15),
+    );
+    let head = mul(
+        &mul(&chest, &shift([0.0, NECK, 0.0])),
+        &turn_x(-lean * 1.1 - s.pitch * 0.6),
+    );
+    let mut legs = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let ankle = [side * skis::APART, ANKLE + 0.04, 0.02];
+        let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
+        let pole = [side * 0.05, 0.3, 1.0];
+        let (thigh, shin) = leg(hip, ankle, pole);
+        let boot = shift([ankle[0], ankle[1], ankle[2]]);
+        legs[k] = (sided(thigh, side), sided(shin, side), sided(boot, side));
+    }
+    let front = crate::math::turned(&chest, [0.0, 0.0, 1.0]);
+    let mut arms = [([0.0f32; 12], [0.0f32; 12], [0.0f32; 12]); 2];
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let shoulder = at(&chest, [side * 0.2, 0.36, 0.0]);
+        let grip = ski_hand(s.stride, side, s.speed);
+        // The wrist over the grip and behind it: the hand closes round
+        // the pole.
+        let wrist = [grip[0], grip[1] + 0.04, grip[2] - 0.05];
+        let pole = crate::math::turned(&chest, [side * 0.9, -0.6, -0.3]);
+        let (upper, forearm) = arm(shoulder, wrist, pole, front);
+        let hand = mul(&forearm, &shift([0.0, -FORE, 0.0]));
+        let hand = if side > 0.0 {
+            mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
+        } else {
+            hand
+        };
+        arms[k] = (sided(upper, side), sided(forearm, side), hand);
+    }
+    Pose {
+        parts: [
+            (part::PELVIS, pelvis),
+            (part::CHEST, chest),
+            (part::HEAD, head),
+            (part::THIGH, legs[0].0),
+            (part::SHIN, legs[0].1),
+            (part::BOOT, legs[0].2),
+            (part::THIGH, legs[1].0),
+            (part::SHIN, legs[1].1),
+            (part::BOOT, legs[1].2),
+            (part::UPPER_ARM, arms[0].0),
+            (part::FOREARM, arms[0].1),
+            (part::HAND, arms[0].2),
+            (part::UPPER_ARM, arms[1].0),
+            (part::FOREARM, arms[1].1),
+            (part::HAND, arms[1].2),
+        ],
+        weapon: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+        armed: false,
+    }
+}
+
 /// The figure placed for `s`.
 pub fn pose(s: &Stance) -> Pose {
     if s.hold == Hold::Bike && s.out < 0.0 {
         return ride(s);
+    }
+    if s.hold == Hold::Skis && s.out < 0.0 {
+        return ski(s);
     }
     let run = (s.speed / 4.6).clamp(0.0, 1.0);
     let moving = if s.speed > 0.25 { 1.0 } else { s.speed / 0.25 };
@@ -376,7 +490,7 @@ pub fn pose(s: &Stance) -> Pose {
     let (grip, fore, tilt) = match s.hold {
         Hold::Long => ([0.085, 0.3 + bob, 0.27], Some([0.0, 0.01, 0.3]), 0.0),
         Hold::Short => ([0.03, 0.33 + bob, 0.44], Some([-0.05, -0.03, 0.0]), 0.0),
-        Hold::Blade | Hold::Bike => ([0.2, 0.16 + bob, 0.3], None, 0.5),
+        Hold::Blade | Hold::Bike | Hold::Skis => ([0.2, 0.16 + bob, 0.3], None, 0.5),
     };
     let lowered = if s.reloading { 1.0 } else { 0.0 };
     // In a sprint the weapon is carried low, turned across the body.

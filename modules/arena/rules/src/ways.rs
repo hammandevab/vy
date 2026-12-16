@@ -110,10 +110,12 @@ impl Ways {
     }
 }
 
-/// The ways of map `k`: those of Staden, none on the other maps.
+/// The ways of map `k`: those of Staden and of Fjället, none on the
+/// other maps.
 pub fn of(k: u8) -> &'static Ways {
     match crate::maps::get(k).name {
         "Staden" => &crate::ways_staden::STADEN_WAYS,
+        "Fjället" => &crate::ways_fjallet::FJALLET_WAYS,
         _ => &Ways::NONE,
     }
 }
@@ -148,6 +150,11 @@ pub fn on_level(ground: &Ground<'_>, p: geo::P, z: i32) -> Option<Spot> {
 pub fn levels(name: &str) -> &'static [i32] {
     match name {
         "Staden" => &[0, crate::staden::HEIGHT * crate::byn::Z],
+        "Fjället" => &[
+            0,
+            crate::fjallet::PLATEAU * crate::byn::Z,
+            crate::fjallet::SUMMIT * crate::byn::Z,
+        ],
         _ => &[0],
     }
 }

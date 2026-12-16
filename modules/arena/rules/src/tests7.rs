@@ -11,11 +11,11 @@ use crate::storm::{self, Doing, Storm};
 use crate::weapons::{gear, NONE};
 use crate::*;
 
-/// The maps of the game where the last one standing wins: Staden (Byn
-/// and Bruket too until Arena 19).
+/// The maps of the game where the last one standing wins: Staden, and
+/// Fjället since Arena 30 (Byn and Bruket too until Arena 19).
 fn last_maps() -> Vec<(u8, &'static maps::Map)> {
     let ks: Vec<u8> = maps::for_game(mode::LAST).collect();
-    assert_eq!(ks.len(), 1);
+    assert_eq!(ks.len(), 2);
     ks.into_iter().map(|k| (k, maps::get(k))).collect()
 }
 
@@ -115,8 +115,14 @@ fn every_place_leads_to_every_other(k: u8, name: &str) {
             if step { "to" } else { "from" }
         );
     }
-    // Places on every floor: the tower's lookout nine metres up.
-    assert!(w.at.iter().any(|s| s.2 == 9 * M), "{name}");
+    // Places on every floor: the tower's lookout nine metres up (on
+    // Fjället over the plateau's three and a half, Arena 30).
+    let lookout = if name == "Fjället" {
+        9 * M + crate::fjallet::PLATEAU * crate::byn::Z
+    } else {
+        9 * M
+    };
+    assert!(w.at.iter().any(|s| s.2 == lookout), "{name}");
 }
 
 /// The whole square root is the root rounded down, for small numbers,

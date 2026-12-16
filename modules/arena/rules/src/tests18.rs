@@ -169,9 +169,30 @@ fn a_round_passes_its_shooter_at_first() {
 #[test]
 fn staden_s_props_are_its_trees_and_vehicles() {
     use crate::maps::{look, prop, MAPS};
-    for map in MAPS.iter().filter(|m| m.name != "Staden") {
+    for map in MAPS
+        .iter()
+        .filter(|m| m.name != "Staden" && m.name != "Fjället")
+    {
         assert!(map.props.is_empty(), "{}", map.name);
     }
+    // (Fjället's, Arena 30, are its firs and the cars by the valley
+    // station, made as Staden's.)
+    let fjallet = MAPS.iter().find(|m| m.name == "Fjället").unwrap();
+    assert!(!fjallet.props.is_empty());
+    for p in fjallet.props {
+        let first = usize::from(p.first);
+        let looks: Vec<u8> = fjallet.solids[first..first + usize::from(p.solids)]
+            .iter()
+            .map(|s| s.look)
+            .collect();
+        let want: &[u8] = match p.kind {
+            prop::TREE => &[look::WOOD, look::LEAVES, look::LEAVES],
+            prop::CAR => &[p.tint, look::METAL, look::METAL, look::ROCK],
+            k => panic!("kind {k}"),
+        };
+        assert_eq!(looks, want, "{p:?}");
+    }
+    assert!(fjallet.loot.len() + 2 <= crate::drops::DROPS);
     let map = MAPS.iter().find(|m| m.name == "Staden").unwrap();
     let mut kinds = [0usize; prop::KINDS];
     let mut end = 0;

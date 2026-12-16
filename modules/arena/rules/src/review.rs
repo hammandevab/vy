@@ -2366,7 +2366,13 @@ fn review_0055_everything_off_the_floor_is_held_from_the_floor() {
     let over = |a0: i32, a1: i32, b0: i32, b1: i32| a0 < b1 && b0 < a1;
     for map in maps::MAPS.iter() {
         let all: Vec<Solid> = map.ground().all().collect();
-        let mut held: Vec<bool> = all.iter().map(|s| s.z0 <= 0).collect();
+        // (The cable of Fjället's cable car hangs between its stations
+        // and its pylons, Arena 30: it is held as the floor is, and what
+        // hangs on it by it.)
+        let mut held: Vec<bool> = all
+            .iter()
+            .map(|s| s.z0 <= 0 || s.look == maps::look::CABLE)
+            .collect();
         // Whether `s` is held between `lo` and `hi` along its longer
         // side by something held, as the map test has it.
         let held_at = |held: &[bool], s: &Solid, along_x: bool, lo: i32, hi: i32| {

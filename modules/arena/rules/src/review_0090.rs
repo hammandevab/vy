@@ -22,15 +22,17 @@ fn review_0090_one_map_for_each_game_and_the_turn_stays_on_it() {
     // (Gården since Arena 26, the map of the game of the flag; Fabriken
     // since Arena 28, a second map of the game where one team puts out
     // the other, which goes in turn with Kanalen; Djungeln since Arena
-    // 29, a second of the zone game, in turn with Varvet.)
+    // 29, a second of the zone game, in turn with Varvet; Fjället since
+    // Arena 30, a second of the game where the last one standing wins,
+    // in turn with Staden.)
     assert_eq!(
         names,
-        ["Kanalen", "Varvet", "Staden", "Gården", "Fabriken", "Djungeln"]
+        ["Kanalen", "Varvet", "Staden", "Gården", "Fabriken", "Djungeln", "Fjället"]
     );
     for (game, of) in [
         (mode::OUT, &["Kanalen", "Fabriken"][..]),
         (mode::ZONES, &["Varvet", "Djungeln"][..]),
-        (mode::LAST, &["Staden"][..]),
+        (mode::LAST, &["Staden", "Fjället"][..]),
         (mode::FLAG, &["Gården"][..]),
     ] {
         let ks: Vec<u8> = of.iter().map(|n| map_of(n)).collect();
@@ -309,8 +311,9 @@ fn review_0090_the_maps_use_two_of_the_eight_lights() {
     // (And since Arena 26 a third, 6, the village's summer day and its
     // grass, on Gården; since Arena 28 a fourth, 8, the inside of the
     // hall, on Fabriken; since Arena 29 a fifth, 9, the jungle's damp
-    // heat, on Djungeln.)
-    assert_eq!(themes, [0, 1, 6, 8, 9]);
+    // heat, on Djungeln; since Arena 30 a sixth, 10, the mountain's
+    // snow, on Fjället.)
+    assert_eq!(themes, [0, 1, 6, 8, 9, 10]);
     for l in 0..maps::look::LOOKS as u8 {
         let used = maps::MAPS
             .iter()

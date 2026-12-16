@@ -79,7 +79,18 @@ pub mod look {
     /// with crowns over them; and water a hand deep on the floor.
     pub const JUNGLE: u8 = 34;
     pub const WATER: u8 = 35;
-    pub const LOOKS: usize = 36;
+    /// The mountain's (Arena 30): snow piled up, ice on a lake, the cable
+    /// of a cable car, which the page draws from its low corner to its
+    /// high one along its longer side, and the cable car's cabins.
+    pub const SNOW: u8 = 36;
+    pub const ICE: u8 = 37;
+    pub const CABLE: u8 = 38;
+    pub const GONDOLA: u8 = 39;
+    /// The mountain's thickets of firs (Arena 30): as the jungle's, one
+    /// block that nothing goes through, which the page draws as firs
+    /// under snow.
+    pub const FIRS: u8 = 40;
+    pub const LOOKS: usize = 41;
 
     /// How much a solid of `look` takes before it breaks, in the units of
     /// a weapon's harm; `None` for what does not break.
@@ -151,6 +162,8 @@ pub mod look {
             STEEL | GRATING | HAZARD | RAIL | LAMP => Some((300, 2_500)),
             MACHINE => Some((350, 3_000)),
             RACK => Some((150, 1_200)),
+            SNOW => Some((80, 600)),
+            CABLE | GONDOLA => Some((300, 2_500)),
             _ => None,
         }
     }
@@ -214,7 +227,8 @@ pub struct Map {
     /// (Kanalen, Staden), 2 a high hard sun, 3 an evening, 4 a grey day,
     /// 5 dusk, 6 a summer's day with grass (Gården), 7 autumn with yellow
     /// grass, 8 inside the factory's hall (Fabriken, Arena 28), 9 the
-    /// jungle's damp heat (Djungeln, Arena 29). The others, and their
+    /// jungle's damp heat (Djungeln, Arena 29), 10 a winter's day on the
+    /// snow ([`SNOW_THEME`], Fjället, Arena 30). The others, and their
     /// floors of sand and grass, wait for new maps (granskning 0090,
     /// fynd 7).
     pub theme: u8,
@@ -1342,11 +1356,15 @@ const JUNGLE_SPOTS: [(i32, i32); 6] = [
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
 const LAST_ONLY: u8 = 1 << crate::mode::LAST;
+
+/// The theme of a map on the snow (`Map::theme`, Arena 30): its bikes
+/// are skis (`weapons::SKIS`).
+pub const SNOW_THEME: u8 = 10;
 const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 6] = [
+pub const MAPS: [Map; 7] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1520,6 +1538,33 @@ pub const MAPS: [Map; 6] = [
         loot: &[],
         props: &[],
         bikes: &[],
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
+    },
+    Map {
+        name: "Fjället",
+        hx: crate::fjallet::HALF * T,
+        hy: crate::fjallet::HALF * T,
+        solids: crate::fjallet::FJALLET.solids(),
+        index: &crate::fjallet::FJALLET_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::fjallet::FJALLET_FINE,
+        // (Nobody starts at a team's place on this ground, nor has a zone, but
+        // the tests throw grenades from them: on the piste in the valley, and
+        // its mirror before the tunnel.)
+        spawns: [(210 * T, -30 * T); 5],
+        spawn_z: 0,
+        facing: 0,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(210 * T, -30 * T), (-210 * T, 30 * T)],
+        theme: SNOW_THEME,
+        games: LAST_ONLY,
+        wake: &crate::fjallet::FJALLET_WAKE,
+        loot: crate::fjallet::FJALLET.loot(),
+        props: crate::fjallet::FJALLET.props(),
+        bikes: &crate::fjallet::FJALLET_SKIS,
         breaks: &[],
         unbuilt: 0,
         indexes: None,

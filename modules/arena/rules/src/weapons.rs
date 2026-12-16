@@ -635,7 +635,12 @@ pub const BIKE: u8 = 40;
 /// The hands of a figure riding a bike (`Figure::riding`): no slot, but
 /// which of `BIKE_PAINTS` paints the bike is, from this on.
 pub const BIKE_HAND: u8 = 9;
-pub const BIKE_PAINTS: u8 = 6;
+pub const BIKE_PAINTS: u8 = 8;
+/// The paints from this on are skis' (Arena 30): on the snow a pair of
+/// skis stands where a bike would, and a figure on them goes as on a
+/// bike; the page draws skis and poles.
+pub const SKIS: u8 = 6;
+const _: () = assert!(SKIS < BIKE_PAINTS);
 
 /// The hand that holds the explosive (Arena 27): between the grenades'
 /// and a bike's. It moves as the knife does.
@@ -646,6 +651,11 @@ const _: () = assert!(C4_HAND < BIKE_HAND);
 /// Whether `hand` is a bike's (`BIKE_HAND`).
 pub const fn rides(hand: u8) -> bool {
     hand >= BIKE_HAND && hand < BIKE_HAND + BIKE_PAINTS
+}
+
+/// Whether `hand` is a pair of skis' ([`SKIS`]).
+pub const fn skis(hand: u8) -> bool {
+    rides(hand) && hand - BIKE_HAND >= SKIS
 }
 /// How fast a bike goes: three fifths more than a figure runs with a
 /// knife in hand.

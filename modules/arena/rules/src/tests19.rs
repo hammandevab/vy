@@ -84,30 +84,36 @@ fn run(s: &mut State, i: usize, seq: u16, ms: i64) -> i64 {
 
 /// Staden has eight bikes, each where a figure could stand: on what is
 /// under it at the height it is said to stand at, with room for it from
-/// end to end. No other map has any, and the bikes fit in the room's
-/// drops after Staden's weapons, with room to spare for those dropped.
+/// end to end. So have Fjället's ten pairs of skis (Arena 30). No other
+/// map has any, and the bikes fit in the room's drops after the map's
+/// weapons, with room to spare for those dropped.
 #[test]
 fn staden_s_bikes_stand_free() {
-    for map in MAPS.iter().filter(|m| m.name != "Staden") {
+    for map in MAPS
+        .iter()
+        .filter(|m| m.name != "Staden" && m.name != "Fjället")
+    {
         assert!(map.bikes.is_empty(), "{}", map.name);
     }
-    let map = maps::get(staden());
-    assert_eq!(map.bikes.len(), 8);
-    let ground = map.ground();
-    for &(x, y, z, yaw) in map.bikes {
-        let on = ground.support((x, y), z);
-        assert!((on - z).abs() <= M / 10, "{:?}: {on}", (x / M, y / M));
-        let (dx, dy) = crate::trig::flat(u16::from(yaw) << 8);
-        for k in [-9, 0, 9] {
-            let q = (
-                x + dx * k / crate::trig::ONE * M / 10,
-                y + dy * k / crate::trig::ONE * M / 10,
-            );
-            assert!(ground.fits(q, on, STAND), "{:?} at {k}", (x / M, y / M));
-            assert_eq!(ground.support(q, on), on, "{:?} at {k}", (x / M, y / M));
+    for (name, n) in [("Staden", 8), ("Fjället", 10)] {
+        let map = MAPS.iter().find(|m| m.name == name).unwrap();
+        assert_eq!(map.bikes.len(), n);
+        let ground = map.ground();
+        for &(x, y, z, yaw) in map.bikes {
+            let on = ground.support((x, y), z);
+            assert!((on - z).abs() <= M / 10, "{:?}: {on}", (x / M, y / M));
+            let (dx, dy) = crate::trig::flat(u16::from(yaw) << 8);
+            for k in [-9, 0, 9] {
+                let q = (
+                    x + dx * k / crate::trig::ONE * M / 10,
+                    y + dy * k / crate::trig::ONE * M / 10,
+                );
+                assert!(ground.fits(q, on, STAND), "{:?} at {k}", (x / M, y / M));
+                assert_eq!(ground.support(q, on), on, "{:?} at {k}", (x / M, y / M));
+            }
         }
+        assert!(map.loot.len() + map.bikes.len() + 2 <= DROPS);
     }
-    assert!(map.loot.len() + map.bikes.len() + 2 <= DROPS);
 }
 
 /// When a game begins on Staden, each of its bikes stands where the map
@@ -121,7 +127,7 @@ fn a_game_on_staden_lays_its_bikes() {
     for (k, (d, &(x, y, _, yaw))) in lying.iter().zip(map.bikes).enumerate() {
         assert_eq!((d.p.0, d.p.1, d.mag), (x, y, yaw));
         assert_eq!(d.by, crate::NOBODY);
-        assert_eq!(usize::from(d.spare), k % usize::from(weapons::BIKE_PAINTS));
+        assert_eq!(usize::from(d.spare), k % usize::from(weapons::SKIS));
     }
 }
 

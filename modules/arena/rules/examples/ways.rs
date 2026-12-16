@@ -98,7 +98,12 @@ fn main() {
         list(&back_len)
     );
     println!();
-    println!("pub const {}_WAYS: Ways = Ways {{", name.to_uppercase());
+    // (In letters a name of Rust may have: Fjället's is FJALLET_WAYS.)
+    let ident = name
+        .to_uppercase()
+        .replace(['Ä', 'Å'], "A")
+        .replace('Ö', "O");
+    println!("pub const {ident}_WAYS: Ways = Ways {{");
     println!("    at: &AT,");
     println!("    start: &START,");
     println!("    to: &TO,");

@@ -32,10 +32,15 @@ pub mod shape {
     pub const BIKE_PAINT: usize = 10;
     pub const BIKE_REST: usize = 11;
     pub const BIKE_CRANKS: usize = 12;
+    /// A ski, painted, its tip ahead along x; and a pole, from its tip up
+    /// y (Arena 30, `res/make_props.py`): on the snow a pair of them, and
+    /// its poles, are what a bike is elsewhere.
+    pub const SKI: usize = 13;
+    pub const POLE: usize = 14;
 }
 /// The near shapes, and after them the same shapes as seen from far off
 /// ([`FAR`]): `shape::X + NEAR_SHAPES` is shape X's far one.
-pub const NEAR_SHAPES: usize = 13;
+pub const NEAR_SHAPES: usize = 15;
 pub const SHAPES: usize = 2 * NEAR_SHAPES;
 /// How far off, in metres, a prop is drawn as its far shapes: thinned to
 /// a third or a fifth (`res/make_props.py`), for every triangle of a mesh
@@ -115,10 +120,15 @@ pub fn shapes_of(p: &Prop) -> &'static [(usize, bool)] {
 }
 
 /// Whether map `map` has a prop drawn with shape `k`, near or far: a
-/// bike's where it has bikes.
+/// bike's where it has bikes, and a pair of skis' where they are skis,
+/// on the snow (Arena 30).
 pub fn uses(map: &Map, k: usize) -> bool {
+    let snow = map.theme == arena_rules::maps::SNOW_THEME;
     if (shape::BIKE_PAINT..=shape::BIKE_CRANKS).contains(&(k % NEAR_SHAPES)) {
-        return !map.bikes.is_empty();
+        return !map.bikes.is_empty() && !snow;
+    }
+    if (shape::SKI..=shape::POLE).contains(&(k % NEAR_SHAPES)) {
+        return !map.bikes.is_empty() && snow;
     }
     map.props
         .iter()
@@ -130,15 +140,18 @@ pub fn uses(map: &Map, k: usize) -> bool {
 pub const AXLE: [f32; 3] = [0.0, 0.30, 0.0];
 
 /// The paints a bike's frame is tinted, by its paint
-/// (`weapons::BIKE_PAINTS`): blue, red, green, yellow, white and black.
+/// (`weapons::BIKE_PAINTS`): blue, red, green, yellow, white and black;
+/// and a pair of skis (`weapons::SKIS`, Arena 30), orange or light blue.
 pub fn bike_paint(k: u8) -> [f32; 3] {
-    const PAINTS: [[f32; 3]; 6] = [
+    const PAINTS: [[f32; 3]; 8] = [
         [0.16, 0.3, 0.62],
         [0.7, 0.12, 0.1],
         [0.2, 0.44, 0.28],
         [0.86, 0.68, 0.16],
         [0.9, 0.9, 0.88],
         [0.1, 0.1, 0.11],
+        [0.95, 0.45, 0.08],
+        [0.3, 0.62, 0.92],
     ];
     PAINTS[usize::from(k) % PAINTS.len()]
 }
