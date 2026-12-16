@@ -152,17 +152,23 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
         return match theme {
             // (And the mountain's snow, which crunches, Arena 30.)
             2 | 5 | 10 => ground::SAND,
-            // (The jungle's earth and fallen leaves, Arena 29.)
-            6 | 7 | 9 => ground::GRASS,
+            // (The jungle's earth and fallen leaves, Arena 29; the sea a
+            // hand deep, soft as they are until it has a sound of its own,
+            // Arena 31.)
+            6 | 7 | 9 | 11 => ground::GRASS,
             _ => ground::HARD,
         };
     };
     match l {
         // The doors and barricades that break are of boards too (granskning
         // 0095, fynd 6).
-        look::CRATE | look::WOOD | look::FLOOR | look::DOOR | look::BARRICADE | look::RACK => {
-            ground::WOOD
-        }
+        look::CRATE
+        | look::WOOD
+        | look::FLOOR
+        | look::DOOR
+        | look::BARRICADE
+        | look::RACK
+        | look::FALU => ground::WOOD,
         look::CONTAINER_BLUE
         | look::CONTAINER_RED
         | look::CONTAINER_GREEN
@@ -170,7 +176,9 @@ pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
         | look::WELDED..=look::LAMP => ground::METAL,
         // (The jungle's water a hand deep is soft underfoot too: it has
         // no sound of its own yet, Arena 29.)
-        look::LEAVES | look::HAY | look::JUNGLE | look::WATER | look::FIRS => ground::GRASS,
+        look::LEAVES | look::HAY | look::JUNGLE | look::WATER | look::FIRS | look::PINES => {
+            ground::GRASS
+        }
         look::SNOW => ground::SAND,
         look::CABLE | look::GONDOLA => ground::METAL,
         _ => ground::HARD,

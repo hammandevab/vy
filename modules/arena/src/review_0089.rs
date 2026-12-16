@@ -228,8 +228,9 @@ fn floor_of(theme: u8) -> usize {
     match theme {
         // (And the mountain's snow, Arena 30.)
         2 | 5 | 10 => ground::SAND,
-        // (And the jungle's floor, Arena 29.)
-        6 | 7 | 9 => ground::GRASS,
+        // (And the jungle's floor, Arena 29, and the archipelago's sea,
+        // Arena 31.)
+        6 | 7 | 9 | 11 => ground::GRASS,
         _ => ground::HARD,
     }
 }

@@ -2258,6 +2258,8 @@ impl Page {
             6 | 7 => Color::rgb(0x3E, 0x52, 0x34),
             9 => Color::rgb(0x4A, 0x3E, 0x2E),
             10 => Color::rgb(0xB8, 0xC0, 0xCC),
+            // The sea (Arena 31).
+            11 => Color::rgb(0x2C, 0x56, 0x66),
             1 | 4 | 8 => Color::rgb(0x56, 0x54, 0x50),
             _ => Color::rgb(0x46, 0x4A, 0x50),
         };
@@ -2308,6 +2310,16 @@ impl Page {
                     let up = (s.z0 / m).min(8) as u8;
                     Color::rgb(0x1C + 3 * up, 0x36 + 4 * up, 0x26 + 3 * up)
                 }
+                // The archipelago's pines, its granite paler the higher,
+                // its crags and cairns paler still, and its red boards
+                // (Arena 31).
+                look::PINES => Color::rgb(0x22, 0x3C, 0x28),
+                look::GRANITE if s.z1 > 3 * m => Color::rgb(0xB4, 0xA8, 0xA0),
+                look::GRANITE => {
+                    let up = (s.z1 / (m / 4)).min(12) as u8;
+                    Color::rgb(0x80 + 4 * up, 0x74 + 4 * up, 0x70 + 4 * up)
+                }
+                look::FALU if s.z0 > m / 2 || s.z1 - s.z0 > m => Color::rgb(0x96, 0x30, 0x26),
                 look::SNOW | look::ROCK if s.z1 - s.z0 >= 3 * m => {
                     let up = (s.z1 / m).min(10) as u8;
                     Color::rgb(0x70 + 6 * up, 0x76 + 6 * up, 0x84 + 6 * up)

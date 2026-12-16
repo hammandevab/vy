@@ -1017,6 +1017,147 @@ def firs(u, v, x, y):
     _height[0] = min(1.0, depth / 3.0)
     return c
 
+def granite(u, v, x, y):
+    """The archipelago's granite (Arena 31): smooth slabs worn round by
+    the ice and the sea, pink and grey in coarse grains, black grains of
+    mica between; cracks across them in long lines; lichen in patches,
+    grey-green and the orange of the shores."""
+    def height(u, v):
+        return 0.7 * fbm(u, v, 3, 4, 601) + 0.3 * fbm(u, v, 12, 3, 603)
+    h, light = relief(height, u, v, 0.9)
+    n = fbm(u, v, 6, 4, 605)
+    base = mix((150, 128, 120), (196, 170, 158), n)
+    pink = fbm(u, v, 3, 3, 607)
+    if pink > 0.55:
+        base = mix(base, (204, 150, 132), min(0.5, (pink - 0.55) * 2.0))
+    c = mul(base, light)
+    # Grains of a few millimetres: felspar pale, quartz grey, mica dark.
+    g = fbm(u, v, 96, 2, 609)
+    if g > 0.62:
+        c = mix(c, (232, 220, 212), min(0.5, (g - 0.62) * 3))
+    elif g < 0.38:
+        c = mul(c, 0.78 + 0.22 * g / 0.38)
+    if rnd(x // 2, y // 2, 610) > 0.975:
+        c = mul(c, 0.5)
+    # Cracks in long, nearly straight lines where the rock split, ending
+    # here and there; whole numbers of them across, so that it tiles.
+    for (a, b, c0, seed) in ((1, 2, 0.13, 611), (2, -1, 0.61, 617)):
+        wob = 0.03 * (fbm(u, v, 3, 3, seed) - 0.5)
+        f = (a * u + b * v + c0 + wob) % 1.0
+        d = min(f, 1.0 - f) * N / math.hypot(a, b)
+        if d < 1.6 and fbm(u, v, 2, 2, seed + 1) > 0.42:
+            k = d / 1.6
+            c = mul(c, 0.42 + 0.5 * k)
+            _height[0] = h - 0.4 * (1 - k)
+    # Weathered darker where water runs and stands.
+    wet = fbm(u, v, 4, 3, 619)
+    if wet < 0.35:
+        c = mul(c, 0.82 + 0.18 * wet / 0.35)
+    grey = fbm(u, v, 6, 4, 613)
+    if grey > 0.64:
+        c = mix(c, (150, 156, 128), min(0.75, (grey - 0.64) * 4))
+    orange = fbm(u, v, 10, 3, 615)
+    if orange > 0.7:
+        c = mix(c, (214, 132, 46), min(0.8, (orange - 0.7) * 5))
+    if _height[0] is not None:
+        _height[0] = max(0.0, min(1.0, _height[0]))
+    return c
+
+
+def sea(u, v, x, y):
+    """The archipelago's sea (Arena 31), the floor: shallow water over a
+    bed of sand and stones, green near and blue in its depths, ripples
+    across it in two ways, the evening sky caught on their crests."""
+    bed = fbm(u, v, 4, 4, 621)
+    deep = mix((34, 78, 92), (52, 104, 108), bed)
+    weed = fbm(u, v, 6, 4, 623)
+    if weed > 0.6:
+        deep = mix(deep, (38, 64, 52), min(0.5, (weed - 0.6) * 3))
+    r1 = 0.5 + 0.5 * math.sin((v * 14 + 1.8 * fbm(u, v, 4, 3, 627)) * 2 * math.pi)
+    r2 = 0.5 + 0.5 * math.sin(((u + v) * 9 + 1.4 * fbm(u, v, 4, 3, 629)) * 2 * math.pi)
+    rip = 0.6 * r1 + 0.4 * r2
+    c = mix(deep, (70, 124, 134), 0.35 * rip)
+    crest = fbm(u, v, 16, 3, 631)
+    if rip > 0.86 and crest > 0.5:
+        c = mix(c, (214, 196, 178), min(0.55, (rip - 0.86) * 5 * (crest - 0.5) * 4))
+    return c
+
+
+def pines(u, v, x, y):
+    """A thicket of the archipelago's pines (Arena 31): slim trunks side by
+    side, the orange-brown of a pine's upper bark in plates, and over and
+    between them tufts of needles in many small clumps, dark green and
+    lighter where the evening sun is on them, the dark of the thicket
+    behind. The image's top is up."""
+    depth, c = 0.0, None
+    # Trunks, two rows of them, slim and straight.
+    for layer, (n, s0) in enumerate(((6, 641), (11, 651))):
+        i = math.floor(u * n)
+        for di in (-1, 0, 1):
+            ii = i + di
+            k = ii % n
+            cx = (ii + 0.5 + 0.6 * (rnd(k, 0, s0) - 0.5)) / n
+            wob = 0.006 * math.sin(v * 2 * math.pi * 2 + k)
+            half = (0.05 + 0.03 * rnd(k, 1, s0)) / n * (1.4 - 0.4 * layer)
+            d = abs(u - cx - wob) / half
+            if d > 1.0:
+                continue
+            dd = 1.0 - layer * 0.5
+            if c is not None and dd <= depth:
+                continue
+            plate = fbm2(u * 5 % 1.0, v, 40, 64, 2, s0 + 3)
+            bark = mix((140, 66, 36), (204, 116, 62), plate)
+            bark = mul(bark, 0.7 + 0.36 * (1 - d * d) - 0.18 * layer)
+            depth, c = dd, bark
+    # Tufts of needles over them: clumps of short strokes, three layers.
+    for layer, (n, s0) in enumerate(((7, 661), (13, 671), (22, 681))):
+        clump = fbm(u, v, n, 3, s0)
+        cut = 0.5 + 0.02 * layer
+        if clump < cut:
+            continue
+        dd = 2.6 - layer * 0.5 + clump
+        if c is not None and dd <= depth:
+            continue
+        # Needles: fine strokes up and out from each clump's middle.
+        needle = 0.5 + 0.5 * math.sin((u * 160 + 30 * fbm(u, v, 24, 2, s0 + 4)) * 2 * math.pi)
+        green = mix((16, 40, 26), (58, 96, 48), 0.55 * fbm(u, v, 48, 2, s0 + 6) + 0.45 * needle)
+        lit = fbm(u, v, 5, 2, s0 + 5)
+        if lit > 0.58:
+            green = mix(green, (118, 132, 56), min(0.55, (lit - 0.58) * 3))
+        edge = smoothstep(cut, cut + 0.12, clump)
+        depth, c = dd, mul(green, 0.6 + 0.45 * edge)
+    if c is None:
+        c = mul((14, 22, 16), 0.8 + 0.4 * fbm(u, v, 16, 2, 691))
+    _height[0] = min(1.0, depth / 3.6)
+    return c
+
+
+def falu(u, v, x, y):
+    """Boards painted the red of the archipelago's cottages and boathouses
+    (Arena 31), standing: wide boards with narrow battens over their
+    joins, the paint matt and worn paler in places, the grain of the
+    wood through it. The image's top is up."""
+    X = x / S
+    bw = 32                      # a board and its batten, of 256
+    def height(u, v):
+        b = (u * 256) % bw
+        if b < 6:
+            return 0.9 - 0.25 * abs(b - 3) / 3
+        return 0.4 + 0.05 * smoothstep(6, 9, b) - 0.05 * smoothstep(bw - 3, bw, b)
+    h, light = relief(height, u, v, 1.0)
+    board = int(X // bw)
+    tone = 0.86 + 0.2 * rnd(board, 0, 701)
+    grain = 0.5 + 0.5 * math.sin((u * 220 + 6 * fbm2(u, v, 16, 3, 3, 703)) * math.pi)
+    c = mul((146, 40, 30), tone * (0.9 + 0.1 * grain))
+    worn = fbm(u, v, 6, 4, 705)
+    if worn > 0.62:
+        c = mix(c, (176, 92, 72), min(0.3, (worn - 0.62) * 1.5))
+    if (X % bw) < 6:
+        c = mul(c, 1.06)
+    elif (X % bw) < 8:
+        c = mul(c, 0.6)
+    return mul(c, light)
+
 IMAGES = [
     ("asphalt.png", asphalt),
     ("cobble.png", cobble),
@@ -1049,6 +1190,10 @@ IMAGES = [
     ("snow.png", snow),
     ("ice.png", ice),
     ("firs.png", firs),
+    ("granite.png", granite),
+    ("sea.png", sea),
+    ("pines.png", pines),
+    ("falu.png", falu),
 ]
 
 
@@ -1077,6 +1222,9 @@ HEIGHTS = {
     "snow.png",
     "ice.png",
     "firs.png",
+    "granite.png",
+    "pines.png",
+    "falu.png",
 }
 
 

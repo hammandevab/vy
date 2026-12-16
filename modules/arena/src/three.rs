@@ -68,6 +68,13 @@ pub mod image {
     pub const ICE: u16 = 30;
     /// Its thickets of firs under snow.
     pub const FIRS: u16 = 31;
+    /// The archipelago's (Arena 31): its granite, its sea (the floor),
+    /// and its thickets of pines.
+    pub const GRANITE: u16 = 32;
+    pub const SEA: u16 = 33;
+    pub const PINES: u16 = 34;
+    /// The red boards of its cottages and boathouses.
+    pub const FALU: u16 = 35;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -161,6 +168,11 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::CABLE => (image::METAL, Lay::Each, [0.3, 0.3, 0.32], 0.5),
         look::GONDOLA => (image::METAL, Lay::Each, [0.95, 0.24, 0.18], 0.45),
         look::FIRS => (image::FIRS, Lay::World { tile: 4.0 }, [1.0; 3], 0.08),
+        // The archipelago's (Arena 31): granite worn smooth, pines, and
+        // boards painted the red of its cottages and boathouses.
+        look::GRANITE => (image::GRANITE, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
+        look::PINES => (image::PINES, Lay::World { tile: 3.0 }, [1.0; 3], 0.06),
+        look::FALU => (image::FALU, Lay::World { tile: 2.0 }, [1.0; 3], 0.06),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -318,6 +330,9 @@ fn look_of(theme: u8) -> Look {
         9 => (1.15, 0.45),
         // The snow: brought down, it is bright enough.
         10 => (0.82, 0.25),
+        // The sea in the evening: the haze over it shining towards the
+        // low sun.
+        11 => (1.0, 0.5),
         _ => (0.95, 0.3),
     };
     Look {
@@ -338,6 +353,8 @@ fn shade_of(theme: u8) -> Shade {
         // Light through the leaves over the trails.
         9 => 0.8,
         10 => 0.3,
+        // The low sun through the pines.
+        11 => 0.6,
         4 => 0.0,
         _ => 0.4,
     };
@@ -360,6 +377,8 @@ fn grade_of(theme: u8) -> Grade {
         4 => -0.15,
         // The mountain's cold.
         10 => -0.08,
+        // The evening sun on the sea.
+        11 => 0.16,
         _ => 0.03,
     };
     Grade {
@@ -373,7 +392,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 23] = [
+pub(crate) const RELIEFS: [(u16, f32); 26] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -397,6 +416,9 @@ pub(crate) const RELIEFS: [(u16, f32); 23] = [
     (image::SNOW, 0.02),
     (image::ICE, 0.004),
     (image::FIRS, 0.08),
+    (image::GRANITE, 0.04),
+    (image::PINES, 0.08),
+    (image::FALU, 0.012),
 ];
 
 fn weather(theme: u8) -> Weather {
@@ -554,6 +576,23 @@ fn weather(theme: u8) -> Weather {
             fog_full: 260.0,
             fog_most: 0.7,
             sky_tint: [1.12, 1.22, 1.4],
+        },
+        // The archipelago (Arena 31): a summer's evening, the sun low in
+        // the north west over the sea, its light gold and long; the sky
+        // pale blue going pink towards it, the shadows blue; the air clear
+        // far out over the water.
+        11 => Weather {
+            floor: image::SEA,
+            floor_tint: [1.0; 3],
+            sun_dir: [-0.55, 0.55, 0.62],
+            sun: [1.3, 1.06, 0.78],
+            sky: [0.56, 0.62, 0.74],
+            ground: [0.3, 0.34, 0.36],
+            fog: [0.86, 0.78, 0.74],
+            fog_start: 30.0,
+            fog_full: 260.0,
+            fog_most: 0.75,
+            sky_tint: [1.3, 1.22, 1.24],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
@@ -1444,6 +1483,7 @@ impl Three {
                 } else {
                     models::horizon(
                         match map.theme {
+                            11 => 6,
                             10 => 5,
                             9 => 4,
                             6.. => 3,
@@ -1921,7 +1961,12 @@ impl Three {
         floor.image = Some(ResourceId(w.floor));
         floor.tint = w.floor_tint;
         floor.casts = false;
-        floor.gloss = 0.04;
+        // (The sea shines, Arena 31.)
+        floor.gloss = if map.theme == arena_rules::maps::SEA_THEME {
+            0.7
+        } else {
+            0.04
+        };
         mesh(f, self.floors[k], floor)?;
         for part in self.skirts[k] {
             mesh(f, part, floor)?;
@@ -1934,10 +1979,11 @@ impl Three {
         mesh(f, self.marks[k], marks)?;
         for l in 0..look::LOOKS as u8 {
             // (The mountain's slopes are snow, Arena 30.)
-            let (img, _, tint, gloss) = if MAPS[k].theme == 10 && look::ramp(l).is_some() {
-                paint(look::SNOW)
-            } else {
-                paint(l)
+            let (img, _, tint, gloss) = match (MAPS[k].theme, look::ramp(l)) {
+                (10, Some(_)) => paint(look::SNOW),
+                // (The archipelago's slopes are granite, Arena 31.)
+                (11, Some(_)) => paint(look::GRANITE),
+                _ => paint(l),
             };
             let mut m = Mesh::new(Mesh::IDENTITY);
             m.image = Some(ResourceId(img));
@@ -4789,9 +4835,12 @@ fn struck(on: u8) -> (V3, V3, bool) {
         | look::ROOF
         | look::WELDED..=look::LAMP => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),
         look::SANDSTONE => ([1.15, 1.0, 0.78], [0.74, 0.64, 0.48], false),
-        look::LEAVES | look::HAY | look::JUNGLE | look::FIRS => {
+        look::LEAVES | look::HAY | look::JUNGLE | look::FIRS | look::PINES => {
             ([0.85, 0.8, 0.5], [0.5, 0.52, 0.32], false)
         }
+        // Chips of granite, pale, and red boards.
+        look::GRANITE => ([1.2, 1.1, 1.05], [0.7, 0.64, 0.6], false),
+        look::FALU => ([1.2, 0.8, 0.7], [0.6, 0.4, 0.36], false),
         look::WATER => ([0.8, 0.9, 0.9], [0.7, 0.8, 0.82], false),
         look::SNOW | look::ICE => ([1.2, 1.22, 1.26], [0.86, 0.88, 0.92], false),
         look::CABLE | look::GONDOLA => ([1.35, 1.35, 1.4], [0.5, 0.48, 0.46], true),

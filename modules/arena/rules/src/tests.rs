@@ -108,14 +108,17 @@ fn the_maps_are_open_where_they_have_to_be() {
             );
         }
         // From where one team may buy, standing on the ground, nobody
-        // sees the head of anyone where the other team may buy.
+        // sees the head of anyone where the other team may buy. (The
+        // ground of the yard is where the team begins: on Skärgården its
+        // home island, a metre up, Arena 31.)
         let (x0, y0, x1, y1) = map.buy;
+        let lvl = map.spawn_z;
         let mut yard = Vec::new();
         let mut y = y0 + M / 2;
         while y < y1 {
             let mut x = x0 + M / 2;
             while x < x1 {
-                if ground.fits((x, y), 0, geo::STAND) && ground.support((x, y), 0) == 0 {
+                if ground.fits((x, y), lvl, geo::STAND) && ground.support((x, y), lvl) == lvl {
                     yard.push((x, y));
                 }
                 x += M;
@@ -124,9 +127,13 @@ fn the_maps_are_open_where_they_have_to_be() {
         }
         assert!(yard.len() > 40, "{}: {} places", map.name, yard.len());
         for a in &yard {
-            let eye = (i64::from(a.0), i64::from(a.1), shot::EYE);
+            let eye = (i64::from(a.0), i64::from(a.1), i64::from(lvl) + shot::EYE);
             for b in &yard {
-                let head = (-i64::from(b.0), -i64::from(b.1), shot::UP.head);
+                let head = (
+                    -i64::from(b.0),
+                    -i64::from(b.1),
+                    i64::from(lvl) + shot::UP.head,
+                );
                 assert!(
                     !shot::clear(&ground, eye, head),
                     "{}: {a:?} sees the other yard at {:?}",

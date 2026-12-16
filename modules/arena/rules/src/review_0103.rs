@@ -777,14 +777,14 @@ fn review_0103_bots_fill_no_more_than_the_places_whatever_happens() {
 /// gets from each in one move in sixteen ways: a run of a quarter of a
 /// second, and with `jumps` a jump and a climb.
 /// A place: its square of half a metre, and the height stood at.
-type Place = (i32, i32, i32);
+pub(crate) type Place = (i32, i32, i32);
 
-struct Reach {
-    at: HashMap<Place, P>,
+pub(crate) struct Reach {
+    pub(crate) at: HashMap<Place, P>,
     to: HashMap<Place, Vec<Place>>,
 }
 
-fn reach(map: &maps::Map, jumps: bool) -> Reach {
+pub(crate) fn reach(map: &maps::Map, jumps: bool) -> Reach {
     let g = map.ground();
     let grid = M / 2;
     let key = |p: P, z: i32| (p.0.div_euclid(grid), p.1.div_euclid(grid), z);
@@ -850,7 +850,10 @@ fn reach(map: &maps::Map, jumps: bool) -> Reach {
 
 impl Reach {
     /// The places from which one of `goal` is reached.
-    fn back_from(&self, goal: impl Fn(&(i32, i32, i32), P) -> bool) -> HashSet<(i32, i32, i32)> {
+    pub(crate) fn back_from(
+        &self,
+        goal: impl Fn(&(i32, i32, i32), P) -> bool,
+    ) -> HashSet<(i32, i32, i32)> {
         let mut from: HashMap<Place, Vec<Place>> = HashMap::new();
         for (k, tos) in &self.to {
             for t in tos {

@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","granite","sea","pines","falu"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -285,6 +285,16 @@ cases = [
     case("arena-1280x800@1-fjalletskidakare", "sist kvar på Fjället (frö 3, 20 s, crowd, riders, Arena 30): de andra tätt runt spelaren står på var sina skidor, lite framåtlutade med stavarna i händerna och spetsarna i snön", 1280, 800, 140, 3, 20000, how=["map:6", "crowd", "riders", "at:180,-300,0"],
          events=IN),
     case("arena-1280x800@1-fjalletuthyrning", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren på platån vid skiduthyrningen, blicken västerut mot två par skidor som ligger i snön framför boden med stavarna över sig", 1280, 800, 169, 3, 8000, how=["map:6", "at:-30,130,49152,35"],
+         events=IN),
+    case("arena-1280x800@1-skargarden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och tallarna på båda sidor", 1280, 800, 169, 3, 8000, how=["map:7", "at:-370,0,16384,10"],
+         events=IN),
+    case("arena-1280x800@1-skargardengrottan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-300,160,16384,0"],
+         events=IN),
+    case("arena-1280x800@1-skargardenflaggan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-110,-40,8192,0"],
+         events=IN),
+    case("arena-1280x800@1-skargardenboden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på sina bockar och dörren mot mitten till vänster", 1280, 800, 169, 3, 8000, how=["map:7", "at:-150,-90,16384,5"],
+         events=IN),
+    case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, tallarna bakom", 1280, 800, 169, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
          events=IN),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

@@ -90,7 +90,14 @@ pub mod look {
     /// block that nothing goes through, which the page draws as firs
     /// under snow.
     pub const FIRS: u8 = 40;
-    pub const LOOKS: usize = 41;
+    /// The archipelago's (Arena 31): its granite, smooth slabs of it and
+    /// crags, which nothing goes through; its thickets of pines on the
+    /// rock, as the mountain's firs; and boards painted the red of the
+    /// cottages and boathouses by the sea.
+    pub const GRANITE: u8 = 41;
+    pub const PINES: u8 = 42;
+    pub const FALU: u8 = 43;
+    pub const LOOKS: usize = 44;
 
     /// How much a solid of `look` takes before it breaks, in the units of
     /// a weapon's harm; `None` for what does not break.
@@ -164,6 +171,7 @@ pub mod look {
             RACK => Some((150, 1_200)),
             SNOW => Some((80, 600)),
             CABLE | GONDOLA => Some((300, 2_500)),
+            FALU => Some((60, 600)),
             _ => None,
         }
     }
@@ -228,7 +236,8 @@ pub struct Map {
     /// 5 dusk, 6 a summer's day with grass (Gården), 7 autumn with yellow
     /// grass, 8 inside the factory's hall (Fabriken, Arena 28), 9 the
     /// jungle's damp heat (Djungeln, Arena 29), 10 a winter's day on the
-    /// snow ([`SNOW_THEME`], Fjället, Arena 30). The others, and their
+    /// snow ([`SNOW_THEME`], Fjället, Arena 30), 11 a summer's evening
+    /// on the sea ([`SEA_THEME`], Skärgården, Arena 31). The others, and their
     /// floors of sand and grass, wait for new maps (granskning 0090,
     /// fynd 7).
     pub theme: u8,
@@ -1352,6 +1361,141 @@ const JUNGLE_SPOTS: [(i32, i32); 6] = [
     tp(-130, -320),
 ];
 
+/// The archipelago, 88 by 60 metres, of the game of the flag (Arena 31):
+/// the sea a hand deep everywhere between islands of granite a metre,
+/// two and three metres up, under thickets of pines. Each one begins on
+/// its home island in the west, and has three ways to the flag on its
+/// skerry in the middle, in a ring of four cairns: the sound north, in
+/// the water and through a cave under the ridge of the middle island;
+/// over the middle island past its red cottage and down a stair to the
+/// bay; and the jetty south into the red boathouse, out of it by its
+/// other door. Slabs south of the jetty go round the boathouse by the
+/// sound east of them. Written by `tools/skargarden.py`, from the first
+/// one's end.
+const ARCHIPELAGO: Both = Side::new()
+    // ---- (from tools/skargarden.py: begin)
+    .b(-360, 40, -320, 60, 20, GRANITE)
+    .b(-420, 20, -340, 40, 20, GRANITE)
+    .b(-420, -20, -280, 20, 20, GRANITE)
+    .b(-420, -40, -320, -20, 20, GRANITE)
+    .b(-360, -60, -340, -40, 20, GRANITE)
+    .b(-300, -160, -200, -140, 20, GRANITE)
+    .b(-300, -180, -180, -160, 20, GRANITE)
+    .b(-300, -200, -260, -180, 20, GRANITE)
+    .b(-240, -200, -180, -180, 20, GRANITE)
+    .b(-320, -220, -220, -200, 20, GRANITE)
+    .b(-260, 40, -240, 80, 40, GRANITE)
+    .b(-260, 100, -180, 120, 40, GRANITE)
+    .b(-260, 80, -140, 100, 40, GRANITE)
+    .b(-260, -20, -240, 20, 40, GRANITE)
+    .b(-220, -40, -160, 80, 40, GRANITE)
+    .b(-280, 20, -240, 40, 40, GRANITE)
+    .b(-280, -60, -160, -40, 40, GRANITE)
+    .b(-280, 240, -240, 260, 60, GRANITE)
+    .b(-260, 180, -200, 240, 60, GRANITE)
+    .b(-260, 120, -180, 140, 60, GRANITE)
+    .b(-300, 80, -280, 100, 90, GRANITE)
+    .b(-240, -40, -220, 40, 90, GRANITE)
+    .b(-260, -200, -240, -180, 90, GRANITE)
+    .b(-440, 40, -360, 60, 120, PINES)
+    .b(-340, 20, -280, 40, 120, PINES)
+    .b(-40, 60, 0, 80, 120, PINES)
+    .b(-60, 80, 0, 180, 120, PINES)
+    .b(-440, 180, -260, 240, 120, PINES)
+    .b(-80, 180, 0, 200, 120, PINES)
+    .b(-100, 200, 0, 220, 120, PINES)
+    .b(-440, 60, -320, 180, 120, PINES)
+    .b(-440, 260, 0, 300, 120, PINES)
+    .b(-440, -300, 0, -220, 120, PINES)
+    .b(-440, 240, -280, 260, 120, PINES)
+    .b(-240, 240, 0, 260, 120, PINES)
+    .b(-440, -140, -260, -120, 120, PINES)
+    .b(-200, 220, 0, 240, 120, PINES)
+    .b(-100, -200, 0, -160, 120, PINES)
+    .b(-200, 180, -180, 200, 120, PINES)
+    .b(-80, -160, 0, -120, 120, PINES)
+    .b(-440, -220, -320, -200, 120, PINES)
+    .b(-140, 140, -100, 180, 120, PINES)
+    .b(-60, -120, 0, -100, 120, PINES)
+    .b(-280, 40, -260, 140, 120, PINES)
+    .b(-180, 100, -120, 120, 120, PINES)
+    .b(-240, 40, -220, 80, 120, PINES)
+    .b(-160, 40, -100, 80, 120, PINES)
+    .b(-40, -100, 0, -80, 120, PINES)
+    .b(-440, -120, -360, -40, 120, PINES)
+    .b(-340, -60, -280, -40, 120, PINES)
+    .b(-160, -60, -120, 40, 120, PINES)
+    .b(-320, -40, -240, -20, 120, PINES)
+    .b(-340, -80, -140, -60, 120, PINES)
+    .b(-220, -140, -160, -120, 120, PINES)
+    .b(-440, -200, -300, -140, 120, PINES)
+    .b(-200, -160, -140, -140, 120, PINES)
+    .b(-180, -180, -140, -160, 120, PINES)
+    .b(-220, -220, -180, -200, 120, PINES)
+    .b(-120, -220, 0, -200, 120, PINES)
+    .o(-260, 140, -180, 180, 44, 60, GRANITE)
+    .b(-40, -20, 0, 20, 6, GRANITE)
+    .b(-60, 20, 0, 40, 3, GRANITE)
+    .b(-60, -40, 0, -20, 3, GRANITE)
+    .b(-60, -20, -40, 20, 3, GRANITE)
+    .ramp(1, -320, 40, 60, 0, 20)
+    .ramp(0, -260, -20, 20, 20, 20)
+    .stair(2, -60, -360, -340, 10, 2, WOOD)
+    .b(-360, -100, -340, -70, 10, WOOD)
+    .b(-340, -100, -160, -80, 10, WOOD)
+    .stair(2, -100, -240, -220, 0, 2, WOOD)
+    .ramp(3, -140, -260, -220, 0, 20)
+    .ramp(1, -180, -200, -180, 0, 20)
+    .o(-420, 20, -400, 40, 20, 60, FALU)
+    .o(-220, 20, -205, 22, 40, 92, FALU)
+    .o(-190, 20, -170, 22, 40, 92, FALU)
+    .o(-220, 63, -200, 65, 40, 92, FALU)
+    .o(-185, 63, -170, 65, 40, 92, FALU)
+    .o(-220, 22, -218, 63, 40, 92, FALU)
+    .o(-172, 22, -170, 63, 40, 92, FALU)
+    .o(-223, 17, -167, 68, 92, 100, ROOF)
+    .o(-220, 20, -218, 22, 40, 92, PLASTER)
+    .o(-172, 20, -170, 22, 40, 92, PLASTER)
+    .o(-220, 63, -218, 65, 40, 92, PLASTER)
+    .o(-172, 63, -170, 65, 40, 92, PLASTER)
+    .ramp(2, 120, -260, -220, 40, 20)
+    .stair(1, -140, 80, 100, 0, 8, WOOD)
+    .stair(1, -200, 200, 220, 0, 12, WOOD)
+    .b(-160, -120, -80, -60, 10, WOOD)
+    .o(-160, -120, -80, -118, 10, 70, FALU)
+    .o(-160, -80, -158, -60, 10, 70, FALU)
+    .o(-82, -118, -80, -60, 10, 70, FALU)
+    .o(-158, -62, -120, -60, 10, 70, FALU)
+    .o(-100, -62, -82, -60, 10, 70, FALU)
+    .o(-163, -123, -77, -57, 70, 88, ROOF)
+    .o(-160, -120, -158, -118, 10, 70, PLASTER)
+    .o(-82, -120, -80, -118, 10, 70, PLASTER)
+    .o(-160, -62, -158, -60, 10, 70, PLASTER)
+    .o(-82, -62, -80, -60, 10, 70, PLASTER)
+    .o(-140, -118, -100, -108, 10, 24, WOOD)
+    .stair(3, -60, -120, -100, 0, 2, WOOD)
+    .b(-30, 15, -15, 30, 48, GRANITE)
+    .b(-30, -30, -15, -15, 48, GRANITE)
+    // ---- (from tools/skargarden.py: end)
+    .both();
+
+const ARCHIPELAGO_SOLIDS: [Solid; ARCHIPELAGO.n] = ARCHIPELAGO.exact();
+crate::index_of!(ARCHIPELAGO_INDEX, &ARCHIPELAGO_SOLIDS, 440 * T, 300 * T);
+#[cfg(feature = "fine")]
+crate::fine_of!(ARCHIPELAGO_FINE, &ARCHIPELAGO_SOLIDS, 440 * T, 300 * T);
+
+// The home island, the slabs south of the jetty, the middle island
+// west of its cottage, the sound before the cave, the bay, and before
+// the boathouse's door to the middle.
+const ARCHIPELAGO_SPOTS: [(i32, i32); 6] = [
+    tp(-380, 0),
+    tp(-230, -190),
+    tp(-250, 90),
+    tp(-290, 160),
+    tp(-140, 190),
+    tp(-110, -40),
+];
+
 /// The games of the first maps, and of those of the zone game.
 const OUT_ONLY: u8 = 1 << crate::mode::OUT;
 const ZONES_ONLY: u8 = 1 << crate::mode::ZONES;
@@ -1360,11 +1504,14 @@ const LAST_ONLY: u8 = 1 << crate::mode::LAST;
 /// The theme of a map on the snow (`Map::theme`, Arena 30): its bikes
 /// are skis (`weapons::SKIS`).
 pub const SNOW_THEME: u8 = 10;
+/// The theme of a map on the sea (`Map::theme`, Arena 31): its floor is
+/// the sea a hand deep, and its slopes are of granite.
+pub const SEA_THEME: u8 = 11;
 const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 7] = [
+pub const MAPS: [Map; 8] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1565,6 +1712,37 @@ pub const MAPS: [Map; 7] = [
         loot: crate::fjallet::FJALLET.loot(),
         props: crate::fjallet::FJALLET.props(),
         bikes: &crate::fjallet::FJALLET_SKIS,
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
+    },
+    Map {
+        name: "Skärgården",
+        hx: 440 * T,
+        hy: 300 * T,
+        solids: &ARCHIPELAGO_SOLIDS,
+        index: &ARCHIPELAGO_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &ARCHIPELAGO_FINE,
+        // On the home island, a metre up.
+        spawns: [
+            tp(-390, -25),
+            tp(-365, 25),
+            tp(-405, 0),
+            tp(-365, -25),
+            tp(-385, 5),
+        ],
+        spawn_z: M,
+        facing: 16_384,
+        buy: (-440 * T, -60 * T, -340 * T, 60 * T),
+        spots: &ARCHIPELAGO_SPOTS,
+        zones: [(0, 0), (0, 0)],
+        theme: SEA_THEME,
+        games: FLAG_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
+        bikes: &[],
         breaks: &[],
         unbuilt: 0,
         indexes: None,

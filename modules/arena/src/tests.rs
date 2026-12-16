@@ -1040,8 +1040,11 @@ fn review_the_models_of_a_map_hold_what_can_be_seen_and_nothing_else() {
                 // (The jungle's crowns over its blocks, Arena 29, are
                 // rounds and trunks, held to nothing here: the faces of
                 // its blocks are the quads flat across an axis. So are
-                // the tops of the mountain's firs, Arena 30.)
-                if (l == look::JUNGLE || l == look::FIRS) && (0..3).all(|k| lo(k) != hi(k)) {
+                // the tops of the mountain's firs, Arena 30, and the archipelago's
+                // pines, Arena 31.)
+                if (l == look::JUNGLE || l == look::FIRS || l == look::PINES)
+                    && (0..3).all(|k| lo(k) != hi(k))
+                {
                     continue;
                 }
                 // The model's x is the rules' x, its y is up, its z is
@@ -5365,7 +5368,8 @@ fn alone_in_town(w: f32, h: f32) -> Table {
 
 /// The menu has four games, the last one standing third, with Staden
 /// its map: no map of the other games is played alone. (Byn, Bruket and
-/// Staden until Arena 19.) The flag fourth, on Gården only (Arena 26).
+/// Staden until Arena 19.) The flag fourth, on Gården (Arena 26) and
+/// Skärgården (Arena 31).
 #[test]
 fn the_menu_offers_the_last_one_standing_on_staden() {
     assert_eq!(
@@ -5386,8 +5390,12 @@ fn the_menu_offers_the_last_one_standing_on_staden() {
         .iter()
         .position(|m| m.name == "Gården")
         .unwrap() as u8;
+    let archipelago = arena_rules::maps::MAPS
+        .iter()
+        .position(|m| m.name == "Skärgården")
+        .unwrap() as u8;
     assert_eq!(crate::menu::choice_of(mode::FLAG), 3);
-    assert_eq!(crate::menu::maps_of(3), [garden]);
+    assert_eq!(crate::menu::maps_of(3), [garden, archipelago]);
 }
 
 /// In the game the page shows how many stand and the ring's time, the

@@ -140,10 +140,15 @@ fn review_0090_the_first_map_is_built_in_56_frames() {
 /// has one map.)
 #[test]
 fn review_0090_each_in_turn_and_the_one_map_are_the_same_room() {
-    // (Utslagning has two maps since Arena 28, Zoner since Arena 29 and
-    // Sist kvar since Arena 30: "Alla i tur" goes from one to the other,
-    // and a map chosen stays.)
-    for (game, mode) in [(0, mode::OUT), (1, mode::ZONES), (2, mode::LAST)] {
+    // (Utslagning has two maps since Arena 28, Zoner since Arena 29,
+    // Sist kvar since Arena 30 and Flaggan since Arena 31: "Alla i tur"
+    // goes from one to the other, and a map chosen stays.)
+    for (game, mode) in [
+        (0, mode::OUT),
+        (1, mode::ZONES),
+        (2, mode::LAST),
+        (3, mode::FLAG),
+    ] {
         assert_eq!(menu::maps_of(game).len(), 2, "game {game}");
         let mut s = State::new();
         s.open(7);
@@ -158,8 +163,8 @@ fn review_0090_each_in_turn_and_the_one_map_are_the_same_room() {
             assert_eq!(s.map, setup.map);
         }
     }
-    for game in 3..4 {
-        assert_eq!(menu::maps_of(game).len(), 1, "game {game}");
+    // (No game has one map since Arena 31.)
+    for game in (0..4).filter(|&g| menu::maps_of(g).len() == 1) {
         let mut played = Vec::new();
         for map in 0..=1 {
             let setup = menu::setup_of(game, map, 2, true);

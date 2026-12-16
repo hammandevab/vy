@@ -242,6 +242,24 @@ fn the_module_and_the_rules_give_the_same_bytes_alone_on_the_mountain() {
     }));
 }
 
+/// The same in a room of the game of the flag on Skärgården (Arena 31),
+/// one against one: the archipelago's islands, its cave and boathouse,
+/// the flag in its ring of cairns, the bots going by the ways of the
+/// lattice over the sea.
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_for_the_flag_on_the_archipelago() {
+    let map = arena_rules::maps::for_game(mode::FLAG)
+        .find(|&k| arena_rules::maps::MAPS[usize::from(k)].name == "Skärgården")
+        .unwrap();
+    same_bytes(Some(Setup {
+        mode: mode::FLAG,
+        map,
+        bots: 1,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// Seven minutes of two players and eight bots, asked every few ms
 /// through the server and the built module, and the same calls made on
 /// the rules here: every answer is the same bytes. (Four until Arena 5: a
