@@ -181,3 +181,29 @@ prestandagrinden körde jag inte; modulens `cargo test --workspace` körde jag h
 Rätta fynd 1 och ta bort `#[ignore]` från dess två tester. Prova då också hopp i spurt från det
 som är högst kvar. Fynd 2, 3 och 5 kan följa med eller vänta till nästa vända. Fynd 4 är ditt
 beslut.
+
+## Efter granskningen
+
+Rättat av den som skrev koden, i en commit efter den här sidan:
+
+- **Fynd 1.** Tornets utsikt på Fjället har ett räcke mellan pelarna, en meter över bröstvärnet
+  (glappet på en meter mellan dem är för lågt för en figur, ens duckad). Ögat ser ut under
+  det. Staden har kvar tornet som det var. Granskarens två tester för fyndet är gröna utan
+  `#[ignore]`.
+- **Fynd 2.** Tunnelns mynning ligger nu tolv meter öster om dess sista del (x −23…−19 i stället för
+  −29…−25), så ingen linje går genom alla tre delarna. Bottarnas vägar har tre platser i svängen.
+  `review_0108_nobody_sees_through_the_tunnel` är grönt utan `#[ignore]`; i
+  `review_0108_where_a_figure_gets_on_the_mountain` står mynningen på sin nya plats.
+- **Fynd 3.** Vid ett par skidor säger tangenten "åk skidor". Testet är grönt utan `#[ignore]`.
+- **Fynd 4.** Beslut: rättat. Där den sista ringen inte har någon plats att stå på flyttas dess
+  mitt till närmaste av bottarnas platser som håller den inne i ringen före. Finns ingen sådan
+  flyttas ringen före också (`Storm::with_room`). Av 2 000 planer flyttas 38 på Fjället och ingen
+  på Staden, och ingen sista ring saknar plats (`tests30::the_last_ring_falls_where_there_is_room_to_stand`).
+  Planen går över tråden som förut, så sidan behöver inget nytt.
+- **Fynd 5.** Rättat:
+  - "se ovan" i EXEMPEL.md.
+  - "y = 6" och "x 6" överst i `tools/fjallet.py`.
+  - Anteckningens tal, mätta på nytt: 7 224 886 byte, Staden 5,5 %, fallen 81–83 %.
+  - Ett test i `vy-room` för Fjället.
+- **Bilderna.** `fjallettoppen` står nu vid backen ner från toppen och visar pisten ner mot platån
+  och dalen. I `fjalletskidor` sitter greppen lägre och längre bort.

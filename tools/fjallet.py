@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fjället's ground and forest (Arena 30), in metres: the valley on the
-floor, the plateau three and a half metres up behind the cliff at y = 5
-north, and the summit seven metres up in the north east (x 5 and over,
+floor, the plateau three and a half metres up behind the cliff at y = 6
+north, and the summit seven metres up in the north east (x 6 and over,
 y 30 and over). Each step is a thicket of firs six metres high but where
 it is cut: the piste from the summit over the plateau to the valley, as
 open as a main street; the clearings of the village, the lake and the
@@ -31,9 +31,10 @@ SUMMIT = (6, 30, 60, 60)
 Z = {"valley": 0.0, "plateau": 3.5, "summit": 7.0}
 
 # The tunnel under the plateau, its roof three metres up, four metres
-# wide: into the cliff, a bend west and on into the sunken yard, on the
-# valley's floor, so that nobody looks through it.
-TUNNEL = [(-29, 6, -25, 14), (-35, 10, -25, 14), (-35, 10, -31, 18)]
+# wide: into the cliff, twelve metres west and on into the sunken yard, on
+# the valley's floor, so that nobody looks through it, not even aslant
+# (granskning 0108, fynd 2).
+TUNNEL = [(-23, 6, -19, 14), (-35, 10, -19, 14), (-35, 10, -31, 18)]
 YARD = (-36, 18, -18, 30)
 TUNNEL_ROOF = 3.0
 

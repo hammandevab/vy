@@ -13,7 +13,7 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
 
 - **Banan** (`fjallet::FJALLET`, nummer 6, tema 10): Sist kvar, 120 × 120 meter, ett fjäll i snö i
   tre steg. Dalen ligger i söder. Platån står tre och en halv meter upp bakom en klippa vid y = 6.
-  Toppen står sju meter upp i nordost (x 6 och uppåt, y 30 och uppåt). Banan har 761 solider av 2 304.
+  Toppen står sju meter upp i nordost (x 6 och uppåt, y 30 och uppåt). Banan har 765 solider av 2 304.
   - **Granskog.** Varje steg är tät granskog, sex meter hög, utom där stigar och gläntor är huggna
     genom den (`look::FIRS`, inget skott går igenom).
     - Planlösningen står i `tools/fjallet.py` som ett rutnät med en ruta var sjätte meter. Mitt i
@@ -29,8 +29,12 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
     ände och ett räcke av stolpar och ledstång längs sidorna. Pelarna är två stolpar var vid däckets
     kanter, så vägen under bron går fri mellan dem.
   - **Tunneln** går in i klippan från dalen. Den är fyra meter bred med taket tre meter upp. Den
-    svänger västerut under platån och kommer upp i en nedsänkt gård, 18 × 12 meter, med en trappa
-    upp till platån. Svängen gör att ingen ser rakt igenom. Ovanpå tunneln står skog.
+    svänger tolv meter västerut under platån och kommer upp i en nedsänkt gård, 18 × 12 meter, med
+    en trappa upp till platån. Svängen gör att ingen ser igenom, inte ens på snedden (granskning
+    0108, fynd 2). Ovanpå tunneln står skog.
+  - **Tornet** på platån har ett räcke mellan utsiktens pelare, en meter över bröstvärnet. Ögat ser
+    ut under det, men ingen klättrar upp på bröstvärnet och hoppar ner på skogen (granskning 0108,
+    fynd 1).
   - **Dalen:** en frusen sjö med två fiskebodar och vallar på isen, tre stugor längs en bygata, ett
     värdshus i tre hus mot dalstationens plan, dalstationen och en bil.
   - **Platån:** hotellet i fyra hus med gårdsplan, utsiktstornet, skiduthyrningen och två
@@ -44,12 +48,16 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
       trappa.
     - Till toppen leder pisten, en backe på västra sidan och en trappa i öster.
   - **Siktlinjer.** Av alla par av platser var tredje meter, på dalen, platån och toppen, är
-    1,15 % trettio meter eller mer från varandra och ser varandra öga mot öga. Utanför pisten är
-    det 0,29 %. Det första utkastet hade 13,5 % och Staden har 5,4 %, mätt på samma sätt. Testet
+    1,14 % trettio meter eller mer från varandra och ser varandra öga mot öga. Utanför pisten är
+    det 0,28 %. Det första utkastet hade 13,5 % och Staden har 5,5 %, mätt på samma sätt. Testet
     `tests30::the_mountain_is_closed_but_for_its_piste` håller det under 2 % och 0,5 %. Den längsta
     linjen är pisten själv.
-  - **Bottarna** har 337 platser och vägar mellan dem (`src/ways_fjallet.rs`, skrivna av
+  - **Bottarna** har 339 platser och vägar mellan dem (`src/ways_fjallet.rs`, skrivna av
     `examples/ways.rs`). Varje plats leder till varje annan (`tests7`).
+  - **Ringen.** Den sista ringen, sex meter, hamnar alltid där man kan stå. Där den inte skulle
+    göra det flyttas dess mitt till närmaste av bottarnas platser, och vid behov ringen före den
+    också (`Storm::with_room`, granskning 0108, fynd 4). Det händer i 38 av 2 000 planer på Fjället
+    och aldrig på Staden (`tests30`).
 - **Skidorna.** Där cyklarna står på Staden står tio par skidor på Fjället.
   - Två står vid skiduthyrningen och två vid starthuset. Ett par står vid var och en av
     dalstationen, pistens fot, bergstationen, platåns östra del, hotellet och bygatan.
@@ -64,7 +72,8 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
   - I första person syns händerna med stavarna nederst, och skidorna när man ser ner. Liggande
     skidor har stavarna över sig, och skidor som glider vidare när man hoppar av i fart ligger
     platt.
-  - Panelen säger "åker" och "Skidor", och flödet "Skidor" för den som körs på.
+  - Vid ett par säger tangenten "åk skidor". Panelen säger "åker" och "Skidor", och flödet
+    "Skidor" för den som körs på.
 - **Nya utseenden:** snö (`look::SNOW`), is (`look::ICE`), vajern (`look::CABLE`, ritas som en
   stång och döljer inget), gondolerna (`look::GONDOLA`) och granskogen (`look::FIRS`).
 - **Sidan ritar granskogen** med en egen bild: granar i tre rader, var och en i våningar av grenar
@@ -79,10 +88,10 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
 
 ## Vad det kostade
 
-- `arena.wasm` är 7 224 570 byte (taket 7,4 MB) och regelmodulen 1 077 268 byte.
+- `arena.wasm` är 7 224 886 byte (taket 7,4 MB) och regelmodulen 1 079 576 byte.
 - Grantopparna gjorde först att en del av skogen tog 132 % av en bilds budget att bygga. Nu har en
   topp 40 trianglar i stället för 72, och den väger 19 per meter kant i `models::look_weights` i
-  stället för djungelns 14. Skogen byggs därför i fem delar, och de sju fallen kostar 78–82 %.
+  stället för djungelns 14. Skogen byggs därför i fem delar, och de sju fallen kostar 81–83 %.
 - **Tornfallen på Staden.** Med fem nya utseenden letade sidan igenom alla en banas solider för
   varje del av ett utseende som banan inte har, och de sökningarna kom samtidigt i en bild.
   `stadentornet` gick då till 84 % och `stadentornettrangsel` till 105 %. Nu har sidan för varje bana
@@ -96,6 +105,7 @@ Sen kanske du kan lägga till något över under element som en tunnel här ocks
   - Testet av sidans modeller hoppar över grantopparna, som djungelns kronor, och låter vajern
     dölja inget.
   - Formtestet har ramar för skidan och staven.
+- `vy-room` prövar att modulen och reglerna ger samma byte i ett rum på Fjället, som på Staden.
 - Granaterna i testerna kastas från lagens startplatser och zoner, också på banor där de inte
   används. På Fjället ligger de nu på pisten och framför tunneln, i stället för i mitten av
   banan, som är skog.

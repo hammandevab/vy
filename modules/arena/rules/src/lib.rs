@@ -2767,7 +2767,15 @@ impl State {
                     // No time is up: the ring ends it.
                     self.phase_end = NEVER;
                     let chance = mix(self.seed ^ u64::from(self.matches) << 16 ^ 0x5707);
-                    self.storm = storm::Storm::plan(now, self.the_map().hx, chance);
+                    // (Its last ring where a figure has room to stand,
+                    // by the places of the bots' ways: on Fjället it could
+                    // fall in the firs, granskning 0108, fynd 4.)
+                    let g = self.ground();
+                    let levels = ways::levels(self.the_map().name);
+                    let stands = |p: P| levels.iter().any(|&l| ways::on_level(&g, p, l).is_some());
+                    let places = ways::of(self.map).at.iter().map(|s| (s.0, s.1));
+                    self.storm = storm::Storm::plan(now, self.the_map().hx, chance)
+                        .with_room(stands, places);
                     self.storm_at = now + storm::BEAT;
                 }
                 for i in 0..SLOTS {

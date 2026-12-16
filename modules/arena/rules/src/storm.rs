@@ -80,6 +80,48 @@ impl Storm {
         Storm { t0, c }
     }
 
+    /// The plan with its last ring where there is room to stand
+    /// (granskning 0108, fynd 4): where no point of the ring before the
+    /// last, a metre apart, is one that `stands` says a figure stands on,
+    /// its middle and the last go to the one of `places` nearest to it
+    /// that leaves the ring inside the one before it; where none does,
+    /// the ring before it goes there too, as near as leaves that inside
+    /// the one before it. On a map with room everywhere, as Staden, it is
+    /// the plan unchanged.
+    pub fn with_room(
+        mut self,
+        stands: impl Fn(P) -> bool,
+        places: impl Iterator<Item = P> + Clone,
+    ) -> Storm {
+        let k = PHASES - 1;
+        let (c, r) = (self.c[k], RADIUS[k] / M);
+        let room = (-r..=r).any(|i| {
+            (-r..=r).any(|j| i * i + j * j <= r * r && stands((c.0 + i * M, c.1 + j * M)))
+        });
+        if room {
+            return self;
+        }
+        // The place nearest to the middle of ring `k` of those that leave
+        // ring `j` about them inside the ring before it.
+        let nearest = |j: usize| {
+            let reach = i64::from(RADIUS[j - 1] - RADIUS[j]).pow(2);
+            let before = self.c[j - 1];
+            places
+                .clone()
+                .filter(|&q| geo::dist2(q, before) <= reach)
+                .min_by_key(|&q| geo::dist2(q, c))
+        };
+        if let Some(q) = nearest(k) {
+            self.c[k] = q;
+            self.c[k + 1] = q;
+        } else if let Some(q) = nearest(k - 1) {
+            self.c[k - 1] = q;
+            self.c[k] = q;
+            self.c[k + 1] = q;
+        }
+        self
+    }
+
     /// What the ring does at `t`.
     pub fn doing(&self, t: i64) -> Doing {
         let mut at = self.t0;

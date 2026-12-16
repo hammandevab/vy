@@ -251,7 +251,8 @@ fn review_0108_where_a_figure_gets_on_the_mountain() {
     // and stairs, the cabins, the stations, the hut where skis are hired
     // and the tower's lookout.
     let named: [(&str, f64, f64, f64); 22] = [
-        ("tunnelns mynning", -27.0, 8.0, 0.0),
+        // (Its mouth twelve metres east of its last leg since fynd 2.)
+        ("tunnelns mynning", -21.0, 8.0, 0.0),
         ("tunnelns sväng", -33.0, 12.0, 0.0),
         ("tunnelns norra del", -33.0, 16.5, 0.0),
         ("gården", -27.0, 24.0, 0.0),
@@ -294,7 +295,6 @@ fn review_0108_where_a_figure_gets_on_the_mountain() {
 /// plateau, from where it walks over the plateau's forest. Held: no point
 /// of the firs is reached.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0108_nobody_stands_on_the_firs() {
     let map = map_of("Fjället");
     let g = map.ground();
@@ -441,7 +441,6 @@ fn run(s: &mut State, me: usize, yaw: u16, ms: i64, jump: &dyn Fn(i64) -> bool) 
 /// window towards them over the stair. Held: nobody comes to stand on
 /// the firs.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0108_from_the_lookout_onto_the_firs() {
     let k = index_of("Fjället");
     let map = map_of("Fjället");
@@ -710,7 +709,6 @@ fn review_0108_how_open_the_maps_are() {
 /// leg and the yard, and from there out. Held: no line of sight from the
 /// valley before the mouth into the last leg or the yard.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0108_nobody_sees_through_the_tunnel() {
     let map = map_of("Fjället");
     let g = map.ground();

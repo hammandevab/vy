@@ -231,7 +231,6 @@ impl Desk {
 /// of the frame at a pair of skis speaks of cycling; on them the panel
 /// says "åker" and "Skidor" (that part holds on the branch).
 #[test]
-#[ignore = "fynd 3"]
 fn review_0108_the_key_at_a_pair_of_skis() {
     let mut d = Desk::new();
     d.enter();
