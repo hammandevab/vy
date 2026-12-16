@@ -4,13 +4,13 @@
 //! channels as in `tab.rs`'s own tests, and the whole shell headless
 //! where it is the main process that decides. Every page here is WAT.
 
-use crate::headless::{headless_shell, settle};
-use crate::ipc::{ChannelTransport, LoadRequest, ToShell, ToTab};
-use crate::page::Source;
-use crate::tab::{TabLoop, REST_MS};
 use std::sync::mpsc;
 use std::time::Duration;
 use vy_runtime::RandomSource;
+use vy_shell::headless::{headless_shell, settle};
+use vy_shell::ipc::{ChannelTransport, LoadRequest, ToShell, ToTab};
+use vy_shell::page::Source;
+use vy_shell::tab::{TabLoop, REST_MS};
 
 /// How a test page spends its time.
 struct Spend {
@@ -104,8 +104,8 @@ fn load_request(wasm: Vec<u8>) -> LoadRequest {
         scale: 1.0,
         clock_ms: 0,
         clipboard: None,
-        identity: crate::ipc::ID_OFF,
-        messaging: crate::ipc::ID_OFF,
+        identity: vy_shell::ipc::ID_OFF,
+        messaging: vy_shell::ipc::ID_OFF,
     }
 }
 
