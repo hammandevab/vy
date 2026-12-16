@@ -2233,3 +2233,5 @@ mod review_0113;
 mod sealed_tests;
 #[cfg(test)]
 mod shell_lock_tests;
+#[cfg(test)]
+mod shell_rest_tests;
