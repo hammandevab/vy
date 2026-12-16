@@ -41,6 +41,10 @@ pub const OP_PROVE: u8 = 2;
 pub const TO_BUNDLE: u8 = 1;
 /// `msg_seal`'s first byte: in a session the page has the id of.
 pub const TO_SESSION: u8 = 2;
+/// A letter's art (beslut 23, SPEC-J.2.3): text, for the user to read.
+pub const ART_TEXT: u8 = vy_brev::payload::TEXT;
+/// A letter's art: the page's own data.
+pub const ART_DATA: u8 = vy_brev::payload::DATA;
 /// The most one-time prekeys a publication carries: `vy-serve` reads no
 /// body over 1 024 bytes (vendor/tiny_http/VY.md), and a publication with
 /// ten fits with room for a long Vy-ID certificate. The rest go with the
@@ -144,6 +148,9 @@ pub struct Letter<'a> {
     pub to: u8,
     /// The bundle from the relay, or the session's id.
     pub recipient: &'a [u8],
+    /// The letter's art: [`ART_TEXT`] or [`ART_DATA`]. It is sealed with
+    /// the text, and the recipient's client reads it as it was given.
+    pub art: u8,
     /// The text.
     pub text: &'a [u8],
     /// The user has said yes to the account in the client's own row.
@@ -449,10 +456,11 @@ impl Mailbox {
         let Letter {
             to,
             recipient,
+            art,
             text,
             approved,
         } = letter;
-        if text.len() > vy_brev::MAX_PLAINTEXT {
+        if text.len() > vy_brev::payload::MAX_TEXT || (art != ART_TEXT && art != ART_DATA) {
             return Err(Refused::Arg);
         }
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
@@ -520,7 +528,7 @@ impl Mailbox {
             ..
         } = &mut *at;
         let session = sessions.last_mut().expect("used or added last");
-        let envelope = mine.seal(session, text).map_err(|_| Refused::Arg)?;
+        let envelope = mine.seal(session, art, text).map_err(|_| Refused::Arg)?;
         let mut out = Vec::with_capacity(32 + envelope.len());
         out.extend_from_slice(&session.id());
         out.extend_from_slice(&session.peer_device());
@@ -534,7 +542,8 @@ impl Mailbox {
     /// `msg_open` (SPEC-J.2.4): what `envelope` says, and who it is from,
     /// as the page is given it: the session's id, whether the account is
     /// known ([`KNOWN`], [`NEW`], [`CHANGED`]), the ID service's host, the
-    /// account's number and name, the sender's device and the text. An
+    /// account's number and name, the sender's device, the letter's art
+    /// and the text. An
     /// envelope that does not open is [`Refused::Arg`], whatever the
     /// reason; so is a first letter from a device the user has not said
     /// yes to, when every session of the origin is one the user has.
@@ -584,7 +593,7 @@ impl Mailbox {
             No::Untrusted | No::Full => Refused::Arg,
             No::Expired => Refused::Expired,
         };
-        let (i, text) = match found {
+        let (i, opened) = match found {
             Some(i) => {
                 let text = at.sessions[i]
                     .open_checked(&letter, check)
@@ -614,8 +623,9 @@ impl Mailbox {
             Some(false) => KNOWN,
         };
         at.pinned(&said, &device, now);
+        let text = &opened.text;
         let mut out = Zeroizing::new(Vec::with_capacity(
-            16 + 1 + 1 + said.service.len() + 16 + 1 + said.name.len() + 16 + 4 + text.len(),
+            16 + 1 + 1 + said.service.len() + 16 + 1 + said.name.len() + 16 + 1 + 4 + text.len(),
         ));
         out.extend_from_slice(&id);
         out.push(status);
@@ -625,12 +635,14 @@ impl Mailbox {
         out.push(u8::try_from(said.name.len()).map_err(|_| Refused::Arg)?);
         out.extend_from_slice(said.name.as_bytes());
         out.extend_from_slice(&device);
+        // The art as the sender's client sealed it (beslut 23).
+        out.push(opened.art);
         out.extend_from_slice(
             &u32::try_from(text.len())
                 .expect("at most MAX_PLAINTEXT")
                 .to_le_bytes(),
         );
-        out.extend_from_slice(&text);
+        out.extend_from_slice(text);
         Ok(out)
     }
 

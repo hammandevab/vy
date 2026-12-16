@@ -775,8 +775,13 @@ impl Page {
     }
 
     /// A letter the client opened: to the conversation of its sender,
-    /// made the first time.
+    /// made the first time. Only text is a letter (beslut 23): another
+    /// page's data is never drawn as one, and in steg 1 this page sends
+    /// none, so it takes none either: it is acknowledged and dropped.
     fn received(&mut self, o: &msg::Opened<'_>) {
+        if o.art != msg::ART_TEXT {
+            return;
+        }
         let found = self.contacts.iter().position(|c| {
             c.account == Some(o.account) && c.service == o.service
                 || c.account.is_none() && c.name == o.name
@@ -845,8 +850,8 @@ impl Page {
             return false;
         }
         let asked = match (&contact.session, &contact.bundle) {
-            (Some(session), _) => msg::seal_in(session, &text),
-            (None, Some(bundle)) => msg::seal_to(bundle, &text),
+            (Some(session), _) => msg::seal_in(session, msg::ART_TEXT, &text),
+            (None, Some(bundle)) => msg::seal_to(bundle, msg::ART_TEXT, &text),
             (None, None) => return false,
         };
         self.input.clear();

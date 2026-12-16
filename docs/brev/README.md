@@ -60,7 +60,7 @@ något som inte tål att sajten läser det.
 | Bilaga J som ABI 1.7 | Ja till förslaget för steg 1; förseglad text i en senare bilaga |
 | Postkvant (ML-KEM, PQXDH och SPQR): kräver en ny crate | Ja före publik lansering, inte i steg 1 |
 | Grupper: parvis kryptering eller MLS (RFC 9420) | Parvis upp till 100 medlemmar i steg 3; MLS när grupper på 1 000 behövs |
-| Nyttolastens art (text eller sidans data) i bilaga J innan den fryses (beslut 23) | Ja, nu: annars kräver förseglad text ett nytt kuvert som 1.7-klienter inte öppnar |
+| Nyttolastens art (text eller sidans data) i bilaga J innan den fryses (beslut 23) | **Beslutat**, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen: arten står i SPEC-J.2.3, J.2.4 och J.2.9 och är byggd |
 | Bilaga K som ABI 1.8, förseglad text (beslut 22–34, i `docs/brev/bilaga-K-forslag.md`) | Ja till förslaget, byggt efter den externa granskningen och i en egen crate |
 
 **Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
@@ -68,11 +68,10 @@ kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står
 
 **Nästa steg.**
 
-1. Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4).
-2. Beslut 23 innan bilaga J fryses: nyttolastens art i kuvertet, så att förseglad text kan byggas
-   utan ett nytt kuvert.
-3. Steg 2, förseglad text: föreslaget som ABI 1.8 i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
-   `docs/reviews/hotanalys-forseglad-text.md` och beslut 22–34. Inget av det är byggt. Sidan får
+1. Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4), och av nyttolastens art.
+2. Steg 2, förseglad text: föreslaget som ABI 1.8 i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
+   `docs/reviews/hotanalys-forseglad-text.md`. Beslut 23 är taget och byggt i bilaga J; 22 och 24–34
+   tar ägaren. Inget av steg 2 är byggt. Sidan får
    handtag i stället för text, klienten ritar breven och har skrivrutan och sökrutan, och texten
    finns bara i fönstrets process.
 
@@ -650,9 +649,10 @@ Vad steg 1b levererar:
   inget i ett kuvert, och dess tre guldbilder är exakt som förut. Konformansfallet `brev-samtal` har
   en ny kö, gjord ur samma frö.
 - **Storlek** (beslut 18): ett första brev med 280 byte text, sidans längsta, ryms i reläets 1 024
-  byte så länge kontots namn och ID-tjänstens värd tillsammans är högst 60 byte. Då är kuvertet 882
-  byte; med en byte till blir det 1 042, och reläet avvisar det oläst med 413. Före steg 1b fick namn
-  och värd vara 210 byte. Konformansfallets ID-tjänst `brev.exempel.test` är 17 byte.
+  byte så länge kontots namn och ID-tjänstens värd tillsammans är högst 59 byte (60 före beslut 23,
+  vars art är en byte till). Då är kuvertet 882 byte; med en byte till blir det 1 042, och reläet
+  avvisar det oläst med 413. Före steg 1b fick namn och värd vara 210 byte. Konformansfallets
+  ID-tjänst `brev.exempel.test` är 17 byte.
 
 | Test | Var | Visar |
 | --- | --- | --- |
@@ -661,7 +661,7 @@ Vad steg 1b levererar:
 | `the_sender_is_proven_by_its_certificate_and_its_tag` | `vy-brev` | en annans certifikat, ett ändrat certifikat, ett annat enhets inre brev förseglat på nytt, och en engångsnyckel av låg ordning avvisas; en session tar bara sin motparts kuvert |
 | `the_envelope_is_versioned_and_length_checked`, `a_wrong_recipient_cannot_open`, `a_message_under_the_signed_prekey_is_refused`, `a_check_that_says_no_changes_nothing` | `vy-brev` | spikens tester, skrivna om för det yttre lagret |
 | `brev_wallet_an_envelope_names_its_sender_inside_only` | `vy-id` | kuvertet sidan får bär inget av avsändarens konto, namn, nyckel, certifikat, enhet eller session, och mottagarens plånbok säger ändå vem det är från |
-| `brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short` | `vy-id` | gränsen för ett brev på 280 byte: 882 byte med namn och värd på 60, 1 042 med 61 |
+| `brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short` | `vy-id` | gränsen för ett brev på 280 byte: 882 byte med namn och värd på 59, 1 042 med 60 (efter beslut 23) |
 | `brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter` | `vy-serve` | genom en server med loggen på, över sockets: köernas filer och deras namn har inget av avsändaren, och loggen inget namn och inget konto, ingen nyckel, enhet eller session i hex |
 | `brev_relay_counts_sealed_letters_per_address` | `vy-serve` | räkningen per adress håller för förseglade brev från riktiga plånböcker: tre från en adress in i en kö, det fjärde avvisas, en annan adress kommer in |
 | `spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads`, `spec_j_2_10_the_brev_cases_hold_what_their_seed_makes` | `vy-cli` | ABI:ts gräns är plånbokens; fallets kö är det fröet gör |
@@ -682,6 +682,25 @@ Inte gjort i steg 1b, och öppet:
   eller en läsare för större kroppar (beslut 18).
 - Den externa granskningen (beslut 4) gäller nu också `sealed.rs`.
 
+### Beslut 23: nyttolastens art
+
+**Byggt** på grenen `brev-1`, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, medan bilaga J är under arbete. Varje brevs nyttolast börjar med
+sin art i en byte, 0 text eller 1 sidans data, förseglad med texten (`vy_brev::payload`). `msg_seal` tar
+arten efter mottagaren och `msg_open` säger den efter avsändarens enhet (SPEC-J.2.3, J.2.4 och J.2.9,
+spec-commitet `42a78cc`); `vy_sdk::msg::seal_to` och `seal_in` tar den, och `Opened::art` säger den. En
+annan art är fel form hos sidan, körmiljön och fönstret, och ett brev med en annan art öppnas inte och
+ändrar ingenting i plånboken. I steg 1 går båda arterna till sidan; sidan Brev förseglar det användaren
+skriver som text och ritar aldrig sidans data som ett brev. Att klienten håller text borta från en
+förseglad sida hör till bilaga K. Arten tar en byte: ett brev på 280 byte ryms nu med namn och värd på
+högst 59 byte.
+
+| Test | Var | Visar |
+| --- | --- | --- |
+| `the_art_comes_first_and_is_one_of_two`, `the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere` | `vy-brev` | arten först och en av två; den går igenom åt båda hållen, i ett första och ett senare brev; en annan art öppnas inte och ändrar ingenting |
+| `brev_wallet_the_art_of_a_letter_holds_both_ways` | `vy-id` | den art en sida ger `msg_seal` är den den andra sidan får av `msg_open`, åt båda hållen; en annan art förseglas inte |
+| `spec_j_2_3_msg_seal_needs_messaging_and_its_form`, `spec_j_2_7_the_main_process_tries_the_form_again`, `spec_j_2_5_msg_requests_and_answers` | `vy-runtime`, `vy-shell`, `vy-sdk` | formen med arten, och en annan art som fel form |
+| `page_data_never_draws_as_a_letter` | `modules/brev` | sidans data blir varken ett brev, ett samtal eller en förfrågan, och kvitteras |
+
 ### Steg 2: förseglad text
 
 **Föreslaget, inte byggt.** ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
@@ -689,7 +708,8 @@ Inte gjort i steg 1b, och öppet:
 handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
 `sem_letter`), användaren skriver och söker i klientens rutor i sidans yta (`msg_talk`, `dl_compose`,
 `dl_find`), och klienten vidarebefordrar, kopierar och släpper (`msg_forward`, `msg_copy`, `msg_drop`).
-Texten finns bara i fönstrets process. Det bygger på beslut 23 i bilaga J och väntar på beslut 22–34.
+Texten finns bara i fönstrets process. Det bygger på beslut 23, som är taget och byggt i bilaga J, och
+väntar på beslut 22 och 24–34.
 Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning) är inte med; beslut 26.
 
 | Test | Var | Visar |
@@ -702,7 +722,7 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 | `sealed_send_goes_only_to_the_conversations_members` | `vy-sealed` | sidan väljer inte mottagare |
 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` | ja i klientens rad, varje gång (beslut 28) |
 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | klartextformen nekas, också efter en uppdatering (beslut 24) |
-| `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | nyttolastens art håller åt båda hållen (beslut 23) |
+| `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | nyttolastens art håller åt båda hållen (beslut 23); den första halvan finns redan för steg 1, `page_data_never_draws_as_a_letter` i `modules/brev` |
 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | sidan får bara den träff användaren går till |
 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | skärmläsaren får texten ur klientens träd |
 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | urklippet (beslut 27) |
@@ -736,7 +756,8 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
 stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
 Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står sist. Beslut 21 kom med
-steg 1b och är öppet. Beslut 22–34, för steg 2, står i `docs/brev/bilaga-K-forslag.md` och är öppna.
+steg 1b och är öppet. Beslut 22–34, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: 23 är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen,
+och 22 och 24–34 är öppna.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
@@ -773,7 +794,7 @@ inte är släppt.
 ## Vad spiken är och inte är
 
 `crates/vy-brev` visar att Signals två protokoll går att bygga på det som redan finns i trädet, utan
-egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 25 tester sedan steg 1b, varav två
+egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 27 tester sedan beslut 23, varav två
 egenskapstester med enbart std, och varje bit av ett kuvert vänd för sig. Reläet, plånboken, sidan
 och ABI:t står i steg 1 och använder den. Den har inte granskats av någon kryptograf. Avvikelserna från
 Signals text står ovan och i toppkommentaren i `crates/vy-brev/src/lib.rs`; det är där en granskare

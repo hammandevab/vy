@@ -101,6 +101,8 @@ fn opened(session: u8, name: &str, text: &str) -> Vec<u8> {
     b.push(name.len() as u8);
     b.extend_from_slice(name.as_bytes());
     b.extend_from_slice(&[8; 16]);
+    // The letter's art (beslut 23): text.
+    b.push(msg::ART_TEXT);
     b.extend_from_slice(&(text.len() as u32).to_le_bytes());
     b.extend_from_slice(text.as_bytes());
     b

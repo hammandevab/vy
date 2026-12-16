@@ -79,8 +79,9 @@ impl MsgAsk {
 }
 
 /// The parts of what `msg_seal` reads (SPEC-J.2.3): to whom, the bundle
-/// or the session's id, and the text; `None` for bytes of another form.
-fn seal_parts(bytes: &[u8]) -> Option<(u8, &[u8], &[u8])> {
+/// or the session's id, the letter's art and the text; `None` for bytes
+/// of another form.
+fn seal_parts(bytes: &[u8]) -> Option<(u8, &[u8], u8, &[u8])> {
     let (&to, rest) = bytes.split_first()?;
     let (recipient, rest) = match to {
         msg::TO_BUNDLE => {
@@ -91,9 +92,11 @@ fn seal_parts(bytes: &[u8]) -> Option<(u8, &[u8], &[u8])> {
         msg::TO_SESSION => rest.split_at_checked(msg::ID_LEN)?,
         _ => return None,
     };
+    let (&art, rest) = rest.split_first()?;
     let (len, text) = rest.split_first_chunk::<4>()?;
     let len = u32::from_le_bytes(*len) as usize;
-    (len == text.len() && len <= msg::MAX_TEXT as usize).then_some((to, recipient, text))
+    let ok = matches!(art, msg::ART_TEXT | msg::ART_DATA);
+    (ok && len == text.len() && len <= msg::MAX_TEXT as usize).then_some((to, recipient, art, text))
 }
 
 /// Whether `bytes` are of the form the import reads (SPEC-J.2.2 to
@@ -464,10 +467,11 @@ impl Shell {
                     challenge: p.bytes[1..].to_vec(),
                 },
                 MSG_SEAL => {
-                    let (to, recipient, text) = seal_parts(&p.bytes)?;
+                    let (to, recipient, art, text) = seal_parts(&p.bytes)?;
                     BrevAsk::Seal {
                         to,
                         recipient: recipient.to_vec(),
+                        art,
                         text: Zeroizing::new(text.to_vec()),
                         approved: p.approved,
                     }
@@ -594,23 +598,27 @@ mod tests {
         assert!(!formed(MSG_DEVICE, &[1; 1026]));
         let mut seal = vec![msg::TO_SESSION];
         seal.extend_from_slice(&[7; 16]);
+        seal.push(msg::ART_DATA);
         seal.extend_from_slice(&3u32.to_le_bytes());
         seal.extend_from_slice(b"hej");
         assert!(formed(MSG_SEAL, &seal));
         assert_eq!(
             seal_parts(&seal),
-            Some((msg::TO_SESSION, &[7u8; 16][..], &b"hej"[..]))
+            Some((msg::TO_SESSION, &[7u8; 16][..], msg::ART_DATA, &b"hej"[..]))
         );
+        let mut strange = seal.clone();
+        strange[17] = 2;
+        assert!(!formed(MSG_SEAL, &strange), "an art that is neither");
         seal.push(0);
         assert!(!formed(MSG_SEAL, &seal), "a byte too many");
-        let mut bundle = vec![msg::TO_BUNDLE, 2, 0, 9, 9];
+        let mut bundle = vec![msg::TO_BUNDLE, 2, 0, 9, 9, msg::ART_TEXT];
         bundle.extend_from_slice(&0u32.to_le_bytes());
         assert_eq!(
             seal_parts(&bundle),
-            Some((msg::TO_BUNDLE, &[9u8, 9][..], &b""[..]))
+            Some((msg::TO_BUNDLE, &[9u8, 9][..], msg::ART_TEXT, &b""[..]))
         );
         assert!(
-            !formed(MSG_SEAL, &[msg::TO_BUNDLE, 0, 0, 0, 0, 0, 0]),
+            !formed(MSG_SEAL, &[msg::TO_BUNDLE, 0, 0, 0, 0, 0, 0, 0]),
             "no bundle"
         );
         assert!(formed(MSG_OPEN, &[1]));

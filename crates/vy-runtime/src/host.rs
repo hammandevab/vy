@@ -875,11 +875,14 @@ pub(crate) fn seal_form(bytes: &[u8]) -> bool {
         },
         _ => return false,
     };
-    let Some(len) = rest.get(..4) else {
+    // The letter's art (beslut 23), then the text's length and the text.
+    let (Some(&art), Some(len)) = (rest.first(), rest.get(1..5)) else {
         return false;
     };
     let len = u32::from_le_bytes([len[0], len[1], len[2], len[3]]) as usize;
-    len <= vy_abi::msg::MAX_TEXT as usize && rest.len() == 4 + len
+    matches!(art, vy_abi::msg::ART_TEXT | vy_abi::msg::ART_DATA)
+        && len <= vy_abi::msg::MAX_TEXT as usize
+        && rest.len() == 5 + len
 }
 
 /// Something a page asked of sound (SPEC appendix F), for the client to

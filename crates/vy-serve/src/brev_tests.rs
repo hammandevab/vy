@@ -113,6 +113,7 @@ impl Person {
         let letter = Letter {
             to,
             recipient,
+            art: vy_id::brev::ART_TEXT,
             text,
             approved: true,
         };

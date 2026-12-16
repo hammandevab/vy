@@ -141,6 +141,9 @@ pub enum BrevAsk {
         to: u8,
         /// The bundle, or the session's id.
         recipient: Vec<u8>,
+        /// The payload's art: [`crate::brev::ART_TEXT`] or
+        /// [`crate::brev::ART_DATA`] (beslut 23).
+        art: u8,
         /// The text: wiped when the job is done.
         text: Zeroizing<Vec<u8>>,
         /// The user has said yes to the account in the client's row.
@@ -544,12 +547,14 @@ fn run(
                             BrevAsk::Seal {
                                 to,
                                 recipient,
+                                art,
                                 text,
                                 approved,
                             } => {
                                 let letter = Letter {
                                     to,
                                     recipient: &recipient,
+                                    art,
                                     text: &text,
                                     approved,
                                 };
@@ -874,6 +879,7 @@ mod tests {
         let seal = |text: &[u8], approved| BrevAsk::Seal {
             to: TO_BUNDLE,
             recipient: bundle.clone(),
+            art: crate::brev::ART_TEXT,
             text: Zeroizing::new(text.to_vec()),
             approved,
         };

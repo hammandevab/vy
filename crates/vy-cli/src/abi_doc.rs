@@ -1144,7 +1144,7 @@ pub fn abi_1_7_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 9] = [
+    let rows: [(&str, String, &str); 10] = [
         (
             "`msg_device`: åtgärden",
             format!(
@@ -1166,6 +1166,15 @@ pub fn abi_1_7_listing() -> String {
                 msg::TO_BUNDLE,
                 msg::TO_SESSION,
                 msg::ID_LEN
+            ),
+            "SPEC-J.2.3",
+        ),
+        (
+            "`msg_seal` och `msg_open`: nyttolastens art",
+            format!(
+                "1 byte: {} text, {} sidans data",
+                msg::ART_TEXT,
+                msg::ART_DATA
             ),
             "SPEC-J.2.3",
         ),
@@ -1576,6 +1585,7 @@ mod tests {
             "| 51 | `msg_open(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, öppna, capability `messaging` (SPEC-J.2.4) |",
             "| 8 | `messaging` |",
             "| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |",
+            "| `msg_seal` och `msg_open`: nyttolastens art | 1 byte: 0 text, 1 sidans data | SPEC-J.2.3 |",
             "| begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |",
         ] {
             assert!(listing.contains(row), "{row}\n{listing}");

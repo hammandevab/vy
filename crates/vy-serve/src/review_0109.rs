@@ -134,6 +134,7 @@ impl Person {
         let letter = Letter {
             to,
             recipient,
+            art: vy_id::brev::ART_TEXT,
             text,
             approved: true,
         };
@@ -145,7 +146,8 @@ impl Person {
         let b = self.mail.open(&self.id, ORIGIN, envelope, now_s()).ok()?;
         let service = usize::from(b[17]);
         let name = usize::from(b[18 + service + 16]);
-        let text = 18 + service + 16 + 1 + name + 16 + 4;
+        // Since beslut 23 the letter's art comes after the device.
+        let text = 18 + service + 16 + 1 + name + 16 + 1 + 4;
         Some((b[16], b[text..].to_vec()))
     }
 

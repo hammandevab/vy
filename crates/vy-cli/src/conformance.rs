@@ -2640,6 +2640,7 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         let letter = Letter {
             to: TO_BUNDLE,
             recipient: &bundle,
+            art: vy_id::brev::ART_TEXT,
             text: TEXT.as_bytes(),
             approved: true,
         };
@@ -2672,6 +2673,7 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         let letter = Letter {
             to: TO_BUNDLE,
             recipient: &bundle,
+            art: vy_id::brev::ART_TEXT,
             text: longest.as_bytes(),
             approved: true,
         };

@@ -24,6 +24,8 @@
 //!   what a device publishes for a relay ([`Device::publication`]), the
 //!   bundle a relay hands out ([`Published::bundle`]) and the proof a
 //!   device gives a relay to fetch its queue ([`Device::prove`]).
+//! - A letter's payload ([`payload`], beslut 23): its art, text or the
+//!   page's data, sealed with its text.
 //! - Sealed sender (steg 1b, beslut 8), as Signal's sealed sender v2 does
 //!   it for one recipient: every envelope is sealed to the recipient
 //!   device's identity key with the sender's certificates inside, so that
@@ -72,6 +74,7 @@
 mod device;
 pub mod envelope;
 mod keys;
+pub mod payload;
 mod ratchet;
 mod sealed;
 mod wire;
@@ -131,8 +134,9 @@ pub const VERSION: u8 = 1;
 pub const DEVICE_ID: usize = 16;
 /// The length of a session's id.
 pub const SESSION_ID: usize = 16;
-/// The most bytes of a message's own text, before it is padded.
-pub const MAX_PLAINTEXT: usize = 32 * 1024;
+/// The most bytes of what a message seals: a letter's payload, its art
+/// and at most [`payload::MAX_TEXT`] bytes of text (beslut 23).
+pub const MAX_PLAINTEXT: usize = payload::MAX_TEXT + 1;
 /// A sealed message is padded to a whole number of these, so that its
 /// length says less of the text.
 pub const PAD_BLOCK: usize = 160;

@@ -817,11 +817,12 @@ impl HeadlessWallet {
                         draw(&mut |m| m.open(identity, origin, b, now).map(|t| t.to_vec()))
                     }
                     vy_runtime::MsgKind::Seal => {
-                        let (to, recipient, text) = seal_parts(b);
+                        let (to, recipient, art, text) = seal_parts(b);
                         let mut seal = |approved: bool| {
                             let letter = Letter {
                                 to,
                                 recipient,
+                                art,
                                 text,
                                 approved,
                             };
@@ -844,9 +845,9 @@ impl HeadlessWallet {
     }
 }
 
-/// The recipient and the text of what `msg_seal` read, which the runtime
-/// has held to its form (SPEC-J.2.3).
-fn seal_parts(b: &[u8]) -> (u8, &[u8], &[u8]) {
+/// The recipient, the letter's art and the text of what `msg_seal` read,
+/// which the runtime has held to its form (SPEC-J.2.3).
+fn seal_parts(b: &[u8]) -> (u8, &[u8], u8, &[u8]) {
     let to = b[0];
     let (recipient, rest) = if to == vy_abi::msg::TO_BUNDLE {
         let len = usize::from(u16::from_le_bytes([b[1], b[2]]));
@@ -854,7 +855,7 @@ fn seal_parts(b: &[u8]) -> (u8, &[u8], &[u8]) {
     } else {
         b[1..].split_at(vy_abi::msg::ID_LEN)
     };
-    (to, recipient, &rest[4..])
+    (to, recipient, rest[0], &rest[5..])
 }
 
 /// What `vy-cli render` renders a module file with.
@@ -1567,6 +1568,7 @@ mod tests {
         let mut seal = vec![msg::TO_BUNDLE];
         seal.extend_from_slice(&(bundle.len() as u16).to_le_bytes());
         seal.extend_from_slice(&bundle);
+        seal.push(msg::ART_TEXT);
         seal.extend_from_slice(&3u32.to_le_bytes());
         seal.extend_from_slice(b"hej");
         let lines = run(yes, vec![down(), give(1, &publish), down(), give(2, &seal)]);

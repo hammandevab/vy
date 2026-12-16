@@ -283,6 +283,7 @@ fn seal(to: u8, recipient: &[u8], text: &str) -> Vec<u8> {
         b.extend_from_slice(&(recipient.len() as u16).to_le_bytes());
     }
     b.extend_from_slice(recipient);
+    b.push(msg::ART_TEXT);
     b.extend_from_slice(&(text.len() as u32).to_le_bytes());
     b.extend_from_slice(text.as_bytes());
     b
@@ -421,6 +422,7 @@ fn spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet() {
         BrevAsk::Seal {
             to: msg::TO_SESSION,
             recipient: opened[..16].to_vec(),
+            art: msg::ART_TEXT,
             text: Zeroizing::new(b"hej da".to_vec()),
             approved: true,
         },
