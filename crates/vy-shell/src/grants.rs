@@ -22,6 +22,9 @@ pub struct GrantStore {
     /// The account each yes about `identity` or `messaging` was given
     /// for, by scope and capability.
     account_for: BTreeMap<(String, String), [u8; 16]>,
+    /// Origins where a sealed page has run (SPEC-K.2.1, SPEC-9.5.7): kept
+    /// as `<origin>\tsealed`, and not forgotten at a logout.
+    sealed: std::collections::BTreeSet<String>,
 }
 
 impl GrantStore {
@@ -44,6 +47,10 @@ impl GrantStore {
 
     fn load(&mut self, text: &str) {
         for line in text.lines() {
+            if let Some(origin) = line.strip_suffix("\tsealed").filter(|o| !o.contains('\t')) {
+                self.sealed.insert(origin.to_string());
+                continue;
+            }
             let mut parts = line.split('\t');
             let (Some(origin), Some(cap), Some(decision)) =
                 (parts.next(), parts.next(), parts.next())
@@ -96,6 +103,10 @@ impl GrantStore {
             }
             text.push('\n');
         }
+        for origin in &self.sealed {
+            text.push_str(origin);
+            text.push_str("\tsealed\n");
+        }
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -118,6 +129,18 @@ impl GrantStore {
         }
         #[cfg(not(unix))]
         let _ = std::fs::write(path, text);
+    }
+
+    /// Whether a sealed page has run at `origin` (SPEC-K.2.1).
+    pub fn is_sealed(&self, origin: &str) -> bool {
+        self.sealed.contains(origin)
+    }
+
+    /// A sealed page runs at `origin`: kept until the user takes it away.
+    pub fn seal(&mut self, origin: &str) {
+        if !origin.is_empty() && self.sealed.insert(origin.to_string()) {
+            self.save();
+        }
     }
 
     /// The user's decision for `cap` at `origin`, if any.

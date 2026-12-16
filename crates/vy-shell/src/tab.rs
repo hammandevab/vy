@@ -296,14 +296,23 @@ impl<T: IpcTransport> TabLoop<T> {
                     }
                 }
             }
-            ToTab::MsgDone { id, code, bytes } => {
+            ToTab::MsgDone {
+                kind,
+                id,
+                code,
+                bytes,
+            } => {
                 if let Some(rt) = self.alive() {
                     let answer = if code == vy_abi::err::OK {
                         Ok(&bytes[..])
                     } else {
                         Err(code)
                     };
-                    let r = rt.msg_done(id, answer);
+                    let r = match kind {
+                        crate::ipc::SEALED_SENT => rt.msg_sent(id, answer),
+                        crate::ipc::SEALED_SHOW => rt.msg_show(id, code),
+                        _ => rt.msg_done(id, answer),
+                    };
                     self.settle(r.map(|_| ()))?;
                 }
             }
