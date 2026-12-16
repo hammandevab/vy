@@ -187,11 +187,13 @@ Det reläet sparar: nyckelpaketen (publika) och köerna, på volymen som ID-tjä
 att leva (ägarbeslut 7). Det sparar inga kroppar i loggen och inga adresser längre än räknarna behöver;
 vilken adress ett kuvert kom från finns bara i minnet, och vem som skickade det vet reläet inte (steg 1b).
 
-**Reläet är av som standard** (beslut 20). `vy-serve` öppnar det bara när det slås på med
+**Reläet är av som standard i `vy-serve`** (beslut 20). Servern öppnar det bara när det slås på med
 `VY_BREV_RELAY=1` eller `--brev-relay`, och bara på en sajt som är ID-tjänst. Av svarar allt under
-`/_vy/brev/` 404, också på en ID-tjänst, och ingenting sparas för det. Bilden (`Dockerfile`) sätter
-inte variabeln, så den publika servern har inget relä. Testet
-`brev_relay_is_off_unless_it_is_turned_on` prövar båda lägena.
+`/_vy/brev/` 404, också på en ID-tjänst, och ingenting sparas för det. Testet
+`brev_relay_is_off_unless_it_is_turned_on` prövar båda lägena. Bilden (`Dockerfile`) sätter
+variabeln sedan den 16 december 2026, när ägaren ändrade beslut 20 för sitt prov: den publika
+servern har ett relä. Gränserna mot den som vill fylla det står i granskning 0113, fynd 2 och 3, och
+ska rättas före en publik lansering.
 
 Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
 så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får
@@ -764,7 +766,7 @@ handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`,
 `dl_find`), och klienten vidarebefordrar, kopierar och släpper (`msg_forward`, `msg_copy`, `msg_drop`).
 Texten finns bara i fönstrets process, och den läggs ut och ritas bara i klientens fasta stilar,
 aldrig i sidans typsnitt, så att höjden inte kan fråga efter ett ord (granskning 0111, fynd 3, beslut
-35). Det bygger på beslut 23, som är taget och byggt i bilaga J, och väntar på beslut 22 och 24–35.
+35). Det bygger på beslut 23, som är taget och byggt i bilaga J. Beslut 22 och 24–36 är tagna; steg 2 byggs på grenen `brev-2`.
 Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning) är inte med; beslut 26.
 
 | Test | Var | Visar |

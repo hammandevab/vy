@@ -7,15 +7,16 @@ text i ett andra steg, ingenting i vila, kod som går att kontrollera och Vy-ID 
 telefonnummer. Bakgrunden och kravkartan står i `docs/brev/README.md`, den föreslagna bilagan i
 `docs/brev/bilaga-J-forslag.md`.
 
-Läget (efter granskning 0109): steg 1 är byggt på grenen `brev-1`. Bilagan står i `SPEC.md` som
+Läget (efter granskning 0113): steg 1 och 1b ligger på main. Bilagan står i `SPEC.md` som
 bilaga J, ABI 1.7 under arbete, med plånboken (`vy_id::brev`), reläet i `vy-serve`, värdsidan i
 `vy-runtime`, frågorna i fönstret och sidan `modules/brev`. Granskning 0109 hittade fyra hot som
 den här sidan saknade eller sade motsatsen om (en ny enhet syntes inte, främlingar kunde trycka ut
 samtal, reläet räknade inte `send` och hade inget gemensamt tak, och sidan tålde inte ett relä som
 inte väntar). De är rättade och står nedan, i punkt 2, 6 och 9. **Protokollkoden har inte granskats
-av någon kryptograf och ska granskas av en utanför projektet innan något riktigt meddelande går
-genom den.** Brev stannar på sin gren tills dess (beslut 19 i `docs/brev/README.md`), och reläet är
-av som standard: `vy-serve` öppnar det bara med `VY_BREV_RELAY=1` (beslut 20). Där den här sidan
+av någon kryptograf och ska granskas av en utanför projektet före en publik lansering.** Ägaren
+ändrade beslut 4, 19 och 20 den 16 december 2026 för sitt prov: Brev ligger på main, och den
+publika servern har reläet påslaget (`VY_BREV_RELAY=1` i bilden; av som standard i `vy-serve`).
+Inget riktigt meddelande ska gå genom Brev före granskningen. Där den här sidan
 säger att något begränsas av kryptografin gäller det under den förutsättningen.
 
 Steg 1b (dold avsändare, beslut 8) är byggt på samma gren: varje kuvert är förseglat till

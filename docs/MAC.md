@@ -48,7 +48,7 @@ open -n -a Vy --args vy://vy-production-d83b.up.railway.app/hopp
   Därav frågan vid första starten. Med ett Developer ID och notarisering försvinner den; det
   kräver ägarens Apple-konto (`docs/RELEASING.md`).
 - **Storlek.** Appen är 35 MB eftersom den innehåller klienten två gånger: 15,7 MB för Apple
-  Silicon och 19,4 MB för Intel. Var och en ligger under SPEC-12.3.1:s 25 MB.
+  Silicon och 19,4 MB för Intel. Var och en ligger under taket i SPEC-12.3.1 (25 MB då, 30 MB sedan den 16 december 2026).
 
 ## Vad som är prövat
 
