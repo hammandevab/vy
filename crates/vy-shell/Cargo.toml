@@ -47,6 +47,7 @@ vy-proto.workspace = true
 vy-id = { workspace = true, features = ["client"] }
 vy-render.workspace = true
 vy-runtime.workspace = true
+vy-sealed.workspace = true
 # Sound (SPEC appendix F, SPEC-11.3.6): its own crate, as the shell grew.
 vy-audio.workspace = true
 getrandom.workspace = true

@@ -154,6 +154,16 @@ pub enum BrevAsk {
         /// The envelope.
         envelope: Vec<u8>,
     },
+    /// `msg_talk` (SPEC-K.2.7): try a recipient as `Seal` would and seal
+    /// nothing; the answer is the recipient's device.
+    Talk {
+        /// [`crate::brev::TO_BUNDLE`] or [`crate::brev::TO_SESSION`].
+        to: u8,
+        /// The bundle, or the session's id.
+        recipient: Vec<u8>,
+        /// The user has said yes to the account in the client's row.
+        approved: bool,
+    },
 }
 
 /// What the wallet says back.
@@ -576,6 +586,13 @@ fn run(
                             BrevAsk::Open { envelope } => mailbox
                                 .open(identity, &origin, &envelope, now)
                                 .map(|text| text.to_vec()),
+                            BrevAsk::Talk {
+                                to,
+                                recipient,
+                                approved,
+                            } => mailbox
+                                .talk(identity, &origin, to, &recipient, approved, now)
+                                .map(|device| device.to_vec()),
                         };
                         // Every answer but a refusal before anything was
                         // done may have changed a key or a session.

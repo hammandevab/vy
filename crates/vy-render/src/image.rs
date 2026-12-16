@@ -387,6 +387,14 @@ impl ImageCache {
         }
     }
 
+    /// What the window's process drew for the page's sealed text (SPEC
+    /// appendix K): a new generation, so that whoever keeps a drawn frame
+    /// draws the next one again.
+    pub fn set_sealed(&mut self, sealed: crate::sealed::Sealed) {
+        self.sealed = sealed;
+        self.generation = next_generation();
+    }
+
     /// Put an already decoded image behind resource `id`. False, and
     /// nothing kept, for an id outside the package, for an image already
     /// in place, or when the pixels would push the cache past

@@ -523,7 +523,12 @@ pub enum ToTab {
     /// The answer to a [`ToShell::MsgRequest`] (SPEC-J.2.5): its bytes
     /// when `code` is 0, else a code of appendix A and no bytes. The main
     /// process made it; this process has no key (SPEC-J.2.7).
+    /// With `kind` [`SEALED_SENT`] it is `MSG_SENT` for the talk `id`, and
+    /// with [`SEALED_SHOW`] `MSG_SHOW` for the letter `id` at `code`
+    /// (SPEC-K.2.8, SPEC-K.2.9): what the client's boxes did.
     MsgDone {
+        /// 0 for an answer, or [`SEALED_SENT`] or [`SEALED_SHOW`].
+        kind: u8,
         /// The request.
         id: i32,
         /// 0, or `E_DENIED`, `E_ARG`, `E_NET`.
@@ -837,6 +842,10 @@ pub const MSG_DEVICE: u8 = 1;
 pub const MSG_SEAL: u8 = 2;
 /// `msg_open`.
 pub const MSG_OPEN: u8 = 3;
+/// `kind` of a [`ToTab::MsgDone`] that is `MSG_SENT`.
+pub const SEALED_SENT: u8 = 1;
+/// `kind` of a [`ToTab::MsgDone`] that is `MSG_SHOW`.
+pub const SEALED_SHOW: u8 = 2;
 
 fn put_random(w: &mut Writer, r: RandomSource) {
     match r {
@@ -1025,8 +1034,14 @@ impl ToTab {
                 w.bool(*tell);
                 w.finish()
             }
-            Self::MsgDone { id, code, bytes } => {
+            Self::MsgDone {
+                kind,
+                id,
+                code,
+                bytes,
+            } => {
                 let mut w = Writer::new(T_MSG_DONE);
+                w.u8(*kind);
                 w.i32(*id);
                 w.i32(*code);
                 w.bytes(bytes);
@@ -1168,6 +1183,7 @@ impl ToTab {
                 tell: r.bool()?,
             },
             T_MSG_DONE => Self::MsgDone {
+                kind: r.u8()?,
                 id: r.i32()?,
                 code: r.i32()?,
                 bytes: r.bytes_max(MAX_MSG_ANSWER_BYTES, "answer")?.to_vec(),
@@ -1733,11 +1749,13 @@ mod tests {
                 tell: true,
             },
             ToTab::MsgDone {
+                kind: SEALED_SENT,
                 id: 5,
                 code: 0,
                 bytes: vec![0x5A; MAX_MSG_ANSWER_BYTES],
             },
             ToTab::MsgDone {
+                kind: 0,
                 id: 6,
                 code: vy_abi::err::E_NET,
                 bytes: Vec::new(),
