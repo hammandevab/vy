@@ -579,3 +579,43 @@ fn brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out() {
     let opened = ada.open(first).unwrap();
     assert_eq!((opened.status, &opened.text[..]), (KNOWN, &b"forsta"[..]));
 }
+
+/// Granskning 0109, fynd 1, kept: a letter from a new device of a known
+/// account opens as `CHANGED`, and so does every letter from it until the
+/// user has said yes to writing to it, also after a restart (the wallet's
+/// file keeps the pinned device and the change). After the yes it is
+/// known, and the old device is the change now.
+#[test]
+fn brev_wallet_keeps_a_new_device_unconfirmed_until_a_yes() {
+    let dir = scratch("device");
+    let path = dir.join("identity.brev");
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let first = ada.seal(TO_BUNDLE, &bundle, b"hej", true).unwrap();
+    let (old_session, _, envelope) = sealed(&first);
+    bo.open(envelope).unwrap();
+    let from_old = bo.seal(TO_SESSION, &old_session, b"gamla", true).unwrap();
+
+    // The same account on another computer.
+    let mut other = Side::new("bosse", 2, 12);
+    let ada_bundle = ada.bundle();
+    let one = other.seal(TO_BUNDLE, &ada_bundle, b"ett", true).unwrap();
+    let new_session = sealed(&one).0;
+    let two = other.seal(TO_SESSION, &new_session, b"tva", true).unwrap();
+    assert_eq!(ada.open(sealed(&one).2).unwrap().status, CHANGED);
+    ada.mail.save(&path).unwrap();
+    ada.mail = Mailbox::load(&path, &ada.id);
+    assert_eq!(ada.open(sealed(&two).2).unwrap().status, CHANGED);
+    assert!(matches!(
+        ada.seal(TO_SESSION, &new_session, b"vem?", false),
+        Err(Refused::Yes(Peer { changed: true, .. }))
+    ));
+    let yes = ada.seal(TO_SESSION, &new_session, b"ok", true).unwrap();
+    assert_eq!(&other.open(sealed(&yes).2).unwrap().text[..], b"ok");
+    let three = other.seal(TO_SESSION, &new_session, b"tre", false).unwrap();
+    assert_eq!(ada.open(sealed(&three).2).unwrap().status, KNOWN);
+    // The old device writes again: now it is the one that changed.
+    assert_eq!(ada.open(sealed(&from_old).2).unwrap().status, CHANGED);
+    let _ = std::fs::remove_dir_all(&dir);
+}

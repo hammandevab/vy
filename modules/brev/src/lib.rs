@@ -17,9 +17,24 @@
 //!   an account, in its own row. After that, letters go in the session
 //!   (`msg::seal_in`).
 //! - The page fetches its queue with the device's proof (`msg::prove`),
-//!   has each envelope opened (`msg::open`), and acknowledges what opened
-//!   or never will. One whose sender's certificate has run out (`Net`)
-//!   stays in the queue and opens once the sender has renewed it.
+//!   has each envelope opened (`msg::open`), at most as many at a time as
+//!   the client takes (SPEC-J.2.6), and acknowledges what opened or never
+//!   will; the next fetch starts after the last one it took, so nothing is
+//!   left behind (granskning 0109, fynd 4). One whose sender's certificate
+//!   has run out (`Net`) stays in the queue, and is fetched again once a
+//!   letter has opened: the sender may have renewed it.
+//! - An empty answer that came at once (the relay had no room to wait) is
+//!   followed by a pause, longer each time; an error by a new try after a
+//!   pause, longer each time, and a button to try now. A pause is timed by
+//!   frames the page asks for, so a page in a hidden tab, which gets none
+//!   (SPEC-6.2.1), waits until it is shown again.
+//! - A contact whose device is not the one the client knew (`CHANGED`, or
+//!   the relay's 410 for a device that has been replaced) is marked "ny
+//!   enhet, bekräfta" until the user has written to it, which the client
+//!   asks about in its own row (fynd 1). A page whose own device has been
+//!   replaced says so, and can take it back.
+//! - Every contact is a button: reached with Tab, chosen with Enter or the
+//!   space bar, and the focus is drawn (SPEC-10.3, fynd 5).
 //! - Everything the page has is in its memory and nowhere else: the
 //!   manifest asks for no `storage`, and nothing is kept when the page is
 //!   closed. In stage 1 the page sees the text (the known limit, in the
@@ -36,7 +51,9 @@ use alloc::vec::Vec;
 use vy_sdk::api::Request;
 use vy_sdk::event::key;
 use vy_sdk::prelude::*;
-use vy_sdk::{fetch_begin, fetch_read, ime_begin, ime_end, msg, text_caret, Method};
+use vy_sdk::{
+    fetch_begin, fetch_read, ime_begin, ime_end, msg, now_ms, request_frame, text_caret, Method,
+};
 
 /// The relay: the site's own origin, which the manifest lists under
 /// `net` (SPEC-5.2.8). A site that publishes the page builds it with its
@@ -75,12 +92,31 @@ pub const MAX_INPUT: usize = 280;
 /// The longest Vy-ID name (`vy_id::name_ok`).
 const MAX_NAME: usize = 20;
 
-/// Fixed semantic ids of what can have the focus (SPEC-10.3.1).
+/// Fixed semantic ids of what can have the focus (SPEC-10.3.1). The
+/// card's one button ("Anslut till Brev", "Använd Brev här", "Försök
+/// igen nu") is `ID_CONNECT`; contact `i` is `ID_CONTACT - i`.
 const ID_CONNECT: i32 = -1000;
 const ID_NAME: i32 = -1001;
 const ID_ADD: i32 = -1002;
 const ID_COMPOSER: i32 = -1003;
 const ID_SEND: i32 = -1004;
+const ID_CONTACT: i32 = -2000;
+/// The most contacts the page has: each has an id of its own.
+const MAX_CONTACTS: usize = 500;
+
+/// The most requests to the client that wait at once (SPEC-J.2.6): the
+/// page opens no more envelopes than leave it under that.
+const MAX_ASKS: usize = 16;
+/// An empty answer sooner than this after the fetch began came at once:
+/// the relay did not wait (it waits up to 20 s, two at a time).
+const QUICK_MS: i64 = 5_000;
+/// The pause after an empty answer that came at once, the first time; it
+/// doubles each time up to `PAUSE_MOST_MS`.
+const PAUSE_MS: i64 = 5_000;
+/// The first pause before a new try after an error; it doubles each time.
+const RETRY_MS: i64 = 2_000;
+/// The longest pause of either kind.
+const PAUSE_MOST_MS: i64 = 60_000;
 
 const TITLE: &str = "Brev";
 const SUBTITLE: &str = "Nycklarna stannar i Vy-klienten. Sidan ser texten, och sparar ingenting.";
@@ -98,7 +134,9 @@ enum Next {
 enum Net {
     Nonce(Next),
     Device,
-    Keys(usize),
+    /// The contact, and whether the bundle is fetched again because the
+    /// relay said its device was replaced.
+    Keys(usize, bool),
     Fetch,
     Ack,
     /// The contact and the letter.
@@ -128,8 +166,12 @@ enum Phase {
     Denied,
     /// `messaging` was taken back while the page ran.
     Revoked,
-    /// The relay or the network said no.
+    /// The relay or the network said no: the page tries again after a
+    /// pause, or when the user asks.
     Offline(&'static str),
+    /// Another device of the account has taken over at the relay (410):
+    /// the page can take it back.
+    Replaced,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +197,9 @@ enum Note {
     Missing,
     /// A first letter from an account the client did not know.
     New,
-    /// The account's key is not the one the client had.
+    /// The account's key or device is not the one the client had: until
+    /// the user has written to it, which the client asks about first
+    /// (fynd 1).
     Changed,
 }
 
@@ -189,7 +233,7 @@ impl Contact {
             Note::Looking => String::from("hämtar nycklar …"),
             Note::Missing => String::from("finns inte hos reläet"),
             Note::New => String::from("ny kontakt"),
-            Note::Changed => String::from("ny nyckel"),
+            Note::Changed => String::from("ny enhet, bekräfta"),
             Note::None => match self.letters.last() {
                 Some(l) if l.mine => format!("du: {}", l.text),
                 Some(l) => l.text.clone(),
@@ -243,12 +287,37 @@ pub struct Page {
     nonce: Option<[u8; relay::NONCE]>,
     net: Vec<(Request, Net)>,
     asks: Vec<(i32, Ask)>,
-    /// The highest id of an envelope the relay has handed out.
+    /// The highest id of an envelope the page has taken, and every one
+    /// before it: the next fetch starts after it.
     cursor: u64,
     /// Envelopes the client is opening.
     opening: usize,
     /// Envelopes to acknowledge.
     done: Vec<u64>,
+    /// Envelopes in the acknowledgement on its way: back to `done` if it
+    /// does not arrive.
+    acking: Vec<u64>,
+    /// Envelopes whose sender's certificate had run out (`Net`): still in
+    /// the queue, fetched again once a letter has opened.
+    held: Vec<u64>,
+    /// The device is registered with the relay.
+    registered: bool,
+    /// When the fetch on its way began (`now_ms`).
+    fetch_began: i64,
+    /// When the page goes on after a pause (`now_ms`).
+    wake_at: Option<i64>,
+    /// The last pause after an empty answer that came at once, and after
+    /// an error.
+    pause: i64,
+    backoff: i64,
+    /// Rounds in a row in which the client took no envelope.
+    stalls: u32,
+    /// The node the host has the focus on (SPEC-10.3.1).
+    focused: Option<i32>,
+    /// It came there from the keyboard: its ring is drawn (SPEC-10.3.3).
+    /// Focus that follows the pointer is not shown, as on the web's
+    /// `:focus-visible`.
+    keyboard: bool,
     contacts: Vec<Contact>,
     selected: Option<usize>,
     name: String,
@@ -320,13 +389,27 @@ impl Page {
     fn post(&mut self, verb: &str, body: &[u8], purpose: Net) -> bool {
         match fetch_begin(Method::Post, &format!("{RELAY}{verb}"), body) {
             Ok(req) => {
+                if purpose == Net::Fetch {
+                    self.fetch_began = now_ms();
+                }
                 self.net.push((req, purpose));
                 true
             }
             Err(e) => {
                 let _ = log(Level::Warn, &format!("brev: {verb}: {}", e.name()));
-                self.phase = Phase::Offline("nätet är inte beviljat eller nås inte");
-                false
+                match purpose {
+                    // A letter or a contact: said where it is, and the
+                    // rounds with the relay go on.
+                    Net::Send(c, l) => {
+                        self.contacts[c].letters[l].state = State::Failed("nätet nås inte");
+                        true
+                    }
+                    Net::Keys(c, _) => {
+                        self.contacts[c].note = Note::Missing;
+                        true
+                    }
+                    _ => self.trouble("nätet är inte beviljat eller nås inte"),
+                }
             }
         }
     }
@@ -350,6 +433,8 @@ impl Page {
                 None => self.offline(status),
             },
             Net::Device if ok => {
+                self.registered = true;
+                self.backoff = 0;
                 self.phase = Phase::Ready;
                 self.challenge(Next::Fetch)
             }
@@ -359,28 +444,60 @@ impl Page {
                 self.phase = Phase::Start;
                 self.challenge(Next::Publish)
             }
-            Net::Keys(c) => {
+            Net::Keys(c, again) => {
                 let contact = &mut self.contacts[c];
                 match relay::bundle_of(&body).filter(|_| ok) {
                     Some(bundle) => {
                         contact.bundle = Some(bundle.to_vec());
-                        contact.note = Note::None;
+                        // Fetched again because the device was replaced:
+                        // a new device, which the client asks about.
+                        contact.note = if again { Note::Changed } else { Note::None };
                     }
                     None => contact.note = Note::Missing,
                 }
                 true
             }
+            // Another device of the account has taken over at the relay.
+            Net::Fetch if status == 410 => {
+                self.phase = Phase::Replaced;
+                true
+            }
             Net::Fetch => match relay::queue_of(&body).filter(|_| ok) {
-                Some(queue) => self.open_all(&queue),
+                Some(queue) => {
+                    self.backoff = 0;
+                    self.took(&queue)
+                }
                 None => self.offline(status),
             },
-            Net::Ack if ok => self.challenge(Next::Fetch),
+            Net::Ack if ok => {
+                self.acking.clear();
+                self.after_opening()
+            }
+            Net::Send(c, l) if ok => {
+                self.contacts[c].letters[l].state = State::Sent;
+                true
+            }
+            // No such device, or one that was replaced (410): the
+            // account's device now is another, whose bundle is fetched;
+            // the next letter goes to it once the user has said yes to it
+            // in the client's row (fynd 1). The text is back in the
+            // composer.
+            Net::Send(c, l) if status == 404 || status == 410 => {
+                let text = self.contacts[c].letters[l].text.clone();
+                self.contacts[c].letters[l].state =
+                    State::Failed("mottagaren har en ny enhet: skicka igen");
+                if self.input.is_empty() && self.selected == Some(c) {
+                    self.input = text;
+                }
+                let contact = &mut self.contacts[c];
+                contact.session = None;
+                contact.bundle = None;
+                contact.note = Note::Looking;
+                let name = contact.name.clone();
+                self.post("keys", &relay::keys(&name), Net::Keys(c, true))
+            }
             Net::Send(c, l) => {
-                self.contacts[c].letters[l].state = if ok {
-                    State::Sent
-                } else {
-                    State::Failed("reläet tog inte emot det")
-                };
+                self.contacts[c].letters[l].state = State::Failed("reläet tog inte emot det");
                 true
             }
             Net::Device | Net::Ack => self.offline(status),
@@ -389,8 +506,48 @@ impl Page {
 
     fn offline(&mut self, status: i32) -> bool {
         let _ = log(Level::Warn, &format!("brev: the relay answered {status}"));
-        self.phase = Phase::Offline("reläet svarade inte som det ska");
+        self.trouble("reläet svarade inte som det ska")
+    }
+
+    /// Offline for `why`: what was on its way to be acknowledged waits
+    /// for the next try, which comes after a pause that doubles each time
+    /// up to a minute, or when the user asks (fynd 4).
+    fn trouble(&mut self, why: &'static str) -> bool {
+        self.done.append(&mut self.acking);
+        self.phase = Phase::Offline(why);
+        self.backoff = (self.backoff * 2).clamp(RETRY_MS, PAUSE_MOST_MS);
+        self.sleep(self.backoff)
+    }
+
+    /// Go on at `now_ms() + ms`: `frame` wakes the page then.
+    fn sleep(&mut self, ms: i64) -> bool {
+        self.wake_at = Some(now_ms().saturating_add(ms));
+        request_frame();
         true
+    }
+
+    /// The pause is over: the next round with the relay, or a new try.
+    fn wake(&mut self) -> bool {
+        self.wake_at = None;
+        match self.phase {
+            Phase::Offline(_) => self.resume(),
+            Phase::Ready => self.after_opening(),
+            _ => false,
+        }
+    }
+
+    /// A new try after an error: the rounds go on where they were, or the
+    /// device is published again if it never was.
+    fn resume(&mut self) -> bool {
+        self.wake_at = None;
+        if self.registered {
+            self.phase = Phase::Ready;
+            self.after_opening()
+        } else {
+            self.phase = Phase::Start;
+            self.retries = 0;
+            self.challenge(Next::Publish)
+        }
     }
 
     // ---- the client ----------------------------------------------------
@@ -402,23 +559,31 @@ impl Page {
             Ok(id) => {
                 self.asks.push((id, Ask::Publish));
                 self.phase = Phase::Connecting;
+                true
             }
-            Err(VyError::Gesture) => self.phase = Phase::Connect,
-            Err(VyError::Denied) => self.phase = Phase::Denied,
+            Err(VyError::Gesture) => {
+                self.phase = Phase::Connect;
+                true
+            }
+            Err(VyError::Denied) => {
+                self.phase = Phase::Denied;
+                true
+            }
             Err(e) => {
                 let _ = log(Level::Warn, &format!("brev: msg_device: {}", e.name()));
-                self.phase = Phase::Offline("klienten har inte Brev");
+                self.trouble("klienten har inte Brev")
             }
         }
-        true
     }
 
-    /// "Anslut till Brev": the press the client may ask the user on.
+    /// "Anslut till Brev", or "Använd Brev här" for a device that was
+    /// replaced: the press the client may ask the user on.
     fn connect(&mut self) -> bool {
-        match self.nonce {
+        match self.nonce.filter(|_| self.phase == Phase::Connect) {
             Some(nonce) => self.publish(nonce),
             None => {
                 self.phase = Phase::Start;
+                self.retries = 0;
                 self.challenge(Next::Publish)
             }
         }
@@ -426,34 +591,78 @@ impl Page {
 
     fn prove(&mut self, next: Next, nonce: [u8; relay::NONCE]) -> bool {
         match msg::prove(&nonce) {
-            Ok(id) => self.asks.push((id, Ask::Prove(next, nonce))),
-            Err(VyError::Denied) => self.phase = Phase::Revoked,
+            Ok(id) => {
+                self.asks.push((id, Ask::Prove(next, nonce)));
+                true
+            }
+            Err(VyError::Denied) => {
+                self.phase = Phase::Revoked;
+                true
+            }
             Err(e) => {
                 let _ = log(Level::Warn, &format!("brev: msg_device: {}", e.name()));
-                self.phase = Phase::Offline("klienten svarade inte");
+                self.trouble("klienten svarade inte")
             }
         }
-        true
     }
 
-    fn open_all(&mut self, queue: &[(u64, &[u8])]) -> bool {
+    /// A fetch's answer. Each envelope not seen before is given to the
+    /// client to open, as many as it takes (SPEC-J.2.6); the cursor goes
+    /// past those taken and no further, so the next fetch starts at the
+    /// first one the client did not take.
+    fn took(&mut self, queue: &[(u64, &[u8])]) -> bool {
+        if queue.is_empty() {
+            self.stalls = 0;
+            if now_ms().saturating_sub(self.fetch_began) < QUICK_MS {
+                // The relay did not wait: two others wait already. A
+                // pause, longer each time, before the next round.
+                self.pause = (self.pause * 2).clamp(PAUSE_MS, PAUSE_MOST_MS);
+                return self.sleep(self.pause);
+            }
+            self.pause = 0;
+            return self.after_opening();
+        }
+        self.pause = 0;
+        let before = self.cursor;
         for (id, envelope) in queue {
-            self.cursor = self.cursor.max(*id);
-            match msg::open(envelope) {
-                Ok(request) => {
-                    self.asks.push((request, Ask::Open(*id)));
-                    self.opening += 1;
+            let seen = self.done.contains(id)
+                || self.acking.contains(id)
+                || self.asks.iter().any(|(_, a)| *a == Ask::Open(*id));
+            if !seen {
+                if self.asks.len() >= MAX_ASKS {
+                    break;
                 }
-                // Not an envelope the client takes: done with.
-                Err(VyError::Arg) => self.done.push(*id),
-                Err(_) => {}
+                match msg::open(envelope) {
+                    Ok(request) => {
+                        self.asks.push((request, Ask::Open(*id)));
+                        self.opening += 1;
+                    }
+                    // Not an envelope the client takes: done with.
+                    Err(VyError::Arg) => self.done.push(*id),
+                    Err(VyError::Denied) => {
+                        self.phase = Phase::Revoked;
+                        return true;
+                    }
+                    // Not taken now (`Rate`): fetched again from here.
+                    Err(_) => break,
+                }
+            }
+            self.cursor = self.cursor.max(*id);
+        }
+        if self.cursor > before {
+            self.stalls = 0;
+        } else {
+            self.stalls += 1;
+            if self.stalls > 1 {
+                // The client has taken nothing twice running: a pause.
+                return self.sleep(PAUSE_MS);
             }
         }
         self.after_opening()
     }
 
     fn after_opening(&mut self) -> bool {
-        if self.opening > 0 || self.phase != Phase::Ready {
+        if self.opening > 0 || self.phase != Phase::Ready || self.wake_at.is_some() {
             return true;
         }
         if self.done.is_empty() {
@@ -485,19 +694,21 @@ impl Page {
                     Level::Warn,
                     &format!("brev: msg_device answered {}", e.name()),
                 );
-                self.phase = if e == VyError::Denied {
-                    Phase::Revoked
+                if e == VyError::Denied {
+                    self.phase = Phase::Revoked;
+                    true
                 } else {
-                    Phase::Offline("klienten svarade inte")
-                };
-                true
+                    self.trouble("klienten svarade inte")
+                }
             }
             (Ask::Prove(Next::Ack, nonce), Ok(proof)) => {
                 let ids: Vec<u64> = self
                     .done
                     .drain(..self.done.len().min(relay::MAX_ACK))
                     .collect();
-                self.post("ack", &relay::ack(&nonce, proof, &ids), Net::Ack)
+                let body = relay::ack(&nonce, proof, &ids);
+                self.acking = ids;
+                self.post("ack", &body, Net::Ack)
             }
             (Ask::Prove(_, nonce), Ok(proof)) => self.post(
                 "fetch",
@@ -512,10 +723,17 @@ impl Page {
                             self.received(&o);
                         }
                         self.done.push(id);
+                        // A letter has come: one held back for its
+                        // sender's certificate may open now (beslut 17),
+                        // and is fetched again.
+                        if let Some(first) = self.held.iter().min() {
+                            self.cursor = self.cursor.min(first.saturating_sub(1));
+                            self.held.clear();
+                        }
                     }
                     // Its sender's certificate has run out: it stays in
                     // the queue, and opens once they have renewed it.
-                    Err(VyError::Net) => {}
+                    Err(VyError::Net) => self.held.push(id),
                     Err(VyError::Arg) => self.done.push(id),
                     Err(_) => {}
                 }
@@ -523,7 +741,13 @@ impl Page {
             }
             (Ask::Seal(c, l), Ok(bytes)) => match msg::sealed(bytes) {
                 Some(s) => {
-                    self.contacts[c].session = Some(s.session);
+                    let contact = &mut self.contacts[c];
+                    contact.session = Some(s.session);
+                    // The client has asked the user about a new contact or
+                    // device, or did not need to.
+                    if matches!(contact.note, Note::New | Note::Changed) {
+                        contact.note = Note::None;
+                    }
                     let body = relay::send(s.envelope);
                     if body.len() > relay::MAX_BODY {
                         self.contacts[c].letters[l].state = State::Failed("för långt");
@@ -559,10 +783,12 @@ impl Page {
         });
         let i = match found {
             Some(i) => i,
-            None => {
+            None if self.contacts.len() < MAX_CONTACTS => {
                 self.contacts.push(Contact::new(o.name));
                 self.contacts.len() - 1
             }
+            // As many conversations as the page has room for.
+            None => return,
         };
         let c = &mut self.contacts[i];
         c.name = String::from(o.name);
@@ -596,15 +822,17 @@ impl Page {
         }
         self.name.clear();
         if let Some(i) = self.contacts.iter().position(|c| c.name == name) {
-            self.selected = Some(i);
-            return true;
+            return self.select(i);
+        }
+        if self.contacts.len() >= MAX_CONTACTS {
+            return false;
         }
         let mut contact = Contact::new(&name);
         contact.note = Note::Looking;
         self.contacts.push(contact);
         let i = self.contacts.len() - 1;
         self.selected = Some(i);
-        self.post("keys", &relay::keys(&name), Net::Keys(i))
+        self.post("keys", &relay::keys(&name), Net::Keys(i, false))
     }
 
     fn send(&mut self) -> bool {
@@ -630,13 +858,21 @@ impl Page {
             }
             Err(_) => State::Failed("inte skickat"),
         };
-        let contact = &mut self.contacts[c];
-        contact.note = Note::None;
-        contact.letters.push(Letter {
+        self.contacts[c].letters.push(Letter {
             mine: true,
             text,
             state,
         });
+        true
+    }
+
+    /// Contact `i` chosen: its conversation shown, its letters read.
+    fn select(&mut self, i: usize) -> bool {
+        if i >= self.contacts.len() {
+            return false;
+        }
+        self.selected = Some(i);
+        self.contacts[i].unread = false;
         true
     }
 
@@ -645,13 +881,29 @@ impl Page {
         if !list.contains(x, y) {
             return false;
         }
-        let i = ((y - list.y) / ROW_H) as usize;
-        if i >= self.contacts.len() {
-            return false;
+        self.select(((y - list.y) / ROW_H) as usize)
+    }
+
+    /// The card's one button: connect, take the device back, or try now.
+    fn press_card(&mut self) -> bool {
+        match self.phase {
+            Phase::Connect | Phase::Replaced => self.connect(),
+            Phase::Offline(_) => self.resume(),
+            _ => false,
         }
-        self.selected = Some(i);
-        self.contacts[i].unread = false;
-        true
+    }
+
+    /// Enter or the space bar on the button that has the focus.
+    fn activate(&mut self) -> bool {
+        match self.focused {
+            Some(ID_CONNECT) => self.press_card(),
+            Some(ID_ADD) => self.add_contact(),
+            Some(ID_SEND) => self.send(),
+            Some(id) if id <= ID_CONTACT && id > ID_CONTACT - MAX_CONTACTS as i32 => {
+                self.select((ID_CONTACT - id) as usize)
+            }
+            _ => false,
+        }
     }
 
     fn set_focus(&mut self, field: Field) -> bool {
@@ -670,7 +922,17 @@ impl Page {
 
     // ---- drawing -------------------------------------------------------
 
+    /// Whether node `id` has the focus from the keyboard: its ring shows.
+    fn ring_on(&self, id: i32) -> bool {
+        self.keyboard && self.focused == Some(id)
+    }
+
     fn button(&self, f: &mut Frame, r: Rect, id: i32, label: &str) -> Result<(), VyError> {
+        // The focus, drawn by the page (SPEC-10.3.3): a ring around it.
+        if self.ring_on(id) {
+            f.rect(r.inset(-4.0), r.h / 2.0 + 4.0, ACCENT)?;
+            f.rect(r.inset(-2.0), r.h / 2.0 + 2.0, WHITE)?;
+        }
         f.rect(r, r.h / 2.0, ACCENT)?;
         f.text_centred(r, self.s.button, label)?;
         f.sem.node_with_id(id, Role::Button, r, label)?;
@@ -738,7 +1000,16 @@ impl Page {
                     "Tillståndet togs tillbaka. Det du har läst finns kvar tills du stänger sidan.",
                 ),
             ),
-            Phase::Offline(why) => ("Ingen kontakt", format!("Brev nådde inte reläet: {why}.")),
+            Phase::Offline(why) => (
+                "Ingen kontakt",
+                format!("Brev nådde inte reläet: {why}. Brev försöker igen av sig självt, med allt längre paus, medan sidan visas."),
+            ),
+            Phase::Replaced => (
+                "Brev används på en annan enhet",
+                String::from(
+                    "Ditt konto har öppnat Brev på en annan dator eller i en annan klient, och reläet lämnar dina brev dit. Det som väntade här har hämtats. Använder du Brev här igen ser dina kontakter att enheten har bytts.",
+                ),
+            ),
             Phase::Ready => return Ok(()),
         };
         let x = card.x + 24.0;
@@ -749,8 +1020,14 @@ impl Page {
         let ty = card.y + 24.0 + hh + 10.0;
         let th = f.text(x, ty, tw, self.s.body, &text)?.h;
         f.sem.node(Role::Text, Rect::new(x, ty, tw, th), &text)?;
-        if self.phase == Phase::Connect {
-            self.button(f, l.connect, ID_CONNECT, "Anslut till Brev")?;
+        let label = match self.phase {
+            Phase::Connect => Some("Anslut till Brev"),
+            Phase::Replaced => Some("Använd Brev här"),
+            Phase::Offline(_) => Some("Försök igen nu"),
+            _ => None,
+        };
+        if let Some(label) = label {
+            self.button(f, l.connect, ID_CONNECT, label)?;
         }
         Ok(())
     }
@@ -796,11 +1073,22 @@ impl Page {
                     if c.unread {
                         f.rect(Rect::new(row.w - 20.0, row.y + 14.0, 8.0, 8.0), 4.0, ACCENT)?;
                     }
+                    let id = ID_CONTACT - i as i32;
+                    if self.ring_on(id) {
+                        // The focus (SPEC-10.3.3): a ring inside the row.
+                        let r = row.inset(1.0);
+                        f.rect(Rect::new(r.x, r.y, r.w, 2.0), 0.0, ACCENT)?;
+                        f.rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), 0.0, ACCENT)?;
+                        f.rect(Rect::new(r.x, r.y, 2.0, r.h), 0.0, ACCENT)?;
+                        f.rect(Rect::new(r.right() - 2.0, r.y, 2.0, r.h), 0.0, ACCENT)?;
+                    }
                     let mut spoken = format!("{}, {}", c.name, second);
                     if c.unread {
                         spoken.push_str(", oläst");
                     }
-                    f.sem.node(Role::ListItem, row, &spoken)?;
+                    // A button, so that Tab reaches it and Enter or the
+                    // space bar chooses it (SPEC-10.3.2, fynd 5).
+                    f.sem.node_with_id(id, Role::Button, row, &spoken)?;
                 }
                 Ok(())
             })
@@ -836,7 +1124,10 @@ impl Page {
                 "{} · ett första brev från ett konto Vy inte kände",
                 c.service
             ),
-            Note::Changed => format!("{} · kontot har en ny nyckel", c.service),
+            Note::Changed => format!(
+                "{} · ny enhet eller nyckel: Vy frågar dig innan nästa brev går",
+                c.service
+            ),
             Note::Missing => String::from("reläet känner inget sådant konto"),
             Note::Looking => String::from("hämtar nycklar …"),
             Note::None if c.service.is_empty() => String::from("Vy-ID"),
@@ -966,6 +1257,16 @@ impl App for Page {
             cursor: 0,
             opening: 0,
             done: Vec::new(),
+            acking: Vec::new(),
+            held: Vec::new(),
+            registered: false,
+            fetch_began: 0,
+            wake_at: None,
+            pause: 0,
+            backoff: 0,
+            stalls: 0,
+            focused: None,
+            keyboard: false,
             contacts: Vec::new(),
             selected: None,
             name: String::new(),
@@ -978,6 +1279,14 @@ impl App for Page {
     }
 
     fn frame(&mut self, f: &mut Frame, _dt_ms: i32) -> Result<(), VyError> {
+        // A pause: over, or one more frame to see whether it is.
+        if let Some(at) = self.wake_at {
+            if now_ms() >= at {
+                self.wake();
+            } else {
+                request_frame();
+            }
+        }
         let window = Rect::new(0.0, 0.0, self.window.width, self.window.height);
         let l = self.layout();
         f.rect(window, 0.0, BG)?;
@@ -1011,7 +1320,11 @@ impl App for Page {
             Event::PointerDown { x, y, .. } => {
                 let l = self.layout();
                 match self.phase {
-                    Phase::Connect if l.connect.contains(x, y) => self.connect(),
+                    Phase::Connect | Phase::Replaced | Phase::Offline(_)
+                        if l.connect.contains(x, y) =>
+                    {
+                        self.press_card()
+                    }
                     Phase::Ready if l.add.contains(x, y) => self.add_contact(),
                     Phase::Ready if self.selected.is_some() && l.send.contains(x, y) => self.send(),
                     Phase::Ready => self.select_at(x, y),
@@ -1030,24 +1343,44 @@ impl App for Page {
                 field.push_str(text);
                 true
             }
-            Event::KeyDown { code, .. } => match (code, self.focus) {
+            Event::KeyDown { code, repeat, .. } => match (code, self.focus) {
                 (key::ENTER, Field::Name) => self.add_contact(),
                 (key::ENTER, Field::Composer) => self.send(),
-                (key::ENTER, Field::None) if self.phase == Phase::Connect => self.connect(),
+                // A button with the focus: Enter or the space bar.
+                (key::ENTER | key::SPACE, Field::None) if self.focused.is_some() && !repeat => {
+                    self.activate()
+                }
+                (key::ENTER, Field::None) => self.press_card(),
                 (key::BACKSPACE, Field::Name) => self.name.pop().is_some(),
                 (key::BACKSPACE, Field::Composer) => self.input.pop().is_some(),
                 _ => false,
             },
-            Event::Focus { node, gained, .. } => match (node.0, gained) {
-                (ID_NAME, true) => self.set_focus(Field::Name),
-                (ID_COMPOSER, true) => self.set_focus(Field::Composer),
-                (_, true) => self.set_focus(Field::None),
-                (ID_NAME, false) if self.focus == Field::Name => self.set_focus(Field::None),
-                (ID_COMPOSER, false) if self.focus == Field::Composer => {
-                    self.set_focus(Field::None)
+            Event::Focus {
+                node,
+                gained,
+                keyboard,
+            } => {
+                // A ring that comes or goes is a reason to draw again.
+                let before = self.focused.filter(|_| self.keyboard);
+                if gained {
+                    self.focused = Some(node.0);
+                    self.keyboard = keyboard;
+                } else if self.focused == Some(node.0) {
+                    self.focused = None;
                 }
-                _ => false,
-            },
+                let ring = self.focused.filter(|_| self.keyboard) != before;
+                let field = match (node.0, gained) {
+                    (ID_NAME, true) => self.set_focus(Field::Name),
+                    (ID_COMPOSER, true) => self.set_focus(Field::Composer),
+                    (_, true) => self.set_focus(Field::None),
+                    (ID_NAME, false) if self.focus == Field::Name => self.set_focus(Field::None),
+                    (ID_COMPOSER, false) if self.focus == Field::Composer => {
+                        self.set_focus(Field::None)
+                    }
+                    _ => false,
+                };
+                ring || field
+            }
             Event::FetchDone {
                 request, status, ..
             } => self.fetched(request, status),

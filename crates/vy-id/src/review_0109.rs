@@ -107,7 +107,6 @@ fn talking(ada: &mut Side, bo: &mut Side) -> [u8; 16] {
 /// whoever has the password (which fetches the key from the service), is
 /// written to and read from without a question and without a word.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0109_a_new_device_of_a_known_account_is_shown() {
     let mut ada = Side::new("ada", 1, 11);
     let mut bo = Side::new("bosse", 2, 12);
@@ -146,7 +145,6 @@ fn review_0109_a_new_device_of_a_known_account_is_shown() {
 /// without asking anyone, push out Ada's session with Bo. His next letter
 /// does not open, and Ada cannot write in the session any more.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0109_one_account_cannot_push_out_every_session() {
     let mut ada = Side::new("ada", 1, 11);
     let mut bo = Side::new("bosse", 2, 12);

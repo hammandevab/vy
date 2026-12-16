@@ -6,6 +6,11 @@
 > kryptograf, och ska granskas av en utanför projektet innan den används på riktigt.** Ingen
 > klient med ABI 1.7 är släppt, och ingen släpps förrän ägaren fryser bilaga J. Produktspecifikationen kräver detsamma ("extern kryptografisk granskning före publik
 > lansering").
+>
+> **Brev stannar på grenen `brev-1`.** Den slås inte ihop med main förrän en extern
+> kryptogranskning är gjord (beslut 19, granskning 0109 fynd 6). ABI 1.6 kan då släppas utan att
+> blockeras av bilaga J. Reläet är av som standard: `vy-serve` öppnar `/_vy/brev/` bara med
+> `VY_BREV_RELAY=1` (beslut 20).
 
 ## På fem minuter
 
@@ -128,11 +133,17 @@ Plånboken är den tråd i fönstrets process som redan håller Vy-ID (`vy_id::w
   engångsnycklar. Vy-ID-nyckeln signerar enhetens certifikat, och det är allt den signerar för Brev.
   Ingen nyckel som öppnar något görs ur Vy-ID-nyckeln: den kan hämtas från ID-tjänsten med
   lösenordet, och den som gissar lösenordet ska inte kunna läsa gamla brev.
-- **Sessioner**, en per motpartsenhet, med Double Ratchets kedjor.
-- **Pinnade konton**: plånboken minns vilken kontonyckel varje motpart hade, per sajt, och visar ett
-  byte i klientens egen yta.
+- **Sessioner**, en per motpartsenhet, med Double Ratchets kedjor: högst 256 per sajt, och av dem
+  högst 32 med enheter som användaren inte har sagt ja till (främlingars första brev och okända
+  enheter). En sådan trycker aldrig ut en session som användaren har sagt ja till (granskning 0109,
+  fynd 2).
+- **Pinnade konton**: plånboken minns vilken kontonyckel och vilken enhet varje motpart hade, per
+  sajt. En ny nyckel eller en ny enhet är ett byte: brevet öppnas med läget 2 ("ny enhet, bekräfta"
+  i sidan), och inget förseglas till den förrän användaren har sagt ja i klientens rad, som när
+  Signal säger att säkerhetsnumret har ändrats (fynd 1).
 - **Frågor i klientens rad** (som `identity`, SPEC-11.3.8): om `messaging` första gången, om att skriva
-  till ett nytt konto, och om att godta en ny nyckel. Frågorna kräver ett tryck i sidan precis innan.
+  till ett nytt konto, och om att godta en ny nyckel eller enhet. Frågorna kräver ett tryck i sidan
+  precis innan.
 - **Prövningen görs här**, inte i flikprocessen: manifestet, användarens svar, trycket, att fliken
   visas, takten (SPEC-J.2.7 i förslaget).
 
@@ -145,15 +156,22 @@ samma byte.
 | Verb | Kropp | Svar | Prövning |
 | --- | --- | --- | --- |
 | `nonce` | – | en fråga, 32 byte, som gäller två minuter, en gång | per adress |
-| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; en ny enhet för kontot ersätter den gamla (steg 1) |
+| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1) |
 | `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
-| `send` | mottagarens enhet, kuvert, ett eller flera | vilka som togs emot | `vy_brev::peek`: bara kuvert av rätt form och till en enhet som finns; tak per kö; ingen avsändare krävs |
-| `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns | `verify_proof` med enhetens nyckel |
+| `send` | mottagarens enhet, kuvert, ett eller flera | vilka som togs emot | `vy_brev::peek`: bara kuvert av rätt form och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); 410 till en ersatt enhet; ingen avsändare krävs |
+| `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel |
 | `ack` | fråga, bevis, kuvertens id | – | bara egen kö |
 | `delete` | fråga, bevis | – | tar bort enhetens kö och nyckelpaket |
 
 Det reläet sparar: nyckelpaketen (publika) och köerna, på volymen som ID-tjänstens konton, med en tid
-att leva (ägarbeslut 7). Det sparar inga kroppar i loggen och inga adresser längre än räknarna behöver.
+att leva (ägarbeslut 7). Det sparar inga kroppar i loggen och inga adresser längre än räknarna behöver;
+vem som skickade ett kuvert finns bara i minnet.
+
+**Reläet är av som standard** (beslut 20). `vy-serve` öppnar det bara när det slås på med
+`VY_BREV_RELAY=1` eller `--brev-relay`, och bara på en sajt som är ID-tjänst. Av svarar allt under
+`/_vy/brev/` 404, också på en ID-tjänst, och ingenting sparas för det. Bilden (`Dockerfile`) sätter
+inte variabeln, så den publika servern har inget relä. Testet
+`brev_relay_is_off_unless_it_is_turned_on` prövar båda lägena.
 
 Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
 så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får
@@ -276,7 +294,7 @@ posten för `vy-brev` själv.
 | --- | --- | --- | --- | --- |
 | Någon avlyssnar nätet | TLS och E2EE: ser inget innehåll | Bara TLS | HTTPS och E2EE: ser inget innehåll | Som steg 1 |
 | Servern bryts in i, eller operatören läser | Ser inget innehåll | Ser allt: servern har texten för att rita den | Ser inget innehåll | Som steg 1 |
-| Servern ger ut fel nyckel (står mellan två) | Säkerhetsnummer, varning vid nyckelbyte | Behövs inte: servern läser ändå | Kontonyckeln pinnas, byte visas i klientens rad och kräver ett ja; Vy-ID-certifikatet binder nyckel till konto | Som steg 1 |
+| Servern ger ut fel nyckel (står mellan två) | Säkerhetsnummer, varning vid nyckelbyte | Behövs inte: servern läser ändå | Kontonyckeln och enheten pinnas, ett byte av någon av dem visas i sidan och i klientens rad och kräver ett ja; Vy-ID-certifikatet binder nyckel till konto | Som steg 1 |
 | ID-katalogen ljuger första gången | Servern mappar nummer till nyckel; säkerhetsnummer | – | ID-tjänsten är den svaga punkten; säkerhetsnummer (steg 4) eller nyckeltransparens (beslut 12) | Som steg 1 |
 | Servern ser vem som skriver till vem | Dold avsändare döljer avsändaren i de flesta brev; adressen syns | Ser allt | Ser mottagarens enhet, session, storlek, tid och adress; ett första brev visar avsändarens identitetsnyckel | Som steg 1 om inte beslut 8 |
 | Appen eller sidan är buggig eller elak | Läser allt: appen har text och nycklar | Servern är appen: läser allt | Sidan läser texten medan den körs, aldrig nycklarna; signerade paket och reproducerbara byggen | Sidan ser ingen text |
@@ -478,14 +496,18 @@ arbete"; ingen klient med den släpps förrän ägaren fryser den.
 Vad steg 1 levererar:
 
 - **Plånboken** (`crates/vy-id/src/brev.rs`, `wallet.rs`): en enhet per origin och konto, med
-  signerad förnyckel och engångsnycklar; sessionerna; de kontonycklar den har pinnat. Allt i en fil
-  bredvid identitetens, läsbar bara för användaren, som glöms vid utloggning. Ett brevs text sparas
-  aldrig. Plånboken litar bara på sin egen ID-tjänst (beslut 10) och godtar ett utgånget certifikat
-  bara för en nyckel den redan har pinnat (beslut 17).
+  signerad förnyckel och engångsnycklar; sessionerna, högst 32 av dem med enheter användaren inte har
+  sagt ja till; de kontonycklar och enheter den har pinnat. Allt i en fil bredvid identitetens,
+  läsbar bara för användaren, som glöms vid utloggning; ett kuvert som inte öppnas skriver inte om
+  den. Ett brevs text sparas aldrig. Plånboken litar bara på sin egen ID-tjänst (beslut 10) och
+  godtar ett utgånget certifikat bara för en nyckel och en enhet den redan har pinnat (beslut 17).
 - **Reläet** (`crates/vy-serve/src/brev.rs`): `/_vy/brev/` med `nonce`, `device`, `keys`, `send`,
   `fetch`, `ack` och `delete`; Vy-ID-certifierad registrering, engångsnycklar som lämnas ut en gång,
-  en kö per enhet med 30 dagars tid, högst 1 000 kuvert och 32 MiB, på volymen; hämtning som väntar
-  högst 20 s, högst två i taget; inget i loggen. En ny enhet ersätter den gamla (beslut 9).
+  en kö per enhet med 30 dagars tid, högst 1 000 kuvert och 32 MiB, på volymen; `send` räknat per
+  adress, högst 50 kuvert från en adress i en kö och 50 000 på reläet; hämtning som väntar högst
+  20 s, högst två i taget och en per konto och adress; inget i loggen. En ny enhet ersätter den
+  gamla (beslut 9), vars kö står kvar åt den, och den som skriver till den gamla får 410. Av som
+  standard (beslut 20).
 - **ABI 1.7** (SPEC bilaga J, `docs/ABI-1.7.md`): `msg_device`, `msg_seal`, `msg_open`, händelsen
   `MSG_DONE` och capabilityn `messaging`; värdsidan i `vy-runtime`; `vy_sdk::msg` i SDK:t.
 - **Fönstret** (`crates/vy-shell/src/shell/brev.rs`): huvudprocessen prövar allt flikprocessen
@@ -494,8 +516,13 @@ Vad steg 1 levererar:
 - **Sviten utan användare** (SPEC-J.2.10, `vy-cli`): ett fall anger identitet, svaren och ett frö,
   och all slump i plånboken kommer ur fröet, så samma fall ger samma kuvert byte för byte.
 - **Sidan** (`modules/brev`): kontakter efter Vy-ID-namn, samtal och skrivruta, allt i minnet; ingen
-  `storage`. Ett brev är högst 280 byte, så att ett första brev med avsändarens certifikat ryms i
-  reläets 1 024 byte (beslut 18).
+  `storage`. Ett brev är högst 280 byte i steg 1 (sidans `MAX_INPUT`), så att ett första brev med
+  avsändarens två certifikat ryms i reläets 1 024 byte (beslut 18). Sidan öppnar högst så många
+  kuvert som klienten tar och hämtar resten igen, väntar med växande paus efter ett tomt svar som kom
+  direkt och efter ett fel, har en knapp för att försöka igen, visar "ny enhet, bekräfta" och att den
+  egna enheten har ersatts, och varje kontakt är en knapp som nås med tangentbordet (granskning 0109,
+  fynd 1, 4 och 5). En paus räknas i bilder som sidan ber om, och en dold flik får inga (SPEC-6.2.1):
+  den fortsätter när den visas igen.
 
 | Test | Var | Visar |
 | --- | --- | --- |
@@ -506,19 +533,34 @@ Vad steg 1 levererar:
 | `brev_relay_queue_has_a_cap_and_a_ttl` | `vy-serve` | tak, tid att leva, samma kuvert igen avvisas, bara kuvert av formen |
 | `brev_relay_waiting_fetches_are_bounded` | `vy-serve` | en väntande hämtning binder inte trådarna |
 | `brev_relay_delete_removes_queue_and_keys` | `vy-serve` | IAM-011 |
-| `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto (beslut 9) |
+| `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto (beslut 9); den gamlas kö står kvar åt den, `send` till den och dess hämtning efter kön ger 410 |
+| `brev_relay_counts_senders_queues_and_the_whole`, `brev_relay_registers_a_certificate_at_most_a_day_past_its_time`, `brev_relay_is_off_unless_it_is_turned_on` | `vy-serve` | gränserna per adress, kö och relä; certifikatets tid vid `device`; strömbrytaren (granskning 0109) |
+| `review_0109_*` (sju) | `vy-serve` | två klienter genom ett relä, loggen, och fynd 3 och 7 |
+| `review_0109_*` (tre) | `vy-id` | ny enhet syns (fynd 1), främlingar trycker inte ut samtal (fynd 2), uppspelning och ändrade byte |
 | `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `vy-serve` | beslut 18 |
-| `brev_wallet_*` (åtta) och `brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout` | `vy-id` | plånboken: båda hållen, filen utan text, origin, pinning och nyckelbyte, egen ID-tjänst, inga nycklar ut, beslut 17 åt båda hållen |
+| `brev_wallet_*` (nio) och `brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout` | `vy-id` | plånboken: båda hållen, filen utan text, origin, pinning och nyckelbyte, en ny enhet som inte är bekräftad också efter en omstart, egen ID-tjänst, inga nycklar ut, beslut 17 åt båda hållen |
 | `spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet`, `spec_j_2_7_the_main_process_decides_and_asks_only_after_its_own_press`, `brev_new_peer_needs_a_yes_in_the_clients_row`, `messaging_is_never_granted_in_restricted_mode` | `vy-cli` (`brev_shell_tests.rs`) | fönstret med en plånbok och en ID-tjänst i processen |
-| `manifest_asks_for_no_storage`, och sidans tester mot `vy_sdk::mock` | `modules/brev` | inget i vila; vad sidan ber reläet och klienten om, och i vilken ordning |
+| `manifest_asks_for_no_storage`, och sidans tester mot `vy_sdk::mock` | `modules/brev` | inget i vila; vad sidan ber reläet och klienten om, och i vilken ordning; pauser, nya försök, alla kuvert, ny enhet och tangentbordet (granskning 0109) |
 | `brev-800x600@1`, `brev-800x600@1-samtal`, `brev-800x600@1-nej` | `conformance/` | guldbilder: tom start, ett samtal med ett mottaget och ett skickat brev, och sidan efter ett nej |
 
 Inte gjort i steg 1, och öppet:
 
-- `brev_relay_logs_no_body_and_no_key` och `brev_two_clients_through_one_relay` (två klienter genom
-  ett relä i processen, i fel ordning och dubbla) är inte skrivna. Reläets kod loggar ingen kropp,
-  och plånbokens och reläets tester går genom samma format, men ingen test bevisar det första och
-  ingen kör det andra hela vägen.
+- De två testerna som saknades, loggen utan kropp och nyckel och två klienter genom ett relä, skrev
+  granskaren: `review_0109_brev_relay_logs_no_body_and_no_key` och
+  `review_0109_brev_two_clients_through_one_relay` (`vy-serve`).
+- Granskarens `review_0109_an_offline_page_tries_again` (`modules/brev`) står kvar som ignorerad. Den
+  börjar med ett tomt svar som kom direkt och väntar sig att sidan frågar igen direkt, vilket
+  testet före den förbjuder. Samma sak med klockan flyttad före felet prövas i
+  `an_offline_page_tries_again_after_a_pause_and_at_a_press`.
+- Klientens fråga i raden säger "en annan nyckel än förut" också för en ny enhet, och bilaga J:s
+  läge 2 heter "ett känt konto med en ny nyckel". En ny enhet har nya nycklar, så det stämmer, men en
+  tydligare ordalydelse i `vy-shell` och i SPEC-9.5.6 och SPEC-J.2.4 ("ny nyckel eller enhet") är kvar
+  att göra, specen i ett eget `spec:`-commit.
+- En paus i sidan räknas i bilder, så en dold flik hämtar inget förrän den visas igen. Breven väntar
+  på reläet under tiden.
+- Reläet räknar IPv6 per /64 som ID-tjänsten. Den som har ett helt /48 har 65 536 sådana. Det finns
+  ingen koll av ledigt utrymme på volymen (std har ingen), bara taket på 50 000 kuvert. Varje enhet
+  minns de 4 096 senaste kvitterade kuvertens hashar, utan tak för alla enheter tillsammans.
 - Frågan om `messaging` har ingen guldbild av klientens rad: ett skalfall i sviten har inga händelser
   och ingen inloggad användare, så frågan kommer aldrig upp där. Ordalydelsen prövas i
   `spec_11_3_11_the_questions_of_brev`, flödet i `brev_shell_tests.rs`, och guldbilden `-nej` visar
@@ -567,7 +609,7 @@ En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen stå
 
 Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
 stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
-Beslut 17 och 18 kom under steg 1 och står sist.
+Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står sist.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
@@ -579,7 +621,7 @@ Beslut 17 och 18 kom under steg 1 och står sist.
 | 6 | Plånbokens tillstånd: enhetens nycklar och sessioner sparas i plånbokens fil (som identiteten), eller allt bara i minnet (en ny enhet vid varje start) | Spara nycklar och sessioner, aldrig brev. Allt i minnet gör varje omstart till ett nyckelbyte för alla kontakter och tappar brev som väntar. |
 | 7 | Reläets lagring och tid att leva | På volymen, 30 dagar som specen föreslår, högst 1 000 kuvert och 32 MiB per enhet. |
 | 8 | Dold avsändare: ett yttre lager förseglat till mottagarens identitetsnyckel | Ja, som ett steg 1b före publik användning; ännu en del att granska. |
-| 9 | En eller flera enheter per konto i steg 1 | En. En ny ersätter den gamla, och kontakterna ser ett nyckelbyte. Flera i steg 5. |
+| 9 | En eller flera enheter per konto i steg 1 | En. En ny ersätter den gamla, och kontakterna ser ett nyckelbyte. Flera i steg 5. Sedan granskning 0109 (fynd 1) pinnar plånboken också enheten, så det stämmer, och reläet behåller den gamla enhetens kö åt den i stället för att radera den. |
 | 10 | Vilka ID-tjänster plånboken litar på för andras certifikat | Bara den egna, samma som reläets, i steg 1–3. |
 | 11 | Realtid: hämtning som väntar, eller kanalen (`docs/reviews/hotanalys-kanal.md`) | En hämtning som väntar högst 20 s med högst två väntande i taget i steg 1, eftersom `vy-serve` har fyra trådar; kanalen när en andra sida behöver den. |
 | 12 | Nyckeltransparens för kontonycklar (mot en ID-tjänst som ljuger) | Senare; säkerhetsnummer i steg 4 först. |
@@ -588,9 +630,12 @@ Beslut 17 och 18 kom under steg 1 och står sist.
 | 15 | Stryka telefon, SMS, push, samtal, video, betalplånbok och moln-AI ur Brev | Ja. Samtal kan bli en egen förstudie; moln-AI och betalningar bör inte in i en säker budbärare. |
 | 16 | Ett relä eller federation (ett relä per värd) | Ett relä, på projektets sajt, i steg 1–3. |
 | 17 | Ett Vy-ID-certifikat vars tid har gått ut (det gäller en vecka) | Beslutat av koordinatorn: det godtas bara för en kontonyckel som plånboken redan har pinnat, och en pin görs bara med ett certifikat i sin tid. En första kontakt, en ny pin och ett nyckelbyte kräver alltså ett certifikat i sin tid, så en gammal läckt nyckel med ett utgånget certifikat kan inte börja som en ny identitet, medan en veckogammal rad från en känd kontakt öppnas. Ett första brev med ett utgånget certifikat avvisas med `E_NET` och lämnas i kön utan att något i plånboken ändras; det öppnas när avsändaren har förnyat och ett brev med det nya certifikatet har kommit. Koordinatorn skrev "bara om pinnen gjordes när certifikatet var giltigt"; jag läser det som att pinnen gjordes med ett certifikat i sin tid. Den strängare läsningen, att just brevets certifikat ska ha varit i sin tid när pinnen gjordes, skulle göra att det köade första brevet aldrig öppnas, vilket regelns andra halva säger att det ska. Plånboken förnyar själv identitetens certifikat innan den publicerar eller förseglar, när det har mindre än ett dygn kvar. |
-| 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst omkring 400 byte (ett första brev bär också avsändarens två certifikat), och en publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
+| 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst 280 byte i steg 1 (sidans `MAX_INPUT`): ett första brev bär också avsändarens två certifikat, och 280 byte ryms med marginal. En publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
+| 19 | Var Brev ligger innan det är granskat utifrån (granskning 0109, fynd 6): med ABI 1.7 på main kan ABI 1.6 inte släppas förrän bilaga J fryses | Beslutat av ägarens ombud: Brev stannar på grenen `brev-1` och slås inte ihop med main förrän en extern kryptogranskning är gjord. ABI 1.6 kan då släppas utan att blockeras. |
+| 20 | Reläet på en publik server (granskning 0109, domen) | Av som standard. `vy-serve` öppnar `/_vy/brev/` bara med `VY_BREV_RELAY=1` eller `--brev-relay`, och av svarar det 404 också på en sajt som är ID-tjänst. Bilden sätter inte variabeln. |
 
-Efter beslut 18 har steg 1 inte behövt något nytt ägarbeslut. Två val gjordes utan det, som tekniska:
+Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
+Två val gjordes utan ägarbeslut, som tekniska:
 bilaga J tog `vy-shell` med `SPEC.md` och `CLAUDE.md` över SPEC-12.3.1:s 400 000 tokens, och
 fönstrets tester av låset, tangenterna och ljudet flyttades oförändrade till
 `crates/vy-cli/src/shell_lock_tests.rs`, som identitetens tester flyttats förut; och Brev står inte i

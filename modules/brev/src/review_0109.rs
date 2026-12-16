@@ -113,7 +113,6 @@ fn opened(session: u8, name: &str, text: &str) -> Vec<u8> {
 /// (the next test). An empty answer that came at once should be followed
 /// by a pause.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0109_an_empty_answer_at_once_is_not_asked_again_at_once() {
     let mut p = ready();
     mock::with(|h| h.now_ms = 1_000);
@@ -151,7 +150,6 @@ fn review_0109_an_offline_page_tries_again() {
 /// passes them: they are not fetched again while the page is open, and
 /// they stay in the queue, where they count towards its 1 000.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0109_an_envelope_not_taken_now_is_fetched_again() {
     let mut p = ready();
     mock::with(|h| h.msg_refusal = VyError::Rate.code());
@@ -171,7 +169,6 @@ fn review_0109_an_envelope_not_taken_now_is_fetched_again() {
 /// other conversation. The buttons take focus, but Enter on them does
 /// nothing (only Enter in a field does).
 #[test]
-#[ignore = "fynd 5"]
 fn review_0109_a_conversation_can_be_chosen_without_a_mouse() {
     let mut p = ready();
     let mut queue = vec![1, 2, 0];

@@ -2,9 +2,10 @@
 //! router with clients as the wallet is one (`vy_id::brev::Mailbox`), and
 //! once over a socket. docs/reviews/hotanalys-brev.md names these tests.
 
-use crate::brev::{Limits, NONCE};
+use crate::brev::{Limits, DEVICE_GRACE_S, NONCE};
 use crate::tests::{config, site_dir};
 use crate::{start, Reply, RequestInfo, Site, BREV_PREFIX};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,6 +17,10 @@ const HOST: &str = "vy.example";
 const ORIGIN: &str = "vy://vy.example";
 
 fn post(site: &Site, verb: &str, body: &[u8]) -> Reply {
+    post_from(site, verb, body, None)
+}
+
+fn post_from(site: &Site, verb: &str, body: &[u8], from: Option<IpAddr>) -> Reply {
     site.reply(&RequestInfo {
         method: "POST".into(),
         url: format!("{BREV_PREFIX}{verb}"),
@@ -23,8 +28,13 @@ fn post(site: &Site, verb: &str, body: &[u8]) -> Reply {
         if_none_match: None,
         host: None,
         body: [&[1u8][..], body].concat(),
-        from: None,
+        from,
     })
+}
+
+/// An IPv4 address of the documentation's range: asker `n`.
+fn addr(n: u8) -> Option<IpAddr> {
+    Some(IpAddr::from([192, 0, 2, n]))
 }
 
 /// A client's way to the site's ID service, through its router.
@@ -381,9 +391,12 @@ fn brev_relay_hands_out_each_one_time_prekey_once() {
 }
 
 /// Beslut 9: one device per account in stage 1. A new device's
-/// publication replaces the old one's: the bundle is the new device's,
-/// the old one's queue and keys are gone from the relay and its disk, and
-/// its proof is refused from then on.
+/// publication replaces the old one's: the bundle is the new device's.
+/// The old one is replaced, not removed (granskning 0109, fynd 1): what
+/// waits in its queue stays there for it, `send` to it is 410, which
+/// tells the sender's page to fetch the new bundle, and its own fetch
+/// gets what is left and then 410, which tells its page that another
+/// device has taken over. Registered again, it takes its place back.
 #[test]
 fn brev_relay_a_new_device_replaces_the_old() {
     let (site, dir, id_dir) = site_with_service();
@@ -396,7 +409,6 @@ fn brev_relay_a_new_device_replaces_the_old() {
     let sealed = bo.seal(TO_BUNDLE, &bundle, b"to the old device");
     assert_eq!(post(&site, "send", &sealed[32..]).status, 200);
     assert_eq!(site.relay.queued(&old.id()), 1);
-    let old_proof = ada.proven(&site);
 
     // The same account, a new device: a new wallet's mailbox.
     let mut again = Person {
@@ -407,21 +419,65 @@ fn brev_relay_a_new_device_replaces_the_old() {
     let new = *again.mail.device_cert(ORIGIN).unwrap();
     assert_ne!(new.id(), old.id());
     assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(new.id()));
+    let handed = keys(&site, "ada").body[1..].to_vec();
     assert_eq!(
-        site.relay.queued(&old.id()),
-        0,
-        "the old queue went with it"
+        vy_brev::bundle_peer(&handed).unwrap().0.id(),
+        new.id(),
+        "the new device's bundle"
     );
+    assert_eq!(site.relay.queued(&old.id()), 1, "the old queue is kept");
     let hex: String = old.id().iter().map(|b| format!("{b:02x}")).collect();
+    assert!(id_dir.join("brev").join(&hex).join("replaced").exists());
+    // Whoever writes to the old device is told it was replaced.
+    let more = bo.seal(TO_SESSION, &sealed[..16], b"still the old one?");
+    assert_eq!(post(&site, "send", &more[32..]).status, 410);
+    // The old device gets its letter, and then 410.
+    let got = ada.fetch(&site, 0);
+    assert_eq!(got.len(), 1);
+    let opened = ada.mail.open(&ada.id, ORIGIN, &got[0].1, now_s()).unwrap();
+    assert!(opened.ends_with(b"to the old device"));
+    assert_eq!(ada.ack(&site, &[got[0].0]).status, 200);
+    let body = [&ada.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat();
+    let t = Instant::now();
+    assert_eq!(post(&site, "fetch", &body).status, 410);
     assert!(
-        !files(&id_dir.join("brev"))
-            .iter()
-            .any(|(p, _)| p.to_string_lossy().contains(&hex)),
-        "nothing of the old device is on disk"
+        t.elapsed() < Duration::from_millis(1_000),
+        "it does not wait"
     );
-    let body = [&old_proof[..], &0u64.to_le_bytes(), &[0]].concat();
-    assert_eq!(post(&site, "fetch", &body).status, 403);
     assert!(again.fetch(&site, 0).is_empty());
+    // Registered again, the old device is the account's again.
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(old.id()));
+    assert!(!id_dir.join("brev").join(&hex).join("replaced").exists());
+    assert!(ada.fetch(&site, 0).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Fynd 7: a device registers with a Vy-ID certificate in its time, or
+/// one that ran out at most a day ago (`DEVICE_GRACE_S`): the wallet
+/// renews it before it publishes. Later, the same device is refused, and
+/// what was registered before is read again at a start as it was.
+#[test]
+fn brev_relay_registers_a_certificate_at_most_a_day_past_its_time() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let expires = bo.id.who().expires;
+    let at = |s: u64| s * 1000;
+    let register_at = |bo: &mut Person, now: u64| {
+        let n = site.relay.reply_at("POST", "nonce", &[1], None, now).body[1..].to_vec();
+        let publication = bo.device(OP_PUBLISH, &n);
+        let body = [&[1u8][..], &n, &publication].concat();
+        site.relay
+            .reply_at("POST", "device", &body, None, now)
+            .status
+    };
+    assert_eq!(register_at(&mut bo, at(expires + DEVICE_GRACE_S)), 200);
+    assert_eq!(register_at(&mut bo, at(expires + DEVICE_GRACE_S + 1)), 403);
+    drop(site);
+    let site = Site::open(&config(&dir)).unwrap();
+    site.open_id(&id_dir).unwrap();
+    assert!(site.relay.device_of("bosse").is_some(), "read at a start");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -435,15 +491,23 @@ fn brev_relay_queue_has_a_cap_and_a_ttl() {
     let (site, dir, id_dir) = site_with_service();
     let defaults = Limits::default();
     assert_eq!(
-        (defaults.max_envelopes, defaults.max_bytes, defaults.ttl_ms),
+        (defaults.max_queue, defaults.max_bytes, defaults.ttl_ms),
         (1000, 32 * 1024 * 1024, 30 * 24 * 3600 * 1000)
+    );
+    assert_eq!(
+        (
+            defaults.max_envelopes,
+            defaults.max_from_one,
+            defaults.max_total
+        ),
+        (50, 1000, 50_000)
     );
     assert_eq!((defaults.wait_ms, defaults.max_waiting), (20_000, 2));
     let mut bo = Person::new(&site, "bosse");
     assert_eq!(bo.register(&site).status, 200);
     let device = bo.mail.device_cert(ORIGIN).unwrap().id();
     site.relay.set_limits(Limits {
-        max_envelopes: 5,
+        max_queue: 5,
         max_bytes: 4 * 254,
         ..defaults
     });
@@ -456,7 +520,7 @@ fn brev_relay_queue_has_a_cap_and_a_ttl() {
         "32 MiB, made small"
     );
     site.relay.set_limits(Limits {
-        max_envelopes: 4,
+        max_queue: 4,
         ..defaults
     });
     assert_eq!(
@@ -501,41 +565,56 @@ fn brev_relay_queue_has_a_cap_and_a_ttl() {
 /// A fetch that finds nothing waits for an envelope, at most the wait and
 /// at most two at a time: a third answers at once, an envelope that
 /// arrives ends the two waits, and a wait with nothing ends at its time.
+/// One account, or one address, holds at most one of the two (granskning
+/// 0109, fynd 3): its second fetch answers at once.
 #[test]
 fn brev_relay_waiting_fetches_are_bounded() {
     let (site, dir, _) = site_with_service();
     let site = Arc::new(site);
     let mut bo = Person::new(&site, "bosse");
-    assert_eq!(bo.register(&site).status, 200);
-    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    let mut ada = Person::new(&site, "ada");
+    let mut cy = Person::new(&site, "cyrus");
+    for p in [&mut bo, &mut ada, &mut cy] {
+        assert_eq!(p.register(&site).status, 200);
+    }
+    let bo_device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    let ada_device = ada.mail.device_cert(ORIGIN).unwrap().id();
     site.relay.set_limits(Limits {
         wait_ms: 3_000,
         ..Limits::default()
     });
-    let waiting: Vec<_> = (0..2)
-        .map(|_| {
-            let body = [&bo.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat();
-            let site = site.clone();
-            std::thread::spawn(move || {
-                let t = Instant::now();
-                let r = post(&site, "fetch", &body);
-                (r, t.elapsed())
-            })
+    let fetch_body = |p: &mut Person| [&p.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat();
+    let quick = |body: &[u8], from| {
+        let t = Instant::now();
+        let r = post_from(&site, "fetch", body, from);
+        assert!(
+            t.elapsed() < Duration::from_millis(1_000),
+            "it does not wait"
+        );
+        r
+    };
+    let waiting: Vec<_> = [
+        (fetch_body(&mut bo), addr(1)),
+        (fetch_body(&mut ada), addr(2)),
+    ]
+    .into_iter()
+    .map(|(body, from)| {
+        let site = site.clone();
+        std::thread::spawn(move || {
+            let t = Instant::now();
+            let r = post_from(&site, "fetch", &body, from);
+            (r, t.elapsed())
         })
-        .collect();
+    })
+    .collect();
     std::thread::sleep(Duration::from_millis(300));
-    let t = Instant::now();
-    let third = post(
-        &site,
-        "fetch",
-        &[&bo.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat(),
-    );
-    assert!(
-        t.elapsed() < Duration::from_millis(1_000),
-        "the third does not wait"
-    );
-    assert_eq!(third.body, [1, 0, 0]);
-    assert_eq!(post(&site, "send", &envelope(&device, 1)).status, 200);
+    // Bosse again, from another address; Cyrus from Bosse's.
+    assert_eq!(quick(&fetch_body(&mut bo), addr(3)).body, [1, 0, 0]);
+    assert_eq!(quick(&fetch_body(&mut cy), addr(1)).body, [1, 0, 0]);
+    // A third account from a third address: two wait already.
+    assert_eq!(quick(&fetch_body(&mut cy), addr(4)).body, [1, 0, 0]);
+    assert_eq!(post(&site, "send", &envelope(&bo_device, 1)).status, 200);
+    assert_eq!(post(&site, "send", &envelope(&ada_device, 1)).status, 200);
     for w in waiting {
         let (r, took) = w.join().unwrap();
         assert_eq!(envelopes(&r.body).len(), 1);
@@ -554,6 +633,95 @@ fn brev_relay_waiting_fetches_are_bounded() {
     assert_eq!(r.body, [1, 0, 0]);
     assert!(t.elapsed() >= Duration::from_millis(400));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Fynd 3: `send` is counted per address, an IPv6 address by its /64; one
+/// address has at most `max_envelopes` waiting in one queue and
+/// `max_from_one` in all; and all queues together hold at most
+/// `max_total`. Each limit leaves the others' letters room.
+#[test]
+fn brev_relay_counts_senders_queues_and_the_whole() {
+    let (site, dir, _) = site_with_service();
+    let mut devices = Vec::new();
+    for name in ["ada", "bosse", "cyrus"] {
+        let mut p = Person::new(&site, name);
+        assert_eq!(p.register(&site).status, 200);
+        devices.push(p.mail.device_cert(ORIGIN).unwrap().id());
+    }
+    let v6 = |host: u16| {
+        Some(IpAddr::from(std::net::Ipv6Addr::new(
+            0x2001, 0xdb8, 0, 7, 0, 0, 0, host,
+        )))
+    };
+    // All in the middle of one minute, as the counting has it.
+    let now = now_s() * 1000 / 60_000 * 60_000 + 30_000;
+    let send = |to: &[u8; 16], n: u32, from| {
+        let body = [&[1u8][..], &envelope(to, n)].concat();
+        site.relay.reply_at("POST", "send", &body, from, now).status
+    };
+    // Sixty a minute from one /64, whatever the address in it.
+    let taken = (0..70u32)
+        .filter(|&n| send(&devices[n as usize % 3], n, v6(n as u16 + 1)) == 200)
+        .count();
+    assert_eq!(taken, 60);
+    assert_eq!(send(&devices[0], 900, addr(9)), 200, "another address");
+    site.relay.set_limits(Limits {
+        max_envelopes: 3,
+        max_from_one: 5,
+        max_total: 70,
+        ..Limits::default()
+    });
+    // Three from one address in one queue, five in all.
+    let codes: Vec<u16> = (0..4)
+        .map(|n| send(&devices[0], 1000 + n, addr(10)))
+        .collect();
+    assert_eq!(codes, [200, 200, 200, 429]);
+    let codes: Vec<u16> = (0..3)
+        .map(|n| send(&devices[1], 1100 + n, addr(10)))
+        .collect();
+    assert_eq!(codes, [200, 200, 429]);
+    // The relay is full at seventy.
+    assert_eq!(site.relay.queued_in_all(), 66);
+    for n in 0..4u8 {
+        assert_eq!(send(&devices[2], 1200 + u32::from(n), addr(20 + n)), 200);
+    }
+    assert_eq!(send(&devices[2], 1300, addr(30)), 503);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Brev's relay is off unless the operator turns it on
+/// (`Config::brev_relay`, `VY_BREV_RELAY=1`): off, `/_vy/brev/` is 404
+/// also on a site that is an ID service, and nothing is kept for it; on,
+/// it answers.
+#[test]
+fn brev_relay_is_off_unless_it_is_turned_on() {
+    for on in [false, true] {
+        let (dir, _, _) = site_dir();
+        let site = Site::open(&crate::Config {
+            brev_relay: on,
+            ..config(&dir)
+        })
+        .unwrap();
+        let id_dir = dir.join("id-data");
+        site.open_id(&id_dir).unwrap();
+        assert!(site.id_key().is_some(), "an ID service");
+        let r = post(&site, "nonce", &[]);
+        assert_eq!(r.status, if on { 200 } else { 404 }, "on: {on}");
+        let mut bo = Person::new(&site, "bosse");
+        if on {
+            assert_eq!(bo.register(&site).status, 200);
+            assert_eq!(keys(&site, "bosse").status, 200);
+        } else {
+            let publication = bo.device(OP_PUBLISH, &[7; NONCE]);
+            let body = [&[7; NONCE][..], &publication].concat();
+            assert_eq!(post(&site, "device", &body).status, 404);
+            assert_eq!(keys(&site, "bosse").status, 404);
+            assert_eq!(post(&site, "send", &envelope(&[1; 16], 1)).status, 404);
+        }
+        assert_eq!(id_dir.join("brev").exists(), on);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    assert!(!crate::Config::local(".").brev_relay, "off by default");
 }
 
 /// IAM-011: a device that deletes itself is gone with its queue and keys,

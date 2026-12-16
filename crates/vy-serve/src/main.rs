@@ -11,9 +11,11 @@
 //! mounted volume, so that the accounts are not lost at the next
 //! deploy), `--behind-proxy` (`VY_BEHIND_PROXY`, on by
 //! itself on Railway: the asker's address is the one the proxy in front
-//! wrote in `X-Real-IP`). At startup it prints the DNS TXT records a
-//! client's first visit needs (SPEC-7.4.5), which are also served at
-//! `/.well-known/vy-dns`.
+//! wrote in `X-Real-IP`), `--brev-relay` (`VY_BREV_RELAY=1`: Brev's relay
+//! under `/_vy/brev/` for a site that is an ID service, docs/brev/README.md;
+//! off by default, and then 404 there). At startup it prints the DNS TXT
+//! records a client's first visit needs (SPEC-7.4.5), which are also
+//! served at `/.well-known/vy-dns`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,7 +23,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -39,6 +41,9 @@ fn main() -> ExitCode {
     // and nothing else reaches a service's public port.
     let mut behind_proxy =
         env("VY_BEHIND_PROXY").is_some_and(|v| v != "0") || env("RAILWAY_PUBLIC_DOMAIN").is_some();
+    // Brev's relay is off unless it is asked for by name (granskning
+    // 0109): an ID service is no relay by itself.
+    let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
     let mut quiet = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -51,6 +56,7 @@ fn main() -> ExitCode {
             "--public-key" => public_key = value(),
             "--id-dir" => id_dir = value(),
             "--behind-proxy" => behind_proxy = true,
+            "--brev-relay" => brev_relay = true,
             "--quiet" => quiet = true,
             _ => return usage(),
         }
@@ -82,6 +88,7 @@ fn main() -> ExitCode {
         public_key_file: public_key.map(PathBuf::from),
         id_dir: id_dir.map(PathBuf::from),
         behind_proxy,
+        brev_relay,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
@@ -134,6 +141,14 @@ fn main() -> ExitCode {
         );
         if config.host_name.is_none() {
             eprintln!("id: no --host-name: the certificates are for {host} and hold nowhere else");
+        }
+        if config.brev_relay {
+            eprintln!("brev: the relay is on under {}", vy_serve::BREV_PREFIX);
+        } else {
+            eprintln!(
+                "brev: the relay is off ({} answers 404; VY_BREV_RELAY=1 turns it on)",
+                vy_serve::BREV_PREFIX
+            );
         }
     }
     // The DNS half of the trust chain (SPEC-7.4.2, SPEC-7.4.5) is the

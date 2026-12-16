@@ -7,10 +7,15 @@ text i ett andra steg, ingenting i vila, kod som går att kontrollera och Vy-ID 
 telefonnummer. Bakgrunden och kravkartan står i `docs/brev/README.md`, den föreslagna bilagan i
 `docs/brev/bilaga-J-forslag.md`.
 
-Läget: bilagan är ett förslag, inte en del av `SPEC.md`. Det som finns är spiken `crates/vy-brev`
-(kuvertet, X3DH och Double Ratchet på `ring`), och dess tester är gröna. Ingenting i klienten,
-körmiljön eller servern är byggt. **Protokollkoden har inte granskats av någon kryptograf och ska
-granskas av en utanför projektet innan något riktigt meddelande går genom den.** Där den här sidan
+Läget (efter granskning 0109): steg 1 är byggt på grenen `brev-1`. Bilagan står i `SPEC.md` som
+bilaga J, ABI 1.7 under arbete, med plånboken (`vy_id::brev`), reläet i `vy-serve`, värdsidan i
+`vy-runtime`, frågorna i fönstret och sidan `modules/brev`. Granskning 0109 hittade fyra hot som
+den här sidan saknade eller sade motsatsen om (en ny enhet syntes inte, främlingar kunde trycka ut
+samtal, reläet räknade inte `send` och hade inget gemensamt tak, och sidan tålde inte ett relä som
+inte väntar). De är rättade och står nedan, i punkt 2, 6 och 9. **Protokollkoden har inte granskats
+av någon kryptograf och ska granskas av en utanför projektet innan något riktigt meddelande går
+genom den.** Brev stannar på sin gren tills dess (beslut 19 i `docs/brev/README.md`), och reläet är
+av som standard: `vy-serve` öppnar det bara med `VY_BREV_RELAY=1` (beslut 20). Där den här sidan
 säger att något begränsas av kryptografin gäller det under den förutsättningen.
 
 Steg 2 (förseglad text) är inte en del av förslaget till 1.7, men hoten mot det står här, under
@@ -90,8 +95,13 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    som inte är början på någon etikett Vy-ID signerar med (`vy-id ...`); `id_sign` kan inte få
    den att signera ett enhetscertifikat, och `msg_device` kan inte få den att signera ett intyg.
    Ingen nyckel som öppnar ett brev görs ur Vy-ID-nyckeln, eftersom den kan hämtas från
-   ID-tjänsten med lösenordet: den som gissar lösenordet kan göra en ny enhet, som kontakterna ser
-   som ett nyckelbyte (punkt 6), men öppnar inget som skickats till den gamla.
+   ID-tjänsten med lösenordet: den som gissar lösenordet kan göra en ny enhet, men öppnar inget som
+   skickats till den gamla. Kontakterna ser den nya enheten som ett nyckelbyte (punkt 6):
+   plånboken pinnar kontots enhet och inte bara dess nyckel, ett brev från en annan enhet öppnas
+   med läget 2, som sidan visar som "ny enhet, bekräfta", och inget förseglas till den förrän
+   användaren har sagt ja i klientens rad (granskning 0109, fynd 1). Reläet raderar inte den gamla
+   enhetens kö när en ny registreras: den gamla får det som väntade och sedan 410, och den som
+   skriver till den gamla får 410 och hämtar det nya paketet, som plånboken frågar om.
 3. **Allt är per origin och konto** (SPEC-J.2.1, SPEC-J.2.7). Plånboken gör en enhet för varje
    origin och konto, signerar publiceringar och bevis över den origin den själv hämtade sidan från,
    och använder aldrig en origins sessioner för en annan. Ett bevis eller en publicering gjord för
@@ -121,14 +131,16 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    `a_publication_holds_only_for_its_relay_and_challenge`).
 6. **ID-tjänsten är den svaga punkten, som telefonnumret är Signals.** En tjänst som ljuger om vems
    en nyckel är kan stå mellan två användare som aldrig brevväxlat förut. Efter första brevet pinnar
-   plånboken kontots nyckel, och ett byte visas i klientens egen yta (läge 2 i `msg_open`) och kräver
-   ett nytt ja innan något skickas till den nya nyckeln (SPEC-J.2.3). Mot en tjänst som ljuger redan
+   plånboken kontots nyckel och enhet, och ett byte av någon av dem visas (läge 2 i `msg_open`) och
+   kräver ett nytt ja innan något skickas till den nya (SPEC-J.2.3, granskning 0109 fynd 1). Mot en tjänst som ljuger redan
    första gången hjälper bara att jämföra säkerhetsnummer utanför Brev (CNT-005, steg 4) eller en
    offentlig logg över kontonycklar (nyckeltransparens, ägarbeslut). I steg 1–3 litar plånboken bara
    på sin egen ID-tjänst för andras certifikat (SPEC-9.5.6, ägarbeslut 10). Ett certifikat vars tid
    har gått ut godtas bara för en kontonyckel som plånboken redan har pinnat, och en nyckel pinnas
    bara med ett certifikat i sin tid (beslut 17): en gammal nyckel som läckt, med ett utgånget
-   certifikat, kan inte börja en ny kontakt. Ett första brev med ett utgånget certifikat ger
+   certifikat, kan inte börja en ny kontakt, och inte heller en ny enhet för en känd. Reläet
+   registrerar en enhet bara med ett certifikat i sin tid eller ett som gick ut för högst ett dygn
+   sedan (granskning 0109, fynd 7). Ett första brev med ett utgånget certifikat ger
    `E_NET`, ingenting i plånboken ändras, och kuvertet ligger kvar i kön tills avsändaren har
    förnyat (SPEC-J.2.4).
 7. **Nätet ser kuvert i HTTPS** (SPEC-7.1.3). Den som avlyssnar ser samma sak som reläet (punkt 13).
@@ -139,12 +151,22 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    publik nyckel av låg ordning, som ger en delad hemlighet av nollor, avvisas
    (`a_key_of_low_order_is_refused`). Ett kuvert som inte öppnas ändrar ingenting i sessionen. Det
    en motpart får läsa kan den kopiera, som i varje budbärare.
-9. **Resurser har tak.** Reläet tar emot kuvert bara av rätt form (`vy_brev::peek`), högst ett visst
-   antal och en viss mängd per kö, med en tid att leva, och räknar per adress som `/_vy/id/` gör
-   (steg 1:s tester). En engångsnyckel lämnas ut en gång; när de är slut går X3DH utan, som specen
-   tillåter. Plånboken räknar X3DH bara för ett kuvert som är till den, nämner en förnyckel den har
-   och har en basnyckel den inte sett, och högst 600 begäranden i minuten per instans. Att reläet
-   inte binder en av sina fyra trådar per väntande hämtning är ett krav på steg 1 (ägarbeslut 11).
+9. **Resurser har tak** (granskning 0109, fynd 2, 3 och 4). Reläet tar emot kuvert bara av rätt
+   form (`vy_brev::peek`), med en tid att leva. Det räknar `nonce`, `keys` och `send` per adress,
+   en IPv6-adress per /64 som `/_vy/id/` gör: 120 frågor och paket och 60 kuvert i minuten. En
+   adress får ha högst 50 kuvert som väntar i en kö och 1 000 i alla, en kö högst 1 000 och 32 MiB,
+   och alla köer tillsammans högst 50 000 kuvert, ungefär 200 MB på volymen där ID-tjänstens konton
+   ligger. En främling kan alltså inte fylla någons kö från en adress, och inte volymen från ett
+   fåtal. En hämtning väntar högst 20 s, högst två i taget och en per konto och per adress, så att
+   ett konto inte håller hälften av serverns fyra trådar (ägarbeslut 11). En engångsnyckel lämnas
+   ut en gång; när de är slut går X3DH utan, som specen tillåter. Plånboken räknar X3DH bara för ett
+   kuvert som är till den, nämner en förnyckel den har och har en basnyckel den inte sett, och högst
+   600 begäranden i minuten per instans. Den håller högst 32 sessioner med enheter som användaren
+   inte har sagt ja till, och en sådan trycker aldrig ut en session som användaren har sagt ja
+   till; ett kuvert som inte öppnas skriver inte om plånbokens fil. Sidan väntar med växande paus
+   efter ett tomt svar som kom direkt och efter ett fel, och öppnar högst så många kuvert som
+   klienten tar. Det som inte har tak: en IPv6-användare med ett /48 har 65 536 adresser att räkna
+   med, och reläet prövar inte hur mycket som är ledigt på volymen.
 10. **Flikprocessen kan be, aldrig göra** (SPEC-J.2.7). Fönstrets process prövar själv manifestet,
     användarens svar, trycket, att fliken visas, fönstrets fokus och takten, och förseglar och
     öppnar bara för den origin den själv hämtade sidan från. En övertagen flikprocess kan som mest
@@ -228,10 +250,18 @@ Gröna sedan steg 1 (`docs/brev/README.md`, "Leveranssteg"):
 | 6 | `brev_wallet_pins_a_peers_account_key_and_reports_a_change`, `brev_wallet_trusts_only_its_own_id_service` | `crates/vy-id` |
 | 6 | `brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out`, `brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out` (beslut 17) | `crates/vy-id` |
 | 9 | `brev_relay_queue_has_a_cap_and_a_ttl`, `brev_relay_waiting_fetches_are_bounded`, `brev_relay_hands_out_each_one_time_prekey_once`, `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `crates/vy-serve` |
+| 9 | `brev_relay_counts_senders_queues_and_the_whole`, `review_0109_a_stranger_cannot_fill_a_queue_from_one_address`, `review_0109_the_relay_counts_a_v6_network_as_one` (fynd 3) | `crates/vy-serve` |
+| 9 | `review_0109_one_account_cannot_push_out_every_session` (fynd 2) | `crates/vy-id` |
+| 9 | `an_empty_answer_at_once_is_followed_by_a_pause`, `an_offline_page_tries_again_after_a_pause_and_at_a_press`, `every_envelope_is_fetched_also_past_sixteen`, `review_0109_an_empty_answer_at_once_is_not_asked_again_at_once`, `review_0109_an_envelope_not_taken_now_is_fetched_again` (fynd 4) | `modules/brev` |
+| 2, 6 | `review_0109_a_new_device_of_a_known_account_is_shown`, `brev_relay_a_new_device_replaces_the_old`, `a_new_device_is_marked_until_the_user_has_written`, `a_letter_to_a_replaced_device_fetches_the_new_bundle`, `a_replaced_device_says_so_and_can_take_it_back` (fynd 1) | `crates/vy-id`, `crates/vy-serve`, `modules/brev` |
+| 6 | `brev_relay_registers_a_certificate_at_most_a_day_past_its_time`, `review_0109_the_relay_registers_only_a_certificate_in_its_time` (fynd 7) | `crates/vy-serve` |
+| 9, 12 | `brev_relay_is_off_unless_it_is_turned_on` (reläet av som standard, beslut 20) | `crates/vy-serve` |
+| 11, 13 | `review_0109_brev_two_clients_through_one_relay`, `review_0109_brev_relay_logs_no_body_and_no_key` | `crates/vy-serve` |
 | 9 | `spec_j_2_6_sixteen_waiting_and_six_hundred_a_minute`, `spec_j_2_5_each_request_has_one_answer`, `spec_9_3_6_brev_is_charged_per_byte_it_reads` | `crates/vy-runtime` |
 | 5, 9 | `brev_relay_queue_has_a_cap_and_a_ttl` (det som inte är ett kuvert av formen tas inte emot), `brev_relay_refuses_what_is_not_signed` (hämta, kvittera och radera kräver enhetens bevis) | `crates/vy-serve` |
 | 11, 13 | `brev_relay_carries_a_letter_and_never_holds_its_text`, `brev_relay_delete_removes_queue_and_keys` | `crates/vy-serve` |
 | 11 | `brev_wallet_keeps_keys_and_sessions_never_messages`, `brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout` | `crates/vy-id` |
+| 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` |
 | 12 | `messaging_is_never_granted_in_restricted_mode`, `spec_j_2_1_messaging_is_capability_eight`, `spec_8_2_6_messaging_needs_abi_1_7_and_a_question` | `crates/vy-cli`, `crates/vy-runtime`, `crates/vy-manifest` |
 | 16 | `spec_j_2_10_a_case_answers_brev` (två användare, nycklarna ur fallets frö) | `crates/vy-cli` |
 
@@ -239,5 +269,4 @@ Inte skrivna, och var de ska stå när steget byggs:
 
 | Punkt | Test | Var |
 | --- | --- | --- |
-| 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` (steg 1, sidan) |
 | 15 | `sealed_text_never_enters_module_memory`, `sealed_text_measures_at_most_four_widths_per_handle`, `sealed_compose_sends_no_key_or_text_to_the_page`, `forward_to_a_new_recipient_needs_a_yes`, `reader_has_no_imports_but_drawing`, `reader_runs_in_fixed_time_slots`, `plain_open_is_refused_for_a_sealed_origin` | steg 2, senare bilaga |
