@@ -356,7 +356,7 @@ fn spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet() {
         "brev.example",
         "krypterade brev",
         "ada",
-        "Nycklarna stannar i Vy",
+        "Nycklarna stannar i VyberWeb",
     ] {
         assert!(question.contains(part), "{question}");
     }

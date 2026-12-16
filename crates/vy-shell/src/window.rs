@@ -388,7 +388,7 @@ impl ApplicationHandler<UserEvent> for App {
         // requires it).
         let attributes = WindowAttributes::default()
             .with_visible(false)
-            .with_title("Vy")
+            .with_title("VyberWeb")
             .with_inner_size(LogicalSize::new(1024.0, 720.0))
             // No narrower than a question about identity needs for
             // its two lines (SPEC-11.3.8).

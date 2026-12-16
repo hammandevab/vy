@@ -130,7 +130,10 @@ jobs:
             --module target/wasm/intyg.wasm --key "$key" --out stage/arena-sajt/intyg.vyp
           printf '%s\r\n' "$port" > stage/arena-sajt/port.txt
           rm -f "$key"
-          cp target/release/vy-shell.exe target/release/vy-serve.exe stage/
+          # The client is VyberWeb.exe in the folder (the owner named it, 16
+          # December 2026); the crate and the release still call it vy-shell.
+          cp target/release/vy-shell.exe stage/VyberWeb.exe
+          cp target/release/vy-serve.exe stage/
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
             "tools/windows_prov/Spela Tassar via servern.cmd" \
@@ -156,14 +159,14 @@ jobs:
       # garden is built; its card never stops asking for frames.
       - name: The page opens
         run: |
-          stage/vy-shell.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
-          stage/vy-shell.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
-          stage/vy-shell.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
-          stage/vy-shell.exe --screenshot tassar.png --size 1280x800 --ticks 30 stage/tassar.vyp
+          stage/VyberWeb.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
+          stage/VyberWeb.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
+          stage/VyberWeb.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
+          stage/VyberWeb.exe --screenshot tassar.png --size 1280x800 --ticks 30 stage/tassar.vyp
           for png in sprites.png hoppsprite.png hopp3d.png tassar.png; do
             [ -s "$png" ] || { echo "::error::no screenshot $png"; exit 1; }
           done
-          echo "::notice title=windows-prov::$(wc -c < stage/vy-shell.exe | tr -d ' ') bytes vy-shell.exe, the page opened headless"
+          echo "::notice title=windows-prov::$(wc -c < stage/VyberWeb.exe | tr -d ' ') bytes VyberWeb.exe, the page opened headless"
       # Arena from its own server on this machine, as the .cmd starts it:
       # the client fetches the page from the server, and the page stops in
       # its start menu. It comes in to a room when the player chooses to
@@ -185,7 +188,7 @@ jobs:
           done
           grep -q "rooms for: arena" serve.log || { cat serve.log; echo "::error::the server has no rooms for arena"; exit 1; }
           curl -fsS "http://127.0.0.1:$port/_vy/room/arena"
-          stage/vy-shell.exe --screenshot arena.png --size 1280x800 --ticks 600 "vy://127.0.0.1:$port/arena"
+          stage/VyberWeb.exe --screenshot arena.png --size 1280x800 --ticks 600 "vy://127.0.0.1:$port/arena"
           [ -s arena.png ] || { echo "::error::no screenshot arena.png"; exit 1; }
           grep -q "GET /arena 200" serve.log || { cat serve.log; echo "::error::the client did not fetch the page from the server"; exit 1; }
           # (Kept as a file: the next step sends a player in from cmd.exe.)
@@ -285,12 +288,12 @@ jobs:
           del vy-logg-intyg.txt 2>nul
           echo ::notice title=windows-prov::Prova Vy-ID.cmd: the server it started is an ID service, and Intyg was fetched from it
       # What the .cmd leans on, as cmd.exe runs a batch file: a windowed
-      # vy-shell.exe writes to a stderr redirected to a file, and the batch
+      # VyberWeb.exe writes to a stderr redirected to a file, and the batch
       # file waits for it to end before it reads the file.
-      - name: A windowed vy-shell.exe writes to a redirected stderr, and the batch file waits
+      - name: A windowed VyberWeb.exe writes to a redirected stderr, and the batch file waits
         shell: cmd
         run: |
-          stage\vy-shell.exe --no-such-flag 2> probe.txt
+          stage\VyberWeb.exe --no-such-flag 2> probe.txt
           findstr /i /c:"usage" probe.txt || (type probe.txt & exit /b 1)
       # The .cmd's verdict for each kind of log, read from a log it is
       # handed (VY_PROV_LOGG) instead of one from a window.
@@ -393,7 +396,7 @@ jobs:
 
   # Mappen från main, publikt: förhandsversionen `provbygge`, gjord en gång,
   # där zip-filen och texten byts vid varje bygge, så att länken är densamma
-  # (https://github.com/<repo>/releases/download/provbygge/Vy-Windows-provbygge.zip).
+  # (https://github.com/<repo>/releases/download/provbygge/VyberWeb-Windows-provbygge.zip).
   # Ingen nyckel och inget en ID-tjänst gjort följer med; det prövas en gång
   # till här, på det som faktiskt läggs ut.
   publicera:
@@ -413,16 +416,19 @@ jobs:
           REPO: ${{ github.repository }}
           ARTIFACT: ${{ needs.prov.outputs.artifact }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$REPO" --name "$ARTIFACT" --dir Vy
-          if [ -n "$(find Vy -name '*.key' -o -name 'vy-id-konton' -o -name '*.secret')" ]; then
-            find Vy -name '*.key' -o -name 'vy-id-konton' -o -name '*.secret'
+          gh run download "$GITHUB_RUN_ID" --repo "$REPO" --name "$ARTIFACT" --dir VyberWeb
+          if [ -n "$(find VyberWeb -name '*.key' -o -name 'vy-id-konton' -o -name '*.secret')" ]; then
+            find VyberWeb -name '*.key' -o -name 'vy-id-konton' -o -name '*.secret'
             echo "::error::a key or an ID service's directory is in the folder; nothing is published"
             exit 1
           fi
-          [ -s Vy/vy-shell.exe ] || { echo "::error::no vy-shell.exe in the folder"; exit 1; }
-          [ -s "Vy/Spela Arena via servern.cmd" ] || { echo "::error::no Arena launcher in the folder"; exit 1; }
-          zip -qr Vy-Windows-provbygge.zip Vy
-          ls -l Vy-Windows-provbygge.zip
+          [ -s VyberWeb/VyberWeb.exe ] || { echo "::error::no VyberWeb.exe in the folder"; exit 1; }
+          [ -s "VyberWeb/Spela Arena via servern.cmd" ] || { echo "::error::no Arena launcher in the folder"; exit 1; }
+          zip -qr VyberWeb-Windows-provbygge.zip VyberWeb
+          # The same zip under the client's old name too, until 16 December
+          # 2026 the only one, so that a link to it still gives today's build.
+          cp VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip
+          ls -l VyberWeb-Windows-provbygge.zip
       - name: Published as the pre-release provbygge
         env:
           GH_TOKEN: ${{ github.token }}
@@ -438,27 +444,28 @@ jobs:
             *ofryst*) abi="Det har en ABI-version som inte är fryst än: slutar Arena fungera, ladda ner filen igen." ;;
           esac
           cat > notes.md <<EOF
-          Provbygge av Vy för Windows, byggt från main ($short) den $day. Det här är ingen release:
+          Provbygge av VyberWeb för Windows, byggt från main ($short) den $day. Det här är ingen release:
           programmet är inte signerat, och filen byts ut varje gång något ändras på main. $abi
 
           **Så spelar du Arena med vänner**
 
-          1. Ladda ner Vy-Windows-provbygge.zip nedan och packa upp den, till exempel på skrivbordet.
-          2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen Vy.
+          1. Ladda ner VyberWeb-Windows-provbygge.zip nedan och packa upp den, till exempel på skrivbordet.
+          2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen VyberWeb.
           3. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och sedan "Kör ändå".
-          4. Vy frågar om sidan får kontakta sin egen server: svara Tillåt.
+          4. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt.
           5. Spela nu i startmenyn tar dig till ett öppet rum. Vill ni vara i samma rum: välj Eget rum,
              skriv en kod och ge den till de andra.
 
           Mer om vad som finns i mappen står i Instruktioner.txt.
           EOF
-          title="Vy – senaste provbygge för Windows"
+          title="VyberWeb – senaste provbygge för Windows"
           if gh release view provbygge --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload provbygge Vy-Windows-provbygge.zip --repo "$REPO" --clobber
+            gh release upload provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip \
+              --repo "$REPO" --clobber
             gh release edit provbygge --repo "$REPO" --prerelease --latest=false --title "$title" \
               --notes-file notes.md
           else
-            gh release create provbygge Vy-Windows-provbygge.zip --repo "$REPO" --prerelease --latest=false \
+            gh release create provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip --repo "$REPO" --prerelease --latest=false \
               --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
-          echo "::notice title=provbygge::https://github.com/$REPO/releases/download/provbygge/Vy-Windows-provbygge.zip"
+          echo "::notice title=provbygge::https://github.com/$REPO/releases/download/provbygge/VyberWeb-Windows-provbygge.zip"

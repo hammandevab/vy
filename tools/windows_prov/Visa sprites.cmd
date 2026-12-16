@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 rem Provbygget för Windows (.github/workflows/windows-prov.yml): öppnar
-rem referenssidan sprites i Vy, sparar klientens logg bredvid och säger
+rem referenssidan sprites i VyberWeb, sparar klientens logg bredvid och säger
 rem sedan vem som ritade sidan, grafikkortet eller processorn.
 rem
-rem Med VY_PROV_LOGG satt till en befintlig logg startas inte Vy: då läses
+rem Med VY_PROV_LOGG satt till en befintlig logg startas inte VyberWeb: då läses
 rem den loggen. Så prövar arbetsflödet besluten nedan utan fönster.
 rem Strängarna som söks är klientens egna rader (crates/vy-shell/src/
 rem window.rs och gl.rs), och ett test i vy-shell håller dem dit. Varje findstr söker en sträng: flera strängar av olika längd
@@ -16,10 +16,10 @@ if defined VY_PROV_LOGG (
 )
 set "LOGG=%~dp0vy-logg.txt"
 
-echo Vy öppnas med sidan sprites.
+echo VyberWeb öppnas med sidan sprites.
 echo Jämför med bilden du fick, och stäng fönstret när du har tittat klart.
 echo.
-"%~dp0vy-shell.exe" "%~dp0sprites.vyp" 2> "%LOGG%"
+"%~dp0VyberWeb.exe" "%~dp0sprites.vyp" 2> "%LOGG%"
 
 :bedom
 echo.
@@ -38,7 +38,7 @@ goto slut
 
 :slutade
 echo GRAFIKKORTET SLUTADE RITA.
-echo Vy började med grafikkortet men gick under tiden över till
+echo VyberWeb började med grafikkortet men gick under tiden över till
 echo processorn. Sidan ska ändå se rätt ut. Skälet står i loggen.
 goto slut
 
@@ -50,11 +50,11 @@ goto slut
 
 :utan_gl
 echo PROCESSORN RITADE HELA SIDAN.
-echo Vy använde inte grafikkortet alls på den här datorn. Skälet står i loggen.
+echo VyberWeb använde inte grafikkortet alls på den här datorn. Skälet står i loggen.
 goto slut
 
 :ingen_rad
-echo Vy skrev ingenting om hur sidan ritades. Kanske öppnades inget fönster.
+echo VyberWeb skrev ingenting om hur sidan ritades. Kanske öppnades inget fönster.
 
 :slut
 echo.

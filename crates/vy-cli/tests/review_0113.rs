@@ -41,7 +41,7 @@ fn set(cmd: &str, name: &str) -> Option<String> {
 fn opened(cmd: &str) -> (String, &str) {
     let line = cmd
         .lines()
-        .find(|l| l.contains("vy-shell.exe\" \"vy://"))
+        .find(|l| l.contains("VyberWeb.exe\" \"vy://"))
         .expect("the line that opens a page");
     let (_, rest) = line.split_once("\"vy://").unwrap();
     let (host, _) = rest.split_once('/').unwrap();

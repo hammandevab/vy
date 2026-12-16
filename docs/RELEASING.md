@@ -109,7 +109,7 @@ att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov`. Det för macOS byggs för hand eller när paketeringen ändras, det för Windows
 vid varje ändring på main, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad
 på GitHub, eftersom repot är publikt. Windowsbygget från main läggs dessutom ut för vem som helst
-som förhandsversionen `provbygge` på release-sidan (`Vy-Windows-provbygge.zip`, jobbet `publicera`
+som förhandsversionen `provbygge` på release-sidan (`VyberWeb-Windows-provbygge.zip`, och samma fil under det gamla namnet `Vy-Windows-provbygge.zip`; jobbet `publicera`
 i `windows-prov.yml`, ägarens ja den 14 december 2026), så att vänner kan spela Arena från servern
 utan att logga in. Den görs en gång; vid varje bygge byts zip-filen och texten, som säger vilken
 commit det är. Den är märkt som förhandsversion och aldrig som den senaste, och rör varken

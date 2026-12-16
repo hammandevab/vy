@@ -1,16 +1,16 @@
-Vy – provbygge för Windows
+VyberWeb – provbygge för Windows
 ==========================
 
 Spela Arena med vänner
 ----------------------
 1. Packa upp zip-filen först (högerklicka, "Extrahera alla"), till exempel
    på skrivbordet. Startar du filerna inifrån zip-filen hittar Windows inte
-   vy-shell.exe.
-2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen Vy.
+   VyberWeb.exe.
+2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen VyberWeb.
 3. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och
    sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
-4. Vy frågar om sidan får kontakta sin egen server: svara Tillåt. Svaret
-   sparas, så frågan kommer bara första gången. Har du ett Vy-ID kan Vy
+4. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt. Svaret
+   sparas, så frågan kommer bara första gången. Har du ett Vy-ID kan VyberWeb
    också fråga om sidan får veta vem du är: då följer dina inställningar
    och tangenter med kontot. Svarar du nej spelar du ändå.
 5. "Spela nu" i startmenyn tar dig till ett öppet rum. Vill ni vara i samma
@@ -35,10 +35,10 @@ Så här provar du
 2. Dubbelklicka på "Visa sprites.cmd".
 3. Om Windows säger "Windows skyddade datorn": klicka på "Mer information"
    och sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
-4. Ett svart fönster och ett Vy-fönster öppnas. Vy-fönstret visar sidan
+4. Ett svart fönster och ett VyberWeb-fönster öppnas. VyberWeb-fönstret visar sidan
    sprites. Jämför den med bilden du fick: samma rutor, samma pilar, samma
    brickor. Inga glipor mellan brickorna, ingen pil som pekar fel.
-5. Stäng Vy-fönstret. Det svarta fönstret säger då vem som ritade sidan:
+5. Stäng VyberWeb-fönstret. Det svarta fönstret säger då vem som ritade sidan:
    grafikkortet eller processorn.
 
 Det som är intressant
@@ -67,23 +67,23 @@ Först byggs banan, det tar några sekunder, och raden nederst säger
 "bygger NN %". Sedan spelar du som i Hopp. F visar bilden du fick förut,
 N den nära bilden, och Esc går tillbaka.
 
-När du stänger Vy-fönstret säger det svarta fönstret vem som ritade världen:
+När du stänger VyberWeb-fönstret säger det svarta fönstret vem som ritade världen:
 - GRAFIKKORTET RITADE 3D-LAGRET är det som ska hända.
 - GRAFIKKORTET KLARADE INTE 3D-LAGRET: kortet ritade sidan men inte
   världen.
-- GRAFIKKORTET SLUTADE RITA: Vy började med kortet men gick över till
+- GRAFIKKORTET SLUTADE RITA: VyberWeb började med kortet men gick över till
   processorn medan du spelade.
-- 3D-LAGRET VISADES INTE: Vy använde inte grafikkortet alls.
-- PROCESSORN RITADE 3D-LAGRET: Vy använde inte grafikkortet, men världen var
+- 3D-LAGRET VISADES INTE: VyberWeb använde inte grafikkortet alls.
+- PROCESSORN RITADE 3D-LAGRET: VyberWeb använde inte grafikkortet, men världen var
   lätt nog för processorn.
-- Vy skrev ingenting: fönstret öppnades inte, eller stängdes innan banan var
+- VyberWeb skrev ingenting: fönstret öppnades inte, eller stängdes innan banan var
   byggd.
 I alla fall utom det första visas världen bara ibland eller inte alls, och
 adressfältet kan säga "3D: behöver grafikkort". Skicka då filen
 vy-logg-hopp3d.txt till mig.
 
 Det svarta fönstret visar också en rad som börjar med "3D layer on the GPU".
-Den säger hur lång tid bilderna tog för Vy på din dator, i Vys egen tråd,
+Den säger hur lång tid bilderna tog för VyberWeb på din dator, i VyberWebs egen tråd,
 inte grafikkortets tid. Skicka den raden till mig, eller en skärmbild av det
 svarta fönstret.
 
@@ -133,7 +133,7 @@ Om sidan inte kommer fram, skicka filen vy-logg-tassar-servern.txt till mig.
 
 I mappen
 --------
-vy-shell.exe                  Vy-klienten
+VyberWeb.exe                  VyberWeb, klienten
 sprites.vyp                   referenssidan sprites, som ett paket
 hoppsprite.vyp                Hopp med sprites, som ett paket
 hopp3d.vyp                    Hopp 3D, som ett paket
@@ -171,8 +171,8 @@ kod kommer in i samma rum, och den som skapade rummet väljer spel, bana och
 hur svåra bottarna är. I menyn finns också musens känslighet, ljudstyrkan
 och omvänd mus.
 
-Spelet räknas på en server, inte i Vy. Här startar en liten server på din
-egen dator (ett litet fönster som heter "Vy-server") och Vy öppnas mot
+Spelet räknas på en server, inte i VyberWeb. Här startar en liten server på din
+egen dator (ett litet fönster som heter "Vy-server") och VyberWeb öppnas mot
 den. Ingenting lämnar datorn.
 
 - Musen låses när du kommer in i ett rum. Musen vrider, vänster knapp
@@ -186,7 +186,7 @@ den. Ingenting lämnar datorn.
 - 4, 5 och 6 tar fram spränggranaten, bländgranaten och rökgranaten (köps
   i butiken), och vänster knapp kastar.
 - Plus och minus ändrar musens känslighet, som reglaget i menyn.
-- F11, eller knappen längst upp till höger i Vy (fyra hörn), ger helskärm.
+- F11, eller knappen längst upp till höger i VyberWeb (fyra hörn), ger helskärm.
   Medan musen är låst syns då bara spelet och en rad överst som säger var
   du är och att Escape släpper musen. Escape tar tillbaka Vys rader, och
   där lämnar samma knapp (hörnen inåt) eller F11 helskärmen.
@@ -210,7 +210,7 @@ på X och syns över hälsan: Skugga, Stridsrop, Eldklot, Giftmoln eller
 Skanning. Den är redo när rundan börjar och igen en stund efter.
 
 Det hörs först när du har klickat i sidan. Börja med låg volym, särskilt i
-hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
+hörlurar. VyberWeb spelar aldrig starkare än hälften av vad datorn kan.
 
 - Låter skotten bra nu, eller fortfarande som i en skål? Säg vilket vapen
   som låter fel, om något.
@@ -219,7 +219,7 @@ hörlurar. Vy spelar aldrig starkare än hälften av vad datorn kan.
 - Ctrl+M tystar och ger tillbaka ljudet; Alt+Tab till ett annat program
   tystar Arena.
 - Hörs ingenting alls: skicka filen vy-logg-arena.txt. Där står en rad som
-  börjar med "vy-shell: sound output open" om Vy fick tag på datorns
+  börjar med "vy-shell: sound output open" om VyberWeb fick tag på datorns
   ljudutgång, och "vy-shell: no sound output" med en orsak om den inte fick
   det.
 
@@ -239,30 +239,30 @@ Den som öppnar Arena därifrån samtidigt,
 på en annan dator med samma provbygge, hamnar i samma rum: så spelar ni mot
 varandra.
 
-Adressen har ingen nyckel i DNS, så Vy kör sidan i begränsat läge och frågar
+Adressen har ingen nyckel i DNS, så VyberWeb kör sidan i begränsat läge och frågar
 först om sidor därifrån får skicka och ta emot data från sin server. Svara
 Tillåt. Svaret sparas, så frågan kommer bara första gången, så länge servern
 har samma nyckel. Svarade du Neka: klicka på "net" i adressfältet.
 
-En äldre Vy (0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
+En äldre klient (Vy 0.4.0) frågar inte. Där fungerar ett klick på den grå knappen
 "net" också, men genom ett fel i 0.4.0 som är rättat i det här provbygget.
 
 Skicka filen vy-logg-arena-servern.txt om något ser fel ut.
 
 Brev
 ----
-Brev skickar brev mellan två Vy-ID, förseglade av Vy och inte av sidan. Det
+Brev skickar brev mellan två Vy-ID, förseglade av VyberWeb och inte av sidan. Det
 är ett prov: skriv inget hemligt, Brev är inte granskat av någon kryptograf
 än. Brev kräver ABI 1.7, som bara finns i provbygget.
 
 Dubbelklicka på "Brev - person 1.cmd" och sedan på "Brev - person 2.cmd".
-Det ger två Vy-fönster på samma dator, med var sin plånbok och var sitt
+Det ger två VyberWeb-fönster på samma dator, med var sin plånbok och var sitt
 Vy-ID. I varje fönster:
 
-1. Vy frågar om sidan får kontakta sin egen server: svara Tillåt.
-2. Tryck "Anslut till Brev". Vy frågar i sin rad överst: välj "Logga in"
+1. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt.
+2. Tryck "Anslut till Brev". VyberWeb frågar i sin rad överst: välj "Logga in"
    och sedan "Skapa konto", med ett eget namn i varje fönster.
-3. Vy frågar om sidan får använda Brev: svara Tillåt.
+3. VyberWeb frågar om sidan får använda Brev: svara Tillåt.
 4. Skriv den andra personens namn och tryck "Lägg till".
 5. Skriv ett brev och tryck "Skicka". Brevet kommer fram i det andra
    fönstret.
@@ -293,7 +293,7 @@ finns bara på din dator.
    och ett lösenord på minst tio tecken, och välj "Skapa konto". Det tar
    någon sekund. Medan formuläret är öppet får sidan inga tangenter och
    inga klick: stäng det med "Avbryt" om du vill tillbaka till sidan.
-4. Nu frågar Vy om sidan får veta vem du är, och säger vad den får: ditt
+4. Nu frågar VyberWeb om sidan får veta vem du är, och säger vad den får: ditt
    namn, ditt kontonummer och din ID-tjänst. Välj "Tillåt".
 5. Sidan visar ditt namn och kontonummer. I adressfältet lyser "identity".
 
@@ -301,9 +301,9 @@ Prova gärna också:
 - Klicka på "identity" i adressfältet. Då tas det tillbaka, och sidan
   glömmer vem du är. Tryck på sidans knapp igen, så får du frågan igen.
 - Svara "Neka". Sidan får ett nej och frågar inte mer. Ångrar du dig:
-  klicka på "identity" i adressfältet, så ställer Vy frågan igen.
+  klicka på "identity" i adressfältet, så ställer VyberWeb frågan igen.
 - Knappen "Vy-ID" längst till höger visar vem du är. Där loggar du ut.
-- Stäng Vy, dubbelklicka på filen igen: du är fortfarande inloggad, och
+- Stäng VyberWeb, dubbelklicka på filen igen: du är fortfarande inloggad, och
   sidan får veta vem du är så fort du trycker på dess knapp, utan fråga.
 - Logga ut och logga in igen med samma namn och lösenord ("Logga in" i
   stället för "Skapa konto").
@@ -312,7 +312,7 @@ Det jag vill veta:
 - Förstod du frågorna, och var det tydligt vad sidan fick veta?
 - Kändes det säkert att skriva lösenordet? Både frågan och formuläret
   står överst i fönstret, i Vys egen yta, där ingen sida kan rita.
-  Regeln är enkel: Vy frågar aldrig efter lösenordet nere i en sida.
+  Regeln är enkel: VyberWeb frågar aldrig efter lösenordet nere i en sida.
   Säg gärna om formuläret är för trångt eller om något är otydligt.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
 

@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 >nul
 rem Provbygget för Windows (.github/workflows/windows-prov.yml): öppnar
-rem exempelsidan Hopp 3D (modules/hopp3d) i Vy, sparar klientens logg
+rem exempelsidan Hopp 3D (modules/hopp3d) i VyberWeb, sparar klientens logg
 rem bredvid och säger sedan vem som ritade 3D-lagret och hur lång tid
 rem bilderna tog.
 rem
-rem Med VY_PROV_LOGG satt till en befintlig logg startas inte Vy: då läses
+rem Med VY_PROV_LOGG satt till en befintlig logg startas inte VyberWeb: då läses
 rem den loggen. Så prövar arbetsflödet besluten nedan utan fönster.
 rem Strängarna som söks är klientens egna rader (crates/vy-shell/src/
 rem shell.rs, window.rs och gl.rs, och crates/vy-render/src/gl.rs), och
@@ -19,10 +19,10 @@ if defined VY_PROV_LOGG (
 )
 set "LOGG=%~dp0vy-logg-hopp3d.txt"
 
-echo Vy öppnas med Hopp 3D. Först byggs banan, det tar några sekunder.
+echo VyberWeb öppnas med Hopp 3D. Först byggs banan, det tar några sekunder.
 echo Stäng fönstret när du har spelat klart.
 echo.
-"%~dp0vy-shell.exe" "%~dp0hopp3d.vyp" 2> "%LOGG%"
+"%~dp0VyberWeb.exe" "%~dp0hopp3d.vyp" 2> "%LOGG%"
 
 :bedom
 echo.
@@ -41,7 +41,7 @@ goto slut
 
 :slutade
 echo GRAFIKKORTET SLUTADE RITA.
-echo Vy började med grafikkortet men gick under tiden över till
+echo VyberWeb började med grafikkortet men gick under tiden över till
 echo processorn, som bara ritar en lätt värld. Skälet står i loggen.
 goto slut
 
@@ -54,18 +54,18 @@ goto slut
 
 :utelamnat
 echo 3D-LAGRET VISADES INTE.
-echo Vy ritade utan grafikkort, och världen är för tung för processorn.
+echo VyberWeb ritade utan grafikkort, och världen är för tung för processorn.
 echo Då visas sidan utan världen, och adressfältet säger att den behöver
 echo ett grafikkort. Skälet till att grafikkortet inte användes står i loggen.
 goto slut
 
 :processorn
 echo PROCESSORN RITADE 3D-LAGRET.
-echo Vy ritade utan grafikkort, och världen var lätt nog för processorn.
+echo VyberWeb ritade utan grafikkort, och världen var lätt nog för processorn.
 goto slut
 
 :ingen_rad
-echo Vy skrev ingenting om 3D-lagret. Kanske öppnades inget fönster, eller
+echo VyberWeb skrev ingenting om 3D-lagret. Kanske öppnades inget fönster, eller
 echo så stängdes det innan banan var byggd.
 
 :slut

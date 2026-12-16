@@ -14,7 +14,7 @@ rem i vy-logg-arena-2.txt och så vidare.
 cd /d "%~dp0"
 set /p PORT=<"%~dp0arena-sajt\port.txt"
 set "STATUS=http://127.0.0.1:%PORT%/_vy/room/arena"
-echo Arena: en liten server startar på den här datorn, och Vy öppnas mot den.
+echo Arena: en liten server startar på den här datorn, och VyberWeb öppnas mot den.
 echo.
 echo   Startmenyn: välj spel och tryck Spela nu (eller Enter).
 echo   Eget rum: skriv en kod och ge den till den du vill spela med.
@@ -71,7 +71,7 @@ if %N% LSS 20 goto logg
 rem VY_PROV_ARGS är tom när du dubbelklickar. Arbetsflödet som bygger
 rem provbygget sätter den, så att klienten tar en bild och avslutar i
 rem stället för att öppna ett fönster.
-"%~dp0vy-shell.exe" %VY_PROV_ARGS% vy://127.0.0.1:%PORT%/arena 2> "%LOG%"
+"%~dp0VyberWeb.exe" %VY_PROV_ARGS% vy://127.0.0.1:%PORT%/arena 2> "%LOG%"
 exit /b %ERRORLEVEL%
 
 :starta
