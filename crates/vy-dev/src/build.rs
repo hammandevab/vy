@@ -415,7 +415,7 @@ mod tests {
         };
         let v = |minor| AbiVersion { major: 1, minor };
         let own = AbiVersion::CURRENT;
-        assert_eq!(own, v(6), "ABI 1.6 is what this test was written for");
+        assert_eq!(own, v(7), "ABI 1.7 is what this test was written for");
         let sprite = ["dl_begin", "dl_sprite", "dl_end"];
         let plain = ["dl_begin", "dl_image", "dl_end"];
 
@@ -469,6 +469,14 @@ mod tests {
             "{why}"
         );
         assert_eq!(held_to_draft(report(&shade), v(6)), Ok(()));
+        // And Brev of 1.7 under a draft that says 1.6.
+        let brev = ["dl_begin", "msg_device", "msg_seal", "msg_open", "dl_end"];
+        let why = held_to_draft(report(&brev), v(6)).unwrap_err();
+        assert!(
+            why.starts_with("import vy::msg_device is ABI 1.7 but the manifest declares 1.6"),
+            "{why}"
+        );
+        assert_eq!(held_to_draft(report(&brev), v(7)), Ok(()));
         // A problem the ABI check already had is not this check's.
         let mut broken = report(&plain);
         broken
@@ -478,7 +486,7 @@ mod tests {
 
         let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
         assert!(
-            newer.contains("\"abi\": \"1.7\"") && newer.contains("this vy-dev has ABI 1.6"),
+            newer.contains("\"abi\": \"1.8\"") && newer.contains("this vy-dev has ABI 1.7"),
             "{newer}"
         );
         assert!(newer.contains("SPEC-4.3.3"), "{newer}");

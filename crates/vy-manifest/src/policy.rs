@@ -54,6 +54,8 @@ pub enum Requested<'a> {
     PersistFrame,
     /// `identity`, from ABI 1.4 (SPEC-8.2.5).
     Identity,
+    /// `messaging`, from ABI 1.7 (SPEC-8.2.6).
+    Messaging,
 }
 
 impl Requested<'_> {
@@ -67,6 +69,7 @@ impl Requested<'_> {
             Self::Ime => "ime",
             Self::PersistFrame => "persist_frame",
             Self::Identity => "identity",
+            Self::Messaging => "messaging",
         }
     }
 
@@ -79,7 +82,7 @@ impl Requested<'_> {
 impl CapabilityRequests {
     /// The requests in id order.
     pub fn iter(&self) -> impl Iterator<Item = Requested<'_>> {
-        let mut out = Vec::with_capacity(7);
+        let mut out = Vec::with_capacity(8);
         if let Some(n) = &self.net {
             out.push(Requested::Net(n));
         }
@@ -100,6 +103,9 @@ impl CapabilityRequests {
         }
         if self.identity.is_some() {
             out.push(Requested::Identity);
+        }
+        if self.messaging.is_some() {
+            out.push(Requested::Messaging);
         }
         out.into_iter()
     }
@@ -166,6 +172,7 @@ impl CapabilityRequests {
                 let grant = match r {
                     Requested::Net(n) if !n.origins.is_empty() && net_is_own(n) => Grant::Ask,
                     Requested::Identity => Grant::Ask,
+                    // Never in restricted mode, also not here (SPEC-J.2.1).
                     _ => Grant::Denied,
                 };
                 (r.name(), grant)
@@ -178,7 +185,9 @@ impl CapabilityRequests {
 /// `storage` up to 1 MB and `ime` are granted automatically; `clipboard`
 /// and `persist_frame` after asking; `hires_time` is denied by default.
 /// `identity` (SPEC-8.2.5) is never granted without asking, and the
-/// question comes when the page first asks for an assertion (SPEC-G.2.1).
+/// question comes when the page first asks for an assertion (SPEC-G.2.1);
+/// so is `messaging` (SPEC-8.2.6), whose question comes at its first
+/// `msg_device` (SPEC-J.2.1).
 /// `net` with foreign origins and `storage` over 1 MB are not covered by
 /// the sentence and are treated as "ask". `net` with no origin at all
 /// names nothing the page could reach (neither the tab nor the main
@@ -208,7 +217,10 @@ pub(crate) fn default_grant(request: &Requested<'_>, origin_is_own: bool) -> Gra
             }
         }
         Requested::Ime => Grant::Auto,
-        Requested::Clipboard | Requested::PersistFrame | Requested::Identity => Grant::Ask,
+        Requested::Clipboard
+        | Requested::PersistFrame
+        | Requested::Identity
+        | Requested::Messaging => Grant::Ask,
         Requested::HiresTime => Grant::Denied,
     }
 }

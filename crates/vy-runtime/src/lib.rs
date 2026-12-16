@@ -21,8 +21,8 @@ pub use compile_cache::{
 };
 pub use host::{
     origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, IdGrant, IdRequest,
-    Link, LogEntry, LogSource, Navigation, SemNode, Sound, Storage, DEFAULT_STORAGE_QUOTA_BYTES,
-    GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
+    Link, LogEntry, LogSource, MsgKind, MsgRequest, Navigation, SemNode, Sound, Storage,
+    DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use vy_render::{RasterReport, Resource};
@@ -292,6 +292,10 @@ pub struct Options {
     /// G): [`IdGrant::Off`] unless the manifest asks for `identity`, and
     /// then what the user has said for the origin.
     pub identity: IdGrant,
+    /// What the page may ask of Brev when it starts (SPEC appendix J):
+    /// [`IdGrant::Off`] unless the manifest asks for `messaging`, and then
+    /// what the user has said for the origin.
+    pub messaging: IdGrant,
     /// How the compiled machine code is got (SPEC-13.1.4): compiled every
     /// time by default, so headless rendering keeps no state; in the
     /// client the main process holds the cache and hands a tab process
@@ -313,6 +317,7 @@ impl Default for Options {
             clipboard: None,
             clock: ClockSource::Headless,
             identity: IdGrant::Off,
+            messaging: IdGrant::Off,
             random: RandomSource::default(),
             transport: Transport::Canned,
             navigation: false,
@@ -892,6 +897,8 @@ impl Runtime {
             // SPEC-10.3.1).
             if !(kind == event::KEY_DOWN && a == key::TAB) {
                 host.id_press_ms = Some(host.clock_ms);
+                // And for Brev, which asks the same way (SPEC-J.2.2).
+                host.msg_press_ms = Some(host.clock_ms);
             }
         }
         match kind {
@@ -1126,6 +1133,93 @@ impl Runtime {
     fn id_answer(&mut self, id: i32, code: i32, ptr: i32, len: i32) -> Result<bool, Error> {
         self.host_mut().id_waiting = None;
         self.deliver(event::ID_SIGNED, id, code, ptr, len)
+    }
+
+    /// What the page may ask of Brev from now on (SPEC appendix J): the
+    /// client says it when the page is loaded and whenever it changes.
+    /// Telling the page of a grant given or taken back is
+    /// [`Runtime::set_messaging`].
+    pub fn set_msg_grant(&mut self, grant: IdGrant) {
+        self.host_mut().msg_grant = grant;
+    }
+
+    /// What the page may ask of Brev.
+    pub fn msg_grant(&self) -> IdGrant {
+        self.host().msg_grant
+    }
+
+    /// The capability `messaging` was granted to the page or taken back
+    /// (SPEC-J.2.1): what it may ask from now on, and `CAPABILITY` with
+    /// `a = 8` to tell it, `b = 1` when it is [`IdGrant::On`] and 0
+    /// otherwise. Requests that wait are not answered by this: the client
+    /// answers each.
+    pub fn set_messaging(&mut self, grant: IdGrant) -> Result<bool, Error> {
+        self.gate()?;
+        self.host_mut().msg_grant = grant;
+        let granted = i32::from(grant == IdGrant::On);
+        self.deliver(event::CAPABILITY, vy_abi::cap::MESSAGING, granted, 0, 0)
+    }
+
+    /// The requests of Brev the page has got ids for and the host has not
+    /// taken, in order (SPEC-J.2.2 to SPEC-J.2.4). Each gets exactly one
+    /// answer, through [`Runtime::msg_done`].
+    pub fn take_msg_requests(&mut self) -> Vec<MsgRequest> {
+        std::mem::take(&mut self.host_mut().msg_requests)
+    }
+
+    /// How many requests of Brev wait for their answer (SPEC-J.2.6).
+    pub fn msg_waiting(&self) -> usize {
+        self.host().msg_waiting.len()
+    }
+
+    /// The client's answer to the request `id` (SPEC-J.2.5): its bytes,
+    /// or an error code. Delivered as `MSG_DONE`, the bytes written into
+    /// memory obtained from `vy_alloc` as the text of `TEXT_INPUT` is
+    /// (SPEC-5.1.6). An answer to a request that does not wait is nothing:
+    /// `Ok(false)`, and the page is not called. Bytes the page has no room
+    /// for are answered `E_OOM`; an error code that is not one is
+    /// `E_DENIED`.
+    pub fn msg_done(&mut self, id: i32, answer: Result<&[u8], i32>) -> Result<bool, Error> {
+        self.gate()?;
+        if !self.host().msg_waiting.contains(&id) {
+            return Ok(false);
+        }
+        let bytes = match answer {
+            Ok(bytes) if !bytes.is_empty() && i32::try_from(bytes.len()).is_ok() => bytes,
+            Ok(_) => return self.msg_answer(id, err::E_DENIED, 0, 0),
+            Err(code) => {
+                let code = if code < 0 { code } else { err::E_DENIED };
+                return self.msg_answer(id, code, 0, 0);
+            }
+        };
+        let len = bytes.len() as i32;
+        let alloc = self.exports.alloc.clone();
+        // The request waits until its answer is handed to `vy_event`
+        // (SPEC-J.2.6).
+        let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
+        let memory = self.host().memory.expect("memory");
+        let room = usize::try_from(ptr)
+            .ok()
+            .filter(|p| *p > 0)
+            .and_then(|start| start.checked_add(bytes.len()).map(|end| start..end))
+            .filter(|range| range.end <= memory.data_size(&self.store));
+        let Some(range) = room else {
+            self.host_mut().log(
+                LogSource::Host,
+                level::WARN,
+                format!("MSG_DONE without its bytes: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"),
+            );
+            return self.msg_answer(id, err::E_OOM, 0, 0);
+        };
+        memory.data_mut(&mut self.store)[range].copy_from_slice(bytes);
+        self.msg_answer(id, err::OK, ptr, len)
+    }
+
+    /// Hand the page the one answer to the request `id`, which from here
+    /// on does not wait (SPEC-J.2.5).
+    fn msg_answer(&mut self, id: i32, code: i32, ptr: i32, len: i32) -> Result<bool, Error> {
+        self.host_mut().msg_waiting.retain(|w| *w != id);
+        self.deliver(event::MSG_DONE, id, code, ptr, len)
     }
 
     fn event_unlocked(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {

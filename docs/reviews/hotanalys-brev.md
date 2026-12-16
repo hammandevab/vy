@@ -125,7 +125,12 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    ett nytt ja innan något skickas till den nya nyckeln (SPEC-J.2.3). Mot en tjänst som ljuger redan
    första gången hjälper bara att jämföra säkerhetsnummer utanför Brev (CNT-005, steg 4) eller en
    offentlig logg över kontonycklar (nyckeltransparens, ägarbeslut). I steg 1–3 litar plånboken bara
-   på sin egen ID-tjänst för andras certifikat (SPEC-J.2.8, ägarbeslut 10).
+   på sin egen ID-tjänst för andras certifikat (SPEC-9.5.6, ägarbeslut 10). Ett certifikat vars tid
+   har gått ut godtas bara för en kontonyckel som plånboken redan har pinnat, och en nyckel pinnas
+   bara med ett certifikat i sin tid (beslut 17): en gammal nyckel som läckt, med ett utgånget
+   certifikat, kan inte börja en ny kontakt. Ett första brev med ett utgånget certifikat ger
+   `E_NET`, ingenting i plånboken ändras, och kuvertet ligger kvar i kön tills avsändaren har
+   förnyat (SPEC-J.2.4).
 7. **Nätet ser kuvert i HTTPS** (SPEC-7.1.3). Den som avlyssnar ser samma sak som reläet (punkt 13).
 8. **En elak motpart når inte längre än kryptografin och gränserna tillåter.** Ett kuvert har en
    version, en form och en längd som prövas innan något räknas (`the_envelope_is_versioned_and_length_checked`);
@@ -207,18 +212,32 @@ Gröna i dag, i `crates/vy-brev/src/tests.rs` (spiken, `cargo test -p vy-brev`):
 | 5, 8 | `property_random_and_mangled_envelopes_never_open` | slumpade byte och slumpvis ändrade kuvert: ingen panik, inget öppnas, de äkta öppnas efteråt |
 | 5 | `property_random_conversations_open_each_message_once` | ett relä som fördröjer, kastar, sorterar om och dubblerar: varje kuvert öppnas en gång med sin text |
 
-Inte skrivna, och var de ska stå när steget byggs (`docs/brev/README.md`, "Leveranssteg"):
+Gröna sedan steg 1 (`docs/brev/README.md`, "Leveranssteg"):
 
 | Punkt | Test | Var |
 | --- | --- | --- |
-| 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` |
-| 2, 10 | `brev_wallet_device_keys_never_leave_the_thread`, `spec_j_2_7_*` | `crates/vy-id`, `crates/vy-shell` |
-| 3 | `brev_wallet_seals_and_opens_only_for_the_origin_it_fetched`, `spec_j_2_2_*` | `crates/vy-id`, `crates/vy-runtime` |
-| 4 | `brev_new_peer_needs_a_yes_in_the_clients_row`, `spec_j_2_3_*` | `crates/vy-shell`, `crates/vy-runtime` |
+| 2, 10 | `brev_wallet_device_keys_never_leave_the_thread` | `crates/vy-id` |
+| 2, 10 | `spec_j_2_7_the_main_process_tries_the_form_again` | `crates/vy-shell` (`shell/brev.rs`) |
+| 2, 10 | `spec_j_2_7_the_main_process_decides_and_asks_only_after_its_own_press` | `crates/vy-cli` (`brev_shell_tests.rs`) |
+| 3 | `brev_wallet_seals_and_opens_only_for_the_origin_it_fetched` | `crates/vy-id` |
+| 3 | `spec_j_2_2_msg_device_is_tried_in_order`, `spec_j_2_2_msg_imports_need_a_1_7_manifest` | `crates/vy-runtime` |
+| 3 | `spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet` (publiceringen gäller bara sidans origin) | `crates/vy-cli` |
+| 4 | `brev_new_peer_needs_a_yes_in_the_clients_row` | `crates/vy-cli` (`brev_shell_tests.rs`; står där och inte i `vy-shell`, som identitetens tester, eftersom den lådan är nära sin storlek) |
+| 4 | `spec_j_2_3_msg_seal_needs_messaging_and_its_form`, `spec_j_2_4_msg_open_needs_messaging_and_never_a_press` | `crates/vy-runtime` |
+| 4 | `spec_11_3_11_the_questions_of_brev` | `crates/vy-shell` (`chrome.rs`) |
 | 6 | `brev_wallet_pins_a_peers_account_key_and_reports_a_change`, `brev_wallet_trusts_only_its_own_id_service` | `crates/vy-id` |
-| 9 | `brev_relay_queue_has_a_cap_and_a_ttl`, `brev_relay_waiting_fetches_are_bounded`, `spec_j_2_6_*` | `crates/vy-serve`, `crates/vy-runtime` |
-| 5, 9 | `brev_relay_stores_only_envelopes_of_the_form`, `brev_relay_fetch_and_ack_need_the_devices_proof` | `crates/vy-serve` |
-| 12 | `messaging_is_never_granted_in_restricted_mode` (`spec_j_2_1_*`) | `crates/vy-shell` |
-| 11 | `brev_wallet_keeps_keys_and_sessions_never_messages` | `crates/vy-id` |
+| 6 | `brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out`, `brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out` (beslut 17) | `crates/vy-id` |
+| 9 | `brev_relay_queue_has_a_cap_and_a_ttl`, `brev_relay_waiting_fetches_are_bounded`, `brev_relay_hands_out_each_one_time_prekey_once`, `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `crates/vy-serve` |
+| 9 | `spec_j_2_6_sixteen_waiting_and_six_hundred_a_minute`, `spec_j_2_5_each_request_has_one_answer`, `spec_9_3_6_brev_is_charged_per_byte_it_reads` | `crates/vy-runtime` |
+| 5, 9 | `brev_relay_queue_has_a_cap_and_a_ttl` (det som inte är ett kuvert av formen tas inte emot), `brev_relay_refuses_what_is_not_signed` (hämta, kvittera och radera kräver enhetens bevis) | `crates/vy-serve` |
+| 11, 13 | `brev_relay_carries_a_letter_and_never_holds_its_text`, `brev_relay_delete_removes_queue_and_keys` | `crates/vy-serve` |
+| 11 | `brev_wallet_keeps_keys_and_sessions_never_messages`, `brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout` | `crates/vy-id` |
+| 12 | `messaging_is_never_granted_in_restricted_mode`, `spec_j_2_1_messaging_is_capability_eight`, `spec_8_2_6_messaging_needs_abi_1_7_and_a_question` | `crates/vy-cli`, `crates/vy-runtime`, `crates/vy-manifest` |
+| 16 | `spec_j_2_10_a_case_answers_brev` (två användare, nycklarna ur fallets frö) | `crates/vy-cli` |
+
+Inte skrivna, och var de ska stå när steget byggs:
+
+| Punkt | Test | Var |
+| --- | --- | --- |
+| 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` (steg 1, sidan) |
 | 15 | `sealed_text_never_enters_module_memory`, `sealed_text_measures_at_most_four_widths_per_handle`, `sealed_compose_sends_no_key_or_text_to_the_page`, `forward_to_a_new_recipient_needs_a_yes`, `reader_has_no_imports_but_drawing`, `reader_runs_in_fixed_time_slots`, `plain_open_is_refused_for_a_sealed_origin` | steg 2, senare bilaga |
-| 16 | `spec_j_2_10_*` (konformansfall med två användare) | `crates/vy-cli` |

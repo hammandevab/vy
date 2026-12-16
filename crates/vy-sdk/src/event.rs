@@ -33,11 +33,14 @@ pub enum Capability {
     /// `identity`: `id_sign` (ABI 1.4). Granted by the user the first
     /// time the page asks, never before.
     Identity = cap::IDENTITY,
+    /// `messaging`: Brev's `msg_*` (ABI 1.7). Granted by the user the
+    /// first time the page asks, never before.
+    Messaging = cap::MESSAGING,
 }
 
 impl Capability {
     /// All of them, in id order.
-    pub const ALL: [Capability; 7] = [
+    pub const ALL: [Capability; 8] = [
         Capability::Net,
         Capability::Storage,
         Capability::Clipboard,
@@ -45,9 +48,10 @@ impl Capability {
         Capability::Ime,
         Capability::PersistFrame,
         Capability::Identity,
+        Capability::Messaging,
     ];
 
-    /// The capability with this id, or `None` outside 1..=7 (a later
+    /// The capability with this id, or `None` outside 1..=8 (a later
     /// version's capability, SPEC-A.4.1).
     pub fn from_id(id: i32) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.id() == id)
@@ -183,6 +187,18 @@ pub enum Event<'a> {
         /// (the page had no room for it).
         assertion: Result<&'a [u8], VyError>,
     },
+    /// The client's answer to a request of [`crate::msg`] (SPEC-J.2.5,
+    /// ABI 1.7): one for each request that got an id.
+    MsgDone {
+        /// The request, as `msg::publish`, `msg::prove`, `msg::seal_to`,
+        /// `msg::seal_in` or `msg::open` returned it.
+        request: i32,
+        /// The answer's bytes, for this event only: read them
+        /// ([`crate::msg::sealed`], [`crate::msg::opened`]) or copy them
+        /// before returning. Or why there are none: `Denied`, `Arg`, `Net`
+        /// (a certificate that has run out: try again later) or `Oom`.
+        answer: Result<&'a [u8], VyError>,
+    },
     /// The mouse was locked for the page, or let go (SPEC-E.2.2, ABI 1.2).
     PointerLock {
         /// True: locked; the page gets [`Event::PointerDelta`] and no
@@ -284,7 +300,7 @@ impl<'a> Event<'a> {
         let unknown = Event::Unknown { kind, a, b, c, d };
         let at = match kind {
             kind::TEXT_INPUT | kind::IME_COMPOSE => Some((a, b)),
-            kind::ID_SIGNED => Some((c, d)),
+            kind::ID_SIGNED | kind::MSG_DONE => Some((c, d)),
             _ => None,
         };
         let buf = at.and_then(|(p, l)| bytes(p, l));
@@ -334,17 +350,21 @@ impl<'a> Event<'a> {
             // `check` is the function every import's status goes through:
             // a page that never asks for an assertion pays a call for
             // this arm, not a second table of codes.
-            kind::ID_SIGNED => match (check(b), buf) {
-                (Err(why), _) => Event::IdSigned {
-                    request: a,
-                    assertion: Err(why),
-                },
-                (Ok(_), Some(assertion)) if !assertion.is_empty() => Event::IdSigned {
-                    request: a,
-                    assertion: Ok(assertion),
-                },
-                _ => unknown,
-            },
+            kind::ID_SIGNED | kind::MSG_DONE => {
+                let answer = match (check(b), buf) {
+                    (Err(why), _) => Err(why),
+                    (Ok(_), Some(bytes)) if !bytes.is_empty() => Ok(bytes),
+                    _ => return unknown,
+                };
+                if kind == kind::MSG_DONE {
+                    Event::MsgDone { request: a, answer }
+                } else {
+                    Event::IdSigned {
+                        request: a,
+                        assertion: answer,
+                    }
+                }
+            }
             kind::POINTER_LOCK => Event::PointerLock {
                 locked: a == 1,
                 why: b,

@@ -587,7 +587,7 @@ mod tests {
         for bad in ["1", "1.0.0", "01.0", "1.00", "v1.0", "1. 0", ""] {
             assert!(bad.parse::<AbiVersion>().is_err(), "{bad:?}");
         }
-        assert_eq!("1.6".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
+        assert_eq!("1.7".parse::<AbiVersion>().unwrap(), AbiVersion::CURRENT);
     }
 
     /// SPEC-4.3.2: a 1.y module runs on a 1.x client when y <= x.
@@ -868,6 +868,7 @@ mod tests {
             ime: Some(Empty {}),
             persist_frame: Some(Empty {}),
             identity: None,
+            messaging: None,
         };
         m.sign(&test_key());
         let bytes: Vec<Vec<u8>> = res.iter().map(|r| r.bytes.clone()).collect();
@@ -1115,6 +1116,7 @@ mod tests {
             ime: Some(Empty {}),
             persist_frame: Some(Empty {}),
             identity: None,
+            messaging: None,
         };
         let ids: Vec<i32> = all.iter().map(|r| r.id()).collect();
         assert_eq!(ids, [1, 2, 3, 4, 5, 6]);
@@ -1612,6 +1614,66 @@ mod tests {
             m.capabilities.unconfirmed_grants(&trust, own),
             [("ime", Grant::Denied), ("identity", Grant::Ask)],
             "as `net` for a page DNS says nothing about (SPEC-G.2.7)"
+        );
+    }
+
+    /// SPEC-8.2.6, SPEC-J.2.1: `messaging` {} is a capability from ABI
+    /// 1.7: a manifest that declares 1.7 may ask for it and one that
+    /// declares less may not; it is encoded as the others are and takes no
+    /// parameter; its id is 8; it is never granted automatically, only
+    /// after asking, and never in restricted mode, also not for a page DNS
+    /// does not confirm (SPEC-7.4.7), where `identity` may be asked about.
+    #[test]
+    fn spec_8_2_6_messaging_needs_abi_1_7_and_a_question() {
+        let (mut m, wasm) = hello();
+        let none = Vec::<Vec<u8>>::new();
+        m.capabilities.messaging = Some(Empty {});
+        for (abi, minor) in [("1.0", 0), ("1.6", 6)] {
+            m.abi = abi.parse().unwrap();
+            let problem = Problem::CapabilityTooNew {
+                name: "messaging",
+                since: 7,
+                declared: minor,
+            };
+            assert_eq!(m.validate(&wasm, &none), std::slice::from_ref(&problem));
+            assert_eq!(
+                problem.to_string(),
+                format!(
+                    "capability messaging is ABI 1.7 but the manifest declares {abi} (SPEC-8.2.6)"
+                )
+            );
+        }
+        m.abi = "1.7".parse().unwrap();
+        assert!(m.validate(&wasm, &none).is_empty());
+        m.capabilities.identity = Some(Empty {});
+        m.sign(&test_key());
+        let encoded = m.encode().unwrap();
+        assert_eq!(Manifest::decode(&encoded).unwrap(), m);
+        let d = Draft::from_json(&minimal_json(r#", "capabilities": {"messaging": {}}"#)).unwrap();
+        assert!(d.capabilities.requests("messaging"));
+        assert!(Draft::from_json(&minimal_json(
+            r#", "capabilities": {"messaging": {"relay": "x"}}"#
+        ))
+        .is_err());
+        let asked: Vec<(&str, i32)> = m.capabilities.iter().map(|r| (r.name(), r.id())).collect();
+        assert_eq!(asked, [("identity", 7), ("messaging", 8)]);
+        use crate::policy::default_grant;
+        assert_eq!(default_grant(&Requested::Messaging, true), Grant::Ask);
+        let trust = m.verify(&test_key().public()).expect("signed by the key");
+        let own = |_: &NetRequest| true;
+        assert_eq!(
+            m.capabilities.default_grants(Some(&trust), own),
+            [("identity", Grant::Ask), ("messaging", Grant::Ask)]
+        );
+        assert_eq!(
+            m.capabilities.default_grants(None, own),
+            [("identity", Grant::Denied), ("messaging", Grant::Denied)],
+            "no trust, nothing"
+        );
+        assert_eq!(
+            m.capabilities.unconfirmed_grants(&trust, own),
+            [("identity", Grant::Ask), ("messaging", Grant::Denied)],
+            "never for a publisher DNS does not confirm (SPEC-J.2.1)"
         );
     }
 }

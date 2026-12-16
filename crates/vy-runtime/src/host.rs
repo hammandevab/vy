@@ -423,6 +423,17 @@ pub struct Host {
     pub(crate) id_press_ms: Option<i64>,
     pub(crate) id_times: VecDeque<i64>,
     pub(crate) id_requests: Vec<IdRequest>,
+    /// Brev (SPEC appendix J): what the page may ask, the last id given,
+    /// the requests that wait for their answer, the last press not used
+    /// for a question, when ids were given in the last minute, and the
+    /// requests the host has not taken with
+    /// [`crate::Runtime::take_msg_requests`].
+    pub(crate) msg_grant: IdGrant,
+    pub(crate) msg_last: i32,
+    pub(crate) msg_waiting: Vec<i32>,
+    pub(crate) msg_press_ms: Option<i64>,
+    pub(crate) msg_times: VecDeque<i64>,
+    pub(crate) msg_requests: Vec<MsgRequest>,
     /// The page's sounds and what it asked to have played (SPEC appendix
     /// F).
     pub(crate) sounds: Sounds,
@@ -459,6 +470,7 @@ impl Host {
             transport,
             navigation,
             identity,
+            messaging,
         } = options;
         Self {
             memory: None,
@@ -506,6 +518,12 @@ impl Host {
             id_press_ms: None,
             id_times: VecDeque::new(),
             id_requests: Vec::new(),
+            msg_grant: messaging,
+            msg_last: 0,
+            msg_waiting: Vec::new(),
+            msg_press_ms: None,
+            msg_times: VecDeque::new(),
+            msg_requests: Vec::new(),
             sounds: Sounds::default(),
             clipboard_written: None,
             pending_fuel: 0,
@@ -804,6 +822,64 @@ pub struct IdRequest {
     /// client that runs the page in a process of its own tests the press
     /// itself and does not take this for it).
     pub pressed: bool,
+}
+
+/// Which of Brev's imports a [`MsgRequest`] came from (SPEC appendix J).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MsgKind {
+    /// `msg_device` (SPEC-J.2.2): the action and the relay's challenge.
+    Device,
+    /// `msg_seal` (SPEC-J.2.3): the recipient and the text.
+    Seal,
+    /// `msg_open` (SPEC-J.2.4): an envelope.
+    Open,
+}
+
+/// A request of Brev's that the page got an id for, for the client to
+/// answer: [`crate::Runtime::take_msg_requests`] hands them over, and
+/// [`crate::Runtime::msg_done`] takes the answer. The runtime has no key
+/// and seals and opens nothing (SPEC-J.2.7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MsgRequest {
+    /// The request's id, `a` of its `MSG_DONE`.
+    pub id: i32,
+    /// Which import.
+    pub kind: MsgKind,
+    /// The bytes the page gave, as it gave them.
+    pub bytes: Vec<u8>,
+    /// The instance had an unused press within the window when it asked:
+    /// the client may ask the user something to answer this (a client
+    /// that runs the page in a process of its own tests the press itself
+    /// and does not take this for it, SPEC-J.2.7).
+    pub pressed: bool,
+}
+
+/// Whether `bytes` are what `msg_seal` reads (SPEC-J.2.3): a recipient
+/// (a bundle with its length in two bytes, or a session's id) and a text
+/// with its length in four bytes, and nothing more.
+pub(crate) fn seal_form(bytes: &[u8]) -> bool {
+    let rest = match bytes.first() {
+        Some(&b) if b == vy_abi::msg::TO_BUNDLE => {
+            let Some(len) = bytes.get(1..3) else {
+                return false;
+            };
+            let len = usize::from(u16::from_le_bytes([len[0], len[1]]));
+            match bytes.get(3 + len..) {
+                Some(rest) if len > 0 => rest,
+                _ => return false,
+            }
+        }
+        Some(&b) if b == vy_abi::msg::TO_SESSION => match bytes.get(1 + vy_abi::msg::ID_LEN..) {
+            Some(rest) => rest,
+            None => return false,
+        },
+        _ => return false,
+    };
+    let Some(len) = rest.get(..4) else {
+        return false;
+    };
+    let len = u32::from_le_bytes([len[0], len[1], len[2], len[3]]) as usize;
+    len <= vy_abi::msg::MAX_TEXT as usize && rest.len() == 4 + len
 }
 
 /// Something a page asked of sound (SPEC appendix F), for the client to
@@ -2030,6 +2106,90 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
             })
         },
     )?;
+
+    // Brev (SPEC appendix J): the capability `messaging`, never granted
+    // without asking the user. The page gives a relay's challenge, a
+    // recipient and a text, or an envelope; the answer comes from the
+    // host as `MSG_DONE`. No key is ever here (SPEC-J.2.7): the runtime
+    // holds the page to the order of SPEC-J.2.2 to SPEC-J.2.4 and the
+    // limits of SPEC-J.2.6, and passes the request on.
+    for (name, kind) in [
+        ("msg_device", MsgKind::Device),
+        ("msg_seal", MsgKind::Seal),
+        ("msg_open", MsgKind::Open),
+    ] {
+        linker.func_wrap(
+            m,
+            name,
+            move |mut c: Caller<'_, Host>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
+                with_memory(&mut c, |data, host| {
+                    let result = (|| {
+                        use vy_abi::msg;
+                        let denied = match kind {
+                            MsgKind::Device => host.msg_grant == IdGrant::Off,
+                            MsgKind::Seal | MsgKind::Open => host.msg_grant != IdGrant::On,
+                        };
+                        if denied {
+                            return Err(Fault::Code(err::E_DENIED));
+                        }
+                        let (least, most) = match kind {
+                            MsgKind::Device => (2, 1 + msg::MAX_CHALLENGE),
+                            MsgKind::Seal => (1, msg::MAX_SEAL),
+                            MsgKind::Open => (1, msg::MAX_ENVELOPE),
+                        };
+                        if len < least {
+                            return Err(Fault::Code(err::E_ARG));
+                        }
+                        let bytes = slice(data, ptr, len, name, most as u32)?;
+                        let formed = match kind {
+                            MsgKind::Device => matches!(bytes[0], msg::OP_PUBLISH | msg::OP_PROVE),
+                            MsgKind::Seal => seal_form(bytes),
+                            MsgKind::Open => true,
+                        };
+                        if !formed {
+                            return Err(Fault::Code(err::E_ARG));
+                        }
+                        let now = host.clock_ms;
+                        while host.msg_times.front().is_some_and(|at| now - at >= 60_000) {
+                            host.msg_times.pop_front();
+                        }
+                        if host.msg_waiting.len() >= msg::MAX_PENDING as usize
+                            || host.msg_times.len() >= msg::MAX_REQUESTS_PER_MINUTE as usize
+                            || host.msg_last == i32::MAX
+                        {
+                            return Err(Fault::Code(err::E_RATE));
+                        }
+                        let pressed = host
+                            .msg_press_ms
+                            .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
+                        if kind == MsgKind::Device && host.msg_grant == IdGrant::Ask {
+                            if !pressed {
+                                return Err(Fault::Code(err::E_GESTURE));
+                            }
+                            // The press is used: the next question needs
+                            // a press of its own.
+                            host.msg_press_ms = None;
+                        }
+                        host.charge(bytes.len());
+                        host.msg_last += 1;
+                        host.msg_waiting.push(host.msg_last);
+                        host.msg_times.push_back(now);
+                        host.msg_requests.push(MsgRequest {
+                            id: host.msg_last,
+                            kind,
+                            bytes: bytes.to_vec(),
+                            pressed,
+                        });
+                        Ok(host.msg_last)
+                    })();
+                    match result {
+                        Ok(id) => id,
+                        Err(fault) => host.refuse(name, &fault),
+                    }
+                })
+            },
+        )?;
+    }
 
     // sound (SPEC appendix F): no capability. A page makes its sounds
     // itself and has them played; what is heard, and whether anything

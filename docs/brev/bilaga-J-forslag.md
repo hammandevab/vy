@@ -1,5 +1,13 @@
 # Förslag: bilaga J, ABI 1.7 – förseglade brev
 
+> **Infört.** Bilagan står sedan steg 1 i `SPEC.md` (bilaga J, "ABI 1.7 under arbete"), och det
+> är den som gäller. Det här är förslaget som det såg ut, kvar som bakgrund. Det som skiljer:
+> `msg_seal` ger inte `E_GESTURE` utan ber om ett tryck först när plånboken säger att en fråga
+> behövs, och svarar annars `E_DENIED`; `E_NET` från `msg_seal` och `msg_open` när avsändarens
+> certifikat har gått ut och plånboken inte har pinnat nyckeln (beslut 17); klientens egna mått
+> står i SPEC-9.3.6, SPEC-9.5.6 och SPEC-11.3.11; och J.2.10 säger hur en klient utan användare
+> svarar.
+
 > **Förslag, inte normativt.** Det här är texten som bilaga J i `SPEC.md` skulle få, skriven i
 > specens stil så att den kan läsas och prövas. Inget av den står i `SPEC.md`, och ingen kod
 > följer den än. Den förs in med ett eget `spec:`-commit först när ägaren har sagt ja, med

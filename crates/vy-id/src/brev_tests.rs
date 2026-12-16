@@ -223,8 +223,8 @@ fn brev_wallet_seals_and_opens_a_letter_both_ways() {
     );
 }
 
-/// The wallet keeps the device keys, prekeys and sessions in its file
-/// between runs, and never a letter's text: the file has no byte of the
+/// SPEC-9.5.6, SPEC-J.2.8: the wallet keeps the device keys, prekeys and
+/// sessions in its file between runs, and never a letter's text: the file has no byte of the
 /// letters, is its owner's alone, and what is read back goes on where it
 /// was. A file of another account is not this account's mailbox.
 #[test]
@@ -373,7 +373,7 @@ fn brev_wallet_pins_a_peers_account_key_and_reports_a_change() {
     assert_eq!(ada.open(sealed(&again).2).unwrap().status, KNOWN);
 }
 
-/// Beslut 10: the wallet trusts its own ID service only. A bundle whose
+/// SPEC-9.5.6, beslut 10: the wallet trusts its own ID service only. A bundle whose
 /// Vy-ID certificate another service signed is refused, and so is a letter
 /// from such an account, and nothing is kept of it.
 #[test]
@@ -468,7 +468,7 @@ fn brev_wallet_device_keys_never_leave_the_thread() {
     }
 }
 
-/// Beslut 17, one side: a key the wallet has pinned, while the account's
+/// SPEC-9.5.6, beslut 17, one side: a key the wallet has pinned, while the account's
 /// certificate was in its time, still stands when that certificate has run
 /// out. A week-old letter from a known contact opens, and an answer goes
 /// to it, with no question.
@@ -522,10 +522,10 @@ fn brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out() {
         .ends_with(b"svar"));
 }
 
-/// Beslut 17, the other side: a first contact needs a certificate in its
-/// time. A letter from an account whose certificate has run out is
-/// refused with `Expired` (`E_NET` for the page) and nothing is kept of
-/// it, neither a pin nor a session nor the one-time prekey it used; once
+/// SPEC-9.5.6, beslut 17, the other side: a first contact needs a
+/// certificate in its time. A letter from an account whose certificate
+/// has run out is refused with `Expired` (`E_NET` for the page) and
+/// nothing is kept of it, neither a pin nor a session nor the one-time prekey it used; once
 /// the sender's certificate is renewed and a letter with it has come, the
 /// account is pinned, and the first letter, still in its queue, opens.
 /// Nor does the wallet write to a new account on one that has run out.

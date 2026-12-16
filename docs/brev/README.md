@@ -1,9 +1,10 @@
 # Brev: säkra brev mellan Vy-ID
 
-> **Fas 0.** Hotmodell, protokollval, licensgranskning, kravkarta och en spik av kryptografin.
-> Inget här skyddar ett riktigt meddelande än. **Protokollkoden i `crates/vy-brev` har inte
-> granskats av någon kryptograf, och ska granskas av en utanför projektet innan den används på
-> riktigt.** Produktspecifikationen kräver detsamma ("extern kryptografisk granskning före publik
+> **Steg 1.** Säker text mellan två Vy-ID genom reläet, bara i minnet: plånboken, reläet, ABI 1.7
+> (SPEC bilaga J, under arbete), frågorna i klienten och sidan `modules/brev`. Inget här skyddar
+> ett riktigt meddelande än. **Protokollkoden i `crates/vy-brev` har inte granskats av någon
+> kryptograf, och ska granskas av en utanför projektet innan den används på riktigt.** Ingen
+> klient med ABI 1.7 är släppt, och ingen släpps förrän ägaren fryser bilaga J. Produktspecifikationen kräver detsamma ("extern kryptografisk granskning före publik
 > lansering").
 
 ## På fem minuter
@@ -28,10 +29,19 @@ Kotlin, SQLite, Go, APNs, FCM) gäller inte här: allt byggs på Vys sätt.
 7. **Ingen pixelström.** Varianten där servern ritar och klienten visar bilder är struken: då läser
    servern allt.
 
-**Vad som är gjort nu.** Det här dokumentet; hotanalysen (`docs/reviews/hotanalys-brev.md`); ett
-förslag till ABI 1.7 (`docs/brev/bilaga-J-forslag.md`); och spiken `crates/vy-brev`: kuvertet, X3DH
-och Double Ratchet på `ring` och `curve25519-dalek`, utan några nya beroenden, med 19 gröna tester.
-Ingenting i `SPEC.md`, klienten, servern eller ABI:t är ändrat.
+**Vad som är gjort nu.** Fas 0: det här dokumentet, hotanalysen (`docs/reviews/hotanalys-brev.md`),
+förslaget till ABI 1.7 (`docs/brev/bilaga-J-forslag.md`) och spiken `crates/vy-brev` (kuvertet, X3DH
+och Double Ratchet på `ring` och `curve25519-dalek`). Steg 1 (se "Leveranssteg"): plånboken håller
+enheter, sessioner och pinnade nycklar (`vy_id::brev`), reläet står i `vy-serve` under
+`/_vy/brev/`, bilaga J står i `SPEC.md` som ABI 1.7 under arbete med värdsidan i `vy-runtime`, SDK:t
+har `vy_sdk::msg`, fönstret frågar i sin egen rad, sviten svarar utan användare (SPEC-J.2.10), och
+sidan `modules/brev` har kontakter, samtal och skrivruta. Inga nya beroenden.
+
+**Känd gräns i steg 1.** Sidan får texten: `msg_open` lämnar den till sidan, och sidan lämnar texten
+till `msg_seal`. En elak version av sidan, eller en sajt som tagits över, kan alltså läsa och skicka
+vidare det användaren läser och skriver i den. Nycklarna kommer aldrig ut, och reläet ser bara kuvert,
+men skyddet mot sidan själv kommer först med steg 2 (förseglad text). Tills dess ska Brev inte bära
+något som inte tål att sajten läser det.
 
 **Det viktigaste att bestämma** (alla beslut, med motivering, står sist):
 
@@ -46,8 +56,8 @@ Ingenting i `SPEC.md`, klienten, servern eller ABI:t är ändrat.
 **Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
 kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står i kravkartan.
 
-**Nästa steg.** Steg 1: säker text mellan två Vy-ID genom reläet, bara i minnet. Klart när testerna
-under "Steg 1" är gröna.
+**Nästa steg.** Extern kryptografisk granskning av spiken och steg 1 (beslut 4), dold avsändare
+(steg 1b, beslut 8), och sedan steg 2: förseglad text, så att sidan inte längre ser den.
 
 ---
 
@@ -462,30 +472,59 @@ I `crates/vy-brev/src/tests.rs`, **gröna**: `a_round_trip_both_ways`,
 
 ### Steg 1: säker text 1:1, bara i minnet
 
-Förutsätter ägarens ja till bilaga J (beslut 5) och ett `spec:`-commit med den.
+**Byggt** på grenen `brev-1`, efter beslut 1–18. Bilaga J står i `SPEC.md` som "ABI 1.7 under
+arbete"; ingen klient med den släpps förrän ägaren fryser den.
+
+Vad steg 1 levererar:
+
+- **Plånboken** (`crates/vy-id/src/brev.rs`, `wallet.rs`): en enhet per origin och konto, med
+  signerad förnyckel och engångsnycklar; sessionerna; de kontonycklar den har pinnat. Allt i en fil
+  bredvid identitetens, läsbar bara för användaren, som glöms vid utloggning. Ett brevs text sparas
+  aldrig. Plånboken litar bara på sin egen ID-tjänst (beslut 10) och godtar ett utgånget certifikat
+  bara för en nyckel den redan har pinnat (beslut 17).
+- **Reläet** (`crates/vy-serve/src/brev.rs`): `/_vy/brev/` med `nonce`, `device`, `keys`, `send`,
+  `fetch`, `ack` och `delete`; Vy-ID-certifierad registrering, engångsnycklar som lämnas ut en gång,
+  en kö per enhet med 30 dagars tid, högst 1 000 kuvert och 32 MiB, på volymen; hämtning som väntar
+  högst 20 s, högst två i taget; inget i loggen. En ny enhet ersätter den gamla (beslut 9).
+- **ABI 1.7** (SPEC bilaga J, `docs/ABI-1.7.md`): `msg_device`, `msg_seal`, `msg_open`, händelsen
+  `MSG_DONE` och capabilityn `messaging`; värdsidan i `vy-runtime`; `vy_sdk::msg` i SDK:t.
+- **Fönstret** (`crates/vy-shell/src/shell/brev.rs`): huvudprocessen prövar allt flikprocessen
+  säger, frågar om `messaging` och om en ny motpart i sin egen rad, bara efter ett tryck den själv
+  gav sidan, och låter plånbokstråden försegla och öppna för den origin den hämtade sidan från.
+- **Sviten utan användare** (SPEC-J.2.10, `vy-cli`): ett fall anger identitet, svaren och ett frö,
+  och all slump i plånboken kommer ur fröet, så samma fall ger samma kuvert byte för byte.
+- **Sidan** (`modules/brev`): kontakter efter Vy-ID-namn, samtal och skrivruta, allt i minnet; ingen
+  `storage`. Ett brev är högst 280 byte, så att ett första brev med avsändarens certifikat ryms i
+  reläets 1 024 byte (beslut 18).
 
 | Test | Var | Visar |
 | --- | --- | --- |
-| `spec_j_1_1_*`, `spec_j_2_1_*` … `spec_j_2_10_*` | `vy-runtime`, `vy-manifest`, `vy-cli` | en per numrerad mening i bilaga J, som för bilaga G |
-| `brev_relay_publication_needs_a_vy_id_cert_and_a_fresh_challenge` | `vy-serve` | `device` tar bara en publicering vars Vy-ID-certifikat är reläets egen tjänsts och vars fråga är färsk och oanvänd |
+| `spec_j_1_1_*`, `spec_j_2_1_*` … `spec_j_2_10_*`, `spec_8_2_6_*`, `spec_9_3_6_*`, `spec_11_3_11_*` | `vy-abi`, `vy-manifest`, `vy-runtime`, `vy-sdk`, `vy-shell`, `vy-cli` | varje numrerad mening i bilaga J och klientens mått (`tools/spec_trace.py`) |
+| `brev_relay_carries_a_letter_and_never_holds_its_text` | `vy-serve` | ett brev åt båda hållen; på disken finns ingen byte av texten; kvitterat är borta |
+| `brev_relay_refuses_what_is_not_signed` | `vy-serve` | registrering kräver reläets egen ID-tjänsts certifikat och en färsk fråga; hämta, kvittera och radera kräver enhetens bevis |
 | `brev_relay_hands_out_each_one_time_prekey_once` | `vy-serve` | `keys` |
-| `brev_relay_stores_only_envelopes_of_the_form` | `vy-serve` | `send` prövar med `peek`, och bara till en enhet som finns |
-| `brev_relay_fetch_and_ack_need_the_devices_proof` | `vy-serve` | ingen läser eller tömmer en annans kö |
-| `brev_relay_queue_has_a_cap_and_a_ttl` | `vy-serve` | tak per kö, tid att leva |
-| `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto i steg 1 |
-| `brev_relay_delete_removes_queue_and_keys` | `vy-serve` | IAM-011 |
+| `brev_relay_queue_has_a_cap_and_a_ttl` | `vy-serve` | tak, tid att leva, samma kuvert igen avvisas, bara kuvert av formen |
 | `brev_relay_waiting_fetches_are_bounded` | `vy-serve` | en väntande hämtning binder inte trådarna |
-| `brev_relay_logs_no_body_and_no_key` | `vy-serve` | loggen |
-| `brev_wallet_device_keys_never_leave_the_thread` | `vy-id` | det plånboken säger innehåller ingen nyckel, som `spec_g_2_5_the_wallet_holds_the_identity_and_says_only_who` |
-| `brev_wallet_seals_and_opens_only_for_the_origin_it_fetched` | `vy-id` | en origins sessioner används aldrig för en annan |
-| `brev_wallet_pins_a_peers_account_key_and_reports_a_change` | `vy-id` | läge 2, och inget kuvert till en ny nyckel utan ja |
-| `brev_wallet_trusts_only_its_own_id_service` | `vy-id` | beslut 10 |
-| `brev_wallet_keeps_keys_and_sessions_never_messages` | `vy-id` | beslut 6 |
-| `messaging_is_never_granted_in_restricted_mode` | `vy-shell` | SPEC-J.2.1 |
-| `brev_questions_are_in_the_clients_row` | `vy-shell` | `messaging`, ny motpart, ny nyckel |
-| `manifest_asks_for_no_storage` | `modules/brev` | inget i vila |
-| `brev_page_*` och en guldbild | `modules/brev`, `conformance/` | sidan, med `vy_sdk::mock` och headless |
-| `brev_two_clients_through_one_relay` | `vy-cli` | två plånböcker, ett relä i processen, brev åt båda hållen, i fel ordning och dubbla |
+| `brev_relay_delete_removes_queue_and_keys` | `vy-serve` | IAM-011 |
+| `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto (beslut 9) |
+| `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `vy-serve` | beslut 18 |
+| `brev_wallet_*` (åtta) och `brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout` | `vy-id` | plånboken: båda hållen, filen utan text, origin, pinning och nyckelbyte, egen ID-tjänst, inga nycklar ut, beslut 17 åt båda hållen |
+| `spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet`, `spec_j_2_7_the_main_process_decides_and_asks_only_after_its_own_press`, `brev_new_peer_needs_a_yes_in_the_clients_row`, `messaging_is_never_granted_in_restricted_mode` | `vy-cli` (`brev_shell_tests.rs`) | fönstret med en plånbok och en ID-tjänst i processen |
+| `manifest_asks_for_no_storage`, och sidans tester mot `vy_sdk::mock` | `modules/brev` | inget i vila; vad sidan ber reläet och klienten om, och i vilken ordning |
+| `brev-800x600@1`, `brev-800x600@1-samtal`, `brev-800x600@1-nej` | `conformance/` | guldbilder: tom start, ett samtal med ett mottaget och ett skickat brev, och sidan efter ett nej |
+
+Inte gjort i steg 1, och öppet:
+
+- `brev_relay_logs_no_body_and_no_key` och `brev_two_clients_through_one_relay` (två klienter genom
+  ett relä i processen, i fel ordning och dubbla) är inte skrivna. Reläets kod loggar ingen kropp,
+  och plånbokens och reläets tester går genom samma format, men ingen test bevisar det första och
+  ingen kör det andra hela vägen.
+- Frågan om `messaging` har ingen guldbild av klientens rad: ett skalfall i sviten har inga händelser
+  och ingen inloggad användare, så frågan kommer aldrig upp där. Ordalydelsen prövas i
+  `spec_11_3_11_the_questions_of_brev`, flödet i `brev_shell_tests.rs`, och guldbilden `-nej` visar
+  sidan efter svaret.
+- Sidans relä är `https://brev.exempel.test` i koden och manifestet; en sajt som publicerar sidan
+  bygger den med sin egen origin.
 
 ### Steg 2: förseglad text
 

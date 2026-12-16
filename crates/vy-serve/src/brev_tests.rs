@@ -380,6 +380,51 @@ fn brev_relay_hands_out_each_one_time_prekey_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Beslut 9: one device per account in stage 1. A new device's
+/// publication replaces the old one's: the bundle is the new device's,
+/// the old one's queue and keys are gone from the relay and its disk, and
+/// its proof is refused from then on.
+#[test]
+fn brev_relay_a_new_device_replaces_the_old() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(bo.register(&site).status, 200);
+    let old = *ada.mail.device_cert(ORIGIN).unwrap();
+    let bundle = keys(&site, "ada").body[1..].to_vec();
+    let sealed = bo.seal(TO_BUNDLE, &bundle, b"to the old device");
+    assert_eq!(post(&site, "send", &sealed[32..]).status, 200);
+    assert_eq!(site.relay.queued(&old.id()), 1);
+    let old_proof = ada.proven(&site);
+
+    // The same account, a new device: a new wallet's mailbox.
+    let mut again = Person {
+        id: Identity::from_bytes(&ada.id.to_bytes()).unwrap(),
+        mail: Mailbox::new(&ada.id),
+    };
+    assert_eq!(again.register(&site).status, 200);
+    let new = *again.mail.device_cert(ORIGIN).unwrap();
+    assert_ne!(new.id(), old.id());
+    assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(new.id()));
+    assert_eq!(
+        site.relay.queued(&old.id()),
+        0,
+        "the old queue went with it"
+    );
+    let hex: String = old.id().iter().map(|b| format!("{b:02x}")).collect();
+    assert!(
+        !files(&id_dir.join("brev"))
+            .iter()
+            .any(|(p, _)| p.to_string_lossy().contains(&hex)),
+        "nothing of the old device is on disk"
+    );
+    let body = [&old_proof[..], &0u64.to_le_bytes(), &[0]].concat();
+    assert_eq!(post(&site, "fetch", &body).status, 403);
+    assert!(again.fetch(&site, 0).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The queue holds to its limits: a thousand envelopes and 32 MiB by
 /// default; past either the relay refuses; an envelope past its time is
 /// dropped, with its file; the same envelope is refused while it waits and

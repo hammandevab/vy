@@ -292,6 +292,7 @@ pub(crate) fn cache_hit_times(exe: &Path, wasm: &[u8], runs: usize) -> Result<Ve
                 clock_ms: 0,
                 clipboard: None,
                 identity: vy_shell::ipc::ID_OFF,
+                messaging: vy_shell::ipc::ID_OFF,
             };
             conn.send(offer);
             conn.send(&ToTab::Load(Box::new(request)));
@@ -504,6 +505,11 @@ fn drive_case(root: &Path, case: &conformance::Case) -> Result<Driven> {
         // gesture's or a granted `clipboard_write` lands in it.
         clipboard: Some(&[]),
         identity: conformance::who(&manifest.capabilities, persona.as_ref()),
+        messaging: conformance::letters(
+            &manifest.capabilities,
+            persona.as_ref(),
+            case.messaging.as_ref(),
+        ),
     };
     drive(&req).with_context(|| format!("case {}", case.name))
 }
@@ -684,6 +690,7 @@ fn tab_cold_start(exe: &Path, wasm: &[u8], runs: usize) -> Result<Row> {
             clock_ms: 0,
             clipboard: None,
             identity: vy_shell::ipc::ID_OFF,
+            messaging: vy_shell::ipc::ID_OFF,
         };
         conn.send(&ToTab::Load(Box::new(request)));
         conn.send(&ToTab::Tick { clock_ms: 16 });
