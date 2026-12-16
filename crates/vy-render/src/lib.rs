@@ -29,6 +29,7 @@ mod review_0081;
 #[cfg(test)]
 mod review_0084;
 pub mod scene3d;
+pub mod sealed;
 pub mod text;
 
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};

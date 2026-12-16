@@ -939,6 +939,11 @@ fn op_eq(a: &Op, b: &Op) -> bool {
             },
         ) => f(x, x2) && f(y, y2) && f(w, w2) && f(h, h2) && f(radius, r2),
         (Op::ClipPop, Op::ClipPop) => true,
+        // Sealed ops compare by every field; the window's process forgets
+        // the last frame when what it drew for them changes (SPEC-K.3.2).
+        (Op::Letter(a), Op::Letter(b)) => a == b,
+        (Op::Compose(a), Op::Compose(b)) => a == b,
+        (Op::Find(a), Op::Find(b)) => a == b,
         (
             Op::Sprite {
                 x,
@@ -1253,6 +1258,9 @@ mod tests {
                 Op::Shade(sh) => dl.shade(sh).unwrap(),
                 Op::Grade(gr) => dl.grade(gr).unwrap(),
                 Op::Relief(r) => dl.relief(r).unwrap(),
+                Op::Letter(l) => dl.letter(l).unwrap(),
+                Op::Compose(c) => dl.compose(c).unwrap(),
+                Op::Find(f) => dl.find(f).unwrap(),
             }
         }
         dl.end().unwrap();
@@ -1296,7 +1304,10 @@ mod tests {
                 | Op::Glass(_)
                 | Op::Shade(_)
                 | Op::Grade(_)
-                | Op::Relief(_) => {}
+                | Op::Relief(_)
+                | Op::Letter(_)
+                | Op::Compose(_)
+                | Op::Find(_) => {}
             },
             2 if i < n => match &mut ops[i] {
                 Op::Rect { x, y, .. }
@@ -1319,7 +1330,10 @@ mod tests {
                 | Op::Glass(_)
                 | Op::Shade(_)
                 | Op::Grade(_)
-                | Op::Relief(_) => {}
+                | Op::Relief(_)
+                | Op::Letter(_)
+                | Op::Compose(_)
+                | Op::Find(_) => {}
             },
             3 if i < n && !matches!(ops[i], Op::ClipPush { .. } | Op::ClipPop) => {
                 ops.remove(i);

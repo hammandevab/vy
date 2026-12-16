@@ -1736,6 +1736,72 @@ impl Canvas<'_> {
         Ok(())
     }
 
+    /// A `LETTER`, `COMPOSE` or `FIND` (SPEC appendix K): charged as a
+    /// `RECT` with the same box and colour, whatever the text is
+    /// (SPEC-K.3.4), then the glyphs the window's process drew for it,
+    /// clipped to the box and the clip, over the marks under them. Nothing
+    /// is laid out here.
+    fn sealed(
+        &mut self,
+        [x, y, w, h]: [f32; 4],
+        rgba: u32,
+        drawn: Option<&crate::sealed::Drawn>,
+    ) -> Result<(), Exhausted> {
+        let draw = std::mem::replace(&mut self.draw, false);
+        let charged = self.rect(x, y, w, h, 0.0, rgba);
+        self.draw = draw;
+        charged?;
+        let (Some(visible), Some(drawn), true) = (self.footprint, drawn, self.draw) else {
+            return Ok(());
+        };
+        let (limit, masked) = self.text_limit()?;
+        let Some(target) = visible
+            .intersect(&limit)
+            .and_then(|t| t.intersect(&self.region))
+        else {
+            return Ok(());
+        };
+        let s = self.scale;
+        let (ox, oy) = ((x * s).round() as i32, (y * s).round() as i32);
+        let mask = if masked { self.clip.top_mask() } else { None };
+        let cw = self.pixmap.width() as usize;
+        for ([l, t, r, b], color) in &drawn.marks {
+            let mark = Pixels {
+                x0: ox.saturating_add(*l),
+                y0: oy.saturating_add(*t),
+                x1: ox.saturating_add(*r),
+                y1: oy.saturating_add(*b),
+            };
+            let Some(p) = mark.intersect(&target) else {
+                continue;
+            };
+            let px = tint_table(*color)[255];
+            let m = mask.map(Mask::data);
+            let data = self.pixmap.data_mut();
+            for yy in p.y0..p.y1 {
+                for xx in p.x0..p.x1 {
+                    let at = yy as usize * cw + xx as usize;
+                    over_highp(&mut data[at * 4..at * 4 + 4], px, m.map_or(255, |m| m[at]));
+                }
+            }
+        }
+        let tint = tint_table(rgba);
+        for (gx, gy, image) in &drawn.glyphs {
+            let (gx, gy) = (ox.saturating_add(*gx), oy.saturating_add(*gy));
+            blit_glyph(
+                &mut self.pixmap,
+                &target,
+                mask,
+                gx,
+                gy,
+                image,
+                &tint,
+                rgba & 0xFF,
+            );
+        }
+        Ok(())
+    }
+
     /// [`Canvas::text`] from a run resolved before the pass: the same
     /// checks, charges and pixels.
     fn text_resolved(
@@ -2027,11 +2093,26 @@ impl<'a> Canvas<'a> {
                     self.clip.pop();
                     Ok(())
                 }
+                Op::Letter(l) if sane(&[l.x, l.y, l.w, l.h]) => {
+                    let drawn = self.images.sealed.letter(l, self.scale);
+                    self.sealed([l.x, l.y, l.w, l.h], l.color, drawn)
+                }
+                Op::Compose(c) if sane(&[c.x, c.y, c.w, c.h]) => {
+                    let drawn = self.images.sealed.compose(c, self.scale);
+                    self.sealed([c.x, c.y, c.w, c.h], c.color, drawn)
+                }
+                Op::Find(f) if sane(&[f.x, f.y, f.w, f.h]) => {
+                    let drawn = self.images.sealed.find(f, self.scale);
+                    self.sealed([f.x, f.y, f.w, f.h], f.color, drawn)
+                }
                 Op::Rect { .. }
                 | Op::Text { .. }
                 | Op::Image { .. }
                 | Op::Path { .. }
-                | Op::Sprite { .. } => Ok(()),
+                | Op::Sprite { .. }
+                | Op::Letter(_)
+                | Op::Compose(_)
+                | Op::Find(_) => Ok(()),
                 // The 3D layer is drawn under the list, before it
                 // (SPEC-D.4.1): no footprint, nothing in this pass.
                 Op::Scene(_)

@@ -122,32 +122,11 @@ fn spec_k_2_15_a_case_answers_sealed_text() {
     unimplemented!("SPEC-K.2.15")
 }
 
-/// SPEC-K.3.1: a LETTER with a foreign handle, an unmeasured pair, a look out of range or another height draws nothing (vy-render).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_3_1_a_letter_the_list_lies_about_draws_nothing() {
-    unimplemented!("SPEC-K.3.1")
-}
-
 /// SPEC-K.3.2: the compose box redraws without calling the page, only in frames the window shows anyway (vy-shell, vy-cli).
 #[test]
 #[ignore = "steg 2: bilaga K is being built"]
 fn spec_k_3_2_typing_does_not_change_the_pages_frame_times() {
     unimplemented!("SPEC-K.3.2")
-}
-
-/// SPEC-K.3.3: FIND draws the client's search box (vy-render).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_3_3_the_find_box_draws_the_query_and_the_count() {
-    unimplemented!("SPEC-K.3.3")
-}
-
-/// SPEC-K.3.4: LETTER, COMPOSE and FIND cost as a RECT of their box; a letter is laid out once, when it is measured (vy-render, vy-sealed).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_3_4_a_letter_costs_the_page_by_its_box() {
-    unimplemented!("SPEC-K.3.4")
 }
 
 /// SPEC-K.4.1: no key but Escape, no text and no IME event reach the page while a COMPOSE or FIND node has focus (vy-shell).
