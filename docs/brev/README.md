@@ -60,12 +60,21 @@ något som inte tål att sajten läser det.
 | Bilaga J som ABI 1.7 | Ja till förslaget för steg 1; förseglad text i en senare bilaga |
 | Postkvant (ML-KEM, PQXDH och SPQR): kräver en ny crate | Ja före publik lansering, inte i steg 1 |
 | Grupper: parvis kryptering eller MLS (RFC 9420) | Parvis upp till 100 medlemmar i steg 3; MLS när grupper på 1 000 behövs |
+| Nyttolastens art (text eller sidans data) i bilaga J innan den fryses (beslut 23) | Ja, nu: annars kräver förseglad text ett nytt kuvert som 1.7-klienter inte öppnar |
+| Bilaga K som ABI 1.8, förseglad text (beslut 22–34, i `docs/brev/bilaga-K-forslag.md`) | Ja till förslaget, byggt efter den externa granskningen och i en egen crate |
 
 **Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
 kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står i kravkartan.
 
-**Nästa steg.** Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4), och sedan
-steg 2: förseglad text, så att sidan inte längre ser den.
+**Nästa steg.**
+
+1. Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4).
+2. Beslut 23 innan bilaga J fryses: nyttolastens art i kuvertet, så att förseglad text kan byggas
+   utan ett nytt kuvert.
+3. Steg 2, förseglad text: föreslaget som ABI 1.8 i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
+   `docs/reviews/hotanalys-forseglad-text.md` och beslut 22–34. Inget av det är byggt. Sidan får
+   handtag i stället för text, klienten ritar breven och har skrivrutan och sökrutan, och texten
+   finns bara i fönstrets process.
 
 ---
 
@@ -675,18 +684,30 @@ Inte gjort i steg 1b, och öppet:
 
 ### Steg 2: förseglad text
 
-En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen står i bilaga J.3.
+**Föreslaget, inte byggt.** ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
+`docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
+handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
+`sem_letter`), användaren skriver och söker i klientens rutor i sidans yta (`msg_talk`, `dl_compose`,
+`dl_find`), och klienten vidarebefordrar, kopierar och släpper (`msg_forward`, `msg_copy`, `msg_drop`).
+Texten finns bara i fönstrets process. Det bygger på beslut 23 i bilaga J och väntar på beslut 22–34.
+Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning) är inte med; beslut 26.
 
-| Test | Visar |
-| --- | --- |
-| `sealed_text_never_enters_module_memory` | efter varje bild söks modulens minne efter textens byte: de finns inte där |
-| `sealed_text_measures_at_most_four_widths_per_handle` | mätningen läcker högst så mycket |
-| `sealed_compose_sends_no_key_or_text_to_the_page` | skrivrutan tar tangenterna |
-| `sealed_send_goes_only_to_the_conversations_members` | sidan väljer inte mottagare |
-| `forward_to_a_new_recipient_needs_a_yes` | ja i klientens rad |
-| `plain_open_is_refused_for_a_sealed_origin` | klartextformen nekas |
-| `reader_has_no_imports_but_drawing`, `search_results_are_drawn_never_returned` | läsaren kan inte svara sidan |
-| `reader_runs_in_fixed_time_slots` | läsarens arbete syns inte i sidans klocka |
+| Test | Var | Visar |
+| --- | --- | --- |
+| `sealed_text_never_enters_module_memory` | `vy-cli` | efter varje frame söks modulens minne efter texternas och utkastets byte: de finns inte där |
+| `sealed_text_stays_in_the_window_process` | `vy-shell` | inget meddelande till flikprocessen bär en text, ett utkast eller en fråga |
+| `sealed_text_measures_at_most_four_widths_per_letter` | `vy-sealed`, `vy-shell` | mätningen läcker högst så mycket, också för en övertagen flikprocess |
+| `a_letter_is_drawn_only_at_a_measured_width`, `a_letter_costs_the_page_by_its_box`, `two_letters_of_the_same_height_give_the_same_display_list` | `vy-runtime`, `vy-render`, `vy-cli` | sidans lista och budget beror inte på texten |
+| `sealed_compose_sends_no_key_or_text_to_the_page`, `the_compose_box_redraws_without_calling_the_page` | `vy-shell`, `vy-cli` | skrivrutan tar tangenterna och ritas om utan sidan |
+| `sealed_send_goes_only_to_the_conversations_members` | `vy-sealed` | sidan väljer inte mottagare |
+| `forward_asks_in_the_clients_row_every_time` | `vy-cli` | ja i klientens rad, varje gång (beslut 28) |
+| `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | klartextformen nekas, också efter en uppdatering (beslut 24) |
+| `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | nyttolastens art håller åt båda hållen (beslut 23) |
+| `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | sidan får bara den träff användaren går till |
+| `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | skärmläsaren får texten ur klientens träd |
+| `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | urklippet (beslut 27) |
+| `devtools_record_no_sealed_text` | `vy-shell` | ingen text i en inspelning (beslut 33) |
+| `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta |
 
 ### Steg 3: grupper
 
@@ -715,7 +736,7 @@ En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen stå
 Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
 stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
 Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står sist. Beslut 21 kom med
-steg 1b och är öppet.
+steg 1b och är öppet. Beslut 22–34, för steg 2, står i `docs/brev/bilaga-K-forslag.md` och är öppna.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |

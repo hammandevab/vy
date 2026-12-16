@@ -208,7 +208,8 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
 14. **Inget skydd mot en framtida kvantdator i steg 1.** X25519 går att knäcka med en tillräckligt
     stor kvantdator, och den som sparar kuvert i dag kan öppna dem då. Signal har PQXDH och SPQR
     (ML-KEM). Det kräver en ny crate och är ägarbeslut 2.
-15. **Steg 2 flyttar texten ut ur sidan** (skiss i bilaga J.3). Sidan flyttar handtag den inte kan
+15. **Steg 2 flyttar texten ut ur sidan** (skiss i bilaga J.3; förslaget till bilaga K och dess egen
+    hotanalys, `docs/reviews/hotanalys-forseglad-text.md`, gör skissen till importer och tester). Sidan flyttar handtag den inte kan
     läsa, och klientens granskade del ritar texten rakt in i display listen, som sidan aldrig läser
     (SPEC-6.1.1: modulen ritar inga pixlar och ser inga). Vägarna kvar, och vad som stänger dem:
     *mätning* – klienten svarar med höjden, aldrig bredden, och för högst fyra bredder per handtag;
@@ -339,4 +340,4 @@ Inte skrivna, och var de ska stå när steget byggs:
 
 | Punkt | Test | Var |
 | --- | --- | --- |
-| 15 | `sealed_text_never_enters_module_memory`, `sealed_text_measures_at_most_four_widths_per_handle`, `sealed_compose_sends_no_key_or_text_to_the_page`, `forward_to_a_new_recipient_needs_a_yes`, `reader_has_no_imports_but_drawing`, `reader_runs_in_fixed_time_slots`, `plain_open_is_refused_for_a_sealed_origin` | steg 2, senare bilaga |
+| 15 | Steg 2 har en egen hotanalys med sina tester: `docs/reviews/hotanalys-forseglad-text.md`, för förslaget till bilaga K (`docs/brev/bilaga-K-forslag.md`) | steg 2, bilaga K |
