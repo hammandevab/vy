@@ -21,7 +21,10 @@
 //! device certificate ([`DeviceCert`]), its Vy-ID certificate with its
 //! length in two bytes, the inner message with its length in four, and
 //! zeros. A later message is padded as if its header were a first
-//! message's, so that the two are as long for the same text and sender.
+//! message's, so that the two are as long for the same text and sender,
+//! and every message as if its Vy-ID certificate took the room the wallet
+//! gives ([`crate::Device::set_account_cert`]), so that two senders of one
+//! ID service are as long for the same text whatever their names.
 //! How it is sealed is in [`crate::sealed`].
 //!
 //! The inner message is the Double Ratchet's, unpadded, read only by the
@@ -201,16 +204,26 @@ pub(crate) fn header(
 }
 
 /// The content of an envelope, to seal: the sender's device certificate
-/// `cert`, its Vy-ID certificate `account_cert`, the inner message
-/// `inner`, and zeros to a whole number of blocks. A later message is
-/// padded as if its header were a first message's, so that a relay cannot
-/// tell a new conversation from one that goes on by the length. Room is
-/// made for the tag, so that sealing never moves the content.
-pub(crate) fn pad(cert: &[u8], account_cert: &[u8], inner: &[u8]) -> Zeroizing<Vec<u8>> {
+/// `cert`, its Vy-ID certificate with the bytes `room` it takes, the
+/// inner message `inner`, and zeros to a whole number of blocks. A later
+/// message is padded as if its header were a first message's, so that a
+/// relay cannot tell a new conversation from one that goes on by the
+/// length; and as if the Vy-ID certificate took `room` bytes, so that a
+/// shorter name is not a shorter envelope (granskning 0111, fynd 6). Room
+/// is made for the tag, so that sealing never moves the content.
+pub(crate) fn pad(
+    cert: &[u8],
+    (account_cert, room): (&[u8], usize),
+    inner: &[u8],
+) -> Zeroizing<Vec<u8>> {
     let later = inner.get(1) == Some(&KIND_MESSAGE);
     let as_first = if later { PREKEY_PART - SESSION_ID } else { 0 };
+    let as_longest = room.saturating_sub(account_cert.len());
     let head = cert.len() + 2 + account_cert.len() + 4;
-    let len = (head + inner.len() + as_first).div_ceil(PAD_BLOCK).max(1) * PAD_BLOCK;
+    let len = (head + inner.len() + as_first + as_longest)
+        .div_ceil(PAD_BLOCK)
+        .max(1)
+        * PAD_BLOCK;
     let mut out = Zeroizing::new(Vec::with_capacity(len + AEAD_TAG));
     let mut w = W::with_capacity(head);
     w.put(cert).bytes16(account_cert);

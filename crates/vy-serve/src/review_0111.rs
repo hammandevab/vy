@@ -189,7 +189,6 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// When the relay ends a connection after a proof (`Connection: close`),
 /// a client has to send on another.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0111_a_proof_and_a_letter_share_no_connection() {
     let (dir, _, _) = site_dir();
     let id_dir = dir.join("id-data");

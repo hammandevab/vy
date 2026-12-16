@@ -752,7 +752,18 @@ impl Site {
             return (reply, Counted::Id);
         }
         if let Some(verb) = path.strip_prefix(BREV_PREFIX) {
+            // An answer of the relay ends its connection, but for a nonce,
+            // which says nothing of who asks and comes before a proof: a
+            // letter is never sent on a connection that carried a
+            // device's proof, nor a proof on one that carried a letter
+            // (granskning 0111, fynd 2). The client sends a letter on a
+            // connection of its own as well.
             let reply = self.relay.reply(&req.method, verb, &req.body, req.from);
+            let reply = if verb == "nonce" {
+                reply
+            } else {
+                reply.header("Connection", "close")
+            };
             return (reply, Counted::Id);
         }
         if let Some(rest) = path.strip_prefix(KEEP_PREFIX) {
@@ -1230,6 +1241,14 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
             reply.status,
             reply.body.len()
         );
+    }
+    // A reply that ends its connection (Brev's relay): tiny_http takes
+    // no `Connection` header from a handler, and is told instead.
+    if reply
+        .get("Connection")
+        .is_some_and(|v| v.eq_ignore_ascii_case("close"))
+    {
+        request.end_connection();
     }
     let mut response = tiny_http::Response::from_data(reply.body)
         .with_status_code(tiny_http::StatusCode(reply.status));

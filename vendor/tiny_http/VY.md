@@ -49,6 +49,15 @@ I koden:
    repots nu.
 7. `src/util/equal_reader.rs`: bibliotekets test `test_not_enough` är borttaget. Det höll just
    att resten av en kropp läses ut när läsaren släpps.
+8. `src/request.rs` och `src/client.rs`: `Request::end_connection()`. En hanterare kan säga att
+   anslutningen slutar med svaret: svaret får `Connection: close`, och en begäran som ändå kommer
+   efter det på anslutningen får inget svar, inte ens det `500` som en släppt begäran annars får.
+   Anslutningen läser nästa begärans huvud medan hanteraren arbetar, så flaggan delas mellan
+   begäran och anslutningen och prövas både före och efter läsningen. Brevs relä i `vy-serve`
+   avslutar så varje anslutning som har burit något annat än en nonce, så att ett brev aldrig går
+   på en anslutning som bar en enhets bevis (granskning 0111, fynd 2). En klient som skickar nästa
+   begäran innan den har läst svaret (pipelining) hinner före flaggan; det gör ingen klient som
+   Vy har.
 
 Vad det kostar: en klient som sänder en kropp över 1 024 byte får öppna en ny anslutning till
 nästa begäran. Och en klient som ännu sänder när servern har svarat och stängt kan få ett
@@ -64,7 +73,9 @@ gamla `Drop` tillbaka avbryts testprocessen), `a_body_that_never_comes_holds_no_
 gamla hänger servern, och likaså utan märkningen av `Connection: upgrade`),
 `a_room_body_is_one_that_was_read_ahead` och
 `a_first_line_in_a_version_the_server_does_not_speak_is_answered_and_let_go` (med bibliotekets
-gamla väg kommer inget svar).
+gamla väg kommer inget svar). `brev_tests.rs`:
+`brev_relay_ends_a_connection_after_every_answer_but_a_nonce` (utan flaggan i `src/client.rs` får
+ett brev efter slutet sitt svar).
 
 ## Vad som inte är rättat
 

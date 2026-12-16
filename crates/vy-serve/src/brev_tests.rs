@@ -783,6 +783,82 @@ fn brev_relay_reads_at_most_a_kilobyte_over_a_socket() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Granskning 0111, fynd 2: over one connection, a nonce leaves it open
+/// for the proof that follows, every other answer of the relay ends it
+/// (`Connection: close`), and a letter sent on it anyway gets no answer:
+/// the relay never sees a letter on a connection that carried a device's
+/// proof. Other paths keep their connections.
+#[test]
+fn brev_relay_ends_a_connection_after_every_answer_but_a_nonce() {
+    use std::io::{Read, Write};
+    let (dir, _, _) = site_dir();
+    let server = start(
+        crate::Config {
+            id_dir: Some(dir.join("id-data")),
+            ..config(&dir)
+        },
+        false,
+    )
+    .unwrap();
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut ask = |path: &str, body: &[u8]| -> String {
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        // A connection the relay has ended may refuse the bytes, or take
+        // them and answer nothing: both are no answer.
+        if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body).is_err() {
+            return String::new();
+        }
+        let mut got = Vec::new();
+        let mut byte = [0u8; 1];
+        while !got.ends_with(b"\r\n\r\n") {
+            if stream.read(&mut byte).unwrap_or(0) == 0 {
+                return String::new();
+            }
+            got.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&got).to_lowercase();
+        let len: usize = head
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length:"))
+            .map_or(0, |v| v.trim().parse().unwrap());
+        let mut body = vec![0u8; len];
+        stream.read_exact(&mut body).unwrap();
+        head
+    };
+    let path = |verb: &str| format!("{BREV_PREFIX}{verb}");
+    for _ in 0..2 {
+        let head = ask(&path("nonce"), &[1]);
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(!head.contains("connection: close"), "{head}");
+    }
+    // A proof that does not hold: refused, and the connection ends.
+    let fetch = [&[1u8][..], &[0; NONCE], &[0; 64], &0u64.to_le_bytes(), &[0]].concat();
+    let head = ask(&path("fetch"), &fetch);
+    assert!(head.contains("connection: close"), "{head}");
+    assert_eq!(
+        ask(&path("send"), &[1, 2, 3]),
+        "",
+        "no answer after the end"
+    );
+    // A page's own files keep their connection as before.
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut got = [0u8; 512];
+    let n = stream.read(&mut got).unwrap();
+    let head = String::from_utf8_lossy(&got[..n]).to_lowercase();
+    assert!(!head.contains("connection: close"), "{head}");
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Steg 1b: what keeps `send` from being abused is counted per address,
 /// as before (granskning 0109, fynd 3), and holds for sealed envelopes
 /// from real wallets, though the relay no longer knows who sent them: one

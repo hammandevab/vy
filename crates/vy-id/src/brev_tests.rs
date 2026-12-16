@@ -260,7 +260,7 @@ fn brev_wallet_keeps_keys_and_sessions_never_messages() {
     }
     // Bo's wallet after a restart: it goes on in the session.
     bo.mail.save(&path).unwrap();
-    bo.mail = Mailbox::load(&path, &bo.id);
+    bo.mail = Mailbox::load(&path, &bo.id).0;
     assert_eq!(
         &bo.open(sealed(&later).2).unwrap().text[..],
         b"och ett till"
@@ -269,7 +269,7 @@ fn brev_wallet_keeps_keys_and_sessions_never_messages() {
     assert_eq!(&ada.open(sealed(&reply).2).unwrap().text[..], b"svar");
     // Ada's file is not Bo's mailbox: he gets an empty one.
     ada.mail.save(&path).unwrap();
-    let other = Mailbox::load(&path, &bo.id);
+    let other = Mailbox::load(&path, &bo.id).0;
     assert!(other.device_cert(ORIGIN).is_none());
     // Forgotten: nothing there.
     Mailbox::forget(&path).unwrap();
@@ -615,7 +615,7 @@ fn brev_wallet_keeps_a_new_device_unconfirmed_until_a_yes() {
     let two = other.seal(TO_SESSION, &new_session, b"tva", true).unwrap();
     assert_eq!(ada.open(sealed(&one).2).unwrap().status, CHANGED);
     ada.mail.save(&path).unwrap();
-    ada.mail = Mailbox::load(&path, &ada.id);
+    ada.mail = Mailbox::load(&path, &ada.id).0;
     assert_eq!(ada.open(sealed(&two).2).unwrap().status, CHANGED);
     assert!(matches!(
         ada.seal(TO_SESSION, &new_session, b"vem?", false),

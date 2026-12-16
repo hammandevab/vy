@@ -5,7 +5,9 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::str::FromStr;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
+use std::sync::Arc;
 
 use crate::util::{EqualReader, FusedReader};
 use crate::{HTTPVersion, Header, Method, Response, StatusCode};
@@ -79,6 +81,10 @@ pub struct Request {
     // the request was handed over. What its handler leaves unread is never
     // read, so the connection takes no request after this one.
     last_on_connection: bool,
+
+    // Vy (vendor/tiny_http/VY.md): set by `end_connection`, and read by
+    // the connection before it hands over the next request.
+    connection_ended: Option<Arc<AtomicBool>>,
 }
 
 struct NotifyOnDrop<R> {
@@ -265,6 +271,7 @@ where
         must_send_continue: expects_continue,
         notify_when_responded: None,
         last_on_connection,
+        connection_ended: None,
     })
 }
 
@@ -275,6 +282,23 @@ impl Request {
     #[inline]
     pub fn last_on_connection(&self) -> bool {
         self.last_on_connection
+    }
+
+    /// Vy (vendor/tiny_http/VY.md): the connection takes no request after
+    /// this one. The answer says `Connection: close`, and a request that
+    /// comes after it on the connection anyway is not answered. Called
+    /// before the request is answered.
+    pub fn end_connection(&mut self) {
+        self.last_on_connection = true;
+        if let Some(ended) = &self.connection_ended {
+            ended.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Vy: the flag [`Request::end_connection`] sets, the connection's.
+    pub(crate) fn with_connection_ended(mut self, ended: Arc<AtomicBool>) -> Self {
+        self.connection_ended = Some(ended);
+        self
     }
 
     /// Returns true if the request was made through HTTPS.

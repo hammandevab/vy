@@ -143,7 +143,6 @@ fn review_0111_a_strangers_text_after_page_data_is_still_a_request() {
 /// device, from two accounts of the same service, it does: for some
 /// lengths of text the longer name takes one block more.
 #[test]
-#[ignore = "fynd 6"]
 fn review_0111_the_length_does_not_tell_the_senders_name() {
     let mut short = Side::new("ada", 1, 11);
     let mut long = Side::new("abcdefghijklmnopqrst", 3, 13);
@@ -241,7 +240,7 @@ fn review_0111_a_wallet_file_of_steg_1_is_not_read() {
     // The same mailbox as steg 1 would have begun it.
     bytes[..4].copy_from_slice(b"VYM2");
     std::fs::write(&path, &bytes).unwrap();
-    bo.mail = Mailbox::load(&path, &bo.id);
+    bo.mail = Mailbox::load(&path, &bo.id).0;
     Mailbox::forget(&path).unwrap();
     assert!(bo.mail.device_cert(ORIGIN).is_none(), "nothing was read");
 

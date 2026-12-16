@@ -206,8 +206,16 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
     inte om brevet är ett första, eftersom ett senare fylls ut lika långt
     (`spec_j_2_9_an_envelope_shows_its_recipient_and_not_its_sender`,
     `a_first_and_a_later_letter_are_as_long`). Kuverten på disken och loggen har inget av avsändaren
-    (`brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter`). Det som återstår är detsamma som hos
-    Signal: adressen och tiden. Se avsnittet sist under *Hur begränsas det*.
+    (`brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter`). Längden säger inte heller vem av en
+    ID-tjänsts konton som skrev: certifikatet fylls ut som för det längsta namnet
+    (`review_0111_the_length_does_not_tell_the_senders_name`). Ingen anslutning bär både enhetens
+    bevis och ett brev: klienten skickar `send` och `keys` på en anslutning för sig
+    (`brev_a_letter_goes_on_a_connection_of_its_own`), och reläet avslutar varje anslutning efter sitt
+    svar utom efter en nonce (`brev_relay_ends_a_connection_after_every_answer_but_a_nonce`,
+    `review_0111_a_proof_and_a_letter_share_no_connection`). Före granskning 0111 kunde ett brev gå på
+    en anslutning som nyss bar mottagarens eller avsändarens bevis, och då visste reläet vilken enhet
+    som skickade, också bakom NAT. Det som återstår är adressen och tiden, och adresserna i reläets
+    minne. Se avsnittet sist under *Hur begränsas det*.
 14. **Inget skydd mot en framtida kvantdator i steg 1.** X25519 går att knäcka med en tillräckligt
     stor kvantdator, och den som sparar kuvert i dag kan öppna dem då. Signal har PQXDH och SPQR
     (ML-KEM). Det kräver en ny crate och är ägarbeslut 2.
@@ -259,8 +267,18 @@ Det här ändras:
 Det här ändras inte:
 
 - **Adressen och tiden.** En sida som hämtar sin kö med enhetens bevis och sedan skickar från samma
-  adress visar reläet vilken enhet som skickade. Signal har samma läge och kallar tidsanalys och
-  adresser "ongoing development". Inget i 1b döljer det.
+  adress visar reläet att någon på den adressen skickade något nu. Anslutningen visar det inte
+  längre (granskning 0111, fynd 2), men bakom en mellanserver avslutar reläet bara mellanserverns
+  anslutning, och klientens anslutning efter `fetch` hålls öppen om mellanservern gör det. Signal har
+  samma läge och kallar tidsanalys och adresser "ongoing development".
+- **Adresserna i minnet.** Reläet håller adressen för varje väntande kuvert i minnet, upp till 30
+  dagar, för räkningen per kö. Den skrivs aldrig till disk
+  (`review_0111_the_address_of_a_letter_is_never_on_the_disk`), men ett intrång i en server som kör
+  läser adresserna som de väntande kuverten kom från.
+- **Ett hemnätverk fyller vem som helsts kö** (granskning 0111, fynd 5): reläet räknar en IPv6-adress
+  per /64, och tjugo /64 ur ett /56 lägger 1 000 kuvert i en kö. Ägarens ombud väntar på
+  leveransnyckeln (beslut 21) i stället för att räkna per /48; reläet slås inte på publikt före det
+  (`review_0111_one_home_network_cannot_fill_a_queue`, ignorerat).
 - **Mottagaren** står i kuvertet, och reläet måste veta den för att lägga kuvertet i rätt kö.
 
 Avsändaren bevisas nu för mottagaren av två saker i kuvertet: enhetscertifikatet, som kontots nyckel
@@ -338,6 +356,17 @@ Gröna sedan steg 1b (dold avsändare, `docs/brev/README.md`, "Steg 1b"):
 | 11, 13 | `brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter` | `crates/vy-serve` |
 | 9 | `brev_relay_counts_sealed_letters_per_address` | `crates/vy-serve` |
 | 8, 9 | `spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads` | `crates/vy-cli` |
+
+Gröna sedan granskning 0111:
+
+| Punkt | Test | Var |
+| --- | --- | --- |
+| 4 | `spec_j_2_4_an_account_is_a_request_until_the_user_writes_to_it`, `review_0111_a_strangers_text_after_page_data_is_still_a_request` | `crates/vy-id` |
+| 13 | `brev_a_letter_goes_on_a_connection_of_its_own` | `crates/vy-proto` |
+| 13 | `brev_relay_ends_a_connection_after_every_answer_but_a_nonce`, `review_0111_a_proof_and_a_letter_share_no_connection`, `review_0111_the_address_of_a_letter_is_never_on_the_disk` | `crates/vy-serve` |
+| 13 | `the_room_of_an_account_cert_hides_its_length` | `crates/vy-brev` |
+| 13 | `review_0111_the_length_does_not_tell_the_senders_name` | `crates/vy-id` |
+| 11 | `brev_a_file_the_wallet_does_not_read_is_said_to_the_user` (en plånboksfil från steg 1 sägs i klientens rad) | `crates/vy-id` |
 
 Inte skrivna, och var de ska stå när steget byggs:
 
