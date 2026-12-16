@@ -119,8 +119,11 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    sida kan alltså inte börja skriva till ett nytt konto i användarens namn. Till ett konto
    användaren redan skriver med kan en elak sida skicka vad den vill i steg 1, högst 600 begäranden i
    minuten (SPEC-J.2.6); det är samma sak som att den kan läsa (punkt 1). Steg 2 flyttar även
-   skrivandet till klientens del. Ett första brev från en okänd hamnar som en förfrågan (läge 1 i
-   `msg_open`), och sidan skickar inga kvitton förrän användaren svarat (CNT-002).
+   skrivandet till klientens del. Ett konto användaren inte har skrivit till hamnar som en förfrågan
+   (läge 1 i `msg_open`) från sitt första brev, av vilken art som helst, och förblir det tills
+   användaren skriver; ett första brev med sidans data gör inte texten efter det känd (granskning
+   0111, fynd 1, `spec_j_2_4_an_account_is_a_request_until_the_user_writes_to_it`). Sidan skickar
+   inga kvitton förrän användaren svarat (CNT-002).
 5. **Reläet ser inget och kan inte ändra något utan att det märks.** Kuverten är förseglade med
    ChaCha20-Poly1305 under nycklar som bara de två enheterna har; hela huvudet och sessionens
    associerade data är autentiserade, så en ändrad byte var som helst gör att kuvertet inte öppnas

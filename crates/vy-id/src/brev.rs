@@ -64,10 +64,12 @@ pub const MAX_PINS: usize = 1024;
 /// The most origins a mailbox holds.
 pub const MAX_ORIGINS: usize = 64;
 
-/// `msg_open`'s answer: an account the wallet knows, with the same key.
+/// `msg_open`'s answer: an account the user has written to, with the same
+/// key and device as then.
 pub const KNOWN: u8 = 0;
-/// `msg_open`'s answer: a first letter from an account the wallet did not
-/// know: a request (CNT-002).
+/// `msg_open`'s answer: an account the user has not written to: a request
+/// (CNT-002), from its first letter of whatever art until the user writes
+/// to it (granskning 0111, fynd 1).
 pub const NEW: u8 = 1;
 /// `msg_open`'s answer: a known account with another key than before: its
 /// account key, or the device it writes from (a new device has keys of
@@ -616,11 +618,16 @@ impl Mailbox {
         let id = at.sessions[i].id();
         at.used(i);
         // A device other than the one pinned for the account is shown as
-        // a new key is, until the user has said yes to it (fynd 1).
+        // a new key is, until the user has said yes to it (granskning 0109,
+        // fynd 1). An account the user has not written to is a request
+        // from its first letter, of whatever art, until they do: a letter
+        // of page data first does not make the next one known (granskning
+        // 0111, fynd 1).
         let status = match at.change(&said, &device) {
             None => NEW,
             Some(true) => CHANGED,
-            Some(false) => KNOWN,
+            Some(false) if at.pin(&said).is_some_and(|i| at.pins[i].approved) => KNOWN,
+            Some(false) => NEW,
         };
         at.pinned(&said, &device, now);
         let text = &opened.text;

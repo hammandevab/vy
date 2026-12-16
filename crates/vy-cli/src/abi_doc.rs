@@ -1191,7 +1191,7 @@ pub fn abi_1_7_listing() -> String {
         (
             "lägen i svaret från `msg_open`",
             format!(
-                "{} känt konto, {} första brevet, {} ny nyckel",
+                "{} skrivit till, {} förfrågan, {} ny nyckel eller enhet",
                 msg::KNOWN,
                 msg::NEW,
                 msg::CHANGED

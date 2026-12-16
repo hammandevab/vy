@@ -7,7 +7,9 @@
 > certifikat har gått ut och plånboken inte har pinnat nyckeln (beslut 17); klientens egna mått
 > står i SPEC-9.3.6, SPEC-9.5.6 och SPEC-11.3.11; och J.2.10 säger hur en klient utan användare
 > svarar. Sedan steg 1b (dold avsändare) säger J.2.9 att kuvertet döljer sin avsändare, och J.2.4:s
-> gräns för ett kuvert är 34 322 byte.
+> gräns för ett kuvert är 34 322 byte. Sedan beslut 23 bär varje brev en art, text eller sidans data; J.2.4:s
+> läge 1 gäller ett konto användaren inte har skrivit till, tills användaren skriver (granskning
+> 0111); och J.2.3 nämner `E_DENIED` för text från en förseglad origin, vilket ingen origin är i 1.7.
 
 > **Förslag, inte normativt.** Det här är texten som bilaga J i `SPEC.md` skulle få, skriven i
 > specens stil så att den kan läsas och prövas. Inget av den står i `SPEC.md`, och ingen kod

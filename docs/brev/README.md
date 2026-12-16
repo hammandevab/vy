@@ -478,7 +478,7 @@ att det hör till något annat än Brev.
 | Krav | Var | Steg |
 | --- | --- | --- |
 | CNT-001 Kontaktimport med integritet | Uppfyllt: Vy har ingen adressbok att läsa, och reläet har bara nyckelpaket | 1 |
-| CNT-002 Kontaktförfrågningar och inbjudan | Ett första brev från en okänd är en förfrågan (läge 1 i `msg_open`); inga kvitton förrän användaren svarat | 1 |
+| CNT-002 Kontaktförfrågningar och inbjudan | Ett konto användaren inte har skrivit till är en förfrågan (läge 1 i `msg_open`) från dess första brev, av vilken art som helst, tills användaren skriver; inga kvitton förrän användaren svarat | 1 |
 | CNT-003 Blockering och spamrapport | Blockering i plånboken (en enhet i steg 1); rapporten (OPS-002) visar exakt vad som delas | 1, 4 |
 | PRV-001 Försvinnande meddelanden | Standard: allt försvinner när fönstret stängs. En tid per chatt i steg 4 | 1, 4 |
 | PRV-002 Läskvitton och skrivindikatorer | Av-knapparna hindrar det som skickas | 4 |
