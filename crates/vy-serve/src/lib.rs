@@ -63,9 +63,11 @@ pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
 pub const WORKERS: usize = 4;
 
+mod brev;
 mod id;
 mod keep;
 mod rooms;
+pub use brev::BREV_PREFIX;
 pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
 
@@ -332,6 +334,7 @@ pub struct Site {
     refused_rooms: Mutex<Vec<(String, String)>>,
     id: id::Hosted,
     kept: keep::Kept,
+    relay: brev::Relay,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -419,6 +422,7 @@ impl Site {
             refused_rooms: Mutex::new(Vec::new()),
             id: id::Hosted::new(),
             kept: keep::Kept::new(),
+            relay: brev::Relay::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -437,8 +441,15 @@ impl Site {
     pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
         let host = self.host_name.lock().unwrap().clone();
         let opened = self.id.open(dir, &host).map_err(Error::Io)?;
-        // What pages keep for an account is kept beside the accounts.
+        // What pages keep for an account is kept beside the accounts, and
+        // so are Brev's queues (docs/brev/README.md).
         self.kept.open(dir);
+        if let Some((host, key)) = self.id.issuer() {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            self.relay.open(dir, &host, key, now);
+        }
         Ok(opened)
     }
 
@@ -725,8 +736,13 @@ impl Site {
                     .and_then(|u| <[u8; 16]>::try_from(u).ok())
                 {
                     self.kept.forget(uid);
+                    self.relay.forget(uid);
                 }
             }
+            return (reply, Counted::Id);
+        }
+        if let Some(verb) = path.strip_prefix(BREV_PREFIX) {
+            let reply = self.relay.reply(&req.method, verb, &req.body, req.from);
             return (reply, Counted::Id);
         }
         if let Some(rest) = path.strip_prefix(KEEP_PREFIX) {
@@ -1115,8 +1131,12 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     // is read ahead.
     // (What a page keeps for an account is asked for as the ID service
     // is, with as small a body.)
+    // So is everything to Brev's relay (docs/brev/README.md): an envelope
+    // that does not fit is refused unread, and the page says so.
     let to_id = request.method() == &tiny_http::Method::Post
-        && (request.url().starts_with(vy_id::PREFIX) || request.url().starts_with(KEEP_PREFIX));
+        && (request.url().starts_with(vy_id::PREFIX)
+            || request.url().starts_with(KEEP_PREFIX)
+            || request.url().starts_with(BREV_PREFIX));
     let most = if to_id {
         vy_id::MAX_BODY
     } else {
@@ -1211,6 +1231,8 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     let _ = request.respond(response);
 }
 
+#[cfg(test)]
+mod brev_tests;
 #[cfg(test)]
 mod keep_tests;
 #[cfg(test)]

@@ -16,6 +16,9 @@ vy-room.workspace = true
 # The ID service (docs/identitet/README.md): what it checks is signatures,
 # so without the crate's `client` feature and what that brings.
 vy-id.workspace = true
+# Brev's relay (docs/brev/README.md): the forms of what is published, sent
+# and proven, and the signatures on them; nothing that opens an envelope.
+vy-brev.workspace = true
 tiny_http.workspace = true
 # Tickets and seeds for rooms; the crate the tree already has (vy-publish,
 # vy-shell, ring).

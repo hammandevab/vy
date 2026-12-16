@@ -238,6 +238,73 @@ pub struct Published {
 }
 
 impl Published {
+    /// What a newer publication of the same device says, taken in: its
+    /// Vy-ID certificate and signed prekey replace these, and its one-time
+    /// prekeys join the ones not handed out yet, at most
+    /// [`MAX_ONE_TIME`], the oldest going first. False, and nothing
+    /// changed, for a publication of another device.
+    pub fn update(&mut self, newer: Published) -> bool {
+        if newer.cert != self.cert {
+            return false;
+        }
+        self.account_cert = newer.account_cert;
+        self.signed = newer.signed;
+        for key in newer.one_time {
+            if !self.one_time.iter().any(|(id, _)| *id == key.0) {
+                self.one_time.push(key);
+            }
+        }
+        let over = self.one_time.len().saturating_sub(MAX_ONE_TIME);
+        self.one_time.drain(..over);
+        true
+    }
+
+    /// What a relay keeps of the device between runs: all of it public.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut w = W::with_capacity(512 + 36 * self.one_time.len());
+        w.u8(VERSION)
+            .bytes16(&self.account_cert)
+            .put(&self.cert.to_bytes());
+        self.signed.write(&mut w);
+        w.u8(u8::try_from(self.one_time.len()).expect("at most MAX_ONE_TIME"));
+        for (id, public) in &self.one_time {
+            w.u32(*id).put(public);
+        }
+        w.0
+    }
+
+    /// [`Published::to_bytes`] read, with its signatures checked again.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Published, Error> {
+        let mut r = R(bytes);
+        let read = (|| {
+            let version = r.u8()?;
+            let account_cert = r.bytes16()?.to_vec();
+            let cert = r.take(DeviceCert::LEN)?;
+            let signed = SignedPreKey::read(&mut r)?;
+            let count = usize::from(r.u8()?);
+            let mut one_time = Vec::with_capacity(count);
+            for _ in 0..count {
+                one_time.push((r.u32()?, r.arr()?));
+            }
+            (r.done() && account_cert.len() <= MAX_ACCOUNT_CERT && count <= MAX_ONE_TIME)
+                .then_some((version, account_cert, cert, signed, one_time))
+        })();
+        let (version, account_cert, cert, signed, one_time) = read.ok_or(Error::Malformed)?;
+        if version != VERSION {
+            return Err(Error::Version);
+        }
+        let cert = DeviceCert::verify(cert)?;
+        if !signed.holds(&cert) {
+            return Err(Error::Signature);
+        }
+        Ok(Published {
+            account_cert,
+            cert,
+            signed,
+            one_time,
+        })
+    }
+
     /// The bundle for one who writes to the device: the device's keys and
     /// one of its one-time prekeys, which is then the relay's no longer
     /// (taken at once: two who ask never get the same). With none left
@@ -460,13 +527,27 @@ impl Device {
     /// published before, signed by the device for that origin and
     /// challenge. The relay reads it with [`verify_publication`].
     pub fn publication(&mut self, origin: &str, challenge: &[u8]) -> Result<Vec<u8>, Error> {
-        let fresh: Vec<(u32, [u8; 32])> = self
+        self.publication_of(origin, challenge, MAX_ONE_TIME)
+    }
+
+    /// [`Device::publication`] with at most `most` one-time prekeys, the
+    /// lowest ids not published before; the rest go with a later one. A
+    /// relay that takes small bodies takes a few at a time.
+    pub fn publication_of(
+        &mut self,
+        origin: &str,
+        challenge: &[u8],
+        most: usize,
+    ) -> Result<Vec<u8>, Error> {
+        let mut fresh: Vec<(u32, [u8; 32])> = self
             .one_time
             .iter()
             .flatten()
             .filter(|k| k.id > self.published)
             .map(|k| (k.id, k.pair.public()))
             .collect();
+        fresh.sort_by_key(|(id, _)| *id);
+        fresh.truncate(most.min(MAX_ONE_TIME));
         let mut w = W::with_capacity(512 + 36 * fresh.len());
         w.u8(VERSION)
             .bytes16(&self.account_cert)
@@ -532,6 +613,21 @@ impl Device {
     /// identity key it used. Only then is its one-time prekey wiped and its
     /// base key remembered: an envelope that fails changes nothing.
     pub fn accept(&mut self, envelope: &[u8]) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
+        self.accept_checked(envelope, |_, _| Ok::<(), Error>(()))?
+    }
+
+    /// [`Device::accept`], with one more test before anything changes:
+    /// `check` is shown the sender's device certificate and its Vy-ID
+    /// certificate, once the message has opened, and when it says no the
+    /// device is as it was (its one-time prekey kept, its base key not
+    /// taken), so that the same envelope can be accepted later. The outer
+    /// error is the envelope's; the inner one is `check`'s.
+    #[allow(clippy::type_complexity)]
+    pub fn accept_checked<E>(
+        &mut self,
+        envelope: &[u8],
+        check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
+    ) -> Result<Result<(Session, Zeroizing<Vec<u8>>), E>, Error> {
         let parsed = envelope::parse(envelope)?;
         let prekey = parsed.prekey.ok_or(Error::WrongSession)?;
         if parsed.recipient != self.id() {
@@ -566,6 +662,9 @@ impl Device {
             &prekey.base,
         )?;
         let (session, text) = Session::responder(shared, self.id(), signed.clone(), &parsed)?;
+        if let Err(no) = check(session.peer(), session.peer_account_cert()) {
+            return Ok(Err(no));
+        }
         if let Some(i) = slot {
             // Dropped where it lies: its secret is wiped in the slot.
             self.one_time[i] = None;
@@ -574,7 +673,7 @@ impl Device {
             self.seen.pop_front();
         }
         self.seen.push_back(prekey.base);
-        Ok((session, text))
+        Ok(Ok((session, text)))
     }
 
     /// The Vy-ID certificate the device carries, in place of the one it
