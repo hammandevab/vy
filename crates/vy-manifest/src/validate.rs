@@ -175,6 +175,15 @@ pub enum Problem {
         /// The minor version the manifest declares.
         declared: u32,
     },
+    /// `messaging` with `sealed` in a manifest that declares a minor
+    /// version before 1.8 (SPEC-8.2.7).
+    SealedTooNew {
+        /// The minor version the manifest declares.
+        declared: u32,
+    },
+    /// A sealed page that also asks for `clipboard` (SPEC-8.2.7): it could
+    /// read back what the client copied of a letter.
+    SealedWithClipboard,
     /// A `links` entry that is not `vy://` or `https://`.
     LinkInvalid(String),
     /// An `embeds` entry that is not `vy://`.
@@ -314,6 +323,14 @@ impl fmt::Display for Problem {
                 f,
                 "storage quota {quota_kb} KB, at most {MAX_STORAGE_QUOTA_KB} (SPEC-8.2.1)"
             ),
+            Self::SealedTooNew { declared } => write!(
+                f,
+                "messaging with sealed is ABI 1.8 but the manifest declares 1.{declared} \
+                 (SPEC-8.2.7)"
+            ),
+            Self::SealedWithClipboard => {
+                write!(f, "a sealed page may not ask for clipboard (SPEC-8.2.7)")
+            }
             Self::CapabilityTooNew {
                 name,
                 since,
@@ -692,6 +709,16 @@ impl Manifest {
                         declared: self.abi.minor,
                     });
                 }
+            }
+        }
+        if self.capabilities.messaging.is_some_and(|m| m.sealed) {
+            if self.abi.major == vy_abi::ABI_MAJOR && self.abi.minor < 8 {
+                p.push(Problem::SealedTooNew {
+                    declared: self.abi.minor,
+                });
+            }
+            if self.capabilities.clipboard.is_some() {
+                p.push(Problem::SealedWithClipboard);
             }
         }
 

@@ -115,6 +115,23 @@ impl<'b> Reader<'b> {
         Ok(v)
     }
 
+    /// The simple value `true`, and nothing else: a field that is false
+    /// is left out of a canonical manifest (SPEC-8.2.7).
+    pub(crate) fn true_only(&mut self, field: &'static str) -> Result<(), Error> {
+        match self.datatype()? {
+            Type::Bool => {}
+            _ => return Err(self.type_error("true")),
+        }
+        if self.d.bool().map_err(|e| self.malformed(e))? {
+            Ok(())
+        } else {
+            Err(Error::Field {
+                field,
+                reason: "false is left out".into(),
+            })
+        }
+    }
+
     /// An unsigned integer that fits `u32`.
     pub(crate) fn u32(&mut self, field: &'static str) -> Result<u32, Error> {
         let v = self.uint()?;

@@ -17,10 +17,10 @@ mod validate;
 pub use draft::{mime_for_path, Draft, DraftResource, ResourceInput};
 pub use log::{KeyLog, LogEntry, LOG_GENESIS, MAX_LOG_BYTES, MAX_LOG_HOST_BYTES};
 pub use manifest::{
-    from_hex, hex, AbiVersion, Blob, CapabilityRequests, Empty, Entry, Hash, Manifest, MinSize,
-    NetRequest, Resource, SigBytes, Signature, StorageRequest, MAX_FALLBACK_BYTES,
-    MAX_MANIFEST_BYTES, MAX_NAME_CHARS, MAX_NET_ORIGINS, MAX_STORAGE_QUOTA_KB, MAX_SUMMARY_BYTES,
-    MIME_WASM,
+    from_hex, hex, AbiVersion, Blob, CapabilityRequests, Empty, Entry, Hash, Manifest,
+    MessagingRequest, MinSize, NetRequest, Resource, SigBytes, Signature, StorageRequest,
+    MAX_FALLBACK_BYTES, MAX_MANIFEST_BYTES, MAX_NAME_CHARS, MAX_NET_ORIGINS, MAX_STORAGE_QUOTA_KB,
+    MAX_SUMMARY_BYTES, MIME_WASM,
 };
 pub use package::{
     tar_read, tar_write, Package, PackageError, ENTRY_MANIFEST, ENTRY_MODULE,
@@ -1617,6 +1617,56 @@ mod tests {
         );
     }
 
+    /// SPEC-8.2.7: `messaging` {sealed: true} is a page sealed from ABI
+    /// 1.8: valid there, not before, never with `clipboard`; `sealed` is
+    /// true or left out, in JSON as in CBOR, and a manifest with it encodes
+    /// and decodes to itself.
+    #[test]
+    fn spec_8_2_7_sealed_needs_abi_1_8_and_no_clipboard() {
+        let (mut m, wasm) = hello();
+        let none = Vec::<Vec<u8>>::new();
+        m.capabilities.messaging = Some(MessagingRequest { sealed: true });
+        m.abi = "1.8".parse().unwrap();
+        let problems = m.validate(&wasm, &none);
+        assert!(
+            !problems.iter().any(|p| matches!(
+                p,
+                Problem::SealedTooNew { .. } | Problem::SealedWithClipboard
+            )),
+            "{problems:?}"
+        );
+        m.capabilities.clipboard = Some(Empty {});
+        assert!(m
+            .validate(&wasm, &none)
+            .contains(&Problem::SealedWithClipboard));
+        assert_eq!(
+            Problem::SealedWithClipboard.to_string(),
+            "a sealed page may not ask for clipboard (SPEC-8.2.7)"
+        );
+        m.capabilities.clipboard = None;
+        m.sign(&test_key());
+        let encoded = m.encode().unwrap();
+        assert_eq!(Manifest::decode(&encoded).unwrap(), m);
+        let sealed = Draft::from_json(&minimal_json(
+            r#", "capabilities": {"messaging": {"sealed": true}}"#,
+        ))
+        .unwrap();
+        assert_eq!(
+            sealed.capabilities.messaging,
+            Some(MessagingRequest { sealed: true })
+        );
+        let plain =
+            Draft::from_json(&minimal_json(r#", "capabilities": {"messaging": {}}"#)).unwrap();
+        assert_eq!(
+            plain.capabilities.messaging,
+            Some(MessagingRequest::default())
+        );
+        assert!(Draft::from_json(&minimal_json(
+            r#", "capabilities": {"messaging": {"sealed": 1}}"#
+        ))
+        .is_err());
+    }
+
     /// SPEC-J.2.3: a client may answer `E_DENIED` instead of sealing text
     /// from a sealed origin, where what the user writes is sealed only in
     /// the client's own box (bilaga K, steg 2). In 1.7 no origin is: the
@@ -1625,17 +1675,23 @@ mod tests {
     /// `spec_j_2_3_a_1_7_wallet_seals_text_wherever_it_seals_data`).
     #[test]
     fn spec_j_2_3_no_page_can_ask_for_a_sealed_origin_in_1_7() {
-        for asked in [
-            r#"{"sealed": true}"#,
-            r#"{"text": "sealed"}"#,
-            r#"{"sealed_text": true}"#,
-        ] {
+        for asked in [r#"{"text": "sealed"}"#, r#"{"sealed_text": true}"#] {
             let json = format!(r#", "capabilities": {{"messaging": {asked}}}"#);
             assert!(
                 Draft::from_json(&minimal_json(&json)).is_err(),
-                "{asked} is not a field of messaging in 1.7"
+                "{asked} is not a field of messaging"
             );
         }
+        // `sealed` is a field from 1.8 (SPEC-8.2.7): a 1.7 manifest with it
+        // is not valid, so no page of 1.7 is sealed.
+        let (mut m, wasm) = hello();
+        m.abi = "1.7".parse().unwrap();
+        m.capabilities.messaging = Some(MessagingRequest { sealed: true });
+        let none = Vec::<Vec<u8>>::new();
+        assert_eq!(
+            m.validate(&wasm, &none),
+            [Problem::SealedTooNew { declared: 7 }]
+        );
         let d = Draft::from_json(&minimal_json(r#", "capabilities": {"messaging": {}}"#)).unwrap();
         assert!(d.capabilities.requests("messaging"));
     }
@@ -1651,7 +1707,7 @@ mod tests {
     fn spec_8_2_6_messaging_needs_abi_1_7_and_a_question() {
         let (mut m, wasm) = hello();
         let none = Vec::<Vec<u8>>::new();
-        m.capabilities.messaging = Some(Empty {});
+        m.capabilities.messaging = Some(MessagingRequest::default());
         for (abi, minor) in [("1.0", 0), ("1.6", 6)] {
             m.abi = abi.parse().unwrap();
             let problem = Problem::CapabilityTooNew {
