@@ -236,6 +236,17 @@ pub struct StorageRequest {
     pub quota_kb: u32,
 }
 
+/// `messaging` request (SPEC-8.2.6): no parameter but, from ABI 1.8,
+/// `sealed` (SPEC-8.2.7), which is true or left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessagingRequest {
+    /// The page is sealed (SPEC-K.2.1): it gets letters as handles and the
+    /// client draws them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sealed: bool,
+}
+
 /// `capabilities`: a map from capability name to its parameters (review
 /// 0002, decision 31). Absent capabilities cannot be granted (SPEC-8.2.2).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,9 +273,10 @@ pub struct CapabilityRequests {
     /// `identity`, from ABI 1.4 (SPEC-8.2.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<Empty>,
-    /// `messaging`, from ABI 1.7 (SPEC-8.2.6).
+    /// `messaging`, from ABI 1.7 (SPEC-8.2.6), sealed from 1.8
+    /// (SPEC-8.2.7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub messaging: Option<Empty>,
+    pub messaging: Option<MessagingRequest>,
 }
 
 impl CapabilityRequests {
@@ -629,11 +641,21 @@ fn encode_capabilities(e: &mut Enc, c: &CapabilityRequests) {
         ("ime", c.ime.is_some()),
         ("persist_frame", c.persist_frame.is_some()),
         ("identity", c.identity.is_some()),
-        ("messaging", c.messaging.is_some()),
     ] {
         if present {
             w.field(name, |e| MapWriter::new().finish(e));
         }
+    }
+    if let Some(m) = &c.messaging {
+        w.field("messaging", |e| {
+            let mut w = MapWriter::new();
+            if m.sealed {
+                w.field("sealed", |e| {
+                    e.bool(true).expect("writing to a Vec");
+                });
+            }
+            w.finish(e);
+        });
     }
     w.finish(e);
 }
@@ -727,7 +749,20 @@ fn decode_capabilities<'b>(r: &mut Reader<'b>) -> Result<CapabilityRequests, Err
             "ime" => c.ime = Some(decode_empty(r, key)?),
             "persist_frame" => c.persist_frame = Some(decode_empty(r, key)?),
             "identity" => c.identity = Some(decode_empty(r, key)?),
-            "messaging" => c.messaging = Some(decode_empty(r, key)?),
+            "messaging" => {
+                let mut m = MessagingRequest::default();
+                r.map_fields(|r, field| match field {
+                    "sealed" => {
+                        r.true_only("capabilities.messaging.sealed")?;
+                        m.sealed = true;
+                        Ok(())
+                    }
+                    other => Err(Error::UnknownField(format!(
+                        "capabilities.messaging.{other}"
+                    ))),
+                })?;
+                c.messaging = Some(m);
+            }
             other => return Err(Error::UnknownField(format!("capabilities.{other}"))),
         }
         Ok(())

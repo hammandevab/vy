@@ -178,13 +178,6 @@ fn spec_k_5_1_the_exposed_tree_has_the_text_and_the_pages_tree_does_not() {
     unimplemented!("SPEC-K.5.1")
 }
 
-/// SPEC-8.2.7: messaging {sealed: true} is valid from ABI 1.8, and a sealed manifest that asks for clipboard is not (vy-manifest).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_8_2_7_sealed_needs_abi_1_8_and_no_clipboard() {
-    unimplemented!("SPEC-8.2.7")
-}
-
 /// SPEC-9.3.7: the imports of K are charged per byte they read; laying out and measuring is not charged to the page (vy-runtime).
 #[test]
 #[ignore = "steg 2: bilaga K is being built"]
