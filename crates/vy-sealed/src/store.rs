@@ -32,6 +32,9 @@ pub struct Talk {
     pub device: [u8; 16],
     /// What the user has written and not sent.
     pub draft: Draft,
+    /// The user said yes to the recipient in the client's row when the
+    /// talk was made: what its first letter is sealed with (SPEC-K.2.7).
+    pub approved: bool,
 }
 
 /// Everything sealed that one instance of a page has handles for.
@@ -88,6 +91,7 @@ impl Store {
                 recipient,
                 device,
                 draft: Draft::default(),
+                approved: false,
             },
         );
         Ok(h)
@@ -124,6 +128,16 @@ impl Store {
     }
 
     /// A talk, by its handle.
+    pub fn talk_of(&self, h: i32) -> Option<&Talk> {
+        self.talks.get(&h)
+    }
+
+    /// Whether a letter of `len` bytes would be within the quota.
+    pub fn room(&self, len: usize) -> bool {
+        self.letters.len() < sealed::MAX_LETTERS && self.bytes + len <= sealed::MAX_TEXT_BYTES
+    }
+
+    /// A talk, by its handle, to change.
     pub fn talk_mut(&mut self, h: i32) -> Option<&mut Talk> {
         self.talks.get_mut(&h)
     }

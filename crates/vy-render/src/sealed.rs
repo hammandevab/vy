@@ -12,14 +12,15 @@
 
 use cosmic_text::SwashImage;
 use std::collections::HashMap;
+use std::sync::Arc;
 use vy_dl::{Compose, Find, Letter};
 
 /// Glyphs placed in a box, and what is marked under them.
 #[derive(Clone, Default)]
 pub struct Drawn {
     /// Each glyph's bitmap and its top left relative to the box's top
-    /// left, in physical pixels.
-    pub glyphs: Vec<(i32, i32, SwashImage)>,
+    /// left, in physical pixels: made once, shared by every frame.
+    pub glyphs: Arc<[(i32, i32, SwashImage)]>,
     /// Rectangles drawn before the glyphs, relative to the box's top left
     /// in physical pixels (left, top, right, bottom), and their colour:
     /// search hits, a selection, the caret.
@@ -84,13 +85,16 @@ mod tests {
     fn glyphs(text: &str) -> Drawn {
         let mut engine = TextEngine::new();
         let style = engine.style(vy_abi::font::UI, 16.0, 400, 0xFF).unwrap();
-        let mut drawn = Drawn::default();
+        let mut glyphs = Vec::new();
         engine
             .rasterize(style, (0.0, 0.0), 192.0, 1.0, text, |g| {
-                drawn.glyphs.push((g.x, g.y, g.image.clone()));
+                glyphs.push((g.x, g.y, g.image.clone()));
             })
             .unwrap();
-        drawn
+        Drawn {
+            glyphs: glyphs.into(),
+            marks: Vec::new(),
+        }
     }
 
     fn letter(handle: u32, h: f32) -> Letter {

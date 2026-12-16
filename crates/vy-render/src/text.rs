@@ -308,6 +308,8 @@ struct Shaped {
 
 struct ShapedLine {
     line_y: f32,
+    /// The paragraph it is part of: the text between two line endings.
+    line_i: usize,
     glyphs: Vec<LayoutGlyph>,
 }
 
@@ -544,6 +546,7 @@ impl TextEngine {
             glyphs += run.glyphs.len();
             lines.push(ShapedLine {
                 line_y: run.line_y,
+                line_i: run.line_i,
                 glyphs: run.glyphs.to_vec(),
             });
         }
@@ -607,6 +610,46 @@ impl TextEngine {
         }
         let cursor = cosmic_text::Cursor::new(line, byte_offset - line_start);
         Ok(self.buffer.cursor_position(&cursor).unwrap_or((0.0, 0.0)))
+    }
+
+    /// Where each of `offsets` lies in `text` laid out in `style_id`
+    /// wrapped at `max_w`: the x in logical pixels and the line, counted
+    /// from 0, of the place before that byte. For the client's own caret
+    /// and marks in sealed text (SPEC-K.3.1, SPEC-K.3.2), whose text has no
+    /// line endings but `\n`. `E_STYLE` for an unknown style.
+    pub fn places(
+        &mut self,
+        style_id: u16,
+        max_w: f32,
+        text: &str,
+        offsets: &[usize],
+    ) -> Result<Vec<(f32, usize)>, i32> {
+        let style = self.get_style(style_id).ok_or(err::E_STYLE)?;
+        let shaped = self.layout(style, Some(max_w), text);
+        let starts: Vec<usize> = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        Ok(offsets
+            .iter()
+            .map(|&o| {
+                let p = starts.partition_point(|s| *s <= o).saturating_sub(1);
+                let rel = o - starts[p];
+                let mut place = None;
+                for (k, line) in shaped.lines.iter().enumerate() {
+                    if line.line_i != p {
+                        continue;
+                    }
+                    if let Some(g) = line.glyphs.iter().find(|g| g.start <= rel && rel < g.end) {
+                        return (g.x, k);
+                    }
+                    let end = line.glyphs.last().map_or(0.0, |g| g.x + g.w);
+                    if line.glyphs.first().is_none_or(|g| g.start <= rel) {
+                        place = Some((end, k));
+                    }
+                }
+                place.unwrap_or((0.0, shaped.lines.len().saturating_sub(1)))
+            })
+            .collect())
     }
 
     /// Lay out `text` at logical origin `(x, y)` wrapped at `max_w`, rasterize

@@ -81,6 +81,21 @@ impl Looks {
         (self.height(look, width, &text[..at]) - line).max(0.0)
     }
 
+    /// Where each of `offsets` lies in `text` laid out in `look` at
+    /// `width`: its x and its line (SPEC-K.3.1, SPEC-K.3.2).
+    pub fn places(
+        &mut self,
+        look: u8,
+        width: f32,
+        text: &str,
+        offsets: &[usize],
+    ) -> Vec<(f32, usize)> {
+        let style = self.styles[usize::from(look)];
+        self.engine
+            .places(style, width, text, offsets)
+            .unwrap_or_default()
+    }
+
     /// The engine and the style of `look`, for the one that draws: the
     /// window's renderer lays a `LETTER` out with them (SPEC-K.3.1).
     pub fn engine(&mut self, look: u8) -> (&mut TextEngine, u16) {

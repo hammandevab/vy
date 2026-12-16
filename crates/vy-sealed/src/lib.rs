@@ -16,11 +16,13 @@
 
 mod draft;
 mod find;
+mod instance;
 mod looks;
 mod store;
 
 pub use draft::Draft;
 pub use find::{Find, Hit};
+pub use instance::{Input, Instance, Typed};
 pub use looks::{look_of, width_of, Looks};
 pub use store::{Pair, Store, Talk};
 
