@@ -55,9 +55,63 @@ use vy_sdk::{
     fetch_begin, fetch_read, ime_begin, ime_end, msg, now_ms, request_frame, text_caret, Method,
 };
 
-/// The relay: the site's own origin, which the manifest lists under
-/// `net` (SPEC-5.2.8). A site that publishes the page builds it with its
-/// own.
+/// The length of the origin block, the marker `VY-SITE-ORIGIN ` included.
+const ORIGIN_LEN: usize = 128;
+/// The length of the marker the block starts with.
+const MARKER_LEN: usize = 15;
+/// The relay's origin when nothing was written over the block: the site
+/// of the conformance cases.
+const DEFAULT_ORIGIN: &str = "https://brev.exempel.test";
+
+const fn origin_block() -> [u8; ORIGIN_LEN] {
+    let src = b"VY-SITE-ORIGIN https://brev.exempel.test";
+    let mut out = [b' '; ORIGIN_LEN];
+    let mut i = 0;
+    while i < src.len() {
+        out[i] = src[i];
+        i += 1;
+    }
+    out
+}
+
+/// `VY-SITE-ORIGIN <origin>`, padded with spaces, as Arena has it. A page
+/// is not told where it was fetched from, so `vy-publish build --origin`
+/// writes the origin of the site the package is for over what follows the
+/// marker, and into the manifest's `net` (SPEC-5.2.8); the relay is under
+/// it. The page reads the block with volatile loads, so the optimizer
+/// cannot fold the placeholder into the code. The marker is written out
+/// only here: the block must be in the module once.
+#[used]
+static ORIGIN: [u8; ORIGIN_LEN] = origin_block();
+
+/// The origin in an origin block; the default for anything else.
+fn parse_origin(raw: &[u8]) -> &str {
+    raw.get(MARKER_LEN..)
+        .and_then(|rest| core::str::from_utf8(rest).ok())
+        .and_then(|text| text.split_whitespace().next())
+        .filter(|o| o.starts_with("http://") || o.starts_with("https://"))
+        .unwrap_or(DEFAULT_ORIGIN)
+}
+
+fn origin() -> String {
+    let mut raw = [0u8; ORIGIN_LEN];
+    let base = ORIGIN.as_ptr();
+    for (i, b) in raw.iter_mut().enumerate() {
+        // SAFETY: `i < ORIGIN_LEN`, so the read stays inside the static,
+        // which lives for the whole program and is never written.
+        *b = unsafe { core::ptr::read_volatile(base.add(i)) };
+    }
+    parse_origin(&raw).into()
+}
+
+/// The relay: `/_vy/brev/` under the site's own origin, which the
+/// manifest lists under `net` (SPEC-5.2.8).
+fn relay() -> String {
+    format!("{}/_vy/brev/", origin())
+}
+
+/// The relay of a module nobody has fitted to a site.
+#[cfg(test)]
 const RELAY: &str = "https://brev.exempel.test/_vy/brev/";
 
 const BG: Color = Color::rgb(0xF1, 0xF0, 0xEC);
@@ -387,7 +441,7 @@ impl Page {
     // ---- the relay -----------------------------------------------------
 
     fn post(&mut self, verb: &str, body: &[u8], purpose: Net) -> bool {
-        match fetch_begin(Method::Post, &format!("{RELAY}{verb}"), body) {
+        match fetch_begin(Method::Post, &format!("{}{verb}", relay()), body) {
             Ok(req) => {
                 if purpose == Net::Fetch {
                     self.fetch_began = now_ms();
