@@ -572,9 +572,12 @@ pub fn look_weights(
                 // as many as five along each five metres of its edges.
                 let edges = (s.x1 - s.x0 + s.y1 - s.y0) / M;
                 1 + grid.crowd(s) + 14 * edges.max(1) as usize
-            } else if s.look == arena_rules::maps::look::FIRS {
+            } else if s.look == arena_rules::maps::look::FIRS
+                || s.look == arena_rules::maps::look::PINES
+            {
                 // A thicket of the mountain's firs (Arena 30) as the
-                // jungle, but a fir's top is forty triangles.
+                // jungle, but a fir's top is forty triangles; and the
+                // archipelago's pines (Arena 31), a pine's top as many.
                 let edges = (s.x1 - s.x0 + s.y1 - s.y0) / M;
                 1 + grid.crowd(s) + 19 * edges.max(1) as usize
             } else if s.look == arena_rules::maps::look::CLADDING {
@@ -742,6 +745,10 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
                 fir_top(m, [cx, top, cz], k);
                 continue;
             }
+            if s.look == arena_rules::maps::look::PINES {
+                pine_top(m, [cx, top, cz], k);
+                continue;
+            }
             let r = 2.3 + 0.9 * chance(k, 3);
             let tall = chance(k, 4) < 0.16;
             let foot = if tall { top + 3.0 } else { top };
@@ -777,6 +784,67 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
                 1,
             );
         }
+    }
+}
+
+/// The top of a pine standing out of a thicket whose top is at `at`'s
+/// height (Arena 31), seed `k`: a crown flat as an umbrella and wider
+/// than it is high, in two clumps, one higher and to the side, on a
+/// trunk whose upper part is the orange of a pine's bark, seen for a
+/// metre or two over the thicket on the taller ones. No wider than 1.8
+/// m from its middle, as a fir's top, so that it leans out over the ways
+/// no more than half a metre.
+fn pine_top(m: &mut Model, at: [f32; 3], k: u32) {
+    let [cx, top, cz] = at;
+    let tall = chance(k, 4) < 0.45;
+    let foot = top + if tall { 1.2 + 1.2 * chance(k, 7) } else { 0.3 };
+    let r = 1.2 + 0.5 * chance(k, 3);
+    let lean = 0.8 + 0.4 * chance(k, 5);
+    let t = chance(k, 6);
+    let (dark, light): (Rgb, Rgb) = (
+        [(176.0 + 30.0 * t) as u8, 196, (170.0 + 20.0 * t) as u8],
+        [255, 250, (220.0 + 30.0 * t) as u8],
+    );
+    let bark: Rgb = [255, 150, 96];
+    let trunk = |m: &mut Model, x: f32, z: f32, y1: f32| {
+        let ring = |y: f32, w: f32| Ring {
+            at: [x, y, z],
+            r: [w, w],
+            c: bark,
+        };
+        loft(m, &[ring(top - 0.6, 0.2), ring(y1, 0.14)], 5, 1);
+    };
+    // (Forty triangles a pine: the trunk ten, its crown thirty, in two
+    // clumps of fifteen.)
+    trunk(m, cx, cz, foot + 0.3);
+    let side = if chance(k, 8) < 0.5 { -1.0 } else { 1.0 };
+    let (ox, oz) = (
+        side * 0.5 * r * chance(k, 9),
+        side * 0.4 * r * (chance(k, 10) - 0.5),
+    );
+    for (j, (dx, dz, dy, w)) in [(0.0, 0.0, 0.0, 1.0), (ox, oz, 0.55, 0.62)]
+        .into_iter()
+        .enumerate()
+    {
+        let (x, z, y) = (cx + dx, cz + dz, foot + dy);
+        let w = r * w;
+        let ring = |yy: f32, ww: f32, c: Rgb| Ring {
+            at: [x, yy, z],
+            r: [ww, ww * lean],
+            c,
+        };
+        let c = if j == 1 { light } else { dark };
+        loft(
+            m,
+            &[
+                ring(y - 0.15, w * 0.45, dark),
+                ring(y + 0.25, w, c),
+                ring(y + 0.75, w * 0.7, light),
+                ring(y + 0.95, 0.0, light),
+            ],
+            5,
+            1,
+        );
     }
 }
 
@@ -974,7 +1042,10 @@ pub fn solids_by(
         let near = touching(all, grid, i, s, &mut maybe);
         // The jungle's crowns over its edges (Arena 29), and its block
         // as any other under them.
-        if s.look == arena_rules::maps::look::JUNGLE || s.look == arena_rules::maps::look::FIRS {
+        if s.look == arena_rules::maps::look::JUNGLE
+            || s.look == arena_rules::maps::look::FIRS
+            || s.look == arena_rules::maps::look::PINES
+        {
             canopy(&mut out[0], s, &near, hx, hy);
         }
         let at_edge = |axis: usize, sign: i32| at_edge(s, axis, sign, hx, hy);
@@ -1858,6 +1929,30 @@ fn mound(m: &mut Model, at: [f32; 2], rx: f32, rz: f32, h: f32, low: Rgb, high: 
         c: tone(y),
     });
     loft(m, &rings, 8, 1);
+}
+
+/// A pine of `h` metres at `at`, its foot `y` up (Arena 31): a tall
+/// trunk, orange above, and a flat crown on top of it.
+fn pine(m: &mut Model, at: [f32; 2], y: f32, h: f32) {
+    let ring = |yy: f32, r: f32, c: Rgb| Ring {
+        at: [at[0], y + yy, at[1]],
+        r: [r, r],
+        c,
+    };
+    let (low, high): (Rgb, Rgb) = ([92, 70, 54], [170, 96, 58]);
+    loft(m, &[ring(0.0, 0.3, low), ring(h * 0.8, 0.2, high)], 4, 1);
+    let (dark, light): (Rgb, Rgb) = ([30, 56, 34], [50, 84, 44]);
+    loft(
+        m,
+        &[
+            ring(h * 0.66, 0.0, dark),
+            ring(h * 0.72, 2.8, dark),
+            ring(h * 0.92, 2.0, light),
+            ring(h, 0.0, light),
+        ],
+        6,
+        1,
+    );
 }
 
 /// A fir of `h` metres at `at` on the floor: a trunk, and its crown in two
@@ -3212,6 +3307,52 @@ pub fn horizon(theme: u8, hx: f32, hz: f32, part: usize) -> Model {
                         let (fx, fz) = (x + (j as f32 - 1.0) * 4.0, z + chance(k + j, 6) * 4.0);
                         let h = 8.0 + 6.0 * chance(k + j, 7);
                         fir(&mut m, [fx, fz], h);
+                    }
+                }
+            }
+            6 => {
+                // The archipelago's (Arena 31): low islands of granite out
+                // on the sea, pines on most of them, now and then a red
+                // cottage or a white sea mark; open water between.
+                if r1 < 0.2 {
+                    continue;
+                }
+                let (w, d, h) = (10.0 + 18.0 * r2, 8.0 + 12.0 * r3, 2.0 + 5.0 * r2);
+                mound(&mut m, [x, z], w, d, h, [124, 108, 100], [172, 150, 138]);
+                if k % 9 == 4 {
+                    // A red cottage on the island, a white sea mark beside.
+                    cuboid(
+                        &mut m,
+                        [x - 3.0, h * 0.6, z - 2.2],
+                        [x + 3.0, h * 0.6 + 3.2, z + 2.2],
+                        lay,
+                        [150, 44, 34],
+                        false,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x - 3.3, h * 0.6 + 3.2, z - 2.5],
+                        [x + 3.3, h * 0.6 + 3.8, z + 2.5],
+                        lay,
+                        [60, 58, 60],
+                        true,
+                    );
+                    cuboid(
+                        &mut m,
+                        [x + 6.0, h * 0.5, z - 0.8],
+                        [x + 7.6, h * 0.5 + 6.0, z + 0.8],
+                        lay,
+                        [236, 236, 232],
+                        false,
+                    );
+                } else if r1 > 0.35 {
+                    for j in 0..2 + (r3 * 3.0) as u32 {
+                        let (px, pz) = (
+                            x + (chance(k + j, 6) - 0.5) * w * 0.9,
+                            z + (chance(k + j, 7) - 0.5) * d * 0.9,
+                        );
+                        let ph = 7.0 + 6.0 * chance(k + j, 8);
+                        pine(&mut m, [px, pz], h * 0.7, ph);
                     }
                 }
             }

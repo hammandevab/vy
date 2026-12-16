@@ -508,12 +508,15 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
         let me = players[0];
         let ground = s.ground();
         // The first of the team's places on level ground: the trial
-        // below asks for that.
+        // below asks for that. (Level on the floor, or on what the team
+        // begins on: the home island a metre up on Skärgården, Arena 31.)
         let side = s.side(s.fig[me].team);
         let m = s.the_map();
         let flat = |p: P| {
+            let lvl = ground.support(p, 3 * M);
             (-3..=3).all(|dx| {
-                (-3..=3).all(|dy| ground.support((p.0 + dx * M / 4, p.1 + dy * M / 4), 3 * M) == 0)
+                (-3..=3)
+                    .all(|dy| ground.support((p.0 + dx * M / 4, p.1 + dy * M / 4), 3 * M) == lvl)
             })
         };
         // (Arena 7: where everyone is on their own, the places they wake.)
@@ -589,7 +592,7 @@ fn review_a_jump_is_none_in_the_freeze_when_out_or_in_the_air() {
         // jump from the ground.
         let level = (-3..=3).all(|dx| {
             (-3..=3)
-                .all(|dy| ground.support((at.p.0 + dx * M / 4, at.p.1 + dy * M / 4), 3 * M) == 0)
+                .all(|dy| ground.support((at.p.0 + dx * M / 4, at.p.1 + dy * M / 4), 3 * M) == at.z)
         });
         assert!(
             level,

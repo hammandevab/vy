@@ -67,15 +67,17 @@ fn the_flag_game_is_one_against_one() {
     assert_ne!(s.fig[me].team, s.fig[foe].team);
     assert_eq!(s.fig.iter().filter(|f| f.present).count(), 2);
     assert_eq!(s.join(b"Cy"), None);
-    // Gården is the flag's only, and the flag's only map is Gården.
-    for (k, m) in MAPS.iter().enumerate() {
+    // Gården is the flag's only, and the flag's maps are Gården and,
+    // since Arena 31, Skärgården.
+    for m in MAPS.iter() {
         assert_eq!(
             m.plays(mode::FLAG),
-            k == usize::from(garden()),
+            m.name == "Gården" || m.name == "Skärgården",
             "{}",
             m.name
         );
     }
+    assert!(MAPS[usize::from(garden())].games == 1 << mode::FLAG);
     // A room of another game made one of the flag keeps its people, and
     // no more bots than places.
     let mut s = State::new();

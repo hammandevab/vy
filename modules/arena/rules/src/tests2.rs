@@ -1158,8 +1158,8 @@ fn what_is_new_reads_back_as_it_was_written() {
     // itself, Arena 24; 23 with the factions' own weapons, Arena 25; 24
     // with the flag, Arena 26; 25 with explosive, Arena 27; 26 with
     // Fabriken, Arena 28; 27 with Djungeln, Arena 29; 28 with Fjället,
-    // Arena 30.)
-    assert_eq!(wire::VERSION, 28);
+    // Arena 30; 29 with Skärgården, Arena 31.)
+    assert_eq!(wire::VERSION, 29);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:

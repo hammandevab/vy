@@ -416,10 +416,11 @@ fn review_0092_the_yards_are_hidden_from_every_height_two_climbs_reach() {
         }
     }
     // (And Gården since Arena 26, its starts behind their screens,
-    // Fabriken since Arena 28, and Djungeln since Arena 29.)
+    // Fabriken since Arena 28, Djungeln since Arena 29, and Skärgården,
+    // its home islands, since Arena 31.)
     assert_eq!(
-        tried, 5,
-        "Kanalen, Varvet, Gården, Fabriken and Djungeln have yards"
+        tried, 6,
+        "Kanalen, Varvet, Gården, Fabriken, Djungeln and Skärgården have yards"
     );
 }
 
