@@ -1217,6 +1217,8 @@ pub fn render(
             | Op::Shade(_)
             | Op::Grade(_)
             | Op::Relief(_) => Ok(()),
+            // The M3 rasterizer predates sealed text (SPEC appendix K).
+            Op::Letter(_) | Op::Compose(_) | Op::Find(_) => Ok(()),
         };
         if drawn.is_err() {
             truncated = true;

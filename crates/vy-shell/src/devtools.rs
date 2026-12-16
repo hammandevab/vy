@@ -259,6 +259,16 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            // Handles and boxes only: a list never has sealed text (SPEC-9.5.7).
+            op @ (vy_dl::Op::Letter(_) | vy_dl::Op::Compose(_) | vy_dl::Op::Find(_)) => {
+                let (name, bytes, n, [x, y, w, h]) = op.sealed_box().unwrap_or_default();
+                OpInfo {
+                    name,
+                    bytes,
+                    detail: format!("{x:.0},{y:.0} {w:.0}×{h:.0} handtag {n}"),
+                    rect: Some(Rect::new(x, y, w, h)),
+                }
+            }
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

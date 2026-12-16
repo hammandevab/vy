@@ -333,6 +333,9 @@ pub struct ImageCache {
     /// page's images with all their smaller sizes stay under 1.34 times
     /// the limit.
     mips: Vec<std::sync::OnceLock<crate::scene3d::Mips>>,
+    /// The page's sealed text as the window's process drew it (SPEC
+    /// appendix K): never set from what a page gives.
+    pub sealed: crate::sealed::Sealed,
 }
 
 /// The source of [`ImageCache::generation`]: unique across every cache
@@ -356,6 +359,7 @@ impl ImageCache {
             generation: next_generation(),
             id: next_generation(),
             models: crate::Models::default(),
+            sealed: crate::sealed::Sealed::default(),
         }
     }
 
@@ -379,6 +383,7 @@ impl ImageCache {
             id: next_generation(),
             models: crate::Models::default(),
             mips: (0..count).map(|_| std::sync::OnceLock::new()).collect(),
+            sealed: crate::sealed::Sealed::default(),
         }
     }
 

@@ -2023,6 +2023,11 @@ impl GlRaster {
                         | Op::Shade(_)
                         | Op::Grade(_)
                         | Op::Relief(_) => {}
+                        // Sealed text is drawn on the CPU and uploaded:
+                        // its glyphs are the window's own (SPEC-K.3.1).
+                        Op::Letter(_) | Op::Compose(_) | Op::Find(_) => {
+                            return Err(GlError::Unsupported("sealed text"));
+                        }
                         Op::Text { .. } => {
                             let Some(Some(t)) = f.text_ops.get(i) else {
                                 continue;
