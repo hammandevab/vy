@@ -12,6 +12,7 @@
 use crate::envelope::{self, Prekey};
 use crate::keys::{random, sha256, KeyPair, Secret};
 use crate::ratchet::Session;
+use crate::sealed::{self, Unsealed};
 use crate::wire::{bound, R, W};
 use crate::{tag, x3dh, Error, DEVICE_ID, MAX_ACCOUNT_CERT, MAX_ONE_TIME, VERSION};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
@@ -598,7 +599,6 @@ impl Device {
         Session::initiator(
             shared,
             self.id(),
-            (self.cert.to_bytes(), self.account_cert.clone()),
             bundle.cert,
             bundle.account_cert,
             prekey,
@@ -606,14 +606,42 @@ impl Device {
         )
     }
 
+    /// `text` in an envelope for the peer of `session`, one of this
+    /// device's: the session's next inner message, sealed with this
+    /// device's certificates inside so that only the peer's device reads
+    /// who sent it (sealed sender, [`crate::sealed`]).
+    pub fn seal(&self, session: &mut Session, text: &[u8]) -> Result<Vec<u8>, Error> {
+        if session.me() != self.id() {
+            return Err(Error::WrongSession);
+        }
+        // The keys first: a failure leaves the session's chain as it was.
+        let keys = sealed::prepare(&self.identity, session.peer())?;
+        let inner = session.seal_inner(text)?;
+        Ok(sealed::wrap(
+            keys,
+            &self.cert,
+            &self.account_cert,
+            session.peer(),
+            &inner,
+        ))
+    }
+
+    /// The outer layer of `envelope` opened: who sent it, proven, and the
+    /// inner message for a session ([`Session::open`]) or, for a first
+    /// message that has none yet, for [`Device::accept`]. Nothing changes
+    /// here.
+    pub fn unseal(&self, envelope: &[u8]) -> Result<Unsealed, Error> {
+        sealed::unwrap(&self.identity, &self.id(), envelope)
+    }
+
     /// A session from a first message, and its text: X3DH as the one who
     /// answers, and the Double Ratchet's first step. The message must be
     /// for this device, name a prekey it holds, carry a base key it has
-    /// not taken before, open, and carry the sender's certificate for the
+    /// not taken before, and open, and its envelope's sender must be the
     /// identity key it used. Only then is its one-time prekey wiped and its
     /// base key remembered: an envelope that fails changes nothing.
-    pub fn accept(&mut self, envelope: &[u8]) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
-        self.accept_checked(envelope, |_, _| Ok::<(), Error>(()))?
+    pub fn accept(&mut self, letter: &Unsealed) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
+        self.accept_checked(letter, |_, _| Ok::<(), Error>(()))?
     }
 
     /// [`Device::accept`], with one more test before anything changes:
@@ -625,10 +653,10 @@ impl Device {
     #[allow(clippy::type_complexity)]
     pub fn accept_checked<E>(
         &mut self,
-        envelope: &[u8],
+        letter: &Unsealed,
         check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
     ) -> Result<Result<(Session, Zeroizing<Vec<u8>>), E>, Error> {
-        let parsed = envelope::parse(envelope)?;
+        let parsed = envelope::parse(letter.inner())?;
         let prekey = parsed.prekey.ok_or(Error::WrongSession)?;
         if parsed.recipient != self.id() {
             return Err(Error::WrongRecipient);
@@ -661,7 +689,14 @@ impl Device {
             &prekey.identity,
             &prekey.base,
         )?;
-        let (session, text) = Session::responder(shared, self.id(), signed.clone(), &parsed)?;
+        let (session, text) = Session::responder(
+            shared,
+            self.id(),
+            signed.clone(),
+            &parsed,
+            *letter.sender(),
+            letter.account_cert(),
+        )?;
         if let Err(no) = check(session.peer(), session.peer_account_cert()) {
             return Ok(Err(no));
         }
@@ -677,8 +712,10 @@ impl Device {
     }
 
     /// The Vy-ID certificate the device carries, in place of the one it
-    /// had: the identity's newest, for the same account key. False, and
-    /// nothing changed, for a certificate this crate does not carry.
+    /// had: the identity's newest, for the same account key. It goes in
+    /// every envelope the device seals from now on, and in what it
+    /// publishes. False, and nothing changed, for a certificate this crate
+    /// does not carry.
     pub fn set_account_cert(&mut self, account_cert: &[u8]) -> bool {
         if account_cert.len() > MAX_ACCOUNT_CERT {
             return false;
@@ -852,6 +889,13 @@ impl Device {
         let pairs =
             2 + usize::from(self.previous.is_some()) + self.one_time.iter().flatten().count();
         32 + pairs * KeyPair::SECRET_LEN
+    }
+
+    /// Its identity key, for the tests that seal an envelope as nobody
+    /// should.
+    #[cfg(test)]
+    pub(crate) fn identity_for_tests(&self) -> &KeyPair {
+        &self.identity
     }
 
     /// The ids of the one-time prekeys it holds.

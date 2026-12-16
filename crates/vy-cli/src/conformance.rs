@@ -2569,6 +2569,17 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         assert_eq!(status(&out), "Ctrl+C: urklippet nekades (E_DENIED).");
     }
 
+    /// SPEC-J.2.4, SPEC-J.2.9: the most a page may hand `msg_open` is the
+    /// longest envelope the wallet reads, sealed sender and all: no more,
+    /// and no less.
+    #[test]
+    fn spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads() {
+        assert_eq!(
+            vy_abi::msg::MAX_ENVELOPE as usize,
+            vy_brev::envelope::MAX_ENVELOPE
+        );
+    }
+
     /// SPEC-J.2.10, SPEC-J.2.9: the envelope in `brev-800x600@1-samtal`
     /// is what the case makes. Ada's device is the one the headless
     /// wallet makes at its first draw from the case's seed; the relay's

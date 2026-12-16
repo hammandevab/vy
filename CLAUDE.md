@@ -139,7 +139,7 @@ crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum und
 crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
 crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
 crates/vy-id         Vy-ID: identiteten som en nyckel i klienten, kontona som håller den, och intygen en sidas server kontrollerar
-crates/vy-brev       Brev: kuvertet, X3DH och Double Ratchet på ring och curve25519-dalek (ogranskad; docs/brev/README.md)
+crates/vy-brev       Brev: kuvertet med dold avsändare, X3DH och Double Ratchet på ring och curve25519-dalek (ogranskad; docs/brev/README.md)
 vendor/tiny_http     tiny_http 0.12.0 med en rättning (VY.md där); byggs in genom [patch.crates-io]
 modules/hello        referensmodul 0 – text och en rektangel
 modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt genom vy-dev

@@ -1,6 +1,10 @@
 //! Brev's relay (docs/brev/README.md): a queue of sealed envelopes for
 //! each device, and the public keys a device publishes. Nothing here can
-//! open an envelope, and nothing of one is ever logged.
+//! open an envelope, and nothing of one is ever logged. Since steg 1b an
+//! envelope says nothing of who sent it (sealed sender, beslut 8): the
+//! relay reads the recipient's device and the length, and keeps who sent
+//! it only as the address the request came from, in memory, for the
+//! counts below.
 //!
 //! A site has a relay when it is an ID service and the relay is turned on
 //! (`Config::brev_relay`, `VY_BREV_RELAY=1`; off by default): a device is
@@ -19,7 +23,7 @@
 //! | `nonce` | – | a challenge, [`NONCE`] bytes, good for one request within two minutes |
 //! | `device` | challenge, publication (`vy_brev::Device::publication`) | how many one-time prekeys the relay holds for the device (one byte) |
 //! | `keys` | an account's name | its device's bundle (`vy_brev::Published::bundle`), with a one-time prekey that is then gone |
-//! | `send` | an envelope | its id in the recipient's queue (eight bytes) |
+//! | `send` | an envelope (`vy_brev::peek` reads its recipient) | its id in the recipient's queue (eight bytes) |
 //! | `fetch` | challenge, proof (`vy_brev::Device::prove`), a cursor (eight bytes), wait (one byte) | how many envelopes (two bytes), then for each its id (eight), its length (two) and its bytes |
 //! | `ack` | challenge, proof, a count (one byte) and that many ids | – |
 //! | `delete` | challenge, proof | – |
@@ -46,7 +50,8 @@
 //! The queues and the keys are kept in `brev/` of the ID service's
 //! directory, one directory per device: `device` (what it published, all
 //! public), `replaced` (when it was, for a replaced one) and `q/`, a file
-//! per envelope. Who sent an envelope is kept in memory only.
+//! per envelope. The address an envelope came from is kept in memory only;
+//! who sent it the relay never knows.
 
 use crate::Reply;
 use std::collections::{HashMap, VecDeque};
@@ -780,17 +785,17 @@ impl Relay {
         if !state.sends.hit(from, now, SENDS_PER_MINUTE) {
             return text(429, "too many requests");
         }
-        let Ok(route) = vy_brev::peek(envelope) else {
+        let Ok(recipient) = vy_brev::peek(envelope) else {
             return text(400, "malformed");
         };
         let limits = state.limits;
         let id = state.next_id.max(now << 10);
-        let Some(dir) = state.device_dir(&route.recipient) else {
+        let Some(dir) = state.device_dir(&recipient) else {
             return text(404, "not found");
         };
         let held = state.held_by.get(&from).copied().unwrap_or(0);
         let full = state.queued >= limits.max_total;
-        let Some(dev) = state.devices.get_mut(&route.recipient) else {
+        let Some(dev) = state.devices.get_mut(&recipient) else {
             return text(404, "no such device");
         };
         if dev.replaced.is_some() {

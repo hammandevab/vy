@@ -24,6 +24,11 @@
 //!   what a device publishes for a relay ([`Device::publication`]), the
 //!   bundle a relay hands out ([`Published::bundle`]) and the proof a
 //!   device gives a relay to fetch its queue ([`Device::prove`]).
+//! - Sealed sender (steg 1b, beslut 8), as Signal's sealed sender v2 does
+//!   it for one recipient: every envelope is sealed to the recipient
+//!   device's identity key with the sender's certificates inside, so that
+//!   a relay reads the recipient and the length and nothing of who sent
+//!   it ([`Device::seal`], [`Device::unseal`], [`Unsealed`]).
 //!
 //! No primitive is made here. X25519 is curve25519-dalek's clamped
 //! Montgomery multiplication (RFC 7748); HKDF, HMAC, SHA-256 and
@@ -38,12 +43,20 @@
 //!    HKDF. Section 3.1 allows a nonce derived with the key, since each
 //!    message key is used once; section 7.2 recommends SIV or CBC with
 //!    HMAC, which survive a repeated nonce. A point for the review.
-//! 3. Headers are not encrypted (section 4's variant), and there is no
-//!    sealed sender: a relay sees the recipient device, a session's id
-//!    and the sizes. The recipient's device id is in the authenticated
-//!    header, so a first message passed on to another device does not
-//!    open there: the misbinding X3DH's section 4.8 warns of.
+//! 3. The Double Ratchet's headers are not encrypted with its section 4's
+//!    variant: the whole inner message is sealed in the envelope's outer
+//!    layer instead (sealed sender), so that a relay sees the recipient
+//!    device and the number of blocks only. The recipient's device id is
+//!    in the inner authenticated header and in the outer layer's
+//!    associated data, so a first message passed on to another device
+//!    does not open there: the misbinding X3DH's section 4.8 warns of.
 //! 4. No post-quantum part (PQXDH, SPQR): that is the owner's decision.
+//! 5. Sealed sender departs from Signal's as docs/brev/README.md lists:
+//!    the sender's certificate is its device certificate and its Vy-ID
+//!    certificate, not one the relay issues; the content is sealed with
+//!    ChaCha20-Poly1305 and E is fresh rather than derived from a random
+//!    M, as there is one recipient; and there is no delivery token: the
+//!    relay counts `send` per address, as before.
 //!
 //! Every signed or derived thing begins with a tag of its own ([`tag`]),
 //! so that a signature or a key made for one purpose is never one for
@@ -60,6 +73,7 @@ mod device;
 pub mod envelope;
 mod keys;
 mod ratchet;
+mod sealed;
 mod wire;
 mod x3dh;
 
@@ -67,9 +81,10 @@ mod x3dh;
 mod tests;
 
 pub use device::{bundle_peer, verify_proof, verify_publication, Device, DeviceCert, Published};
-pub use envelope::{peek, Lookup, Route};
+pub use envelope::{peek, Lookup};
 pub use keys::seeded;
 pub use ratchet::Session;
+pub use sealed::Unsealed;
 
 /// The first bytes of everything that is signed or derived, one for each
 /// purpose. None is a prefix of another or of a Vy-ID tag.
@@ -94,13 +109,20 @@ pub mod tag {
     pub const RATCHET: &[u8] = b"brev ratchet 1\0";
     /// HKDF info: a message key's cipher key and nonce.
     pub const MESSAGE: &[u8] = b"brev message 1\0";
+    /// HKDF info: an envelope's content key and nonce, from its ephemeral
+    /// key and the recipient's identity key (sealed sender).
+    pub const SEALED: &[u8] = b"brev sealed 1\0";
+    /// HKDF info: the key of an envelope's sender's tag, from the sender's
+    /// identity key and the recipient's.
+    pub const SENDER: &[u8] = b"brev sender 1\0";
     /// The key of the generator of a host without a user
     /// ([`crate::seeded`]), before its seed.
     pub const SEEDED: &[u8] = b"brev seeded 1\0";
     /// A device as the wallet keeps it in its file.
     pub const DEVICE_FILE: &[u8; 4] = b"BRD1";
-    /// A session as the wallet keeps it in its file.
-    pub const SESSION_FILE: &[u8; 4] = b"BRS1";
+    /// A session as the wallet keeps it in its file: since steg 1b
+    /// without the introduction a first message carried (`BRS1`).
+    pub const SESSION_FILE: &[u8; 4] = b"BRS2";
 }
 
 /// The version of every format here: the first byte of each.

@@ -14,8 +14,9 @@
 //! replay. [`MAX_SKIPPED`] is the example limit of section 8.4.
 
 use crate::device::DeviceCert;
-use crate::envelope::{self, Intro, Parsed, Prekey, Ratchet};
+use crate::envelope::{self, Parsed, Prekey, Ratchet};
 use crate::keys::{kdf_ck, kdf_rk, open, seal, KeyPair, Secret, AEAD_TAG};
+use crate::sealed::Unsealed;
 use crate::wire::{R, W};
 use crate::x3dh::Shared;
 use crate::{
@@ -229,10 +230,13 @@ pub struct Session {
     me: [u8; DEVICE_ID],
     ad: Vec<u8>,
     peer: DeviceCert,
+    /// The peer's Vy-ID certificate, the newest an envelope from it
+    /// carried that the caller took (or its bundle's).
     peer_account_cert: Vec<u8>,
-    /// The one who wrote first: X3DH's part and this device's
-    /// introduction, sent with every message until the peer answers.
-    pending: Option<(Prekey, [u8; DeviceCert::LEN], Vec<u8>)>,
+    /// The one who wrote first: X3DH's part, sent with every message until
+    /// the peer answers. Who wrote is in every envelope's sealed content
+    /// ([`crate::sealed`]).
+    pending: Option<Prekey>,
     /// The one who answered: the base key the peer's first messages carry.
     base: Option<[u8; 32]>,
     /// Boxed, so that a new state takes the old one's place by a pointer
@@ -248,7 +252,6 @@ impl Session {
     pub(crate) fn initiator(
         shared: Shared,
         me: [u8; DEVICE_ID],
-        intro: ([u8; DeviceCert::LEN], Vec<u8>),
         peer: DeviceCert,
         peer_account_cert: Vec<u8>,
         prekey: Prekey,
@@ -262,7 +265,7 @@ impl Session {
             ad: shared.ad,
             peer,
             peer_account_cert,
-            pending: Some((prekey, intro.0, intro.1)),
+            pending: Some(prekey),
             base: None,
             chains: Box::new(Chains {
                 dhs,
@@ -279,15 +282,23 @@ impl Session {
     }
 
     /// The session of the one who answers, after X3DH (RatchetInitBob),
-    /// and the first message `p` opened in it: it must introduce the
-    /// device whose identity key X3DH used.
+    /// and the first message `p` opened in it, from the device `peer`
+    /// whose identity key X3DH used, as the envelope's sealed content
+    /// introduced it with its Vy-ID certificate `peer_account_cert`.
     pub(crate) fn responder(
         shared: Shared,
         me: [u8; DEVICE_ID],
         signed: KeyPair,
         p: &Parsed<'_>,
+        peer: DeviceCert,
+        peer_account_cert: &[u8],
     ) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
         let prekey = p.prekey.ok_or(Error::WrongSession)?;
+        if peer.identity != prekey.identity {
+            // The certificate is for another identity key than the one
+            // X3DH used: nobody vouches for the key that wrote.
+            return Err(Error::Signature);
+        }
         let chains = Chains {
             dhs: signed,
             dhr: None,
@@ -299,27 +310,18 @@ impl Session {
             pn: 0,
         };
         let store = Store::new();
-        let (step, padded) = decrypt(&chains, &store, &shared.ad, p)?;
-        let (intro, text) = envelope::unpad(true, &padded)?;
-        let intro = intro.ok_or(Error::Malformed)?;
-        let peer = DeviceCert::verify(intro.cert)?;
-        if peer.identity != prekey.identity {
-            // The certificate is for another identity key than the one
-            // X3DH used: nobody vouches for the key that wrote.
-            return Err(Error::Signature);
-        }
+        let (step, text) = decrypt(&chains, &store, &shared.ad, p)?;
         let mut session = Session {
             id: shared.id,
             me,
             ad: shared.ad.clone(),
             peer,
-            peer_account_cert: intro.account_cert.to_vec(),
+            peer_account_cert: peer_account_cert.to_vec(),
             pending: None,
             base: Some(prekey.base),
             chains: Box::new(chains),
             skipped: store,
         };
-        let text = Zeroizing::new(text.to_vec());
         session.keep(step);
         Ok((session, text))
     }
@@ -336,7 +338,7 @@ impl Session {
         &self.peer
     }
 
-    /// The peer's Vy-ID certificate, as its bundle or its first message
+    /// The peer's Vy-ID certificate, as its bundle or its latest envelope
     /// carried it: unread here (`vy_id::verify_cert` reads it).
     pub fn peer_account_cert(&self) -> &[u8] {
         &self.peer_account_cert
@@ -348,19 +350,22 @@ impl Session {
         self.pending.is_none()
     }
 
-    /// RatchetEncrypt: `text` sealed in an envelope for the peer's device.
-    pub fn seal(&mut self, text: &[u8]) -> Result<Vec<u8>, Error> {
+    /// This device's id: what every message in the session is for.
+    pub(crate) fn me(&self) -> [u8; DEVICE_ID] {
+        self.me
+    }
+
+    /// RatchetEncrypt: `text` sealed in an inner message for the peer's
+    /// device. [`crate::Device::seal`] puts it in an envelope.
+    pub(crate) fn seal_inner(&mut self, text: &[u8]) -> Result<Vec<u8>, Error> {
         if text.len() > MAX_PLAINTEXT {
             return Err(Error::TooLarge);
         }
         let c = &mut *self.chains;
         let ns = c.ns.checked_add(1).ok_or(Error::NotReady)?;
         let (mk, next) = kdf_ck(c.cks.as_ref().ok_or(Error::NotReady)?);
-        let intro = self
-            .pending
-            .as_ref()
-            .map(|(_, cert, account_cert)| Intro { cert, account_cert });
-        let mut body = envelope::pad(intro.as_ref(), text);
+        let mut body = Zeroizing::new(Vec::with_capacity(text.len() + AEAD_TAG));
+        body.extend_from_slice(text);
         let ratchet = Ratchet {
             key: c.dhs.public(),
             pn: c.pn,
@@ -368,7 +373,7 @@ impl Session {
         };
         let mut out = envelope::header(
             &self.peer.id(),
-            self.pending.as_ref().map(|(p, _, _)| p),
+            self.pending.as_ref(),
             &self.id,
             &ratchet,
             body.len() + AEAD_TAG,
@@ -380,28 +385,32 @@ impl Session {
         Ok(out)
     }
 
-    /// RatchetDecrypt: the text of an envelope from the peer. It must be
-    /// for this device and this session: a later message with the
-    /// session's id, or one of the peer's first messages with the base key
-    /// and the introduction this session began with.
-    pub fn open(&mut self, envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-        self.open_checked(envelope, |_, _| Ok::<(), Error>(()))?
+    /// RatchetDecrypt: the text of an envelope from the peer, its outer
+    /// layer opened by this device ([`crate::Device::unseal`]). It must be
+    /// from the peer's device and for this device and this session: a later
+    /// message with the session's id, or one of the peer's first messages
+    /// with the base key this session began with.
+    pub fn open(&mut self, letter: &Unsealed) -> Result<Zeroizing<Vec<u8>>, Error> {
+        self.open_checked(letter, |_, _| Ok::<(), Error>(()))?
     }
 
     /// [`Session::open`], with one more test before anything changes:
     /// `check` is shown the peer's device certificate and the Vy-ID
-    /// certificate the message stands on, once it has opened: a first
-    /// message's own, or the one the session has. When it says no the
-    /// session is as it was. A first message whose Vy-ID certificate is
-    /// newer than the session's (the peer's was renewed) leaves the newer
-    /// one in the session. The outer error is the envelope's; the inner one
-    /// is `check`'s.
+    /// certificate the envelope carries, once the message has opened. When
+    /// it says no the session is as it was. When it says yes the session
+    /// keeps that Vy-ID certificate, the peer's newest. The outer error is
+    /// the envelope's; the inner one is `check`'s.
     pub fn open_checked<E>(
         &mut self,
-        envelope: &[u8],
+        letter: &Unsealed,
         check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
     ) -> Result<Result<Zeroizing<Vec<u8>>, E>, Error> {
-        let p = envelope::parse(envelope)?;
+        if letter.sender() != &self.peer {
+            // Sealed by another device than the session's peer: whatever
+            // it says, it is not this session's.
+            return Err(Error::WrongSession);
+        }
+        let p = envelope::parse(letter.inner())?;
         if p.recipient != self.me {
             return Err(Error::WrongRecipient);
         }
@@ -414,45 +423,15 @@ impl Session {
             (None, Some(session)) if session == self.id => {}
             _ => return Err(Error::WrongSession),
         }
-        let (step, padded) = decrypt(&self.chains, &self.skipped, &self.ad, &p)?;
-        let (intro, text) = envelope::unpad(p.prekey.is_some(), &padded)?;
-        let account_cert = match &intro {
-            Some(intro) => {
-                if intro.cert != self.peer.to_bytes()
-                    || intro.account_cert.len() > crate::MAX_ACCOUNT_CERT
-                {
-                    return Err(Error::Malformed);
-                }
-                intro.account_cert
-            }
-            None => &self.peer_account_cert,
-        };
-        if let Err(no) = check(&self.peer, account_cert) {
+        let (step, text) = decrypt(&self.chains, &self.skipped, &self.ad, &p)?;
+        if let Err(no) = check(&self.peer, letter.account_cert()) {
             return Ok(Err(no));
         }
-        if let Some(intro) = intro {
-            self.peer_account_cert = intro.account_cert.to_vec();
-        }
-        let text = Zeroizing::new(text.to_vec());
+        self.peer_account_cert = letter.account_cert().to_vec();
         self.keep(step);
         // A message from the peer: it has the session.
         self.pending = None;
         Ok(Ok(text))
-    }
-
-    /// The Vy-ID certificate this device introduces itself with in the
-    /// first messages it still sends: the identity's newest, so that a
-    /// peer that refused one that had run out takes the next. False, and
-    /// nothing changed, for one longer than this crate carries; nothing
-    /// to change once the peer has answered.
-    pub fn set_intro_account_cert(&mut self, account_cert: &[u8]) -> bool {
-        if account_cert.len() > crate::MAX_ACCOUNT_CERT {
-            return false;
-        }
-        if let Some((_, _, cert)) = self.pending.as_mut() {
-            *cert = account_cert.to_vec();
-        }
-        true
     }
 
     /// The base key of the peer's first messages, for the one who
@@ -471,10 +450,7 @@ impl Session {
     /// from now on. They are wiped when they are dropped.
     pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
         let c = &self.chains;
-        let pending = self
-            .pending
-            .as_ref()
-            .map_or(0, |(_, _, a)| 72 + DeviceCert::LEN + 2 + a.len());
+        let pending = self.pending.as_ref().map_or(0, |_| envelope::PREKEY_PART);
         let mut w = W::with_capacity(
             4 + 2 * 16
                 + 2
@@ -501,14 +477,12 @@ impl Session {
             .put(&self.peer.to_bytes())
             .bytes16(&self.peer_account_cert);
         match &self.pending {
-            Some((p, cert, account_cert)) => {
+            Some(p) => {
                 w.u8(1)
                     .put(&p.identity)
                     .put(&p.base)
                     .u32(p.signed)
-                    .u32(p.one_time)
-                    .put(cert)
-                    .bytes16(account_cert);
+                    .u32(p.one_time);
             }
             None => {
                 w.u8(0);
@@ -550,17 +524,12 @@ impl Session {
             let peer_account_cert = r.bytes16()?.to_vec();
             let pending = match r.u8()? {
                 0 => None,
-                1 => {
-                    let prekey = Prekey {
-                        identity: r.arr()?,
-                        base: r.arr()?,
-                        signed: r.u32()?,
-                        one_time: r.u32()?,
-                    };
-                    let cert: [u8; DeviceCert::LEN] = r.arr()?;
-                    let account_cert = r.bytes16()?.to_vec();
-                    Some((prekey, cert, account_cert))
-                }
+                1 => Some(Prekey {
+                    identity: r.arr()?,
+                    base: r.arr()?,
+                    signed: r.u32()?,
+                    one_time: r.u32()?,
+                }),
                 _ => return None,
             };
             let maybe = |r: &mut R<'_>| -> Option<Option<[u8; 32]>> {
@@ -615,11 +584,7 @@ impl Session {
         let (id, me, ad, peer, peer_account_cert, pending, base, chains, skipped) =
             read.ok_or(Error::Malformed)?;
         let peer = DeviceCert::verify(peer)?;
-        if peer_account_cert.len() > MAX_ACCOUNT_CERT
-            || pending
-                .as_ref()
-                .is_some_and(|(_, _, a)| a.len() > MAX_ACCOUNT_CERT)
-        {
+        if peer_account_cert.len() > MAX_ACCOUNT_CERT {
             return Err(Error::Malformed);
         }
         Ok(Session {

@@ -435,14 +435,15 @@ fn post_from(site: &Site, verb: &str, body: &[u8], from: Option<IpAddr>) -> Repl
 /// An envelope of the form for `device`, numbered `n`, as large as the
 /// relay reads: what anybody can send, with nothing in it.
 fn junk(device: &[u8; 16], n: u32) -> Vec<u8> {
+    // Since steg 1b in the one form an envelope has: version, kind 3, the
+    // recipient, an ephemeral key, the sender's tag, whole blocks and a
+    // tag. Five blocks, as before.
     let sealed = 5 * 160 + 16;
-    let mut e = vec![1u8, 2];
+    let mut e = vec![1u8, 3];
     e.extend_from_slice(device);
-    e.extend_from_slice(&[7; 16]);
-    e.extend_from_slice(&[9; 32]);
-    e.extend_from_slice(&0u32.to_le_bytes());
+    e.extend_from_slice(&[9; 28]);
     e.extend_from_slice(&n.to_le_bytes());
-    e.extend_from_slice(&(sealed as u32).to_le_bytes());
+    e.extend_from_slice(&[7; 16]);
     e.resize(e.len() + sealed, 0x55);
     assert!(vy_brev::peek(&e).is_ok());
     e

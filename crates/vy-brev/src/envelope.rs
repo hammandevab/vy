@@ -1,9 +1,31 @@
 //! The envelope: what a relay stores and forwards for a device, and
-//! nothing a relay could open.
+//! nothing a relay could open, nor anything that says who sent it (sealed
+//! sender, docs/brev/README.md, steg 1b and beslut 8).
 //!
 //! Every number is little-endian, and every length is checked against
 //! the bytes there are: an envelope is exactly as long as its fields say,
 //! or it is [`Error::Malformed`].
+//!
+//! An envelope has two layers. The outer one is all a relay reads:
+//!
+//! | Bytes | Field |
+//! | --- | --- |
+//! | 1 | version, [`crate::VERSION`] |
+//! | 1 | kind: [`KIND_SEALED`], the only one an envelope has |
+//! | 16 | the recipient device's id |
+//! | 32 | an ephemeral X25519 key, fresh for each envelope |
+//! | 16 | the sender's tag: that the sender's identity key sealed it |
+//! | rest | the sealed content: ChaCha20-Poly1305 with a 16-byte tag |
+//!
+//! The content is a whole number of [`PAD_BLOCK`] bytes: the sender's
+//! device certificate ([`DeviceCert`]), its Vy-ID certificate with its
+//! length in two bytes, the inner message with its length in four, and
+//! zeros. A later message is padded as if its header were a first
+//! message's, so that the two are as long for the same text and sender.
+//! How it is sealed is in [`crate::sealed`].
+//!
+//! The inner message is the Double Ratchet's, unpadded, read only by the
+//! recipient's wallet once the outer layer has opened:
 //!
 //! | Bytes | Field |
 //! | --- | --- |
@@ -21,16 +43,10 @@
 //! | 4 | the length of what follows |
 //! | rest | the sealed text: ChaCha20-Poly1305 with a 16-byte tag |
 //!
-//! Everything before the sealed text is the header. It is not encrypted,
-//! but it is authenticated: the session's associated data and the whole
-//! header are the AEAD's associated data, so a changed byte anywhere makes
-//! the message not open.
-//!
-//! The sealed text is a whole number of [`PAD_BLOCK`] bytes and its tag:
-//! in a first message the sender's device certificate ([`DeviceCert`])
-//! and its Vy-ID certificate with its length in two bytes, which say who
-//! wrote and which a relay must not see; then the length of the text in
-//! four bytes, the text, and zeros.
+//! Everything before the sealed text is the inner header. It is
+//! authenticated: the session's associated data and the whole header are
+//! the AEAD's associated data, so a changed byte anywhere makes the
+//! message not open.
 
 use crate::device::DeviceCert;
 use crate::keys::AEAD_TAG;
@@ -42,20 +58,29 @@ use zeroize::Zeroizing;
 pub const KIND_PREKEY: u8 = 1;
 /// The kind of every later message.
 pub const KIND_MESSAGE: u8 = 2;
+/// The kind of an envelope: a message sealed with its sender inside.
+pub const KIND_SEALED: u8 = 3;
 /// The bytes of the version, the kind and the recipient.
 const COMMON: usize = 2 + DEVICE_ID;
 /// The bytes of X3DH's part of a first message.
-const PREKEY_PART: usize = 32 + 32 + 4 + 4;
+pub(crate) const PREKEY_PART: usize = 32 + 32 + 4 + 4;
 /// The bytes of the ratchet's part, with the length of the sealed text.
 const RATCHET_PART: usize = 32 + 4 + 4 + 4;
-/// The most bytes of a first message's introduction: the device
-/// certificate and the longest Vy-ID certificate with its length.
-const MAX_INTRO: usize = DeviceCert::LEN + 2 + MAX_ACCOUNT_CERT;
-/// The most bytes of a padded text: the longest text with the longest
-/// introduction and the text's length, rounded up to a whole block.
-pub const MAX_PADDED: usize = (MAX_INTRO + 4 + MAX_PLAINTEXT).div_ceil(PAD_BLOCK) * PAD_BLOCK;
+/// The most bytes of an inner message: a first message with the longest
+/// text.
+pub(crate) const MAX_INNER: usize = COMMON + PREKEY_PART + RATCHET_PART + MAX_PLAINTEXT + AEAD_TAG;
+/// The bytes of an envelope before its sender's tag: what the content's
+/// AEAD authenticates with it.
+pub(crate) const SEALED_HEAD: usize = COMMON + 32;
+/// The length of the sender's tag.
+pub(crate) const SENDER_TAG: usize = 16;
+/// The most bytes of a padded content: the device certificate, the
+/// longest Vy-ID certificate and inner message with their lengths,
+/// rounded up to a whole block.
+pub const MAX_PADDED: usize =
+    (DeviceCert::LEN + 2 + MAX_ACCOUNT_CERT + 4 + MAX_INNER).div_ceil(PAD_BLOCK) * PAD_BLOCK;
 /// The most bytes of an envelope: what a relay may refuse beyond.
-pub const MAX_ENVELOPE: usize = COMMON + PREKEY_PART + RATCHET_PART + MAX_PADDED + AEAD_TAG;
+pub const MAX_ENVELOPE: usize = SEALED_HEAD + SENDER_TAG + MAX_PADDED + AEAD_TAG;
 
 /// X3DH's part of a first message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +106,7 @@ pub(crate) struct Ratchet {
     pub(crate) n: u32,
 }
 
-/// An envelope read, with nothing opened.
+/// An inner message read, with nothing opened.
 pub(crate) struct Parsed<'a> {
     pub(crate) recipient: [u8; DEVICE_ID],
     /// A first message's X3DH part.
@@ -95,22 +120,16 @@ pub(crate) struct Parsed<'a> {
     pub(crate) sealed: &'a [u8],
 }
 
-/// Whether `len` bytes can be a sealed text: whole blocks and a tag,
-/// within [`MAX_PADDED`].
-fn sealed_len_ok(len: usize) -> bool {
-    len >= PAD_BLOCK + AEAD_TAG
-        && (len - AEAD_TAG).is_multiple_of(PAD_BLOCK)
-        && len - AEAD_TAG <= MAX_PADDED
-}
-
-/// The envelope `bytes`, read and length-checked, with nothing opened.
+/// The inner message `bytes`, read and length-checked, with nothing
+/// opened: its sealed text is a text of at most [`MAX_PLAINTEXT`] bytes
+/// and its tag.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Parsed<'_>, Error> {
     match bytes.first() {
         None => return Err(Error::Malformed),
         Some(&v) if v != VERSION => return Err(Error::Version),
         Some(_) => {}
     }
-    if bytes.len() > MAX_ENVELOPE {
+    if bytes.len() > MAX_INNER {
         return Err(Error::Malformed);
     }
     let mut r = R(bytes);
@@ -139,7 +158,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Parsed<'_>, Error> {
         let len = usize::try_from(r.u32()?).ok()?;
         let header_len = bytes.len() - r.left();
         let sealed = r.take(len)?;
-        (r.done() && sealed_len_ok(len)).then_some(Parsed {
+        (r.done() && (AEAD_TAG..=MAX_PLAINTEXT + AEAD_TAG).contains(&len)).then_some(Parsed {
             recipient,
             prekey,
             session,
@@ -151,8 +170,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Parsed<'_>, Error> {
     read.ok_or(Error::Malformed)
 }
 
-/// The header of an envelope to `recipient` whose sealed text will be
-/// `sealed_len` bytes: a first message when `prekey` is there, and a
+/// The header of an inner message to `recipient` whose sealed text will
+/// be `sealed_len` bytes: a first message when `prekey` is there, and a
 /// later message of `session` when it is not.
 pub(crate) fn header(
     recipient: &[u8; DEVICE_ID],
@@ -176,93 +195,129 @@ pub(crate) fn header(
             w.u8(KIND_MESSAGE).put(recipient).put(session);
         }
     }
-    let len = u32::try_from(sealed_len).expect("at most MAX_PADDED and a tag");
+    let len = u32::try_from(sealed_len).expect("at most MAX_PLAINTEXT and a tag");
     w.put(&ratchet.key).u32(ratchet.pn).u32(ratchet.n).u32(len);
     w.0
 }
 
-/// Who wrote a first message: the sender's device certificate and its
-/// Vy-ID certificate.
-pub(crate) struct Intro<'a> {
-    pub(crate) cert: &'a [u8],
-    pub(crate) account_cert: &'a [u8],
-}
-
-/// The text to seal: a first message's introduction, the length of
-/// `text`, `text`, and zeros to a whole number of blocks. Room is made for
-/// the tag, so that sealing never moves the text.
-pub(crate) fn pad(intro: Option<&Intro<'_>>, text: &[u8]) -> Zeroizing<Vec<u8>> {
-    let head = intro.map_or(0, |i| i.cert.len() + 2 + i.account_cert.len()) + 4;
-    let len = (head + text.len()).div_ceil(PAD_BLOCK).max(1) * PAD_BLOCK;
+/// The content of an envelope, to seal: the sender's device certificate
+/// `cert`, its Vy-ID certificate `account_cert`, the inner message
+/// `inner`, and zeros to a whole number of blocks. A later message is
+/// padded as if its header were a first message's, so that a relay cannot
+/// tell a new conversation from one that goes on by the length. Room is
+/// made for the tag, so that sealing never moves the content.
+pub(crate) fn pad(cert: &[u8], account_cert: &[u8], inner: &[u8]) -> Zeroizing<Vec<u8>> {
+    let later = inner.get(1) == Some(&KIND_MESSAGE);
+    let as_first = if later { PREKEY_PART - SESSION_ID } else { 0 };
+    let head = cert.len() + 2 + account_cert.len() + 4;
+    let len = (head + inner.len() + as_first).div_ceil(PAD_BLOCK).max(1) * PAD_BLOCK;
     let mut out = Zeroizing::new(Vec::with_capacity(len + AEAD_TAG));
-    if let Some(intro) = intro {
-        let mut w = W::with_capacity(head);
-        w.put(intro.cert).bytes16(intro.account_cert);
-        out.extend_from_slice(&w.0);
-    }
-    let n = u32::try_from(text.len()).expect("at most MAX_PLAINTEXT");
+    let mut w = W::with_capacity(head);
+    w.put(cert).bytes16(account_cert);
+    out.extend_from_slice(&w.0);
+    let n = u32::try_from(inner.len()).expect("at most MAX_INNER");
     out.extend_from_slice(&n.to_le_bytes());
-    out.extend_from_slice(text);
+    out.extend_from_slice(inner);
     out.resize(len, 0);
     out
 }
 
-/// What [`pad`] made: the introduction of a first message (`prekey`),
-/// and the text. The padding must be zeros.
-pub(crate) fn unpad(prekey: bool, padded: &[u8]) -> Result<(Option<Intro<'_>>, &[u8]), Error> {
+/// What [`pad`] made: the sender's device certificate, its Vy-ID
+/// certificate and the inner message. The padding must be zeros.
+pub(crate) struct Content<'a> {
+    pub(crate) cert: &'a [u8],
+    pub(crate) account_cert: &'a [u8],
+    pub(crate) inner: &'a [u8],
+}
+
+/// [`pad`] undone.
+pub(crate) fn unpad(padded: &[u8]) -> Result<Content<'_>, Error> {
     let mut r = R(padded);
     let read = (|| {
-        let intro = if prekey {
-            let cert = r.take(DeviceCert::LEN)?;
-            let account_cert = r.bytes16()?;
-            if account_cert.len() > MAX_ACCOUNT_CERT {
-                return None;
-            }
-            Some(Intro { cert, account_cert })
-        } else {
-            None
-        };
-        let n = usize::try_from(r.u32()?).ok()?;
-        if n > MAX_PLAINTEXT {
+        let cert = r.take(DeviceCert::LEN)?;
+        let account_cert = r.bytes16()?;
+        if account_cert.len() > MAX_ACCOUNT_CERT {
             return None;
         }
-        let text = r.take(n)?;
-        r.0.iter().all(|b| *b == 0).then_some((intro, text))
+        let n = usize::try_from(r.u32()?).ok()?;
+        if n > MAX_INNER {
+            return None;
+        }
+        let inner = r.take(n)?;
+        r.0.iter().all(|b| *b == 0).then_some(Content {
+            cert,
+            account_cert,
+            inner,
+        })
     })();
     read.ok_or(Error::Malformed)
 }
 
-/// Where an envelope goes, as a relay and a wallet see it without
-/// opening it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Route {
-    /// The device whose queue it belongs in.
-    pub recipient: [u8; DEVICE_ID],
-    /// Which of the device's sessions opens it.
-    pub lookup: Lookup,
+/// An envelope's outer layer read, with nothing opened.
+pub(crate) struct Outer<'a> {
+    pub(crate) recipient: [u8; DEVICE_ID],
+    /// The ephemeral key.
+    pub(crate) ephemeral: [u8; 32],
+    /// The sender's tag.
+    pub(crate) tag: [u8; SENDER_TAG],
+    /// The version, the kind, the recipient and the ephemeral key: the
+    /// content's associated data.
+    pub(crate) head: &'a [u8],
+    /// The sealed content and its tag.
+    pub(crate) sealed: &'a [u8],
 }
 
-/// How a device finds the session that opens an envelope.
+/// The envelope `bytes`, its outer layer read and length-checked, with
+/// nothing opened: the sealed content is whole blocks and a tag, within
+/// [`MAX_PADDED`].
+pub(crate) fn parse_outer(bytes: &[u8]) -> Result<Outer<'_>, Error> {
+    match bytes.first() {
+        None => return Err(Error::Malformed),
+        Some(&v) if v != VERSION => return Err(Error::Version),
+        Some(_) => {}
+    }
+    if bytes.len() > MAX_ENVELOPE {
+        return Err(Error::Malformed);
+    }
+    let mut r = R(bytes);
+    let read = (|| {
+        let _version = r.u8()?;
+        if r.u8()? != KIND_SEALED {
+            return None;
+        }
+        let recipient = r.arr()?;
+        let ephemeral = r.arr()?;
+        let tag = r.arr()?;
+        let len = r.left();
+        let ok = len >= PAD_BLOCK + AEAD_TAG
+            && (len - AEAD_TAG).is_multiple_of(PAD_BLOCK)
+            && len - AEAD_TAG <= MAX_PADDED;
+        ok.then_some(Outer {
+            recipient,
+            ephemeral,
+            tag,
+            head: &bytes[..SEALED_HEAD],
+            sealed: r.0,
+        })
+    })();
+    read.ok_or(Error::Malformed)
+}
+
+/// How a device finds the session that opens an envelope, once its outer
+/// layer has opened ([`crate::Unsealed::lookup`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lookup {
     /// A first message: the session whose X3DH used this base key, or
-    /// none yet ([`crate::Device::accept`]).
+    /// none yet ([`crate::Device::accept_checked`]).
     BaseKey([u8; 32]),
     /// A later message: the session with this id.
     Session([u8; SESSION_ID]),
 }
 
-/// Where the envelope `bytes` goes, when it is of the form. A relay
-/// stores nothing that is not, and stores it in the recipient's queue.
-pub fn peek(bytes: &[u8]) -> Result<Route, Error> {
-    let p = parse(bytes)?;
-    let lookup = match (p.prekey, p.session) {
-        (Some(prekey), _) => Lookup::BaseKey(prekey.base),
-        (None, Some(session)) => Lookup::Session(session),
-        (None, None) => return Err(Error::Malformed),
-    };
-    Ok(Route {
-        recipient: p.recipient,
-        lookup,
-    })
+/// The device whose queue the envelope `bytes` belongs in, when it is of
+/// the form: all a relay can read of it. A relay stores nothing that is
+/// not of the form, and stores it in that device's queue. An inner
+/// message on its own is not of the form: it would show its sender.
+pub fn peek(bytes: &[u8]) -> Result<[u8; DEVICE_ID], Error> {
+    parse_outer(bytes).map(|o| o.recipient)
 }

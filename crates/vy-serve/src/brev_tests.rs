@@ -164,17 +164,17 @@ fn keys(site: &Site, name: &str) -> Reply {
 }
 
 /// An envelope of the form for `device`, numbered `n`: what the relay
-/// takes without being able to open it.
+/// takes without being able to open it. Since steg 1b an envelope has one
+/// form: version, kind 3, the recipient, an ephemeral key, the sender's
+/// tag and whole blocks with a tag.
 fn envelope(device: &[u8; 16], n: u32) -> Vec<u8> {
-    let mut e = vec![1u8, 2];
+    let mut e = vec![1u8, 3];
     e.extend_from_slice(device);
-    e.extend_from_slice(&[7; 16]);
-    e.extend_from_slice(&[9; 32]);
-    e.extend_from_slice(&0u32.to_le_bytes());
+    e.extend_from_slice(&[9; 28]);
     e.extend_from_slice(&n.to_le_bytes());
-    e.extend_from_slice(&176u32.to_le_bytes());
-    e.extend_from_slice(&[0x55; 176]);
-    assert!(vy_brev::peek(&e).is_ok());
+    e.extend_from_slice(&[7; 16]);
+    e.extend_from_slice(&[0x55; 160 + 16]);
+    assert_eq!(vy_brev::peek(&e), Ok(*device));
     e
 }
 
@@ -508,7 +508,7 @@ fn brev_relay_queue_has_a_cap_and_a_ttl() {
     let device = bo.mail.device_cert(ORIGIN).unwrap().id();
     site.relay.set_limits(Limits {
         max_queue: 5,
-        max_bytes: 4 * 254,
+        max_bytes: 4 * envelope(&device, 0).len(),
         ..defaults
     });
     for n in 0..4 {
@@ -780,4 +780,254 @@ fn brev_relay_reads_at_most_a_kilobyte_over_a_socket() {
     assert_eq!(send(&format!("{BREV_PREFIX}send"), &vec![1; 1025]), 413);
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Steg 1b: what keeps `send` from being abused is counted per address,
+/// as before (granskning 0109, fynd 3), and holds for sealed envelopes
+/// from real wallets, though the relay no longer knows who sent them: one
+/// address gets three into Bo's queue and the fourth is refused; another
+/// address, with a letter from another account, still gets in.
+#[test]
+fn brev_relay_counts_sealed_letters_per_address() {
+    let (site, dir, _) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    let mut cy = Person::new(&site, "cyrus");
+    for p in [&mut ada, &mut bo, &mut cy] {
+        assert_eq!(p.register(&site).status, 200);
+    }
+    site.relay.set_limits(Limits {
+        max_envelopes: 3,
+        ..Limits::default()
+    });
+    let answer = ada.seal(TO_BUNDLE, &keys(&site, "bosse").body[1..], b"ett");
+    let session = answer[..16].to_vec();
+    let mut letters = vec![answer[32..].to_vec()];
+    for text in [&b"tva"[..], b"tre", b"fyra"] {
+        letters.push(ada.seal(TO_SESSION, &session, text)[32..].to_vec());
+    }
+    let codes: Vec<u16> = letters
+        .iter()
+        .map(|e| post_from(&site, "send", e, addr(1)).status)
+        .collect();
+    assert_eq!(codes, [200, 200, 200, 429]);
+    let from_cy = cy.seal(TO_BUNDLE, &keys(&site, "bosse").body[1..], b"hej");
+    assert_eq!(
+        post_from(&site, "send", &from_cy[32..], addr(2)).status,
+        200
+    );
+    // The fourth from another address gets in: the count is the address's.
+    assert_eq!(post_from(&site, "send", &letters[3], addr(3)).status, 200);
+    // Bo opens them all, and his wallet says who each is from.
+    let got = bo.fetch(&site, 0);
+    let names: Vec<String> = got
+        .iter()
+        .map(|(_, e)| {
+            let b = bo.mail.open(&bo.id, ORIGIN, e, now_s()).unwrap();
+            let service = usize::from(b[17]);
+            let at = 18 + service + 16;
+            String::from_utf8(b[at + 1..at + 1 + usize::from(b[at])].to_vec()).unwrap()
+        })
+        .collect();
+    assert_eq!(names, ["ada", "ada", "ada", "cyrus", "ada"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One HTTP/1.1 request to the server on `port`, over a socket of its own:
+/// the status and the body.
+fn http(port: u16, method: &str, path: &str, body: &[u8]) -> (u16, Vec<u8>) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(body).unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let status = String::from_utf8_lossy(&answer[..split])
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    (status, answer[split + 4..].to_vec())
+}
+
+/// A relay verb over a socket, with the version byte.
+fn relay(port: u16, verb: &str, body: &[u8]) -> (u16, Vec<u8>) {
+    http(
+        port,
+        "POST",
+        &format!("{BREV_PREFIX}{verb}"),
+        &[&[1u8][..], body].concat(),
+    )
+}
+
+/// The ID service over a socket.
+struct Socket(u16);
+
+impl Transport for Socket {
+    fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        Ok(http(
+            self.0,
+            "POST",
+            &format!("{}{verb}", vy_id::PREFIX),
+            body,
+        ))
+    }
+
+    fn key_file(&mut self) -> Result<String, String> {
+        let (_, body) = http(self.0, "GET", vy_id::WELL_KNOWN, &[]);
+        String::from_utf8(body).map_err(|e| e.to_string())
+    }
+}
+
+/// What must be nowhere on the relay of a sender: its account's number,
+/// name and key, its Vy-ID certificate, its device's id, certificate and
+/// identity key, and the session's id.
+fn of_the_sender(p: &Person, session: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
+    let who = p.id.who();
+    let device = p.mail.device_cert(ORIGIN).unwrap();
+    vec![
+        ("the account's number", who.uid.to_vec()),
+        ("the account's name", who.name.into_bytes()),
+        ("the account's key", who.key.to_vec()),
+        ("the Vy-ID certificate", p.id.cert()[..40].to_vec()),
+        ("the device's id", device.id().to_vec()),
+        ("the device's certificate", device.to_bytes()[..40].to_vec()),
+        ("the device's identity key", device.identity.to_vec()),
+        ("the session", session.to_vec()),
+    ]
+}
+
+/// The child of the next test: a server with its log on, a first letter
+/// and two later ones from Ada to Bo and Bo's answer, all through the relay
+/// over sockets. Bo's queue holds nothing of Ada, and Ada's nothing of Bo,
+/// in what the files hold or are called; what is forbidden in the log goes,
+/// as hex, to the file the parent named. A run of the suite runs it as
+/// nothing.
+#[test]
+fn brev_relay_the_child_that_sends_sealed_letters() {
+    let Some(out) = std::env::var_os("VY_BREV_1B_CHILD") else {
+        return;
+    };
+    let (dir, _, _) = site_dir();
+    let id_dir = dir.join("id-data");
+    let server = start(
+        crate::Config {
+            id_dir: Some(id_dir.clone()),
+            ..config(&dir)
+        },
+        true,
+    )
+    .unwrap();
+    let port = server.port();
+    let person = |name: &str| {
+        let id = client::register(&mut Socket(port), HOST, name, PASSWORD, now_s()).unwrap();
+        let mail = Mailbox::new(&id);
+        Person { id, mail }
+    };
+    let mut ada = person("adalovelace");
+    let mut bo = person("bossebrevbarare");
+    for p in [&mut ada, &mut bo] {
+        let nonce = relay(port, "nonce", &[]).1[1..].to_vec();
+        let publication = p.device(OP_PUBLISH, &nonce);
+        assert_eq!(
+            relay(port, "device", &[&nonce[..], &publication].concat()).0,
+            200
+        );
+    }
+    let bundle = relay(port, "keys", b"bossebrevbarare").1;
+    let first = ada.seal(TO_BUNDLE, &bundle[1..], b"forsta brevet");
+    let session = first[..16].to_vec();
+    let mut to_bo = vec![first[32..].to_vec()];
+    for text in [&b"andra brevet"[..], b"tredje brevet"] {
+        to_bo.push(ada.seal(TO_SESSION, &session, text)[32..].to_vec());
+    }
+    for e in &to_bo {
+        assert_eq!(relay(port, "send", e).0, 200);
+    }
+    // Bo opens Ada's first letter, and his wallet says who wrote, then
+    // answers.
+    let opened = bo.mail.open(&bo.id, ORIGIN, &to_bo[0], now_s()).unwrap();
+    assert!(opened.windows(11).any(|w| w == b"adalovelace"));
+    let reply = bo.seal(TO_SESSION, &session, b"svaret");
+    assert_eq!(relay(port, "send", &reply[32..]).0, 200);
+
+    let queue = |p: &Person| {
+        let device = p.mail.device_cert(ORIGIN).unwrap().id();
+        files(&id_dir.join("brev").join(vy_id::hex(&device)).join("q"))
+    };
+    let mut forbidden = Vec::new();
+    for (sender, recipient, count) in [(&ada, &bo, 3), (&bo, &ada, 1)] {
+        let kept = queue(recipient);
+        assert_eq!(kept.len(), count, "the letters wait in the queue");
+        for (what, needle) in of_the_sender(sender, &session) {
+            for (path, bytes) in &kept {
+                assert!(
+                    !bytes.windows(needle.len()).any(|w| w == needle.as_slice()),
+                    "{what} is in {}",
+                    path.display()
+                );
+                assert!(!path.to_string_lossy().contains(&vy_id::hex(&needle)));
+            }
+            forbidden.push(vy_id::hex(&needle));
+        }
+    }
+    let opened = ada
+        .mail
+        .open(&ada.id, ORIGIN, &reply[32..], now_s())
+        .unwrap();
+    assert!(opened.windows(15).any(|w| w == b"bossebrevbarare"));
+    server.stop();
+    std::fs::write(out, forbidden.join("\n")).unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Steg 1b (sealed sender, beslut 8): the relay's queues and its log hold
+/// nothing of who sent a letter. The child above sends sealed letters both
+/// ways through a server with its log on, as the image runs it, and checks
+/// the files; here the log it wrote is read: no name, and no account
+/// number, account key, Vy-ID certificate, device or session of a sender,
+/// in hex.
+#[test]
+fn brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter() {
+    if std::env::var_os("VY_BREV_1B_CHILD").is_some() {
+        return;
+    }
+    let out = std::env::temp_dir().join(format!("vy-brev-1b-{}", std::process::id()));
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "brev_tests::brev_relay_the_child_that_sends_sealed_letters",
+            "--nocapture",
+            "--test-threads",
+            "1",
+        ])
+        .env("VY_BREV_1B_CHILD", &out)
+        .output()
+        .unwrap();
+    assert!(
+        child.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr)
+    );
+    let log = String::from_utf8_lossy(&child.stderr).to_lowercase();
+    let forbidden = std::fs::read_to_string(&out).unwrap();
+    let _ = std::fs::remove_file(&out);
+    assert!(
+        log.lines().filter(|l| l.contains("/_vy/brev/send")).count() >= 4,
+        "the sends are logged:\n{log}"
+    );
+    for name in ["adalovelace", "bossebrevbarare"] {
+        assert!(!log.contains(name), "{name} in the log:\n{log}");
+    }
+    assert!(forbidden.lines().count() >= 16);
+    for needle in forbidden.lines() {
+        assert!(!log.contains(needle), "{needle} in the log");
+    }
 }

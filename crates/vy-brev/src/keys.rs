@@ -203,13 +203,8 @@ pub(crate) fn kdf_ck(ck: &Secret<32>) -> (Secret<32>, Secret<32>) {
     (mk, next)
 }
 
-/// The cipher of a message key: a ChaCha20-Poly1305 key and nonce, 44
-/// bytes of HKDF from the message key. A message key is used for one
-/// message only, so a nonce derived with the key is never used twice
-/// with it: the Double Ratchet's section 3.1 allows a nonce "derived from
-/// mk alongside an independent AEAD encryption key".
-fn cipher(mk: &Secret<32>) -> (LessSafeKey, Nonce) {
-    let okm: Secret<44> = hkdf(&[0u8; 32], &mk.0, tag::MESSAGE);
+/// A ChaCha20-Poly1305 key and nonce: the 32 and the 12 bytes of `okm`.
+fn cipher_of(okm: &Secret<44>) -> (LessSafeKey, Nonce) {
     let key =
         LessSafeKey::new(UnboundKey::new(&CHACHA20_POLY1305, &okm.0[..32]).expect("a 32-byte key"));
     let mut nonce = [0u8; 12];
@@ -217,12 +212,41 @@ fn cipher(mk: &Secret<32>) -> (LessSafeKey, Nonce) {
     (key, Nonce::assume_unique_for_key(nonce))
 }
 
+/// The cipher of a message key: a ChaCha20-Poly1305 key and nonce, 44
+/// bytes of HKDF from the message key. A message key is used for one
+/// message only, so a nonce derived with the key is never used twice
+/// with it: the Double Ratchet's section 3.1 allows a nonce "derived from
+/// mk alongside an independent AEAD encryption key".
+fn cipher(mk: &Secret<32>) -> (LessSafeKey, Nonce) {
+    cipher_of(&hkdf(&[0u8; 32], &mk.0, tag::MESSAGE))
+}
+
+/// `text` sealed in place with `cipher`, `aad` authenticated with it; the
+/// tag is appended.
+fn seal_with((key, nonce): (LessSafeKey, Nonce), aad: &[u8], text: &mut Vec<u8>) {
+    key.seal_in_place_append_tag(nonce, Aad::from(aad), text)
+        .expect("a message under 4 GiB is sealed");
+}
+
+/// What `sealed` (a text and its tag) opens to under `cipher` with `aad`.
+fn open_with(
+    (key, nonce): (LessSafeKey, Nonce),
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    let mut text = Zeroizing::new(sealed.to_vec());
+    let len = key
+        .open_in_place(nonce, Aad::from(aad), &mut text)
+        .map_err(|_| Error::Decrypt)?
+        .len();
+    text.truncate(len);
+    Ok(text)
+}
+
 /// `text` sealed in place with the message key `mk`, `aad` authenticated
 /// with it; the tag is appended.
 pub(crate) fn seal(mk: &Secret<32>, aad: &[u8], text: &mut Vec<u8>) {
-    let (key, nonce) = cipher(mk);
-    key.seal_in_place_append_tag(nonce, Aad::from(aad), text)
-        .expect("a message under 4 GiB is sealed");
+    seal_with(cipher(mk), aad, text);
 }
 
 /// What `sealed` (a text and its tag) opens to under `mk` with `aad`.
@@ -231,14 +255,72 @@ pub(crate) fn open(
     aad: &[u8],
     sealed: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>, Error> {
-    let (key, nonce) = cipher(mk);
-    let mut text = Zeroizing::new(sealed.to_vec());
-    let len = key
-        .open_in_place(nonce, Aad::from(aad), &mut text)
-        .map_err(|_| Error::Decrypt)?
-        .len();
-    text.truncate(len);
-    Ok(text)
+    open_with(cipher(mk), aad, sealed)
+}
+
+/// The cipher of an envelope's content (sealed sender): 44 bytes of HKDF
+/// from `dh`, the X25519 of the envelope's ephemeral key `ephemeral` and
+/// the recipient's identity key `recipient`, with both keys in the info.
+/// The ephemeral key is fresh for each envelope, so the key and the nonce
+/// are used once.
+fn content_cipher(
+    dh: &Secret<32>,
+    ephemeral: &[u8; 32],
+    recipient: &[u8; 32],
+) -> (LessSafeKey, Nonce) {
+    let info = [tag::SEALED, &ephemeral[..], &recipient[..]].concat();
+    cipher_of(&hkdf(&[0u8; 32], &dh.0, &info))
+}
+
+/// An envelope's content sealed in place ([`content_cipher`]), with
+/// `aad` authenticated with it; the tag is appended.
+pub(crate) fn seal_content(
+    dh: &Secret<32>,
+    ephemeral: &[u8; 32],
+    recipient: &[u8; 32],
+    aad: &[u8],
+    content: &mut Vec<u8>,
+) {
+    seal_with(content_cipher(dh, ephemeral, recipient), aad, content);
+}
+
+/// What an envelope's sealed content opens to ([`content_cipher`]).
+pub(crate) fn open_content(
+    dh: &Secret<32>,
+    ephemeral: &[u8; 32],
+    recipient: &[u8; 32],
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, Error> {
+    open_with(content_cipher(dh, ephemeral, recipient), aad, sealed)
+}
+
+/// The sender's tag of an envelope: HMAC-SHA-256, cut to 16 bytes, of the
+/// envelope's head and sealed content, under a key of HKDF from `dh`, the
+/// X25519 of the sender's and the recipient's identity keys, with the
+/// ephemeral key and both identity keys in the info. Only the sender's
+/// identity key and the recipient's make it: it says that the sender in
+/// the content sealed this envelope (Signal's sealed sender v2, AT_i).
+pub(crate) fn sender_tag(
+    dh: &Secret<32>,
+    keys: (&[u8; 32], &[u8; 32], &[u8; 32]),
+    head: &[u8],
+    sealed: &[u8],
+) -> [u8; 16] {
+    let (ephemeral, sender, recipient) = keys;
+    let info = [tag::SENDER, &ephemeral[..], &sender[..], &recipient[..]].concat();
+    let key: Secret<32> = hkdf(&[0u8; 32], &dh.0, &info);
+    let mut ctx = hmac::Context::with_key(&hmac::Key::new(hmac::HMAC_SHA256, &key.0));
+    ctx.update(head);
+    ctx.update(sealed);
+    let mut out = [0u8; 16];
+    out.copy_from_slice(&ctx.sign().as_ref()[..16]);
+    out
+}
+
+/// Whether two tags are the same, compared in constant time.
+pub(crate) fn same_tag(a: &[u8; 16], b: &[u8; 16]) -> bool {
+    bool::from(a.ct_eq(b))
 }
 
 /// SHA-256 of the parts in a row.

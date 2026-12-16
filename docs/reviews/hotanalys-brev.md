@@ -18,6 +18,11 @@ genom den.** Brev stannar på sin gren tills dess (beslut 19 i `docs/brev/README
 av som standard: `vy-serve` öppnar det bara med `VY_BREV_RELAY=1` (beslut 20). Där den här sidan
 säger att något begränsas av kryptografin gäller det under den förutsättningen.
 
+Steg 1b (dold avsändare, beslut 8) är byggt på samma gren: varje kuvert är förseglat till
+mottagarenhetens identitetsnyckel med avsändarens certifikat inuti, och reläet ser inte längre vem
+som skickar. Punkt 5, 9 och 13 och avsnittet "När reläet inte vet avsändaren" sist under *Hur
+begränsas det* säger vad det ändrar.
+
 Steg 2 (förseglad text) är inte en del av förslaget till 1.7, men hoten mot det står här, under
 egna nummer, eftersom ägaren valde det som målet och 1.7 måste lämna vägen dit öppen.
 
@@ -42,7 +47,7 @@ ABI 1.6 inte får fler innan den fryses).
 
 Sidan får aldrig en nyckel som öppnar något. Reläet, `/_vy/brev/` i `vy-serve`, lagrar publika
 nyckelpaket och kuvert per mottagarenhet med en tid att leva, och har ingen nyckel som öppnar ett
-brev. Kuvertets format, X3DH och Double Ratchet står i `crates/vy-brev`, delade av plånboken (som
+brev. Sedan steg 1b säger ett kuvert reläet bara vilken enhet det ska till och hur långt det är. Kuvertets format, X3DH och Double Ratchet står i `crates/vy-brev`, delade av plånboken (som
 förseglar och öppnar) och reläet (som bara läser formen och prövar signaturer).
 
 ## Vem kan missbruka
@@ -128,7 +133,11 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    Bos kontonyckel och ett Vy-ID-certifikat från en tjänst plånboken litar på; annars faller
    `Device::initiate` på signaturen. Det kan byta en engångsnyckel, som inte är signerad i X3DH; då
    öppnas inte det första brevet, och inget annat händer (testet i
-   `a_publication_holds_only_for_its_relay_and_challenge`).
+   `a_publication_holds_only_for_its_relay_and_challenge`). Sedan steg 1b är också kuvertets yttre
+   lager autentiserat: huvudet är det förseglade innehållets associerade data, och avsändarens tagg
+   täcker huvudet och hela innehållet. Reläet kan inte byta avsändarens certifikat, flytta ett inre
+   brev till ett annat kuvert eller sätta ihop två kuvert (`the_sender_is_proven_by_its_certificate_and_its_tag`,
+   `property_random_and_mangled_envelopes_never_open`).
 6. **ID-tjänsten är den svaga punkten, som telefonnumret är Signals.** En tjänst som ljuger om vems
    en nyckel är kan stå mellan två användare som aldrig brevväxlat förut. Efter första brevet pinnar
    plånboken kontots nyckel och enhet, och ett byte av någon av dem visas (läge 2 i `msg_open`) och
@@ -166,7 +175,11 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    till; ett kuvert som inte öppnas skriver inte om plånbokens fil. Sidan väntar med växande paus
    efter ett tomt svar som kom direkt och efter ett fel, och öppnar högst så många kuvert som
    klienten tar. Det som inte har tak: en IPv6-användare med ett /48 har 65 536 adresser att räkna
-   med, och reläet prövar inte hur mycket som är ledigt på volymen.
+   med, och reläet prövar inte hur mycket som är ledigt på volymen. Sedan steg 1b kostar varje kuvert
+   plånboken två X25519 och en Ed25519-kontroll innan den vet om det är äkta. Ett kuvert som inte är
+   till enheten kostar ingen, eftersom mottagaren prövas först, och ett vars innehåll inte öppnas
+   kostar en X25519; allt inom sidans 600 begäranden i minuten. Räkningen av `send` är oförändrad: per adress, som efter fynd 3
+   (`brev_relay_counts_sealed_letters_per_address`).
 10. **Flikprocessen kan be, aldrig göra** (SPEC-J.2.7). Fönstrets process prövar själv manifestet,
     användarens svar, trycket, att fliken visas, fönstrets fokus och takten, och förseglar och
     öppnar bara för den origin den själv hämtade sidan från. En övertagen flikprocess kan som mest
@@ -184,11 +197,14 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
     inte varje paket, så en utgivare (eller den som har dess nyckel) kan lämna ut en elak version till
     en enda användare utan att det syns. En logg över paketens hash (som SPEC-7.6 för nycklar) är ett
     ägarbeslut (beslut 13).
-13. **Metadata finns, och står i dokumentet.** Reläet ser mottagarens enhet, sessionens id, storleken
-    i block om 160 byte, tiden och avsändarens adress. Ett första brev visar avsändarens
-    identitetsnyckel, som reläet kan slå upp bland sina nyckelpaket; avsändarens certifikat ligger
-    däremot inuti det förseglade. Det är mer än Signal med dold avsändare. Dold avsändare (ett yttre
-    lager förseglat till mottagarens identitetsnyckel) är ägarbeslut 8.
+13. **Metadata finns, och står i dokumentet.** Sedan steg 1b (dold avsändare, beslut 8) ser reläet
+    mottagarens enhet, storleken i block om 160 byte, tiden och adressen begäran kom från, och inget
+    annat av ett kuvert: inte avsändarens identitetsnyckel, enhet eller konto, inte sessionens id och
+    inte om brevet är ett första, eftersom ett senare fylls ut lika långt
+    (`spec_j_2_9_an_envelope_shows_its_recipient_and_not_its_sender`,
+    `a_first_and_a_later_letter_are_as_long`). Kuverten på disken och loggen har inget av avsändaren
+    (`brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter`). Det som återstår är detsamma som hos
+    Signal: adressen och tiden. Se avsnittet sist under *Hur begränsas det*.
 14. **Inget skydd mot en framtida kvantdator i steg 1.** X25519 går att knäcka med en tillräckligt
     stor kvantdator, och den som sparar kuvert i dag kan öppna dem då. Signal har PQXDH och SPQR
     (ML-KEM). Det kräver en ny crate och är ägarbeslut 2.
@@ -208,6 +224,48 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
     version av sidan kan inte be om texten den vägen.
 16. **Ett fall är sin egen värld** (SPEC-J.2.10, som SPEC-G.2.8). Nycklarna i ett konformansfall kommer
     från fallets frö och gäller ingenstans annars; ingen ID-tjänst litar på fallets tjänstenyckel.
+
+### När reläet inte vet avsändaren (steg 1b)
+
+Före steg 1b kunde reläet se vem som skrev. Ett första brev bar avsändarens identitetsnyckel i
+klartext, och reläet kunde slå upp den bland sina nyckelpaket och få kontot. Sessionens id kopplade
+sedan varje senare brev åt båda hållen till samma par. Reläet använde det aldrig: `send` krävde ingen
+avsändare och räknades per adress (granskning 0109, fynd 3). Efter 1b har reläet inte uppgiften alls.
+
+Det här ändras:
+
+- **Reläet kan inte begränsa eller stänga av ett konto som skickar.** Det kan inte räkna per konto,
+  inte ge främlingar en mindre kvot än kontakter och inte stoppa ett konto som skickar skräp. Det kunde
+  det i praktiken inte heller i steg 1, men nu går det inte ens att bygga utan något nytt, som en
+  leveransnyckel (beslut 21).
+- **Det som håller i stället är detsamma som förut, och inte svagare:** 60 kuvert i minuten per adress
+  (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000
+  på reläet, 120 frågor och nyckelpaket i minuten per adress, kroppar på högst 1 024 byte, samma kuvert
+  bara en gång, och bara kuvert av den förseglade formen till en enhet som finns. Att registrera en
+  enhet kräver som förut ett Vy-ID-certifikat från reläets egen ID-tjänst, och ett Vy-ID-konto kostar
+  (tio om dygnet per adress). Testet `brev_relay_counts_sealed_letters_per_address` visar att gränserna
+  per adress gäller förseglade brev från riktiga plånböcker.
+- **Blockering och rapporter flyttar till mottagaren.** Bara mottagarens plånbok vet vem ett kuvert är
+  från. Att blockera ett konto (CNT-003) görs där, och en rapport om skräp måste lämna ut avsändarens
+  certifikat, som mottagaren har, uttryckligen. Det är steg 4.
+- **Plånboken gör mer arbete per kuvert** (punkt 9), inom sidans takt.
+- **Ett första brev syns inte på längden**, men `keys` följt av `send` från samma adress visar att
+  någon där börjar skriva till en enhet.
+
+Det här ändras inte:
+
+- **Adressen och tiden.** En sida som hämtar sin kö med enhetens bevis och sedan skickar från samma
+  adress visar reläet vilken enhet som skickade. Signal har samma läge och kallar tidsanalys och
+  adresser "ongoing development". Inget i 1b döljer det.
+- **Mottagaren** står i kuvertet, och reläet måste veta den för att lägga kuvertet i rätt kö.
+
+Avsändaren bevisas nu för mottagaren av två saker i kuvertet: enhetscertifikatet, som kontots nyckel
+har signerat, och taggen, som bara avsändarens identitetsnyckel och mottagarens kan göra. Plånboken
+prövar Vy-ID-certifikatet mot sin egen ID-tjänst, sina pinnar och tiden som förut (punkt 6). En session
+tar bara kuvert vars avsändare är sessionens motpart, så ett inre brev kan inte flyttas till en annan
+avsändares kuvert (`the_sender_is_proven_by_its_certificate_and_its_tag`). Mottagaren själv kan göra
+ett kuvert som ser ut att komma från avsändaren, eftersom taggen bygger på DH mellan deras två nycklar.
+Det är samma förnekbarhet som hos Signal, och det bevisar inget för någon annan.
 
 ## Test som bevisar begränsningen
 
@@ -264,6 +322,18 @@ Gröna sedan steg 1 (`docs/brev/README.md`, "Leveranssteg"):
 | 1, 11 | `manifest_asks_for_no_storage` | `modules/brev` |
 | 12 | `messaging_is_never_granted_in_restricted_mode`, `spec_j_2_1_messaging_is_capability_eight`, `spec_8_2_6_messaging_needs_abi_1_7_and_a_question` | `crates/vy-cli`, `crates/vy-runtime`, `crates/vy-manifest` |
 | 16 | `spec_j_2_10_a_case_answers_brev` (två användare, nycklarna ur fallets frö) | `crates/vy-cli` |
+
+Gröna sedan steg 1b (dold avsändare, `docs/brev/README.md`, "Steg 1b"):
+
+| Punkt | Test | Var |
+| --- | --- | --- |
+| 13 | `spec_j_2_9_an_envelope_shows_its_recipient_and_not_its_sender`, `a_first_and_a_later_letter_are_as_long` | `crates/vy-brev` |
+| 5, 6 | `the_sender_is_proven_by_its_certificate_and_its_tag` | `crates/vy-brev` |
+| 6, 13 | `brev_wallet_an_envelope_names_its_sender_inside_only` | `crates/vy-id` |
+| 9 | `brev_wallet_a_long_letter_fits_the_relay_while_name_and_host_are_short` (beslut 18) | `crates/vy-id` |
+| 11, 13 | `brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter` | `crates/vy-serve` |
+| 9 | `brev_relay_counts_sealed_letters_per_address` | `crates/vy-serve` |
+| 8, 9 | `spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads` | `crates/vy-cli` |
 
 Inte skrivna, och var de ska stå när steget byggs:
 
