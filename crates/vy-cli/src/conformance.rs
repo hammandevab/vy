@@ -11,7 +11,7 @@
 //! budget of SPEC-5.3.3 fails unless it scripts the breach itself.
 
 use crate::{
-    render, CannedResponse, Persona, RenderOutput, RenderRequest, ScriptedEvent, Step, Who,
+    render, CannedResponse, Letters, Persona, RenderOutput, RenderRequest, ScriptedEvent, Step, Who,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
@@ -73,8 +73,42 @@ pub struct Case {
     /// (SPEC-7.4.3).
     pub address: Option<String>,
     /// Who the user is, for a page whose manifest asks for `identity`
-    /// (SPEC-G.2.8). Without it there is nobody to ask about.
+    /// (SPEC-G.2.8) or `messaging` (SPEC-J.2.10). Without it there is
+    /// nobody to ask about.
     pub identity: Option<CaseIdentity>,
+    /// What the user answers the questions of Brev, and the seed of the
+    /// wallet's randomness (SPEC-J.2.10), for a page whose manifest asks
+    /// for `messaging`. Without it every answer is no.
+    pub messaging: Option<CaseMessaging>,
+}
+
+/// What a case says the user answers about Brev (SPEC-J.2.10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaseMessaging {
+    /// The answer to whether the site may send and receive letters in
+    /// the user's name (SPEC-J.2.1).
+    pub yes: bool,
+    /// The answer to whether the page may write to an account the user
+    /// has not written to (SPEC-J.2.3).
+    pub peer: bool,
+    /// The seed of every random byte the wallet uses in the run.
+    pub seed: [u8; 32],
+}
+
+/// What the page of a case may ask of Brev (SPEC-J.2.10): nothing when
+/// its manifest does not ask for `messaging`, else of the case's persona
+/// with the case's answers, every one a no when the case gives none.
+pub fn letters<'a>(
+    requested: &CapabilityRequests,
+    persona: Option<&'a Persona>,
+    said: Option<&CaseMessaging>,
+) -> Option<Letters<'a>> {
+    requested.requests("messaging").then(|| Letters {
+        persona,
+        yes: said.is_some_and(|s| s.yes),
+        peer: said.is_some_and(|s| s.peer),
+        seed: said.map_or([0; 32], |s| s.seed),
+    })
 }
 
 /// Who a case says the user is (SPEC-G.2.8): the account as its service
@@ -440,6 +474,40 @@ fn parse_state(table: &str, line: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     Ok((key.as_bytes().to_vec(), value))
 }
 
+/// What the user answers about Brev, from `{answer, peer, seed}`
+/// (SPEC-J.2.10): the two answers "yes" or "no", and 32 bytes in
+/// hexadecimal.
+fn parse_messaging(table: &str, line: usize) -> Result<CaseMessaging> {
+    let pairs = parse_table(table, line)?;
+    for (k, _) in &pairs {
+        if !["answer", "peer", "seed"].contains(&k.as_str()) {
+            bail!("line {line}: messaging has no key {k:?}");
+        }
+    }
+    let text = |key: &str| -> Result<&str> {
+        pairs
+            .iter()
+            .find(|(k, _)| k == key)
+            .ok_or_else(|| anyhow!("line {line}: messaging needs {key}"))?
+            .1
+            .str(key, line)
+    };
+    let yes_no = |key: &str| -> Result<bool> {
+        match text(key)? {
+            "yes" => Ok(true),
+            "no" => Ok(false),
+            other => bail!("line {line}: messaging.{key} is \"yes\" or \"no\", not {other:?}"),
+        }
+    };
+    Ok(CaseMessaging {
+        yes: yes_no("answer")?,
+        peer: yes_no("peer")?,
+        seed: parse_hex(text("seed")?, line)?
+            .try_into()
+            .map_err(|_| anyhow!("line {line}: messaging.seed is 32 bytes in hexadecimal"))?,
+    })
+}
+
 /// Who the user is, from `{name, account, key, service, service_key,
 /// issued, expires, origin, answer}` (SPEC-G.2.8): `account` is 16 bytes
 /// and the two keys 32, in hexadecimal; the times are seconds since
@@ -677,6 +745,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
         shell: bool,
         address: Option<String>,
         identity: Option<CaseIdentity>,
+        messaging: Option<CaseMessaging>,
     }
     fn finish(d: Draft, line: usize) -> Result<Case> {
         let name = d
@@ -688,6 +757,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
                 || !d.fetch.is_empty()
                 || !d.state.is_empty()
                 || d.identity.is_some()
+                || d.messaging.is_some()
                 || d.capabilities != Capabilities::default())
         {
             bail!("case {name}: a shell case has no events, fetch, state, semantic tree, identity or capabilities (the policy grants, SPEC-8.2.3)");
@@ -727,6 +797,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
             shell: d.shell,
             address: d.address,
             identity: d.identity,
+            messaging: d.messaging,
             name,
         })
     }
@@ -826,6 +897,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
                     .collect::<Result<_>>()?;
             }
             "identity" => d.identity = Some(parse_identity(value, line)?),
+            "messaging" => d.messaging = Some(parse_messaging(value, line)?),
             other => bail!("line {line}: unknown key {other:?}"),
         }
     }
@@ -1250,8 +1322,13 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
     if let Some(name) = grants_within_manifest(case.capabilities, &manifest.capabilities) {
         bail!("case grants `{name}` but the manifest does not request it (SPEC-8.2.2)");
     }
-    if case.identity.is_some() && !manifest.capabilities.requests("identity") {
-        bail!("case has an identity but the manifest does not request `identity` (SPEC-8.2.2)");
+    let asks_who =
+        manifest.capabilities.requests("identity") || manifest.capabilities.requests("messaging");
+    if case.identity.is_some() && !asks_who {
+        bail!("case has an identity but the manifest requests neither `identity` nor `messaging` (SPEC-8.2.2)");
+    }
+    if case.messaging.is_some() && !manifest.capabilities.requests("messaging") {
+        bail!("case has answers about Brev but the manifest does not request `messaging` (SPEC-8.2.6)");
     }
     let persona = case
         .identity
@@ -1299,6 +1376,11 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         // gesture's or a granted `clipboard_write` lands in it.
         clipboard: Some(&[]),
         identity: who(&manifest.capabilities, persona.as_ref()),
+        messaging: letters(
+            &manifest.capabilities,
+            persona.as_ref(),
+            case.messaging.as_ref(),
+        ),
     };
     let out = render(&req)?;
     let stats = CaseStats::of(case, &out);
@@ -1566,6 +1648,7 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             shell: false,
             address: None,
             identity: None,
+            messaging: None,
         };
         let golden = |name: &str| scratch.join(format!("conformance/golden/{name}.png"));
 

@@ -21,7 +21,9 @@ use crate::brev::{Letter, Mailbox, Refused};
 use crate::client::{self, Failure, Identity, Transport};
 use crate::keep::{assertion_now, Keep};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use zeroize::Zeroizing;
+/// The text of a letter is held in this from the window to the wallet,
+/// and wiped when it is dropped.
+pub use zeroize::Zeroizing;
 
 /// How the wallet reaches the service at a host.
 pub type Connect = Box<dyn Fn(&str) -> Box<dyn Transport> + Send>;

@@ -91,8 +91,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_4.len()
             + vy_abi::IMPORTS_1_5.len()
             + vy_abi::IMPORTS_1_6.len()
+            + vy_abi::IMPORTS_1_7.len()
     );
-    assert_eq!(linked, 48);
+    assert_eq!(linked, 51);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3102,8 +3103,8 @@ fn spec_8_2_1_capabilities_from_names() {
 
 /// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1, SPEC-I.1.1: a client
 /// tells every page what it is. `vy_init` gets `abi_minor` 6 and
-/// `abi_version()` returns 106 in a 1.6 client, whatever minor version the
-/// page's manifest declares: the client's own, not the page's.
+/// `abi_version()` returns 107 in a 1.7 client, whatever minor version the
+/// page's manifest declares: the client's own, not the page's (SPEC-J.1.1).
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3118,7 +3119,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3, 4, 5, 6] {
+    for declared in [0, 1, 2, 3, 4, 5, 6, 7] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3128,17 +3129,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            6,
+            7,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            106,
+            107,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (6, 106));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (7, 107));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4553,11 +4554,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     assert!(load(&sprite, 4).is_ok() && load(&image, 4).is_ok());
     assert!(load(&sprite, 5).is_ok() && load(&image, 5).is_ok());
     assert!(load(&sprite, 6).is_ok() && load(&image, 6).is_ok());
+    assert!(load(&sprite, 7).is_ok() && load(&image, 7).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 7) {
+        match load(bytes, 8) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.7; this client has 1.6 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.8; this client has 1.7 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -7736,4 +7738,404 @@ fn spec_11_3_10_a_frame_cut_short_at_the_hard_limit_is_called_again() {
     assert!(rt.wants_frame());
     rt.frame_with_dt(0).unwrap();
     assert!(!rt.is_suspended());
+}
+
+/// A page for Brev (SPEC appendix J): events 300, 301 and 302 call
+/// `msg_device`, `msg_seal` and `msg_open` with `(a, b)` and return what
+/// they returned; event 201 sets what `vy_alloc` returns from then on;
+/// every other event is logged from 4096 as kind, a, b, c, d, the count
+/// at 4092. At 16: `msg_device`'s request (action 1 and a 24-byte
+/// challenge); at 64: a `msg_seal` request to a session with a 5-byte text;
+/// at 128: an envelope's 40 bytes (what the runtime passes on as it is).
+fn msg_runtime(messaging: IdGrant) -> Runtime {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "msg_device" (func $device (param i32 i32) (result i32)))
+            (import "vy" "msg_seal" (func $seal (param i32 i32) (result i32)))
+            (import "vy" "msg_open" (func $open (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 16) "\01challenge-from-the-relay")
+            (data (i32.const 64) "\02sixteen-byte-id!\05\00\00\00hello")
+            (data (i32.const 128) "an-envelope-that-the-runtime-never-reads")
+            (global $room (mut i32) (i32.const 32768))
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (local $at i32)
+                (if (i32.eq (local.get 0) (i32.const 300)) (then
+                    (return (call $device (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 301)) (then
+                    (return (call $seal (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 302)) (then
+                    (return (call $open (local.get 1) (local.get 2)))))
+                (if (i32.eq (local.get 0) (i32.const 201)) (then
+                    (global.set $room (local.get 1))
+                    (return (i32.const 0))))
+                (local.set $at (i32.add (i32.const 4096)
+                    (i32.mul (i32.load (i32.const 4092)) (i32.const 20))))
+                (i32.store (local.get $at) (local.get 0))
+                (i32.store (i32.add (local.get $at) (i32.const 4)) (local.get 1))
+                (i32.store (i32.add (local.get $at) (i32.const 8)) (local.get 2))
+                (i32.store (i32.add (local.get $at) (i32.const 12)) (local.get 3))
+                (i32.store (i32.add (local.get $at) (i32.const 16)) (local.get 4))
+                (i32.store (i32.const 4092) (i32.add (i32.load (i32.const 4092)) (i32.const 1)))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) global.get $room))"#
+    ));
+    let options = Options {
+        messaging,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
+    rt.init(640, 480, 1.0).unwrap();
+    rt
+}
+
+fn msg_call(rt: &mut Runtime, import: i32, ptr: i32, len: i32) -> i32 {
+    rt.event(300 + import, ptr, len, 0, 0).unwrap();
+    rt.last_event_result()
+}
+
+const MSG_DEVICE: i32 = 0;
+const MSG_SEAL: i32 = 1;
+const MSG_OPEN: i32 = 2;
+/// The lengths of the three requests in the page's memory.
+const DEVICE_LEN: i32 = 25;
+const SEAL_LEN: i32 = 26;
+const OPEN_LEN: i32 = 40;
+
+/// SPEC-J.2.2: `msg_device` is new in 1.7, so a module that imports it
+/// needs a manifest that declares 1.7 (SPEC-4.3.4); so do `msg_seal` and
+/// `msg_open` (SPEC-J.2.3, SPEC-J.2.4).
+#[test]
+fn spec_j_2_2_msg_imports_need_a_1_7_manifest() {
+    for name in ["msg_device", "msg_seal", "msg_open"] {
+        let bytes = wasm(&format!(
+            r#"(module
+                (import "vy" "{name}" (func $f (param i32 i32) (result i32)))
+                (memory (export "memory") 1)
+                {INIT_OK}
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (call $f (local.get 1) (local.get 2)))
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+        ));
+        assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 7);
+        let load = |abi_minor: u32| {
+            let options = Options {
+                abi_minor,
+                ..Options::default()
+            };
+            Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ())
+        };
+        assert!(load(7).is_ok());
+        match load(6) {
+            Err(Error::Abi(report)) => assert_eq!(
+                report.problems,
+                [format!(
+                    "import vy::{name} is ABI 1.7 but the manifest declares 1.6 (SPEC-4.3.4)"
+                )]
+            ),
+            other => panic!("a 1.6 module importing {name}: {other:?}"),
+        }
+    }
+}
+
+/// SPEC-J.2.2: `msg_device` tries in the order the sentence gives:
+/// `E_DENIED` without `messaging` in the manifest or after a no, `E_ARG`
+/// for fewer than two bytes, more than 1 025, an action other than 1 or 2
+/// or bytes outside memory, `E_GESTURE` when the user would have to be
+/// asked and the page has no unused press within a second; else the
+/// request's id. A press is good for one question. Once granted, no press
+/// is needed.
+#[test]
+fn spec_j_2_2_msg_device_is_tried_in_order() {
+    let mut rt = msg_runtime(IdGrant::Off);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN), err::E_DENIED);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 16, 0),
+        err::E_DENIED,
+        "before E_ARG"
+    );
+    assert!(host_logs(&rt).contains(&"msg_device: E_DENIED".to_string()));
+
+    let mut rt = msg_runtime(IdGrant::Ask);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 16, 1),
+        err::E_ARG,
+        "no challenge"
+    );
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 16, 1026), err::E_ARG);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 17, 24),
+        err::E_ARG,
+        "action 'c'"
+    );
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 65_536 - 8, 9), err::E_ARG);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN),
+        err::E_GESTURE
+    );
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN), 1);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN),
+        err::E_GESTURE,
+        "the press was used"
+    );
+    let asked = rt.take_msg_requests();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        (asked[0].id, asked[0].kind, asked[0].pressed),
+        (1, MsgKind::Device, true)
+    );
+    assert_eq!(&asked[0].bytes[..], b"\x01challenge-from-the-relay");
+    // Seal and open are not the question's: denied until granted.
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN), err::E_DENIED);
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), err::E_DENIED);
+
+    let mut rt = msg_runtime(IdGrant::On);
+    assert_eq!(
+        msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN),
+        1,
+        "no press needed"
+    );
+}
+
+/// SPEC-J.2.3: `msg_seal` is `E_DENIED` without `messaging` granted, and
+/// `E_ARG` for more than 40 960 bytes, bytes outside memory, or bytes not
+/// of the form (a recipient and a text whose length is what it says, at
+/// most 32 768 bytes); else an id, with whether a press came within the
+/// second, for a client that has to ask about a new account.
+#[test]
+fn spec_j_2_3_msg_seal_needs_messaging_and_its_form() {
+    let mut rt = msg_runtime(IdGrant::Ask);
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN), err::E_DENIED);
+    let mut rt = msg_runtime(IdGrant::On);
+    assert_eq!(
+        msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN - 1),
+        err::E_ARG,
+        "text cut"
+    );
+    assert_eq!(
+        msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN + 1),
+        err::E_ARG,
+        "a byte more"
+    );
+    assert_eq!(
+        msg_call(&mut rt, MSG_SEAL, 65, SEAL_LEN),
+        err::E_ARG,
+        "no recipient"
+    );
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, 40_961), err::E_ARG);
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN), 1);
+    rt.event(event::KEY_DOWN, 0x28, 0, 0, 0).unwrap();
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN), 2);
+    let asked = rt.take_msg_requests();
+    assert_eq!(
+        asked
+            .iter()
+            .map(|r| (r.id, r.kind, r.pressed))
+            .collect::<Vec<_>>(),
+        [(1, MsgKind::Seal, false), (2, MsgKind::Seal, true)]
+    );
+    assert_eq!(
+        &asked[0].bytes[..],
+        b"\x02sixteen-byte-id!\x05\x00\x00\x00hello"
+    );
+    // The form, as the runtime reads it.
+    let bundle = |n: usize, text: usize| {
+        let mut b = vec![1u8];
+        b.extend_from_slice(&(n as u16).to_le_bytes());
+        b.extend(std::iter::repeat_n(7, n));
+        b.extend_from_slice(&(text as u32).to_le_bytes());
+        b.extend(std::iter::repeat_n(b'x', text));
+        b
+    };
+    assert!(host::seal_form(&bundle(300, 0)));
+    assert!(host::seal_form(&bundle(300, 32_768)));
+    assert!(!host::seal_form(&bundle(300, 32_769)));
+    assert!(!host::seal_form(&bundle(0, 5)), "a bundle of no bytes");
+    assert!(!host::seal_form(&bundle(300, 5)[..308]));
+}
+
+/// SPEC-J.2.4: `msg_open` is `E_DENIED` without `messaging` granted and
+/// `E_ARG` for no bytes or more than an envelope's 34 230; it never needs
+/// a press and passes the envelope on as it is.
+#[test]
+fn spec_j_2_4_msg_open_needs_messaging_and_never_a_press() {
+    let mut rt = msg_runtime(IdGrant::Ask);
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), err::E_DENIED);
+    let mut rt = msg_runtime(IdGrant::On);
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, 0), err::E_ARG);
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, 34_231), err::E_ARG);
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), 1);
+    let asked = rt.take_msg_requests();
+    assert_eq!(
+        asked,
+        [MsgRequest {
+            id: 1,
+            kind: MsgKind::Open,
+            bytes: b"an-envelope-that-the-runtime-never-reads".to_vec(),
+            pressed: false,
+        }]
+    );
+}
+
+/// SPEC-J.2.5: each request with an id gets exactly one answer, `MSG_DONE`
+/// with the id in `a`: with `b = 0` the bytes are in the module's memory
+/// at `c`, `d` bytes, put there through `vy_alloc`; with a code `c` and `d`
+/// are 0, and a code that is none is `E_DENIED`; `E_OOM` when `vy_alloc`
+/// gave no room. A second answer, and one to an id that never waited, is
+/// not delivered.
+#[test]
+fn spec_j_2_5_each_request_has_one_answer() {
+    let mut rt = msg_runtime(IdGrant::On);
+    let mut seen = 0;
+    for _ in 0..4 {
+        assert!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN) > 0);
+    }
+    id_log(&mut rt, &mut seen);
+    rt.msg_done(1, Ok(b"the letter's answer")).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::MSG_DONE, 1, err::OK, 32768, 19]]
+    );
+    assert_eq!(rt.read_memory(32768, 19), b"the letter's answer");
+    assert!(!rt.msg_done(1, Ok(b"again")).unwrap(), "answered once");
+    assert!(!rt.msg_done(99, Ok(b"never asked")).unwrap());
+    rt.msg_done(2, Err(err::E_NET)).unwrap();
+    rt.msg_done(3, Err(0)).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [
+            [event::MSG_DONE, 2, err::E_NET, 0, 0],
+            [event::MSG_DONE, 3, err::E_DENIED, 0, 0]
+        ]
+    );
+    rt.event(201, 0, 0, 0, 0).unwrap();
+    rt.msg_done(4, Ok(b"no room")).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::MSG_DONE, 4, err::E_OOM, 0, 0]]
+    );
+    assert_eq!(rt.msg_waiting(), 0);
+}
+
+/// SPEC-J.2.6: an instance has at most 16 requests waiting and gets 600
+/// ids a minute of the host's clock; past either, `E_RATE`, and a refused
+/// call takes none. A request waits until its `MSG_DONE` is delivered.
+#[test]
+fn spec_j_2_6_sixteen_waiting_and_six_hundred_a_minute() {
+    let mut rt = msg_runtime(IdGrant::On);
+    for id in 1..=16 {
+        assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), id);
+    }
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), err::E_RATE);
+    assert!(host_logs(&rt).contains(&"msg_open: E_RATE".to_string()));
+    rt.msg_done(1, Err(err::E_ARG)).unwrap();
+    assert_eq!(msg_call(&mut rt, MSG_SEAL, 64, SEAL_LEN), 17);
+    for id in 2..=17 {
+        rt.msg_done(id, Err(err::E_ARG)).unwrap();
+    }
+    for id in 18..=600 {
+        assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), id);
+        rt.msg_done(id, Err(err::E_ARG)).unwrap();
+    }
+    assert_eq!(rt.take_msg_requests().len(), 600);
+    assert_eq!(
+        msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN),
+        err::E_RATE,
+        "the 601st"
+    );
+    for _ in 0..60_000 / 16 {
+        rt.frame_with_dt(0).unwrap();
+    }
+    assert_eq!(
+        msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN),
+        601,
+        "a minute later"
+    );
+}
+
+/// SPEC-J.2.1: `messaging` granted or taken back is told to the page as
+/// `CAPABILITY` with `a = 8`, `b = 1` or 0; taken back, `msg_seal` and
+/// `msg_open` are `E_DENIED`, and a request that waited still gets its one
+/// answer.
+#[test]
+fn spec_j_2_1_messaging_is_capability_eight() {
+    let mut rt = msg_runtime(IdGrant::Ask);
+    let mut seen = 0;
+    id_log(&mut rt, &mut seen);
+    rt.event(event::POINTER_DOWN, 10, 10, 1, 0).unwrap();
+    id_log(&mut rt, &mut seen);
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN), 1);
+    rt.set_messaging(IdGrant::On).unwrap();
+    rt.msg_done(1, Ok(b"publication")).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [
+            [event::CAPABILITY, vy_abi::cap::MESSAGING, 1, 0, 0],
+            [event::MSG_DONE, 1, err::OK, 32768, 11]
+        ]
+    );
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), 2);
+    rt.set_messaging(IdGrant::Off).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::CAPABILITY, vy_abi::cap::MESSAGING, 0, 0, 0]]
+    );
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), err::E_DENIED);
+    assert_eq!(msg_call(&mut rt, MSG_DEVICE, 16, DEVICE_LEN), err::E_DENIED);
+    rt.msg_done(2, Err(err::E_DENIED)).unwrap();
+    assert_eq!(
+        id_log(&mut rt, &mut seen),
+        [[event::MSG_DONE, 2, err::E_DENIED, 0, 0]]
+    );
+    assert_eq!(rt.msg_grant(), IdGrant::Off);
+}
+
+/// SPEC-9.3.6: Brev's imports are charged to the frame per byte they read
+/// from the module's memory, at `FUEL_PER_HOST_BYTE` as `id_sign`'s
+/// challenge is; a request refused before it reads anything costs
+/// nothing, and the sealing and opening, which the wallet does outside
+/// the page's time, are not the page's to pay for.
+#[test]
+fn spec_9_3_6_brev_is_charged_per_byte_it_reads() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "msg_open" (func $open (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $dl_begin))
+                (drop (call $open (i32.const 0) (local.get 0)))
+                (drop (call $dl_end))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ));
+    let options = Options {
+        messaging: IdGrant::On,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    let mut charged = |n: i32| {
+        rt.frame_with_dt(n).unwrap();
+        rt.last_frame().host_fuel
+    };
+    let refused = charged(0);
+    assert_eq!(charged(1_000) - refused, 1_000 * FUEL_PER_HOST_BYTE);
+    assert_eq!(charged(30_000) - refused, 30_000 * FUEL_PER_HOST_BYTE);
+    assert_eq!(rt.take_msg_requests().len(), 2, "both went to the client");
 }

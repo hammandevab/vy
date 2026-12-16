@@ -193,6 +193,38 @@ pub enum Ask<'a> {
         /// The page's publisher is not confirmed (SPEC-G.2.7).
         unconfirmed: bool,
     },
+    /// May the site know who the user is and send and receive letters in
+    /// their name, sealed and opened by the client with keys that stay
+    /// in it (SPEC-J.2.1, SPEC-11.3.11)? Asked at the page's first
+    /// `msg_device`. With nobody logged in the question is
+    /// [`Ask::MsgLogin`].
+    Messaging {
+        /// The site that asks: the page's host.
+        host: &'a str,
+        /// The account's name.
+        name: &'a str,
+        /// The ID service's host.
+        service: &'a str,
+    },
+    /// The page asks for Brev and nobody is logged in: log in, and be
+    /// asked then, or say no (SPEC-11.3.11).
+    MsgLogin {
+        /// The site that asks: the page's host.
+        host: &'a str,
+    },
+    /// May the page write to this account, which the user has not
+    /// written to from the site, or whose key is not the one it had
+    /// (SPEC-J.2.3, SPEC-11.3.11)?
+    Peer {
+        /// The site that asks: the page's host.
+        host: &'a str,
+        /// The account's name.
+        name: &'a str,
+        /// The ID service that vouches for it.
+        service: &'a str,
+        /// The wallet knew the account with another key.
+        changed: bool,
+    },
 }
 
 impl Ask<'_> {
@@ -281,14 +313,72 @@ impl Ask<'_> {
                     "Inte inloggad.",
                 ]),
             ),
+            Ask::Messaging {
+                host,
+                name,
+                service,
+            } => (
+                who(host, &|site, short| msg_asks(site, short)),
+                vec![
+                    format!(
+                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar i Vy och sajten ser bara förseglade brev."
+                    ),
+                    format!("Den får veta vem du är ({name}). Nycklarna stannar i Vy."),
+                    format!("Den får veta att du är {name}."),
+                    "Den får veta vem du är.".to_string(),
+                ],
+            ),
+            Ask::MsgLogin { host } => (
+                who(host, &|site, short| msg_asks(site, short)),
+                own(&[
+                    "Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej.",
+                    "Du är inte inloggad med Vy-ID.",
+                    "Inte inloggad.",
+                ]),
+            ),
+            Ask::Peer {
+                host,
+                name,
+                service,
+                changed,
+            } => (
+                who(host, &|site, short| match (changed, short) {
+                    (false, 0) => format!("{site} vill skicka ett brev till {name}."),
+                    (false, 1) => format!("{site}: brev till {name}?"),
+                    (false, _) => format!("{site}: brev?"),
+                    (true, 0) => format!("{site}: {name} har en ny nyckel."),
+                    (true, 1) => format!("{site}: ny nyckel för {name}."),
+                    (true, _) => format!("{site}: ny nyckel."),
+                }),
+                if changed {
+                    vec![
+                        format!(
+                            "Kontot {name} hos {service} har en annan nyckel än förut. Skicka ändå?"
+                        ),
+                        format!("{name} ({service}) har bytt nyckel. Skicka ändå?"),
+                        "Nyckeln är en annan än förut.".to_string(),
+                    ]
+                } else {
+                    vec![
+                        format!("Kontot {name} hos {service}. Du har inte skrivit till det härifrån förut."),
+                        format!("{name} hos {service}, första brevet."),
+                        format!("{name}, första brevet."),
+                        "Första brevet.".to_string(),
+                    ]
+                },
+            ),
         }
     }
 
     /// The two answers: the one that does it and the one that does not.
     pub fn answers(&self) -> (&'static str, &'static str) {
         match self {
-            Ask::Capability(..) | Ask::Unconfirmed(_) | Ask::Identity { .. } => ("Tillåt", "Neka"),
-            Ask::Login { .. } => ("Logga in", "Nej"),
+            Ask::Capability(..)
+            | Ask::Unconfirmed(_)
+            | Ask::Identity { .. }
+            | Ask::Messaging { .. } => ("Tillåt", "Neka"),
+            Ask::Peer { .. } => ("Skicka", "Avbryt"),
+            Ask::Login { .. } | Ask::MsgLogin { .. } => ("Logga in", "Nej"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }
     }
@@ -304,6 +394,18 @@ fn id_asks(site: &str, unconfirmed: bool, short: u8) -> String {
         (true, 1) => format!("Obekräftad: {site} frågar vem du är."),
         (true, 2) => format!("Obekräftad: {site} frågar."),
         (true, _) => format!("Obekräftad: {site}"),
+    }
+}
+
+/// Who asks for Brev, as the first line of the question says it
+/// (SPEC-11.3.11): the site, and that it would send and receive letters
+/// in the user's name.
+fn msg_asks(site: &str, short: u8) -> String {
+    match short {
+        0 => format!("{site} vill skicka och ta emot krypterade brev i ditt namn."),
+        1 => format!("{site}: krypterade brev i ditt namn?"),
+        3 => format!("{site} frågar."),
+        _ => format!("{site}: brev?"),
     }
 }
 
@@ -2401,6 +2503,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// SPEC-11.3.11, SPEC-J.2.1: the questions of Brev stand in the
+    /// shell's row and name the site in every wording, by the end of its
+    /// name when it is long. The question about `messaging` says that the
+    /// site is told who the user is and has letters sent and received in
+    /// their name with keys that stay in the client; with nobody logged
+    /// in its answers are to log in and no. The question about a peer
+    /// names the account and its ID service, and says when its key is
+    /// another than before.
+    #[test]
+    fn spec_11_3_11_the_questions_of_brev() {
+        let mut text = TextEngine::new();
+        let styles = Styles::register(&mut text);
+        let host = format!("spel.example.{}.annan.test", "a".repeat(56));
+        let asks = [
+            Ask::Messaging {
+                host: &host,
+                name: "ada",
+                service: "id.exempel.test",
+            },
+            Ask::MsgLogin { host: &host },
+            Ask::Peer {
+                host: &host,
+                name: "bosse",
+                service: "id.exempel.test",
+                changed: false,
+            },
+            Ask::Peer {
+                host: &host,
+                name: "bosse",
+                service: "id.exempel.test",
+                changed: true,
+            },
+        ];
+        for ask in &asks {
+            for w in ask.row_lines().0 {
+                assert!(w.contains(".annan.test"), "{w}");
+                assert!(!w.contains("spel.example"), "the start is what goes: {w}");
+            }
+            for width in [1280.0, 800.0, 480.0] {
+                let shown = row_shown(&mut text, &styles, ask, width);
+                assert!(shown[0].contains(".annan.test"), "{width}: {}", shown[0]);
+            }
+        }
+        let first = |ask: &Ask<'_>| {
+            let (who, what) = ask.row_lines();
+            format!("{} {}", who[0], what[0])
+        };
+        let said = first(&asks[0]);
+        for part in [
+            "krypterade brev i ditt namn",
+            "vem du är",
+            "ada",
+            "Nycklarna stannar i Vy",
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+        assert_eq!(asks[0].answers(), ("Tillåt", "Neka"));
+        assert!(
+            first(&asks[1]).contains("inte inloggad"),
+            "{}",
+            first(&asks[1])
+        );
+        assert_eq!(asks[1].answers(), ("Logga in", "Nej"));
+        let peer = first(&asks[2]);
+        assert!(
+            peer.contains("bosse") && peer.contains("id.exempel.test"),
+            "{peer}"
+        );
+        assert!(!peer.contains("nyckel"), "{peer}");
+        let changed = first(&asks[3]);
+        assert!(changed.contains("annan nyckel än förut"), "{changed}");
+        assert_eq!(asks[3].answers(), ("Skicka", "Avbryt"));
     }
 
     /// SPEC-9.6.1: the address field shows whose site it is whatever the

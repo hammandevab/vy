@@ -97,3 +97,8 @@ SDK.md säger "från v0.6.1", och det stämmer bara om nästa släpp får det nu
 
 Windows och fönstret. Jag antar att Windows fortsätter att upprepa W när fokus har kommit tillbaka.
 Gör det inte det räcker det att spelaren trycker W en gång till, så öppnas samma väg i fynd 2.
+
+> Sedan grenen `brev-1` står fönstrets tester av låset, tangenterna under det och ljudet i
+> `crates/vy-cli/src/shell_lock_tests.rs`, oförändrade, så att `vy-shell` ryms i SPEC-12.3.1
+> när bilaga J kom till; `spec_f_2_9_a_replay_is_told_once_that_its_plays_are_not_taken` står kvar i
+> `vy-shell`, eftersom den behöver något av skalet som bara dess egna tester når.

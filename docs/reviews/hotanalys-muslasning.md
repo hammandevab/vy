@@ -148,7 +148,7 @@ Låset begränsas i stället av de sju punkterna nedan.
 | 1 klientens rad | `spec_e_2_5_the_chrome_says_the_mouse_is_locked` (vy-shell, chrome) |
 | 2, 4, 5 klick och rörelse under lås, en summa före nästa frame | `spec_e_2_3_a_locked_mouse_moves_the_page_not_the_pointer` (vy-runtime) |
 | 2 ett klick under lås flyttar inte fokus, fast en nod ligger under mitten | `spec_e_2_3_a_locked_click_moves_no_focus` (vy-runtime) |
-| 1, 3, 4, 6, 7 huvudprocessen: tryck, fokus, flik, fråga, Escape, navigering, ett svar först när fönstret håller pekaren, tangent hållen över Escape och vid fokusförlust | `spec_e_2_7_the_main_process_decides_the_lock` (vy-shell) |
+| 1, 3, 4, 6, 7 huvudprocessen: tryck, fokus, flik, fråga, Escape, navigering, ett svar först när fönstret håller pekaren, tangent hållen över Escape och vid fokusförlust | `spec_e_2_7_the_main_process_decides_the_lock` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`) |
 | Tab under lås | `spec_e_2_6_tab_is_the_page_s_under_a_lock` (vy-runtime) |
 | 8 headless | `spec_e_2_8_a_case_locks_without_a_mouse` (vy-cli) |
 

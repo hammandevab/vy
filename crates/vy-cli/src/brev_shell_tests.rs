@@ -1,0 +1,635 @@
+//! The shell's part in Brev (SPEC appendix J): the questions, the
+//! wallet's answers, and who decides what. Each test runs a shell whose
+//! tabs are threads, a wallet over an ID service in this process
+//! (`vy_id::wallet::world::World`), and a page that hands the client
+//! whatever it is given as text: hexadecimal, whose first byte says which
+//! import (1 `msg_device`, 2 `msg_seal`, 3 `msg_open`) and the rest what
+//! to give it. They stand here and not in `vy-shell`, as the tests of
+//! identity do (identity_tests.rs), since that crate is near its size.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
+use vy_abi::err::{E_DENIED, E_GESTURE};
+use vy_abi::{button, key, msg};
+use vy_id::keep::Keep;
+use vy_id::wallet::world::{World, HOST, PASSWORD};
+use vy_id::wallet::{BrevAsk, Done, Wallet, Zeroizing};
+use vy_manifest::{Draft, SigningKey};
+use vy_shell::chrome::Rect;
+use vy_shell::headless::{headless_shell, settle};
+use vy_shell::ipc::{ToShell, MSG_DEVICE, MSG_SEAL};
+use vy_shell::page::LoadedPage;
+use vy_shell::process::Inbound;
+use vy_shell::shell::{Incoming, Shell, DIALOG_ARM_MS};
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+const CHALLENGE: &[u8] = b"challenge-of-the-relay";
+const ORIGIN: &str = "vy://brev.example";
+
+/// A page that hands the client what it is given as text and logs, each
+/// line a letter and bytes in hexadecimal: `s` what the import returned,
+/// `c` the `a` and `b` of a `CAPABILITY`, `m` the `a` and `b` of a
+/// `MSG_DONE` and `v` its bytes.
+pub(crate) fn letter_wasm() -> Vec<u8> {
+    wat::parse_str(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+            (import "vy" "msg_device" (func $device (param i32 i32) (result i32)))
+            (import "vy" "msg_seal" (func $seal (param i32 i32) (result i32)))
+            (import "vy" "msg_open" (func $open (param i32 i32) (result i32)))
+            (memory (export "memory") 2)
+            (data (i32.const 64) "0123456789abcdef")
+            (func $say (param $tag i32) (param $src i32) (param $len i32)
+                (local $i i32) (local $b i32) (local $at i32)
+                (i32.store8 (i32.const 2048) (local.get $tag))
+                (block (loop
+                    (br_if 1 (i32.ge_u (local.get $i) (local.get $len)))
+                    (local.set $b (i32.load8_u (i32.add (local.get $src) (local.get $i))))
+                    (local.set $at (i32.add (i32.const 2049) (i32.shl (local.get $i) (i32.const 1))))
+                    (i32.store8 (local.get $at) (i32.load8_u
+                        (i32.add (i32.const 64) (i32.shr_u (local.get $b) (i32.const 4)))))
+                    (i32.store8 (i32.add (local.get $at) (i32.const 1)) (i32.load8_u
+                        (i32.add (i32.const 64) (i32.and (local.get $b) (i32.const 15)))))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br 0)))
+                (drop (call $log (i32.const 1) (i32.const 2048)
+                    (i32.add (i32.const 1) (i32.shl (local.get $len) (i32.const 1))))))
+            (func $nib (param $c i32) (result i32)
+                (if (result i32) (i32.le_u (local.get $c) (i32.const 57))
+                    (then (i32.sub (local.get $c) (i32.const 48)))
+                    (else (i32.sub (local.get $c) (i32.const 87)))))
+            (func $ask (param $src i32) (param $len i32)
+                (local $i i32) (local $n i32) (local $r i32) (local $at i32)
+                (local.set $n (i32.shr_u (local.get $len) (i32.const 1)))
+                (block (loop
+                    (br_if 1 (i32.ge_u (local.get $i) (local.get $n)))
+                    (local.set $at (i32.add (local.get $src) (i32.shl (local.get $i) (i32.const 1))))
+                    (i32.store8 (i32.add (i32.const 8192) (local.get $i))
+                        (i32.or
+                            (i32.shl (call $nib (i32.load8_u (local.get $at))) (i32.const 4))
+                            (call $nib (i32.load8_u (i32.add (local.get $at) (i32.const 1))))))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br 0)))
+                (local.set $r (i32.const -999))
+                (local.set $n (i32.sub (local.get $n) (i32.const 1)))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 1)) (then
+                    (local.set $r (call $device (i32.const 8193) (local.get $n)))))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 2)) (then
+                    (local.set $r (call $seal (i32.const 8193) (local.get $n)))))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 3)) (then
+                    (local.set $r (call $open (i32.const 8193) (local.get $n)))))
+                (i32.store (i32.const 1000) (local.get $r))
+                (call $say (i32.const 115) (i32.const 1000) (i32.const 4)))
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $dl_begin))
+                (drop (call $dl_end))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.eq (local.get 0) (i32.const 7)) (then
+                    (call $ask (local.get 1) (local.get 2))))
+                (i32.store (i32.const 1000) (local.get 1))
+                (i32.store (i32.const 1004) (local.get 2))
+                (if (i32.eq (local.get 0) (i32.const 32)) (then
+                    (call $say (i32.const 99) (i32.const 1000) (i32.const 8))))
+                (if (i32.eq (local.get 0) (i32.const 22)) (then
+                    (call $say (i32.const 109) (i32.const 1000) (i32.const 8))
+                    (if (i32.eqz (local.get 2)) (then
+                        (call $say (i32.const 118) (local.get 3) (local.get 4))))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 65536))"#,
+    )
+    .unwrap()
+}
+
+/// The page at `vy://<authority>/`, signed with a test key and verified:
+/// trusted, with `messaging` the question the default policy makes it
+/// (SPEC-8.2.6) when `messaging`, else asking for nothing.
+fn page_at(authority: &str, messaging: bool) -> LoadedPage {
+    let wasm = letter_wasm();
+    let caps = if messaging {
+        r#", "capabilities": {"messaging": {}}"#
+    } else {
+        ""
+    };
+    let draft = Draft::from_json(&format!(
+        r#"{{"abi": "1.7", "name": "Brev", "summary": "s", "lang": "sv", "memory_max": 32, "published": "2026-12-16"{caps}}}"#
+    ))
+    .unwrap();
+    let mut manifest = draft.finish(&wasm, &[]);
+    let key = SigningKey::from_seed(&[4; 32]);
+    manifest.sign(&key);
+    let trust = manifest.verify(&key.public()).expect("signed by the key");
+    let verdicts = manifest.capabilities.default_grants(Some(&trust), |_| true);
+    LoadedPage {
+        display: format!("vy://{authority}/"),
+        origin: Some(format!("vy://{authority}")),
+        sha256: manifest.module.hash.0,
+        manifest: Some(manifest),
+        wasm,
+        resources: Vec::new(),
+        trusted: true,
+        restriction: None,
+        unconfirmed: None,
+        verdicts,
+        is_localhost: false,
+        net_class: vy_proto::NetClass::Public,
+    }
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vy-shell-brev-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {
+    let deadline = Instant::now() + TIMEOUT;
+    while !done(shell) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        if shell.wants_tick() && !shell.tick_pending() {
+            shell.tick();
+        }
+        if let Ok(m) = shell.inbox().recv_timeout(Duration::from_millis(10)) {
+            shell.handle(m);
+        }
+    }
+    shell.drain();
+}
+
+fn pump(shell: &mut Shell) {
+    for _ in 0..4 {
+        settle(shell, 1, TIMEOUT).unwrap();
+        shell.drain();
+        std::thread::sleep(Duration::from_millis(15));
+        shell.drain();
+    }
+}
+
+fn shell_over(world: &World, dir: &Path) -> Shell {
+    let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+    shell.start_wallet(
+        Keep::at(dir.join("identity")),
+        world.connect(),
+        world.clock(),
+    );
+    until(&mut shell, "the wallet to say who is kept", |s| {
+        s.wallet_known()
+    });
+    shell.set_focused(true);
+    shell
+}
+
+fn click_at(shell: &mut Shell, r: Rect) {
+    shell.pointer_move(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    shell.pointer_button(button::PRIMARY, true);
+    shell.pointer_button(button::PRIMARY, false);
+}
+
+fn press_in_page(shell: &mut Shell) {
+    let page = shell.layout().page;
+    shell.pointer_move(page.x + 40.0, page.bottom() - 40.0);
+    shell.pointer_button(button::PRIMARY, true);
+    shell.pointer_button(button::PRIMARY, false);
+    pump(shell);
+}
+
+fn register(shell: &mut Shell, name: &str) {
+    shell.toggle_panel();
+    let parts = shell.layout().panel_parts;
+    click_at(shell, parts.fields[0]);
+    shell.text_input(HOST);
+    assert!(shell.key(key::TAB, true, 0, false));
+    shell.text_input(name);
+    assert!(shell.key(key::TAB, true, 0, false));
+    shell.text_input(PASSWORD);
+    click_at(shell, parts.register);
+    until(shell, "the new account", |s| s.who().is_some());
+}
+
+fn lines(shell: &Shell, tab: u32) -> Vec<String> {
+    shell
+        .tab_logs(tab)
+        .iter()
+        .filter_map(|l| l.strip_prefix("[module info] ").map(str::to_string))
+        .collect()
+}
+
+fn said(shell: &Shell, tab: u32, seen: &mut usize) -> Vec<String> {
+    let lines = lines(shell, tab);
+    let new = lines[*seen..].to_vec();
+    *seen = lines.len();
+    new
+}
+
+fn said_at_least(shell: &mut Shell, tab: u32, seen: &mut usize, n: usize) -> Vec<String> {
+    let want = *seen + n;
+    until(shell, "the page to be told", |s| {
+        lines(s, tab).len() >= want
+    });
+    pump(shell);
+    said(shell, tab, seen)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len() / 2)
+        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+fn returned(code: i32) -> String {
+    format!("s{}", hex(&code.to_le_bytes()))
+}
+
+fn two(tag: char, a: i32, b: i32) -> String {
+    format!("{tag}{}{}", hex(&a.to_le_bytes()), hex(&b.to_le_bytes()))
+}
+
+fn answer(shell: &mut Shell, allow: bool) {
+    shell.advance_clock(DIALOG_ARM_MS);
+    shell.frame();
+    let layout = shell.layout().clone();
+    let r = if allow { layout.allow } else { layout.deny };
+    click_at(shell, r.expect("a question is shown"));
+    pump(shell);
+}
+
+/// The page is given `bytes` for the import `import` as text.
+fn give(shell: &mut Shell, import: u8, bytes: &[u8]) {
+    let mut all = vec![import];
+    all.extend_from_slice(bytes);
+    shell.text_input(&hex(&all));
+    pump(shell);
+}
+
+fn publish() -> Vec<u8> {
+    let mut b = vec![msg::OP_PUBLISH];
+    b.extend_from_slice(CHALLENGE);
+    b
+}
+
+fn seal(to: u8, recipient: &[u8], text: &str) -> Vec<u8> {
+    let mut b = vec![to];
+    if to == msg::TO_BUNDLE {
+        b.extend_from_slice(&(recipient.len() as u16).to_le_bytes());
+    }
+    b.extend_from_slice(recipient);
+    b.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    b.extend_from_slice(text.as_bytes());
+    b
+}
+
+/// A wallet of its own over `world`, logged in as `name`: the other side
+/// of a conversation.
+fn other(world: &World, dir: &Path, name: &str) -> (Wallet, Receiver<Done>) {
+    let (said, heard) = channel();
+    let keep = Keep::at(dir.join(name).join("identity"));
+    let mut wallet = Wallet::start(keep, world.connect(), world.clock(), move |d| {
+        let _ = said.send(d);
+    });
+    let next = |w: &mut Wallet, heard: &Receiver<Done>| {
+        let done = heard.recv_timeout(TIMEOUT).expect("the wallet answers");
+        w.heard(&done);
+        done
+    };
+    next(&mut wallet, &heard);
+    wallet.enter(true, HOST, name, PASSWORD.to_string());
+    assert!(matches!(next(&mut wallet, &heard), Done::Who(Some(_))));
+    (wallet, heard)
+}
+
+fn brev(w: &mut Wallet, heard: &Receiver<Done>, ticket: u64, ask: BrevAsk) -> Vec<u8> {
+    assert!(w.brev(ticket, ORIGIN, ask));
+    let done = heard.recv_timeout(TIMEOUT).expect("the wallet answers");
+    w.heard(&done);
+    match done {
+        Done::Brev { ticket: t, answer } if t == ticket => answer.expect("an answer"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// SPEC-J.2.1, SPEC-J.2.2, SPEC-J.2.3, SPEC-J.2.4, SPEC-11.3.11: nothing
+/// is asked when the page loads, and `msg_device` without a press is
+/// `E_GESTURE`. At the first `msg_device` after a press the user is asked
+/// in the shell's row, with the site and what a yes means; a yes is told
+/// the page with `CAPABILITY` 8 before the publication, which the relay
+/// takes for the origin the shell fetched the page from and no other. A
+/// letter to an account the user has not written to is sealed only after
+/// a second question, on a press of its own; the other side opens it, and
+/// its answer opens in the page without any question. A logout takes
+/// `messaging` back, and with nobody logged in the question is to log in
+/// or say no.
+#[test]
+fn spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet() {
+    let dir = scratch("asked");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let tab = shell.open_tab_loaded(page_at("brev.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert_eq!(shell.tab_status(tab), "running");
+    assert_eq!(shell.question(), None, "nothing is asked at the load");
+    assert_eq!(shell.tab_badges(tab), [("messaging", false)]);
+    let mut seen = 0;
+
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_GESTURE)]);
+    give(&mut shell, 3, b"envelope");
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
+    assert_eq!(shell.question(), None);
+
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    let question = shell.question().expect("the user is asked");
+    for part in [
+        "brev.example",
+        "krypterade brev",
+        "ada",
+        "Nycklarna stannar i Vy",
+    ] {
+        assert!(question.contains(part), "{question}");
+    }
+    answer(&mut shell, true);
+    assert_eq!(shell.question(), None);
+    assert_eq!(shell.tab_badges(tab), [("messaging", true)]);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    assert_eq!(lines[..2], [two('c', 8, 1), two('m', 1, 0)], "{lines:?}");
+    let publication = unhex(lines[2].strip_prefix('v').expect("the publication"));
+    vy_brev::verify_publication(&publication, ORIGIN, CHALLENGE)
+        .expect("the relay takes it for the page's origin");
+    assert!(vy_brev::verify_publication(&publication, "vy://annan.example", CHALLENGE).is_err());
+
+    // A letter to bosse, whom ada has not written to from the site.
+    let (mut bosse, heard) = other(&world, &dir, "bosse");
+    let theirs = brev(
+        &mut bosse,
+        &heard,
+        1,
+        BrevAsk::Device {
+            op: msg::OP_PUBLISH,
+            challenge: CHALLENGE.to_vec(),
+        },
+    );
+    let bundle = vy_brev::verify_publication(&theirs, ORIGIN, CHALLENGE)
+        .unwrap()
+        .bundle();
+    // Without a press the client may not ask: no.
+    give(&mut shell, 2, &seal(msg::TO_BUNDLE, &bundle, "hej"));
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines, [returned(2), two('m', 2, E_DENIED)]);
+    press_in_page(&mut shell);
+    give(&mut shell, 2, &seal(msg::TO_BUNDLE, &bundle, "hej"));
+    assert_eq!(said(&shell, tab, &mut seen), [returned(3)]);
+    until(&mut shell, "the question about bosse", |s| {
+        s.question().is_some()
+    });
+    let question = shell.question().unwrap();
+    assert!(
+        question.contains("bosse") && question.contains(HOST),
+        "{question}"
+    );
+    answer(&mut shell, true);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines[0], two('m', 3, 0));
+    let sealed = unhex(lines[1].strip_prefix('v').unwrap());
+    let opened = brev(
+        &mut bosse,
+        &heard,
+        2,
+        BrevAsk::Open {
+            envelope: sealed[32..].to_vec(),
+        },
+    );
+    assert!(opened.ends_with(b"hej"));
+    assert_eq!(opened[16], msg::NEW, "a first letter from ada");
+
+    // Bosse answers; the page opens it with no question and no press.
+    let reply = brev(
+        &mut bosse,
+        &heard,
+        3,
+        BrevAsk::Seal {
+            to: msg::TO_SESSION,
+            recipient: opened[..16].to_vec(),
+            text: Zeroizing::new(b"hej da".to_vec()),
+            approved: true,
+        },
+    );
+    give(&mut shell, 3, &reply[32..]);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    assert_eq!(lines[..2], [returned(4), two('m', 4, 0)], "{lines:?}");
+    let letter = unhex(lines[2].strip_prefix('v').unwrap());
+    assert_eq!(&letter[..16], &sealed[..16], "the same session");
+    assert_eq!(letter[16], msg::KNOWN, "ada has written to bosse");
+    assert!(letter.ends_with(b"hej da"));
+    assert!(letter.windows(5).any(|w| w == b"bosse"));
+    assert_eq!(shell.question(), None);
+
+    // Logged out: taken back from the page.
+    shell.toggle_panel();
+    shell.frame();
+    let logout = shell.layout().panel_parts.logout;
+    click_at(&mut shell, logout);
+    until(&mut shell, "the logout", |s| s.who().is_none());
+    pump(&mut shell);
+    assert_eq!(shell.tab_badges(tab), [("messaging", false)]);
+    assert_eq!(said(&shell, tab, &mut seen), [two('c', 8, 0)]);
+    give(&mut shell, 3, &reply[32..]);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(5)]);
+    assert!(shell
+        .question()
+        .is_some_and(|q| q.contains("inte inloggad")));
+    answer(&mut shell, false);
+    assert_eq!(said(&shell, tab, &mut seen), [two('m', 5, E_DENIED)]);
+    // A no is anybody's and kept.
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-J.2.7: the main process decides, and takes nothing a tab process
+/// says for granted. A request for a page whose manifest does not ask
+/// for `messaging`, a seal or an open before the user has said yes, a
+/// request of another form, and a `msg_device` with no press the shell
+/// itself delivered are answered no, and nobody is asked. After the
+/// user's own press the user is asked, once; a no is kept.
+#[test]
+fn spec_j_2_7_the_main_process_decides_and_asks_only_after_its_own_press() {
+    let dir = scratch("decides");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let forge = |shell: &mut Shell, tab: u32, id: i32, kind: u8, bytes: Vec<u8>| {
+        let generation = shell.tab_generation(tab);
+        shell.handle(Incoming::Tab(
+            tab,
+            generation,
+            Inbound::Message(ToShell::MsgRequest { id, kind, bytes }),
+        ));
+        pump(shell);
+    };
+    let denied = |shell: &Shell, tab: u32| {
+        shell
+            .tab_logs(tab)
+            .iter()
+            .filter(|l| l.starts_with("[host] msg") && l.contains("E_DENIED ("))
+            .count()
+    };
+
+    let plain = shell.open_tab_loaded(page_at("utan.example", false));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    press_in_page(&mut shell);
+    forge(&mut shell, plain, 1, MSG_DEVICE, publish());
+    assert_eq!(shell.question(), None);
+    assert_eq!(denied(&shell, plain), 1);
+    shell.close_tab(plain);
+
+    let tab = shell.open_tab_loaded(page_at("brev.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    forge(&mut shell, tab, 1, MSG_DEVICE, publish());
+    assert_eq!(shell.question(), None, "no press: nobody is asked");
+    press_in_page(&mut shell);
+    forge(
+        &mut shell,
+        tab,
+        2,
+        MSG_SEAL,
+        seal(msg::TO_SESSION, &[1; 16], "hej"),
+    );
+    forge(&mut shell, tab, 3, MSG_DEVICE, vec![9, 1, 2, 3]);
+    assert_eq!(shell.question(), None, "not granted, or not of the form");
+    assert_eq!(denied(&shell, tab), 3);
+
+    forge(&mut shell, tab, 4, MSG_DEVICE, publish());
+    let question = shell.question().expect("asked after the user's press");
+    assert!(question.contains("brev.example"), "{question}");
+    forge(&mut shell, tab, 5, MSG_DEVICE, publish());
+    assert_eq!(denied(&shell, tab), 4, "one question at a time");
+    answer(&mut shell, false);
+    assert_eq!(shell.question(), None);
+    press_in_page(&mut shell);
+    forge(&mut shell, tab, 6, MSG_DEVICE, publish());
+    assert_eq!(shell.question(), None, "a no is kept");
+    assert_eq!(denied(&shell, tab), 5);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Hotanalysen punkt 4, SPEC-J.2.3, SPEC-11.3.11: a letter to an account
+/// the user has not written to from the site is sealed only after the
+/// user's yes in the client's own row, which names the account and its
+/// ID service. "Avbryt" seals nothing and is not kept: the next letter,
+/// on a press of its own, is asked about again.
+#[test]
+fn brev_new_peer_needs_a_yes_in_the_clients_row() {
+    let dir = scratch("peer");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let tab = shell.open_tab_loaded(page_at("brev.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    answer(&mut shell, true);
+    said_at_least(&mut shell, tab, &mut seen, 4);
+
+    let (mut bosse, heard) = other(&world, &dir, "bosse");
+    let theirs = brev(
+        &mut bosse,
+        &heard,
+        1,
+        BrevAsk::Device {
+            op: msg::OP_PUBLISH,
+            challenge: CHALLENGE.to_vec(),
+        },
+    );
+    let mut published = vy_brev::verify_publication(&theirs, ORIGIN, CHALLENGE).unwrap();
+    let bundle = published.bundle();
+    press_in_page(&mut shell);
+    give(&mut shell, 2, &seal(msg::TO_BUNDLE, &bundle, "hej"));
+    until(&mut shell, "the question about bosse", |s| {
+        s.question().is_some()
+    });
+    let question = shell.question().unwrap();
+    assert!(
+        question.contains("bosse") && question.contains(HOST) && question.contains("brev.example"),
+        "{question}"
+    );
+    answer(&mut shell, false);
+    assert_eq!(shell.question(), None);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines, [returned(2), two('m', 2, E_DENIED)]);
+
+    // Asked again, and sealed on the yes.
+    press_in_page(&mut shell);
+    give(
+        &mut shell,
+        2,
+        &seal(msg::TO_BUNDLE, &published.bundle(), "hej"),
+    );
+    until(&mut shell, "the question again", |s| s.question().is_some());
+    answer(&mut shell, true);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    assert_eq!(lines[..2], [returned(3), two('m', 3, 0)], "{lines:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Hotanalysen punkt 12, SPEC-J.2.1: `messaging` is never granted in
+/// restricted mode (SPEC-7.4.3), nor to a page whose publisher DNS does
+/// not confirm (SPEC-7.4.7): `msg_device` is `E_DENIED` after a press,
+/// nobody is asked, and a click on the badge grants nothing.
+#[test]
+fn messaging_is_never_granted_in_restricted_mode() {
+    let dir = scratch("restricted");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let restricted = LoadedPage {
+        trusted: false,
+        ..page_at("bakom.example", true)
+    };
+    let mut unconfirmed = page_at("obekraftad.example", true);
+    unconfirmed.trusted = false;
+    unconfirmed.unconfirmed = Some("nyckel-1".into());
+    let manifest = unconfirmed.manifest.clone().unwrap();
+    let key = SigningKey::from_seed(&[4; 32]);
+    let trust = manifest.verify(&key.public()).unwrap();
+    unconfirmed.verdicts = manifest.capabilities.unconfirmed_grants(&trust, |_| true);
+    assert!(unconfirmed
+        .verdicts
+        .contains(&("messaging", vy_manifest::Grant::Denied)));
+    for page in [restricted, unconfirmed] {
+        let tab = shell.open_tab_loaded(page);
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let mut seen = 0;
+        press_in_page(&mut shell);
+        give(&mut shell, 1, &publish());
+        assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
+        assert_eq!(shell.question(), None);
+        shell.toggle_capability(tab, "messaging");
+        pump(&mut shell);
+        assert!(!shell
+            .tab_badges(tab)
+            .iter()
+            .any(|(name, granted)| *name == "messaging" && *granted));
+        press_in_page(&mut shell);
+        give(&mut shell, 1, &publish());
+        assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
+        shell.close_tab(tab);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

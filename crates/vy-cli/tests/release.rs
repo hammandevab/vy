@@ -375,12 +375,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             path.display()
         );
     }
-    // The client has ABI 1.6, which is under work (SPEC appendix I): no
-    // client with it is released, and a page for it joins the site with
-    // the release that freezes it.
+    // The client has ABI 1.7; 1.6 and 1.7 are under work (SPEC appendix
+    // I and J): no client with them is released, and a page for one joins
+    // the site with the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 6),
+        (1, 7),
         "a client with a newer ABI: its pages join the site with its release"
     );
     assert!(

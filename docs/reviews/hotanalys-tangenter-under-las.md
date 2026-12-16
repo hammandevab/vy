@@ -60,15 +60,15 @@ Två saker som analysen inte tog upp, och vad som gjordes åt dem:
 
 ## Test som bevisar begränsningen
 
-- `spec_f_3_1_a_key_with_ctrl_is_the_pages_under_the_lock` (vy-shell): under låset når Ctrl+W, T, L,
+- `spec_f_3_1_a_key_with_ctrl_is_the_pages_under_the_lock` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`): under låset når Ctrl+W, T, L,
   F, V, A, plus, minus, 0, Tab och Skift+Tab sidan med Ctrl-biten; ingen flik stängs, öppnas eller
   byts, inget fält öppnas, zoomen står kvar och ingen text klistras in. Ctrl+M tystar och når inte
   sidan. Escape släpper låset, och sedan stänger Ctrl+W fliken.
-- `spec_e_2_7_the_main_process_decides_the_lock` (vy-shell, sedan 1.2): låset ges bara efter
+- `spec_e_2_7_the_main_process_decides_the_lock` (vy-shell, sedan 1.2; i `vy-cli`, `shell_lock_tests.rs`): låset ges bara efter
   fönstrets egen prövning, och Escape släpper det utan att sidan ser tangenten.
-- `review_0051_ctrl_m_silences_under_a_lock` (vy-shell): tystningen fungerar medan musen är låst.
+- `review_0051_ctrl_m_silences_under_a_lock` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`): tystningen fungerar medan musen är låst.
 - `review_0051_a_ctrl_held_since_the_lock_makes_no_command_when_the_lock_is_let_go`,
   `review_0051_under_the_lock_cmd_is_the_clients_as_ever` och
-  `review_0051_a_key_the_page_saw_go_down_it_sees_come_up` (vy-shell): en Ctrl som hölls när låset
+  `review_0051_a_key_the_page_saw_go_down_it_sees_come_up` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`): en Ctrl som hölls när låset
   släpptes gör inga kommandon förrän den har släppts, Cmd är klientens också under låset, och
   släppet av M når sidan.

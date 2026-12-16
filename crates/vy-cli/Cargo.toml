@@ -26,6 +26,9 @@ vy-proto.workspace = true
 # `vy-cli id`: an account at an ID service as a client has it
 # (docs/identitet/README.md).
 vy-id = { workspace = true, features = ["client"] }
+# The headless answers of Brev (SPEC-J.2.10): the wallet's randomness from
+# a case's seed; a workspace crate, already in the tree through vy-id.
+vy-brev.workspace = true
 anyhow.workspace = true
 png.workspace = true
 # `bench --json` and its committed baselines (SPEC-12.2.3); both crates are
