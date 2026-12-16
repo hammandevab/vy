@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.5, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 51] = [
+    const BOUND: [&str; 61] = [
         "abi_version",
         "log",
         "request_frame",
@@ -75,6 +75,16 @@ fn spec_5_2_all_imports_bound() {
         "msg_device",
         "msg_seal",
         "msg_open",
+        "msg_hold",
+        "msg_measure",
+        "dl_letter",
+        "sem_letter",
+        "msg_talk",
+        "dl_compose",
+        "dl_find",
+        "msg_forward",
+        "msg_copy",
+        "msg_drop",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {

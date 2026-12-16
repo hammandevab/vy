@@ -434,6 +434,10 @@ pub struct Host {
     pub(crate) msg_press_ms: Option<i64>,
     pub(crate) msg_times: VecDeque<i64>,
     pub(crate) msg_requests: Vec<MsgRequest>,
+    /// Sealed text (SPEC appendix K): whether the page or its origin is
+    /// sealed, and the handles, pairs and boxes it has; never a text.
+    pub(crate) sealing: crate::Sealing,
+    pub(crate) mirror: crate::sealed::Mirror,
     /// The page's sounds and what it asked to have played (SPEC appendix
     /// F).
     pub(crate) sounds: Sounds,
@@ -471,6 +475,7 @@ impl Host {
             navigation,
             identity,
             messaging,
+            sealing,
         } = options;
         Self {
             memory: None,
@@ -524,6 +529,8 @@ impl Host {
             msg_press_ms: None,
             msg_times: VecDeque::new(),
             msg_requests: Vec::new(),
+            sealing,
+            mirror: crate::sealed::Mirror::default(),
             sounds: Sounds::default(),
             clipboard_written: None,
             pending_fuel: 0,
@@ -551,7 +558,7 @@ impl Host {
 
     /// True when a user gesture happened within the last second of the
     /// host's clock (SPEC-5.2.12).
-    fn recent_gesture(&self) -> bool {
+    pub(crate) fn recent_gesture(&self) -> bool {
         self.last_gesture_ms
             .is_some_and(|at| self.clock_ms - at <= GESTURE_WINDOW_MS)
     }
@@ -614,7 +621,7 @@ impl Host {
     }
 
     /// Log a refusal and return its status code.
-    fn refuse(&mut self, name: &str, fault: &Fault) -> i32 {
+    pub(crate) fn refuse(&mut self, name: &str, fault: &Fault) -> i32 {
         self.report(name, fault);
         fault.code()
     }
@@ -645,13 +652,13 @@ impl Host {
         }
     }
 
-    fn charge(&mut self, bytes: usize) {
+    pub(crate) fn charge(&mut self, bytes: usize) {
         self.owe((bytes as u64).saturating_mul(FUEL_PER_HOST_BYTE));
     }
 
     /// Owe fuel for `bytes` a `dl_*` call read or wrote for the display
     /// list (see [`crate::FUEL_PER_DRAW_BYTE`]).
-    fn charge_draw(&mut self, bytes: usize) {
+    pub(crate) fn charge_draw(&mut self, bytes: usize) {
         self.owe((bytes as u64).saturating_mul(FUEL_PER_DRAW_BYTE));
     }
 
@@ -669,6 +676,7 @@ impl Host {
     pub(crate) fn clear_sem(&mut self) {
         self.sem.clear();
         self.sem_ids.clear();
+        self.mirror.new_frame();
         self.sem_text_bytes = 0;
         self.sem_full_logged = false;
     }
@@ -693,7 +701,7 @@ pub fn err_name(code: i32) -> &'static str {
 /// Why an import refused a call: the ABI status code, plus the cap that was
 /// hit when a `len` was too long, so the log line can say so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fault {
+pub(crate) enum Fault {
     /// A plain status code from appendix A.
     Code(i32),
     /// `len` exceeded a cap in `vy_abi::limits`; the code is `E_ARG`.
@@ -711,7 +719,7 @@ impl From<i32> for Fault {
 }
 
 impl Fault {
-    fn code(&self) -> i32 {
+    pub(crate) fn code(&self) -> i32 {
         match self {
             Fault::Code(c) => *c,
             Fault::TooLong { .. } => err::E_ARG,
@@ -739,7 +747,7 @@ fn settle_fuel(caller: &mut Caller<'_, Host>) -> wasmtime::Result<()> {
 }
 
 /// Run an import body against the host state, then settle its fuel.
-fn with_host<R>(
+pub(crate) fn with_host<R>(
     caller: &mut Caller<'_, Host>,
     f: impl FnOnce(&mut Host) -> R,
 ) -> wasmtime::Result<R> {
@@ -752,7 +760,7 @@ fn with_host<R>(
 ///
 /// The memory handle is stored right after instantiation; the ABI check
 /// refuses start functions, so no import can run before that.
-fn with_memory<R>(
+pub(crate) fn with_memory<R>(
     caller: &mut Caller<'_, Host>,
     f: impl FnOnce(&mut [u8], &mut Host) -> R,
 ) -> wasmtime::Result<R> {
@@ -769,7 +777,7 @@ fn with_memory<R>(
 
 /// Slice of module memory, or `E_ARG` when `len` is above `cap` (nothing is
 /// read then) or the range is outside memory.
-fn slice<'a>(
+pub(crate) fn slice<'a>(
     data: &'a [u8],
     ptr: i32,
     len: i32,
@@ -824,7 +832,8 @@ pub struct IdRequest {
     pub pressed: bool,
 }
 
-/// Which of Brev's imports a [`MsgRequest`] came from (SPEC appendix J).
+/// Which of Brev's imports a [`MsgRequest`] came from (SPEC appendix J
+/// and K), numbered as [`MsgKind::code`] says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MsgKind {
     /// `msg_device` (SPEC-J.2.2): the action and the relay's challenge.
@@ -833,6 +842,51 @@ pub enum MsgKind {
     Seal,
     /// `msg_open` (SPEC-J.2.4): an envelope.
     Open,
+    /// `msg_hold` (SPEC-K.2.3): an envelope, answered with a handle for
+    /// its text and never the text.
+    Hold,
+    /// `msg_measure` (SPEC-K.2.4): the letter's handle (four bytes), the
+    /// width rounded down to 64 (four bytes) and the look (one byte). The
+    /// answer is the height × 100 and the width, four bytes each.
+    Measure,
+    /// `msg_talk` (SPEC-K.2.7): a recipient as `msg_seal` takes it.
+    Talk,
+    /// `msg_forward` (SPEC-K.2.10): the letter's and the talk's handles,
+    /// four bytes each.
+    Forward,
+    /// `msg_copy` (SPEC-K.2.11): the letter's handle. Not a request: its
+    /// id is 0 and it has no answer; the client puts the text in the
+    /// system's clipboard.
+    Copy,
+    /// `msg_drop` (SPEC-K.2.12): the handle. Not a request either: the
+    /// client forgets the text or the draft.
+    Drop,
+}
+
+impl MsgKind {
+    /// Every kind, in the order of [`MsgKind::code`].
+    pub const ALL: [MsgKind; 9] = [
+        MsgKind::Device,
+        MsgKind::Seal,
+        MsgKind::Open,
+        MsgKind::Hold,
+        MsgKind::Measure,
+        MsgKind::Talk,
+        MsgKind::Forward,
+        MsgKind::Copy,
+        MsgKind::Drop,
+    ];
+
+    /// The kind as a byte, 1 to 9, for a client that sends it between
+    /// processes.
+    pub fn code(self) -> u8 {
+        Self::ALL.iter().position(|k| *k == self).unwrap_or(0) as u8 + 1
+    }
+
+    /// The kind of a byte [`MsgKind::code`] gave.
+    pub fn from_code(code: u8) -> Option<MsgKind> {
+        Self::ALL.get(usize::from(code).checked_sub(1)?).copied()
+    }
 }
 
 /// A request of Brev's that the page got an id for, for the client to
@@ -858,22 +912,8 @@ pub struct MsgRequest {
 /// (a bundle with its length in two bytes, or a session's id) and a text
 /// with its length in four bytes, and nothing more.
 pub(crate) fn seal_form(bytes: &[u8]) -> bool {
-    let rest = match bytes.first() {
-        Some(&b) if b == vy_abi::msg::TO_BUNDLE => {
-            let Some(len) = bytes.get(1..3) else {
-                return false;
-            };
-            let len = usize::from(u16::from_le_bytes([len[0], len[1]]));
-            match bytes.get(3 + len..) {
-                Some(rest) if len > 0 => rest,
-                _ => return false,
-            }
-        }
-        Some(&b) if b == vy_abi::msg::TO_SESSION => match bytes.get(1 + vy_abi::msg::ID_LEN..) {
-            Some(rest) => rest,
-            None => return false,
-        },
-        _ => return false,
+    let Some(rest) = recipient_rest(bytes) else {
+        return false;
     };
     // The letter's art (beslut 23), then the text's length and the text.
     let (Some(&art), Some(len)) = (rest.first(), rest.get(1..5)) else {
@@ -883,6 +923,21 @@ pub(crate) fn seal_form(bytes: &[u8]) -> bool {
     matches!(art, vy_abi::msg::ART_TEXT | vy_abi::msg::ART_DATA)
         && len <= vy_abi::msg::MAX_TEXT as usize
         && rest.len() == 5 + len
+}
+
+/// What follows the recipient at the start of `bytes`, as `msg_seal` and
+/// `msg_talk` read it (SPEC-J.2.3, SPEC-K.2.7): a byte 1 and a bundle with
+/// its length in two bytes, or a byte 2 and a session's id.
+pub(crate) fn recipient_rest(bytes: &[u8]) -> Option<&[u8]> {
+    Some(match bytes.first() {
+        Some(&b) if b == vy_abi::msg::TO_BUNDLE => {
+            let len = bytes.get(1..3)?;
+            let len = usize::from(u16::from_le_bytes([len[0], len[1]]));
+            bytes.get(3 + len..).filter(|_| len > 0)?
+        }
+        Some(&b) if b == vy_abi::msg::TO_SESSION => bytes.get(1 + vy_abi::msg::ID_LEN..)?,
+        _ => return None,
+    })
 }
 
 /// Something a page asked of sound (SPEC appendix F), for the client to
@@ -2130,7 +2185,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         use vy_abi::msg;
                         let denied = match kind {
                             MsgKind::Device => host.msg_grant == IdGrant::Off,
-                            MsgKind::Seal | MsgKind::Open => host.msg_grant != IdGrant::On,
+                            _ => host.msg_grant != IdGrant::On,
                         };
                         if denied {
                             return Err(Fault::Code(err::E_DENIED));
@@ -2138,7 +2193,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         let (least, most) = match kind {
                             MsgKind::Device => (2, 1 + msg::MAX_CHALLENGE),
                             MsgKind::Seal => (1, msg::MAX_SEAL),
-                            MsgKind::Open => (1, msg::MAX_ENVELOPE),
+                            _ => (1, msg::MAX_ENVELOPE),
                         };
                         if len < least {
                             return Err(Fault::Code(err::E_ARG));
@@ -2147,7 +2202,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         let formed = match kind {
                             MsgKind::Device => matches!(bytes[0], msg::OP_PUBLISH | msg::OP_PROVE),
                             MsgKind::Seal => seal_form(bytes),
-                            MsgKind::Open => true,
+                            _ => true,
                         };
                         if !formed {
                             return Err(Fault::Code(err::E_ARG));
@@ -2175,6 +2230,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                         }
                         host.charge(bytes.len());
                         host.msg_last += 1;
+                        // A sealed page or origin gets no plain text: the
+                        // client answers `b = E_DENIED` (SPEC-K.2.1).
+                        let plain = kind == MsgKind::Open
+                            || (kind == MsgKind::Seal && crate::sealed::seals_text(bytes));
+                        if plain && host.sealing != crate::Sealing::Plain {
+                            host.mirror.refuse(host.msg_last);
+                        }
                         host.msg_waiting.push(host.msg_last);
                         host.msg_times.push_back(now);
                         host.msg_requests.push(MsgRequest {
@@ -2193,6 +2255,8 @@ pub(crate) fn link_imports(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
             },
         )?;
     }
+
+    crate::sealed::link(linker, m)?;
 
     // sound (SPEC appendix F): no capability. A page makes its sounds
     // itself and has them played; what is heard, and whether anything
