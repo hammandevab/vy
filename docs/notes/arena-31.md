@@ -56,12 +56,17 @@ Fjället ville han ha något som går över och under, som en tunnel; Skärgård
     i två klungor, ofta på en bit orange stam (`models::pine_top`).
   - Bortom banan ligger låga öar med tallar, ibland en röd stuga och ett vitt sjömärke
     (`models::horizon`, variant 6).
+  - Rösena runt flaggan ritas som högar av rundade stenar av granit med lav
+    (`props::shape::CAIRN`, ur `res/make_props.py`). Stenarna fyller reglernas block till några
+    centimeter när, upp över huvudhöjd på skäret (2,1 meter), och de gamla formerna i `ting.vyp`
+    är byte för byte som förut.
   - Ljuset (tema 11) är en sommarkväll med solen i nordväst och varmt ljus.
 - **Tråden** har version 29, eftersom bana 7 är ny.
 
 ## Vad det kostade
 
-- `arena.wasm` är 7 244 083 byte (taket 7,4 MB) och regelmodulen 1 100 001 byte.
+- `arena.wasm` är 7 284 778 byte (taket 7,4 MB) och regelmodulen 1 100 025 byte. Rösets form
+  är 2 622 trianglar nära och 952 på håll.
 - Halvan har 138 solider av 240, och banan 276 av de 512 bottarnas rutnät tar.
 - Fem nya fall: `skargarden`, `skargardengrottan`, `skargardenflaggan`, `skargardenboden` och
   `skargardenstugan`. De kostar 73 % av en bilds budget.
@@ -77,8 +82,6 @@ Fjället ville han ha något som går över och under, som en tunnel; Skärgård
 
 ## Det som återstår
 
-- Rösena är raka block. En hög av rundade stenar vore vackrare, och det går med sidans former
-  (`props`).
 - Havet har inget eget ljud. Man hör gräs när man går i det.
 - Öarnas kanter är raka. Rundade hällar ner i vattnet vore vackrare.
 - Bottarna har ett rutnät med en höjd per punkt. Över grottan räknar det golvet under taket, så

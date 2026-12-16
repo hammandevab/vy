@@ -198,7 +198,9 @@ pub mod prop {
     pub const VAN: u8 = 3;
     pub const PLANTER: u8 = 4;
     pub const HEDGE: u8 = 5;
-    pub const KINDS: usize = 6;
+    /// A cairn of stones on the archipelago (Arena 31), one solid.
+    pub const CAIRN: u8 = 6;
+    pub const KINDS: usize = 7;
 }
 
 /// A ground and where the teams begin on it.
@@ -1484,6 +1486,40 @@ crate::index_of!(ARCHIPELAGO_INDEX, &ARCHIPELAGO_SOLIDS, 440 * T, 300 * T);
 #[cfg(feature = "fine")]
 crate::fine_of!(ARCHIPELAGO_FINE, &ARCHIPELAGO_SOLIDS, 440 * T, 300 * T);
 
+/// The cairns about the flag, which the page draws as piles of stones.
+const ARCHIPELAGO_PROPS: [Prop; 4] = [
+    // ---- (props from tools/skargarden.py: begin)
+    Prop {
+        kind: prop::CAIRN,
+        first: 272,
+        solids: 1,
+        along_x: true,
+        tint: 0,
+    },
+    Prop {
+        kind: prop::CAIRN,
+        first: 273,
+        solids: 1,
+        along_x: true,
+        tint: 0,
+    },
+    Prop {
+        kind: prop::CAIRN,
+        first: 274,
+        solids: 1,
+        along_x: true,
+        tint: 0,
+    },
+    Prop {
+        kind: prop::CAIRN,
+        first: 275,
+        solids: 1,
+        along_x: true,
+        tint: 0,
+    },
+    // ---- (props from tools/skargarden.py: end)
+];
+
 // The home island, the slabs south of the jetty, the middle island
 // west of its cottage, the sound before the cave, the bay, and before
 // the boathouse's door to the middle.
@@ -1741,7 +1777,7 @@ pub const MAPS: [Map; 8] = [
         games: FLAG_ONLY,
         wake: &[],
         loot: &[],
-        props: &[],
+        props: &ARCHIPELAGO_PROPS,
         bikes: &[],
         breaks: &[],
         unbuilt: 0,

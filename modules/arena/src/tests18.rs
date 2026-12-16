@@ -330,8 +330,10 @@ fn every_prop_s_shape_is_a_model_within_its_box() {
         let nv = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
         let ni = u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize;
         // (A bike's far frame is a few bars: `tests19`. A ski's and a
-        // pole's are fewer, Arena 30.)
-        let least = if k % crate::props::NEAR_SHAPES >= shape::SKI {
+        // pole's are fewer, Arena 30. A cairn is stones, Arena 31.)
+        let least = if k % crate::props::NEAR_SHAPES == shape::CAIRN {
+            (100, 300)
+        } else if k % crate::props::NEAR_SHAPES >= shape::SKI {
             (20, 60)
         } else if k % crate::props::NEAR_SHAPES >= shape::BIKE_PAINT {
             (40, 120)
@@ -353,6 +355,9 @@ fn every_prop_s_shape_is_a_model_within_its_box() {
             shape::BIKE_PAINT | shape::BIKE_REST | shape::BIKE_CRANKS => (0.9, 1.15, 0.36),
             shape::SKI => (0.92, 0.11, 0.045),
             shape::POLE => (0.06, 1.26, 0.06),
+            // (The rules' cairn is 1.5 by 1.5 and 2.4 high: its stones
+            // within a few centimetres of it, Arena 31.)
+            shape::CAIRN => (0.8, 2.45, 0.8),
             _ => (0.8, 1.1, 0.5),
         };
         for i in 0..nv {

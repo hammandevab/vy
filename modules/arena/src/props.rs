@@ -1,5 +1,6 @@
 //! The props of a map (`maps::Prop`, Arena 18): the trees, the cars, the
-//! bus, the van, the planters and the hedges of Staden, sculpted as the
+//! bus, the van, the planters and the hedges of Staden, and the cairns of
+//! Skärgården (Arena 31), sculpted as the
 //! figures are (`res/make_props.py`, which writes `res/ting.vyp`), and
 //! drawn over the solids they are made of in the rules in place of their
 //! boxes. And its bikes (Arena 19), which are no solids but lie as the
@@ -37,10 +38,13 @@ pub mod shape {
     /// its poles, are what a bike is elsewhere.
     pub const SKI: usize = 13;
     pub const POLE: usize = 14;
+    /// A cairn of rounded stones (Arena 31): what the archipelago's
+    /// cairns about the flag are drawn as.
+    pub const CAIRN: usize = 15;
 }
 /// The near shapes, and after them the same shapes as seen from far off
 /// ([`FAR`]): `shape::X + NEAR_SHAPES` is shape X's far one.
-pub const NEAR_SHAPES: usize = 15;
+pub const NEAR_SHAPES: usize = 16;
 pub const SHAPES: usize = 2 * NEAR_SHAPES;
 /// How far off, in metres, a prop is drawn as its far shapes: thinned to
 /// a third or a fifth (`res/make_props.py`), for every triangle of a mesh
@@ -115,6 +119,7 @@ pub fn shapes_of(p: &Prop) -> &'static [(usize, bool)] {
         prop::BUS => &[(shape::BUS_PAINT, true), (shape::BUS_REST, false)],
         prop::VAN => &[(shape::VAN_PAINT, true), (shape::VAN_REST, false)],
         prop::PLANTER => &[(shape::PLANTER, false)],
+        prop::CAIRN => &[(shape::CAIRN, false)],
         _ => &[(shape::HEDGE, false)],
     }
 }
@@ -202,6 +207,7 @@ pub fn reach(map: &Map, p: &Prop, sun: [f32; 3]) -> ([f32; 3], f32) {
         prop::BUS => 3.2,
         prop::VAN => 2.8,
         prop::CAR => 1.6,
+        prop::CAIRN => 2.4,
         _ => 1.3,
     };
     let mid = [(x[0] + x[1]) / 2.0, z + high / 2.0, (y[0] + y[1]) / 2.0];

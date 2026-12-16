@@ -169,9 +169,10 @@ fn a_round_passes_its_shooter_at_first() {
 #[test]
 fn staden_s_props_are_its_trees_and_vehicles() {
     use crate::maps::{look, prop, MAPS};
+    // (Skärgården's, Arena 31, are its cairns: `tests31`.)
     for map in MAPS
         .iter()
-        .filter(|m| m.name != "Staden" && m.name != "Fjället")
+        .filter(|m| !["Staden", "Fjället", "Skärgården"].contains(&m.name))
     {
         assert!(map.props.is_empty(), "{}", map.name);
     }
@@ -214,7 +215,11 @@ fn staden_s_props_are_its_trees_and_vehicles() {
         assert_eq!(looks, want, "{p:?}");
         kinds[usize::from(p.kind)] += 1;
     }
-    assert!(kinds.iter().all(|&n| n > 0), "{kinds:?}");
+    // (Every kind but the archipelago's cairns, Arena 31.)
+    assert!(
+        kinds[..usize::from(prop::CAIRN)].iter().all(|&n| n > 0),
+        "{kinds:?}"
+    );
     assert!(kinds[usize::from(prop::CAR)] >= 10, "{kinds:?}");
     // Every leaf of the town is a prop's.
     for (i, s) in map.solids.iter().enumerate() {
