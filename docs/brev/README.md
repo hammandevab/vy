@@ -61,7 +61,7 @@ något som inte tål att sajten läser det.
 | Postkvant (ML-KEM, PQXDH och SPQR): kräver en ny crate | Ja före publik lansering, inte i steg 1 |
 | Grupper: parvis kryptering eller MLS (RFC 9420) | Parvis upp till 100 medlemmar i steg 3; MLS när grupper på 1 000 behövs |
 | Nyttolastens art (text eller sidans data) i bilaga J innan den fryses (beslut 23) | **Beslutat**, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen: arten står i SPEC-J.2.3, J.2.4 och J.2.9 och är byggd |
-| Bilaga K som ABI 1.8, förseglad text (beslut 22–34, i `docs/brev/bilaga-K-forslag.md`) | Ja till förslaget, byggt efter den externa granskningen och i en egen crate |
+| Bilaga K som ABI 1.8, förseglad text (beslut 22–35, i `docs/brev/bilaga-K-forslag.md`) | Ja till förslaget, byggt efter den externa granskningen och i en egen crate |
 
 **Vad som inte går på Vy.** Telefonnummer och SMS, push genom APNs och FCM, röst- och videosamtal,
 kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står i kravkartan.
@@ -70,7 +70,7 @@ kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står
 
 1. Extern kryptografisk granskning av spiken, steg 1 och steg 1b (beslut 4), och av nyttolastens art.
 2. Steg 2, förseglad text: föreslaget som ABI 1.8 i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
-   `docs/reviews/hotanalys-forseglad-text.md`. Beslut 23 är taget och byggt i bilaga J; 22 och 24–34
+   `docs/reviews/hotanalys-forseglad-text.md`. Beslut 23 är taget och byggt i bilaga J; 22 och 24–35
    tar ägaren. Inget av steg 2 är byggt. Sidan får
    handtag i stället för text, klienten ritar breven och har skrivrutan och sökrutan, och texten
    finns bara i fönstrets process.
@@ -660,7 +660,7 @@ Vad steg 1b levererar:
   ett inre brev för sig, som skulle visa avsändaren, tas inte emot. Räkningen per adress är densamma
   som efter granskning 0109 (fynd 3).
 - **ABI 1.7**: SPEC-J.2.9 säger att kuvertet döljer sin avsändare, och SPEC-J.2.4:s gräns för ett
-  kuvert är 34 322 byte i stället för 34 230 (spec-commitet `4484c6e`). Sidan ändras inte: den läser
+  kuvert är 34 322 byte i stället för 34 230 (spec-commitet `2bb04fe`). Sidan ändras inte: den läser
   inget i ett kuvert, och dess tre guldbilder är exakt som förut. Konformansfallet `brev-samtal` har
   en ny kö, gjord ur samma frö.
 - **Storlek** (beslut 18): ett första brev med 280 byte text, sidans längsta, ryms i reläets 1 024
@@ -729,11 +729,14 @@ Inte gjort i steg 1b, och öppet:
 **Byggt** på grenen `brev-1`, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, medan bilaga J är under arbete. Varje brevs nyttolast börjar med
 sin art i en byte, 0 text eller 1 sidans data, förseglad med texten (`vy_brev::payload`). `msg_seal` tar
 arten efter mottagaren och `msg_open` säger den efter avsändarens enhet (SPEC-J.2.3, J.2.4 och J.2.9,
-spec-commitet `42a78cc`); `vy_sdk::msg::seal_to` och `seal_in` tar den, och `Opened::art` säger den. En
+spec-commitet `bcb0083`); `vy_sdk::msg::seal_to` och `seal_in` tar den, och `Opened::art` säger den. En
 annan art är fel form hos sidan, körmiljön och fönstret, och ett brev med en annan art öppnas inte och
 ändrar ingenting i plånboken. I steg 1 går båda arterna till sidan; sidan Brev förseglar det användaren
-skriver som text och ritar aldrig sidans data som ett brev. Att klienten håller text borta från en
-förseglad sida hör till bilaga K. Arten tar en byte: ett brev på 280 byte ryms nu med namn och värd på
+skriver som text och ritar aldrig sidans data som ett brev. Att klienten får svara `E_DENIED` för
+text från en förseglad origin står sedan granskning 0111 i SPEC-J.2.3 (spec-commitet `03395b0`), och
+i 1.7 är ingen origin förseglad; när en origin blir det hör till bilaga K. Ett första brev räknas som
+första av vilken art det än är: en främling som först skickar sidans data är en förfrågan också när
+texten kommer (läge 1, granskning 0111, fynd 1). Arten tar en byte: ett brev på 280 byte ryms nu med namn och värd på
 högst 59 byte.
 
 | Test | Var | Visar |
@@ -750,8 +753,9 @@ högst 59 byte.
 handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
 `sem_letter`), användaren skriver och söker i klientens rutor i sidans yta (`msg_talk`, `dl_compose`,
 `dl_find`), och klienten vidarebefordrar, kopierar och släpper (`msg_forward`, `msg_copy`, `msg_drop`).
-Texten finns bara i fönstrets process. Det bygger på beslut 23, som är taget och byggt i bilaga J, och
-väntar på beslut 22 och 24–34.
+Texten finns bara i fönstrets process, och den läggs ut och ritas bara i klientens fasta stilar,
+aldrig i sidans typsnitt, så att höjden inte kan fråga efter ett ord (granskning 0111, fynd 3, beslut
+35). Det bygger på beslut 23, som är taget och byggt i bilaga J, och väntar på beslut 22 och 24–35.
 Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning) är inte med; beslut 26.
 
 | Test | Var | Visar |
@@ -798,8 +802,8 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
 stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
 Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står sist. Beslut 21 kom med
-steg 1b och är öppet. Beslut 22–34, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: 23 är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen,
-och 22 och 24–34 är öppna.
+steg 1b och är öppet. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: 23 är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen,
+och 22 och 24–35 är öppna.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
