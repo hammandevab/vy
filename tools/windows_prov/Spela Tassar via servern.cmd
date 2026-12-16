@@ -7,7 +7,7 @@ rem paket. Sidan ligger på servern sedan den 4 december 2026
 rem (docs/notes/tassar-pa-servern.md). Klientens logg hamnar i
 rem vy-logg-tassar-servern.txt i samma mapp.
 cd /d "%~dp0"
-echo Vy öppnas med Tassar, hämtad från servern. Det kräver internet.
+echo VyberWeb öppnas med Tassar, hämtad från servern. Det kräver internet.
 echo.
 echo   Kex:      W A S D och mellanslag
 echo   Lakrits:  piltangenterna och höger Ctrl
@@ -19,4 +19,4 @@ rem en sida sparar"), och klienten fyller bara i en tjänst användaren valt:
 rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
 rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
 set "VY_ID_SERVICE=vy-production-d83b.up.railway.app"
-"%~dp0vy-shell.exe" "vy://vy-production-d83b.up.railway.app/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"
+"%~dp0VyberWeb.exe" "vy://vy-production-d83b.up.railway.app/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"

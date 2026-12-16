@@ -1057,9 +1057,9 @@ impl Shell {
     /// The window title.
     pub fn title(&self) -> String {
         match self.tabs.get(self.active) {
-            Some(t) if !t.title.is_empty() => format!("{} – Vy", t.title),
-            Some(t) if !t.display.is_empty() => format!("{} – Vy", t.display),
-            _ => "Vy".into(),
+            Some(t) if !t.title.is_empty() => format!("{} – VyberWeb", t.title),
+            Some(t) if !t.display.is_empty() => format!("{} – VyberWeb", t.display),
+            _ => "VyberWeb".into(),
         }
     }
 
@@ -2931,7 +2931,7 @@ impl Shell {
                         detail = reason.clone();
                         PageView::Error {
                             title: if newer.is_some() {
-                                "Sidan kräver en nyare Vy"
+                                "Sidan kräver en nyare version av VyberWeb"
                             } else {
                                 "Modulen avvisades"
                             },
@@ -3157,9 +3157,9 @@ impl Shell {
         }
         lines.push(match BUILD_COMMIT {
             Some(commit) if !commit.is_empty() => {
-                format!("klient: Vy {} ({commit})", vy_runtime::CLIENT_VERSION)
+                format!("klient: VyberWeb {} ({commit})", vy_runtime::CLIENT_VERSION)
             }
-            _ => format!("klient: Vy {}", vy_runtime::CLIENT_VERSION),
+            _ => format!("klient: VyberWeb {}", vy_runtime::CLIENT_VERSION),
         });
         if let Some(path) = &self.raster_line {
             lines.extend(crate::pace::wrap(path));
@@ -6610,7 +6610,7 @@ fn retire_process(
 /// client has.
 fn needs_newer_client(abi: vy_manifest::AbiVersion) -> String {
     format!(
-        "Sidan är gjord för en nyare Vy (ABI {abi}; den här klienten har {}.{}). \
+        "Sidan är gjord för en nyare version av VyberWeb (ABI {abi}; den här klienten har {}.{}). \
          En nyare klient visar sidan själv; det här är vad den visar i stället.",
         vy_abi::ABI_MAJOR,
         vy_abi::ABI_MINOR

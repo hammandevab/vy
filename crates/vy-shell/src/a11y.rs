@@ -250,7 +250,7 @@ pub fn tree_update(snap: &Snapshot) -> TreeUpdate {
         nodes,
         tree: Some(TreeInfo {
             root: WINDOW_ID,
-            toolkit_name: Some("Vy".into()),
+            toolkit_name: Some("VyberWeb".into()),
             toolkit_version: Some(env!("CARGO_PKG_VERSION").into()),
         }),
         tree_id: TreeId::ROOT,
@@ -304,7 +304,7 @@ mod tests {
 
     fn snap(sem: Vec<SemNode>) -> Snapshot {
         Snapshot {
-            title: "Anmälan – Vy".into(),
+            title: "Anmälan – VyberWeb".into(),
             width: 800.0,
             height: 600.0,
             scale: 2.0,

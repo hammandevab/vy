@@ -327,9 +327,9 @@ impl Ask<'_> {
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 vec![
                     format!(
-                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar i Vy och sajten ser bara förseglade brev."
+                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar i VyberWeb och sajten ser bara förseglade brev."
                     ),
-                    format!("Den får veta vem du är ({name}). Nycklarna stannar i Vy."),
+                    format!("Den får veta vem du är ({name}). Nycklarna stannar i VyberWeb."),
                     format!("Den får veta att du är {name}."),
                     "Den får veta vem du är.".to_string(),
                 ],
@@ -1581,7 +1581,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             let mut rr = r;
             rr.y = page.y + page.h * 0.3;
             rr.h = 40.0;
-            centred_both(&mut dl, text, styles.heading1, rr, "Vy");
+            centred_both(&mut dl, text, styles.heading1, rr, "VyberWeb");
             rr.y += 44.0;
             rr.h = 24.0;
             centred_both(
@@ -2591,7 +2591,7 @@ mod tests {
             "krypterade brev i ditt namn",
             "vem du är",
             "ada",
-            "Nycklarna stannar i Vy",
+            "Nycklarna stannar i VyberWeb",
         ] {
             assert!(said.contains(part), "{said}");
         }

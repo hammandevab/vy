@@ -12,16 +12,16 @@ rem på den här datorn. Klientens logg hamnar i vy-logg-intyg.txt.
 cd /d "%~dp0"
 set /p PORT=<"%~dp0arena-sajt\port.txt"
 set "STATUS=http://127.0.0.1:%PORT%/.well-known/vy-id"
-echo Vy-ID: en liten server startar på den här datorn, och Vy öppnas mot den.
+echo Vy-ID: en liten server startar på den här datorn, och VyberWeb öppnas mot den.
 echo.
 echo   1. Tryck på knappen "Visa vem jag är" i sidan.
-echo   2. Raden med adressen blir gul: Vy frågar om du vill logga in.
+echo   2. Raden med adressen blir gul: VyberWeb frågar om du vill logga in.
 echo      Välj "Logga in".
 echo   3. Vys övre del blir ett formulär. ID-tjänsten är redan ifylld
 echo      (127.0.0.1:%PORT%, den lilla servern). Skriv ett namn, 3-20 tecken:
 echo      små bokstäver a-z, siffror och _, med en bokstav först.
 echo      Skriv ett lösenord på minst tio tecken och välj "Skapa konto".
-echo   4. Vy frågar om sidan får veta vem du är. Välj "Tillåt".
+echo   4. VyberWeb frågar om sidan får veta vem du är. Välj "Tillåt".
 echo   5. Sidan visar ditt namn och kontonummer.
 echo.
 echo   Prova också: "Neka" i stället för "Tillåt", klicka på "identity" i
@@ -68,7 +68,7 @@ set "VY_ID_SERVICE=127.0.0.1:%PORT%"
 rem VY_PROV_ARGS är tom när du dubbelklickar. Arbetsflödet som bygger
 rem provbygget sätter den, så att klienten tar en bild och avslutar i
 rem stället för att öppna ett fönster.
-"%~dp0vy-shell.exe" %VY_PROV_ARGS% vy://127.0.0.1:%PORT%/intyg 2> "%~dp0vy-logg-intyg.txt"
+"%~dp0VyberWeb.exe" %VY_PROV_ARGS% vy://127.0.0.1:%PORT%/intyg 2> "%~dp0vy-logg-intyg.txt"
 exit /b %ERRORLEVEL%
 
 :starta

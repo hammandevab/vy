@@ -1019,7 +1019,7 @@ mod job {
     /// The AppContainer SID of the tab profile, created on first use.
     fn container_sid() -> io::Result<PSID> {
         let name = wide("vy.tab");
-        let display = wide("Vy tab process");
+        let display = wide("VyberWeb tab process");
         let mut sid: PSID = std::ptr::null_mut();
         // SAFETY: valid strings, no capabilities, an out pointer.
         let hr = unsafe {
