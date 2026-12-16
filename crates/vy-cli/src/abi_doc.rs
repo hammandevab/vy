@@ -1575,7 +1575,7 @@ mod tests {
             "| 50 | `msg_seal(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, försegla, capability `messaging` (SPEC-J.2.3) |",
             "| 51 | `msg_open(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, öppna, capability `messaging` (SPEC-J.2.4) |",
             "| 8 | `messaging` |",
-            "| `msg_open`: kuvertet | 1–34230 byte | SPEC-J.2.4 |",
+            "| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |",
             "| begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |",
         ] {
             assert!(listing.contains(row), "{row}\n{listing}");

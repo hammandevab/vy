@@ -1603,8 +1603,9 @@ pub mod msg {
     pub const MAX_TEXT: i32 = 32_768;
     /// The most bytes of what `msg_seal` reads (SPEC-J.2.3).
     pub const MAX_SEAL: i32 = 40_960;
-    /// The most bytes of an envelope (SPEC-J.2.4).
-    pub const MAX_ENVELOPE: i32 = 34_230;
+    /// The most bytes of an envelope (SPEC-J.2.4): since steg 1b one that
+    /// carries its sender's certificates sealed inside (SPEC-J.2.9).
+    pub const MAX_ENVELOPE: i32 = 34_322;
     /// The length of a session's id and of a device's.
     pub const ID_LEN: usize = 16;
     /// `msg_open`'s answer: an account the wallet knows, the same key.
@@ -2740,7 +2741,7 @@ mod tests {
         assert_eq!(msg::MAX_CHALLENGE, 1024);
         assert_eq!(
             (msg::MAX_TEXT, msg::MAX_SEAL, msg::MAX_ENVELOPE),
-            (32_768, 40_960, 34_230)
+            (32_768, 40_960, 34_322)
         );
         assert_eq!((msg::KNOWN, msg::NEW, msg::CHANGED), (0, 1, 2));
         assert_eq!((msg::MAX_PENDING, msg::MAX_REQUESTS_PER_MINUTE), (16, 600));
