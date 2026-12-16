@@ -3,13 +3,6 @@
 //! for it. Each moves to the crate that builds what it holds, and loses its
 //! `#[ignore]`, as that part is built; none is taken away (CLAUDE.md).
 
-/// SPEC-K.1.2: the 1.8 listing is locked to its SHA-256 once a client with it is released (abi_doc).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_1_2_bilaga_k_is_frozen_with_its_first_release() {
-    unimplemented!("SPEC-K.1.2")
-}
-
 /// SPEC-K.2.1: msg_open and msg_seal with art 0 answer E_DENIED to a sealed page and to every later page of its origin; the imports of K answer E_DENIED to a page that is not sealed (vy-shell, vy-runtime).
 #[test]
 #[ignore = "steg 2: bilaga K is being built"]
