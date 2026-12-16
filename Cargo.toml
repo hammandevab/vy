@@ -188,7 +188,16 @@ strip = true
 # measured locally before and after (docs/notes/motor-2.md). Optimizing
 # fontdb, flate2, serde_json, gimli and object for size made the client
 # larger, not smaller, and wasmprinter is not in it at all.
+#
+# And Brev's cryptography (vy-brev, and the curve and signature crates
+# under it and vy-id), when Brev (ABI 1.7) took the Linux client 177 688
+# bytes over the cap in CI: a letter is sealed or opened once, when the
+# page asks, outside the frame budget, and a signature is made or checked
+# once per package or assertion, never in a frame's drawing.
 [profile.release.package]
+vy-brev = { opt-level = "s" }
+curve25519-dalek = { opt-level = "s" }
+ed25519-dalek = { opt-level = "s" }
 accesskit_atspi_common = { opt-level = "s" }
 accesskit_unix = { opt-level = "s" }
 async-broadcast = { opt-level = "s" }
