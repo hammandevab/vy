@@ -830,8 +830,8 @@ pub const MAX_ASSERTION_BYTES: usize = 1024;
 /// two ids (SPEC-J.2.3), and room to spare.
 pub const MAX_MSG_ANSWER_BYTES: usize = 64 * 1024;
 
-/// `kind` of a [`ToShell::MsgRequest`] for `msg_device`, `msg_seal` and
-/// `msg_open`.
+/// `kind` of a [`ToShell::MsgRequest`]: `vy_runtime::MsgKind::code`,
+/// 1 for `msg_device`.
 pub const MSG_DEVICE: u8 = 1;
 /// `msg_seal`.
 pub const MSG_SEAL: u8 = 2;

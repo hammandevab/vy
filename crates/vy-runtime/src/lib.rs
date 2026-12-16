@@ -13,6 +13,7 @@ pub mod abi_check;
 pub mod compile_cache;
 pub mod host;
 mod rng;
+mod sealed;
 
 pub use abi_check::{check_abi_bytes, AbiReport};
 pub use compile_cache::{
@@ -25,6 +26,7 @@ pub use host::{
     DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
+pub use sealed::{SealedBox, Sealing};
 pub use vy_render::{RasterReport, Resource};
 
 use host::{Host, Lock};
@@ -296,6 +298,10 @@ pub struct Options {
     /// [`IdGrant::Off`] unless the manifest asks for `messaging`, and then
     /// what the user has said for the origin.
     pub messaging: IdGrant,
+    /// Whether the page's text is sealed (SPEC appendix K): the manifest
+    /// asks for it, or the client remembers that the origin has had a
+    /// sealed page (SPEC-K.2.1).
+    pub sealing: Sealing,
     /// How the compiled machine code is got (SPEC-13.1.4): compiled every
     /// time by default, so headless rendering keeps no state; in the
     /// client the main process holds the cache and hands a tab process
@@ -318,6 +324,7 @@ impl Default for Options {
             clock: ClockSource::Headless,
             identity: IdGrant::Off,
             messaging: IdGrant::Off,
+            sealing: Sealing::Plain,
             random: RandomSource::default(),
             transport: Transport::Canned,
             navigation: false,
@@ -426,6 +433,11 @@ pub struct Runtime {
     /// The Escape that let go of a lock is down: its release is not the
     /// page's either (SPEC-E.2.4).
     escape_held: bool,
+    /// Answers of bilaga K that wait for the page's next frame
+    /// (SPEC-K.2.14), in the order the client gave them.
+    deferred: std::collections::VecDeque<(i32, Result<Vec<u8>, i32>)>,
+    /// The client's boxes in the page's last list (SPEC-K.4.1).
+    boxes: Vec<SealedBox>,
     /// The locked mouse's movement since the last frame, its buttons and
     /// modifiers (SPEC-E.2.3).
     delta: Option<(i64, i64, i32, i32)>,
@@ -513,6 +525,8 @@ impl Runtime {
             focus: None,
             size: (0, 0),
             escape_held: false,
+            deferred: std::collections::VecDeque::new(),
+            boxes: Vec::new(),
             delta: None,
             force_breach: false,
             frame_over: false,
@@ -651,6 +665,7 @@ impl Runtime {
             return Err(Error::Hidden);
         }
         self.deliver_delta()?;
+        self.deliver_deferred()?;
         let now = self.host().clock_ms;
         let dt_ms = if self.dt_reset {
             0
@@ -672,6 +687,7 @@ impl Runtime {
             return Err(Error::Hidden);
         }
         self.deliver_delta()?;
+        self.deliver_deferred()?;
         self.run_frame(dt_ms)
     }
 
@@ -761,6 +777,7 @@ impl Runtime {
                         return Err(Error::Exited(code));
                     }
                 }
+                self.boxes = self.host().mirror.boxes.clone();
                 self.drop_focus_if_gone()?;
                 self.answer_let_go()?;
                 Ok(self.host().dl.bytes())
@@ -871,6 +888,9 @@ impl Runtime {
     /// that a frame leaves out loses focus (see [`Runtime::frame`]).
     pub fn event(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
         self.gate()?;
+        if self.sealed_takes(kind, a, b) {
+            return Ok(false);
+        }
         let redraw = self.event_locked(kind, a, b, c, d)?;
         let answered = self.answer_let_go()?;
         Ok(redraw || answered)
@@ -1184,6 +1204,82 @@ impl Runtime {
         if !self.host().msg_waiting.contains(&id) {
             return Ok(false);
         }
+        // Bilaga K: what the answer is for. Plain text for a sealed page
+        // or origin is refused whatever the client says (SPEC-K.2.1); a
+        // height and a held letter wait for the next frame, and an answer
+        // with a handle waits behind them, so that handles reach the page
+        // in the order the client gave them (SPEC-K.2.2, SPEC-K.2.14).
+        match self.host().mirror.asked.get(&id).copied() {
+            Some(sealed::Asked::Refuse) => {
+                self.host_mut().mirror.asked.remove(&id);
+                return self.msg_answer(id, err::E_DENIED, 0, 0);
+            }
+            Some(sealed::Asked::Hold | sealed::Asked::Measure { .. }) => {
+                self.defer(id, answer);
+                return Ok(false);
+            }
+            Some(sealed::Asked::Talk | sealed::Asked::Forward) if !self.deferred.is_empty() => {
+                self.defer(id, answer);
+                return Ok(false);
+            }
+            _ => {}
+        }
+        self.msg_deliver(id, answer)
+    }
+
+    fn defer(&mut self, id: i32, answer: Result<&[u8], i32>) {
+        self.deferred.push_back((id, answer.map(<[u8]>::to_vec)));
+        self.host_mut().wants_frame = true;
+    }
+
+    /// The answers of bilaga K that waited for this frame (SPEC-K.2.14).
+    fn deliver_deferred(&mut self) -> Result<(), Error> {
+        while let Some((id, answer)) = self.deferred.pop_front() {
+            self.msg_deliver(id, answer.as_deref().map_err(|c| *c))?;
+        }
+        Ok(())
+    }
+
+    /// The answer to `id` as the page gets it: `MSG_SIZE` for a measure,
+    /// otherwise `MSG_DONE`; a handle in it is the instance's from here.
+    fn msg_deliver(&mut self, id: i32, answer: Result<&[u8], i32>) -> Result<bool, Error> {
+        let asked = self.host_mut().mirror.asked.remove(&id);
+        if let Some(sealed::Asked::Measure {
+            letter,
+            width,
+            look,
+        }) = asked
+        {
+            self.host_mut().msg_waiting.retain(|w| *w != id);
+            let size = answer.ok().and_then(|b| sealed::handle_at(b, 0));
+            let Some(height) = size.filter(|h| *h >= 0) else {
+                let code = answer.err().filter(|c| *c < 0).unwrap_or(err::E_ARG);
+                return self.deliver(event::MSG_SIZE, id, code, 0, 0);
+            };
+            self.host_mut().mirror.measured(letter, width, look, height);
+            return self.deliver(event::MSG_SIZE, id, 0, height, width);
+        }
+        if let Ok(bytes) = answer {
+            let mirror = &mut self.host_mut().mirror;
+            match asked {
+                Some(sealed::Asked::Hold) => {
+                    if let Some(h) = sealed::held_handle(bytes) {
+                        mirror.letter(h);
+                    }
+                }
+                Some(sealed::Asked::Talk) => {
+                    if let Some(h) = sealed::handle_at(bytes, 0) {
+                        mirror.talk(h);
+                    }
+                }
+                Some(sealed::Asked::Forward) => {
+                    if let Some(h) = sealed::handle_at(bytes, 16) {
+                        mirror.letter(h);
+                    }
+                }
+                _ => {}
+            }
+        }
         let bytes = match answer {
             Ok(bytes) if !bytes.is_empty() && i32::try_from(bytes.len()).is_ok() => bytes,
             Ok(_) => return self.msg_answer(id, err::E_DENIED, 0, 0),
@@ -1192,6 +1288,15 @@ impl Runtime {
                 return self.msg_answer(id, code, 0, 0);
             }
         };
+        match self.put(bytes, "MSG_DONE")? {
+            Some((ptr, len)) => self.msg_answer(id, err::OK, ptr, len),
+            None => self.msg_answer(id, err::E_OOM, 0, 0),
+        }
+    }
+
+    /// Bytes for an event, in memory from `vy_alloc` (SPEC-5.1.6); `None`
+    /// when the page has no room for them, which is logged.
+    fn put(&mut self, bytes: &[u8], what: &str) -> Result<Option<(i32, i32)>, Error> {
         let len = bytes.len() as i32;
         let alloc = self.exports.alloc.clone();
         // The request waits until its answer is handed to `vy_event`
@@ -1207,12 +1312,91 @@ impl Runtime {
             self.host_mut().log(
                 LogSource::Host,
                 level::WARN,
-                format!("MSG_DONE without its bytes: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"),
+                format!("{what} without its bytes: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"),
             );
-            return self.msg_answer(id, err::E_OOM, 0, 0);
+            return Ok(None);
         };
         memory.data_mut(&mut self.store)[range].copy_from_slice(bytes);
-        self.msg_answer(id, err::OK, ptr, len)
+        Ok(Some((ptr, len)))
+    }
+
+    /// What the client's compose box sent for the talk `talk` (SPEC-K.2.8):
+    /// the session, the sent letter's handle, the recipient's device and
+    /// the envelope, as `MSG_SENT`; or an error code, and the text stayed
+    /// in the box. Nothing for a talk the instance does not have.
+    pub fn msg_sent(&mut self, talk: i32, answer: Result<&[u8], i32>) -> Result<bool, Error> {
+        self.gate()?;
+        if !self.host().mirror.is_talk(talk) {
+            return Ok(false);
+        }
+        let bytes = match answer {
+            Ok(bytes) if !bytes.is_empty() && i32::try_from(bytes.len()).is_ok() => bytes,
+            Ok(_) => return self.deliver(event::MSG_SENT, talk, err::E_DENIED, 0, 0),
+            Err(code) => {
+                let code = if code < 0 { code } else { err::E_DENIED };
+                return self.deliver(event::MSG_SENT, talk, code, 0, 0);
+            }
+        };
+        if let Some(h) = sealed::handle_at(bytes, 16) {
+            self.host_mut().mirror.letter(h);
+        }
+        match self.put(bytes, "MSG_SENT")? {
+            Some((ptr, len)) => self.deliver(event::MSG_SENT, talk, err::OK, ptr, len),
+            None => self.deliver(event::MSG_SENT, talk, err::E_OOM, 0, 0),
+        }
+    }
+
+    /// The user went to a search hit in letter `letter`, at `y_x100` in
+    /// it (SPEC-K.2.9): `MSG_SHOW`. Nothing for a letter the instance
+    /// does not have.
+    pub fn msg_show(&mut self, letter: i32, y_x100: i32) -> Result<bool, Error> {
+        self.gate()?;
+        if !self.host().mirror.is_letter(letter) {
+            return Ok(false);
+        }
+        self.deliver(event::MSG_SHOW, letter, y_x100.max(0), 0, 0)
+    }
+
+    /// Whether the page's text is sealed (SPEC-K.2.1).
+    pub fn sealing(&self) -> Sealing {
+        self.host().sealing
+    }
+
+    /// The client's boxes in the page's last list (SPEC-K.2.8, SPEC-K.2.9).
+    pub fn sealed_boxes(&self) -> &[SealedBox] {
+        &self.boxes
+    }
+
+    /// The box bound to the node that has focus, if one does: the client
+    /// takes the keys and the text then (SPEC-K.4.1).
+    pub fn sealed_focus(&self) -> Option<SealedBox> {
+        let node = self.focus?;
+        self.boxes.iter().find(|b| b.node() == node).copied()
+    }
+
+    /// The nodes `sem_letter` bound in the last frame, each with its
+    /// letter (SPEC-K.2.6): the client gives them the letters' texts in
+    /// the tree it hands the system (SPEC-K.5.1).
+    pub fn sem_letters(&self) -> &[(i32, i32)] {
+        &self.host().mirror.sem_letters
+    }
+
+    /// Whether the client takes this event instead of the page
+    /// (SPEC-K.4.1): keys but Tab and Escape, text and composition while a
+    /// box has focus, and the pointer within the box that has focus. The
+    /// press that moves focus into a box is the page's.
+    fn sealed_takes(&self, kind: i32, a: i32, b: i32) -> bool {
+        let Some(focused) = self.sealed_focus() else {
+            return false;
+        };
+        match kind {
+            event::KEY_DOWN | event::KEY_UP => a != key::ESCAPE && a != key::TAB,
+            event::TEXT_INPUT | event::IME_COMPOSE => true,
+            event::POINTER_DOWN | event::POINTER_UP | event::POINTER_MOVE => {
+                focused.holds(a as f32 / 100.0, b as f32 / 100.0)
+            }
+            _ => false,
+        }
     }
 
     /// Hand the page the one answer to the request `id`, which from here
@@ -1403,6 +1587,11 @@ impl Runtime {
     /// (SPEC-5.1.6): `Ok(false)`, nothing delivered.
     pub fn text_input(&mut self, text: &str) -> Result<bool, Error> {
         self.gate()?;
+        // Text for the client's box is the client's (SPEC-K.4.1), and
+        // never in the module's memory (SPEC-K.2.13).
+        if self.sealed_focus().is_some() {
+            return Ok(false);
+        }
         let Ok(len) = i32::try_from(text.len()) else {
             self.host_mut().log(
                 LogSource::Host,
@@ -1797,3 +1986,5 @@ mod tests;
 
 #[cfg(test)]
 mod review_0093;
+#[cfg(test)]
+mod sealed_tests;

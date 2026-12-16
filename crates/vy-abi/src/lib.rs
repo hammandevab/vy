@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 7;
+pub const ABI_MINOR: u32 = 8;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -1656,8 +1656,7 @@ pub const IMPORTS_1_7: &[Sig] = &[
 ];
 
 /// The imports ABI 1.8 adds, numbered on from the 51 of 1.7: imports 52
-/// to 61 (SPEC-K.2.3 to SPEC-K.2.12). Not yet in [`imports`]: they join
-/// it with the host that answers them.
+/// to 61 (SPEC-K.2.3 to SPEC-K.2.12).
 pub const IMPORTS_1_8: &[Sig] = &[
     Sig {
         name: "msg_hold",
@@ -1817,6 +1816,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_5.iter().map(|s| (s, 5)))
         .chain(IMPORTS_1_6.iter().map(|s| (s, 6)))
         .chain(IMPORTS_1_7.iter().map(|s| (s, 7)))
+        .chain(IMPORTS_1_8.iter().map(|s| (s, 8)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2853,15 +2853,33 @@ mod tests {
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
     }
 
-    /// SPEC-J.1.1: ABI 1.7 answers 107 and minor 7, and only appends: the
-    /// 48 imports of 1.0 to 1.6 keep their numbers, minor versions and
-    /// signatures, and 1.7 adds imports 49 to 51, the event kind 22 and
-    /// the capability 8, which no earlier version has; no opcode is added.
+    /// SPEC-K.1.1: a 1.8 client answers 108 and minor 8, and only appends:
+    /// the 51 imports of 1.0 to 1.7 keep their numbers, minor versions and
+    /// signatures, and 1.8 adds imports 52 to 61; no name is there twice.
+    #[test]
+    fn spec_k_1_1_a_1_8_client_returns_108() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 8, 108));
+        assert_eq!(imports().count(), 61);
+        for (i, (sig, minor)) in imports().enumerate().skip(51) {
+            assert_eq!((*sig, minor), (IMPORTS_1_8[i - 51], 8), "import {}", i + 1);
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+    }
+
+    /// SPEC-J.1.1: ABI 1.7 only appends: the 48 imports of 1.0 to 1.6
+    /// keep their numbers, minor versions and signatures, and 1.7 adds
+    /// imports 49 to 51, the event kind 22 and the capability 8, which no
+    /// earlier version has; no opcode is added.
     #[test]
     fn spec_j_1_1_abi_1_7_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 7, 107));
-        assert_eq!(imports().count(), 51);
-        for (i, (sig, minor)) in imports().enumerate().skip(48) {
+        assert!(imports().count() >= 51);
+        for (i, (sig, minor)) in imports().enumerate().skip(48).take(3) {
             assert_eq!((*sig, minor), (IMPORTS_1_7[i - 48], 7), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(7));
         }
@@ -2922,7 +2940,8 @@ mod tests {
             ]
         );
         for sig in IMPORTS_1_8 {
-            assert_eq!(import(sig.name), None, "{} is not answered yet", sig.name);
+            assert_eq!(import(sig.name), Some(sig));
+            assert_eq!(import_since(sig.name), Some(8));
             assert_eq!(
                 sig.args.split(", ").count(),
                 sig.params.len(),
@@ -2987,6 +3006,7 @@ mod tests {
     fn spec_j_2_2_msg_signatures_and_limits() {
         let got: std::vec::Vec<_> = imports()
             .skip(48)
+            .take(3)
             .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
             .collect();
         let sig = |name| (name, &[I32, I32][..], Some(I32), "ptr: i32, len: i32", 7);

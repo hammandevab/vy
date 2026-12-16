@@ -420,7 +420,13 @@ impl<T: IpcTransport> TabLoop<T> {
             transport: Transport::External,
             navigation: true,
             identity: crate::ipc::id_grant(req.identity),
-            messaging: crate::ipc::id_grant(req.messaging),
+            messaging: crate::ipc::id_grant(req.messaging & 0x0F),
+            // The high half: 1 a sealed origin, 2 a sealed page (SPEC-K.2.1).
+            sealing: match req.messaging >> 4 {
+                1 => vy_runtime::Sealing::Origin,
+                2 => vy_runtime::Sealing::Page,
+                _ => vy_runtime::Sealing::Plain,
+            },
             compile_cache: match code_cache {
                 None => CompileCache::Off,
                 Some(code) => CompileCache::Host { code },
@@ -721,11 +727,7 @@ impl<T: IpcTransport> TabLoop<T> {
         for asked in rt.take_msg_requests() {
             out.push(ToShell::MsgRequest {
                 id: asked.id,
-                kind: match asked.kind {
-                    vy_runtime::MsgKind::Device => crate::ipc::MSG_DEVICE,
-                    vy_runtime::MsgKind::Seal => crate::ipc::MSG_SEAL,
-                    vy_runtime::MsgKind::Open => crate::ipc::MSG_OPEN,
-                },
+                kind: asked.kind.code(),
                 bytes: asked.bytes,
             });
         }
