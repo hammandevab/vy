@@ -1786,7 +1786,7 @@ impl Canvas<'_> {
             }
         }
         let tint = tint_table(rgba);
-        for (gx, gy, image) in &drawn.glyphs {
+        for (gx, gy, image) in drawn.glyphs.iter() {
             let (gx, gy) = (ox.saturating_add(*gx), oy.saturating_add(*gy));
             blit_glyph(
                 &mut self.pixmap,
