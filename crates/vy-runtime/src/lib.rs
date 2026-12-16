@@ -1935,26 +1935,40 @@ impl Runtime {
     /// role_name, x, y, w, h, text}, ...]}` with one object per line, so diffs
     /// stay readable.
     pub fn semantic_tree_json(&self) -> String {
-        let mut out = String::from("{\n  \"nodes\": [\n");
-        let nodes = self.semantic_tree();
-        for (i, n) in nodes.iter().enumerate() {
-            out.push_str(&format!(
-                "    {{\"id\": {}, \"parent_id\": {}, \"role\": {}, \"role_name\": \"{}\", \"x\": {}, \"y\": {}, \"w\": {}, \"h\": {}, \"text\": \"{}\"}}",
-                n.id,
-                n.parent_id,
-                n.role,
-                vy_abi::role::name(n.role).unwrap_or(""),
-                json_num(n.x),
-                json_num(n.y),
-                json_num(n.w),
-                json_num(n.h),
-                json_escape(&n.text)
-            ));
-            out.push_str(if i + 1 < nodes.len() { ",\n" } else { "\n" });
-        }
-        out.push_str("  ]\n}\n");
-        out
+        tree_json(self.semantic_tree(), &[])
     }
+
+    /// The client's pixels for the sealed ops of the next list it draws
+    /// (SPEC-K.3.1): set by the client from its own store, never by a page.
+    pub fn set_sealed_pixels(&mut self, pixels: vy_render::sealed::Sealed) {
+        self.host_mut().images.sealed = pixels;
+    }
+}
+
+/// A semantic tree as JSON (SPEC-10.2.3), as [`Runtime::semantic_tree_json`]
+/// writes it; a node in `sealed` has the client's text instead of the
+/// page's and `"sealed": true` (SPEC-K.5.1).
+pub fn tree_json(nodes: &[SemNode], sealed: &[(i32, String)]) -> String {
+    let mut out = String::from("{\n  \"nodes\": [\n");
+    for (i, n) in nodes.iter().enumerate() {
+        let client = sealed.iter().find(|(id, _)| *id == n.id);
+        out.push_str(&format!(
+            "    {{\"id\": {}, \"parent_id\": {}, \"role\": {}, \"role_name\": \"{}\", \"x\": {}, \"y\": {}, \"w\": {}, \"h\": {}, \"text\": \"{}\"{}}}",
+            n.id,
+            n.parent_id,
+            n.role,
+            vy_abi::role::name(n.role).unwrap_or(""),
+            json_num(n.x),
+            json_num(n.y),
+            json_num(n.w),
+            json_num(n.h),
+            json_escape(client.map_or(&n.text, |(_, t)| t)),
+            if client.is_some() { ", \"sealed\": true" } else { "" }
+        ));
+        out.push_str(if i + 1 < nodes.len() { ",\n" } else { "\n" });
+    }
+    out.push_str("  ]\n}\n");
+    out
 }
 
 fn json_num(v: f32) -> String {

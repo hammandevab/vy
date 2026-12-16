@@ -86,10 +86,3 @@ fn spec_k_5_1_the_exposed_tree_has_the_text_and_the_pages_tree_does_not() {
 fn spec_9_5_7_sealed_text_is_never_on_disk() {
     unimplemented!("SPEC-9.5.7")
 }
-
-/// SPEC-10.4.3: a textbox bound only to a COMPOSE or FIND does not need ime (vy-cli conformance).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_10_4_3_a_compose_textbox_needs_no_ime() {
-    unimplemented!("SPEC-10.4.3")
-}

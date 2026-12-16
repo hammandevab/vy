@@ -360,6 +360,10 @@ pub struct Letters<'a> {
     /// same case gives the same publications and envelopes, byte for
     /// byte.
     pub seed: [u8; 32],
+    /// The manifest asks for `messaging` with `sealed` (SPEC-K.2.1): the
+    /// run keeps the letters' texts and draws them, as a window does
+    /// (SPEC-K.2.15).
+    pub sealed: bool,
 }
 
 /// Who a host without a user says its user is, for a page that asks for
@@ -440,6 +444,9 @@ pub struct RenderOutput {
     pub semantic_json: String,
     /// Semantic tree of the last frame.
     pub semantic: Vec<SemNode>,
+    /// The nodes bound to the client's compose and search boxes in the
+    /// last list (SPEC-10.4.3).
+    pub sealed_nodes: Vec<i32>,
     /// Module and host log lines, across a `reinit`.
     pub logs: Vec<LogEntry>,
     /// Frames actually run: 1 to `RenderRequest::frames` (SPEC-6.2.1).
@@ -487,6 +494,8 @@ pub(crate) struct Driven {
     pub frame_stats: Vec<FrameStats>,
     /// Logs of instances replaced by a `reinit`.
     pub earlier_logs: Vec<LogEntry>,
+    /// The wallet, with the sealed text of the instance (SPEC-K.2.15).
+    pub(crate) wallet: HeadlessWallet,
 }
 
 /// Load, init and run up to `frames` frames of a module, then rasterize the
@@ -508,8 +517,10 @@ pub fn render(req: &RenderRequest<'_>) -> Result<RenderOutput> {
         scale,
         frame_stats,
         mut earlier_logs,
+        mut wallet,
     } = drive(req)?;
     let (pw, ph) = physical(width, height, scale);
+    let semantic_json = wallet.sealed_pixels(&mut rt, &display_list, scale);
     let (text, images) = rt.raster_parts();
     let rendered = vy_render::render(&display_list, pw, ph, scale, text, images)
         .map_err(|e| anyhow!("{e}"))?;
@@ -523,8 +534,9 @@ pub fn render(req: &RenderRequest<'_>) -> Result<RenderOutput> {
         image,
         raster: rendered.report,
         display_list,
-        semantic_json: rt.semantic_tree_json(),
+        semantic_json,
         semantic: rt.semantic_tree().to_vec(),
+        sealed_nodes: rt.sealed_boxes().iter().map(|b| b.node()).collect(),
         logs: earlier_logs,
         frames_run: frame_stats.len() as u32,
         frame_stats,
@@ -561,6 +573,11 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
             fetch: req.fetch.to_vec(),
             net_origins: req.net_origins.to_vec(),
             clipboard: req.clipboard.map(<[u8]>::to_vec),
+            sealing: if req.messaging.is_some_and(|l| l.sealed) {
+                vy_runtime::Sealing::Page
+            } else {
+                vy_runtime::Sealing::Plain
+            },
             ..Options::default()
         };
         Runtime::load(req.wasm, &hash, options).map_err(|e| anyhow!("{e}"))
@@ -577,7 +594,13 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         None => IdGrant::Off,
         Some(_) => IdGrant::Ask,
     };
-    let mut wallet = HeadlessWallet::default();
+    let mut wallet = HeadlessWallet {
+        sealed: req
+            .messaging
+            .is_some_and(|l| l.sealed)
+            .then(vy_sealed::Instance::new),
+        ..HeadlessWallet::default()
+    };
     let mut rt = load(req.state.iter().cloned().collect(), asks, asks_letters)?;
     rt.init(width, height, scale).map_err(|e| anyhow!("{e}"))?;
     let mut display_list = Vec::new();
@@ -645,6 +668,10 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                 let messaging = rt.msg_grant();
                 rt = load(storage, identity, messaging)?;
                 rt.set_clipboard(clipboard);
+                // Handles and texts die with the instance (SPEC-K.2.2).
+                if wallet.sealed.is_some() {
+                    wallet.sealed = Some(vy_sealed::Instance::new());
+                }
                 rt.init(width, height, scale)
                     .map_err(|e| anyhow!("event {}: reinit: {e}", i + 1))?;
             }
@@ -655,9 +682,16 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                 );
             }
             other => {
-                other
-                    .deliver(&mut rt)
+                // Keys and text for the client's box are the client's
+                // (SPEC-K.4.1, SPEC-K.2.15).
+                let typed = wallet
+                    .typed(&mut rt, other, req.messaging)
                     .map_err(|e| anyhow!("event {}: {e}", i + 1))?;
+                if !typed {
+                    other
+                        .deliver(&mut rt)
+                        .map_err(|e| anyhow!("event {}: {e}", i + 1))?;
+                }
             }
         }
         answer_lock(&mut rt).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
@@ -676,6 +710,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         scale,
         frame_stats,
         earlier_logs,
+        wallet,
     })
 }
 
@@ -749,9 +784,11 @@ fn answer_identity(rt: &mut Runtime, who: Who<'_>) -> Result<(), vy_runtime::Err
 /// run's persona, made at the first request, and how many times it has
 /// drawn on the run's seed.
 #[derive(Default)]
-struct HeadlessWallet {
+pub(crate) struct HeadlessWallet {
     mailbox: Option<vy_id::brev::Mailbox>,
     draws: u64,
+    /// A sealed page's letters, drafts and search (SPEC-K.2.15).
+    sealed: Option<vy_sealed::Instance>,
 }
 
 impl HeadlessWallet {
@@ -771,59 +808,67 @@ impl HeadlessWallet {
         rt: &mut Runtime,
         letters: Option<Letters<'_>>,
     ) -> Result<(), vy_runtime::Error> {
-        use vy_abi::err::{E_ARG, E_DENIED, E_NET};
+        use vy_abi::err::{E_DENIED, E_QUOTA};
         use vy_id::brev::{Letter, Refused};
+        use vy_runtime::MsgKind;
         loop {
             let asked = rt.take_msg_requests();
             if asked.is_empty() {
                 return Ok(());
             }
             for asked in asked {
-                use vy_runtime::MsgKind;
+                let b = &asked.bytes;
+                let handle = || i32::from_le_bytes(b[..4].try_into().unwrap_or([0; 4]));
+                // `msg_copy` and `msg_drop` are no requests (SPEC-K.2.11,
+                // SPEC-K.2.12): the client does them, and nothing answers.
+                match (asked.kind, self.sealed.as_mut()) {
+                    (MsgKind::Copy, Some(sealed)) => {
+                        let text = sealed.store().text(handle()).map(|t| t.as_bytes().to_vec());
+                        if text.is_some() {
+                            rt.set_clipboard(text);
+                        }
+                        continue;
+                    }
+                    (MsgKind::Drop, Some(sealed)) => {
+                        let _ = sealed.drop_handle(handle());
+                        continue;
+                    }
+                    (MsgKind::Copy | MsgKind::Drop, None) => continue,
+                    _ => {}
+                }
                 // Plain text for a sealed page is refused before the
                 // wallet opens or seals anything (SPEC-K.2.1).
                 let plain = asked.kind == MsgKind::Open
-                    || (asked.kind == MsgKind::Seal && seal_parts(&asked.bytes).2 == 0);
-                let sealed = !matches!(asked.kind, MsgKind::Device | MsgKind::Seal | MsgKind::Open);
+                    || (asked.kind == MsgKind::Seal && seal_parts(b).2 == 0);
                 let refused = plain && rt.sealing() != vy_runtime::Sealing::Plain;
-                let (Some(letters), false, false) = (letters, refused, sealed) else {
+                let (Some(letters), false) = (letters, refused) else {
                     rt.msg_done(asked.id, Err(E_DENIED))?;
                     continue;
                 };
-                let persona = letters.persona;
-                if asked.kind == vy_runtime::MsgKind::Device && rt.msg_grant() == IdGrant::Ask {
-                    if !(letters.yes && persona.is_some()) {
+                if asked.kind == MsgKind::Device && rt.msg_grant() == IdGrant::Ask {
+                    if !(letters.yes && letters.persona.is_some()) {
                         rt.set_msg_grant(IdGrant::Off);
                         rt.msg_done(asked.id, Err(E_DENIED))?;
                         continue;
                     }
                     rt.set_messaging(IdGrant::On)?;
                 }
-                let Some(persona) = persona.filter(|_| rt.msg_grant() == IdGrant::On) else {
+                if letters.persona.is_none() || rt.msg_grant() != IdGrant::On {
                     rt.msg_done(asked.id, Err(E_DENIED))?;
                     continue;
-                };
-                let identity = &persona.identity;
-                let origin = persona.origin.as_str();
-                let now = identity.who().issued;
-                let mailbox = self
-                    .mailbox
-                    .get_or_insert_with(|| vy_id::brev::Mailbox::new(identity));
-                let mut draw = |f: &mut dyn FnMut(&mut vy_id::brev::Mailbox) -> _| {
-                    let mut seed = letters.seed.to_vec();
-                    seed.extend_from_slice(&self.draws.to_le_bytes());
-                    self.draws += 1;
-                    vy_brev::seeded(&vy_runtime::sha256(&seed), || f(&mut *mailbox))
-                };
-                let b = &asked.bytes;
-                let answer: Result<Vec<u8>, Refused> = match asked.kind {
-                    vy_runtime::MsgKind::Device => {
-                        draw(&mut |m| m.device(identity, origin, b[0], &b[1..], now))
-                    }
-                    vy_runtime::MsgKind::Open => {
-                        draw(&mut |m| m.open(identity, origin, b, now).map(|t| t.to_vec()))
-                    }
-                    _ => {
+                }
+                let answer: Result<Vec<u8>, i32> = match asked.kind {
+                    MsgKind::Device => self
+                        .mailbox(&letters, |m, id, origin, now| {
+                            m.device(id, origin, b[0], &b[1..], now)
+                        })
+                        .map_err(code),
+                    MsgKind::Open => self
+                        .mailbox(&letters, |m, id, origin, now| {
+                            m.open(id, origin, b, now).map(|t| t.to_vec())
+                        })
+                        .map_err(code),
+                    MsgKind::Seal => {
                         let (to, recipient, art, text) = seal_parts(b);
                         let mut seal = |approved: bool| {
                             let letter = Letter {
@@ -833,22 +878,237 @@ impl HeadlessWallet {
                                 text,
                                 approved,
                             };
-                            draw(&mut |m| m.seal(identity, origin, letter, now))
+                            self.mailbox(&letters, |m, id, origin, now| {
+                                m.seal(id, origin, letter, now)
+                            })
                         };
                         match seal(false) {
                             Err(Refused::Yes(_)) if letters.peer && asked.pressed => seal(true),
                             other => other,
                         }
+                        .map_err(code)
                     }
+                    // Bilaga K (SPEC-K.2.15): the wallet opens and seals,
+                    // and the instance keeps the texts and answers.
+                    MsgKind::Hold => match self.sealed.as_ref() {
+                        Some(s) if !s.may_hold(b.len()) => Err(E_QUOTA),
+                        Some(_) => self
+                            .mailbox(&letters, |m, id, origin, now| {
+                                m.open(id, origin, b, now).map(|t| t.to_vec())
+                            })
+                            .map_err(code)
+                            .and_then(|opened| {
+                                self.sealed_mut()?.hold(&opened).map_err(|r| r.code())
+                            }),
+                        None => Err(E_DENIED),
+                    },
+                    MsgKind::Measure => match self.sealed.as_mut() {
+                        Some(s) => s.measure(b).map(|a| a.to_vec()).map_err(|r| r.code()),
+                        None => Err(E_DENIED),
+                    },
+                    MsgKind::Talk => {
+                        let (to, recipient) = talk_parts(b);
+                        let mut talk = |approved: bool| {
+                            self.mailbox(&letters, |m, id, origin, now| {
+                                m.talk(id, origin, to, recipient, approved, now)
+                            })
+                        };
+                        let first = talk(false);
+                        let (device, approved) = match first {
+                            Err(Refused::Yes(_)) if letters.peer && asked.pressed => {
+                                (talk(true), true)
+                            }
+                            other => (other, false),
+                        };
+                        device.map_err(code).and_then(|device| {
+                            self.sealed_mut()?
+                                .talk(b.to_vec(), device, approved)
+                                .map_err(|r| r.code())
+                        })
+                    }
+                    MsgKind::Forward => {
+                        let (letter, talk) = (
+                            handle(),
+                            i32::from_le_bytes(b[4..8].try_into().unwrap_or([0; 4])),
+                        );
+                        // The client's row asks every time (SPEC-K.2.10):
+                        // the run's answer about a peer is the user's.
+                        match self.sealed.as_ref().and_then(|s| s.forward(letter, talk)) {
+                            Some(send) if letters.peer => self.send(&letters, send),
+                            Some(_) => Err(E_DENIED),
+                            None => Err(vy_abi::err::E_ARG),
+                        }
+                    }
+                    MsgKind::Copy | MsgKind::Drop => continue,
                 };
-                let answer = answer.map_err(|why| match why {
-                    Refused::Denied | Refused::Yes(_) => E_DENIED,
-                    Refused::Arg => E_ARG,
-                    Refused::Expired => E_NET,
-                });
                 rt.msg_done(asked.id, answer.as_deref().map_err(|code| *code))?;
             }
         }
+    }
+
+    fn sealed_mut(&mut self) -> Result<&mut vy_sealed::Instance, i32> {
+        self.sealed.as_mut().ok_or(vy_abi::err::E_DENIED)
+    }
+
+    /// Run `f` on the persona's mailbox with randomness from the run's
+    /// seed and the step's number, so that the same run gives the same
+    /// bytes (SPEC-J.2.10).
+    fn mailbox<R>(
+        &mut self,
+        letters: &Letters<'_>,
+        f: impl FnOnce(
+            &mut vy_id::brev::Mailbox,
+            &vy_id::client::Identity,
+            &str,
+            u64,
+        ) -> Result<R, vy_id::brev::Refused>,
+    ) -> Result<R, vy_id::brev::Refused> {
+        let persona = letters.persona.ok_or(vy_id::brev::Refused::Denied)?;
+        let identity = &persona.identity;
+        let mailbox = self
+            .mailbox
+            .get_or_insert_with(|| vy_id::brev::Mailbox::new(identity));
+        let mut seed = letters.seed.to_vec();
+        seed.extend_from_slice(&self.draws.to_le_bytes());
+        self.draws += 1;
+        let now = identity.who().issued;
+        vy_brev::seeded(&vy_runtime::sha256(&seed), || {
+            f(mailbox, identity, persona.origin.as_str(), now)
+        })
+    }
+
+    /// Seal what the compose box or a forward sends, as art 0, and make
+    /// the page's bytes of it (SPEC-K.2.8, SPEC-K.2.10).
+    fn send(&mut self, letters: &Letters<'_>, send: vy_sealed::Typed) -> Result<Vec<u8>, i32> {
+        let vy_sealed::Typed::Send {
+            talk,
+            text,
+            recipient,
+            approved,
+        } = send
+        else {
+            return Err(vy_abi::err::E_ARG);
+        };
+        let (to, peer) = talk_parts(&recipient);
+        let letter = vy_id::brev::Letter {
+            to,
+            recipient: peer,
+            art: vy_abi::msg::ART_TEXT,
+            text: text.as_bytes(),
+            approved,
+        };
+        let sealed = self.mailbox(letters, |m, id, origin, now| {
+            m.seal(id, origin, letter, now)
+        });
+        match sealed {
+            Ok(sealed) => self
+                .sealed_mut()?
+                .sent(talk, text, &sealed)
+                .map_err(|r| r.code()),
+            Err(why) => {
+                if let Some(s) = self.sealed.as_mut() {
+                    s.unsent(talk, text);
+                }
+                Err(code(why))
+            }
+        }
+    }
+
+    /// A scripted key or text while the client's box has focus goes to
+    /// the box, never to the page (SPEC-K.4.1, SPEC-K.2.15): whether it
+    /// went there. Enter in the compose box seals and gives the page
+    /// `MSG_SENT`; Enter in the search box gives it `MSG_SHOW`.
+    fn typed(
+        &mut self,
+        rt: &mut Runtime,
+        event: &ScriptedEvent,
+        letters: Option<Letters<'_>>,
+    ) -> Result<bool, vy_runtime::Error> {
+        let (Some(focused), Some(sealed), Some(letters)) =
+            (rt.sealed_focus(), self.sealed.as_mut(), letters)
+        else {
+            return Ok(false);
+        };
+        let input = match event {
+            ScriptedEvent::TextInput(text) => vy_sealed::Input::Text(text),
+            ScriptedEvent::KeyDown {
+                code, modifiers, ..
+            } if *code != vy_abi::key::ESCAPE && *code != vy_abi::key::TAB => {
+                vy_sealed::Input::Key(*code, *modifiers)
+            }
+            ScriptedEvent::KeyUp { code, .. }
+                if *code != vy_abi::key::ESCAPE && *code != vy_abi::key::TAB =>
+            {
+                return Ok(true);
+            }
+            _ => return Ok(false),
+        };
+        let typed = match focused {
+            vy_runtime::SealedBox::Compose(c) => sealed.compose_input(&c, input),
+            vy_runtime::SealedBox::Find(_) => sealed.find_input(input),
+        };
+        match typed {
+            send @ vy_sealed::Typed::Send { .. } => {
+                let vy_sealed::Typed::Send { talk, .. } = &send else {
+                    unreachable!()
+                };
+                let talk = *talk;
+                let bytes = self.send(&letters, send);
+                rt.msg_sent(talk, bytes.as_deref().map_err(|c| *c))?;
+            }
+            vy_sealed::Typed::Show { letter, y_x100 } => {
+                rt.msg_show(letter, y_x100)?;
+            }
+            vy_sealed::Typed::Redraw | vy_sealed::Typed::Nothing => {}
+        }
+        Ok(true)
+    }
+
+    /// The client's pixels for the sealed ops of `display_list`, set where
+    /// the rasterizer finds them, and the tree the client gives the system
+    /// as JSON, with the texts of the nodes `sem_letter` bound, the draft
+    /// and the query, each marked sealed (SPEC-K.3.1, SPEC-K.5.1).
+    fn sealed_pixels(&mut self, rt: &mut Runtime, display_list: &[u8], scale: f32) -> String {
+        let Some(sealed) = self.sealed.as_mut() else {
+            return rt.semantic_tree_json();
+        };
+        sealed.set_scale(scale);
+        let ops = vy_dl::decode(display_list).unwrap_or_default();
+        let focus = rt.focus().and_then(|n| u32::try_from(n).ok());
+        rt.set_sealed_pixels(sealed.pixels(&ops, focus));
+        let mut texts: Vec<(i32, String)> = rt
+            .sem_letters()
+            .iter()
+            .filter_map(|(node, letter)| Some((*node, sealed.store().text(*letter)?.to_string())))
+            .collect();
+        for b in rt.sealed_boxes() {
+            let text = match b {
+                vy_runtime::SealedBox::Compose(c) => sealed.draft(c.talk as i32).unwrap_or(""),
+                vy_runtime::SealedBox::Find(_) => sealed.query(),
+            };
+            texts.push((b.node(), text.to_string()));
+        }
+        vy_runtime::tree_json(rt.semantic_tree(), &texts)
+    }
+}
+
+/// The code a page is told for why the wallet gave it no bytes.
+fn code(why: vy_id::brev::Refused) -> i32 {
+    use vy_id::brev::Refused;
+    match why {
+        Refused::Denied | Refused::Yes(_) => vy_abi::err::E_DENIED,
+        Refused::Arg => vy_abi::err::E_ARG,
+        Refused::Expired => vy_abi::err::E_NET,
+    }
+}
+
+/// The recipient of a talk as `msg_talk` read it (SPEC-K.2.7): a bundle
+/// or a session's id.
+fn talk_parts(b: &[u8]) -> (u8, &[u8]) {
+    match b.first() {
+        Some(&vy_abi::msg::TO_BUNDLE) if b.len() >= 3 => (b[0], &b[3..]),
+        Some(&to) => (to, &b[1..]),
+        None => (0, b),
     }
 }
 
@@ -930,6 +1190,7 @@ pub fn render_to_files(module: &str, out: &Path, settings: &FileRender) -> Resul
             yes: false,
             peer: false,
             seed: [0; 32],
+            sealed: false,
         });
     }
     let output = render(&req)?;
@@ -1525,6 +1786,7 @@ mod tests {
                 yes,
                 peer,
                 seed,
+                sealed: false,
             })
         };
 
