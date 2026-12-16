@@ -9,7 +9,7 @@ Spela Arena med vänner
 2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen VyberWeb.
 3. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och
    sedan "Kör ändå". Programmet är inte signerat, därför frågar Windows.
-4. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt. Svaret
+4. Frågar VyberWeb om sidan får kontakta sin egen server: svara Tillåt. Svaret
    sparas, så frågan kommer bara första gången. Har du ett Vy-ID kan VyberWeb
    också fråga om sidan får veta vem du är: då följer dina inställningar
    och tangenter med kontot. Svarar du nej spelar du ändå.
@@ -239,7 +239,7 @@ Den som öppnar Arena därifrån samtidigt,
 på en annan dator med samma provbygge, hamnar i samma rum: så spelar ni mot
 varandra.
 
-Adressen har ingen nyckel i DNS, så VyberWeb kör sidan i begränsat läge och frågar
+Saknar adressen nyckel i DNS kör VyberWeb sidan i begränsat läge och frågar
 först om sidor därifrån får skicka och ta emot data från sin server. Svara
 Tillåt. Svaret sparas, så frågan kommer bara första gången, så länge servern
 har samma nyckel. Svarade du Neka: klicka på "net" i adressfältet.
@@ -259,7 +259,7 @@ Dubbelklicka på "Brev - person 1.cmd" och sedan på "Brev - person 2.cmd".
 Det ger två VyberWeb-fönster på samma dator, med var sin plånbok och var sitt
 Vy-ID. I varje fönster:
 
-1. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt.
+1. Frågar VyberWeb om sidan får kontakta sin egen server: svara Tillåt.
 2. Tryck "Anslut till Brev". VyberWeb frågar i sin rad överst: välj "Logga in"
    och sedan "Skapa konto", med ett eget namn i varje fönster.
 3. VyberWeb frågar om sidan får använda Brev: svara Tillåt.

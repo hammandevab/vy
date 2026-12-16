@@ -22,11 +22,11 @@ Linux, för både Apple Silicon och Intel i en och samma app, och kräver macOS 
    xattr -dr com.apple.quarantine /Applications/Vy.app
    ```
 
-Skriv sedan en adress i adressfältet, till exempel `vy://vy-production-d83b.up.railway.app/hopp`.
+Skriv sedan en adress i adressfältet, till exempel `vy://www.vyber.se/hopp`.
 Från Terminal går det att ge adressen direkt:
 
 ```sh
-open -n -a Vy --args vy://vy-production-d83b.up.railway.app/hopp
+open -n -a Vy --args vy://www.vyber.se/hopp
 ```
 
 (`-n` startar en ny Vy: en Vy som redan är i gång tar inte emot adressen den vägen.)

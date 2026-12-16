@@ -452,7 +452,7 @@ jobs:
           1. Ladda ner VyberWeb-Windows-provbygge.zip nedan och packa upp den, till exempel på skrivbordet.
           2. Dubbelklicka på "Spela Arena via servern.cmd" i mappen VyberWeb.
           3. Säger Windows "Windows skyddade datorn": klicka på "Mer information" och sedan "Kör ändå".
-          4. VyberWeb frågar om sidan får kontakta sin egen server: svara Tillåt.
+          4. Frågar VyberWeb om sidan får kontakta sin egen server: svara Tillåt.
           5. Spela nu i startmenyn tar dig till ett öppet rum. Vill ni vara i samma rum: välj Eget rum,
              skriv en kod och ge den till de andra.
 
