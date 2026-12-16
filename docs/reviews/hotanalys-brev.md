@@ -43,7 +43,8 @@ ABI 1.6 inte får fler innan den fryses).
 - `msg_open(ptr, len)`: sidan lämnar ett kuvert och får avsändaren (som plånboken prövat) och
   texten, eller `E_ARG` utan skäl.
 - `messaging` begärs i manifestet (`"abi": "1.7"`). Den beviljas aldrig när sidan laddas och aldrig
-  i begränsat läge; klienten frågar användaren första gången sidan anropar `msg_device`.
+  i begränsat läge utom för en sida som SPEC-7.4.7 gäller (beslut 36); klienten frågar användaren
+  första gången sidan anropar `msg_device`.
 
 Sidan får aldrig en nyckel som öppnar något. Reläet, `/_vy/brev/` i `vy-serve`, lagrar publika
 nyckelpaket och kuvert per mottagarenhet med en tid att leva, och har ingen nyckel som öppnar ett
@@ -194,9 +195,14 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
     kedjorna går bara framåt, och nycklar som använts är utplånade (`keys_are_wiped_on_drop`). Den
     som tar en upplåst dator med Brev öppet läser det som visas; det kan ingen budbärare hindra.
 12. **Koden som körs är den som granskats.** Paketet är signerat, utgivarnyckeln pinnas och loggas,
-    och bygget är reproducerbart (punkt 1). `messaging` ges aldrig i begränsat läge, inte heller för
-    en sida vars utgivare inte är bekräftad i DNS (SPEC-J.2.1), strängare än `identity`: den som bara
-    tagit webbservern kan inte få en Brev-enhet. Det som inte täcks i dag: loggen visar varje nyckel,
+    och bygget är reproducerbart (punkt 1). `messaging` ges aldrig i begränsat läge, utom för en
+    sida vars utgivare bara saknar sin post i DNS (SPEC-7.4.7, beslut 36): där frågas den om som
+    `identity`, frågan säger att utgivaren inte är bekräftad, och svaret gäller origin och hela
+    nyckeln, så att en ny nyckel frågas på nytt. Den som tagit webbservern och byter nyckel får alltså
+    en ny fråga och ingen enhet utan användarens ja; den som har utgivarens nyckel kan lämna ut en elak
+    version utan fråga, som på en bekräftad sajt (`messaging_is_asked_for_an_unconfirmed_publisher_by_origin_and_key`,
+    `messaging_is_never_granted_in_restricted_mode`). Efter ett uppslag som misslyckades (SPEC-7.4.8)
+    ges den aldrig. Det som inte täcks i dag: loggen visar varje nyckel,
     inte varje paket, så en utgivare (eller den som har dess nyckel) kan lämna ut en elak version till
     en enda användare utan att det syns. En logg över paketens hash (som SPEC-7.6 för nycklar) är ett
     ägarbeslut (beslut 13).

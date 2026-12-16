@@ -205,12 +205,17 @@ pub enum Ask<'a> {
         name: &'a str,
         /// The ID service's host.
         service: &'a str,
+        /// The page's publisher is not confirmed (SPEC-J.2.1, SPEC-7.4.7):
+        /// every wording says so.
+        unconfirmed: bool,
     },
     /// The page asks for Brev and nobody is logged in: log in, and be
     /// asked then, or say no (SPEC-11.3.11).
     MsgLogin {
         /// The site that asks: the page's host.
         host: &'a str,
+        /// The page's publisher is not confirmed (SPEC-J.2.1).
+        unconfirmed: bool,
     },
     /// May the page write to this account, which the user has not
     /// written to from the site, or whose key is not the one it had
@@ -317,8 +322,9 @@ impl Ask<'_> {
                 host,
                 name,
                 service,
+                unconfirmed,
             } => (
-                who(host, &|site, short| msg_asks(site, short)),
+                who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 vec![
                     format!(
                         "Den får veta vem du är ({name}, {service}). Nycklarna stannar i Vy och sajten ser bara förseglade brev."
@@ -328,8 +334,8 @@ impl Ask<'_> {
                     "Den får veta vem du är.".to_string(),
                 ],
             ),
-            Ask::MsgLogin { host } => (
-                who(host, &|site, short| msg_asks(site, short)),
+            Ask::MsgLogin { host, unconfirmed } => (
+                who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 own(&[
                     "Du är inte inloggad med Vy-ID: logga in och svara sedan, eller säg nej.",
                     "Du är inte inloggad med Vy-ID.",
@@ -399,13 +405,20 @@ fn id_asks(site: &str, unconfirmed: bool, short: u8) -> String {
 
 /// Who asks for Brev, as the first line of the question says it
 /// (SPEC-11.3.11): the site, and that it would send and receive letters
-/// in the user's name.
-fn msg_asks(site: &str, short: u8) -> String {
-    match short {
-        0 => format!("{site} vill skicka och ta emot krypterade brev i ditt namn."),
-        1 => format!("{site}: krypterade brev i ditt namn?"),
-        3 => format!("{site} frågar."),
-        _ => format!("{site}: brev?"),
+/// in the user's name; and, for a publisher DNS does not confirm, that it
+/// is not confirmed, in every wording (SPEC-J.2.1, SPEC-7.4.7).
+fn msg_asks(site: &str, unconfirmed: bool, short: u8) -> String {
+    match (unconfirmed, short) {
+        (false, 0) => format!("{site} vill skicka och ta emot krypterade brev i ditt namn."),
+        (false, 1) => format!("{site}: krypterade brev i ditt namn?"),
+        (false, 3) => format!("{site} frågar."),
+        (false, _) => format!("{site}: brev?"),
+        (true, 0) => {
+            format!("Obekräftad utgivare: {site} vill skicka och ta emot brev i ditt namn.")
+        }
+        (true, 1) => format!("Obekräftad: {site}: brev i ditt namn?"),
+        (true, 2) => format!("Obekräftad: {site}: brev?"),
+        (true, _) => format!("Obekräftad: {site}"),
     }
 }
 
@@ -2523,8 +2536,12 @@ mod tests {
                 host: &host,
                 name: "ada",
                 service: "id.exempel.test",
+                unconfirmed: false,
             },
-            Ask::MsgLogin { host: &host },
+            Ask::MsgLogin {
+                host: &host,
+                unconfirmed: false,
+            },
             Ask::Peer {
                 host: &host,
                 name: "bosse",
@@ -2537,7 +2554,24 @@ mod tests {
                 service: "id.exempel.test",
                 changed: true,
             },
+            Ask::Messaging {
+                host: &host,
+                name: "ada",
+                service: "id.exempel.test",
+                unconfirmed: true,
+            },
+            Ask::MsgLogin {
+                host: &host,
+                unconfirmed: true,
+            },
         ];
+        // A publisher DNS does not confirm is said to be so in every
+        // wording (SPEC-J.2.1, SPEC-7.4.7, beslut 36).
+        for ask in &asks[4..] {
+            for w in ask.row_lines().0 {
+                assert!(w.starts_with("Obekräftad"), "{w}");
+            }
+        }
         for ask in &asks {
             for w in ask.row_lines().0 {
                 assert!(w.contains(".annan.test"), "{w}");

@@ -17,11 +17,10 @@
 >
 > **Prova på Windows.** Provbygget har två startfiler, "Brev - person 1.cmd" och "Brev - person
 > 2.cmd", som öppnar `vy://vy-production-d83b.up.railway.app/brev` med var sin plånbok
-> (`VY_DATA_DIR`) och sajten förvald som ID-tjänst (`VY_ID_SERVICE`). **Känd gräns:** sajtens
-> värd under `up.railway.app` har ingen nyckel i DNS (`_vy.<värd>`, SPEC-7.4.5), så en sida
-> därifrån är i begränsat läge och får aldrig `messaging` (SPEC-J.2.1, SPEC-7.4.7). Brev öppnas
-> där men kan inte ansluta, förrän sajten har en egen domän med TXT-posten eller ägaren beslutar
-> att `messaging` får frågas om där som `identity` (SPEC-G.2.7).
+> (`VY_DATA_DIR`) och sajten förvald som ID-tjänst (`VY_ID_SERVICE`). Sajtens värd under
+> `up.railway.app` har ingen nyckel i DNS (`_vy.<värd>`, SPEC-7.4.5), så Vy frågar först om sidan
+> får kontakta sin server och sedan om Brev, båda med orden att utgivaren inte är bekräftad
+> (SPEC-7.4.7, SPEC-J.2.1, beslut 36).
 
 ## På fem minuter
 
@@ -815,7 +814,8 @@ Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står s
 steg 1b. Den 16 december 2026 ändrade ägaren beslut 4, 19 och 20, och ägarens ombud tog beslut 21
 enligt rekommendationen. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: ägaren
 sade ja till 22 den 16 december 2026, och ägarens ombud tog 23 och 24–35 samma dag enligt
-rekommendationen. Ägaren kan ändra varje beslut som ombudet har tagit.
+rekommendationen. Beslut 36 kom med provet på Windows och står efter 21. Ägaren kan ändra varje
+beslut som ombudet har tagit.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
@@ -840,6 +840,7 @@ rekommendationen. Ägaren kan ändra varje beslut som ombudet har tagit.
 | 19 | Var Brev ligger innan det är granskat utifrån (granskning 0109, fynd 6): med ABI 1.7 på main kan ABI 1.6 inte släppas förrän bilaga J fryses | **Ändrat av ägaren** den 16 december 2026: Brev slås ihop med main nu och provas i Windows-provbygget; den externa granskningen görs före en publik lansering (beslut 4). Ombudet hade beslutat att Brev skulle stanna på grenen till granskningen. Med bilaga J på main vägrar `release.yml` att släppa en klient tills ägaren fryser den. |
 | 20 | Reläet på en publik server (granskning 0109, domen) | **Ändrat av ägaren** den 16 december 2026: på i bilden. Dockerfile sätter `VY_BREV_RELAY=1`, sajten är ID-tjänst med sin volym på `/data`, och sidan Brev publiceras på sajten före en släppt klient (`VY_SITE_AHEAD`) så att Windows-provbygget når den och reläet på samma origin. `vy-serve` har reläet av som standard utan variabeln eller `--brev-relay`, och av svarar det 404 också på en ID-tjänst. Det som gäller för ett publikt relä före beslut 21 står i "Steg 1b" (en känd gräns: ett hemnätverk kan fylla en kö). |
 | 21 | Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | **Beslutat** av ägarens ombud den 16 december 2026, enligt rekommendationen: leveransnyckeln byggs med profilen i steg 4, före en publik lansering; främlingars första brev får då en egen väg, som Signals val att ta emot från alla. Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Till dess godtas på provsajten att ett hemnätverk med ett /56 kan fylla vem som helsts kö (granskning 0111, fynd 5): det stör att brev kommer fram, inte vad någon kan läsa, och ombudet räknar inte per /48 i stället. |
+| 36 | `messaging` för en sida vars utgivare DNS inte bekräftar (SPEC-7.4.7): provsajten under `up.railway.app` kan inte ha en post i DNS, och utan den fick Brev aldrig `messaging` | **Beslutat** av ägarens ombud den 16 december 2026, enligt rekommendationen: den frågas om som `identity` (SPEC-G.2.7), frågan säger att utgivaren inte är bekräftad, och svaret gäller origin och hela nyckeln tillsammans och sparas så, så att en annan nyckel frågas på nytt (SPEC-J.2.1). Efter ett uppslag som misslyckades (SPEC-7.4.8) ges den aldrig. Den som tar över webbservern och byter nyckel får en ny fråga, inte en Brev-enhet. |
 
 Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
 Två val gjordes utan ägarbeslut, som tekniska:

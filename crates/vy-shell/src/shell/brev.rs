@@ -59,14 +59,16 @@ impl MsgAsk {
         }
     }
 
-    /// The question as the chrome shows it, for the site `host`.
-    pub(super) fn question<'a>(&'a self, host: &'a str) -> chrome::Ask<'a> {
+    /// The question as the chrome shows it, for the site `host`, whose
+    /// publisher DNS may not confirm (SPEC-J.2.1, SPEC-7.4.7).
+    pub(super) fn question<'a>(&'a self, host: &'a str, unconfirmed: bool) -> chrome::Ask<'a> {
         match self {
-            MsgAsk::Login { .. } => chrome::Ask::MsgLogin { host },
+            MsgAsk::Login { .. } => chrome::Ask::MsgLogin { host, unconfirmed },
             MsgAsk::Messaging { who, .. } => chrome::Ask::Messaging {
                 host,
                 name: &who.name,
                 service: &who.service,
+                unconfirmed,
             },
             MsgAsk::Peer { peer, .. } => chrome::Ask::Peer {
                 host,

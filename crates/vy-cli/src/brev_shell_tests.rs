@@ -590,10 +590,40 @@ fn brev_new_peer_needs_a_yes_in_the_clients_row() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A page of `obekraftad.example` whose publisher DNS does not confirm
+/// (SPEC-7.4.7), served with the key `key`: its verdicts are the
+/// policy's for such a page, and with `lookup_failed` those of a lookup
+/// that failed (SPEC-7.4.8), where the protocol layer leaves `net` alone.
+fn unconfirmed_page(key: &str, lookup_failed: bool) -> LoadedPage {
+    let mut page = page_at("obekraftad.example", true);
+    page.trusted = false;
+    page.unconfirmed = Some(key.into());
+    let manifest = page.manifest.clone().unwrap();
+    let signer = SigningKey::from_seed(&[4; 32]);
+    let trust = manifest.verify(&signer.public()).unwrap();
+    page.verdicts = manifest.capabilities.unconfirmed_grants(&trust, |_| true);
+    if lookup_failed {
+        for (name, grant) in page.verdicts.iter_mut() {
+            if *name != "net" {
+                *grant = vy_manifest::Grant::Denied;
+            }
+        }
+    }
+    page
+}
+
+fn messaging_on(shell: &Shell, tab: u32) -> bool {
+    shell
+        .tab_badges(tab)
+        .iter()
+        .any(|(name, granted)| *name == "messaging" && *granted)
+}
+
 /// Hotanalysen punkt 12, SPEC-J.2.1: `messaging` is never granted in
-/// restricted mode (SPEC-7.4.3), nor to a page whose publisher DNS does
-/// not confirm (SPEC-7.4.7): `msg_device` is `E_DENIED` after a press,
-/// nobody is asked, and a click on the badge grants nothing.
+/// restricted mode (SPEC-7.4.3) but for a page SPEC-7.4.7 covers, and not
+/// after a lookup of `_vy.<host>` that failed (SPEC-7.4.8): `msg_device`
+/// is `E_DENIED` after a press, nobody is asked, and a click on the badge
+/// grants nothing.
 #[test]
 fn messaging_is_never_granted_in_restricted_mode() {
     let dir = scratch("restricted");
@@ -604,17 +634,11 @@ fn messaging_is_never_granted_in_restricted_mode() {
         trusted: false,
         ..page_at("bakom.example", true)
     };
-    let mut unconfirmed = page_at("obekraftad.example", true);
-    unconfirmed.trusted = false;
-    unconfirmed.unconfirmed = Some("nyckel-1".into());
-    let manifest = unconfirmed.manifest.clone().unwrap();
-    let key = SigningKey::from_seed(&[4; 32]);
-    let trust = manifest.verify(&key.public()).unwrap();
-    unconfirmed.verdicts = manifest.capabilities.unconfirmed_grants(&trust, |_| true);
-    assert!(unconfirmed
+    let failed = unconfirmed_page("nyckel-1", true);
+    assert!(failed
         .verdicts
         .contains(&("messaging", vy_manifest::Grant::Denied)));
-    for page in [restricted, unconfirmed] {
+    for page in [restricted, failed] {
         let tab = shell.open_tab_loaded(page);
         settle(&mut shell, 1, TIMEOUT).unwrap();
         let mut seen = 0;
@@ -624,14 +648,68 @@ fn messaging_is_never_granted_in_restricted_mode() {
         assert_eq!(shell.question(), None);
         shell.toggle_capability(tab, "messaging");
         pump(&mut shell);
-        assert!(!shell
-            .tab_badges(tab)
-            .iter()
-            .any(|(name, granted)| *name == "messaging" && *granted));
+        assert!(!messaging_on(&shell, tab));
         press_in_page(&mut shell);
         give(&mut shell, 1, &publish());
         assert_eq!(said(&shell, tab, &mut seen), [returned(E_DENIED)]);
         shell.close_tab(tab);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-J.2.1, SPEC-7.4.7, beslut 36: a page whose publisher DNS does not
+/// confirm is asked about `messaging` as about `identity`. The question
+/// says that the publisher is not confirmed; the answer holds for the
+/// origin and the whole key together and is kept so: the same key again
+/// is not asked, another key is asked anew.
+#[test]
+fn messaging_is_asked_for_an_unconfirmed_publisher_by_origin_and_key() {
+    let dir = scratch("unconfirmed");
+    let world = World::new();
+    let mut shell = shell_over(&world, &dir);
+    register(&mut shell, "ada");
+    let page = unconfirmed_page("nyckel-1", false);
+    assert!(
+        page.verdicts
+            .contains(&("messaging", vy_manifest::Grant::Ask)),
+        "{:?}",
+        page.verdicts
+    );
+    let tab = shell.open_tab_loaded(page);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    let question = shell.question().expect("the user is asked");
+    assert!(
+        question.starts_with("Obekräftad utgivare") && question.contains("obekraftad.example"),
+        "{question}"
+    );
+    answer(&mut shell, true);
+    assert_eq!(shell.question(), None);
+    assert!(messaging_on(&shell, tab));
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    assert_eq!(lines[..2], [two('c', 8, 1), two('m', 1, 0)], "{lines:?}");
+    shell.close_tab(tab);
+
+    // The same origin and key: the yes stands.
+    let tab = shell.open_tab_loaded(unconfirmed_page("nyckel-1", false));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(messaging_on(&shell, tab));
+    shell.close_tab(tab);
+
+    // Another key: asked anew, and a no is kept for it.
+    let tab = shell.open_tab_loaded(unconfirmed_page("nyckel-2", false));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(!messaging_on(&shell, tab));
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    let question = shell.question().expect("asked anew for another key");
+    assert!(question.starts_with("Obekräftad"), "{question}");
+    answer(&mut shell, false);
+    assert!(!messaging_on(&shell, tab));
     let _ = std::fs::remove_dir_all(&dir);
 }

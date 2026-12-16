@@ -1644,8 +1644,9 @@ mod tests {
     /// 1.7: a manifest that declares 1.7 may ask for it and one that
     /// declares less may not; it is encoded as the others are and takes no
     /// parameter; its id is 8; it is never granted automatically, only
-    /// after asking, and never in restricted mode, also not for a page DNS
-    /// does not confirm (SPEC-7.4.7), where `identity` may be asked about.
+    /// after asking, and never in restricted mode but for a page DNS does
+    /// not confirm (SPEC-7.4.7), where it is asked about as `identity` is
+    /// (beslut 36).
     #[test]
     fn spec_8_2_6_messaging_needs_abi_1_7_and_a_question() {
         let (mut m, wasm) = hello();
@@ -1695,8 +1696,8 @@ mod tests {
         );
         assert_eq!(
             m.capabilities.unconfirmed_grants(&trust, own),
-            [("identity", Grant::Ask), ("messaging", Grant::Denied)],
-            "never for a publisher DNS does not confirm (SPEC-J.2.1)"
+            [("identity", Grant::Ask), ("messaging", Grant::Ask)],
+            "asked about for a publisher DNS does not confirm (SPEC-J.2.1, SPEC-7.4.7)"
         );
     }
 }
