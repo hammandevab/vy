@@ -7965,7 +7965,7 @@ fn spec_j_2_3_msg_seal_needs_messaging_and_its_form() {
 }
 
 /// SPEC-J.2.4: `msg_open` is `E_DENIED` without `messaging` granted and
-/// `E_ARG` for no bytes or more than an envelope's 34 230; it never needs
+/// `E_ARG` for no bytes or more than an envelope's 34 322; it never needs
 /// a press and passes the envelope on as it is.
 #[test]
 fn spec_j_2_4_msg_open_needs_messaging_and_never_a_press() {
@@ -7973,7 +7973,8 @@ fn spec_j_2_4_msg_open_needs_messaging_and_never_a_press() {
     assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), err::E_DENIED);
     let mut rt = msg_runtime(IdGrant::On);
     assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, 0), err::E_ARG);
-    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, 34_231), err::E_ARG);
+    let over = vy_abi::msg::MAX_ENVELOPE + 1;
+    assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, over), err::E_ARG);
     assert_eq!(msg_call(&mut rt, MSG_OPEN, 128, OPEN_LEN), 1);
     let asked = rt.take_msg_requests();
     assert_eq!(

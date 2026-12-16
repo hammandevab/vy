@@ -584,7 +584,7 @@ mod tests {
     /// SPEC-J.2.7: the process with the window tries the form of what the
     /// tab process passes on again, as the runtime tried it: an action
     /// and a challenge of 1 to 1 024 bytes; a recipient and a text with
-    /// its length and nothing more; an envelope of at most 34 230 bytes.
+    /// its length and nothing more; an envelope of at most 34 322 bytes.
     #[test]
     fn spec_j_2_7_the_main_process_tries_the_form_again() {
         assert!(formed(MSG_DEVICE, b"\x01q"));

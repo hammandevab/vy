@@ -36,7 +36,7 @@ text står i `SPEC.md` bilaga J; detta är registret.
 | `msg_device`: frågan efter åtgärden | 1–1024 byte | SPEC-J.2.2 |
 | `msg_seal`: mottagaren | 1 och ett nyckelpaket med längden i 2 byte, eller 2 och en session (16 byte) | SPEC-J.2.3 |
 | `msg_seal`: texten, och allt `msg_seal` läser | högst 32768 byte, högst 40960 byte | SPEC-J.2.3 |
-| `msg_open`: kuvertet | 1–34230 byte | SPEC-J.2.4 |
+| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |
 | lägen i svaret från `msg_open` | 0 känt konto, 1 första brevet, 2 ny nyckel | SPEC-J.2.4 |
 | begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |
 | begäranden per minut | 600 | SPEC-J.2.6 |
