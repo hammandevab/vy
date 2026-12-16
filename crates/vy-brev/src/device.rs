@@ -1,0 +1,584 @@
+//! A device's keys, its certificate, and what it says to a relay.
+//!
+//! In a client all of this lives in the wallet (`vy_id::wallet`), in the
+//! process that has the window, and never in a page (docs/brev/README.md).
+//! The account's key is the Vy-ID identity key: it signs one thing here,
+//! the device's certificate, under its own tag ([`tag::DEVICE`]). A Vy-ID
+//! key can be fetched from the ID service with the password, so no key
+//! that opens a message is made from it: a device's keys are its own and
+//! leave it never. The account's key only says which devices are the
+//! account's.
+
+use crate::envelope::{self, Prekey};
+use crate::keys::{random, sha256, KeyPair, Secret};
+use crate::ratchet::Session;
+use crate::wire::{bound, R, W};
+use crate::{tag, x3dh, Error, DEVICE_ID, MAX_ACCOUNT_CERT, MAX_ONE_TIME, VERSION};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use std::collections::VecDeque;
+use zeroize::{ZeroizeOnDrop, Zeroizing};
+
+/// How many first messages' base keys a device remembers, to refuse one
+/// that comes again.
+const SEEN: usize = 4096;
+
+/// Whether `sig` is `key`'s Ed25519 signature over `message`: strict, so
+/// that no key or signature of a form that reads two ways holds.
+fn signed_by(key: &[u8; 32], message: &[u8], sig: &[u8; 64]) -> bool {
+    let Ok(key) = VerifyingKey::from_bytes(key) else {
+        return false;
+    };
+    key.verify_strict(message, &Signature::from_bytes(sig))
+        .is_ok()
+}
+
+/// A device's certificate: the account's key vouches that the device
+/// with these two keys is the account's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceCert {
+    /// The account's key: the Vy-ID identity key (Ed25519). Whose account
+    /// it is, the Vy-ID certificate says (`vy_id::verify_cert`).
+    pub account: [u8; 32],
+    /// The device's Ed25519 key, which signs its prekeys, what it
+    /// publishes and its proofs to a relay.
+    pub signing: [u8; 32],
+    /// The device's X25519 identity key, X3DH's IK.
+    pub identity: [u8; 32],
+    /// When it was made, in seconds since 1970.
+    pub created: u64,
+    /// The account key's signature over [`tag::DEVICE`] and the above.
+    pub sig: [u8; 64],
+}
+
+impl DeviceCert {
+    /// Its length in bytes.
+    pub const LEN: usize = 1 + 32 + 32 + 32 + 8 + 64;
+
+    fn body(&self) -> Vec<u8> {
+        let mut w = W::with_capacity(Self::LEN);
+        w.u8(VERSION)
+            .put(&self.account)
+            .put(&self.signing)
+            .put(&self.identity)
+            .u64(self.created);
+        w.0
+    }
+
+    /// Its bytes.
+    pub fn to_bytes(&self) -> [u8; Self::LEN] {
+        let mut out = [0u8; Self::LEN];
+        let body = self.body();
+        out[..body.len()].copy_from_slice(&body);
+        out[body.len()..].copy_from_slice(&self.sig);
+        out
+    }
+
+    /// The device's id: the first 16 bytes of SHA-256 of
+    /// [`tag::DEVICE_ID`] and its two keys. A relay keeps a device's
+    /// queue under it.
+    pub fn id(&self) -> [u8; DEVICE_ID] {
+        let hash = sha256(&[tag::DEVICE_ID, &self.signing, &self.identity]);
+        let mut id = [0u8; DEVICE_ID];
+        id.copy_from_slice(&hash[..DEVICE_ID]);
+        id
+    }
+
+    /// The certificate in `bytes`, when it is of the form and the account
+    /// key's signature holds. Whether the account key is the account it
+    /// should be is the caller's to check, against the Vy-ID certificate
+    /// and what it has pinned.
+    pub fn verify(bytes: &[u8]) -> Result<DeviceCert, Error> {
+        let mut r = R(bytes);
+        let read = (|| {
+            let version = r.u8()?;
+            let cert = DeviceCert {
+                account: r.arr()?,
+                signing: r.arr()?,
+                identity: r.arr()?,
+                created: r.u64()?,
+                sig: r.arr()?,
+            };
+            r.done().then_some((version, cert))
+        })();
+        let (version, cert) = read.ok_or(Error::Malformed)?;
+        if version != VERSION {
+            return Err(Error::Version);
+        }
+        if !signed_by(
+            &cert.account,
+            &[tag::DEVICE, cert.body().as_slice()].concat(),
+            &cert.sig,
+        ) {
+            return Err(Error::Signature);
+        }
+        Ok(cert)
+    }
+}
+
+/// A signed prekey: its id, its key, and the device key's signature over
+/// [`tag::PREKEY`], the device's id, the prekey's id and its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SignedPreKey {
+    pub(crate) id: u32,
+    pub(crate) public: [u8; 32],
+    pub(crate) sig: [u8; 64],
+}
+
+impl SignedPreKey {
+    fn message(device: &[u8; DEVICE_ID], id: u32, public: &[u8; 32]) -> Vec<u8> {
+        let mut w = W::with_capacity(64);
+        w.put(tag::PREKEY).put(device).u32(id).put(public);
+        w.0
+    }
+
+    fn write(&self, w: &mut W) {
+        w.u32(self.id).put(&self.public).put(&self.sig);
+    }
+
+    fn read(r: &mut R<'_>) -> Option<SignedPreKey> {
+        Some(SignedPreKey {
+            id: r.u32()?,
+            public: r.arr()?,
+            sig: r.arr()?,
+        })
+    }
+
+    fn holds(&self, cert: &DeviceCert) -> bool {
+        self.id != 0
+            && signed_by(
+                &cert.signing,
+                &Self::message(&cert.id(), self.id, &self.public),
+                &self.sig,
+            )
+    }
+}
+
+/// A one-time prekey a device holds: wiped when it is used.
+struct OneTime {
+    id: u32,
+    pair: KeyPair,
+}
+
+/// A peer's bundle as a relay hands it out, verified: its Vy-ID
+/// certificate (unread here), its device certificate, its signed prekey
+/// and perhaps a one-time prekey.
+pub(crate) struct Bundle {
+    pub(crate) account_cert: Vec<u8>,
+    pub(crate) cert: DeviceCert,
+    pub(crate) signed: SignedPreKey,
+    pub(crate) one_time: Option<(u32, [u8; 32])>,
+}
+
+impl Bundle {
+    /// The bundle in `bytes`, when it is of the form and its signatures
+    /// hold: the account's over the device, and the device's over the
+    /// signed prekey.
+    pub(crate) fn verify(bytes: &[u8]) -> Result<Bundle, Error> {
+        let mut r = R(bytes);
+        let read = (|| {
+            let version = r.u8()?;
+            let account_cert = r.bytes16()?.to_vec();
+            let cert = r.take(DeviceCert::LEN)?;
+            let signed = SignedPreKey::read(&mut r)?;
+            let one_time = match r.u8()? {
+                0 => None,
+                1 => Some((r.u32()?, r.arr()?)),
+                _ => return None,
+            };
+            (r.done() && account_cert.len() <= MAX_ACCOUNT_CERT).then_some((
+                version,
+                account_cert,
+                cert,
+                signed,
+                one_time,
+            ))
+        })();
+        let (version, account_cert, cert, signed, one_time) = read.ok_or(Error::Malformed)?;
+        if version != VERSION {
+            return Err(Error::Version);
+        }
+        if one_time.is_some_and(|(id, _)| id == 0) {
+            return Err(Error::Malformed);
+        }
+        let cert = DeviceCert::verify(cert)?;
+        if !signed.holds(&cert) {
+            return Err(Error::Signature);
+        }
+        Ok(Bundle {
+            account_cert,
+            cert,
+            signed,
+            one_time,
+        })
+    }
+}
+
+/// What a relay keeps of a device after [`verify_publication`]: all of it
+/// public.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Published {
+    /// The account's Vy-ID certificate, as the device gave it. The relay
+    /// checks it with `vy_id::verify_cert` and that its key is
+    /// [`DeviceCert::account`].
+    pub account_cert: Vec<u8>,
+    /// The device's certificate.
+    pub cert: DeviceCert,
+    signed: SignedPreKey,
+    /// The one-time prekeys the relay has not handed out yet.
+    pub one_time: Vec<(u32, [u8; 32])>,
+}
+
+impl Published {
+    /// The bundle for one who writes to the device: the device's keys and
+    /// one of its one-time prekeys, which is then the relay's no longer
+    /// (taken at once: two who ask never get the same). With none left
+    /// the bundle has none, and X3DH goes without.
+    pub fn bundle(&mut self) -> Vec<u8> {
+        let one_time = self.one_time.pop();
+        let mut w = W::with_capacity(512);
+        w.u8(VERSION)
+            .bytes16(&self.account_cert)
+            .put(&self.cert.to_bytes());
+        self.signed.write(&mut w);
+        match one_time {
+            Some((id, public)) => {
+                w.u8(1).u32(id).put(&public);
+            }
+            None => {
+                w.u8(0);
+            }
+        }
+        w.0
+    }
+}
+
+/// What the device publication in `bytes` says, when its form holds,
+/// every signature in it holds, and the device signed it for this relay's
+/// `origin` and its `challenge` (fresh, and taken once by the relay).
+pub fn verify_publication(
+    bytes: &[u8],
+    origin: &str,
+    challenge: &[u8],
+) -> Result<Published, Error> {
+    if bytes.len() < 64 {
+        return Err(Error::Malformed);
+    }
+    let (body, sig) = bytes.split_at(bytes.len() - 64);
+    let sig: [u8; 64] = sig.try_into().expect("64 bytes");
+    let mut r = R(body);
+    let read =
+        (|| {
+            let version = r.u8()?;
+            let account_cert = r.bytes16()?.to_vec();
+            let cert = r.take(DeviceCert::LEN)?;
+            let signed = SignedPreKey::read(&mut r)?;
+            let count = usize::from(r.u8()?);
+            let mut one_time = Vec::with_capacity(count);
+            for _ in 0..count {
+                one_time.push((r.u32()?, r.arr()?));
+            }
+            (r.done() && account_cert.len() <= MAX_ACCOUNT_CERT && count <= MAX_ONE_TIME)
+                .then_some((version, account_cert, cert, signed, one_time))
+        })();
+    let (version, account_cert, cert, signed, one_time) = read.ok_or(Error::Malformed)?;
+    if version != VERSION {
+        return Err(Error::Version);
+    }
+    if one_time.iter().any(|(id, _)| *id == 0) {
+        return Err(Error::Malformed);
+    }
+    let cert = DeviceCert::verify(cert)?;
+    let message = bound(tag::PUBLISH, origin, challenge, body).ok_or(Error::TooLarge)?;
+    if !signed_by(&cert.signing, &message, &sig) || !signed.holds(&cert) {
+        return Err(Error::Signature);
+    }
+    Ok(Published {
+        account_cert,
+        cert,
+        signed,
+        one_time,
+    })
+}
+
+/// Whether `proof` is the device of `cert` answering this relay's
+/// `origin` and `challenge` ([`Device::prove`]).
+pub fn verify_proof(cert: &DeviceCert, origin: &str, challenge: &[u8], proof: &[u8]) -> bool {
+    let mut r = R(proof);
+    let (Some(id), Some(sig)) = (r.arr::<DEVICE_ID>(), r.arr::<64>()) else {
+        return false;
+    };
+    r.done()
+        && id == cert.id()
+        && bound(tag::RELAY, origin, challenge, &id)
+            .is_some_and(|m| signed_by(&cert.signing, &m, &sig))
+}
+
+/// `message` signed with the device key whose seed is `seed`. The
+/// signing key is made for this and dropped after: ed25519-dalek wipes it
+/// then (its `zeroize`).
+fn sign(seed: &Secret<32>, message: &[u8]) -> [u8; 64] {
+    SigningKey::from_bytes(&seed.0).sign(message).to_bytes()
+}
+
+/// A new signed prekey with `id` for the device `device` whose key has
+/// the seed `seed`.
+fn new_signed(
+    seed: &Secret<32>,
+    device: &[u8; DEVICE_ID],
+    id: u32,
+) -> Result<(SignedPreKey, KeyPair), Error> {
+    let pair = KeyPair::generate()?;
+    let public = pair.public();
+    let sig = sign(seed, &SignedPreKey::message(device, id, &public));
+    Ok((SignedPreKey { id, public, sig }, pair))
+}
+
+/// One device's keys, as the wallet holds them. Every secret in it is
+/// wiped when it is dropped.
+pub struct Device {
+    cert: DeviceCert,
+    account_cert: Vec<u8>,
+    signing: Secret<32>,
+    identity: KeyPair,
+    signed: (SignedPreKey, KeyPair),
+    previous: Option<(SignedPreKey, KeyPair)>,
+    /// Slots that are filled once and emptied in place when a key is
+    /// used: the vector never grows past [`MAX_ONE_TIME`], so no copy of a
+    /// key is left behind by a reallocation.
+    one_time: Vec<Option<OneTime>>,
+    next_one_time: u32,
+    /// One-time prekeys with an id above this one have not been published.
+    published: u32,
+    seen: VecDeque<[u8; 32]>,
+}
+
+impl ZeroizeOnDrop for Device {}
+
+impl Device {
+    /// A new device for the account whose Vy-ID key is `account`, with
+    /// `one_time` one-time prekeys (at most [`MAX_ONE_TIME`]). The
+    /// account's Vy-ID certificate `account_cert` is carried as it is, for
+    /// a relay and for peers to check.
+    pub fn new(
+        account: &SigningKey,
+        account_cert: &[u8],
+        now: u64,
+        one_time: usize,
+    ) -> Result<Device, Error> {
+        if account_cert.len() > MAX_ACCOUNT_CERT {
+            return Err(Error::TooLarge);
+        }
+        let signing = random::<32>()?;
+        let identity = KeyPair::generate()?;
+        let mut cert = DeviceCert {
+            account: account.verifying_key().to_bytes(),
+            signing: SigningKey::from_bytes(&signing.0)
+                .verifying_key()
+                .to_bytes(),
+            identity: identity.public(),
+            created: now,
+            sig: [0u8; 64],
+        };
+        cert.sig = account
+            .sign(&[tag::DEVICE, cert.body().as_slice()].concat())
+            .to_bytes();
+        let signed = new_signed(&signing, &cert.id(), 1)?;
+        let mut device = Device {
+            cert,
+            account_cert: account_cert.to_vec(),
+            signing,
+            identity,
+            signed,
+            previous: None,
+            one_time: Vec::with_capacity(MAX_ONE_TIME),
+            next_one_time: 1,
+            published: 0,
+            seen: VecDeque::new(),
+        };
+        device.refill(one_time)?;
+        Ok(device)
+    }
+
+    /// The device's id.
+    pub fn id(&self) -> [u8; DEVICE_ID] {
+        self.cert.id()
+    }
+
+    /// The device's certificate.
+    pub fn cert(&self) -> &DeviceCert {
+        &self.cert
+    }
+
+    fn sign(&self, message: &[u8]) -> [u8; 64] {
+        sign(&self.signing, message)
+    }
+
+    /// A new signed prekey. The one before is kept, for first messages
+    /// already on their way; the one before that is wiped.
+    pub fn rotate_signed_prekey(&mut self) -> Result<(), Error> {
+        let id = self.signed.0.id.checked_add(1).ok_or(Error::NotReady)?;
+        let next = new_signed(&self.signing, &self.id(), id)?;
+        self.previous = Some(std::mem::replace(&mut self.signed, next));
+        Ok(())
+    }
+
+    /// Up to `n` new one-time prekeys, as many as there is room for
+    /// below [`MAX_ONE_TIME`]. They are published with the next
+    /// [`Device::publication`].
+    pub fn refill(&mut self, n: usize) -> Result<(), Error> {
+        for _ in 0..n {
+            let slot = match self.one_time.iter().position(Option::is_none) {
+                Some(i) => i,
+                None if self.one_time.len() < MAX_ONE_TIME => {
+                    self.one_time.push(None);
+                    self.one_time.len() - 1
+                }
+                None => break,
+            };
+            let id = self.next_one_time;
+            self.next_one_time = id.checked_add(1).ok_or(Error::NotReady)?;
+            self.one_time[slot] = Some(OneTime {
+                id,
+                pair: KeyPair::generate()?,
+            });
+        }
+        Ok(())
+    }
+
+    /// What the device publishes to the relay at `origin`, which gave it
+    /// `challenge`: the account's Vy-ID certificate, the device's
+    /// certificate, its signed prekey and the one-time prekeys it has not
+    /// published before, signed by the device for that origin and
+    /// challenge. The relay reads it with [`verify_publication`].
+    pub fn publication(&mut self, origin: &str, challenge: &[u8]) -> Result<Vec<u8>, Error> {
+        let fresh: Vec<(u32, [u8; 32])> = self
+            .one_time
+            .iter()
+            .flatten()
+            .filter(|k| k.id > self.published)
+            .map(|k| (k.id, k.pair.public()))
+            .collect();
+        let mut w = W::with_capacity(512 + 36 * fresh.len());
+        w.u8(VERSION)
+            .bytes16(&self.account_cert)
+            .put(&self.cert.to_bytes());
+        self.signed.0.write(&mut w);
+        w.u8(u8::try_from(fresh.len()).expect("at most MAX_ONE_TIME"));
+        for (id, public) in &fresh {
+            w.u32(*id).put(public);
+        }
+        let message = bound(tag::PUBLISH, origin, challenge, &w.0).ok_or(Error::TooLarge)?;
+        let sig = self.sign(&message);
+        w.put(&sig);
+        if let Some((id, _)) = fresh.last() {
+            self.published = *id;
+        }
+        Ok(w.0)
+    }
+
+    /// The device's answer to the relay at `origin` that gave it
+    /// `challenge`, to fetch or empty its queue: its id and its signature.
+    pub fn prove(&self, origin: &str, challenge: &[u8]) -> Result<Vec<u8>, Error> {
+        let id = self.id();
+        let message = bound(tag::RELAY, origin, challenge, &id).ok_or(Error::TooLarge)?;
+        Ok([&id[..], &self.sign(&message)[..]].concat())
+    }
+
+    /// A session with the device whose bundle a relay handed out: X3DH as
+    /// the one who writes first. The bundle's signatures are checked; who
+    /// its account key is, is the caller's to check
+    /// ([`Session::peer`], [`Session::peer_account_cert`]).
+    pub fn initiate(&self, bundle: &[u8]) -> Result<Session, Error> {
+        let bundle = Bundle::verify(bundle)?;
+        let base = KeyPair::generate()?;
+        let one_time = bundle.one_time.map(|(_, key)| key);
+        let shared = x3dh::initiator(
+            &self.identity,
+            &base,
+            &bundle.cert.identity,
+            &bundle.signed.public,
+            one_time.as_ref(),
+        )?;
+        let prekey = Prekey {
+            identity: self.identity.public(),
+            base: base.public(),
+            signed: bundle.signed.id,
+            one_time: bundle.one_time.map_or(0, |(id, _)| id),
+        };
+        Session::initiator(
+            shared,
+            self.id(),
+            (self.cert.to_bytes(), self.account_cert.clone()),
+            bundle.cert,
+            bundle.account_cert,
+            prekey,
+            &bundle.signed.public,
+        )
+    }
+
+    /// A session from a first message, and its text: X3DH as the one who
+    /// answers, and the Double Ratchet's first step. The message must be
+    /// for this device, name a prekey it holds, carry a base key it has
+    /// not taken before, open, and carry the sender's certificate for the
+    /// identity key it used. Only then is its one-time prekey wiped and its
+    /// base key remembered: an envelope that fails changes nothing.
+    pub fn accept(&mut self, envelope: &[u8]) -> Result<(Session, Zeroizing<Vec<u8>>), Error> {
+        let parsed = envelope::parse(envelope)?;
+        let prekey = parsed.prekey.ok_or(Error::WrongSession)?;
+        if parsed.recipient != self.id() {
+            return Err(Error::WrongRecipient);
+        }
+        if self.seen.contains(&prekey.base) {
+            return Err(Error::Replay);
+        }
+        let signed = [Some(&self.signed), self.previous.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|(s, _)| s.id == prekey.signed)
+            .map(|(_, pair)| pair)
+            .ok_or(Error::UnknownPreKey)?;
+        let slot = match prekey.one_time {
+            0 => None,
+            id => Some(
+                self.one_time
+                    .iter()
+                    .position(|k| k.as_ref().is_some_and(|k| k.id == id))
+                    .ok_or(Error::UnknownPreKey)?,
+            ),
+        };
+        let one_time = slot
+            .and_then(|i| self.one_time[i].as_ref())
+            .map(|k| &k.pair);
+        let shared = x3dh::responder(
+            &self.identity,
+            signed,
+            one_time,
+            &prekey.identity,
+            &prekey.base,
+        )?;
+        let (session, text) = Session::responder(shared, self.id(), signed.clone(), &parsed)?;
+        if let Some(i) = slot {
+            // Dropped where it lies: its secret is wiped in the slot.
+            self.one_time[i] = None;
+        }
+        if self.seen.len() == SEEN {
+            self.seen.pop_front();
+        }
+        self.seen.push_back(prekey.base);
+        Ok((session, text))
+    }
+
+    /// The secret bytes it holds, for the tests that count wiped bytes.
+    #[cfg(test)]
+    pub(crate) fn secret_len(&self) -> usize {
+        let pairs =
+            2 + usize::from(self.previous.is_some()) + self.one_time.iter().flatten().count();
+        32 + pairs * KeyPair::SECRET_LEN
+    }
+
+    /// The ids of the one-time prekeys it holds.
+    #[cfg(test)]
+    pub(crate) fn one_time_ids(&self) -> Vec<u32> {
+        self.one_time.iter().flatten().map(|k| k.id).collect()
+    }
+}
