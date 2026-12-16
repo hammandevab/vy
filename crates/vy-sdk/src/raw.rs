@@ -1,7 +1,8 @@
 //! The imports of namespace `vy`, untyped: the 32 of ABI 1.0
 //! (SPEC-5.2.1..5.2.13), `dl_sprite` and the 3D layer's four of 1.1
 //! (SPEC-D.2.1, SPEC-D.5.1–D.5.4), `pointer_lock` of 1.2 (SPEC-E.2.1),
-//! sound's three of 1.3 (SPEC-F.2.1) and `id_sign` of 1.4 (SPEC-G.2.2).
+//! sound's three of 1.3 (SPEC-F.2.1), `id_sign` of 1.4 (SPEC-G.2.2) and
+//! Brev's three of 1.7 (SPEC-J.2.2 to SPEC-J.2.4).
 //! A module imports only what it calls, so a page that draws no sprite
 //! and no 3D layer, locks no mouse, makes no sound and asks for no
 //! identity is still a 1.0 module (SPEC-4.3.4).
@@ -61,6 +62,9 @@ mod ffi {
         pub fn snd_drop(sound: i32) -> i32;
         pub fn snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32;
         pub fn id_sign(ptr: *const u8, len: i32) -> i32;
+        pub fn msg_device(ptr: *const u8, len: i32) -> i32;
+        pub fn msg_seal(ptr: *const u8, len: i32) -> i32;
+        pub fn msg_open(ptr: *const u8, len: i32) -> i32;
         pub fn fetch_begin(
             method: i32,
             url_ptr: *const u8,
@@ -257,6 +261,18 @@ mod ffi {
     pub unsafe fn id_sign(ptr: *const u8, len: i32) -> i32 {
         let b = bytes(ptr, len);
         with(|m| m.id_sign(b, len))
+    }
+    pub unsafe fn msg_device(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.msg_request("msg_device", b, len))
+    }
+    pub unsafe fn msg_seal(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.msg_request("msg_seal", b, len))
+    }
+    pub unsafe fn msg_open(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.msg_request("msg_open", b, len))
     }
     pub unsafe fn fetch_begin(
         method: i32,

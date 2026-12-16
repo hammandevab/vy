@@ -105,6 +105,7 @@ fn load_request(wasm: Vec<u8>) -> LoadRequest {
         clock_ms: 0,
         clipboard: None,
         identity: crate::ipc::ID_OFF,
+        messaging: crate::ipc::ID_OFF,
     }
 }
 

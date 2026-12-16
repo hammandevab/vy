@@ -92,7 +92,7 @@ efter ett tryck, medan den visas; användaren tystar eller lämnar den.
   summa, id och spelningar per frame, i den ordning bilagan säger, utan kopia över taket.
   `spec_9_3_5_a_sound_is_paid_for_by_the_byte`: ett ljud betalas per byte, och ett nekat ljud inte.
 - `spec_f_2_6_only_the_shown_tab_in_a_focused_window_is_heard`,
-  `review_0051_sound_ends_with_its_page_however_the_page_ends` (vy-shell): flikbyte, fokusförlust,
+  `review_0051_sound_ends_with_its_page_however_the_page_ends` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`): flikbyte, fokusförlust,
   omladdning, navigering, en stoppad sida och en död flikprocess tystar; en flik i bakgrunden
   spelar ingenting.
 - `spec_f_2_6_the_oldest_gives_way`, `spec_f_2_6_the_hidden_and_the_unfocused_are_silent`,
@@ -102,7 +102,7 @@ efter ett tryck, medan den visas; användaren tystar eller lämnar den.
 - `spec_f_2_8_a_silenced_tab_plays_unheard`,
   `spec_f_2_8_the_marker_is_steady_and_a_silenced_tab_shows`,
   `review_0051_ctrl_m_silences_under_a_lock`, `review_0051_a_held_ctrl_m_toggles_once`,
-  `review_0051_a_play_ends_and_its_marker_goes_where_nothing_is_heard` (vy-shell): märket visas
+  `review_0051_a_play_ends_and_its_marker_goes_where_nothing_is_heard` (vy-shell; i `vy-cli`, `shell_lock_tests.rs`): märket visas
   medan något ljuder och så länge fliken är tystad, tystningen gäller fliken och fungerar medan
   musen är låst, en nedhållen tangent växlar en gång, och en spelning tar slut också där inget hörs.
 - `spec_f_2_7_the_answers_are_the_same_with_and_without_a_device` (vy-runtime),

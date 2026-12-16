@@ -20,7 +20,7 @@ use crate::compose::{blend, blit, clear, fill_blend, physical};
 use crate::devtools::{self, Command, Pane};
 use crate::external::{is_external, Opener};
 use crate::find;
-use crate::grants::{GrantStore, Resolved, IDENTITY};
+use crate::grants::{GrantStore, Resolved, IDENTITY, MESSAGING};
 use crate::history::History;
 use crate::ipc::{LoadRequest, ToShell, ToTab};
 use crate::markdown::{self, Block};
@@ -209,6 +209,8 @@ enum IdAsk {
 /// login that went well.
 const ID_SERVICE_FILE: &str = "id-service.txt";
 
+mod brev;
+
 /// A page's request for an assertion, while it has no answer
 /// (SPEC-G.2.3).
 struct IdPending {
@@ -337,6 +339,21 @@ struct Tab {
     /// When the page's requests of the last minute came: the shell
     /// counts them itself (SPEC-G.2.5).
     id_times: std::collections::VecDeque<i64>,
+    /// What the tab's runtime has been told the page may ask of Brev
+    /// (`ipc::ID_OFF`, `ID_ASK`, `ID_ON`; SPEC-J.2.1).
+    msg_state: u8,
+    /// The page's requests of Brev that have no answer yet, oldest first
+    /// (SPEC-J.2.5).
+    msg_pending: Vec<brev::MsgPending>,
+    /// The question of Brev the user is asked for this tab (SPEC-J.2.1,
+    /// SPEC-J.2.3).
+    msg_ask: Option<brev::MsgAsk>,
+    /// The last press the shell gave the page, made by the user, that
+    /// has not led to a question of Brev (SPEC-J.2.7).
+    msg_press_ms: Option<i64>,
+    /// When the page's requests of Brev of the last minute came: the
+    /// shell counts them itself (SPEC-J.2.7).
+    msg_times: std::collections::VecDeque<i64>,
     /// Clock reading at which the question now shown for this tab
     /// appeared, for arming its "Tillåt" or "Rensa" (`DIALOG_ARM_MS`).
     ask_since: Option<i64>,
@@ -463,6 +480,11 @@ impl Tab {
             id_ask: None,
             id_press_ms: None,
             id_times: std::collections::VecDeque::new(),
+            msg_state: crate::ipc::ID_OFF,
+            msg_pending: Vec::new(),
+            msg_ask: None,
+            msg_press_ms: None,
+            msg_times: std::collections::VecDeque::new(),
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
@@ -525,6 +547,12 @@ impl Tab {
                         unconfirmed,
                     },
                 })
+            }
+            // The page asked something of Brev, at a press (SPEC-J.2.1,
+            // SPEC-J.2.3).
+            (Some(origin), false) if self.msg_ask.is_some() => {
+                let host = origin.strip_prefix("vy://").unwrap_or(origin);
+                Some(self.msg_ask.as_ref()?.question(host))
             }
             _ => self.asks.front().map(|cap| match *cap {
                 "net" if self.unconfirmed => chrome::Ask::Unconfirmed(
@@ -2001,6 +2029,7 @@ impl Shell {
         }
         let active = Some(id) == self.active_tab();
         let id_state = self.id_state_of(grant_scope.as_deref(), &grantable);
+        let msg_state = self.msg_state_of(grant_scope.as_deref(), &grantable);
         let Some(tab) = find_tab(&mut self.tabs, id) else {
             return;
         };
@@ -2032,10 +2061,19 @@ impl Shell {
         tab.id_press_ms = None;
         tab.id_times.clear();
         tab.id_state = id_state;
+        // And what it asked of Brev (SPEC-J.2.5).
+        tab.msg_pending.clear();
+        tab.msg_ask = None;
+        tab.msg_press_ms = None;
+        tab.msg_times.clear();
+        tab.msg_state = msg_state;
         tab.ask_shown(clock_ms);
         tab.caps = resolved;
         if let Some(r) = tab.caps.iter_mut().find(|r| r.name == IDENTITY) {
             r.granted = id_state == crate::ipc::ID_ON;
+        }
+        if let Some(r) = tab.caps.iter_mut().find(|r| r.name == MESSAGING) {
+            r.granted = msg_state == crate::ipc::ID_ON;
         }
         tab.images = ImageCache::empty(page.resources.len());
         tab.manifest = page.manifest;
@@ -2066,6 +2104,7 @@ impl Shell {
                     clock_ms,
                     clipboard: Some(Vec::new()),
                     identity: id_state,
+                    messaging: msg_state,
                 };
                 tab.code = offer.map(|offer| {
                     let (code, pending) = offer.send();
@@ -2304,6 +2343,11 @@ impl Shell {
                 id: request,
                 challenge,
             } => self.id_requested(id, request, challenge),
+            ToShell::MsgRequest {
+                id: request,
+                kind,
+                bytes,
+            } => self.msg_requested(id, request, kind, bytes),
             ToShell::Sound(sound) => self.sound(id, sound),
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
@@ -2686,6 +2730,13 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
+        if tab.id_ask.is_none() && tab.msg_ask.is_some() {
+            let id = tab.id;
+            self.msg_ask_answered(id, allow);
+            self.relayout();
+            self.frame_dirty = true;
+            return;
+        }
         if let Some(ask) = tab.id_ask.clone() {
             let id = tab.id;
             if ask == IdAsk::Login && allow {
@@ -2742,6 +2793,10 @@ impl Shell {
         if name == IDENTITY {
             // Not a capability of the page's load: its own way.
             self.toggle_identity(id);
+            return;
+        }
+        if name == MESSAGING {
+            self.toggle_messaging(id);
             return;
         }
         let allow = !r.granted;
@@ -4018,13 +4073,11 @@ impl Shell {
                         }
                     }
                 }
+                self.msg_logged_in(&who);
                 self.relayout();
                 self.frame_dirty = true;
             }
-            Done::Brev { .. } => {
-                // No tab asks the wallet for Brev yet (SPEC appendix J is
-                // not built in the window): nothing waits for this.
-            }
+            Done::Brev { ticket, answer } => self.msg_heard(ticket, answer),
             Done::Who(None) => {
                 // Nobody is logged in: at the start, or after a logout,
                 // which takes `identity` back from every page and
@@ -4051,6 +4104,7 @@ impl Shell {
                     }
                     self.refresh_identity(id, true);
                 }
+                self.msg_logged_out();
                 if self.panel.as_ref().is_some_and(|p| p.form.is_none()) {
                     self.panel = None;
                 }
@@ -4103,6 +4157,10 @@ impl Shell {
             tab.id_pending = None;
             tab.id_ask = None;
             tab.id_press_ms = None;
+            // And what it asked of Brev (SPEC-J.2.5).
+            tab.msg_pending.clear();
+            tab.msg_ask = None;
+            tab.msg_press_ms = None;
             tab.ask_shown(now);
         }
         if let Some(panel) = self.panel.as_mut().filter(|p| p.for_tab == Some(id)) {
@@ -4697,6 +4755,7 @@ impl Shell {
                     let users = !synthetic && tab.replay.is_none();
                     if users && !(kind == event::KEY_DOWN && a == key::TAB) {
                         tab.id_press_ms = Some(now);
+                        tab.msg_press_ms = Some(now);
                     }
                     // And the press without which its page is not
                     // heard (SPEC-F.2.5, SPEC-F.2.9).

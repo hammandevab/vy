@@ -321,7 +321,12 @@ impl fmt::Display for Problem {
             } => write!(
                 f,
                 "capability {name} is ABI 1.{since} but the manifest declares 1.{declared} \
-                 (SPEC-8.2.5)"
+                 ({})",
+                if *since >= 7 {
+                    "SPEC-8.2.6"
+                } else {
+                    "SPEC-8.2.5"
+                }
             ),
             Self::LinkInvalid(l) => write!(f, "link {l:?} is not vy:// or https://"),
             Self::EmbedInvalid(e) => write!(f, "embed {e:?} is not vy://"),

@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 6;
+pub const ABI_MINOR: u32 = 7;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -230,12 +230,26 @@ pub mod event {
         args: ["begärans id", "0, eller en felkod", "ptr", "len"],
     }];
 
+    /// The client's answer to `msg_device`, `msg_seal` and `msg_open`
+    /// (SPEC-J.2.5): a = the request's id, b = 0 or an error code, c =
+    /// ptr and d = len of the answer (written via `vy_alloc`), both 0 with
+    /// an error. Since ABI 1.7.
+    pub const MSG_DONE: i32 = 22;
+
+    /// The kinds ABI 1.7 adds, in numeric order (SPEC appendix J).
+    pub const ADDED_1_7: [Kind; 1] = [Kind {
+        kind: MSG_DONE,
+        name: "MSG_DONE",
+        args: ["begärans id", "0, eller en felkod", "ptr", "len"],
+    }];
+
     /// Name of a kind of any minor version, or `None`.
     pub fn name_any(kind: i32) -> Option<&'static str> {
         name(kind).or_else(|| {
             ADDED_1_2
                 .iter()
                 .chain(&ADDED_1_4)
+                .chain(&ADDED_1_7)
                 .find(|k| k.kind == kind)
                 .map(|k| k.name)
         })
@@ -651,24 +665,40 @@ pub mod cap {
     /// The capabilities ABI 1.4 adds: id and canonical name.
     pub const ADDED_1_4: [(i32, &str); 1] = [(IDENTITY, "identity")];
 
+    /// `messaging` (SPEC-J.2.1): the page may ask the client to seal and
+    /// open letters in the user's name, with keys that stay in the
+    /// client. Since ABI 1.7.
+    pub const MESSAGING: i32 = 8;
+
+    /// The capabilities ABI 1.7 adds: id and canonical name.
+    pub const ADDED_1_7: [(i32, &str); 1] = [(MESSAGING, "messaging")];
+
+    /// The capabilities of later minor versions, each with its version.
+    fn added() -> impl Iterator<Item = (i32, &'static str, u32)> {
+        ADDED_1_4
+            .iter()
+            .map(|c| (c.0, c.1, 4))
+            .chain(ADDED_1_7.iter().map(|c| (c.0, c.1, 7)))
+    }
+
     /// Canonical name of a capability id of any minor version.
     pub fn name_any(id: i32) -> Option<&'static str> {
-        name(id).or_else(|| ADDED_1_4.iter().find(|c| c.0 == id).map(|c| c.1))
+        name(id).or_else(|| added().find(|c| c.0 == id).map(|c| c.1))
     }
 
     /// Id of a capability name of any minor version.
     pub fn id_any(name: &str) -> Option<i32> {
-        id(name).or_else(|| ADDED_1_4.iter().find(|c| c.1 == name).map(|c| c.0))
+        id(name).or_else(|| added().find(|c| c.1 == name).map(|c| c.0))
     }
 
     /// The minor version that added the capability `name`: 0 for those
     /// of 1.0. A manifest of an older minor version may not ask for it
-    /// (SPEC-8.2.5).
+    /// (SPEC-8.2.5, SPEC-8.2.6).
     pub fn since(name: &str) -> Option<u32> {
         if id(name).is_some() {
             Some(0)
         } else {
-            ADDED_1_4.iter().any(|c| c.1 == name).then_some(4)
+            added().find(|c| c.1 == name).map(|c| c.2)
         }
     }
 }
@@ -1533,6 +1563,63 @@ pub const IMPORTS_1_6: &[Sig] = &[
     },
 ];
 
+/// The imports ABI 1.7 adds, numbered on from the 48 of 1.6: imports 49
+/// to 51 (SPEC-J.2.2 to SPEC-J.2.4).
+pub const IMPORTS_1_7: &[Sig] = &[
+    Sig {
+        name: "msg_device",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "msg_seal",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "msg_open",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+];
+
+/// The limits and values of Brev (SPEC appendix J.2).
+pub mod msg {
+    /// `msg_device`'s first byte: publish the device for the relay
+    /// (SPEC-J.2.2).
+    pub const OP_PUBLISH: u8 = 1;
+    /// `msg_device`'s first byte: prove the device to the relay.
+    pub const OP_PROVE: u8 = 2;
+    /// The most bytes of a relay's challenge (SPEC-J.2.2).
+    pub const MAX_CHALLENGE: i32 = 1024;
+    /// `msg_seal`'s first byte: to the device of a bundle (SPEC-J.2.3).
+    pub const TO_BUNDLE: u8 = 1;
+    /// `msg_seal`'s first byte: in a session the page has the id of.
+    pub const TO_SESSION: u8 = 2;
+    /// The most bytes of a text (SPEC-J.2.3).
+    pub const MAX_TEXT: i32 = 32_768;
+    /// The most bytes of what `msg_seal` reads (SPEC-J.2.3).
+    pub const MAX_SEAL: i32 = 40_960;
+    /// The most bytes of an envelope (SPEC-J.2.4).
+    pub const MAX_ENVELOPE: i32 = 34_230;
+    /// The length of a session's id and of a device's.
+    pub const ID_LEN: usize = 16;
+    /// `msg_open`'s answer: an account the wallet knows, the same key.
+    pub const KNOWN: u8 = 0;
+    /// `msg_open`'s answer: a first letter from an account it did not know.
+    pub const NEW: u8 = 1;
+    /// `msg_open`'s answer: a known account with a new key.
+    pub const CHANGED: u8 = 2;
+    /// The most requests of an instance that wait for their answer
+    /// (SPEC-J.2.6).
+    pub const MAX_PENDING: i32 = 16;
+    /// The most requests of an instance in a minute (SPEC-J.2.6).
+    pub const MAX_REQUESTS_PER_MINUTE: i32 = 600;
+}
+
 /// The limits of identity (SPEC appendix G.2).
 pub mod id {
     /// The most bytes of a server's challenge (SPEC-G.2.2).
@@ -1555,6 +1642,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_4.iter().map(|s| (s, 4)))
         .chain(IMPORTS_1_5.iter().map(|s| (s, 5)))
         .chain(IMPORTS_1_6.iter().map(|s| (s, 6)))
+        .chain(IMPORTS_1_7.iter().map(|s| (s, 7)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2539,16 +2627,16 @@ mod tests {
         assert_eq!(m3::BLOOM_TAPS.iter().sum::<u32>(), 16);
     }
 
-    /// SPEC-I.1.1: ABI 1.6 answers 106 and minor 6, and only appends: the
-    /// 45 imports of 1.0 to 1.5 keep their numbers, minor versions and
-    /// signatures, and 1.6 adds imports 46 to 48 and the opcodes 0x0F to
-    /// 0x11, which no earlier version has and none reserves; no event kind
-    /// or capability is added.
+    /// SPEC-I.1.1: ABI 1.6 only appends: the 45 imports of 1.0 to 1.5
+    /// keep their numbers, minor versions and signatures, and 1.6 adds
+    /// imports 46 to 48 and the opcodes 0x0F to 0x11, which no earlier
+    /// version has and none reserves; no event kind or capability is
+    /// added. That a 1.7 client answers 107 is
+    /// `spec_j_1_1_abi_1_7_only_adds`.
     #[test]
     fn spec_i_1_1_abi_1_6_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 6, 106));
-        assert_eq!(imports().count(), 48);
-        for (i, (sig, minor)) in imports().enumerate() {
+        assert_eq!(IMPORTS_1_6.len(), 3);
+        for (i, (sig, minor)) in imports().take(48).enumerate() {
             let want = match i {
                 0..=31 => (IMPORTS[i], 0),
                 32..=36 => (IMPORTS_1_1[i - 32], 1),
@@ -2591,6 +2679,73 @@ mod tests {
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
     }
 
+    /// SPEC-J.1.1: ABI 1.7 answers 107 and minor 7, and only appends: the
+    /// 48 imports of 1.0 to 1.6 keep their numbers, minor versions and
+    /// signatures, and 1.7 adds imports 49 to 51, the event kind 22 and
+    /// the capability 8, which no earlier version has; no opcode is added.
+    #[test]
+    fn spec_j_1_1_abi_1_7_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 7, 107));
+        assert_eq!(imports().count(), 51);
+        for (i, (sig, minor)) in imports().enumerate().skip(48) {
+            assert_eq!((*sig, minor), (IMPORTS_1_7[i - 48], 7), "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(7));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        assert_eq!(
+            event::ADDED_1_7.map(|k| (k.kind, k.name)),
+            [(22, "MSG_DONE")]
+        );
+        for k in event::ALL
+            .iter()
+            .chain(&event::ADDED_1_2)
+            .chain(&event::ADDED_1_4)
+        {
+            assert_ne!(k.kind, event::MSG_DONE, "{}", k.name);
+        }
+        assert_eq!(event::name_any(22), Some("MSG_DONE"));
+        assert_eq!(cap::ADDED_1_7, [(8, "messaging")]);
+        assert_eq!(
+            (
+                cap::name_any(8),
+                cap::id_any("messaging"),
+                cap::since("messaging")
+            ),
+            (Some("messaging"), Some(8), Some(7))
+        );
+        assert_eq!((cap::name(8), cap::id("messaging")), (None, None));
+        assert_eq!(event::ALL.len(), 14);
+        assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
+    }
+
+    /// SPEC-J.2.2 to SPEC-J.2.4, SPEC-J.2.6: `msg_device`, `msg_seal` and
+    /// `msg_open` are imports 49 to 51, each `(ptr: i32, len: i32) -> i32`,
+    /// with the limits and values of the appendix.
+    #[test]
+    fn spec_j_2_2_msg_signatures_and_limits() {
+        let got: std::vec::Vec<_> = imports()
+            .skip(48)
+            .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
+            .collect();
+        let sig = |name| (name, &[I32, I32][..], Some(I32), "ptr: i32, len: i32", 7);
+        assert_eq!(got, [sig("msg_device"), sig("msg_seal"), sig("msg_open")]);
+        assert_eq!((msg::OP_PUBLISH, msg::OP_PROVE), (1, 2));
+        assert_eq!((msg::TO_BUNDLE, msg::TO_SESSION), (1, 2));
+        assert_eq!(msg::MAX_CHALLENGE, 1024);
+        assert_eq!(
+            (msg::MAX_TEXT, msg::MAX_SEAL, msg::MAX_ENVELOPE),
+            (32_768, 40_960, 34_230)
+        );
+        assert_eq!((msg::KNOWN, msg::NEW, msg::CHANGED), (0, 1, 2));
+        assert_eq!((msg::MAX_PENDING, msg::MAX_REQUESTS_PER_MINUTE), (16, 600));
+    }
+
     /// SPEC-I.2.2 to SPEC-I.2.5: `dl_shade`, `dl_grade` and `dl_relief`
     /// are imports 46 to 48 with the signatures of the table; what they
     /// read is 20, 20 and 8 bytes, the opcodes' fields after the opcode
@@ -2600,6 +2755,7 @@ mod tests {
     fn spec_i_2_2_shade_grade_and_relief_signatures() {
         let got: std::vec::Vec<_> = imports()
             .skip(45)
+            .take(3)
             .map(|(s, m)| (s.name, s.params, s.result, s.args, m))
             .collect();
         assert_eq!(
@@ -2655,7 +2811,8 @@ mod tests {
         }
         assert_eq!(cap::since("identity"), Some(4));
         assert_eq!(cap::since("annat"), None);
-        assert_eq!(cap::name_any(8), None);
+        // Id 8 is 1.7's (`spec_j_1_1_abi_1_7_only_adds`); 9 is nobody's.
+        assert_eq!(cap::name_any(9), None);
     }
 
     /// SPEC-G.2.2, SPEC-G.2.3: `id_sign` is import 42 of 1.4 with the

@@ -199,6 +199,9 @@ pub struct Caps {
     pub ime: bool,
     /// `id_sign` (ABI 1.4).
     pub identity: bool,
+    /// `msg_seal` and `msg_open`, and `msg_device` without a question
+    /// (ABI 1.7).
+    pub messaging: bool,
 }
 
 /// A request a page has open with `fetch_begin` (SPEC-5.2.7).
@@ -254,6 +257,14 @@ pub struct MockHost {
     /// `E_GESTURE` for a page that asks without a press, `E_RATE` for
     /// one that has had its 30 of the minute.
     pub id_refusal: i32,
+    /// Every request of Brev that got an id, in order: the import's name
+    /// and the bytes; the request's id is its place here plus one
+    /// (SPEC-J.2.2 to SPEC-J.2.4). The mock seals and opens nothing: a
+    /// test delivers `MSG_DONE` itself.
+    pub msg_requests: Vec<(&'static str, Vec<u8>)>,
+    /// What a Brev import answers a call that would get an id, when not
+    /// 0: `E_GESTURE` or `E_RATE`.
+    pub msg_refusal: i32,
     /// The living sounds: id to `(bytes, rate)` (SPEC-F.2.2).
     pub sounds: BTreeMap<i32, (usize, i32)>,
     /// The last sound id given.
@@ -1278,6 +1289,30 @@ impl MockHost {
             return self.id_challenges.len() as i32;
         };
         self.refuse("id_sign", code);
+        code
+    }
+
+    /// `msg_device`, `msg_seal` and `msg_open`, refusing as the client
+    /// would in the order of SPEC-J.2.2 to SPEC-J.2.4 so far as the mock
+    /// knows: the capability, the length, then `msg_refusal`.
+    pub(crate) fn msg_request(&mut self, import: &'static str, bytes: &[u8], len: i32) -> i32 {
+        use vy_abi::msg;
+        let (least, most) = match import {
+            "msg_device" => (2, 1 + msg::MAX_CHALLENGE),
+            "msg_seal" => (1, msg::MAX_SEAL),
+            _ => (1, msg::MAX_ENVELOPE),
+        };
+        let code = if !self.caps.messaging {
+            err::E_DENIED
+        } else if len < least || len > most {
+            err::E_ARG
+        } else if self.msg_refusal != err::OK {
+            self.msg_refusal
+        } else {
+            self.msg_requests.push((import, bytes.to_vec()));
+            return self.msg_requests.len() as i32;
+        };
+        self.refuse(import, code);
         code
     }
 

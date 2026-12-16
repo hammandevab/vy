@@ -5,9 +5,10 @@
 //! Only names 1.0 defines are kept (SPEC-8.2.1); a line that does not
 //! parse is dropped on load, never guessed at.
 //!
-//! The answer about `identity` is kept here too, and apart: a yes is
-//! for the account it was given for (SPEC-G.2.6), whose number is a
-//! fourth field of its line, and a yes without one is no answer.
+//! The answers about `identity` and `messaging` are kept here too, and
+//! apart: a yes is for the account it was given for (SPEC-G.2.6,
+//! SPEC-J.2.1), whose number is a fourth field of its line, and a yes
+//! without one is no answer.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,8 +19,9 @@ use vy_manifest::Grant;
 pub struct GrantStore {
     path: Option<PathBuf>,
     decisions: BTreeMap<(String, String), bool>,
-    /// The account each yes about `identity` was given for, by scope.
-    identity_for: BTreeMap<String, [u8; 16]>,
+    /// The account each yes about `identity` or `messaging` was given
+    /// for, by scope and capability.
+    account_for: BTreeMap<(String, String), [u8; 16]>,
 }
 
 impl GrantStore {
@@ -57,11 +59,15 @@ impl GrantStore {
                 "deny" => false,
                 _ => continue,
             };
-            // The account is the fourth field of a yes about identity
-            // and of no other line.
-            match (cap == IDENTITY && allow, account.map(account_of)) {
+            // The account is the fourth field of a yes about identity or
+            // messaging and of no other line.
+            match (
+                ACCOUNT_CAPS.contains(&cap) && allow,
+                account.map(account_of),
+            ) {
                 (true, Some(Some(account))) => {
-                    self.identity_for.insert(origin.to_string(), account);
+                    self.account_for
+                        .insert((origin.to_string(), cap.to_string()), account);
                 }
                 (false, None) => {}
                 _ => continue,
@@ -82,7 +88,7 @@ impl GrantStore {
             text.push_str(cap);
             text.push('\t');
             text.push_str(if *allow { "allow" } else { "deny" });
-            if let Some(account) = self.identity_for.get(origin).filter(|_| cap == IDENTITY) {
+            if let Some(account) = self.account_for.get(&(origin.clone(), cap.clone())) {
                 text.push('\t');
                 for byte in account {
                     text.push_str(&format!("{byte:02x}"));
@@ -140,42 +146,74 @@ impl GrantStore {
     /// question, never something [`GrantStore::resolve`] gives a page at
     /// its load.
     pub fn identity(&self, scope: &str, account: Option<&[u8; 16]>) -> Option<bool> {
-        match self.decision(scope, IDENTITY)? {
-            false => Some(false),
-            true => (account.is_some() && self.identity_for.get(scope) == account).then_some(true),
-        }
+        self.account_answer(scope, IDENTITY, account)
     }
 
     /// Keep the user's answer about identity for `scope`: a yes for the
     /// account logged in, or a no.
     pub fn set_identity(&mut self, scope: &str, yes_for: Option<[u8; 16]>) {
-        self.decisions
-            .insert((scope.to_string(), IDENTITY.to_string()), yes_for.is_some());
-        match yes_for {
-            Some(account) => self.identity_for.insert(scope.to_string(), account),
-            None => self.identity_for.remove(scope),
-        };
-        self.save();
+        self.set_account_answer(scope, IDENTITY, yes_for);
     }
 
     /// Forget the answer about identity for `scope`: its pages are
     /// asked about as the first time (SPEC-G.2.6).
     pub fn forget_identity(&mut self, scope: &str) {
-        self.decisions
-            .remove(&(scope.to_string(), IDENTITY.to_string()));
-        self.identity_for.remove(scope);
+        self.forget_account_answer(scope, IDENTITY);
+    }
+
+    /// The user's answer to whether pages of `scope` may send and
+    /// receive letters in their name (SPEC-J.2.1), held as the answer
+    /// about identity is: a no is anybody's, a yes is the account's.
+    pub fn messaging(&self, scope: &str, account: Option<&[u8; 16]>) -> Option<bool> {
+        self.account_answer(scope, MESSAGING, account)
+    }
+
+    /// Keep the user's answer about messaging for `scope`.
+    pub fn set_messaging(&mut self, scope: &str, yes_for: Option<[u8; 16]>) {
+        self.set_account_answer(scope, MESSAGING, yes_for);
+    }
+
+    /// Forget the answer about messaging for `scope` (SPEC-J.2.1).
+    pub fn forget_messaging(&mut self, scope: &str) {
+        self.forget_account_answer(scope, MESSAGING);
+    }
+
+    fn account_answer(&self, scope: &str, cap: &str, account: Option<&[u8; 16]>) -> Option<bool> {
+        match self.decision(scope, cap)? {
+            false => Some(false),
+            true => (account.is_some()
+                && self.account_for.get(&(scope.to_string(), cap.to_string())) == account)
+                .then_some(true),
+        }
+    }
+
+    fn set_account_answer(&mut self, scope: &str, cap: &str, yes_for: Option<[u8; 16]>) {
+        let key = (scope.to_string(), cap.to_string());
+        self.decisions.insert(key.clone(), yes_for.is_some());
+        match yes_for {
+            Some(account) => self.account_for.insert(key, account),
+            None => self.account_for.remove(&key),
+        };
         self.save();
     }
 
-    /// Forget every yes about identity, as when the user logs out of
-    /// the client (SPEC-G.2.6). A no stays: it was never about who.
+    fn forget_account_answer(&mut self, scope: &str, cap: &str) {
+        let key = (scope.to_string(), cap.to_string());
+        self.decisions.remove(&key);
+        self.account_for.remove(&key);
+        self.save();
+    }
+
+    /// Forget every yes about identity and messaging, as when the user
+    /// logs out of the client (SPEC-G.2.6, SPEC-J.2.1). A no stays: it
+    /// was never about who.
     pub fn forget_identity_yeses(&mut self) {
-        if self.identity_for.is_empty() {
+        if self.account_for.is_empty() {
             return;
         }
         self.decisions
-            .retain(|(_, cap), allow| !(cap == IDENTITY && *allow));
-        self.identity_for.clear();
+            .retain(|(_, cap), allow| !(ACCOUNT_CAPS.contains(&cap.as_str()) && *allow));
+        self.account_for.clear();
         self.save();
     }
 
@@ -224,6 +262,13 @@ impl GrantStore {
 /// The capability a page asks for to be told who the user is
 /// (SPEC-8.2.5).
 pub const IDENTITY: &str = "identity";
+
+/// The capability a page asks for to have letters sealed and opened in
+/// the user's name (SPEC-8.2.6).
+pub const MESSAGING: &str = "messaging";
+
+/// The capabilities whose yes is for an account.
+const ACCOUNT_CAPS: [&str; 2] = [IDENTITY, MESSAGING];
 
 /// An account's number from the 32 hexadecimal digits of a line.
 fn account_of(text: &str) -> Option<[u8; 16]> {

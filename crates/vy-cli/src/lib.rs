@@ -337,6 +337,29 @@ pub struct RenderRequest<'a> {
     pub clipboard: Option<&'a [u8]>,
     /// What the page may ask of identity, and who answers (SPEC-G.2.8).
     pub identity: Who<'a>,
+    /// What the page may ask of Brev, and who answers (SPEC-J.2.10):
+    /// `None` when its manifest does not ask for `messaging`.
+    pub messaging: Option<Letters<'a>>,
+}
+
+/// Who answers a page's requests of Brev in a host without a user
+/// (SPEC-J.2.10): told by whoever runs it, as a conformance case does.
+#[derive(Clone, Copy, Debug)]
+pub struct Letters<'a> {
+    /// Who the user is, with the origin the page is taken to have been
+    /// fetched from; `None`: nobody is logged in, and every question is
+    /// answered no.
+    pub persona: Option<&'a Persona>,
+    /// What the user answers when asked whether the site may send and
+    /// receive letters in their name (SPEC-J.2.1).
+    pub yes: bool,
+    /// What the user answers when asked whether the page may write to an
+    /// account they have not written to (SPEC-J.2.3).
+    pub peer: bool,
+    /// Where every random byte of the wallet comes from in the run: the
+    /// same case gives the same publications and envelopes, byte for
+    /// byte.
+    pub seed: [u8; 32],
 }
 
 /// Who a host without a user says its user is, for a page that asks for
@@ -401,6 +424,7 @@ impl<'a> RenderRequest<'a> {
             storage_quota_bytes: vy_runtime::DEFAULT_STORAGE_QUOTA_BYTES,
             clipboard: None,
             identity: Who::NotAsked,
+            messaging: None,
         }
     }
 }
@@ -524,9 +548,10 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
     };
     check_scale(req.scale)?;
     let hash = vy_runtime::sha256(req.wasm);
-    let load = |storage: Storage, identity: IdGrant| -> Result<Runtime> {
+    let load = |storage: Storage, identity: IdGrant, messaging: IdGrant| -> Result<Runtime> {
         let options = Options {
             identity,
+            messaging,
             abi_minor: req.abi_minor,
             memory_max_pages: req.memory_max_pages,
             capabilities: req.capabilities,
@@ -547,36 +572,48 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         Who::NotAsked => IdGrant::Off,
         Who::Nobody | Who::Is(_) => IdGrant::Ask,
     };
-    let mut rt = load(req.state.iter().cloned().collect(), asks)?;
+    // And Brev: asked at its first `msg_device` (SPEC-J.2.1).
+    let asks_letters = match req.messaging {
+        None => IdGrant::Off,
+        Some(_) => IdGrant::Ask,
+    };
+    let mut wallet = HeadlessWallet::default();
+    let mut rt = load(req.state.iter().cloned().collect(), asks, asks_letters)?;
     rt.init(width, height, scale).map_err(|e| anyhow!("{e}"))?;
     let mut display_list = Vec::new();
     let mut frame_stats: Vec<FrameStats> = Vec::new();
     let mut earlier_logs: Vec<LogEntry> = Vec::new();
-    let mut run_frames =
-        |rt: &mut Runtime, display_list: &mut Vec<u8>, cap: Option<u32>| -> Result<()> {
-            let mut ran = 0;
-            while (frame_stats.len() as u32) < req.frames
-                && rt.wants_frame()
-                && !rt.is_suspended()
-                && cap.is_none_or(|c| ran < c)
-            {
-                *display_list = rt
-                    .frame()
-                    .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len() + 1))?
-                    .to_vec();
-                frame_stats.push(rt.last_frame());
-                answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
-                answer_identity(rt, req.identity)
-                    .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
-                no_sound(rt);
-                ran += 1;
-            }
-            Ok(())
-        };
+    let mut run_frames = |rt: &mut Runtime,
+                          display_list: &mut Vec<u8>,
+                          cap: Option<u32>,
+                          wallet: &mut HeadlessWallet|
+     -> Result<()> {
+        let mut ran = 0;
+        while (frame_stats.len() as u32) < req.frames
+            && rt.wants_frame()
+            && !rt.is_suspended()
+            && cap.is_none_or(|c| ran < c)
+        {
+            *display_list = rt
+                .frame()
+                .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len() + 1))?
+                .to_vec();
+            frame_stats.push(rt.last_frame());
+            answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
+            answer_identity(rt, req.identity)
+                .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
+            wallet
+                .answer(rt, req.messaging)
+                .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
+            no_sound(rt);
+            ran += 1;
+        }
+        Ok(())
+    };
     let mut steps = req.events.iter().enumerate().peekable();
     loop {
         let cap = steps.peek().and_then(|(_, s)| s.after_frames);
-        run_frames(&mut rt, &mut display_list, cap)?;
+        run_frames(&mut rt, &mut display_list, cap, &mut wallet)?;
         let Some((i, step)) = steps.next() else {
             break;
         };
@@ -605,7 +642,8 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                 // The user's answer is for the origin, not for the
                 // instance (SPEC-G.2.1).
                 let identity = rt.id_grant();
-                rt = load(storage, identity)?;
+                let messaging = rt.msg_grant();
+                rt = load(storage, identity, messaging)?;
                 rt.set_clipboard(clipboard);
                 rt.init(width, height, scale)
                     .map_err(|e| anyhow!("event {}: reinit: {e}", i + 1))?;
@@ -624,6 +662,9 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
         }
         answer_lock(&mut rt).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
         answer_identity(&mut rt, req.identity).map_err(|e| anyhow!("event {}: {e}", i + 1))?;
+        wallet
+            .answer(&mut rt, req.messaging)
+            .map_err(|e| anyhow!("event {}: {e}", i + 1))?;
         no_sound(&mut rt);
     }
     debug_assert!(!frame_stats.is_empty(), "init wants the first frame");
@@ -702,6 +743,118 @@ fn answer_identity(rt: &mut Runtime, who: Who<'_>) -> Result<(), vy_runtime::Err
             rt.id_signed(asked.id, Ok(&assertion))?;
         }
     }
+}
+
+/// The wallet of a host without a user (SPEC-J.2.10): the mailbox of the
+/// run's persona, made at the first request, and how many times it has
+/// drawn on the run's seed.
+#[derive(Default)]
+struct HeadlessWallet {
+    mailbox: Option<vy_id::brev::Mailbox>,
+    draws: u64,
+}
+
+impl HeadlessWallet {
+    /// Answer every request of Brev the page has made, at once, as the
+    /// run says the user answers (SPEC-J.2.10): a `msg_device` that needs
+    /// the question is a yes only where the run has a persona whose user
+    /// says yes, told the page with `CAPABILITY` 8 before the answer; any
+    /// other answer is a no, kept whoever gives it, with or without a
+    /// persona. A seal to an account the user has not written to is
+    /// sealed when the run says yes to it and the page asked on a press
+    /// (SPEC-J.2.3). Each of the wallet's steps draws its randomness from
+    /// the seed and the step's number, so the same run gives the same
+    /// bytes. It goes round until the page asks nothing more: a request
+    /// from the handler of an answer is answered before the next event.
+    fn answer(
+        &mut self,
+        rt: &mut Runtime,
+        letters: Option<Letters<'_>>,
+    ) -> Result<(), vy_runtime::Error> {
+        use vy_abi::err::{E_ARG, E_DENIED, E_NET};
+        use vy_id::brev::{Letter, Refused};
+        loop {
+            let asked = rt.take_msg_requests();
+            if asked.is_empty() {
+                return Ok(());
+            }
+            for asked in asked {
+                let Some(letters) = letters else {
+                    rt.msg_done(asked.id, Err(E_DENIED))?;
+                    continue;
+                };
+                let persona = letters.persona;
+                if asked.kind == vy_runtime::MsgKind::Device && rt.msg_grant() == IdGrant::Ask {
+                    if !(letters.yes && persona.is_some()) {
+                        rt.set_msg_grant(IdGrant::Off);
+                        rt.msg_done(asked.id, Err(E_DENIED))?;
+                        continue;
+                    }
+                    rt.set_messaging(IdGrant::On)?;
+                }
+                let Some(persona) = persona.filter(|_| rt.msg_grant() == IdGrant::On) else {
+                    rt.msg_done(asked.id, Err(E_DENIED))?;
+                    continue;
+                };
+                let identity = &persona.identity;
+                let origin = persona.origin.as_str();
+                let now = identity.who().issued;
+                let mailbox = self
+                    .mailbox
+                    .get_or_insert_with(|| vy_id::brev::Mailbox::new(identity));
+                let mut draw = |f: &mut dyn FnMut(&mut vy_id::brev::Mailbox) -> _| {
+                    let mut seed = letters.seed.to_vec();
+                    seed.extend_from_slice(&self.draws.to_le_bytes());
+                    self.draws += 1;
+                    vy_brev::seeded(&vy_runtime::sha256(&seed), || f(&mut *mailbox))
+                };
+                let b = &asked.bytes;
+                let answer: Result<Vec<u8>, Refused> = match asked.kind {
+                    vy_runtime::MsgKind::Device => {
+                        draw(&mut |m| m.device(identity, origin, b[0], &b[1..], now))
+                    }
+                    vy_runtime::MsgKind::Open => {
+                        draw(&mut |m| m.open(identity, origin, b, now).map(|t| t.to_vec()))
+                    }
+                    vy_runtime::MsgKind::Seal => {
+                        let (to, recipient, text) = seal_parts(b);
+                        let mut seal = |approved: bool| {
+                            let letter = Letter {
+                                to,
+                                recipient,
+                                text,
+                                approved,
+                            };
+                            draw(&mut |m| m.seal(identity, origin, letter, now))
+                        };
+                        match seal(false) {
+                            Err(Refused::Yes(_)) if letters.peer && asked.pressed => seal(true),
+                            other => other,
+                        }
+                    }
+                };
+                let answer = answer.map_err(|why| match why {
+                    Refused::Denied | Refused::Yes(_) => E_DENIED,
+                    Refused::Arg => E_ARG,
+                    Refused::Expired => E_NET,
+                });
+                rt.msg_done(asked.id, answer.as_deref().map_err(|code| *code))?;
+            }
+        }
+    }
+}
+
+/// The recipient and the text of what `msg_seal` read, which the runtime
+/// has held to its form (SPEC-J.2.3).
+fn seal_parts(b: &[u8]) -> (u8, &[u8], &[u8]) {
+    let to = b[0];
+    let (recipient, rest) = if to == vy_abi::msg::TO_BUNDLE {
+        let len = usize::from(u16::from_le_bytes([b[1], b[2]]));
+        b[3..].split_at(len)
+    } else {
+        b[1..].split_at(vy_abi::msg::ID_LEN)
+    };
+    (to, recipient, &rest[4..])
 }
 
 /// What `vy-cli render` renders a module file with.
@@ -1265,6 +1418,152 @@ mod tests {
                 (func (export "vy_alloc") (param i32) (result i32) i32.const 65536))"#,
         )
         .unwrap()
+    }
+
+    /// SPEC-J.2.10, SPEC-J.2.9, SPEC-J.2.5: a host without a user answers
+    /// the imports of Brev at once, with the persona and the answers it
+    /// was told and the wallet's randomness from the seed: the same run
+    /// gives the same publication and envelope, byte for byte, and
+    /// another seed other ones. A yes to `messaging` is told the page with
+    /// `CAPABILITY` 8 before the answer; a no, or a run without a persona,
+    /// is `E_DENIED` and stays so. A letter to an account the user has
+    /// not written to is sealed on the run's yes, and only when the page
+    /// asked on a press of its own (SPEC-J.2.3); the other side's wallet
+    /// opens it, in the format of `vy-brev` with its version first.
+    #[test]
+    fn spec_j_2_10_a_case_answers_brev() {
+        use vy_abi::err::{E_DENIED, E_GESTURE};
+        use vy_abi::msg;
+        let wasm = crate::brev_shell_tests::letter_wasm();
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let unhex = |text: &str| -> Vec<u8> {
+            (0..text.len() / 2)
+                .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+                .collect()
+        };
+        let down = || ScriptedEvent::PointerDown {
+            x: 1.0,
+            y: 1.0,
+            button: 1,
+            modifiers: 0,
+        };
+        let give = |import: u8, bytes: &[u8]| {
+            let mut all = vec![import];
+            all.extend_from_slice(bytes);
+            ScriptedEvent::TextInput(hex(&all))
+        };
+        let challenge = b"challenge-of-the-relay";
+        let origin = "vy://brev.example";
+        let mut publish = vec![msg::OP_PUBLISH];
+        publish.extend_from_slice(challenge);
+        let persona = |name: &str, seed: u8| {
+            let said = vy_id::Cert {
+                level: vy_id::level::PASSWORD,
+                uid: [seed; 16],
+                key: [0; 32],
+                issued: 1_800_000_000,
+                expires: 1_800_086_400,
+                name: name.into(),
+                issuer: "id.example".into(),
+            };
+            Persona {
+                identity: vy_id::client::Identity::told(said, [seed; 32], &[3; 32]).unwrap(),
+                origin: origin.into(),
+                yes: false,
+            }
+        };
+        let ada = persona("ada", 5);
+        let run = |letters: Option<Letters<'_>>, events: Vec<ScriptedEvent>| -> Vec<String> {
+            let events: Vec<Step> = events.into_iter().map(Step::from).collect();
+            let mut req = RenderRequest::new(&wasm, 64, 64);
+            req.events = &events;
+            req.messaging = letters;
+            let out = render(&req).unwrap();
+            out.logs
+                .iter()
+                .filter(|l| l.source == vy_runtime::LogSource::Module)
+                .map(|l| l.message.clone())
+                .collect()
+        };
+        let two = |tag: char, a: i32, b: i32| {
+            format!("{tag}{}", hex(&[a.to_le_bytes(), b.to_le_bytes()].concat()))
+        };
+        let returned = |code: i32| format!("s{}", hex(&code.to_le_bytes()));
+        let told = |persona, yes, peer, seed| {
+            Some(Letters {
+                persona,
+                yes,
+                peer,
+                seed,
+            })
+        };
+
+        // Not asked for, no press, no persona, a no: no publication.
+        assert_eq!(
+            run(None, vec![down(), give(1, &publish)]),
+            [returned(E_DENIED)]
+        );
+        let yes = told(Some(&ada), true, true, [1; 32]);
+        assert_eq!(run(yes, vec![give(1, &publish)]), [returned(E_GESTURE)]);
+        for no in [
+            told(None, true, true, [1; 32]),
+            told(Some(&ada), false, true, [1; 32]),
+        ] {
+            assert_eq!(
+                run(
+                    no,
+                    vec![down(), give(1, &publish), down(), give(1, &publish)]
+                ),
+                [returned(1), two('m', 1, E_DENIED), returned(E_DENIED)],
+                "a no is kept, with a persona and without"
+            );
+        }
+
+        // A yes: told, then the publication, the same for the same seed.
+        let lines = run(yes, vec![down(), give(1, &publish)]);
+        assert_eq!(lines[..3], [returned(1), two('c', 8, 1), two('m', 1, 0)]);
+        let publication = unhex(lines[3].strip_prefix('v').unwrap());
+        assert_eq!(publication[0], 1, "version 1 of vy-brev's format first");
+        vy_brev::verify_publication(&publication, origin, challenge).unwrap();
+        assert_eq!(run(yes, vec![down(), give(1, &publish)]), lines);
+        let other = run(
+            told(Some(&ada), true, true, [2; 32]),
+            vec![down(), give(1, &publish)],
+        );
+        assert_ne!(other[3], lines[3], "another seed, another device");
+
+        // A letter to bosse, who is not known.
+        let bosse = persona("bosse", 6);
+        let mut theirs = vy_id::brev::Mailbox::new(&bosse.identity);
+        let now = 1_800_000_000;
+        let their_publication = theirs
+            .device(&bosse.identity, origin, msg::OP_PUBLISH, challenge, now)
+            .unwrap();
+        let bundle = vy_brev::verify_publication(&their_publication, origin, challenge)
+            .unwrap()
+            .bundle();
+        let mut seal = vec![msg::TO_BUNDLE];
+        seal.extend_from_slice(&(bundle.len() as u16).to_le_bytes());
+        seal.extend_from_slice(&bundle);
+        seal.extend_from_slice(&3u32.to_le_bytes());
+        seal.extend_from_slice(b"hej");
+        let lines = run(yes, vec![down(), give(1, &publish), down(), give(2, &seal)]);
+        assert_eq!(lines[4..6], [returned(2), two('m', 2, 0)], "{lines:?}");
+        let sealed = unhex(lines[6].strip_prefix('v').unwrap());
+        let opened = theirs
+            .open(&bosse.identity, origin, &sealed[32..], now)
+            .unwrap();
+        assert!(opened.ends_with(b"hej"));
+        assert_eq!(opened[16], msg::NEW);
+        // Asked on the press the question about `messaging` used: no.
+        let lines = run(yes, vec![down(), give(1, &publish), give(2, &seal)]);
+        assert_eq!(lines[4..], [returned(2), two('m', 2, E_DENIED)]);
+        // The run's no to the account.
+        let lines = run(
+            told(Some(&ada), true, false, [1; 32]),
+            vec![down(), give(1, &publish), down(), give(2, &seal)],
+        );
+        assert_eq!(lines[4..], [returned(2), two('m', 2, E_DENIED)]);
     }
 
     /// SPEC-G.2.8: a host without a user answers `id_sign` as the
@@ -1879,6 +2178,8 @@ mod tests {
 #[cfg(test)]
 mod bench_tests;
 #[cfg(test)]
+mod brev_shell_tests;
+#[cfg(test)]
 mod budget_tests;
 #[cfg(test)]
 mod fullscreen_tests;
@@ -1902,3 +2203,5 @@ mod review_0071;
 mod review_0073;
 #[cfg(test)]
 mod review_0076;
+#[cfg(test)]
+mod shell_lock_tests;

@@ -32,6 +32,7 @@ pub mod m3;
 pub mod math;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mock;
+pub mod msg;
 pub mod num;
 pub mod qoa;
 mod raw;

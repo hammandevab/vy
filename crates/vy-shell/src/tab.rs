@@ -285,6 +285,28 @@ impl<T: IpcTransport> TabLoop<T> {
                     self.settle(r.map(|_| ()))?;
                 }
             }
+            ToTab::Messaging { grant, tell } => {
+                if let Some(rt) = self.alive() {
+                    let grant = crate::ipc::id_grant(grant);
+                    if tell {
+                        let r = rt.set_messaging(grant);
+                        self.settle(r.map(|_| ()))?;
+                    } else {
+                        rt.set_msg_grant(grant);
+                    }
+                }
+            }
+            ToTab::MsgDone { id, code, bytes } => {
+                if let Some(rt) = self.alive() {
+                    let answer = if code == vy_abi::err::OK {
+                        Ok(&bytes[..])
+                    } else {
+                        Err(code)
+                    };
+                    let r = rt.msg_done(id, answer);
+                    self.settle(r.map(|_| ()))?;
+                }
+            }
             ToTab::FetchResponse { id, status, body } => {
                 if let Some(rt) = self.alive() {
                     let r = rt.fetch_complete(id, status, body);
@@ -398,6 +420,7 @@ impl<T: IpcTransport> TabLoop<T> {
             transport: Transport::External,
             navigation: true,
             identity: crate::ipc::id_grant(req.identity),
+            messaging: crate::ipc::id_grant(req.messaging),
             compile_cache: match code_cache {
                 None => CompileCache::Off,
                 Some(code) => CompileCache::Host { code },
@@ -692,6 +715,20 @@ impl<T: IpcTransport> TabLoop<T> {
                 challenge: asked.challenge,
             });
         }
+        // What the page asked of Brev (SPEC appendix J): this process has
+        // no key, seals nothing and opens nothing (SPEC-J.2.7); the main
+        // process goes by the presses it delivered itself.
+        for asked in rt.take_msg_requests() {
+            out.push(ToShell::MsgRequest {
+                id: asked.id,
+                kind: match asked.kind {
+                    vy_runtime::MsgKind::Device => crate::ipc::MSG_DEVICE,
+                    vy_runtime::MsgKind::Seal => crate::ipc::MSG_SEAL,
+                    vy_runtime::MsgKind::Open => crate::ipc::MSG_OPEN,
+                },
+                bytes: asked.bytes,
+            });
+        }
         // What the page asked of sound, in order (SPEC appendix F): this
         // process reaches no sound device (SPEC-F.2.9).
         for sound in rt.take_sounds() {
@@ -796,6 +833,7 @@ mod tests {
             clock_ms: 0,
             clipboard: None,
             identity: crate::ipc::ID_OFF,
+            messaging: crate::ipc::ID_OFF,
         }
     }
 

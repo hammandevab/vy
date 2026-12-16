@@ -1071,6 +1071,146 @@ pub fn abi_1_6_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.7 adds lives.
+pub const PATH_1_7: &str = "docs/ABI-1.7.md";
+
+/// The human-readable listing of what ABI 1.7 adds, byte for byte what
+/// `docs/ABI-1.7.md` holds (SPEC-J.1.1). ABI 1.7 is under work (SPEC
+/// appendix J): the file is generated anew when the tables change, and
+/// pinned to its bytes when the appendix is frozen (SPEC-J.1.2).
+pub fn abi_1_7_listing() -> String {
+    use vy_abi::msg;
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.7 – tillägg till 1.6");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.7`; testet \\\n\
+         `spec_j_1_1_abi_1_7_listing` i `vy-cli` fallerar när filen avviker från \\\n\
+         konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.6.md` gäller oförändrat; det \\\n\
+         här är det 1.7 lägger till. ABI 1.7 är under arbete (SPEC bilaga J). Normativ \\\n\
+         text står i `SPEC.md` bilaga J; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.7 (`abi_version()` returnerar 107; `vy_init` får `abi_minor` 7)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_7.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.6 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 7).count();
+    for (i, s) in vy_abi::IMPORTS_1_7.iter().enumerate() {
+        let group = match s.name {
+            "msg_device" => "brev, enheten, capability `messaging` (SPEC-J.2.2)",
+            "msg_seal" => "brev, försegla, capability `messaging` (SPEC-J.2.3)",
+            "msg_open" => "brev, öppna, capability `messaging` (SPEC-J.2.4)",
+            other => unreachable!("an import of 1.7 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_7 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Capability-id (`a` i `CAPABILITY`)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Id | Capability |");
+    let _ = writeln!(w, "| --- | --- |");
+    for (id, name) in vy_abi::cap::ADDED_1_7 {
+        let _ = writeln!(w, "| {id} | `{name}` |");
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let rows: [(&str, String, &str); 9] = [
+        (
+            "`msg_device`: åtgärden",
+            format!(
+                "1 byte: {} publicera, {} bevisa",
+                msg::OP_PUBLISH,
+                msg::OP_PROVE
+            ),
+            "SPEC-J.2.2",
+        ),
+        (
+            "`msg_device`: frågan efter åtgärden",
+            format!("1–{} byte", msg::MAX_CHALLENGE),
+            "SPEC-J.2.2",
+        ),
+        (
+            "`msg_seal`: mottagaren",
+            format!(
+                "{} och ett nyckelpaket med längden i 2 byte, eller {} och en session ({} byte)",
+                msg::TO_BUNDLE,
+                msg::TO_SESSION,
+                msg::ID_LEN
+            ),
+            "SPEC-J.2.3",
+        ),
+        (
+            "`msg_seal`: texten, och allt `msg_seal` läser",
+            format!("högst {} byte, högst {} byte", msg::MAX_TEXT, msg::MAX_SEAL),
+            "SPEC-J.2.3",
+        ),
+        (
+            "`msg_open`: kuvertet",
+            format!("1–{} byte", msg::MAX_ENVELOPE),
+            "SPEC-J.2.4",
+        ),
+        (
+            "lägen i svaret från `msg_open`",
+            format!(
+                "{} känt konto, {} första brevet, {} ny nyckel",
+                msg::KNOWN,
+                msg::NEW,
+                msg::CHANGED
+            ),
+            "SPEC-J.2.4",
+        ),
+        (
+            "begäranden som väntar på svar",
+            format!("högst {}", msg::MAX_PENDING),
+            "SPEC-J.2.6",
+        ),
+        (
+            "begäranden per minut",
+            format!("{}", msg::MAX_REQUESTS_PER_MINUTE),
+            "SPEC-J.2.6",
+        ),
+        (
+            "tryckets fönster när klienten behöver fråga",
+            format!("{} ms", vy_runtime::GESTURE_WINDOW_MS),
+            "SPEC-J.2.2, SPEC-J.2.3",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -1420,6 +1560,55 @@ mod tests {
             committed == listing,
             "{PATH_1_6} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
              abi-dump 1.6 > {PATH_1_6}` (ABI 1.6 is under work, SPEC-I.1.2)"
+        );
+    }
+
+    /// SPEC-J.1.1: the committed listing of what 1.7 adds is exactly what
+    /// `vy-abi` generates (`cargo run -p vy-cli -- abi-dump 1.7` prints
+    /// it), and nothing of it is in a listing of an earlier version.
+    #[test]
+    fn spec_j_1_1_abi_1_7_listing() {
+        let listing = abi_1_7_listing();
+        assert!(listing.contains("`abi_version()` returnerar 107"));
+        for row in [
+            "| 49 | `msg_device(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, enheten, capability `messaging` (SPEC-J.2.2) |",
+            "| 50 | `msg_seal(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, försegla, capability `messaging` (SPEC-J.2.3) |",
+            "| 51 | `msg_open(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, öppna, capability `messaging` (SPEC-J.2.4) |",
+            "| 8 | `messaging` |",
+            "| `msg_open`: kuvertet | 1–34230 byte | SPEC-J.2.4 |",
+            "| begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        assert!(listing.contains("| 22 | `MSG_DONE` |"), "{listing}");
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_2_listing(),
+            abi_1_3_listing(),
+            abi_1_4_listing(),
+            abi_1_5_listing(),
+            abi_1_6_listing(),
+        ] {
+            for name in [
+                "msg_device",
+                "msg_seal",
+                "msg_open",
+                "MSG_DONE",
+                "messaging",
+            ] {
+                assert!(!old.contains(name), "{name}");
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_7);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_7} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
+             abi-dump 1.7 > {PATH_1_7}` (ABI 1.7 is under work, SPEC-J.1.2)"
         );
     }
 

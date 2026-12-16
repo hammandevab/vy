@@ -77,6 +77,7 @@ fn tab_start(exe: &Path, wasm: &[u8]) -> Duration {
         clock_ms: 0,
         clipboard: None,
         identity: vy_shell::ipc::ID_OFF,
+        messaging: vy_shell::ipc::ID_OFF,
     };
     conn.send(&ToTab::Load(Box::new(request)));
     conn.send(&ToTab::Tick { clock_ms: 16 });

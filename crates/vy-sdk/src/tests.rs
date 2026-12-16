@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.5, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 48] = [
+    const BOUND: [&str; 51] = [
         "abi_version",
         "log",
         "request_frame",
@@ -72,6 +72,9 @@ fn spec_5_2_all_imports_bound() {
         "dl_shade",
         "dl_grade",
         "dl_relief",
+        "msg_device",
+        "msg_seal",
+        "msg_open",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -93,6 +96,9 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(i32) -> i32 = crate::raw::snd_drop;
     let _: unsafe fn(i32, i32, i32, i32) -> i32 = crate::raw::snd_play;
     let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::id_sign;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::msg_device;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::msg_seal;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::msg_open;
     let _: unsafe fn(f32, f32, f32, i32, *const u8, i32) -> i64 = crate::raw::dl_text;
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
@@ -594,8 +600,16 @@ fn spec_a_2_1_event_decoding() {
         },
         "capability 7 is `identity` of 1.4 (SPEC-G.2.1)"
     );
+    assert_eq!(
+        dec(kind::CAPABILITY, 8, 1, 0, 0),
+        Event::Capability {
+            cap: Capability::Messaging,
+            granted: true
+        },
+        "capability 8 is `messaging` of 1.7 (SPEC-J.2.1)"
+    );
     assert!(
-        matches!(dec(kind::CAPABILITY, 8, 1, 0, 0), Event::Unknown { .. }),
+        matches!(dec(kind::CAPABILITY, 9, 1, 0, 0), Event::Unknown { .. }),
         "a later version's capability id is unknown to this SDK (SPEC-A.4.1)"
     );
     assert_eq!(
@@ -2593,4 +2607,111 @@ fn spec_i_2_1_the_sdk_lays_shade_grade_and_relief_in_order() {
     );
     assert!(matches!(ops[at + 3], Op::Relief { image: 2, .. }));
     assert!(matches!(ops[at + 4], Op::Glass { .. }));
+}
+
+/// SPEC-J.2.2 to SPEC-J.2.5: the page's side of Brev. `msg::publish`,
+/// `prove`, `seal_to`, `seal_in` and `open` hand the client the bytes of
+/// the appendix (an action and a challenge; a recipient and a text with
+/// its length; an envelope as it is), refused by the client, not the SDK;
+/// the answer comes as `Event::MsgDone`, and `msg::sealed` and
+/// `msg::opened` read it. `messaging` is capability 8.
+#[test]
+fn spec_j_2_5_msg_requests_and_answers() {
+    use crate::msg;
+    crate::mock::reset();
+    assert_eq!(msg::publish(b"challenge"), Err(VyError::Denied));
+    crate::mock::with(|m| m.caps.messaging = true);
+    assert_eq!(msg::publish(b"challenge"), Ok(1));
+    assert_eq!(msg::prove(b"challenge"), Ok(2));
+    assert_eq!(msg::publish(b""), Err(VyError::Arg), "no challenge");
+    assert_eq!(msg::seal_to(b"bundle", "hej"), Ok(3));
+    assert_eq!(msg::seal_in(&[7; 16], "svar"), Ok(4));
+    assert_eq!(msg::open(b"envelope"), Ok(5));
+    assert_eq!(msg::open(b""), Err(VyError::Arg));
+    crate::mock::with(|m| m.msg_refusal = vy_abi::err::E_GESTURE);
+    assert_eq!(msg::publish(b"challenge"), Err(VyError::Gesture));
+    let got = crate::mock::with(|m| {
+        assert_eq!(
+            m.refusals,
+            [
+                "msg_device: E_DENIED",
+                "msg_device: E_ARG",
+                "msg_open: E_ARG",
+                "msg_device: E_GESTURE"
+            ],
+            "the client refuses, not the SDK"
+        );
+        m.msg_requests.clone()
+    });
+    assert_eq!(got[0], ("msg_device", b"\x01challenge".to_vec()));
+    assert_eq!(got[1], ("msg_device", b"\x02challenge".to_vec()));
+    assert_eq!(
+        got[2],
+        (
+            "msg_seal",
+            b"\x01\x06\x00bundle\x03\x00\x00\x00hej".to_vec()
+        )
+    );
+    let mut in_session = alloc::vec![2u8];
+    in_session.extend_from_slice(&[7; 16]);
+    in_session.extend_from_slice(b"\x04\x00\x00\x00svar");
+    assert_eq!(got[3], ("msg_seal", in_session));
+    assert_eq!(got[4], ("msg_open", b"envelope".to_vec()));
+
+    // The answers, as the client gives them.
+    let mut seal = alloc::vec![1u8; 16];
+    seal.extend_from_slice(&[2; 16]);
+    seal.extend_from_slice(b"envelope");
+    let s = msg::sealed(&seal).unwrap();
+    assert_eq!(
+        (s.session, s.device, s.envelope),
+        ([1; 16], [2; 16], &b"envelope"[..])
+    );
+    assert_eq!(msg::sealed(&seal[..32]), None);
+    let mut open = alloc::vec![3u8; 16];
+    open.push(vy_abi::msg::NEW);
+    open.push(15);
+    open.extend_from_slice(b"id.exempel.test");
+    open.extend_from_slice(&[4; 16]);
+    open.push(3);
+    open.extend_from_slice(b"ada");
+    open.extend_from_slice(&[5; 16]);
+    open.extend_from_slice(&3u32.to_le_bytes());
+    open.extend_from_slice(b"hej");
+    let o = msg::opened(&open).unwrap();
+    assert_eq!(
+        (o.session, o.status, o.service, o.account),
+        ([3; 16], 1, "id.exempel.test", [4; 16])
+    );
+    assert_eq!((o.name, o.device, o.text), ("ada", [5; 16], "hej"));
+    assert_eq!(msg::opened(&open[..open.len() - 1]), None);
+    let mut more = open.clone();
+    more.push(0);
+    assert_eq!(msg::opened(&more), None);
+
+    let (ptr, len) = arena::write(&seal).unwrap();
+    let dispatch = arena::Dispatch::new();
+    let resolve = |p, l| dispatch.bytes(p, l);
+    let kind = vy_abi::event::MSG_DONE;
+    assert_eq!(
+        Event::decode(kind, 9, 0, ptr, len, resolve),
+        Event::MsgDone {
+            request: 9,
+            answer: Ok(&seal[..])
+        }
+    );
+    for (code, why) in [
+        (vy_abi::err::E_DENIED, VyError::Denied),
+        (vy_abi::err::E_NET, VyError::Net),
+        (vy_abi::err::E_OOM, VyError::Oom),
+    ] {
+        assert_eq!(
+            Event::decode(kind, 9, code, 0, 0, resolve),
+            Event::MsgDone {
+                request: 9,
+                answer: Err(why)
+            }
+        );
+    }
+    assert_eq!(Capability::from_id(8), Some(Capability::Messaging));
 }
