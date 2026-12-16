@@ -1,10 +1,10 @@
 # Förslag: bilaga K, ABI 1.8 – förseglad text
 
-> **Förslag, beslutat att byggas.** Det här är texten som bilaga K i `SPEC.md` får, skriven i
-> specens stil så att den kan läsas och prövas. Ägaren sade ja den 16 december 2026 (beslut 22):
-> steg 2 byggs nu, och bilagan förs in med ett eget `spec:`-commit med statusraden "ABI 1.8 under
-> arbete (bilaga K)". Ägarens ombud tog beslut 24–35 samma dag enligt rekommendationen. Tills dess
-> står inget av den i `SPEC.md`. Hotanalysen står i
+> **Infört.** Ägaren sade ja den 16 december 2026 (beslut 22), och bilagan står sedan dess i
+> `SPEC.md` som "ABI 1.8 under arbete (bilaga K)"; det är den som gäller. Det här är förslaget som
+> det såg ut, kvar som bakgrund och för besluten. Det som skiljer: `MSG_SENT` bär ett kuvert, för en
+> mottagarenhet (beslut 9), och importerna nämns där med sitt nummer. Ägarens ombud tog beslut
+> 24–35 samma dag enligt rekommendationen. Hotanalysen står i
 > `docs/reviews/hotanalys-forseglad-text.md`, bakgrunden i `docs/brev/README.md` (beslut 3 och
 > leveranssteg 2) och skissen den bygger på i bilaga J.3 i `docs/brev/bilaga-J-forslag.md`.
 >
