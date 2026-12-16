@@ -1,0 +1,20 @@
+[package]
+name = "vy-brev"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Brev: the envelope and the session crypto (X3DH, Double Ratchet) of a messenger on Vy. A spike: not reviewed, not for real use"
+
+# Only crates already in Cargo.lock (docs/brev/README.md): ring for HKDF,
+# HMAC, SHA-256 and ChaCha20-Poly1305; curve25519-dalek for X25519;
+# ed25519-dalek for signatures (with its own wipe of a signing key);
+# zeroize and subtle for wiping and comparing secrets; getrandom for the
+# operating system's randomness.
+[dependencies]
+ring.workspace = true
+curve25519-dalek.workspace = true
+ed25519-dalek = { workspace = true, features = ["zeroize"] }
+subtle.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
+getrandom.workspace = true
