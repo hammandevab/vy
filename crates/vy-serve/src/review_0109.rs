@@ -533,7 +533,6 @@ fn review_0109_what_a_full_queue_costs() {
 /// stranger goes on. (Bo's page acknowledges what does not open, at most
 /// sixteen at a time: fynd 4.)
 #[test]
-#[ignore = "fynd 3"]
 fn review_0109_a_stranger_cannot_fill_a_queue_from_one_address() {
     let (site, dir, _, device, _) = site_with_bo();
     let stranger = Some(IpAddr::from([203, 0, 113, 7]));
@@ -557,7 +556,6 @@ fn review_0109_a_stranger_cannot_fill_a_queue_from_one_address() {
 /// (`vy_id::service::counted`), the relay by the whole address, so one
 /// machine with a /64 is never stopped at `nonce` or `keys`.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0109_the_relay_counts_a_v6_network_as_one() {
     let (site, dir, _, _, _) = site_with_bo();
     let mut refused = 0;
@@ -579,7 +577,6 @@ fn review_0109_the_relay_counts_a_v6_network_as_one() {
 /// out long ago: beslut 17 is for a contact the wallet has pinned, not for
 /// who may register.
 #[test]
-#[ignore = "fynd 7"]
 fn review_0109_the_relay_registers_only_a_certificate_in_its_time() {
     let (site, dir, _, _, mut bo) = site_with_bo();
     let later = (now_s() + 30 * 24 * 3600) * 1000;
