@@ -256,7 +256,9 @@ identitetsnyckel, den signerade förnyckeln och Double Ratchets nycklar används
 5. **Ett första brev utan engångsnyckel** kan spelas upp igen enligt X3DH avsnitt 4.2. Här minns
    enheten de 4 096 senaste basnycklarna och avvisar en som kommer igen.
 6. **Utfyllnad** till block om 160 byte, av kuvertets hela innehåll (steg 1b). Det inre brevet fylls
-   inte ut för sig.
+   inte ut för sig. Avsändarens Vy-ID-certifikat fylls ut som om kontots namn vore det längsta, 20
+   byte, så att längden inte säger vem av ID-tjänstens konton som skrev (granskning 0111, fynd 6).
+   Signals avsändarcertifikat har nästan fast längd av sig själv.
 7. **Gränser:** högst 1 000 överhoppade nycklar i en kedja och 1 000 sparade i en session (exemplet i
    Double Ratchet avsnitt 8.4), högst 32 KiB text och 100 engångsnycklar.
 
@@ -276,7 +278,8 @@ i inlägget "Technology preview: Sealed sender for Signal" (2018), och version 2
    mottagarens identitetsnycklar som förseglar resten, med AES-CTR och HMAC. Version 2 (flera
    mottagare) drar ett slumptal M, gör engångsnyckeln E ur M, förseglar innehållet en gång med
    AES-GCM-SIV och ger varje mottagare M maskerat med DH(E, mottagaren) och en tagg AT ur DH(avsändaren,
-   mottagaren). Här finns en mottagare: E är färsk slump och inget M behövs, innehållet förseglas med
+   mottagaren). Att innehållet förseglas med just AES-GCM-SIV står inte i libsignals beskrivning av
+   funktionen; det är inte prövat mot koden (granskning 0111, fynd 10). Här finns en mottagare: E är färsk slump och inget M behövs, innehållet förseglas med
    ChaCha20-Poly1305 under en nyckel och nonce ur HKDF av DH(E, mottagarens identitetsnyckel), och
    taggen är 16 byte HMAC-SHA-256 under en nyckel ur HKDF av DH(avsändarens identitetsnyckel,
    mottagarens), över kuvertets huvud och hela det förseglade innehållet. Mottagaren läser avsändarens
@@ -292,6 +295,14 @@ i inlägget "Technology preview: Sealed sender for Signal" (2018), och version 2
     Signal är ett första brev längre.
 12. **Mottagarens enhet står i kuvertet**, inte bara i begäran, eftersom reläets `send` läser den
     där (`peek`). Signals server vet också mottagaren.
+13. **Taggen täcker hela kuvertet.** Signals tagg täcker E, den maskerade nyckeln och de två
+    identitetsnycklarna men inte chiffertexten. Här är den HMAC över kuvertets huvud och hela det
+    förseglade innehållet, vilket är strängare (granskning 0111, fynd 10).
+14. **Ett brev går på en egen anslutning**, som hos Signal, där ett förseglat brev skickas utan
+    inloggning på en annan anslutning än den som säger vem klienten är. Här finns ingen inloggning,
+    men sidans `fetch`, `ack` och `delete` bär enhetens bevis. Klienten skickar därför `send` och
+    `keys` på en anslutning som ingen annan begäran har gått på eller går på (`vy-proto`), och
+    reläet avslutar varje anslutning efter sitt svar, utom efter en nonce (granskning 0111, fynd 2).
 
 Vad som är kvar för en granskare att titta extra på står också i toppkommentaren i
 `crates/vy-brev/src/lib.rs`: att `zeroize` inte når kopior som kompilatorn gör när ett värde flyttas,
@@ -639,8 +650,12 @@ Vad steg 1b levererar:
   gjorde taggen. Vem brevet är från avgörs som förut på Vy-ID-certifikatet, pinnarna och tiden
   (beslut 10 och 17). Varje kuvert bär avsändarens nyaste Vy-ID-certifikat, och sessionen behåller
   det. Plånbokens fil heter nu `VYM3` och sessionernas `BRS2`: en fil från steg 1 läses inte, och
-  plånboken gör en ny enhet, som kontakterna ser som en ny enhet. Det gäller bara grenen, där ingen
-  klient är släppt.
+  plånboken gör en ny enhet, som kontakterna ser som en ny enhet. Användaren får veta det i
+  klientens egen rad, ett utropstecken vid kontots namn och en mening i kontots ruta (granskning
+  0111, fynd 8). Brev som väntar hos reläet på den gamla enheten går förlorade: ingen kan öppna dem,
+  och reläet glömmer dem med den gamla enheten efter 30 dagar. Den som skriver till den gamla
+  enheten får 410 och hämtar den nyas nycklar. Det gäller bara grenen, där ingen klient är släppt;
+  efter ett släpp behövs en flytt av filen.
 - **Reläet** (`vy-serve`) läser mottagaren med `vy_brev::peek`, som bara godtar den förseglade formen:
   ett inre brev för sig, som skulle visa avsändaren, tas inte emot. Räkningen per adress är densamma
   som efter granskning 0109 (fynd 3).
@@ -650,9 +665,10 @@ Vad steg 1b levererar:
   en ny kö, gjord ur samma frö.
 - **Storlek** (beslut 18): ett första brev med 280 byte text, sidans längsta, ryms i reläets 1 024
   byte så länge kontots namn och ID-tjänstens värd tillsammans är högst 59 byte (60 före beslut 23,
-  vars art är en byte till). Då är kuvertet 882 byte; med en byte till blir det 1 042, och reläet
-  avvisar det oläst med 413. Före steg 1b fick namn och värd vara 210 byte. Konformansfallets
-  ID-tjänst `brev.exempel.test` är 17 byte.
+  vars art är en byte till). Sedan granskning 0111 (fynd 6) räknas namnet alltid som 20 byte, det
+  längsta, så gränsen är att värden är högst 39 byte. Då är kuvertet 882 byte; med en byte till blir
+  det 1 042, och reläet avvisar det oläst med 413. Före steg 1b fick namn och värd vara 210 byte.
+  Konformansfallets ID-tjänst `brev.exempel.test` är 17 byte.
 
 | Test | Var | Visar |
 | --- | --- | --- |
@@ -666,13 +682,39 @@ Vad steg 1b levererar:
 | `brev_relay_counts_sealed_letters_per_address` | `vy-serve` | räkningen per adress håller för förseglade brev från riktiga plånböcker: tre från en adress in i en kö, det fjärde avvisas, en annan adress kommer in |
 | `spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads`, `spec_j_2_10_the_brev_cases_hold_what_their_seed_makes` | `vy-cli` | ABI:ts gräns är plånbokens; fallets kö är det fröet gör |
 
+Efter granskning 0111:
+
+| Test | Var | Visar |
+| --- | --- | --- |
+| `spec_j_2_4_an_account_is_a_request_until_the_user_writes_to_it`, `review_0111_a_strangers_text_after_page_data_is_still_a_request` | `vy-id` | ett konto användaren inte har skrivit till är en förfrågan (läge 1) från första brevet, av vilken art som helst, tills användaren skriver (fynd 1) |
+| `spec_j_2_3_a_1_7_wallet_seals_text_wherever_it_seals_data`, `spec_j_2_3_no_page_can_ask_for_a_sealed_origin_in_1_7` | `vy-id`, `vy-manifest` | ingen origin är förseglad i 1.7, så klienten svarar aldrig `E_DENIED` för art 0 där den förseglar sidans data (fynd 4) |
+| `brev_a_letter_goes_on_a_connection_of_its_own` | `vy-proto` | `send` och `keys` går var och en på en anslutning som ingen annan begäran har gått på eller går på; sidans andra begäranden delar en som förut (fynd 2) |
+| `brev_relay_ends_a_connection_after_every_answer_but_a_nonce`, `review_0111_a_proof_and_a_letter_share_no_connection` | `vy-serve` | reläet avslutar anslutningen efter varje svar utom en nonce, och ett brev som ändå kommer efter på den får inget svar (fynd 2) |
+| `the_room_of_an_account_cert_hides_its_length`, `review_0111_the_length_does_not_tell_the_senders_name` | `vy-brev`, `vy-id` | ett namn på 3 och ett på 20 byte ger lika långa kuvert för varje textlängd 0–280 (fynd 6) |
+| `brev_a_file_the_wallet_does_not_read_is_said_to_the_user` | `vy-id` | en fil från steg 1 sägs i klientens rad efter en omstart och en inloggning, och en fil som läses säger inget (fynd 8) |
+
 Inte gjort i steg 1b, och öppet:
 
 - **Leveransnyckel** (Signals delivery token): beslut 21. Utan den kan vem som helst lägga kuvert i en
   kö, som i steg 1, inom gränserna per adress.
-- **Adressen och tiden.** En sida som hämtar sin kö med enhetens bevis och sedan skickar från samma
-  adress visar reläet att just den enheten skickade något nu. `keys` följt av `send` från samma
-  adress visar att någon där börjar skriva till enheten. Signal har samma läge. Inget i 1b döljer det.
+- **Känd gräns: ett hemnätverk fyller vem som helsts kö** (granskning 0111, fynd 5). Reläet räknar
+  en IPv6-adress per /64, och en internetleverantör ger ofta ett /56 eller ett /48. Tjugo /64 lägger
+  1 000 kuvert i en kö, och en kontakts brev får 429 tills sidan har öppnat och kvitterat dem, högst
+  600 i minuten, eller i 30 dagar. Ägarens ombud har valt att vänta på beslut 21 i stället för att
+  räkna andelen per /48: med en leveransnyckel kan i huvudsak kontakter fylla en kö. Det är ett skäl
+  till att ta beslut 21 innan reläet slås på publikt. Testet
+  `review_0111_one_home_network_cannot_fill_a_queue` står ignorerat tills dess.
+- **Adressen och tiden.** Sedan granskning 0111 (fynd 2) bär ingen anslutning både enhetens bevis och
+  ett brev (avvikelse 14). Adressen och tiden återstår: en sida som hämtar sin kö med enhetens bevis
+  och sedan skickar från samma adress visar reläet att någon på den adressen skickade något nu, och
+  `keys` följt av `send` att någon där börjar skriva till enheten. Bakom NAT, CGNAT eller VPN delar
+  många samma adress. Signal har samma läge. Bakom en mellanserver (`behind_proxy`) avslutar reläet
+  anslutningen från mellanservern; klientens anslutning till mellanservern avslutar klienten själv
+  efter `send` och `keys`, men efter `fetch` håller den den öppen om mellanservern gör det.
+- **Adresserna i minnet.** Reläet håller adressen för varje väntande kuvert i minnet, upp till 30
+  dagar, för räkningen per kö (granskning 0109, fynd 3). Den skrivs aldrig till disk
+  (`review_0111_the_address_of_a_letter_is_never_on_the_disk`), men den som bryter sig in i en server
+  som kör läser adresserna som de väntande kuverten kom från.
 - **Plånbokens arbete.** Varje kuvert kostar nu två X25519 och en Ed25519-kontroll innan plånboken vet
   om det är äkta, högst 600 begäranden i minuten per sida (SPEC-J.2.6).
 - **Mottagaren kan göra ett kuvert "från" avsändaren till sig själv**, eftersom taggen bygger på
@@ -781,7 +823,7 @@ och 22 och 24–34 är öppna.
 | 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst 280 byte i steg 1 (sidans `MAX_INPUT`): ett första brev bär också avsändarens två certifikat, och 280 byte ryms med marginal. En publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
 | 19 | Var Brev ligger innan det är granskat utifrån (granskning 0109, fynd 6): med ABI 1.7 på main kan ABI 1.6 inte släppas förrän bilaga J fryses | Beslutat av ägarens ombud: Brev stannar på grenen `brev-1` och slås inte ihop med main förrän en extern kryptogranskning är gjord. ABI 1.6 kan då släppas utan att blockeras. |
 | 20 | Reläet på en publik server (granskning 0109, domen) | Av som standard. `vy-serve` öppnar `/_vy/brev/` bara med `VY_BREV_RELAY=1` eller `--brev-relay`, och av svarar det 404 också på en sajt som är ID-tjänst. Bilden sätter inte variabeln. |
-| 21 | **Öppet.** Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Ta det med profilen i steg 4, innan reläet slås på publikt; främlingars första brev behöver då en egen väg, som Signals val att ta emot från alla. |
+| 21 | **Öppet.** Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Ta det med profilen i steg 4, innan reläet slås på publikt; främlingars första brev behöver då en egen väg, som Signals val att ta emot från alla. Ett skäl till: ett hemnätverk med ett /56 fyller i dag vem som helsts kö (granskning 0111, fynd 5), och ägarens ombud har valt att vänta på det här beslutet i stället för att räkna per /48. |
 
 Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
 Två val gjordes utan ägarbeslut, som tekniska:
@@ -794,9 +836,9 @@ inte är släppt.
 ## Vad spiken är och inte är
 
 `crates/vy-brev` visar att Signals två protokoll går att bygga på det som redan finns i trädet, utan
-egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 27 tester sedan beslut 23, varav två
-egenskapstester med enbart std, och varje bit av ett kuvert vänd för sig. Reläet, plånboken, sidan
-och ABI:t står i steg 1 och använder den. Den har inte granskats av någon kryptograf. Avvikelserna från
+egna primitiver och utan nya beroenden, och att kuvertet går att pröva hårt: 30 tester sedan granskning
+0111 (två av dem granskarens), bland dem två egenskapstester med enbart std, och varje bit av ett
+kuvert vänd för sig. Reläet, plånboken, sidan och ABI:t står i steg 1 och använder den. Den har inte granskats av någon kryptograf. Avvikelserna från
 Signals text står ovan och i toppkommentaren i `crates/vy-brev/src/lib.rs`; det är där en granskare
 börjar.
 

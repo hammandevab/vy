@@ -2330,3 +2330,84 @@ fn spec_7_4_8_a_failed_lookup_asks_about_net_alone() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// Granskning 0111, fynd 2: a page's letter to Brev's relay (`send`) and
+/// its request for keys (`keys`) go on connections of their own: never one
+/// that carried a request before, the page's proof of its device in
+/// `fetch` or `ack`, and none after them goes on it. The page's other
+/// requests keep sharing one, as before. The server here keeps every
+/// connection open and says which each request came on.
+#[test]
+fn brev_a_letter_goes_on_a_connection_of_its_own() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen: Arc<Mutex<Vec<(usize, String)>>> = Arc::default();
+    {
+        let seen = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().enumerate() {
+                let Ok(stream) = stream else { return };
+                let seen = Arc::clone(&seen);
+                std::thread::spawn(move || {
+                    let mut out = stream.try_clone().unwrap();
+                    let mut reader = BufReader::new(stream);
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                        let mut len = 0;
+                        loop {
+                            let mut h = String::new();
+                            reader.read_line(&mut h).unwrap();
+                            if h == "\r\n" {
+                                break;
+                            }
+                            if let Some(v) = h.to_lowercase().strip_prefix("content-length:") {
+                                len = v.trim().parse().unwrap();
+                            }
+                        }
+                        let mut body = vec![0; len];
+                        reader.read_exact(&mut body).unwrap();
+                        seen.lock().unwrap().push((n, path));
+                        out.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                            .unwrap();
+                    }
+                });
+            }
+        });
+    }
+    let requester = Requester::new(&Options::new(temp_dir("brev-alone")));
+    let base = format!("http://127.0.0.1:{port}/_vy/brev");
+    for verb in ["fetch", "send", "fetch", "keys", "ack", "send"] {
+        let got = requester
+            .request(
+                "POST",
+                &format!("{base}/{verb}"),
+                &[1],
+                NetClass::Loopback,
+                64,
+            )
+            .unwrap();
+        assert_eq!(got, (200, b"ok".to_vec()), "{verb}");
+    }
+    let seen = seen.lock().unwrap().clone();
+    let on = |n: usize| seen.iter().filter(|(c, _)| *c == n).count();
+    for (n, path) in &seen {
+        if path.ends_with("/send") || path.ends_with("/keys") {
+            assert_eq!(on(*n), 1, "{path} shared its connection: {seen:?}");
+        }
+    }
+    let proofs: Vec<usize> = seen
+        .iter()
+        .filter(|(_, p)| p.ends_with("/fetch") || p.ends_with("/ack"))
+        .map(|(n, _)| *n)
+        .collect();
+    assert_eq!(proofs.len(), 3);
+    assert!(
+        proofs.iter().all(|n| *n == proofs[0]),
+        "the page's other requests share one connection, as before: {seen:?}"
+    );
+}

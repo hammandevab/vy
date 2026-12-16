@@ -82,6 +82,15 @@ pub const CHANGED: u8 = 2;
 /// of before is not read, and the wallet makes a new device.
 const FILE_MAGIC: &[u8; 4] = b"VYM3";
 
+/// The bytes the identity's Vy-ID certificate takes in an envelope: as
+/// if its name were the longest a name may be, so that the length of an
+/// envelope does not say which of the ID service's accounts sealed it
+/// (granskning 0111, fynd 6). The service's host is the same for all of
+/// them, and the rest of a certificate has one length.
+fn account_room(identity: &Identity) -> usize {
+    identity.cert().len() + crate::NAME_MAX.saturating_sub(identity.who().name.len())
+}
+
 /// Who a letter is to or from, as the client shows it in its own row
 /// (SPEC-J.2.3): never a key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -379,13 +388,22 @@ impl Mailbox {
 
     /// The mailbox kept at `path` for `identity`, or an empty one when none
     /// is, or the one kept is another account's or cannot be read (it is
-    /// then written over at the first change).
-    pub fn load(path: &Path, identity: &Identity) -> Mailbox {
-        std::fs::read(path)
-            .ok()
-            .map(Zeroizing::new)
-            .and_then(|bytes| Mailbox::from_bytes(&bytes, identity))
-            .unwrap_or_else(|| Mailbox::new(identity))
+    /// then written over at the first change). With it, whether a file was
+    /// there and not read: steg 1's (`VYM2`), another account's, or one a
+    /// disk gave back wrong. Its devices are gone then, and so are the
+    /// letters a relay holds for them; the client says so to the user
+    /// (granskning 0111, fynd 8).
+    pub fn load(path: &Path, identity: &Identity) -> (Mailbox, bool) {
+        let kept = match std::fs::read(path) {
+            Ok(bytes) => Some(Zeroizing::new(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return (Mailbox::new(identity), true),
+        };
+        match kept.map(|bytes| Mailbox::from_bytes(&bytes, identity)) {
+            None => (Mailbox::new(identity), false),
+            Some(Some(mailbox)) => (mailbox, false),
+            Some(None) => (Mailbox::new(identity), true),
+        }
     }
 
     /// Keep the mailbox at `path`, readable by its owner alone.
@@ -430,7 +448,8 @@ impl Mailbox {
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
         match op {
             OP_PUBLISH => {
-                at.device.set_account_cert(identity.cert());
+                at.device
+                    .set_account_cert(identity.cert(), account_room(identity));
                 let room = vy_brev::MAX_ONE_TIME - at.device.one_time_left();
                 at.device.refill(room).map_err(|_| Refused::Denied)?;
                 at.device
@@ -514,7 +533,8 @@ impl Mailbox {
         }
         // The identity's newest certificate goes in every envelope the
         // device seals.
-        at.device.set_account_cert(identity.cert());
+        at.device
+            .set_account_cert(identity.cert(), account_room(identity));
         match session {
             Ok(i) => {
                 at.used(i);

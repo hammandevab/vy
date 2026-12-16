@@ -88,11 +88,12 @@ pub(crate) fn prepare(identity: &KeyPair, recipient: &DeviceCert) -> Result<Wrap
 }
 
 /// The envelope of the inner message `inner` from the device `sender`,
-/// whose Vy-ID certificate is `account_cert`, to the device `recipient`.
+/// whose Vy-ID certificate is `account_cert` with the bytes it takes in
+/// the content ([`envelope::pad`]), to the device `recipient`.
 pub(crate) fn wrap(
     keys: Wrap,
     sender: &DeviceCert,
-    account_cert: &[u8],
+    account_cert: (&[u8], usize),
     recipient: &DeviceCert,
     inner: &[u8],
 ) -> Vec<u8> {
@@ -196,7 +197,7 @@ pub(crate) fn wrap_as(
     wrap(
         prepare(identity, recipient).expect("keys of the form"),
         sender,
-        account_cert,
+        (account_cert, account_cert.len()),
         recipient,
         inner,
     )

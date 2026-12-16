@@ -589,6 +589,15 @@ impl Requester {
     }
 }
 
+/// Whether `url` is a request to Brev's relay that says nothing of who
+/// sends it, `send` and `keys` (crates/vy-serve, `/_vy/brev/`): Signal
+/// sends a sealed letter without logging in, on another connection than
+/// the one that says who the client is.
+fn brev_unidentified(url: &HttpUrl) -> bool {
+    let path = url.path_and_query.split(['?', '#']).next().unwrap_or("");
+    matches!(path, "/_vy/brev/send" | "/_vy/brev/keys")
+}
+
 /// [`Fetcher::request`] through `net`.
 fn request_with(
     net: &Net,
@@ -606,7 +615,17 @@ fn request_with(
             url: url.to_string(),
         });
     }
-    let agent = net.agent(Rule::From(page));
+    // A letter to Brev's relay, and the keys for a first one, go on a
+    // connection of their own: never one that carried a page's proof of
+    // its device, and none after them goes on it (granskning 0111, fynd
+    // 2; docs/brev/README.md).
+    let own;
+    let agent = if brev_unidentified(&parsed) {
+        own = net.alone(Rule::From(page));
+        &own
+    } else {
+        net.agent(Rule::From(page))
+    };
     let transport = |e: ureq::Error| transport_error(url, e);
     let mut resp = match method {
         "GET" => agent.get(url).call(),

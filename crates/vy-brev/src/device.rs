@@ -416,6 +416,11 @@ fn new_signed(
 pub struct Device {
     cert: DeviceCert,
     account_cert: Vec<u8>,
+    /// The bytes the Vy-ID certificate takes in an envelope's content, at
+    /// least its own: the rest is padding, so that a certificate's length
+    /// does not say whose it is (granskning 0111, fynd 6). Not kept in the
+    /// file: the wallet gives it with the certificate before it seals.
+    account_room: usize,
     signing: Secret<32>,
     identity: KeyPair,
     signed: (SignedPreKey, KeyPair),
@@ -464,6 +469,7 @@ impl Device {
         let mut device = Device {
             cert,
             account_cert: account_cert.to_vec(),
+            account_room: account_cert.len(),
             signing,
             identity,
             signed,
@@ -623,7 +629,7 @@ impl Device {
         Ok(sealed::wrap(
             keys,
             &self.cert,
-            &self.account_cert,
+            (&self.account_cert, self.account_room),
             session.peer(),
             &inner,
         ))
@@ -719,11 +725,17 @@ impl Device {
     /// every envelope the device seals from now on, and in what it
     /// publishes. False, and nothing changed, for a certificate this crate
     /// does not carry.
-    pub fn set_account_cert(&mut self, account_cert: &[u8]) -> bool {
-        if account_cert.len() > MAX_ACCOUNT_CERT {
+    ///
+    /// `room` is the bytes it takes in an envelope's content, padded with
+    /// zeros: the length of the longest certificate like it, so that the
+    /// length of an envelope does not say whose certificate is in it (a
+    /// name is part of one). Less than its own length is its own length.
+    pub fn set_account_cert(&mut self, account_cert: &[u8], room: usize) -> bool {
+        if account_cert.len() > MAX_ACCOUNT_CERT || room > MAX_ACCOUNT_CERT {
             return false;
         }
         self.account_cert = account_cert.to_vec();
+        self.account_room = room.max(account_cert.len());
         true
     }
 
@@ -874,6 +886,7 @@ impl Device {
         }
         Ok(Device {
             cert,
+            account_room: account_cert.len(),
             account_cert,
             signing,
             identity,

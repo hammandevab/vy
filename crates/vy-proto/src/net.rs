@@ -234,6 +234,17 @@ pub(crate) struct Net {
     config: Config,
     resolver: Arc<dyn Resolver>,
     agents: Arc<[(Rule, Agent)]>,
+    make: Make,
+}
+
+/// Makes an agent for a rule, over the [`Net`]'s connector and resolver.
+#[derive(Clone)]
+struct Make(Arc<dyn Fn(Rule) -> Agent + Send + Sync>);
+
+impl fmt::Debug for Make {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Make")
+    }
 }
 
 impl Net {
@@ -255,22 +266,22 @@ impl Net {
     ) -> Net {
         let connector = Arc::new(connector);
         let resolver: Arc<dyn Resolver> = Arc::new(resolver);
-        let agents = RULES
-            .iter()
-            .map(|&rule| {
+        let make = {
+            let (config, resolver) = (config.clone(), Arc::clone(&resolver));
+            Make(Arc::new(move |rule: Rule| {
                 let guard = Guard {
                     inner: Arc::clone(&resolver),
                     rule,
                 };
-                let agent =
-                    Agent::with_parts(config.clone(), Shared(Arc::clone(&connector)), guard);
-                (rule, agent)
-            })
-            .collect();
+                Agent::with_parts(config.clone(), Shared(Arc::clone(&connector)), guard)
+            }))
+        };
+        let agents = RULES.iter().map(|&rule| (rule, (make.0)(rule))).collect();
         Net {
             config,
             resolver,
             agents,
+            make,
         }
     }
 
@@ -282,6 +293,13 @@ impl Net {
             .find(|(r, _)| *r == key)
             .map(|(_, agent)| agent)
             .expect("an agent per rule")
+    }
+
+    /// An agent of its own, checked with `rule`, for one request: its
+    /// connection was never another request's and is closed when the agent
+    /// is dropped, so no request after it goes on it either.
+    pub(crate) fn alone(&self, rule: Rule) -> Agent {
+        (self.make.0)(rule.key())
     }
 
     /// The class of a page whose own URL is `url` (SPEC-9.5.3): loopback

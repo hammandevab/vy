@@ -6,6 +6,8 @@ use std::io::{BufReader, BufWriter, ErrorKind, Read};
 
 use std::net::SocketAddr;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use crate::common::{HTTPVersion, Method};
 use crate::util::RefinedTcpStream;
@@ -31,6 +33,11 @@ pub struct ClientConnection {
 
     // set to true if we know that the previous request is the last one
     no_more_requests: bool,
+
+    // Vy (vendor/tiny_http/VY.md): set by a handler that ended the
+    // connection (`Request::end_connection`), maybe after the next
+    // request's head was being waited for.
+    ended: Arc<AtomicBool>,
 
     // true if the connection goes through SSL
     secure: bool,
@@ -64,6 +71,7 @@ impl ClientConnection {
             remote_addr,
             next_header_source: first_header,
             no_more_requests: false,
+            ended: Arc::new(AtomicBool::new(false)),
             secure,
         }
     }
@@ -165,7 +173,7 @@ impl ClientConnection {
         })?;
 
         // return the request
-        Ok(request)
+        Ok(request.with_connection_ended(Arc::clone(&self.ended)))
     }
 }
 
@@ -179,7 +187,7 @@ impl Iterator for ClientConnection {
 
         // the client sent a "connection: close" header in this previous request
         //  or is using HTTP 1.0, meaning that no new request will come
-        if self.no_more_requests {
+        if self.no_more_requests || self.ended.load(Ordering::SeqCst) {
             return None;
         }
 
@@ -224,6 +232,14 @@ impl Iterator for ClientConnection {
 
                 Ok(rq) => rq,
             };
+
+            // Vy (vendor/tiny_http/VY.md): the request before this one
+            // ended the connection while this one's head was awaited. It
+            // gets no answer, not even the 500 of a request let go.
+            if self.ended.load(Ordering::SeqCst) {
+                drop(rq.into_writer());
+                return None;
+            }
 
             // checking HTTP version
             if *rq.http_version() > (1, 1) {

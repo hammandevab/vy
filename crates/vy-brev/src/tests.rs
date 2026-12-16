@@ -944,7 +944,7 @@ fn a_check_that_says_no_changes_nothing() {
     assert_eq!(said.err(), Some("not now"));
     assert_eq!(bo.one_time_ids(), ids, "the one-time prekey is kept");
     // Ada's identity was renewed: her next envelope says so.
-    assert!(ada.set_account_cert(b"ada, renewed"));
+    assert!(ada.set_account_cert(b"ada, renewed", 0));
     let second = seal(&ada, &mut a, b"andra");
     let (mut b, text) = accept(&mut bo, &first).unwrap();
     assert_eq!(&text[..], b"forsta");
@@ -1206,4 +1206,50 @@ fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
     let next = seal(&ada, &mut a, b"och vidare");
     assert_eq!(&open(&bo, &mut b, &next).unwrap()[..], b"och vidare");
     assert_eq!(ada.seal(&mut a, 2, b"x").err(), Some(Error::Malformed));
+}
+
+/// Granskning 0111, fynd 6: a Vy-ID certificate is as long as its name,
+/// and a relay knows every account's name. With the room the wallet gives
+/// (the longest certificate like it), two senders with a short and a long
+/// name seal envelopes of one length for every length of text; without
+/// it, some lengths differ by a block. The padding is zeros the reader
+/// checks, and the certificate opens as it was. More room than a
+/// certificate may have is refused, and nothing changes.
+#[test]
+fn the_room_of_an_account_cert_hides_its_length() {
+    let mut bo = device("bo", 4);
+    let mut lengths = |room: usize| {
+        let mut short = device("ada", 0);
+        let mut long = device("abcdefghijklmnopqrst", 0);
+        assert!(short.set_account_cert(b"ada", room));
+        assert!(long.set_account_cert(b"abcdefghijklmnopqrst", room));
+        let mut sessions = Vec::new();
+        for d in [&short, &long] {
+            let mut s = d.initiate(&published(&mut bo).bundle()).unwrap();
+            let first = seal(d, &mut s, b"hej");
+            let (_, text) = accept(&mut bo, &first).unwrap();
+            assert_eq!(&text[..], b"hej");
+            sessions.push(s);
+        }
+        let mut differ = 0;
+        for n in 0..=280 {
+            let text = vec![b'x'; n];
+            let a = seal(&short, &mut sessions[0], &text);
+            let b = seal(&long, &mut sessions[1], &text);
+            differ += usize::from(a.len() != b.len());
+            if n == 280 {
+                assert_eq!(bo.unseal(&a).unwrap().account_cert(), b"ada");
+            }
+        }
+        differ
+    };
+    assert!(lengths(0) > 0, "without room, the name shows");
+    assert_eq!(
+        lengths(20),
+        0,
+        "with room for the longest name, it does not"
+    );
+    let mut d = device("ada", 0);
+    assert!(!d.set_account_cert(b"ada, renewed", MAX_ACCOUNT_CERT + 1));
+    assert!(d.set_account_cert(b"ada", MAX_ACCOUNT_CERT));
 }

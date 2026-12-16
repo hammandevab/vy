@@ -340,6 +340,10 @@ fn words(why: &Failure) -> String {
     }
 }
 
+/// Said beside who is logged in when Brev's file was there and not read
+/// (granskning 0111, fynd 8): steg 1's, or another account's.
+pub const BREV_LOST: &str = "Brevs nycklar på den här datorn gick inte att läsa (från en tidigare version av Vy, eller ett annat kontos). Vy har gjort en ny enhet för Brev: dina kontakter ser den som ny, och brev som väntade på den gamla enheten går förlorade.";
+
 /// The thread: the only place the identity is.
 fn run(
     keep: &Keep,
@@ -369,8 +373,13 @@ fn run(
     let mut troubled = false;
     // Brev's devices and sessions, beside the identity: never a letter.
     let brev_path = keep.brev_path();
-    let mut mailbox = identity.as_ref().map(|i| Mailbox::load(&brev_path, i));
+    let loaded = identity.as_ref().map(|i| Mailbox::load(&brev_path, i));
+    let lost = loaded.as_ref().is_some_and(|(_, lost)| *lost);
+    let mut mailbox = loaded.map(|(mailbox, _)| mailbox);
     report(Done::Who(identity.as_ref().map(Who::of)));
+    if lost {
+        report(Done::Trouble(BREV_LOST.to_string()));
+    }
     for job in asked {
         match job {
             Job::Enter {
@@ -412,7 +421,11 @@ fn run(
                         report(Done::Who(Some(Who::of(&entered))));
                         // The account's own mailbox, or a new one: another
                         // account's is never this one's.
-                        mailbox = Some(Mailbox::load(&brev_path, &entered));
+                        let (loaded, lost) = Mailbox::load(&brev_path, &entered);
+                        if lost {
+                            report(Done::Trouble(BREV_LOST.to_string()));
+                        }
+                        mailbox = Some(loaded);
                         identity = Some(entered);
                         renew_failed = None;
                         troubled = false;
@@ -916,6 +929,62 @@ mod tests {
             ),
             Err(Refused::Denied)
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Granskning 0111, fynd 8: a Brev file the wallet does not read
+    /// (steg 1's, `VYM2`) is said to the user beside who is logged in,
+    /// after a restart and after a login, and that letters waiting for the
+    /// old device are lost; a file it reads says nothing.
+    #[test]
+    fn brev_a_file_the_wallet_does_not_read_is_said_to_the_user() {
+        use crate::brev::OP_PUBLISH;
+        let dir = scratch("brev-lost");
+        let world = World::new();
+        let keep = Keep::at(dir.join("a").join("identity"));
+        let (mut w, heard) = wallet(&world, &keep);
+        next(&mut w, &heard);
+        w.enter(true, HOST, "ada", PASSWORD.to_string());
+        let Done::Who(Some(ada)) = next(&mut w, &heard) else {
+            panic!("a new account");
+        };
+        let publish = |w: &mut Wallet, heard: &Receiver<Done>, ticket: u64| {
+            let ask = BrevAsk::Device {
+                op: OP_PUBLISH,
+                challenge: b"a challenge".to_vec(),
+            };
+            assert!(w.brev(ticket, "vy://brev.exempel.test", ask));
+            matches!(next(w, heard), Done::Brev { answer: Ok(_), .. })
+        };
+        assert!(publish(&mut w, &heard, 1));
+        // A new run with the file as it was: nothing to say.
+        drop(w);
+        let (mut w, heard) = wallet(&world, &keep);
+        assert_eq!(next(&mut w, &heard), Done::Who(Some(ada.clone())));
+        assert!(
+            publish(&mut w, &heard, 2),
+            "the next thing said is the answer"
+        );
+        // The file as steg 1 began it.
+        drop(w);
+        let mut steg_1 = std::fs::read(keep.brev_path()).unwrap();
+        steg_1[..4].copy_from_slice(b"VYM2");
+        std::fs::write(keep.brev_path(), &steg_1).unwrap();
+        let (mut w, heard) = wallet(&world, &keep);
+        assert_eq!(next(&mut w, &heard), Done::Who(Some(ada.clone())));
+        assert_eq!(next(&mut w, &heard), Done::Trouble(BREV_LOST.to_string()));
+        assert!(BREV_LOST.contains("ny enhet") && BREV_LOST.contains("går förlorade"));
+        assert!(publish(&mut w, &heard, 3), "a new device");
+        drop(w);
+        // A login on a computer where such a file waits says it too.
+        let other = Keep::at(dir.join("b").join("identity"));
+        std::fs::create_dir_all(other.brev_path().parent().unwrap()).unwrap();
+        std::fs::write(other.brev_path(), &steg_1).unwrap();
+        let (mut w, heard) = wallet(&world, &other);
+        assert_eq!(next(&mut w, &heard), Done::Who(None));
+        w.enter(false, HOST, "ada", PASSWORD.to_string());
+        assert!(matches!(next(&mut w, &heard), Done::Who(Some(_))));
+        assert_eq!(next(&mut w, &heard), Done::Trouble(BREV_LOST.to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
