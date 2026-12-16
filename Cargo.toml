@@ -17,6 +17,7 @@ members = [
     "crates/vy-dev",
     "crates/vy-id",
     "crates/vy-brev",
+    "crates/vy-sealed",
 ]
 # modules/* byggs separat för wasm32 (tools/build_modules.sh); vendor/* är andras kod
 # (se [patch.crates-io] sist i filen)
@@ -78,6 +79,9 @@ vy-id = { path = "crates/vy-id" }
 # Brev (vy-brev): the envelope and the session crypto, shared by the wallet
 # (vy-id) and the relay (vy-serve); docs/brev/README.md.
 vy-brev = { path = "crates/vy-brev" }
+# Sealed text (vy-sealed): what a sealed page never sees, kept by the
+# window's process (SPEC appendix K, docs/brev/bilaga-K-forslag.md beslut 31).
+vy-sealed = { path = "crates/vy-sealed" }
 # Argon2id for the key a password gives (RFC 9106), without the PHC string
 # format, its base64 and its password-hash traits: the parameters travel as
 # numbers. Pure Rust; brings blake2.
