@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Arena's props: the trees, the cars, the bus, the van, the planters and
-the hedges of Staden (Arena 18), and its bikes (Arena 19), sculpted.
+the hedges of Staden (Arena 18), its bikes (Arena 19), the skis of
+Fjället (Arena 30) and the cairns of Skärgården (Arena 31), sculpted.
 
     python3 modules/arena/res/make_props.py
 
@@ -49,7 +50,7 @@ TOL = 3.0
 
 # ---- stuffs --------------------------------------------------------------------------
 
-PAINT, GLASS, TYRE, RIM, TRIM, LAMP, TAIL, PLATE, UNDER, BARK, LEAF, LEAF2, STONE, SOIL, ROOF_W, SIGN, CHROME = range(17)
+PAINT, GLASS, TYRE, RIM, TRIM, LAMP, TAIL, PLATE, UNDER, BARK, LEAF, LEAF2, STONE, SOIL, ROOF_W, SIGN, CHROME, GRANITE, GRANITE2, LICHEN = range(20)
 
 COLOURS = {
     PAINT: (228, 228, 228),
@@ -69,6 +70,9 @@ COLOURS = {
     ROOF_W: (214, 214, 208),
     SIGN: (40, 40, 44),
     CHROME: (180, 182, 186),
+    GRANITE: (178, 156, 146),
+    GRANITE2: (150, 136, 130),
+    LICHEN: (150, 150, 118),
 }
 
 
@@ -290,6 +294,48 @@ def hedge():
         out.paint(light, LEAF2)
         return out
     return f, (-0.8, -0.05, -0.55), (0.8, 1.15, 0.55), 0.032, 320, 0.12
+
+
+def cairn():
+    """A cairn of the archipelago (Arena 31): rounded stones of granite
+    piled 2.4 m high on a foot 1.5 m square (the rules' 1.5 by 1.5 by
+    2.4), the larger below, in courses that fill the rules' box to within
+    a few centimetres up to over the height of a head on the skerry (2.1
+    m), and a narrower course and a cap over that; grey-green lichen on
+    some of them."""
+    rng = np.random.default_rng(31)
+    stones = []
+    # Courses: how high each is, how many stones about it, how far out.
+    for (y, n, out, r) in ((0.3, 5, 0.44, 0.42), (0.85, 5, 0.42, 0.38), (1.38, 4, 0.4, 0.36),
+                           (1.86, 4, 0.4, 0.34), (2.22, 3, 0.32, 0.27)):
+        turn = rng.uniform(0, math.tau)
+        for k in range(n):
+            a = turn + k / n * math.tau
+            c = (out * math.cos(a), y + rng.uniform(-0.04, 0.04), out * math.sin(a))
+            rr = (r * rng.uniform(0.9, 1.1), r * rng.uniform(0.62, 0.78), r * rng.uniform(0.9, 1.1))
+            stones.append((c, rr, k % 3 == 0))
+        stones.append(((0.0, y, 0.0), (r * 0.9, r * 0.7, r * 0.9), False))
+    stones.append(((0.02, 2.3, -0.03), (0.26, 0.12, 0.24), True))
+
+    def f(p):
+        y = p[:, 1]
+        d = np.full(len(p), 1e3, F)
+        pale = np.full(len(p), 1e3, F)
+        for c, r, light in stones:
+            e = ellipsoid(p, c, r)
+            d = smin(d, e, 0.04)
+            if light:
+                pale = np.minimum(pale, e)
+        d = d - 0.035 * (fbm(p, 0.3, 3, 61) - 0.5) - 0.012 * (noise(p, 0.06, 62) - 0.5)
+        # Within the rules' box, and on the ground.
+        d = smax(d, np.maximum(np.abs(p[:, 0]), np.abs(p[:, 2])) - 0.77, 0.04)
+        d = smax(d, y - 2.42, 0.04)
+        d = smax(d, -y, 0.02)
+        out = Field(p, d, GRANITE)
+        out.paint(pale < 0.03, GRANITE2)
+        out.paint(fbm(p, 0.25, 2, 63) > 0.68, LICHEN)
+        return out
+    return f, (-0.85, -0.05, -0.85), (0.85, 2.5, 0.85), 0.022, 1100, 0.12
 
 
 # ---- the bike (Arena 19) -------------------------------------------------------------
@@ -587,6 +633,7 @@ JOBS = [
     (('bike_paint', 'bike_rest'), lambda: ('made', bike)),
     (('bike_cranks',), lambda: (cranks_field, (-0.26, 0.04, -0.2), (0.26, 0.56, 0.2), 0.006, 260, 0.03)),
     (('ski', 'pole'), lambda: ('made', skis)),
+    (('cairn',), cairn),
 ]
 
 

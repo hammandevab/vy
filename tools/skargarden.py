@@ -417,13 +417,35 @@ MAPS_RS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "module
                        "rules", "src", "maps.rs")
 
 
+PROPS_BEGIN = "    // ---- (props from tools/skargarden.py: begin)\n"
+PROPS_END = "    // ---- (props from tools/skargarden.py: end)\n"
+
+
+def props_lines():
+    """The cairns as props (`maps::Prop`), which the page draws as piles
+    of stones: each one solid of the half, `i`th, which stands twice in
+    the map's list, at 2i as written and at 2i + 1 turned (`Side::both`)."""
+    out = []
+    for i, it in enumerate(half()):
+        if it[7] == "cairn":
+            for k in (2 * i, 2 * i + 1):
+                out.append(f"    Prop {{ kind: prop::CAIRN, first: {k}, solids: 1, along_x: true, tint: 0 }},")
+    return out
+
+
 def write_rust(path=MAPS_RS):
-    """Write the half into maps.rs, between its marks."""
+    """Write the half into maps.rs, between its marks, and the props of
+    its cairns between theirs."""
     src = open(path).read()
     a = src.index(BEGIN) + len(BEGIN)
     b = src.index(END)
     lines = rust_lines()
-    open(path, "w").write(src[:a] + "\n".join(lines) + "\n" + src[b:])
+    src = src[:a] + "\n".join(lines) + "\n" + src[b:]
+    a = src.index(PROPS_BEGIN) + len(PROPS_BEGIN)
+    b = src.index(PROPS_END)
+    props = props_lines()
+    src = src[:a] + "\n".join(props) + "\n" + src[b:]
+    open(path, "w").write(src)
     return len(lines)
 
 

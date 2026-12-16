@@ -323,3 +323,37 @@ fn from_every_place_of_the_archipelago_the_flag_and_both_starts_are_reached() {
     bad.truncate(40);
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// The four cairns about the flag are props, which the page draws as
+/// piles of stones: each one solid of granite 1.5 by 1.5 metres and 2.4
+/// high, standing on the skerry; and no other solid is a prop's.
+#[test]
+fn the_cairns_are_drawn_as_piles_of_stones() {
+    let (_, map) = archipelago();
+    assert_eq!(map.props.len(), 4);
+    for p in map.props {
+        assert_eq!((p.kind, p.solids), (crate::maps::prop::CAIRN, 1), "{p:?}");
+        let s = &map.solids[usize::from(p.first)];
+        assert_eq!(s.look, look::GRANITE, "{p:?}");
+        assert_eq!(
+            (s.x1 - s.x0, s.y1 - s.y0, s.z0, s.z1),
+            (3 * M / 2, 3 * M / 2, 0, 12 * M / 5),
+            "{p:?}"
+        );
+        // Within three metres of the flag.
+        let (mx, my) = ((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2);
+        assert!(mx.abs() <= 3 * M && my.abs() <= 3 * M, "{p:?}");
+    }
+    // Half of them turned from the other half.
+    let mut at: Vec<(i32, i32)> = map
+        .props
+        .iter()
+        .map(|p| {
+            let s = &map.solids[usize::from(p.first)];
+            (s.x0, s.y0)
+        })
+        .collect();
+    at.sort_unstable();
+    at.dedup();
+    assert_eq!(at.len(), 4);
+}

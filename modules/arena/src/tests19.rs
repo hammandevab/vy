@@ -80,7 +80,9 @@ fn a_bike_is_three_shapes_near_and_far() {
     let bike = [shape::BIKE_PAINT, shape::BIKE_REST, shape::BIKE_CRANKS];
     // (After them a pair of skis' two, Arena 30: `skis_are_two_shapes`.)
     assert_eq!(shape::BIKE_CRANKS + 1, shape::SKI);
-    assert_eq!(shape::POLE + 1, NEAR_SHAPES);
+    // (And a cairn after them, Arena 31.)
+    assert_eq!(shape::POLE + 1, shape::CAIRN);
+    assert_eq!(shape::CAIRN + 1, NEAR_SHAPES);
     assert_eq!(SHAPES, 2 * NEAR_SHAPES);
     let near: usize = bike.iter().map(|&k| tris(k)).sum();
     let far: usize = bike.iter().map(|&k| tris(k + NEAR_SHAPES)).sum();
