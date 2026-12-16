@@ -2,7 +2,8 @@
 //! (SPEC-5.2.1..5.2.13), `dl_sprite` and the 3D layer's four of 1.1
 //! (SPEC-D.2.1, SPEC-D.5.1–D.5.4), `pointer_lock` of 1.2 (SPEC-E.2.1),
 //! sound's three of 1.3 (SPEC-F.2.1), `id_sign` of 1.4 (SPEC-G.2.2) and
-//! Brev's three of 1.7 (SPEC-J.2.2 to SPEC-J.2.4).
+//! Brev's three of 1.7 (SPEC-J.2.2 to SPEC-J.2.4) and sealed text's ten
+//! of 1.8 (SPEC-K.2.3 to SPEC-K.2.12).
 //! A module imports only what it calls, so a page that draws no sprite
 //! and no 3D layer, locks no mouse, makes no sound and asks for no
 //! identity is still a 1.0 module (SPEC-4.3.4).
@@ -65,6 +66,34 @@ mod ffi {
         pub fn msg_device(ptr: *const u8, len: i32) -> i32;
         pub fn msg_seal(ptr: *const u8, len: i32) -> i32;
         pub fn msg_open(ptr: *const u8, len: i32) -> i32;
+        pub fn msg_hold(ptr: *const u8, len: i32) -> i32;
+        pub fn msg_measure(letter: i32, w: f32, look: i32) -> i32;
+        pub fn dl_letter(
+            letter: i32,
+            x: f32,
+            y: f32,
+            w: f32,
+            look: i32,
+            color: i32,
+            flags: i32,
+        ) -> i32;
+        pub fn sem_letter(node_id: i32, letter: i32) -> i32;
+        pub fn msg_talk(ptr: *const u8, len: i32) -> i32;
+        pub fn dl_compose(
+            talk: i32,
+            node_id: i32,
+            x: f32,
+            y: f32,
+            w: f32,
+            h: f32,
+            look: i32,
+            color: i32,
+            max: i32,
+        ) -> i32;
+        pub fn dl_find(node_id: i32, x: f32, y: f32, w: f32, h: f32, look: i32, color: i32) -> i32;
+        pub fn msg_forward(letter: i32, talk: i32) -> i32;
+        pub fn msg_copy(letter: i32) -> i32;
+        pub fn msg_drop(handle: i32) -> i32;
         pub fn fetch_begin(
             method: i32,
             url_ptr: *const u8,
@@ -273,6 +302,94 @@ mod ffi {
     pub unsafe fn msg_open(ptr: *const u8, len: i32) -> i32 {
         let b = bytes(ptr, len);
         with(|m| m.msg_request("msg_open", b, len))
+    }
+    pub unsafe fn msg_hold(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.sealed("msg_hold", &[f64::from(len)], b))
+    }
+    pub unsafe fn msg_measure(letter: i32, w: f32, look: i32) -> i32 {
+        let n = [f64::from(letter), f64::from(w), f64::from(look)];
+        with(|m| m.sealed("msg_measure", &n, &[]))
+    }
+    pub unsafe fn dl_letter(
+        letter: i32,
+        x: f32,
+        y: f32,
+        w: f32,
+        look: i32,
+        color: i32,
+        flags: i32,
+    ) -> i32 {
+        let n = [letter, look, color, flags].map(f64::from);
+        let at = [x, y, w].map(f64::from);
+        with(|m| {
+            m.sealed(
+                "dl_letter",
+                &[n[0], at[0], at[1], at[2], n[1], n[2], n[3]],
+                &[],
+            )
+        })
+    }
+    pub unsafe fn sem_letter(node_id: i32, letter: i32) -> i32 {
+        with(|m| m.sealed("sem_letter", &[f64::from(node_id), f64::from(letter)], &[]))
+    }
+    pub unsafe fn msg_talk(ptr: *const u8, len: i32) -> i32 {
+        let b = bytes(ptr, len);
+        with(|m| m.sealed("msg_talk", &[f64::from(len)], b))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dl_compose(
+        talk: i32,
+        node_id: i32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        look: i32,
+        color: i32,
+        max: i32,
+    ) -> i32 {
+        let n = [
+            f64::from(talk),
+            f64::from(node_id),
+            f64::from(x),
+            f64::from(y),
+            f64::from(w),
+            f64::from(h),
+            f64::from(look),
+            f64::from(color),
+            f64::from(max),
+        ];
+        with(|m| m.sealed("dl_compose", &n, &[]))
+    }
+    pub unsafe fn dl_find(
+        node_id: i32,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        look: i32,
+        color: i32,
+    ) -> i32 {
+        let n = [
+            f64::from(node_id),
+            f64::from(x),
+            f64::from(y),
+            f64::from(w),
+            f64::from(h),
+            f64::from(look),
+            f64::from(color),
+        ];
+        with(|m| m.sealed("dl_find", &n, &[]))
+    }
+    pub unsafe fn msg_forward(letter: i32, talk: i32) -> i32 {
+        with(|m| m.sealed("msg_forward", &[f64::from(letter), f64::from(talk)], &[]))
+    }
+    pub unsafe fn msg_copy(letter: i32) -> i32 {
+        with(|m| m.sealed("msg_copy", &[f64::from(letter)], &[]))
+    }
+    pub unsafe fn msg_drop(handle: i32) -> i32 {
+        with(|m| m.sealed("msg_drop", &[f64::from(handle)], &[]))
     }
     pub unsafe fn fetch_begin(
         method: i32,
