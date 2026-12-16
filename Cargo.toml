@@ -113,7 +113,7 @@ arboard = { version = "3.7", default-features = false }
 # and the winit adapter (UIA on Windows, NSAccessibility on macOS). AT-SPI
 # on Linux (`accesskit_unix`, zbus) is vy-shell's `a11y-linux` feature, on
 # by default; its crates are built for size (below) to keep the Linux
-# client under 25 MB.
+# client under the cap in SPEC-12.3.1.
 accesskit = "0.25"
 accesskit_winit = { version = "0.34", default-features = false, features = ["rwh_06"] }
 # M5 (m5/gpu): the GL path, spec-fråga 66; motiveringar i docs/notes/m5-gpu.md.
@@ -149,10 +149,10 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 # Symbols and debug info are not shipped: the client binary is capped at
-# 25 MB (SPEC-12.3.1) and release.yml zips what this profile produces.
+# 30 MB (SPEC-12.3.1) and release.yml zips what this profile produces.
 strip = true
 
-# Optimized for size, to keep the client under SPEC-12.3.1's 25 MB: three
+# Optimized for size, to keep the client under SPEC-12.3.1's cap: three
 # stacks, none of them in a frame's work. First the AT-SPI stack that
 # `a11y-linux` adds (SPEC-10.2.1), which answers a screen reader over D-Bus:
 # 733 952 bytes. Then the X11 and Wayland protocol crates under winit, which

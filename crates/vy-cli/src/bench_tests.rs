@@ -340,9 +340,11 @@ fn spec_12_2_3_perf_regression_gate() {
     assert!(found >= 1, "at least one committed baseline");
 }
 
-/// The client's size cap, SPEC-12.3.1: "högst 25 MB", read decimally
-/// (spec-fråga 56): 25 000 000 bytes, the stricter of MB and MiB.
-const CLIENT_MAX_BYTES: u64 = 25_000_000;
+/// The client's size cap, SPEC-12.3.1: "högst 30 MB", read decimally
+/// (spec-fråga 56): 30 000 000 bytes, the stricter of MB and MiB. It was
+/// 25 MB until Brev (ABI 1.7) took the client over it, and the owner gave
+/// the client more room (16 December 2026).
+const CLIENT_MAX_BYTES: u64 = 30_000_000;
 
 /// The cap per working unit, SPEC-12.3.1: one crate under `crates/` with
 /// `SPEC.md` and `CLAUDE.md`, in tokens as [`tokens`] counts them.

@@ -32,7 +32,7 @@ os-clipboard = ["dep:arboard"]
 # (SPEC-10.2.1), on by default; it does nothing elsewhere, where Windows
 # (UIA) and macOS (NSAccessibility) always have their adapter. About 2.4 MB in
 # release with the stack built for size (the workspace's release profile),
-# which keeps the client under SPEC-12.3.1's 25 MB.
+# which keeps the client under SPEC-12.3.1's cap.
 a11y-linux = ["window", "accesskit_winit/accesskit_unix", "accesskit_winit/async-io"]
 
 [dependencies]

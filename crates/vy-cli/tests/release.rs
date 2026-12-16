@@ -147,7 +147,7 @@ fn spec_12_3_1_a_release_can_be_rehearsed() {
         assert_eq!(skipped, name == "release", "{name}");
     }
     // The size check and the sums are in jobs a rehearsal runs.
-    assert!(job(&text, "binaries").contains("over SPEC-12.3.1's 25000000"));
+    assert!(job(&text, "binaries").contains("over SPEC-12.3.1's 30000000"));
     let sums = job(&text, "sums");
     assert!(sums.contains("needs: [version, binaries, site]"));
     assert!(sums.contains("> SHA256SUMS") && sums.contains("> BUILD.md"));
