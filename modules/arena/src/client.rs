@@ -2379,7 +2379,10 @@ impl Client {
                 let before = p.stride;
                 // On a bike the stride is the turn of the cranks, and it is
                 // not heard (Arena 19).
-                let per_metre = if fig.riding() {
+                let per_metre = if fig.riding() && arena_rules::weapons::skis(fig.hand) {
+                    // On skis a push of the poles (Arena 30).
+                    core::f32::consts::TAU / crate::rig::skis::PUSH
+                } else if fig.riding() {
                     core::f32::consts::TAU / crate::rig::bike::TURN
                 } else {
                     crate::rig::turn_per_metre(p.speed(), self.low[i])

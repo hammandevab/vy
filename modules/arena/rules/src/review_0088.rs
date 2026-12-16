@@ -74,7 +74,9 @@ fn tally(s: &State) -> (usize, Vec<u8>) {
 fn laid_paints() -> Vec<u8> {
     let n = maps::get(staden()).bikes.len();
     let mut p: Vec<u8> = (0..n)
-        .map(|k| (k % usize::from(weapons::BIKE_PAINTS)) as u8)
+        // (Off the snow, the paints of bikes: from `SKIS` on, skis', Arena
+        // 30.)
+        .map(|k| (k % usize::from(weapons::SKIS)) as u8)
         .collect();
     p.sort_unstable();
     p

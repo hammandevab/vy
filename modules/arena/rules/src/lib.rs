@@ -26,6 +26,7 @@ mod bot;
 pub mod byn;
 pub mod drops;
 pub mod faction;
+pub mod fjallet;
 pub mod flag;
 pub mod geo;
 pub mod maps;
@@ -38,6 +39,7 @@ pub mod staden;
 pub mod storm;
 pub mod trig;
 pub mod ways;
+mod ways_fjallet;
 mod ways_staden;
 pub mod weapons;
 pub mod wire;
@@ -124,6 +126,8 @@ mod tests28;
 mod tests29;
 #[cfg(test)]
 mod tests3;
+#[cfg(test)]
+mod tests30;
 #[cfg(test)]
 mod tests4;
 #[cfg(test)]
@@ -2562,7 +2566,10 @@ impl State {
         }
         // And the bikes where they stand (Arena 19), after the weapons.
         let from = map.loot.len().min(drops::DROPS);
-        // Each of its paints in turn (`weapons::BIKE_PAINTS`).
+        // Each of its paints in turn (`weapons::BIKE_PAINTS`); on the
+        // snow they are skis, of the two paints of skis by turns
+        // (`weapons::SKIS`, Arena 30).
+        let snow = map.theme == maps::SNOW_THEME;
         for (k, &(x, y, z, yaw)) in map.bikes.iter().enumerate() {
             if from + k >= drops::DROPS {
                 break;
@@ -2573,7 +2580,11 @@ impl State {
                 id: self.drop_seq,
                 weapon: weapons::gear::BIKE,
                 mag: yaw,
-                spare: (k % usize::from(weapons::BIKE_PAINTS)) as u8,
+                spare: if snow {
+                    weapons::SKIS + (k % usize::from(weapons::BIKE_PAINTS - weapons::SKIS)) as u8
+                } else {
+                    (k % usize::from(weapons::SKIS)) as u8
+                },
                 by: NOBODY,
                 t: now,
                 p: (x, y, z),

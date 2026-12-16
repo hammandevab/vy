@@ -532,6 +532,9 @@ fn touching<'a>(
                 && t.y1 >= s.y0
                 && t.z0 <= s.z1
                 && t.z1 >= s.z0
+                // (A cable car's cable is drawn as a rod, not a box,
+                // Arena 30: it hides nothing of what it touches.)
+                && t.look != arena_rules::maps::look::CABLE
         })
         .map(|(_, t)| t)
         .collect()
@@ -569,6 +572,11 @@ pub fn look_weights(
                 // as many as five along each five metres of its edges.
                 let edges = (s.x1 - s.x0 + s.y1 - s.y0) / M;
                 1 + grid.crowd(s) + 14 * edges.max(1) as usize
+            } else if s.look == arena_rules::maps::look::FIRS {
+                // A thicket of the mountain's firs (Arena 30) as the
+                // jungle, but a fir's top is forty triangles.
+                let edges = (s.x1 - s.x0 + s.y1 - s.y0) / M;
+                1 + grid.crowd(s) + 19 * edges.max(1) as usize
             } else if s.look == arena_rules::maps::look::CLADDING {
                 // The factory's walls (Arena 28) stand against one another
                 // at every door and corner, and each is cut by all of them:
@@ -668,11 +676,36 @@ fn rail(m: &mut Model, s: &Solid, lay: Lay) {
     }
 }
 
+/// A length of a cable car's cable (Arena 30): in the rules a thin box
+/// from the cable's height at its lower end to that at its upper end,
+/// along y; drawn as the cable rising through it, a thin rod from the one
+/// corner to the other, so that the lengths meet as one line.
+fn cable(m: &mut Model, s: &Solid) {
+    // (Fjället's cable runs along the rules' y, the page's z.)
+    let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
+    let (y0, y1) = (metres(s.z0), metres(s.z1));
+    let r = 0.05;
+    let dark: Rgb = [70, 70, 76];
+    let x = (x0 + x1) / 2.0;
+    let ring = |a: [f32; 3]| Ring {
+        at: a,
+        r: [r, r],
+        c: dark,
+    };
+    loft(
+        m,
+        &[ring([x, y0 + r, z0]), ring([x, y1 - 0.15 + r, z1])],
+        4,
+        2,
+    );
+}
+
 /// The crowns of the jungle's trees over a block of it (Arena 29): every
 /// five metres or so along each of its edges that meets open ground,
 /// a round of leaves standing on its top and leaning out over the edge,
 /// so that the trails go under leaves; now and then one on a trunk,
-/// higher. The rules have nothing up there: nobody stands as high.
+/// higher. The rules have nothing up there: nobody stands as high. Over
+/// a thicket of the mountain's firs the tops of firs instead (Arena 30).
 fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
     let (x0, x1, z0, z1) = (metres(s.x0), metres(s.x1), metres(s.y0), metres(s.y1));
     let top = metres(s.z1);
@@ -682,13 +715,9 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
         let (rx, ry) = ((px * M as f32) as i32, (pz * M as f32) as i32);
         rx.abs() < hx
             && ry.abs() < hy
-            && !near.iter().any(|t| {
-                t.look == arena_rules::maps::look::JUNGLE
-                    && t.x0 <= rx
-                    && rx < t.x1
-                    && t.y0 <= ry
-                    && ry < t.y1
-            })
+            && !near
+                .iter()
+                .any(|t| t.look == s.look && t.x0 <= rx && rx < t.x1 && t.y0 <= ry && ry < t.y1)
     };
     const STEP: f32 = 5.0;
     let nx = libm::ceilf((x1 - x0) / STEP).max(1.0) as u32;
@@ -707,6 +736,10 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
                 (z1 - cz, cx, z1 + 1.5),
             ];
             if !edge.iter().any(|&(d, ox, oz)| d <= 2.6 && open(ox, oz)) {
+                continue;
+            }
+            if s.look == arena_rules::maps::look::FIRS {
+                fir_top(m, [cx, top, cz], k);
                 continue;
             }
             let r = 2.3 + 0.9 * chance(k, 3);
@@ -743,6 +776,63 @@ fn canopy(m: &mut Model, s: &Solid, near: &[&Solid], hx: i32, hy: i32) {
                 5,
                 1,
             );
+        }
+    }
+}
+
+/// The top of a fir standing out of a thicket whose top is at `at`'s
+/// height (Arena 30), seed `k`: three tiers of branches one over
+/// another, each a cone narrower than the one under it, the lowest a
+/// little under the thicket's top, and now and then a taller one with
+/// more of its trunk to be seen. No wider than 1.8 m from its middle,
+/// so that it leans out over the ways no more than half a metre.
+fn fir_top(m: &mut Model, at: [f32; 3], k: u32) {
+    let [cx, top, cz] = at;
+    let tall = chance(k, 4) < 0.2;
+    let foot = if tall { top + 1.6 } else { top };
+    let r = 1.3 + 0.5 * chance(k, 3);
+    let lean = 0.85 + 0.3 * chance(k, 5);
+    let t = chance(k, 6);
+    let (dark, light): (Rgb, Rgb) = (
+        [(200.0 + 30.0 * t) as u8, 214, (204.0 + 30.0 * t) as u8],
+        [255, 255, 255],
+    );
+    let ring = |y: f32, w: f32, c: Rgb| Ring {
+        at: [cx, y, cz],
+        r: [w, w * lean],
+        c,
+    };
+    if tall {
+        let bark: Rgb = [150, 130, 110];
+        loft(
+            m,
+            &[ring(top - 0.5, 0.22, bark), ring(foot + 0.4, 0.16, bark)],
+            5,
+            1,
+        );
+    }
+    // (Forty triangles a fir: the lowest tier has an underside, seen
+    // from the ways below; the two over it are cones alone.)
+    for (tier, (lo, high, w)) in [(-0.4, 1.7, 1.0), (0.7, 1.5, 0.74), (1.7, 1.4, 0.48)]
+        .into_iter()
+        .enumerate()
+    {
+        let y = foot + lo;
+        let w = r * w;
+        let c = if tier == 2 { light } else { dark };
+        if tier == 0 {
+            loft(
+                m,
+                &[
+                    ring(y, w * 0.35, dark),
+                    ring(y + 0.15, w, c),
+                    ring(y + high, 0.0, light),
+                ],
+                5,
+                1,
+            );
+        } else {
+            loft(m, &[ring(y, w, c), ring(y + high, 0.0, light)], 5, 1);
         }
     }
 }
@@ -874,13 +964,17 @@ pub fn solids_by(
             rack(&mut out[0], s, lay);
             continue;
         }
+        if s.look == arena_rules::maps::look::CABLE {
+            cable(&mut out[0], s);
+            continue;
+        }
         // Only what touches the solid can hide any of it; in the order
         // of the map's list, as the faces are cut by them in turn.
         let slope = Slope::of(s);
         let near = touching(all, grid, i, s, &mut maybe);
         // The jungle's crowns over its edges (Arena 29), and its block
         // as any other under them.
-        if s.look == arena_rules::maps::look::JUNGLE {
+        if s.look == arena_rules::maps::look::JUNGLE || s.look == arena_rules::maps::look::FIRS {
             canopy(&mut out[0], s, &near, hx, hy);
         }
         let at_edge = |axis: usize, sign: i32| at_edge(s, axis, sign, hx, hy);
@@ -3103,6 +3197,20 @@ pub fn horizon(theme: u8, hx: f32, hz: f32, part: usize) -> Model {
                     for j in 0..2 {
                         let (fx, fz) = (x + (j as f32 - 0.5) * 5.0, z + chance(k + j, 6) * 4.0);
                         let h = 9.0 + 7.0 * chance(k + j, 7);
+                        fir(&mut m, [fx, fz], h);
+                    }
+                }
+            }
+            5 => {
+                // The mountain's (Arena 30): peaks white over grey rock,
+                // and dark firs on the slopes before them.
+                if r1 < 0.55 {
+                    let (w, d, h) = (20.0 + 26.0 * r2, 16.0 + 18.0 * r3, 18.0 + 26.0 * r2);
+                    mound(&mut m, [x, z], w, d, h, [92, 102, 116], [244, 246, 252]);
+                } else {
+                    for j in 0..3 {
+                        let (fx, fz) = (x + (j as f32 - 1.0) * 4.0, z + chance(k + j, 6) * 4.0);
+                        let h = 8.0 + 6.0 * chance(k + j, 7);
                         fir(&mut m, [fx, fz], h);
                     }
                 }

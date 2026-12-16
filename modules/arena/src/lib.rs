@@ -1505,7 +1505,7 @@ impl Page {
         let mut y = 14.0;
         let panel_right = (ww + 300.0) / 2.0 + 10.0;
         for line in &c.feed {
-            let bits = self.feed_bits(line);
+            let bits = self.feed_bits(line, c.map());
             let w = feed_width(&bits)?;
             if y < 62.0 && ww - w - 14.0 < panel_right {
                 y = 66.0;
@@ -1614,7 +1614,11 @@ impl Page {
             // (Wide enough for the longest weapon's name on one line.)
             let x = ww - 300.0;
             f.rect(Rect::new(x, y - 8.0, 286.0, 52.0), 8.0, PANEL)?;
-            if c.riding() {
+            if c.riding() && weapons::skis(c.hand) {
+                // On skis (Arena 30).
+                f.text(x + 14.0, y, 0.0, self.s.big, "åker")?;
+                f.text(x + 150.0, y + 10.0, 130.0, self.s.small, "Skidor")?;
+            } else if c.riding() {
                 f.text(x + 14.0, y, 0.0, self.s.big, "cyklar")?;
                 f.text(x + 150.0, y + 10.0, 130.0, self.s.small, "Cykel")?;
             } else if c.nade_in_hand() == Some(nade::MINE) {
@@ -2243,6 +2247,7 @@ impl Page {
             2 | 5 => Color::rgb(0x7E, 0x70, 0x56),
             6 | 7 => Color::rgb(0x3E, 0x52, 0x34),
             9 => Color::rgb(0x4A, 0x3E, 0x2E),
+            10 => Color::rgb(0xB8, 0xC0, 0xCC),
             1 | 4 | 8 => Color::rgb(0x56, 0x54, 0x50),
             _ => Color::rgb(0x46, 0x4A, 0x50),
         };
@@ -2285,6 +2290,18 @@ impl Page {
                 // The jungle's thick, and its water (Arena 29).
                 look::JUNGLE => Color::rgb(0x1E, 0x3A, 0x22),
                 look::WATER => Color::rgb(0x2E, 0x52, 0x4E),
+                // The mountain's ice, and its snow and rock piled up: paler
+                // the higher, as the town's height (Arena 30).
+                look::ICE => Color::rgb(0x8C, 0xA8, 0xBC),
+                // Its thickets of firs: darker on the ground below.
+                look::FIRS => {
+                    let up = (s.z0 / m).min(8) as u8;
+                    Color::rgb(0x1C + 3 * up, 0x36 + 4 * up, 0x26 + 3 * up)
+                }
+                look::SNOW | look::ROCK if s.z1 - s.z0 >= 3 * m => {
+                    let up = (s.z1 / m).min(10) as u8;
+                    Color::rgb(0x70 + 6 * up, 0x76 + 6 * up, 0x84 + 6 * up)
+                }
                 look::CONTAINER_BLUE | look::CONTAINER_RED | look::CONTAINER_GREEN => {
                     Color::rgb(0x74, 0x6A, 0x5C)
                 }
@@ -2486,7 +2503,11 @@ impl Page {
     /// went, who was put out (and whether it was blinded). One who both
     /// took the health and blinded is named once, by the blinding
     /// (granskning 0057, fynd 5).
-    fn feed_bits<'a>(&self, line: &'a client::Feed) -> Vec<FeedBit<'a>> {
+    fn feed_bits<'a>(
+        &self,
+        line: &'a client::Feed,
+        map: &arena_rules::maps::Map,
+    ) -> Vec<FeedBit<'a>> {
         use arena_rules::out;
         use icons::Mark;
         let by = team_style(&self.s, line.by_team);
@@ -2515,7 +2536,10 @@ impl Page {
             }
         }
         bits.push(FeedBit::Gap(10.0));
-        bits.push(FeedBit::Text(self.s.small, three::weapon_name(line.weapon)));
+        bits.push(FeedBit::Text(
+            self.s.small,
+            three::weapon_name_on(line.weapon, map),
+        ));
         for m in icons::of_how(line.how) {
             bits.push(FeedBit::Gap(4.0));
             bits.push(FeedBit::Mark(m));

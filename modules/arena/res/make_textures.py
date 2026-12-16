@@ -934,6 +934,89 @@ def water(u, v, x, y):
     return c
 
 
+def snow(u, v, x, y):
+    """Snow (Arena 30): white, blue in its hollows where the wind has laid
+    it in drifts, a glitter of crystals here and there."""
+    def height(u, v):
+        return 0.6 * fbm(u, v, 4, 4, 421) + 0.4 * fbm2(u, v, 8, 3, 3, 423)
+    h, light = relief(height, u, v, 0.8)
+    c = mix((196, 208, 226), (246, 248, 252), h)
+    c = mul(c, light)
+    if rnd(x, y, 425) > 0.997:
+        c = (255, 255, 255)
+    return c
+
+
+def ice(u, v, x, y):
+    """A frozen lake's ice (Arena 30): pale blue-grey, darker where it is
+    clear, white cracks across it and bubbles caught in it."""
+    n = fbm(u, v, 4, 4, 431)
+    c = mix((120, 150, 168), (186, 206, 220), n)
+    crack = ridge(u, v, 3, 3, 433)
+    if crack < 0.015:
+        c = mix(c, (236, 244, 250), 1 - crack / 0.015)
+    if rnd(x // 3, y // 3, 435) > 0.995:
+        c = mix(c, (230, 238, 246), 0.7)
+    _height[0] = 0.5 + 0.1 * n
+    return c
+
+
+def firs(u, v, x, y):
+    """A thicket of firs under snow (Arena 30): trees side by side in
+    three rows, the nearer larger, each in tiers of branches of its own
+    height, ragged with needles and hanging down to their tips, dark green
+    streaked along the branches, darker under each tier, snow lying in
+    clumps along the tops of the tiers, and the dark of the thicket
+    between the trees. The image's top is up."""
+    depth, c = 0.0, None
+    for layer, (n, s0) in enumerate(((3, 501), (5, 511), (8, 521))):
+        for di in (-1, 0, 1):
+            i = math.floor(u * n) + di
+            k = i % n
+            cx = (i + 0.5 + 0.4 * (rnd(k, 0, s0) - 0.5)) / n
+            half = 0.78 / n * (0.85 + 0.3 * rnd(k, 1, s0))
+            d = abs(u - cx) / half
+            if d > 1.0:
+                continue
+            # A whole number of tiers to the image's height, so that it
+            # lies seamless.
+            tiers = round(n * (1.3 + 0.6 * rnd(k, 4, s0)))
+            vv = v * tiers + rnd(k, 2, s0)
+            rag = 0.16 * (fbm(u, v, 48, 2, s0 + 7) - 0.5)
+            top = 0.85 * d ** 1.25 + 0.5 * d**6 + rag
+            # The tips hang down past the tier's foot over the top of the
+            # one below: the tier above is in front where both are.
+            foot = 1.0 + 0.55 * d * d - 0.3 * d**6 + rag
+            j, t = None, 0.0
+            for jj in (math.floor(vv) - 1, math.floor(vv)):
+                tt = vv - jj
+                if top <= tt <= foot:
+                    j, t = jj, tt
+                    break
+            if j is None:
+                continue
+            dd = (2 - layer) + 0.6 * rnd(k, j % 97, s0 + 3)
+            if c is not None and dd <= depth:
+                continue
+            under = t - top
+            side = 1.0 if u > cx else -1.0
+            streak = fbm2(u + side * v, v, 96, 24, 2, s0 + 4)
+            green = mix((14, 38, 26), (50, 88, 54), streak)
+            shade = (0.62 + 0.2 * (2 - layer)) * (1.08 - 0.5 * min(1.0, under * 1.1))
+            green = mul(green, shade)
+            clump = smoothstep(0.3, 0.56, fbm(u, v, 14, 3, s0 + 6))
+            deep = (0.06 + 0.13 * (1 - d)) * clump
+            if under < deep:
+                lit = 0.84 + 0.16 * (1 - under / deep)
+                cc = mul((228, 236, 248), lit * (0.82 + 0.08 * (2 - layer)))
+            else:
+                cc = green
+            depth, c = dd, cc
+    if c is None:
+        c = mul((10, 20, 16), 0.8 + 0.4 * fbm(u, v, 16, 2, 531))
+    _height[0] = min(1.0, depth / 3.0)
+    return c
+
 IMAGES = [
     ("asphalt.png", asphalt),
     ("cobble.png", cobble),
@@ -963,6 +1046,9 @@ IMAGES = [
     ("jungle.png", jungle),
     ("forest.png", forest),
     ("water.png", water),
+    ("snow.png", snow),
+    ("ice.png", ice),
+    ("firs.png", firs),
 ]
 
 
@@ -988,6 +1074,9 @@ HEIGHTS = {
     "cladding.png",
     "jungle.png",
     "forest.png",
+    "snow.png",
+    "ice.png",
+    "firs.png",
 }
 
 

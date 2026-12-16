@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -271,6 +271,20 @@ cases = [
     case("arena-1280x800@1-djungelntemplet", "zonspelet på Djungeln (frö 3, 8 s, Arena 29): spelaren på gården framför försvararnas tempel, blicken norrut mellan de rasade murarna mot pyramiden i tre avsatser; zon A", 1280, 800, 169, 3, 8000, how=["map:5", "zones", "at:350,215,0"],
          events=IN),
     case("arena-1280x800@1-djungelnbyn", "zonspelet på Djungeln (frö 3, 8 s, Arena 29): spelaren i försvararnas by, blicken västerut under hyddorna på pålar med trappan upp och gångarna mellan dem; zon B", 1280, 800, 169, 3, 8000, how=["map:5", "zones", "at:450,-310,51000"],
+         events=IN),
+    case("arena-1280x800@1-fjallet", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren nere på pisten i dalen, blicken norrut uppför den: granskogen som väggar på båda sidor, gångbron över pisten, backen upp på platån och toppen bakom", 1280, 800, 169, 3, 8000, how=["map:6", "at:180,-520,0"],
+         events=IN),
+    case("arena-1280x800@1-fjalletlinbanan", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren bakom värdshuset i dalen under linbanan, blicken norrut längs vajern över gläntan med stolpen, trappan upp på platån och gondolerna mot toppen", 1280, 800, 169, 3, 8000, how=["map:6", "at:500,-230,0"],
+         events=IN),
+    case("arena-1280x800@1-fjallettoppen", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren vid starthuset på toppen sju meter upp, blicken söderut nerför hela pisten över platån och ner i dalen, granskogens toppar på båda sidor", 1280, 800, 169, 3, 8000, how=["map:6", "at:210,510,32768,70"],
+         events=IN),
+    case("arena-1280x800@1-fjallettunneln", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren framför tunnelns mynning i klippan i dalen, blicken norrut in i tunneln under platån", 1280, 800, 169, 3, 8000, how=["map:6", "at:-270,-20,0"],
+         events=IN),
+    case("arena-1280x800@1-fjalletskidor", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren står på ett par skidor på pisten i dalen, stavarna i händerna nederst, blicken norrut uppför pisten", 1280, 800, 169, 3, 8000, how=["map:6", "at:210,-260,0", "ride"],
+         events=IN),
+    case("arena-1280x800@1-fjalletskidakare", "sist kvar på Fjället (frö 3, 20 s, crowd, riders, Arena 30): de andra tätt runt spelaren står på var sina skidor, lite framåtlutade med stavarna i händerna och spetsarna i snön", 1280, 800, 140, 3, 20000, how=["map:6", "crowd", "riders", "at:180,-300,0"],
+         events=IN),
+    case("arena-1280x800@1-fjalletuthyrning", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren på platån vid skiduthyrningen, blicken västerut mot två par skidor som ligger i snön framför boden med stavarna över sig", 1280, 800, 169, 3, 8000, how=["map:6", "at:-30,130,49152,35"],
          events=IN),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),

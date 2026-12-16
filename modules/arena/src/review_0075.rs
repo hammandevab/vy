@@ -425,7 +425,7 @@ fn arm_of(wid: u8, k: usize, grip: Grip) -> (f32, f32) {
     let (right, down, ahead) = match hold(wid) {
         Hold::Blade => crate::three::BLADE_AT,
         Hold::Short => (0.14, -0.16, 0.42),
-        Hold::Long | Hold::Bike => (0.13, -0.16, 0.3),
+        Hold::Long | Hold::Bike | Hold::Skis => (0.13, -0.16, 0.3),
     };
     let local = mul(
         &shift([right, down, ahead]),
