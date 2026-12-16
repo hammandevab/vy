@@ -947,8 +947,10 @@ Linbanans vajer går över två stolpar med tre gondoler. Från dalen går en tu
 under platån och kommer upp i en nedsänkt gård med en trappa upp, och svängen gör att ingen ser rakt
 igenom. Upp till platån går pisten, en backe i väster, trappan under linbanan och tunneln; upp till
 toppen pisten, en backe på västra sidan och en trappa i öster. Av alla par av platser var tredje
-meter ser 1,15 % varandra på trettio meter eller mer, och 0,29 % av dem utanför pisten; banans första
-utkast hade 13,5 % och Staden har 5,4 % (`tests30`). Där cyklarna står på Staden står tio par
+meter ser 1,14 % varandra på trettio meter eller mer, och 0,28 % av dem utanför pisten; banans första
+utkast hade 13,5 % och Staden har 5,5 % (`tests30`). Tunnelns mynning ligger tolv meter öster om dess
+sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsikt har ett räcke en meter
+över bröstvärnet, så att ingen hoppar ut på skogen. Den sista ringen hamnar alltid där man kan stå. Där cyklarna står på Staden står tio par
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
 (trådens version 28; `docs/notes/arena-30.md`).
 
@@ -1091,7 +1093,7 @@ median 44 sekunder (120 rundor; `rules/examples/rounds.rs` mäter det, och
 runda avgörs av en zon; de flesta slutar med att ett lag slås ut. Vad zonspelet blir mellan
 människor vet ingen än.
 
-**Sist kvar.** Spelet har två egna banor, Staden och Fjället (Arena 30, se nedan; Byn och Bruket turades om med
+**Sist kvar.** Spelet har två egna banor, Staden och Fjället (Arena 30, se ovan; Byn och Bruket turades om med
 Staden tills de togs bort i Arena 19). Staden är 120 × 120 meter och tät: radhus i två
 våningar vägg i vägg längs en huvudgata, med gränder bakom dem och mellan raderna, några så smala
 att man går en i taget, och på första våningen en lång gång genom varje rad. I norr ligger en höjd
@@ -1313,7 +1315,7 @@ SPEC-E.2.8). Fyrtioåtta är på Kanalen (bland dem butikerna, fraktionerna, min
 gården, ställningen med Tab under låset (SPEC-E.2.6), norra bron, vapnen och knivarna i handen,
 blicken som följer en lagkamrat när spelaren är ute, granater i luften, rök och napalm,
 pausmenyn, och spelaren som spurtar med vapnet lågt och andningen under hälsan och som glider
-(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Tre visar Fabriken: Linjen med pressen, balkongen över mitten och en gång i lagret mellan hyllorna. Tre visar Djungeln: stigen från lägret, templet vid zon A och byn på pålar vid zon B. Sju visar Fjället: pisten med gångbron sedd nerifrån dalen, linbanan bakom värdshuset, pisten sedd från toppen, tunnelns mynning i klippan, spelaren på skidor med stavarna i händerna, de andra tätt runt spelaren på var sina skidor, och två par skidor som ligger vid skiduthyrningen. Femton
+(`spurt`, `glid`, Arena 20). Två är på Varvet: zonspelet från ställningen vid fartyget och rundans MVP. Fyra visar Flaggan på Gården (se ovan). Tre visar Fabriken: Linjen med pressen, balkongen över mitten och en gång i lagret mellan hyllorna. Tre visar Djungeln: stigen från lägret, templet vid zon A och byn på pålar vid zon B. Sju visar Fjället: pisten med gångbron sedd nerifrån dalen, linbanan bakom värdshuset, pisten nerför toppens backe, tunnelns mynning i klippan, spelaren på skidor med stavarna i händerna, de andra tätt runt spelaren på var sina skidor, och två par skidor som ligger vid skiduthyrningen. Femton
 visar Sist kvar på Staden: huvudgatan, torget på höjden, en gränd mellan två rader, tre andra tätt
 runt spelaren, spelaren som duckar och hoppar in genom ett fönster, tornets utsiktsplats (i
 1366 × 768, och i 1280 × 800 utan och med tre andra intill, den dyraste av alla fall, 92 %),

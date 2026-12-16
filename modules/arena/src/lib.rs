@@ -1689,7 +1689,15 @@ impl Page {
             } else if c.just_mounted(now) {
                 Some("kliv av")
             } else {
-                c.bike_near(now).map(|_| "cykla")
+                // (At a pair of skis, on the snow, Arena 30: granskning
+                // 0108, fynd 3.)
+                c.bike_near(now).map(|k| {
+                    if c.world.drops[k].spare >= weapons::SKIS {
+                        "åk skidor"
+                    } else {
+                        "cykla"
+                    }
+                })
             };
             // At a place for a barricade, the key that builds it; while it
             // is built, how far (Arena 22).

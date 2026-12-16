@@ -191,8 +191,8 @@ pub const FJALLET: Free = Free::new()
     // and the yard it comes out in; and the firs, everywhere but where
     // they are cut (`tools/fjallet.py`).
     // ---- (from tools/fjallet.py: begin)
-    .b(-600, 60, -290, 100, 66, ROCK)
-    .o(-600, 60, -290, 100, 66, 70, SNOW)
+    .b(-600, 60, -230, 100, 66, ROCK)
+    .o(-600, 60, -230, 100, 66, 70, SNOW)
     .b(-600, 100, -350, 180, 66, ROCK)
     .o(-600, 100, -350, 180, 66, 70, SNOW)
     .b(-600, 180, -360, 300, 66, ROCK)
@@ -201,16 +201,16 @@ pub const FJALLET: Free = Free::new()
     .o(-600, 300, 600, 600, 66, 70, SNOW)
     .b(-310, 140, 600, 180, 66, ROCK)
     .o(-310, 140, 600, 180, 66, 70, SNOW)
-    .b(-250, 60, 600, 140, 66, ROCK)
-    .o(-250, 60, 600, 140, 66, 70, SNOW)
+    .b(-190, 60, 600, 140, 66, ROCK)
+    .o(-190, 60, 600, 140, 66, 70, SNOW)
     .b(-180, 180, 600, 300, 66, ROCK)
     .o(-180, 180, 600, 300, 66, 70, SNOW)
-    .o(-350, 100, -250, 140, 60, 66, ROCK)
-    .o(-350, 100, -250, 140, 66, 70, SNOW)
+    .o(-350, 100, -190, 140, 60, 66, ROCK)
+    .o(-350, 100, -190, 140, 66, 70, SNOW)
     .o(-350, 140, -310, 180, 60, 66, ROCK)
     .o(-350, 140, -310, 180, 66, 70, SNOW)
-    .o(-290, 60, -250, 100, 60, 66, ROCK)
-    .o(-290, 60, -250, 100, 66, 70, SNOW)
+    .o(-230, 60, -190, 100, 60, 66, ROCK)
+    .o(-230, 60, -190, 100, 66, 70, SNOW)
     .o(60, 300, 600, 600, 66, 136, ROCK)
     .o(60, 300, 600, 600, 136, 140, SNOW)
     .b(-600, -360, -300, -300, 120, FIRS)
@@ -292,8 +292,10 @@ pub const FJALLET: Free = Free::new()
     .mark(VALLEY, -200, 310, PLATEAU)
     // The tunnel: before its mouth in the cliff, along it, and where it
     // comes out in the yard.
-    .mark(VALLEY, -270, 30, 0)
-    .mark(VALLEY, -300, 120, 0)
+    .mark(VALLEY, -210, 30, 0)
+    .mark(VALLEY, -210, 120, 0)
+    .mark(VALLEY, -270, 120, 0)
+    .mark(VALLEY, -330, 120, 0)
     .mark(VALLEY, -330, 200, 0)
     // ---- the footbridge over the piste in the valley: a stair up each
     // side, its deck three metres up on two piers, and a railing along
@@ -365,6 +367,31 @@ pub const FJALLET: Free = Free::new()
     // where skis are hired, two chalets, banks and rocks.
     .terrace(at_z(-420, 390, 0, PLATEAU), 4, WOOD)
     .tower(at_z(-210, 540, 0, PLATEAU))
+    // A rail between the pillars of its lookout, a metre over its parapet:
+    // nobody climbs onto the parapet and jumps from it onto the firs, but
+    // the eye sees out under it (granskning 0108, fynd 1).
+    .ob(
+        at_z(-210, 540, 0, PLATEAU),
+        -24,
+        -40,
+        24,
+        -37,
+        222,
+        226,
+        WOOD,
+    )
+    .ob(at_z(-210, 540, 0, PLATEAU), -24, 37, 24, 40, 222, 226, WOOD)
+    .ob(
+        at_z(-210, 540, 0, PLATEAU),
+        -30,
+        -34,
+        -27,
+        34,
+        222,
+        226,
+        WOOD,
+    )
+    .ob(at_z(-210, 540, 0, PLATEAU), 27, -34, 30, 34, 222, 226, WOOD)
     .shed(at_z(-90, 150, 0, PLATEAU))
     .terrace(at_z(300, 150, 0, PLATEAU), 2, WOOD)
     .bank(160, 110, 200, 130, PLATEAU, 24)

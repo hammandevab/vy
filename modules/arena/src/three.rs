@@ -3704,10 +3704,12 @@ impl Three {
             let go = (speed / 4.0).clamp(0.0, 1.0);
             let back = (0.5 - 0.5 * cos(v.stride)) * go;
             let up = models::metres(arena_rules::shot::EYE as i32);
+            // (Lower, wider and further ahead than a bike's, so that the
+            // grips are no dark plates before the eye: granskning 0108.)
             let grip = [
-                side * 0.3,
-                up + RIDDEN_GRIPS[0] - 0.08 - 0.1 * back,
-                RIDDEN_GRIPS[1] - 0.25 * back,
+                side * 0.34,
+                up + RIDDEN_GRIPS[0] - 0.13 - 0.08 * back,
+                RIDDEN_GRIPS[1] + 0.08 - 0.22 * back,
             ];
             let reach = rig::skis::POLE - rig::skis::HELD;
             let tip = add(

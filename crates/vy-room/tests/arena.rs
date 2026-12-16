@@ -227,6 +227,21 @@ fn the_module_and_the_rules_give_the_same_bytes_alone_on_staden() {
     }));
 }
 
+/// The same on Fjället (Arena 30): the mountain of firs in three steps,
+/// its piste, tunnel and footbridge, its own ways for the bots, its skis
+/// where Staden has bikes, and the last ring moved where there is room
+/// to stand (granskning 0108, fynd 4 and 5).
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_alone_on_the_mountain() {
+    same_bytes(Some(Setup {
+        mode: mode::LAST,
+        map: last_map("Fjället"),
+        bots: 2,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// Seven minutes of two players and eight bots, asked every few ms
 /// through the server and the built module, and the same calls made on
 /// the rules here: every answer is the same bytes. (Four until Arena 5: a
