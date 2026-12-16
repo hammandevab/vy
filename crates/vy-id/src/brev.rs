@@ -190,6 +190,69 @@ struct Said {
     current: bool,
 }
 
+/// Whom `msg_seal` and `msg_talk` would seal to at `at` (SPEC-J.2.3,
+/// SPEC-K.2.7): the session there is with the device, or the bundle to
+/// begin one with, the account as its certificate says, and the device.
+/// The user's yes is needed for an account or a device the user has not
+/// said yes to, and nothing changes here.
+#[allow(clippy::type_complexity)]
+fn recipient_of<'r>(
+    at: &Origin,
+    identity: &Identity,
+    to: u8,
+    recipient: &'r [u8],
+    approved: bool,
+    now: u64,
+) -> Result<(Result<usize, &'r [u8]>, Said, [u8; DEVICE_ID]), Refused> {
+    let (session, said, device) = match to {
+        TO_BUNDLE => {
+            let (cert, account_cert) = bundle_peer(recipient).map_err(|_| Refused::Denied)?;
+            let said =
+                trusted(identity, &account_cert, &cert.account, now).ok_or(Refused::Denied)?;
+            // A session with the device already: it goes on, and the
+            // bundle's one-time prekey is not used.
+            let found = at
+                .sessions
+                .iter()
+                .position(|s| s.peer_device() == cert.id());
+            (found.ok_or(recipient), said, cert.id())
+        }
+        TO_SESSION => {
+            let id: [u8; 16] = recipient.try_into().map_err(|_| Refused::Arg)?;
+            let i = at
+                .sessions
+                .iter()
+                .position(|s| s.id() == id)
+                .ok_or(Refused::Arg)?;
+            let s = &at.sessions[i];
+            let said = trusted(identity, s.peer_account_cert(), &s.peer().account, now)
+                .ok_or(Refused::Denied)?;
+            (Ok(i), said, s.peer_device())
+        }
+        _ => return Err(Refused::Arg),
+    };
+    if !stands(&at.pins, &said, &device) {
+        return Err(Refused::Expired);
+    }
+    // The user's yes for this account, key and device, or none: a
+    // device other than the pinned one is asked about as a new key
+    // is (granskning 0109, fynd 1).
+    let yes = at.pin(&said).is_some_and(|i| {
+        let p = &at.pins[i];
+        p.approved && p.key == said.key && p.device == device
+    });
+    if !yes && !approved {
+        let changed = at.change(&said, &device) == Some(true);
+        return Err(Refused::Yes(Peer {
+            name: said.name,
+            service: said.service,
+            account: said.account,
+            changed,
+        }));
+    }
+    Ok((session, said, device))
+}
+
 /// The account in `account_cert`, when it is the wallet's own ID
 /// service's word (docs/brev/README.md, beslut 10) on the account key
 /// `key` that certified the device, at any time; `current` says whether
@@ -485,52 +548,7 @@ impl Mailbox {
             return Err(Refused::Arg);
         }
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
-        let (session, said, device) = match to {
-            TO_BUNDLE => {
-                let (cert, account_cert) = bundle_peer(recipient).map_err(|_| Refused::Denied)?;
-                let said =
-                    trusted(identity, &account_cert, &cert.account, now).ok_or(Refused::Denied)?;
-                // A session with the device already: it goes on, and the
-                // bundle's one-time prekey is not used.
-                let found = at
-                    .sessions
-                    .iter()
-                    .position(|s| s.peer_device() == cert.id());
-                (found.ok_or(recipient), said, cert.id())
-            }
-            TO_SESSION => {
-                let id: [u8; 16] = recipient.try_into().map_err(|_| Refused::Arg)?;
-                let i = at
-                    .sessions
-                    .iter()
-                    .position(|s| s.id() == id)
-                    .ok_or(Refused::Arg)?;
-                let s = &at.sessions[i];
-                let said = trusted(identity, s.peer_account_cert(), &s.peer().account, now)
-                    .ok_or(Refused::Denied)?;
-                (Ok(i), said, s.peer_device())
-            }
-            _ => return Err(Refused::Arg),
-        };
-        if !stands(&at.pins, &said, &device) {
-            return Err(Refused::Expired);
-        }
-        // The user's yes for this account, key and device, or none: a
-        // device other than the pinned one is asked about as a new key
-        // is (granskning 0109, fynd 1).
-        let yes = at.pin(&said).is_some_and(|i| {
-            let p = &at.pins[i];
-            p.approved && p.key == said.key && p.device == device
-        });
-        if !yes && !approved {
-            let changed = at.change(&said, &device) == Some(true);
-            return Err(Refused::Yes(Peer {
-                name: said.name,
-                service: said.service,
-                account: said.account,
-                changed,
-            }));
-        }
+        let (session, said, device) = recipient_of(at, identity, to, recipient, approved, now)?;
         // The identity's newest certificate goes in every envelope the
         // device seals.
         at.device
@@ -559,6 +577,23 @@ impl Mailbox {
         at.pins[i].approved = true;
         at.pins[i].changed = false;
         Ok(out)
+    }
+
+    /// `msg_talk` (SPEC-K.2.7): whether the wallet would seal to
+    /// `recipient` for the origin, as [`Mailbox::seal`] tries it, and the
+    /// recipient's device. Nothing is sealed and nothing changes: the
+    /// talk's first letter is sealed with the yes given here.
+    pub fn talk(
+        &mut self,
+        identity: &Identity,
+        origin: &str,
+        to: u8,
+        recipient: &[u8],
+        approved: bool,
+        now: u64,
+    ) -> Result<[u8; DEVICE_ID], Refused> {
+        let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
+        recipient_of(at, identity, to, recipient, approved, now).map(|(_, _, device)| device)
     }
 
     /// `msg_open` (SPEC-J.2.4): what `envelope` says, and who it is from,

@@ -108,6 +108,7 @@ pub fn letters<'a>(
         yes: said.is_some_and(|s| s.yes),
         peer: said.is_some_and(|s| s.peer),
         seed: said.map_or([0; 32], |s| s.seed),
+        sealed: requested.messaging.is_some_and(|m| m.sealed),
     })
 }
 
@@ -921,10 +922,17 @@ pub fn load_cases(root: &Path) -> Result<Vec<Case>> {
 
 /// SPEC-10.4.2: a page with input fields (`textbox` nodes) whose manifest
 /// does not request `ime` is rejected. Returns the problem, if any.
-pub fn ime_requirement(semantic: &[SemNode], requested: &CapabilityRequests) -> Option<String> {
+///
+/// A `textbox` bound only to the client's compose or search box needs no
+/// `ime`: what is written there is the client's (SPEC-10.4.3).
+pub fn ime_requirement(
+    semantic: &[SemNode],
+    sealed: &[i32],
+    requested: &CapabilityRequests,
+) -> Option<String> {
     let textboxes = semantic
         .iter()
-        .filter(|n| n.role == vy_abi::role::TEXTBOX)
+        .filter(|n| n.role == vy_abi::role::TEXTBOX && !sealed.contains(&n.id))
         .count();
     if textboxes > 0 && !requested.requests("ime") {
         return Some(format!(
@@ -1386,7 +1394,8 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
     let stats = CaseStats::of(case, &out);
     let over = stats.over_budget();
     result.stats = Some(stats);
-    if let Some(problem) = ime_requirement(&out.semantic, &manifest.capabilities) {
+    if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
+    {
         bail!("{problem}");
     }
     // A case over the budget has no golden to write: the page is what
@@ -2347,6 +2356,31 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
     /// describes its module and resources: `memory_max` leaves the module
     /// room to grow (SPEC-8.1.3) and the images are the size it declares
     /// (SPEC-8.1.2).
+    /// SPEC-10.4.3: a `textbox` bound only to the client's compose or
+    /// search box needs no `ime`, since what is written there is the
+    /// client's; another `textbox` beside it still does.
+    #[test]
+    fn spec_10_4_3_a_compose_textbox_needs_no_ime() {
+        let node = |id: i32| SemNode {
+            id,
+            parent_id: 0,
+            role: vy_abi::role::TEXTBOX,
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+            text: String::new(),
+        };
+        let draft = Draft::from_json(
+            &fs::read_to_string(root().join("conformance/manifests/hello.json")).unwrap(),
+        )
+        .unwrap();
+        let requests = draft.capabilities;
+        assert_eq!(ime_requirement(&[node(4)], &[4], &requests), None);
+        assert!(ime_requirement(&[node(4), node(5)], &[4], &requests).is_some());
+        assert!(ime_requirement(&[node(4)], &[], &requests).is_some());
+    }
+
     #[test]
     fn spec_10_4_2_ime_required_for_input() {
         let node = |role: i32| SemNode {
@@ -2371,12 +2405,12 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         };
         let (form_requests, hello_requests) = (read("form"), read("hello"));
         assert!(form_requests.requests("ime") && !hello_requests.requests("ime"));
-        assert!(ime_requirement(&textbox, &hello_requests)
+        assert!(ime_requirement(&textbox, &[], &hello_requests)
             .unwrap()
             .contains("SPEC-10.4.2"));
-        assert_eq!(ime_requirement(&textbox, &form_requests), None);
-        assert_eq!(ime_requirement(&button, &hello_requests), None);
-        assert_eq!(ime_requirement(&[], &hello_requests), None);
+        assert_eq!(ime_requirement(&textbox, &[], &form_requests), None);
+        assert_eq!(ime_requirement(&button, &[], &hello_requests), None);
+        assert_eq!(ime_requirement(&[], &[], &hello_requests), None);
         let ime = Capabilities::from_names(["ime"]).unwrap();
         assert_eq!(grants_within_manifest(ime, &hello_requests), Some("ime"));
         assert_eq!(grants_within_manifest(ime, &form_requests), None);
