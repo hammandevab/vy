@@ -3,7 +3,7 @@
 Skriven av den som föreslår importerna, före all kod, som CLAUDE.md kräver för en ny ABI-import.
 Förslaget står i `docs/brev/bilaga-K-forslag.md`, bakgrunden i `docs/brev/README.md` (beslut 3,
 leveranssteg 2) och hoten mot Brev i stort i `docs/reviews/hotanalys-brev.md`, där punkt 15 skisserar
-det här. Inget av steg 2 är byggt. Ägarbesluten som nämns (22–34) står sist i förslaget: 23, nyttolastens
+det här. Inget av steg 2 är byggt. Ägarbesluten som nämns (22–35) står sist i förslaget: 23, nyttolastens
 art, är taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, och byggt i bilaga J; de
 andra är öppna.
 
@@ -19,17 +19,18 @@ Tio importer, nummer 52–61, tre händelser, 23–25, och tre opkoder, 0x12–0
 - `msg_hold(ptr, len)`: sidan lämnar ett kuvert och får vem det är från och ett *handtag*, ett `i32`
   den inte kan läsa något ur, i stället för texten. Sidans egen data (art 1, beslut 23) får den som
   förut.
-- `msg_measure(letter, w, style_id)`: höjden av brevets text vid en bredd, avrundad nedåt till 64
-  logiska pixlar, i en stil; högst fyra sådana par per brev. Svaret kommer som `MSG_SIZE`.
-- `dl_letter(letter, x, y, w, style_id, flags)` lägger opkoden `LETTER` i listan. Klienten ritar
-  texten där, ur sitt eget förråd i fönstrets process.
+- `msg_measure(letter, w, look)`: höjden av brevets text vid en bredd, avrundad nedåt till 64
+  logiska pixlar och minst 192, i en av klientens fyra fasta stilar (`look`); högst fyra sådana par
+  per brev. Svaret kommer som `MSG_SIZE`.
+- `dl_letter(letter, x, y, w, look, color, flags)` lägger opkoden `LETTER` i listan. Klienten ritar
+  texten där, ur sitt eget förråd i fönstrets process, i den fasta stilen och sidans färg.
 - `sem_letter(node_id, letter)`: en nod i sidans semantiska träd får brevets text, men bara i det träd
   klienten lämnar till systemet.
 - `msg_talk(ptr, len)`: ett *samtal*, ett handtag för en mottagare som användaren har sagt ja till.
-- `dl_compose(talk, node_id, x, y, w, h, style_id, max)` lägger klientens skrivruta i sidans yta
+- `dl_compose(talk, node_id, x, y, w, h, look, color, max)` lägger klientens skrivruta i sidans yta
   (`COMPOSE`). Användarens tangenter går till klienten. Enter förseglar texten, och sidan får
   kuverten och ett handtag för det skickade (`MSG_SENT`).
-- `dl_find(node_id, x, y, w, h, style_id)` lägger klientens sökruta i sidans yta (`FIND`). Sidan får
+- `dl_find(node_id, x, y, w, h, look, color)` lägger klientens sökruta i sidans yta (`FIND`). Sidan får
   bara `MSG_SHOW` för den träff användaren går till.
 - `msg_forward(letter, talk)`, `msg_copy(letter)` och `msg_drop(handle)`: vidarebefordra efter ett ja
   i klientens rad, kopiera till urklippet efter ett tryck, släppa ett handtag.
@@ -42,7 +43,9 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
 1. **Sidan själv i en elak version**, eller en annan sida på samma origin, som vill läsa breven, det
    användaren skriver eller det användaren söker efter, eller skicka text i användarens namn.
 2. **Sidan genom mått och tid**: vill räkna ut texten ur höjder, ur hur lång tid ett svar tar, ur
-   rasteriseringens budget eller ur när bilder ritas.
+   rasteriseringens budget, ur när bilder ritas och hur lång tid de tar, eller ur när användaren
+   trycker en tangent, som syns i sidans `dt_ms` och `now_ms` om klientens omritning fördröjer sidans
+   bilder (skrivtakt räcker för att gissa ord).
 3. **En äldre eller elak version av sidan som ber om klartext**, eller en sida som slutar be om
    `sealed`, för att få texten den vägen (nedgradering).
 4. **Sidan genom urklippet**: kopierar ett brev med klientens hjälp och läser tillbaka det.
@@ -54,7 +57,8 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    bredder, få tangenterna eller rita med andra värden än sidan fick.
 9. **En elak motpart**: skickar en text som får klientens del att arbeta länge, vilseledande
    Unicode, eller text som ser ut som klientens egen yta.
-10. **Sidans eget typsnitt**, en resurs i paketet som klientens del ritar texten med.
+10. **Sidans eget typsnitt**, en resurs i paketet (SPEC-4.1.5): ett typsnitt bestämmer hur text blir
+    glyfer, och glyfernas bredd bestämmer höjden sidan får av `msg_measure`.
 11. **Andra program på datorn** genom systemets tillgänglighets-API.
 12. **Den som spelar in eller felsöker** med devtools.
 13. **Användaren själv**, som kopierar ett brev och klistrar in det i sidans eget fält.
@@ -72,17 +76,27 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    23). Det som är kvar: sidan vet vem som skriver, när, hur långt i block om 160 byte och hur högt,
    eftersom den håller samtalen och skickar kuverten.
 2. **Mått och tid läcker lite, och mätbart** (SPEC-K.2.4, SPEC-K.3.4, SPEC-K.2.14).
-   - *Höjd*: högst fyra par av bredd och stil per brev, bredden i steg om 64 logiska pixlar. Det
-     sidan lär sig är antalet rader vid fyra bredder. Ett brev ritas bara vid ett mätt par, och
-     fönstrets process räknar paren själv.
+   - *Höjd*: högst fyra par av bredd och fast stil per brev, bredden i steg om 64 logiska pixlar och
+     minst 192. Stilen är en av klientens fyra (rollen `ui`, 14 till 24 pixlar, beslut 35), aldrig
+     sidans typsnitt, storlek eller vikt (punkt 10). Det sidan lär sig är antalet rader vid fyra
+     bredder: längden i steg om en rad, minst omkring 16 tecken i den största stilen, och något om var
+     långa ord bryter raderna. Det kan sidan inte rikta mot ett visst ord. Ett brev ritas bara vid ett
+     mätt par, och fönstrets process räknar paren själv.
    - *Rasterisering*: en `LETTER`, `COMPOSE` eller `FIND` kostar som en rektangel av sin ruta,
      vad texten än är, så `BUDGET` säger ingenting om glyferna. Två brev med samma höjd ger samma
      lista och samma kostnad.
+   - *Ritningens tid*: glyferna rastreras i fönstrets process, och en dyr glyf skulle synas i sidans
+     bildtakt. Klienten lägger ut och rastrerar en text när paret mäts, utanför sidans frame, och
+     ritar sedan en `LETTER` ur det, så att den tar tiden för sin ruta i varje bild (SPEC-K.3.4).
+     Typsnittet är klientens (punkt 10), så sidan kan inte välja glyfer som är dyra just för ett ord.
    - *Svarstid*: `MSG_SIZE` och svaret på `msg_hold` lämnas tidigast före nästa `vy_frame`, så att
      tiden en utläggning tar syns i hela bilder, inte i millisekunder. En text är högst 32 KiB, och
      den längsta tar under en bild att lägga ut.
    - *Skrivande*: klienten ritar om skrivrutan utan att anropa sidan (SPEC-K.3.2), så ingen
-     `vy_frame`, inget `dt_ms` och ingen händelse följer av en tangent.
+     `vy_frame` och ingen händelse följer av en tangent. Omritningen görs bara i de bilder fönstret
+     ändå visar, aldrig i en egen, så sidans `vy_frame` kommer vid samma tider och med samma `dt_ms`
+     och `now_ms` som om ingen skrev (`typing_does_not_change_the_pages_frame_times`). En tangent som
+     gör en bild långsammare kan ändå flytta nästa bild; det är vad testet ska fånga.
    Det som är kvar: höjden vid fyra bredder; att ett mycket långt brev kan ta mer än en bild att lägga
    ut; och när användaren skickar, eftersom sidan får kuvertet.
 3. **En förseglad origin förblir förseglad** (SPEC-K.2.1, beslut 24). När en sida med `sealed` har
@@ -110,9 +124,15 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    och rader i klientens del. Unicode ritas med samma textformning som all text, och styrtecken för
    riktning kan inte flytta texten ut ur sin ruta, eftersom den klipps (SPEC-K.3.1). Länkar är inte
    klickbara i steg 2 (beslut 29), och klientens rad kan ingen text rita i (SPEC-9.6.1).
-10. **Sidans typsnitt** tolkas av samma kod i fönstrets process som all text sidor ritar redan gör
-    (SPEC-9.1.2), och ett typsnitt har ingen väg ut: det kan bara ge pixlar som sidan inte ser. Ett
-    typsnitt som ritar fel gör sidan oläslig, inte texten läsbar för sidan.
+10. **Sidans typsnitt rör aldrig en förseglad text** (SPEC-K.2.4, beslut 35). Ett typsnitt har en väg
+    ut, och det är måttet: det bestämmer hur text blir glyfer och hur breda de är. Ett typsnitt där
+    alla glyfer saknar bredd utom en ligatur för "lösenord" gör höjden till ett ja eller nej om ordet
+    finns, fyra frågor per brev, och det är just det sökrutan ska hindra (granskning 0111, fynd 3;
+    förslaget sade förut att ett typsnitt "har ingen väg ut", och det var fel). Därför läggs förseglad
+    text ut och ritas bara i klientens fasta stilar: rollen `ui` med `emoji` som reserv, vikten 400 och
+    storleken 14, 16, 20 eller 24 logiska pixlar. `mono` är inte en av dem, eftersom lika breda tecken
+    vid smala bredder gör höjden till ett räkneverk för tecken. Sidan väljer storleken och färgen;
+    färgen ändrar inga mått. Skrivrutan och sökrutan ritas i samma fasta stilar.
 11. **Andra program på datorn** som har rätt att läsa tillgänglighetsträdet kan läsa förseglad text,
     som all annan text i alla program. Signal är likadant. Klienten säger det i sina inställningar
     (beslut 32).
@@ -147,6 +167,9 @@ Inga är skrivna; förslaget säger var de ska stå. Varje mening i bilagan får
 | 2 | `two_letters_of_the_same_height_give_the_same_display_list` | `vy-cli` | sidans lista och budget beror inte på texten |
 | 1, 2 | `sealed_compose_sends_no_key_or_text_to_the_page`, `the_compose_box_redraws_without_calling_the_page` | `vy-shell`, `vy-cli` | inga tangenter utom Escape, ingen text och ingen `vy_frame` medan användaren skriver |
 | 2 | `a_measured_height_comes_no_sooner_than_the_next_frame` | `vy-shell` | svarstiden syns bara i hela bilder |
+| 2 | `typing_does_not_change_the_pages_frame_times` | `vy-shell`, `vy-cli` | samma fall med och utan `text_input` i skrivrutan ger sidan samma `dt_ms` och `now_ms` i varje frame, och fönstret visar lika många bilder |
+| 2 | `a_letter_is_laid_out_once_when_it_is_measured` | `vy-sealed` | att rita en `LETTER` lägger inte ut och rastrerar inte texten på nytt |
+| 2, 10 | `a_sealed_letter_is_measured_with_the_clients_font` | `vy-sealed`, `vy-runtime` | en sida vars typsnitt har en ligatur för ett ord får samma höjder för en text med och utan ordet; ett `look` utanför 0–3 och en bredd under 192 är `E_ARG` |
 | 3 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | nedgraderingen nekas, och bara användaren tar bort pinnen |
 | 4 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | manifestet avvisas; utan tryck `E_GESTURE` |
 | 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |
