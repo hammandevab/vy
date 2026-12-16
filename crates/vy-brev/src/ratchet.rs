@@ -385,6 +385,22 @@ impl Session {
     /// session's id, or one of the peer's first messages with the base key
     /// and the introduction this session began with.
     pub fn open(&mut self, envelope: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
+        self.open_checked(envelope, |_, _| Ok::<(), Error>(()))?
+    }
+
+    /// [`Session::open`], with one more test before anything changes:
+    /// `check` is shown the peer's device certificate and the Vy-ID
+    /// certificate the message stands on, once it has opened: a first
+    /// message's own, or the one the session has. When it says no the
+    /// session is as it was. A first message whose Vy-ID certificate is
+    /// newer than the session's (the peer's was renewed) leaves the newer
+    /// one in the session. The outer error is the envelope's; the inner one
+    /// is `check`'s.
+    pub fn open_checked<E>(
+        &mut self,
+        envelope: &[u8],
+        check: impl FnOnce(&DeviceCert, &[u8]) -> Result<(), E>,
+    ) -> Result<Result<Zeroizing<Vec<u8>>, E>, Error> {
         let p = envelope::parse(envelope)?;
         if p.recipient != self.me {
             return Err(Error::WrongRecipient);
@@ -400,16 +416,43 @@ impl Session {
         }
         let (step, padded) = decrypt(&self.chains, &self.skipped, &self.ad, &p)?;
         let (intro, text) = envelope::unpad(p.prekey.is_some(), &padded)?;
-        if let Some(intro) = intro {
-            if intro.cert != self.peer.to_bytes() || intro.account_cert != self.peer_account_cert {
-                return Err(Error::Malformed);
+        let account_cert = match &intro {
+            Some(intro) => {
+                if intro.cert != self.peer.to_bytes()
+                    || intro.account_cert.len() > crate::MAX_ACCOUNT_CERT
+                {
+                    return Err(Error::Malformed);
+                }
+                intro.account_cert
             }
+            None => &self.peer_account_cert,
+        };
+        if let Err(no) = check(&self.peer, account_cert) {
+            return Ok(Err(no));
+        }
+        if let Some(intro) = intro {
+            self.peer_account_cert = intro.account_cert.to_vec();
         }
         let text = Zeroizing::new(text.to_vec());
         self.keep(step);
         // A message from the peer: it has the session.
         self.pending = None;
-        Ok(text)
+        Ok(Ok(text))
+    }
+
+    /// The Vy-ID certificate this device introduces itself with in the
+    /// first messages it still sends: the identity's newest, so that a
+    /// peer that refused one that had run out takes the next. False, and
+    /// nothing changed, for one longer than this crate carries; nothing
+    /// to change once the peer has answered.
+    pub fn set_intro_account_cert(&mut self, account_cert: &[u8]) -> bool {
+        if account_cert.len() > crate::MAX_ACCOUNT_CERT {
+            return false;
+        }
+        if let Some((_, _, cert)) = self.pending.as_mut() {
+            *cert = account_cert.to_vec();
+        }
+        true
     }
 
     /// The base key of the peer's first messages, for the one who

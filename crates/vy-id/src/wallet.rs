@@ -507,9 +507,30 @@ fn run(
                 origin,
                 ask,
             } => {
+                // A certificate about to run out is renewed first, as for
+                // an assertion: what a device introduces itself with is the
+                // identity's newest (beslut 17).
+                let now = clock();
+                let renew_now =
+                    renew_failed.is_none_or(|at| now >= at.saturating_add(RENEW_RETRY_S));
+                if let Some(identity) = identity.as_mut().filter(|i| {
+                    renew_now && now.saturating_add(crate::keep::RENEW_AHEAD_S) >= i.who().expires
+                }) {
+                    let mut service = Lazy {
+                        connect,
+                        host: identity.issuer().to_string(),
+                        made: None,
+                    };
+                    match client::renew(&mut service, identity, now) {
+                        Ok(()) => {
+                            let _ = keep.save(identity);
+                            renew_failed = None;
+                        }
+                        Err(_) => renew_failed = Some(now),
+                    }
+                }
                 let answer = match (identity.as_ref(), mailbox.as_mut()) {
                     (Some(identity), Some(mailbox)) => {
-                        let now = clock();
                         let answer = match ask {
                             BrevAsk::Device { op, challenge } => {
                                 mailbox.device(identity, &origin, op, &challenge, now)
@@ -534,7 +555,10 @@ fn run(
                         };
                         // Every answer but a refusal before anything was
                         // done may have changed a key or a session.
-                        if !matches!(answer, Err(Refused::Denied | Refused::Yes(_))) {
+                        if !matches!(
+                            answer,
+                            Err(Refused::Denied | Refused::Yes(_) | Refused::Expired)
+                        ) {
                             if let Err(e) = mailbox.save(&brev_path) {
                                 eprintln!(
                                     "vy-id: Brev's keys for this run only: {} is not written: {e}",

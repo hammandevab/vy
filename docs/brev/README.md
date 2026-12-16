@@ -526,6 +526,10 @@ En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen stå
 
 ## Ägarens beslut
 
+Beslut 1–16 togs den 16 december 2026 som de rekommenderades, av koordinatorn enligt ägarens
+stående regel att koordinatorn fattar ägarbesluten och att ägaren kan ändra dem i efterhand.
+Beslut 17 och 18 kom under steg 1 och står sist.
+
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
 | 1 | libsignal (AGPL-3.0, användning utanför Signal stöds inte) mot egen implementation av Signals publicerade protokoll | Egen implementation på `ring` och dalek-cratesen, som spiken. Att ta libsignal kräver att hela Vy blir AGPL. |
@@ -544,6 +548,8 @@ En senare minor-version (bilaga K eller senare) med egen hotanalys; skissen stå
 | 14 | Backup och historik på disk (DEV-003, CON-001) | Nej i steg 1–3. Om ja senare: krypterat med en nyckel användaren håller, och ett uttryckligt val. |
 | 15 | Stryka telefon, SMS, push, samtal, video, betalplånbok och moln-AI ur Brev | Ja. Samtal kan bli en egen förstudie; moln-AI och betalningar bör inte in i en säker budbärare. |
 | 16 | Ett relä eller federation (ett relä per värd) | Ett relä, på projektets sajt, i steg 1–3. |
+| 17 | Ett Vy-ID-certifikat vars tid har gått ut (det gäller en vecka) | Beslutat av koordinatorn: det godtas bara för en kontonyckel som plånboken redan har pinnat, och en pin görs bara med ett certifikat i sin tid. En första kontakt, en ny pin och ett nyckelbyte kräver alltså ett certifikat i sin tid, så en gammal läckt nyckel med ett utgånget certifikat kan inte börja som en ny identitet, medan en veckogammal rad från en känd kontakt öppnas. Ett första brev med ett utgånget certifikat avvisas med `E_NET` och lämnas i kön utan att något i plånboken ändras; det öppnas när avsändaren har förnyat och ett brev med det nya certifikatet har kommit. Koordinatorn skrev "bara om pinnen gjordes när certifikatet var giltigt"; jag läser det som att pinnen gjordes med ett certifikat i sin tid. Den strängare läsningen, att just brevets certifikat ska ha varit i sin tid när pinnen gjordes, skulle göra att det köade första brevet aldrig öppnas, vilket regelns andra halva säger att det ska. Plånboken förnyar själv identitetens certifikat innan den publicerar eller förseglar, när det har mindre än ett dygn kvar. |
+| 18 | Reläet läser ingen kropp över 1 024 byte: `vy-serve` läser aldrig mer, för att en långsam avsändare inte ska kunna hålla en av dess fyra trådar (`vendor/tiny_http/VY.md`, granskning 0047) | Säkraste valet, utan ägarens svar: gränsen står kvar i steg 1. Ett brevs text är då högst omkring 400 byte (ett första brev bär också avsändarens två certifikat), och en publicering bär högst tio engångsnycklar; resten följer med nästa. Ett längre brev avvisas oläst med 413, och sidan säger att det är för långt. En läsare med tidsgräns för större kroppar är ett senare beslut. |
 
 ## Vad spiken är och inte är
 

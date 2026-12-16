@@ -467,3 +467,115 @@ fn brev_wallet_device_keys_never_leave_the_thread() {
         }
     }
 }
+
+/// Beslut 17, one side: a key the wallet has pinned, while the account's
+/// certificate was in its time, still stands when that certificate has run
+/// out. A week-old letter from a known contact opens, and an answer goes
+/// to it, with no question.
+#[test]
+fn brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let first = ada.seal(TO_BUNDLE, &bundle, b"hej", true).unwrap();
+    let (session, _, envelope) = sealed(&first);
+    assert_eq!(bo.open(envelope).unwrap().status, NEW);
+    // A fortnight later: both certificates have run out.
+    let later = NOW + 14 * 24 * 3600;
+    let late = ada
+        .mail
+        .seal(
+            &ada.id,
+            ORIGIN,
+            Letter {
+                to: TO_SESSION,
+                recipient: &session,
+                text: b"tva veckor senare",
+                approved: false,
+            },
+            later,
+        )
+        .unwrap();
+    let opened = bo
+        .mail
+        .open(&bo.id, ORIGIN, sealed(&late).2, later)
+        .unwrap();
+    assert!(opened.ends_with(b"tva veckor senare"));
+    let answer = bo
+        .mail
+        .seal(
+            &bo.id,
+            ORIGIN,
+            Letter {
+                to: TO_SESSION,
+                recipient: &session,
+                text: b"svar",
+                approved: true,
+            },
+            later,
+        )
+        .unwrap();
+    assert!(ada
+        .mail
+        .open(&ada.id, ORIGIN, sealed(&answer).2, later)
+        .unwrap()
+        .ends_with(b"svar"));
+}
+
+/// Beslut 17, the other side: a first contact needs a certificate in its
+/// time. A letter from an account whose certificate has run out is
+/// refused with `Expired` (`E_NET` for the page) and nothing is kept of
+/// it, neither a pin nor a session nor the one-time prekey it used; once
+/// the sender's certificate is renewed and a letter with it has come, the
+/// account is pinned, and the first letter, still in its queue, opens.
+/// Nor does the wallet write to a new account on one that has run out.
+#[test]
+fn brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out() {
+    let mut ada = Side::new("ada", 1, 11);
+    // Cy's certificate ran out three days ago.
+    let old = Cert {
+        level: level::PASSWORD,
+        uid: [3; 16],
+        key: [0; 32],
+        issued: NOW - 10 * 24 * 3600,
+        expires: NOW - 3 * 24 * 3600,
+        name: "cyrus".into(),
+        issuer: SERVICE.into(),
+    };
+    let cy_id = Identity::told(old.clone(), [14; 32], &SERVICE_SEED).unwrap();
+    let mut cy = Side {
+        mail: Mailbox::new(&cy_id),
+        id: cy_id,
+    };
+    let cy_bundle = cy.bundle();
+    assert_eq!(
+        ada.seal(TO_BUNDLE, &cy_bundle, b"hej", true),
+        Err(Refused::Expired)
+    );
+
+    let ada_bundle = ada.bundle();
+    let first = cy.seal(TO_BUNDLE, &ada_bundle, b"forsta", true).unwrap();
+    let (session, _, first) = sealed(&first);
+    assert_eq!(ada.open(first), Err(Refused::Expired));
+    assert_eq!(
+        ada.open(first),
+        Err(Refused::Expired),
+        "nothing was used up"
+    );
+    assert!(matches!(
+        ada.seal(TO_SESSION, &session, b"x", true),
+        Err(Refused::Arg)
+    ));
+    // Cy renews: the same key, a certificate in its time.
+    let renewed = Cert {
+        issued: NOW - 60,
+        expires: NOW + 7 * 24 * 3600,
+        ..old
+    };
+    cy.id = Identity::told(renewed, [14; 32], &SERVICE_SEED).unwrap();
+    let second = cy.seal(TO_SESSION, &session, b"andra", false).unwrap();
+    let opened = ada.open(sealed(&second).2).unwrap();
+    assert_eq!((opened.status, &opened.text[..]), (NEW, &b"andra"[..]));
+    let opened = ada.open(first).unwrap();
+    assert_eq!((opened.status, &opened.text[..]), (KNOWN, &b"forsta"[..]));
+}
