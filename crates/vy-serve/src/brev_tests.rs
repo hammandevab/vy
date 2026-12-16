@@ -1,0 +1,570 @@
+//! Brev's relay (`brev.rs`, docs/brev/README.md, steg 1): through the
+//! router with clients as the wallet is one (`vy_id::brev::Mailbox`), and
+//! once over a socket. docs/reviews/hotanalys-brev.md names these tests.
+
+use crate::brev::{Limits, NONCE};
+use crate::tests::{config, site_dir};
+use crate::{start, Reply, RequestInfo, Site, BREV_PREFIX};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use vy_id::brev::{Letter, Mailbox, OP_PROVE, OP_PUBLISH, TO_BUNDLE, TO_SESSION};
+use vy_id::client::{self, Identity, Transport};
+
+const PASSWORD: &str = "en lång fras om älgar";
+const HOST: &str = "vy.example";
+const ORIGIN: &str = "vy://vy.example";
+
+fn post(site: &Site, verb: &str, body: &[u8]) -> Reply {
+    site.reply(&RequestInfo {
+        method: "POST".into(),
+        url: format!("{BREV_PREFIX}{verb}"),
+        accept: None,
+        if_none_match: None,
+        host: None,
+        body: [&[1u8][..], body].concat(),
+        from: None,
+    })
+}
+
+/// A client's way to the site's ID service, through its router.
+struct Direct<'a>(&'a Site);
+
+impl Transport for Direct<'_> {
+    fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        let r = self.0.reply(&RequestInfo {
+            method: "POST".into(),
+            url: format!("{}{verb}", vy_id::PREFIX),
+            accept: None,
+            if_none_match: None,
+            host: None,
+            body: body.to_vec(),
+            from: None,
+        });
+        Ok((r.status, r.body))
+    }
+
+    fn key_file(&mut self) -> Result<String, String> {
+        let r = crate::tests::get(self.0, vy_id::WELL_KNOWN, "*/*");
+        String::from_utf8(r.body).map_err(|e| e.to_string())
+    }
+}
+
+fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// A site that is an ID service, with its directory and the service's.
+fn site_with_service() -> (Site, PathBuf, PathBuf) {
+    let (dir, _, _) = site_dir();
+    let site = Site::open(&config(&dir)).unwrap();
+    let id = dir.join("id-data");
+    site.open_id(&id).unwrap();
+    (site, dir, id)
+}
+
+/// A person with an account at `site` and a wallet's mailbox.
+struct Person {
+    id: Identity,
+    mail: Mailbox,
+}
+
+impl Person {
+    fn new(site: &Site, name: &str) -> Person {
+        let id = client::register(&mut Direct(site), HOST, name, PASSWORD, now_s()).unwrap();
+        let mail = Mailbox::new(&id);
+        Person { id, mail }
+    }
+
+    fn device(&mut self, op: u8, nonce: &[u8]) -> Vec<u8> {
+        self.mail
+            .device(&self.id, ORIGIN, op, nonce, now_s())
+            .unwrap()
+    }
+
+    /// Register the device at the relay: the answer.
+    fn register(&mut self, site: &Site) -> Reply {
+        let nonce = nonce(site);
+        let publication = self.device(OP_PUBLISH, &nonce);
+        post(site, "device", &[&nonce[..], &publication].concat())
+    }
+
+    /// A proof over a fresh challenge: challenge and proof together.
+    fn proven(&mut self, site: &Site) -> Vec<u8> {
+        let nonce = nonce(site);
+        let proof = self.device(OP_PROVE, &nonce);
+        [&nonce[..], &proof].concat()
+    }
+
+    fn seal(&mut self, to: u8, recipient: &[u8], text: &[u8]) -> Vec<u8> {
+        let letter = Letter {
+            to,
+            recipient,
+            text,
+            approved: true,
+        };
+        self.mail.seal(&self.id, ORIGIN, letter, now_s()).unwrap()
+    }
+
+    fn fetch(&mut self, site: &Site, cursor: u64) -> Vec<(u64, Vec<u8>)> {
+        let body = [&self.proven(site)[..], &cursor.to_le_bytes(), &[0]].concat();
+        let r = post(site, "fetch", &body);
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        envelopes(&r.body)
+    }
+
+    fn ack(&mut self, site: &Site, ids: &[u64]) -> Reply {
+        let mut body = self.proven(site);
+        body.push(ids.len() as u8);
+        for id in ids {
+            body.extend_from_slice(&id.to_le_bytes());
+        }
+        post(site, "ack", &body)
+    }
+}
+
+fn nonce(site: &Site) -> Vec<u8> {
+    let r = post(site, "nonce", &[]);
+    assert_eq!(r.status, 200);
+    assert_eq!(r.body.len(), 1 + NONCE);
+    r.body[1..].to_vec()
+}
+
+/// `fetch`'s answer, read.
+fn envelopes(body: &[u8]) -> Vec<(u64, Vec<u8>)> {
+    assert_eq!(body[0], 1);
+    let count = u16::from_le_bytes([body[1], body[2]]);
+    let mut at = 3;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        let id = u64::from_le_bytes(body[at..at + 8].try_into().unwrap());
+        let len = usize::from(u16::from_le_bytes([body[at + 8], body[at + 9]]));
+        out.push((id, body[at + 10..at + 10 + len].to_vec()));
+        at += 10 + len;
+    }
+    assert_eq!(at, body.len());
+    out
+}
+
+fn keys(site: &Site, name: &str) -> Reply {
+    post(site, "keys", name.as_bytes())
+}
+
+/// An envelope of the form for `device`, numbered `n`: what the relay
+/// takes without being able to open it.
+fn envelope(device: &[u8; 16], n: u32) -> Vec<u8> {
+    let mut e = vec![1u8, 2];
+    e.extend_from_slice(device);
+    e.extend_from_slice(&[7; 16]);
+    e.extend_from_slice(&[9; 32]);
+    e.extend_from_slice(&0u32.to_le_bytes());
+    e.extend_from_slice(&n.to_le_bytes());
+    e.extend_from_slice(&176u32.to_le_bytes());
+    e.extend_from_slice(&[0x55; 176]);
+    assert!(vy_brev::peek(&e).is_ok());
+    e
+}
+
+/// Every file under `dir`, and its bytes.
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                out.push((path, bytes));
+            }
+        }
+    }
+    out
+}
+
+/// A letter from Ada to Bosse through the relay, both ways: registered,
+/// bundle, send, fetch, open, acknowledge. What the relay keeps on disk
+/// holds no byte of either letter's text, and an acknowledged envelope is
+/// gone from the queue and the disk.
+#[test]
+fn brev_relay_carries_a_letter_and_never_holds_its_text() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    for p in [&mut ada, &mut bo] {
+        let r = p.register(&site);
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        assert_eq!(r.body, [1, 10], "ten one-time prekeys a publication");
+    }
+    let r = keys(&site, "bosse");
+    assert_eq!(r.status, 200);
+    let secret = b"ett brev om var nyckeln till cykeln ligger".to_vec();
+    let answer = ada.seal(TO_BUNDLE, &r.body[1..], &secret);
+    let (session, envelope) = (&answer[..16], &answer[32..]);
+    let sent = post(&site, "send", envelope);
+    assert_eq!(sent.status, 200);
+    assert_eq!(sent.body.len(), 9);
+
+    let got = bo.fetch(&site, 0);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1, envelope);
+    let opened = bo.mail.open(&bo.id, ORIGIN, &got[0].1, now_s()).unwrap();
+    assert!(opened.ends_with(&secret));
+    // A cursor past it: nothing new.
+    assert!(bo.fetch(&site, got[0].0).is_empty());
+    assert_eq!(bo.ack(&site, &[got[0].0]).status, 200);
+    assert!(bo.fetch(&site, 0).is_empty(), "acknowledged: gone");
+
+    let reply = bo.seal(TO_SESSION, session, b"svar om cykeln");
+    assert_eq!(post(&site, "send", &reply[32..]).status, 200);
+    let got = ada.fetch(&site, 0);
+    let opened = ada.mail.open(&ada.id, ORIGIN, &got[0].1, now_s()).unwrap();
+    assert!(opened.ends_with(b"svar om cykeln"));
+
+    let kept = files(&id_dir.join("brev"));
+    assert!(!kept.is_empty());
+    for (path, bytes) in &kept {
+        assert!(
+            !bytes.windows(secret.len()).any(|w| w == secret.as_slice()),
+            "{}",
+            path.display()
+        );
+        assert!(!bytes.windows(14).any(|w| w == b"svar om cykeln"));
+    }
+    // One envelope is left, Ada's: Bosse's acknowledged one has no file.
+    assert_eq!(
+        kept.iter()
+            .filter(|(p, _)| p.parent().unwrap().ends_with("q"))
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Auth is refused without a valid signature: a publication with a changed
+/// byte, for another relay, over a challenge that is not fresh or not this
+/// relay's, or from an account another ID service vouches for; a fetch, an
+/// acknowledgement and a deletion with another device's proof, or one over
+/// a used challenge. A challenge is good once.
+#[test]
+fn brev_relay_refuses_what_is_not_signed() {
+    let (site, dir, _) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    // A changed byte anywhere: in the version, the Vy-ID certificate, the
+    // device certificate, the prekeys and the signature.
+    for i in [0, 40, 200, 300, usize::MAX] {
+        let n = nonce(&site);
+        let mut changed = ada.device(OP_PUBLISH, &n);
+        let i = i.min(changed.len() - 1);
+        changed[i] ^= 1;
+        assert_eq!(
+            post(&site, "device", &[&n[..], &changed].concat()).status,
+            403,
+            "byte {i}"
+        );
+    }
+    let n = nonce(&site);
+    let publication = ada.device(OP_PUBLISH, &n);
+    assert_eq!(
+        post(&site, "device", &[&n[..], &publication].concat()).status,
+        200
+    );
+    assert_eq!(
+        post(&site, "device", &[&n[..], &publication].concat()).status,
+        403,
+        "the challenge was used"
+    );
+    let made_up = [3u8; NONCE];
+    let elsewhere = ada
+        .mail
+        .device(&ada.id, "vy://annan.example", OP_PUBLISH, &made_up, now_s())
+        .unwrap();
+    assert_eq!(
+        post(&site, "device", &[&made_up[..], &elsewhere].concat()).status,
+        403
+    );
+    // An account of another service with the same host name.
+    let said = vy_id::Cert {
+        level: vy_id::level::PASSWORD,
+        uid: [5; 16],
+        key: [0; 32],
+        issued: now_s() - 60,
+        expires: now_s() + 3600,
+        name: "cyrus".into(),
+        issuer: HOST.into(),
+    };
+    let cy_id = Identity::told(said, [5; 32], &[6; 32]).unwrap();
+    let mut cy = Person {
+        mail: Mailbox::new(&cy_id),
+        id: cy_id,
+    };
+    assert_eq!(cy.register(&site).status, 403);
+    assert_eq!(keys(&site, "cyrus").status, 404);
+
+    assert_eq!(bo.register(&site).status, 200);
+    // Ada's proof for Bosse's queue: it names Ada's device, which has no
+    // such envelope; Bosse's proof over a challenge he did not get.
+    let to_bo = envelope(&bo.mail.device_cert(ORIGIN).unwrap().id(), 1);
+    assert_eq!(post(&site, "send", &to_bo).status, 200);
+    assert!(ada.fetch(&site, 0).is_empty());
+    let n = nonce(&site);
+    let proof = bo.device(OP_PROVE, &made_up);
+    let wrong = [&n[..], &proof, &0u64.to_le_bytes(), &[0]].concat();
+    assert_eq!(post(&site, "fetch", &wrong).status, 403);
+    let proven = bo.proven(&site);
+    let mut changed = proven.clone();
+    changed[NONCE + 30] ^= 1;
+    let body = |p: &[u8]| [p, &0u64.to_le_bytes()[..], &[0]].concat();
+    assert_eq!(post(&site, "fetch", &body(&changed)).status, 403);
+    assert_eq!(
+        post(&site, "fetch", &body(&proven)).status,
+        403,
+        "its challenge went with the refusal"
+    );
+    let got = bo.fetch(&site, 0);
+    assert_eq!(got.len(), 1);
+    // Ada cannot acknowledge or delete for Bosse.
+    let mut ack = ada.proven(&site);
+    ack.push(1);
+    ack.extend_from_slice(&got[0].0.to_le_bytes());
+    assert_eq!(post(&site, "ack", &ack).status, 200, "Ada's own queue");
+    assert_eq!(bo.fetch(&site, 0).len(), 1, "Bosse's is as it was");
+    let mut ack = bo.proven(&site);
+    ack[NONCE + 20] ^= 1;
+    ack.push(0);
+    assert_eq!(post(&site, "ack", &ack).status, 403);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One-time prekeys are consumed atomically: each bundle has its own, a
+/// relay that starts again does not hand out one it handed out before, and
+/// when they are gone a bundle has none.
+#[test]
+fn brev_relay_hands_out_each_one_time_prekey_once() {
+    let (dir, _, _) = site_dir();
+    let id_dir = dir.join("id-data");
+    let site = Site::open(&config(&dir)).unwrap();
+    site.open_id(&id_dir).unwrap();
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let r = keys(&site, "bosse");
+        assert_eq!(r.status, 200);
+        seen.push(r.body);
+    }
+    // The same site started again on the same directory, once the first
+    // has let go of it (two ID services on one directory are refused).
+    drop(site);
+    let site = Site::open(&config(&dir)).unwrap();
+    site.open_id(&id_dir).unwrap();
+    for _ in 0..6 {
+        let r = keys(&site, "bosse");
+        assert_eq!(r.status, 200);
+        assert!(
+            !seen.contains(&r.body),
+            "a one-time prekey handed out twice"
+        );
+        seen.push(r.body);
+    }
+    let last = keys(&site, "bosse");
+    assert_eq!(last.body.last(), Some(&0), "none left");
+    assert_eq!(keys(&site, "nobody").status, 404);
+    // A new publication brings ten more.
+    assert_eq!(bo.register(&site).body, [1, 10]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The queue holds to its limits: a thousand envelopes and 32 MiB by
+/// default; past either the relay refuses; an envelope past its time is
+/// dropped, with its file; the same envelope is refused while it waits and
+/// after it is acknowledged; and what is not an envelope, or is for a
+/// device the relay does not have, is not taken.
+#[test]
+fn brev_relay_queue_has_a_cap_and_a_ttl() {
+    let (site, dir, id_dir) = site_with_service();
+    let defaults = Limits::default();
+    assert_eq!(
+        (defaults.max_envelopes, defaults.max_bytes, defaults.ttl_ms),
+        (1000, 32 * 1024 * 1024, 30 * 24 * 3600 * 1000)
+    );
+    assert_eq!((defaults.wait_ms, defaults.max_waiting), (20_000, 2));
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    site.relay.set_limits(Limits {
+        max_envelopes: 5,
+        max_bytes: 4 * 254,
+        ..defaults
+    });
+    for n in 0..4 {
+        assert_eq!(post(&site, "send", &envelope(&device, n)).status, 200);
+    }
+    assert_eq!(
+        post(&site, "send", &envelope(&device, 4)).status,
+        429,
+        "32 MiB, made small"
+    );
+    site.relay.set_limits(Limits {
+        max_envelopes: 4,
+        ..defaults
+    });
+    assert_eq!(
+        post(&site, "send", &envelope(&device, 4)).status,
+        429,
+        "a thousand, made small"
+    );
+    site.relay.set_limits(defaults);
+    assert_eq!(
+        post(&site, "send", &envelope(&device, 3)).status,
+        409,
+        "sent before"
+    );
+    assert_eq!(post(&site, "send", &envelope(&[0; 16], 3)).status, 404);
+    assert_eq!(post(&site, "send", b"not an envelope").status, 400);
+
+    let got = bo.fetch(&site, 0);
+    assert_eq!(got.len(), 4);
+    assert_eq!(bo.ack(&site, &[got[3].0]).status, 200);
+    assert_eq!(site.relay.queued(&device), 3);
+    assert_eq!(
+        post(&site, "send", &envelope(&device, 3)).status,
+        409,
+        "acknowledged lately"
+    );
+
+    // Thirty days later the rest are gone, files and all.
+    let later = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        + defaults.ttl_ms
+        + 1;
+    let r = site.relay.reply_at("POST", "nonce", &[1], None, later);
+    assert_eq!(r.status, 200);
+    assert_eq!(site.relay.queued(&device), 0);
+    let queue = id_dir.join("brev").join(vy_id::hex(&device)).join("q");
+    assert_eq!(std::fs::read_dir(queue).unwrap().count(), 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A fetch that finds nothing waits for an envelope, at most the wait and
+/// at most two at a time: a third answers at once, an envelope that
+/// arrives ends the two waits, and a wait with nothing ends at its time.
+#[test]
+fn brev_relay_waiting_fetches_are_bounded() {
+    let (site, dir, _) = site_with_service();
+    let site = Arc::new(site);
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    site.relay.set_limits(Limits {
+        wait_ms: 3_000,
+        ..Limits::default()
+    });
+    let waiting: Vec<_> = (0..2)
+        .map(|_| {
+            let body = [&bo.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat();
+            let site = site.clone();
+            std::thread::spawn(move || {
+                let t = Instant::now();
+                let r = post(&site, "fetch", &body);
+                (r, t.elapsed())
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let t = Instant::now();
+    let third = post(
+        &site,
+        "fetch",
+        &[&bo.proven(&site)[..], &0u64.to_le_bytes(), &[1]].concat(),
+    );
+    assert!(
+        t.elapsed() < Duration::from_millis(1_000),
+        "the third does not wait"
+    );
+    assert_eq!(third.body, [1, 0, 0]);
+    assert_eq!(post(&site, "send", &envelope(&device, 1)).status, 200);
+    for w in waiting {
+        let (r, took) = w.join().unwrap();
+        assert_eq!(envelopes(&r.body).len(), 1);
+        assert!(took < Duration::from_millis(2_500), "{took:?}");
+    }
+    site.relay.set_limits(Limits {
+        wait_ms: 400,
+        ..Limits::default()
+    });
+    let t = Instant::now();
+    let r = post(
+        &site,
+        "fetch",
+        &[&bo.proven(&site)[..], &u64::MAX.to_le_bytes(), &[1]].concat(),
+    );
+    assert_eq!(r.body, [1, 0, 0]);
+    assert!(t.elapsed() >= Duration::from_millis(400));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// IAM-011: a device that deletes itself is gone with its queue and keys,
+/// and so is every device of an account the ID service deletes.
+#[test]
+fn brev_relay_delete_removes_queue_and_keys() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    assert_eq!(post(&site, "send", &envelope(&device, 1)).status, 200);
+    let proven = bo.proven(&site);
+    assert_eq!(post(&site, "delete", &proven).status, 200);
+    assert_eq!(keys(&site, "bosse").status, 404);
+    assert!(!id_dir.join("brev").join(vy_id::hex(&device)).exists());
+
+    assert_eq!(bo.register(&site).status, 200);
+    assert!(site.relay.device_of("bosse").is_some());
+    client::delete(&mut Direct(&site), &bo.id).unwrap();
+    assert!(site.relay.device_of("bosse").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Over a socket the relay's bodies are read as the ID service's are: up
+/// to a kilobyte. An envelope that does not fit is refused unread.
+#[test]
+fn brev_relay_reads_at_most_a_kilobyte_over_a_socket() {
+    let (dir, _, _) = site_dir();
+    let server = start(
+        crate::Config {
+            id_dir: Some(dir.join("id-data")),
+            ..config(&dir)
+        },
+        false,
+    )
+    .unwrap();
+    let send = |path: &str, body: &[u8]| -> u16 {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        stream.write_all(head.as_bytes()).unwrap();
+        let _ = stream.write_all(body);
+        let mut answer = Vec::new();
+        let _ = stream.read_to_end(&mut answer);
+        String::from_utf8_lossy(&answer)
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(send(&format!("{BREV_PREFIX}nonce"), &[1]), 200);
+    assert_eq!(send(&format!("{BREV_PREFIX}send"), &vec![1; 1025]), 413);
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}

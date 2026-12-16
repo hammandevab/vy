@@ -3495,6 +3495,7 @@ dependencies = [
  "arena-rules",
  "getrandom 0.2.17",
  "tiny_http",
+ "vy-brev",
  "vy-id",
  "vy-manifest",
  "vy-proto",

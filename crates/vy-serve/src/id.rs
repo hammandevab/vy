@@ -71,6 +71,13 @@ impl Hosted {
         self.service().as_ref().map(Service::key_file)
     }
 
+    /// The host the service signs as and its key, when the site is one.
+    pub(crate) fn issuer(&self) -> Option<(String, [u8; 32])> {
+        self.service()
+            .as_ref()
+            .map(|s| (s.host().to_string(), s.public_key()))
+    }
+
     /// The key the service signs with, as hex, for the operator.
     pub(crate) fn public_key(&self) -> Option<String> {
         self.service().as_ref().map(|s| vy_id::hex(&s.public_key()))

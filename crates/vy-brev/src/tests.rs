@@ -820,3 +820,51 @@ fn a_seeded_run_is_the_same_every_time() {
     let again = device("ada", 0);
     assert_ne!(outside.id(), again.id());
 }
+
+/// The wallet decides who it believes after a letter opens and before it
+/// changes anything (`accept_checked`, `open_checked`): a no leaves the
+/// device and the session as they were, so the same envelope opens later.
+/// A first message that brings a renewed Vy-ID certificate leaves it in
+/// the session; the sender's first messages carry its newest.
+#[test]
+fn a_check_that_says_no_changes_nothing() {
+    let ada = device("ada", 0);
+    let mut bo = device("bo", 1);
+    let mut at_relay = published(&mut bo);
+    let mut a = ada.initiate(&at_relay.bundle()).unwrap();
+    let first = a.seal(b"forsta").unwrap();
+    let ids = bo.one_time_ids();
+    let said = bo
+        .accept_checked(&first, |cert, account| {
+            assert_eq!(cert, ada.cert());
+            assert_eq!(account, b"ada");
+            Err("not now")
+        })
+        .unwrap();
+    assert_eq!(said.err(), Some("not now"));
+    assert_eq!(bo.one_time_ids(), ids, "the one-time prekey is kept");
+    // Ada's identity was renewed: her next first message says so.
+    assert!(a.set_intro_account_cert(b"ada, renewed"));
+    let second = a.seal(b"andra").unwrap();
+    let (mut b, text) = bo.accept(&first).unwrap();
+    assert_eq!(&text[..], b"forsta");
+    assert_eq!(b.peer_account_cert(), b"ada");
+    let no = b.open_checked(&second, |_, account| {
+        assert_eq!(account, b"ada, renewed");
+        Err(())
+    });
+    assert_eq!(no.unwrap(), Err(()));
+    assert_eq!(b.peer_account_cert(), b"ada", "as it was");
+    assert_eq!(&b.open(&second).unwrap()[..], b"andra");
+    assert_eq!(b.peer_account_cert(), b"ada, renewed");
+    // A later message stands on the session's certificate.
+    a.open(&b.seal(b"svar").unwrap()).unwrap();
+    let third = a.seal(b"tredje").unwrap();
+    let seen = b
+        .open_checked(&third, |_, account| {
+            assert_eq!(account, b"ada, renewed");
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+    assert_eq!(&seen.unwrap()[..], b"tredje");
+}

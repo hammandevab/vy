@@ -32,6 +32,11 @@ pub const OP_PROVE: u8 = 2;
 pub const TO_BUNDLE: u8 = 1;
 /// `msg_seal`'s first byte: in a session the page has the id of.
 pub const TO_SESSION: u8 = 2;
+/// The most one-time prekeys a publication carries: `vy-serve` reads no
+/// body over 1 024 bytes (vendor/tiny_http/VY.md), and a publication with
+/// ten fits with room for a long Vy-ID certificate. The rest go with the
+/// next publication.
+pub const PUBLISH_ONE_TIME: usize = 10;
 /// The most sessions an origin keeps: the one used longest ago goes.
 pub const MAX_SESSIONS: usize = 256;
 /// The most accounts an origin pins.
@@ -78,6 +83,12 @@ pub enum Refused {
     /// client's own row (SPEC-J.2.3): the client asks, and sends the
     /// request again with the yes.
     Yes(Peer),
+    /// The account's Vy-ID certificate has run out, and the wallet has not
+    /// pinned its key while one was in its time: `E_NET`, as for an
+    /// identity whose certificate ran out (SPEC-G.2.3). Nothing was done:
+    /// an envelope stays in its queue and opens once the sender's
+    /// certificate is renewed and a letter with it has come (beslut 17).
+    Expired,
 }
 
 /// What the wallet has pinned of an account at an origin.
@@ -90,6 +101,9 @@ struct Pin {
     key: [u8; 32],
     /// The user has said yes to writing to the account with this key.
     approved: bool,
+    /// When the key was pinned, in seconds since 1970: always with a
+    /// Vy-ID certificate in its time.
+    made: u64,
 }
 
 /// What a page asks `msg_seal` to seal (SPEC-J.2.3).
@@ -123,23 +137,39 @@ struct Said {
     account: [u8; 16],
     name: String,
     key: [u8; 32],
+    /// The certificate is in its time now.
+    current: bool,
 }
 
 /// The account in `account_cert`, when it is the wallet's own ID
 /// service's word (docs/brev/README.md, beslut 10) on the account key
-/// `key` that certified the device. Its time is not asked about: an
-/// account's key does not stop being the account's when a certificate
-/// runs out (beslut 17).
-fn trusted(identity: &Identity, account_cert: &[u8], key: &[u8; 32]) -> Option<Said> {
+/// `key` that certified the device, at any time; `current` says whether
+/// it is in its time at `now` (seconds since 1970). Whether one that has
+/// run out may stand is the caller's: only for a key pinned already
+/// (beslut 17).
+fn trusted(identity: &Identity, account_cert: &[u8], key: &[u8; 32], now: u64) -> Option<Said> {
     let (said, _, _) = Cert::parse(account_cert).ok()?;
     let held = verify_cert(account_cert, &identity.issuer_key(), said.issued).ok()?;
     let ours = held.issuer == identity.issuer() && &held.key == key;
+    let current = verify_cert(account_cert, &identity.issuer_key(), now).is_ok();
     ours.then_some(Said {
         service: held.issuer,
         account: held.uid,
         name: held.name,
         key: held.key,
+        current,
     })
+}
+
+/// Whether `said` may stand: a certificate in its time, or one that has
+/// run out for a key that `pins` hold already for the account (pinned
+/// while a certificate was in its time). A first contact, a new pin and
+/// a new key need one in its time (beslut 17).
+fn stands(pins: &[Pin], said: &Said) -> bool {
+    said.current
+        || pins
+            .iter()
+            .any(|p| p.service == said.service && p.account == said.account && p.key == said.key)
 }
 
 impl Origin {
@@ -165,15 +195,18 @@ impl Origin {
             .position(|p| p.service == said.service && p.account == said.account)
     }
 
-    /// The pin for `said`, made or changed: its index, and whether its key
-    /// is another than the one pinned before.
-    fn pinned(&mut self, said: &Said) -> (usize, bool) {
+    /// The pin for `said`, made or changed at `now`: its index, and
+    /// whether its key is another than the one pinned before. The caller
+    /// has made sure that `said` stands ([`stands`]): a new pin or a new
+    /// key only with a certificate in its time.
+    fn pinned(&mut self, said: &Said, now: u64) -> (usize, bool) {
         match self.pin(said) {
             Some(i) => {
                 let changed = self.pins[i].key != said.key;
                 if changed {
                     self.pins[i].key = said.key;
                     self.pins[i].approved = false;
+                    self.pins[i].made = now;
                 }
                 self.pins[i].name = said.name.clone();
                 (i, changed)
@@ -191,6 +224,7 @@ impl Origin {
                     name: said.name.clone(),
                     key: said.key,
                     approved: false,
+                    made: now,
                 });
                 (self.pins.len() - 1, false)
             }
@@ -286,7 +320,7 @@ impl Mailbox {
                 let room = vy_brev::MAX_ONE_TIME - at.device.one_time_left();
                 at.device.refill(room).map_err(|_| Refused::Denied)?;
                 at.device
-                    .publication(origin, challenge)
+                    .publication_of(origin, challenge, PUBLISH_ONE_TIME)
                     .map_err(|_| Refused::Arg)
             }
             OP_PROVE => at.device.prove(origin, challenge).map_err(|_| Refused::Arg),
@@ -321,7 +355,7 @@ impl Mailbox {
             TO_BUNDLE => {
                 let (cert, account_cert) = bundle_peer(recipient).map_err(|_| Refused::Denied)?;
                 let said =
-                    trusted(identity, &account_cert, &cert.account).ok_or(Refused::Denied)?;
+                    trusted(identity, &account_cert, &cert.account, now).ok_or(Refused::Denied)?;
                 // A session with the device already: it goes on, and the
                 // bundle's one-time prekey is not used.
                 let found = at
@@ -338,12 +372,15 @@ impl Mailbox {
                     .position(|s| s.id() == id)
                     .ok_or(Refused::Arg)?;
                 let s = &at.sessions[i];
-                let said = trusted(identity, s.peer_account_cert(), &s.peer().account)
+                let said = trusted(identity, s.peer_account_cert(), &s.peer().account, now)
                     .ok_or(Refused::Denied)?;
                 (Ok(i), said)
             }
             _ => return Err(Refused::Arg),
         };
+        if !stands(&at.pins, &said) {
+            return Err(Refused::Expired);
+        }
         // The user's yes for this account and key, or none.
         let known = at.pin(&said);
         let yes = known.is_some_and(|i| at.pins[i].approved && at.pins[i].key == said.key);
@@ -355,6 +392,9 @@ impl Mailbox {
                 changed: known.is_some_and(|i| at.pins[i].key != said.key),
             }));
         }
+        // The identity's newest certificate goes with what this device
+        // still introduces itself with.
+        at.device.set_account_cert(identity.cert());
         let session = match session {
             Ok(i) => at.used(i),
             Err(bundle) => {
@@ -362,12 +402,13 @@ impl Mailbox {
                 at.add(made)
             }
         };
+        session.set_intro_account_cert(identity.cert());
         let envelope = session.seal(text).map_err(|_| Refused::Arg)?;
         let mut out = Vec::with_capacity(32 + envelope.len());
         out.extend_from_slice(&session.id());
         out.extend_from_slice(&session.peer_device());
         out.extend_from_slice(&envelope);
-        let (i, _) = at.pinned(&said);
+        let (i, _) = at.pinned(&said, now);
         at.pins[i].approved = true;
         Ok(out)
     }
@@ -394,24 +435,48 @@ impl Mailbox {
             Lookup::Session(id) => s.id() == id,
             Lookup::BaseKey(base) => s.base_key() == Some(base),
         });
+        // Who it is from is decided after it opens and before anything is
+        // kept: an account the wallet cannot vouch for, or one whose
+        // certificate has run out before the wallet pinned its key, leaves
+        // the device and the session as they were.
+        enum No {
+            Untrusted,
+            Expired,
+        }
+        let pins = &at.pins;
+        let mut who = None;
+        let check = |cert: &DeviceCert, account_cert: &[u8]| -> Result<(), No> {
+            let said = trusted(identity, account_cert, &cert.account, now).ok_or(No::Untrusted)?;
+            if !stands(pins, &said) {
+                return Err(No::Expired);
+            }
+            who = Some(said);
+            Ok(())
+        };
+        let refused = |no: No| match no {
+            No::Untrusted => Refused::Arg,
+            No::Expired => Refused::Expired,
+        };
         let (i, text) = match found {
             Some(i) => {
-                let text = at.sessions[i].open(envelope).map_err(|_| Refused::Arg)?;
+                let text = at.sessions[i]
+                    .open_checked(envelope, check)
+                    .map_err(|_| Refused::Arg)?
+                    .map_err(refused)?;
                 (i, text)
             }
             None => {
-                let (session, text) = at.device.accept(envelope).map_err(|_| Refused::Arg)?;
+                let (session, text) = at
+                    .device
+                    .accept_checked(envelope, check)
+                    .map_err(|_| Refused::Arg)?
+                    .map_err(refused)?;
                 at.add(session);
                 (at.sessions.len() - 1, text)
             }
         };
+        let said = who.expect("the check said yes");
         let s = &at.sessions[i];
-        let Some(said) = trusted(identity, s.peer_account_cert(), &s.peer().account) else {
-            // From an account the wallet cannot vouch for: refused, and
-            // its session not kept.
-            at.sessions.remove(i);
-            return Err(Refused::Arg);
-        };
         let (id, device) = (s.id(), s.peer_device());
         at.used(i);
         let status = match at.pin(&said) {
@@ -419,7 +484,7 @@ impl Mailbox {
             Some(p) if at.pins[p].key != said.key => CHANGED,
             Some(_) => KNOWN,
         };
-        at.pinned(&said);
+        at.pinned(&said, now);
         let mut out = Zeroizing::new(Vec::with_capacity(
             16 + 1 + 1 + said.service.len() + 16 + 1 + said.name.len() + 16 + 4 + text.len(),
         ));
@@ -452,7 +517,7 @@ impl Mailbox {
             len += o
                 .pins
                 .iter()
-                .map(|p| 1 + p.service.len() + 16 + 1 + p.name.len() + 33)
+                .map(|p| 1 + p.service.len() + 16 + 1 + p.name.len() + 41)
                 .sum::<usize>();
             len += sessions.iter().map(|s| 4 + s.len()).sum::<usize>();
             parts.push((device, sessions));
@@ -473,7 +538,8 @@ impl Mailbox {
                     .put(&p.account)
                     .str8(p.name.as_bytes())
                     .put(&p.key)
-                    .u8(u8::from(p.approved));
+                    .u8(u8::from(p.approved))
+                    .u64(p.made);
             }
             w.put(&(sessions.len() as u16).to_le_bytes());
             for s in sessions {
@@ -520,6 +586,7 @@ impl Mailbox {
                         1 => true,
                         _ => return None,
                     },
+                    made: r.u64()?,
                 });
             }
             let sessions_count = usize::from(r.u16()?);
