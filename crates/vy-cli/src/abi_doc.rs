@@ -1220,6 +1220,170 @@ pub fn abi_1_7_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.8 adds lives.
+pub const PATH_1_8: &str = "docs/ABI-1.8.md";
+
+/// The human-readable listing of what ABI 1.8 adds, byte for byte what
+/// `docs/ABI-1.8.md` holds (SPEC-K.1.1). ABI 1.8 is under work (SPEC
+/// appendix K): the file is generated anew when the tables change, and
+/// pinned to its bytes when the appendix is frozen (SPEC-K.1.2).
+pub fn abi_1_8_listing() -> String {
+    use vy_abi::{msg, sealed};
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.8 – tillägg till 1.7");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.8`; testet \\\n\
+         `spec_k_1_2_bilaga_k_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \\\n\
+         avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.7.md` gäller \\\n\
+         oförändrat; det här är det 1.8 lägger till. ABI 1.8 är under arbete (SPEC bilaga K). \\\n\
+         Normativ text står i `SPEC.md` bilaga K; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.8 (`abi_version()` returnerar 108; `vy_init` får `abi_minor` 8)."
+    );
+    let _ = writeln!(
+        w,
+        "- Ingen ny capability: importerna gäller en förseglad sida, en med `messaging` {{sealed: true}} (SPEC-K.2.1, SPEC-8.2.7)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_8.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.7 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 8).count();
+    for (i, s) in vy_abi::IMPORTS_1_8.iter().enumerate() {
+        let group = match s.name {
+            "msg_hold" => "förseglad text, ett brev som handtag (SPEC-K.2.3)",
+            "msg_measure" => "förseglad text, höjden i en fast stil (SPEC-K.2.4)",
+            "dl_letter" => "förseglad text, ett brev i listan (SPEC-K.2.5)",
+            "sem_letter" => "förseglad text, brevet i klientens träd (SPEC-K.2.6)",
+            "msg_talk" => "förseglad text, ett samtal (SPEC-K.2.7)",
+            "dl_compose" => "förseglad text, klientens skrivruta (SPEC-K.2.8)",
+            "dl_find" => "förseglad text, klientens sökruta (SPEC-K.2.9)",
+            "msg_forward" => "förseglad text, vidarebefordra (SPEC-K.2.10)",
+            "msg_copy" => "förseglad text, kopiera (SPEC-K.2.11)",
+            "msg_drop" => "förseglad text, släppa ett handtag (SPEC-K.2.12)",
+            other => unreachable!("an import of 1.8 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_8 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Opkoder");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Op | Namn | Fält | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for o in vy_abi::op::ADDED_1_8 {
+        let _ = writeln!(
+            w,
+            "| 0x{:02X} | `{}` | {} | {} |",
+            o.code, o.name, o.fields, o.bytes
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let sizes = sealed::LOOK_SIZES.map(|s| format!("{s}"));
+    let rows: [(&str, String, &str); 9] = [
+        (
+            "brev, samtal och text i en instans",
+            format!(
+                "högst {} brev, {} samtal och {} MiB",
+                sealed::MAX_LETTERS,
+                sealed::MAX_TALKS,
+                sealed::MAX_TEXT_BYTES >> 20
+            ),
+            "SPEC-K.2.2",
+        ),
+        (
+            "`msg_hold`: kuvertet",
+            format!("1–{} byte", msg::MAX_ENVELOPE),
+            "SPEC-K.2.3",
+        ),
+        (
+            "de fasta stilarna (`look` 0–3)",
+            format!(
+                "rollen `ui`, vikten {}, {} logiska pixlar",
+                sealed::LOOK_WEIGHT,
+                sizes.join(", ")
+            ),
+            "SPEC-K.2.4",
+        ),
+        (
+            "`msg_measure`: bredden",
+            format!(
+                "{}–{} logiska pixlar, avrundad nedåt till {}",
+                sealed::MIN_WIDTH,
+                sealed::MAX_WIDTH,
+                sealed::WIDTH_STEP
+            ),
+            "SPEC-K.2.4",
+        ),
+        (
+            "par av bredd och stil per brev",
+            format!("högst {}", sealed::MAX_PAIRS),
+            "SPEC-K.2.4",
+        ),
+        (
+            "`dl_letter`: flaggor",
+            format!("bit 0 ({}): användaren får markera", sealed::FLAG_SELECT),
+            "SPEC-K.2.5, SPEC-K.4.3",
+        ),
+        (
+            "`msg_talk`: mottagaren",
+            format!("högst {} byte, som i `msg_seal`", sealed::MAX_TALK),
+            "SPEC-K.2.7",
+        ),
+        (
+            "`dl_compose` och `dl_find`: rutan",
+            format!(
+                "minst {} logiska pixlar åt varje håll; `max` 1–{} byte",
+                sealed::MIN_BOX,
+                msg::MAX_TEXT
+            ),
+            "SPEC-K.2.8, SPEC-K.2.9",
+        ),
+        (
+            "begäranden",
+            format!(
+                "högst {} som väntar och {} i minuten, med bilaga J:s",
+                msg::MAX_PENDING,
+                msg::MAX_REQUESTS_PER_MINUTE
+            ),
+            "SPEC-K.2.14",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -1620,6 +1784,53 @@ mod tests {
             "{PATH_1_7} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
              abi-dump 1.7 > {PATH_1_7}` (ABI 1.7 is under work, SPEC-J.1.2)"
         );
+    }
+
+    /// SPEC-K.1.1, SPEC-K.1.2: the committed listing of what 1.8 adds is
+    /// exactly what `vy-abi` generates (`cargo run -p vy-cli -- abi-dump
+    /// 1.8` prints it), and nothing of it is in a listing of an earlier
+    /// version. ABI 1.8 is under work: the listing is pinned to its bytes,
+    /// as 1.5's is, in the commit that freezes bilaga K.
+    #[test]
+    fn spec_k_1_2_bilaga_k_is_frozen_with_its_first_release() {
+        let listing = abi_1_8_listing();
+        assert!(listing.contains("`abi_version()` returnerar 108"));
+        for row in [
+            "| 52 | `msg_hold(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | förseglad text, ett brev som handtag (SPEC-K.2.3) |",
+            "| 61 | `msg_drop(handle: i32) -> i32` | `(i32) -> i32` | förseglad text, släppa ett handtag (SPEC-K.2.12) |",
+            "| 23 | `MSG_SIZE` |",
+            "| 0x12 | `LETTER` | x, y, w, h: f32; letter: u32; look: u8; color: u32; flags: u8 | 27 |",
+            "| par av bredd och stil per brev | högst 4 | SPEC-K.2.4 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_2_listing(),
+            abi_1_3_listing(),
+            abi_1_4_listing(),
+            abi_1_5_listing(),
+            abi_1_6_listing(),
+            abi_1_7_listing(),
+        ] {
+            for name in ["msg_hold", "dl_letter", "MSG_SIZE", "`LETTER`", "`COMPOSE`"] {
+                assert!(!old.contains(name), "{name}");
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_8);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_8} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
+             abi-dump 1.8 > {PATH_1_8}` (ABI 1.8 is under work, SPEC-K.1.2)"
+        );
+        let spec = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"))
+            .unwrap();
+        assert!(spec.contains("ABI 1.8 under arbete (bilaga K)"));
     }
 
     /// SPEC-H.1.2: ABI 1.5 is frozen. The committed listing is the one it
