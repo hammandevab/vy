@@ -670,7 +670,7 @@ Vad steg 1b levererar:
   ett inre brev för sig, som skulle visa avsändaren, tas inte emot. Räkningen per adress är densamma
   som efter granskning 0109 (fynd 3).
 - **ABI 1.7**: SPEC-J.2.9 säger att kuvertet döljer sin avsändare, och SPEC-J.2.4:s gräns för ett
-  kuvert är 34 322 byte i stället för 34 230 (spec-commitet `2bb04fe`). Sidan ändras inte: den läser
+  kuvert är 34 322 byte i stället för 34 230 (spec-commitet `8c55d0e`). Sidan ändras inte: den läser
   inget i ett kuvert, och dess tre guldbilder är exakt som förut. Konformansfallet `brev-samtal` har
   en ny kö, gjord ur samma frö.
 - **Storlek** (beslut 18): ett första brev med 280 byte text, sidans längsta, ryms i reläets 1 024
@@ -739,11 +739,11 @@ Inte gjort i steg 1b, och öppet:
 **Byggt** på grenen `brev-1`, taget den 16 december 2026 av ägarens ombud, enligt rekommendationen, medan bilaga J är under arbete. Varje brevs nyttolast börjar med
 sin art i en byte, 0 text eller 1 sidans data, förseglad med texten (`vy_brev::payload`). `msg_seal` tar
 arten efter mottagaren och `msg_open` säger den efter avsändarens enhet (SPEC-J.2.3, J.2.4 och J.2.9,
-spec-commitet `bcb0083`); `vy_sdk::msg::seal_to` och `seal_in` tar den, och `Opened::art` säger den. En
+spec-commitet `64b5d59`); `vy_sdk::msg::seal_to` och `seal_in` tar den, och `Opened::art` säger den. En
 annan art är fel form hos sidan, körmiljön och fönstret, och ett brev med en annan art öppnas inte och
 ändrar ingenting i plånboken. I steg 1 går båda arterna till sidan; sidan Brev förseglar det användaren
 skriver som text och ritar aldrig sidans data som ett brev. Att klienten får svara `E_DENIED` för
-text från en förseglad origin står sedan granskning 0111 i SPEC-J.2.3 (spec-commitet `03395b0`), och
+text från en förseglad origin står sedan granskning 0111 i SPEC-J.2.3 (spec-commitet `04141d7`), och
 i 1.7 är ingen origin förseglad; när en origin blir det hör till bilaga K. Ett första brev räknas som
 första av vilken art det än är: en främling som först skickar sidans data är en förfrågan också när
 texten kommer (läge 1, granskning 0111, fynd 1). Arten tar en byte: ett brev på 280 byte ryms nu med namn och värd på
