@@ -205,3 +205,12 @@ IPv4-adress för sig.
   en ny enhet nu eller före den externa granskningen.
 - Före publik lansering: rätta fynd 2 och 3, och ta då bort `#[ignore]` från deras tester.
 - Fynd 5 och 6 kan följa med.
+
+## Efter granskningen
+
+Koordinatorn rättade fynd 4 och 7 i commitet efter den här sidan. Rättningen rör bara dokument.
+
+- **Fynd 4.** README säger nu att bilden slår på reläet sedan ägarens ändring. Hotanalysens läge säger att Brev ligger på main och ska granskas före en publik lansering. Steg 2 väntar inte längre på besluten.
+- **Fynd 7.** `docs/RELEASING.md` och `docs/MAC.md` säger 30 MB.
+- **Fynd 8.** Ägaren ombeds sätta `VY_KEY` hos Railway före provet. Nyckeln görs på hans egen dator och går aldrig genom projektet. Att en ny nyckel ska ge en ny enhet står som krav före den externa granskningen.
+- **Fynd 2, 3, 5 och 6.** De står kvar med sina ignorerade tester, före en publik lansering.

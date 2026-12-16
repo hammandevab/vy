@@ -135,7 +135,7 @@ main. Versionen är arbetsytans, och taggen måste därför finnas med den versi
 ## Storlek (SPEC-12.3.1)
 
 `release.yml` skriver varje fils storlek i loggen och klientens (`vy-shell`) i körningens
-sammanfattning, per plattform, och stoppar releasen om klienten är över 25 000 000 byte. CI:s jobb
+sammanfattning, per plattform, och stoppar releasen om klienten är över 30 000 000 byte. CI:s jobb
 `size` prövar samma sak på Linux för varje ändring (`spec_12_3_1_size_budget` i release).
 
 ## Kodsignering
