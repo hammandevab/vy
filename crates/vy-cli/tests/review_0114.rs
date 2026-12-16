@@ -97,7 +97,6 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 /// saved, and the publication (which needs the job) never runs. Every
 /// verdict the workflow looks for is in one of the file's `echo` lines.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0114_the_workflow_looks_for_what_the_start_file_says() {
     let (build, _) = jobs();
     let mut checked = 0;
@@ -135,7 +134,6 @@ fn review_0114_the_workflow_looks_for_what_the_start_file_says() {
 /// Instruktioner.txt is underlined to its length, as every other heading
 /// in the file is.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0114_the_folder_says_vyberweb_where_it_means_the_program() {
     let mut files = start_files();
     files.push((
@@ -486,7 +484,6 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
 /// detail. "Sidan kräver en nyare version av VyberWeb" wraps in a window
 /// narrower than about 609 px, and its second line lies over the detail.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0114_every_error_title_has_one_line_in_the_narrowest_window() {
     let shell = read("crates/vy-shell/src/shell.rs");
     let (_, rest) = shell
@@ -531,7 +528,6 @@ fn review_0114_every_error_title_has_one_line_in_the_narrowest_window() {
 /// service, it had room for an account's name of up to twelve characters
 /// while the sentence said "Vy"; with "VyberWeb" it has room up to six.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0114_the_brev_question_is_whole_for_the_names_it_was_whole_for() {
     assert!(read("crates/vy-shell/src/window.rs").contains("LogicalSize::new(1024.0, 720.0)"));
     let host = "vy-production-d83b.up.railway.app";
@@ -566,7 +562,6 @@ fn review_0114_the_brev_question_is_whole_for_the_names_it_was_whole_for() {
 /// window "Vy:s fönster" (SPEC-11.3.5 to SPEC-11.3.11), so the note does
 /// not say that none names the client.
 #[test]
-#[ignore = "fynd 5"]
 fn review_0114_the_note_is_true() {
     let note = read("docs/notes/vyberweb.md");
     let sandbox = read("crates/vy-shell/src/sandbox.rs");

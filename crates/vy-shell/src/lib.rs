@@ -5193,7 +5193,7 @@ mod tests {
         let tab = shell.open_tab(Some(page));
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
-        for part in ["Sidan kräver en nyare version av VyberWeb", reason.as_str()] {
+        for part in ["Sidan kräver en nyare version", reason.as_str()] {
             assert!(has(&view, part), "{part}: {view:?}");
         }
         assert!(!has(&view, "Modulen avvisades"), "{view:?}");
@@ -5209,7 +5209,7 @@ mod tests {
         let tab = shell.open_tab(Some(page));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.tab_status(tab), "running");
-        assert!(!has(&shown(&mut shell), "nyare version av VyberWeb"));
+        assert!(!has(&shown(&mut shell), "nyare version"));
 
         // The client's own version, rejected for another reason (an
         // import that is none of the ABI's): the fallback alone, with no
@@ -5226,7 +5226,7 @@ mod tests {
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
         assert!(
-            has(&view, "Reservtexten") && !has(&view, "nyare version av VyberWeb"),
+            has(&view, "Reservtexten") && !has(&view, "nyare version"),
             "{view:?}"
         );
 
@@ -5243,7 +5243,7 @@ mod tests {
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
         assert!(
-            has(&view, "Reservtexten") && !has(&view, "nyare version av VyberWeb"),
+            has(&view, "Reservtexten") && !has(&view, "nyare version"),
             "{view:?}"
         );
         shell.shutdown();

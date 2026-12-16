@@ -305,7 +305,7 @@ jobs:
             'GRAFIKKORTET SLUTADE RITA.',
             'PROCESSORN RITADE SPRITES, INTE GRAFIKKORTET.',
             'PROCESSORN RITADE HELA SIDAN.',
-            'Vy skrev ingenting'
+            'VyberWeb skrev ingenting'
           )
           $cases = @(
             @{ want = 0; log = @('vy-shell: presentation: OpenGL; raster: GL, polygons filled by the shader, sprites drawn by the shader (23 checked), the fast software path') },
@@ -339,7 +339,7 @@ jobs:
             'GRAFIKKORTET RITADE 3D-LAGRET.',
             '3D-LAGRET VISADES INTE.',
             'PROCESSORN RITADE 3D-LAGRET.',
-            'Vy skrev ingenting'
+            'VyberWeb skrev ingenting'
           )
           $cases = @(
             @{ want = 0; log = @('vy-shell: 3D layer drawn by the GPU', 'vy-shell: GL failed (context lost); presenting on the CPU') },

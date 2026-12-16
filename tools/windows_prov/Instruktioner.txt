@@ -1,5 +1,5 @@
 VyberWeb – provbygge för Windows
-==========================
+================================
 
 Spela Arena med vänner
 ----------------------
@@ -188,7 +188,7 @@ den. Ingenting lämnar datorn.
 - Plus och minus ändrar musens känslighet, som reglaget i menyn.
 - F11, eller knappen längst upp till höger i VyberWeb (fyra hörn), ger helskärm.
   Medan musen är låst syns då bara spelet och en rad överst som säger var
-  du är och att Escape släpper musen. Escape tar tillbaka Vys rader, och
+  du är och att Escape släpper musen. Escape tar tillbaka VyberWebs rader, och
   där lämnar samma knapp (hörnen inåt) eller F11 helskärmen.
 
 Nytt i Arena den här veckan: cyklar på Staden (E sätter dig på en), knivar som
@@ -283,10 +283,10 @@ finns bara på din dator.
 1. Tryck på knappen "Visa vem jag är" i sidan.
 2. Raden där adressen står blir gul: sidan vill veta vem du är, och du är
    inte inloggad. Välj "Logga in". ("Nej" går också: då får sidan ett nej
-   och frågar inte mer.) Frågan står i Vys egen rad, där ingen sida kan
-   rita: en fråga om vem du är som står nere i sidan är inte Vys.
+   och frågar inte mer.) Frågan står i VyberWebs egen rad, där ingen sida kan
+   rita: en fråga om vem du är som står nere i sidan är inte VyberWebs.
    "Tillåt" och "Logga in" räknas först när frågan har synts en stund.
-3. Vys övre del, där flikarna och adressen står, blir ett formulär.
+3. VyberWebs övre del, där flikarna och adressen står, blir ett formulär.
    ID-tjänsten är redan ifylld (filen du startade valde den lilla
    servern åt dig). Skriv ett namn
    (3-20 tecken: små bokstäver a-z, siffror och _, med en bokstav först)
@@ -311,7 +311,7 @@ Prova gärna också:
 Det jag vill veta:
 - Förstod du frågorna, och var det tydligt vad sidan fick veta?
 - Kändes det säkert att skriva lösenordet? Både frågan och formuläret
-  står överst i fönstret, i Vys egen yta, där ingen sida kan rita.
+  står överst i fönstret, i VyberWebs egen yta, där ingen sida kan rita.
   Regeln är enkel: VyberWeb frågar aldrig efter lösenordet nere i en sida.
   Säg gärna om formuläret är för trångt eller om något är otydligt.
 - Något som såg konstigt ut, eller hamnade fel i ett smalt fönster.
