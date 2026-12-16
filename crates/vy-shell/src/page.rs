@@ -151,7 +151,9 @@ impl LoadError {
     pub fn detail(&self) -> String {
         match self {
             Self::NotVy { url, media_type } => {
-                format!("{url} svarade med {media_type}, som Vy aldrig renderar (SPEC-7.2.2).")
+                format!(
+                    "{url} svarade med {media_type}, som VyberWeb aldrig renderar (SPEC-7.2.2)."
+                )
             }
             Self::Status { url, status } => format!("{url}: HTTP {status}."),
             Self::Fetch(s) | Self::File(s) => s.clone(),

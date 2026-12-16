@@ -74,7 +74,7 @@ if [ "$1 $2" = "run download" ]; then
   dir=
   while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && dir=$2; shift; done
   mkdir -p "$dir/arena-sajt"
-  printf 'MZ' > "$dir/vy-shell.exe"
+  printf 'MZ' > "$dir/VyberWeb.exe"
   printf '@echo off\r\n' > "$dir/Spela Arena via servern.cmd"
   printf 'pub' > "$dir/arena-sajt/dev.key.pub"
   case "$FAKE_PLANT" in
@@ -164,8 +164,9 @@ fn publish(plant: &str) -> Ran {
 
 /// Finding 5 (it holds; the branch's own test is the weaker one): the
 /// job `publicera` as it runs, with a `gh` of the test's own: it
-/// downloads the build's folder, zips it with the folder `Vy` at the top
-/// (the notes say "i mappen Vy"), replaces the zip and the notes of the
+/// downloads the build's folder, zips it with the folder `VyberWeb` at the
+/// top (the notes say "i mappen VyberWeb"; it was `Vy` until the owner
+/// named the client, 16 December 2026), replaces the zip and the notes of the
 /// pre-release `provbygge` (since finding 4; it deleted and made it again
 /// before), marked as a pre-release and never the latest, and nothing
 /// else; the notes name the commit. A key in the
@@ -195,30 +196,35 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
     assert_eq!(
         ran.calls,
         [
-            "run download 1 --repo owner/vy --name vy-windows-prov-ofryst-abi --dir Vy".to_string(),
+            "run download 1 --repo owner/vy --name vy-windows-prov-ofryst-abi --dir VyberWeb"
+                .to_string(),
             // (Since finding 4 the pre-release stays: its zip and notes
             // are replaced. Made when there is none, as the job's last
             // branch says.)
             "release view provbygge --repo owner/vy".to_string(),
-            "release upload provbygge Vy-Windows-provbygge.zip --repo owner/vy --clobber"
+            // The zip under the client's new name, and the same zip under
+            // the old one, so that an old link still gives today's build
+            // (16 December 2026).
+            "release upload provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip \
+             --repo owner/vy --clobber"
                 .to_string(),
-            "release edit provbygge --repo owner/vy --prerelease --latest=false --title Vy – \
+            "release edit provbygge --repo owner/vy --prerelease --latest=false --title VyberWeb – \
              senaste provbygge för Windows --notes-file notes.md"
                 .to_string(),
         ]
     );
     let notes = std::fs::read_to_string(ran.dir.join("notes.md")).unwrap();
-    assert!(notes.starts_with("Provbygge av Vy för Windows, byggt från main (0ff4e36) den "));
+    assert!(notes.starts_with("Provbygge av VyberWeb för Windows, byggt från main (0ff4e36) den "));
     assert!(notes.ends_with("Mer om vad som finns i mappen står i Instruktioner.txt.\n"));
     let listed = Command::new("zip")
-        .args(["-sf", "Vy-Windows-provbygge.zip"])
+        .args(["-sf", "VyberWeb-Windows-provbygge.zip"])
         .current_dir(&ran.dir)
         .output()
         .expect("zip");
     let listed = String::from_utf8_lossy(&listed.stdout);
-    assert!(listed.contains("Vy/vy-shell.exe"), "{listed}");
+    assert!(listed.contains("VyberWeb/VyberWeb.exe"), "{listed}");
     assert!(
-        listed.contains("Vy/Spela Arena via servern.cmd"),
+        listed.contains("VyberWeb/Spela Arena via servern.cmd"),
         "{listed}"
     );
 
@@ -228,7 +234,7 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
         assert_eq!(ran.calls.len(), 1, "{plant}: {:?}", ran.calls);
         assert!(ran.calls[0].starts_with("run download"), "{plant}");
         assert!(
-            !ran.dir.join("Vy-Windows-provbygge.zip").exists(),
+            !ran.dir.join("VyberWeb-Windows-provbygge.zip").exists(),
             "{plant}"
         );
         let _ = std::fs::remove_dir_all(ran.dir.parent().unwrap());
@@ -271,7 +277,7 @@ fn review_0091_the_pre_release_and_its_tag_stay_and_the_zip_is_replaced() {
 
 /// Finding 6: what friends read is true of the build they download. The
 /// part for them says to unpack the zip first (a .cmd started from
-/// inside the zip in Explorer finds no `vy-shell.exe` beside it); the
+/// inside the zip in Explorer finds no `VyberWeb.exe` beside it); the
 /// file names the ABI Arena needs (its manifest says which) and calls no
 /// frozen ABI "under arbete" (SPEC.md's status line says which are); and
 /// the release's notes say that the ABI is not frozen, as the artifact's

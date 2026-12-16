@@ -2855,7 +2855,7 @@ mod tests {
             ]
         );
         // The version, and the commit where the build names one.
-        let client = format!("klient: Vy {}", vy_runtime::CLIENT_VERSION);
+        let client = format!("klient: VyberWeb {}", vy_runtime::CLIENT_VERSION);
         assert!(
             lines[7] == client || lines[7].starts_with(&format!("{client} (")),
             "{}",
@@ -5124,7 +5124,10 @@ mod tests {
         let tab = shell.open_tab(Some(page));
         until(&mut shell, |s| s.tab_status(tab).starts_with("rejected"));
         let view = texts(&shell.chrome_display_list());
-        for part in ["Sidan är gjord för en nyare Vy", "Reservtexten"] {
+        for part in [
+            "Sidan är gjord för en nyare version av VyberWeb",
+            "Reservtexten",
+        ] {
             assert!(view.iter().any(|t| t.contains(part)), "{part}: {view:?}");
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -5149,7 +5152,7 @@ mod tests {
         let has = |texts: &[String], part: &str| texts.iter().any(|t| t.contains(part));
         let rejected = |s: &crate::shell::Shell, tab| s.tab_status(tab).starts_with("rejected");
         let says =
-            format!("Sidan är gjord för en nyare Vy (ABI {newer}; den här klienten har {own})");
+            format!("Sidan är gjord för en nyare version av VyberWeb (ABI {newer}; den här klienten har {own})");
         let reason = format!(
             "the manifest declares ABI {newer}; this client has {own} and the page needs a newer one (SPEC-4.3.3)"
         );
@@ -5190,7 +5193,7 @@ mod tests {
         let tab = shell.open_tab(Some(page));
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
-        for part in ["Sidan kräver en nyare Vy", reason.as_str()] {
+        for part in ["Sidan kräver en nyare version av VyberWeb", reason.as_str()] {
             assert!(has(&view, part), "{part}: {view:?}");
         }
         assert!(!has(&view, "Modulen avvisades"), "{view:?}");
@@ -5206,7 +5209,7 @@ mod tests {
         let tab = shell.open_tab(Some(page));
         settle(&mut shell, 1, TIMEOUT).unwrap();
         assert_eq!(shell.tab_status(tab), "running");
-        assert!(!has(&shown(&mut shell), "nyare Vy"));
+        assert!(!has(&shown(&mut shell), "nyare version av VyberWeb"));
 
         // The client's own version, rejected for another reason (an
         // import that is none of the ABI's): the fallback alone, with no
@@ -5223,7 +5226,7 @@ mod tests {
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
         assert!(
-            has(&view, "Reservtexten") && !has(&view, "nyare Vy"),
+            has(&view, "Reservtexten") && !has(&view, "nyare version av VyberWeb"),
             "{view:?}"
         );
 
@@ -5240,7 +5243,7 @@ mod tests {
         until(&mut shell, |s| rejected(s, tab));
         let view = shown(&mut shell);
         assert!(
-            has(&view, "Reservtexten") && !has(&view, "nyare Vy"),
+            has(&view, "Reservtexten") && !has(&view, "nyare version av VyberWeb"),
             "{view:?}"
         );
         shell.shutdown();

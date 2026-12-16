@@ -585,7 +585,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         std::fs::read_to_string(root().join("tools/windows_prov/Spela Tassar via servern.cmd"))
             .unwrap();
     assert!(
-        cmd.contains(&format!("vy-shell.exe\" \"vy://{host}/tassar\" 2>")),
+        cmd.contains(&format!("VyberWeb.exe\" \"vy://{host}/tassar\" 2>")),
         "the .cmd does not open vy://{host}/tassar"
     );
 }
@@ -947,7 +947,7 @@ fn the_windows_test_build_is_published_as_a_pre_release_with_no_key() {
     assert!(!build.contains("contents: write"));
     // Searched, then zipped, then published.
     let searched = publish
-        .find("find Vy -name '*.key'")
+        .find("find VyberWeb -name '*.key'")
         .expect("a search for keys");
     let zipped = publish.find("zip -qr").expect("a zip");
     let published = publish
