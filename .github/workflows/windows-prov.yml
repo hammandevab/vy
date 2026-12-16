@@ -14,6 +14,12 @@
 # han är (ABI 1.4, SPEC bilaga G). Tjänstens nyckel och konton görs på den
 # dator där filen körs. Det servern gjorde här tas bort innan mappen sparas.
 #
+# Brev (ABI 1.7, SPEC bilaga J, under arbete) öppnas från den publika
+# servern, som är ID-tjänst och har Brevs relä (docs/brev/README.md, beslut
+# 20): "Brev - person 1.cmd" och "Brev - person 2.cmd" ger två plånböcker
+# och två Vy-ID på samma dator, med var sin VY_DATA_DIR. Ingen av dem körs
+# här, eftersom de kräver nät.
+#
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
 # grafikkort, vilket ingen maskin i CI har: självprovet för sprites
 # (vy_render::gl, SPEC-D.3.2) körs när fönstret öppnas och loggraden säger hur
@@ -130,12 +136,13 @@ jobs:
             "tools/windows_prov/Spela Tassar via servern.cmd" \
             "tools/windows_prov/Spela Arena.cmd" "tools/windows_prov/Spela Arena via servern.cmd" \
             "tools/windows_prov/Prova Vy-ID.cmd" \
+            "tools/windows_prov/Brev - person 1.cmd" "tools/windows_prov/Brev - person 2.cmd" \
             tools/windows_prov/Instruktioner.txt stage/
           # cmd.exe reads a batch file with CRLF (.gitattributes). Not with
           # grep: on Windows it drops the CR before it looks (grep -U).
           for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
             "Spela Tassar via servern.cmd" "Spela Arena.cmd" "Spela Arena via servern.cmd" \
-            "Prova Vy-ID.cmd"; do
+            "Prova Vy-ID.cmd" "Brev - person 1.cmd" "Brev - person 2.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1

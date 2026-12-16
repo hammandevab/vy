@@ -406,12 +406,17 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             && said.contains("not on the site: brev needs ABI 1.7"),
         "{said}"
     );
-    // Named, Arena is on it too.
+    // Named, Arena is on it too, and Brev.
     let (ok, names, said) = list(Some("arena"));
     assert!(ok, "{said}");
     let mut with_arena = [all.clone(), vec!["arena".to_string()]].concat();
     with_arena.sort();
     assert_eq!(names, with_arena);
+    let (ok, names, said) = list(Some("arena brev"));
+    assert!(ok, "{said}");
+    let mut with_both = [with_arena.clone(), vec!["brev".to_string()]].concat();
+    with_both.sort();
+    assert_eq!(names, with_both);
 
     // No other name is taken: not one of the pages for 1.1 or 1.4, not a
     // misspelt one, not a page every client opens and not the one that is
@@ -459,9 +464,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         assert!(first.contains(&format!("\nframes = {frames}\n")), "{first}");
     }
 
-    // The public server's image names Arena ahead of its release and no
-    // other page, and the step fails when the script does; no workflow
-    // names a page.
+    // The public server's image names Arena and Brev ahead of their
+    // release and no other page, and the step fails when the script does;
+    // no workflow names a page. Brev is there for the owner's test build
+    // (docs/brev/README.md, beslut 20), and the image turns its relay on.
     let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
     let published: Vec<&str> = docker
         .lines()
@@ -470,8 +476,13 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .collect();
     assert_eq!(
         published,
-        ["VY_SITE_AHEAD=\"arena\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
+        ["VY_SITE_AHEAD=\"arena brev\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
     );
+    let env = docker
+        .lines()
+        .find(|l| l.starts_with("ENV VY_DIR="))
+        .expect("the image's environment");
+    assert!(env.contains(" VY_BREV_RELAY=1"), "{env}");
     // The origin the image's site is built for: the one given, else the
     // host name Railway gives the build, else none, and then the build
     // says so (granskning 0047, fynd 11). The Dockerfile's own line, run
@@ -555,7 +566,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     );
     assert_eq!(
         docker.matches("VY_SITE_AHEAD=").count(),
-        docker.matches("VY_SITE_AHEAD=\"arena\" ").count(),
+        docker.matches("VY_SITE_AHEAD=\"arena brev\" ").count(),
         "the image names another page"
     );
     for name in ["release.yml", "macos-app.yml"] {

@@ -13,4 +13,10 @@ echo   Kex:      W A S D och mellanslag
 echo   Lakrits:  piltangenterna och höger Ctrl
 echo.
 echo Stäng fönstret när ni har spelat klart.
+rem Servern är också ID-tjänst. En sida på den kan spara på kontot, som
+rem Arena sparar inställningar och tangenter (docs/identitet/README.md, "Det
+rem en sida sparar"), och klienten fyller bara i en tjänst användaren valt:
+rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
+rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
+set "VY_ID_SERVICE=vy-production-d83b.up.railway.app"
 "%~dp0vy-shell.exe" "vy://vy-production-d83b.up.railway.app/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"
