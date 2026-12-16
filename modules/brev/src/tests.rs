@@ -156,7 +156,37 @@ fn manifest_asks_for_no_storage() {
     }
     assert!(draft.contains("\"abi\": \"1.7\""));
     assert!(draft.contains("https://brev.exempel.test"));
-    assert!(RELAY.starts_with("https://brev.exempel.test/"));
+    assert_eq!(relay(), RELAY);
+}
+
+/// A site publishes the page with its own origin over the block
+/// (`vy-publish build --origin`, tools/publish_site.sh), and the relay is
+/// under it; an unfitted module keeps the conformance cases' site, and a
+/// block that holds no origin is read as that too.
+#[test]
+fn the_relay_is_under_the_origin_the_site_wrote() {
+    let block = |text: &str| {
+        let mut raw = [b' '; ORIGIN_LEN];
+        raw[..text.len()].copy_from_slice(text.as_bytes());
+        raw
+    };
+    for (written, read) in [
+        (
+            "VY-SITE-ORIGIN https://vy-production-d83b.up.railway.app",
+            "https://vy-production-d83b.up.railway.app",
+        ),
+        (
+            "VY-SITE-ORIGIN http://127.0.0.1:20123",
+            "http://127.0.0.1:20123",
+        ),
+        ("VY-SITE-ORIGIN ", DEFAULT_ORIGIN),
+        ("VY-SITE-ORIGIN ftp://x", DEFAULT_ORIGIN),
+    ] {
+        assert_eq!(parse_origin(&block(written)), read, "{written}");
+    }
+    assert_eq!(origin(), DEFAULT_ORIGIN);
+    let marker = b"VY-SITE-ORIGIN ";
+    assert_eq!(&ORIGIN[..MARKER_LEN], marker);
 }
 
 /// The first time, the client must ask the user, and only on a press:
