@@ -3490,6 +3490,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-sealed"
+version = "0.8.0"
+dependencies = [
+ "vy-abi",
+ "vy-render",
+ "zeroize",
+]
+
+[[package]]
 name = "vy-serve"
 version = "0.8.0"
 dependencies = [

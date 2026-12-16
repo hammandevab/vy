@@ -1,0 +1,15 @@
+[package]
+name = "vy-sealed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Sealed text (SPEC appendix K): the letters, drafts and searches a sealed page never sees, kept by the window's process"
+
+# Only crates of the workspace and one already in Cargo.lock: vy-abi for
+# the numbers, vy-render for the text engine every window has, and zeroize
+# to wipe a text when it is let go (docs/brev/bilaga-K-forslag.md, beslut 31).
+[dependencies]
+vy-abi.workspace = true
+vy-render.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
