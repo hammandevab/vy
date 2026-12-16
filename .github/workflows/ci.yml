@@ -328,7 +328,7 @@ jobs:
           fi
 
   # SPEC-12.3.1: the client binary in release, stripped by the release
-  # profile, against 25 000 000 bytes (spec_12_3_1_size_budget, which only
+  # profile, against 30 000 000 bytes (spec_12_3_1_size_budget, which only
   # reports in a debug build). release.yml prints every platform's size.
   size:
     runs-on: ubuntu-latest

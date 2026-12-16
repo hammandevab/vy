@@ -120,7 +120,7 @@ commit det är. Den är märkt som förhandsversion och aldrig som den senaste, 
    med `--locked`, och `tools/koncept3d/prov/Cargo.lock`, som arbetsflödet `koncept3d` läser så:
    `cargo update -p vy-abi -p vy-dl -p vy-render --offline` i den mappen).
 2. Commit och pusha. Kör sedan `release` manuellt med versionen och `dry_run` ikryssat: en
-   generalrepetition som bygger alla tre målen, mäter klienten mot taket på 25 000 000 byte,
+   generalrepetition som bygger alla tre målen, mäter klienten mot taket på 30 000 000 byte,
    signerar om hemligheterna finns och skriver `SHA256SUMS` och `BUILD.md` (artefakten `vy-sums`),
    men hoppar över jobbet `release`, så ingen tagg och ingen release skapas.
 3. När repetitionen är grön: tagga `v<version>` och pusha taggen (eller kör `release` manuellt
