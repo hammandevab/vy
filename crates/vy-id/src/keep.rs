@@ -56,27 +56,22 @@ impl Keep {
     /// whole; the new file is its owner's alone before anything of the
     /// key is in it, whatever a file that was there let others do.
     pub fn save(&self, identity: &Identity) -> std::io::Result<()> {
-        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
-        }
-        let beside = self.beside();
-        // One that a run that died left is in the way of `create_new`.
-        let _ = std::fs::remove_file(&beside);
-        let written = (|| {
-            let mut file = owner_only().write(true).create_new(true).open(&beside)?;
-            file.write_all(&identity.to_bytes())?;
-            file.sync_all()
-        })();
-        let moved = written.and_then(|()| std::fs::rename(&beside, &self.path));
-        if moved.is_err() {
-            wipe(&beside);
-        }
-        moved
+        write_whole(&self.path, &identity.to_bytes())
     }
 
-    /// Keep nothing: the file is written over and removed. `Ok` when
-    /// there was none.
+    /// The file beside the identity's that the wallet keeps Brev's
+    /// devices and sessions in (`crate::brev`): the identity's name with
+    /// `.brev` after it. Forgotten with the identity.
+    pub fn brev_path(&self) -> PathBuf {
+        let mut name = self.path.file_name().unwrap_or_default().to_os_string();
+        name.push(".brev");
+        self.path.with_file_name(name)
+    }
+
+    /// Keep nothing: the file is written over and removed, and Brev's
+    /// beside it (`crate::brev`). `Ok` when there was none.
     pub fn forget(&self) -> std::io::Result<()> {
+        forget_file(&self.brev_path())?;
         wipe(&self.beside());
         match std::fs::metadata(&self.path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -95,9 +90,56 @@ impl Keep {
     /// The name a new identity is written under before it is moved into
     /// place: in the same directory, so that the move is one step.
     fn beside(&self) -> PathBuf {
-        let mut name = self.path.file_name().unwrap_or_default().to_os_string();
-        name.push(".new");
-        self.path.with_file_name(name)
+        beside(&self.path)
+    }
+}
+
+/// The name a new file is written under before it is moved into place:
+/// in the same directory, so that the move is one step.
+fn beside(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".new");
+    path.with_file_name(name)
+}
+
+/// `bytes` in `path`, in place of what was: written beside the file and
+/// moved over it, so that what is read is one whole or the other; the new
+/// file is its owner's alone before anything of a key is in it, whatever
+/// a file that was there let others do.
+pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let beside = beside(path);
+    // One that a run that died left is in the way of `create_new`.
+    let _ = std::fs::remove_file(&beside);
+    let written = (|| {
+        let mut file = owner_only().write(true).create_new(true).open(&beside)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    let moved = written.and_then(|()| std::fs::rename(&beside, path));
+    if moved.is_err() {
+        wipe(&beside);
+    }
+    moved
+}
+
+/// `path` written over and removed, and what was being written beside
+/// it. `Ok` when there was none.
+pub(crate) fn forget_file(path: &Path) -> std::io::Result<()> {
+    wipe(&beside(path));
+    match std::fs::metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(_) => {
+            wipe(path);
+            match std::fs::metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(e),
+                Ok(_) => Err(std::io::Error::other("a file of keys is still there")),
+            }
+        }
     }
 }
 

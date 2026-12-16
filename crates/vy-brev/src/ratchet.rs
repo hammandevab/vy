@@ -16,8 +16,11 @@
 use crate::device::DeviceCert;
 use crate::envelope::{self, Intro, Parsed, Prekey, Ratchet};
 use crate::keys::{kdf_ck, kdf_rk, open, seal, KeyPair, Secret, AEAD_TAG};
+use crate::wire::{R, W};
 use crate::x3dh::Shared;
-use crate::{Error, DEVICE_ID, MAX_PLAINTEXT, MAX_SKIP, MAX_SKIPPED, SESSION_ID};
+use crate::{
+    tag, Error, DEVICE_ID, MAX_ACCOUNT_CERT, MAX_PLAINTEXT, MAX_SKIP, MAX_SKIPPED, SESSION_ID,
+};
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 /// The ratchet's keys and counters (the state of section 3, without the
@@ -98,9 +101,14 @@ impl Store {
         }
     }
 
-    #[cfg(test)]
     fn len(&self) -> usize {
         self.slots.iter().flatten().count()
+    }
+
+    /// The keys from the oldest to the newest.
+    fn in_order(&self) -> impl Iterator<Item = &Skipped> {
+        let (newer, older) = self.slots.split_at(self.next);
+        older.iter().chain(newer).flatten()
     }
 }
 
@@ -404,6 +412,186 @@ impl Session {
         Ok(text)
     }
 
+    /// The base key of the peer's first messages, for the one who
+    /// answered: what [`crate::Lookup::BaseKey`] finds the session by.
+    pub fn base_key(&self) -> Option<[u8; 32]> {
+        self.base
+    }
+
+    /// The peer's device: the id of the device certificate it began with.
+    pub fn peer_device(&self) -> [u8; DEVICE_ID] {
+        self.peer.id()
+    }
+
+    /// The session as the wallet keeps it in its file. **The bytes hold
+    /// the session's keys**: whoever reads them can read what comes in it
+    /// from now on. They are wiped when they are dropped.
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
+        let c = &self.chains;
+        let pending = self
+            .pending
+            .as_ref()
+            .map_or(0, |(_, _, a)| 72 + DeviceCert::LEN + 2 + a.len());
+        let mut w = W::with_capacity(
+            4 + 2 * 16
+                + 2
+                + self.ad.len()
+                + DeviceCert::LEN
+                + 2
+                + self.peer_account_cert.len()
+                + 1
+                + pending
+                + 33
+                + 32
+                + 33
+                + 32
+                + 33
+                + 33
+                + 12
+                + 2
+                + self.skipped.len() * 68,
+        );
+        w.put(tag::SESSION_FILE)
+            .put(&self.id)
+            .put(&self.me)
+            .bytes16(&self.ad)
+            .put(&self.peer.to_bytes())
+            .bytes16(&self.peer_account_cert);
+        match &self.pending {
+            Some((p, cert, account_cert)) => {
+                w.u8(1)
+                    .put(&p.identity)
+                    .put(&p.base)
+                    .u32(p.signed)
+                    .u32(p.one_time)
+                    .put(cert)
+                    .bytes16(account_cert);
+            }
+            None => {
+                w.u8(0);
+            }
+        }
+        let maybe = |w: &mut W, v: Option<&[u8; 32]>| match v {
+            Some(v) => {
+                w.u8(1).put(v);
+            }
+            None => {
+                w.u8(0);
+            }
+        };
+        maybe(&mut w, self.base.as_ref());
+        w.put(&c.dhs.secret().0);
+        maybe(&mut w, c.dhr.as_ref());
+        w.put(&c.rk.0);
+        maybe(&mut w, c.cks.as_ref().map(|k| &k.0));
+        maybe(&mut w, c.ckr.as_ref().map(|k| &k.0));
+        w.u32(c.ns).u32(c.nr).u32(c.pn);
+        w.u16(u16::try_from(self.skipped.len()).expect("at most MAX_SKIPPED"));
+        for key in self.skipped.in_order() {
+            w.put(&key.dh).u32(key.n).put(&key.mk.0);
+        }
+        Zeroizing::new(w.0)
+    }
+
+    /// [`Session::to_bytes`] read. The peer's certificate is checked.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Session, Error> {
+        let mut r = R(bytes);
+        let read = (|| {
+            if r.take(4)? != tag::SESSION_FILE {
+                return None;
+            }
+            let id = r.arr()?;
+            let me = r.arr()?;
+            let ad = r.bytes16()?.to_vec();
+            let peer = r.take(DeviceCert::LEN)?;
+            let peer_account_cert = r.bytes16()?.to_vec();
+            let pending = match r.u8()? {
+                0 => None,
+                1 => {
+                    let prekey = Prekey {
+                        identity: r.arr()?,
+                        base: r.arr()?,
+                        signed: r.u32()?,
+                        one_time: r.u32()?,
+                    };
+                    let cert: [u8; DeviceCert::LEN] = r.arr()?;
+                    let account_cert = r.bytes16()?.to_vec();
+                    Some((prekey, cert, account_cert))
+                }
+                _ => return None,
+            };
+            let maybe = |r: &mut R<'_>| -> Option<Option<[u8; 32]>> {
+                match r.u8()? {
+                    0 => Some(None),
+                    1 => Some(Some(r.arr()?)),
+                    _ => None,
+                }
+            };
+            let base = maybe(&mut r)?;
+            let dhs = KeyPair::from_secret(Secret(r.arr::<32>()?));
+            let dhr = maybe(&mut r)?;
+            let rk = Secret(r.arr::<32>()?);
+            let cks = maybe(&mut r)?.map(Secret);
+            let ckr = maybe(&mut r)?.map(Secret);
+            let (ns, nr, pn) = (r.u32()?, r.u32()?, r.u32()?);
+            let count = usize::from(r.u16()?);
+            if count > MAX_SKIPPED {
+                return None;
+            }
+            let mut skipped = Store::new();
+            for _ in 0..count {
+                let key = Skipped {
+                    dh: r.arr()?,
+                    n: r.u32()?,
+                    mk: Secret(r.arr::<32>()?),
+                };
+                skipped.keep(&key);
+            }
+            let chains = Box::new(Chains {
+                dhs,
+                dhr,
+                rk,
+                cks,
+                ckr,
+                ns,
+                nr,
+                pn,
+            });
+            r.done().then_some((
+                id,
+                me,
+                ad,
+                peer,
+                peer_account_cert,
+                pending,
+                base,
+                chains,
+                skipped,
+            ))
+        })();
+        let (id, me, ad, peer, peer_account_cert, pending, base, chains, skipped) =
+            read.ok_or(Error::Malformed)?;
+        let peer = DeviceCert::verify(peer)?;
+        if peer_account_cert.len() > MAX_ACCOUNT_CERT
+            || pending
+                .as_ref()
+                .is_some_and(|(_, _, a)| a.len() > MAX_ACCOUNT_CERT)
+        {
+            return Err(Error::Malformed);
+        }
+        Ok(Session {
+            id,
+            me,
+            ad,
+            peer,
+            peer_account_cert,
+            pending,
+            base,
+            chains,
+            skipped,
+        })
+    }
+
     /// What a message that opened changes.
     fn keep(&mut self, step: Step) {
         if let Some(i) = step.used {
@@ -421,8 +609,7 @@ impl Session {
     }
 
     /// The skipped keys it keeps.
-    #[cfg(test)]
-    pub(crate) fn skipped_len(&self) -> usize {
+    pub fn skipped_len(&self) -> usize {
         self.skipped.len()
     }
 

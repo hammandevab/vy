@@ -17,9 +17,11 @@
 //! over the network. How a service is reached is the client's to say
 //! ([`Connect`]): nothing here knows of a network.
 
+use crate::brev::{Letter, Mailbox, Refused};
 use crate::client::{self, Failure, Identity, Transport};
 use crate::keep::{assertion_now, Keep};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use zeroize::Zeroizing;
 
 /// How the wallet reaches the service at a host.
 pub type Connect = Box<dyn Fn(&str) -> Box<dyn Transport> + Send>;
@@ -112,6 +114,41 @@ enum Job {
         origin: String,
         challenge: Vec<u8>,
     },
+    /// Something of Brev for the page at `origin` (SPEC appendix J).
+    Brev {
+        ticket: u64,
+        origin: String,
+        ask: BrevAsk,
+    },
+}
+
+/// What a page asks of Brev, as the client passes it on (SPEC-J.2.2 to
+/// SPEC-J.2.4), for the origin the client fetched the page from.
+pub enum BrevAsk {
+    /// `msg_device`: publish ([`crate::brev::OP_PUBLISH`]) or prove
+    /// ([`crate::brev::OP_PROVE`]) the device for the relay's challenge.
+    Device {
+        /// What to do.
+        op: u8,
+        /// The relay's challenge.
+        challenge: Vec<u8>,
+    },
+    /// `msg_seal`: seal `text` to a bundle or in a session.
+    Seal {
+        /// [`crate::brev::TO_BUNDLE`] or [`crate::brev::TO_SESSION`].
+        to: u8,
+        /// The bundle, or the session's id.
+        recipient: Vec<u8>,
+        /// The text: wiped when the job is done.
+        text: Zeroizing<Vec<u8>>,
+        /// The user has said yes to the account in the client's row.
+        approved: bool,
+    },
+    /// `msg_open`: open an envelope.
+    Open {
+        /// The envelope.
+        envelope: Vec<u8>,
+    },
 }
 
 /// What the wallet says back.
@@ -135,6 +172,14 @@ pub enum Done {
         ticket: u64,
         /// The assertion, or why not.
         answer: Result<Vec<u8>, Unsigned>,
+    },
+    /// The answer to a [`Wallet::brev`]: the bytes the page is given in
+    /// `MSG_DONE`, or why there are none (SPEC-J.2.5).
+    Brev {
+        /// The ticket the client gave the job.
+        ticket: u64,
+        /// The answer's bytes, or why not.
+        answer: Result<Vec<u8>, Refused>,
     },
 }
 
@@ -234,6 +279,19 @@ impl Wallet {
             .is_ok()
     }
 
+    /// Ask something of Brev for the page at `origin` (SPEC appendix J).
+    /// Answered with [`Done::Brev`] carrying `ticket`; false when the
+    /// thread is gone, and then no answer comes.
+    pub fn brev(&self, ticket: u64, origin: &str, ask: BrevAsk) -> bool {
+        self.jobs
+            .send(Job::Brev {
+                ticket,
+                origin: origin.to_string(),
+                ask,
+            })
+            .is_ok()
+    }
+
     /// Take in what the thread said: the client calls this with every
     /// [`Done`] before it acts on it.
     pub fn heard(&mut self, done: &Done) {
@@ -244,7 +302,7 @@ impl Wallet {
                 self.entering = false;
             }
             Done::Refused(_) => self.entering = false,
-            Done::Asserted { .. } | Done::Trouble(_) => {}
+            Done::Asserted { .. } | Done::Brev { .. } | Done::Trouble(_) => {}
         }
     }
 }
@@ -304,6 +362,9 @@ fn run(
     // service is not asked again at every request (`RENEW_RETRY_S`).
     let mut renew_failed: Option<u64> = None;
     let mut troubled = false;
+    // Brev's devices and sessions, beside the identity: never a letter.
+    let brev_path = keep.brev_path();
+    let mut mailbox = identity.as_ref().map(|i| Mailbox::load(&brev_path, i));
     report(Done::Who(identity.as_ref().map(Who::of)));
     for job in asked {
         match job {
@@ -344,6 +405,9 @@ fn run(
                             );
                         }
                         report(Done::Who(Some(Who::of(&entered))));
+                        // The account's own mailbox, or a new one: another
+                        // account's is never this one's.
+                        mailbox = Some(Mailbox::load(&brev_path, &entered));
                         identity = Some(entered);
                         renew_failed = None;
                         troubled = false;
@@ -353,6 +417,7 @@ fn run(
             }
             Job::Leave => {
                 identity = None;
+                mailbox = None;
                 renew_failed = None;
                 troubled = false;
                 let left = keep.forget();
@@ -436,6 +501,52 @@ fn run(
                         )));
                     }
                 }
+            }
+            Job::Brev {
+                ticket,
+                origin,
+                ask,
+            } => {
+                let answer = match (identity.as_ref(), mailbox.as_mut()) {
+                    (Some(identity), Some(mailbox)) => {
+                        let now = clock();
+                        let answer = match ask {
+                            BrevAsk::Device { op, challenge } => {
+                                mailbox.device(identity, &origin, op, &challenge, now)
+                            }
+                            BrevAsk::Seal {
+                                to,
+                                recipient,
+                                text,
+                                approved,
+                            } => {
+                                let letter = Letter {
+                                    to,
+                                    recipient: &recipient,
+                                    text: &text,
+                                    approved,
+                                };
+                                mailbox.seal(identity, &origin, letter, now)
+                            }
+                            BrevAsk::Open { envelope } => mailbox
+                                .open(identity, &origin, &envelope, now)
+                                .map(|text| text.to_vec()),
+                        };
+                        // Every answer but a refusal before anything was
+                        // done may have changed a key or a session.
+                        if !matches!(answer, Err(Refused::Denied | Refused::Yes(_))) {
+                            if let Err(e) = mailbox.save(&brev_path) {
+                                eprintln!(
+                                    "vy-id: Brev's keys for this run only: {} is not written: {e}",
+                                    brev_path.display()
+                                );
+                            }
+                        }
+                        answer
+                    }
+                    _ => Err(Refused::Denied),
+                };
+                report(Done::Brev { ticket, answer });
             }
         }
     }
@@ -681,6 +792,92 @@ mod tests {
                 ticket: 10,
                 answer: Err(Unsigned::Denied)
             }
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-J.2.7: the thread does Brev's work for the client, as it does
+    /// assertions: a device published, a letter sealed and opened between
+    /// two accounts of one service, with the mailbox kept beside the
+    /// identity and gone with it at a logout, after which nothing is
+    /// sealed. What the thread says is never a key.
+    #[test]
+    fn brev_the_wallet_thread_seals_opens_and_forgets_at_a_logout() {
+        use crate::brev::{OP_PUBLISH, TO_BUNDLE};
+        let dir = scratch("brev");
+        let world = World::new();
+        let origin = "vy://brev.exempel.test";
+        let challenge = b"a challenge".to_vec();
+        let mut sides = Vec::new();
+        for name in ["ada", "bosse"] {
+            let keep = Keep::at(dir.join(name).join("identity"));
+            let (mut w, heard) = wallet(&world, &keep);
+            next(&mut w, &heard);
+            w.enter(true, HOST, name, PASSWORD.to_string());
+            assert!(matches!(next(&mut w, &heard), Done::Who(Some(_))));
+            sides.push((w, heard, keep));
+        }
+        let ask = |w: &mut Wallet, heard: &Receiver<Done>, ticket: u64, ask: BrevAsk| {
+            assert!(w.brev(ticket, origin, ask));
+            match next(w, heard) {
+                Done::Brev { ticket: t, answer } if t == ticket => answer,
+                other => panic!("{other:?}"),
+            }
+        };
+        let (w, heard, keep) = &mut sides[1];
+        let publication = ask(
+            w,
+            heard,
+            1,
+            BrevAsk::Device {
+                op: OP_PUBLISH,
+                challenge: challenge.clone(),
+            },
+        )
+        .unwrap();
+        assert!(keep.brev_path().exists(), "the mailbox is kept");
+        let bundle = vy_brev::verify_publication(&publication, origin, &challenge)
+            .unwrap()
+            .bundle();
+        let (w, heard, _) = &mut sides[0];
+        let seal = |text: &[u8], approved| BrevAsk::Seal {
+            to: TO_BUNDLE,
+            recipient: bundle.clone(),
+            text: Zeroizing::new(text.to_vec()),
+            approved,
+        };
+        assert!(matches!(
+            ask(w, heard, 2, seal(b"hej", false)),
+            Err(Refused::Yes(ref p)) if p.name == "bosse"
+        ));
+        let answer = ask(w, heard, 3, seal(b"hej", true)).unwrap();
+        let (w, heard, keep) = &mut sides[1];
+        let opened = ask(
+            w,
+            heard,
+            4,
+            BrevAsk::Open {
+                envelope: answer[32..].to_vec(),
+            },
+        )
+        .unwrap();
+        assert!(opened.ends_with(b"hej"));
+        // A logout: the mailbox's file is gone with the identity's, and
+        // nothing is sealed or opened after it.
+        let path = keep.brev_path();
+        w.leave();
+        assert_eq!(next(w, heard), Done::Who(None));
+        assert!(!path.exists());
+        assert_eq!(
+            ask(
+                w,
+                heard,
+                5,
+                BrevAsk::Open {
+                    envelope: answer[32..].to_vec()
+                }
+            ),
+            Err(Refused::Denied)
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

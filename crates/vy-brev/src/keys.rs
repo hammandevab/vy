@@ -53,11 +53,59 @@ pub(crate) mod wiped {
     }
 }
 
-/// `N` bytes from the operating system's randomness.
+/// `N` bytes from the operating system's randomness, or, inside
+/// [`seeded`], from that run's seed.
 pub(crate) fn random<const N: usize>() -> Result<Secret<N>, Error> {
     let mut out = Secret([0u8; N]);
-    getrandom::getrandom(&mut out.0).map_err(|_| Error::Random)?;
+    let seeded = SEEDED.with(|s| s.borrow_mut().as_mut().map(|drbg| drbg.fill(&mut out.0)));
+    if seeded.is_none() {
+        getrandom::getrandom(&mut out.0).map_err(|_| Error::Random)?;
+    }
     Ok(out)
+}
+
+/// A deterministic generator for a host without a user: HMAC-SHA-256
+/// keyed by the seed, over a counter. Only [`seeded`] makes one.
+struct Drbg {
+    key: hmac::Key,
+    counter: u64,
+}
+
+impl Drbg {
+    fn fill(&mut self, out: &mut [u8]) {
+        for chunk in out.chunks_mut(32) {
+            let block = hmac::sign(&self.key, &self.counter.to_le_bytes());
+            chunk.copy_from_slice(&block.as_ref()[..chunk.len()]);
+            self.counter += 1;
+        }
+    }
+}
+
+thread_local!(static SEEDED: std::cell::RefCell<Option<Drbg>> = const { std::cell::RefCell::new(None) });
+
+/// `f`, with every key and nonce this crate makes on this thread taken
+/// from `seed` instead of the operating system: the same seed and the
+/// same calls give the same keys and the same envelopes, byte for byte.
+///
+/// **Never for a real user.** This is for a host without one, the
+/// conformance suite and headless rendering (SPEC-J.2.10), whose keys
+/// are in the case and protect nothing. A client with a user never calls
+/// it. The generator is dropped when `f` returns, also by a panic.
+pub fn seeded<R>(seed: &[u8; 32], f: impl FnOnce() -> R) -> R {
+    struct Unset;
+    impl Drop for Unset {
+        fn drop(&mut self) {
+            SEEDED.with(|s| *s.borrow_mut() = None);
+        }
+    }
+    SEEDED.with(|s| {
+        *s.borrow_mut() = Some(Drbg {
+            key: hmac::Key::new(hmac::HMAC_SHA256, &[tag::SEEDED, &seed[..]].concat()),
+            counter: 0,
+        })
+    });
+    let _unset = Unset;
+    f()
 }
 
 /// An X25519 key pair (RFC 7748). The secret is kept as 32 random bytes
@@ -85,6 +133,11 @@ impl KeyPair {
     /// The public key.
     pub(crate) fn public(&self) -> [u8; 32] {
         self.public
+    }
+
+    /// The secret, for a file the wallet keeps ([`crate::Device::to_bytes`]).
+    pub(crate) fn secret(&self) -> &Secret<32> {
+        &self.secret
     }
 
     /// X25519 of this secret and `their` public key. A result of zeros,
