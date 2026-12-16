@@ -213,6 +213,15 @@ impl Bundle {
     }
 }
 
+/// Whose device a bundle from a relay is, when its signatures hold: its
+/// device certificate and its Vy-ID certificate, unread here. The wallet
+/// asks this before it decides to write to the device
+/// ([`Device::initiate`] checks the same again).
+pub fn bundle_peer(bundle: &[u8]) -> Result<(DeviceCert, Vec<u8>), Error> {
+    let bundle = Bundle::verify(bundle)?;
+    Ok((bundle.cert, bundle.account_cert))
+}
+
 /// What a relay keeps of a device after [`verify_publication`]: all of it
 /// public.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -566,6 +575,176 @@ impl Device {
         }
         self.seen.push_back(prekey.base);
         Ok((session, text))
+    }
+
+    /// The Vy-ID certificate the device carries, in place of the one it
+    /// had: the identity's newest, for the same account key. False, and
+    /// nothing changed, for a certificate this crate does not carry.
+    pub fn set_account_cert(&mut self, account_cert: &[u8]) -> bool {
+        if account_cert.len() > MAX_ACCOUNT_CERT {
+            return false;
+        }
+        self.account_cert = account_cert.to_vec();
+        true
+    }
+
+    /// How many one-time prekeys it holds unused.
+    pub fn one_time_left(&self) -> usize {
+        self.one_time.iter().flatten().count()
+    }
+
+    /// The device as the wallet keeps it in its file. **The bytes hold
+    /// every key of the device**: whoever reads them is the device. They
+    /// are wiped when they are dropped.
+    pub fn to_bytes(&self) -> Zeroizing<Vec<u8>> {
+        let ones = self.one_time_left();
+        let mut w = W::with_capacity(
+            4 + DeviceCert::LEN
+                + 2
+                + self.account_cert.len()
+                + 32
+                + 32
+                + 2 * (1 + 4 + 64 + 32)
+                + 8
+                + 1
+                + ones * 36
+                + 2
+                + self.seen.len() * 32,
+        );
+        w.put(tag::DEVICE_FILE)
+            .put(&self.cert.to_bytes())
+            .bytes16(&self.account_cert)
+            .put(&self.signing.0)
+            .put(&self.identity.secret().0);
+        for signed in [Some(&self.signed), self.previous.as_ref()] {
+            match signed {
+                Some((spk, pair)) => {
+                    w.u8(1).u32(spk.id).put(&spk.sig).put(&pair.secret().0);
+                }
+                None => {
+                    w.u8(0);
+                }
+            }
+        }
+        w.u32(self.next_one_time).u32(self.published);
+        w.u8(u8::try_from(ones).expect("at most MAX_ONE_TIME"));
+        for key in self.one_time.iter().flatten() {
+            w.u32(key.id).put(&key.pair.secret().0);
+        }
+        w.u16(u16::try_from(self.seen.len()).expect("at most SEEN"));
+        for base in &self.seen {
+            w.put(base);
+        }
+        Zeroizing::new(w.0)
+    }
+
+    /// [`Device::to_bytes`] read. The certificate's signature, the signed
+    /// prekeys' signatures and every key's public half are checked against
+    /// what the file says.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Device, Error> {
+        let mut r = R(bytes);
+        let read = (|| {
+            if r.take(4)? != tag::DEVICE_FILE {
+                return None;
+            }
+            let cert = r.take(DeviceCert::LEN)?;
+            let account_cert = r.bytes16()?.to_vec();
+            let signing = Secret(r.arr::<32>()?);
+            let identity = KeyPair::from_secret(Secret(r.arr::<32>()?));
+            let mut signed = Vec::with_capacity(2);
+            for _ in 0..2 {
+                signed.push(match r.u8()? {
+                    0 => None,
+                    1 => {
+                        let id = r.u32()?;
+                        let sig = r.arr()?;
+                        let pair = KeyPair::from_secret(Secret(r.arr::<32>()?));
+                        let spk = SignedPreKey {
+                            id,
+                            public: pair.public(),
+                            sig,
+                        };
+                        Some((spk, pair))
+                    }
+                    _ => return None,
+                });
+            }
+            let next_one_time = r.u32()?;
+            let published = r.u32()?;
+            let count = usize::from(r.u8()?);
+            if count > MAX_ONE_TIME {
+                return None;
+            }
+            let mut one_time = Vec::with_capacity(MAX_ONE_TIME);
+            for _ in 0..count {
+                let id = r.u32()?;
+                let pair = KeyPair::from_secret(Secret(r.arr::<32>()?));
+                one_time.push(Some(OneTime { id, pair }));
+            }
+            let seen_count = usize::from(r.u16()?);
+            if seen_count > SEEN {
+                return None;
+            }
+            let mut seen = VecDeque::with_capacity(seen_count);
+            for _ in 0..seen_count {
+                seen.push_back(r.arr::<32>()?);
+            }
+            let previous = signed.pop()?;
+            let current = signed.pop()??;
+            r.done().then_some((
+                cert,
+                account_cert,
+                signing,
+                identity,
+                current,
+                previous,
+                next_one_time,
+                published,
+                one_time,
+                seen,
+            ))
+        })();
+        let (
+            cert,
+            account_cert,
+            signing,
+            identity,
+            signed,
+            previous,
+            next,
+            published,
+            one_time,
+            seen,
+        ) = read.ok_or(Error::Malformed)?;
+        let cert = DeviceCert::verify(cert)?;
+        let signing_public = SigningKey::from_bytes(&signing.0)
+            .verifying_key()
+            .to_bytes();
+        if cert.signing != signing_public || cert.identity != identity.public() {
+            return Err(Error::Signature);
+        }
+        for (spk, _) in [Some(&signed), previous.as_ref()].into_iter().flatten() {
+            if !spk.holds(&cert) {
+                return Err(Error::Signature);
+            }
+        }
+        if account_cert.len() > MAX_ACCOUNT_CERT
+            || one_time.iter().flatten().any(|k| k.id == 0 || k.id >= next)
+        {
+            return Err(Error::Malformed);
+        }
+        Ok(Device {
+            cert,
+            account_cert,
+            signing,
+            identity,
+            signed,
+            previous,
+            one_time,
+            next_one_time: next,
+            published,
+            seen,
+        })
     }
 
     /// The secret bytes it holds, for the tests that count wiped bytes.

@@ -734,3 +734,89 @@ fn property_random_conversations_open_each_message_once() {
         assert!(opened.len() > 100, "seed {seed}: {} opened", opened.len());
     }
 }
+
+/// The wallet keeps devices and sessions in its file between runs: what
+/// it reads back is the same device and the same session, mid-way through
+/// a conversation with skipped keys, and goes on where it was.
+#[test]
+fn a_device_and_a_session_survive_the_file() {
+    let ada = device("ada", 1);
+    let mut bo = device("bo", 3);
+    let mut at_relay = published(&mut bo);
+    let mut a = ada.initiate(&at_relay.bundle()).unwrap();
+    let first = a.seal(b"forsta").unwrap();
+    let late = a.seal(b"sen").unwrap();
+    let (b, _) = bo.accept(&first).unwrap();
+
+    // Bo's device after a restart: it still refuses the first message
+    // again, still holds the unused one-time prekeys, and its publication
+    // still holds at the relay.
+    let mut bo = Device::from_bytes(&bo.to_bytes()).unwrap();
+    assert_eq!(bo.accept(&first).err(), Some(Error::Replay));
+    assert_eq!(bo.one_time_left(), 2);
+    assert!(verify_publication(
+        &bo.publication(ORIGIN, CHALLENGE).unwrap(),
+        ORIGIN,
+        CHALLENGE
+    )
+    .is_ok());
+
+    // Sessions on both sides after a restart, with a skipped key on Bo's.
+    let skip = a.seal(b"overhoppad").unwrap();
+    let after = a.seal(b"efter").unwrap();
+    let mut b = Session::from_bytes(&b.to_bytes()).unwrap();
+    assert_eq!(&b.open(&after).unwrap()[..], b"efter");
+    assert_eq!(b.skipped_len(), 2);
+    let mut b = Session::from_bytes(&b.to_bytes()).unwrap();
+    assert_eq!(b.skipped_len(), 2);
+    assert_eq!(&b.open(&skip).unwrap()[..], b"overhoppad");
+    assert_eq!(&b.open(&late).unwrap()[..], b"sen");
+    let mut a = Session::from_bytes(&a.to_bytes()).unwrap();
+    assert!(!a.answered());
+    assert_eq!(&a.open(&b.seal(b"svar").unwrap()).unwrap()[..], b"svar");
+    let mut a = Session::from_bytes(&a.to_bytes()).unwrap();
+    assert!(a.answered());
+    assert_eq!(a.peer_device(), bo.id());
+    assert_eq!(&b.open(&a.seal(b"vidare").unwrap()).unwrap()[..], b"vidare");
+
+    // A file that is cut, longer or not one is refused.
+    let bytes = b.to_bytes();
+    for len in [0, 3, 4, bytes.len() - 1] {
+        assert!(Session::from_bytes(&bytes[..len]).is_err(), "cut at {len}");
+    }
+    assert!(Session::from_bytes(&[&bytes[..], &[0]].concat()).is_err());
+    let device = bo.to_bytes();
+    assert!(Device::from_bytes(&device[..device.len() - 1]).is_err());
+    let mut other = device.to_vec();
+    other[0] = b'X';
+    assert_eq!(Device::from_bytes(&other).err(), Some(Error::Malformed));
+    // A device whose identity key is not the one its certificate names.
+    let mut swapped = device.to_vec();
+    // (Not its first byte: X25519 clears that byte's low bits anyway.)
+    let at = 4 + DeviceCert::LEN + 2 + b"bo".len() + 32 + 5;
+    swapped[at] ^= 1;
+    assert_eq!(Device::from_bytes(&swapped).err(), Some(Error::Signature));
+}
+
+/// A host without a user (SPEC-J.2.10): the same seed and the same calls
+/// give the same device and the same envelopes, byte for byte, and
+/// another seed others. Outside `seeded` the keys are the system's.
+#[test]
+fn a_seeded_run_is_the_same_every_time() {
+    let run = |seed: u8| {
+        seeded(&[seed; 32], || {
+            let account = SigningKey::from_bytes(&random::<32>().unwrap().0);
+            let ada = Device::new(&account, b"ada", NOW, 1).unwrap();
+            let mut bo = Device::new(&account, b"bo", NOW, 1).unwrap();
+            let bundle = published(&mut bo).bundle();
+            let mut a = ada.initiate(&bundle).unwrap();
+            (bo.to_bytes().to_vec(), a.seal(b"samma").unwrap())
+        })
+    };
+    assert_eq!(run(7), run(7));
+    assert_ne!(run(7), run(8));
+    assert_ne!(random::<32>().unwrap().0, random::<32>().unwrap().0);
+    let outside = device("ada", 0);
+    let again = device("ada", 0);
+    assert_ne!(outside.id(), again.id());
+}

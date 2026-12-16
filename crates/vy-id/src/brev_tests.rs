@@ -1,0 +1,469 @@
+//! Brev in the wallet (docs/brev/README.md, steg 1): letters sealed and
+//! opened with keys that stay in the wallet, kept between runs without a
+//! letter's text, for the origin they were made for, with the accounts
+//! the user has said yes to (docs/reviews/hotanalys-brev.md names these
+//! tests).
+
+use crate::brev::{
+    Letter, Mailbox, Peer, Refused, CHANGED, KNOWN, NEW, OP_PROVE, OP_PUBLISH, TO_BUNDLE,
+    TO_SESSION,
+};
+use crate::client::Identity;
+use crate::{level, Cert};
+
+const SERVICE: &str = "id.exempel.test";
+const SERVICE_SEED: [u8; 32] = [2; 32];
+const ORIGIN: &str = "vy://brev.exempel.test";
+const CHALLENGE: &[u8] = b"a challenge from the relay";
+/// 2026-12-16 in seconds since 1970.
+const NOW: u64 = 1_797_379_200;
+
+/// An identity of the test's ID service: `name`, account `uid`, key `seed`.
+fn person(name: &str, uid: u8, seed: u8, service_seed: &[u8; 32]) -> Identity {
+    let said = Cert {
+        level: level::PASSWORD,
+        uid: [uid; 16],
+        key: [0; 32],
+        issued: NOW - 60,
+        expires: NOW + 7 * 24 * 3600,
+        name: name.to_string(),
+        issuer: SERVICE.to_string(),
+    };
+    Identity::told(said, [seed; 32], service_seed).expect("an identity")
+}
+
+/// One person's wallet part: the identity and its mailbox.
+struct Side {
+    id: Identity,
+    mail: Mailbox,
+}
+
+impl Side {
+    fn new(name: &str, uid: u8, seed: u8) -> Side {
+        let id = person(name, uid, seed, &SERVICE_SEED);
+        let mail = Mailbox::new(&id);
+        Side { id, mail }
+    }
+
+    /// What the relay hands out for this side's device at ORIGIN.
+    fn bundle(&mut self) -> Vec<u8> {
+        let publication = self
+            .mail
+            .device(&self.id, ORIGIN, OP_PUBLISH, CHALLENGE, NOW)
+            .unwrap();
+        vy_brev::verify_publication(&publication, ORIGIN, CHALLENGE)
+            .unwrap()
+            .bundle()
+    }
+
+    fn seal(
+        &mut self,
+        to: u8,
+        recipient: &[u8],
+        text: &[u8],
+        yes: bool,
+    ) -> Result<Vec<u8>, Refused> {
+        self.mail.seal(
+            &self.id,
+            ORIGIN,
+            Letter {
+                to,
+                recipient,
+                text,
+                approved: yes,
+            },
+            NOW,
+        )
+    }
+
+    fn open(&mut self, envelope: &[u8]) -> Result<Opened, Refused> {
+        self.mail
+            .open(&self.id, ORIGIN, envelope, NOW)
+            .map(|bytes| Opened::read(&bytes))
+    }
+}
+
+/// `msg_open`'s answer, read (SPEC-J.2.4).
+#[derive(Debug, PartialEq, Eq)]
+struct Opened {
+    session: [u8; 16],
+    status: u8,
+    service: String,
+    account: [u8; 16],
+    name: String,
+    device: [u8; 16],
+    text: Vec<u8>,
+}
+
+impl Opened {
+    fn read(b: &[u8]) -> Opened {
+        let mut at = 0;
+        let mut take = |n: usize| {
+            let part = &b[at..at + n];
+            at += n;
+            part.to_vec()
+        };
+        let session = take(16).try_into().unwrap();
+        let status = take(1)[0];
+        let n = take(1)[0] as usize;
+        let service = String::from_utf8(take(n)).unwrap();
+        let account = take(16).try_into().unwrap();
+        let n = take(1)[0] as usize;
+        let name = String::from_utf8(take(n)).unwrap();
+        let device = take(16).try_into().unwrap();
+        let n = u32::from_le_bytes(take(4).try_into().unwrap()) as usize;
+        let text = take(n);
+        assert_eq!(at, b.len(), "nothing after the text");
+        Opened {
+            session,
+            status,
+            service,
+            account,
+            name,
+            device,
+            text,
+        }
+    }
+}
+
+/// `msg_seal`'s answer: the session, the recipient device and the envelope.
+fn sealed(answer: &[u8]) -> ([u8; 16], [u8; 16], &[u8]) {
+    (
+        answer[..16].try_into().unwrap(),
+        answer[16..32].try_into().unwrap(),
+        &answer[32..],
+    )
+}
+
+fn scratch(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("vy-brev-wallet-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// SPEC-J.2.3, SPEC-J.2.4: Ada writes to Bo, who has never written to
+/// her: the wallet asks for the user's yes first, then seals. Bo's wallet
+/// opens it as a first letter from an account it did not know (a request)
+/// and asks for Bo's yes before his answer; after that the letters go
+/// back and forth without a question, and each side's wallet says who the
+/// other is, as their ID service vouches for it.
+#[test]
+fn brev_wallet_seals_and_opens_a_letter_both_ways() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+
+    let asked = ada.seal(TO_BUNDLE, &bundle, b"hej Bo", false);
+    assert_eq!(
+        asked,
+        Err(Refused::Yes(Peer {
+            name: "bosse".into(),
+            service: SERVICE.into(),
+            account: [2; 16],
+            changed: false
+        }))
+    );
+    let answer = ada.seal(TO_BUNDLE, &bundle, b"hej Bo", true).unwrap();
+    let (session, to, envelope) = sealed(&answer);
+    assert_eq!(to, bo.mail.device_cert(ORIGIN).unwrap().id());
+
+    let opened = bo.open(envelope).unwrap();
+    assert_eq!(
+        opened,
+        Opened {
+            session,
+            status: NEW,
+            service: SERVICE.into(),
+            account: [1; 16],
+            name: "ada".into(),
+            device: ada.mail.device_cert(ORIGIN).unwrap().id(),
+            text: b"hej Bo".to_vec(),
+        }
+    );
+    // The same envelope again does not open, and says nothing of why.
+    assert_eq!(bo.open(envelope), Err(Refused::Arg));
+
+    // Bo answers a request: a yes first.
+    assert!(matches!(
+        bo.seal(TO_SESSION, &session, b"hej Ada", false),
+        Err(Refused::Yes(Peer { ref name, changed: false, .. })) if name == "ada"
+    ));
+    let answer = bo.seal(TO_SESSION, &session, b"hej Ada", true).unwrap();
+    let opened = ada.open(sealed(&answer).2).unwrap();
+    assert_eq!((opened.status, opened.name.as_str()), (KNOWN, "bosse"));
+    assert_eq!(&opened.text[..], b"hej Ada");
+
+    // From now on, no question either way.
+    for i in 0..4u8 {
+        let a = ada.seal(TO_SESSION, &session, &[b'a', i], false).unwrap();
+        assert_eq!(bo.open(sealed(&a).2).unwrap().text, [b'a', i]);
+        let b = bo.seal(TO_SESSION, &session, &[b'b', i], false).unwrap();
+        assert_eq!(ada.open(sealed(&b).2).unwrap().status, KNOWN);
+    }
+    // A page that forgot the session (it keeps nothing) gives the bundle
+    // again: the wallet goes on in the session it has.
+    let again = ada.seal(TO_BUNDLE, &bundle, b"igen", false).unwrap();
+    assert_eq!(sealed(&again).0, session);
+    assert_eq!(&bo.open(sealed(&again).2).unwrap().text[..], b"igen");
+    // A session there is not, and a request not of the form.
+    assert_eq!(
+        ada.seal(TO_SESSION, &[9; 16], b"x", true),
+        Err(Refused::Arg)
+    );
+    assert_eq!(ada.seal(3, &session, b"x", true), Err(Refused::Arg));
+    assert_eq!(
+        ada.seal(
+            TO_SESSION,
+            &session,
+            &vec![0; vy_brev::MAX_PLAINTEXT + 1],
+            true
+        ),
+        Err(Refused::Arg)
+    );
+}
+
+/// The wallet keeps the device keys, prekeys and sessions in its file
+/// between runs, and never a letter's text: the file has no byte of the
+/// letters, is its owner's alone, and what is read back goes on where it
+/// was. A file of another account is not this account's mailbox.
+#[test]
+fn brev_wallet_keeps_keys_and_sessions_never_messages() {
+    let dir = scratch("keeps");
+    let path = dir.join("identity.brev");
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let secret = b"ett hemligt brev om algar i skogen".to_vec();
+    let answer = ada.seal(TO_BUNDLE, &bundle, &secret, true).unwrap();
+    let (session, _, envelope) = sealed(&answer);
+    let later = ada
+        .seal(TO_SESSION, &session, b"och ett till", false)
+        .unwrap();
+    assert_eq!(bo.open(envelope).unwrap().text, secret);
+    for side in [&ada, &bo] {
+        side.mail.save(&path).unwrap();
+        let kept = std::fs::read(&path).unwrap();
+        assert!(!kept.windows(secret.len()).any(|w| w == secret.as_slice()));
+        assert!(!kept.windows(12).any(|w| w == b"och ett till"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+    // Bo's wallet after a restart: it goes on in the session.
+    bo.mail.save(&path).unwrap();
+    bo.mail = Mailbox::load(&path, &bo.id);
+    assert_eq!(
+        &bo.open(sealed(&later).2).unwrap().text[..],
+        b"och ett till"
+    );
+    let reply = bo.seal(TO_SESSION, &session, b"svar", true).unwrap();
+    assert_eq!(&ada.open(sealed(&reply).2).unwrap().text[..], b"svar");
+    // Ada's file is not Bo's mailbox: he gets an empty one.
+    ada.mail.save(&path).unwrap();
+    let other = Mailbox::load(&path, &bo.id);
+    assert!(other.device_cert(ORIGIN).is_none());
+    // Forgotten: nothing there.
+    Mailbox::forget(&path).unwrap();
+    assert!(!path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-J.2.7: the wallet seals and opens for the origin it was given, and
+/// its sessions and devices for one origin are never used for another.
+#[test]
+fn brev_wallet_seals_and_opens_only_for_the_origin_it_fetched() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let answer = ada.seal(TO_BUNDLE, &bundle, b"bara har", true).unwrap();
+    let (session, _, envelope) = sealed(&answer);
+    let other = "vy://annan.exempel.test";
+    assert_eq!(
+        bo.mail.open(&bo.id, other, envelope, NOW).err(),
+        Some(Refused::Arg)
+    );
+    assert_eq!(
+        ada.mail
+            .seal(
+                &ada.id,
+                other,
+                Letter {
+                    to: TO_SESSION,
+                    recipient: &session,
+                    text: b"x",
+                    approved: true,
+                },
+                NOW,
+            )
+            .err(),
+        Some(Refused::Arg)
+    );
+    assert_ne!(
+        bo.mail.device_cert(ORIGIN).map(|c| c.id()),
+        bo.mail.device_cert(other).map(|c| c.id())
+    );
+    // The proof the wallet gives holds at the relay of its origin only.
+    let proof = bo
+        .mail
+        .device(&bo.id, ORIGIN, OP_PROVE, CHALLENGE, NOW)
+        .unwrap();
+    let cert = *bo.mail.device_cert(ORIGIN).unwrap();
+    assert!(vy_brev::verify_proof(&cert, ORIGIN, CHALLENGE, &proof));
+    assert!(!vy_brev::verify_proof(&cert, other, CHALLENGE, &proof));
+    assert_eq!(bo.open(envelope).unwrap().text, b"bara har");
+    // Nobody's identity: an origin of no length is no origin.
+    assert_eq!(
+        bo.mail.device(&bo.id, "", OP_PUBLISH, CHALLENGE, NOW).err(),
+        Some(Refused::Denied)
+    );
+    assert_eq!(
+        bo.mail.device(&bo.id, ORIGIN, 3, CHALLENGE, NOW).err(),
+        Some(Refused::Arg)
+    );
+}
+
+/// SPEC-J.2.3, SPEC-J.2.4: the wallet pins the account key of each person
+/// it writes to or hears from. A new key for the same account (Bo on a new
+/// identity key) is shown: his letter opens as `CHANGED`, and nothing is
+/// sealed to the new key until the user says yes again.
+#[test]
+fn brev_wallet_pins_a_peers_account_key_and_reports_a_change() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let answer = ada.seal(TO_BUNDLE, &bundle, b"hej", true).unwrap();
+    bo.open(sealed(&answer).2).unwrap();
+
+    // Bo with another key for the same account.
+    let mut new_bo = Side::new("bosse", 2, 13);
+    let new_bundle = new_bo.bundle();
+    assert_eq!(
+        ada.seal(TO_BUNDLE, &new_bundle, b"vem?", false),
+        Err(Refused::Yes(Peer {
+            name: "bosse".into(),
+            service: SERVICE.into(),
+            account: [2; 16],
+            changed: true
+        }))
+    );
+    // His letter from the new key opens, and says the key changed.
+    let ada_bundle = ada.bundle();
+    let from_new = new_bo
+        .seal(TO_BUNDLE, &ada_bundle, b"ny nyckel", true)
+        .unwrap();
+    let opened = ada.open(sealed(&from_new).2).unwrap();
+    assert_eq!(
+        (opened.status, &opened.text[..]),
+        (CHANGED, &b"ny nyckel"[..])
+    );
+    // Still no letter to the new key without a yes; with one, it goes.
+    assert!(matches!(
+        ada.seal(TO_SESSION, &opened.session, b"ok?", false),
+        Err(Refused::Yes(_))
+    ));
+    let yes = ada.seal(TO_SESSION, &opened.session, b"ok", true).unwrap();
+    assert_eq!(&new_bo.open(sealed(&yes).2).unwrap().text[..], b"ok");
+    let again = new_bo
+        .seal(TO_SESSION, &opened.session, b"igen", false)
+        .unwrap();
+    assert_eq!(ada.open(sealed(&again).2).unwrap().status, KNOWN);
+}
+
+/// Beslut 10: the wallet trusts its own ID service only. A bundle whose
+/// Vy-ID certificate another service signed is refused, and so is a letter
+/// from such an account, and nothing is kept of it.
+#[test]
+fn brev_wallet_trusts_only_its_own_id_service() {
+    let mut ada = Side::new("ada", 1, 11);
+    let id = person("cyrus", 3, 14, &[9; 32]);
+    let mut cy = Side {
+        mail: Mailbox::new(&id),
+        id,
+    };
+    let cy_bundle = cy.bundle();
+    assert_eq!(
+        ada.seal(TO_BUNDLE, &cy_bundle, b"x", true),
+        Err(Refused::Denied)
+    );
+    let ada_bundle = ada.bundle();
+    // Cy's own wallet trusts Cy's service, not Ada's.
+    assert_eq!(
+        cy.seal(TO_BUNDLE, &ada_bundle, b"x", true),
+        Err(Refused::Denied)
+    );
+    // A letter from Cy, made with Cy's keys anyway: refused.
+    let cy_device = vy_brev::Device::new(
+        &ed25519_dalek::SigningKey::from_bytes(&[14; 32]),
+        cy.id.cert(),
+        NOW,
+        0,
+    )
+    .unwrap();
+    let mut session = cy_device.initiate(&ada_bundle).unwrap();
+    assert_eq!(
+        ada.open(&session.seal(b"fran Cy").unwrap()),
+        Err(Refused::Arg)
+    );
+    // Bo, of Ada's service, on a bundle of its own: Cy's letter used the
+    // last one's one-time prekey.
+    let mut bo = Side::new("bosse", 2, 12);
+    let ada_bundle = ada.bundle();
+    let answer = bo.seal(TO_BUNDLE, &ada_bundle, b"fran Bo", true).unwrap();
+    assert_eq!(ada.open(sealed(&answer).2).unwrap().status, NEW);
+}
+
+/// SPEC-J.2.7: what the wallet answers a page holds no secret of the
+/// device: not its keys, and not the identity's. The publication and the
+/// proof are public keys and signatures; a sealed answer is an envelope.
+#[test]
+fn brev_wallet_device_keys_never_leave_the_thread() {
+    let mut ada = Side::new("ada", 1, 11);
+    let mut bo = Side::new("bosse", 2, 12);
+    let bundle = bo.bundle();
+    let mut answers = vec![
+        ada.mail
+            .device(&ada.id, ORIGIN, OP_PUBLISH, CHALLENGE, NOW)
+            .unwrap(),
+        ada.mail
+            .device(&ada.id, ORIGIN, OP_PROVE, CHALLENGE, NOW)
+            .unwrap(),
+    ];
+    let sealed_answer = ada.seal(TO_BUNDLE, &bundle, b"hej", true).unwrap();
+    let reply = {
+        bo.open(sealed(&sealed_answer).2).unwrap();
+        let (session, _, _) = sealed(&sealed_answer);
+        bo.seal(TO_SESSION, &session, b"svar", true).unwrap()
+    };
+    let opened = ada
+        .mail
+        .open(&ada.id, ORIGIN, sealed(&reply).2, NOW)
+        .unwrap();
+    answers.push(sealed_answer.clone());
+    answers.push(opened.to_vec());
+    // The device's secrets, read where `Device::to_bytes` writes them:
+    // after the magic, the certificate and the Vy-ID certificate, the
+    // signing key's seed and the identity key's secret.
+    let mut secrets = vec![[11u8; 32].to_vec()];
+    let device = {
+        let path = scratch("leave").join("identity.brev");
+        ada.mail.save(&path).unwrap();
+        let kept = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        kept
+    };
+    // The mailbox file: magic, account, count, origin, the device's length.
+    let start = 4 + 32 + 1 + 1 + ORIGIN.len() + 4;
+    let cert_len = ada.id.cert().len();
+    let at = start + 4 + vy_brev::DeviceCert::LEN + 2 + cert_len;
+    secrets.push(device[at..at + 32].to_vec());
+    secrets.push(device[at + 32..at + 64].to_vec());
+    for answer in &answers {
+        for secret in &secrets {
+            assert!(!answer.windows(32).any(|w| w == secret.as_slice()));
+        }
+    }
+}

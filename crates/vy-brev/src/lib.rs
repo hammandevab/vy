@@ -66,8 +66,9 @@ mod x3dh;
 #[cfg(test)]
 mod tests;
 
-pub use device::{verify_proof, verify_publication, Device, DeviceCert, Published};
+pub use device::{bundle_peer, verify_proof, verify_publication, Device, DeviceCert, Published};
 pub use envelope::{peek, Lookup, Route};
+pub use keys::seeded;
 pub use ratchet::Session;
 
 /// The first bytes of everything that is signed or derived, one for each
@@ -93,6 +94,13 @@ pub mod tag {
     pub const RATCHET: &[u8] = b"brev ratchet 1\0";
     /// HKDF info: a message key's cipher key and nonce.
     pub const MESSAGE: &[u8] = b"brev message 1\0";
+    /// The key of the generator of a host without a user
+    /// ([`crate::seeded`]), before its seed.
+    pub const SEEDED: &[u8] = b"brev seeded 1\0";
+    /// A device as the wallet keeps it in its file.
+    pub const DEVICE_FILE: &[u8; 4] = b"BRD1";
+    /// A session as the wallet keeps it in its file.
+    pub const SESSION_FILE: &[u8; 4] = b"BRS1";
 }
 
 /// The version of every format here: the first byte of each.

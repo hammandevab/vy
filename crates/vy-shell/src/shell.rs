@@ -4021,6 +4021,10 @@ impl Shell {
                 self.relayout();
                 self.frame_dirty = true;
             }
+            Done::Brev { .. } => {
+                // No tab asks the wallet for Brev yet (SPEC appendix J is
+                // not built in the window): nothing waits for this.
+            }
             Done::Who(None) => {
                 // Nobody is logged in: at the start, or after a logout,
                 // which takes `identity` back from every page and
