@@ -1451,7 +1451,6 @@ fn review_0107_bots_that_stand_on_varvet_and_on_the_jungle() {
 /// Held: on Djungeln the attackers take a zone in a round of twenty at
 /// the middle skill, over the three seeds `tests2` uses.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0107_the_zone_game_of_bots_against_varvet() {
     let mut by_zone = [0usize; 2];
     let mut rows = Vec::new();

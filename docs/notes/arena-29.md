@@ -58,12 +58,22 @@ Skärgården för Flaggan.
 
 ## Det som återstår
 
-- Bottarna tar sällan en zon på Djungeln: i 3–12 rundor av 360 i granskningens prov, mot 52 på
-  Varvet. De vinner som anfallare 36–53 rundor av 120, nästan alla genom att slå ut alla
-  (granskning 0107, fynd 2; testet `review_0107_the_zone_game_of_bots_against_varvet` är ignorerat).
-  Talet hoppar mellan 3 och 12 när en zon flyttas en och en halv meter, så det är inte banan
-  ensam. Troligen bottarnas sätt i en labyrint: de kallar på hjälp när två anfallare är inom 18
-  meter fågelvägen, också genom djungeln.
+- ~~Bottarna tar sällan en zon på Djungeln~~ (rättat den 16 december, se nedan): i 3–12 rundor
+  av 360 i granskningens prov, mot 52 på Varvet. De vann som anfallare 36–53 rundor av 120, nästan
+  alla genom att slå ut alla (granskning 0107, fynd 2).
+
+## Efter Arena 31: zonerna på Djungeln
+
+När en zon tas gick alla försvarare dit, längs långa stigar, och kom fram en och en. Anfallarna
+slog ut dem och vann på att alla var ute, aldrig på zonen. Nu går de som står vid zonen och
+hälften av de andra; resten håller sin egen zon (`bot::zone_post`).
+
+- I granskningens prov tar anfallarna nu en zon i 34 rundor av 360 på Djungeln, mot 7 förut. På
+  Varvet är det 61 i stället för 52.
+- Anfallarna vinner 39–49 rundor av 120 på Djungeln och 52–70 på Varvet, ungefär som förut.
+- `review_0107_the_zone_game_of_bots_against_varvet` är grönt.
+- Ett försök att räkna anfallarna längs vägen, och inte fågelvägen, ändrade ingenting och togs
+  bort.
 
 - Vatten har inget eget ljud. Man hör gräs när man går i bäcken.
 - Buskarna är `look::LEAVES`, granbarr, som på Gården. Breda blad passar djungeln bättre.

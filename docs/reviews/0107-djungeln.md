@@ -262,3 +262,7 @@ Alla tester är gröna: reglerna 433 (3 ignorerade, varav fynd 2), sidan 349 och
 Clippy, för maskinen och för wasm32, och rustfmt är rena. Djungelns tre fall har nya bilder, och
 kamerorna står inte längre i statyn och lådtraven. Dyraste fallet är som förut
 `stadentornettrangsel`, 99 %.
+
+**Senare (16 december, efter Arena 31):** fynd 2 är rättat. Försvararna går inte längre alla till zonen
+som tas. Anfallarna tar nu en zon i 34 rundor av 360 på Djungeln, och testet är grönt
+(`docs/notes/arena-29.md`).

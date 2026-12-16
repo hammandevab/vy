@@ -355,8 +355,12 @@ fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i32), bool) {
                 k = z;
             }
         }
-    } else if let Some(z) = (0..2).find(|&z| s.zone_up[z]) {
-        // To the zone that is being taken.
+    } else if let Some(z) = (0..2)
+        .find(|&z| s.zone_up[z])
+        .filter(|&z| k == z || me.mind.post.is_multiple_of(2))
+    {
+        // To the zone that is being taken: those posted there, and half
+        // of the others; the rest hold their own.
         k = z;
     } else {
         // To the zone two or more of the attackers are coming at: those
