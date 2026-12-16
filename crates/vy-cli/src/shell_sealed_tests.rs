@@ -21,11 +21,17 @@ fn a_sealed_origin_stays_sealed_after_an_update_without_sealed() {
     store.seal("");
     assert!(store.is_sealed("vy://brev.exempel"));
     let again = GrantStore::open(&path);
-    assert!(again.is_sealed("vy://brev.exempel"), "kept across a restart");
+    assert!(
+        again.is_sealed("vy://brev.exempel"),
+        "kept across a restart"
+    );
     assert!(!again.is_sealed("vy://annan.exempel"));
     assert!(!again.is_sealed(""));
     assert_eq!(again.decision("vy://brev.exempel", "net"), Some(true));
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.lines().any(|l| l == "vy://brev.exempel\tsealed"), "{text}");
+    assert!(
+        text.lines().any(|l| l == "vy://brev.exempel\tsealed"),
+        "{text}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
