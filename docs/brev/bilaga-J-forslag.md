@@ -74,6 +74,7 @@ skickar till sitt relä, och ingenting i det öppnas av reläet. Formaten står 
 
 Inte normativt, och inte en del av förslaget till 1.7. Steg 2 kräver en senare minor-version med en
 egen bilaga och en egen hotanalys. Det skisseras här bara för att visa att J.2 inte stänger vägen.
+Förslaget som gör skissen till importer står i `docs/brev/bilaga-K-forslag.md` (ABI 1.8).
 
 - `msg_open` får en form som ger ett handtag, ett `i32` som sidan inte kan läsa något ur, i stället för
   text. Handtaget gäller instansen och dör med den.
