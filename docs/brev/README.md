@@ -779,8 +779,8 @@ klient med den släpps förrän ägaren fryser den. Det byggda:
   samtal (`talk_in`, `talk_to`), klientens skrivruta i fältet, och kuvertet från `MSG_SENT` till
   reläet. Knappen Skicka finns inte: bara Enter i klientens ruta skickar.
 
-Kvar i fönstret: frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills
-dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
+Kvar i fönstret: att fönstret självt prövar trycket före `msg_copy` (granskning 0116, fynd 1),
+frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
 bindningarna från `sem_letter` går ännu inte över till fönstret), att ta bort en förseglad origin
 i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan har ingen sökruta än
 (`dl_find`).

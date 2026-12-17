@@ -152,7 +152,8 @@ pub(super) fn sealed_redraw(tab: &mut super::Tab) {
         return;
     };
     s.set_scale(tab.sent_size.2);
-    let focus = tab.focus.and_then(|f| u32::try_from(f).ok());
+    // The same bits as the keys take (granskning 0116, fynd 4).
+    let focus = tab.focus.map(|f| f as u32);
     tab.images.set_sealed(s.pixels_of(&tab.display_list, focus));
     tab.rendered = None;
 }
