@@ -154,7 +154,7 @@ impl CodeKey {
     pub fn of_client(wasm: &[u8], client: &str) -> CodeKey {
         let mut key = Sha256::new();
         key.update(MAGIC);
-        key.update(engine_tag(crate::engine()));
+        key.update(engine_tag(crate::wasm::engine()));
         // The one field of no fixed length, so with its length.
         key.update((client.len() as u64).to_le_bytes());
         key.update(client.as_bytes());

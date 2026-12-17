@@ -9,7 +9,16 @@
 //! called. An engine that cannot lend the page's memory (a web page, where
 //! the page is another program) copies exactly what the rule asks for and
 //! nothing else (granskning 0120, fynd 1).
+//!
+//! The order the page is called in, [`crate::Runtime`], reaches the page
+//! only through [`Engine`]: its six exports (SPEC-5.3.4) and its memory.
+//! Everything that does not need an engine, the hash, the ABI and
+//! `memory_max` among it, is tried before an engine is started
+//! ([`crate::Runtime::load_with`]), so another engine gets the same
+//! refusals as the client's (granskning 0120, fynd 2).
 
+use crate::host::Host;
+use crate::{CompileCache, Error};
 use std::borrow::Cow;
 
 /// The page's linear memory, as the rules read and write it.
@@ -52,4 +61,99 @@ impl PageMemory for SliceMemory<'_> {
             None => false,
         }
     }
+}
+
+/// One of the page's six exports (SPEC-5.3.4) with its arguments: the only
+/// ways the call order enters the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Export {
+    /// `vy_init(abi_minor, width, height, scale)` (SPEC-5.1.1).
+    Init {
+        /// The client's minor version of the ABI.
+        abi_minor: i32,
+        /// Logical width.
+        width: i32,
+        /// Logical height.
+        height: i32,
+        /// Device pixels per logical pixel.
+        scale: f32,
+    },
+    /// `vy_frame(dt_ms)` (SPEC-5.1.2).
+    Frame {
+        /// The host clock's advance since the previous frame.
+        dt_ms: i32,
+    },
+    /// `vy_event(kind, a, b, c, d)` (SPEC-5.1.3).
+    Event {
+        /// The event's kind (`vy_abi::event`).
+        kind: i32,
+        /// First argument.
+        a: i32,
+        /// Second argument.
+        b: i32,
+        /// Third argument.
+        c: i32,
+        /// Fourth argument.
+        d: i32,
+    },
+    /// `vy_resize(width, height, scale)` (SPEC-5.1.4); it answers 0.
+    Resize {
+        /// Logical width.
+        width: i32,
+        /// Logical height.
+        height: i32,
+        /// Device pixels per logical pixel.
+        scale: f32,
+    },
+    /// `vy_suspend()` (SPEC-5.1.5).
+    Suspend,
+    /// `vy_alloc(len)` (SPEC-5.1.6).
+    Alloc {
+        /// Bytes the host wants room for.
+        len: i32,
+    },
+}
+
+/// The engine a [`crate::Runtime`] runs its page in: what the call order
+/// needs of it, and nothing more. [`crate::Wasmtime`] is the client's.
+///
+/// The engine owns the [`Host`], links the `vy` imports to the rules in
+/// [`crate::host`] with the page's memory as a [`PageMemory`], counts fuel
+/// by wasmtime's price list (SPEC-5.3.3) and settles the fuel the rules
+/// owe for host work, and holds the page to `memory_max`.
+pub trait Engine {
+    /// The page's memory as [`Engine::memory`] lends it.
+    type Memory<'a>: PageMemory
+    where
+        Self: 'a;
+
+    /// The rules' state for the page.
+    fn host(&self) -> &Host;
+
+    /// The rules' state for the page, to change.
+    fn host_mut(&mut self) -> &mut Host;
+
+    /// Call `export` with fuel for [`crate::CALL_HARD_LIMIT_FUEL`]: its
+    /// result (0 for `vy_resize`) and the fuel it used, host work included.
+    /// A call that runs out of fuel is [`Error::OverBudget`] and one that
+    /// traps is [`Error::Trap`], each with the fuel it used.
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)>;
+
+    /// The page's memory, through the same two functions the rules use.
+    fn memory(&mut self) -> Self::Memory<'_>;
+}
+
+/// What [`crate::Runtime::load_with`] hands an engine to start a page
+/// with, once the page has passed every check that needs no engine.
+pub struct Start<'a> {
+    /// The page's program, as checked.
+    pub wasm: &'a [u8],
+    /// Pages the memory may grow to: at least one more than the module's
+    /// initial memory, and at most `vy_abi::limits::MAX_MEMORY_PAGES`
+    /// (SPEC-8.1.3).
+    pub memory_max_pages: u32,
+    /// The rules' state, from the load's [`crate::Options`].
+    pub host: Host,
+    /// Where an engine that compiles keeps its code (SPEC-9.4.2).
+    pub compile_cache: CompileCache,
 }

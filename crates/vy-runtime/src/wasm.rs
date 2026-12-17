@@ -1,4 +1,10 @@
-//! The rules in wasmtime: the client's engine (SPEC-2.1.6, SPEC-4.1.4).
+//! The client's engine: wasmtime with fuel (SPEC-2.1.6, SPEC-4.1.4).
+//!
+//! [`Wasmtime`] is the [`Engine`] a [`crate::Runtime`] runs its page in
+//! unless a host brings another. It compiles the page (through the
+//! compilation cache, SPEC-9.4.2), holds it to `memory_max` with the
+//! store's limits (SPEC-8.1.3), and counts fuel with wasmtime's own price
+//! list (SPEC-5.3.3).
 //!
 //! The imports are the engine-free functions in [`crate::host`] and
 //! [`crate::sealed`]. This file links each of them into a wasmtime
@@ -6,10 +12,207 @@
 //! [`SliceMemory`], and settles the fuel they owe for host work against
 //! the store before the call returns to the page.
 
+use crate::compile_cache::{self, LoadStats};
 use crate::host::{self, Host, MsgKind};
-use crate::page::{PageMemory, SliceMemory};
-use crate::sealed;
-use wasmtime::{Caller, Linker, Memory, StoreLimits, Trap};
+use crate::page::{Engine, Export, PageMemory, SliceMemory, Start};
+use crate::{abi_check, sealed, Error, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS, WASM_PAGE_BYTES};
+use std::sync::OnceLock;
+use wasmtime::{
+    Caller, Config, Instance, Linker, Memory, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    TypedFunc,
+};
+
+/// The wasmtime engine every instance shares: fuel on, no relaxed SIMD,
+/// NaNs canonical.
+pub(crate) fn engine() -> &'static wasmtime::Engine {
+    static ENGINE: OnceLock<wasmtime::Engine> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        // No threads (SPEC-4.2.3): the `threads` cargo feature is off, so the
+        // proposal cannot even be enabled; a module using shared memory fails
+        // validation and the ABI check before that.
+        //
+        // Determinism (SPEC-2.1.5): relaxed SIMD instructions are allowed to
+        // give different results on x86_64 and AArch64, so the proposal is
+        // off (the ABI check refuses such modules with the same feature set,
+        // see `abi_check::features`). NaN bit patterns are canonicalised so a
+        // module cannot observe which CPU produced a NaN.
+        config.wasm_relaxed_simd(false);
+        config.cranelift_nan_canonicalization(true);
+        wasmtime::Engine::new(&config).expect("wasmtime engine")
+    })
+}
+
+/// The six exports (SPEC-5.1), typed.
+struct Exports {
+    init: TypedFunc<(i32, i32, i32, f32), i32>,
+    frame: TypedFunc<i32, i32>,
+    event: TypedFunc<(i32, i32, i32, i32, i32), i32>,
+    resize: TypedFunc<(i32, i32, f32), ()>,
+    suspend: TypedFunc<(), i32>,
+    alloc: TypedFunc<i32, i32>,
+}
+
+impl Exports {
+    fn get(instance: &Instance, store: &mut Store<Wasm>) -> Result<Self, Error> {
+        fn get<P, R>(
+            instance: &Instance,
+            store: &mut Store<Wasm>,
+            name: &str,
+        ) -> Result<TypedFunc<P, R>, Error>
+        where
+            P: wasmtime::WasmParams,
+            R: wasmtime::WasmResults,
+        {
+            instance
+                .get_typed_func::<P, R>(&mut *store, name)
+                .map_err(|e| Error::Instantiate(format!("{name}: {e}")))
+        }
+        Ok(Self {
+            init: get(instance, store, "vy_init")?,
+            frame: get(instance, store, "vy_frame")?,
+            event: get(instance, store, "vy_event")?,
+            resize: get(instance, store, "vy_resize")?,
+            suspend: get(instance, store, "vy_suspend")?,
+            alloc: get(instance, store, "vy_alloc")?,
+        })
+    }
+}
+
+/// The client's engine: one page compiled and instantiated in wasmtime.
+pub struct Wasmtime {
+    store: Store<Wasm>,
+    exports: Exports,
+    /// How the compiled module was obtained (SPEC-13.1.4).
+    pub(crate) load_stats: LoadStats,
+    /// The serialized module of a load that compiled under
+    /// [`crate::CompileCache::Host`], until the host takes it.
+    pub(crate) code: Option<Vec<u8>>,
+}
+
+impl Wasmtime {
+    /// Compile the checked page and instantiate it with every `vy` import
+    /// linked, its memory capped at `memory_max_pages`. Nothing in the
+    /// module runs yet.
+    pub(crate) fn start(start: Start<'_>) -> Result<Self, Error> {
+        let Start {
+            wasm,
+            memory_max_pages: pages,
+            host,
+            compile_cache: cache,
+        } = start;
+        let engine = engine();
+        let (module, load_stats, code) = compile_cache::module(engine, wasm, cache)?;
+        let limits = StoreLimitsBuilder::new()
+            .memory_size((u64::from(pages) * WASM_PAGE_BYTES) as usize)
+            .memories(1)
+            .tables(1)
+            .instances(1)
+            .build();
+        let mut store = Store::new(engine, Wasm::new(host, limits));
+        store.limiter(|wasm| &mut wasm.limits);
+        store
+            .set_fuel(CALL_HARD_LIMIT_FUEL)
+            .map_err(|e| Error::Instantiate(e.to_string()))?;
+
+        let mut linker: Linker<Wasm> = Linker::new(engine);
+        link_imports(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
+        let instance = linker
+            .instantiate(&mut store, &module)
+            .map_err(|e| Error::Instantiate(e.to_string()))?;
+        let memory = instance
+            .get_memory(&mut store, abi_check::MEMORY_EXPORT)
+            .ok_or_else(|| Error::Instantiate("no exported memory".into()))?;
+        store.data_mut().memory = Some(memory);
+
+        let exports = Exports::get(&instance, &mut store)?;
+        Ok(Self {
+            store,
+            exports,
+            load_stats,
+            code,
+        })
+    }
+
+    /// The page's memory as it is now.
+    pub(crate) fn memory_bytes(&self) -> &[u8] {
+        match self.store.data().memory {
+            Some(memory) => memory.data(&self.store),
+            None => &[],
+        }
+    }
+
+    /// The size of the page's memory in pages.
+    pub(crate) fn memory_pages(&mut self) -> u64 {
+        let memory = self.store.data().memory.expect("memory");
+        memory.size(&self.store)
+    }
+}
+
+impl Engine for Wasmtime {
+    type Memory<'a> = SliceMemory<'a>;
+
+    fn host(&self) -> &Host {
+        &self.store.data().host
+    }
+
+    fn host_mut(&mut self) -> &mut Host {
+        &mut self.store.data_mut().host
+    }
+
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)> {
+        self.store
+            .set_fuel(CALL_HARD_LIMIT_FUEL)
+            .map_err(|e| (Error::Trap(e.to_string()), 0))?;
+        let (store, exports) = (&mut self.store, &self.exports);
+        let result = match export {
+            Export::Init {
+                abi_minor,
+                width,
+                height,
+                scale,
+            } => exports
+                .init
+                .call(&mut *store, (abi_minor, width, height, scale)),
+            Export::Frame { dt_ms } => exports.frame.call(&mut *store, dt_ms),
+            Export::Event { kind, a, b, c, d } => {
+                exports.event.call(&mut *store, (kind, a, b, c, d))
+            }
+            Export::Resize {
+                width,
+                height,
+                scale,
+            } => exports
+                .resize
+                .call(&mut *store, (width, height, scale))
+                .map(|()| 0),
+            Export::Suspend => exports.suspend.call(&mut *store, ()),
+            Export::Alloc { len } => exports.alloc.call(&mut *store, len),
+        };
+        let left = self.store.get_fuel().unwrap_or(0);
+        let used = CALL_HARD_LIMIT_FUEL - left;
+        match result {
+            Ok(r) => Ok((r, used)),
+            Err(e) => {
+                let err = match e.downcast_ref::<Trap>() {
+                    Some(Trap::OutOfFuel) => Error::OverBudget {
+                        used_ms: used.div_ceil(FUEL_PER_MS) as u32,
+                    },
+                    _ => Error::Trap(e.to_string()),
+                };
+                Err((err, used))
+            }
+        }
+    }
+
+    fn memory(&mut self) -> SliceMemory<'_> {
+        match self.store.data().memory {
+            Some(memory) => SliceMemory(memory.data_mut(&mut self.store)),
+            None => SliceMemory(&mut []),
+        }
+    }
+}
 
 /// What the wasmtime store holds for one instance: the rules' state, the
 /// limits that hold the page to its `memory_max` (SPEC-8.1.3), and the

@@ -7,6 +7,13 @@
 //! The host calls the module only through the six exports (SPEC-5.3.4); the
 //! only way to reach them is the methods on [`Runtime`], which wrap exactly
 //! those six and nothing else.
+//!
+//! [`Runtime`] is the order the page is called in: `vy_init` and
+//! `vy_frame`, the budget, events, focus and Tab, the mouse lock, and the
+//! answers the client hands the page. It reaches the page only through
+//! [`page::Engine`], and the rules reach its memory only through
+//! [`page::PageMemory`] (webbvisningen W1). [`Wasmtime`] is the client's
+//! engine; a web page can bring another and run the same call order.
 #![deny(missing_docs)]
 
 pub mod abi_check;
@@ -32,13 +39,16 @@ pub use sealed::{SealedBox, Sealing};
 pub use vy_render::{RasterReport, Resource};
 
 use host::{Host, Lock};
+use page::{Engine, Export, PageMemory, Start};
 use sha2::{Digest, Sha256};
 use std::fmt;
-use std::sync::OnceLock;
 use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MAJOR, ABI_MINOR};
 use vy_render::{ImageCache, TextEngine};
-use wasm::Wasm;
-use wasmtime::{Config, Engine, Instance, Linker, Store, StoreLimitsBuilder, Trap, TypedFunc};
+pub use wasm::Wasmtime;
+#[cfg(test)]
+use wasm::{engine, Wasm};
+#[cfg(test)]
+use wasmtime::{Linker, Store, StoreLimitsBuilder};
 
 /// Fuel units per millisecond of logical time (SPEC-5.3.3).
 ///
@@ -350,35 +360,6 @@ pub struct FrameStats {
     pub over_budget: bool,
 }
 
-struct Exports {
-    init: TypedFunc<(i32, i32, i32, f32), i32>,
-    frame: TypedFunc<i32, i32>,
-    event: TypedFunc<(i32, i32, i32, i32, i32), i32>,
-    resize: TypedFunc<(i32, i32, f32), ()>,
-    suspend: TypedFunc<(), i32>,
-    alloc: TypedFunc<i32, i32>,
-}
-
-fn engine() -> &'static Engine {
-    static ENGINE: OnceLock<Engine> = OnceLock::new();
-    ENGINE.get_or_init(|| {
-        let mut config = Config::new();
-        config.consume_fuel(true);
-        // No threads (SPEC-4.2.3): the `threads` cargo feature is off, so the
-        // proposal cannot even be enabled; a module using shared memory fails
-        // validation and the ABI check before that.
-        //
-        // Determinism (SPEC-2.1.5): relaxed SIMD instructions are allowed to
-        // give different results on x86_64 and AArch64, so the proposal is
-        // off (the ABI check refuses such modules with the same feature set,
-        // see `abi_check::features`). NaN bit patterns are canonicalised so a
-        // module cannot observe which CPU produced a NaN.
-        config.wasm_relaxed_simd(false);
-        config.cranelift_nan_canonicalization(true);
-        Engine::new(&config).expect("wasmtime engine")
-    })
-}
-
 /// Check `wasm` against its expected SHA-256, before the bytes are even
 /// parsed (SPEC-9.4.1), and against the ABI (SPEC-4.2.*, SPEC-5.*).
 ///
@@ -408,14 +389,10 @@ fn verify(wasm: &[u8], expected_sha256: &[u8; 32], abi_minor: u32) -> Result<Abi
     Ok(report)
 }
 
-/// One loaded, verified module instance.
-pub struct Runtime {
-    store: Store<Wasm>,
-    load_stats: LoadStats,
-    /// The serialized module of a load that compiled under
-    /// [`CompileCache::Host`], until the host takes it.
-    code: Option<Vec<u8>>,
-    exports: Exports,
+/// One loaded, verified module instance, in the engine `E` ([`Wasmtime`]
+/// unless a host brings another, [`Runtime::load_with`]).
+pub struct Runtime<E: Engine = Wasmtime> {
+    engine: E,
     initialized: bool,
     suspended: bool,
     budget_streak: u32,
@@ -456,16 +433,58 @@ pub struct Runtime {
     event_result_noted: bool,
 }
 
-impl Runtime {
+impl Runtime<Wasmtime> {
     /// Verify `wasm` against `expected_sha256` and the ABI, compile it and
     /// instantiate it with every `vy` import linked. Nothing in the module runs
     /// yet; call [`Runtime::init`].
     ///
     /// A hash mismatch is reported before the bytes are even parsed (SPEC-9.4.1).
-    pub fn load(
+    pub fn load(wasm: &[u8], expected_sha256: &[u8; 32], options: Options) -> Result<Self, Error> {
+        Self::load_with(wasm, expected_sha256, options, Wasmtime::start)
+    }
+
+    /// How the compiled module was obtained and what it cost (SPEC-13.1.4).
+    pub fn load_stats(&self) -> LoadStats {
+        self.engine.load_stats
+    }
+
+    /// The serialized compiled module, once, after a load that compiled
+    /// under [`CompileCache::Host`]: what the host process keeps in its
+    /// [`CodeStore`] for the next load of the same module (SPEC-9.4.2).
+    /// `None` after a cache hit and without a host cache.
+    pub fn take_code(&mut self) -> Option<Vec<u8>> {
+        self.engine.code.take()
+    }
+
+    /// `len` bytes of the module's memory from `ptr`, for tests.
+    #[cfg(test)]
+    pub(crate) fn read_memory(&self, ptr: usize, len: usize) -> Vec<u8> {
+        self.engine.memory_bytes()[ptr..ptr + len].to_vec()
+    }
+
+    /// The module's linear memory as it is now: what a test of SPEC-K.2.13
+    /// searches after a frame for a sealed text, which is never there.
+    pub fn memory(&self) -> &[u8] {
+        self.engine.memory_bytes()
+    }
+
+    /// Current size of the module's linear memory in pages.
+    pub fn memory_pages(&mut self) -> u64 {
+        self.engine.memory_pages()
+    }
+}
+
+impl<E: Engine> Runtime<E> {
+    /// Verify `wasm` as [`Runtime::load`] does, then start it in the engine
+    /// `start` makes. Everything that does not need an engine is tried
+    /// first: the hash (SPEC-9.4.1), the ABI (SPEC-4.2.*, SPEC-5.*), the
+    /// manifest's minor version (SPEC-4.3.3) and `memory_max` (SPEC-8.1.3),
+    /// so an engine is never handed a page the client refuses.
+    pub fn load_with(
         wasm: &[u8],
         expected_sha256: &[u8; 32],
         mut options: Options,
+        start: impl FnOnce(Start<'_>) -> Result<E, Error>,
     ) -> Result<Self, Error> {
         let report = verify(wasm, expected_sha256, options.abi_minor)?;
         let pages = options.memory_max_pages;
@@ -479,38 +498,15 @@ impl Runtime {
                 return Err(Error::MemoryMax(pages));
             }
         }
-
-        let engine = engine();
-        let cache = std::mem::take(&mut options.compile_cache);
-        let (module, load_stats, code) = compile_cache::module(engine, wasm, cache)?;
-        let limits = StoreLimitsBuilder::new()
-            .memory_size((u64::from(pages) * WASM_PAGE_BYTES) as usize)
-            .memories(1)
-            .tables(1)
-            .instances(1)
-            .build();
-        let mut store = Store::new(engine, Wasm::new(Host::new(options), limits));
-        store.limiter(|wasm| &mut wasm.limits);
-        store
-            .set_fuel(CALL_HARD_LIMIT_FUEL)
-            .map_err(|e| Error::Instantiate(e.to_string()))?;
-
-        let mut linker: Linker<Wasm> = Linker::new(engine);
-        wasm::link_imports(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
-        let instance = linker
-            .instantiate(&mut store, &module)
-            .map_err(|e| Error::Instantiate(e.to_string()))?;
-        let memory = instance
-            .get_memory(&mut store, abi_check::MEMORY_EXPORT)
-            .ok_or_else(|| Error::Instantiate("no exported memory".into()))?;
-        store.data_mut().memory = Some(memory);
-
-        let exports = Self::exports(&instance, &mut store)?;
+        let compile_cache = std::mem::take(&mut options.compile_cache);
+        let engine = start(Start {
+            wasm,
+            memory_max_pages: pages,
+            host: Host::new(options),
+            compile_cache,
+        })?;
         Ok(Self {
-            store,
-            load_stats,
-            code,
-            exports,
+            engine,
             initialized: false,
             suspended: false,
             budget_streak: 0,
@@ -537,49 +533,12 @@ impl Runtime {
         })
     }
 
-    /// How the compiled module was obtained and what it cost (SPEC-13.1.4).
-    pub fn load_stats(&self) -> LoadStats {
-        self.load_stats
-    }
-
-    /// The serialized compiled module, once, after a load that compiled
-    /// under [`CompileCache::Host`]: what the host process keeps in its
-    /// [`CodeStore`] for the next load of the same module (SPEC-9.4.2).
-    /// `None` after a cache hit and without a host cache.
-    pub fn take_code(&mut self) -> Option<Vec<u8>> {
-        self.code.take()
-    }
-
-    fn exports(instance: &Instance, store: &mut Store<Wasm>) -> Result<Exports, Error> {
-        fn get<P, R>(
-            instance: &Instance,
-            store: &mut Store<Wasm>,
-            name: &str,
-        ) -> Result<TypedFunc<P, R>, Error>
-        where
-            P: wasmtime::WasmParams,
-            R: wasmtime::WasmResults,
-        {
-            instance
-                .get_typed_func::<P, R>(&mut *store, name)
-                .map_err(|e| Error::Instantiate(format!("{name}: {e}")))
-        }
-        Ok(Exports {
-            init: get(instance, store, "vy_init")?,
-            frame: get(instance, store, "vy_frame")?,
-            event: get(instance, store, "vy_event")?,
-            resize: get(instance, store, "vy_resize")?,
-            suspend: get(instance, store, "vy_suspend")?,
-            alloc: get(instance, store, "vy_alloc")?,
-        })
-    }
-
     fn host(&self) -> &Host {
-        &self.store.data().host
+        self.engine.host()
     }
 
     fn host_mut(&mut self) -> &mut Host {
-        &mut self.store.data_mut().host
+        self.engine.host_mut()
     }
 
     /// Refuse to enter the module when it is suspended or has exited.
@@ -598,30 +557,22 @@ impl Runtime {
 
     /// Run one export with the hard fuel limit; returns the fuel it consumed,
     /// host work included (the host's share is in [`Host::take_host_fuel`]).
-    fn call<P, R>(&mut self, func: &TypedFunc<P, R>, params: P) -> Result<(R, u64), (Error, u64)>
-    where
-        P: wasmtime::WasmParams,
-        R: wasmtime::WasmResults,
-    {
-        self.store
-            .set_fuel(CALL_HARD_LIMIT_FUEL)
-            .map_err(|e| (Error::Trap(e.to_string()), 0))?;
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)> {
         self.host_mut().take_host_fuel();
-        let result = func.call(&mut self.store, params);
-        let left = self.store.get_fuel().unwrap_or(0);
-        let used = CALL_HARD_LIMIT_FUEL - left;
-        match result {
-            Ok(r) => Ok((r, used)),
-            Err(e) => {
-                let err = match e.downcast_ref::<Trap>() {
-                    Some(Trap::OutOfFuel) => Error::OverBudget {
-                        used_ms: used.div_ceil(FUEL_PER_MS) as u32,
-                    },
-                    _ => Error::Trap(e.to_string()),
-                };
-                Err((err, used))
-            }
-        }
+        self.engine.call(export)
+    }
+
+    /// Write `bytes` at `ptr` in memory the page gave from `vy_alloc`
+    /// (SPEC-5.1.6): false, and nothing written, for a null pointer or a
+    /// range outside its memory.
+    fn write_given(&mut self, ptr: i32, bytes: &[u8]) -> bool {
+        ptr > 0
+            && self
+                .engine
+                .memory()
+                .write(ptr as u32, bytes.len() as u32, &mut |dst| {
+                    dst.copy_from_slice(bytes)
+                })
     }
 
     /// `vy_init(abi_minor, width, height, scale)` (SPEC-5.1.1). The first frame
@@ -630,12 +581,13 @@ impl Runtime {
         if self.initialized {
             return Err(Error::Trap("vy_init called twice".into()));
         }
-        let init = self.exports.init.clone();
         let (code, _) = self
-            .call(
-                &init,
-                (ABI_MINOR as i32, width as i32, height as i32, scale),
-            )
+            .call(Export::Init {
+                abi_minor: ABI_MINOR as i32,
+                width: width as i32,
+                height: height as i32,
+                scale,
+            })
             .map_err(|(e, _)| e)?;
         if code != 0 {
             return Err(Error::InitFailed(code));
@@ -725,8 +677,7 @@ impl Runtime {
                 let _ = host.dl.end();
             }
         }
-        let frame = self.exports.frame.clone();
-        let outcome = self.call(&frame, dt_ms);
+        let outcome = self.call(Export::Frame { dt_ms });
         let host_fuel = self.host_mut().take_host_fuel();
         self.frames += 1;
         if self.host().clock == ClockSource::Headless {
@@ -798,25 +749,20 @@ impl Runtime {
         self.last_frame.over_budget = true;
         self.budget_streak += 1;
         let last = self.budget_streak >= 2;
-        let ev = self.exports.event.clone();
         let warned = self
-            .call(
-                &ev,
-                (
-                    event::BUDGET,
-                    used_ms,
-                    limits::FRAME_BUDGET_MS as i32,
-                    i32::from(last),
-                    0,
-                ),
-            )
+            .call(Export::Event {
+                kind: event::BUDGET,
+                a: used_ms,
+                b: limits::FRAME_BUDGET_MS as i32,
+                c: i32::from(last),
+                d: 0,
+            })
             .map(|_| ())
             .or_else(cut_short);
         if last {
             self.suspended = true;
             if warned.is_ok() {
-                let suspend = self.exports.suspend.clone();
-                return self.call(&suspend, ()).map(|_| ()).or_else(cut_short);
+                return self.call(Export::Suspend).map(|_| ()).or_else(cut_short);
             }
         }
         warned
@@ -1126,18 +1072,11 @@ impl Runtime {
             }
         };
         let len = assertion.len() as i32;
-        let alloc = self.exports.alloc.clone();
         // The request waits until its answer is handed to `vy_event`: a
         // page that asks again from `vy_alloc` is told `E_RATE`
         // (SPEC-G.2.2).
-        let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.store.data().memory.expect("memory");
-        let room = usize::try_from(ptr)
-            .ok()
-            .filter(|p| *p > 0)
-            .and_then(|start| start.checked_add(assertion.len()).map(|end| start..end))
-            .filter(|range| range.end <= memory.data_size(&self.store));
-        let Some(range) = room else {
+        let (ptr, _) = self.call(Export::Alloc { len }).map_err(|(e, _)| e)?;
+        if !self.write_given(ptr, assertion) {
             self.host_mut().log(
                 LogSource::Host,
                 level::WARN,
@@ -1146,8 +1085,7 @@ impl Runtime {
                 ),
             );
             return self.id_answer(id, err::E_OOM, 0, 0);
-        };
-        memory.data_mut(&mut self.store)[range].copy_from_slice(assertion);
+        }
         self.id_answer(id, err::OK, ptr, len)
     }
 
@@ -1301,25 +1239,17 @@ impl Runtime {
     /// when the page has no room for them, which is logged.
     fn put(&mut self, bytes: &[u8], what: &str) -> Result<Option<(i32, i32)>, Error> {
         let len = bytes.len() as i32;
-        let alloc = self.exports.alloc.clone();
         // The request waits until its answer is handed to `vy_event`
         // (SPEC-J.2.6).
-        let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.store.data().memory.expect("memory");
-        let room = usize::try_from(ptr)
-            .ok()
-            .filter(|p| *p > 0)
-            .and_then(|start| start.checked_add(bytes.len()).map(|end| start..end))
-            .filter(|range| range.end <= memory.data_size(&self.store));
-        let Some(range) = room else {
+        let (ptr, _) = self.call(Export::Alloc { len }).map_err(|(e, _)| e)?;
+        if !self.write_given(ptr, bytes) {
             self.host_mut().log(
                 LogSource::Host,
                 level::WARN,
                 format!("{what} without its bytes: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"),
             );
             return Ok(None);
-        };
-        memory.data_mut(&mut self.store)[range].copy_from_slice(bytes);
+        }
         Ok(Some((ptr, len)))
     }
 
@@ -1482,8 +1412,9 @@ impl Runtime {
     /// for a redraw, 0 does not, and any other value is treated as 1 and
     /// noted once per instance at debug level (SPEC-5.1.3).
     fn deliver(&mut self, kind: i32, a: i32, b: i32, c: i32, d: i32) -> Result<bool, Error> {
-        let ev = self.exports.event.clone();
-        let (r, _) = self.call(&ev, (kind, a, b, c, d)).map_err(|(e, _)| e)?;
+        let (r, _) = self
+            .call(Export::Event { kind, a, b, c, d })
+            .map_err(|(e, _)| e)?;
         self.last_event = r;
         let redraw = r != 0;
         if r != 0 && r != 1 && !self.event_result_noted {
@@ -1603,32 +1534,27 @@ impl Runtime {
             );
             return Ok(false);
         };
-        let alloc = self.exports.alloc.clone();
-        let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.store.data().memory.expect("memory");
-        let room = usize::try_from(ptr)
-            .ok()
-            .filter(|p| *p > 0)
-            .and_then(|start| start.checked_add(text.len()).map(|end| start..end))
-            .filter(|range| range.end <= memory.data_size(&self.store));
-        let Some(range) = room else {
+        let (ptr, _) = self.call(Export::Alloc { len }).map_err(|(e, _)| e)?;
+        if !self.write_given(ptr, text.as_bytes()) {
             self.host_mut().log(
                 LogSource::Host,
                 level::WARN,
                 format!("TEXT_INPUT dropped: vy_alloc({len}) returned {ptr} (SPEC-5.1.6)"),
             );
             return Ok(false);
-        };
-        memory.data_mut(&mut self.store)[range].copy_from_slice(text.as_bytes());
+        }
         self.event(event::TEXT_INPUT, ptr, len, 0, 0)
     }
 
     /// `vy_resize(width, height, scale)` (SPEC-5.1.4). A window change wants a frame (SPEC-6.2.1).
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) -> Result<(), Error> {
         self.gate()?;
-        let resize = self.exports.resize.clone();
-        self.call(&resize, (width as i32, height as i32, scale))
-            .map_err(|(e, _)| e)?;
+        self.call(Export::Resize {
+            width: width as i32,
+            height: height as i32,
+            scale,
+        })
+        .map_err(|(e, _)| e)?;
         self.size = (width, height);
         self.host_mut().wants_frame = true;
         Ok(())
@@ -1637,8 +1563,7 @@ impl Runtime {
     /// `vy_suspend()` (SPEC-5.1.5): the tab is being hidden.
     pub fn suspend(&mut self) -> Result<i32, Error> {
         self.gate()?;
-        let suspend = self.exports.suspend.clone();
-        let (r, _) = self.call(&suspend, ()).map_err(|(e, _)| e)?;
+        let (r, _) = self.call(Export::Suspend).map_err(|(e, _)| e)?;
         Ok(r)
     }
 
@@ -1898,31 +1823,9 @@ impl Runtime {
         std::mem::take(&mut self.host_mut().state)
     }
 
-    /// `len` bytes of the module's memory from `ptr`, for tests.
-    #[cfg(test)]
-    pub(crate) fn read_memory(&self, ptr: usize, len: usize) -> Vec<u8> {
-        let memory = self.store.data().memory.expect("memory");
-        memory.data(&self.store)[ptr..ptr + len].to_vec()
-    }
-
     /// Headless clock as the module sees it through `now_ms`.
     pub fn now_ms(&self) -> i64 {
         self.host().clock_ms
-    }
-
-    /// The module's linear memory as it is now: what a test of SPEC-K.2.13
-    /// searches after a frame for a sealed text, which is never there.
-    pub fn memory(&self) -> &[u8] {
-        match self.store.data().memory {
-            Some(memory) => memory.data(&self.store),
-            None => &[],
-        }
-    }
-
-    /// Current size of the module's linear memory in pages.
-    pub fn memory_pages(&mut self) -> u64 {
-        let memory = self.store.data().memory.expect("memory");
-        memory.size(&self.store)
     }
 
     /// The text engine holding the module's styles; the rasterizer needs it.
