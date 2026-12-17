@@ -5,6 +5,7 @@
 //! beslut 36.
 
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 
 fn root() -> PathBuf {
@@ -54,6 +55,10 @@ fn opened(cmd: &str) -> (String, &str) {
 /// 1.8 under work), with 1.6 frozen and bilaga J and K still under work,
 /// and with all of them frozen. Only the last one is released; every later
 /// job needs the step's job.
+/// The step runs in bash on release.yml's Linux runner, and so does this
+/// test: on Windows `bash` may be another program, or none (the platform
+/// job refused all four runs).
+#[cfg(unix)]
 #[test]
 fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
     let release = read(".github/workflows/release.yml");
