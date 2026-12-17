@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,3 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -710,7 +710,7 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 
 Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av vapen och granater i
 början av varje runda, som i den sortens spel. Fem spel finns; det femte, **Racet**, är ett
-cykellopp och står för sig själv nedan. I **Utslagning** vinner det lag
+lopp på cykel eller skidor och står för sig själv nedan. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
 som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana,
@@ -993,6 +993,23 @@ den som sitter ensam med en bott; annars väljer man i menyn att börja som för
 eller där det är ledigt, och bottar fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
 `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
 det (trådens version 30; `docs/notes/arena-32.md`).
+
+Racet har sedan Arena 33 en andra bana, **Lavinen** (140 × 110 meter, `tools/lavinen.py`): ett berg
+i snö i polarskymningen, där föraren åker skidor och passageraren sitter i en släde bakom.
+Nerför en ramp går skidorna fortare, mot 1,25 gånger takten, och uppför långsammare, mot 0,8,
+och farten följer med en stund efter backen. Öppna rum kör Virveln och Lavinen i tur match för
+match; i Eget rum väljer värden bana. Från mållinjen går startrakan österut i dalen förbi två
+stenar, Backen åtta meter upp, brant först och flack sedan, med två boostplattor som liftens
+band, och Krönet västerut åtta meter upp längs berget, över den nedre filen på Isbron, en bro
+av is. Krönet slutar i Klyftan: hyllan ligger elva meter bort och fyra meter lägre, den som
+hoppar vid kanten flyger i över en sekund, och den som faller ner är ute i tre sekunder. Från
+hyllan går tre serpentiner ner till norra dalen, och genom Toppen går en tunnel i ett S med
+gruvgången rakt igenom bredvid, genvägen med tull. Den nedre filen går under Isbron tillbaka.
+Oljan är is på den här banan, och butikens grupp heter Släden. Av paren av platser 30 meter
+eller mer isär ser 1,04 % varandra (Virveln 14,4 %). Fallen `lavinen`, `lavinenbacken`,
+`lavinenkronet`, `lavinenisbron`, `lavinenklyftan`, `lavinenserpentinerna`, `lavinentunneln`,
+`lavinengruvan`, `lavinensaker`, `lavinenslador`, `lavinenpassagerare` och `lavinenbutik` visar
+det (trådens version 31; `docs/notes/arena-33.md`).
 
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
