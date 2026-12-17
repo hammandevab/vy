@@ -341,7 +341,6 @@ fn review_0118_every_shortcut_is_in_sight_in_a_low_window() {
 /// account) is 4.25:1 against the panel, under WCAG AA for text of 12
 /// points; the rest of the panel reads.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0118_the_account_panel_reads_at_aa() {
     let mut text = TextEngine::new();
     let styles = Styles::register(&mut text);

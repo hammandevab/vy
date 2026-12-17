@@ -73,7 +73,7 @@ pub const FEATURED: [(&str, &str); 3] = [
     ),
     (
         "brev",
-        "Förseglade brev mellan Vy-ID-konton. Nycklarna och texterna stannar i klienten.",
+        "Förseglade brev mellan Vy-ID-konton. Nycklarna och texterna stannar i klienten. Ett prov: krypteringen är inte granskad än, så skriv inget hemligt.",
     ),
     (
         "hopp3d",
