@@ -32,8 +32,40 @@ const ORIGIN: &str = "vy://brev.example";
 /// `c` the `a` and `b` of a `CAPABILITY`, `m` the `a` and `b` of a
 /// `MSG_DONE` and `v` its bytes.
 pub(crate) fn letter_wasm() -> Vec<u8> {
-    wat::parse_str(
-        r#"(module
+    wat::parse_str(LETTER_WAT).unwrap()
+}
+
+/// The page of [`letter_wasm`] with two imports of sealed text (ABI 1.8,
+/// SPEC appendix K) besides: `4` `msg_hold` and `5` `msg_talk`.
+fn sealed_wasm() -> Vec<u8> {
+    let imports = r#"(import "vy" "msg_open" (func $open (param i32 i32) (result i32)))"#;
+    let open = "(local.set $r (call $open (i32.const 8193) (local.get $n)))))";
+    let wat = LETTER_WAT
+        .replacen(
+            imports,
+            &format!(
+                r#"{imports}
+            (import "vy" "msg_hold" (func $hold (param i32 i32) (result i32)))
+            (import "vy" "msg_talk" (func $talk (param i32 i32) (result i32)))"#
+            ),
+            1,
+        )
+        .replacen(
+            open,
+            &format!(
+                "{open}
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 4)) (then
+                    (local.set $r (call $hold (i32.const 8193) (local.get $n)))))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 5)) (then
+                    (local.set $r (call $talk (i32.const 8193) (local.get $n)))))"
+            ),
+            1,
+        );
+    assert!(wat.contains("$hold") && wat.contains("call $talk"));
+    wat::parse_str(wat).unwrap()
+}
+
+const LETTER_WAT: &str = r#"(module
             (import "vy" "dl_begin" (func $dl_begin (result i32)))
             (import "vy" "dl_end" (func $dl_end (result i32)))
             (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
@@ -102,23 +134,25 @@ pub(crate) fn letter_wasm() -> Vec<u8> {
                 i32.const 0)
             (func (export "vy_resize") (param i32 i32 f32))
             (func (export "vy_suspend") (result i32) i32.const 0)
-            (func (export "vy_alloc") (param i32) (result i32) i32.const 65536))"#,
-    )
-    .unwrap()
-}
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 65536))"#;
 
 /// The page at `vy://<authority>/`, signed with a test key and verified:
 /// trusted, with `messaging` the question the default policy makes it
 /// (SPEC-8.2.6) when `messaging`, else asking for nothing.
 fn page_at(authority: &str, messaging: bool) -> LoadedPage {
-    let wasm = letter_wasm();
     let caps = if messaging {
         r#", "capabilities": {"messaging": {}}"#
     } else {
         ""
     };
+    page_of(authority, "1.7", caps, letter_wasm())
+}
+
+/// The page `wasm` at `vy://<authority>/`, with a manifest of `abi` that
+/// asks for `caps`, signed and verified as [`page_at`]'s.
+fn page_of(authority: &str, abi: &str, caps: &str, wasm: Vec<u8>) -> LoadedPage {
     let draft = Draft::from_json(&format!(
-        r#"{{"abi": "1.7", "name": "Brev", "summary": "s", "lang": "sv", "memory_max": 32, "published": "2026-12-16"{caps}}}"#
+        r#"{{"abi": "{abi}", "name": "Brev", "summary": "s", "lang": "sv", "memory_max": 32, "published": "2026-12-16"{caps}}}"#
     ))
     .unwrap();
     let mut manifest = draft.finish(&wasm, &[]);
@@ -711,5 +745,115 @@ fn messaging_is_asked_for_an_unconfirmed_publisher_by_origin_and_key() {
     assert!(question.starts_with("Obekräftad"), "{question}");
     answer(&mut shell, false);
     assert!(!messaging_on(&shell, tab));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The sealed page of [`sealed_wasm`] at `vy://brev.example`, ABI 1.8 with
+/// `messaging` {sealed: true}, for ada, who has said yes to the site.
+fn sealed_and_connected(world: &World, dir: &Path) -> (Shell, u32, usize) {
+    let mut shell = shell_over(world, dir);
+    register(&mut shell, "ada");
+    let sealed = r#", "capabilities": {"messaging": {"sealed": true}}"#;
+    let tab = shell.open_tab_loaded(page_of("brev.example", "1.8", sealed, sealed_wasm()));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert_eq!(shell.tab_status(tab), "running");
+    let mut seen = 0;
+    press_in_page(&mut shell);
+    give(&mut shell, 1, &publish());
+    assert_eq!(said(&shell, tab, &mut seen), [returned(1)]);
+    answer(&mut shell, true);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    assert_eq!(lines[..2], [two('c', 8, 1), two('m', 1, 0)], "{lines:?}");
+    (shell, tab, seen)
+}
+
+/// SPEC-K.2.1, beslut 24, in the window: a sealed page gets no plain text
+/// (`msg_open`, and `msg_seal` with text, are answered `E_DENIED`), nor
+/// does a later page of its origin that does not ask for `sealed`; and a
+/// page that is not sealed gets `E_DENIED` from the imports of appendix K
+/// at once.
+#[test]
+fn spec_k_2_1_a_sealed_origin_gets_no_plain_text() {
+    let dir = scratch("sealed-origin");
+    let world = World::new();
+    let (mut shell, tab, mut seen) = sealed_and_connected(&world, &dir);
+    give(&mut shell, 3, b"envelope");
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines, [returned(2), two('m', 2, E_DENIED)]);
+    give(&mut shell, 2, &seal(msg::TO_SESSION, &[7; 16], "hej"));
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines, [returned(3), two('m', 3, E_DENIED)]);
+
+    // A page of the origin without `sealed`, as an update could be.
+    let plain = shell.open_tab_loaded(page_at("brev.example", true));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen = 0;
+    give(&mut shell, 3, b"envelope");
+    let lines = said_at_least(&mut shell, plain, &mut seen, 2);
+    assert_eq!(lines, [returned(1), two('m', 1, E_DENIED)]);
+
+    // A page of 1.8 that is not sealed: none of appendix K.
+    let caps = r#", "capabilities": {"messaging": {}}"#;
+    let other = shell.open_tab_loaded(page_of("annan.example", "1.8", caps, sealed_wasm()));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let mut seen = 0;
+    give(&mut shell, 4, b"envelope");
+    assert_eq!(said(&shell, other, &mut seen), [returned(E_DENIED)]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-K.2.7, SPEC-11.3.11: `msg_talk` asks as `msg_seal` does. To an
+/// account the user has not written to, without a press the answer is
+/// `E_DENIED` and nobody is asked; on a press the client asks in its own
+/// row, with the account's name and service, and a yes gives the page a
+/// talk's handle (the instance's first, 1) and the recipient's device,
+/// and nothing of a text.
+#[test]
+fn spec_k_2_7_msg_talk_asks_as_msg_seal_does() {
+    let dir = scratch("sealed-talk");
+    let world = World::new();
+    let (mut shell, tab, mut seen) = sealed_and_connected(&world, &dir);
+    let (mut bosse, heard) = other(&world, &dir, "bosse");
+    let theirs = brev(
+        &mut bosse,
+        &heard,
+        1,
+        BrevAsk::Device {
+            op: msg::OP_PUBLISH,
+            challenge: CHALLENGE.to_vec(),
+        },
+    );
+    let mut published = vy_brev::verify_publication(&theirs, ORIGIN, CHALLENGE).unwrap();
+    let bundle = published.bundle();
+    let mut to = vec![msg::TO_BUNDLE];
+    to.extend_from_slice(&(bundle.len() as u16).to_le_bytes());
+    to.extend_from_slice(&bundle);
+    give(&mut shell, 5, &to);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines, [returned(2), two('m', 2, E_DENIED)]);
+    assert_eq!(shell.question(), None);
+
+    press_in_page(&mut shell);
+    give(&mut shell, 5, &to);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(3)]);
+    until(&mut shell, "the question about bosse", |s| {
+        s.question().is_some()
+    });
+    let question = shell.question().unwrap();
+    assert!(
+        question.contains("bosse") && question.contains(HOST),
+        "{question}"
+    );
+    answer(&mut shell, true);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines[0], two('m', 3, 0));
+    let talked = unhex(lines[1].strip_prefix('v').unwrap());
+    assert_eq!(talked.len(), 4 + 16, "a handle and a device");
+    assert_eq!(
+        talked[..4],
+        1i32.to_le_bytes(),
+        "the instance's first handle"
+    );
+    assert_eq!(talked[4..], published.cert.id(), "bosse's device");
     let _ = std::fs::remove_dir_all(&dir);
 }
