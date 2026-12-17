@@ -1,0 +1,221 @@
+# Hotanalys: webbvisningen (W1)
+
+Skriven av byggagenten före koden, som granskningarna 0067 och 0120 bad om. Webbvisningen är Vys
+kärna i en vanlig webbsida, så att den som öppnar www.vyber.se i en webbläsare får sidan och inte
+bara textreserven (`docs/webb/README.md`). Provet W0 visade att det går (`docs/webb/W0.md`). Den här
+sidan säger vad som kan gå fel när provet blir något som körs på riktigt, och vad som ska hindra det.
+Den rör inte ABI:t och ingen fryst del av specen.
+
+Läget för varje begränsning står i tabellen sist: "grön" finns och är grön, "W1 punkt N" kommer i
+den punkten av W1-listan i `docs/webb/W0.md`.
+
+## Vad
+
+En webbsida på sajtens egen origin hämtar två program och kör dem i webbläsaren:
+
+- **Kärnan** (Rust byggt för wasm32): klientens regler för anropen (`vy-runtime`), dess kontroll av
+  sidans program, omskrivningen som räknar bränslet, och `vy-render` med typsnitten.
+- **Sidans program**, omskrivet av kärnan innan det körs, så att det räknar sitt bränsle, ger
+  klientens NaN-bitar och inte kan växa förbi sitt `memory_max`.
+
+Mellan dem står limmet i JavaScript. Det ger sidan bara `vy.*`, och varje sådan funktion är ett
+anrop av kärnans regler. Bilden läggs på en canvas.
+
+W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev:
+de kommer i W2 och senare, och W2 får en egen hotanalys för det som är nytt där.
+
+## Vem kan missbruka
+
+1. **Sidan**, en publicerad sida som gör fel eller vill illa. Den kan be om allt ABI:t låter den be
+   om, i vilken ordning som helst, med vilka längder och pekare som helst. Den vill hänga fliken,
+   äta minne, få kärnan att läsa eller skriva fel byte, ta sig ut till JavaScript, eller se vilken
+   dator den kör på.
+2. **Sajten**, eller den som har tagit över dess server, bygge eller lagring. Den väljer limmet och
+   kärnan som besökaren kör.
+3. **En annan sajt.** Den kan lägga webbvisningen i en ram, länka till den med egna parametrar, eller
+   försöka få den att köra ett paket härifrån under vyber.se:s origin.
+4. **Nätet mellan besökaren och sajten.**
+
+## Hur begränsas det
+
+### Säkerheten är en webbsidas, inte klientens (2, 4)
+
+I klienten sitter förtroendet i signaturen och i klienten, som användaren själv har hämtat
+(SPEC §17). I webbvisningen serverar sajten både sidan och programmet som skulle kontrollera den.
+Den som kan byta sidan kan byta kontrollen. Signaturen, kontrollen mot DNS, det begränsade läget och
+frågorna om tillstånd skyddar då ingenting mot sajten. Det som skyddar besökaren är det som skyddar
+varje webbsida: TLS, webbläsarens sandlåda och gränsen mellan origins.
+
+Därför:
+
+- **Webbvisningen kallas inte en Vy-klient**, och sidan säger att VyberWeb finns för den som vill ha
+  mer. Flera meningar i specen kan den inte hålla (SPEC-9.1.1, 7.4.5, 7.5.1, 9.5.3, 10.2.1, F.3.1).
+- **Ingen hemlighet i webbvisningen.** Inget lösenord till Vy-ID, ingen nyckel, inga brev. Sajten
+  sätter inga kakor som något på sajten litar på, så att ett fel i limmet inte ger mer än sidan har.
+- **Nätet:** HTTPS med HSTS, som resten av sajten. Inget mer kan göras här.
+
+Kontrollerna nedan skyddar besökaren mot **sidan** (1) och mot **andra sajter** (3), inte mot sajten
+(2). De ska vara lika hårda som klientens ändå: samma regler ska ge samma bild, och en sida som
+hänger en flik är lika illa i båda.
+
+### Sidan kommer inte åt något utom sina anrop (1)
+
+Granskning 0120, fynd 5, håller: sidan får bara `vy.*`. ABI-kontrollen vägrar en import utanför
+`vy`, ett importerat minne och en startfunktion; omskrivningen vägrar undantag, så att sidan inte
+kan fånga limmets stopp och köra vidare. Sidan och kärnan är två instanser med var sitt minne.
+Kärnan läser och skriver sidans minne bara genom de två funktionerna nedan.
+
+### Fynd 1: kopieringen per anrop (1)
+
+I W0 kopierade limmet allt ett anrop pekade på innan regeln kördes, med slutet på sidans minne som
+enda gräns, och för 0 bränsle. `log(1, 0, 0x7fffffff)` kopierade 16 MiB.
+
+- **Reglerna läser och skriver sidans minne genom två funktioner**, `PageMemory::read` och
+  `PageMemory::write` i `vy-runtime`, och får aldrig minnet helt. Regeln prövar sitt tillstånd och
+  sitt tak först; `slice` frågar minnet om exakt `len` byte, och bara när `len` är under taket.
+  Limmet kopierar alltså bara det en regel ber om, efter tak och tillstånd. Det största taket är en
+  modell för `m3_model`, omkring 8 MiB, och kopian släpps när anropet är klart. Kärnan håller ingen
+  spegel av sidans minne.
+- **Det som återstår: en läsning före en vägran är obetald.** Några regler läser först och vägrar
+  sedan av ett annat skäl utan att ta betalt: `state_put` som vägras med `E_QUOTA` har redan
+  kopierat upp till 1 MiB. Det gäller **klienten också**. Mätt i `vy-runtime` (felsökningsbygge):
+  1 000 sådana anrop i en frame kostade 13 002 bränsle och tog 27 ms, alltså omkring två minuter
+  innan den hårda gränsen på 64 miljoner stoppar framen. Rättningen är att ta betalt per läst byte
+  där läsningen sker, i `slice`. Det ändrar bränslet för sådana anrop i klienten, och hör därför
+  till en egen PR med eget test, inte till punkt 2 som inte får ändra beteende.
+
+### Fynd 2: `memory_max` över taket (1)
+
+W0:s kärna tog ett `memory_max` som klienten vägrar, och sidan i webbläsaren tog talet ur
+manifestet utan att pröva det. Med 65 536 sidor kan sidans minne växa till 4 GiB.
+
+- **Samma kod prövar talet:** ordningen sidan anropas i, och laddningen, ligger i `vy-runtime`
+  bakom ett gränssnitt för motorn, och laddningen vägrar 0 och allt över 4 096 sidor
+  (SPEC-8.1.3) innan en motor ens får sidan. Webbvisningen får alltså ingen egen kopia av `load`.
+- **Omskrivningen sätter minnets `max` till `memory_max`**, så att en `memory.grow` förbi det ger
+  -1 som i klienten.
+- Med 4 096 sidor är sidans minne högst 256 MiB. Kärnans eget (typsnitt, avkodade bilder, listan
+  på högst 32 MiB, modellerna på högst 64 MiB) har samma tak som i klienten.
+
+### Fynd 3: signalerande NaN genom JavaScript (1)
+
+Ett `f32` som sidan skickar till ett anrop blir ett tal i JavaScript och sedan `f32` igen, och ett
+signalerande NaN blir tyst på vägen (0x7fa00001 blir 0x7fe00001). Klienten skriver sidans bitar i
+listan, så listorna skilde sig, mot princip 5.
+
+- **Omskrivningen skickar `f32` som bitar:** varje import med `f32` får i sidans program en liten
+  funktion som gör `i32.reinterpret_f32` och anropar limmet med `i32`. Limmet ser aldrig ett
+  `f32` från sidan. Inget anrop returnerar `f32`. Det enda `f32` som går åt andra hållet är
+  fönstrets skala till `vy_init` och `vy_resize`, som kommer från värden och aldrig är NaN.
+
+### Fynd 4: var sidan stoppas (1)
+
+Wasmtime prövar bränslet direkt efter varje kopiering eller fyllning av minne som inte är liten,
+och efter en `memory.grow` som lyckas. W0:s omskrivning lade till kostnaden men prövade först vid
+nästa funktion eller slinga, så en `memory.fill` på 65 miljoner byte gick förbi taket och nästa
+anrop kördes med 0 bränsle kvar. Med `storage` vore det en skrivning som klienten aldrig gör.
+
+- **Omskrivningen prövar där wasmtime prövar**, efter samma instruktioner, och stoppar sidan där.
+- **Prislistan låses med ett test i klienten:** omskrivningen körs på varje referenssida, och på en
+  konstgjord modul med varje sorts instruktion, kopiering, fyllning och `memory.grow` som lyckas och
+  misslyckas, och dess tal jämförs med wasmtimes eget, för `vy_init` och för varje frame och
+  händelse. Byter klienten version av wasmtime och listan ändras, fäller testet bygget i stället för
+  att två program ger olika tal.
+
+### Huvudtråden eller en Worker (1)
+
+I W0 körs sidan på webbsidans huvudtråd. Bränslet stoppar en sida som räknar för länge vid den
+hårda gränsen, 64 miljoner enheter, omkring 64 ms. Det får fliken att hacka men inte hänga, och
+ritningen (3–10 ms per bild i W0) tävlar ändå med besökarens klick. Det som hänger fliken är arbete
+som bränslet inte mäter: läsningen före en vägran ovan tog två minuter, och ett fel i omskrivningen
+eller kärnan kan ta hur lång tid som helst. Så länge går fliken inte att rulla, klicka i eller
+stänga.
+
+- **Sidan och kärnan körs i en dedikerad `Worker`.** Huvudtråden har canvasen
+  (`transferControlToOffscreen`) och tar emot händelser, och skickar dem som data till Worker:n.
+  Det som bara finns på huvudtråden (det dolda textfältet för text, urklipp, låst mus) blir
+  meddelanden när W2 och W3 behöver dem.
+- **En klocka på huvudtråden som sista skydd:** svarar Worker:n inte inom 2 sekunder på ett anrop,
+  avslutar huvudtråden den (`terminate`) och visar textreserven. Bränslet är gränsen som ger samma
+  utfall överallt; klockan finns för ett fel i omskrivningen eller i kärnan.
+- Ingen `SharedArrayBuffer` och inga trådar: sidan har ingen klocka finare än den värden ger.
+
+### `openPage({ fuel: false })` följer inte med (1)
+
+W0:s lim har ett val som kör sidan utan omskrivning, för att mäta vad omskrivningen kostar. Då
+finns varken bränsle, minnestak eller NaN-val.
+
+- **Limmet har ingen väg förbi omskrivningen.** Det instansierar bara de byte kärnan har skrivit om,
+  och `openPage` vägrar val den inte känner. Mätningen av vad omskrivningen kostar flyttar till ett
+  skript under `test/`, som inte serveras.
+
+### En CSP för sidan som serverar webbvisningen (1, 3)
+
+Dagens HTML från `vy-serve` har ingen JavaScript och en CSP som säger det (`CSP_HTML`:
+`default-src 'none'`, egna bilder och egen inbäddad stil). Webbvisningens sida behöver skript och
+WebAssembly, men inget annat:
+
+```
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self';
+connect-src 'self'; style-src 'self'; img-src 'self';
+base-uri 'none'; form-action 'none'; frame-ancestors 'none';
+require-trusted-types-for 'script'
+```
+
+- `script-src 'self'` utan `'unsafe-inline'`: allt skript ligger i egna filer (W0:s `index.html` har
+  ett inbäddat skript, som flyttar ut). `'wasm-unsafe-eval'` behövs för att kompilera WebAssembly;
+  det tillåter ingen `eval` av JavaScript.
+- `connect-src 'self'`: kärnan, typsnitten och paketen hämtas från sajten själv. Inget annat.
+- `frame-ancestors 'none'`: ingen annan sajt kan lägga sidan i en ram och lura fram ett klick.
+- `require-trusted-types-for 'script'`, där webbläsaren har det: en tilldelning till `innerHTML` i
+  limmet blir ett fel. Limmet skriver bara text (`textContent`).
+- Dessutom: `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Resource-Policy: same-origin` på kärnan och paketen, `Referrer-Policy: no-referrer`
+  (som SPEC-7.5.1 i klienten), och `Permissions-Policy` som stänger kamera, mikrofon, plats och
+  liknande.
+
+### Bara sajtens egna sidor (3)
+
+En webbvisning på www.vyber.se som kör ett paket från en annan sajt ger det paketet vyber.se:s
+origin: dess lagring, dess server. Därför tar webbvisningen sidans namn ur den adress den själv
+laddades från, aldrig ur en parameter eller en annan adress, och hämtar paketet med `connect-src
+'self'`. En annan sajt kan länka till en sida på www.vyber.se, inte få en egen sida körd där.
+
+### Vad en server svarar en webbläsare (3)
+
+I dag: en webbläsare (`Accept: text/html`) får HTML med sidans textreserv, utan skript, och
+klienten får paketet eller manifestet för samma adress (SPEC-7.2.1); svaret har `Vary: Accept`.
+Med webbvisningen (W2, inte W1):
+
+- Samma adress ger en webbläsare webbvisningens sida. **Textreserven står kvar i den**, för den som
+  inte kör skript, för sökmotorer och för en skärmläsare tills det semantiska trädet speglas.
+- Skriptet hämtar paketet från samma adress med klientens `Accept`. Kärnan och typsnitten ligger på
+  adresser som namnger sina byte, som `application/wasm`, och sparas länge.
+- Sidan säger att det är en webbvisning och länkar till VyberWeb.
+- Det behöver en mening i specen utanför de frysta delarna (§7), som förstudien säger. W1 ändrar
+  inget i `vy-serve`: testerna kör mot en egen server på 127.0.0.1.
+
+## Test som bevisar begränsningen
+
+| Begränsning | Test | Läge |
+| --- | --- | --- |
+| Fynd 1, tak | `review_0120_finding_1_nothing_is_read_above_a_cap` och `review_0120_finding_1_a_read_is_the_range_the_page_gave` (vy-runtime, `page_tests.rs`): varje import som läser en längd anropas med `i32::MAX` och med allt beviljat, och minnet tillfrågas om 0 byte; med 4 byte läser var och en sina 4 | W1 punkt 2 |
+| Fynd 1, tillstånd | `review_0120_finding_1_nothing_is_read_without_the_capability` (vy-runtime): utan tillstånd läses ingenting, vilken längd det än är | W1 punkt 2 |
+| Fynd 1, 3D-lagret och skrivning | `review_0120_finding_1_the_3d_structures_are_read_at_their_size` och `review_0120_finding_1_a_write_outside_memory_writes_nothing` (vy-runtime) | W1 punkt 2 |
+| Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs` | W1 punkt 2 och 3, när provet använder klientens regler |
+| Fynd 1, läsning före vägran | ett test att varje läst byte är betalt också när anropet vägras | egen PR, ändrar klientens bränsle |
+| Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas; och `fynd 2` i `granskning.mjs` | W1 punkt 2 |
+| Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
+| Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
+| Prislistan | ett test i klienten som kör omskrivningen på varje referenssida och jämför med wasmtimes tal för `vy_init`, frames och händelser; en konstgjord modul med varje sorts instruktion | W1 punkt 4 |
+| Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
+| Worker | ett test i Chrome utan fönster: en sida som räknar till den hårda gränsen, och huvudtråden svarar på en händelse under tiden; och en Worker som inte svarar avslutas | W1 punkt 7 |
+| `fuel: false` | ett test att `openPage` vägrar okända val och att limmet inte instansierar byte som kärnan inte har skrivit om | W1 punkt 3 |
+| CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
+| Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
+
+## Vad som inte är prövat
+
+- Att Safari, Firefox och Edge håller CSP:n på samma sätt som Chrome. Testerna kör Chrome.
+- `require-trusted-types-for` finns inte i alla webbläsare; där den saknas skyddar den inget.
+- En extern granskning av sandlådan (M4) gäller klienten, inte webbvisningen.
