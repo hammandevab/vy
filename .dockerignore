@@ -1,5 +1,6 @@
 target
 modules/*/target
+tools/webb-prov/target
 .git
 *.png.new
 *.json.new

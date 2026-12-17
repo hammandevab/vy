@@ -311,7 +311,7 @@ test('a call copies only inside the page memory, and only the ranges it names', 
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no
 // CARGO_TARGET_DIR the core is built in the prov's own workspace,
 // tools/webb-prov/target, but the tests look for it in the root's target.
-test('fynd 6: without CARGO_TARGET_DIR the tests look for the core where build.sh puts it', { ignore: 'fynd 6' }, async () => {
+test('fynd 6: without CARGO_TARGET_DIR the tests look for the core where build.sh puts it', async () => {
   const env = { ...process.env };
   delete env.CARGO_TARGET_DIR;
   delete env.VY_WEBB_CORE;
