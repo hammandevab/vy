@@ -40,30 +40,46 @@ pub const MIN_ADDRESS_ROOM: f32 = 200.0;
 /// lines of a question about identity need beside their answers.
 pub const MIN_WINDOW_W: f32 = 480.0;
 
-const CHROME_BG: u32 = 0xECEB_E7FF;
-const STRIP_BG: u32 = 0xDEDC_D6FF;
-const TAB_ACTIVE: u32 = 0xF7F6_F2FF;
-const TAB_INACTIVE: u32 = 0xE6E4_DEFF;
+// The rows (tab strip and address row): a calm dark slate, the selected
+// tab one with the address row, marked with the accent. What lies over
+// the page area or the rows as a sheet (the account panel, the find bar,
+// devtools, the question) and the shell's views in the page area are
+// light, as a page mostly is.
+const STRIP_BG: u32 = 0x0E10_16FF;
+const ROW_BG: u32 = 0x1A1D_27FF;
+const TAB_IDLE: u32 = 0x171A_23FF;
+const CONTROL: u32 = 0x272B_37FF;
+const ROW_INK: u32 = 0xE9EC_F3FF;
+const ROW_MUTED: u32 = 0x8E96_A9FF;
+const ROW_DIM: u32 = 0x5A61_72FF;
+const FIELD_DARK: u32 = 0x0F11_18FF;
+const FIELD_EDGE: u32 = 0x2E33_42FF;
+const ROW_SELECTION: u32 = 0x4A3A_9CFF;
+const ACCENT: u32 = 0x8B6C_FFFF;
+const BADGE_BG: u32 = 0x173B_31FF;
+const BADGE_INK: u32 = 0x7BE3_BFFF;
+const BADGE_OFF_BG: u32 = 0x262A_36FF;
+const ROW_RESTRICTED: u32 = 0xFF8F_7AFF;
+const ROW_RESTRICTED_BG: u32 = 0x401C_18FF;
+const WELCOME_BG: u32 = 0x1114_1BFF;
+const SURFACE: u32 = 0xF3F4_F7FF;
+const SURFACE_CONTROL: u32 = 0xE3E6_EDFF;
 const INK: u32 = 0x2221_1FFF;
 const MUTED: u32 = 0x6E6B_66FF;
-const RULE: u32 = 0xC9C6_BEFF;
+const RULE: u32 = 0xC8CC_D6FF;
 const FIELD_BG: u32 = 0xFFFF_FFFF;
-const ACCENT: u32 = 0x2F5B_D6FF;
-const SELECTION: u32 = 0xC7D6_F7FF;
+const SELECTION: u32 = 0xDCD3_FFFF;
 const RESTRICTED: u32 = 0xC94A_2BFF;
-const RESTRICTED_BG: u32 = 0xFBE6_E0FF;
-const BADGE_BG: u32 = 0xE3EE_E9FF;
-const BADGE_INK: u32 = 0x1F6F_5AFF;
-const BADGE_OFF_BG: u32 = 0xEDEC_E8FF;
 const DIALOG_BG: u32 = 0xFFF4_D6FF;
-const BUTTON_BG: u32 = 0x2F5B_D6FF;
+const DIALOG_EDGE: u32 = 0xE9C9_6EFF;
+const BUTTON_BG: u32 = 0x5B3F_E0FF;
 const BUTTON_INK: u32 = 0xFFFF_FFFF;
-const BUTTON_PLAIN: u32 = 0xDAD8_D1FF;
+const BUTTON_PLAIN: u32 = 0xDFE2_EAFF;
 const PAGE_BG: u32 = 0xFFFF_FFFF;
-const STATUS_BG: u32 = 0x2221_1FE6;
+const STATUS_BG: u32 = 0x1A1D_27EE;
 /// The host's text selection over the page area (SPEC-10.2.2): the
 /// chrome's accent, translucent.
-pub const SELECTION_OVERLAY: u32 = 0x2F5B_D660;
+pub const SELECTION_OVERLAY: u32 = 0x7C5C_FF55;
 /// Find matches over the page area.
 pub const FIND_MATCH: u32 = 0xF2C9_4C80;
 /// The current find match.
@@ -125,8 +141,9 @@ pub struct TabInfo {
 pub enum PageView<'a> {
     /// The page's own frame (composited over this area afterwards).
     Page,
-    /// A new, empty tab.
-    Empty,
+    /// A new, empty tab: the welcome, with the shortcut that has the
+    /// keyboard's focus ([`SHORTCUTS`]).
+    Empty(Option<usize>),
     /// The page is being fetched.
     Loading,
     /// The page could not be loaded (SPEC-7.2.2).
@@ -766,7 +783,7 @@ pub fn draw_panel(
     let parts = panel_parts(w, form);
     let mut dl = DisplayList::new();
     dl.begin().expect("fresh list");
-    let _ = dl.rect(0.0, 0.0, w, h, 0.0, CHROME_BG);
+    let _ = dl.rect(0.0, 0.0, w, h, 0.0, SURFACE);
     let _ = dl.rect(0.0, h - 2.0, w, 2.0, 0.0, ACCENT);
     // A line of text from `at`, cut at `to`; nothing for no text.
     let line =
@@ -777,7 +794,7 @@ pub fn draw_panel(
             }
         };
     let plain = |dl: &mut DisplayList, text: &mut TextEngine, r: Rect, s: &str| {
-        let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, BUTTON_PLAIN);
+        let _ = dl.rect(r.x, r.y, r.w, r.h, 7.0, BUTTON_PLAIN);
         centred_both(dl, text, styles.small, r, s);
     };
     match *view {
@@ -855,8 +872,8 @@ pub fn draw_panel(
                     let label = fit(text, styles.small_muted, labels[i], f.w);
                     let _ = dl.text(f.x, f.y - 15.0, 0.0, styles.small_muted, label.as_bytes());
                 }
-                let _ = dl.rect(f.x, f.y, f.w, f.h, 4.0, RULE);
-                let _ = dl.rect(f.x + 1.0, f.y + 1.0, f.w - 2.0, f.h - 2.0, 3.0, FIELD_BG);
+                let _ = dl.rect(f.x, f.y, f.w, f.h, 6.0, RULE);
+                let _ = dl.rect(f.x + 1.0, f.y + 1.0, f.w - 2.0, f.h - 2.0, 5.0, FIELD_BG);
                 let (tx, room) = (f.x + 6.0, f.w - 12.0);
                 let ty = f.y + (f.h - line_h) / 2.0;
                 let _ = dl.clip_push(tx, f.y + 1.0, room, f.h - 2.0, 0.0);
@@ -975,6 +992,11 @@ pub struct Layout {
     pub panel: Option<Rect>,
     /// Its parts, in window coordinates.
     pub panel_parts: PanelParts,
+    /// In an empty tab: the field in the middle, a click on which gives
+    /// the address field the keys.
+    pub welcome_field: Option<Rect>,
+    /// In an empty tab: each of [`SHORTCUTS`], in their order.
+    pub shortcuts: Vec<Rect>,
 }
 
 /// What a point in the devtools panel is.
@@ -1007,6 +1029,21 @@ pub struct Styles {
     mono: u16,
     mono_strong: u16,
     mono_button: u16,
+    page_muted: u16,
+    tab: u16,
+    tab_on: u16,
+    glyph: u16,
+    glyph_off: u16,
+    row_small: u16,
+    pill_muted: u16,
+    pill_restricted: u16,
+    hero: u16,
+    hero_web: u16,
+    lead: u16,
+    field: u16,
+    field_hint: u16,
+    tile: u16,
+    tile_marks: [u16; 4],
 }
 
 impl Styles {
@@ -1029,14 +1066,29 @@ impl Styles {
             small_restricted: s(12.0, weight::BOLD, RESTRICTED),
             small_badge: s(12.0, weight::NORMAL, BADGE_INK),
             small_white: s(12.0, weight::BOLD, BUTTON_INK),
-            address: s(14.0, weight::NORMAL, INK),
-            address_muted: s(14.0, weight::NORMAL, MUTED),
+            address: s(14.0, weight::NORMAL, ROW_INK),
+            address_muted: s(14.0, weight::NORMAL, ROW_MUTED),
             title: s(22.0, weight::BOLD, INK),
             body: s(15.0, weight::NORMAL, INK),
             heading1: s(26.0, weight::BOLD, INK),
             heading2: s(20.0, weight::BOLD, INK),
             heading3: s(16.0, weight::BOLD, INK),
             status: s(12.0, weight::NORMAL, BUTTON_INK),
+            page_muted: s(14.0, weight::NORMAL, MUTED),
+            tab: s(13.0, weight::NORMAL, ROW_MUTED),
+            tab_on: s(13.0, weight::BOLD, ROW_INK),
+            glyph: s(16.0, weight::BOLD, ROW_INK),
+            glyph_off: s(16.0, weight::NORMAL, ROW_DIM),
+            row_small: s(12.0, weight::NORMAL, ROW_INK),
+            pill_muted: s(12.0, weight::NORMAL, ROW_MUTED),
+            pill_restricted: s(12.0, weight::BOLD, ROW_RESTRICTED),
+            hero: s(38.0, weight::BOLD, ROW_INK),
+            hero_web: s(38.0, weight::BOLD, 0xB4A3_FFFF),
+            lead: s(16.0, weight::NORMAL, ROW_MUTED),
+            field: s(15.0, weight::NORMAL, ROW_INK),
+            field_hint: s(15.0, weight::NORMAL, ROW_MUTED),
+            tile: s(15.0, weight::BOLD, ROW_INK),
+            tile_marks: SHORTCUTS.map(|c| s(16.0, weight::BOLD, c.colour)),
             mono: text
                 .style(font::MONO, 11.0, weight::NORMAL, INK)
                 .expect("the chrome's styles fit the table"),
@@ -1044,7 +1096,7 @@ impl Styles {
                 .style(font::MONO, 11.0, weight::BOLD, INK)
                 .expect("the chrome's styles fit the table"),
             mono_button: text
-                .style(font::MONO, 11.0, weight::NORMAL, ACCENT)
+                .style(font::MONO, 11.0, weight::NORMAL, BUTTON_BG)
                 .expect("the chrome's styles fit the table"),
         }
     }
@@ -1158,14 +1210,14 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     for (i, tab) in view.tabs.iter().enumerate() {
         let r = Rect::new(x, 6.0, tab_w, TAB_STRIP_H - 6.0);
         let active = i == view.active;
-        let _ = dl.rect(
-            r.x,
-            r.y,
-            r.w,
-            r.h + 6.0,
-            6.0,
-            if active { TAB_ACTIVE } else { TAB_INACTIVE },
-        );
+        // The selected tab is one with the row under it and has the
+        // accent on top; the others stand apart on the strip.
+        if active {
+            let _ = dl.rect(r.x, r.y, r.w, r.h + 8.0, 8.0, ROW_BG);
+            let _ = dl.rect(r.x + 8.0, r.y, r.w - 16.0, 2.0, 1.0, ACCENT);
+        } else {
+            let _ = dl.rect(r.x, r.y, r.w, r.h - 3.0, 8.0, TAB_IDLE);
+        }
         let close = Rect::new(r.right() - 24.0, r.y + 5.0, 18.0, 18.0);
         let label = if tab.loading && tab.title.is_empty() {
             "Laddar…".to_string()
@@ -1174,27 +1226,32 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         } else {
             tab.title.clone()
         };
-        let label = fit(text, styles.ui, &label, r.w - 36.0);
+        let label = fit(text, styles.tab_on, &label, r.w - 38.0);
+        let (style, h) = if active {
+            (styles.tab_on, r.h)
+        } else {
+            (styles.tab, r.h - 3.0)
+        };
         centred_text(
             &mut dl,
             text,
-            if active { styles.ui_bold } else { styles.ui },
-            Rect::new(r.x + 10.0, r.y, r.w - 36.0, r.h),
+            style,
+            Rect::new(r.x + 12.0, r.y, r.w - 38.0, h),
             &label,
         );
-        centred_both(&mut dl, text, styles.small_muted, close, "×");
+        centred_both(&mut dl, text, styles.pill_muted, close, "×");
         layout.tabs.push((tab.id, r, close));
         x += tab_w + 6.0;
     }
     layout.new_tab = Rect::new(x, 8.0, 26.0, 24.0);
-    let _ = dl.rect(x, 8.0, 26.0, 24.0, 5.0, TAB_INACTIVE);
-    centred_both(&mut dl, text, styles.ui, layout.new_tab, "+");
+    let _ = dl.rect(x, 8.0, 26.0, 22.0, 7.0, CONTROL);
+    centred_both(&mut dl, text, styles.glyph, layout.new_tab, "+");
     // Full screen and back (SPEC-11.3.9): four corners, out to go to it
     // and in to leave it.
     let r = Rect::new(w - 34.0, 8.0, 26.0, 24.0);
     layout.fullscreen = r;
-    let _ = dl.rect(r.x, r.y, r.w, r.h, 5.0, TAB_INACTIVE);
-    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let _ = dl.rect(r.x, r.y, r.w, r.h - 2.0, 7.0, CONTROL);
+    let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0 - 1.0);
     for (sx, sy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
         // The corner's point, and the way its two arms go from it.
         let (px, py, ax, ay) = if view.fullscreen {
@@ -1202,34 +1259,22 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         } else {
             (cx + sx * 7.0, cy + sy * 6.0, -sx, -sy)
         };
-        let _ = dl.rect(px.min(px + ax * 5.0), py - 0.75, 5.0, 1.5, 0.0, INK);
-        let _ = dl.rect(px - 0.75, py.min(py + ay * 4.0), 1.5, 4.0, 0.0, INK);
+        let _ = dl.rect(px.min(px + ax * 5.0), py - 0.75, 5.0, 1.5, 0.0, ROW_INK);
+        let _ = dl.rect(px - 0.75, py.min(py + ay * 4.0), 1.5, 4.0, 0.0, ROW_INK);
     }
 
     // Address row.
     let row_y = TAB_STRIP_H;
-    let _ = dl.rect(0.0, row_y, w, ADDRESS_H, 0.0, CHROME_BG);
+    let _ = dl.rect(0.0, row_y, w, ADDRESS_H, 0.0, ROW_BG);
+    // The edge between the rows and the page.
+    let _ = dl.rect(0.0, row_y + ADDRESS_H - 1.0, w, 1.0, 0.0, STRIP_BG);
     let button = |dl: &mut DisplayList, text: &mut TextEngine, x: f32, label: &str, on: bool| {
         let r = Rect::new(x, row_y + 8.0, 30.0, 28.0);
-        let _ = dl.rect(
-            r.x,
-            r.y,
-            r.w,
-            r.h,
-            5.0,
-            if on { TAB_INACTIVE } else { CHROME_BG },
-        );
-        centred_both(
-            dl,
-            text,
-            if on {
-                styles.ui_bold
-            } else {
-                styles.small_muted
-            },
-            r,
-            label,
-        );
+        if on {
+            let _ = dl.rect(r.x + 1.0, r.y, r.w - 2.0, r.h, 14.0, CONTROL);
+        }
+        let style = if on { styles.glyph } else { styles.glyph_off };
+        centred_both(dl, text, style, r, label);
         r
     };
     layout.back = button(&mut dl, text, 8.0, "‹", view.can_back);
@@ -1255,22 +1300,26 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     }
     if view.zoom != 1.0 {
         let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
-        fixed += pill_w(text, styles.small_muted, &zoom);
+        fixed += pill_w(text, styles.pill_muted, &zoom);
     }
     if let Some(sandbox) = view.sandbox {
-        fixed += pill_w(text, styles.small_restricted, sandbox);
+        fixed += pill_w(text, styles.pill_restricted, sandbox);
     }
     if view.inaccessible {
-        fixed += pill_w(text, styles.small_muted, "otillgänglig");
+        fixed += pill_w(text, styles.pill_muted, "otillgänglig");
     }
     if view.needs_gpu {
-        fixed += pill_w(text, styles.small_restricted, NEEDS_GPU);
+        fixed += pill_w(text, styles.pill_restricted, NEEDS_GPU);
     }
     // The account button stands right of the address field, outside it:
     // a marker in the field says something of the page, and this is the
     // client's own.
     let account_w = view.account.map_or(0.0, |label| {
-        let wide = text.measure(styles.small, 0.0, label).unwrap_or_default().w + 20.0;
+        let wide = text
+            .measure(styles.row_small, 0.0, label)
+            .unwrap_or_default()
+            .w
+            + 20.0;
         // Never so wide that the address has no room.
         let most = (w - 128.0 - MIN_ADDRESS_ROOM - fixed).max(56.0);
         wide.min(most).min((w - 162.0).max(0.0))
@@ -1285,8 +1334,8 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     layout.address = field;
     if let Some(label) = view.account.filter(|_| account_w >= 40.0) {
         let r = Rect::new(field.right() + account_gap, field.y, account_w, field.h);
-        let (ground, style) = (BUTTON_PLAIN, styles.small);
-        let _ = dl.rect(r.x, r.y, r.w, r.h, 6.0, ground);
+        let (ground, style) = (CONTROL, styles.row_small);
+        let _ = dl.rect(r.x, r.y, r.w, r.h, r.h / 2.0, ground);
         // With no room for its words it says what it is.
         let cut = fit(text, style, label, r.w - 12.0);
         let label = if r.w < 100.0 && cut != label {
@@ -1297,14 +1346,21 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         centred_both(&mut dl, text, style, r, &label);
         layout.account = Some(r);
     }
-    let _ = dl.rect(field.x, field.y, field.w, field.h, 6.0, RULE);
+    // A field with the keys has a ring of the accent.
+    let (edge, inset) = if view.address.focused() {
+        (ACCENT, 2.0)
+    } else {
+        (FIELD_EDGE, 1.0)
+    };
+    let round = field.h / 2.0;
+    let _ = dl.rect(field.x, field.y, field.w, field.h, round, edge);
     let _ = dl.rect(
-        field.x + 1.0,
-        field.y + 1.0,
-        field.w - 2.0,
-        field.h - 2.0,
-        5.0,
-        FIELD_BG,
+        field.x + inset,
+        field.y + inset,
+        field.w - 2.0 * inset,
+        field.h - 2.0 * inset,
+        round - inset,
+        FIELD_DARK,
     );
     // Markers and badges from the right, inside the field. The restricted
     // marker carries its reason when the address keeps room enough after
@@ -1320,11 +1376,11 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             let style = if *granted {
                 styles.small_badge
             } else {
-                styles.small_muted
+                styles.pill_muted
             };
             others += pill_w(text, style, name);
         }
-        let long_w = pill_w(text, styles.small_restricted, &long);
+        let long_w = pill_w(text, styles.pill_restricted, &long);
         let room = field.right() - 6.0 - others - long_w - 4.0 - (field.x + 10.0);
         if room >= MIN_ADDRESS_ROOM {
             long
@@ -1332,7 +1388,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             alone
         }
     });
-    let mut right = field.right() - 6.0;
+    let mut right = field.right() - 8.0;
     let mut mark =
         |dl: &mut DisplayList, text: &mut TextEngine, style: u16, bg: u32, label: &str| -> Rect {
             let size = text.measure(style, 0.0, label).unwrap_or_default();
@@ -1364,34 +1420,29 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         mark(
             &mut dl,
             text,
-            styles.small_muted,
+            styles.pill_muted,
             BADGE_OFF_BG,
             &format!("{} %", (view.zoom * 100.0).round() as i32),
         );
     }
+    let (warn, warn_bg) = (styles.pill_restricted, ROW_RESTRICTED_BG);
     if let Some(label) = &restricted_label {
-        mark(&mut dl, text, styles.small_restricted, RESTRICTED_BG, label);
+        mark(&mut dl, text, warn, warn_bg, label);
     }
     if let Some(label) = view.sandbox {
-        mark(&mut dl, text, styles.small_restricted, RESTRICTED_BG, label);
+        mark(&mut dl, text, warn, warn_bg, label);
     }
     if view.inaccessible {
         mark(
             &mut dl,
             text,
-            styles.small_muted,
+            styles.pill_muted,
             BADGE_OFF_BG,
             "otillgänglig",
         );
     }
     if view.needs_gpu {
-        mark(
-            &mut dl,
-            text,
-            styles.small_restricted,
-            RESTRICTED_BG,
-            NEEDS_GPU,
-        );
+        mark(&mut dl, text, warn, warn_bg, NEEDS_GPU);
     }
     // The address keeps the room it needs to say whose the site is,
     // whatever a page asks for: the badges that would take it fold into
@@ -1411,7 +1462,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         let (style, bg) = if *granted {
             (styles.small_badge, BADGE_BG)
         } else {
-            (styles.small_muted, BADGE_OFF_BG)
+            (styles.pill_muted, BADGE_OFF_BG)
         };
         let pw = text.measure(style, 0.0, name).unwrap_or_default().w + 14.0;
         // Room for the count too, while a badge is left to fold.
@@ -1425,7 +1476,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         layout.badges.push((name, r));
     }
     if folded > 0 {
-        let (style, label) = (styles.small_muted, format!("+{folded}"));
+        let (style, label) = (styles.pill_muted, format!("+{folded}"));
         let pw = text.measure(style, 0.0, &label).unwrap_or_default().w + 14.0;
         if right - pw - 8.0 - text_x >= keep {
             pill(
@@ -1470,7 +1521,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         if let Some((a, b)) = view.address.selection() {
             let x0 = text.caret(style, shown, a).map_or(0.0, |c| c.0);
             let x1 = text.caret(style, shown, b).map_or(0.0, |c| c.0);
-            let _ = dl.rect(text_x + x0, text_y, x1 - x0, line_h, 2.0, SELECTION);
+            let _ = dl.rect(text_x + x0, text_y, x1 - x0, line_h, 2.0, ROW_SELECTION);
         }
     }
     if shown.is_empty() && !view.address.focused() {
@@ -1488,14 +1539,21 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         let _ = dl.text(text_x, text_y, 0.0, style, shown.as_bytes());
     }
     if view.address.focused() {
-        let _ = dl.rect(text_x + caret_x, text_y + 1.0, 1.0, line_h - 2.0, 0.0, INK);
+        let _ = dl.rect(
+            text_x + caret_x,
+            text_y + 1.0,
+            1.0,
+            line_h - 2.0,
+            0.0,
+            ROW_INK,
+        );
     }
     let _ = dl.clip_pop();
 
     let y = row_y + ADDRESS_H;
     // Loading bar.
     if view.loading {
-        let _ = dl.rect(0.0, y - LOADING_H, w, LOADING_H, 0.0, TAB_INACTIVE);
+        let _ = dl.rect(0.0, y - LOADING_H, w, LOADING_H, 0.0, CONTROL);
         let _ = dl.rect(0.0, y - LOADING_H, w * 0.35, LOADING_H, 0.0, ACCENT);
     }
     layout.chrome_h = y;
@@ -1508,7 +1566,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.devtools {
         let r = Rect::new(w - panel_w, y, panel_w, (h - y).max(0.0));
         layout.devtools = Some(r);
-        let _ = dl.rect(r.x, r.y, r.w, r.h, 0.0, CHROME_BG);
+        let _ = dl.rect(r.x, r.y, r.w, r.h, 0.0, SURFACE);
     }
     let page = layout.page;
     // A question stands in the shell's own row, over the address row
@@ -1534,7 +1592,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             + 14.0;
         over_w = (w - pw - 8.0).max(1.0);
         let top = if view.panel.is_some() { 0.0 } else { row_y };
-        let _ = dl.rect(over_w, top, w - over_w, y - top, 0.0, CHROME_BG);
+        let _ = dl.rect(over_w, top, w - over_w, y - top, 0.0, ROW_BG);
         let at = (over_w + 4.0, row_y + 12.0, 20.0);
         layout.sound = Some(pill(&mut dl, text, styles.small_badge, BADGE_BG, at, label));
     }
@@ -1576,25 +1634,21 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     let column = (page.w - 2.0 * margin).clamp(10.0, 720.0);
     match view.page {
         PageView::Page => {}
-        PageView::Empty => {
-            let r = Rect::new(page.x, page.y, page.w, page.h);
-            let mut rr = r;
-            rr.y = page.y + page.h * 0.3;
-            rr.h = 40.0;
-            centred_both(&mut dl, text, styles.heading1, rr, "VyberWeb");
-            rr.y += 44.0;
-            rr.h = 24.0;
-            centred_both(
+        PageView::Empty(focus) => {
+            let focus = focus.filter(|_| !view.address.focused());
+            welcome(
                 &mut dl,
                 text,
-                styles.address_muted,
-                rr,
-                "Ctrl+L och en vy://-adress, eller en .vyp- eller .wasm-fil.",
+                styles,
+                page,
+                view.address,
+                focus,
+                &mut layout,
             );
         }
         PageView::Loading => {
             let r = Rect::new(page.x, page.y + page.h * 0.3, page.w, 30.0);
-            centred_both(&mut dl, text, styles.address_muted, r, "Hämtar sidan…");
+            centred_both(&mut dl, text, styles.page_muted, r, "Hämtar sidan…");
         }
         PageView::Error {
             title,
@@ -1667,7 +1721,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
             match explanation {
                 Some(plain) => {
                     paragraph(&mut dl, styles.body, plain, 8.0);
-                    paragraph(&mut dl, styles.address_muted, reason, 16.0);
+                    paragraph(&mut dl, styles.page_muted, reason, 16.0);
                 }
                 None => paragraph(&mut dl, styles.body, reason, 16.0),
             }
@@ -1695,7 +1749,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
                 page.x + margin,
                 ty,
                 column,
-                styles.address_muted,
+                styles.page_muted,
                 "Andra flikar påverkas inte.".as_bytes(),
             );
         }
@@ -1730,10 +1784,10 @@ pub fn draw_find(
     let (f, l, prev, next, close) = find_parts(w);
     let mut dl = DisplayList::new();
     dl.begin().expect("fresh list");
-    let _ = dl.rect(0.0, 0.0, w, h, 6.0, RULE);
-    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 5.0, CHROME_BG);
-    let _ = dl.rect(f.x, f.y, f.w, f.h, 4.0, RULE);
-    let _ = dl.rect(f.x + 1.0, f.y + 1.0, f.w - 2.0, f.h - 2.0, 3.0, FIELD_BG);
+    let _ = dl.rect(0.0, 0.0, w, h, 9.0, RULE);
+    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 8.0, SURFACE);
+    let _ = dl.rect(f.x, f.y, f.w, f.h, 6.0, RULE);
+    let _ = dl.rect(f.x + 1.0, f.y + 1.0, f.w - 2.0, f.h - 2.0, 5.0, FIELD_BG);
     let tx = f.x + 6.0;
     let line_h = 13.0 * vy_render::text::LINE_HEIGHT_FACTOR;
     let ty = f.y + (f.h - line_h) / 2.0;
@@ -1761,7 +1815,7 @@ pub fn draw_find(
     let label = fit(text, styles.small_muted, label, l.w);
     centred_text(&mut dl, text, styles.small_muted, l, &label);
     for (r, glyph) in [(prev, "‹"), (next, "›"), (close, "×")] {
-        let _ = dl.rect(r.x, r.y, r.w, r.h, 4.0, TAB_INACTIVE);
+        let _ = dl.rect(r.x, r.y, r.w, r.h, 6.0, SURFACE_CONTROL);
         centred_both(&mut dl, text, styles.ui_bold, r, glyph);
     }
     dl.end().expect("balanced list");
@@ -1786,7 +1840,7 @@ pub fn draw_devtools(
     let mut hits = Vec::new();
     let _ = dl.rect(0.0, 0.0, w, h, 0.0, FIELD_BG);
     let _ = dl.rect(0.0, 0.0, 1.0, h, 0.0, RULE);
-    let _ = dl.rect(1.0, 0.0, w - 1.0, devtools::HEADER_H, 0.0, CHROME_BG);
+    let _ = dl.rect(1.0, 0.0, w - 1.0, devtools::HEADER_H, 0.0, SURFACE);
     let _ = dl.rect(1.0, devtools::HEADER_H - 1.0, w - 1.0, 1.0, 0.0, RULE);
     let mut x = 6.0;
     for p in Pane::ALL {
@@ -1798,7 +1852,7 @@ pub fn draw_devtools(
         let size = text.measure(style, 0.0, p.label()).unwrap_or_default();
         let r = Rect::new(x, 4.0, size.w + 14.0, devtools::HEADER_H - 8.0);
         if p == pane {
-            let _ = dl.rect(r.x, r.y, r.w, r.h, 4.0, TAB_ACTIVE);
+            let _ = dl.rect(r.x, r.y, r.w, r.h, 4.0, FIELD_BG);
         }
         centred_both(&mut dl, text, style, r, p.label());
         hits.push((r, DevHit::Pane(p)));
@@ -1845,7 +1899,7 @@ pub fn draw_devtools(
             size.w + 12.0,
             18.0,
             4.0,
-            CHROME_BG,
+            SURFACE,
         );
         let _ = dl.text(
             w - size.w - 10.0,
@@ -1892,17 +1946,17 @@ pub fn draw_dialog(
     };
     // A field of the question's colour, what is asked and of whom, and
     // under it what an answer means.
-    let _ = dl.rect(0.0, 0.0, w, h, 6.0, RULE);
-    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 5.0, DIALOG_BG);
+    let _ = dl.rect(0.0, 0.0, w, h, 8.0, DIALOG_EDGE);
+    let _ = dl.rect(1.0, 1.0, w - 2.0, h - 2.0, 7.0, DIALOG_BG);
     let (who, what) = ask.row_lines();
     let who = pick(text, styles.ui_bold, &who);
     let what = pick(text, styles.small, &what);
     let _ = dl.text(12.0, 3.0, 0.0, styles.ui_bold, who.as_bytes());
     let _ = dl.text(12.0, 21.0, 0.0, styles.small, what.as_bytes());
     let (allow, deny) = dialog_buttons(w);
-    let _ = dl.rect(allow.x, allow.y, allow.w, allow.h, 5.0, BUTTON_BG);
+    let _ = dl.rect(allow.x, allow.y, allow.w, allow.h, 7.0, BUTTON_BG);
     centred_both(&mut dl, text, styles.small_white, allow, yes);
-    let _ = dl.rect(deny.x, deny.y, deny.w, deny.h, 5.0, BUTTON_PLAIN);
+    let _ = dl.rect(deny.x, deny.y, deny.w, deny.h, 7.0, BUTTON_PLAIN);
     centred_both(&mut dl, text, styles.small, deny, no);
     dl.end().expect("balanced list");
     (dl.bytes().to_vec(), w, h)
@@ -1922,7 +1976,7 @@ pub fn draw_status(
     let (w, h) = (size.w + 16.0, 22.0);
     let mut dl = DisplayList::new();
     dl.begin().expect("fresh list");
-    let _ = dl.rect(0.0, 0.0, w, h, 4.0, STATUS_BG);
+    let _ = dl.rect(0.0, 0.0, w, h, 6.0, STATUS_BG);
     let _ = dl.text(
         8.0,
         (h - size.h) / 2.0,
@@ -1932,6 +1986,247 @@ pub fn draw_status(
     );
     dl.end().expect("balanced list");
     (dl.bytes().to_vec(), w, h)
+}
+
+/// A shortcut of an empty tab: a plain `vy://` address on the public
+/// site, opened as if the user had typed it, and nothing more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortcut {
+    /// What the tile says.
+    pub name: &'static str,
+    /// The line under it.
+    pub line: &'static str,
+    /// The address it opens.
+    pub address: &'static str,
+    /// The colour of its initial.
+    pub colour: u32,
+}
+
+/// The shortcuts of an empty tab. Racet is a game in Arena's menu: the
+/// page is not told where it was opened from, so its tile opens Arena.
+pub const SHORTCUTS: [Shortcut; 4] = [
+    Shortcut {
+        name: "Arena",
+        line: "Lag mot lag",
+        address: "vy://www.vyber.se/arena",
+        colour: 0xF59E_6BFF,
+    },
+    Shortcut {
+        name: "Racet",
+        line: "i Arenas meny",
+        address: "vy://www.vyber.se/arena",
+        colour: 0x2DD4_BFFF,
+    },
+    Shortcut {
+        name: "Brev",
+        line: "Förseglade brev",
+        address: "vy://www.vyber.se/brev",
+        colour: 0xB4A3_FFFF,
+    },
+    Shortcut {
+        name: "Hopp",
+        line: "Öar i himlen",
+        address: "vy://www.vyber.se/hopp",
+        colour: 0x6EE7_8AFF,
+    },
+];
+
+const TILE_W: f32 = 150.0;
+const TILE_H: f32 = 94.0;
+const WELCOME_FIELD_H: f32 = 46.0;
+
+/// VyberWeb's mark, `size` square at `(x, y)`: a rounded square of the
+/// accent going to teal in its lower corner, and a V.
+fn draw_mark(dl: &mut DisplayList, x: f32, y: f32, size: f32) {
+    use vy_dl::PathCmd::{Close, LineTo, MoveTo};
+    let _ = dl.clip_push(x, y, size, size, size * 0.28);
+    let _ = dl.rect(x, y, size, size, 0.0, 0x7C5C_FFFF);
+    for k in [0.15, 0.45, 0.75] {
+        let at = |a: f32, b: f32| (x + a * size, y + b * size);
+        let (a, b, c) = (at(1.0, k), at(1.0, 1.0), at(k, 1.0));
+        let _ = dl.path(
+            0x2DD4_BF48,
+            0.0,
+            &[MoveTo(a.0, a.1), LineTo(b.0, b.1), LineTo(c.0, c.1), Close],
+        );
+    }
+    let _ = dl.clip_pop();
+    let k = size / 32.0;
+    let _ = dl.path(
+        0xFFFF_FFFF,
+        3.4 * k,
+        &[
+            MoveTo(x + 9.5 * k, y + 10.5 * k),
+            LineTo(x + 16.0 * k, y + 22.5 * k),
+            LineTo(x + 22.5 * k, y + 10.5 * k),
+        ],
+    );
+}
+
+/// The welcome of an empty tab in `page`: the mark and the name, what
+/// VyberWeb is, a field that gives the address field the keys (and shows
+/// what is typed there), [`SHORTCUTS`] with the one `focus` has ringed,
+/// and the keys. Laid out in `layout` for the pointer.
+fn welcome(
+    dl: &mut DisplayList,
+    text: &mut TextEngine,
+    styles: &Styles,
+    page: Rect,
+    address: &AddressField,
+    focus: Option<usize>,
+    layout: &mut Layout,
+) {
+    let width = |text: &mut TextEngine, style: u16, s: &str| {
+        text.measure(style, 0.0, s).map_or(0.0, |m| m.w)
+    };
+    let _ = dl.rect(page.x, page.y, page.w, page.h, 0.0, WELCOME_BG);
+    let (cx, side, gap) = (page.x + page.w / 2.0, 24.0_f32.min(page.w / 10.0), 12.0);
+    let n = SHORTCUTS.len();
+    // Four in a row, or two and two (three and one would be lopsided).
+    let fits = ((page.w - 2.0 * side + gap) / (TILE_W + gap)).floor() as usize;
+    let cols = match fits {
+        0 | 1 => 1,
+        2 | 3 => 2,
+        _ => n,
+    };
+    let rows = n.div_ceil(cols) as f32;
+    let tiles_h = rows * (TILE_H + gap) - gap;
+    let block = 48.0 + 12.0 + 20.0 + 32.0 + WELCOME_FIELD_H + 36.0 + tiles_h + 30.0 + 16.0;
+    let mut y = page.y + ((page.h - block) * 0.42).max(20.0);
+    // A soft light behind the name: thin layers, each a little smaller.
+    for k in 0..8 {
+        let (w, h) = (620.0 - 56.0 * k as f32, 200.0 - 17.0 * k as f32);
+        let _ = dl.rect(cx - w / 2.0, y + 24.0 - h / 2.0, w, h, h / 2.0, 0x7C5C_FF06);
+    }
+    let vyber = width(text, styles.hero, "Vyber");
+    let name_w = vyber + width(text, styles.hero_web, "Web");
+    let mark = 44.0;
+    let x = cx - (mark + 14.0 + name_w) / 2.0;
+    draw_mark(dl, x, y + 2.0, mark);
+    let ty = y + 24.0 - 38.0 * vy_render::text::LINE_HEIGHT_FACTOR / 2.0;
+    let _ = dl.text(x + mark + 14.0, ty, 0.0, styles.hero, b"Vyber");
+    let _ = dl.text(x + mark + 14.0 + vyber, ty, 0.0, styles.hero_web, b"Web");
+    y += 48.0 + 12.0;
+    let lead = fit(
+        text,
+        styles.lead,
+        "Webben utan HTML, CSS och JavaScript.",
+        page.w - 2.0 * side,
+    );
+    centred_both(
+        dl,
+        text,
+        styles.lead,
+        Rect::new(page.x, y, page.w, 20.0),
+        &lead,
+    );
+    y += 20.0 + 32.0;
+
+    // The field: the address field's keys, shown big.
+    let fw = 560.0_f32.min(page.w - 2.0 * side).max(40.0);
+    let f = Rect::new(cx - fw / 2.0, y, fw, WELCOME_FIELD_H);
+    layout.welcome_field = Some(f);
+    let typing = address.focused();
+    let (edge, inset) = if typing {
+        (ACCENT, 2.0)
+    } else {
+        (FIELD_EDGE, 1.0)
+    };
+    let round = f.h / 2.0;
+    let _ = dl.rect(f.x, f.y, f.w, f.h, round, edge);
+    let (ix, iy, iw, ih) = (
+        f.x + inset,
+        f.y + inset,
+        f.w - 2.0 * inset,
+        f.h - 2.0 * inset,
+    );
+    let _ = dl.rect(ix, iy, iw, ih, round - inset, ROW_BG);
+    draw_mark(dl, f.x + 15.0, f.y + 13.0, 20.0);
+    let hint = "Ctrl+L";
+    let hint_w = width(text, styles.pill_muted, hint) + 14.0;
+    let hint_x = f.right() - hint_w - 12.0;
+    pill(
+        dl,
+        text,
+        styles.pill_muted,
+        BADGE_OFF_BG,
+        (hint_x, f.y + 12.0, 22.0),
+        hint,
+    );
+    let tx = f.x + 46.0;
+    let room = (hint_x - 10.0 - tx).max(0.0);
+    let line_h = 15.0 * vy_render::text::LINE_HEIGHT_FACTOR;
+    let ty = f.y + (f.h - line_h) / 2.0;
+    let _ = dl.clip_push(tx, f.y, room, f.h, 0.0);
+    match address.text() {
+        typed if typing && !typed.is_empty() => {
+            // Its end, when it is longer than the field.
+            let shift = (width(text, styles.field, typed) - room).max(0.0);
+            let _ = dl.text(tx - shift, ty, 0.0, styles.field, typed.as_bytes());
+        }
+        _ => {
+            let hint = if typing {
+                "Skriv adressen och tryck Enter"
+            } else {
+                "Skriv en vy://-adress"
+            };
+            let _ = dl.text(tx, ty, 0.0, styles.field_hint, hint.as_bytes());
+        }
+    }
+    let _ = dl.clip_pop();
+    y += WELCOME_FIELD_H + 36.0;
+
+    // The shortcuts, in as many columns as there is room for.
+    let row_w = cols as f32 * (TILE_W + gap) - gap;
+    let x0 = cx - row_w / 2.0;
+    for (i, s) in SHORTCUTS.iter().enumerate() {
+        let (c, r) = ((i % cols) as f32, (i / cols) as f32);
+        let t = Rect::new(
+            x0 + c * (TILE_W + gap),
+            y + r * (TILE_H + gap),
+            TILE_W,
+            TILE_H,
+        );
+        if focus == Some(i) {
+            let _ = dl.rect(t.x - 3.0, t.y - 3.0, t.w + 6.0, t.h + 6.0, 15.0, ACCENT);
+        }
+        let _ = dl.rect(t.x, t.y, t.w, t.h, 12.0, FIELD_EDGE);
+        let _ = dl.rect(t.x + 1.0, t.y + 1.0, t.w - 2.0, t.h - 2.0, 11.0, TAB_IDLE);
+        let icon = Rect::new(t.x + 14.0, t.y + 14.0, 30.0, 30.0);
+        let _ = dl.rect(
+            icon.x,
+            icon.y,
+            icon.w,
+            icon.h,
+            9.0,
+            (s.colour & !0xFF) | 0x2E,
+        );
+        let initial = &s.name[..1];
+        centred_both(dl, text, styles.tile_marks[i], icon, initial);
+        let _ = dl.text(t.x + 14.0, t.y + 50.0, 0.0, styles.tile, s.name.as_bytes());
+        let _ = dl.text(
+            t.x + 14.0,
+            t.y + 71.0,
+            0.0,
+            styles.pill_muted,
+            s.line.as_bytes(),
+        );
+        layout.shortcuts.push(t);
+    }
+    y += tiles_h + 30.0;
+    let keys = fit(
+        text,
+        styles.pill_muted,
+        "Ctrl+L adressen · Tab genvägarna · Ctrl+T ny flik · F11 helskärm",
+        page.w - 2.0 * side,
+    );
+    centred_both(
+        dl,
+        text,
+        styles.pill_muted,
+        Rect::new(page.x, y, page.w, 16.0),
+        &keys,
+    );
 }
 
 /// What a capability is called when the user is asked (SPEC-8.2.3).

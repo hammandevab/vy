@@ -44,7 +44,7 @@ fn screenshot_command_writes_the_composited_frame() {
     assert_eq!(a, b, "the same state is the same pixels (SPEC-2.1.5)");
     // The chrome is on top: the strip colour at the top-left corner, the
     // page's dark background below the chrome.
-    assert_eq!(a.pixel(2, 2), Some([0xDE, 0xDC, 0xD6, 255]));
+    assert_eq!(a.pixel(2, 2), Some([0x0E, 0x10, 0x16, 255]));
     assert_eq!(a.pixel(2, 100), Some([0x1A, 0x1A, 0x2E, 255]));
     assert!(Command::new(exe)
         .args(["--screenshot"])
