@@ -509,6 +509,15 @@ pub(crate) struct Driven {
 /// size the final image has; a `reinit` replaces the instance with a fresh
 /// one that starts with the old one's storage.
 pub fn render(req: &RenderRequest<'_>) -> Result<RenderOutput> {
+    render_watching(req, &mut |_| {})
+}
+
+/// [`render`], with `watch` shown the instance after every frame it runs
+/// ([`drive_watching`]).
+pub(crate) fn render_watching(
+    req: &RenderRequest<'_>,
+    watch: &mut dyn FnMut(&Runtime),
+) -> Result<RenderOutput> {
     let Driven {
         mut rt,
         display_list,
@@ -518,7 +527,7 @@ pub fn render(req: &RenderRequest<'_>) -> Result<RenderOutput> {
         frame_stats,
         mut earlier_logs,
         mut wallet,
-    } = drive(req)?;
+    } = drive_watching(req, watch)?;
     let (pw, ph) = physical(width, height, scale);
     let semantic_json = wallet.sealed_pixels(&mut rt, &display_list, scale);
     let (text, images) = rt.raster_parts();
@@ -549,6 +558,16 @@ pub fn render(req: &RenderRequest<'_>) -> Result<RenderOutput> {
 /// The frames and events of `render`, up to but not including the
 /// rasterization of the last frame.
 pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
+    drive_watching(req, &mut |_| {})
+}
+
+/// [`drive`], with `watch` shown the instance after every frame it runs:
+/// what a test looks at in between, such as the module's memory
+/// (SPEC-K.2.13).
+pub(crate) fn drive_watching(
+    req: &RenderRequest<'_>,
+    watch: &mut dyn FnMut(&Runtime),
+) -> Result<Driven> {
     if req.frames == 0 {
         bail!("frames must be at least 1");
     }
@@ -622,6 +641,7 @@ pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
                 .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len() + 1))?
                 .to_vec();
             frame_stats.push(rt.last_frame());
+            watch(rt);
             answer_lock(rt).map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
             answer_identity(rt, req.identity)
                 .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
