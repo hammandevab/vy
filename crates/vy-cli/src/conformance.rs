@@ -2017,7 +2017,8 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
 
         // The suite's own: every case with an identity is of a page whose
         // manifest asks for `identity` (ABI 1.4), or for `messaging` (ABI
-        // 1.7, SPEC-J.2.10), and its persona can be made.
+        // 1.7, SPEC-J.2.10; 1.8 with `sealed`, SPEC-K.2.15), and its
+        // persona can be made.
         let root = root();
         let cases = load_cases(&root).unwrap();
         let named: Vec<&Case> = cases.iter().filter(|c| c.identity.is_some()).collect();
@@ -2028,6 +2029,7 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             let asks = &package.manifest.capabilities;
             let minor = match (asks.requests("identity"), asks.requests("messaging")) {
                 (true, false) => 4,
+                (false, true) if asks.messaging.is_some_and(|m| m.sealed) => 8,
                 (false, true) => 7,
                 other => panic!("{}: {other:?}", case.name),
             };
