@@ -97,7 +97,16 @@ pub mod look {
     pub const GRANITE: u8 = 41;
     pub const PINES: u8 = 42;
     pub const FALU: u8 = 43;
-    pub const LOOKS: usize = 44;
+    /// Virveln's (Arena 32): the banking of the turns, asphalt in steps;
+    /// the white wall about the track; the stands; the tyres about the
+    /// infield; the fair's tents in it; and the bridge's deck.
+    pub const BANK: u8 = 44;
+    pub const BARRIER: u8 = 45;
+    pub const STANDS: u8 = 46;
+    pub const TYRES: u8 = 47;
+    pub const TENTS: u8 = 48;
+    pub const DECK: u8 = 49;
+    pub const LOOKS: usize = 50;
 
     /// How much a solid of `look` takes before it breaks, in the units of
     /// a weapon's harm; `None` for what does not break.
@@ -172,6 +181,7 @@ pub mod look {
             SNOW => Some((80, 600)),
             CABLE | GONDOLA => Some((300, 2_500)),
             FALU => Some((60, 600)),
+            TYRES => Some((200, 2_000)),
             _ => None,
         }
     }
@@ -305,7 +315,8 @@ impl Map {
             fine: Some(self.fine),
             #[cfg(not(feature = "fine"))]
             fine: None,
-            yard: (!self.plays(crate::mode::LAST)).then_some(self.buy),
+            yard: (!self.plays(crate::mode::LAST) && !self.plays(crate::mode::RACE))
+                .then_some(self.buy),
             extra: &[],
             breaks: self.breaks,
             gone: 0,
@@ -1547,10 +1558,14 @@ pub const SNOW_THEME: u8 = 10;
 /// the sea a hand deep, and its slopes are of granite.
 pub const SEA_THEME: u8 = 11;
 const FLAG_ONLY: u8 = 1 << crate::mode::FLAG;
+const RACE_ONLY: u8 = 1 << crate::mode::RACE;
+/// The light of Virveln (Arena 32): a summer's evening at the speedway,
+/// the sun low in the west and the floodlights on.
+pub const RACE_THEME: u8 = 12;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 8] = [
+pub const MAPS: [Map; 9] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1781,6 +1796,30 @@ pub const MAPS: [Map; 8] = [
         wake: &[],
         loot: &[],
         props: &ARCHIPELAGO_PROPS,
+        bikes: &[],
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
+    },
+    Map {
+        name: "Virveln",
+        hx: crate::virveln::HALF_X * T,
+        hy: crate::virveln::HALF_Y * T,
+        solids: &crate::virveln::VIRVELN_SOLIDS,
+        index: &crate::virveln::VIRVELN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::virveln::VIRVELN_FINE,
+        spawns: [crate::virveln::GRID[0]; 5],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(0, 0); 2],
+        theme: RACE_THEME,
+        games: RACE_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
         bikes: &[],
         breaks: &[],
         unbuilt: 0,

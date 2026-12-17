@@ -189,6 +189,10 @@ impl State {
             if !f.present || f.alive || now < f.back_at {
                 continue;
             }
+            if self.race() {
+                self.race_back(i);
+                continue;
+            }
             self.fig[i].back_at = NEVER;
             if self.phase != Phase::Play {
                 continue;

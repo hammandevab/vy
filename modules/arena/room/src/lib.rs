@@ -99,8 +99,9 @@ pub extern "C" fn room_join(now: i64, ptr: i32, len: i32) -> i32 {
     said[..n].copy_from_slice(&given[..n]);
     let (setup, name) = wire::read_join(&said[..n]);
     let open = wire::join_is_open(&said[..n]);
+    let seat = wire::join_seat(&said[..n]);
     room.state
-        .join_as(name, setup, open)
+        .join_seat(name, setup, open, seat)
         .map_or(-1, |i| i as i32)
 }
 

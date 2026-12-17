@@ -870,7 +870,10 @@ fn review_0110_two_who_play_alike_are_as_quick_to_the_flag_from_either_side() {
 #[test]
 fn review_0110_the_jump_trial_stands_where_it_stood_on_the_other_maps() {
     let mut moved = Vec::new();
-    for map in MAPS.iter().filter(|m| m.name != "Skärgården") {
+    for map in MAPS
+        .iter()
+        .filter(|m| m.name != "Skärgården" && !m.plays(crate::mode::RACE))
+    {
         let ground = map.ground();
         let level = |p: P, lvl: Option<i32>| {
             let lvl = lvl.unwrap_or_else(|| ground.support(p, 3 * M));
