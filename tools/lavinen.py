@@ -124,16 +124,19 @@ PAINT = [
 ]
 
 # The rocks that stand out from the sides of the straights by turns, so
-# that nobody sees along a whole straight: x0, y0, x1, y1, top.
+# that nobody sees along a whole straight: x0, y0, x1, y1, top. In the
+# valley four metres, over every eye and every jump; on the crest as high
+# as its walls.
+STONE = 4.0
 ROCKS = [
-    (16, -45.5, 19, -40, WALL),
-    (34, -50, 37, -44.5, WALL),
+    (16, -45.5, 19, -40, STONE),
+    (34, -50, 37, -44.5, STONE),
     (40, 10, 43, 15.5, WALL),
     (24, 14.5, 27, 20, WALL),
     (10, 10, 13, 15.5, WALL),
     (-16, 14.5, -13, 20, WALL),
-    (-27, 42, -24, 47.5, WALL),
-    (-11, 46.5, -8, 52, WALL),
+    (-27, 42, -24, 47.5, STONE),
+    (-11, 46.5, -8, 52, STONE),
 ]
 
 # The ramps: each rises along a way (0 towards +x, 1 -x, 2 +y, 3 -y) from
