@@ -1,8 +1,8 @@
 //! Granskning 0118 (docs/reviews/0118-vyberweb-utseende.md): VyberWeb's
-//! window in dark rows, and the welcome of an empty tab. The tests stand
-//! here and not in `vy-shell`, which has about 7 100 tokens left under
-//! SPEC-12.3.1, as the branch's own (`shell_welcome_tests.rs`). Two hold;
-//! three show findings 2–4 and are ignored until they are mended.
+//! window, and the welcome of an empty tab. The tests stand here and not
+//! in `vy-shell`, which is near its size under SPEC-12.3.1, as the
+//! branch's own (`shell_welcome_tests.rs`). Four hold, fynd 3 and 4 among
+//! them since they were mended; fynd 2 is ignored until it is.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -310,15 +310,13 @@ fn review_0118_every_tile_names_what_it_opens() {
     }
 }
 
-/// Fynd 3: in a low window the tiles lie under the bottom of the page
-/// area, where no pointer reaches them, but Tab rings them and Enter
-/// opens them unseen. In a quarter of a 1366 × 768 screen (683 × 384)
-/// Brev and Hopp lie wholly under the edge and Arena and Racet lose
-/// their lowest 2 px; at 480 × 360 Brev and Hopp are gone and Arena and
-/// Racet lose 26 px. Every tile lies whole in the page area, as
-/// `spec_9_6_1_an_empty_tab_welcomes` asks for its three sizes.
+/// Fynd 3: in a low window the tiles lay under the bottom of the page
+/// area, where no pointer reached them, but Tab ringed them and Enter
+/// opened them unseen: in a quarter of a 1366 × 768 screen (683 × 384)
+/// and at 480 × 360. Every tile lies whole in the page area, as
+/// `spec_9_6_1_an_empty_tab_welcomes` asks for its three sizes; a low
+/// window leaves out the line under the name and the keys.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0118_every_shortcut_is_in_sight_in_a_low_window() {
     for (w, h) in [(683.0, 384.0), (480.0, 360.0)] {
         let shell = empty_tab(w, h);

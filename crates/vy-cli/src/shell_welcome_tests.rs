@@ -101,10 +101,16 @@ fn opened(shell: &Shell) -> (String, String) {
 /// SPEC-9.6.1: an empty tab is the client's own view. It names VyberWeb
 /// and says what it is, and has the field and the four shortcuts, each
 /// whole in the page area, below the field and apart from the others, in
-/// windows from the narrowest up.
+/// windows from the narrowest and lowest up.
 #[test]
 fn spec_9_6_1_an_empty_tab_welcomes() {
-    for (w, h) in [(1024.0, 720.0), (MIN_WINDOW_W, 600.0), (1920.0, 1080.0)] {
+    let sizes = [
+        (1024.0, 720.0),
+        (MIN_WINDOW_W, 600.0),
+        (MIN_WINDOW_W, 360.0),
+        (1920.0, 1080.0),
+    ];
+    for (w, h) in sizes {
         let mut shell = empty_tab(w, h);
         let layout = shell.layout().clone();
         let page = layout.page;
@@ -127,9 +133,9 @@ fn spec_9_6_1_an_empty_tab_welcomes() {
         shell.shutdown();
     }
     let said = welcome_texts(1024.0, 720.0, &AddressField::new(), None);
+    // The name is set letter by letter, tight: one word in its order.
+    assert!(said.concat().contains("VyberWeb"), "{said:?}");
     for words in [
-        "Vyber",
-        "Web",
         "Webben utan HTML, CSS och JavaScript.",
         "Skriv en vy://-adress",
         "Ctrl+L",
