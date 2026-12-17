@@ -1,0 +1,259 @@
+// What both tests of W0 need: the repository's paths, the conformance
+// cases W0 can run, the golden images, the client's own fuel numbers, and
+// a small file server for the browser.
+
+import { readFileSync, existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { inflateSync } from 'node:zlib';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const prov = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const root = resolve(prov, '../..');
+const target = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
+export const coreWasm = process.env.VY_WEBB_CORE
+  ?? join(target, 'wasm32-unknown-unknown/release/vy_webb_prov.wasm');
+export const vyCli = process.env.VY_CLI ?? join(target, 'debug/vy-cli');
+export const pageWasm = (module) => join(root, 'target/wasm', `${module}.wasm`);
+
+/** Exit with a message unless the files the tests need are built. */
+export function needBuilt(modules) {
+  const missing = [coreWasm, ...modules.map(pageWasm)].filter((p) => !existsSync(p));
+  if (missing.length) {
+    console.error(`missing: ${missing.join(', ')}\nrun tools/webb-prov/build.sh`);
+    process.exit(2);
+  }
+}
+
+// --- conformance/cases.toml, the subset the file uses -----------------------
+
+function tokens(text) {
+  const out = [];
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '#') { while (i < text.length && text[i] !== '\n') i++; continue; }
+    if ('[]{},='.includes(ch)) { out.push(ch); i++; continue; }
+    if (ch === '"' || ch === "'") {
+      const end = text.indexOf(ch, i + 1);
+      out.push({ s: text.slice(i + 1, end) });
+      i = end + 1;
+      continue;
+    }
+    let j = i;
+    while (j < text.length && !/[\s\[\]{},=#]/.test(text[j])) j++;
+    out.push({ w: text.slice(i, j) });
+    i = j;
+  }
+  return out;
+}
+
+function value(ts) {
+  const t = ts.shift();
+  if (t === '[') {
+    const arr = [];
+    while (ts[0] !== ']') {
+      arr.push(value(ts));
+      if (ts[0] === ',') ts.shift();
+    }
+    ts.shift();
+    return arr;
+  }
+  if (t === '{') {
+    const obj = {};
+    while (ts[0] !== '}') {
+      const k = ts.shift().w;
+      ts.shift(); // =
+      obj[k] = value(ts);
+      if (ts[0] === ',') ts.shift();
+    }
+    ts.shift();
+    return obj;
+  }
+  if (t.s !== undefined) return t.s;
+  if (t.w === 'true') return true;
+  if (t.w === 'false') return false;
+  return Number(t.w);
+}
+
+/** Every [[case]] of conformance/cases.toml as an object. */
+export function allCases() {
+  const ts = tokens(readFileSync(join(root, 'conformance/cases.toml'), 'utf8'));
+  const cases = [];
+  while (ts.length) {
+    const t = ts.shift();
+    if (t === '[' && ts[0] === '[' && ts[1]?.w === 'case') {
+      ts.splice(0, 4); // [ case ] ]
+      cases.push({});
+      continue;
+    }
+    if (t.w !== undefined && ts[0] === '=') {
+      ts.shift();
+      cases[cases.length - 1][t.w] = value(ts);
+    }
+  }
+  return cases;
+}
+
+const KEYS = new Set(['name', 'module', 'width', 'height', 'scale', 'frames', 'semantic', 'events']);
+const TAB = 43;
+
+/** Why W0 cannot run a case, or null. */
+export function unsupported(kase) {
+  for (const k of Object.keys(kase)) if (!KEYS.has(k)) return `key ${k}`;
+  for (const e of kase.events ?? []) {
+    if (e.after_frames !== undefined) return 'after_frames';
+    if (!['pointer_move', 'pointer_leave', 'scroll', 'key_down', 'key_up'].includes(e.kind)) {
+      return `event ${e.kind}`;
+    }
+    if (e.code === TAB) return 'Tab (the host\'s focus)';
+  }
+  return null;
+}
+
+/** The cases of these modules W0 can run, with the manifest's memory_max. */
+export function cases(modules) {
+  return allCases()
+    .filter((c) => modules.includes(c.module) && !unsupported(c))
+    .map((c) => {
+      const manifest = JSON.parse(readFileSync(join(root, 'conformance/manifests', `${c.module}.json`), 'utf8'));
+      return { scale: 1, ...c, memoryMax: manifest.memory_max ?? 256 };
+    });
+}
+
+// --- the client's numbers ----------------------------------------------------
+
+/**
+ * `vy-cli conformance --stats` for these case names: per case its frames,
+ * costliest frame (number, from 1) and fuel, and last frame's fuel, as the
+ * client counted them.
+ */
+export function clientStats(names) {
+  if (!existsSync(vyCli)) {
+    console.error(`no ${vyCli}: build it with cargo build -p vy-cli (or set VY_CLI)`);
+    process.exit(2);
+  }
+  const prefixes = [...new Set(names.map((n) => n.split('-')[0]))];
+  let text;
+  try {
+    text = execFileSync(vyCli, ['conformance', '--stats', '--root', root, ...prefixes], { encoding: 'utf8' });
+  } catch (e) {
+    text = e.stdout ?? '';
+  }
+  const stats = {};
+  let current = null;
+  for (const line of text.split('\n')) {
+    const head = line.match(/^(ok|FAIL)\s+(\S+)/);
+    if (head) { current = head[2]; continue; }
+    const m = line.match(/frames\s+(\d+)\s+costliest\s+(\d+) fuel \(frame (\d+),.*last\s+(\d+)/);
+    if (m && current) {
+      stats[current] = { frames: +m[1], costliest: +m[2], costliestFrame: +m[3], last: +m[4] };
+    }
+  }
+  return stats;
+}
+
+/** The same summary of a run's frame fuel (vy-cli `CaseStats::of`). */
+export function summary(frames) {
+  let best = 0;
+  frames.forEach((f, i) => { if (f > frames[best]) best = i; });
+  return { frames: frames.length, costliest: frames[best], costliestFrame: best + 1, last: frames[frames.length - 1] };
+}
+
+// --- golden images -----------------------------------------------------------
+
+/** An 8-bit RGB or RGBA PNG without interlacing, as RGBA. */
+export function decodePng(bytes) {
+  const be = (i) => bytes.readUInt32BE(i);
+  let width = 0, height = 0, type = 0;
+  const idat = [];
+  for (let i = 8; i < bytes.length;) {
+    const n = be(i);
+    const kind = bytes.toString('latin1', i + 4, i + 8);
+    const data = bytes.subarray(i + 8, i + 8 + n);
+    if (kind === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      type = data[9];
+      if (data[8] !== 8 || data[12] !== 0 || ![2, 6].includes(type)) throw new Error('PNG kind not in W0');
+    }
+    if (kind === 'IDAT') idat.push(data);
+    i += 12 + n;
+  }
+  const bpp = type === 6 ? 4 : 3;
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const px = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)];
+    const line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? px[y * stride + x - bpp] : 0;
+      const b = y > 0 ? px[(y - 1) * stride + x] : 0;
+      const c = x >= bpp && y > 0 ? px[(y - 1) * stride + x - bpp] : 0;
+      let v = line[x];
+      if (f === 1) v += a;
+      else if (f === 2) v += b;
+      else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[y * stride + x] = v & 255;
+    }
+  }
+  if (bpp === 4) return { width, height, data: px };
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0, j = 0; i < px.length; i += 3, j += 4) {
+    rgba[j] = px[i]; rgba[j + 1] = px[i + 1]; rgba[j + 2] = px[i + 2]; rgba[j + 3] = 255;
+  }
+  return { width, height, data: rgba };
+}
+
+/** The case's golden image. */
+export function golden(name) {
+  return decodePng(readFileSync(join(root, 'conformance/golden', `${name}.png`)));
+}
+
+/** Pixels that differ in any channel, as vy_render::diff_ratio counts them. */
+export function differing(a, golden) {
+  let n = 0;
+  for (let i = 0; i < golden.data.length; i += 4) {
+    if (a[i] !== golden.data[i] || a[i + 1] !== golden.data[i + 1]
+      || a[i + 2] !== golden.data[i + 2] || a[i + 3] !== golden.data[i + 3]) n++;
+  }
+  return n;
+}
+
+// --- a file server for the page ----------------------------------------------
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
+
+/** Serve the web view on 127.0.0.1: web/, the core, pages and manifests. */
+export function serve(port = 0) {
+  const route = (url) => {
+    const path = decodeURIComponent(new URL(url, 'http://x').pathname);
+    if (path === '/' || path === '/index.html') return join(prov, 'web/index.html');
+    if (path === '/vy-webb.mjs') return join(prov, 'web/vy-webb.mjs');
+    if (path === '/vy_webb_prov.wasm') return coreWasm;
+    let m = path.match(/^\/pages\/([a-z0-9]+)\.wasm$/);
+    if (m) return pageWasm(m[1]);
+    m = path.match(/^\/manifests\/([a-z0-9]+)\.json$/);
+    if (m) return join(root, 'conformance/manifests', `${m[1]}.json`);
+    return null;
+  };
+  const server = createServer((req, res) => {
+    const file = route(req.url);
+    if (!file || !existsSync(file)) {
+      res.writeHead(404).end();
+      return;
+    }
+    const ext = file.slice(file.lastIndexOf('.'));
+    res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(readFileSync(file));
+  });
+  return new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server)));
+}
