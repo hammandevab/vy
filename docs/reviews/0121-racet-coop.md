@@ -71,3 +71,9 @@ Anteckningen är rättad. Det här går inte att pröva med ett test.
 **Rekommendation.** Slå ihop. Fynd 1 och 2 behöver ditt beslut: ska två som sitter på var sin
 cykel paras ihop före nästa lopp? Det blir i så fall ett eget arbete med ny trådversion. Fynd 3
 är två meningar och kan rättas på samma gren.
+
+## Efter granskningen
+
+Fynd 3 är rättat i commitet efter den här sidan: EXEMPEL och kommentaren till `State::join_seat` beskriver den nya regeln.
+
+Fynd 1 och 2 avgör ägarens ombud så här: de rättas inte nu. Att flytta en människa till en annan cykel kräver att platser kartläggs till säten i reglerna och en ny trådversion. Det blir ett eget arbete om ägaren saknar det när han spelar. Testerna står ignorerade.
