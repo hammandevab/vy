@@ -167,9 +167,10 @@ def items():
 
 
 # The advertising columns: their south-west corners (1.2 m square). The
-# outer ones stand against the wall, the inner one on the tyres: no slit
-# beside them that a figure could stand in (`tests4`, `review_0055`).
-PILLARS = [(13.4, -24.6), (-2.6, -36.0), (37.4, 34.8), (-35.6, 34.8)]
+# outer ones stand 1.6 m from the wall (`tests4::NARROWEST`; against it,
+# the sun came in at the seam, `tests18`, `review_0087`), the inner one on
+# the tyres.
+PILLARS = [(13.4, -24.6), (4.6, -34.4), (37.4, 33.2), (-35.6, 33.2)]
 
 
 def ramp():
