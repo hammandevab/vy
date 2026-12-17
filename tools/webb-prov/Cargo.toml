@@ -1,0 +1,33 @@
+[package]
+name = "vy-webb-prov"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "W0 of docs/webb: Vy's rules, display list and drawing compiled to wasm32 for a web page"
+
+# Not part of the client's workspace (docs/webb/W0.md): the prov is beside the
+# client, like tools/koncept3d/prov. Cargo.lock is the root's, so every crate
+# here is a version the client already builds.
+[workspace]
+members = ["wasmtime"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vy-abi = { path = "../../crates/vy-abi" }
+vy-dl = { path = "../../crates/vy-dl" }
+vy-render = { path = "../../crates/vy-render" }
+# The same parser vy-runtime checks modules with (`abi_check.rs`).
+wasmparser = "=0.220.1"
+# The few names of wasmtime that crates/vy-runtime/src/host.rs uses, written
+# here for a web page (wasmtime/src/lib.rs). Not wasmtime.
+wasmtime = { path = "wasmtime", package = "vy-webb-wasmtime-shim" }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "thin"
+strip = true
+panic = "abort"

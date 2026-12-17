@@ -10,3 +10,5 @@
 # tools/koncept3d: Pythons cache och provets egna bygge
 __pycache__/
 /tools/koncept3d/prov/target
+# tools/webb-prov: provets eget bygge (W0, docs/webb/W0.md)
+/tools/webb-prov/target

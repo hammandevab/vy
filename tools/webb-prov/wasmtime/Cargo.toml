@@ -1,0 +1,9 @@
+[package]
+name = "vy-webb-wasmtime-shim"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The names of wasmtime that vy-runtime's host.rs uses, for a host where JavaScript runs the page"
+
+[dependencies]
