@@ -259,8 +259,9 @@ pub struct MockHost {
     pub id_refusal: i32,
     /// Every request of Brev that got an id, in order: the import's name
     /// and the bytes; the request's id is its place here plus one
-    /// (SPEC-J.2.2 to SPEC-J.2.4). The mock seals and opens nothing: a
-    /// test delivers `MSG_DONE` itself.
+    /// (SPEC-J.2.2 to SPEC-J.2.4), for appendix J and K together, as the
+    /// client numbers them (SPEC-K.2.14). The mock seals and opens
+    /// nothing: a test delivers `MSG_DONE` itself.
     pub msg_requests: Vec<(&'static str, Vec<u8>)>,
     /// What a Brev import answers a call that would get an id, when not
     /// 0: `E_GESTURE` or `E_RATE`.
@@ -268,8 +269,9 @@ pub struct MockHost {
     /// Every call of sealed text (ABI 1.8, SPEC appendix K) that the mock
     /// answered, in order: the import, its numbers and the bytes it read.
     /// A request that gets an id (`msg_hold`, `msg_measure`, `msg_talk`,
-    /// `msg_forward`) gets its place among the requests plus one; the
-    /// mock keeps no text, and a test delivers the answers itself.
+    /// `msg_forward`) is in `msg_requests` too, and its id is its place
+    /// there plus one; the mock keeps no text, and a test delivers the
+    /// answers itself.
     pub sealed_calls: Vec<(&'static str, Vec<f64>, Vec<u8>)>,
     /// What a sealed import answers, when not 0: `E_DENIED` for a page
     /// that is not sealed, `E_QUOTA`, `E_RATE` and so on.
@@ -1337,10 +1339,8 @@ impl MockHost {
         self.sealed_calls
             .push((import, nums.to_vec(), bytes.to_vec()));
         if REQUESTS.contains(&import) {
-            self.sealed_calls
-                .iter()
-                .filter(|(name, _, _)| REQUESTS.contains(name))
-                .count() as i32
+            self.msg_requests.push((import, bytes.to_vec()));
+            self.msg_requests.len() as i32
         } else {
             err::OK
         }
