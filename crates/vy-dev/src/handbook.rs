@@ -80,7 +80,7 @@ pub const PARTS: &[Part] = &[
 /// after it would be refused by every client released (granskning 0098,
 /// fynd 1). When one is frozen, its listing comes into [`PARTS`] and it
 /// goes from here; `review_0098`'s test holds both to the status line.
-pub const UNDER_WORK: &[&str] = &["1.6", "1.7"];
+pub const UNDER_WORK: &[&str] = &["1.6", "1.7", "1.8"];
 
 /// What comes first: how to use the handbook, and how to work.
 pub const PREFACE: &str = include_str!("handbook_preface.md");
