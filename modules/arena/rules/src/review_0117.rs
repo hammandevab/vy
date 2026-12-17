@@ -193,7 +193,6 @@ fn west(seed: u64, cut: bool, money: u16) -> (i64, State) {
 /// the purse (`race_bot::choose`), in a race of bots one lap in twelve.
 /// Held: without money the shortcut is no faster than the turn.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0117_the_shortcut_without_money_is_no_faster_than_the_turn() {
     let (turn, _) = west(30, false, 300);
     let (paid, s) = west(30, true, 300);
@@ -220,7 +219,6 @@ fn review_0117_the_shortcut_without_money_is_no_faster_than_the_turn() {
 /// pays nothing and does not slip. Held: a bike that comes past the
 /// gantry in the lane pays.
 #[test]
-#[ignore = "fynd 4"]
 fn review_0117_nobody_rides_past_the_toll_on_the_tyres() {
     let (_, map) = virveln();
     let g = map.ground();
@@ -271,7 +269,6 @@ fn review_0117_nobody_rides_past_the_toll_on_the_tyres() {
 /// order of their numbers: bike 0 wins though bike 3 is a metre and a
 /// half further over the line. Held: the one further over wins.
 #[test]
-#[ignore = "fynd 5"]
 fn review_0117_in_a_close_finish_the_one_first_over_the_line_wins() {
     let (mut s, _) = racing(32, 1, 1);
     calm(&mut s);
@@ -295,7 +292,6 @@ fn review_0117_in_a_close_finish_the_one_first_over_the_line_wins() {
 /// rider (its own team's part, `TEAM_HARM_NADE`). Held: a shell fired in
 /// the lane leaves its own bike whole.
 #[test]
-#[ignore = "fynd 6"]
 fn review_0117_a_shell_fired_in_the_shortcut_leaves_its_own_bike_whole() {
     let (mut s, _) = racing(33, 1, 1);
     calm(&mut s);

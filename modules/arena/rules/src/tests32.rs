@@ -655,3 +655,27 @@ fn a_host_turns_a_race_into_another_game_and_back() {
     assert!(s.fig[0].riding() && !s.fig[1].riding());
     assert!(!s.fig[host].bot);
 }
+
+#[test]
+fn oil_is_felt_along_the_whole_way_since_the_last_beat() {
+    // A bike that was two and a half metres before the oil at one beat
+    // and is as far past it at the next slips (granskning 0117, fynd 8):
+    // at neither beat is it within the oil's reach.
+    let (mut s, i) = racing(41, 1, 1);
+    assert_eq!(i, 0);
+    calm(&mut s);
+    let b = s.fig[0].body(s.t);
+    let o = (b.p.0, b.p.1, b.z);
+    let past = (o.0 + 5 * M / 2, o.1);
+    s.place(0, past, 16_384);
+    s.race.was[0] = (o.0 - 5 * M / 2, o.1, o.2);
+    s.race.oil[0] = race::Oil {
+        p: o,
+        t: s.t - 2_000,
+        until: s.t + 20_000,
+        by: 3,
+    };
+    assert!(s.race.slip[0].1 <= s.t);
+    s.advance(s.t + race::BEAT + 1);
+    assert!(s.race.slip[0].1 > s.t, "it slipped");
+}
