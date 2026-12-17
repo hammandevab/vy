@@ -201,7 +201,8 @@ const RETRY_MS: i64 = 2_000;
 const PAUSE_MOST_MS: i64 = 60_000;
 
 const TITLE: &str = "Brev";
-const SUBTITLE: &str = "Nycklarna stannar i Vy-klienten. Sidan ser texten, och sparar ingenting.";
+const SUBTITLE: &str =
+    "Nycklarna och texten stannar i Vy-klienten. Sidan ser bara kuvert, och sparar ingenting.";
 
 /// What a challenge is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1282,7 +1283,7 @@ impl Page {
             Phase::Connect => (
                 "Brev i ditt namn",
                 String::from(
-                    "Brev skickar och tar emot krypterade brev med ditt Vy-ID. Nycklarna stannar i Vy-klienten: sidan ber klienten försegla och öppna, och reläet ser bara kuvert. Vy frågar dig först om sajten får det.",
+                    "Brev skickar och tar emot krypterade brev med ditt Vy-ID. Nycklarna och texten stannar i Vy-klienten: den öppnar och ritar breven, du skriver i dess ruta, och reläet ser bara kuvert. Vy frågar dig först om sajten får det.",
                 ),
             ),
             Phase::Connecting => ("Ansluter", String::from("Väntar på Vy-klienten …")),

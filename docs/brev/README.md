@@ -782,8 +782,7 @@ Kvar i fönstret: frågan för `msg_forward` med båda kontonas namn (den svarar
 dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
 bindningarna från `sem_letter` går ännu inte över till fönstret), att ta bort en förseglad origin
 i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan har ingen sökruta än
-(`dl_find`). Rubriken och kortet i sidan säger fortfarande steg 1:s text ("Sidan ser texten"):
-att rätta dem byter guldbilderna `brev-800x600@1` och `-nej`, vilket väntar på ägarens ja.
+(`dl_find`).
 
 Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
