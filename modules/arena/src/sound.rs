@@ -150,8 +150,9 @@ pub mod ground {
 pub fn ground_of(solid: Option<u8>, theme: u8) -> usize {
     let Some(l) = solid else {
         return match theme {
-            // (And the mountain's snow, which crunches, Arena 30.)
-            2 | 5 | 10 => ground::SAND,
+            // (And the mountain's snow, which crunches, Arena 30, and
+            // Lavinen's, Arena 33.)
+            2 | 5 | 10 | 13 => ground::SAND,
             // (The jungle's earth and fallen leaves, Arena 29; the sea a
             // hand deep, soft as they are until it has a sound of its own,
             // Arena 31.)

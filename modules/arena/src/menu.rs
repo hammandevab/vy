@@ -449,6 +449,14 @@ impl Menu {
         self.mode.selected = k.min(GAMES.len() - 1);
     }
 
+    /// Choose map `k` of the game chosen: 0 each in turn, then its maps in
+    /// order (for the tests: a race on Lavinen, Arena 33).
+    #[cfg(test)]
+    pub fn set_map(&mut self, k: usize) {
+        let g = self.mode.selected;
+        self.maps[g].selected = k.min(maps_of(g).len());
+    }
+
     /// The game chosen.
     pub fn game(&self) -> u8 {
         game_of(self.mode.selected)

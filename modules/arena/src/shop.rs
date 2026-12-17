@@ -123,11 +123,46 @@ const RACE_GROUPS: [(&str, &[Ware]); 3] = [
     ),
 ];
 
+/// The race on skis' shop (Lavinen, Arena 33): the race's, for the
+/// skier and the sled, with ice where Virveln has oil.
+pub const RACE_SKIS: u8 = 251;
+
+const SKI_GROUPS: [(&str, &[Ware]); 3] = [
+    RACE_GROUPS[0],
+    (
+        "Granater och skydd",
+        &[
+            ware(gear::NADE + nade::HE, "Spränggranat"),
+            ware(gear::NADE + nade::FLASH, "Bländgranat"),
+            ware(gear::NADE + nade::FIRE, "Napalm"),
+            ware(gear::VEST_HELMET, "Skydd åt åkaren"),
+        ],
+    ),
+    (
+        "Släden",
+        &[
+            ware(arena_rules::race::shop::NITRO, "Nitro"),
+            ware(arena_rules::race::shop::OIL, "Is"),
+            ware(arena_rules::race::shop::MINE, "Mina"),
+            ware(arena_rules::race::shop::DRONE, "Drönare"),
+        ],
+    ),
+];
+
+/// A race's groups, for one of `faction`: none where it is no race's.
+fn race_groups(faction: u8) -> Option<&'static [(&'static str, &'static [Ware]); 3]> {
+    match faction {
+        RACE => Some(&RACE_GROUPS),
+        RACE_SKIS => Some(&SKI_GROUPS),
+        _ => None,
+    }
+}
+
 /// The name of group `g` for one of `faction`: none for a group the
 /// race's shop has not.
 pub fn group_name(faction: u8, g: usize) -> &'static str {
-    if faction == RACE {
-        RACE_GROUPS.get(g).map_or("", |r| r.0)
+    if let Some(groups) = race_groups(faction) {
+        groups.get(g).map_or("", |r| r.0)
     } else {
         GROUPS[g].0
     }
@@ -143,8 +178,8 @@ pub const MOST_WARES: usize = 2 * MOST;
 /// What group `g` of the shop sells to one of `faction`: its weapons
 /// of the faction's arsenal, and all else (Arena 25).
 pub fn wares(faction: u8, g: usize) -> Vec<Ware> {
-    if faction == RACE {
-        return RACE_GROUPS.get(g).map_or(Vec::new(), |r| r.1.to_vec());
+    if let Some(groups) = race_groups(faction) {
+        return groups.get(g).map_or(Vec::new(), |r| r.1.to_vec());
     }
     GROUPS[g]
         .1
@@ -167,7 +202,7 @@ fn most_in(g: usize) -> usize {
 /// What `item` costs one of `faction`: a grenade half for a chemist
 /// (Arena 25).
 pub fn price(item: u8, faction: u8) -> u16 {
-    if faction == RACE {
+    if race_groups(faction).is_some() {
         return arena_rules::race::price_of(item).unwrap_or(0);
     }
     match item {
@@ -374,9 +409,23 @@ pub fn picture(f: &mut Frame, r: Rect, id: u8, make: u8) -> Result<(), VyError> 
     Ok(())
 }
 
-/// A few words on what `item` is: for a weapon its numbers.
-pub fn words(item: u8) -> Vec<String> {
+/// A few words on what `item` is: for a weapon its numbers. In a race on
+/// skis, of the sled and the skier (Arena 33).
+pub fn words(item: u8, skis: bool) -> Vec<String> {
     let mut out = Vec::new();
+    let sled: &[&str] = match item {
+        arena_rules::race::shop::NITRO => &["En boost till åt åkaren.", "Högst fem."],
+        arena_rules::race::shop::OIL => &["Läggs bakom släden.", "Den som åker över den halkar."],
+        arena_rules::race::shop::MINE => &["Läggs bakom släden.", "Smäller när någon åker nära."],
+        arena_rules::race::shop::DRONE => {
+            &["Radiostyrd: flyger längs", "banan till släden framför."]
+        }
+        gear::VEST_HELMET => &["Väst och hjälm åt åkaren:", "slädens hälsa är åkarens."],
+        _ => &[],
+    };
+    if skis && !sled.is_empty() {
+        return sled.iter().map(|&l| String::from(l)).collect();
+    }
     let race: &[&str] = match item {
         arena_rules::race::shop::NITRO => &["En boost till åt föraren.", "Högst fem."],
         arena_rules::race::shop::OIL => &["Läggs bakom cykeln.", "Den som kör över den halkar."],

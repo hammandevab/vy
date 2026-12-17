@@ -380,6 +380,53 @@ pub const CARRIER: V3 = [0.0, 0.9, -0.58];
 /// goes; the legs from the hips down to the rear axle's pegs, the knees
 /// out.
 pub fn seated(s: &Stance, twist: f32) -> Pose {
+    sit(
+        s,
+        twist,
+        CARRIER,
+        |side| [side * 0.24, 0.36, CARRIER[2] + 0.12],
+        |side| [side * 0.5, 0.2, 1.0],
+        0.3,
+    )
+}
+
+/// Where a passenger sits on the sled behind its skier in a race on skis
+/// (Lavinen, Arena 33): its hips low over the sled's bed, behind the
+/// tails of the skis; and the sled's bed, from its front to its back
+/// along z, its top and its half width.
+pub const SLED: V3 = [0.0, 0.48, -1.6];
+pub const SLED_FRONT: f32 = -0.88;
+pub const SLED_BACK: f32 = -2.12;
+pub const SLED_TOP: f32 = 0.36;
+pub const SLED_HALF: f32 = 0.32;
+
+/// A passenger on the sled behind its skier, in the skier's space: the
+/// upper body as one seated on the carrier, turned `twist` about its
+/// hips, and the legs forward along the bed to its front, the knees up.
+pub fn sledded(s: &Stance, twist: f32) -> Pose {
+    sit(
+        s,
+        twist,
+        SLED,
+        |side| [side * 0.17, 0.42, SLED_FRONT - 0.08],
+        |side| [side * 0.3, 1.0, 0.3],
+        -0.7,
+    )
+}
+
+/// A figure seated at `seat` (its hips) in the space of what carries it:
+/// the upper body as one that stands still with its weapon, aiming as
+/// `s` says, turned `twist` radians about its hips; each leg from the
+/// hip to its ankle at `ankle`, the knee towards `knee`, the boot tilted
+/// `tilt` about x.
+fn sit(
+    s: &Stance,
+    twist: f32,
+    seat: V3,
+    ankle: impl Fn(f32) -> V3,
+    knee: impl Fn(f32) -> V3,
+    tilt: f32,
+) -> Pose {
     let mut p = pose(&Stance {
         speed: 0.0,
         low: 0.0,
@@ -390,7 +437,7 @@ pub fn seated(s: &Stance, twist: f32) -> Pose {
     });
     // Down onto the carrier from where one standing has its hips.
     let seat = mul(
-        &shift([CARRIER[0], CARRIER[1] - 0.95, CARRIER[2]]),
+        &shift([seat[0], seat[1] - 0.95, seat[2]]),
         &mul(
             &shift([0.0, 0.95, 0.0]),
             &mul(&turn_y(twist), &shift([0.0, -0.95, 0.0])),
@@ -405,10 +452,10 @@ pub fn seated(s: &Stance, twist: f32) -> Pose {
     let pelvis = p.parts[0].1;
     for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
         let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
-        let ankle = [side * 0.24, 0.36, CARRIER[2] + 0.12];
-        let pole = [side * 0.5, 0.2, 1.0];
+        let ankle = ankle(side);
+        let pole = knee(side);
         let (thigh, shin) = leg(hip, ankle, pole);
-        let boot = mul(&shift(ankle), &turn_x(0.3));
+        let boot = mul(&shift(ankle), &turn_x(tilt));
         p.parts[3 + 3 * k] = (part::THIGH, sided(thigh, side));
         p.parts[4 + 3 * k] = (part::SHIN, sided(shin, side));
         p.parts[5 + 3 * k] = (part::BOOT, sided(boot, side));

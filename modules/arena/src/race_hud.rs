@@ -27,12 +27,22 @@ pub const ITEM_NAMES: [&str; item::KINDS as usize] = [
     "en störsändare",
 ];
 
-/// A bike by who rides it: its rider and its passenger.
+/// What item `it` is called; on skis oil is ice (Lavinen, Arena 33).
+pub fn item_name(it: u8, skis: bool) -> &'static str {
+    match it {
+        item::OIL if skis => "is",
+        _ => ITEM_NAMES[usize::from(it).min(ITEM_NAMES.len() - 1)],
+    }
+}
+
+/// A bike by who rides it: its rider and its passenger; on skis a sled.
 pub fn bike_name(w: &World, k: usize) -> String {
     let name = |i: usize| w.fig.get(i).filter(|f| f.present).map(|f| f.name());
+    let skis = arena_rules::maps::get(w.map).track.is_some_and(|t| t.skis);
     match (name(2 * k), name(2 * k + 1)) {
         (Some(a), Some(b)) => format!("{a} och {b}"),
         (Some(a), None) | (None, Some(a)) => String::from(a),
+        _ if skis => format!("Släde {}", k + 1),
         _ => format!("Cykel {}", k + 1),
     }
 }
@@ -173,12 +183,20 @@ impl Page {
             )?;
         }
         // The item, and the key that uses it.
-        let it = usize::from(r.item[k]).min(ITEM_NAMES.len() - 1);
+        let it = r.item[k];
         let use_key = self.menu.keys.first(act::ABILITY);
-        let (title, name) = if it == 0 {
-            (String::from("ingen sak"), String::from("kör över en låda"))
+        let (title, name) = if it == item::NONE {
+            let over = if c.skis() {
+                "åk över en låda"
+            } else {
+                "kör över en låda"
+            };
+            (String::from("ingen sak"), String::from(over))
         } else {
-            (format!("{use_key} – använd"), String::from(ITEM_NAMES[it]))
+            (
+                format!("{use_key} – använd"),
+                String::from(item_name(it, c.skis())),
+            )
         };
         f.text(x + 150.0, y + 6.0, 0.0, self.s.dim, &title)?;
         f.text(x + 150.0, y + 24.0, pw - 160.0, self.s.read, &name)?;
@@ -244,9 +262,16 @@ impl Page {
                 let left = ((w.phase_end - room).max(0) + 999) / 1000;
                 lines.push(format!("Loppet börjar om {left}"));
                 let key = |a: usize| self.menu.keys.first(a);
+                // (On skis the passenger sits in the sled and the rider
+                // skis, Arena 33.)
+                let (behind, front) = if c.skis() {
+                    ("Du sitter i släden", "Du åker")
+                } else {
+                    ("Du sitter bak", "Du kör")
+                };
                 lines.push(if c.carried() {
                     format!(
-                        "Du sitter bak: sikta och skjut, {} köper, {} använder saker",
+                        "{behind}: sikta och skjut, {} köper, {} använder saker",
                         key(act::SHOP),
                         key(act::ABILITY)
                     )
@@ -255,7 +280,7 @@ impl Page {
                     // person alone on a bike rides it, granskning 0117,
                     // fynd 8.)
                     format!(
-                        "Du kör: styr med musen och {}, {} hoppar, {} boostar, {} använder saker",
+                        "{front}: styr med musen och {}, {} hoppar, {} boostar, {} använder saker",
                         key(act::FORWARD),
                         key(act::JUMP),
                         key(act::SPRINT),
@@ -265,7 +290,8 @@ impl Page {
             }
             Phase::Play if c.me().is_some_and(|f| !f.alive()) && w.back_at != i64::MAX => {
                 let left = ((w.back_at - room).max(0) + 999) / 1000;
-                lines.push(format!("Cykeln föll – tillbaka på banan om {left}"));
+                let fell = if c.skis() { "Släden" } else { "Cykeln" };
+                lines.push(format!("{fell} föll – tillbaka på banan om {left}"));
             }
             _ => {}
         }
