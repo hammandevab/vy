@@ -535,26 +535,33 @@ fn queue(envelopes: &[(u64, &[u8])]) -> Vec<u8> {
 }
 
 /// Granskning 0109, fynd 4: an empty answer that came at once (the relay
-/// had no room to wait) is followed by a pause, five seconds and then
-/// twice as long each time; an empty answer after the relay's whole wait
-/// by the next round at once.
+/// had no room to wait) is followed by a pause, two seconds and then four
+/// at most (granskning 0113, fynd 5: a minute was too long for a letter
+/// between two windows on one computer); an empty answer after the
+/// relay's whole wait by the next round at once.
 #[test]
 fn an_empty_answer_at_once_is_followed_by_a_pause() {
     let mut p = ready();
     mock::with(|h| h.now_ms = 1_000);
     relay_says(&mut p, 200, &[1, 0, 0]);
     let asked = posted();
-    for t in [2_000, 4_000, 5_999] {
+    for t in [1_500, 2_000, 2_999] {
         frame_at(&mut p, t);
         assert_eq!(posted(), asked, "at {t}");
     }
-    frame_at(&mut p, 6_000);
+    frame_at(&mut p, 3_000);
     assert_eq!(round(&mut p), 0);
-    mock::with(|h| h.now_ms = 7_000);
+    mock::with(|h| h.now_ms = 4_000);
     relay_says(&mut p, 200, &[1, 0, 0]);
-    frame_at(&mut p, 16_999);
-    assert_eq!(posted(), asked + 2, "ten seconds the second time");
-    frame_at(&mut p, 17_000);
+    frame_at(&mut p, 7_999);
+    assert_eq!(posted(), asked + 2, "four seconds the second time");
+    frame_at(&mut p, 8_000);
+    round(&mut p);
+    mock::with(|h| h.now_ms = 9_000);
+    relay_says(&mut p, 200, &[1, 0, 0]);
+    frame_at(&mut p, 12_999);
+    assert_eq!(posted(), asked + 4, "and four at most");
+    frame_at(&mut p, 13_000);
     round(&mut p);
     mock::with(|h| h.now_ms = 37_000);
     relay_says(&mut p, 200, &[1, 0, 0]);
