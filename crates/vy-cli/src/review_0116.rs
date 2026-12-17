@@ -359,7 +359,6 @@ fn run_case(name: &str) -> (crate::conformance::Case, crate::RenderOutput) {
 /// is the caret's. Both the run without a user and the window make the
 /// node a `u32` with `try_from`, which a negative id fails: no caret.
 #[test]
-#[ignore = "fynd 4"]
 fn the_compose_box_of_brev_has_the_clients_caret() {
     let (case, out) = run_case("brev2-800x600@1-skriv");
     let c = vy_dl::decode(&out.display_list)

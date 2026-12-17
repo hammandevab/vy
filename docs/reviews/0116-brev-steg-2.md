@@ -181,3 +181,17 @@ Det som inte håller:
 - Hotanalysen, punkt 4 och 14: se fynd 2 och 3.
 
 **Rekommendation.** Merge efter fynd 4. Fynd 1, 2 och 3 före frysningen av bilaga K.
+
+## Efter granskningen
+
+Koordinatorn rättade fynd 4 och 6 i commitet efter den här sidan. Brev steg 2 slås ihop för ägarens
+prov.
+
+- **Fynd 4.** Fokus görs till `u32` med samma bitar som tangenterna tar (`as u32`), både i fönstret och
+  i körningen utan användare. Testet är grönt. Guldbilderna `brev2-800x600@1-skriv` och `-samtal`
+  är gjorda om, nu med klientens markör i rutan.
+- **Fynd 6.** `cases.toml` säger ABI 1.8, och README:s lista över det som är kvar i fönstret har
+  trycket före `msg_copy`.
+- **Fynd 1, 2 och 3** avgörs och rättas före frysningen av bilaga K. Deras tester står ignorerade.
+  Ägarens ombud tar ställning när fönsterdelen byggs vidare.
+- **Fynd 5** står kvar med sitt test.

@@ -1094,7 +1094,9 @@ impl HeadlessWallet {
         };
         sealed.set_scale(scale);
         let ops = vy_dl::decode(display_list).unwrap_or_default();
-        let focus = rt.focus().and_then(|n| u32::try_from(n).ok());
+        // A node id is an i32 in the tree and a u32 in the display list:
+        // the bits are the same, as the keys take them (granskning 0116, fynd 4).
+        let focus = rt.focus().map(|n| n as u32);
         rt.set_sealed_pixels(sealed.pixels(&ops, focus));
         let mut texts: Vec<(i32, String)> = rt
             .sem_letters()

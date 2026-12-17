@@ -9338,7 +9338,8 @@ events = [
   {kind = "pointer_down", x = 140, y = 225},
 ]
 
-# brev: Brev (modules/brev, docs/brev/README.md) – msg_device, ABI 1.7 (SPEC bilaga J), före
+# brev: Brev (modules/brev, docs/brev/README.md) – msg_device, förseglad för ABI 1.8 (SPEC bilaga J
+# och K), före
 # första brevet. Sidan talar med sajtens relä (inspelade svar nedan) och ber klienten om enhetens
 # publicering; klienten utan användare svarar med fallets identitet, svar och frö (SPEC-J.2.10).
 # Nycklarna här är påhittade och finns bara här. Steg 1:s fall med ett samtal, där sidan såg
