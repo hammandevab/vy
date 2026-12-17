@@ -204,7 +204,8 @@ const PAUSE_MS: i64 = 2_000;
 const QUICK_PAUSE_MOST_MS: i64 = 4_000;
 /// The first pause before a new try after an error; it doubles each time.
 const RETRY_MS: i64 = 2_000;
-/// The longest pause of either kind.
+/// The longest pause after an error (the pause after an empty answer that
+/// came at once stops at `QUICK_PAUSE_MOST_MS`).
 const PAUSE_MOST_MS: i64 = 60_000;
 
 const TITLE: &str = "Brev";
