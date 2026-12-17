@@ -12,8 +12,10 @@
 pub mod abi_check;
 pub mod compile_cache;
 pub mod host;
+pub mod page;
 mod rng;
 mod sealed;
+mod wasm;
 
 pub use abi_check::{check_abi_bytes, AbiReport};
 pub use compile_cache::{
@@ -35,6 +37,7 @@ use std::fmt;
 use std::sync::OnceLock;
 use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MAJOR, ABI_MINOR};
 use vy_render::{ImageCache, TextEngine};
+use wasm::Wasm;
 use wasmtime::{Config, Engine, Instance, Linker, Store, StoreLimitsBuilder, Trap, TypedFunc};
 
 /// Fuel units per millisecond of logical time (SPEC-5.3.3).
@@ -407,7 +410,7 @@ fn verify(wasm: &[u8], expected_sha256: &[u8; 32], abi_minor: u32) -> Result<Abi
 
 /// One loaded, verified module instance.
 pub struct Runtime {
-    store: Store<Host>,
+    store: Store<Wasm>,
     load_stats: LoadStats,
     /// The serialized module of a load that compiled under
     /// [`CompileCache::Host`], until the host takes it.
@@ -486,14 +489,14 @@ impl Runtime {
             .tables(1)
             .instances(1)
             .build();
-        let mut store = Store::new(engine, Host::new(limits, options));
-        store.limiter(|host| &mut host.limits);
+        let mut store = Store::new(engine, Wasm::new(Host::new(options), limits));
+        store.limiter(|wasm| &mut wasm.limits);
         store
             .set_fuel(CALL_HARD_LIMIT_FUEL)
             .map_err(|e| Error::Instantiate(e.to_string()))?;
 
-        let mut linker: Linker<Host> = Linker::new(engine);
-        host::link_imports(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
+        let mut linker: Linker<Wasm> = Linker::new(engine);
+        wasm::link_imports(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(|e| Error::Instantiate(e.to_string()))?;
@@ -547,10 +550,10 @@ impl Runtime {
         self.code.take()
     }
 
-    fn exports(instance: &Instance, store: &mut Store<Host>) -> Result<Exports, Error> {
+    fn exports(instance: &Instance, store: &mut Store<Wasm>) -> Result<Exports, Error> {
         fn get<P, R>(
             instance: &Instance,
-            store: &mut Store<Host>,
+            store: &mut Store<Wasm>,
             name: &str,
         ) -> Result<TypedFunc<P, R>, Error>
         where
@@ -572,11 +575,11 @@ impl Runtime {
     }
 
     fn host(&self) -> &Host {
-        self.store.data()
+        &self.store.data().host
     }
 
     fn host_mut(&mut self) -> &mut Host {
-        self.store.data_mut()
+        &mut self.store.data_mut().host
     }
 
     /// Refuse to enter the module when it is suspended or has exited.
@@ -1128,7 +1131,7 @@ impl Runtime {
         // page that asks again from `vy_alloc` is told `E_RATE`
         // (SPEC-G.2.2).
         let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.host().memory.expect("memory");
+        let memory = self.store.data().memory.expect("memory");
         let room = usize::try_from(ptr)
             .ok()
             .filter(|p| *p > 0)
@@ -1302,7 +1305,7 @@ impl Runtime {
         // The request waits until its answer is handed to `vy_event`
         // (SPEC-J.2.6).
         let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.host().memory.expect("memory");
+        let memory = self.store.data().memory.expect("memory");
         let room = usize::try_from(ptr)
             .ok()
             .filter(|p| *p > 0)
@@ -1602,7 +1605,7 @@ impl Runtime {
         };
         let alloc = self.exports.alloc.clone();
         let (ptr, _) = self.call(&alloc, len).map_err(|(e, _)| e)?;
-        let memory = self.host().memory.expect("memory");
+        let memory = self.store.data().memory.expect("memory");
         let room = usize::try_from(ptr)
             .ok()
             .filter(|p| *p > 0)
@@ -1898,7 +1901,7 @@ impl Runtime {
     /// `len` bytes of the module's memory from `ptr`, for tests.
     #[cfg(test)]
     pub(crate) fn read_memory(&self, ptr: usize, len: usize) -> Vec<u8> {
-        let memory = self.host().memory.expect("memory");
+        let memory = self.store.data().memory.expect("memory");
         memory.data(&self.store)[ptr..ptr + len].to_vec()
     }
 
@@ -1910,7 +1913,7 @@ impl Runtime {
     /// The module's linear memory as it is now: what a test of SPEC-K.2.13
     /// searches after a frame for a sealed text, which is never there.
     pub fn memory(&self) -> &[u8] {
-        match self.host().memory {
+        match self.store.data().memory {
             Some(memory) => memory.data(&self.store),
             None => &[],
         }
@@ -1918,7 +1921,7 @@ impl Runtime {
 
     /// Current size of the module's linear memory in pages.
     pub fn memory_pages(&mut self) -> u64 {
-        let memory = self.host().memory.expect("memory");
+        let memory = self.store.data().memory.expect("memory");
         memory.size(&self.store)
     }
 
@@ -2007,6 +2010,8 @@ fn json_escape(s: &str) -> String {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod page_tests;
 #[cfg(test)]
 mod review_0093;
 #[cfg(test)]
