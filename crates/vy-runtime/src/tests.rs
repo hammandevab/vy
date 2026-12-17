@@ -8151,3 +8151,67 @@ fn spec_9_3_6_brev_is_charged_per_byte_it_reads() {
     assert_eq!(charged(30_000) - refused, 30_000 * FUEL_PER_HOST_BYTE);
     assert_eq!(rt.take_msg_requests().len(), 2, "both went to the client");
 }
+
+/// Granskning 0120 (docs/reviews/0120-webb-w0.md), fynd 3: the client hands
+/// an `f32` argument to the rule as its bits, a signalling NaN's included,
+/// and `dl_rect` writes them into the list as they came. The web view's
+/// half, through JavaScript, is `tools/webb-prov/test/granskning.mjs`.
+#[test]
+fn review_0120_nan_argument_bits_reach_the_list() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $begin (result i32)))
+            (import "vy" "dl_rect" (func $rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+            (import "vy" "dl_end" (func $end (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $begin))
+                (drop (call $rect (f32.const nan:0x200001) (f32.const 1000)
+                    (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))
+                (drop (call $end))
+                i32.const 0)
+            {STUBS})"#
+    ));
+    let mut rt = load(&bytes);
+    rt.init(10, 10, 1.0).unwrap();
+    rt.frame_with_dt(0).unwrap();
+    let (x, y) = (0x7FA0_0001u32.to_le_bytes(), 1000f32.to_le_bytes());
+    assert!(
+        rt.display_list()
+            .windows(8)
+            .any(|w| w[..4] == x && w[4..] == y),
+        "the rect's x is not the page's signalling NaN"
+    );
+}
+
+/// Granskning 0120, fynd 4: a `memory.fill` that passes the hard limit stops
+/// the page right after it (wasmtime checks the fuel after a bulk
+/// instruction), so the import the page calls next never runs.
+#[test]
+fn review_0120_a_fill_past_the_limit_stops_before_the_next_import() {
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1000)
+            (data (i32.const 65100000) "after")
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (memory.fill (i32.const 0) (i32.const 0) (i32.const 65000000))
+                (drop (call $log (i32.const 1) (i32.const 65100000) (i32.const 5)))
+                i32.const 0)
+            {STUBS})"#
+    ));
+    let options = Options {
+        memory_max_pages: 1001,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
+    rt.init(10, 10, 1.0).unwrap();
+    assert!(matches!(rt.frame_with_dt(0), Err(Error::OverBudget { .. })));
+    assert!(
+        !module_logs(&rt).iter().any(|l| l.contains("after")),
+        "log ran after the limit: {:?}",
+        module_logs(&rt)
+    );
+}
