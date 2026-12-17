@@ -576,7 +576,8 @@ fn review_0114_the_note_is_true() {
         .filter(|l| l.starts_with("- **[SPEC-") && l.contains("Vy:s fönster"))
         .map(|l| &l[5..l.find(']').unwrap()])
         .collect();
-    assert_eq!(naming.len(), 6, "{naming:?}");
+    // Seven since Brev step 2 added SPEC-11.3.12 (the sealed text's row).
+    assert_eq!(naming.len(), 7, "{naming:?}");
     assert!(
         !note.contains("Ingen normativ mening i specen namnger klienten"),
         "the note says no normative sentence names the client; {naming:?} do"

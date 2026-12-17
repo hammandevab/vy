@@ -29,7 +29,7 @@ Inte ändrat än:
 Frågan om Brev i klientens rad säger "Nycklarna stannar här": med "i VyberWeb" fick meningen inte
 plats för lika långa namn som förut (granskning 0114, fynd 4).
 
-Specen är oförändrad. Sex normativa meningar (SPEC-11.3.5, 11.3.6 och 11.3.8–11.3.11) talar om
+Specen är oförändrad. Sju normativa meningar (SPEC-11.3.5, 11.3.6 och 11.3.8–11.3.12) talar om
 "Vy:s fönster", alltså klientens. De ligger utanför de frysta delarna; att byta ord där är ett eget
 `spec:`-commit.
 

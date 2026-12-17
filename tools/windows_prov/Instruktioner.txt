@@ -254,7 +254,7 @@ Brev
 Brev skickar brev mellan två Vy-ID, förseglade av VyberWeb och inte av sidan. Det
 är ett prov: skriv inget hemligt, Brev är inte granskat av någon kryptograf
 än. Brev kräver ABI 1.8, som bara finns i provbygget. Sidan ser aldrig
-texten: Vy öppnar och ritar breven, och du skriver i Vys eget fält.
+texten: VyberWeb öppnar och ritar breven, och du skriver i VyberWebs eget fält.
 
 Dubbelklicka på "Brev - person 1.cmd" och sedan på "Brev - person 2.cmd".
 Det ger två VyberWeb-fönster på samma dator, med var sin plånbok och var sitt
@@ -265,7 +265,7 @@ Vy-ID. I varje fönster:
    och sedan "Skapa konto", med ett eget namn i varje fönster.
 3. VyberWeb frågar om sidan får använda Brev: svara Tillåt.
 4. Skriv den andra personens namn och tryck "Lägg till".
-5. Tryck i skrivfältet nere ("Skriv till ..."). Vy frågar en gång om du
+5. Tryck i skrivfältet nere ("Skriv till ..."). VyberWeb frågar en gång om du
    vill skriva till det kontot: svara ja.
 6. Skriv brevet i fältet och tryck Enter. Brevet kommer fram i det andra
    fönstret.
