@@ -61,6 +61,7 @@ mod menu;
 mod models;
 mod music;
 mod props;
+mod race_hud;
 mod rig;
 mod shop;
 mod sound;
@@ -311,7 +312,7 @@ fn a_name() -> String {
 
 /// The names of the grenades, by kind, and of the room's public rooms,
 /// by game.
-const PUBLIC: [&str; 4] = ["UT", "ZON", "SIST", "FLAGG"];
+const PUBLIC: [&str; 5] = ["UT", "ZON", "SIST", "FLAGG", "RACET"];
 /// How often the start menu asks the server for its list of the rooms.
 const LIST_EVERY_MS: i64 = 4_000;
 /// In the length of the code of a room the page opens for anyone, or one
@@ -550,7 +551,13 @@ impl Page {
         } else {
             String::from(name)
         };
-        let n = wire::write_join(want.setup, want.public > 0, name.as_bytes(), &mut said);
+        let n = wire::write_join_seat(
+            want.setup,
+            want.public > 0,
+            self.menu.seat(),
+            name.as_bytes(),
+            &mut said,
+        );
         body.extend_from_slice(&said[..n]);
         let url = format!("{}{ROOMS}join", self.origin);
         self.link = match fetch_begin(Method::Post, &url, &body) {
@@ -594,7 +601,7 @@ impl Page {
             // last said; the first when nobody plays.
             let played = self.menu.played[menu::choice_of(game)];
             let n = (0..menu::OPEN_ROOMS)
-                .filter(|&n| usize::from(played[n]) < arena_rules::SLOTS)
+                .filter(|&n| usize::from(played[n]) < arena_rules::places_of(game))
                 .max_by_key(|&n| (played[n], core::cmp::Reverse(n)))
                 .filter(|&n| played[n] > 0)
                 .unwrap_or(0);
@@ -1241,16 +1248,28 @@ impl Page {
                 4.0
             };
         }
+        // A passenger looks over its rider's head, as the room has its eye
+        // (`race::seat_eye`, Arena 32).
+        let (back, up) = if c.carried() && alive {
+            let k = arena_rules::geo::M as f32;
+            (
+                arena_rules::race::SEAT_BACK as f32 / k,
+                arena_rules::race::SEAT_UP as f32 / k,
+            )
+        } else {
+            (0.0, 0.0)
+        };
         Eye {
             at: [
-                at[0],
+                at[0] - back * libm::sinf(yaw),
                 at[1]
+                    + up
                     + if alive {
                         c.eye_height(me) + bob - dip
                     } else {
                         2.6
                     },
-                at[2],
+                at[2] - back * libm::cosf(yaw),
             ],
             yaw,
             pitch: if alive { pitch } else { pitch - 0.35 },
@@ -1488,7 +1507,13 @@ impl Page {
                 8.0,
                 PANEL,
             )?;
-            f.text(18.0, 14.0, 0.0, self.s.money, &format!("$ {}", fig.money))?;
+            // In a race the bike's money, its passenger's (Arena 32).
+            let money = if c.race() {
+                w.fig[2 * c.bike() + 1].money
+            } else {
+                fig.money
+            };
+            f.text(18.0, 14.0, 0.0, self.s.money, &format!("$ {money}"))?;
             if hint {
                 f.text(18.0, 44.0, 0.0, self.s.dim, "B: köp")?;
             }
@@ -1497,7 +1522,12 @@ impl Page {
             self.corner_map(f, ww, if hint { 74.0 } else { 54.0 }, room, now)?;
         }
         // Rounds and time, top middle; in the zone game, the zones too.
-        if !alone {
+        if c.race() {
+            self.race_scores(f, ww, room)?;
+            if alive && !self.shop {
+                self.race_bottom(f, ww, wh, room)?;
+            }
+        } else if !alone {
             self.scores(f, ww, room)?;
         }
         if zones {
@@ -1812,7 +1842,9 @@ impl Page {
 
         // A line in the middle: the round's start, its end, being out.
         let mut lines: Vec<String> = Vec::new();
-        if w.phase == Phase::Freeze {
+        if c.race() {
+            self.race_lines(room, &mut lines);
+        } else if w.phase == Phase::Freeze {
             let left = ((w.phase_end - room).max(0) + 999) / 1000;
             lines.push(format!("Rundan börjar om {left}"));
             // Who is who this match (Arena 23).
@@ -2700,6 +2732,9 @@ impl Page {
         if w.setup.mode == mode::LAST {
             return self.table_alone(f, ww, wh);
         }
+        if c.race() {
+            return self.table_race(f, ww, wh);
+        }
         let pw = (ww - 40.0).min(880.0);
         let rows = 5.0;
         let ph = 146.0 + 2.0 * rows * 24.0;
@@ -2842,6 +2877,22 @@ impl Page {
         let Some(f) = c.me() else {
             return false;
         };
+        // In a race what is the bike's or its rider's (Arena 32).
+        if c.race() {
+            let k = c.bike();
+            let rider = &c.world.fig[2 * k];
+            let r = &c.world.race;
+            match item {
+                arena_rules::race::shop::NITRO => {
+                    return r.boosts[k] >= arena_rules::race::MOST_BOOSTS
+                }
+                arena_rules::race::shop::OIL..=arena_rules::race::shop::SHELL => {
+                    return r.item[k] != arena_rules::race::item::NONE
+                }
+                gear::VEST_HELMET => return rider.armour >= 100 && rider.has(flag::HELMET),
+                _ => {}
+            }
+        }
         match item {
             gear::VEST => f.armour >= 100,
             gear::VEST_HELMET => f.armour >= 100 && f.has(flag::HELMET),
@@ -2874,7 +2925,7 @@ impl Page {
         let (x0, y0) = (libm::ceilf(pic.x), libm::ceilf(pic.y));
         let (x1, y1) = (libm::floorf(pic.right()), libm::floorf(pic.bottom()));
         let pic = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
-        Some((pic, *shop::wares(self.client.faction(), g).get(k)?))
+        Some((pic, *shop::wares(self.client.shop_kind(), g).get(k)?))
     }
 
     /// The shop's picture of a weapon as its model, when the shop is up,
@@ -2917,8 +2968,13 @@ impl Page {
             &title,
         )?;
         let under = l.at(self.cursor.0, self.cursor.1);
-        let fac = self.client.faction();
-        for (g, (name, _)) in shop::GROUPS.iter().enumerate() {
+        let fac = self.client.shop_kind();
+        for g in 0..shop::GROUPS.len() {
+            let name = shop::group_name(fac, g);
+            // (The race's shop has three groups, Arena 32.)
+            if name.is_empty() {
+                continue;
+            }
             let wares = shop::wares(fac, g);
             let picked = self.shop_group == Some(g);
             // (Opaque and square, as the panel is: rows that are not cost
@@ -3073,6 +3129,8 @@ impl Page {
     fn open_shop(&mut self, open: bool) {
         // Where everyone is on their own nothing is bought.
         let open = open && self.client.world.setup.mode != mode::LAST;
+        // In a race the passenger buys, and the rider steers (Arena 32).
+        let open = open && !(self.client.race() && !self.client.carried());
         self.shop = open;
         self.shop_group = None;
         if open {
@@ -3354,7 +3412,12 @@ impl App for Page {
             [0, 1].map(|t| self.client.faction_of_team(t))
         };
         if calm {
-            if !self.three.ready(map) || !self.three.nades_ready() || !self.three.worn_ready() {
+            let bikes = self.client.race() && !self.three.bikes_ready();
+            if !self.three.ready(map)
+                || !self.three.nades_ready()
+                || !self.three.worn_ready()
+                || bikes
+            {
                 self.three.build(map, !playing)?;
             } else if !self.bank.done() {
                 self.bank.work(if self.client.live {
@@ -3379,7 +3442,9 @@ impl App for Page {
         // The keys, the arrows' turning, the trigger.
         let (go, walking, duck) = self.menu.keys.moves();
         let jump = core::mem::take(&mut self.jump);
-        let sprint = core::mem::take(&mut self.sprint);
+        // In a race the boost is held as the sprint's key is (Arena 32).
+        let sprint = core::mem::take(&mut self.sprint)
+            || (self.client.race() && self.menu.keys.down(act::SPRINT));
         let shown = self.menu_shown();
         if !self.shop && shown.is_none() {
             let held = self.locked || self.no_lock;
@@ -3683,7 +3748,7 @@ impl App for Page {
                     if a == Some(act::SHOP) {
                         self.open_shop(false);
                     } else if let Some((g, k)) = self.shop_at(at.0, at.1) {
-                        if let Some(w) = shop::wares(self.client.faction(), g).get(k) {
+                        if let Some(w) = shop::wares(self.client.shop_kind(), g).get(k) {
                             self.client.buy(w.item);
                         }
                     }
@@ -3716,8 +3781,8 @@ impl App for Page {
                         let n = (code - KEY_1) as usize;
                         match self.shop_group {
                             None if n < shop::GROUPS.len() => self.shop_group = Some(n),
-                            Some(g) if n < shop::wares(self.client.faction(), g).len() => {
-                                let w = shop::wares(self.client.faction(), g)[n];
+                            Some(g) if n < shop::wares(self.client.shop_kind(), g).len() => {
+                                let w = shop::wares(self.client.shop_kind(), g)[n];
                                 self.client.buy(w.item);
                                 self.shop_group = None;
                             }

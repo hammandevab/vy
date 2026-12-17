@@ -559,6 +559,9 @@ pub struct FigureView {
     pub sprint: bool,
     /// What its faction's ability does to it now ([`fx`], Arena 23).
     pub fx: u8,
+    /// Its bike in a race, its place's (`race::bike_of`, Arena 32), else
+    /// [`NOBODY`]: its team there.
+    pub bike: u8,
 }
 
 impl FigureView {
@@ -589,6 +592,7 @@ impl FigureView {
         motion: Motion::REST,
         sprint: false,
         fx: 0,
+        bike: NOBODY,
     };
 
     pub fn has(&self, f: u8) -> bool {
@@ -598,7 +602,11 @@ impl FigureView {
         self.has(flag::ALIVE)
     }
     pub fn team(&self) -> u8 {
-        u8::from(self.has(flag::TEAM))
+        if self.bike != NOBODY {
+            self.bike
+        } else {
+            u8::from(self.has(flag::TEAM))
+        }
     }
     pub fn name(&self) -> &str {
         core::str::from_utf8(&self.name[..usize::from(self.name_len)]).unwrap_or("")
@@ -1388,6 +1396,11 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     };
     world.back_at = time64(r.u32()?);
     read_race(&mut r, &mut world.race)?;
+    if world.setup.mode == crate::mode::RACE {
+        for (i, f) in world.fig.iter_mut().enumerate() {
+            f.bike = crate::race::bike_of(i) as u8;
+        }
+    }
     let n = usize::from(r.u8()?);
     if n > crate::geo::MOST_BREAKS {
         return None;

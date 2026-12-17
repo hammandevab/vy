@@ -169,6 +169,16 @@ pub const SLOTS: usize = 12;
 pub const TEAM: usize = 5;
 /// The places of a room of two teams: every game but the race.
 pub const SIDES: usize = 2 * TEAM;
+
+/// How many people a room of `game` takes (`mode`): two in the game of
+/// the flag, twelve in a race, ten else.
+pub const fn places_of(game: u8) -> usize {
+    match game {
+        mode::FLAG => 2 * flag::PLACES,
+        mode::RACE => SLOTS,
+        _ => SIDES,
+    }
+}
 /// How many of the latest happenings a room remembers.
 pub const HAPS: usize = 48;
 /// Bytes of a name.
@@ -3315,7 +3325,13 @@ impl State {
     /// Where figure `i`'s eye was at `at`: on a ramp's slope, as it is
     /// seen ([`shot::shown`]).
     pub fn eye_at(&self, i: usize, at: i64) -> V {
-        shot::eye_of(&self.shown_at(i, at))
+        let eye = shot::eye_of(&self.shown_at(i, at));
+        // A passenger looks over its rider's head (Arena 32).
+        if self.carried(i) {
+            race::seat_eye(eye, self.fig[i].yaw)
+        } else {
+            eye
+        }
     }
 
     /// Figure `i` at `at` as it is seen and hit ([`shot::shown`]).
@@ -4038,8 +4054,13 @@ impl State {
         // page counts them and says so with the move (Arena 21).
         let pressed = duck && !f.duck && slide;
         (f.dir, f.moving, f.walking, f.duck) = (dir, moving, walking, duck);
-        // Bots do not sprint (Arena 20).
+        // Bots do not sprint (Arena 20). In a race a rider's press of
+        // the sprint asks for a boost, once a press (Arena 32).
+        let pressed_sprint = sprint && !f.sprint;
         f.sprint = sprint && !f.bot;
+        if pressed_sprint && self.setup.mode == mode::RACE && race::rides(i) {
+            self.race.asked |= 1 << race::bike_of(i);
+        }
         f.settled = from;
         self.take_motion(i, from, pressed);
         let f = &self.fig[i];
@@ -4071,8 +4092,9 @@ impl State {
     fn pulled(&mut self, i: usize, at: i64, yaw: u16, pitch: i16, force: u8) {
         let now = self.t;
         let f = &self.fig[i];
-        // Hands on the bar: one who rides fires nothing.
-        if !self.may_fight() || !f.alive || f.riding() {
+        // Hands on the bar: one who rides fires nothing; and nobody in the
+        // first seconds of a race (Arena 32).
+        if !self.may_fight() || !f.alive || f.riding() || self.holds_fire() {
             return;
         }
         // A pull of the trigger ends a building (Arena 22), and a shadow

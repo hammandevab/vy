@@ -33,7 +33,8 @@ fn racing(seed: u64, seat: u8, bots: u8) -> (State, usize) {
     let i = s
         .join_seat(b"Spelare", Some(setup(bots)), false, seat)
         .unwrap();
-    s.advance(FREEZE + 1);
+    // (Past the first seconds, when nobody fires: `race::HOLD_FIRE`.)
+    s.advance(FREEZE + race::HOLD_FIRE + 1);
     assert_eq!(s.phase, Phase::Play);
     (s, i)
 }
@@ -414,8 +415,12 @@ fn the_homing_shell_finds_the_bike_ahead() {
 #[test]
 fn the_passenger_buys_for_the_bike_s_money_while_it_rides() {
     let (mut s, _) = racing(13, 2, 1);
+    calm(&mut s);
     let p = 1;
     s.fig[p].money = 2_000;
+    s.race.item[0] = item::NONE;
+    s.race.boosts[0] = race::START_BOOSTS;
+    s.fig[0].armour = 0;
     let buy = |s: &mut State, seq, item| s.input(p, Input::Buy { seq, item });
     buy(&mut s, 1, crate::weapons::SMG);
     assert_eq!(s.fig[p].primary, crate::weapons::SMG);
@@ -492,18 +497,23 @@ fn a_person_who_leaves_a_race_leaves_a_bot_on_the_bike() {
 #[test]
 fn a_player_can_win_against_the_bots() {
     // A player who rides the line as well as the bots' best and boosts
-    // on every straight, its passenger a bot, against medium bots.
+    // on every straight, a press at a time, its passenger a bot, against
+    // medium bots.
     let mut wins = 0;
-    for seed in 20..23 {
+    for seed in 20..28 {
         let (mut s, i) = racing(seed, 1, 1);
         assert_eq!(i, 0);
         s.fig[0].mind.way = race::line_after(s.fig[0].pos(s.t)) as u16;
         let mut seq = 0u16;
+        let mut pressed = false;
         let matches = s.matches;
         let start = s.t;
         while s.t < start + 10 * 60_000 {
             if s.fig[0].alive {
                 let (dir, jump, boost) = crate::race_bot::steer(&mut s, 0, true);
+                // A boost is one press of the key: the player presses
+                // and lets go, and presses again while it wants more.
+                pressed = boost && !pressed;
                 seq = seq.wrapping_add(1);
                 let t = s.t;
                 s.input(
@@ -516,7 +526,7 @@ fn a_player_can_win_against_the_bots() {
                         walking: false,
                         duck: false,
                         jump,
-                        sprint: boost,
+                        sprint: pressed,
                         slide: false,
                     },
                 );
@@ -528,14 +538,20 @@ fn a_player_can_win_against_the_bots() {
             }
         }
         eprintln!(
-            "seed {seed}: winner {}, laps {:?}, {} ms",
+            "seed {seed}: winner {}, laps {:?}, {} ms, out {:?}",
             s.winner,
             s.race.lap,
-            s.t - start
+            s.t - start,
+            (0..6).map(|k| s.fig[2 * k].deaths).collect::<Vec<_>>()
         );
+
         wins += usize::from(s.winner == 0);
     }
-    assert!(wins >= 2, "the player won {wins} of 3");
+    // (Of eight races against five bikes, as many as by chance would be
+    // one or two: the player wins at least three. Of the sixteen of the
+    // seeds 20 to 35 it won eight when this was written; who falls least
+    // wins the rest.)
+    assert!(wins >= 3, "the player won {wins} of 8");
 }
 
 #[test]

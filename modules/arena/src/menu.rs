@@ -114,6 +114,18 @@ pub struct Listed {
     pub info: Option<Info>,
 }
 
+/// Whether a room the server told of has no place for another person:
+/// as many play in it as its game takes, or as a room takes when the
+/// server said nothing of its game.
+fn full(r: &Listed) -> bool {
+    let places = r
+        .info
+        .map(|i| i.mode)
+        .or(r.open.map(|(g, _)| game_of(g)))
+        .map_or(arena_rules::SIDES, arena_rules::places_of);
+    usize::from(r.players) >= places
+}
+
 /// Where everything in a menu is.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Places {
@@ -133,6 +145,7 @@ pub struct Places {
     takeover: Rect,
     show: Rect,
     about: Rect,
+    seat: Rect,
     pub(crate) play: Rect,
     room: Rect,
     resume: Rect,
@@ -170,6 +183,8 @@ pub struct Menu {
     mode: RadioGroup,
     /// The maps of each game, each in turn first.
     maps: [RadioGroup; GAMES.len()],
+    /// The seat asked for in a race (`SEAT_NAMES`).
+    pub seat: RadioGroup,
     bots: RadioGroup,
     takeover: Checkbox,
     /// A room of one's own is shown in the list for anyone to come in.
@@ -241,11 +256,17 @@ const PALETTE: Palette = Palette {
 };
 
 /// How high each game's row is in the tab to play: four of them in the
-/// room three had (Arena 26), so that the list of rooms keeps its rows.
-const GAME_ROW: f32 = 21.0;
+/// room three had (Arena 26), so that the list of rooms keeps its rows,
+/// and five since the race (Arena 32).
+const GAME_ROW: f32 = 18.0;
 
 /// The game's names, in the order of [`GAMES`].
-pub const GAME_NAMES: [&str; 4] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan"];
+pub const GAME_NAMES: [&str; 5] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan", "Racet"];
+
+/// The seats a player may ask for in a race (Arena 32), in the order
+/// `wire::write_join_seat` numbers them: either, a rider's, a
+/// passenger's.
+pub const SEAT_NAMES: [&str; 3] = ["Vilken plats som helst", "Föraren", "Passageraren"];
 
 /// What is typed as a room's code: its letters and digits, in capitals,
 /// eight at most. (The server takes no other code.)
@@ -259,7 +280,7 @@ pub fn room_code(typed: &str) -> String {
 }
 
 /// The games to choose from, in order.
-pub const GAMES: [u8; 4] = [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG];
+pub const GAMES: [u8; 5] = [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG, mode::RACE];
 
 /// The game of choice `game` (0 out, 1 zones, 2 the last one standing, 3
 /// the flag).
@@ -276,7 +297,7 @@ pub fn choice_of(game: u8) -> usize {
 /// everyone is on their own, nor in the game of the flag, where one who
 /// is out comes back.
 fn takes_over(game: u8) -> bool {
-    game != mode::LAST && game != mode::FLAG
+    game != mode::LAST && game != mode::FLAG && game != mode::RACE
 }
 
 /// The maps of choice `game`, in order.
@@ -298,7 +319,8 @@ pub fn setup_of(game: usize, map: usize, bots: usize, takeover: bool) -> Setup {
             k => list[(k - 1).min(list.len() - 1)],
         },
         bots: (bots.clamp(1, 3) - 1) as u8,
-        fill: bots > 0,
+        // (A race always has its seats filled, Arena 32.)
+        fill: bots > 0 || game_of(game) == mode::RACE,
         takeover,
     }
 }
@@ -349,15 +371,18 @@ impl Menu {
             key_on: text_style(Font::Sans, 12.0, 800, PALETTE.on_accent)?,
             name: TextBox::new(-1).with_max_len(12).with_text(name),
             code: TextBox::new(-2).with_max_len(8),
-            // (From -90: the games are four, and -13 is the button that
-            // starts the match afresh, shown with them.)
+            // (From -90: the games are five, and -13 is the button that
+            // starts the match afresh, shown with them. The race's maps
+            // start at -96 and its seats at -84: -80 to -83 are the tabs.)
             mode: RadioGroup::new(-90, GAMES.len(), 0),
             maps: [
                 RadioGroup::new(-20, 1 + maps_of(0).len(), 0),
                 RadioGroup::new(-60, 1 + maps_of(1).len(), 0),
                 RadioGroup::new(-70, 1 + maps_of(2).len(), 0),
                 RadioGroup::new(-75, 1 + maps_of(3).len(), 0),
+                RadioGroup::new(-96, 1 + maps_of(4).len(), 0),
             ],
+            seat: RadioGroup::new(-84, SEAT_NAMES.len(), 0),
             bots: RadioGroup::new(-30, 4, 2),
             takeover: Checkbox::new(-43, true),
             show: Checkbox::new(-45, false),
@@ -421,6 +446,12 @@ impl Menu {
     /// The game chosen.
     pub fn game(&self) -> u8 {
         game_of(self.mode.selected)
+    }
+
+    /// The seat asked for in a race: 0 either, 1 a rider's, 2 a
+    /// passenger's (`wire::write_join_seat`).
+    pub fn seat(&self) -> u8 {
+        self.seat.selected.min(SEAT_NAMES.len() - 1) as u8
     }
 
     /// What a room of the player's own is to play: the game, the map
@@ -750,7 +781,7 @@ impl Menu {
             p.mode = Rect::new(x, y + 22.0, cw, GAMES.len() as f32 * radio);
             p.map = Rect::new(x + cw + 16.0, y + 22.0, cw, maps * radio);
             p.bots = Rect::new(x + 2.0 * (cw + 16.0), y + 22.0, cw, 4.0 * radio);
-            let under = y + 22.0 + maps.max(4.0) * radio + 14.0;
+            let under = y + 22.0 + maps.max(GAMES.len() as f32) * radio + 14.0;
             p.takeover = Rect::new(x, under, w, 26.0);
             p.show = Rect::new(x, under + 32.0, w, 26.0);
         };
@@ -765,6 +796,8 @@ impl Menu {
             Tab::Play => {
                 p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * GAME_ROW);
                 p.about = Rect::new(x + 200.0, top + 22.0, w - 200.0, 90.0);
+                // In a race the seat, under a shorter description.
+                p.seat = Rect::new(x + 200.0, top + 58.0, 220.0, 54.0);
                 p.play = Rect::new(x, top + 124.0, 200.0, 44.0);
                 p.list = Rect::new(x, top + 246.0, w, (foot - 52.0 - top - 246.0).max(80.0));
                 p.join = Rect::new(x, foot - 40.0, 160.0, 40.0);
@@ -827,7 +860,7 @@ impl Menu {
     /// full one, which the room would refuse (granskning 0064, fynd 3).
     fn join_chosen(&self) -> Act {
         match self.list.selected().and_then(|k| self.rooms.get(k)) {
-            Some(r) if usize::from(r.players) >= arena_rules::SLOTS => Act::Nothing,
+            Some(r) if full(r) => Act::Nothing,
             Some(Listed {
                 open: Some((g, n)), ..
             }) => Act::Join(*g, *n),
@@ -881,6 +914,9 @@ impl Menu {
         match self.up(shown) {
             Tab::Play => {
                 self.mode.event(ui, p.mode, t);
+                if game_of(game) == mode::RACE && p.about.w > 0.0 {
+                    self.seat.event(ui, p.seat, t);
+                }
                 if self.play.event(ui, p.play, t).activated() {
                     act = Act::Play;
                 }
@@ -1155,11 +1191,15 @@ impl Menu {
         let about = match game {
             1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
             3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
+            4 => "Sex cyklar, två på var: en kör, en skjuter. Åtta varv, först i mål vinner.",
             2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
             _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
         };
         if p.about.w > 0.0 {
             f.text(p.about.x, p.about.y + 4.0, p.about.w, self.dim, about)?;
+            if game_of(game) == mode::RACE {
+                self.seat.draw(f, p.seat, t, &SEAT_NAMES)?;
+            }
             f.text(
                 p.play.right() + 16.0,
                 p.play.y + 13.0,
@@ -1213,9 +1253,7 @@ impl Menu {
             0.0,
             self.dim,
             match self.list.selected().and_then(|k| self.rooms.get(k)) {
-                Some(r) if usize::from(r.players) >= arena_rules::SLOTS => {
-                    "Rummet är fullt just nu."
-                }
+                Some(r) if full(r) => "Rummet är fullt just nu.",
                 Some(_) => "i rummet som är valt i listan",
                 None => "Välj ett rum i listan, eller klicka två gånger på det.",
             },
@@ -1527,6 +1565,10 @@ impl RoomRows<'_> {
             p if p == Phase::Lobby as u8 => String::from("Väntar"),
             p if p == Phase::MatchEnd as u8 => String::from("Matchen slut"),
             _ if last => format!("{} står kvar", info.standing),
+            // A race says the lap of its first bike (Arena 32).
+            _ if info.mode == mode::RACE => {
+                format!("Varv {} av {}", info.round.max(1), info.score[0])
+            }
             _ => format!(
                 "Runda {} · {}–{}",
                 info.round.max(1),
@@ -1534,7 +1576,7 @@ impl RoomRows<'_> {
                 info.score[1]
             ),
         };
-        let people = if usize::from(r.players) >= arena_rules::SLOTS {
+        let people = if full(r) {
             String::from("Fullt")
         } else if info.bots > 0 {
             format!("{} + {} bottar", r.players, info.bots)

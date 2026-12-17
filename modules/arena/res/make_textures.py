@@ -1158,6 +1158,57 @@ def falu(u, v, x, y):
         c = mul(c, 0.6)
     return mul(c, light)
 
+def stands(u, v, x, y):
+    """Virveln's stands (Arena 32): rows of seats climbing towards the
+    top, people in many colours sitting in most of them, and the risers
+    between the rows dark. The image's top is up."""
+    X, Y = x / S, y / S
+    row = 32                     # a row of seats, of 256
+    seat = 16
+    r, k = int(Y // row), int(X // seat)
+    yy, xx = Y % row, X % seat
+    if yy > 26:
+        # The riser under the row, grey concrete in shadow.
+        return mul((92, 94, 100), 0.8 + 0.1 * fbm(u, v, 16, 2, 801))
+    colours = [(214, 58, 46), (46, 108, 216), (240, 192, 42), (236, 236, 236),
+               (58, 176, 78), (230, 120, 40), (150, 70, 180), (40, 40, 46)]
+    taken = rnd(k, r, 803) < 0.82
+    chair = (60, 64, 74) if rnd(k, r, 805) < 0.5 else (120, 40, 40)
+    if not taken:
+        c = chair if 6 < yy < 24 and 2 < xx < 14 else (70, 72, 78)
+        return mul(c, 0.9 + 0.1 * rnd(k, r, 807))
+    # Someone: a head over a body, in the colour of what they wear.
+    body = colours[int(rnd(k, r, 809) * len(colours)) % len(colours)]
+    skin = mix((240, 200, 170), (120, 80, 60), rnd(k, r, 811))
+    cx = 8 + 2 * (rnd(k, r, 813) - 0.5)
+    head = (xx - cx) ** 2 + (yy - 7) ** 2 < 10
+    if head:
+        return skin
+    if 11 < yy < 25 and abs(xx - cx) < 5.5 - 0.1 * (yy - 11):
+        return mul(body, 0.85 + 0.15 * fbm(u, v, 32, 2, 815))
+    return mul(chair, 0.8)
+
+
+def tents(u, v, x, y):
+    """The fair's tents in Virveln's infield (Arena 32): canvas in wide
+    red and white stripes from top to bottom, hanging in soft folds, with
+    a band of scallops along the top of each panel. The image's top is
+    up."""
+    X, Y = x / S, y / S
+    stripe = 32                  # a stripe, of 256
+    red = int(X // stripe) % 2 == 0
+    c = (206, 40, 44) if red else (246, 240, 232)
+    fold = 0.86 + 0.14 * math.sin((X % stripe) / stripe * math.pi)
+    c = mul(c, fold * (0.95 + 0.05 * fbm2(u, v, 4, 32, 2, 821)))
+    # The scallops: a yellow band whose lower edge hangs in arcs.
+    edge = 18 + 6 * math.sqrt(max(0.0, 1 - ((X % stripe) / stripe * 2 - 1) ** 2))
+    if Y < edge:
+        c = mul((236, 186, 52), 0.92 + 0.08 * fbm(u, v, 16, 2, 823))
+    elif Y < edge + 1.5:
+        c = mul(c, 0.6)
+    return c
+
+
 IMAGES = [
     ("asphalt.png", asphalt),
     ("cobble.png", cobble),
@@ -1194,6 +1245,8 @@ IMAGES = [
     ("sea.png", sea),
     ("pines.png", pines),
     ("falu.png", falu),
+    ("stands.png", stands),
+    ("tents.png", tents),
 ]
 
 

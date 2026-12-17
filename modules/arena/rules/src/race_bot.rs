@@ -39,9 +39,9 @@ fn apart(a: P, b: P) -> i64 {
 /// 65 536ths of a turn.
 fn tune(level: u8) -> (i64, i64, i32, i32) {
     match level {
-        0 => (240, 320, 1_100, 900),
-        1 => (170, 250, 600, 400),
-        _ => (110, 200, 300, 150),
+        0 => (240, 500, 1_100, 2_200),
+        1 => (170, 400, 600, 1_500),
+        _ => (110, 300, 300, 800),
     }
 }
 
@@ -59,14 +59,17 @@ pub fn think(s: &mut State, i: usize) {
         let (dir, jump, boost) = steer(s, i, false);
         s.moved(i, now, (dir, true, false, false), jump, false);
         // (A bot's move asks for no sprint: its boost is asked for here.)
-        s.fig[i].sprint = boost;
+        if boost {
+            s.race.asked |= 1 << race::bike_of(i);
+        }
         s.fig[i].mind.think_at = if s.phase == Phase::Freeze {
             s.phase_end + 20 + 13 * i as i64
         } else {
             now + ride_ms
         };
     } else {
-        if s.phase == Phase::Play {
+        // Nobody shoots in the first seconds of a race (`race::HOLD_FIRE`).
+        if s.phase == Phase::Play && now >= s.round_t0 + crate::FREEZE + race::HOLD_FIRE {
             shoot(s, i);
             use_item(s, i);
             buy(s, i);
@@ -133,6 +136,9 @@ pub(crate) fn steer(s: &mut State, i: usize, sure: bool) -> (u8, bool, bool) {
     if !sure {
         yaw += s.below(2 * line_off as u32 + 1) as i32 - line_off;
     }
+    // A rider faces the way it steers: one that went against the way it
+    // faced would ride as backwards, at half its speed.
+    s.fig[i].yaw = yaw as u16;
     let dir = ((yaw as u16).wrapping_add(128) >> 8) as u8;
     let jump = at.flags & JUMP != 0 && apart(at.p, p) < JUMP_NEAR;
     let boost = s.race.boosts[k] > 0

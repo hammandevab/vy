@@ -1348,9 +1348,12 @@ pub fn skirt_parts(map: &arena_rules::maps::Map) -> usize {
 
 /// Whether `s` has skirts: it stands on the floor and is a third of a
 /// metre tall or more, and does not break (Arena 22: what may be gone
-/// leaves no shade on the floor of the map's models).
+/// leaves no shade on the floor of the map's models). Nor a step of a
+/// race track's banking (Arena 32): there are hundreds, each a quarter
+/// of a metre over the one below, and their skirts took the frames of
+/// play after the track could be drawn.
 fn skirted(s: &Solid) -> bool {
-    s.z0 == 0 && metres(s.z1) >= 0.3 && !breaks(s)
+    s.z0 == 0 && metres(s.z1) >= 0.3 && !breaks(s) && s.look != arena_rules::maps::look::BANK
 }
 
 /// How far the shade of `s` reaches out from it.
@@ -1831,13 +1834,101 @@ pub fn markings(map: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
     const B: [&[u8; 5]; 7] = [
         b"####.", b"#...#", b"#...#", b"####.", b"#...#", b"#...#", b"####.",
     ];
-    let _ = map;
     let mut m = Model::new();
     if let Some(zones) = zones {
         letter(&mut m, A, zones[0], OCHRE);
         letter(&mut m, B, zones[1], OCHRE);
     }
+    if arena_rules::maps::MAPS
+        .get(map)
+        .is_some_and(|k| k.plays(arena_rules::mode::RACE))
+    {
+        race_marks(&mut m);
+    }
     m
+}
+
+/// A flat rectangle painted `up` metres over the floor, from `(x0, z0)`
+/// to `(x1, z1)`.
+fn flat(m: &mut Model, (x0, z0, x1, z1): (f32, f32, f32, f32), up: f32, c: Rgb) {
+    face(
+        m,
+        [[x0, up, z0], [x0, up, z1], [x1, up, z1], [x1, up, z0]],
+        [0.0, 1.0, 0.0],
+        [[0.0, 0.0]; 4],
+        c,
+    );
+}
+
+/// Virveln's paint (Arena 32): the chequered line where the race starts
+/// and ends, a box for each bike on the grid, the boost pads with their
+/// arrows the way the track goes, and the toll's stripes across the
+/// shortcut's lane.
+fn race_marks(m: &mut Model) {
+    use arena_rules::virveln::{GATES, GRID, PADS, TOLL};
+    const WHITE: Rgb = [236, 236, 230];
+    const BLACK: Rgb = [24, 24, 26];
+    let up = PAINT_UP;
+    // The line, two squares deep across the front straight.
+    let g = GATES[0];
+    let x = metres((g.x0 + g.x1) / 2);
+    let (z0, z1) = (metres(g.y0) + 1.0, metres(g.y1) - 1.0);
+    let n = libm::floorf((z1 - z0) / 0.5) as usize;
+    for r in 0..n {
+        for col in 0..2 {
+            let (a, b) = (x - 0.5 + col as f32 * 0.5, z0 + r as f32 * 0.5);
+            let c = if (r + col) % 2 == 0 { WHITE } else { BLACK };
+            flat(m, (a, b, a + 0.5, b + 0.5), up, c);
+        }
+    }
+    // The grid: a box open to the front for each bike.
+    for &(gx, gy) in GRID.iter() {
+        let (x, z) = (metres(gx), metres(gy));
+        flat(m, (x - 1.4, z - 1.1, x - 1.25, z + 1.1), up, WHITE);
+        flat(m, (x - 1.4, z - 1.1, x + 0.9, z - 0.95), up, WHITE);
+        flat(m, (x - 1.4, z + 0.95, x + 0.9, z + 1.1), up, WHITE);
+    }
+    // The pads: blue, with three arrows the way the track goes there
+    // (+x on the front straight, −x on the back).
+    for p in PADS.iter() {
+        let (x0, z0, x1, z1) = (metres(p.x0), metres(p.y0), metres(p.x1), metres(p.y1));
+        let y = metres(p.z) + up;
+        flat(m, (x0, z0, x1, z1), y, [30, 70, 150]);
+        let way = if p.y0 < 0 { 1.0 } else { -1.0 };
+        let mid = (z0 + z1) / 2.0;
+        let half = (z1 - z0) / 2.0 - 0.4;
+        for k in 0..3 {
+            let tip = (x0 + x1) / 2.0 + way * (k as f32 - 1.0) * 1.1 + way * 0.5;
+            for side in [-1.0f32, 1.0] {
+                let (a, b) = (tip - way * half * 0.8, mid + side * half);
+                face(
+                    m,
+                    [
+                        [tip, y + 0.002, mid],
+                        [tip - way * 0.35, y + 0.002, mid],
+                        [a - way * 0.35, y + 0.002, b],
+                        [a, y + 0.002, b],
+                    ],
+                    [0.0, 1.0, 0.0],
+                    [[0.0, 0.0]; 4],
+                    [120, 230, 250],
+                );
+            }
+        }
+    }
+    // The toll: yellow and black across the lane.
+    let (x0, z0, x1, z1) = (
+        metres(TOLL.0),
+        metres(TOLL.1),
+        metres(TOLL.2),
+        metres(TOLL.3),
+    );
+    let n = libm::floorf((z1 - z0) / 0.6) as usize;
+    for k in 0..n {
+        let b = z0 + k as f32 * 0.6;
+        let c = if k % 2 == 0 { [230, 186, 30] } else { BLACK };
+        flat(m, (x0, b, x1, b + 0.6), up, c);
+    }
 }
 
 /// Ground beyond the fence, to the horizon: a wide ring around the floor

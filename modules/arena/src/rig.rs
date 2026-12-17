@@ -370,6 +370,52 @@ pub fn ski(s: &Stance) -> Pose {
 }
 
 /// The figure placed for `s`.
+/// Where a passenger sits on a bike's carrier in a race (Arena 32): its
+/// hips over the rear wheel, behind the saddle (`bike::SADDLE`).
+pub const CARRIER: V3 = [0.0, 0.9, -0.58];
+
+/// A passenger on the carrier of a bike (Arena 32), in the bike's space:
+/// the upper body as one that stands still with its weapon, aiming as
+/// `s` says, turned `twist` radians about its hips from the way the bike
+/// goes; the legs from the hips down to the rear axle's pegs, the knees
+/// out.
+pub fn seated(s: &Stance, twist: f32) -> Pose {
+    let mut p = pose(&Stance {
+        speed: 0.0,
+        low: 0.0,
+        air: 0.0,
+        sprint: 0.0,
+        slide: 0.0,
+        ..*s
+    });
+    // Down onto the carrier from where one standing has its hips.
+    let seat = mul(
+        &shift([CARRIER[0], CARRIER[1] - 0.95, CARRIER[2]]),
+        &mul(
+            &shift([0.0, 0.95, 0.0]),
+            &mul(&turn_y(twist), &shift([0.0, -0.95, 0.0])),
+        ),
+    );
+    for (k, (_, m)) in p.parts.iter_mut().enumerate() {
+        if !(3..9).contains(&k) {
+            *m = mul(&seat, m);
+        }
+    }
+    p.weapon = mul(&seat, &p.weapon);
+    let pelvis = p.parts[0].1;
+    for (k, side) in [-1.0f32, 1.0].into_iter().enumerate() {
+        let hip = at(&pelvis, [side * 0.1, -0.03, 0.0]);
+        let ankle = [side * 0.24, 0.36, CARRIER[2] + 0.12];
+        let pole = [side * 0.5, 0.2, 1.0];
+        let (thigh, shin) = leg(hip, ankle, pole);
+        let boot = mul(&shift(ankle), &turn_x(0.3));
+        p.parts[3 + 3 * k] = (part::THIGH, sided(thigh, side));
+        p.parts[4 + 3 * k] = (part::SHIN, sided(shin, side));
+        p.parts[5 + 3 * k] = (part::BOOT, sided(boot, side));
+    }
+    p
+}
+
 pub fn pose(s: &Stance) -> Pose {
     if s.hold == Hold::Bike && s.out < 0.0 {
         return ride(s);
