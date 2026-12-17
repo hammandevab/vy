@@ -351,7 +351,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             fourth.push(name);
         } else {
             assert!(
-                draft.contains("\"abi\": \"1.6\"") || draft.contains("\"abi\": \"1.7\""),
+                ["1.6", "1.7", "1.8"]
+                    .iter()
+                    .any(|v| draft.contains(&format!("\"abi\": \"{v}\""))),
                 "{name}"
             );
             ahead.push(name);
@@ -364,7 +366,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
-    // Brev needs ABI 1.7, under work too (SPEC appendix J).
+    // Brev needs ABI 1.8, under work too (SPEC appendix J and K).
     ahead.sort();
     assert_eq!(ahead, ["arena", "brev"]);
     // The fallback of a page ahead of its release says that no client for
@@ -381,12 +383,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             path.display()
         );
     }
-    // The client has ABI 1.7; 1.6 and 1.7 are under work (SPEC appendix
-    // I and J): no client with them is released, and a page for one joins
-    // the site with the release that freezes it.
+    // The client has ABI 1.8; 1.6, 1.7 and 1.8 are under work (SPEC
+    // appendix I, J and K): no client with them is released, and a page
+    // for one joins the site with the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 7),
+        (1, 8),
         "a client with a newer ABI: its pages join the site with its release"
     );
     assert!(
@@ -403,7 +405,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     assert_eq!(names, all, "a site holds what a released client opens");
     assert!(
         said.contains("not on the site: arena needs ABI 1.6")
-            && said.contains("not on the site: brev needs ABI 1.7"),
+            && said.contains("not on the site: brev needs ABI 1.8"),
         "{said}"
     );
     // Named, Arena is on it too, and Brev.
