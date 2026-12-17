@@ -91,7 +91,7 @@ fn the_flag_game_is_one_against_one() {
             }),
         )
         .unwrap();
-    assert_eq!(s.fig.iter().filter(|f| f.present).count(), SLOTS);
+    assert_eq!(s.fig.iter().filter(|f| f.present).count(), crate::SIDES);
     s.input(
         host,
         Input::Setup {

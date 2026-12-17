@@ -559,7 +559,7 @@ fn everyone_wakes_alone_with_a_knife_and_weapons_lie_about() {
     let (s, me) = room(1);
     let (_, map) = town();
     let mut at = Vec::new();
-    for (i, f) in s.fig.iter().enumerate() {
+    for (i, f) in s.fig.iter().enumerate().take(crate::SIDES) {
         assert!(f.present && f.alive, "{i}");
         assert_eq!((f.primary, f.secondary), (NONE, NONE), "{i}");
         assert_eq!(f.hand, weapons::Slot::Knife as u8);
@@ -569,7 +569,7 @@ fn everyone_wakes_alone_with_a_knife_and_weapons_lie_about() {
         assert!(!at.contains(&p), "{i} wakes where another does");
         at.push(p);
     }
-    assert_eq!(s.woke as usize, SLOTS);
+    assert_eq!(s.woke as usize, crate::SIDES);
     // (And the town's bikes, Arena 19: `tests19`.)
     let lying: Vec<&Drop> = s
         .drops
@@ -746,7 +746,11 @@ fn the_last_one_standing_wins_and_a_new_game_begins() {
     s.advance(s.t + MATCH_END + 1);
     assert_eq!(s.matches, matches + 1);
     assert_eq!(s.phase, Phase::Freeze);
-    assert!(s.fig.iter().all(|f| f.alive && f.primary == NONE));
+    assert!(s
+        .fig
+        .iter()
+        .take(crate::SIDES)
+        .all(|f| f.alive && f.primary == NONE));
     // One alone in a room (no bots) plays on by itself.
     let (k, _) = town();
     let mut t = State::new();

@@ -678,7 +678,7 @@ fn review_0088_a_rider_who_leaves_leaves_the_bike() {
 fn review_0088_the_fullest_answer_has_room_and_no_more_is_read() {
     let (mut s, me) = room(19, &[b"Ett"], true);
     let me = me[0];
-    for f in s.fig.iter_mut() {
+    for f in s.fig.iter_mut().take(crate::SIDES) {
         assert!(f.present);
         f.name = [b'W'; crate::NAME];
         f.name_len = crate::NAME as u8;
@@ -721,7 +721,7 @@ fn review_0088_the_fullest_answer_has_room_and_no_more_is_read() {
     assert!(n > 0, "written whole");
     let w = wire::read_view(&buf[..n]).unwrap();
     assert_eq!(w.n_drops, DROPS);
-    assert_eq!(w.fig.iter().filter(|f| f.present).count(), SLOTS);
+    assert_eq!(w.fig.iter().filter(|f| f.present).count(), crate::SIDES);
     std::println!(
         "the fullest answer on Staden: {n} of {} bytes (before Arena 19 the most was 4 096)",
         wire::MAX_VIEW
@@ -734,8 +734,8 @@ fn review_0088_the_fullest_answer_has_room_and_no_more_is_read() {
     // (After the things on the ground, since Arena 22, what breaks: what
     // is gone, 8 bytes, and how many, none on Staden; since Arena 23 the
     // teams' factions, 2; since Arena 26 the flag and when the player
-    // comes back, 21.)
-    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - 32 - ONE * DROPS - 1;
+    // comes back, 21; since Arena 32 a byte that says there is no race.)
+    let at = n - 4 - 1 - wire::VIEW_HAPS * 20 - 33 - ONE * DROPS - 1;
     assert_eq!(usize::from(buf[at]), DROPS);
     let mut more = buf[..at].to_vec();
     more.push(DROPS as u8 + 1);

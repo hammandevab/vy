@@ -260,6 +260,22 @@ fn the_module_and_the_rules_give_the_same_bytes_for_the_flag_on_the_archipelago(
     }));
 }
 
+/// The same in a race on Virveln (Arena 32): twelve places, six bikes of
+/// a rider and a passenger, the two people on the first bike, its
+/// passenger carried with it, coins, boxes, pads, items and the shop,
+/// the bots riding the racing line and shooting from their bikes.
+#[test]
+fn the_module_and_the_rules_give_the_same_bytes_in_a_race() {
+    let map = arena_rules::maps::for_game(mode::RACE).next().unwrap();
+    same_bytes(Some(Setup {
+        mode: mode::RACE,
+        map,
+        bots: 1,
+        fill: true,
+        takeover: false,
+    }));
+}
+
 /// Seven minutes of two players and eight bots, asked every few ms
 /// through the server and the built module, and the same calls made on
 /// the rules here: every answer is the same bytes. (Four until Arena 5: a
@@ -303,7 +319,12 @@ fn same_bytes(setup: Option<Setup>) {
         slots.push(slot);
         tickets.push(answer[..TICKET].to_vec());
     }
-    assert_ne!(home.fig[slots[0]].team, home.fig[slots[1]].team);
+    // (In a race the two ride one bike, a team of two, Arena 32.)
+    if home.race() {
+        assert_eq!(slots, [0, 1]);
+    } else {
+        assert_ne!(home.fig[slots[0]].team, home.fig[slots[1]].team);
+    }
     if let Some(setup) = setup {
         assert_eq!(home.setup, setup);
     }
@@ -512,7 +533,13 @@ fn caught_up_with(
             .unwrap();
         let world = wire::read_view(&answer).unwrap();
         assert_eq!(world.now, (call * gap) as i64);
-        assert_eq!(world.fig.iter().filter(|f| f.present).count(), 10);
+        // (Twelve in a race, Arena 32.)
+        let places = if world.setup.mode == mode::RACE {
+            12
+        } else {
+            10
+        };
+        assert_eq!(world.fig.iter().filter(|f| f.present).count(), places);
         // The peak is the dearest call so far: it moves when this call
         // was dearer than every one before it.
         let peak = rooms.census().peak_fuel;
@@ -566,6 +593,35 @@ fn the_longest_a_page_can_stay_away_is_caught_up_well_within_a_call_s_budget() {
     }
     println!("the five together: {all}");
     assert!(all < 294_600_000 / 100 * 105, "{all}");
+}
+
+/// The same in a race on Virveln (Arena 32): one player and eleven bots,
+/// six bikes riding the racing line and five passengers looking for
+/// bikes to shoot, ten seconds at a time through ten minutes, a race and
+/// the start of the next. Under two fifths of what a call may cost: the
+/// bots of a race ask the lattice nothing and nobody is in another's way,
+/// but the passengers' sight lines and the riders' many steps on the
+/// banking are asked for every bike.
+#[test]
+fn the_longest_a_page_can_stay_away_from_a_race_is_caught_up_well_within_a_call_s_budget() {
+    let limits = Limits::default();
+    let map = arena_rules::maps::for_game(mode::RACE).next().unwrap();
+    let setup = Setup {
+        mode: mode::RACE,
+        map,
+        bots: 2,
+        fill: true,
+        takeover: false,
+    };
+    for start in [0, 2_000, 8_000] {
+        let random = counting_from(start);
+        let (spent, when) = caught_up_with(random, limits.idle_ms, limits, 60, Some(setup));
+        println!(
+            "{} ms at once in a race, chance from {start}: at most {spent} fuel, at {when} ms",
+            limits.idle_ms
+        );
+        assert!(spent < limits.fuel / 5 * 2, "{spent} of {}", limits.fuel);
+    }
 }
 
 /// The same on Staden (Arena 18), the town of many houses and two

@@ -33,11 +33,14 @@ pub mod maps;
 pub mod motion;
 pub mod nade;
 pub mod nav;
+pub mod race;
+mod race_bot;
 pub mod ride;
 pub mod shot;
 pub mod staden;
 pub mod storm;
 pub mod trig;
+pub mod virveln;
 pub mod ways;
 mod ways_fjallet;
 mod ways_staden;
@@ -137,6 +140,8 @@ mod tests30;
 #[cfg(test)]
 mod tests31;
 #[cfg(test)]
+mod tests32;
+#[cfg(test)]
 mod tests4;
 #[cfg(test)]
 mod tests5;
@@ -156,10 +161,14 @@ use maps::Map;
 use shot::{Frac, Zone, V};
 use weapons::{gear, Slot, NONE, WEAPONS};
 
-/// Places in a room: two teams of [`TEAM`].
-pub const SLOTS: usize = 10;
+/// Places in a room: two teams of [`TEAM`], and two more for the race,
+/// whose six bikes have two each (Arena 32); the other games leave the
+/// last two empty.
+pub const SLOTS: usize = 12;
 /// Places in a team.
 pub const TEAM: usize = 5;
+/// The places of a room of two teams: every game but the race.
+pub const SIDES: usize = 2 * TEAM;
 /// How many of the latest happenings a room remembers.
 pub const HAPS: usize = 48;
 /// Bytes of a name.
@@ -273,6 +282,9 @@ pub mod mode {
     /// round; one put out comes back at its start a while after. Four
     /// rounds of seven win.
     pub const FLAG: u8 = 3;
+    /// The race (Arena 32, `crate::race`): six bikes, a rider and a
+    /// passenger on each, ride eight laps; the first over the line wins.
+    pub const RACE: u8 = 4;
 }
 
 /// A round of the zone game lasts this long, unless a zone is being
@@ -331,6 +343,8 @@ impl Setup {
             mode::ZONES
         } else if m.plays(mode::FLAG) {
             mode::FLAG
+        } else if m.plays(mode::RACE) {
+            mode::RACE
         } else {
             mode::LAST
         };
@@ -343,8 +357,10 @@ impl Setup {
 
     /// The same with everything that is not a choice made one.
     pub fn clean(self) -> Setup {
-        let game = if self.mode == mode::ZONES || self.mode == mode::LAST || self.mode == mode::FLAG
-        {
+        let game = if matches!(
+            self.mode,
+            mode::ZONES | mode::LAST | mode::FLAG | mode::RACE
+        ) {
             self.mode
         } else {
             mode::OUT
@@ -357,7 +373,8 @@ impl Setup {
                 _ => ANY_MAP,
             },
             bots: self.bots.min(2),
-            fill: self.fill,
+            // Every seat of a race is ridden: bots fill those nobody has.
+            fill: self.fill || game == mode::RACE,
             takeover: self.takeover,
         }
     }
@@ -1155,6 +1172,9 @@ pub mod hap {
     /// (`flag::what`), `a` by whom, or [`NOBODY`] for the flag gone back
     /// by itself; `at` is where.
     pub const FLAG: u8 = 16;
+    /// Something happened in a race (Arena 32): `b` says what
+    /// (`race::what`), and `a` and `c` as it says.
+    pub const RACE: u8 = 17;
 }
 
 /// What a grenade bursting takes of what breaks near it, and a fire of
@@ -1489,6 +1509,9 @@ pub struct State {
     /// The flag, and when it is next looked at (Arena 26, `flag::BEAT`).
     pub flag: flag::Flag,
     pub flag_at: i64,
+    /// The race, and when it is next looked at (Arena 32, `race::BEAT`).
+    pub race: race::Race,
+    pub race_at: i64,
     pub paths: ways::Paths,
     /// How many woke when the game began.
     pub woke: u8,
@@ -1563,6 +1586,8 @@ impl State {
             ride_at: NEVER,
             flag: flag::Flag::NONE,
             flag_at: NEVER,
+            race: race::Race::NEW,
+            race_at: NEVER,
             paths: ways::Paths::new(),
             woke: 0,
             match_due: i64::MIN / 4,
@@ -1616,7 +1641,7 @@ impl State {
     /// The faction of figure `i`'s team (Arena 23): none where everyone
     /// is on their own.
     pub fn faction_of(&self, i: usize) -> u8 {
-        if self.alone() {
+        if self.alone() || self.race() {
             faction::NONE
         } else {
             self.faction[usize::from(self.fig[i].team) & 1]
@@ -1690,8 +1715,10 @@ impl State {
     }
 
     fn set_up(&mut self, setup: Setup) {
+        let was_race = self.race();
         self.setup = setup.clean();
         self.pick_map();
+        self.reteam(was_race);
         if !self.setup.fill {
             for i in 0..SLOTS {
                 if self.fig[i].present && self.fig[i].bot {
@@ -1703,6 +1730,35 @@ impl State {
         self.fill();
         if self.people() > 0 {
             self.start_match(false);
+        }
+    }
+
+    /// Each figure in the team of its place for the game now played: a
+    /// bike in a race, else the half of the places (Arena 32). Into or out
+    /// of a race the bots go, and those who come for the new game take
+    /// their places; a person's figure stands out until the match begins.
+    fn reteam(&mut self, was_race: bool) {
+        let race = self.race();
+        if race == was_race {
+            return;
+        }
+        for i in 0..SLOTS {
+            if !self.fig[i].present {
+                continue;
+            }
+            if self.fig[i].bot {
+                self.unseat(i);
+                continue;
+            }
+            let f = &mut self.fig[i];
+            f.team = if race {
+                race::bike_of(i) as u8
+            } else {
+                (i % 2) as u8
+            };
+            f.alive = false;
+            f.back_at = NEVER;
+            Self::bare(f);
         }
     }
 
@@ -1990,7 +2046,14 @@ impl State {
         if !self.may_walk() {
             return keys;
         }
-        f.motion.want(t, f.weapon(), keys)
+        // A bike in a race at its pace: boosted, slipping (Arena 32).
+        let pace = self.race_pace(i, t);
+        let w = f.motion.want(t, f.weapon(), keys);
+        if pace == 1000 {
+            w
+        } else {
+            race::paced(w, pace)
+        }
     }
 
     /// Whether figure `i` may sprint: it runs, alive, in a round, with no
@@ -2039,7 +2102,11 @@ impl State {
         let now = self.t;
         let mut t = from;
         loop {
-            let next = self.fig[i].motion.next_change(t);
+            // (And the moments its bike's pace changes in a race.)
+            let next = self.fig[i]
+                .motion
+                .next_change(t)
+                .min(self.race_change(i, t));
             if next > now {
                 break;
             }
@@ -2112,6 +2179,10 @@ impl State {
     /// it where they are now. A move of its player may still reach back
     /// past it. Without room to spare in its memory it waits a little.
     fn renew(&mut self, i: usize) {
+        if self.carried(i) {
+            self.carry(i - 1);
+            return;
+        }
         let now = self.t;
         let f = &self.fig[i];
         let spare = (usize::from(f.hist_at) + 2 + BLOCK_SPARE) % HIST;
@@ -2125,6 +2196,11 @@ impl State {
 
     /// [`State::set_course`], but nobody else's changes.
     fn course_from(&mut self, i: usize, from: i64, mut b: Body) {
+        // A passenger goes as its bike does (Arena 32).
+        if self.carried(i) {
+            self.carry(i - 1);
+            return;
+        }
         let now = self.t;
         let w = self.wanted_at(i, from);
         let blocks = self.blocks_for(i, from, &mut b, &w);
@@ -2163,7 +2239,8 @@ impl State {
     /// and wants `w` ([`blocks_among`]).
     fn blocks_for(&self, i: usize, from: i64, b: &mut Body, w: &Want) -> Blocks {
         let f = &self.fig[i];
-        if !f.present || !f.alive {
+        // The bikes of a race ride through each other (Arena 32).
+        if !f.present || !f.alive || self.race() {
             return Blocks::NONE;
         }
         let now = self.t;
@@ -2268,7 +2345,9 @@ impl State {
         };
         // (One not in the way while others in it move is further than
         // they could come in that time, or past the most it may have.)
-        let at = if blockers_go && (moving || self.on_another(i)) {
+        let at = if self.race() {
+            NEVER
+        } else if blockers_go && (moving || self.on_another(i)) {
             from + BLOCK_EVERY
         } else if moving {
             near()
@@ -2296,11 +2375,15 @@ impl State {
             now + run.n + 1
         };
         // A rider going fast that is stopped is looked at: it may have run
-        // into someone (Arena 24; granskning 0101, fynd 2).
-        if f.riding() && f.alive && ride::stopped(was, f.run.0) {
+        // into someone (Arena 24; granskning 0101, fynd 2). Not in a race,
+        // where the bikes ride through each other.
+        let race = self.setup.mode == mode::RACE;
+        let f = &mut self.fig[i];
+        if f.riding() && f.alive && !race && ride::stopped(was, f.run.0) {
             f.ram_step = was;
             self.ride_at = self.ride_at.min(now);
         }
+        self.carry(i);
     }
 
     /// Stand figure `i` at `p` facing `yaw`. No input does this: it is
@@ -2360,7 +2443,7 @@ impl State {
         self.winner = NOBODY;
         // The teams' factions (Arena 23): two that are not the same, not
         // from the room's chance, which deals as it always did.
-        self.faction = if self.alone() {
+        self.faction = if self.alone() || self.race() {
             [faction::NONE; 2]
         } else {
             let k = mix(self.seed ^ 0xFAC7_0000 ^ u64::from(self.matches) << 40);
@@ -2370,7 +2453,8 @@ impl State {
         };
         // The bots' ways: the lattice of a map of two teams, the ways of
         // one where everyone is on their own, worked out as they go.
-        if self.alone() {
+        if self.alone() || self.race() {
+            // (The race's bots ride the racing line: `race_bot`.)
             self.paths.clear();
         } else {
             // The same map's ways are the same (granskning 0064, fynd 2).
@@ -2436,6 +2520,10 @@ impl State {
         }
         if self.alone() {
             self.wake();
+            return;
+        }
+        if self.race() {
+            self.race_start();
             return;
         }
         let map = self.the_map();
@@ -2769,6 +2857,9 @@ impl State {
                 if self.flag_game() {
                     self.flag_play();
                 }
+                if self.race() {
+                    self.race_play();
+                }
                 if self.alone() {
                     // No time is up: the ring ends it.
                     self.phase_end = NEVER;
@@ -2800,6 +2891,15 @@ impl State {
                     self.end_alone(NOBODY);
                 } else if first.is_none() || (!more && self.woke >= 2) {
                     self.end_alone(first.map_or(NOBODY, |i| i as u8));
+                }
+            }
+            Phase::Play if self.race() => {
+                // The first over the line after the last lap ends it
+                // (`race::State::race_beat`); else the time, with the bike
+                // furthest round the winner.
+                if now >= self.phase_end {
+                    let leader = self.race_leader();
+                    self.end_match(leader);
                 }
             }
             Phase::Play if self.flag_game() => {
@@ -2890,7 +2990,7 @@ impl State {
         // taking it for itself would give the same.
         for i in 0..SLOTS {
             let f = &self.fig[i];
-            if !f.present || now < f.run_end {
+            if !f.present || now < f.run_end || self.carried(i) {
                 continue;
             }
             let mut b = f.body(was);
@@ -2997,6 +3097,9 @@ impl State {
         // The flag, and those who come back (Arena 26).
         if now >= self.flag_at {
             self.flag_beat();
+        }
+        if now >= self.race_at {
+            self.race_beat();
         }
         if now >= self.back_at() {
             self.come_back();
@@ -3109,6 +3212,9 @@ impl State {
         if self.flag_at != NEVER {
             next = next.min(soonest(self.flag_at));
         }
+        if self.race_at != NEVER {
+            next = next.min(soonest(self.race_at));
+        }
         let back = self.back_at();
         if back != NEVER {
             next = next.min(soonest(back));
@@ -3133,6 +3239,7 @@ impl State {
             }
         } else if play
             && !self.flag_game()
+            && !self.race()
             && (0..2u8).any(|team| self.standing(team) == 0 && self.members(team) > 0)
         {
             return t + 1;
@@ -3296,7 +3403,9 @@ impl State {
         let mut at_pos = [Body::REST; SLOTS];
         for (j, slot_pos) in at_pos.iter_mut().enumerate() {
             let g = &self.fig[j];
-            if g.present && g.alive && j != i {
+            // (A passenger is its bike, and the bike its rider: no shot
+            // finds it, Arena 32.)
+            if g.present && g.alive && j != i && !self.carried(j) {
                 *slot_pos = shot::shown(&ground, &self.body_at(j, at));
             }
         }
@@ -3350,7 +3459,7 @@ impl State {
             // (`MATE_ROOM`, granskning 0061, fynd 1).
             for (j, pos) in at_pos.iter().enumerate() {
                 let g = &self.fig[j];
-                if !g.present || !g.alive || j == i {
+                if !g.present || !g.alive || j == i || self.carried(j) {
                     continue;
                 }
                 let (dx, dy) = (i64::from(pos.p.0) - eye.0, i64::from(pos.p.1) - eye.1);
@@ -3377,7 +3486,7 @@ impl State {
                 let mut best: Option<(i64, usize, Zone)> = None;
                 for (j, pos) in at_pos.iter().enumerate() {
                     let g = &self.fig[j];
-                    if !g.present || !g.alive || j == i {
+                    if !g.present || !g.alive || j == i || self.carried(j) {
                         continue;
                     }
                     let (head, chest) = (shot::head_of(pos), shot::chest_of(pos));
@@ -3616,7 +3725,9 @@ impl State {
             b.kills_round = b.kills_round.saturating_sub(1);
             b.money = b.money.saturating_sub(TEAM_KILL_COST);
         } else if by != j {
-            let reward = if matches!(
+            let reward = if self.race() {
+                race::OUT_MONEY
+            } else if matches!(
                 weapon,
                 nade::AS_WEAPON | weapons::BLAST | weapons::MINED | weapons::BURNT
             ) {
@@ -3637,6 +3748,7 @@ impl State {
             (p.0, p.1, out::word(how, assist, flash)),
         );
         self.flag_out(j);
+        self.race_out(j);
     }
 
     fn reload(&mut self, i: usize) {
@@ -3711,6 +3823,9 @@ impl State {
         if self.alone() {
             return false;
         }
+        if self.race() {
+            return self.race_may_buy(i);
+        }
         let f = &self.fig[i];
         let time = match self.phase {
             Phase::Freeze => true,
@@ -3725,6 +3840,9 @@ impl State {
         // Where everyone is on their own nothing is bought.
         if self.alone() {
             return None;
+        }
+        if self.race() {
+            return self.race_price(i, item);
         }
         let f = &self.fig[i];
         // What the faction's shop sells (Arena 25).
@@ -3769,6 +3887,10 @@ impl State {
     }
 
     pub(crate) fn buy(&mut self, i: usize, item: u8) {
+        if self.race() {
+            self.race_buy(i, item);
+            return;
+        }
         if !self.may_buy(i) {
             return;
         }
@@ -3813,7 +3935,9 @@ impl State {
         };
         let f = &self.fig[i];
         let had = if slot == 0 { f.primary } else { f.secondary };
-        if had != NONE {
+        // (In a race what was in the slot is gone: nothing lies on the
+        // track but what the track has, Arena 32.)
+        if had != NONE && !self.race() {
             let b = f.body(now);
             let feet = self.ground().stand(b.p, b.z).z;
             self.let_fall(i, slot, (b.p.0, b.p.1, feet));
@@ -3887,6 +4011,10 @@ impl State {
         jump: bool,
         (sprint, slide): (bool, bool),
     ) {
+        // A passenger goes where its bike goes (Arena 32).
+        if self.carried(i) {
+            return;
+        }
         let now = self.t;
         let from = self.around(i, at.clamp(self.fig[i].settled.max(now - LAG), now));
         // A move that the figure's memory has no room for is not taken;
@@ -4099,7 +4227,12 @@ impl State {
     fn seat(&mut self, i: usize, bot: bool, name: &[u8]) {
         let mut clean = [0u8; NAME];
         let n = wire::clean_name(name, &mut clean);
-        let team = (i % 2) as u8;
+        // In a race a team is a bike, its two places side by side.
+        let team = if self.race() {
+            race::bike_of(i) as u8
+        } else {
+            (i % 2) as u8
+        };
         let f = &mut self.fig[i];
         *f = Figure::EMPTY;
         f.present = true;
@@ -4150,6 +4283,10 @@ impl State {
     /// stands (the first of them, when as far), facing the middle.
     fn home(&self, i: usize) -> (P, i32, u16) {
         let map = self.the_map();
+        if self.race() {
+            let at = virveln::GRID[race::bike_of(i) % virveln::GRID.len()];
+            return (at, 0, 16_384);
+        }
         if self.alone() && !map.wake.is_empty() {
             let now = self.t;
             let apart = |w: &(i32, i32, i32)| {
@@ -4215,6 +4352,9 @@ impl State {
     /// them is a bot: the last bots go. The people stay, more than the
     /// places or not.
     fn trim(&mut self) {
+        if self.race() {
+            return;
+        }
         for i in (0..SLOTS).rev() {
             let f = &self.fig[i];
             if f.present && f.bot && self.members(f.team) > self.places() {
@@ -4230,6 +4370,12 @@ impl State {
             return;
         }
         for i in 0..SLOTS {
+            if !self.fig[i].present && self.race() {
+                let name = bot::name(i);
+                self.seat(i, true, name);
+                self.fig[i].mind.skill = (self.below(3) + 1) as u8;
+                continue;
+            }
             if !self.fig[i].present && self.members((i % 2) as u8) < self.places() {
                 let name = bot::name(i);
                 self.seat(i, true, name);
@@ -4263,6 +4409,20 @@ impl State {
     /// one's own, takes no one in who chose "play now" (the server says
     /// the room is full, and the page asks for the next).
     pub fn join_as(&mut self, name: &[u8], setup: Option<Setup>, public: bool) -> Option<usize> {
+        self.join_seat(name, setup, public, 0)
+    }
+
+    /// As [`State::join_as`]; in a race the person takes the seat it asked
+    /// for when one is free of people: 1 a rider's, 2 a passenger's, 0
+    /// either (`race::State::race_place_for`, Arena 32). Elsewhere `seat`
+    /// is not looked at.
+    pub fn join_seat(
+        &mut self,
+        name: &[u8],
+        setup: Option<Setup>,
+        public: bool,
+        seat: u8,
+    ) -> Option<usize> {
         let asked = setup.map(|s| {
             let s = s.clean();
             if public {
@@ -4282,6 +4442,20 @@ impl State {
             }
         } else if public && !(self.public && asked.is_some_and(|s| s.mode == self.setup.mode)) {
             return None;
+        }
+        if self.race() {
+            let i = self.race_place_for(seat)?;
+            if self.fig[i].present {
+                self.race_take_place(i, name);
+            } else {
+                self.seat(i, false, name);
+            }
+            self.happened(hap::JOIN, i as u8, race::bike_of(i) as u8, 0, (0, 0, 0));
+            self.fill();
+            if self.phase == Phase::Lobby {
+                self.settle();
+            }
+            return Some(i);
         }
         let people = |s: &State, team: u8| {
             s.fig
@@ -4335,6 +4509,12 @@ impl State {
             return;
         }
         self.disown_rolling(i);
+        // In a race a bot rides on in the place (Arena 32).
+        if self.race() && self.people() > 1 {
+            self.race_leave(i);
+            self.happened(hap::LEAVE, i as u8, 0, 0, (0, 0, 0));
+            return;
+        }
         self.unseat(i);
         self.happened(hap::LEAVE, i as u8, 0, 0, (0, 0, 0));
         if self.people() == 0 {
@@ -4357,6 +4537,23 @@ impl State {
                 return;
             }
             self.fig[i].ack = seq;
+        }
+        // A rider in a race keeps its hands on the bar: it takes no
+        // weapon, raises no scope, drops and takes up nothing, and takes
+        // over nobody (Arena 32).
+        if self.race()
+            && matches!(
+                input,
+                Input::Hand { .. }
+                    | Input::Scope { .. }
+                    | Input::Drop { .. }
+                    | Input::Pick { .. }
+                    | Input::Take { .. }
+                    | Input::Build { .. }
+            )
+            && (race::rides(i) || !matches!(input, Input::Hand { .. } | Input::Scope { .. }))
+        {
+            return;
         }
         match input {
             Input::Move {
@@ -4451,7 +4648,12 @@ impl State {
                     f.yaw = yaw;
                     f.pitch = pitch.clamp(-trig::PITCH_MAX, trig::PITCH_MAX);
                 }
-                self.use_ability(i)
+                // In a race the key uses the bike's item (Arena 32).
+                if self.race() {
+                    self.race_use(i);
+                } else {
+                    self.use_ability(i)
+                }
             }
         }
     }

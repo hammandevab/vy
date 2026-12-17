@@ -219,6 +219,11 @@ impl State {
     /// when it has none, where it stood; and the bike it rode stands
     /// there.
     pub(crate) fn fall_from(&mut self, i: usize) {
+        // A bike of a race falls with its two and is back with them, what
+        // they had with them (Arena 32).
+        if self.race() {
+            return;
+        }
         if self.fig[i].riding() {
             self.alight(i);
         }

@@ -134,6 +134,10 @@ pub const C4_BREAKS: i32 = 4 * M;
 /// not a grenade, but it is looked at in a grenade's beats and goes to
 /// the page as one, its paint in `v.2`. It never goes off.
 pub const BIKE_ROLL: u8 = 8;
+/// A homing shell of the race (Arena 32, `crate::race`): it flies level
+/// over the ground along the track to a bike ahead, and bursts as a
+/// launcher's round. Its horizontal speed in `v`, nothing upwards.
+pub const HOMING: u8 = 11;
 
 /// Whether grenades of `kind` fly as a launcher's round: straight on to
 /// what they meet first, and burst there.
@@ -684,7 +688,7 @@ impl State {
         let mut first: Option<shot::Frac> = None;
         for j in 0..SLOTS {
             let g = &self.fig[j];
-            if !g.present || !g.alive || (young && j == by) {
+            if !self.target(j) || (young && j == by) {
                 continue;
             }
             // Nor at first a teammate its shooter stands in, as a shot
@@ -783,6 +787,12 @@ impl State {
         if n.kind == BIKE_ROLL {
             if now >= n.step_at {
                 self.roll(k);
+            }
+            return;
+        }
+        if n.kind == HOMING {
+            if now >= n.step_at.min(n.fuse) {
+                self.homing_step(k);
             }
             return;
         }
@@ -998,7 +1008,7 @@ impl State {
     }
 
     /// What grenade `n` does where it is.
-    fn goes_off(&mut self, n: &Nade) {
+    pub(crate) fn goes_off(&mut self, n: &Nade) {
         self.goes_off_as(n, AS_WEAPON);
     }
 
@@ -1055,8 +1065,9 @@ impl State {
                 for j in 0..SLOTS {
                     let g = self.fig[j];
                     // It harms everyone in reach: the thrower's own team
-                    // a part of it (friendly fire, `TEAM_HARM_NADE`).
-                    if !g.present || !g.alive {
+                    // a part of it (friendly fire, `TEAM_HARM_NADE`). A
+                    // passenger in a race is its bike (Arena 32).
+                    if !self.target(j) {
                         continue;
                     }
                     let own = !self.alone() && g.team == n.team && j != by;
@@ -1143,7 +1154,7 @@ impl State {
                     let by = usize::from(n.by);
                     for j in 0..SLOTS {
                         let g = self.fig[j];
-                        if !g.present || !g.alive {
+                        if !self.target(j) {
                             continue;
                         }
                         let body = g.body(now);
@@ -1235,7 +1246,7 @@ impl State {
             }
             for j in 0..SLOTS {
                 let g = self.fig[j];
-                if !g.present || !g.alive {
+                if !self.target(j) {
                     continue;
                 }
                 let body = g.body(now);
@@ -1256,7 +1267,7 @@ impl State {
             let o = (i64::from(c.p.0), i64::from(c.p.1), i64::from(c.p.2));
             for j in 0..SLOTS {
                 let g = self.fig[j];
-                if !g.present || !g.alive || g.team == c.team {
+                if !self.target(j) || g.team == c.team {
                     continue;
                 }
                 let body = g.body(now);

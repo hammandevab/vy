@@ -164,7 +164,13 @@ fn reached(nav: &Nav, map: &Map, w: usize, ways: &[u8]) -> Vec<bool> {
 fn review_0082_the_lattice_in_bytes_is_the_lattice_in_units() {
     let mut nav = Box::new(Nav::new());
     let mut maps = 0;
-    for (k, map) in MAPS.iter().enumerate() {
+    // (The race's track has no lattice: its bots ride the racing line,
+    // Arena 32.)
+    for (k, map) in MAPS
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.plays(crate::mode::RACE))
+    {
         if map.plays(mode::LAST) {
             continue;
         }

@@ -671,7 +671,7 @@ fn review_0100_the_fullest_answer_has_room_for_the_mines() {
     setup.fill = true;
     let me = s.join_with(b"Prov", Some(setup)).unwrap();
     s.advance(FREEZE + 1_000);
-    for f in s.fig.iter_mut() {
+    for f in s.fig.iter_mut().take(crate::SIDES) {
         assert!(f.present);
         f.name = [b'W'; crate::NAME];
         f.name_len = crate::NAME as u8;

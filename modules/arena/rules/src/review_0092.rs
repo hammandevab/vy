@@ -438,7 +438,9 @@ fn review_0092_the_yards_are_hidden_from_every_height_two_climbs_reach() {
 /// tops of walls, posts and a few crates; the highest place is the same.)
 #[test]
 fn review_0092_a_climb_takes_nobody_higher_than_a_jump_did() {
-    for map in MAPS.iter() {
+    // (Not the race's track: everyone there rides, and a bike jumps and
+    // climbs nothing, Arena 32.)
+    for map in MAPS.iter().filter(|m| !m.plays(crate::mode::RACE)) {
         let plain = reached(map, M, false);
         let climbed = reached(map, M, true);
         let new = climbed.keys().filter(|k| !plain.contains_key(k)).count();

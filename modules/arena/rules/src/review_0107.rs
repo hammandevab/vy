@@ -1534,7 +1534,7 @@ fn review_0107_what_opening_a_room_on_the_jungle_costs() {
             nav.build(map);
         }
         let build = t0.elapsed().as_secs_f64() * 1000.0 / 20.0;
-        let game = [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
+        let game = [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG, mode::RACE]
             .into_iter()
             .find(|&g| map.plays(g))
             .unwrap();

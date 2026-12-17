@@ -24,7 +24,7 @@ use vy_sdk::{App, Event, Frame, VyError, Window};
 /// The game a map is played in.
 fn game_of(map: u8) -> u8 {
     let m = &MAPS[usize::from(map)];
-    [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
+    [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG, mode::RACE]
         .into_iter()
         .find(|&g| m.plays(g))
         .unwrap()
@@ -664,6 +664,11 @@ fn review_0089_no_two_knives_are_looked_over_alike() {
 fn review_0089_the_player_s_knife_is_heard_on_every_stuff_of_every_map() {
     let mut looks_heard = [false; look::LOOKS];
     for map in 0..MAPS.len() as u8 {
+        // (Not on the race's track: everyone there rides, and no knife
+        // comes out, Arena 32.)
+        if MAPS[usize::from(map)].plays(mode::RACE) {
+            continue;
+        }
         let mut r = Room::new(map);
         let mut c = Client::new();
         let mut now = r.playing(&mut c);
