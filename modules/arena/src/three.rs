@@ -368,6 +368,9 @@ fn look_of(theme: u8) -> Look {
         11 => (1.0, 0.5),
         // The speedway in the evening (Arena 32).
         12 => (1.05, 0.35),
+        // The twilight on the snow, the haze shining rose towards the sun
+        // under the horizon (Arena 33).
+        13 => (0.92, 0.5),
         _ => (0.95, 0.3),
     };
     Look {
@@ -390,6 +393,8 @@ fn shade_of(theme: u8) -> Shade {
         10 => 0.3,
         // The low sun through the pines.
         11 => 0.6,
+        // The low sun along the mountain's lanes (Arena 33).
+        13 => 0.5,
         4 => 0.0,
         _ => 0.4,
     };
@@ -415,6 +420,8 @@ fn grade_of(theme: u8) -> Grade {
         // The evening sun on the sea, and on the speedway.
         11 => 0.16,
         12 => 0.12,
+        // The twilight, rose and cold at once (Arena 33).
+        13 => 0.04,
         _ => 0.03,
     };
     Grade {
@@ -645,6 +652,23 @@ fn weather(theme: u8) -> Weather {
             fog_full: 300.0,
             fog_most: 0.7,
             sky_tint: [1.34, 1.18, 1.16],
+        },
+        // Lavinen (Arena 33): the polar twilight on a mountain in the snow,
+        // the sun just over the horizon in the south, its light rose and
+        // long; the sky violet going pink towards it, the shadows deep
+        // blue on the snow; a cold haze not far off.
+        13 => Weather {
+            floor: image::SNOW,
+            floor_tint: [0.95, 0.96, 1.0],
+            sun_dir: [0.28, 0.24, -0.93],
+            sun: [1.3, 0.92, 0.86],
+            sky: [0.5, 0.5, 0.74],
+            ground: [0.46, 0.5, 0.64],
+            fog: [0.84, 0.76, 0.86],
+            fog_start: 26.0,
+            fog_full: 220.0,
+            fog_most: 0.72,
+            sky_tint: [1.22, 1.02, 1.34],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
@@ -1558,7 +1582,8 @@ impl Three {
                     models::horizon(
                         match map.theme {
                             11 => 6,
-                            10 => 5,
+                            // (Lavinen's mountains in the snow, Arena 33.)
+                            10 | 13 => 5,
                             9 => 4,
                             6.. => 3,
                             t => t % 3,
@@ -2059,7 +2084,8 @@ impl Three {
         for l in 0..look::LOOKS as u8 {
             // (The mountain's slopes are snow, Arena 30.)
             let (img, _, tint, gloss) = match (MAPS[k].theme, look::ramp(l)) {
-                (10, Some(_)) => paint(look::SNOW),
+                // (And Lavinen's, Arena 33.)
+                (10 | 13, Some(_)) => paint(look::SNOW),
                 // (The archipelago's slopes are granite, Arena 31.)
                 (11, Some(_)) => paint(look::GRANITE),
                 _ => paint(l),
@@ -2568,9 +2594,9 @@ impl Three {
 
     /// What lies on the track in a race (Arena 32): the coins that lie,
     /// gold and turning; the item boxes that lie, turning over and over
-    /// in changing colours; and the oil, black and shining.
+    /// in changing colours; and the oil, black and shining (on skis ice).
     fn race_things(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
-        use arena_rules::virveln::{BOXES, COINS};
+        let track = c.track();
         let w = &c.world;
         if !c.race() {
             return Ok(());
@@ -2587,7 +2613,7 @@ impl Three {
             ]
         };
         let near = |p: V3, r: f32| away(v.eye.at, p) < 70.0 && in_view(&v.eye, p, r);
-        for (k, &p) in COINS.iter().enumerate() {
+        for (k, &p) in track.coins.iter().enumerate() {
             let p = at(p, 0.7 + 0.08 * sin(3.0 * t + k as f32));
             if w.race.coin_at[k] != 0 || !near(p, 0.4) {
                 continue;
@@ -2601,7 +2627,7 @@ impl Three {
             m.casts = false;
             put(f, cube, &m)?;
         }
-        for (k, &p) in BOXES.iter().enumerate() {
+        for (k, &p) in track.boxes.iter().enumerate() {
             let p = at(p, 0.9);
             if w.race.box_at[k] != 0 || !near(p, 0.7) {
                 continue;
@@ -2626,7 +2652,12 @@ impl Three {
                 continue;
             }
             let mut m = Mesh::new(mul(&shift(p), &sized([3.0, 0.03, 3.0])));
-            m.tint = [0.05, 0.05, 0.06];
+            // (On skis it is ice, pale blue on the snow, Arena 33.)
+            m.tint = if track.skis {
+                [0.62, 0.84, 1.1]
+            } else {
+                [0.05, 0.05, 0.06]
+            };
             m.gloss = 1.0;
             m.casts = false;
             put(f, ball, &m)?;
@@ -3340,7 +3371,7 @@ impl Three {
             rise: pace.rise,
             landed: (v.now - c.down_at[i]).clamp(0, 10_000) as f32,
             pitch: f32::from(fig.pitch) / 65_536.0 * TAU,
-            hold: if fig.riding() && weapons::skis(fig.hand) {
+            hold: if fig.riding() && c.on_skis(fig.hand) {
                 Hold::Skis
             } else {
                 hold(wid)
@@ -3360,7 +3391,13 @@ impl Three {
         let (pose, at, yaw) = if seat {
             let bike = yaw_radians(c.world.fig[rider].yaw);
             let twist = libm::remainderf(yaw - bike, TAU);
-            (rig::seated(&stance, twist), c.drawn(rider, v.room), bike)
+            // (On skis it sits on a sled behind, Arena 33.)
+            let sat = if c.skis() {
+                rig::sledded(&stance, twist)
+            } else {
+                rig::seated(&stance, twist)
+            };
+            (sat, c.drawn(rider, v.room), bike)
         } else {
             (rig::pose(&stance), c.drawn(i, v.room), yaw)
         };
@@ -3439,8 +3476,12 @@ impl Three {
         if c4 && pose.armed && !far {
             self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
         }
-        // The carrier under a passenger.
-        if seat && !far {
+        // The sled under a passenger on skis (Arena 33), the carrier under
+        // one on a bike.
+        if seat && c.skis() {
+            let paint = c.world.fig[rider].hand.saturating_sub(weapons::BIKE_HAND);
+            self.sled(f, &base, paint, far)?;
+        } else if seat && !far {
             if let Some(id) = self.cube.id() {
                 let mut m = Mesh::new(mul(
                     &base,
@@ -3459,7 +3500,7 @@ impl Three {
         if alive && fig.riding() {
             let paint = fig.hand - weapons::BIKE_HAND;
             let far = away(v.eye.at, at) > if c.race() { RACE_BIKE_FAR } else { props::FAR };
-            if paint >= weapons::SKIS {
+            if c.on_skis(fig.hand) {
                 let on = Skis::On(pace.stride, speed);
                 self.skis(f, &base, paint, on, far, !far)?;
             } else {
@@ -3900,6 +3941,70 @@ impl Three {
         Ok(())
     }
 
+    /// The sled behind a skier in a race on skis (Lavinen, Arena 33),
+    /// placed by `base`, the skier's frame: a tub in the paint of its
+    /// skis (`props::bike_paint`), sides, a back to lean on, two runners
+    /// turned up at the front, and two shafts from its front to the
+    /// skier's waist. From far off the tub and its back.
+    fn sled(&self, f: &mut Frame, base: &M34, paint: u8, far: bool) -> Result<(), VyError> {
+        let Some(id) = self.cube.id() else {
+            return Ok(());
+        };
+        let (front, back) = (rig::SLED_FRONT, rig::SLED_BACK);
+        let (top, half) = (rig::SLED_TOP, rig::SLED_HALF);
+        let (long, mid) = (front - back, (front + back) / 2.0);
+        let tint = props::bike_paint(paint);
+        let dark = [0.22, 0.22, 0.24];
+        let mut boxes: Vec<(M34, [f32; 3], f32)> = Vec::new();
+        let at = |c: V3, size: V3| mul(&shift(c), &sized(size));
+        // The tub, and its back.
+        boxes.push((
+            at([0.0, (top + 0.1) / 2.0, mid], [2.0 * half, top - 0.1, long]),
+            tint,
+            0.4,
+        ));
+        boxes.push((
+            at([0.0, 0.6, back + 0.03], [2.0 * half, 0.5, 0.06]),
+            tint,
+            0.4,
+        ));
+        if !far {
+            for side in [-1.0f32, 1.0] {
+                // A side, over the tub's edge.
+                boxes.push((
+                    at([side * (half - 0.025), top + 0.07, mid], [0.05, 0.14, long]),
+                    tint,
+                    0.4,
+                ));
+                // A runner, and its front turned up.
+                let x = side * (half - 0.06);
+                boxes.push((at([x, 0.05, mid - 0.05], [0.05, 0.05, long]), dark, 0.6));
+                let tip = mul(
+                    &shift([x, 0.15, front + 0.06]),
+                    &mul(&turn_x(-0.9), &sized([0.05, 0.05, 0.3])),
+                );
+                boxes.push((tip, dark, 0.6));
+                // A shaft from the front of the sled to the waist.
+                let (a, b) = ([0.2 * side, top - 0.03, front], [0.17 * side, 0.88, -0.12]);
+                let (dy, dz) = (b[1] - a[1], b[2] - a[2]);
+                let len = libm::sqrtf(dy * dy + dz * dz);
+                let shaft = mul(
+                    &shift(scale(add(a, b), 0.5)),
+                    &mul(&turn_x(-libm::atan2f(dy, dz)), &sized([0.035, 0.035, len])),
+                );
+                boxes.push((shaft, dark, 0.5));
+            }
+        }
+        for (m, tint, gloss) in boxes {
+            let mut mesh = Mesh::new(mul(base, &m));
+            mesh.tint = tint;
+            mesh.gloss = gloss;
+            mesh.casts = !far;
+            put(f, id, &mesh)?;
+        }
+        Ok(())
+    }
+
     /// A pair of skis placed by `base`, the frame of the figure on them
     /// (`rig::skis`, Arena 30), of `paint` (`props::bike_paint`): when a
     /// figure is `on` them, the skis under its feet and each pole from its
@@ -4035,7 +4140,7 @@ impl Three {
     /// closed round the grips, the arms from the shoulders to them. The
     /// bar sways a little as the cranks turn.
     fn ridden(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
-        if weapons::skis(c.hand) {
+        if c.on_skis(c.hand) {
             return self.skied(f, c, v);
         }
         // The page's own hand, which has the bike at once (granskning
@@ -5114,7 +5219,8 @@ pub fn weapon_name(id: u8) -> &'static str {
 /// The name of weapon `id` on `map`: on the snow a bike is a pair of
 /// skis (`weapons::SKIS`, Arena 30).
 pub fn weapon_name_on(id: u8, map: &arena_rules::maps::Map) -> &'static str {
-    if id == weapons::BIKE && map.theme == arena_rules::maps::SNOW_THEME {
+    let skis = map.theme == arena_rules::maps::SNOW_THEME || map.track.is_some_and(|t| t.skis);
+    if id == weapons::BIKE && skis {
         "Skidor"
     } else {
         weapon_name(id)

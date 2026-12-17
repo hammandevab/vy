@@ -1839,11 +1839,12 @@ pub fn markings(map: usize, zones: Option<[[f32; 2]; 2]>) -> Model {
         letter(&mut m, A, zones[0], OCHRE);
         letter(&mut m, B, zones[1], OCHRE);
     }
-    if arena_rules::maps::MAPS
+    if let Some(map) = arena_rules::maps::MAPS
         .get(map)
-        .is_some_and(|k| k.plays(arena_rules::mode::RACE))
+        .filter(|k| k.plays(arena_rules::mode::RACE))
     {
-        race_marks(&mut m);
+        let track = map.track.unwrap_or(&arena_rules::virveln::TRACK);
+        race_marks(&mut m, track, map.solids);
     }
     m
 }
@@ -1860,17 +1861,17 @@ fn flat(m: &mut Model, (x0, z0, x1, z1): (f32, f32, f32, f32), up: f32, c: Rgb) 
     );
 }
 
-/// Virveln's paint (Arena 32): the chequered line where the race starts
-/// and ends, a box for each bike on the grid, the boost pads with their
-/// arrows the way the track goes, and the toll's stripes across the
-/// shortcut's lane.
-fn race_marks(m: &mut Model) {
-    use arena_rules::virveln::{GATES, GRID, PADS, TOLL};
+/// A race's paint (Arena 32; any track's since Arena 33): the chequered
+/// line where the race starts and ends, a box for each bike on the grid,
+/// the boost pads with their arrows the way the racing line goes there,
+/// and the toll's stripes across the shortcut's lane. Paint on a ramp
+/// lies on its slope (Lavinen's climb).
+fn race_marks(m: &mut Model, track: &arena_rules::race::Track, solids: &[Solid]) {
     const WHITE: Rgb = [236, 236, 230];
     const BLACK: Rgb = [24, 24, 26];
     let up = PAINT_UP;
     // The line, two squares deep across the front straight.
-    let g = GATES[0];
+    let g = track.gates[0];
     let x = metres((g.x0 + g.x1) / 2);
     let (z0, z1) = (metres(g.y0) + 1.0, metres(g.y1) - 1.0);
     let n = libm::floorf((z1 - z0) / 0.5) as usize;
@@ -1882,32 +1883,70 @@ fn race_marks(m: &mut Model) {
         }
     }
     // The grid: a box open to the front for each bike.
-    for &(gx, gy) in GRID.iter() {
+    for &(gx, gy) in track.grid.iter() {
         let (x, z) = (metres(gx), metres(gy));
         flat(m, (x - 1.4, z - 1.1, x - 1.25, z + 1.1), up, WHITE);
         flat(m, (x - 1.4, z - 1.1, x + 0.9, z - 0.95), up, WHITE);
         flat(m, (x - 1.4, z + 0.95, x + 0.9, z + 1.1), up, WHITE);
     }
-    // The pads: blue, with three arrows the way the track goes there
-    // (+x on the front straight, −x on the back).
-    for p in PADS.iter() {
-        let (x0, z0, x1, z1) = (metres(p.x0), metres(p.y0), metres(p.x1), metres(p.y1));
-        let y = metres(p.z) + up;
-        flat(m, (x0, z0, x1, z1), y, [30, 70, 150]);
-        let way = if p.y0 < 0 { 1.0 } else { -1.0 };
-        let mid = (z0 + z1) / 2.0;
-        let half = (z1 - z0) / 2.0 - 0.4;
+    // The pads: blue, with three arrows the way the racing line goes from
+    // its point nearest the pad (on Virveln +x on the front straight, −x
+    // on the back; up Lavinen's climb +y).
+    let line = track.line;
+    for p in track.pads.iter() {
+        let mid = ((p.x0 + p.x1) / 2, (p.y0 + p.y1) / 2);
+        let after = arena_rules::race::line_after(track, mid);
+        let near = (after + line.len() - 1) % line.len();
+        let (dx, dy) = (
+            line[after].p.0 - line[near].p.0,
+            line[after].p.1 - line[near].p.1,
+        );
+        // Along x of the page, or along its z (the rules' y): the pad's
+        // corners in the frame of its arrows, `a` along the way and `b`
+        // across it.
+        let along_x = dx.abs() >= dy.abs();
+        let way = if (if along_x { dx } else { dy }) >= 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let flat_y = metres(p.z) + up;
+        let y_at = |x: f32, z: f32| painted_y(solids, x, z).map_or(flat_y, |y| y + up);
+        let page = |a: f32, b: f32| if along_x { (a, b) } else { (b, a) };
+        let (a0, b0, a1, b1) = if along_x {
+            (metres(p.x0), metres(p.y0), metres(p.x1), metres(p.y1))
+        } else {
+            (metres(p.y0), metres(p.x0), metres(p.y1), metres(p.x1))
+        };
+        let corner = |a: f32, b: f32, lift: f32| {
+            let (x, z) = page(a, b);
+            [x, y_at(x, z) + lift, z]
+        };
+        face(
+            m,
+            [
+                corner(a0, b0, 0.0),
+                corner(a0, b1, 0.0),
+                corner(a1, b1, 0.0),
+                corner(a1, b0, 0.0),
+            ],
+            [0.0, 1.0, 0.0],
+            [[0.0, 0.0]; 4],
+            [30, 70, 150],
+        );
+        let mid = (b0 + b1) / 2.0;
+        let half = (b1 - b0) / 2.0 - 0.4;
         for k in 0..3 {
-            let tip = (x0 + x1) / 2.0 + way * (k as f32 - 1.0) * 1.1 + way * 0.5;
+            let tip = (a0 + a1) / 2.0 + way * (k as f32 - 1.0) * 1.1 + way * 0.5;
             for side in [-1.0f32, 1.0] {
                 let (a, b) = (tip - way * half * 0.8, mid + side * half);
                 face(
                     m,
                     [
-                        [tip, y + 0.002, mid],
-                        [tip - way * 0.35, y + 0.002, mid],
-                        [a - way * 0.35, y + 0.002, b],
-                        [a, y + 0.002, b],
+                        corner(tip, mid, 0.002),
+                        corner(tip - way * 0.35, mid, 0.002),
+                        corner(a - way * 0.35, b, 0.002),
+                        corner(a, b, 0.002),
                     ],
                     [0.0, 1.0, 0.0],
                     [[0.0, 0.0]; 4],
@@ -1916,12 +1955,29 @@ fn race_marks(m: &mut Model) {
             }
         }
     }
+    // A pit (Lavinen's gorge, Arena 33): its floor dark, as deep, and red
+    // and white across the floor beside its two edges along x, where the
+    // track ends in the air and where it goes on lower.
+    for &(px0, py0, px1, py1, _) in track.pits {
+        let (x0, z0, x1, z1) = (metres(px0), metres(py0), metres(px1), metres(py1));
+        flat(m, (x0, z0, x1, z1), up, [30, 36, 58]);
+        for (a, b) in [(x0 - 0.6, x0), (x1, x1 + 0.6)] {
+            let y = floor_top(solids, (a + b) / 2.0, (z0 + z1) / 2.0) + up;
+            let n = libm::floorf((z1 - z0) / 0.5) as usize;
+            for k in 0..n {
+                let c = if k % 2 == 0 { [200, 40, 36] } else { WHITE };
+                let s = z0 + k as f32 * 0.5;
+                flat(m, (a, s, b, s + 0.5), y, c);
+            }
+        }
+    }
     // The toll: yellow and black across the lane.
+    let toll = track.toll;
     let (x0, z0, x1, z1) = (
-        metres(TOLL.0),
-        metres(TOLL.1),
-        metres(TOLL.2),
-        metres(TOLL.3),
+        metres(toll.0),
+        metres(toll.1),
+        metres(toll.2),
+        metres(toll.3),
     );
     let n = libm::floorf((z1 - z0) / 0.6) as usize;
     for k in 0..n {
@@ -1929,6 +1985,29 @@ fn race_marks(m: &mut Model) {
         let c = if k % 2 == 0 { [230, 186, 30] } else { BLACK };
         flat(m, (x0, b, x1, b + 0.6), up, c);
     }
+}
+
+/// The top of what stands from the floor at `(x, z)` of the page (metres),
+/// or the floor.
+fn floor_top(solids: &[Solid], x: f32, z: f32) -> f32 {
+    let k = M as f32;
+    let (px, py) = ((x * k) as i32, (z * k) as i32);
+    solids
+        .iter()
+        .filter(|s| s.z0 == 0 && px >= s.x0 && px < s.x1 && py >= s.y0 && py < s.y1)
+        .map(|s| metres(s.z1))
+        .fold(0.0, f32::max)
+}
+
+/// How high the floor is that paint lies on at `(x, z)` of the page
+/// (metres) when it is a ramp's step: its slope there ([`Slope`]).
+pub(crate) fn painted_y(solids: &[Solid], x: f32, z: f32) -> Option<f32> {
+    let k = M as f32;
+    let (px, py) = ((x * k) as i32, (z * k) as i32);
+    solids
+        .iter()
+        .filter(|s| px >= s.x0 && px < s.x1 && py >= s.y0 && py < s.y1)
+        .find_map(|s| Slope::of(s).map(|sl| sl.at(if sl.axis == 0 { px } else { py })))
 }
 
 /// Ground beyond the fence, to the horizon: a wide ring around the floor

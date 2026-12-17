@@ -820,6 +820,18 @@ impl Client {
         self.map().track.unwrap_or(&arena_rules::virveln::TRACK)
     }
 
+    /// Whether the room races on skis, each passenger on a sled behind
+    /// (Lavinen, Arena 33).
+    pub fn skis(&self) -> bool {
+        self.race() && self.track().skis
+    }
+
+    /// Whether a figure with `hand` in it rides a pair of skis: skis'
+    /// own (`weapons::SKIS`, Arena 30), or a bike's in a race on skis.
+    pub fn on_skis(&self, hand: u8) -> bool {
+        weapons::skis(hand) || (self.skis() && weapons::rides(hand))
+    }
+
     pub fn ground(&self) -> Ground<'static> {
         self.map().ground().without(self.gone())
     }
@@ -886,7 +898,11 @@ impl Client {
     /// (Arena 32, `shop::RACE`).
     pub fn shop_kind(&self) -> u8 {
         if self.race() {
-            crate::shop::RACE
+            if self.skis() {
+                crate::shop::RACE_SKIS
+            } else {
+                crate::shop::RACE
+            }
         } else {
             self.faction()
         }
@@ -905,7 +921,8 @@ impl Client {
             return 1000;
         }
         let (k, r) = (self.bike(), &self.world.race);
-        race::pace_at(r.boost[k], r.slip[k], t)
+        // (On skis by the slope too, Arena 33: 1000 on bikes.)
+        race::pace_at(r.boost[k], r.slip[k], t) * r.hill[k] / 1000
     }
 
     /// The first moment after `t` at which the player's pace changes.
@@ -1401,7 +1418,7 @@ impl Client {
                 self.cue(cue::PICK, None, 1.0);
                 Some(format!(
                     "Ni fick {}",
-                    crate::race_hud::ITEM_NAMES[usize::from(h.c).min(7)]
+                    crate::race_hud::item_name(h.c, self.skis())
                 ))
             }
             what::SLIP if mine => {
@@ -1411,7 +1428,9 @@ impl Client {
             what::TOLL if mine => {
                 self.cue(cue::BUY, None, 1.0);
                 Some(if h.c == 1 {
-                    format!("Vägtull: {} $", race::TOLL_PRICE)
+                    // (In Lavinen's mine, Arena 33.)
+                    let toll = if self.skis() { "Gruvtull" } else { "Vägtull" };
+                    format!("{toll}: {} $", race::TOLL_PRICE)
                 } else {
                     String::from("Inga pengar till tullen!")
                 })
@@ -1419,11 +1438,12 @@ impl Client {
             what::USED if h.c == race::item::JAMMER => {
                 self.cue(cue::BOOM, None, 0.6);
                 let by = race::bike_of(usize::from(h.a));
-                Some(if by == self.bike() {
-                    String::from("Störsändaren slog ut alla andras cyklar")
-                } else {
-                    String::from("Störsändare! Cykeln tappar kraften")
-                })
+                Some(String::from(match (by == self.bike(), self.skis()) {
+                    (true, false) => "Störsändaren slog ut alla andras cyklar",
+                    (true, true) => "Störsändaren slog ut alla andras slädar",
+                    (false, false) => "Störsändare! Cykeln tappar kraften",
+                    (false, true) => "Störsändare! Släden tappar kraften",
+                }))
             }
             what::USED if race::bike_of(usize::from(h.a)) == self.bike() => {
                 self.cue(cue::WHOOSH, None, 0.8);
@@ -1433,6 +1453,8 @@ impl Client {
                 self.cue(cue::ALARM, None, 0.7);
                 Some(String::from(if self.carried() {
                     "Byte! Du skjuter nu"
+                } else if self.skis() {
+                    "Byte! Du åker nu"
                 } else {
                     "Byte! Du kör nu"
                 }))
@@ -2538,6 +2560,8 @@ impl Client {
         // How each moves: from where it is drawn now and was a frame ago.
         let mut steps: [Option<usize>; SLOTS] = [None; SLOTS];
         let mut rolls = [false; SLOTS];
+        // (A race on skis: its riders' skis, and their sound, Arena 33.)
+        let race_skis = self.skis();
         for (i, body) in bodies.iter().enumerate() {
             let fig = &self.world.fig[i];
             let at = self.drawn(i, room);
@@ -2562,7 +2586,10 @@ impl Client {
                 let before = p.stride;
                 // On a bike the stride is the turn of the cranks, and it is
                 // not heard (Arena 19).
-                let per_metre = if fig.riding() && arena_rules::weapons::skis(fig.hand) {
+                let skis = fig.riding()
+                    && (arena_rules::weapons::skis(fig.hand)
+                        || (race_skis && arena_rules::weapons::rides(fig.hand)));
+                let per_metre = if skis {
                     // On skis a push of the poles (Arena 30).
                     core::f32::consts::TAU / crate::rig::skis::PUSH
                 } else if fig.riding() {
@@ -2584,8 +2611,11 @@ impl Client {
                     steps[i] = Some(if p.stride < half { 0 } else { 1 });
                 }
                 // A bike rolling is heard each half turn of its cranks
-                // (Arena 21).
-                rolls[i] = foot && alive && fig.riding() && !body.air && p.speed() > ROLL_SPEED;
+                // (Arena 21); skis in a race on them each push of the poles
+                // (Arena 33).
+                let push = p.stride < before;
+                let heard = if race_skis && skis { push } else { foot };
+                rolls[i] = heard && alive && fig.riding() && !body.air && p.speed() > ROLL_SPEED;
             }
             p.was = at;
             if p.alive && !alive && fig.present {
@@ -2641,7 +2671,11 @@ impl Client {
             // sideways, as a car's that drifts; on grass and sand they
             // scrape as a slide does (Arena 21).
             if riding && !b.air {
-                if rolls[i] {
+                // (Skis in a race on them glide over the snow, Arena 33.)
+                if rolls[i] && race_skis {
+                    let snow = crate::sound::cue::SKID + crate::sound::ground::SAND;
+                    self.cue(snow, at, gain * 0.5);
+                } else if rolls[i] {
                     self.cue(crate::sound::cue::RIDE, at, gain);
                 }
                 // Across the way it faces by the way its keys send it, at
