@@ -1907,6 +1907,15 @@ impl Runtime {
         self.host().clock_ms
     }
 
+    /// The module's linear memory as it is now: what a test of SPEC-K.2.13
+    /// searches after a frame for a sealed text, which is never there.
+    pub fn memory(&self) -> &[u8] {
+        match self.host().memory {
+            Some(memory) => memory.data(&self.store),
+            None => &[],
+        }
+    }
+
     /// Current size of the module's linear memory in pages.
     pub fn memory_pages(&mut self) -> u64 {
         let memory = self.host().memory.expect("memory");
