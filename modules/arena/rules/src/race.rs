@@ -44,6 +44,10 @@ pub const RESPAWN: i64 = 3_000;
 /// The longest a race goes on: the bike furthest round then wins.
 pub const RACE_TIME: i64 = 600_000;
 
+/// How long after the lights go green nobody fires or uses an item: the
+/// bikes leave the grid side by side.
+pub const HOLD_FIRE: i64 = 3_000;
+
 /// A bike's pace, in 1000ths of a bike's speed (`weapons::BIKE_SPEED`):
 /// as it rides, boosted and slipping.
 pub const PACE: i32 = 1_500;
@@ -52,7 +56,7 @@ pub const SLIP_PACE: i32 = 450;
 /// A bot rides at this part of its bike's pace, in 1000ths, by the
 /// room's level of bots: an easy one slower, a hard one as fast as a
 /// player (`Setup::bots`).
-pub const BOT_PACE: [i32; 3] = [880, 950, 1000];
+pub const BOT_PACE: [i32; 3] = [870, 925, 1000];
 /// How long a boost lasts, from the bike's own and from a pad; the most
 /// a bike carries, and how many it begins with.
 pub const BOOST_MS: i64 = 1_600;
@@ -151,6 +155,28 @@ pub mod shop {
     pub const OIL: u8 = 151;
     pub const MINE: u8 = 152;
     pub const SHELL: u8 = 153;
+}
+
+/// What the race's shop sells, and for how much: weapons, grenades and
+/// the rider's vest and helmet, and the bike's own (`shop`).
+pub fn price_of(it: u8) -> Option<u16> {
+    let nade = |kind: u8| gear::NADE + kind;
+    Some(match it {
+        weapons::HEAVY_PISTOL => 150,
+        weapons::SMG => 250,
+        weapons::SHOTGUN => 300,
+        weapons::AUTO_RIFLE => 450,
+        weapons::LAUNCHER => 700,
+        gear::VEST_HELMET => 200,
+        _ if it == nade(weapons::nade::HE) => 100,
+        _ if it == nade(weapons::nade::FLASH) => 80,
+        _ if it == nade(weapons::nade::FIRE) => 150,
+        shop::NITRO => 120,
+        shop::OIL => 100,
+        shop::MINE => 150,
+        shop::SHELL => 350,
+        _ => return None,
+    })
 }
 
 /// A gate across the track, which a bike passes when its rider stands
@@ -289,9 +315,9 @@ pub struct Race {
     pub done: [i64; BIKES],
     /// The pace its rider's course was last taken with.
     pub pace: [i32; BIKES],
-    /// A bit for each bike: its rider holds the boost and has had one
-    /// for it; it has come through the toll this lap.
-    pub held: u8,
+    /// A bit for each bike: its rider pressed the boost since the last
+    /// beat; it has come through the toll this lap.
+    pub asked: u8,
     pub tolled: u8,
     /// When each coin and box is back; one that lies, not later than
     /// now.
@@ -315,7 +341,7 @@ impl Race {
         item: [item::NONE; BIKES],
         done: [NEVER; BIKES],
         pace: [0; BIKES],
-        held: 0,
+        asked: 0,
         tolled: 0,
         coin_at: [0; COUNT_COINS],
         box_at: [0; COUNT_BOXES],
@@ -360,6 +386,41 @@ pub fn paced(w: Want, pace: i32) -> Want {
         d: [s(w.d[0]), s(w.d[1])],
         duck: w.duck,
     }
+}
+
+/// A passenger's eye: over its rider's and behind it, the way it looks.
+/// Within the rider's square along the floor, so that it is never in a
+/// wall the rider is not in; the room's and the page's (its camera).
+pub const SEAT_BACK: i64 = 35 * M as i64 / 100;
+pub const SEAT_UP: i64 = 30 * M as i64 / 100;
+
+pub fn seat_eye(eye: (i64, i64, i64), yaw: u16) -> (i64, i64, i64) {
+    let f = trig::flat(yaw);
+    let one = i64::from(trig::ONE);
+    (
+        eye.0 - i64::from(f.0) * SEAT_BACK / one,
+        eye.1 - i64::from(f.1) * SEAT_BACK / one,
+        eye.2 + SEAT_UP,
+    )
+}
+
+/// The places of the bikes of `race`, first to last, with each rider
+/// at `at`: by laps and gates, then by how near each is to its next
+/// gate. The room's and the page's.
+pub fn order_of(race: &Race, at: impl Fn(usize) -> P) -> [u8; BIKES] {
+    let mut order = [0u8, 1, 2, 3, 4, 5];
+    let key = |k: usize| {
+        let g = GATES[usize::from(race.gate[k]) % GATES.len()];
+        (
+            core::cmp::Reverse(race.done[k] != NEVER),
+            race.done[k],
+            core::cmp::Reverse(race.progress(k)),
+            apart(at(k), g.middle()),
+            k,
+        )
+    };
+    order.sort_unstable_by_key(|&k| key(usize::from(k)));
+    order
 }
 
 /// The bike of the place `i`, and whether `i` is its rider.
@@ -438,6 +499,14 @@ impl State {
     /// Whether figure `i` is a passenger, carried by its bike's rider.
     pub fn carried(&self, i: usize) -> bool {
         self.race() && !rides(i) && self.fig[i].present && self.fig[i ^ 1].present
+    }
+
+    /// Whether the race is in its first seconds, when nobody fires
+    /// ([`HOLD_FIRE`]).
+    pub fn holds_fire(&self) -> bool {
+        self.race()
+            && self.phase == Phase::Play
+            && self.t < self.round_t0 + crate::FREEZE + HOLD_FIRE
     }
 
     /// Whether figure `i` is in the world for shots and blasts: present,
@@ -607,20 +676,7 @@ impl State {
     /// how near each is to its next gate.
     pub fn race_order(&self) -> [u8; BIKES] {
         let now = self.t;
-        let mut order = [0u8, 1, 2, 3, 4, 5];
-        let key = |k: usize| {
-            let g = GATES[usize::from(self.race.gate[k]) % GATES.len()];
-            let p = self.fig[2 * k].pos(now);
-            (
-                core::cmp::Reverse(self.race.done[k] != NEVER),
-                self.race.done[k],
-                core::cmp::Reverse(self.race.progress(k)),
-                apart(p, g.middle()),
-                k,
-            )
-        };
-        order.sort_unstable_by_key(|&k| key(usize::from(k)));
-        order
+        order_of(&self.race, |k| self.fig[2 * k].pos(now))
     }
 
     /// A beat of the race: each bike that rides passes its gate, takes
@@ -707,10 +763,9 @@ impl State {
         false
     }
 
-    /// Bike `k`'s rider asks for a boost, or rides over a pad.
+    /// Bike `k`'s rider asked for a boost, or rides over a pad.
     fn race_pads(&mut self, k: usize, b: &Body) {
         let now = self.t;
-        let d = 2 * k;
         let bit = 1u8 << k;
         let (from, until) = self.race.boost[k];
         let boosted = now >= from && now < until;
@@ -720,15 +775,18 @@ impl State {
             } else {
                 (now, now + PAD_MS)
             };
-        } else if self.fig[d].sprint {
-            if self.race.held & bit == 0 && self.race.boosts[k] > 0 && !boosted {
-                self.race.boosts[k] -= 1;
-                self.race.boost[k] = (now, now + BOOST_MS);
-                self.race.held |= bit;
-            }
-        } else {
-            self.race.held &= !bit;
         }
+        if self.race.asked & bit != 0 && self.race.boosts[k] > 0 {
+            // (A boost asked for on a boost makes it longer.)
+            let (from, until) = self.race.boost[k];
+            self.race.boosts[k] -= 1;
+            self.race.boost[k] = if now >= from && now < until {
+                (from, until + BOOST_MS)
+            } else {
+                (now, now + BOOST_MS)
+            };
+        }
+        self.race.asked &= !bit;
     }
 
     /// Bike `k`'s rider went from where it was to `p`: the coins and the
@@ -942,7 +1000,7 @@ impl State {
 
     /// Figure `i` uses its bike's item.
     pub(crate) fn race_use(&mut self, i: usize) {
-        if !self.race() || !self.may_fight() || !self.fig[i].alive {
+        if !self.race() || !self.may_fight() || !self.fig[i].alive || self.holds_fire() {
             return;
         }
         let now = self.t;
@@ -1152,7 +1210,7 @@ impl State {
     }
 
     /// What `item` costs figure `i` in a race, or `None` when it cannot
-    /// have it.
+    /// have it: a passenger's, of what it and its bike do not have.
     pub(crate) fn race_price(&self, i: usize, it: u8) -> Option<u16> {
         if rides(i) {
             return None;
@@ -1161,29 +1219,15 @@ impl State {
         let k = bike_of(i);
         let free = self.race.item[k] == item::NONE;
         let rider = &self.fig[2 * k];
-        let nade = |kind: u8| usize::from(gear::NADE + kind);
-        match it {
-            weapons::HEAVY_PISTOL => (f.secondary != it).then_some(150),
-            weapons::SMG => (f.primary != it).then_some(250),
-            weapons::SHOTGUN => (f.primary != it).then_some(300),
-            weapons::AUTO_RIFLE => (f.primary != it).then_some(450),
-            weapons::LAUNCHER => (f.primary != it).then_some(700),
-            gear::VEST_HELMET => (rider.armour < FULL || !rider.helmet).then_some(200),
-            _ if usize::from(it) == nade(weapons::nade::HE) => {
-                (f.nades[usize::from(weapons::nade::HE)] == 0).then_some(100)
-            }
-            _ if usize::from(it) == nade(weapons::nade::FLASH) => {
-                (f.nades[usize::from(weapons::nade::FLASH)] == 0).then_some(80)
-            }
-            _ if usize::from(it) == nade(weapons::nade::FIRE) => {
-                (f.nades[usize::from(weapons::nade::FIRE)] == 0).then_some(150)
-            }
-            shop::NITRO => (self.race.boosts[k] < MOST_BOOSTS).then_some(120),
-            shop::OIL => free.then_some(100),
-            shop::MINE => free.then_some(150),
-            shop::SHELL => free.then_some(350),
-            _ => None,
-        }
+        let has = match it {
+            weapons::HEAVY_PISTOL => f.secondary == it,
+            gear::VEST_HELMET => rider.armour >= FULL && rider.helmet,
+            gear::NADE..=gear::LAST_NADE => f.nades[usize::from(it - gear::NADE)] > 0,
+            shop::NITRO => self.race.boosts[k] >= MOST_BOOSTS,
+            shop::OIL | shop::MINE | shop::SHELL => !free,
+            _ => f.primary == it,
+        };
+        price_of(it).filter(|_| !has)
     }
 
     /// Figure `i` buys `it` in a race: a weapon in its hand, a grenade,

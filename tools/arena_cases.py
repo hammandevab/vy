@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","granite","sea","pines","falu"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","granite","sea","pines","falu","stands","tents"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -296,6 +296,24 @@ cases = [
          events=IN),
     case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, tallarna bakom", 1280, 800, 169, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
          events=IN),
+    case("arena-1280x800@1-virveln", "racet på Virveln (frö 3, 4 s, Arena 32): spelaren kör den första cykeln på startgriden på framrakan, ljusen släcks om två sekunder, de andra cyklarna bredvid och framför", 1280, 800, 169, 3, 4000, how=["map:8", "seat:1"],
+         events=IN),
+    case("arena-1280x800@1-virvelnkurvan", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren kör in i östra kurvan, doseringen i trappsteg upp mot muren till höger, fem cyklar framför", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:560,-300,4096", "pack:670,-160,1500", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelnbron", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren på bron tre meter upp över bakrakan, blicken västerut mot brons slut där hoppet är och västra kurvan bortom", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:200,300,49152,60", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelntunneln", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren i tunneln under bron, blicken västerut längs mynten och lådorna, stödmuren till höger", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:220,265,49152", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelnpassagerare", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren sitter på pakethållaren och ser över förarens huvud, fem cyklar framför på framrakan, siktet och cykelns boost och sak nere i mitten", 1280, 800, 169, 3, 12000, how=["map:8", "seat:2", "at:-120,-300,16384", "pack:60,-300,16384", "item:3", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelngenvagen", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren i genvägen genom västra kurvans insida, blicken söderut mot vägtullens portal och de gula och svarta ränderna", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:-485,190,32768", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelnsaker", "racet på Virveln (frö 3, 12 s, Arena 32): olja på banan och ett jaktskal på väg mot spelaren, mynt längs muren och en rad lådor; spelaren har ett jaktskal och tre boost och åker på en", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:120,-310,16384", "oil:190,-300", "shell:300,-290,49152", "item:3", "boosts:3", "boost", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelncyklar", "racet på Virveln (frö 3, 12 s, Arena 32): spelaren står vid muren och ser fem cyklar från sidan, en förare och en passagerare på pakethållaren på varje", 1280, 800, 169, 3, 12000, how=["map:8", "seat:1", "at:0,-345,0", "pack:-10,-275,16384", "still"],
+         events=IN),
+    case("arena-1280x800@1-virvelnbutik", "racet på Virveln (frö 3, 12 s, Arena 32): passageraren öppnar butiken med B: vapen, granater och skydd åt föraren, och cykelns nitro, olja, mina och jaktskal", 1280, 800, 77, 3, 12000, how=["map:8", "seat:2", "money:900", "still"],
+         events=IN + ['{kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken']),
     case("arena-1280x800@1-paus", "pausmenyn (Kanalen, frö 3, 7,2 s): Escape släpper musen; rummets kod, vad det spelar, inställningarna", 1280, 800, 61, 3, 7200, how=["map:0"], semantic="arena-paus",
          events=IN + ['{kind = "key_down", code = 41, after_frames = 2},  # Escape under låset är klientens: den släpper musen (SPEC-E.2.4)']),
 ]

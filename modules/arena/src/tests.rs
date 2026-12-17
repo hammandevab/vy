@@ -2028,7 +2028,9 @@ impl Table {
             };
             let (_, room, opened, slot) = &mut self.rooms[k];
             room.advance(now - *opened);
-            let Some(i) = room.join_as(name, setup, wire::join_is_open(said)) else {
+            let Some(i) =
+                room.join_seat(name, setup, wire::join_is_open(said), wire::join_seat(said))
+            else {
                 return (503, Vec::new());
             };
             // (What these trials hold to is what every faction has:
@@ -5366,15 +5368,15 @@ fn alone_in_town(w: f32, h: f32) -> Table {
     t
 }
 
-/// The menu has four games, the last one standing third, with Staden
+/// The menu has five games, the last one standing third, with Staden
 /// its map: no map of the other games is played alone. (Byn, Bruket and
 /// Staden until Arena 19.) The flag fourth, on Gården (Arena 26) and
-/// Skärgården (Arena 31).
+/// Skärgården (Arena 31); the race fifth, on Virveln (Arena 32).
 #[test]
 fn the_menu_offers_the_last_one_standing_on_staden() {
     assert_eq!(
         crate::menu::GAMES,
-        [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG]
+        [mode::OUT, mode::ZONES, mode::LAST, mode::FLAG, mode::RACE]
     );
     assert_eq!(crate::menu::choice_of(mode::LAST), 2);
     // (And Fjället since Arena 30.)
@@ -5656,10 +5658,13 @@ fn the_floor_is_shaded_at_the_foot_of_what_stands_on_it() {
                     (p[0][0] + p[1][0] + p[2][0]) / 3.0,
                     (p[0][2] + p[1][2] + p[2][2]) / 3.0,
                 ];
+                // (A step of a race track's banking has no skirts, Arena
+                // 32, and a skirt may lie under one: the step hides it.)
                 let inside = map.solids.iter().any(|s| {
                     s.z0 == 0
                         && !crate::models::breaks(s)
                         && metres(s.z1) >= 0.3
+                        && s.look != arena_rules::maps::look::BANK
                         && metres(s.x0) < mid[0] - 0.01
                         && mid[0] + 0.01 < metres(s.x1)
                         && metres(s.y0) < mid[1] - 0.01
@@ -10358,4 +10363,125 @@ fn is_layer(o: &vy_sdk::mock::Op) -> bool {
             | Op::Relief { .. }
             | Op::Glass { .. }
     )
+}
+
+/// Arena 32: a race, as the page plays it from the carrier. The player
+/// asked for a passenger's seat in the menu and has one; the page says no
+/// moves for it, puts its eye over its rider's head, opens the race's
+/// shop, and the key of the ability uses the bike's item.
+#[test]
+fn the_page_races_on_a_carrier() {
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.seat.selected = 2;
+    t.enter_a_room();
+    let k = t.slot();
+    assert_eq!(k % 2, 1, "a passenger's seat");
+    assert!(t.page.client.race() && t.page.client.carried());
+    assert!(says(&mut t, "Loppet börjar om"));
+    while t.page.client.world.phase != Phase::Play {
+        t.frame();
+    }
+    t.frames(30);
+    assert!(says(&mut t, "varv"));
+    // No move is asked for: the bike goes where its rider takes it.
+    let moves = |t: &Table| {
+        t.page
+            .client
+            .queue_for_tests()
+            .iter()
+            .filter(|i| matches!(i, Input::Move { .. }))
+            .count()
+    };
+    mock::with(|h| h.keys_down = vec![0x1A]);
+    t.frames(4);
+    assert_eq!(moves(&t), 0);
+    mock::with(|h| h.keys_down.clear());
+    // The eye: over the rider's, behind it the way the player looks.
+    let now = t.now;
+    let eye = t.page.eye(now);
+    let rider = t.page.client.drawn(k - 1, t.page.client.room_now(now));
+    let back = ((eye.at[0] - rider[0]).powi(2) + (eye.at[2] - rider[2]).powi(2)).sqrt();
+    assert!((back - 0.35).abs() < 0.05, "{back}");
+    // The shop: the race's.
+    t.key(crate::KEY_B);
+    assert!(t.page.shop);
+    assert!(says(&mut t, "Cykeln"));
+    t.key(crate::KEY_B);
+    // The item: used with the ability's key, once the first seconds are
+    // over.
+    while t.page.client.room_now(t.now) < FREEZE + arena_rules::race::HOLD_FIRE + 500 {
+        t.frame();
+    }
+    let bike = k / 2;
+    t.room().race.item[bike] = arena_rules::race::item::NITRO;
+    t.frames(6);
+    let had = t.room().race.boosts[bike];
+    t.key(0x1B);
+    t.frames(6);
+    assert_eq!(t.room().race.item[bike], arena_rules::race::item::NONE);
+    assert!(t.room().race.boosts[bike] > had.min(3));
+}
+
+/// Arena 32: a race from the saddle. Forward rides the bike, the sprint's
+/// key boosts it once a press, and the page walks its rider as the room
+/// does, boost and all.
+#[test]
+fn the_page_rides_and_boosts_in_a_race() {
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.seat.selected = 1;
+    t.enter_a_room();
+    let k = t.slot();
+    assert_eq!(k % 2, 0, "a rider's seat");
+    assert!(t.page.client.riding());
+    while t.page.client.world.phase != Phase::Play {
+        t.frame();
+    }
+    let room_t = t.room().t;
+    let start = t.room().fig[k].pos(room_t);
+    mock::with(|h| h.keys_down = vec![0x1A]);
+    t.frames(60);
+    let room_t = t.room().t;
+    let went = t.room().fig[k].pos(room_t);
+    assert!(
+        i64::from(went.0 - start.0).abs() + i64::from(went.1 - start.1).abs() > 4 * 64_000,
+        "{start:?} {went:?}"
+    );
+    let bike = k / 2;
+    let had = t.room().race.boosts[bike];
+    assert!(had > 0);
+    t.key(0x19);
+    t.frames(20);
+    assert_eq!(t.room().race.boosts[bike], had - 1);
+    // The page has its rider where the room has it, boosted.
+    t.frames(5);
+    let room_t = t.room().t;
+    let theirs = t.room().fig[k].pos(room_t);
+    let mine = t.page.client.my_pos(room_t);
+    let off = i64::from(mine.0 - theirs.0).abs() + i64::from(mine.1 - theirs.1).abs();
+    assert!(off < 64_000, "{mine:?} {theirs:?}");
+    mock::with(|h| h.keys_down.clear());
+}
+
+/// Arena 32: Virveln's paint, built once with the map: the chequered
+/// line across the front straight at the first gate, a box on the grid
+/// for each bike, the pads and their arrows, and the toll's stripes;
+/// nothing of it on the other maps.
+#[test]
+fn the_race_s_track_is_painted() {
+    use arena_rules::maps::MAPS;
+    use arena_rules::virveln::{GATES, GRID, PADS};
+    let k = MAPS.iter().position(|m| m.name == "Virveln").unwrap();
+    let paint = crate::models::markings(k, None);
+    let bare = crate::models::markings(usize::MAX, None);
+    let line = 2 * ((GATES[0].y1 - GATES[0].y0 - 2 * M) / (M / 2)) as usize;
+    let grid = 3 * GRID.len();
+    let pads = PADS.len() * 7;
+    assert!(
+        paint.triangles() >= 2 * (line + grid + pads),
+        "{}",
+        paint.triangles()
+    );
+    assert_eq!(bare.triangles(), 0);
 }

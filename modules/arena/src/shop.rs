@@ -87,6 +87,52 @@ pub const GROUPS: [(&str, &[Ware]); 6] = [
     ),
 ];
 
+/// The race's shop (Arena 32), as a faction's of its own: what a
+/// passenger buys while its bike rides.
+pub const RACE: u8 = 250;
+
+/// The race's groups, in the places of the first three.
+const RACE_GROUPS: [(&str, &[Ware]); 3] = [
+    (
+        "Vapen",
+        &[
+            ware(weapons::HEAVY_PISTOL, "Tung pistol"),
+            ware(weapons::SMG, "K-pist"),
+            ware(weapons::SHOTGUN, "Hagelgevär"),
+            ware(weapons::AUTO_RIFLE, "Automatkarbin"),
+            ware(weapons::LAUNCHER, "Granatkastare"),
+        ],
+    ),
+    (
+        "Granater och skydd",
+        &[
+            ware(gear::NADE + nade::HE, "Spränggranat"),
+            ware(gear::NADE + nade::FLASH, "Bländgranat"),
+            ware(gear::NADE + nade::FIRE, "Napalm"),
+            ware(gear::VEST_HELMET, "Skydd åt föraren"),
+        ],
+    ),
+    (
+        "Cykeln",
+        &[
+            ware(arena_rules::race::shop::NITRO, "Nitro"),
+            ware(arena_rules::race::shop::OIL, "Olja"),
+            ware(arena_rules::race::shop::MINE, "Mina"),
+            ware(arena_rules::race::shop::SHELL, "Jaktskal"),
+        ],
+    ),
+];
+
+/// The name of group `g` for one of `faction`: none for a group the
+/// race's shop has not.
+pub fn group_name(faction: u8, g: usize) -> &'static str {
+    if faction == RACE {
+        RACE_GROUPS.get(g).map_or("", |r| r.0)
+    } else {
+        GROUPS[g].0
+    }
+}
+
 /// The most rows a group has: one that sells more has them in two
 /// columns (the knives). Five since the mines are a fifth grenade (Arena
 /// 24): in two columns the grenades left the vests no room.
@@ -97,6 +143,9 @@ pub const MOST_WARES: usize = 2 * MOST;
 /// What group `g` of the shop sells to one of `faction`: its weapons
 /// of the faction's arsenal, and all else (Arena 25).
 pub fn wares(faction: u8, g: usize) -> Vec<Ware> {
+    if faction == RACE {
+        return RACE_GROUPS.get(g).map_or(Vec::new(), |r| r.1.to_vec());
+    }
     GROUPS[g]
         .1
         .iter()
@@ -118,6 +167,9 @@ fn most_in(g: usize) -> usize {
 /// What `item` costs one of `faction`: a grenade half for a chemist
 /// (Arena 25).
 pub fn price(item: u8, faction: u8) -> u16 {
+    if faction == RACE {
+        return arena_rules::race::price_of(item).unwrap_or(0);
+    }
     match item {
         gear::VEST => gear::VEST_PRICE,
         gear::VEST_HELMET => gear::VEST_HELMET_PRICE,
@@ -325,6 +377,17 @@ pub fn picture(f: &mut Frame, r: Rect, id: u8, make: u8) -> Result<(), VyError> 
 /// A few words on what `item` is: for a weapon its numbers.
 pub fn words(item: u8) -> Vec<String> {
     let mut out = Vec::new();
+    let race: &[&str] = match item {
+        arena_rules::race::shop::NITRO => &["En boost till åt föraren.", "Högst fem."],
+        arena_rules::race::shop::OIL => &["Läggs bakom cykeln.", "Den som kör över den halkar."],
+        arena_rules::race::shop::MINE => &["Läggs bakom cykeln.", "Smäller när någon kör nära."],
+        arena_rules::race::shop::SHELL => &["Flyger längs banan", "till cykeln framför."],
+        gear::VEST_HELMET => &["Väst och hjälm åt föraren:", "cykelns hälsa är förarens."],
+        _ => &[],
+    };
+    if !race.is_empty() {
+        return race.iter().map(|&l| String::from(l)).collect();
+    }
     match weapon_of(item) {
         Some((weapons::KNIFE, _)) => {
             out.push(String::from("Skär som kniven du har."));

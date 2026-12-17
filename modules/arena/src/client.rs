@@ -29,8 +29,8 @@ use arena_rules::geo::{Body, Ground, Struck, Want, M, P};
 use arena_rules::motion::{self, Motion};
 use arena_rules::wire::{self, flag, FigureView, World};
 use arena_rules::{
-    hap, maps, mode, nade, newer, out, shot, trig, want_of, weapons, Blocks, Course, Input, Phase,
-    Setup, NOBODY, SLOTS,
+    hap, maps, mode, nade, newer, out, race, shot, trig, want_of, weapons, Blocks, Course, Input,
+    Phase, Setup, NOBODY, SLOTS,
 };
 
 /// How long a line of the feed shows, in ms.
@@ -858,6 +858,52 @@ impl Client {
         weapons::rides(self.hand) && self.alive()
     }
 
+    /// Whether the room races (Arena 32).
+    pub fn race(&self) -> bool {
+        self.world.setup.mode == mode::RACE
+    }
+
+    /// Whether the player sits on the carrier of a bike in a race: its
+    /// figure goes where its rider's does, and it says no moves.
+    pub fn carried(&self) -> bool {
+        self.race() && self.you % 2 == 1 && self.me().is_some()
+    }
+
+    /// Whose shop the player buys in: its faction's, or the race's
+    /// (Arena 32, `shop::RACE`).
+    pub fn shop_kind(&self) -> u8 {
+        if self.race() {
+            crate::shop::RACE
+        } else {
+            self.faction()
+        }
+    }
+
+    /// The bike of the player in a race.
+    pub fn bike(&self) -> usize {
+        race::bike_of(usize::from(self.you)).min(race::BIKES - 1)
+    }
+
+    /// The player's own pace at the room's `t` in a race, as the room
+    /// will have it: the boost and the slip its bike has, of what the
+    /// room last said (none for a passenger, or out of a race).
+    fn my_pace(&self, t: i64) -> i32 {
+        if !self.race() || self.carried() {
+            return 1000;
+        }
+        let (k, r) = (self.bike(), &self.world.race);
+        race::pace_at(r.boost[k], r.slip[k], t)
+    }
+
+    /// The first moment after `t` at which the player's pace changes.
+    fn my_pace_change(&self, t: i64) -> i64 {
+        if !self.race() || self.carried() {
+            return i64::MAX;
+        }
+        let (k, r) = (self.bike(), &self.world.race);
+        race::change_after(r.boost[k], r.slip[k], t)
+    }
+
     /// The bike the figure stands at, if it stands at one and rides none:
     /// the nearest, by its place in the room's list.
     pub fn bike_near(&self, now: i64) -> Option<usize> {
@@ -914,7 +960,8 @@ impl Client {
         let Some(f) = self.me().copied() else {
             return;
         };
-        if !self.riding() {
+        // (Nobody gets off in a race, Arena 32.)
+        if !self.riding() || self.race() {
             return;
         }
         self.push(|seq| Input::Drop { seq });
@@ -1290,6 +1337,64 @@ impl Client {
     }
 
     /// Something is to be heard.
+    /// A happening of the race (Arena 32): what the player hears and is
+    /// told of it.
+    fn race_hap(&mut self, h: &arena_rules::Hap, now: i64) {
+        use crate::sound::cue;
+        use race::what;
+        let mine = usize::from(h.a) == self.bike() && self.me().is_some();
+        let text = match h.b {
+            what::GO => {
+                self.cue(cue::ALARM, None, 1.0);
+                Some(String::from("Kör!"))
+            }
+            what::LAP if mine => {
+                self.cue(cue::TICK, None, 1.0);
+                Some(if h.c + 1 >= race::LAPS {
+                    String::from("Sista varvet!")
+                } else {
+                    format!("Varv {} av {}", h.c + 1, race::LAPS)
+                })
+            }
+            what::ITEM if mine => {
+                self.cue(cue::PICK, None, 1.0);
+                Some(format!(
+                    "Ni fick {}",
+                    crate::race_hud::ITEM_NAMES[usize::from(h.c).min(7)]
+                ))
+            }
+            what::SLIP if mine => {
+                self.cue(cue::SCREECH, None, 1.0);
+                Some(String::from("Ni halkar!"))
+            }
+            what::TOLL if mine => {
+                self.cue(cue::BUY, None, 1.0);
+                Some(if h.c == 1 {
+                    format!("Vägtull: {} $", race::TOLL_PRICE)
+                } else {
+                    String::from("Inga pengar till tullen!")
+                })
+            }
+            what::USED if h.c == race::item::THUNDER => {
+                self.cue(cue::BOOM, None, 0.6);
+                let by = race::bike_of(usize::from(h.a));
+                Some(if by == self.bike() {
+                    String::from("Åskan slog ner på alla andra")
+                } else {
+                    String::from("Åskan! Alla halkar")
+                })
+            }
+            what::USED if race::bike_of(usize::from(h.a)) == self.bike() => {
+                self.cue(cue::WHOOSH, None, 0.8);
+                None
+            }
+            _ => None,
+        };
+        if let Some(text) = text {
+            self.message = Some((text, now));
+        }
+    }
+
     fn cue(&mut self, kind: usize, at: Option<[f32; 3]>, gain: f32) {
         // More than a frame can play is not kept.
         if self.cues.len() < 48 {
@@ -1773,6 +1878,26 @@ impl Client {
                         self.message = Some((format!("Assist: {out} är ute"), now));
                     }
                 }
+                // The race (Arena 32): the lights, laps, items, slips,
+                // the toll, and who won.
+                hap::RACE => self.race_hap(&h, now),
+                hap::MATCH if self.race() => {
+                    let won = usize::from(h.a) == self.bike() && self.me().is_some();
+                    if self.me().is_some() {
+                        self.tune = Some(if won { Tune::MatchWon } else { Tune::MatchLost });
+                    }
+                    let text = if won {
+                        String::from("Ni vann loppet!")
+                    } else if usize::from(h.a) < race::BIKES {
+                        format!(
+                            "{} vann loppet",
+                            crate::race_hud::bike_name(&w, usize::from(h.a))
+                        )
+                    } else {
+                        String::from("Loppet är slut")
+                    };
+                    self.message = Some((text, now));
+                }
                 hap::ROUND if self.world.setup.mode == mode::LAST => {
                     // The last one standing: the winner, by its place.
                     self.mvp = (usize::from(h.a) < SLOTS).then_some(h.a);
@@ -2083,6 +2208,15 @@ impl Client {
                     f.q = on.unwrap_or(p);
                     f.w = (w.0, w.1, v.2);
                     f.lies_next = on.is_none();
+                    f.primed = true;
+                }
+                if !f.primed && f.kind == nade::HOMING {
+                    // A homing shell of the race flies level, as the room
+                    // last steered it (Arena 32).
+                    let b = nade::BEAT as i32;
+                    f.q = (f.p.0 + f.v.0 * b, f.p.1 + f.v.1 * b, f.p.2);
+                    f.w = f.v;
+                    f.lies_next = false;
                     f.primed = true;
                 }
                 if !f.primed {
@@ -2542,7 +2676,7 @@ impl Client {
     pub fn body(&self, i: usize, at: i64) -> Body {
         if at == self.at {
             self.bodies[i]
-        } else if i == usize::from(self.you) {
+        } else if i == usize::from(self.you) && !self.carried() {
             self.my_body(at)
         } else {
             self.course_body(i, at)
@@ -2595,6 +2729,10 @@ impl Client {
     /// body `b` at the room's `at`, as the room picks them
     /// (`arena_rules::blocks_among`), from where the page has them.
     fn blocks_at(&self, at: i64, b: &mut Body, w: &Want) -> Blocks {
+        // The bikes of a race ride through each other (Arena 32).
+        if self.race() {
+            return Blocks::NONE;
+        }
         let key = (self.answers, at, *b, *w);
         let found = self
             .blocks_kept
@@ -2647,6 +2785,10 @@ impl Client {
     /// Where figure `i` is drawn at the room's `at`, in metres: x, how
     /// high its feet are, and the rules' y; glided.
     pub fn drawn(&self, i: usize, at: i64) -> [f32; 3] {
+        // A passenger is drawn where its rider is (Arena 32).
+        if i == usize::from(self.you) && self.carried() && i > 0 {
+            return self.drawn(i - 1, at);
+        }
         let p = self.body(i, at).p;
         let slip = if i == usize::from(self.you) {
             self.mend
@@ -2756,10 +2898,11 @@ impl Client {
         );
         let want_at = |m: &Motion, t: i64, k: (u8, bool, bool, bool, bool)| {
             let plain = want_of(wid, k.0, k.1, k.2, scoped, k.3);
-            if walks {
-                m.want(t, wid, plain)
-            } else {
-                plain
+            let w = if walks { m.want(t, wid, plain) } else { plain };
+            // A bike's pace in a race (Arena 32).
+            match self.my_pace(t) {
+                1000 => w,
+                pace => race::paced(w, pace),
             }
         };
         let may_slide =
@@ -2785,7 +2928,7 @@ impl Client {
                       until: i64,
                       k: (u8, bool, bool, bool, bool)| {
             loop {
-                let next = m.next_change(*since);
+                let next = m.next_change(*since).min(self.my_pace_change(*since));
                 if next > until || next == i64::MAX {
                     break;
                 }
@@ -2891,8 +3034,20 @@ impl Client {
         jump: bool,
         sprint: bool,
     ) {
+        // A passenger says no moves: it goes with its bike (Arena 32).
+        if self.carried() {
+            return;
+        }
         let alive = self.alive();
         let moving = (forward != 0 || right != 0) && alive;
+        // In a race the rider asks for a boost with the sprint's key or
+        // with the walk's, as long as it holds one (Arena 32).
+        let race = self.race();
+        let (sprint, walking) = if race {
+            (sprint || walking, false)
+        } else {
+            (sprint, walking)
+        };
         // A sprint is asked for with forward held, running, no scope up,
         // no bike and the trigger let go. It is asked no more once the
         // room would have it end or not begin: the breath has run out or
@@ -2902,11 +3057,15 @@ impl Client {
         let room = self.room_now(now);
         let may =
             forward == 1 && !walking && !self.scoped && !self.riding() && alive && !self.trigger;
-        if sprint && may {
-            self.sprint = true;
-        }
-        if !may || (self.sprint && self.sprint_sent && !self.my_motion(room).sprints_at(room)) {
-            self.sprint = false;
+        if race {
+            self.sprint = sprint && alive;
+        } else {
+            if sprint && may {
+                self.sprint = true;
+            }
+            if !may || (self.sprint && self.sprint_sent && !self.my_motion(room).sprints_at(room)) {
+                self.sprint = false;
+            }
         }
         let sprinting = self.sprint;
         if sprinting && duck {
@@ -3098,6 +3257,15 @@ impl Client {
     /// may (Arena 23).
     pub fn ability(&mut self, now: i64) {
         let room = self.room_now(now);
+        // In a race the key uses the bike's item, from either seat
+        // (Arena 32).
+        if self.race() {
+            if self.alive() && self.world.race.item[self.bike()] != race::item::NONE {
+                let (yaw, pitch) = self.aim();
+                self.push(|seq| Input::Ability { seq, yaw, pitch });
+            }
+            return;
+        }
         if !self.alive() || self.ability_share(room) != Some(1.0) || self.riding() {
             return;
         }

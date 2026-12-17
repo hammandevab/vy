@@ -68,12 +68,109 @@
 //! back two seconds after it.
 //! With `c4` the player holds explosive, and with `c4at:<x>,<y>` explosive
 //! set by the player lies there, two seconds from going off (Arena 27).
+//! On Virveln (`map:8`) the room races (Arena 32): with `seat:<n>` the
+//! player asks for a rider's seat (1) or a passenger's (2); `at:` stands
+//! the player's bike there; with `still` every bike stands where it is;
+//! with `pack:<x>,<y>,<yaw>` the other five bikes stand in a pack about
+//! that place facing that way; with `lap:<n>`, `item:<k>`, `boosts:<n>`
+//! and `money:<n>` the player's bike has ridden so many laps, carries
+//! that item, so many boosts and so much money; with `boost` it rides a
+//! boost begun 300 ms before; with `oil:<x>,<y>` oil lies there; and with
+//! `shell:<x>,<y>,<yaw>` a homing shell flies there that way.
 
 use arena_rules::weapons::gear;
 use arena_rules::{
     hap, maps, mode, nade, out, weapons, wire, Hap, Input, Phase, Setup, State, FREEZE, HAPS,
     NOBODY, SLOTS,
 };
+
+/// What the words of a moment of a race say (Arena 32): the player's
+/// bike, the others about it, and what lies on the track.
+fn race_moment(room: &mut State, slot: usize, args: &[String]) {
+    use arena_rules::race;
+    let now = room.t;
+    let k = race::bike_of(slot);
+    let word = |w: &str| args.iter().find_map(|a| a.strip_prefix(w));
+    let nums = |w: &str| -> Vec<i32> {
+        word(w).map_or(Vec::new(), |v| {
+            v.split(',').filter_map(|n| n.parse().ok()).collect()
+        })
+    };
+    if let [n] = nums("lap:")[..] {
+        room.race.lap[k] = n as u8;
+    }
+    if let [n] = nums("item:")[..] {
+        room.race.item[k] = n as u8;
+    }
+    if let [n] = nums("boosts:")[..] {
+        room.race.boosts[k] = n as u8;
+    }
+    if let [n] = nums("money:")[..] {
+        room.fig[2 * k + 1].money = n as u16;
+    }
+    if args.iter().any(|a| a == "boost") {
+        room.race.boost[k] = (now - 300, now - 300 + race::BOOST_MS);
+    }
+    if let [x, y, yaw] = nums("pack:")[..] {
+        // In two rows of three, the first two metres apart across.
+        for (n, o) in (0..race::BIKES).filter(|&o| o != k).enumerate() {
+            let (row, col) = (n / 3, n % 3);
+            let f = arena_rules::trig::flat(yaw as u16);
+            let (fx, fy) = (i64::from(f.0), i64::from(f.1));
+            let one = i64::from(arena_rules::trig::ONE);
+            let ahead = -(row as i64) * 4 * 64_000;
+            let side = (col as i64 - 1) * 2 * 64_000 + row as i64 * 64_000;
+            let p = (
+                x * 6_400 + ((fx * ahead + fy * side) / one) as i32,
+                y * 6_400 + ((fy * ahead - fx * side) / one) as i32,
+            );
+            for i in [2 * o, 2 * o + 1] {
+                room.fig[i].alive = true;
+                room.fig[i].hp = 100;
+                room.fig[i].yaw = yaw as u16;
+            }
+            room.place_on(2 * o, p, 64_000, yaw as u16);
+        }
+    }
+    if args.iter().any(|a| a == "still") {
+        for i in (0..SLOTS).step_by(2) {
+            if room.fig[i].present && room.fig[i].alive {
+                room.fig[i].moving = false;
+                let p = room.fig[i].pos(now);
+                let (z, yaw) = (room.fig[i].b.z, room.fig[i].yaw);
+                room.place_on(i, p, z + 64_000 / 4, yaw);
+            }
+        }
+    }
+    if let [x, y] = nums("oil:")[..] {
+        let p = room.ground().stand((x * 6_400, y * 6_400), 64_000);
+        room.race.oil[0] = race::Oil {
+            p: (p.p.0, p.p.1, p.z),
+            t: now - 2_000,
+            until: now + race::OIL_MS,
+            by: ((k + 1) % race::BIKES) as u8,
+        };
+    }
+    if let [x, y, yaw] = nums("shell:")[..] {
+        let f = arena_rules::trig::flat(yaw as u16);
+        let one = arena_rules::trig::ONE;
+        let p = room.ground().stand((x * 6_400, y * 6_400), 64_000);
+        room.nades[0] = nade::Nade {
+            kind: nade::HOMING,
+            by: (2 * ((k + 1) % race::BIKES) + 1) as u8,
+            team: ((k + 1) % race::BIKES) as u8,
+            id: 1,
+            p: (p.p.0, p.p.1, p.z + race::SHELL_UP),
+            v: (
+                f.0 * race::SHELL_SPEED / one,
+                f.1 * race::SHELL_SPEED / one,
+                0,
+            ),
+            step_at: now + nade::BEAT,
+            fuse: now + 3_000,
+        };
+    }
+}
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -94,6 +191,8 @@ fn main() {
         Some(k) => Some(Setup {
             mode: if maps::get(k).plays(mode::LAST) {
                 mode::LAST
+            } else if maps::get(k).plays(mode::RACE) {
+                mode::RACE
             } else if maps::get(k).plays(mode::FLAG) {
                 mode::FLAG
             } else if has("zones") || !maps::get(k).plays(mode::OUT) {
@@ -109,7 +208,14 @@ fn main() {
             ..Setup::DEFAULT
         }),
     };
-    let slot = room.join_with("Mes 80".as_bytes(), setup).expect("a place");
+    let seat = args
+        .iter()
+        .skip(2)
+        .find_map(|a| a.strip_prefix("seat:").and_then(|k| k.parse::<u8>().ok()))
+        .unwrap_or(0);
+    let slot = room
+        .join_seat("Mes 80".as_bytes(), setup, false, seat)
+        .expect("a place");
     let mut seq = 0;
     let mut buy = |room: &mut State, item: u8| {
         seq += 1;
@@ -197,10 +303,18 @@ fn main() {
             _ => (0, 0, 0, 0),
         };
         if n.len() >= 3 {
+            // (A passenger's bike: its rider is stood there, Arena 32.)
+            let who = if room.race() { slot & !1 } else { slot };
+            room.fig[who].alive = true;
+            room.fig[who].hp = 100;
             room.fig[slot].alive = true;
             room.fig[slot].hp = 100;
-            room.place_on(slot, (x * 6_400, y * 6_400), z * 6_400, yaw as u16);
+            room.place_on(who, (x * 6_400, y * 6_400), z * 6_400, yaw as u16);
+            room.fig[slot].yaw = yaw as u16;
         }
+    }
+    if room.race() {
+        race_moment(&mut room, slot, &args[2..]);
     }
     // Three others close about the player, alive and going about their
     // way: what a crowd costs the page (Arena 9).

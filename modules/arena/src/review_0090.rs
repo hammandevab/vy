@@ -36,6 +36,11 @@ fn letters(k: usize) -> Option<[[f32; 2]; 2]> {
 fn review_0090_nothing_but_the_zone_letters_is_painted_on_the_maps_left() {
     let mut wrong = Vec::new();
     for (k, map) in MAPS.iter().enumerate() {
+        // (The race's track has its line, grid, pads and toll painted,
+        // Arena 32: `tests::the_race_s_track_is_painted`.)
+        if map.plays(mode::RACE) {
+            continue;
+        }
         let drawn = models::markings(k, letters(k));
         let before = models::markings(usize::MAX, letters(k));
         if drawn.to_bytes() != before.to_bytes() {
