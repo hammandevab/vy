@@ -20,8 +20,11 @@ race innan".
   - **Klyftan**: krönet slutar i luften. Hyllan ligger elva meter bort och fyra meter lägre.
     Den som hoppar vid kanten landar på hyllan efter 1,3 sekunder i luften. Den som kör över
     kanten utan att hoppa faller ner och är ute (`Track::pits`), och är tillbaka på krönet
-    före klyftan efter tre sekunder. Med boost kommer man över utan hopp. Tre mynt hänger i
-    luften över klyftan. Kanten och landningen är målade i rött och vitt och bottnen mörk.
+    före klyftan efter tre sekunder. Ingen boostplatta ligger där dess boost räcker till
+    kanten, så längs krönet kommer man dit i sin egen takt och måste hoppa; en boost med egen
+    tangent (V) kan bära över utan hopp. På hyllan efter klyftan ligger en boostplatta som ger
+    fart ner i serpentinerna. Tre mynt hänger i luften över klyftan. Kanten och landningen är
+    målade i rött och vitt och bottnen mörk.
   - **Serpentinerna**: från hyllan ner i tre ben, norrut, söderut och norrut, med hårnålar
     emellan (4 → 2 → 0 meter).
   - **Norra dalen** österut, förbi två stenar, till **Toppen**.
@@ -49,6 +52,7 @@ race innan".
   hårnålar och bredvid stenar (`race::TURN`) räknas som nådda först på två meters håll och
   aldrig för att man är förbi dem (i en hårnål ligger benet före bredvid benet efter), och vid
   klyftan hoppar de när de når punkten över den (`race::LEAP`) och tänker då var 30:e ms.
+  Linjen säger åt dem att boosta först efter klyftan, så de hoppar i sin egen takt.
 - **Val av bana**: racet har två banor. Öppna rum kör Virveln och Lavinen i tur match för
   match; i Eget rum och pausmenyn väljer värden "Alla i tur och ordning", Virveln eller
   Lavinen, som för de andra spelen.
@@ -75,22 +79,23 @@ race innan".
   RES-listan och manifestet är oförändrade.
 - Regelmodulen är 1 237 316 byte (1 202 612 före).
 - Rummet (`vy-room`, 24 Arena-tester gröna): det dyraste anropet i ett race på Lavinen kostar
-  7,65 miljoner bränsle (Virveln 7,65), och att komma ikapp tio sekunder högst 29,9 miljoner
-  av 100 (Virveln 32,0).
-- Ett lopp med bara bottar tar 5,4–5,5 minuter (ungefär 41 sekunder per varv), mot Virvelns
-  3,6–3,8. I två lopp föll en bott i klyftan en gång, och ingen fastnade.
+  7,50 miljoner bränsle (Virveln 7,65), och att komma ikapp tio sekunder 27,7–31,1 miljoner
+  av 100 (Virveln 27,9–32,0).
+- Ett lopp med bara bottar tar 5,4–5,6 minuter (ungefär 41 sekunder per varv), mot Virvelns
+  3,6–3,8. I sex lopp (frö 7–12) kom cyklarna över klyftan 271 gånger och bottarna föll ner
+  5 gånger, 1,8 % av försöken; ingen fastnade.
 - Siktlinjer, mätta som Virvelns (granskning 0117, fynd 2): av paren av platser 30 meter eller
   mer isär ser 1,04 % varandra (Virveln 14,42, Staden 5,4, Fjället 1,15). Den längsta linjen är
   66 meter, snett längs startrakan mellan dess stenar, och fyra linjer är över 60 meter.
 - Mot fem cyklar med medelsvåra bottar vinner en människa som kör som bottarnas bästa och
-  skjuter utan att missa när den sitter bak 2 av 8 lopp (frö 20–27); samma spelare vinner 4 av
-  8 på Virveln. Lavinen har få linjer att skjuta längs, så skotten avgör mindre.
+  skjuter utan att missa när den sitter bak 23 av 40 lopp (frö 20–59). Granskningen mätte
+  samma spelare på Virveln till 23 av 40.
 - Tolv nya konformansfall: `lavinen`, `lavinenbacken`, `lavinenkronet`, `lavinenisbron`,
   `lavinenklyftan`, `lavinenserpentinerna`, `lavinentunneln`, `lavinengruvan`,
   `lavinensaker`, `lavinenslador`, `lavinenpassagerare` och `lavinenbutik`. De kostar 59–85 %
   av en bilds budget; dyrast är `lavinenslador` i bild 92, när banan just kan ritas. Alla
   Arenas andra fall är som förut.
-- Nya tester: tolv i `rules/src/tests33.rs`, tre i `src/tests.rs` och två i
+- Nya tester: fjorton i `rules/src/tests33.rs`, tre i `src/tests.rs` och två i
   `crates/vy-room/tests/arena.rs`. Ändrade tester:
   - `tests32::virveln_is_the_race_s_map_and_only_its` räknar nu också Lavinen som racets bana.
   - Listorna av banor och teman (`review_0090`) har Lavinen och tema 13, och versionen är 31
@@ -106,9 +111,25 @@ race innan".
 - **Passagerarens öga** sitter som på cykeln, över åkarens huvud, fast släden ritas en meter
   bakom. Att flytta ögat ner i släden flyttar också var skotten börjar, och då skymmer åkaren
   sikten framåt.
-- **Klyftan slår ut** den som faller ner. Med boost kommer man över utan att hoppa.
+- **Klyftan slår ut** den som faller ner. Med en boost av egen tangent kommer man över utan
+  att hoppa.
 - **Fjällets skidor** låter fortfarande som cykeldäck: snöljudet gäller bara racet, eftersom
   andra lägen inte skulle röras.
 - **Genvägen** sparar 0,9 sekunder betald (Virvelns 0,5) och kostar 0,5 obetald och 30 i skada.
 - **Ingen förgrening** som Virvelns bro och tunnel; valet är genvägen.
 - Fynd 1 och 2 i granskning 0121 (två på var sin cykel paras inte ihop) gäller också Lavinen.
+
+## Efter granskning 0123
+
+- **Fynd 1 (rättat).** Krönets sista boostplatta låg 4–7 m före kanten och bar alla över
+  klyftan utan hopp. Den ligger nu på hyllan efter klyftan (x −60 till −57), där den som har
+  landat tar sin boost ner i serpentinerna, och racinglinjens boostpunkt före klyftan har
+  flyttat till första benets topp. Två nya tester i `tests33` kör längs hela krönet från dess
+  början i fem spår tvärs över filen: utan hopp kommer cykeln till kanten i sin egen takt och
+  faller ner, med hopp vid kanten landar den på hyllan
+  (`only_a_jump_takes_a_bike_over_the_gorge`), och plattan på hyllan ger boost
+  (`the_pad_past_the_gorge_boosts_who_has_landed`). Bottarna föll i klyftan 5 gånger av 276
+  i sex lopp. Bilden `lavinenklyftan` är omritad; de andra är oförändrade.
+- **Fynd 7 (rättat).** Testet av en spelares vinster kör 40 lopp och kräver 15 vinster; den
+  vinner 23. Det tar under två sekunder.
+- **Fynd 2–6** står som de var, till ägaren har spelat banan.
