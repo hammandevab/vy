@@ -1,9 +1,11 @@
 # Brev: säkra brev mellan Vy-ID
 
-> **Steg 1 och 1b.** Säker text mellan två Vy-ID genom reläet, bara i minnet: plånboken, reläet, ABI 1.7
+> **Steg 1, 1b och 2.** Säker text mellan två Vy-ID genom reläet, bara i minnet: plånboken, reläet, ABI 1.7
 > (SPEC bilaga J, under arbete), frågorna i klienten och sidan `modules/brev`, och sedan steg 1b
 > dold avsändare: reläet ser inte vem som skickar ett kuvert. **Steg 2, förseglad text (bilaga K,
-> ABI 1.8), byggs nu** (beslut 22). Inget här skyddar ett riktigt meddelande än.
+> ABI 1.8, under arbete), är byggt i delar** (beslut 22): sidan `modules/brev` är förseglad och ser
+> aldrig ett brevs text; vad som står kvar i fönstret står under "Steg 2". Inget här skyddar ett
+> riktigt meddelande än.
 > **Protokollkoden i `crates/vy-brev` har inte granskats av någon kryptograf.** Ägaren ändrade den
 > 16 december 2026 när det ska ske: en extern granskning görs före en publik lansering, inte före
 > prov eller sammanslagning med main (beslut 4 och 19). Produktspecifikationen säger detsamma
@@ -91,9 +93,10 @@ kamera, mikrofon och video, betalplånboken (OPS-004) och moln-AI. Skälen står
 
 Brev är tre delar som delar ett format:
 
-- **Sidan** (`modules/brev`, byggs i steg 1): en vanlig Vy-sida med `"abi": "1.7"`. Den ritar
-  konversationerna, tar emot det användaren skriver och flyttar kuvert mellan plånboken och reläet.
-  Den har `net` mot sin egen origin och den nya capabilityn `messaging`, men ingen `storage`.
+- **Sidan** (`modules/brev`, byggd i steg 1, förseglad i steg 2): en vanlig Vy-sida med `"abi":
+  "1.8"` och `messaging` {sealed: true}. Den lägger ut konversationerna och flyttar kuvert mellan
+  plånboken och reläet; klienten ritar breven och har rutan användaren skriver i. Den har `net` mot
+  sin egen origin och capabilityn `messaging`, men ingen `storage`.
 - **Plånboken** i klienten (`vy_id::wallet`, utökad): håller användarens Vy-ID som i dag, och för
   Brev en enhet per sajt med enhetens nycklar och sessionerna med andras enheter.
 - **Reläet** (`/_vy/brev/` i `vy-serve`): publika nyckelpaket och en kö av kuvert per enhet.
@@ -760,7 +763,30 @@ högst 59 byte.
 
 ### Steg 2: förseglad text
 
-**Föreslaget, inte byggt.** ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
+**Byggt i delar** på grenen `brev-2`. Bilaga K står i `SPEC.md` som "ABI 1.8 under arbete"; ingen
+klient med den släpps förrän ägaren fryser den. Det byggda:
+
+- **Klientens del** (`crates/vy-sealed`, beslut 31): förrådet, de fyra fasta stilarna, mätningen,
+  skrivrutan och sökrutan, och det träd klienten lämnar. Värdsidan i `vy-runtime`, opkoderna i
+  `vy-dl` och `vy-render`, `vy_sdk::sealed`, och `messaging` {sealed: true} i `vy-manifest`.
+- **Fönstret** (`vy-shell`): en förseglad origin minns för gott, klartext nekas, breven öppnas,
+  mäts och ritas i fönstrets process, samtal frågas om i klientens rad, och tangenterna går till
+  rutan. Prövat i `brev_shell_tests.rs` (SPEC-K.2.1, K.2.7).
+- **Sviten utan användare** (SPEC-K.2.15): fallen `brev2-800x600@1-samtal` och `-skriv`, och
+  testerna i `crates/vy-cli/src/sealed_tests.rs` (SPEC-K.2.13, 2.15, 3.2, 4.1, 4.2, 5.1) mot dem.
+- **Sidan** (`modules/brev`): handtag i stället för text (`sealed::hold`), breven mätta vid en
+  bredd av 64:or från 192 till 384 och ritade av klienten, ett tryck i skrivfältet ber om ett
+  samtal (`talk_in`, `talk_to`), klientens skrivruta i fältet, och kuvertet från `MSG_SENT` till
+  reläet. Knappen Skicka finns inte: bara Enter i klientens ruta skickar.
+
+Kvar i fönstret: frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills
+dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
+bindningarna från `sem_letter` går ännu inte över till fönstret), att ta bort en förseglad origin
+i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan har ingen sökruta än
+(`dl_find`). Rubriken och kortet i sidan säger fortfarande steg 1:s text ("Sidan ser texten"):
+att rätta dem byter guldbilderna `brev-800x600@1` och `-nej`, vilket väntar på ägarens ja.
+
+Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
 handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
 `sem_letter`), användaren skriver och söker i klientens rutor i sidans yta (`msg_talk`, `dl_compose`,
@@ -785,7 +811,7 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | skärmläsaren får texten ur klientens träd |
 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | urklippet (beslut 27) |
 | `devtools_record_no_sealed_text` | `vy-shell` | ingen text i en inspelning (beslut 33) |
-| `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta |
+| `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta; **finns**, med `sealed_tests.rs` mot dem |
 
 ### Steg 3: grupper
 
