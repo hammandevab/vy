@@ -1410,13 +1410,13 @@ impl Client {
                     String::from("Inga pengar till tullen!")
                 })
             }
-            what::USED if h.c == race::item::THUNDER => {
+            what::USED if h.c == race::item::JAMMER => {
                 self.cue(cue::BOOM, None, 0.6);
                 let by = race::bike_of(usize::from(h.a));
                 Some(if by == self.bike() {
-                    String::from("Åskan slog ner på alla andra")
+                    String::from("Störsändaren slog ut alla andras cyklar")
                 } else {
-                    String::from("Åskan! Alla halkar")
+                    String::from("Störsändare! Cykeln tappar kraften")
                 })
             }
             what::USED if race::bike_of(usize::from(h.a)) == self.bike() => {
@@ -2253,8 +2253,8 @@ impl Client {
                     f.lies_next = on.is_none();
                     f.primed = true;
                 }
-                if !f.primed && f.kind == nade::HOMING {
-                    // A homing shell of the race flies level, as the room
+                if !f.primed && f.kind == nade::DRONE {
+                    // A drone of the race flies level, as the room
                     // last steered it (Arena 32).
                     let b = nade::BEAT as i32;
                     f.q = (f.p.0 + f.v.0 * b, f.p.1 + f.v.1 * b, f.p.2);

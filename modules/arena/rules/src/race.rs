@@ -1,7 +1,6 @@
 //! The race (Arena 32, [`crate::mode::RACE`]): six bikes with two on
 //! each ride eight laps of Virveln ([`crate::virveln`]), and the first
-//! over the line after the eighth wins (the owner, 17 December: "lite
-//! likt mariokart möter daytona nascar").
+//! over the line after the eighth wins (the owner, 17 December).
 //!
 //! Each bike is a team of two: its rider in the even place, `2·k`, who
 //! steers, jumps and boosts, and its passenger in the odd one, `2·k + 1`,
@@ -63,9 +62,9 @@ pub const BOOST_MS: i64 = 1_600;
 pub const PAD_MS: i64 = 1_100;
 pub const MOST_BOOSTS: u8 = 5;
 pub const START_BOOSTS: u8 = 1;
-/// How long a bike slips on oil, and when the thunder strikes.
+/// How long a bike slips on oil, and how long a jammer holds the others.
 pub const SLIP_MS: i64 = 1_300;
-pub const THUNDER_MS: i64 = 2_500;
+pub const JAM_MS: i64 = 2_500;
 
 /// The money a bike begins with, a coin's, and what a bike put out
 /// gives the one who did it.
@@ -109,14 +108,14 @@ pub const OWN_SAFE: i64 = 1_200;
 /// What a bike lays behind it lies this far back.
 pub const BEHIND: i32 = 2 * M;
 
-/// The homing shell: its speed in units a ms, how long it flies, how
+/// The drone: its speed in units a ms, how long it flies, how
 /// near it bursts at its mark, and how far it sees its mark from.
-pub const SHELL_SPEED: i32 = 1_400;
-pub const SHELL_LIFE: i64 = 6_000;
-pub const SHELL_NEAR: i32 = 13 * M / 10;
-pub const SHELL_SEES: i32 = 30 * M;
+pub const DRONE_SPEED: i32 = 1_400;
+pub const DRONE_LIFE: i64 = 6_000;
+pub const DRONE_NEAR: i32 = 13 * M / 10;
+pub const DRONE_SEES: i32 = 30 * M;
 /// How high over the ground it flies.
-pub const SHELL_UP: i32 = 7 * M / 10;
+pub const DRONE_UP: i32 = 7 * M / 10;
 
 /// The items a bike carries, one at a time: from a box, or bought.
 pub mod item {
@@ -125,16 +124,18 @@ pub mod item {
     pub const OIL: u8 = 1;
     /// A mine laid behind (`crate::nade::Landmine`).
     pub const MINE: u8 = 2;
-    /// A homing shell: it flies along the track to the bike ahead.
-    pub const SHELL: u8 = 3;
+    /// A radio-controlled drone: it flies along the track to the bike
+    /// ahead and bursts at it.
+    pub const DRONE: u8 = 3;
     /// A vest and a helmet for the rider.
     pub const SHIELD: u8 = 4;
     /// Two boosts.
     pub const NITRO: u8 = 5;
     /// A bag of money.
     pub const BAG: u8 = 6;
-    /// Every other bike slips at once.
-    pub const THUNDER: u8 = 7;
+    /// A jammer: every other bike loses its power for a while (it goes
+    /// as on oil, and its boost is cut).
+    pub const JAMMER: u8 = 7;
     pub const KINDS: u8 = 8;
 }
 
@@ -166,7 +167,7 @@ pub mod shop {
     pub const NITRO: u8 = 150;
     pub const OIL: u8 = 151;
     pub const MINE: u8 = 152;
-    pub const SHELL: u8 = 153;
+    pub const DRONE: u8 = 153;
 }
 
 /// What the race's shop sells, and for how much: weapons, grenades and
@@ -186,7 +187,7 @@ pub fn price_of(it: u8) -> Option<u16> {
         shop::NITRO => 120,
         shop::OIL => 100,
         shop::MINE => 150,
-        shop::SHELL => 350,
+        shop::DRONE => 350,
         _ => return None,
     })
 }
@@ -336,9 +337,9 @@ pub struct Race {
     pub coin_at: [i64; COUNT_COINS],
     pub box_at: [i64; COUNT_BOXES],
     pub oil: [Oil; OILS],
-    /// The homing shells in flight, by their place among the grenades:
+    /// The drones in flight, by their place among the grenades:
     /// the rider they make for, and the point of the line they fly to.
-    pub homing: [(u8, u8); nade::NADES],
+    pub drones: [(u8, u8); nade::NADES],
     /// A bit for each bike whose two have changed places an odd number of
     /// times: the person at place `2k` then sits behind, at `2k + 1`, and
     /// the other rides (`State::seat_of`). When they last changed.
@@ -363,7 +364,7 @@ impl Race {
         coin_at: [0; COUNT_COINS],
         box_at: [0; COUNT_BOXES],
         oil: [Oil::NONE; OILS],
-        homing: [(NOBODY, 0); nade::NADES],
+        drones: [(NOBODY, 0); nade::NADES],
         swapped: 0,
         swap_t: [0; BIKES],
     };
@@ -388,18 +389,18 @@ pub fn pace_at(boost: (i64, i64), slip: (i64, i64), t: i64) -> i32 {
     }
 }
 
-/// How many of the racing line's next points a homing shell looks at.
-const SHELL_LOOKS: usize = 4;
+/// How many of the racing line's next points a drone looks at.
+const DRONE_LOOKS: usize = 4;
 
 /// The first of the racing line's points from `w` on, of the next few,
-/// that a shell at `from` sees at its own height.
+/// that a drone at `from` sees at its own height.
 fn line_in_sight(
     ground: &crate::geo::Ground<'_>,
     from: (i32, i32, i32),
     w: usize,
 ) -> Option<usize> {
     let a = (i64::from(from.0), i64::from(from.1), i64::from(from.2));
-    (0..SHELL_LOOKS).map(|j| (w + j) % LINE.len()).find(|&c| {
+    (0..DRONE_LOOKS).map(|j| (w + j) % LINE.len()).find(|&c| {
         let p = LINE[c].p;
         shot::clear(ground, a, (i64::from(p.0), i64::from(p.1), a.2))
     })
@@ -980,28 +981,28 @@ impl State {
                 (72, item::SHIELD),
                 (86, item::NITRO),
                 (96, item::BAG),
-                (100, item::SHELL),
-                (100, item::THUNDER),
+                (100, item::DRONE),
+                (100, item::JAMMER),
             ]
         } else if place < 4 {
             [
                 (16, item::OIL),
                 (30, item::MINE),
-                (55, item::SHELL),
+                (55, item::DRONE),
                 (70, item::SHIELD),
                 (88, item::NITRO),
                 (96, item::BAG),
-                (100, item::THUNDER),
+                (100, item::JAMMER),
             ]
         } else {
             [
                 (5, item::OIL),
                 (10, item::MINE),
-                (45, item::SHELL),
+                (45, item::DRONE),
                 (55, item::SHIELD),
                 (80, item::NITRO),
                 (90, item::BAG),
-                (100, item::THUNDER),
+                (100, item::JAMMER),
             ]
         };
         table
@@ -1220,7 +1221,7 @@ impl State {
                 };
                 self.mine_at = self.mine_at.min(now + OWN_SAFE);
             }
-            item::SHELL => self.launch_homing(i),
+            item::DRONE => self.launch_drone(i),
             item::SHIELD => {
                 let f = &mut self.fig[d];
                 f.armour = FULL;
@@ -1230,15 +1231,15 @@ impl State {
                 self.race.boosts[k] = (self.race.boosts[k] + 2).min(MOST_BOOSTS);
             }
             item::BAG => self.pay(k, i32::from(BAG_MONEY)),
-            item::THUNDER => {
+            item::JAMMER => {
                 for o in 0..BIKES {
                     if o != k && self.fig[2 * o].present && self.fig[2 * o].alive {
-                        self.race.slip[o] = (now, now + THUNDER_MS);
+                        self.race.slip[o] = (now, now + JAM_MS);
                         self.race.boost[o] = (0, 0);
                     }
                 }
                 self.race_paces();
-                self.race_at = self.race_at.min(now + THUNDER_MS);
+                self.race_at = self.race_at.min(now + JAM_MS);
             }
             _ => {}
         }
@@ -1246,9 +1247,9 @@ impl State {
         self.happened(hap::RACE, i as u8, what::USED, it, (b.p.0, b.p.1, b.z));
     }
 
-    /// The rider the homing shell of bike `k` makes for: of the bikes
+    /// The rider the drone of bike `k` makes for: of the bikes
     /// that ride ahead, the nearest in the race; else the first behind.
-    fn homing_mark(&self, k: usize) -> u8 {
+    fn drone_mark(&self, k: usize) -> u8 {
         let order = self.race_order();
         let riding = |b: &&u8| usize::from(**b) != k && self.target(2 * usize::from(**b));
         let at = order.iter().position(|&b| usize::from(b) == k).unwrap_or(0);
@@ -1257,8 +1258,8 @@ impl State {
         mark.map_or(NOBODY, |&b| 2 * b)
     }
 
-    /// Figure `i` fires its bike's homing shell, from over its bike.
-    fn launch_homing(&mut self, i: usize) {
+    /// Figure `i` sends off its bike's drone, from over its bike.
+    fn launch_drone(&mut self, i: usize) {
         let now = self.t;
         let Some(n) = self.nades.iter().position(|n| n.kind == nade::FREE) else {
             return;
@@ -1266,12 +1267,12 @@ impl State {
         let k = bike_of(i);
         let d = 2 * k;
         let b = self.fig[d].body(now);
-        let mark = self.homing_mark(k);
+        let mark = self.drone_mark(k);
         // The first point of the line it sees; in the shortcut's lane,
         // where the line's next point is behind the tyres, none: then on
         // the way the bike faces, out of the lane (granskning 0117, fynd
         // 6: it burst at the lane's tyres, beside its own bike).
-        let from = (b.p.0, b.p.1, b.z + SHELL_UP);
+        let from = (b.p.0, b.p.1, b.z + DRONE_UP);
         let after = line_after(b.p);
         let (w, to) = match line_in_sight(&self.ground(), from, after) {
             Some(c) => (c, LINE[c].p),
@@ -1282,34 +1283,34 @@ impl State {
         };
         let s = apart(to, b.p).max(1);
         let v = (
-            (i64::from(to.0 - b.p.0) * i64::from(SHELL_SPEED) / s) as i32,
-            (i64::from(to.1 - b.p.1) * i64::from(SHELL_SPEED) / s) as i32,
+            (i64::from(to.0 - b.p.0) * i64::from(DRONE_SPEED) / s) as i32,
+            (i64::from(to.1 - b.p.1) * i64::from(DRONE_SPEED) / s) as i32,
         );
         self.nades[n] = Nade {
-            kind: nade::HOMING,
+            kind: nade::DRONE,
             by: i as u8,
             team: k as u8,
             id: self.nade_seq,
-            p: (b.p.0, b.p.1, b.z + SHELL_UP),
+            p: (b.p.0, b.p.1, b.z + DRONE_UP),
             v: (v.0, v.1, 0),
             step_at: now + nade::BEAT,
-            fuse: now + SHELL_LIFE,
+            fuse: now + DRONE_LIFE,
         };
-        self.race.homing[n] = (mark, w as u8);
+        self.race.drones[n] = (mark, w as u8);
         self.nade_seq = self.nade_seq.wrapping_add(1);
     }
 
-    /// A beat of the homing shell at place `n` among the grenades: on
+    /// A beat of the drone at place `n` among the grenades: on
     /// along the line, or at its mark when it sees it near, over the
     /// ground; it bursts at a wall, at its mark, or when its time is up.
-    pub(crate) fn homing_step(&mut self, n: usize) {
+    pub(crate) fn drone_step(&mut self, n: usize) {
         let now = self.t;
         let mut s = self.nades[n];
-        let (mark, mut w) = self.race.homing[n];
+        let (mark, mut w) = self.race.drones[n];
         let ground = self.ground();
         let burst = |st: &mut State, s: &Nade| {
             st.nades[n] = Nade::NONE;
-            st.race.homing[n] = (NOBODY, 0);
+            st.race.drones[n] = (NOBODY, 0);
             let shell = Nade {
                 kind: nade::SHELL,
                 fuse: now,
@@ -1326,10 +1327,10 @@ impl State {
         // Its mark, when it stands, is near and in sight: straight at it.
         let at_mark = (m < SLOTS && self.fig[m].present && self.fig[m].alive).then(|| {
             let b = self.fig[m].body(now);
-            (b.p.0, b.p.1, b.z + SHELL_UP)
+            (b.p.0, b.p.1, b.z + DRONE_UP)
         });
         let sees = at_mark.filter(|t| {
-            apart((t.0, t.1), (s.p.0, s.p.1)) <= i64::from(SHELL_SEES)
+            apart((t.0, t.1), (s.p.0, s.p.1)) <= i64::from(DRONE_SEES)
                 && shot::clear(&ground, eye(s.p), eye(*t))
         });
         let to = match sees {
@@ -1351,16 +1352,16 @@ impl State {
         };
         let far = apart(to, (s.p.0, s.p.1)).max(1);
         s.v = (
-            (i64::from(to.0 - s.p.0) * i64::from(SHELL_SPEED) / far) as i32,
-            (i64::from(to.1 - s.p.1) * i64::from(SHELL_SPEED) / far) as i32,
+            (i64::from(to.0 - s.p.0) * i64::from(DRONE_SPEED) / far) as i32,
+            (i64::from(to.1 - s.p.1) * i64::from(DRONE_SPEED) / far) as i32,
             0,
         );
         let q = (
             s.p.0 + s.v.0 * nade::BEAT as i32,
             s.p.1 + s.v.1 * nade::BEAT as i32,
         );
-        let floor = ground.stand(q, s.p.2 - SHELL_UP + STEP).z;
-        let next = (q.0, q.1, floor + SHELL_UP);
+        let floor = ground.stand(q, s.p.2 - DRONE_UP + STEP).z;
+        let next = (q.0, q.1, floor + DRONE_UP);
         if !ground.fits(q, floor, M / 2) || !shot::clear(&ground, eye(s.p), eye(next)) {
             burst(self, &s);
             return;
@@ -1371,7 +1372,7 @@ impl State {
             let r = 2 * o;
             o != usize::from(s.team) && self.target(r) && {
                 let b = self.fig[r].body(now);
-                apart(b.p, q) <= i64::from(SHELL_NEAR) && (b.z + SHELL_UP - next.2).abs() <= M
+                apart(b.p, q) <= i64::from(DRONE_NEAR) && (b.z + DRONE_UP - next.2).abs() <= M
             }
         });
         if hits {
@@ -1380,7 +1381,7 @@ impl State {
         }
         s.step_at = now + nade::BEAT;
         self.nades[n] = s;
-        self.race.homing[n] = (mark, w);
+        self.race.drones[n] = (mark, w);
     }
 
     /// Whether figure `i` may buy now: a passenger that rides, before the
@@ -1404,7 +1405,7 @@ impl State {
             gear::VEST_HELMET => rider.armour >= FULL && rider.helmet,
             gear::NADE..=gear::LAST_NADE => f.nades[usize::from(it - gear::NADE)] > 0,
             shop::NITRO => self.race.boosts[k] >= MOST_BOOSTS,
-            shop::OIL | shop::MINE | shop::SHELL => !free,
+            shop::OIL | shop::MINE | shop::DRONE => !free,
             _ => f.primary == it,
         };
         price_of(it).filter(|_| !has)
@@ -1437,7 +1438,7 @@ impl State {
             shop::NITRO => self.race.boosts[k] = (self.race.boosts[k] + 1).min(MOST_BOOSTS),
             shop::OIL => self.race.item[k] = item::OIL,
             shop::MINE => self.race.item[k] = item::MINE,
-            shop::SHELL => self.race.item[k] = item::SHELL,
+            shop::DRONE => self.race.item[k] = item::DRONE,
             _ => self.give(i, it),
         }
     }

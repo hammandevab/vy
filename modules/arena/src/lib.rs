@@ -2904,7 +2904,7 @@ impl Page {
                 arena_rules::race::shop::NITRO => {
                     return r.boosts[k] >= arena_rules::race::MOST_BOOSTS
                 }
-                arena_rules::race::shop::OIL..=arena_rules::race::shop::SHELL => {
+                arena_rules::race::shop::OIL..=arena_rules::race::shop::DRONE => {
                     return r.item[k] != arena_rules::race::item::NONE
                 }
                 gear::VEST_HELMET => return rider.armour >= 100 && rider.has(flag::HELMET),

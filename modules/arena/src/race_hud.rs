@@ -20,11 +20,11 @@ pub const ITEM_NAMES: [&str; item::KINDS as usize] = [
     "",
     "olja",
     "en mina",
-    "ett jaktskal",
+    "en drönare",
     "en sköld",
     "nitro",
     "en pengapåse",
-    "åskan",
+    "en störsändare",
 ];
 
 /// A bike by who rides it: its rider and its passenger.

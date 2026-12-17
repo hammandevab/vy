@@ -118,7 +118,7 @@ const RACE_GROUPS: [(&str, &[Ware]); 3] = [
             ware(arena_rules::race::shop::NITRO, "Nitro"),
             ware(arena_rules::race::shop::OIL, "Olja"),
             ware(arena_rules::race::shop::MINE, "Mina"),
-            ware(arena_rules::race::shop::SHELL, "Jaktskal"),
+            ware(arena_rules::race::shop::DRONE, "Drönare"),
         ],
     ),
 ];
@@ -381,7 +381,9 @@ pub fn words(item: u8) -> Vec<String> {
         arena_rules::race::shop::NITRO => &["En boost till åt föraren.", "Högst fem."],
         arena_rules::race::shop::OIL => &["Läggs bakom cykeln.", "Den som kör över den halkar."],
         arena_rules::race::shop::MINE => &["Läggs bakom cykeln.", "Smäller när någon kör nära."],
-        arena_rules::race::shop::SHELL => &["Flyger längs banan", "till cykeln framför."],
+        arena_rules::race::shop::DRONE => {
+            &["Radiostyrd: flyger längs", "banan till cykeln framför."]
+        }
         gear::VEST_HELMET => &["Väst och hjälm åt föraren:", "cykelns hälsa är förarens."],
         _ => &[],
     };

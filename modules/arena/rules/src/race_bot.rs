@@ -233,7 +233,7 @@ fn shoot(s: &mut State, i: usize) {
 }
 
 /// The passenger at `i` uses its bike's item when it is of use: a shell
-/// or the thunder when its bike is not first, oil and a mine when a bike
+/// or the jammer when its bike is not first, oil and a mine when a bike
 /// is close behind, the rest at once.
 fn use_item(s: &mut State, i: usize) {
     let now = s.t;
@@ -254,7 +254,7 @@ fn use_item(s: &mut State, i: usize) {
             && i64::from(q.0 - me.0) * i64::from(go.0) + i64::from(q.1 - me.1) * i64::from(go.1) < 0
     });
     let now_is = match it {
-        item::SHELL | item::THUNDER => !first,
+        item::DRONE | item::JAMMER => !first,
         item::OIL | item::MINE => behind,
         item::SHIELD => s.fig[r].hp < 70 || s.below(8) == 0,
         _ => true,
@@ -283,7 +283,7 @@ fn buy(s: &mut State, i: usize) {
     };
     let wishes = [
         (f.primary == NONE || f.mag[0] + f.spare[0] == 0, long, 100),
-        (s.race.item[k] == item::NONE, shop::SHELL, 100),
+        (s.race.item[k] == item::NONE, shop::DRONE, 100),
         (rider.armour < 50, gear::VEST_HELMET, 100),
         (s.race.boosts[k] < 2, shop::NITRO, 150),
     ];

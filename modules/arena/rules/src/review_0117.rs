@@ -297,7 +297,7 @@ fn review_0117_a_shell_fired_in_the_shortcut_leaves_its_own_bike_whole() {
     calm(&mut s);
     let lane = (-485 * (M / 10), 0);
     s.place(0, lane, 32_768);
-    s.race.item[0] = item::SHELL;
+    s.race.item[0] = item::DRONE;
     let from = s.hap_seq;
     s.input(
         0,
@@ -928,7 +928,7 @@ fn review_0117_a_race_with_people_is_the_same_skipped_and_ticked() {
                                 race::shop::NITRO,
                                 race::shop::OIL,
                                 race::shop::MINE,
-                                race::shop::SHELL,
+                                race::shop::DRONE,
                                 gear::NADE,
                             ][dice.below(9) as usize],
                         },
