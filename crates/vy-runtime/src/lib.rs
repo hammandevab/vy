@@ -1914,6 +1914,8 @@ fn json_escape(s: &str) -> String {
 mod tests;
 
 #[cfg(test)]
+mod fuel_price_tests;
+#[cfg(test)]
 mod page_tests;
 #[cfg(test)]
 mod review_0093;

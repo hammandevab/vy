@@ -1,0 +1,299 @@
+//! Bränslets prislista, låst (webbvisningen W1, punkt 4 i `docs/webb/W0.md`).
+//!
+//! The client counts fuel with wasmtime's own price list, which is
+//! wasmtime's and not the spec's. A web page cannot ask wasmtime: W0's
+//! rewrite (`tools/webb-prov/src/instrument.rs`, built here as it is) makes
+//! the page's program count the same fuel itself, into an exported global.
+//! These tests run every reference page both ways, through the same rules
+//! and the same call order, and compare each export's fuel: `vy_init`,
+//! every frame and every event. A new wasmtime that changes the list fails
+//! them, instead of giving the client and the web page different counts.
+//!
+//! The pages are the ones `tools/build_modules.sh` puts in `target/wasm`,
+//! as CI builds them before `cargo test`.
+
+#[path = "../../../tools/webb-prov/src/instrument.rs"]
+mod instrument;
+
+use crate::page::{Engine, Export, SliceMemory};
+use crate::{sha256, Error, Host, Options, Runtime, Wasmtime};
+use std::path::Path;
+use vy_abi::{event, key, limits, modifier};
+
+/// The reference pages: `hello`, the ten of M2 and 12–14 (CLAUDE.md).
+const REFERENCE_PAGES: [&str; 14] = [
+    "hello",
+    "text",
+    "dashboard",
+    "document",
+    "list",
+    "form",
+    "settings",
+    "game",
+    "gallery",
+    "shop",
+    "chat",
+    "widgets",
+    "sprites",
+    "intyg",
+];
+
+/// What one call cost, as the engine counted it.
+type Log = Vec<(Export, Result<u64, String>)>;
+
+/// The client's engine, with each export's fuel recorded: as wasmtime
+/// counts it, or as the rewritten page counts it (its `vy_fuel` global)
+/// plus what the rules charged for host work.
+struct Counted {
+    inner: Wasmtime,
+    by_page: bool,
+    log: Log,
+}
+
+impl Counted {
+    fn page_fuel(&mut self) -> i64 {
+        self.inner
+            .global_i64(instrument::FUEL_EXPORT)
+            .expect("the rewritten page exports its fuel")
+    }
+}
+
+impl Engine for Counted {
+    type Memory<'a> = SliceMemory<'a>;
+
+    fn host(&self) -> &Host {
+        self.inner.host()
+    }
+
+    fn host_mut(&mut self) -> &mut Host {
+        self.inner.host_mut()
+    }
+
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)> {
+        let before = if self.by_page { self.page_fuel() } else { 0 };
+        let result = self.inner.call(export);
+        let fuel = if self.by_page {
+            // The call order took the host's count before the call.
+            let page = self.page_fuel() - before;
+            u64::try_from(page).expect("fuel only grows") + self.inner.host().host_fuel()
+        } else {
+            match &result {
+                Ok((_, used)) | Err((_, used)) => *used,
+            }
+        };
+        let outcome = match &result {
+            Ok(_) => Ok(fuel),
+            Err((e, _)) => Err(e.to_string()),
+        };
+        self.log.push((export, outcome));
+        result
+    }
+
+    fn memory(&mut self) -> SliceMemory<'_> {
+        self.inner.memory()
+    }
+}
+
+fn run(wasm: &[u8], by_page: bool, drive: fn(&mut Runtime<Counted>)) -> Log {
+    let options = Options {
+        memory_max_pages: limits::MAX_MEMORY_PAGES,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load_with(wasm, &sha256(wasm), options, |start| {
+        Ok(Counted {
+            inner: Wasmtime::start(start)?,
+            by_page,
+            log: Vec::new(),
+        })
+    })
+    .unwrap_or_else(|e| panic!("load: {e}"));
+    drive(&mut rt);
+    std::mem::take(&mut rt.engine.log)
+}
+
+/// The same page, counted by wasmtime and by its rewritten self.
+fn compare(name: &str, wasm: &[u8], drive: fn(&mut Runtime<Counted>)) -> usize {
+    let rewritten = instrument::instrument(wasm, limits::MAX_MEMORY_PAGES, true)
+        .unwrap_or_else(|e| panic!("{name}: the rewrite refused the page: {e}"));
+    let by_wasmtime = run(wasm, false, drive);
+    let by_page = run(&rewritten.wasm, true, drive);
+    assert_eq!(by_wasmtime.len(), by_page.len(), "{name}: calls");
+    for (n, (a, b)) in by_wasmtime.iter().zip(&by_page).enumerate() {
+        assert_eq!(a, b, "{name}: call {n}, wasmtime against the rewrite");
+    }
+    assert!(
+        matches!(by_wasmtime.first(), Some((Export::Init { .. }, Ok(_)))),
+        "{name}: vy_init ran and is compared"
+    );
+    by_wasmtime.len()
+}
+
+/// `vy_init`, frames, and the events a page is given most: Tab and
+/// Shift+Tab, the pointer, a key, text, a scroll and a resize.
+fn drive(rt: &mut Runtime<Counted>) {
+    let _ = rt.init(800, 600, 1.0);
+    for _ in 0..3 {
+        let _ = rt.frame();
+    }
+    let center = (40_000, 30_000);
+    let events = [
+        (event::KEY_DOWN, key::TAB, 0, 0),
+        (event::KEY_UP, key::TAB, 0, 0),
+        (event::KEY_DOWN, key::TAB, 0, 0),
+        (event::KEY_UP, key::TAB, 0, 0),
+        (event::KEY_DOWN, key::TAB, modifier::SHIFT, 0),
+        (event::KEY_UP, key::TAB, modifier::SHIFT, 0),
+        (event::KEY_DOWN, key::ENTER, 0, 0),
+        (event::KEY_UP, key::ENTER, 0, 0),
+        (event::POINTER_MOVE, center.0, center.1, 0),
+        (event::POINTER_DOWN, center.0, center.1, 0),
+        (event::POINTER_UP, center.0, center.1, 0),
+        (event::SCROLL, 0, -12_000, 0),
+        (event::KEY_DOWN, 0x04, 0, 0),
+        (event::KEY_UP, 0x04, 0, 0),
+        (event::POINTER_LEAVE, 0, 0, 0),
+    ];
+    for (kind, a, b, c) in events {
+        let _ = rt.event(kind, a, b, c, 0);
+        let _ = rt.frame();
+    }
+    let _ = rt.text_input("hej på dig");
+    let _ = rt.frame();
+    let _ = rt.resize(400, 700, 2.0);
+    let _ = rt.frame();
+    let _ = rt.suspend();
+}
+
+fn reference_page(name: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/wasm")
+        .join(format!("{name}.wasm"));
+    std::fs::read(&path)
+        .unwrap_or_else(|e| panic!("{}: {e} (run tools/build_modules.sh)", path.display()))
+}
+
+/// Every reference page costs the same fuel counted by wasmtime and by
+/// the rewrite, for `vy_init` and for every frame and event after it.
+#[test]
+fn review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page() {
+    for name in REFERENCE_PAGES {
+        let calls = compare(name, &reference_page(name), drive);
+        assert!(calls > 30, "{name}: {calls} calls");
+    }
+}
+
+/// A page with one of each kind of instruction the reference pages are
+/// built from and some they are not: integer and float arithmetic,
+/// conversions, every branch, a direct and an indirect call, loads and
+/// stores of every width, globals, and the bulk instructions with a size
+/// known and unknown when compiled. `vy_frame(n)` runs it `n` times.
+fn every_kind(grow: &str) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") 2)
+            (table 2 funcref)
+            (elem (i32.const 0) $twice $plus_one)
+            (global $g (mut i64) (i64.const 7))
+            (type $unary (func (param i32) (result i32)))
+            (func $twice (param i32) (result i32) (i32.shl (local.get 0) (i32.const 1)))
+            (func $plus_one (param i32) (result i32) (i32.add (local.get 0) (i32.const 1)))
+            (func $mix (param $n i32) (result i32)
+                (local $i i32) (local $x i64) (local $f f32) (local $d f64)
+                (local.set $x (global.get $g))
+                (local.set $f (f32.const 1.5))
+                (local.set $d (f64.const 2.25))
+                (block $out
+                    (loop $top
+                        (br_if $out (i32.ge_u (local.get $i) (local.get $n)))
+                        (local.set $x (i64.add (i64.mul (local.get $x) (i64.const 31))
+                            (i64.extend_i32_u (local.get $i))))
+                        (local.set $x (i64.rotl (i64.xor (local.get $x) (i64.shr_u (local.get $x)
+                            (i64.const 7))) (i64.const 3)))
+                        (local.set $f (f32.add (f32.mul (local.get $f) (f32.const 1.01))
+                            (f32.convert_i32_s (local.get $i))))
+                        (local.set $f (f32.sqrt (f32.abs (f32.sub (local.get $f) (f32.const 3.0)))))
+                        (local.set $d (f64.div (f64.add (local.get $d) (f64.promote_f32 (local.get $f)))
+                            (f64.const 1.5)))
+                        (local.set $d (f64.min (f64.floor (local.get $d)) (f64.const 1e9)))
+                        (i32.store (i32.const 64) (i32.wrap_i64 (local.get $x)))
+                        (i64.store8 (i32.const 70) (local.get $x))
+                        (i32.store16 offset=2 (i32.const 72) (i32.trunc_f32_s (local.get $f)))
+                        (f64.store (i32.const 80) (local.get $d))
+                        (f32.store (i32.const 88) (local.get $f))
+                        (local.set $x (i64.add (local.get $x) (i64.load32_u (i32.const 64))))
+                        (local.set $x (i64.add (local.get $x) (i64.extend_i32_s
+                            (i32.load8_s (i32.const 70)))))
+                        (local.set $x (i64.sub (local.get $x) (i64.extend_i32_u
+                            (i32.load16_u offset=2 (i32.const 72)))))
+                        (if (i32.and (local.get $i) (i32.const 1))
+                            (then (local.set $x (i64.add (local.get $x) (i64.const 1))))
+                            (else (local.set $x (i64.sub (local.get $x) (i64.const 1)))))
+                        (block $a (block $b (block $c
+                            (br_table $a $b $c (i32.rem_u (local.get $i) (i32.const 3))))
+                            (local.set $x (i64.add (local.get $x) (i64.const 2))))
+                            (local.set $x (i64.add (local.get $x) (i64.const 3))))
+                        (local.set $x (i64.add (local.get $x) (i64.extend_i32_u
+                            (call_indirect (type $unary) (local.get $i)
+                                (i32.and (local.get $i) (i32.const 1))))))
+                        (local.set $x (select (local.get $x) (i64.const 0)
+                            (i32.eqz (i32.eqz (local.get $i)))))
+                        (drop (call $twice (i32.popcnt (i32.wrap_i64 (local.get $x)))))
+                        (nop)
+                        (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                        (br $top)))
+                (global.set $g (local.get $x))
+                (if (f64.lt (local.get $d) (f64.const 0)) (then (return (i32.const -1))))
+                (i32.add (i32.wrap_i64 (local.get $x)) (i32.trunc_f64_s (local.get $d))))
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (drop (call $mix (i32.const 10)))
+                i32.const 0)
+            (func (export "vy_frame") (param $n i32) (result i32)
+                (drop (call $mix (local.get $n)))
+                ;; Bulk: sizes known when compiled and not.
+                (memory.fill (i32.const 1024) (i32.const 7) (i32.const 100))
+                (memory.fill (i32.const 1024) (i32.const 9) (i32.add (local.get $n) (i32.const 4000)))
+                (memory.copy (i32.const 8192) (i32.const 1024) (i32.const 64))
+                (memory.copy (i32.const 8192) (i32.const 1024) (i32.mul (local.get $n) (i32.const 100)))
+                {grow}
+                (drop (memory.size))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (call $mix (local.get 1)))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+    .expect("test WAT")
+}
+
+/// Frames with different `n`, and events that run the mix.
+fn drive_mix(rt: &mut Runtime<Counted>) {
+    let _ = rt.init(800, 600, 1.0);
+    for _ in 0..4 {
+        let _ = rt.frame();
+    }
+    for a in [0, 1, 5, 40] {
+        let _ = rt.event(event::POINTER_MOVE, a, 0, 0, 0);
+    }
+}
+
+/// Every kind of instruction, and the bulk ones, with a `memory.grow`
+/// that succeeds (one page, then a size only known when run).
+#[test]
+fn review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_kind_of_instruction() {
+    let grow = "(drop (memory.grow (i32.const 1))) \
+                (drop (memory.grow (i32.and (local.get $n) (i32.const 1))))";
+    let calls = compare("every kind", &every_kind(grow), drive_mix);
+    assert_eq!(calls, 1 + 4 + 4);
+}
+
+/// A `memory.grow` that fails, with a size known when compiled and one
+/// known only when run: wasmtime and the rewrite both charge the
+/// instructions and no pages. (W0.md's förbehåll, that wasmtime charges a
+/// failed grow of a constant size, does not show here.)
+#[test]
+fn review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does() {
+    let grow = "(drop (memory.grow (i32.const 100000))) \
+                (drop (memory.grow (i32.add (local.get $n) (i32.const 100000))))";
+    compare("failed grow", &every_kind(grow), drive_mix);
+}

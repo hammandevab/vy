@@ -89,6 +89,9 @@ pub struct Wasmtime {
     /// The serialized module of a load that compiled under
     /// [`crate::CompileCache::Host`], until the host takes it.
     pub(crate) code: Option<Vec<u8>>,
+    /// The instance, for a test that reads more than the six exports.
+    #[cfg(test)]
+    instance: Instance,
 }
 
 impl Wasmtime {
@@ -132,6 +135,8 @@ impl Wasmtime {
             exports,
             load_stats,
             code,
+            #[cfg(test)]
+            instance,
         })
     }
 
@@ -147,6 +152,13 @@ impl Wasmtime {
     pub(crate) fn memory_pages(&mut self) -> u64 {
         let memory = self.store.data().memory.expect("memory");
         memory.size(&self.store)
+    }
+
+    /// The value of an exported `i64` global, for a test.
+    #[cfg(test)]
+    pub(crate) fn global_i64(&mut self, name: &str) -> Option<i64> {
+        let global = self.instance.get_global(&mut self.store, name)?;
+        global.get(&mut self.store).i64()
     }
 }
 

@@ -209,7 +209,8 @@ Med webbvisningen (W2, inte W1):
 | Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |
 | Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
 | Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
-| Prislistan | ett test i klienten som kör omskrivningen på varje referenssida och jämför med wasmtimes tal för `vy_init`, frames och händelser; en konstgjord modul med varje sorts instruktion | W1 punkt 4 |
+| Prislistan | `review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page` (vy-runtime, `fuel_price_tests.rs`): omskrivningen körs på de 14 referenssidorna, och varje anrop jämförs med wasmtimes tal, `vy_init`, frames och händelser; `..._for_every_kind_of_instruction` och `review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does`: en konstgjord modul med varje sorts instruktion, kopiering och fyllning med känd och okänd storlek, och `memory.grow` som lyckas och misslyckas | grön |
+| Prislistan, stoppet | att sidan stoppas efter samma instruktion som i klienten (fynd 4) | W1 punkt 3 |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
 | Worker | ett test i Chrome utan fönster: en sida som räknar till den hårda gränsen, och huvudtråden svarar på en händelse under tiden; och en Worker som inte svarar avslutas | W1 punkt 7 |
 | `fuel: false` | ett test att `openPage` vägrar okända val och att limmet inte instansierar byte som kärnan inte har skrivit om | W1 punkt 3 |
