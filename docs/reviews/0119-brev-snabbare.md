@@ -98,3 +98,8 @@ Koordinatorn rättade fynd 3 i commitet efter den här sidan.
 - Att `PAUSE_MS` också är pausen när klienten inte tar något kuvert två gånger i rad står här: den pausen är nu också 2 s.
 
 Fynd 1 och 2 rättas i reläet före en publik lansering. Testet för fynd 1 står kvar ignorerat.
+
+Också i den här PR:en, från koordinatorn: Windows-jobbet `platform` har fällt på main sedan Brev
+slogs ihop (#68). Testet `review_0113_no_client_is_released_while_bilaga_j_is_under_work` kör
+release.yml:s steg i bash, och på Windows var bash ett annat program eller saknades. Testet körs nu
+bara på unix, som `release.rs` och `review_0091.rs`, där steget körs på riktigt.
