@@ -501,6 +501,11 @@ pub struct Client {
     /// Where the player looks, in 65 536ths of a turn, kept finer than
     /// that; and when it was last sent.
     pub yaw: f64,
+    /// When the player last changed places on its bike, and whether it
+    /// sat behind before (Arena 32: the two change places after every
+    /// lap); the eye goes over from the one place to the other.
+    pub swapped_at: i64,
+    pub sat_behind: bool,
     pub pitch: f64,
     aim_sent: i64,
     /// The aim the last question said, which the room has the figure face
@@ -709,6 +714,8 @@ impl Client {
             was_air: [false; SLOTS],
             pace: [Pace::REST; SLOTS],
             yaw: 0.0,
+            swapped_at: i64::MIN / 2,
+            sat_behind: false,
             pitch: 0.0,
             aim_sent: i64::MIN / 2,
             asked_yaw: None,
@@ -1092,7 +1099,17 @@ impl Client {
             (self.live && i != usize::from(self.you)).then(|| self.course_body(i, room).p)
         });
         let me_before = self.live.then(|| self.my_body(room).p);
-        let first = !self.live || world.you != self.you || world.matches != self.world.matches;
+        // In a race the two on a bike change places after every lap: the
+        // player is the same, in the other place on its bike (Arena 32).
+        let swapped = self.live
+            && world.setup.mode == mode::RACE
+            && usize::from(world.you) < SLOTS
+            && usize::from(self.you) < SLOTS
+            && world.you != self.you
+            && race::bike_of(usize::from(world.you)) == race::bike_of(usize::from(self.you));
+        let first = !self.live
+            || (world.you != self.you && !swapped)
+            || world.matches != self.world.matches;
         // A new match in the room the player was in.
         let new_match = self.live && world.you == self.you && world.matches != self.world.matches;
         // What the room has taken is not said again.
@@ -1117,6 +1134,7 @@ impl Client {
             newer(seq, ack)
         });
         let round_before = self.world.round;
+        let place_before = self.you;
         let phase_before = self.world.phase;
         let was_out = self.live && self.world.me().is_some_and(|f| !f.alive());
         let hp_before = self.world.me().map(|f| f.hp);
@@ -1154,6 +1172,23 @@ impl Client {
         }
         self.answers = self.answers.wrapping_add(1);
         self.you = self.world.you;
+        // The two on the bike changed places: the new rider takes the bar
+        // facing the way the bike goes, and the new passenger looks the
+        // same way; what was held for the other place is let go.
+        if self.live && self.race() && self.you != place_before && place_before != NOBODY {
+            let k = self.bike();
+            let rider = self.world.fig[2 * k];
+            if let Some(f) = self.world.me().copied() {
+                self.yaw = f64::from(rider.yaw);
+                self.pitch = 0.0;
+                self.hand = f.hand;
+                self.dir = rider.dir;
+                self.moving = false;
+                self.duck = false;
+            }
+            self.swapped_at = now;
+            self.sat_behind = usize::from(place_before) % 2 == 1;
+        }
         self.live = true;
         if first {
             self.seen_hap = self.world.hap_seq;
@@ -1387,6 +1422,14 @@ impl Client {
             what::USED if race::bike_of(usize::from(h.a)) == self.bike() => {
                 self.cue(cue::WHOOSH, None, 0.8);
                 None
+            }
+            what::SWAP if mine => {
+                self.cue(cue::ALARM, None, 0.7);
+                Some(String::from(if self.carried() {
+                    "Byte! Du skjuter nu"
+                } else {
+                    "Byte! Du kör nu"
+                }))
             }
             _ => None,
         };

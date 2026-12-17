@@ -10485,3 +10485,68 @@ fn the_race_s_track_is_painted() {
     );
     assert_eq!(bare.triangles(), 0);
 }
+
+/// The owner's wish (Arena 32): after every lap the two on a bike change
+/// places. The page's rider comes over the line: it sits behind now, the
+/// page says so, its eye goes back over the new rider's head in a moment,
+/// and it asks for no more moves of the bike.
+#[test]
+fn the_page_changes_places_after_a_lap() {
+    use arena_rules::virveln::GATES;
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.seat.selected = 1;
+    t.enter_a_room();
+    let me = t.slot();
+    assert_eq!(me % 2, 0, "the rider's seat");
+    while t.page.client.world.phase != Phase::Play {
+        t.frame();
+    }
+    t.frames(10);
+    assert!(!t.page.client.carried());
+    let k = me / 2;
+    let g = GATES[0];
+    t.room().race.gate[k] = 0;
+    t.room().place(me, g.at, g.yaw);
+    let mut said = false;
+    for _ in 0..40 {
+        said |= says(&mut t, "Byte! Du skjuter nu");
+        if said && t.page.client.carried() {
+            break;
+        }
+    }
+    let r = t.room().race;
+    assert!(
+        said,
+        "the page said it: lap {} swapped {} you {}",
+        r.lap[k], r.swapped, t.page.client.you
+    );
+    assert_eq!(usize::from(t.page.client.you), me ^ 1);
+    assert!(t.page.client.carried());
+    assert_eq!(t.room().seat_of(me), me ^ 1);
+    // The eye goes over: at first near the rider's place, then behind.
+    let rider = |t: &Table| {
+        let now = t.now;
+        t.page.client.drawn(2 * k, t.page.client.room_now(now))
+    };
+    let back = |t: &Table| {
+        let eye = t.page.eye(t.now);
+        let r = rider(t);
+        ((eye.at[0] - r[0]).powi(2) + (eye.at[2] - r[2]).powi(2)).sqrt()
+    };
+    t.frames(40);
+    assert!((back(&t) - 0.35).abs() < 0.05, "{}", back(&t));
+    // Behind, it sends no moves of the bike.
+    t.page.client.queue_for_tests();
+    mock::with(|h| h.keys_down = vec![0x1A]);
+    t.frames(4);
+    let moves = t
+        .page
+        .client
+        .queue_for_tests()
+        .iter()
+        .filter(|i| matches!(i, Input::Move { .. }))
+        .count();
+    mock::with(|h| h.keys_down.clear());
+    assert_eq!(moves, 0);
+}

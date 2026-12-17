@@ -1754,6 +1754,10 @@ impl State {
         if race == was_race {
             return;
         }
+        // Out of a race, everyone back in the place it came in at.
+        if was_race {
+            self.race_unswap();
+        }
         for i in 0..SLOTS {
             if !self.fig[i].present {
                 continue;
@@ -4096,7 +4100,7 @@ impl State {
         let f = &self.fig[i];
         // Hands on the bar: one who rides fires nothing; and nobody in the
         // first seconds of a race (Arena 32).
-        if !self.may_fight() || !f.alive || f.riding() || self.holds_fire() {
+        if !self.may_fight() || !f.alive || f.riding() || self.holds_fire_at(i) {
             return;
         }
         // A pull of the trigger ends a building (Arena 22), and a shadow
@@ -4479,7 +4483,9 @@ impl State {
             if self.phase == Phase::Lobby {
                 self.settle();
             }
-            return Some(i);
+            // The place the server knows it by: the one it sits in, as
+            // its bike's two have changed places or not.
+            return Some(self.seat_of(i));
         }
         let people = |s: &State, team: u8| {
             s.fig
@@ -4529,6 +4535,7 @@ impl State {
 
     /// The player at `i` leaves; a bot takes the place while others play.
     pub fn leave(&mut self, i: usize) {
+        let i = self.seat_of(i);
         if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {
             return;
         }
@@ -4552,7 +4559,12 @@ impl State {
     }
 
     /// What player `i` asks for, taken at the room's present moment.
+    ///
+    /// `i` is the place the person came in at, as the room's server knows
+    /// it; in a race it may sit in the other place on its bike
+    /// ([`State::seat_of`]).
     pub fn input(&mut self, i: usize, input: Input) {
+        let i = self.seat_of(i);
         if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {
             return;
         }

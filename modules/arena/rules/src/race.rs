@@ -84,6 +84,10 @@ pub const BOX_BACK: i64 = 6_000;
 /// A boost pad is taken by a rider on the ground within this of its
 /// height.
 pub const PAD_UP: i32 = M / 2;
+/// After the two on a bike change places, for so long neither shoots,
+/// boosts or uses the bike's item (the owner's wish, Arena 32: they
+/// change places after every lap).
+pub const SWAP_HOLD: i64 = 500;
 /// What the toll takes, and what it does to a bike without it.
 pub const TOLL_PRICE: u16 = 150;
 pub const TOLL_HARM: u8 = 30;
@@ -151,6 +155,8 @@ pub mod what {
     pub const TOLL: u8 = 5;
     /// The race begins: the lights go green.
     pub const GO: u8 = 6;
+    /// The two on bike `a` changed places.
+    pub const SWAP: u8 = 7;
 }
 
 /// What the passenger buys while the bike rides ([`State::race_price`]):
@@ -333,6 +339,11 @@ pub struct Race {
     /// The homing shells in flight, by their place among the grenades:
     /// the rider they make for, and the point of the line they fly to.
     pub homing: [(u8, u8); nade::NADES],
+    /// A bit for each bike whose two have changed places an odd number of
+    /// times: the person at place `2k` then sits behind, at `2k + 1`, and
+    /// the other rides (`State::seat_of`). When they last changed.
+    pub swapped: u8,
+    pub swap_t: [i64; BIKES],
 }
 
 impl Race {
@@ -353,6 +364,8 @@ impl Race {
         box_at: [0; COUNT_BOXES],
         oil: [Oil::NONE; OILS],
         homing: [(NOBODY, 0); nade::NADES],
+        swapped: 0,
+        swap_t: [0; BIKES],
     };
 
     /// How far round bike `k` is: laps and gates, the most first.
@@ -540,6 +553,93 @@ impl State {
             && self.t < self.round_t0 + crate::FREEZE + HOLD_FIRE
     }
 
+    /// Whether figure `i` may not shoot, boost or use its bike's item
+    /// now: at the start, or just after the two on its bike changed
+    /// places.
+    pub fn holds_fire_at(&self, i: usize) -> bool {
+        self.holds_fire()
+            || (self.race() && i < SLOTS && self.t < self.race.swap_t[bike_of(i)] + SWAP_HOLD)
+    }
+
+    /// The place in the room of the person the room's server knows by
+    /// `slot` (the place it came in at): its own, or in a race the other
+    /// on its bike when the two have changed places. The same both ways.
+    pub fn seat_of(&self, slot: usize) -> usize {
+        if slot < SLOTS && self.race.swapped & 1 << bike_of(slot) != 0 {
+            slot ^ 1
+        } else {
+            slot
+        }
+    }
+
+    /// The two on bike `k` change places: who they are (their names,
+    /// whether they are bots, their scores and what their pages have
+    /// sent) goes over to the other place; what the place has (the
+    /// body and the bike under it, what is in its hands, its health, the
+    /// bike's money) stays. A bot that comes to the bar rides on from
+    /// where the bike is; for a moment neither shoots or boosts.
+    pub(crate) fn race_swap(&mut self, k: usize, told: bool) {
+        let now = self.t;
+        let (r, p) = (2 * k, 2 * k + 1);
+        let here = self.fig[r].body(now);
+        let (mut a, mut b) = (self.fig[r], self.fig[p]);
+        macro_rules! trade {
+            ($($f:ident),*) => {
+                $(core::mem::swap(&mut a.$f, &mut b.$f);)*
+            };
+        }
+        trade!(
+            bot,
+            name,
+            name_len,
+            kills,
+            deaths,
+            assists,
+            dmg_round,
+            dmg_match,
+            kills_round,
+            zone_round,
+            mvps,
+            nade_round,
+            nade_match,
+            last_stamp,
+            ack,
+            since
+        );
+        for f in [&mut a, &mut b] {
+            f.trigger = false;
+            f.mind.think_at = now;
+        }
+        a.mind.way = line_after(here.p) as u16;
+        a.mind.track = (here.p.0, here.p.1, here.z);
+        a.mind.track_t = now;
+        a.mind.stuck = 0;
+        (self.fig[r], self.fig[p]) = (a, b);
+        self.race.swapped ^= 1 << k;
+        if told {
+            self.race.swap_t[k] = now;
+            self.race.asked &= !(1 << k);
+            self.happened(
+                hap::RACE,
+                k as u8,
+                what::SWAP,
+                0,
+                (here.p.0, here.p.1, here.z),
+            );
+        }
+    }
+
+    /// Everyone back in the place they came in at (before a race, and
+    /// when the room leaves the race).
+    pub(crate) fn race_unswap(&mut self) {
+        for k in 0..BIKES {
+            if self.race.swapped & 1 << k != 0 {
+                self.race_swap(k, false);
+            }
+        }
+        self.race.swap_t = [0; BIKES];
+    }
+
     /// Whether figure `i` is in the world for shots and blasts: present,
     /// standing, and not carried.
     pub fn target(&self, i: usize) -> bool {
@@ -605,6 +705,9 @@ impl State {
     /// and the passengers with a pistol behind them.
     pub(crate) fn race_start(&mut self) {
         let now = self.t;
+        // Everyone in the place it came in at, as it chose (to ride or
+        // to sit behind).
+        self.race_unswap();
         self.race = Race::NEW;
         self.race_at = NEVER;
         // The places on the grid, dealt anew.
@@ -802,6 +905,9 @@ impl State {
             return true;
         }
         self.happened(hap::RACE, k as u8, what::LAP, self.race.lap[k], at);
+        // After every lap the two on the bike change places (the owner,
+        // Arena 32).
+        self.race_swap(k, true);
         false
     }
 
@@ -818,7 +924,10 @@ impl State {
                 (now, now + PAD_MS)
             };
         }
-        if self.race.asked & bit != 0 && self.race.boosts[k] > 0 {
+        // (Not just after the two changed places; boosting is free at the
+        // start, when nobody shoots.)
+        let changing = now < self.race.swap_t[k] + SWAP_HOLD;
+        if self.race.asked & bit != 0 && self.race.boosts[k] > 0 && !changing {
             // (A boost asked for on a boost makes it longer.)
             let (from, until) = self.race.boost[k];
             self.race.boosts[k] -= 1;
@@ -1052,7 +1161,7 @@ impl State {
 
     /// Figure `i` uses its bike's item.
     pub(crate) fn race_use(&mut self, i: usize) {
-        if !self.race() || !self.may_fight() || !self.fig[i].alive || self.holds_fire() {
+        if !self.race() || !self.may_fight() || !self.fig[i].alive || self.holds_fire_at(i) {
             return;
         }
         let now = self.t;

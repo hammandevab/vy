@@ -541,14 +541,18 @@ struct Ride {
 /// A race of bots, a person sitting still on a passenger's seat, watched
 /// a tenth of a second at a time.
 fn bots_race(seed: u64, bots: u8) -> Ride {
-    let (mut s, _) = racing(seed, 2, bots);
+    let (mut s, me) = racing(seed, 2, bots);
     let start = s.t;
     let matches = s.matches;
     let mut r = Ride::default();
     let mut seq = s.hap_seq;
+    // (After granskningen: the person rides as a bot would every other
+    // lap, when the two on its bike have changed places.)
+    let mut moves = 0u16;
     let mut high = [false; BIKES];
     let mut low = [false; BIKES];
     while s.t < start + 11 * 60_000 {
+        crate::tests32::person_rides(&mut s, me, &mut moves);
         let t = s.t + 100;
         s.advance(t);
         let haps = haps_since(&s, seq);
@@ -667,6 +671,24 @@ fn against_bots(seed: u64, plan: Plan) -> (u8, [u8; BIKES], i64) {
     let mut pressed = false;
     let mut next_shot = 0i64;
     while s.t < start + 10 * 60_000 {
+        // (After granskningen: the two on a bike change places after every
+        // lap. The person plays its plan in the place it came in at; in
+        // the other it rides as a bot would, or sits still behind.)
+        if s.seat_of(me) != me {
+            if plan == Plan::Shoots {
+                crate::tests32::person_rides(&mut s, me, &mut seq);
+            } else if s.fig[1].alive && s.t >= next_shot {
+                next_shot = s.t + 100;
+                seq = seq.wrapping_add(1);
+                shoot_true(&mut s, me, seq);
+            }
+            let t = s.t + 60;
+            s.advance(t);
+            if s.phase == Phase::MatchEnd && s.matches == matches {
+                break;
+            }
+            continue;
+        }
         match plan {
             Plan::Rides | Plan::Cuts if s.fig[0].alive => {
                 if plan == Plan::Cuts {
@@ -713,17 +735,19 @@ fn against_bots(seed: u64, plan: Plan) -> (u8, [u8; BIKES], i64) {
 
 /// The passenger at `me` buys the best it has money for, uses the bike's
 /// item and shoots at the nearest rider it sees, without missing.
-fn shoot_true(s: &mut State, me: usize, seq: u16) {
+pub(crate) fn shoot_true(s: &mut State, me: usize, seq: u16) {
     let now = s.t;
-    let k = race::bike_of(me);
-    let f = s.fig[me];
+    // (The place it sits in now: the two on a bike change places.)
+    let seat = s.seat_of(me);
+    let k = race::bike_of(seat);
+    let f = s.fig[seat];
     for (it, keep) in [
         (weapons::AUTO_RIFLE, 0),
         (weapons::SMG, 0),
         (gear::VEST_HELMET, 0),
     ] {
         if f.primary == weapons::NONE || it == gear::VEST_HELMET {
-            if let Some(p) = s.race_price(me, it) {
+            if let Some(p) = s.race_price(seat, it) {
                 if s.purse(k) >= p + keep {
                     s.input(me, Input::Buy { seq, item: it });
                     return;
@@ -750,7 +774,7 @@ fn shoot_true(s: &mut State, me: usize, seq: u16) {
         s.input(me, Input::Reload { seq });
         return;
     }
-    let eye = s.eye_at(me, now);
+    let eye = s.eye_at(seat, now);
     let ground = s.ground();
     let mut best: Option<(i64, V)> = None;
     for o in 0..BIKES {
