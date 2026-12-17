@@ -204,7 +204,9 @@ Med webbvisningen (W2, inte W1):
 | Fynd 1, 3D-lagret och skrivning | `review_0120_finding_1_the_3d_structures_are_read_at_their_size` och `review_0120_finding_1_a_write_outside_memory_writes_nothing` (vy-runtime); `review_0120_the_rules_name_nothing_of_wasmtime` (vy-runtime): reglerna nämner inget ur wasmtime | grön |
 | Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs` | W1 punkt 2 och 3, när provet använder klientens regler |
 | Fynd 1, läsning före vägran | ett test att varje läst byte är betalt också när anropet vägras | egen PR, ändrar klientens bränsle |
-| Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas; och `fynd 2` i `granskning.mjs` | W1 punkt 2 |
+| Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
+| Fynd 2 i limmet | `fynd 2` i `granskning.mjs`, när provets kärna laddar genom `Runtime::load_with` | W1 punkt 3 |
+| Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |
 | Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
 | Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
 | Prislistan | ett test i klienten som kör omskrivningen på varje referenssida och jämför med wasmtimes tal för `vy_init`, frames och händelser; en konstgjord modul med varje sorts instruktion | W1 punkt 4 |

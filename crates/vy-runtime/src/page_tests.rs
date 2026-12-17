@@ -7,11 +7,14 @@
 //! without wasmtime, as the web page's kernel will call them.
 
 use crate::host::{self, Host, MsgKind};
-use crate::page::{PageMemory, SliceMemory};
-use crate::{sealed, Capabilities, IdGrant, Options, Sealing};
+use crate::page::{Engine, Export, PageMemory, SliceMemory, Start};
+use crate::{
+    sealed, sha256, Capabilities, Error, IdGrant, Options, Runtime, Sealing, Wasmtime,
+    WASM_PAGE_BYTES,
+};
 use std::borrow::Cow;
 use std::cell::RefCell;
-use vy_abi::{err, role};
+use vy_abi::{err, event, key, limits, modifier, role, ABI_MINOR};
 
 /// Bytes in the recorder's memory: 256 pages, the 16 MiB of the
 /// measurement in granskning 0120.
@@ -358,5 +361,259 @@ fn review_0120_the_rules_name_nothing_of_wasmtime() {
                 n + 1
             );
         }
+    }
+}
+
+/// An engine that is never started: the checks before it must refuse.
+struct Never;
+
+impl Engine for Never {
+    type Memory<'a> = SliceMemory<'a>;
+
+    fn host(&self) -> &Host {
+        unreachable!("never started")
+    }
+
+    fn host_mut(&mut self) -> &mut Host {
+        unreachable!("never started")
+    }
+
+    fn call(&mut self, _: Export) -> Result<(i32, u64), (Error, u64)> {
+        unreachable!("never started")
+    }
+
+    fn memory(&mut self) -> SliceMemory<'_> {
+        unreachable!("never started")
+    }
+}
+
+fn wat(text: &str) -> Vec<u8> {
+    wat::parse_str(text).unwrap_or_else(|e| panic!("bad test WAT: {e}\n{text}"))
+}
+
+/// A page with `pages` pages of memory that does nothing.
+fn idle(pages: u32) -> Vec<u8> {
+    wat(&format!(
+        r#"(module
+            (memory (export "memory") {pages})
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+}
+
+/// Granskning 0120, fynd 2: W0's kernel took a `memory_max` the client
+/// refuses. The load refuses 0, and everything over 4 096 pages
+/// (SPEC-8.1.3), and a cap the module's own memory does not fit under,
+/// before any engine is started; so a web page's engine, which starts
+/// through the same [`Runtime::load_with`], gets the same refusals.
+#[test]
+fn review_0120_finding_2_memory_max_is_refused_before_any_engine() {
+    let wasm = idle(1);
+    let sha = sha256(&wasm);
+    let over = limits::MAX_MEMORY_PAGES + 1;
+    for pages in [0, over, 65_536, u32::MAX] {
+        let options = Options {
+            memory_max_pages: pages,
+            ..Options::default()
+        };
+        let refused = Runtime::<Never>::load_with(&wasm, &sha, options, |_| {
+            panic!("an engine was started with memory_max {pages}")
+        });
+        assert!(matches!(refused, Err(Error::MemoryMax(p)) if p == pages));
+    }
+    // The module's two pages and one to grow by do not fit under 2.
+    let two = idle(2);
+    let options = Options {
+        memory_max_pages: 2,
+        ..Options::default()
+    };
+    let refused = Runtime::<Never>::load_with(&two, &sha256(&two), options, |_| {
+        panic!("an engine was started under the module's own memory")
+    });
+    assert!(matches!(refused, Err(Error::MemoryMax(2))));
+
+    // 4 096 is taken: the engine gets it, and the client's own grows to it
+    // and no further.
+    let mut given = None;
+    let options = Options {
+        memory_max_pages: limits::MAX_MEMORY_PAGES,
+        ..Options::default()
+    };
+    let stopped = Runtime::<Never>::load_with(&wasm, &sha, options, |start: Start<'_>| {
+        given = Some(start.memory_max_pages);
+        Err(Error::Instantiate("stopped by the test".into()))
+    });
+    assert!(matches!(stopped, Err(Error::Instantiate(_))));
+    assert_eq!(given, Some(limits::MAX_MEMORY_PAGES));
+    let options = Options {
+        memory_max_pages: limits::MAX_MEMORY_PAGES,
+        ..Options::default()
+    };
+    let rt = Runtime::load(&wasm, &sha, options).unwrap();
+    assert_eq!(rt.memory().len() as u64, WASM_PAGE_BYTES);
+}
+
+/// The client's engine with every export the call order makes recorded.
+struct Recording {
+    inner: Wasmtime,
+    calls: Vec<Export>,
+}
+
+impl Engine for Recording {
+    type Memory<'a> = SliceMemory<'a>;
+
+    fn host(&self) -> &Host {
+        self.inner.host()
+    }
+
+    fn host_mut(&mut self) -> &mut Host {
+        self.inner.host_mut()
+    }
+
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)> {
+        self.calls.push(export);
+        self.inner.call(export)
+    }
+
+    fn memory(&mut self) -> SliceMemory<'_> {
+        self.inner.memory()
+    }
+}
+
+/// The call order is the same code whatever the engine: frames, events,
+/// focus and Tab, the text a page is handed in its own memory, a resize
+/// and a suspend reach an engine as the six exports and nothing else,
+/// in the order the client makes them, and cost the same fuel.
+#[test]
+fn review_0120_the_call_order_reaches_the_page_through_the_engine() {
+    let button = role::BUTTON;
+    let wasm = wat(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $begin (result i32)))
+            (import "vy" "dl_end" (func $end (result i32)))
+            (import "vy" "sem_node" (func $node
+                (param i32 i32 i32 f32 f32 f32 f32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32)
+                (drop (call $begin))
+                (drop (call $node (i32.const 1) (i32.const 0) (i32.const {button})
+                    (f32.const 0) (f32.const 0) (f32.const 100) (f32.const 40)
+                    (i32.const 0) (i32.const 0)))
+                (drop (call $node (i32.const 2) (i32.const 0) (i32.const {button})
+                    (f32.const 0) (f32.const 50) (f32.const 100) (f32.const 40)
+                    (i32.const 0) (i32.const 0)))
+                (drop (call $end))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ));
+    let sha = sha256(&wasm);
+    let mut rt = Runtime::load_with(&wasm, &sha, Options::default(), |start| {
+        Ok(Recording {
+            inner: Wasmtime::start(start)?,
+            calls: Vec::new(),
+        })
+    })
+    .unwrap();
+    let mut plain = Runtime::load(&wasm, &sha, Options::default()).unwrap();
+
+    let mut fuel = Vec::new();
+    for rt in [&mut rt as &mut dyn Steps, &mut plain] {
+        fuel.push(rt.steps());
+    }
+    assert_eq!(fuel[0], fuel[1], "the same frames cost the same fuel");
+
+    let focus = |a, b, c| Export::Event {
+        kind: event::FOCUS,
+        a,
+        b,
+        c,
+        d: 0,
+    };
+    let expected = vec![
+        Export::Init {
+            abi_minor: ABI_MINOR as i32,
+            width: 800,
+            height: 600,
+            scale: 1.0,
+        },
+        Export::Frame { dt_ms: 0 },
+        // Tab: into the first button, by the keyboard.
+        focus(1, 1, 1),
+        // Tab again: out of it and into the second.
+        focus(1, 0, 1),
+        focus(2, 1, 1),
+        // Shift+Tab: back.
+        focus(2, 0, 1),
+        focus(1, 1, 1),
+        // A press on the second button moves focus before the press.
+        focus(1, 0, 0),
+        focus(2, 1, 0),
+        Export::Event {
+            kind: event::POINTER_DOWN,
+            a: 1000,
+            b: 6000,
+            c: 0,
+            d: 0,
+        },
+        // Text: room from the page, then the event that points at it.
+        Export::Alloc { len: 3 },
+        Export::Event {
+            kind: event::TEXT_INPUT,
+            a: 1024,
+            b: 3,
+            c: 0,
+            d: 0,
+        },
+        Export::Resize {
+            width: 640,
+            height: 480,
+            scale: 2.0,
+        },
+        Export::Frame { dt_ms: 16 },
+        Export::Suspend,
+    ];
+    assert_eq!(rt.engine.calls, expected);
+    let text = rt.engine.memory().read(1024, 3).unwrap().into_owned();
+    assert_eq!(text, b"hej");
+}
+
+/// The steps of the test above, for a runtime in either engine; the fuel
+/// of each frame.
+trait Steps {
+    fn steps(&mut self) -> Vec<u64>;
+}
+
+impl<E: Engine> Steps for Runtime<E> {
+    fn steps(&mut self) -> Vec<u64> {
+        let mut fuel = Vec::new();
+        self.init(800, 600, 1.0).unwrap();
+        self.frame().unwrap();
+        fuel.push(self.last_frame().fuel);
+        for (kind, a, b) in [
+            (event::KEY_DOWN, key::TAB, 0),
+            (event::KEY_UP, key::TAB, 0),
+            (event::KEY_DOWN, key::TAB, 0),
+            (event::KEY_UP, key::TAB, 0),
+            (event::KEY_DOWN, key::TAB, modifier::SHIFT),
+            (event::KEY_UP, key::TAB, modifier::SHIFT),
+            (event::POINTER_DOWN, 1000, 6000),
+        ] {
+            self.event(kind, a, b, 0, 0).unwrap();
+        }
+        assert_eq!(self.focus(), Some(2));
+        self.text_input("hej").unwrap();
+        self.resize(640, 480, 2.0).unwrap();
+        self.frame().unwrap();
+        fuel.push(self.last_frame().fuel);
+        self.suspend().unwrap();
+        fuel
     }
 }
