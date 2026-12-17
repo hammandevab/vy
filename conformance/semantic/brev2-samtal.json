@@ -8,14 +8,15 @@
     {"id": -1001, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 16, "y": 104, "w": 140, "h": 36, "text": ""},
     {"id": -1002, "parent_id": 1, "role": 4, "role_name": "button", "x": 164, "y": 104, "w": 76, "h": 36, "text": "Lägg till"},
     {"id": 6, "parent_id": 1, "role": 8, "role_name": "list", "x": 0, "y": 152, "w": 256, "h": 448, "text": "Kontakter"},
-    {"id": -2000, "parent_id": 6, "role": 4, "role_name": "button", "x": 0, "y": 152, "w": 256, "h": 52, "text": "bosse, du: Hej Bosse! Fint att höra av dig."},
+    {"id": -2000, "parent_id": 6, "role": 4, "role_name": "button", "x": 0, "y": 152, "w": 256, "h": 52, "text": "bosse, 2 brev, det senaste från dig"},
     {"id": 7, "parent_id": 1, "role": 2, "role_name": "heading", "x": 273, "y": 72, "w": 511, "h": 21.25, "text": "bosse"},
     {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 273, "y": 93.25, "w": 511, "h": 16, "text": "brev.exempel.test"},
     {"id": 9, "parent_id": 1, "role": 8, "role_name": "list", "x": 257, "y": 116, "w": 543, "h": 420, "text": "Brev"},
-    {"id": 10, "parent_id": 9, "role": 9, "role_name": "listitem", "x": 273, "y": 132, "w": 511, "h": 70.5, "text": "bosse: Hej Ada! Det här är mitt första brev genom reläet. (öppnat av Vy)"},
-    {"id": 11, "parent_id": 9, "role": 9, "role_name": "listitem", "x": 273, "y": 212.5, "w": 511, "h": 51.75, "text": "Du: Hej Bosse! Fint att höra av dig. (skickat, förseglat)"},
-    {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 273, "y": 550, "w": 0, "h": 0, "text": "Brev"},
-    {"id": -1003, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 273, "y": 550, "w": 419, "h": 36, "text": ""},
-    {"id": -1004, "parent_id": 1, "role": 4, "role_name": "button", "x": 708, "y": 550, "w": 76, "h": 36, "text": "Skicka"}
+    {"id": 10, "parent_id": 9, "role": 9, "role_name": "listitem", "x": 273, "y": 132, "w": 511, "h": 73, "text": "bosse (öppnat av Vy)"},
+    {"id": -10000, "parent_id": 10, "role": 1, "role_name": "text", "x": 273, "y": 132, "w": 344, "h": 56, "text": "Hej Ada! Det här är mitt första brev genom reläet.", "sealed": true},
+    {"id": 11, "parent_id": 9, "role": 9, "role_name": "listitem", "x": 273, "y": 215, "w": 511, "h": 53, "text": "Du (skickat, förseglat)"},
+    {"id": -10001, "parent_id": 11, "role": 1, "role_name": "text", "x": 440, "y": 215, "w": 344, "h": 36, "text": "Hej Bosse! Fint att höra av dig.", "sealed": true},
+    {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 273, "y": 550, "w": 0, "h": 0, "text": "Brev till bosse"},
+    {"id": -1003, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 273, "y": 550, "w": 419, "h": 36, "text": "", "sealed": true}
   ]
 }

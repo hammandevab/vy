@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Brev, stage 1 (ABI 1.7): letters sealed and opened by the client, with keys that stay in it"
+description = "Brev, stage 2 (ABI 1.8): letters sealed, opened and drawn by the client, with keys and texts that stay in it"
 
 [lib]
 crate-type = ["cdylib"]
