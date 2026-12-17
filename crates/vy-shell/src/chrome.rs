@@ -69,7 +69,8 @@ const MUTED: u32 = 0x6E6B_66FF;
 const RULE: u32 = 0xC8CC_D6FF;
 const FIELD_BG: u32 = 0xFFFF_FFFF;
 const SELECTION: u32 = 0xDCD3_FFFF;
-const RESTRICTED: u32 = 0xC94A_2BFF;
+// Red that reads at WCAG AA on the light panel (granskning 0118, fynd 4).
+const RESTRICTED: u32 = 0xB63E_22FF;
 const DIALOG_BG: u32 = 0xFFF4_D6FF;
 const DIALOG_EDGE: u32 = 0xE9C9_6EFF;
 const BUTTON_BG: u32 = 0x5B3F_E0FF;

@@ -179,7 +179,6 @@ fn review_0118_the_lifted_out_pages_escape_their_manifests() {
 /// before a public launch (docs/brev/README.md, beslut 4: "Inget här
 /// skyddar ett riktigt meddelande än"). The card says that it is a test.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0118_the_front_page_says_that_brev_is_a_test() {
     let (_, line) = FEATURED
         .iter()
