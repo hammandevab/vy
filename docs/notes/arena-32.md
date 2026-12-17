@@ -68,7 +68,9 @@ loppet. upp till 6 cyklar totalt, först i mål efter 8 varv vinner. Gå crazy h
     tullens ränder är målade på asfalten.
 - **Platser**: ett rum tar upp till tolv (`SLOTS` från 10 till 12). Den som kommer in väljer i
   menyn att börja som förare, som passagerare eller på den plats som är ledig (bit 2–3 i inställningens
-  fjärde byte i `join`), och får en plats där den andra på cykeln är en människa om det går.
+  fjärde byte i `join`). Först fyller människor cyklarna tillsammans: den som kommer in får en
+  plats där den andra på cykeln är en människa om det går, vilken plats den än bad om (ägaren den
+  17 december; de byter plats varje varv ändå). Därefter gäller platsen den bad om.
   Bottar fyller alla tomma platser; den som går lämnar en bott på sin plats.
 - **Bottarna**: en förare följer racinglinjen (37 punkter), tar bron eller tunneln på måfå,
   genvägen två gånger av tre när cykeln har 100 mer än tullen, hoppar vid brons slut och boostar där linjen säger det. En
