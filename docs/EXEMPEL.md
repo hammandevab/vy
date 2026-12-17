@@ -974,18 +974,22 @@ och en sommarkväll med låg sol över havet (trådens version 29; `docs/notes/a
 **Racet** (Arena 32). Sex cyklar med två på var, åtta varv på **Virveln**, och den som först
 går i mål vinner. Föraren styr med musen och W, hoppar med Mellanslag och boostar med V, en boost
 per tryck; passageraren sitter på pakethållaren, ser över förarens huvud, skjuter på de andra
-cyklarna, använder cykelns sak med X och köper med B för cykelns pengar: vapen, granater, skydd
-åt föraren, nitro, olja, minor och jaktskal. Pengarna är mynt som den tar som kör över dem, och
-150 för varje utslagen. Lådor på banan ger en sak efter placeringen: olja, mina, ett jaktskal som
-söker cykeln före, sköld, nitro, en pengasäck eller åska som får alla andra att slira. En utslagen
+cyklarna och köper med B för cykelns pengar: vapen, granater, skydd åt föraren, nitro, olja,
+minor och radiostyrda drönare. Cykelns sak använder båda med X. Efter varje varv byter de två plats, och i
+en halv sekund skjuter eller boostar ingen av dem; pengarna, köpen och saken är cykelns, och
+vapnet i handen hör till platsen. Pengarna är mynt som den tar som kör över dem, och
+150 för varje utslagen. Lådor på banan ger en sak efter placeringen: olja, mina, en radiostyrd
+drönare som flyger till cykeln före, sköld, nitro, en pengasäck eller en störsändare som slår ut
+kraften i alla andras cyklar en stund. En utslagen
 cykel är tillbaka vid sista porten efter tre sekunder, och ingen skjuter de första tre sekunderna.
 Cyklarna går igenom varandra. Virveln (160 × 80 meter, `tools/virveln.py`) är en oval en kväll på
 en marknad, tolv meter bred, med två raksträckor om 80 meter och två doserade kurvor i fyra
 trappsteg upp mot muren, läktare utanför och tält innanför. På bakrakan går yttre halvan upp på en
 bro tre meter upp som slutar i ett hopp, och inre halvan under den i en tunnel; genom västra
-kurvans insida går en genväg med en vägtull (150, eller en sladd och 30 i skada). Ett rum tar
-tolv; i menyn väljer man att köra, sitta på pakethållaren eller ta det som är ledigt, och bottar
-fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
+kurvans insida går en genväg med en vägtull, en bom som betald är lite snabbare än kurvan och
+obetald långsammare och kostar 30 i skada; fyra reklampelare står längs raksträckornas kanter.
+Ett rum tar tolv; i menyn väljer man var man börjar, som förare, som passagerare eller där det
+är ledigt, och bottar fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
 `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
 det (trådens version 30; `docs/notes/arena-32.md`).
 
