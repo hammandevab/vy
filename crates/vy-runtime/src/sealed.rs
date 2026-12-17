@@ -14,10 +14,13 @@
 //! in a process of its own keeps its own store and tries everything again
 //! (`vy-sealed`); what a page takes over here can make it ask, never see.
 
-use crate::host::{slice, with_host, with_memory, Fault, Host, IdGrant, MsgKind, MsgRequest};
+// An import's arguments are the ABI's (SPEC appendix K), one parameter each.
+#![allow(clippy::too_many_arguments)]
+
+use crate::host::{slice, Fault, Host, IdGrant, MsgKind, MsgRequest};
+use crate::page::PageMemory;
 use std::collections::{BTreeMap, BTreeSet};
 use vy_abi::{err, msg, role, sealed};
-use wasmtime::{Caller, Linker};
 
 /// Whether a page's text is sealed (SPEC-K.2.1), as the client says when
 /// it loads the page.
@@ -291,340 +294,291 @@ fn box_ok(host: &Host, node: i32, w: f32, h: f32) -> bool {
             .any(|n| n.id == node && n.role == role::TEXTBOX)
 }
 
-/// The ten imports of bilaga K (SPEC-K.2.3 to SPEC-K.2.12).
-pub(crate) fn link(linker: &mut Linker<Host>, m: &str) -> wasmtime::Result<()> {
-    linker.func_wrap(
-        m,
-        "msg_hold",
-        |mut c: Caller<'_, Host>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
-            with_memory(&mut c, |data, host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    if len < 1 {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    let bytes = slice(data, ptr, len, "envelope", msg::MAX_ENVELOPE as u32)?;
-                    admit(host)?;
-                    host.charge(bytes.len());
-                    Ok(ask(host, MsgKind::Hold, bytes.to_vec(), Some(Asked::Hold)))
-                })();
-                result.unwrap_or_else(|f| host.refuse("msg_hold", &f))
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "msg_measure",
-        |mut c: Caller<'_, Host>, letter: i32, w: f32, look: i32| -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    let (Some(width), Some(look), true) =
-                        (width_of(w), look_of(look), host.mirror.is_letter(letter))
-                    else {
-                        return Err(Fault::Code(err::E_ARG));
-                    };
-                    let pairs = host.mirror.letters.get(&letter).map_or(&[][..], |p| p);
-                    let known = pairs.iter().any(|p| p.width == width && p.look == look);
-                    if !known && pairs.len() >= sealed::MAX_PAIRS {
-                        return Err(Fault::Code(err::E_QUOTA));
-                    }
-                    admit(host)?;
-                    if !known {
-                        if let Some(pairs) = host.mirror.letters.get_mut(&letter) {
-                            pairs.push(Pair {
-                                width,
-                                look,
-                                height: None,
-                            });
-                        }
-                    }
-                    let mut bytes = letter.to_le_bytes().to_vec();
-                    bytes.extend_from_slice(&width.to_le_bytes());
-                    bytes.push(look);
-                    let asked = Asked::Measure {
-                        letter,
-                        width,
-                        look,
-                    };
-                    Ok(ask(host, MsgKind::Measure, bytes, Some(asked)))
-                })();
-                result.unwrap_or_else(|f| host.refuse("msg_measure", &f))
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "dl_letter",
-        |mut c: Caller<'_, Host>,
-         letter: i32,
-         x: f32,
-         y: f32,
-         w: f32,
-         look: i32,
-         color: i32,
-         flags: i32|
-         -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let before = host.dl.bytes().len();
-                let result = (|| {
-                    if !host.dl.is_open() {
-                        return Err(Fault::Code(err::E_DL_STATE));
-                    }
-                    if !host.dl.has_room(vy_dl::LETTER_BYTES) {
-                        return Err(Fault::Code(err::E_DL_FULL));
-                    }
-                    sealed_page(host)?;
-                    let measured = match (width_of(w), look_of(look)) {
-                        (Some(width), Some(look)) => host
-                            .mirror
-                            .height(letter, width, look)
-                            .map(|h| (width, look, h)),
-                        _ => None,
-                    };
-                    let Some((width, look, height)) = measured else {
-                        return Err(Fault::Code(err::E_ARG));
-                    };
-                    if !finite(&[x, y]) || flags & !sealed::FLAG_SELECT != 0 {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    host.dl.letter(&vy_dl::Letter {
-                        x,
-                        y,
-                        w: width as f32,
-                        h: height as f32 / 100.0,
-                        letter: letter as u32,
-                        look,
-                        color: color as u32,
-                        flags: flags as u8,
-                    })?;
-                    Ok(())
-                })();
-                let code = match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("dl_letter", &f),
-                };
-                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
-                code
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "sem_letter",
-        |mut c: Caller<'_, Host>, node: i32, letter: i32| -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    let fits = host.sem.iter().any(|n| {
-                        n.id == node && matches!(n.role, role::TEXT | role::LISTITEM | role::CELL)
-                    });
-                    if !fits || !host.mirror.is_letter(letter) {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    host.mirror.sem_letters.retain(|(n, _)| *n != node);
-                    host.mirror.sem_letters.push((node, letter));
-                    Ok(())
-                })();
-                match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("sem_letter", &f),
-                }
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "msg_talk",
-        |mut c: Caller<'_, Host>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
-            with_memory(&mut c, |data, host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    let bytes = slice(data, ptr, len, "recipient", sealed::MAX_TALK as u32)?;
-                    if crate::host::recipient_rest(bytes) != Some(&[]) {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    admit(host)?;
-                    host.charge(bytes.len());
-                    Ok(ask(host, MsgKind::Talk, bytes.to_vec(), Some(Asked::Talk)))
-                })();
-                result.unwrap_or_else(|f| host.refuse("msg_talk", &f))
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "dl_compose",
-        |mut c: Caller<'_, Host>,
-         talk: i32,
-         node: i32,
-         x: f32,
-         y: f32,
-         w: f32,
-         h: f32,
-         look: i32,
-         color: i32,
-         max: i32|
-         -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let before = host.dl.bytes().len();
-                let result = (|| {
-                    if !host.dl.is_open() {
-                        return Err(Fault::Code(err::E_DL_STATE));
-                    }
-                    if !host.dl.has_room(vy_dl::COMPOSE_BYTES) {
-                        return Err(Fault::Code(err::E_DL_FULL));
-                    }
-                    sealed_page(host)?;
-                    let look = look_of(look);
-                    let ok = host.mirror.is_talk(talk)
-                        && box_ok(host, node, w, h)
-                        && (1..=msg::MAX_TEXT).contains(&max)
-                        && !host.dl.has_boxes().0;
-                    let (Some(look), true) = (look, ok) else {
-                        return Err(Fault::Code(err::E_ARG));
-                    };
-                    let op = vy_dl::Compose {
-                        x,
-                        y,
-                        w,
-                        h,
-                        talk: talk as u32,
-                        node: node as u32,
-                        look,
-                        color: color as u32,
-                        max: max as u32,
-                    };
-                    host.dl.compose(&op)?;
-                    host.mirror.boxes.push(SealedBox::Compose(op));
-                    Ok(())
-                })();
-                let code = match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("dl_compose", &f),
-                };
-                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
-                code
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "dl_find",
-        |mut c: Caller<'_, Host>,
-         node: i32,
-         x: f32,
-         y: f32,
-         w: f32,
-         h: f32,
-         look: i32,
-         color: i32|
-         -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let before = host.dl.bytes().len();
-                let result = (|| {
-                    if !host.dl.is_open() {
-                        return Err(Fault::Code(err::E_DL_STATE));
-                    }
-                    if !host.dl.has_room(vy_dl::FIND_BYTES) {
-                        return Err(Fault::Code(err::E_DL_FULL));
-                    }
-                    sealed_page(host)?;
-                    let look = look_of(look);
-                    let ok = box_ok(host, node, w, h) && !host.dl.has_boxes().1;
-                    let (Some(look), true) = (look, ok) else {
-                        return Err(Fault::Code(err::E_ARG));
-                    };
-                    let op = vy_dl::Find {
-                        x,
-                        y,
-                        w,
-                        h,
-                        node: node as u32,
-                        look,
-                        color: color as u32,
-                    };
-                    host.dl.find(&op)?;
-                    host.mirror.boxes.push(SealedBox::Find(op));
-                    Ok(())
-                })();
-                let code = match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("dl_find", &f),
-                };
-                host.charge_draw(host.dl.bytes().len().saturating_sub(before));
-                code
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "msg_forward",
-        |mut c: Caller<'_, Host>, letter: i32, talk: i32| -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    if !host.mirror.is_letter(letter) || !host.mirror.is_talk(talk) {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    admit(host)?;
-                    if !pressed(host) {
-                        return Err(Fault::Code(err::E_GESTURE));
-                    }
-                    let mut bytes = letter.to_le_bytes().to_vec();
-                    bytes.extend_from_slice(&talk.to_le_bytes());
-                    let id = ask(host, MsgKind::Forward, bytes, Some(Asked::Forward));
-                    // The press is used: the next question needs its own.
-                    host.msg_press_ms = None;
-                    Ok(id)
-                })();
-                result.unwrap_or_else(|f| host.refuse("msg_forward", &f))
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "msg_copy",
-        |mut c: Caller<'_, Host>, letter: i32| -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    if !host.mirror.is_letter(letter) {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    if !host.recent_gesture() {
-                        return Err(Fault::Code(err::E_GESTURE));
-                    }
-                    tell(host, MsgKind::Copy, letter);
-                    Ok(())
-                })();
-                match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("msg_copy", &f),
-                }
-            })
-        },
-    )?;
-    linker.func_wrap(
-        m,
-        "msg_drop",
-        |mut c: Caller<'_, Host>, handle: i32| -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| {
-                let result = (|| {
-                    sealed_page(host)?;
-                    if !host.mirror.drop_handle(handle) {
-                        return Err(Fault::Code(err::E_ARG));
-                    }
-                    host.mirror.sem_letters.retain(|(_, l)| *l != handle);
-                    tell(host, MsgKind::Drop, handle);
-                    Ok(())
-                })();
-                match result {
-                    Ok(()) => err::OK,
-                    Err(f) => host.refuse("msg_drop", &f),
-                }
-            })
-        },
-    )?;
-    Ok(())
+// The ten imports of bilaga K (SPEC-K.2.3 to SPEC-K.2.12).
+
+pub(crate) fn msg_hold(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        if len < 1 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(mem, ptr, len, "envelope", msg::MAX_ENVELOPE as u32)?;
+        admit(host)?;
+        host.charge(bytes.len());
+        Ok(ask(host, MsgKind::Hold, bytes.to_vec(), Some(Asked::Hold)))
+    })();
+    result.unwrap_or_else(|f| host.refuse("msg_hold", &f))
+}
+
+pub(crate) fn msg_measure(host: &mut Host, letter: i32, w: f32, look: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        let (Some(width), Some(look), true) =
+            (width_of(w), look_of(look), host.mirror.is_letter(letter))
+        else {
+            return Err(Fault::Code(err::E_ARG));
+        };
+        let pairs = host.mirror.letters.get(&letter).map_or(&[][..], |p| p);
+        let known = pairs.iter().any(|p| p.width == width && p.look == look);
+        if !known && pairs.len() >= sealed::MAX_PAIRS {
+            return Err(Fault::Code(err::E_QUOTA));
+        }
+        admit(host)?;
+        if !known {
+            if let Some(pairs) = host.mirror.letters.get_mut(&letter) {
+                pairs.push(Pair {
+                    width,
+                    look,
+                    height: None,
+                });
+            }
+        }
+        let mut bytes = letter.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&width.to_le_bytes());
+        bytes.push(look);
+        let asked = Asked::Measure {
+            letter,
+            width,
+            look,
+        };
+        Ok(ask(host, MsgKind::Measure, bytes, Some(asked)))
+    })();
+    result.unwrap_or_else(|f| host.refuse("msg_measure", &f))
+}
+
+pub(crate) fn dl_letter(
+    host: &mut Host,
+    letter: i32,
+    x: f32,
+    y: f32,
+    w: f32,
+    look: i32,
+    color: i32,
+    flags: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let result = (|| {
+        if !host.dl.is_open() {
+            return Err(Fault::Code(err::E_DL_STATE));
+        }
+        if !host.dl.has_room(vy_dl::LETTER_BYTES) {
+            return Err(Fault::Code(err::E_DL_FULL));
+        }
+        sealed_page(host)?;
+        let measured = match (width_of(w), look_of(look)) {
+            (Some(width), Some(look)) => host
+                .mirror
+                .height(letter, width, look)
+                .map(|h| (width, look, h)),
+            _ => None,
+        };
+        let Some((width, look, height)) = measured else {
+            return Err(Fault::Code(err::E_ARG));
+        };
+        if !finite(&[x, y]) || flags & !sealed::FLAG_SELECT != 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.letter(&vy_dl::Letter {
+            x,
+            y,
+            w: width as f32,
+            h: height as f32 / 100.0,
+            letter: letter as u32,
+            look,
+            color: color as u32,
+            flags: flags as u8,
+        })?;
+        Ok(())
+    })();
+    let code = match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("dl_letter", &f),
+    };
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    code
+}
+
+pub(crate) fn sem_letter(host: &mut Host, node: i32, letter: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        let fits = host
+            .sem
+            .iter()
+            .any(|n| n.id == node && matches!(n.role, role::TEXT | role::LISTITEM | role::CELL));
+        if !fits || !host.mirror.is_letter(letter) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.mirror.sem_letters.retain(|(n, _)| *n != node);
+        host.mirror.sem_letters.push((node, letter));
+        Ok(())
+    })();
+    match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("sem_letter", &f),
+    }
+}
+
+pub(crate) fn msg_talk(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        let bytes = slice(mem, ptr, len, "recipient", sealed::MAX_TALK as u32)?;
+        if crate::host::recipient_rest(&bytes) != Some(&[]) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        admit(host)?;
+        host.charge(bytes.len());
+        Ok(ask(host, MsgKind::Talk, bytes.to_vec(), Some(Asked::Talk)))
+    })();
+    result.unwrap_or_else(|f| host.refuse("msg_talk", &f))
+}
+
+pub(crate) fn dl_compose(
+    host: &mut Host,
+    talk: i32,
+    node: i32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    look: i32,
+    color: i32,
+    max: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let result = (|| {
+        if !host.dl.is_open() {
+            return Err(Fault::Code(err::E_DL_STATE));
+        }
+        if !host.dl.has_room(vy_dl::COMPOSE_BYTES) {
+            return Err(Fault::Code(err::E_DL_FULL));
+        }
+        sealed_page(host)?;
+        let look = look_of(look);
+        let ok = host.mirror.is_talk(talk)
+            && box_ok(host, node, w, h)
+            && (1..=msg::MAX_TEXT).contains(&max)
+            && !host.dl.has_boxes().0;
+        let (Some(look), true) = (look, ok) else {
+            return Err(Fault::Code(err::E_ARG));
+        };
+        let op = vy_dl::Compose {
+            x,
+            y,
+            w,
+            h,
+            talk: talk as u32,
+            node: node as u32,
+            look,
+            color: color as u32,
+            max: max as u32,
+        };
+        host.dl.compose(&op)?;
+        host.mirror.boxes.push(SealedBox::Compose(op));
+        Ok(())
+    })();
+    let code = match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("dl_compose", &f),
+    };
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    code
+}
+
+pub(crate) fn dl_find(
+    host: &mut Host,
+    node: i32,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    look: i32,
+    color: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let result = (|| {
+        if !host.dl.is_open() {
+            return Err(Fault::Code(err::E_DL_STATE));
+        }
+        if !host.dl.has_room(vy_dl::FIND_BYTES) {
+            return Err(Fault::Code(err::E_DL_FULL));
+        }
+        sealed_page(host)?;
+        let look = look_of(look);
+        let ok = box_ok(host, node, w, h) && !host.dl.has_boxes().1;
+        let (Some(look), true) = (look, ok) else {
+            return Err(Fault::Code(err::E_ARG));
+        };
+        let op = vy_dl::Find {
+            x,
+            y,
+            w,
+            h,
+            node: node as u32,
+            look,
+            color: color as u32,
+        };
+        host.dl.find(&op)?;
+        host.mirror.boxes.push(SealedBox::Find(op));
+        Ok(())
+    })();
+    let code = match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("dl_find", &f),
+    };
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    code
+}
+
+pub(crate) fn msg_forward(host: &mut Host, letter: i32, talk: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        if !host.mirror.is_letter(letter) || !host.mirror.is_talk(talk) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        admit(host)?;
+        if !pressed(host) {
+            return Err(Fault::Code(err::E_GESTURE));
+        }
+        let mut bytes = letter.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&talk.to_le_bytes());
+        let id = ask(host, MsgKind::Forward, bytes, Some(Asked::Forward));
+        // The press is used: the next question needs its own.
+        host.msg_press_ms = None;
+        Ok(id)
+    })();
+    result.unwrap_or_else(|f| host.refuse("msg_forward", &f))
+}
+
+pub(crate) fn msg_copy(host: &mut Host, letter: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        if !host.mirror.is_letter(letter) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        if !host.recent_gesture() {
+            return Err(Fault::Code(err::E_GESTURE));
+        }
+        tell(host, MsgKind::Copy, letter);
+        Ok(())
+    })();
+    match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("msg_copy", &f),
+    }
+}
+
+pub(crate) fn msg_drop(host: &mut Host, handle: i32) -> i32 {
+    let result = (|| {
+        sealed_page(host)?;
+        if !host.mirror.drop_handle(handle) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.mirror.sem_letters.retain(|(_, l)| *l != handle);
+        tell(host, MsgKind::Drop, handle);
+        Ok(())
+    })();
+    match result {
+        Ok(()) => err::OK,
+        Err(f) => host.refuse("msg_drop", &f),
+    }
 }

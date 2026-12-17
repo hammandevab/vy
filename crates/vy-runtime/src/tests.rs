@@ -49,10 +49,10 @@ fn host_logs(rt: &Runtime) -> Vec<String> {
 /// nothing else is (SPEC-2.1.3).
 #[test]
 fn spec_5_2_all_imports_linked() {
-    let mut linker: Linker<Host> = Linker::new(engine());
-    host::link_imports(&mut linker).unwrap();
+    let mut linker: Linker<Wasm> = Linker::new(engine());
+    wasm::link_imports(&mut linker).unwrap();
     let limits = StoreLimitsBuilder::new().build();
-    let mut store = Store::new(engine(), Host::new(limits, Options::default()));
+    let mut store = Store::new(engine(), Wasm::new(Host::new(Options::default()), limits));
     let mut linked = 0;
     for (sig, _) in vy_abi::imports() {
         let ext = linker
