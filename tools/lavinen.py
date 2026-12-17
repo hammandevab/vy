@@ -270,7 +270,7 @@ LINE = [
     (59, -20, 0), (59, -12, BOOST), (59, -2, 0), (60, 8, 0), (57, 15, 0),
     (48, 17.5, 0), (41.5, 17.8, TURN), (34, 15, 0), (25.5, 12.2, TURN), (18.5, 15, 0),
     (11.5, 17.8, TURN), (4, 16, 0), (-1, 14, 0), (-8, 13, 0), (-14.5, 12.2, TURN),
-    (-22, 14, 0), (-30, 15, BOOST), (-42, 15, LEAP), (-55, 15, 0), (-61, 21, 0),
+    (-22, 14, 0), (-30, 15, 0), (-42, 15, LEAP), (-55, 15, 0), (-61, 21, BOOST),
     (-61, 30, 0), (-61, 40, 0), (-58, 45, TURN), (-49, 45, TURN), (-49, 32, 0),
     (-48, 24, 0), (-40, 24, TURN), (-37, 32, 0), (-36, 42, 0), (-30, 48.5, 0),
     (-25.5, 49.8, TURN), (-17, 47, 0), (-9.5, 44.2, TURN), (-3, 45, 0), (-1, 38, 0),
@@ -299,11 +299,14 @@ PITS = [(-49, 10, -38, 20, 1.0)]
 
 # The boost pads: x0, y0, x1, y1 (metres), each on the floor under its
 # middle: on the climb, where they carry one up it as a lift would, on the
-# west crest before the gorge, and in the north valley.
+# shelf past the gorge, where who has landed takes its boost down the
+# serpentines, and in the north valley. None lies where its boost lasts
+# to the gorge's edge: there a bike goes at its own pace, and only a jump
+# takes it over (granskning 0123, fynd 1; a boost of its own may).
 PADS = [
     (55, -31, 63, -28),
     (55, -13, 63, -10),
-    (-34, 10.4, -31, 19.6),
+    (-60, 10.4, -57, 19.6),
     (-17, 43, -14, 51),
 ]
 
@@ -329,7 +332,7 @@ COINS = (
 BOXES = (
     [(26, y) for y in (-48.5, -46, -43.5, -41)]
     + [(46, y) for y in (11, 13.5, 16, 18.5)]
-    + [(-58, y) for y in (11.5, 14, 16.5, 19)]
+    + [(-55, y) for y in (11.5, 14, 16.5, 19)]
     + [(x, 47) for x in (-5, -2, 1)]
     + [(-15, -20), (-12, -20), (-18, -20)]
 )
