@@ -56,8 +56,8 @@ ARG RAILWAY_PUBLIC_DOMAIN=
 # (ABI 1.5), låg här före sin release fram till v0.8.0. Nu ritar den med skugga
 # i vrår, relief och bildens färg (ABI 1.6), som ingen släppt klient har: den
 # ligger här före sin release igen, för ägaren som spelar den med ett
-# provbygge av klienten (VY_SITE_AHEAD, docs/notes/motor-2.md). Brev (ABI 1.7,
-# SPEC bilaga J, under arbete) ligger också här före sin release, med reläet
+# provbygge av klienten (VY_SITE_AHEAD, docs/notes/motor-2.md). Brev (ABI 1.8,
+# SPEC bilaga J och K, under arbete) ligger också här före sin release, med reläet
 # under sajtens egen origin, så att ägaren provar den med Windows-provbygget
 # (docs/brev/README.md, beslut 20, ändrat av ägaren den 16 december 2026).
 RUN set -eu; \

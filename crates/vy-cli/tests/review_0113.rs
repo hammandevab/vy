@@ -50,9 +50,10 @@ fn opened(cmd: &str) -> (String, &str) {
 
 /// Uppdraget, fråga 4. The release workflow's step that refuses an ABI
 /// under work, run as the runner runs it against three versions of
-/// SPEC.md's status line: as it is (1.6 and 1.7 under work), with 1.6
-/// frozen and bilaga J still under work, and with both frozen. Only the
-/// last one is released; every later job needs the step's job.
+/// SPEC.md's status line: as it is (1.6, 1.7 and, since steg 2 of Brev,
+/// 1.8 under work), with 1.6 frozen and bilaga J and K still under work,
+/// and with all of them frozen. Only the last one is released; every later
+/// job needs the step's job.
 #[test]
 fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
     let release = read(".github/workflows/release.yml");
@@ -79,12 +80,18 @@ fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
         1,
     );
     assert_ne!(i_frozen, spec);
-    let both_frozen = i_frozen.replacen(
-        "ABI 1.7 under arbete (bilaga J)",
-        "ABI 1.7 fryst sedan v0.9.0 (SPEC-J.1.2 gäller)",
-        1,
-    );
-    assert_ne!(both_frozen, i_frozen);
+    let both_frozen = i_frozen
+        .replacen(
+            "ABI 1.7 under arbete (bilaga J)",
+            "ABI 1.7 fryst sedan v0.9.0 (SPEC-J.1.2 gäller)",
+            1,
+        )
+        .replacen(
+            "ABI 1.8 under arbete (bilaga K)",
+            "ABI 1.8 fryst sedan v0.9.0 (SPEC-K.1.2 gäller)",
+            1,
+        );
+    assert!(!both_frozen.contains("under arbete"), "every one frozen");
 
     let dir = std::env::temp_dir().join(format!("vy-review-0113-release-{}", std::process::id()));
     let mut refused = Vec::new();
