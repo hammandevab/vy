@@ -1212,6 +1212,13 @@ impl Three {
             Job::Outskirts(k) => self.outskirts[k],
             Job::Horizon(k, p) => self.horizons[k][p],
             Job::Marks(k) => self.marks[k],
+            // A look the map has none of, once that is known, is done
+            // without a look through the jobs for each of its parts
+            // (Arena 32: with six more looks and a ninth map, those looks
+            // took a frame's room on Varvet).
+            Job::Look(k, l, _) if self.look_mask[k] != 0 && self.look_mask[k] & 1u64 << l == 0 => {
+                return true
+            }
             Job::Look(k, l, p) => self.looks[k][usize::from(l)][usize::from(p)],
             // A shape the map has no prop of is none of its own.
             Job::Prop(k, s) if !props::uses(&MAPS[k], s) => return true,

@@ -43,7 +43,10 @@ fn the_maps_are_open_where_they_have_to_be() {
     let mut dice = Dice(41);
     // (Where everyone is on their own there are no teams' places, and the
     // map is too large for the lattice: `tests7` holds those maps.)
-    for map in maps::MAPS.iter().filter(|m| !m.plays(mode::LAST)) {
+    for map in maps::MAPS
+        .iter()
+        .filter(|m| !m.plays(mode::LAST) && !m.plays(mode::RACE))
+    {
         let ground = map.ground();
         let mut nav = nav::Nav::new();
         nav.build(map);
@@ -604,7 +607,7 @@ fn room(seed: u64) -> (State, usize) {
 #[test]
 fn a_room_fills_with_bots_and_begins_a_round() {
     let (mut s, me) = room(1);
-    assert_eq!(s.present(), SLOTS);
+    assert_eq!(s.present(), crate::SIDES);
     assert_eq!(s.people(), 1);
     assert_eq!(s.phase, Phase::Freeze);
     assert!(s.fig[me].alive);

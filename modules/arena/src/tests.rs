@@ -5419,7 +5419,7 @@ fn the_last_one_standing_shows_who_stands_and_has_no_shop() {
         .iter()
         .filter(|o| matches!(o, Op::Text { text, .. } if text.ends_with("(bot)")))
         .count();
-    assert!(names >= arena_rules::SLOTS - 1, "{names} bots in the table");
+    assert!(names >= arena_rules::SIDES - 1, "{names} bots in the table");
     assert!(!ops
         .iter()
         .any(|o| matches!(o, Op::Text { text, .. } if text.contains("Lag "))));
@@ -7445,7 +7445,7 @@ fn play_now_goes_round_from_the_last_open_room_to_the_first() {
     let mut t = Table::new();
     let mut room = State::new();
     room.open(9);
-    for k in 0..arena_rules::SLOTS - 1 {
+    for k in 0..arena_rules::SIDES - 1 {
         room.join_as(format!("P{k}").as_bytes(), Some(Setup::DEFAULT), true)
             .unwrap();
     }
@@ -7651,7 +7651,7 @@ fn review_0064_the_start_menu_stands_whatever_the_server_says_of_who_plays() {
 fn review_0064_the_start_menu_lists_only_rooms_a_click_goes_into() {
     for (code, game, people, public, row) in [
         ("UT1", mode::OUT, 3, false, "Öppet rum 1"),
-        ("ZON1", mode::ZONES, arena_rules::SLOTS, true, "Fullt"),
+        ("ZON1", mode::ZONES, arena_rules::SIDES, true, "Fullt"),
     ] {
         let mut t = Table::new();
         review_0064_room(&mut t, code, game, people, public);
@@ -7887,7 +7887,7 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
         height: 600.0,
         scale: 1.0,
     });
-    review_0064_room(&mut t, "UT9", mode::OUT, arena_rules::SLOTS, true);
+    review_0064_room(&mut t, "UT9", mode::OUT, arena_rules::SIDES, true);
     review_0064_room(&mut t, "SIST1", mode::LAST, 2, true);
     review_0064_room(&mut t, "ZON8", mode::ZONES, 9, true);
     t.frames(70);

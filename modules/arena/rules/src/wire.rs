@@ -13,6 +13,7 @@ use crate::flag::Flag;
 use crate::geo::{Body, Solid, Want};
 use crate::motion::Motion;
 use crate::nade::{Cloud, Fire, Landmine, Nade, CLOUDS, FIRES, FREE, KINDS, MINE, MINES, NADES};
+use crate::race::{Oil, Race, BIKES, COUNT_BOXES, COUNT_COINS, OILS};
 use crate::storm::Storm;
 use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME, NOBODY, SLOTS};
 
@@ -42,8 +43,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// explosive set (kind 10), Arena 27. 26 since map 4 is Fabriken, which a
 /// page of 25 does not have, Arena 28. 27 since map 5 is Djungeln,
 /// Arena 29. 28 since map 6 is Fjället, Arena 30. 29 since map 7 is
-/// Skärgården, Arena 31.)
-pub const VERSION: u8 = 29;
+/// Skärgården, Arena 31. 30 since a room has twelve places, game 4 is
+/// the race and map 8 Virveln, a view of a race says where each bike is
+/// in it, and a page says which seat its player wants, Arena 32.)
+pub const VERSION: u8 = 30;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -219,6 +222,11 @@ impl<'a> In<'a> {
     }
 }
 
+/// The seat a page asks for its player in a race, in bits 2 and 3 of a
+/// setup's last byte when it comes in (Arena 32): 0 either, 1 a rider's,
+/// 2 a passenger's (`State::join_seat`).
+pub const SEAT_SHIFT: u8 = 2;
+
 /// A setup as four bytes: the game, the map, the bots' level, and
 /// whether bots fill the teams.
 pub fn setup_bytes(s: Setup) -> [u8; 4] {
@@ -245,9 +253,16 @@ pub fn setup_of(b: &[u8]) -> Setup {
 /// What a page says of its player when it comes in: what the player
 /// wants the room to play, and the name. The count of bytes written.
 pub fn write_join(setup: Setup, open: bool, name: &[u8], out: &mut [u8]) -> usize {
+    write_join_seat(setup, open, 0, name, out)
+}
+
+/// The same, with the seat the player wants in a race ([`SEAT_SHIFT`]).
+pub fn write_join_seat(setup: Setup, open: bool, seat: u8, name: &[u8], out: &mut [u8]) -> usize {
     let mut w = Out::new(out);
     w.u8(if open { JOIN_OPEN } else { JOIN_SETUP });
-    w.bytes(&setup_bytes(setup));
+    let mut b = setup_bytes(setup);
+    b[3] |= (seat & 3) << SEAT_SHIFT;
+    w.bytes(&b);
     w.bytes(name);
     if w.full {
         0
@@ -264,6 +279,15 @@ pub fn read_join(buf: &[u8]) -> (Option<Setup>, &[u8]) {
             (Some(setup_of(&rest[..4])), &rest[4..])
         }
         _ => (None, buf),
+    }
+}
+
+/// The seat a page asked for its player ([`SEAT_SHIFT`]): 0 when it said
+/// none.
+pub fn join_seat(buf: &[u8]) -> u8 {
+    match buf {
+        [JOIN_SETUP | JOIN_OPEN, rest @ ..] if rest.len() >= 4 => (rest[3] >> SEAT_SHIFT) & 3,
+        _ => 0,
     }
 }
 
@@ -705,6 +729,11 @@ pub struct World {
     /// put out, comes back (never when it stands, or does not).
     pub flag: Flag,
     pub back_at: i64,
+    /// The race (Arena 32): each bike's laps, gates, boosts, slips, item
+    /// and finish, and what lies on the track. Its coins and boxes that
+    /// lie are back at 0, those taken at never; the shells' marks are the
+    /// room's alone.
+    pub race: Race,
 }
 
 impl Default for World {
@@ -764,6 +793,7 @@ impl World {
             faction: [crate::faction::NONE; 2],
             flag: Flag::NONE,
             back_at: i64::MAX,
+            race: Race::NEW,
         }
     }
 
@@ -824,14 +854,24 @@ pub fn write_info(s: &State, out: &mut [u8; INFO_BYTES]) {
         bots += u8::from(f.bot);
         standing += u8::from(f.alive);
     }
+    // A race says the lap its first bike rides, of how many (Arena 32).
+    let (round, score) = if s.race() {
+        let lead = usize::from(s.race_leader()).min(BIKES - 1);
+        (
+            (s.race.lap[lead] + 1).min(crate::race::LAPS),
+            [crate::race::LAPS, 0],
+        )
+    } else {
+        (s.round, s.score)
+    };
     *out = [
         INFO_VERSION,
         s.setup.mode,
         s.map,
         s.phase as u8,
-        s.round,
-        s.score[0],
-        s.score[1],
+        round,
+        score[0],
+        score[1],
         figures,
         bots,
         standing,
@@ -1024,7 +1064,8 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     let team = me.map(|f| f.team);
     let near = me.filter(|f| f.present && f.alive).map(|f| f.pos(s.t));
     let known = |m: &&Landmine| {
-        let ours = m.by == you || (!s.alone() && team == Some(m.team));
+        // (In a race every mine lies in the open, Arena 32.)
+        let ours = m.by == you || (!s.alone() && team == Some(m.team)) || s.race();
         let seen = near.is_some_and(|p| {
             let (dx, dy) = (i64::from(m.p.0 - p.0), i64::from(m.p.1 - p.1));
             dx * dx + dy * dy <= i64::from(crate::nade::MINE_SEEN).pow(2)
@@ -1083,6 +1124,7 @@ pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
     w.u8(s.flag.by);
     w.u32(time32(s.flag.since));
     w.u32(time32(me.map_or(i64::MAX, |f| f.back_at)));
+    write_race(s, &mut w);
     let map = s.the_map();
     let n = map.break_ids().count();
     w.u8(n as u8);
@@ -1345,6 +1387,7 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
         since: time64(r.u32()?),
     };
     world.back_at = time64(r.u32()?);
+    read_race(&mut r, &mut world.race)?;
     let n = usize::from(r.u8()?);
     if n > crate::geo::MOST_BREAKS {
         return None;
@@ -1366,4 +1409,87 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
     }
     world.n_haps = n;
     r.done().then_some(world)
+}
+
+/// The race's part of a view (Arena 32): a byte, 0 where the room does
+/// not race; else for each bike its laps, next gate and when it passed
+/// the last, its boosts and the boost and slip it rides, its item and
+/// when it finished; the coins and boxes that lie, a bit each; and the
+/// oil on the track.
+fn write_race(s: &State, w: &mut Out<'_>) {
+    if !s.race() {
+        w.u8(0);
+        return;
+    }
+    w.u8(1);
+    let r = &s.race;
+    for k in 0..BIKES {
+        w.u8(r.lap[k]);
+        w.u8(r.gate[k]);
+        w.u32(time32(r.gate_t[k]));
+        w.u8(r.boosts[k]);
+        w.u32(time32(r.boost[k].0));
+        w.u32(time32(r.boost[k].1));
+        w.u32(time32(r.slip[k].0));
+        w.u32(time32(r.slip[k].1));
+        w.u8(r.item[k]);
+        w.u32(time32(r.done[k]));
+    }
+    let coins = (0..COUNT_COINS)
+        .filter(|&c| r.coin_at[c] <= s.t)
+        .fold(0u64, |m, c| m | 1 << c);
+    let boxes = (0..COUNT_BOXES)
+        .filter(|&c| r.box_at[c] <= s.t)
+        .fold(0u32, |m, c| m | 1 << c);
+    w.u32(coins as u32);
+    w.u32((coins >> 32) as u32);
+    w.u32(boxes);
+    let oil = r.oil.iter().filter(|o| o.lies(s.t));
+    w.u8(oil.clone().count() as u8);
+    for o in oil {
+        w.i32(o.p.0);
+        w.i32(o.p.1);
+        w.i32(o.p.2);
+        w.u32(time32(o.t));
+        w.u32(time32(o.until));
+        w.u8(o.by);
+    }
+}
+
+fn read_race(r: &mut In<'_>, race: &mut Race) -> Option<()> {
+    *race = Race::NEW;
+    if r.u8()? == 0 {
+        return Some(());
+    }
+    for k in 0..BIKES {
+        race.lap[k] = r.u8()?;
+        race.gate[k] = r.u8()?;
+        race.gate_t[k] = time64(r.u32()?);
+        race.boosts[k] = r.u8()?;
+        race.boost[k] = (time64(r.u32()?), time64(r.u32()?));
+        race.slip[k] = (time64(r.u32()?), time64(r.u32()?));
+        race.item[k] = r.u8()?;
+        race.done[k] = time64(r.u32()?);
+    }
+    let coins = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
+    for c in 0..COUNT_COINS {
+        race.coin_at[c] = if coins & 1 << c != 0 { 0 } else { i64::MAX };
+    }
+    let boxes = r.u32()?;
+    for c in 0..COUNT_BOXES {
+        race.box_at[c] = if boxes & 1 << c != 0 { 0 } else { i64::MAX };
+    }
+    let n = usize::from(r.u8()?);
+    if n > OILS {
+        return None;
+    }
+    for k in 0..n {
+        race.oil[k] = Oil {
+            p: (r.i32()?, r.i32()?, r.i32()?),
+            t: time64(r.u32()?),
+            until: time64(r.u32()?),
+            by: r.u8()?,
+        };
+    }
+    Some(())
 }

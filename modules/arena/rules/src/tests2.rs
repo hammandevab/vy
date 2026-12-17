@@ -229,7 +229,7 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
     s.open(9);
     let a = s.join_with(b"Ada", Some(zones)).unwrap();
     assert_eq!((s.setup, s.map), (zones, zone_map(1)));
-    assert_eq!(s.present(), SLOTS, "bots fill it");
+    assert_eq!(s.present(), crate::SIDES, "bots fill it");
     // A public room plays the game its first player asked for, as every
     // public room of that game does (each map in turn, bots at the level
     // most people take), and nobody in it changes that.
@@ -321,7 +321,7 @@ fn the_first_in_and_then_the_host_say_what_the_room_plays() {
         },
     );
     assert_eq!((s.setup, s.map), (zones, zone_map(1)));
-    assert_eq!(s.present(), SLOTS);
+    assert_eq!(s.present(), crate::SIDES);
     // A set map stays when a match is over.
     s.end_match(0);
     s.advance(s.phase_end + 1);
@@ -1158,8 +1158,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // itself, Arena 24; 23 with the factions' own weapons, Arena 25; 24
     // with the flag, Arena 26; 25 with explosive, Arena 27; 26 with
     // Fabriken, Arena 28; 27 with Djungeln, Arena 29; 28 with Fjället,
-    // Arena 30; 29 with Skärgården, Arena 31.)
-    assert_eq!(wire::VERSION, 29);
+    // Arena 30; 29 with Skärgården, Arena 31; 30 with the race, Arena
+    // 32.)
+    assert_eq!(wire::VERSION, 30);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:
@@ -2133,6 +2134,8 @@ fn review_0052_no_input_gives_a_grenade_money_or_a_throw_for_nothing() {
                 h if (3..3 + nade::KINDS as u8).contains(&h) => {
                     assert!(f.nades[usize::from(h - 3)] >= 1, "seed {seed}: in hand")
                 }
+                // A rider's bike in a race (Arena 32).
+                h if s.race() && weapons::rides(h) => assert!(crate::race::rides(me)),
                 h => panic!("seed {seed} at {now}: {h} in hand by {input:?}"),
             }
             if s.nade_seq != nade_seq {
@@ -2184,7 +2187,7 @@ fn review_0052_more_grenades_and_clouds_than_the_tables_hold() {
     // Everyone in the room throws at once, again and again.
     let mut made = 0;
     for round in 0..3u8 {
-        for i in 0..SLOTS {
+        for i in 0..crate::SIDES {
             s.fig[i].nades = [1, 1, 1, 0, 0];
             s.fig[i].hand = nade::SLOT + (round + i as u8) % 3;
             let seq = s.nade_seq;

@@ -293,6 +293,11 @@ fn review_a_room_moves_every_figure_one_step_a_millisecond() {
     let (mut bot_jumps, mut back, mut player_jumps, mut high) = (0u32, 0u32, 0u32, 0u32);
     let mut walked = 0u32;
     for map in 0..maps::MAPS.len() as u8 {
+        // (Nobody walks in a race: its bikes, and that the room skips as
+        // it ticks there, are `tests32`'s, Arena 32.)
+        if maps::get(map).plays(mode::RACE) {
+            continue;
+        }
         let (mut slow, players) = room_on(map);
         let mut fast = slow.clone();
         let mut dice = Dice(500 + u64::from(map));
@@ -813,7 +818,9 @@ fn on_foot(
 #[test]
 fn review_the_ways_of_the_bots_lead_to_the_spots_on_foot() {
     let mut dice = Dice(7);
-    for map in maps::MAPS.iter() {
+    // (Not on the race's track, whose bots ride its racing line and ask
+    // the lattice nothing, Arena 32.)
+    for map in maps::MAPS.iter().filter(|m| !m.plays(mode::RACE)) {
         let mut nav = nav::Nav::new();
         nav.build(map);
         let (mut walks, mut there, mut longest) = (0u32, 0u32, 0i64);
@@ -858,7 +865,7 @@ fn review_the_ways_of_the_bots_lead_to_the_spots_on_foot() {
 #[test]
 fn review_no_bot_walks_to_and_fro_at_a_stair() {
     let mut dice = Dice(7);
-    for map in maps::MAPS.iter() {
+    for map in maps::MAPS.iter().filter(|m| !m.plays(mode::RACE)) {
         let mut nav = nav::Nav::new();
         nav.build(map);
         for round in 0..12 {
@@ -1494,6 +1501,7 @@ fn review_0054_any_setup_bytes_make_a_room_of_one_game_on_its_own_maps() {
                         || s.mode == mode::ZONES
                         || s.mode == mode::LAST
                         || s.mode == mode::FLAG
+                        || s.mode == mode::RACE
                 );
                 assert!(s.map == ANY_MAP || maps::get(s.map).plays(s.mode), "{s:?}");
                 assert!(s.bots <= 2);
@@ -3033,7 +3041,7 @@ fn review_0058_one_who_comes_in_as_the_game_is_dealt_is_counted_once() {
     .unwrap();
     s.advance(1_000);
     assert_eq!(s.phase, Phase::Freeze);
-    assert_eq!(usize::from(s.woke), SLOTS);
+    assert_eq!(usize::from(s.woke), crate::SIDES);
     s.join(b"Tva").unwrap();
     s.join(b"Tre").unwrap();
     let alive = s.fig.iter().filter(|f| f.present && f.alive).count();

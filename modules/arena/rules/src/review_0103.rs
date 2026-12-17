@@ -635,7 +635,7 @@ fn review_0103_people_who_switch_to_the_flag_keep_their_places() {
         .iter()
         .map(|n| s.join(&n[..]).unwrap())
         .collect();
-    assert_eq!(s.present(), SLOTS);
+    assert_eq!(s.present(), crate::SIDES);
     s.input(
         host,
         Input::Setup {
@@ -676,7 +676,7 @@ fn review_0103_people_who_switch_to_the_flag_keep_their_places() {
     );
     s.advance(s.t + 60_000);
     assert_eq!(s.setup.mode, mode::OUT);
-    assert_eq!(s.present(), SLOTS);
+    assert_eq!(s.present(), crate::SIDES);
 }
 
 /// Bots never fill more than one place of a team in the game of the

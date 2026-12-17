@@ -24,6 +24,7 @@ use crate::{faction, mode, nade, trig, Phase, State, NOBODY, SLOTS};
 
 const NAMES: [&str; SLOTS] = [
     "Mutter", "Skruv", "Bricka", "Kugge", "Nit", "Bult", "Vev", "Lager", "Sprint", "Fjäder",
+    "Ventil", "Pedal",
 ];
 
 /// The name of the bot at place `slot`.
@@ -432,6 +433,11 @@ pub(crate) fn zone_post(s: &State, i: usize, p: (i32, i32), z: i32) -> ((i32, i3
 
 /// The bot at `i` decides what to do until it next thinks.
 pub fn think(s: &mut State, i: usize) {
+    // The race's bots ride and shoot by its own rules (Arena 32).
+    if s.race() {
+        crate::race_bot::think(s, i);
+        return;
+    }
     let now = s.t;
     let me = s.fig[i];
     if !me.alive || !matches!(s.phase, Phase::Play | Phase::Freeze) {
