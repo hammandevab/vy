@@ -215,3 +215,49 @@ anteckningen och i en kommentar i `race.rs`.
 - Rätta fynd 1 och 6, och ta bort `#[ignore]` från deras tester.
 - Besluta om fynd 2 och 3. Mät fynd 3 igen när fynd 1 är rättat.
 - Fynd 4, 5, 7 och 8 kan följa med eller vänta till nästa vända.
+
+## Efter granskningen
+
+Rättat av författaren, i egna commits ovanpå granskningen:
+
+- **Fynd 1 (rättat).** Tullen är en bom. Den som betalar kör igenom i sladdens takt i 2,3 s, den
+  som inte kan betala i 4,3 s och tar 30 i skada. Med granskarens prov från bakrakan till port 7:
+  kurvan 8,70 s, genvägen betald 8,22 s, obetald 9,60 s (förut 6,60 och 7,50). Testet är inte
+  längre ignorerat.
+- **Fynd 2 (ombudets beslut: får vara öppnare, men med siktskydd).** Fyra reklampelare, 1,2 m i
+  fyrkant och 3,5 m höga, står längs raksträckornas kanter: de yttre 1,6 m från muren (mot den
+  kom solen in i sömmen), den inre på däcken. Mätt som granskningen: 14,42 % av paren ser
+  varandra (15,0), den längsta linjen är 129 m (132), och 821 linjer är över 100 m (890). En femte pelare mitt på framrakan gav 13,7 %,
+  men bottarna fastnade mot den; den togs bort. Testet som håller Stadens 5,5 % är kvar
+  ignorerat.
+- **Fynd 3 (ombudets beslut: balansen behålls).** Anteckningens 8 av 16 är rättad: granskningen
+  mätte 7 av 16 före rättningarna, och efter tullen vann samma spelare 8 av 16.
+- **Fynd 4 (rättat).** Tullen tar också däcken en meter på var sida om filen. Testet är inte
+  längre ignorerat.
+- **Fynd 5 (rättat).** Av cyklarna som går över mållinjen på samma slag vinner den som kommit
+  längst över den. Testet är inte längre ignorerat.
+- **Fynd 6 (rättat).** Den radiostyrda drönaren (jaktskalet förut, se nedan) flyger till första
+  punkten på linjen som den ser, och ser den ingen flyger den rakt fram tills den gör det. Den
+  sprängs inte vid den egna cykeln. Testet är inte längre ignorerat.
+- **Fynd 7 (lämnas, ombudets beslut).**
+- **Fynd 8 (rättat).** Båda på cykeln använder dess sak med X, och förarens rad säger det; en
+  människa ensam med en bott bakom ska kunna använda den. Oljan känns längs hela vägen sedan
+  förra slaget (nytt test i `tests32`). Manifestets sammanfattning och reservtext säger fem spel
+  och dagens banor.
+
+Ägarens tillägg efter granskningen:
+
+- **Byte efter varje varv.** När en cykel går över mållinjen och ett nytt varv börjar byter
+  föraren och passageraren plats, människor som bottar. Personen tar med sig namn, bottflagga,
+  poäng och det dess sida har skickat; platsen behåller kropp, cykel, det man har i händerna,
+  hälsan och cykelns pengar, köp, boostar och sak. Rummets server känner var och en vid den plats
+  den kom in på, och reglerna räknar ut var den sitter (`State::seat_of`). I 0,5 s efter bytet
+  skjuter, boostar och använder ingen på cykeln något. Sidan säger "Byte! Du kör nu" eller "Byte!
+  Du skjuter nu" med ett ljud och låter ögat glida över på 0,4 s. Menyns val är var man börjar.
+  Testpersonerna i `against_bots` och `bots_race` här kör när de sitter fram och skjuter (eller
+  sitter still) när de sitter bak, och `shoot_true` skjuter från den plats personen sitter på.
+  Med bytet vinner en människa som kör som bottarnas bästa och skjuter utan att missa bak 9 av
+  16, med genvägen varje varv 4 av 16, och en som börjar bak 13 av 16. Fallen räknas per person.
+- **Inget med Mario Kart som förebild.** Jaktskalet är en radiostyrd drönare (en mörk kropp på
+  fyra armar med rotorer och en blinkande lampa), och åskan är en störsändare som slår ut kraften
+  i alla andras cyklar i 2,5 s. Ägarens citat om banan står kvar i anteckningen, men inte i koden.
