@@ -1666,8 +1666,8 @@ impl Page {
             // (Wide enough for the longest weapon's name on one line.)
             let x = ww - 300.0;
             f.rect(Rect::new(x, y - 8.0, 286.0, 52.0), 8.0, PANEL)?;
-            if c.riding() && weapons::skis(c.hand) {
-                // On skis (Arena 30).
+            if c.riding() && c.on_skis(c.hand) {
+                // On skis (Arena 30; in a race on them, Arena 33).
                 f.text(x + 14.0, y, 0.0, self.s.big, "åker")?;
                 f.text(x + 150.0, y + 10.0, 130.0, self.s.small, "Skidor")?;
             } else if c.riding() {
@@ -3079,7 +3079,8 @@ impl Page {
                 r.x + 16.0
             };
             f.text(words_x, words_y, 0.0, self.s.mid, ware.name)?;
-            for (i, line) in shop::words(ware.item).iter().enumerate() {
+            let skis = fac == shop::RACE_SKIS;
+            for (i, line) in shop::words(ware.item, skis).iter().enumerate() {
                 f.text(
                     words_x,
                     words_y + 32.0 + i as f32 * 20.0,

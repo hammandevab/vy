@@ -10550,3 +10550,110 @@ fn the_page_changes_places_after_a_lap() {
     mock::with(|h| h.keys_down.clear());
     assert_eq!(moves, 0);
 }
+
+/// From the start menu into a room of the player's own, as the menu has
+/// it set up (an open room plays every map in turn), the mouse locked.
+fn enter_own_room(t: &mut Table) {
+    t.frames(70);
+    let now = t.now;
+    t.page.enter(true, now);
+    t.frames(8);
+    assert!(t.page.client.live, "in a room");
+    t.click(W / 2.0, H / 2.0);
+}
+
+/// Arena 33: a race on Lavinen, on skis. The page's rider skis (its hand
+/// is its bike's, and the page draws skis and poles), the lines say so,
+/// and the race's item from a box is ice, not oil.
+#[test]
+fn the_page_races_on_skis_on_lavinen() {
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.set_map(2);
+    t.page.menu.seat.selected = 1;
+    enter_own_room(&mut t);
+    assert_eq!(t.page.client.map().name, "Lavinen");
+    assert!(t.page.client.skis());
+    assert!(says(&mut t, "Du åker: styr med musen"));
+    while t.page.client.world.phase != Phase::Play {
+        t.frame();
+    }
+    t.frames(10);
+    let c = &t.page.client;
+    assert!(c.riding() && c.on_skis(c.hand), "on skis");
+    assert_eq!(c.shop_kind(), crate::shop::RACE_SKIS);
+    let k = c.bike();
+    t.room().race.item[k] = arena_rules::race::item::OIL;
+    t.frames(10);
+    assert!(says(&mut t, "is"));
+    assert_eq!(
+        crate::race_hud::item_name(arena_rules::race::item::OIL, true),
+        "is"
+    );
+    assert_eq!(
+        crate::race_hud::item_name(arena_rules::race::item::OIL, false),
+        "olja"
+    );
+}
+
+/// Arena 33: the passenger in a race on skis sits in the sled behind: the
+/// page says so, its shop is the sled's (ice, and the skier's vest), and
+/// the eye is the room's, over the skier's head, as on a bike.
+#[test]
+fn the_page_s_passenger_on_lavinen_sits_in_the_sled() {
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.set_map(2);
+    t.page.menu.seat.selected = 2;
+    enter_own_room(&mut t);
+    assert!(t.page.client.carried() && t.page.client.skis());
+    assert!(says(&mut t, "Du sitter i släden"));
+    let fac = t.page.client.shop_kind();
+    assert_eq!(crate::shop::group_name(fac, 2), "Släden");
+    let names: Vec<&str> = crate::shop::wares(fac, 2).iter().map(|w| w.name).collect();
+    assert_eq!(names, ["Nitro", "Is", "Mina", "Drönare"]);
+    assert!(crate::shop::words(arena_rules::race::shop::OIL, true)[0].contains("släden"));
+    assert!(crate::shop::words(arena_rules::race::shop::OIL, false)[0].contains("cykeln"));
+    // On Virveln's shop, the bike's.
+    assert_eq!(crate::shop::group_name(crate::shop::RACE, 2), "Cykeln");
+}
+
+// The sled lies behind the tails of the skis, and the passenger sits in it
+// with its feet at its front (Arena 33).
+const _: () =
+    assert!(crate::rig::SLED_FRONT < -0.8 && crate::rig::SLED[2] < crate::rig::SLED_FRONT);
+
+/// Arena 33: Lavinen's paint: its line, grid, pads and toll, and its
+/// gorge; the pads up the climb lie on the slope, each end as high as
+/// the slope there, and Virveln's pads lie flat as before.
+#[test]
+fn lavinen_s_track_is_painted_and_its_pads_lie_on_the_climb() {
+    use arena_rules::maps::MAPS;
+    let k = MAPS.iter().position(|m| m.name == "Lavinen").unwrap();
+    let map = &MAPS[k];
+    let track = map.track.unwrap();
+    let paint = crate::models::markings(k, None);
+    let g = track.gates[0];
+    let line = 2 * ((g.y1 - g.y0 - 2 * M) / (M / 2)) as usize;
+    let pads = track.pads.len() * 7;
+    assert!(
+        paint.triangles() >= 2 * (line + 3 * 6 + pads),
+        "{}",
+        paint.triangles()
+    );
+    let m = |v: i32| v as f32 / M as f32;
+    let up = |x: i32, y: i32| crate::models::painted_y(map.solids, m(x), m(y));
+    let climb = track.pads[0];
+    let (low, high) = (
+        up(climb.x0 + M / 2, climb.y0),
+        up(climb.x0 + M / 2, climb.y1 - M / 50),
+    );
+    let (low, high) = (low.expect("on the ramp"), high.expect("on the ramp"));
+    assert!(high - low > 0.5 && high - low < 1.0, "{low} {high}");
+    let virveln = MAPS.iter().find(|m| m.name == "Virveln").unwrap();
+    for p in virveln.track.unwrap().pads {
+        for (x, y) in [(p.x0, p.y0), (p.x1 - 1, p.y1 - 1)] {
+            assert_eq!(crate::models::painted_y(virveln.solids, m(x), m(y)), None);
+        }
+    }
+}
