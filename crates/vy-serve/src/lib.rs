@@ -58,6 +58,11 @@ pub const CACHE_CONTROL_PAGE: &str = "max-age=60";
 pub const CACHE_CONTROL_BLOB: &str = "public, max-age=31536000, immutable";
 /// `Cache-Control` of preview images: one hour.
 pub const CACHE_CONTROL_PREVIEW: &str = "public, max-age=3600";
+/// `Content-Security-Policy` of every HTML page: its own inline style and
+/// the server's own previews, and nothing else; no script, nothing from
+/// another site, no form, not in another site's frame.
+pub const CSP_HTML: &str = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; \
+                            base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 /// File extension of packages.
 pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
@@ -914,6 +919,7 @@ impl Site {
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
                     .header("Cache-Control", CACHE_CONTROL_PAGE)
+                    .header("Content-Security-Policy", CSP_HTML)
                     .header("Vary", "Accept"),
                 Counted::Html,
             );
@@ -945,6 +951,7 @@ impl Site {
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
                     .header("Cache-Control", CACHE_CONTROL_PAGE)
+                    .header("Content-Security-Policy", CSP_HTML)
                     .header("Vary", "Accept"),
                 Counted::Html,
             );
@@ -972,6 +979,7 @@ impl Site {
                 html::not_found(path).into_bytes(),
                 "text/html; charset=utf-8",
             )
+            .header("Content-Security-Policy", CSP_HTML)
         } else {
             Reply::new(404, b"not found\n".to_vec(), "text/plain; charset=utf-8")
         }
@@ -1469,6 +1477,7 @@ mod tests {
         let r = get(&site, "/hello", "text/html,application/xhtml+xml,*/*;q=0.8");
         assert_eq!(r.status, 200);
         assert_eq!(r.get("content-type"), Some("text/html; charset=utf-8"));
+        assert_eq!(r.get("content-security-policy"), Some(CSP_HTML));
         let html = String::from_utf8(r.body).unwrap();
         assert!(html.contains("href=\"vy://vy.example/hello\""));
         assert!(html.contains("<h1>Hej från Vy</h1>"));
@@ -1532,14 +1541,16 @@ mod tests {
         assert_eq!(r.status, 200);
         assert_eq!(r.get("content-type"), Some("text/html; charset=utf-8"));
         assert_eq!(r.get("cache-control"), Some(CACHE_CONTROL_PAGE));
+        assert_eq!(r.get("content-security-policy"), Some(CSP_HTML));
         let html = String::from_utf8(r.body).unwrap();
-        assert!(html.contains("<title>Vy – sidor på vy.example</title>"));
+        assert!(html.contains("<title>VyberWeb – sidor på vy.example</title>"));
         assert!(html.contains("2 sidor"));
-        assert!(html.contains("<h2><a href=\"/hello\">Hej från Vy</a></h2>"));
-        assert!(html.contains("<h2><a href=\"/docs/intro\">Hej från Vy</a></h2>"));
+        assert!(html.contains("<h3><a href=\"/hello\">Hej från Vy</a></h3>"));
+        assert!(html.contains("<h3><a href=\"/docs/intro\">Hej från Vy</a></h3>"));
         assert!(html.contains(&format!("<p>{}</p>", package.manifest.summary)));
-        assert!(html
-            .contains("Öppna i Vy: <a href=\"vy://vy.example/hello\">vy://vy.example/hello</a>"));
+        assert!(html.contains(
+            "Öppna i VyberWeb: <a href=\"vy://vy.example/hello\">vy://vy.example/hello</a>"
+        ));
         assert!(html.contains("href=\"vy://vy.example/docs/intro\""));
         assert!(html.contains("<a href=\"/hello\"><img src=\"/_previews/hello.png\""));
         assert_eq!(html.matches("<img").count(), 1, "docs/intro has no preview");
@@ -1575,7 +1586,7 @@ mod tests {
         let html = String::from_utf8(get(&site, "/", "text/html").body).unwrap();
         assert!(html.contains("3 sidor"));
         assert!(html.contains(
-            "<h2><a href=\"/sen\">&lt;b&gt;Namn&lt;/b&gt; &amp; &quot;citat&quot;</a></h2>"
+            "<h3><a href=\"/sen\">&lt;b&gt;Namn&lt;/b&gt; &amp; &quot;citat&quot;</a></h3>"
         ));
         assert!(html.contains("<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>"));
         assert!(!html.contains("<script"));

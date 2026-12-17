@@ -1,6 +1,9 @@
-//! HTML fallback for ordinary browsers: the manifest's `fallback` Markdown
-//! rendered with headings and paragraphs only, an "open in Vy" link and
+//! HTML for ordinary browsers: the site's front page for VyberWeb, and
+//! each package's fallback, the manifest's `fallback` Markdown rendered
+//! with headings and paragraphs only, with an "open in VyberWeb" link and
 //! the package identity. No other HTML is ever produced by the server.
+//! Every page is one document: its style inline, no script, nothing
+//! loaded from another site (the previews are the server's own).
 
 use vy_manifest::{Hash, Manifest};
 
@@ -52,12 +55,155 @@ pub fn markdown(md: &str) -> String {
     html
 }
 
-/// The `<img>` of a preview rendered by `vy-cli` at the URL path `src`.
-fn preview_img(src: &str) -> String {
+/// Where the Windows test build of VyberWeb is downloaded: the release
+/// `provbygge` on GitHub (docs/notes/vyberweb.md).
+pub const DOWNLOAD: &str =
+    "https://github.com/hammandevab/vy/releases/download/provbygge/VyberWeb-Windows-provbygge.zip";
+
+/// The project on GitHub: a plain link, nothing loaded from there.
+pub const SOURCE: &str = "https://github.com/hammandevab/vy";
+
+/// The pages the front page lifts out, in order, with a line each: those
+/// of them the site has (the manifests' summaries are long).
+pub const FEATURED: [(&str, &str); 3] = [
+    (
+        "arena",
+        "Lag mot lag i förstaperson, i rum på servern, med låst mus, ljud och bottar som \
+         fyller lagen.",
+    ),
+    (
+        "brev",
+        "Förseglade brev mellan Vy-ID-konton. Nycklarna och texterna stannar i klienten.",
+    ),
+    (
+        "hopp3d",
+        "24 banor med öar i himlen, ritade av klientens 3D-lager med ljus och skuggor.",
+    ),
+];
+
+/// The style of every page: dark, the system's own faces, nothing fetched.
+const STYLE: &str = "\
+:root{color-scheme:dark;--bg:#0b0d12;--card:#141821;--card2:#1a1f2b;--line:#262c3a;\
+--text:#e9ecf3;--muted:#9aa3b5;--accent:#a996ff;--teal:#2dd4bf;--button:#5b3fe0}\
+*{box-sizing:border-box}\
+body{margin:0;background:radial-gradient(60rem 32rem at 78% -8rem,rgba(109,74,255,.28),transparent 70%),\
+radial-gradient(44rem 26rem at -6rem 4rem,rgba(45,212,191,.12),transparent 70%),var(--bg);\
+background-repeat:no-repeat;color:var(--text);\
+font:16px/1.55 system-ui,-apple-system,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,sans-serif}\
+a{color:var(--accent)}a:hover{color:#c9bdff}\
+a:focus-visible,.button:focus-visible{outline:3px solid var(--teal);outline-offset:3px;border-radius:.4rem}\
+.wrap{max-width:74rem;margin-left:auto;margin-right:auto;padding-left:1.25rem;padding-right:1.25rem}\
+.skip{position:absolute;left:-999rem}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem 1rem;z-index:1}\
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-top:1.25rem;padding-bottom:1.25rem}\
+.brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--text);text-decoration:none;\
+font-weight:700;font-size:1.2rem;letter-spacing:-.01em}.brand .w{color:var(--accent)}\
+.top nav{display:flex;gap:1rem;font-size:.95rem}.top nav a{color:var(--muted);text-decoration:none;white-space:nowrap}\
+.top nav a:hover{color:var(--text)}\
+.hero{display:grid;gap:2.5rem;align-items:center;padding-top:2.5rem}\
+@media(min-width:60rem){.hero{grid-template-columns:1.05fr 1fr;padding-top:4.5rem;margin-bottom:5rem}}\
+.eyebrow{display:inline-block;margin:0 0 1rem;padding:.25rem .75rem;border:1px solid var(--line);\
+border-radius:99rem;color:var(--muted);font-size:.85rem;background:rgba(20,24,33,.7)}\
+h1{margin:0;font-size:clamp(2.75rem,7vw,4.75rem);line-height:1.02;letter-spacing:-.035em}\
+.grad{background:linear-gradient(100deg,#fff 10%,#c9bdff 55%,#5eead4);-webkit-background-clip:text;\
+background-clip:text;color:transparent}\
+.lead{font-size:1.25rem;color:#c8cedb;max-width:34rem;margin:1.25rem 0 2rem}\
+.button{display:inline-block;padding:.95rem 1.4rem;border-radius:.8rem;color:#fff;font-weight:700;\
+text-decoration:none;background:linear-gradient(135deg,#6d4aff,#4b55f0);\
+box-shadow:0 10px 30px -10px rgba(109,74,255,.8),inset 0 1px 0 rgba(255,255,255,.18)}\
+.button:hover{color:#fff;filter:brightness(1.1)}\
+.fine{color:var(--muted);font-size:.9rem;max-width:34rem;margin:1rem 0 0}\
+.facts{list-style:none;padding:0;margin:2rem 0 0;display:flex;flex-wrap:wrap;gap:.5rem}\
+.facts li{padding:.35rem .8rem;border-radius:99rem;background:var(--card);border:1px solid var(--line);\
+font-size:.85rem;color:#c8cedb}\
+.window{border-radius:.9rem;overflow:hidden;border:1px solid #2b3142;background:#0e1016;\
+box-shadow:0 30px 80px -20px rgba(0,0,0,.8),0 0 0 1px rgba(169,150,255,.08)}\
+.window .strip{display:flex;gap:.4rem;align-items:flex-end;padding:.5rem .6rem 0;background:#0e1016}\
+.window .tab{background:#1a1d27;color:var(--text);font-size:.8rem;padding:.4rem .9rem;\
+border-radius:.5rem .5rem 0 0;box-shadow:inset 0 2px 0 #8b6cff}\
+.window .plus{color:var(--muted);font-size:.85rem;padding:.3rem .5rem}\
+.window .row{display:flex;gap:.5rem;align-items:center;padding:.45rem .6rem;background:#1a1d27;\
+color:var(--muted);font-size:.8rem}\
+.window .field{flex:1;padding:.3rem .8rem;border-radius:99rem;background:#0f1118;border:1px solid #2e3342;\
+color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\
+.window img{display:block;width:100%;height:auto}\
+main h2{font-size:1.6rem;letter-spacing:-.02em;margin:0 0 .4rem}\
+.intro{color:var(--muted);margin:0 0 1.5rem;max-width:44rem}\
+section{margin-bottom:4rem}\
+.featured,.pages{list-style:none;padding:0;margin:0;display:grid;gap:1.25rem}\
+.featured{grid-template-columns:repeat(auto-fill,minmax(19rem,1fr))}\
+.pages{grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))}\
+.featured li,.pages li{display:flex;flex-direction:column;background:linear-gradient(180deg,var(--card2),var(--card));\
+border:1px solid var(--line);border-radius:1rem;padding:.75rem;transition:border-color .15s,transform .15s}\
+.featured li:hover,.pages li:hover{border-color:#4a3fa0;transform:translateY(-2px)}\
+.featured img,.pages img,.shot{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;\
+border-radius:.65rem;background:#0e1016}\
+.shot{display:grid;place-items:center;font-size:3rem;font-weight:800;color:#c9bdff;\
+background:radial-gradient(circle at 30% 20%,rgba(139,108,255,.45),transparent 60%),#10131b}\
+h3{font-size:1.15rem;margin:.85rem .25rem .25rem}h3 a{color:var(--text);text-decoration:none}\
+h3 a:hover{color:var(--accent)}\
+.featured h3{font-size:1.35rem}\
+li p{margin:.25rem .25rem .5rem;color:#c8cedb;font-size:.95rem}\
+.pages li>p:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;\
+color:var(--muted);font-size:.9rem}\
+.open{margin-top:auto!important;padding-top:.5rem;font-size:.85rem;color:var(--muted)}\
+.open a{display:block;overflow-wrap:anywhere;font-family:ui-monospace,\"Cascadia Mono\",Consolas,monospace}\
+.featured .open{font-size:.9rem}\
+.doc{max-width:46rem;padding-top:1rem;padding-bottom:4rem}\
+.doc .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.25rem 1.5rem}\
+.doc .card>img{display:block;width:100%;height:auto;margin:1rem 0;border-radius:.6rem}\
+.doc h1{font-size:2.4rem;margin:1rem 0 .5rem}.doc h2{font-size:1.4rem}\
+.doc .open{font-size:1rem;margin:0;padding:0}.doc .open a{display:inline-block;margin-left:.35rem;padding:.4rem .85rem;\
+border-radius:.6rem;background:var(--button);color:#fff;text-decoration:none}\
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:.9rem;padding-top:1.5rem;padding-bottom:3rem;margin-top:2rem}\
+footer p{margin:.3rem 0;overflow-wrap:anywhere}";
+
+/// The mark and word of VyberWeb, drawn here: a rounded square with a V,
+/// and the name. Nobody else's mark.
+const BRAND: &str = "<a class=\"brand\" href=\"/\" aria-label=\"VyberWeb, förstasidan\">\
+<svg width=\"30\" height=\"30\" viewBox=\"0 0 32 32\" aria-hidden=\"true\" focusable=\"false\">\
+<defs><linearGradient id=\"vg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\
+<stop offset=\"0\" stop-color=\"#8b6cff\"/><stop offset=\"1\" stop-color=\"#2dd4bf\"/></linearGradient></defs>\
+<rect width=\"32\" height=\"32\" rx=\"9\" fill=\"url(#vg)\"/>\
+<path d=\"M9.5 10.5 16 22.5l6.5-12\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.4\" \
+stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\
+<span>Vyber<span class=\"w\">Web</span></span></a>";
+
+/// A document with `title`, in `lang`, around `body`.
+fn document(lang: &str, title: &str, body: &str) -> String {
     format!(
-        "<img src=\"{}\" alt=\"Förhandsvisning renderad av vy-cli\" loading=\"lazy\">\n",
-        escape(src)
+        "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"dark\">\n<title>{title}</title>\n\
+         <style>{STYLE}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
+        lang = escape(lang),
+        title = escape(title),
     )
+}
+
+/// The top of every page: the mark, and where else to go.
+fn header() -> String {
+    format!(
+        "<header class=\"wrap top\">\n{BRAND}\n<nav aria-label=\"Sajten\">\
+         <a href=\"/#sidor\">Sidor</a><a href=\"{DOWNLOAD}\">Ladda ner</a>\
+         <a href=\"{SOURCE}\">GitHub</a></nav>\n</header>\n"
+    )
+}
+
+/// The `<img>` of a preview of `name` rendered by `vy-cli` at the URL
+/// path `src`.
+fn preview_img(src: &str, name: &str, lazy: bool) -> String {
+    format!(
+        "<img src=\"{}\" alt=\"Förhandsvisning av {}, ritad av vy-cli\"{}>\n",
+        escape(src),
+        escape(name),
+        if lazy { " loading=\"lazy\"" } else { "" }
+    )
+}
+
+/// "Open in VyberWeb" with the page's `vy://` address.
+fn open_line(addr: &str) -> String {
+    let addr = escape(addr);
+    format!("<p class=\"open\">Öppna i VyberWeb: <a href=\"{addr}\">{addr}</a></p>\n")
 }
 
 /// The whole fallback page for a package at `vy_address`; `preview` is
@@ -76,27 +222,21 @@ pub fn page(
             escape(&manifest.summary)
         ),
     };
-    let preview = preview.map(preview_img).unwrap_or_default();
-    format!(
-        "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title}</title>\n\
-         <style>body{{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;line-height:1.5}}\
-         .open{{border:1px solid #888;border-radius:.5rem;padding:.75rem 1rem;word-break:break-all}}\
-         img{{display:block;width:100%;height:auto;margin:1rem 0;border:1px solid #ccc;border-radius:.25rem}}\
-         footer{{margin-top:3rem;color:#555;font-size:.85rem;word-break:break-all}}</style>\n\
-         </head>\n<body>\n<main>\n\
-         <p class=\"open\">Öppna i Vy: <a href=\"{addr}\">{addr}</a></p>\n\
-         {preview}\
-         {body}\
-         <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i en Vy-klient. \
+    let preview = preview
+        .map(|src| preview_img(src, &manifest.name, false))
+        .unwrap_or_default();
+    let main = format!(
+        "{header}<main class=\"wrap doc\">\n<div class=\"card\">\n{open}{preview}{body}</div>\n\
+         <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i VyberWeb. \
          Webbläsaren visar reservtexten ur manifestet.</p>\n\
-         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a></p>\n</footer>\n</main>\n</body>\n</html>\n",
-        lang = escape(&manifest.lang),
-        title = escape(&manifest.name),
-        addr = escape(vy_address),
+         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a> · \
+         <a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
+         </footer>\n</main>\n",
+        header = header(),
+        open = open_line(vy_address),
         identity = identity,
-    )
+    );
+    document(&manifest.lang, &manifest.name, &main)
 }
 
 /// One package on the index page.
@@ -110,56 +250,114 @@ pub struct Entry<'a> {
     pub preview: Option<String>,
 }
 
-/// The index page: every package with its name, summary, "open in Vy"
-/// link and preview, for the host `host` of the `vy://` links.
+/// A card of one package: its preview or a ground with its initial, its
+/// name over `text`, and "open in VyberWeb".
+fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
+    let href = escape(&format!("/{}", e.name));
+    let title = escape(&e.manifest.name);
+    let shot = match e.preview.as_deref() {
+        Some(src) => format!(
+            "<a href=\"{href}\">{}</a>\n",
+            preview_img(src, &e.manifest.name, lazy)
+        ),
+        None => {
+            let initial: String = e.manifest.name.chars().take(1).collect();
+            format!(
+                "<a href=\"{href}\" tabindex=\"-1\" aria-hidden=\"true\">\
+                 <span class=\"shot\">{}</span></a>\n",
+                escape(&initial)
+            )
+        }
+    };
+    format!(
+        "<li lang=\"{lang}\">\n{shot}<h3><a href=\"{href}\">{title}</a></h3>\n<p>{text}</p>\n{open}</li>\n",
+        lang = escape(&e.manifest.lang),
+        text = escape(text),
+        open = open_line(&format!("vy://{host}/{}", e.name)),
+    )
+}
+
+/// The front page: VyberWeb, what it is and where it is downloaded, the
+/// [`FEATURED`] pages the site has, and every package with its name,
+/// summary, "open in VyberWeb" link and preview, for the host `host` of
+/// the `vy://` links.
 pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
+    let featured: Vec<(&Entry<'_>, &str)> = FEATURED
+        .iter()
+        .filter_map(|(name, line)| entries.iter().find(|e| e.name == *name).map(|e| (e, *line)))
+        .collect();
+    // The window in the hero shows the first lifted-out page that has a
+    // picture; the same page has a card below, so the picture is
+    // decoration here.
+    let window = featured
+        .iter()
+        .find_map(|(e, _)| e.preview.as_deref().map(|src| (e, src)))
+        .map(|(e, src)| {
+            format!(
+                "<div class=\"window\" aria-hidden=\"true\">\n<div class=\"strip\">\
+                 <span class=\"tab\">{title}</span><span class=\"plus\">+</span></div>\n\
+                 <div class=\"row\"><span>‹ › ↻</span><span class=\"field\">vy://{host}/{name}\
+                 </span></div>\n<img src=\"{src}\" alt=\"\">\n</div>\n",
+                title = escape(&e.manifest.name),
+                host = escape(host),
+                name = escape(e.name),
+                src = escape(src),
+            )
+        })
+        .unwrap_or_default();
+    let mut lifted = String::new();
+    for (e, line) in &featured {
+        lifted.push_str(&card(host, e, line, false));
+    }
+    let lifted = if lifted.is_empty() {
+        lifted
+    } else {
+        format!(
+            "<section class=\"wrap\" aria-labelledby=\"prova\">\n<h2 id=\"prova\">Prova först</h2>\n\
+             <p class=\"intro\">Öppna adressen i VyberWeb, eller läs reservtexten här.</p>\n\
+             <ul class=\"featured\">\n{lifted}</ul>\n</section>\n"
+        )
+    };
     let mut items = String::new();
     for e in entries {
-        let href = format!("/{}", e.name);
-        let addr = escape(&format!("vy://{host}{href}"));
-        let preview = e
-            .preview
-            .as_deref()
-            .map(|src| format!("<a href=\"{}\">{}</a>\n", escape(&href), preview_img(src)))
-            .unwrap_or_default();
-        items.push_str(&format!(
-            "<li lang=\"{lang}\">\n{preview}<h2><a href=\"{href}\">{title}</a></h2>\n<p>{summary}</p>\n\
-             <p class=\"open\">Öppna i Vy: <a href=\"{addr}\">{addr}</a></p>\n</li>\n",
-            lang = escape(&e.manifest.lang),
-            href = escape(&href),
-            title = escape(&e.manifest.name),
-            summary = escape(&e.manifest.summary),
-        ));
+        items.push_str(&card(host, e, &e.manifest.summary, true));
     }
-    format!(
-        "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>Vy – sidor på {host}</title>\n\
-         <style>body{{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}}\
-         .pages{{list-style:none;padding:0;display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))}}\
-         .pages li{{border:1px solid #ccc;border-radius:.5rem;padding:1rem}}\
-         .pages img{{display:block;width:100%;height:auto;border:1px solid #ddd;border-radius:.25rem}}\
-         .pages h2{{font-size:1.1rem;margin:.75rem 0 .25rem}}\
-         .open{{word-break:break-all}}\
-         footer{{margin-top:3rem;color:#555;font-size:.85rem}}</style>\n\
-         </head>\n<body>\n<main>\n<h1>Vy – sidor på {host}</h1>\n\
-         <p>{count} sidor. Varje sida är en WebAssembly-modul som ritar sig själv i en Vy-klient; \
-         webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p>\n\
-         <ul class=\"pages\">\n{items}</ul>\n\
-         <footer>\n<p>Utgivarnyckel: <a href=\"/.well-known/vy-key\">/.well-known/vy-key</a></p>\n</footer>\n\
-         </main>\n</body>\n</html>\n",
-        host = escape(host),
+    let main = format!(
+        "<a class=\"skip\" href=\"#sidor\">Till alla sidor</a>\n{header}<main>\n\
+         <section class=\"wrap hero\" aria-labelledby=\"rubrik\">\n<div>\n\
+         <p class=\"eyebrow\">Provbygge för Windows</p>\n\
+         <h1 id=\"rubrik\"><span class=\"grad\">VyberWeb</span></h1>\n\
+         <p class=\"lead\">Webben utan HTML, CSS och JavaScript. Sidorna är små program som ritar \
+         sig själva och körs i en sandlåda.</p>\n\
+         <p><a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
+         <p class=\"fine\">En zip-fil från GitHub. Packa upp den och starta en av filerna i mappen \
+         VyberWeb. Programmet är inte signerat, så Windows kan fråga först.</p>\n\
+         <ul class=\"facts\"><li>Sidor i WebAssembly</li>\
+         <li>Ritar sig själva</li><li>Bara det du tillåter</li></ul>\n\
+         </div>\n{window}</section>\n{lifted}\
+         <section class=\"wrap\" aria-labelledby=\"sidor\">\n<h2 id=\"sidor\">Alla sidor</h2>\n\
+         <p class=\"intro\">{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
+         själv i VyberWeb; webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p>\n\
+         <ul class=\"pages\">\n{items}</ul>\n</section>\n</main>\n\
+         <footer class=\"wrap\">\n<p>Utgivarnyckel: <a href=\"/.well-known/vy-key\">/.well-known/vy-key</a></p>\n\
+         <p>Källkoden: <a href=\"{SOURCE}\">{SOURCE}</a></p>\n\
+         <p>Sajten har ingen spårning och hämtar inget från andra sajter.</p>\n</footer>\n",
+        header = header(),
         count = entries.len(),
-    )
+        host = escape(host),
+    );
+    document("sv", &format!("VyberWeb – sidor på {host}"), &main)
 }
 
 /// A short HTML page for an address that has no package.
 pub fn not_found(path: &str) -> String {
-    format!(
-        "<!doctype html>\n<html lang=\"sv\"><head><meta charset=\"utf-8\"><title>Ingen sida</title></head>\n\
-         <body><main><h1>Ingen sida här</h1><p>Det finns inget Vy-paket på <code>{}</code>.</p></main></body></html>\n",
-        escape(path)
-    )
+    let main = format!(
+        "{header}<main class=\"wrap doc\">\n<h1>Ingen sida här</h1>\n\
+         <p>Det finns inget Vy-paket på <code>{}</code>.</p>\n<p><a href=\"/\">Alla sidor</a></p>\n</main>\n",
+        escape(path),
+        header = header(),
+    );
+    document("sv", "Ingen sida", &main)
 }
 
 #[cfg(test)]
@@ -212,9 +410,9 @@ mod tests {
             },
         ];
         let html = index("vy.example:8443", &entries);
-        assert!(html.contains("<title>Vy – sidor på vy.example:8443</title>"));
+        assert!(html.contains("<title>VyberWeb – sidor på vy.example:8443</title>"));
         assert!(html.contains("2 sidor"));
-        assert!(html.contains("<h2><a href=\"/hello\">Hej från Vy</a></h2>"));
+        assert!(html.contains("<h3><a href=\"/hello\">Hej från Vy</a></h3>"));
         assert!(html.contains("href=\"vy://vy.example:8443/hello\""));
         assert!(html.contains("href=\"vy://vy.example:8443/docs/x\""));
         assert!(html.contains("<a href=\"/hello\"><img src=\"/_previews/hello.png\""));
@@ -223,10 +421,96 @@ mod tests {
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!html.contains("<script"));
         assert!(!html.contains("<b>"));
+        assert!(
+            !html.contains("class=\"featured\""),
+            "none of FEATURED here"
+        );
         let page = page(&plain, "vy://vy.example/hello", &plain.identity(), None);
         assert!(!page.contains("<img"));
         let page = page_with_preview(&plain);
         assert!(page.contains("<img src=\"/_previews/hello.png\""));
+    }
+
+    /// The front page for browsers: VyberWeb, what it is, the download of
+    /// the test build, and the lifted-out pages the site has, each with
+    /// its `vy://` address and picture (or a ground for want of one), in
+    /// the order of [`FEATURED`]. One document: no script, no `<link>`,
+    /// nothing from another site but the two plain links to GitHub.
+    #[test]
+    fn the_front_page_is_vyberweb() {
+        let draft = vy_manifest::Draft::from_json(include_str!(
+            "../../../conformance/manifests/hello.json"
+        ))
+        .unwrap();
+        let named = |name: &str| {
+            let mut d = draft.clone();
+            d.name = name.into();
+            d.finish(&[], &[])
+        };
+        let (arena, brev, hello) = (named("Arena"), named("Brev"), named("Hej"));
+        let entries = [
+            Entry {
+                name: "hello",
+                manifest: &hello,
+                preview: Some("/_previews/hello.png".into()),
+            },
+            Entry {
+                name: "brev",
+                manifest: &brev,
+                preview: None,
+            },
+            Entry {
+                name: "arena",
+                manifest: &arena,
+                preview: Some("/_previews/arena.png".into()),
+            },
+        ];
+        let html = index("www.vyber.se", &entries);
+        assert!(html.contains("<h1 id=\"rubrik\"><span class=\"grad\">VyberWeb</span></h1>"));
+        assert!(html.contains("Webben utan HTML, CSS och JavaScript."));
+        assert!(html.contains("sandlåda"));
+        assert!(html.contains(&format!(
+            "<a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a>"
+        )));
+        let (_, lifted) = html.split_once("<ul class=\"featured\">").unwrap();
+        let (lifted, _) = lifted.split_once("</ul>").unwrap();
+        let a = lifted.find("vy://www.vyber.se/arena").unwrap();
+        let b = lifted.find("vy://www.vyber.se/brev").unwrap();
+        assert!(a < b, "in the order of FEATURED");
+        assert!(!lifted.contains("/hello"), "hello is not lifted out");
+        assert!(lifted.contains("<span class=\"shot\">B</span>"));
+        assert!(lifted.contains(FEATURED[0].1) && lifted.contains(FEATURED[1].1));
+        // The window in the hero shows Arena, as decoration.
+        assert!(html.contains("<span class=\"field\">vy://www.vyber.se/arena</span>"));
+        assert!(html.contains("<img src=\"/_previews/arena.png\" alt=\"\">"));
+        assert!(html.contains("3 sidor på www.vyber.se"));
+        for page in ["hello", "brev", "arena"] {
+            let open = format!(
+                "Öppna i VyberWeb: <a href=\"vy://www.vyber.se/{page}\">vy://www.vyber.se/{page}</a>"
+            );
+            assert!(html.matches(&open).count() >= 1, "{page}");
+        }
+        for never in [
+            "<script",
+            "<link",
+            "@import",
+            "url(http",
+            "src=\"http",
+            "<iframe",
+        ] {
+            assert!(!html.contains(never), "{never}");
+        }
+        let outside: Vec<&str> = html
+            .split("href=\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .filter(|h| h.starts_with("http"))
+            .collect();
+        assert!(
+            outside.iter().all(|h| *h == DOWNLOAD || *h == SOURCE),
+            "{outside:?}"
+        );
+        assert!(html.contains("ingen spårning"));
     }
 
     fn page_with_preview(m: &Manifest) -> String {
