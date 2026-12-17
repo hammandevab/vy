@@ -87,6 +87,12 @@ pub const PAD_UP: i32 = M / 2;
 /// What the toll takes, and what it does to a bike without it.
 pub const TOLL_PRICE: u16 = 150;
 pub const TOLL_HARM: u8 = 30;
+/// How long a bike goes at the slip's pace through the toll's barrier:
+/// one that pays, and one that cannot, for longer (granskning 0117,
+/// fynd 1: paid, the shortcut is a little faster than the turn; unpaid,
+/// slower).
+pub const TOLL_PAID_MS: i64 = 2_300;
+pub const TOLL_BROKE_MS: i64 = 4_300;
 
 /// Oil on the track: how many lie at most, how long one lies, and how
 /// near a rider slips on it.
@@ -367,6 +373,31 @@ pub fn pace_at(boost: (i64, i64), slip: (i64, i64), t: i64) -> i32 {
     } else {
         PACE
     }
+}
+
+/// How many of the racing line's next points a homing shell looks at.
+const SHELL_LOOKS: usize = 4;
+
+/// The first of the racing line's points from `w` on, of the next few,
+/// that a shell at `from` sees at its own height.
+fn line_in_sight(
+    ground: &crate::geo::Ground<'_>,
+    from: (i32, i32, i32),
+    w: usize,
+) -> Option<usize> {
+    let a = (i64::from(from.0), i64::from(from.1), i64::from(from.2));
+    (0..SHELL_LOOKS).map(|j| (w + j) % LINE.len()).find(|&c| {
+        let p = LINE[c].p;
+        shot::clear(ground, a, (i64::from(p.0), i64::from(p.1), a.2))
+    })
+}
+
+/// How far `p` is over the finishing line, along the way the race goes
+/// through it.
+fn over_line(p: P) -> i64 {
+    let g = GATES[0];
+    let (fx, fy) = crate::trig::flat(g.yaw);
+    i64::from(p.0 - g.at.0) * i64::from(fx) + i64::from(p.1 - g.at.1) * i64::from(fy)
 }
 
 /// The first moment after `t` at which a bike's pace may change.
@@ -688,6 +719,7 @@ impl State {
         if !self.race() || self.phase != Phase::Play {
             return;
         }
+        let mut first: Option<(i64, usize, P)> = None;
         for k in 0..BIKES {
             let d = 2 * k;
             let f = self.fig[d];
@@ -697,13 +729,25 @@ impl State {
             let b = f.body(now);
             let p = (b.p.0, b.p.1, b.z);
             if self.race_gate(k, b.p) {
-                return;
+                // Of those over the line in the same beat, the one
+                // furthest over it wins, not the lowest number
+                // (granskning 0117, fynd 5).
+                let over = over_line(b.p);
+                if first.is_none_or(|(o, _, _)| over > o) {
+                    first = Some((over, k, b.p));
+                }
+                continue;
             }
             self.race_pads(k, &b);
             self.race_coins(k, p);
             self.race_slips(k, p, b.air);
             self.race_toll(k, b.p);
             self.race.was[k] = p;
+        }
+        if let Some((_, k, p)) = first {
+            self.happened(hap::RACE, k as u8, what::FINISH, LAPS, (p.0, p.1, 0));
+            self.end_match(k as u8);
+            return;
         }
         // Oil that has dried.
         for o in self.race.oil.iter_mut() {
@@ -738,7 +782,7 @@ impl State {
     }
 
     /// Bike `k`'s rider is at `p`: it passes its next gate there, and
-    /// the line after its last lap. Whether the race is over.
+    /// the line after its last lap. Whether it has finished.
     fn race_gate(&mut self, k: usize, p: P) -> bool {
         let now = self.t;
         let g = usize::from(self.race.gate[k]) % GATES.len();
@@ -755,8 +799,6 @@ impl State {
         let at = (p.0, p.1, 0);
         if self.race.lap[k] >= LAPS {
             self.race.done[k] = now;
-            self.happened(hap::RACE, k as u8, what::FINISH, LAPS, at);
-            self.end_match(k as u8);
             return true;
         }
         self.happened(hap::RACE, k as u8, what::LAP, self.race.lap[k], at);
@@ -865,10 +907,13 @@ impl State {
         if air || now < self.race.slip[k].1 {
             return;
         }
+        // Along the whole way since the last beat, as the coins are
+        // (granskning 0117, fynd 8).
+        let was = self.race.was[k];
         let hit = self.race.oil.iter().any(|o| {
             o.lies(now)
                 && !(usize::from(o.by) == k && now < o.t + OWN_SAFE)
-                && apart((o.p.0, o.p.1), (p.0, p.1)) <= i64::from(OIL_R)
+                && near_way((was.0, was.1), (p.0, p.1), (o.p.0, o.p.1)) <= i64::from(OIL_R).pow(2)
                 && (o.p.2 - p.2).abs() <= TAKE_UP
         });
         if hit {
@@ -883,20 +928,27 @@ impl State {
     fn race_toll(&mut self, k: usize, p: P) {
         let now = self.t;
         let bit = 1u8 << k;
+        // The lane and the tyres a metre high on each side of it, which a
+        // bike jumps up on: none rides past the gantry without paying
+        // (granskning 0117, fynd 4). (Six metres deep, more than a boosted
+        // bike goes in a beat.)
         let (x0, y0, x1, y1) = TOLL;
+        let (x0, x1) = (x0 - M, x1 + M);
         if self.race.tolled & bit != 0 || p.0 < x0 || p.0 > x1 || p.1 < y0 || p.1 > y1 {
             return;
         }
         self.race.tolled |= bit;
         let at = (p.0, p.1, 0);
+        // Through the barrier at the slip's pace, and no boost.
+        self.race.boost[k] = (0, 0);
         if self.purse(k) >= TOLL_PRICE {
             self.pay(k, -i32::from(TOLL_PRICE));
+            self.race.slip[k] = (now, now + TOLL_PAID_MS);
             self.happened(hap::RACE, k as u8, what::TOLL, 1, at);
             return;
         }
         self.happened(hap::RACE, k as u8, what::TOLL, 0, at);
-        self.race.slip[k] = (now, now + SLIP_MS);
-        self.race.boost[k] = (0, 0);
+        self.race.slip[k] = (now, now + TOLL_BROKE_MS);
         let d = 2 * k;
         let hp = self.fig[d].hp;
         if hp <= TOLL_HARM {
@@ -1106,8 +1158,19 @@ impl State {
         let d = 2 * k;
         let b = self.fig[d].body(now);
         let mark = self.homing_mark(k);
-        let w = line_after(b.p);
-        let to = LINE[w].p;
+        // The first point of the line it sees; in the shortcut's lane,
+        // where the line's next point is behind the tyres, none: then on
+        // the way the bike faces, out of the lane (granskning 0117, fynd
+        // 6: it burst at the lane's tyres, beside its own bike).
+        let from = (b.p.0, b.p.1, b.z + SHELL_UP);
+        let after = line_after(b.p);
+        let (w, to) = match line_in_sight(&self.ground(), from, after) {
+            Some(c) => (c, LINE[c].p),
+            None => {
+                let f = trig::flat(self.fig[d].yaw);
+                (after, (b.p.0 + f.0, b.p.1 + f.1))
+            }
+        };
         let s = apart(to, b.p).max(1);
         let v = (
             (i64::from(to.0 - b.p.0) * i64::from(SHELL_SPEED) / s) as i32,
@@ -1166,7 +1229,15 @@ impl State {
                 if apart(LINE[usize::from(w)].p, (s.p.0, s.p.1)) < i64::from(5 * M) {
                     w = ((usize::from(w) + 1) % LINE.len()) as u8;
                 }
-                LINE[usize::from(w)].p
+                // The first of the line's next points it sees, or straight
+                // on until it sees one.
+                match line_in_sight(&ground, s.p, usize::from(w)) {
+                    Some(c) => {
+                        w = c as u8;
+                        LINE[c].p
+                    }
+                    None => (s.p.0 + s.v.0, s.p.1 + s.v.1),
+                }
             }
         };
         let far = apart(to, (s.p.0, s.p.1)).max(1);
