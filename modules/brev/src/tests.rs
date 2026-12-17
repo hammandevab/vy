@@ -922,3 +922,106 @@ fn page_data_never_draws_as_a_letter() {
         (String::from("ack"), relay::ack(&NONCE, &[6; 80], &[77, 78]))
     );
 }
+
+// ---- granskning 0119 ------------------------------------------------
+
+/// The most challenges and bundles one address may ask Brev's relay for
+/// in a minute (`PER_MINUTE` in crates/vy-serve/src/brev.rs).
+const RELAY_PER_MINUTE: usize = 120;
+
+/// Granskning 0119: the challenges a page asks the relay for in one of
+/// the relay's minutes (60 s to 120 s on the clock: it counts by the
+/// clock's minute), when every fetch is answered empty `after` ms after
+/// it began: 20 000 when the relay let it wait, 100 when it did not. A
+/// challenge and its proof take 50 ms, and a frame comes every 16 ms.
+fn challenges_in_a_minute(after: i64) -> usize {
+    let mut p = ready();
+    let mut t = 0;
+    let mut asked = 0;
+    loop {
+        t += after;
+        mock::with(|h| h.now_ms = t);
+        let before = posted();
+        relay_says(&mut p, 200, &[1, 0, 0]);
+        // The next round: at once, or at the first frame after the pause.
+        while posted() == before {
+            assert!(t < 200_000, "the page asks again");
+            t += 16;
+            frame_at(&mut p, t);
+        }
+        if t >= 120_000 {
+            return asked;
+        }
+        if t >= 60_000 {
+            asked += 1;
+        }
+        t += 50;
+        mock::with(|h| h.now_ms = t);
+        round(&mut p);
+    }
+}
+
+/// Granskning 0119: two windows on one computer share an address at the
+/// relay. One waits (three rounds a minute), the other is answered at
+/// once and asks every four seconds: together well under the 120 the
+/// relay lets one address ask for.
+#[test]
+fn review_0119_two_windows_on_one_address_ask_well_under_the_relays_limit() {
+    let waits = challenges_in_a_minute(20_000);
+    let at_once = challenges_in_a_minute(100);
+    assert_eq!(waits, 3);
+    assert!((14..=15).contains(&at_once), "{at_once} a minute");
+    assert!(waits + at_once <= RELAY_PER_MINUTE / 4);
+}
+
+/// Granskning 0119, fynd 1: the relay lets one fetch from an address
+/// wait, and counts challenges per address. Ten pages behind one address
+/// (an office, a school's wifi, a mobile operator's CGNAT): at best one
+/// waits and nine are answered at once. Before 66232ac each of those
+/// asked about once a minute once its pause had grown to a minute; now
+/// every four seconds, and the ten together pass 120 in every minute.
+/// Past it `nonce` and `keys` answer 429 until the minute is over: every
+/// page behind the address says "Ingen kontakt", and a contact added
+/// then is "reläet känner inget sådant konto". (Ten is the reviewer's
+/// number; with the 4 s pause the limit is passed at nine.)
+#[test]
+#[ignore = "fynd 1"]
+fn review_0119_ten_pages_behind_one_address_stay_under_the_relays_limit() {
+    let waits = challenges_in_a_minute(20_000);
+    let at_once = challenges_in_a_minute(100);
+    let ten = waits + 9 * at_once;
+    assert!(
+        ten <= RELAY_PER_MINUTE,
+        "ten pages behind one address ask for {ten} challenges a minute; \
+         the relay answers 429 past {RELAY_PER_MINUTE}"
+    );
+}
+
+/// Granskning 0119: 66232ac shortens the pause after an empty answer
+/// that came at once, not the one after an error. After 503 and 429 in
+/// turn the page still tries again after 2, 4, 8, 16, 32 and then 60
+/// seconds, and no sooner.
+#[test]
+fn review_0119_the_pause_after_an_error_still_doubles_to_a_minute() {
+    let mut p = ready();
+    let mut t = 1_000;
+    mock::with(|h| h.now_ms = t);
+    relay_says(&mut p, 503, b"busy\n");
+    let pauses = [2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000];
+    for (i, pause) in pauses.into_iter().enumerate() {
+        assert!(matches!(p.phase, Phase::Offline(_)), "offline before {i}");
+        let asked = posted();
+        frame_at(&mut p, t + pause - 1);
+        assert_eq!(posted(), asked, "no new try before {pause} ms");
+        t += pause;
+        frame_at(&mut p, t);
+        assert_eq!(posted(), asked + 1, "a new try after {pause} ms");
+        assert_eq!(last_post().0, "nonce");
+        let (status, body) = if i % 2 == 0 {
+            (429, &b"too many requests\n"[..])
+        } else {
+            (503, &b"busy\n"[..])
+        };
+        relay_says(&mut p, status, body);
+    }
+}
