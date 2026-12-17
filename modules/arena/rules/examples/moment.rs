@@ -111,7 +111,12 @@ fn race_moment(room: &mut State, slot: usize, args: &[String]) {
     if args.iter().any(|a| a == "boost") {
         room.race.boost[k] = (now - 300, now - 300 + race::BOOST_MS);
     }
-    if let [x, y, yaw] = nums("pack:")[..] {
+    // (A last number, for the pack, the oil and the drone, is the height
+    // of the floor under them in tenths of a metre, as `at:`'s: Lavinen's
+    // crest, Arena 33.)
+    let up = |n: &[i32], k: usize| n.get(k).map_or(64_000, |z| (z * 6_400).max(64_000));
+    let pack = nums("pack:");
+    if let [x, y, yaw, ..] = pack[..] {
         // In two rows of three, the first two metres apart across.
         for (n, o) in (0..race::BIKES).filter(|&o| o != k).enumerate() {
             let (row, col) = (n / 3, n % 3);
@@ -129,7 +134,7 @@ fn race_moment(room: &mut State, slot: usize, args: &[String]) {
                 room.fig[i].hp = 100;
                 room.fig[i].yaw = yaw as u16;
             }
-            room.place_on(2 * o, p, 64_000, yaw as u16);
+            room.place_on(2 * o, p, up(&pack, 3), yaw as u16);
         }
     }
     if args.iter().any(|a| a == "still") {
@@ -142,8 +147,9 @@ fn race_moment(room: &mut State, slot: usize, args: &[String]) {
             }
         }
     }
-    if let [x, y] = nums("oil:")[..] {
-        let p = room.ground().stand((x * 6_400, y * 6_400), 64_000);
+    let oil = nums("oil:");
+    if let [x, y, ..] = oil[..] {
+        let p = room.ground().stand((x * 6_400, y * 6_400), up(&oil, 2));
         room.race.oil[0] = race::Oil {
             p: (p.p.0, p.p.1, p.z),
             t: now - 2_000,
@@ -151,10 +157,11 @@ fn race_moment(room: &mut State, slot: usize, args: &[String]) {
             by: ((k + 1) % race::BIKES) as u8,
         };
     }
-    if let [x, y, yaw] = nums("drone:")[..] {
+    let drone = nums("drone:");
+    if let [x, y, yaw, ..] = drone[..] {
         let f = arena_rules::trig::flat(yaw as u16);
         let one = arena_rules::trig::ONE;
-        let p = room.ground().stand((x * 6_400, y * 6_400), 64_000);
+        let p = room.ground().stand((x * 6_400, y * 6_400), up(&drone, 3));
         room.nades[0] = nade::Nade {
             kind: nade::DRONE,
             by: (2 * ((k + 1) % race::BIKES) + 1) as u8,
