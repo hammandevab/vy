@@ -134,10 +134,11 @@ pub const C4_BREAKS: i32 = 4 * M;
 /// not a grenade, but it is looked at in a grenade's beats and goes to
 /// the page as one, its paint in `v.2`. It never goes off.
 pub const BIKE_ROLL: u8 = 8;
-/// A homing shell of the race (Arena 32, `crate::race`): it flies level
-/// over the ground along the track to a bike ahead, and bursts as a
-/// launcher's round. Its horizontal speed in `v`, nothing upwards.
-pub const HOMING: u8 = 11;
+/// A radio-controlled drone of the race (Arena 32, `crate::race`): it
+/// flies level over the ground along the track to a bike ahead, and
+/// bursts as a launcher's round. Its horizontal speed in `v`, nothing
+/// upwards.
+pub const DRONE: u8 = 11;
 
 /// Whether grenades of `kind` fly as a launcher's round: straight on to
 /// what they meet first, and burst there.
@@ -790,9 +791,9 @@ impl State {
             }
             return;
         }
-        if n.kind == HOMING {
+        if n.kind == DRONE {
             if now >= n.step_at.min(n.fuse) {
-                self.homing_step(k);
+                self.drone_step(k);
             }
             return;
         }

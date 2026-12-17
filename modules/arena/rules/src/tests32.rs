@@ -386,8 +386,8 @@ fn the_items_do_what_they_say() {
         s.race_pace(2, s.t),
         race::SLIP_PACE * race::BOT_PACE[1] / 1000
     );
-    // The thunder: every other bike slips.
-    s.race.item[0] = item::THUNDER;
+    // The jammer: every other bike loses its power.
+    s.race.item[0] = item::JAMMER;
     s.input(
         0,
         Input::Ability {
@@ -415,7 +415,7 @@ fn the_items_do_what_they_say() {
 }
 
 #[test]
-fn the_homing_shell_finds_the_bike_ahead() {
+fn the_drone_finds_the_bike_ahead() {
     let (mut s, _) = racing(12, 1, 1);
     calm(&mut s);
     // Bike 0 behind bike 1 on the front straight, the others far off
@@ -426,7 +426,7 @@ fn the_homing_shell_finds_the_bike_ahead() {
     }
     s.place(0, (-14 * M, -30 * M), 16_384);
     s.place(2, (6 * M, -30 * M), 16_384);
-    s.race.item[0] = item::SHELL;
+    s.race.item[0] = item::DRONE;
     s.input(
         0,
         Input::Ability {
@@ -438,7 +438,7 @@ fn the_homing_shell_finds_the_bike_ahead() {
     let hp = s.fig[2].hp;
     s.advance(s.t + 3_000);
     assert!(s.fig[2].hp < hp || !s.fig[2].alive, "hit");
-    assert!(s.nades.iter().all(|n| n.kind != crate::nade::HOMING));
+    assert!(s.nades.iter().all(|n| n.kind != crate::nade::DRONE));
 }
 
 #[test]
@@ -455,8 +455,8 @@ fn the_passenger_buys_for_the_bike_s_money_while_it_rides() {
     assert_eq!(s.fig[p].primary, crate::weapons::SMG);
     buy(&mut s, 2, crate::weapons::gear::VEST_HELMET);
     assert_eq!(s.fig[0].armour, crate::FULL, "the vest is the rider's");
-    buy(&mut s, 3, shop::SHELL);
-    assert_eq!(s.race.item[0], item::SHELL);
+    buy(&mut s, 3, shop::DRONE);
+    assert_eq!(s.race.item[0], item::DRONE);
     buy(&mut s, 4, shop::NITRO);
     assert_eq!(s.race.boosts[0], race::START_BOOSTS + 1);
     assert_eq!(s.fig[p].money, 2_000 - 250 - 200 - 350 - 120);

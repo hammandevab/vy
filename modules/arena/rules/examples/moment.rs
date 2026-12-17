@@ -76,7 +76,7 @@
 //! and `money:<n>` the player's bike has ridden so many laps, carries
 //! that item, so many boosts and so much money; with `boost` it rides a
 //! boost begun 300 ms before; with `oil:<x>,<y>` oil lies there; and with
-//! `shell:<x>,<y>,<yaw>` a homing shell flies there that way.
+//! `drone:<x>,<y>,<yaw>` a drone flies there that way.
 
 use arena_rules::weapons::gear;
 use arena_rules::{
@@ -151,19 +151,19 @@ fn race_moment(room: &mut State, slot: usize, args: &[String]) {
             by: ((k + 1) % race::BIKES) as u8,
         };
     }
-    if let [x, y, yaw] = nums("shell:")[..] {
+    if let [x, y, yaw] = nums("drone:")[..] {
         let f = arena_rules::trig::flat(yaw as u16);
         let one = arena_rules::trig::ONE;
         let p = room.ground().stand((x * 6_400, y * 6_400), 64_000);
         room.nades[0] = nade::Nade {
-            kind: nade::HOMING,
+            kind: nade::DRONE,
             by: (2 * ((k + 1) % race::BIKES) + 1) as u8,
             team: ((k + 1) % race::BIKES) as u8,
             id: 1,
-            p: (p.p.0, p.p.1, p.z + race::SHELL_UP),
+            p: (p.p.0, p.p.1, p.z + race::DRONE_UP),
             v: (
-                f.0 * race::SHELL_SPEED / one,
-                f.1 * race::SHELL_SPEED / one,
+                f.0 * race::DRONE_SPEED / one,
+                f.1 * race::DRONE_SPEED / one,
                 0,
             ),
             step_at: now + nade::BEAT,

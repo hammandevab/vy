@@ -2850,16 +2850,59 @@ impl Three {
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
-            // A homing shell of the race: a red light that hums along
+            // A drone of the race: a red light that hums along
             // the track (Arena 32).
-            if n.kind == nade::HOMING {
-                let pulse = 1.0 + 0.25 * sin(v.room as f32 / 40.0);
-                let mut m = Mesh::new(mul(&shift(at), &sized([0.34, 0.26, 0.34])));
-                m.tint = [3.4 * pulse, 0.5, 0.3];
+            if n.kind == nade::DRONE {
+                // A radio-controlled drone: a dark body on four arms, a
+                // rotor at the end of each, turning, and a light under it
+                // that blinks.
+                let yaw = arena_rules::trig::yaw_of(i64::from(n.v.0), i64::from(n.v.1));
+                let frame = mul(&shift(at), &turn_y(f32::from(yaw) / 65_536.0 * TAU));
+                if let Some(cube) = self.cube.id() {
+                    let part = |size: [f32; 3], off: [f32; 3], turn: f32| {
+                        let mut m = Mesh::new(mul(
+                            &frame,
+                            &mul(&shift(off), &mul(&turn_y(turn), &sized(size))),
+                        ));
+                        m.tint = [0.12, 0.13, 0.15];
+                        m.gloss = 0.6;
+                        m.casts = false;
+                        m
+                    };
+                    put(f, cube, &part([0.26, 0.08, 0.26], [0.0, 0.0, 0.0], 0.0))?;
+                    for a in [0.25f32, 0.75] {
+                        put(
+                            f,
+                            cube,
+                            &part([0.62, 0.03, 0.04], [0.0, 0.02, 0.0], a * TAU),
+                        )?;
+                    }
+                    let spin = v.room as f32 / 9.0;
+                    for (x, z) in [
+                        (0.22f32, 0.22f32),
+                        (-0.22, 0.22),
+                        (0.22, -0.22),
+                        (-0.22, -0.22),
+                    ] {
+                        let mut m = part([0.2, 0.01, 0.02], [x, 0.06, z], spin + x * z * 40.0);
+                        m.tint = [0.5, 0.52, 0.55];
+                        put(f, cube, &m)?;
+                    }
+                }
+                let lit = (v.room / 250) % 2 == 0;
+                let led = [at[0], at[1] - 0.06, at[2]];
+                let mut m = Mesh::new(mul(&shift(led), &sized([0.07, 0.07, 0.07])));
+                m.tint = if lit {
+                    [3.4, 0.4, 0.3]
+                } else {
+                    [0.6, 0.1, 0.1]
+                };
                 m.unlit = true;
                 m.casts = false;
                 put(f, ball, &m)?;
-                self.shine(at, [2.6, 0.4, 0.2], 5.0, v.eye.at);
+                if lit {
+                    self.shine(led, [2.6, 0.4, 0.2], 4.0, v.eye.at);
+                }
                 continue;
             }
             // A staff's bolt: a small violet light (Arena 25).
