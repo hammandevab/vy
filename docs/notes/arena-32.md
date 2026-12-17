@@ -88,7 +88,7 @@ loppet. upp till 6 cyklar totalt, först i mål efter 8 varv vinner. Gå crazy h
   konstant, inte en static: det sparade 56 KB.
 - Regelmodulen är 1 202 614 byte (1 101 040 före) och tar 30 sidor minne (1,9 MB).
 - Rummet: det dyraste anropet i ett race är 7,6 miljoner bränsle; att komma ikapp tio sekunder
-  i ett race tar högst 30 miljoner av 100 (Staden 51). Det fullaste svaret är 3 334 byte av 6 144.
+  i ett race tar högst 32 miljoner av 100 (Staden 51). Det fullaste svaret är 3 359 byte av 6 144.
 - Ett lopp med bara bottar tar 3,6 minuter (ungefär 27 sekunder per varv) och räknas på 52 ms.
 - Nio nya konformansfall (`virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
   `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar`, `virvelnbutik`).
