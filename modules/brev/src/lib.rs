@@ -1,28 +1,39 @@
 //! # brev
 //!
-//! Brev, stage 1 (`docs/brev/README.md`): letters between Vy-ID accounts,
+//! Brev, stage 2 (`docs/brev/README.md`): letters between Vy-ID accounts,
 //! sealed and opened by the client with keys that never come into the
-//! page (ABI 1.7, SPEC appendix J). The page is the post office's counter:
-//! it moves what the client gives it between the client and the site's
-//! relay (`/_vy/brev/`, `relay.rs`), and draws the conversations.
+//! page (ABI 1.7, SPEC appendix J), and with sealed text (ABI 1.8, SPEC
+//! appendix K): the page never has a letter's text either. The page is the
+//! post office's counter: it moves what the client gives it between the
+//! client and the site's relay (`/_vy/brev/`, `relay.rs`), and lays out the
+//! conversations; the client draws the letters and owns the box they are
+//! written in.
 //!
 //! - At its start the page asks the relay for a challenge and the client
 //!   for the device's publication over it (`msg::publish`). The first
 //!   time the client must ask the user, which it does only after a press
 //!   (`VyError::Gesture`): the page shows "Anslut till Brev", and asks
 //!   again from its click. A no is kept by the client for the site.
-//! - A contact is added by their Vy-ID name: the relay hands out their
-//!   device's bundle, and the first letter is sealed to it
-//!   (`msg::seal_to`); the client asks the user before the first letter to
-//!   an account, in its own row. After that, letters go in the session
-//!   (`msg::seal_in`).
 //! - The page fetches its queue with the device's proof (`msg::prove`),
-//!   has each envelope opened (`msg::open`), at most as many at a time as
-//!   the client takes (SPEC-J.2.6), and acknowledges what opened or never
-//!   will; the next fetch starts after the last one it took, so nothing is
-//!   left behind (granskning 0109, fynd 4). One whose sender's certificate
-//!   has run out (`Net`) stays in the queue, and is fetched again once a
-//!   letter has opened: the sender may have renewed it.
+//!   and has each envelope opened and held by the client
+//!   (`sealed::hold`), at most as many at a time as the client takes
+//!   (SPEC-J.2.6). It gets who a letter is from and a handle for its text,
+//!   which it has the client measure at one of four widths (`sealed::
+//!   measure`) and draw (`sealed::letter`), and give the screen reader
+//!   (`sealed::describe`). It acknowledges what opened or never will; the
+//!   next fetch starts after the last one it took, so nothing is left
+//!   behind (granskning 0109, fynd 4). One whose sender's certificate has
+//!   run out (`Net`) stays in the queue, and is fetched again once a letter
+//!   has opened: the sender may have renewed it.
+//! - A contact is added by their Vy-ID name: the relay hands out their
+//!   device's bundle. To write, the user presses the composer: the page
+//!   asks the client for a talk (`sealed::talk_to` with the bundle, or
+//!   `sealed::talk_in` with the session of a letter), and the client asks
+//!   the user first, in its own row, about an account they have not
+//!   written to. Then the client's compose box is in the composer
+//!   (`sealed::compose`): what the user writes there never comes into the
+//!   page, and Enter gives the page the envelope (`Event::MsgSent`), which
+//!   it hands the relay.
 //! - An empty answer that came at once (the relay had no room to wait) is
 //!   followed by a pause, longer each time; an error by a new try after a
 //!   pause, longer each time, and a button to try now. A pause is timed by
@@ -30,15 +41,15 @@
 //!   (SPEC-6.2.1), waits until it is shown again.
 //! - A contact whose device is not the one the client knew (`CHANGED`, or
 //!   the relay's 410 for a device that has been replaced) is marked "ny
-//!   enhet, bekräfta" until the user has written to it, which the client
-//!   asks about in its own row (fynd 1). A page whose own device has been
-//!   replaced says so, and can take it back.
+//!   enhet, bekräfta" until the user has a new talk with it, which the
+//!   client asks about in its own row (fynd 1). A page whose own device
+//!   has been replaced says so, and can take it back.
 //! - Every contact is a button: reached with Tab, chosen with Enter or the
-//!   space bar, and the focus is drawn (SPEC-10.3, fynd 5).
+//!   space bar, and the focus is drawn (SPEC-10.3, fynd 5), around the
+//!   client's compose box too (SPEC-K.4.2).
 //! - Everything the page has is in its memory and nowhere else: the
 //!   manifest asks for no `storage`, and nothing is kept when the page is
-//!   closed. In stage 1 the page sees the text (the known limit, in the
-//!   README); stage 2 takes that from it.
+//!   closed. The texts are only in the client (SPEC-K.2.13).
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
@@ -51,6 +62,7 @@ use alloc::vec::Vec;
 use vy_sdk::api::Request;
 use vy_sdk::event::key;
 use vy_sdk::prelude::*;
+use vy_sdk::sealed::{self, Content};
 use vy_sdk::{
     fetch_begin, fetch_read, ime_begin, ime_end, msg, now_ms, request_frame, text_caret, Method,
 };
@@ -139,9 +151,21 @@ const STAMP_H: f32 = 17.0;
 const GAP: f32 = 10.0;
 const BUTTON_W: f32 = 76.0;
 
-/// The longest letter the composer takes, in bytes: a first letter
-/// carries who it is from, and the relay reads no body over 1 024 bytes
-/// (beslut 18).
+/// The client's fixed look the letters are laid out in (SPEC-K.2.4): its
+/// `ui` role at 16 logical pixels. The page's own fonts never touch a
+/// letter.
+const LOOK: i32 = 1;
+/// The widths a letter is measured and drawn at: a multiple of 64 from
+/// 192 to 384, so that a letter is never measured at more than four
+/// widths in one look, the client's limit (SPEC-K.2.4).
+const LETTER_MIN_W: f32 = 192.0;
+const LETTER_MAX_W: f32 = 384.0;
+/// The height of a letter not yet measured: one line of the look.
+const UNMEASURED_H: f32 = 20.0;
+
+/// The longest letter the client's compose box takes, in bytes: a first
+/// letter carries who it is from, and the relay reads no body over 1 024
+/// bytes (beslut 18).
 pub const MAX_INPUT: usize = 280;
 /// The longest Vy-ID name (`vy_id::name_ok`).
 const MAX_NAME: usize = 20;
@@ -152,9 +176,13 @@ const MAX_NAME: usize = 20;
 const ID_CONNECT: i32 = -1000;
 const ID_NAME: i32 = -1001;
 const ID_ADD: i32 = -1002;
+/// The composer: a button that asks for a talk, and then the node the
+/// client's compose box is bound to (SPEC-K.2.8).
 const ID_COMPOSER: i32 = -1003;
-const ID_SEND: i32 = -1004;
 const ID_CONTACT: i32 = -2000;
+/// Letter `i` of the conversation shown is the node `ID_LETTER - i`, whose
+/// text the client gives the screen reader (SPEC-K.2.6).
+const ID_LETTER: i32 = -10_000;
 /// The most contacts the page has: each has an id of its own.
 const MAX_CONTACTS: usize = 500;
 
@@ -202,8 +230,12 @@ enum Net {
 enum Ask {
     Publish,
     Prove(Next, [u8; relay::NONCE]),
-    Seal(usize, usize),
-    Open(u64),
+    /// The envelope with this id in the queue, held by the client.
+    Hold(u64),
+    /// The letter's handle, measured at this width.
+    Measure(i32, i32),
+    /// A talk with the contact.
+    Talk(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,8 +270,41 @@ enum State {
 
 struct Letter {
     mine: bool,
-    text: String,
+    /// The client's handle for the letter's text (SPEC-K.2.2): the page
+    /// never has the text, and draws it through the client.
+    handle: i32,
+    /// The widths the client has measured it at, and its height there.
+    sizes: Vec<(i32, f32)>,
+    /// A measurement on its way.
+    measuring: bool,
+    /// The client would not measure it (a fifth width, or a handle it no
+    /// longer has): it is drawn at a width it has, or not at all.
+    unmeasurable: bool,
     state: State,
+}
+
+impl Letter {
+    fn new(mine: bool, handle: i32, state: State) -> Letter {
+        Letter {
+            mine,
+            handle,
+            sizes: Vec::new(),
+            measuring: false,
+            unmeasurable: false,
+            state,
+        }
+    }
+
+    /// The width to draw it at and its height there: `width` once it is
+    /// measured there, else the widest it has been measured at below it.
+    fn size_at(&self, width: i32) -> Option<(i32, f32)> {
+        self.sizes
+            .iter()
+            .copied()
+            .filter(|(w, _)| *w <= width)
+            .max_by_key(|(w, _)| *w)
+            .or_else(|| self.sizes.iter().copied().min_by_key(|(w, _)| *w))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,6 +331,13 @@ struct Contact {
     letters: Vec<Letter>,
     note: Note,
     unread: bool,
+    /// The talk the client gave for the contact (SPEC-K.2.7): its compose
+    /// box seals to the contact's device.
+    talk: Option<i32>,
+    /// A talk asked for, and not answered yet.
+    talking: bool,
+    /// What the client said when a talk or a letter did not go.
+    problem: Option<&'static str>,
 }
 
 impl Contact {
@@ -279,6 +351,9 @@ impl Contact {
             letters: Vec::new(),
             note: Note::None,
             unread: false,
+            talk: None,
+            talking: false,
+            problem: None,
         }
     }
 
@@ -288,11 +363,13 @@ impl Contact {
             Note::Missing => String::from("finns inte hos reläet"),
             Note::New => String::from("ny kontakt"),
             Note::Changed => String::from("ny enhet, bekräfta"),
-            Note::None => match self.letters.last() {
-                Some(l) if l.mine => format!("du: {}", l.text),
-                Some(l) => l.text.clone(),
-                None if !self.service.is_empty() => self.service.clone(),
-                None => String::from("inga brev än"),
+            // The page has no text to show: how many letters, and from
+            // whom the last one is.
+            Note::None => match (self.letters.len(), self.letters.last()) {
+                (n, Some(l)) if l.mine => format!("{n} brev, det senaste från dig"),
+                (n, Some(_)) => format!("{n} brev"),
+                (_, None) if !self.service.is_empty() => self.service.clone(),
+                (_, None) => String::from("inga brev än"),
             },
         }
     }
@@ -312,7 +389,6 @@ struct Styles {
     body: StyleId,
     strong: StyleId,
     small: StyleId,
-    mine: StyleId,
     button: StyleId,
     field: StyleId,
     placeholder: StyleId,
@@ -329,7 +405,8 @@ struct Layout {
     thread: Rect,
     composer: Rect,
     field: Rect,
-    send: Rect,
+    /// Where the composer says that Enter sends.
+    hint: Rect,
     connect: Rect,
 }
 
@@ -375,7 +452,6 @@ pub struct Page {
     contacts: Vec<Contact>,
     selected: Option<usize>,
     name: String,
-    input: String,
     focus: Field,
     /// Times a stale challenge has been replaced for the publication.
     retries: u8,
@@ -421,7 +497,7 @@ impl Page {
             (main_w - 3.0 * MARGIN - BUTTON_W).max(40.0),
             FIELD_H,
         );
-        let send = Rect::new(field.right() + MARGIN, field.y, BUTTON_W, FIELD_H);
+        let hint = Rect::new(field.right() + MARGIN, field.y, BUTTON_W, FIELD_H);
         let connect_w = 200.0;
         let connect = Rect::new((w - connect_w) / 2.0, h / 2.0 + 60.0, connect_w, 40.0);
         Layout {
@@ -433,7 +509,7 @@ impl Page {
             thread,
             composer,
             field,
-            send,
+            hint,
             connect,
         }
     }
@@ -533,16 +609,13 @@ impl Page {
             }
             // No such device, or one that was replaced (410): the
             // account's device now is another, whose bundle is fetched;
-            // the next letter goes to it once the user has said yes to it
-            // in the client's row (fynd 1). The text is back in the
-            // composer.
+            // the next letter goes to it in a new talk, once the user has
+            // said yes to it in the client's row (fynd 1). The page never
+            // had the text: the user writes it again.
             Net::Send(c, l) if status == 404 || status == 410 => {
-                let text = self.contacts[c].letters[l].text.clone();
                 self.contacts[c].letters[l].state =
-                    State::Failed("mottagaren har en ny enhet: skicka igen");
-                if self.input.is_empty() && self.selected == Some(c) {
-                    self.input = text;
-                }
+                    State::Failed("mottagaren har en ny enhet: skriv igen");
+                self.forget_talk(c);
                 let contact = &mut self.contacts[c];
                 contact.session = None;
                 contact.bundle = None;
@@ -681,14 +754,14 @@ impl Page {
         for (id, envelope) in queue {
             let seen = self.done.contains(id)
                 || self.acking.contains(id)
-                || self.asks.iter().any(|(_, a)| *a == Ask::Open(*id));
+                || self.asks.iter().any(|(_, a)| *a == Ask::Hold(*id));
             if !seen {
                 if self.asks.len() >= MAX_ASKS {
                     break;
                 }
-                match msg::open(envelope) {
+                match sealed::hold(envelope) {
                     Ok(request) => {
-                        self.asks.push((request, Ask::Open(*id)));
+                        self.asks.push((request, Ask::Hold(*id)));
                         self.opening += 1;
                     }
                     // Not an envelope the client takes: done with.
@@ -769,12 +842,12 @@ impl Page {
                 &relay::fetch(&nonce, proof, self.cursor, true),
                 Net::Fetch,
             ),
-            (Ask::Open(id), answer) => {
+            (Ask::Hold(id), answer) => {
                 self.opening = self.opening.saturating_sub(1);
                 match answer {
                     Ok(bytes) => {
-                        if let Some(o) = msg::opened(bytes) {
-                            self.received(&o);
+                        if let Some(h) = sealed::held(bytes) {
+                            self.received(&h);
                         }
                         self.done.push(id);
                         // A letter has come: one held back for its
@@ -789,82 +862,166 @@ impl Page {
                     // the queue, and opens once they have renewed it.
                     Err(VyError::Net) => self.held.push(id),
                     Err(VyError::Arg) => self.done.push(id),
+                    // Not taken now (the client holds as many as it
+                    // will, `Quota`): it stays in the queue.
                     Err(_) => {}
                 }
                 self.after_opening()
             }
-            (Ask::Seal(c, l), Ok(bytes)) => match msg::sealed(bytes) {
-                Some(s) => {
-                    let contact = &mut self.contacts[c];
-                    contact.session = Some(s.session);
-                    // The client has asked the user about a new contact or
-                    // device, or did not need to.
-                    if matches!(contact.note, Note::New | Note::Changed) {
-                        contact.note = Note::None;
+            // A measure is answered as `MSG_SIZE` (`sized`), never so.
+            (Ask::Measure(..), _) => false,
+            (Ask::Talk(c), answer) => {
+                let contact = &mut self.contacts[c];
+                contact.talking = false;
+                match answer.map(sealed::talked) {
+                    Ok(Some((talk, _device))) => {
+                        contact.talk = Some(talk);
+                        contact.problem = None;
+                        // The client has asked the user about a new
+                        // contact or device, or did not need to.
+                        if matches!(contact.note, Note::New | Note::Changed) {
+                            contact.note = Note::None;
+                        }
                     }
-                    let body = relay::send(s.envelope);
-                    if body.len() > relay::MAX_BODY {
-                        self.contacts[c].letters[l].state = State::Failed("för långt");
-                        return true;
+                    Ok(None) => contact.problem = Some("klienten svarade fel"),
+                    Err(e) => {
+                        if e == VyError::Arg {
+                            // No such session: the account's bundle, for
+                            // a talk to its device.
+                            contact.session = None;
+                        }
+                        contact.problem = Some(match e {
+                            VyError::Denied => "inte tillåtet: Vy frågade, och svaret var nej",
+                            VyError::Net => "kontots certifikat har gått ut",
+                            VyError::Quota => "för många samtal: ladda om sidan",
+                            _ => "Vy kunde inte öppna ett samtal",
+                        });
                     }
-                    self.post("send", &body, Net::Send(c, l))
                 }
-                None => {
-                    self.contacts[c].letters[l].state = State::Failed("klienten svarade fel");
-                    true
-                }
-            },
-            (Ask::Seal(c, l), Err(e)) => {
-                if e == VyError::Arg {
-                    self.contacts[c].session = None;
-                }
-                self.contacts[c].letters[l].state = State::Failed(match e {
-                    VyError::Denied => "inte skickat",
-                    VyError::Net => "kontots certifikat har gått ut",
-                    _ => "kunde inte förseglas",
-                });
                 true
             }
         }
     }
 
-    /// A letter the client opened: to the conversation of its sender,
-    /// made the first time. Only text is a letter (beslut 23): another
-    /// page's data is never drawn as one, and in steg 1 this page sends
-    /// none, so it takes none either: it is acknowledged and dropped.
-    fn received(&mut self, o: &msg::Opened<'_>) {
-        if o.art != msg::ART_TEXT {
-            return;
+    /// `MSG_SIZE` of a measure: the letter's height at a width.
+    fn sized(&mut self, request: i32, height: Result<f32, VyError>, width: i32) -> bool {
+        let Some(at) = self.asks.iter().position(|(r, _)| *r == request) else {
+            return false;
+        };
+        let Ask::Measure(handle, _) = self.asks.remove(at).1 else {
+            return false;
+        };
+        let Some(letter) = self
+            .contacts
+            .iter_mut()
+            .flat_map(|c| c.letters.iter_mut())
+            .find(|l| l.handle == handle)
+        else {
+            return false;
+        };
+        letter.measuring = false;
+        match height {
+            Ok(h) => {
+                letter.sizes.retain(|(w, _)| *w != width);
+                letter.sizes.push((width, h));
+            }
+            // Asked too often: the next frame asks again.
+            Err(VyError::Rate) => {}
+            Err(_) => letter.unmeasurable = true,
         }
+        true
+    }
+
+    /// `MSG_SENT`: what the user wrote in the client's compose box for
+    /// `talk`, sealed by the client, or why it was not (the text is still
+    /// in the box). The page gets a handle for the letter and the envelope
+    /// for the relay, never the text (SPEC-K.2.8).
+    fn sent(&mut self, talk: i32, answer: Result<&[u8], VyError>) -> bool {
+        let Some(c) = self.contacts.iter().position(|c| c.talk == Some(talk)) else {
+            return false;
+        };
+        let s = match answer.map(sealed::sent) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                self.contacts[c].problem = Some("klienten svarade fel");
+                return true;
+            }
+            Err(e) => {
+                self.contacts[c].problem = Some(match e {
+                    VyError::Net => "kontots certifikat har gått ut: brevet står kvar",
+                    _ => "inte skickat: brevet står kvar",
+                });
+                return true;
+            }
+        };
+        let contact = &mut self.contacts[c];
+        contact.session = Some(s.session);
+        contact.problem = None;
+        if matches!(contact.note, Note::New | Note::Changed) {
+            contact.note = Note::None;
+        }
+        let l = contact.letters.len();
+        contact
+            .letters
+            .push(Letter::new(true, s.letter, State::Sending));
+        let body = relay::send(s.envelope);
+        if body.len() > relay::MAX_BODY {
+            self.contacts[c].letters[l].state = State::Failed("för långt");
+            return true;
+        }
+        self.post("send", &body, Net::Send(c, l))
+    }
+
+    /// Forget the contact's talk: the next one is asked for anew, and the
+    /// client asks the user where it must.
+    fn forget_talk(&mut self, c: usize) {
+        if let Some(talk) = self.contacts[c].talk.take() {
+            let _ = sealed::drop_handle(talk);
+        }
+    }
+
+    /// A letter the client opened and holds: to the conversation of its
+    /// sender, made the first time, as a handle. Only text is a letter
+    /// (beslut 23): another page's data is never drawn as one, and this
+    /// page sends none, so it takes none either: it is acknowledged and
+    /// dropped. The text never comes here (SPEC-K.2.3).
+    fn received(&mut self, h: &sealed::Held<'_>) {
+        let Content::Letter(handle) = h.content else {
+            return;
+        };
         let found = self.contacts.iter().position(|c| {
-            c.account == Some(o.account) && c.service == o.service
-                || c.account.is_none() && c.name == o.name
+            c.account == Some(h.account) && c.service == h.service
+                || c.account.is_none() && c.name == h.name
         });
         let i = match found {
             Some(i) => i,
             None if self.contacts.len() < MAX_CONTACTS => {
-                self.contacts.push(Contact::new(o.name));
+                self.contacts.push(Contact::new(h.name));
                 self.contacts.len() - 1
             }
             // As many conversations as the page has room for.
-            None => return,
+            None => {
+                let _ = sealed::drop_handle(handle);
+                return;
+            }
         };
+        if h.status == msg::CHANGED {
+            // A new device: the old talk seals to the old one, and the
+            // next talk is asked about (fynd 1).
+            self.forget_talk(i);
+        }
         let c = &mut self.contacts[i];
-        c.name = String::from(o.name);
-        c.service = String::from(o.service);
-        c.account = Some(o.account);
-        c.session = Some(o.session);
-        c.note = match o.status {
+        c.name = String::from(h.name);
+        c.service = String::from(h.service);
+        c.account = Some(h.account);
+        c.session = Some(h.session);
+        c.note = match h.status {
             msg::NEW => Note::New,
             msg::CHANGED => Note::Changed,
             _ if c.note == Note::Missing || c.note == Note::Looking => Note::None,
             _ => c.note,
         };
-        c.letters.push(Letter {
-            mine: false,
-            text: String::from(o.text),
-            state: State::Received,
-        });
+        c.letters.push(Letter::new(false, handle, State::Received));
         match self.selected {
             None => self.selected = Some(i),
             Some(s) if s != i => self.contacts[i].unread = true,
@@ -894,35 +1051,70 @@ impl Page {
         self.post("keys", &relay::keys(&name), Net::Keys(i, false))
     }
 
-    fn send(&mut self) -> bool {
+    /// The user pressed the composer of the conversation shown, or its
+    /// button, and it has no talk: ask the client for one, in the session
+    /// of a letter or to the device of the relay's bundle. The client asks
+    /// the user first about an account they have not written to, which it
+    /// may only do on this press (SPEC-K.2.7).
+    fn write(&mut self) -> bool {
         let Some(c) = self.selected.filter(|_| self.phase == Phase::Ready) else {
             return false;
         };
-        let text = String::from(self.input.trim());
         let contact = &self.contacts[c];
-        if text.is_empty() || contact.session.is_none() && contact.bundle.is_none() {
+        if contact.talk.is_some() || contact.talking {
             return false;
         }
         let asked = match (&contact.session, &contact.bundle) {
-            (Some(session), _) => msg::seal_in(session, msg::ART_TEXT, &text),
-            (None, Some(bundle)) => msg::seal_to(bundle, msg::ART_TEXT, &text),
+            (Some(session), _) => sealed::talk_in(session),
+            (None, Some(bundle)) => sealed::talk_to(bundle),
             (None, None) => return false,
         };
-        self.input.clear();
-        let l = contact.letters.len();
-        let state = match asked {
+        let contact = &mut self.contacts[c];
+        match asked {
             Ok(id) => {
-                self.asks.push((id, Ask::Seal(c, l)));
-                State::Sending
+                self.asks.push((id, Ask::Talk(c)));
+                contact.talking = true;
+                contact.problem = None;
             }
-            Err(_) => State::Failed("inte skickat"),
-        };
-        self.contacts[c].letters.push(Letter {
-            mine: true,
-            text,
-            state,
-        });
+            Err(_) => contact.problem = Some("Vy kunde inte öppna ett samtal"),
+        }
         true
+    }
+
+    /// The width letters are laid out at in the conversation, at the
+    /// window's size: about three quarters of it, in steps of 64.
+    fn letter_width(&self, l: &Layout) -> i32 {
+        let room = (l.thread.w - 2.0 * MARGIN) * 0.72 - 2.0 * BUBBLE_PAD_X;
+        // Truncated: the same as rounded down for a positive room, and
+        // a room under none is the least width anyway.
+        ((room / 64.0) as i32 * 64).clamp(LETTER_MIN_W as i32, LETTER_MAX_W as i32)
+    }
+
+    /// Ask the client to measure the conversation's letters at `width`
+    /// where it has not: at most as many as leave the page under the
+    /// client's limit of requests (SPEC-J.2.6, SPEC-K.2.14).
+    fn measure(&mut self, width: i32) {
+        let Some(c) = self.selected else {
+            return;
+        };
+        for i in 0..self.contacts[c].letters.len() {
+            if self.asks.len() >= MAX_ASKS {
+                return;
+            }
+            let l = &self.contacts[c].letters[i];
+            if l.measuring || l.unmeasurable || l.sizes.iter().any(|(w, _)| *w == width) {
+                continue;
+            }
+            let handle = l.handle;
+            match sealed::measure(handle, width as f32, LOOK) {
+                Ok(id) => {
+                    self.asks.push((id, Ask::Measure(handle, width)));
+                    self.contacts[c].letters[i].measuring = true;
+                }
+                Err(VyError::Rate) => return,
+                Err(_) => self.contacts[c].letters[i].unmeasurable = true,
+            }
+        }
     }
 
     /// Contact `i` chosen: its conversation shown, its letters read.
@@ -957,7 +1149,7 @@ impl Page {
         match self.focused {
             Some(ID_CONNECT) => self.press_card(),
             Some(ID_ADD) => self.add_contact(),
-            Some(ID_SEND) => self.send(),
+            Some(ID_COMPOSER) => self.write(),
             Some(id) if id <= ID_CONTACT && id > ID_CONTACT - MAX_CONTACTS as i32 => {
                 self.select((ID_CONTACT - id) as usize)
             }
@@ -998,16 +1190,11 @@ impl Page {
         Ok(())
     }
 
-    /// One of the two text fields: the contact's name or the letter.
-    fn field(&self, f: &mut Frame, r: Rect, which: Field, hint: &str) -> Result<(), VyError> {
-        let (id, label, text) = match which {
-            Field::Name => (ID_NAME, "Vy-ID-namn", self.name.as_str()),
-            _ => (ID_COMPOSER, "Brev", self.input.as_str()),
-        };
-        let focused = self.focus == which;
-        let line = if focused { 2.0 } else { 1.0 };
-        f.rect(r, 8.0, if focused { ACCENT } else { RULE })?;
-        f.rect(r.inset(line), 8.0 - line, PANEL)?;
+    /// The text field for a contact's name: the page's own.
+    fn field(&self, f: &mut Frame, r: Rect, hint: &str) -> Result<(), VyError> {
+        let text = self.name.as_str();
+        let focused = self.focus == Field::Name;
+        let line = self.frame_of(f, r, focused)?;
         let tx = r.x + 10.0;
         let ty = r.y + (r.h - 19.0) / 2.0;
         if text.is_empty() {
@@ -1022,8 +1209,60 @@ impl Page {
             f.rect(Rect::new(tx + cx, ty + 1.0, 1.0, 17.0), 0.0, INK)?;
         }
         f.sem
-            .node(Role::Text, Rect::new(r.x, r.y, 0.0, 0.0), label)?;
-        f.sem.node_with_id(id, Role::Textbox, r, text)?;
+            .node(Role::Text, Rect::new(r.x, r.y, 0.0, 0.0), "Vy-ID-namn")?;
+        f.sem.node_with_id(ID_NAME, Role::Textbox, r, text)?;
+        Ok(())
+    }
+
+    /// A field's frame, in the accent while it has the focus: the page
+    /// draws the focus around the client's compose box too (SPEC-K.4.2).
+    /// The width of its line.
+    fn frame_of(&self, f: &mut Frame, r: Rect, focused: bool) -> Result<f32, VyError> {
+        let line = if focused { 2.0 } else { 1.0 };
+        f.rect(r, 8.0, if focused { ACCENT } else { RULE })?;
+        f.rect(r.inset(line), 8.0 - line, PANEL)?;
+        Ok(line)
+    }
+
+    /// The composer of contact `c`: the client's compose box once there is
+    /// a talk, which the client draws and types in (SPEC-K.2.8); before
+    /// it, a button that asks for one.
+    fn composer(&self, f: &mut Frame, l: &Layout, c: &Contact) -> Result<(), VyError> {
+        let r = l.field;
+        let focused = self.focus == Field::Composer;
+        let line = self.frame_of(f, r, focused)?;
+        if let Some(talk) = c.talk {
+            let label = format!("Brev till {}", c.name);
+            f.sem
+                .node(Role::Text, Rect::new(r.x, r.y, 0.0, 0.0), &label)?;
+            // Registered before the box is bound to it; its text is the
+            // draft, which only the client has (SPEC-K.5.1).
+            f.sem.node_with_id(ID_COMPOSER, Role::Textbox, r, "")?;
+            let b = r.inset(line + 2.0);
+            sealed::compose(
+                talk,
+                NodeId(ID_COMPOSER),
+                b.x,
+                b.y,
+                b.w,
+                b.h,
+                LOOK,
+                INK,
+                MAX_INPUT as i32,
+            )?;
+            let hint = "Enter skickar";
+            let hy = l.hint.y + (l.hint.h - 15.0) / 2.0;
+            f.text(l.hint.x, hy, 0.0, self.s.small, hint)?;
+            return Ok(());
+        }
+        let label = match (c.talking, &c.session, &c.bundle) {
+            (true, _, _) => String::from("Väntar på Vy …"),
+            (false, None, None) => String::from("Hämtar nycklar …"),
+            _ => format!("Skriv till {}", c.name),
+        };
+        let ty = r.y + (r.h - 19.0) / 2.0;
+        f.text(r.x + 10.0, ty, 0.0, self.s.placeholder, &label)?;
+        f.sem.node_with_id(ID_COMPOSER, Role::Button, r, &label)?;
         Ok(())
     }
 
@@ -1105,7 +1344,7 @@ impl Page {
             Rect::new(MARGIN, hy, l.side.w - 2.0 * MARGIN, hh),
             "Kontakter",
         )?;
-        self.field(f, l.name, Field::Name, "Vy-ID-namn")?;
+        self.field(f, l.name, "Vy-ID-namn")?;
         self.button(f, l.add, ID_ADD, "Lägg till")?;
         f.clipped(l.list, 0.0, |f| {
             f.group(Role::List, l.list, "Kontakter", |f| {
@@ -1205,48 +1444,48 @@ impl Page {
             &about,
         )?;
 
-        // The letters, the newest at the bottom.
-        let max_w = ((l.thread.w - 2.0 * MARGIN) * 0.72 - 2.0 * BUBBLE_PAD_X).clamp(60.0, 400.0);
-        let mut heights = Vec::with_capacity(c.letters.len());
+        // The letters, the newest at the bottom, each drawn by the client
+        // at a width it measured, in a bubble of that width.
+        let width = self.letter_width(l);
         let mut total = 0.0;
         for letter in &c.letters {
-            let style = if letter.mine {
-                self.s.mine
-            } else {
-                self.s.body
-            };
-            let size = text_measure(style, max_w, &letter.text)?;
-            heights.push(size);
-            total += size.h + 2.0 * BUBBLE_PAD_Y + STAMP_H + GAP;
+            let h = letter.size_at(width).map_or(UNMEASURED_H, |(_, h)| h);
+            total += h + 2.0 * BUBBLE_PAD_Y + STAMP_H + GAP;
         }
         f.clipped(l.thread, 0.0, |f| {
             f.group(Role::List, l.thread, "Brev", |f| {
                 let mut y = (l.thread.bottom() - MARGIN - total).min(l.thread.y + MARGIN);
-                for (letter, size) in c.letters.iter().zip(&heights) {
-                    let bw = size.w.min(max_w) + 2.0 * BUBBLE_PAD_X;
-                    let bh = size.h + 2.0 * BUBBLE_PAD_Y;
+                for (i, letter) in c.letters.iter().enumerate() {
+                    let size = letter.size_at(width);
+                    let (lw, lh) = size.map_or((width, UNMEASURED_H), |(w, h)| (w, h));
+                    let bw = lw as f32 + 2.0 * BUBBLE_PAD_X;
+                    let bh = lh + 2.0 * BUBBLE_PAD_Y;
                     let bx = if letter.mine {
                         l.thread.right() - MARGIN - bw
                     } else {
                         l.thread.x + MARGIN
                     };
                     let bubble = Rect::new(bx, y, bw, bh);
-                    let (fill, style) = match (letter.mine, letter.state) {
-                        (false, _) => (PANEL, self.s.body),
-                        (true, State::Failed(_)) => (FAILED, self.s.mine),
-                        (true, _) => (ACCENT, self.s.mine),
+                    let (fill, ink) = match (letter.mine, letter.state) {
+                        (false, _) => (PANEL, INK),
+                        (true, State::Failed(_)) => (FAILED, WHITE),
+                        (true, _) => (ACCENT, WHITE),
                     };
                     f.rect(bubble, 12.0, fill)?;
-                    f.text(
-                        bx + BUBBLE_PAD_X,
-                        y + BUBBLE_PAD_Y,
-                        max_w,
-                        style,
-                        &letter.text,
-                    )?;
+                    if let Some((w, _)) = size {
+                        sealed::letter(
+                            letter.handle,
+                            bx + BUBBLE_PAD_X,
+                            y + BUBBLE_PAD_Y,
+                            w as f32,
+                            LOOK,
+                            ink,
+                            true,
+                        )?;
+                    }
                     let stamp = match letter.state {
                         State::Received => String::from("öppnat av Vy"),
-                        State::Sending => String::from("förseglas …"),
+                        State::Sending => String::from("förseglat, skickas …"),
                         State::Sent => String::from("skickat, förseglat"),
                         State::Failed(why) => String::from(why),
                     };
@@ -1264,14 +1503,21 @@ impl Page {
                         f.text(bx, sy, 0.0, self.s.small, &stamp)?;
                     }
                     let who = if letter.mine { "Du" } else { c.name.as_str() };
-                    let spoken = format!("{who}: {} ({stamp})", letter.text);
                     let item = Rect::new(
                         l.thread.x + MARGIN,
                         y,
                         l.thread.w - 2.0 * MARGIN,
                         bh + STAMP_H,
                     );
-                    f.sem.node(Role::ListItem, item, &spoken)?;
+                    // The item says who and how; the letter's own node
+                    // gets its text from the client, in the tree it gives
+                    // the screen reader and never in this one (SPEC-K.2.6).
+                    f.group(Role::ListItem, item, &format!("{who} ({stamp})"), |f| {
+                        let id = ID_LETTER - i as i32;
+                        f.sem
+                            .node_with_id(id, Role::Text, bubble, "förseglat brev")?;
+                        sealed::describe(NodeId(id), letter.handle)
+                    })?;
                     y += bh + STAMP_H + GAP;
                 }
                 Ok(())
@@ -1285,9 +1531,18 @@ impl Page {
             0.0,
             RULE,
         )?;
-        let hint = format!("Skriv till {}", c.name);
-        self.field(f, l.field, Field::Composer, &hint)?;
-        self.button(f, l.send, ID_SEND, "Skicka")
+        self.composer(f, l, c)?;
+        if let Some(problem) = c.problem {
+            // In the thread's margin, over the composer.
+            let py = l.composer.y - 16.0;
+            f.text(l.field.x, py, 0.0, self.s.warn, problem)?;
+            f.sem.node(
+                Role::Text,
+                Rect::new(l.field.x, py, l.field.w, 12.0),
+                problem,
+            )?;
+        }
+        Ok(())
     }
 }
 
@@ -1303,7 +1558,6 @@ impl App for Page {
                 body: style(15.0, 400, INK)?,
                 strong: style(15.0, 600, INK)?,
                 small: style(12.0, 400, MUTED)?,
-                mine: style(15.0, 400, WHITE)?,
                 button: style(14.0, 600, WHITE)?,
                 field: style(15.0, 400, INK)?,
                 placeholder: style(15.0, 400, MUTED)?,
@@ -1329,7 +1583,6 @@ impl App for Page {
             contacts: Vec::new(),
             selected: None,
             name: String::new(),
-            input: String::new(),
             focus: Field::None,
             retries: 0,
         };
@@ -1348,6 +1601,11 @@ impl App for Page {
         }
         let window = Rect::new(0.0, 0.0, self.window.width, self.window.height);
         let l = self.layout();
+        if self.phase == Phase::Ready {
+            // The letters shown that the client has not measured at this
+            // width yet: the heights come before the next frame.
+            self.measure(self.letter_width(&l));
+        }
         f.rect(window, 0.0, BG)?;
         f.group(Role::Main, window, "", |f| {
             let header = Rect::new(0.0, 0.0, window.w, HEADER_H);
@@ -1385,33 +1643,35 @@ impl App for Page {
                         self.press_card()
                     }
                     Phase::Ready if l.add.contains(x, y) => self.add_contact(),
-                    Phase::Ready if self.selected.is_some() && l.send.contains(x, y) => self.send(),
+                    // The composer before there is a talk: a press that
+                    // asks for one. In the client's box, only the press
+                    // that gives it the focus comes here (SPEC-K.4.1).
+                    Phase::Ready if self.selected.is_some() && l.field.contains(x, y) => {
+                        self.write()
+                    }
                     Phase::Ready => self.select_at(x, y),
                     _ => false,
                 }
             }
             Event::TextInput { text } => {
-                let (field, most) = match self.focus {
-                    Field::Name => (&mut self.name, MAX_NAME),
-                    Field::Composer => (&mut self.input, MAX_INPUT),
-                    Field::None => return false,
-                };
-                if field.len() + text.len() > most {
+                // Only the name is the page's: a letter is written in the
+                // client's box, and text for it that comes here before the
+                // box is there is not kept.
+                if self.focus != Field::Name || self.name.len() + text.len() > MAX_NAME {
                     return false;
                 }
-                field.push_str(text);
+                self.name.push_str(text);
                 true
             }
             Event::KeyDown { code, repeat, .. } => match (code, self.focus) {
                 (key::ENTER, Field::Name) => self.add_contact(),
-                (key::ENTER, Field::Composer) => self.send(),
+                (key::ENTER | key::SPACE, Field::Composer) if !repeat => self.write(),
                 // A button with the focus: Enter or the space bar.
                 (key::ENTER | key::SPACE, Field::None) if self.focused.is_some() && !repeat => {
                     self.activate()
                 }
                 (key::ENTER, Field::None) => self.press_card(),
                 (key::BACKSPACE, Field::Name) => self.name.pop().is_some(),
-                (key::BACKSPACE, Field::Composer) => self.input.pop().is_some(),
                 _ => false,
             },
             Event::Focus {
@@ -1444,6 +1704,12 @@ impl App for Page {
                 request, status, ..
             } => self.fetched(request, status),
             Event::MsgDone { request, answer } => self.answered(request, answer),
+            Event::MsgSize {
+                request,
+                height,
+                width,
+            } => self.sized(request, height, width),
+            Event::MsgSent { talk, answer } => self.sent(talk, answer),
             Event::Capability {
                 cap: Capability::Messaging,
                 granted: false,
