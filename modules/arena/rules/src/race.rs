@@ -1,6 +1,11 @@
 //! The race (Arena 32, [`crate::mode::RACE`]): six bikes with two on
 //! each ride eight laps of Virveln ([`crate::virveln`]), and the first
-//! over the line after the eighth wins (the owner, 17 December).
+//! over the line after the eighth wins (the owner, 17 December). Since
+//! Arena 33 also on Lavinen ([`crate::lavinen`]), on the snow, where each
+//! rider is on skis and its passenger on a sled behind: a race's track is
+//! its map's ([`Track`]), and the race goes as on Virveln but where the
+//! track says otherwise (skis faster down a slope and slower up one, and
+//! a gorge whose floor puts out who lands on it).
 //!
 //! Each bike is a team of two: its rider in the even place, `2·k`, who
 //! steers, jumps and boosts, and its passenger in the odd one, `2·k + 1`,
@@ -12,8 +17,8 @@
 //! and is back on the track [`RESPAWN`] later at the last gate it
 //! passed. The bikes ride through each other: none is in another's way.
 //!
-//! A lap is the gates in order ([`crate::virveln::GATES`]), so nobody
-//! cuts across. On the track lie coins, the bike's money, which its
+//! A lap is the gates in order ([`Track::gates`]), so nobody cuts
+//! across. On the track lie coins, the bike's money, which its
 //! passenger spends in the shop while it rides; item boxes, each an item
 //! for the bike that has none; and boost pads. The toll in the shortcut
 //! takes money, or slows and harms a bike that has none.
@@ -26,7 +31,6 @@
 
 use crate::geo::{isqrt, Body, Want, M, P, STEP};
 use crate::nade::{self, Landmine, Nade};
-use crate::virveln::{BOXES, BRIDGE, COINS, CUT, GATES, GRID, LINE, PADS, TOLL};
 use crate::weapons::{self, gear, Slot, NONE};
 use crate::{hap, mode, shot, trig, Phase, State, FULL, MAX_MONEY, NOBODY, SLOTS};
 
@@ -194,8 +198,8 @@ pub fn price_of(it: u8) -> Option<u16> {
 
 /// A gate across the track, which a bike passes when its rider stands
 /// in it at a beat: deeper along the track than a boosted bike goes in a
-/// beat. Where a bike that falls after it begins again, and which way it
-/// faces then.
+/// beat. Where a bike that falls after it begins again, on the floor how
+/// high there (Lavinen's crest, Arena 33), and which way it faces then.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gate {
     pub x0: i32,
@@ -203,6 +207,7 @@ pub struct Gate {
     pub x1: i32,
     pub y1: i32,
     pub at: P,
+    pub z: i32,
     pub yaw: u16,
 }
 
@@ -217,8 +222,15 @@ impl Gate {
     }
 }
 
-/// A gate in tenths of a metre.
+/// A gate in tenths of a metre, on the floor.
 pub const fn gate(x0: i32, y0: i32, x1: i32, y1: i32, x: i32, y: i32, yaw: u16) -> Gate {
+    gate_up(x0, y0, x1, y1, x, y, 0, yaw)
+}
+
+/// A gate in tenths of a metre, where a bike begins again `z`
+/// twentieths up.
+#[allow(clippy::too_many_arguments)]
+pub const fn gate_up(x0: i32, y0: i32, x1: i32, y1: i32, x: i32, y: i32, z: i32, yaw: u16) -> Gate {
     let t = M / 10;
     Gate {
         x0: x0 * t,
@@ -226,6 +238,7 @@ pub const fn gate(x0: i32, y0: i32, x1: i32, y1: i32, x: i32, y: i32, yaw: u16) 
         x1: x1 * t,
         y1: y1 * t,
         at: (x * t, y * t),
+        z: z * (M / 20),
         yaw,
     }
 }
@@ -240,6 +253,16 @@ pub struct Way {
 
 pub const JUMP: u8 = 1;
 pub const BOOST: u8 = 2;
+/// A point a bot jumps at as it reaches it (Lavinen, Arena 33): it lies
+/// past the edge of a gap, so that one riding at it jumps just before
+/// the edge.
+pub const LEAP: u8 = 4;
+/// A point of a hairpin, or in the gap beside a rock (Lavinen, Arena
+/// 33): a bot has reached it only when it comes near it, not when it is
+/// past it along the way to the next (in a hairpin the lane before lies
+/// beside the lane after), nor when it is still a few metres off (before
+/// a rock it would turn into it).
+pub const TURN: u8 = 8;
 
 pub const fn way(x: i32, y: i32, flags: u8) -> Way {
     Way {
@@ -302,9 +325,55 @@ impl Oil {
     }
 }
 
-pub const COUNT_COINS: usize = COINS.len();
-pub const COUNT_BOXES: usize = BOXES.len();
-const _: () = assert!(COUNT_COINS <= 64 && COUNT_BOXES <= 32);
+/// A race's track (Arena 33): its map's ([`crate::maps::Map::track`]).
+/// What lies on it and how it is ridden: the gates in order, the racing
+/// line the bots ride, a fork from the line and back (Virveln's bridge)
+/// and the shortcut through the toll, the boost pads, the coins and the
+/// item boxes, the toll, the grid; whether the bikes are skis, faster
+/// down a slope and slower up one ([`DOWNHILL`], [`UPHILL`]); and the
+/// pits, whose floor puts out a bike that stands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub gates: &'static [Gate],
+    pub line: &'static [Way],
+    /// The fork: its way, the point of the line it leaves after and the
+    /// one it comes back to.
+    pub fork: &'static [Way],
+    pub fork_at: usize,
+    pub fork_join: usize,
+    /// The shortcut through the toll, the same.
+    pub cut: &'static [Way],
+    pub cut_at: usize,
+    pub cut_join: usize,
+    pub pads: &'static [Pad],
+    pub coins: &'static [(i32, i32, i32)],
+    pub boxes: &'static [(i32, i32, i32)],
+    pub toll: (i32, i32, i32, i32),
+    pub grid: [(i32, i32); BIKES],
+    pub skis: bool,
+    /// x0, y0, x1, y1 and how high over the floor still counts.
+    pub pits: &'static [(i32, i32, i32, i32, i32)],
+}
+
+/// The most coins and boxes a track has: as many as a view has bits for
+/// (`wire::write_race`).
+pub const COUNT_COINS: usize = 64;
+pub const COUNT_BOXES: usize = 32;
+
+impl Track {
+    /// Whether the track's coins and boxes fit in a view.
+    pub const fn fits(&self) -> bool {
+        self.coins.len() <= COUNT_COINS && self.boxes.len() <= COUNT_BOXES
+    }
+}
+
+/// On skis (Lavinen, Arena 33): the pace a slope gives, in 1000ths of the
+/// bike's, going down it and going up it; and how much of the way there
+/// a bike's pace comes at each beat, so that it gathers speed down a
+/// slope and keeps a little of it after.
+pub const DOWNHILL: i32 = 1_250;
+pub const UPHILL: i32 = 800;
+pub const HILL_STEP: i32 = 75;
 
 /// The race: each bike's laps and gate, its boosts and slips, its item,
 /// and what lies on the track.
@@ -345,6 +414,11 @@ pub struct Race {
     /// the other rides (`State::seat_of`). When they last changed.
     pub swapped: u8,
     pub swap_t: [i64; BIKES],
+    /// On skis: each bike's pace by the slope, in 1000ths ([`DOWNHILL`]),
+    /// since when, and what it was before then.
+    pub hill: [i32; BIKES],
+    pub hill_t: [i64; BIKES],
+    pub hill_was: [i32; BIKES],
 }
 
 impl Race {
@@ -367,13 +441,26 @@ impl Race {
         drones: [(NOBODY, 0); nade::NADES],
         swapped: 0,
         swap_t: [0; BIKES],
+        hill: [1000; BIKES],
+        hill_t: [0; BIKES],
+        hill_was: [1000; BIKES],
     };
 
-    /// How far round bike `k` is: laps and gates, the most first.
-    pub fn progress(&self, k: usize) -> u32 {
-        let n = GATES.len() as u32;
+    /// How far round bike `k` is on a track of `n` gates: laps and gates,
+    /// the most first.
+    pub fn progress(&self, k: usize, n: usize) -> u32 {
+        let n = n as u32;
         let g = (u32::from(self.gate[k]) + n - 1) % n;
         u32::from(self.lap[k]) * n + g
+    }
+
+    /// Bike `k`'s pace by the slope at `t`, in 1000ths.
+    pub fn hill_at(&self, k: usize, t: i64) -> i32 {
+        if t >= self.hill_t[k] {
+            self.hill[k]
+        } else {
+            self.hill_was[k]
+        }
     }
 }
 
@@ -395,21 +482,23 @@ const DRONE_LOOKS: usize = 4;
 /// The first of the racing line's points from `w` on, of the next few,
 /// that a drone at `from` sees at its own height.
 fn line_in_sight(
+    track: &Track,
     ground: &crate::geo::Ground<'_>,
     from: (i32, i32, i32),
     w: usize,
 ) -> Option<usize> {
+    let line = track.line;
     let a = (i64::from(from.0), i64::from(from.1), i64::from(from.2));
-    (0..DRONE_LOOKS).map(|j| (w + j) % LINE.len()).find(|&c| {
-        let p = LINE[c].p;
+    (0..DRONE_LOOKS).map(|j| (w + j) % line.len()).find(|&c| {
+        let p = line[c].p;
         shot::clear(ground, a, (i64::from(p.0), i64::from(p.1), a.2))
     })
 }
 
 /// How far `p` is over the finishing line, along the way the race goes
 /// through it.
-fn over_line(p: P) -> i64 {
-    let g = GATES[0];
+fn over_line(track: &Track, p: P) -> i64 {
+    let g = track.gates[0];
     let (fx, fy) = crate::trig::flat(g.yaw);
     i64::from(p.0 - g.at.0) * i64::from(fx) + i64::from(p.1 - g.at.1) * i64::from(fy)
 }
@@ -452,14 +541,15 @@ pub fn seat_eye(eye: (i64, i64, i64), yaw: u16) -> (i64, i64, i64) {
 /// The places of the bikes of `race`, first to last, with each rider
 /// at `at`: by laps and gates, then by how near each is to its next
 /// gate. The room's and the page's.
-pub fn order_of(race: &Race, at: impl Fn(usize) -> P) -> [u8; BIKES] {
+pub fn order_of(track: &Track, race: &Race, at: impl Fn(usize) -> P) -> [u8; BIKES] {
     let mut order = [0u8, 1, 2, 3, 4, 5];
+    let gates = track.gates;
     let key = |k: usize| {
-        let g = GATES[usize::from(race.gate[k]) % GATES.len()];
+        let g = gates[usize::from(race.gate[k]) % gates.len()];
         (
             core::cmp::Reverse(race.done[k] != NEVER),
             race.done[k],
-            core::cmp::Reverse(race.progress(k)),
+            core::cmp::Reverse(race.progress(k, gates.len())),
             apart(at(k), g.middle()),
             k,
         )
@@ -505,33 +595,36 @@ fn apart(a: P, b: P) -> i64 {
 
 /// The point of the racing line a bike at `p` makes for: the one after
 /// the nearest.
-pub fn line_after(p: P) -> usize {
-    let k = (0..LINE.len())
-        .min_by_key(|&k| apart(LINE[k].p, p))
+pub fn line_after(track: &Track, p: P) -> usize {
+    let line = track.line;
+    let k = (0..line.len())
+        .min_by_key(|&k| apart(line[k].p, p))
         .unwrap_or(0);
-    (k + 1) % LINE.len()
+    (k + 1) % line.len()
 }
 
-/// The point `w` of the bots' ways: of the line, the bridge's way
-/// ([`BRIDGE`], from 256) or the shortcut's ([`CUT`], from 512).
-pub fn way_at(w: u16) -> Way {
+/// The point `w` of the bots' ways: of the line, the fork's way
+/// ([`Track::fork`], from 256) or the shortcut's ([`Track::cut`], from
+/// 512).
+pub fn way_at(track: &Track, w: u16) -> Way {
+    let line = track.line;
     match w >> 8 {
-        1 => BRIDGE[usize::from(w & 255).min(BRIDGE.len() - 1)],
-        2 => CUT[usize::from(w & 255).min(CUT.len() - 1)],
-        _ => LINE[usize::from(w & 255) % LINE.len()],
+        1 if !track.fork.is_empty() => track.fork[usize::from(w & 255).min(track.fork.len() - 1)],
+        2 if !track.cut.is_empty() => track.cut[usize::from(w & 255).min(track.cut.len() - 1)],
+        _ => line[usize::from(w & 255) % line.len()],
     }
 }
 
 /// The way after `w`: along its own, and from the last of a fork's back
 /// to the line.
-pub fn way_next(w: u16) -> u16 {
-    use crate::virveln::{JOIN_CUT, JOIN_DECK};
+pub fn way_next(track: &Track, w: u16) -> u16 {
     let k = usize::from(w & 255);
+    let n = track.line.len();
     match w >> 8 {
-        1 if k + 1 >= BRIDGE.len() => (JOIN_DECK + 1) as u16 % LINE.len() as u16,
-        2 if k + 1 >= CUT.len() => JOIN_CUT as u16,
+        1 if k + 1 >= track.fork.len() => (track.fork_join % n) as u16,
+        2 if k + 1 >= track.cut.len() => (track.cut_join % n) as u16,
         1 | 2 => w + 1,
-        _ => ((k + 1) % LINE.len()) as u16,
+        _ => ((k + 1) % n) as u16,
     }
 }
 
@@ -539,6 +632,12 @@ impl State {
     /// Whether the room races.
     pub fn race(&self) -> bool {
         self.setup.mode == mode::RACE
+    }
+
+    /// The track of the race: its map's, or Virveln's on a map without
+    /// one (Arena 33).
+    pub fn track(&self) -> &'static Track {
+        self.the_map().track.unwrap_or(&crate::virveln::TRACK)
     }
 
     /// Whether figure `i` is a passenger, carried by its bike's rider.
@@ -611,7 +710,7 @@ impl State {
             f.trigger = false;
             f.mind.think_at = now;
         }
-        a.mind.way = line_after(here.p) as u16;
+        a.mind.way = line_after(self.track(), here.p) as u16;
         a.mind.track = (here.p.0, here.p.1, here.z);
         a.mind.track_t = now;
         a.mind.stuck = 0;
@@ -684,7 +783,8 @@ impl State {
             return 1000;
         }
         let k = bike_of(i);
-        let pace = pace_at(self.race.boost[k], self.race.slip[k], t);
+        let pace =
+            pace_at(self.race.boost[k], self.race.slip[k], t) * self.race.hill_at(k, t) / 1000;
         if self.fig[i].bot {
             pace * BOT_PACE[usize::from(self.setup.bots.min(2))] / 1000
         } else {
@@ -699,7 +799,12 @@ impl State {
             return NEVER;
         }
         let k = bike_of(i);
-        change_after(self.race.boost[k], self.race.slip[k], t)
+        let hill = self.race.hill_t[k];
+        change_after(self.race.boost[k], self.race.slip[k], t).min(if hill > t {
+            hill
+        } else {
+            NEVER
+        })
     }
 
     /// A race begins: everyone on the grid, the riders on their bikes
@@ -717,9 +822,9 @@ impl State {
             let j = self.below(k as u32 + 1) as usize;
             order.swap(k, j);
         }
-        for k in 0..BIKES {
+        for (k, &place) in order.iter().enumerate() {
             let (d, p) = (2 * k, 2 * k + 1);
-            let at = GRID[order[k]];
+            let at = self.track().grid[place];
             for i in [d, p] {
                 let f = &mut self.fig[i];
                 if !f.present {
@@ -759,12 +864,13 @@ impl State {
             }
             let b = self.fig[d].body(now);
             self.race.was[k] = (b.p.0, b.p.1, b.z);
+            let way = line_after(self.track(), at) as u16;
             for i in [d, p] {
                 if self.fig[i].present && self.fig[i].bot {
                     let m = &mut self.fig[i].mind;
                     m.think_at = now + 100 + 37 * i as i64;
                     m.foe = NOBODY;
-                    m.way = line_after(at) as u16;
+                    m.way = way;
                     m.stuck = 0;
                     m.track = (at.0, at.1, b.z);
                     m.track_t = now;
@@ -797,7 +903,7 @@ impl State {
             }
             let key = (
                 self.race.done[k] != NEVER,
-                self.race.progress(k),
+                self.race.progress(k, self.track().gates.len()),
                 -self.race.gate_t[k],
             );
             if best.is_none_or(|(_, b)| key > b) {
@@ -811,7 +917,7 @@ impl State {
     /// how near each is to its next gate.
     pub fn race_order(&self) -> [u8; BIKES] {
         let now = self.t;
-        order_of(&self.race, |k| self.fig[2 * k].pos(now))
+        order_of(self.track(), &self.race, |k| self.fig[2 * k].pos(now))
     }
 
     /// A beat of the race: each bike that rides passes its gate, takes
@@ -836,16 +942,20 @@ impl State {
                 // Of those over the line in the same beat, the one
                 // furthest over it wins, not the lowest number
                 // (granskning 0117, fynd 5).
-                let over = over_line(b.p);
+                let over = over_line(self.track(), b.p);
                 if first.is_none_or(|(o, _, _)| over > o) {
                     first = Some((over, k, b.p));
                 }
+                continue;
+            }
+            if self.race_pit(k, &b) {
                 continue;
             }
             self.race_pads(k, &b);
             self.race_coins(k, p);
             self.race_slips(k, p, b.air);
             self.race_toll(k, b.p);
+            self.race_hill(k, &b);
             self.race.was[k] = p;
         }
         if let Some((_, k, p)) = first {
@@ -889,11 +999,12 @@ impl State {
     /// the line after its last lap. Whether it has finished.
     fn race_gate(&mut self, k: usize, p: P) -> bool {
         let now = self.t;
-        let g = usize::from(self.race.gate[k]) % GATES.len();
-        if !GATES[g].has(p) {
+        let gates = self.track().gates;
+        let g = usize::from(self.race.gate[k]) % gates.len();
+        if !gates[g].has(p) {
             return false;
         }
-        self.race.gate[k] = ((g + 1) % GATES.len()) as u8;
+        self.race.gate[k] = ((g + 1) % gates.len()) as u8;
         self.race.gate_t[k] = now;
         if g != 0 {
             return false;
@@ -918,7 +1029,7 @@ impl State {
         let bit = 1u8 << k;
         let (from, until) = self.race.boost[k];
         let boosted = now >= from && now < until;
-        if !b.air && PADS.iter().any(|pad| pad.has(b.p, b.z)) {
+        if !b.air && self.track().pads.iter().any(|pad| pad.has(b.p, b.z)) {
             self.race.boost[k] = if boosted {
                 (from, until.max(now + PAD_MS))
             } else {
@@ -950,13 +1061,14 @@ impl State {
             near_way((was.0, was.1), (p.0, p.1), (c.0, c.1)) <= i64::from(reach).pow(2)
                 && (c.2 - p.2).abs() <= TAKE_UP
         };
-        for (c, coin) in COINS.iter().enumerate() {
+        let track = self.track();
+        for (c, coin) in track.coins.iter().enumerate() {
             if self.race.coin_at[c] <= now && near(coin, COIN_REACH) {
                 self.race.coin_at[c] = now + COIN_BACK;
                 self.pay(k, i32::from(COIN_MONEY));
             }
         }
-        for (c, b) in BOXES.iter().enumerate() {
+        for (c, b) in track.boxes.iter().enumerate() {
             if self.race.box_at[c] <= now && near(b, BOX_REACH) {
                 self.race.box_at[c] = now + BOX_BACK;
                 if self.race.item[k] == item::NONE {
@@ -1042,7 +1154,7 @@ impl State {
         // bike jumps up on: none rides past the gantry without paying
         // (granskning 0117, fynd 4). (Six metres deep, more than a boosted
         // bike goes in a beat.)
-        let (x0, y0, x1, y1) = TOLL;
+        let (x0, y0, x1, y1) = self.track().toll;
         let (x0, x1) = (x0 - M, x1 + M);
         if self.race.tolled & bit != 0 || p.0 < x0 || p.0 > x1 || p.1 < y0 || p.1 > y1 {
             return;
@@ -1065,6 +1177,58 @@ impl State {
             self.put_out(d, d, weapons::BLAST, 0);
         } else {
             self.fig[d].hp = hp - TOLL_HARM;
+        }
+    }
+
+    /// Bike `k`'s rider `b` stands on the floor of one of the track's
+    /// pits (Lavinen's gorge, Arena 33): it is out. Whether it was.
+    fn race_pit(&mut self, k: usize, b: &Body) -> bool {
+        let pits = self.track().pits;
+        if b.air || pits.is_empty() {
+            return false;
+        }
+        let p = b.p;
+        let fell = pits.iter().any(|&(x0, y0, x1, y1, z)| {
+            p.0 >= x0 && p.0 <= x1 && p.1 >= y0 && p.1 <= y1 && b.z <= z
+        });
+        if fell {
+            let d = 2 * k;
+            self.put_out(d, d, weapons::BLAST, 0);
+        }
+        fell
+    }
+
+    /// On skis, bike `k`'s rider `b` on a ramp going up it or down it: its
+    /// pace comes a step nearer [`UPHILL`] or [`DOWNHILL`] at each beat,
+    /// and on the flat back to its own. In the air it keeps what it had.
+    fn race_hill(&mut self, k: usize, b: &Body) {
+        if !self.track().skis || b.air {
+            return;
+        }
+        let now = self.t;
+        let step = self.fig[2 * k].step();
+        let way = self
+            .ground()
+            .underfoot(b.p, b.z)
+            .and_then(crate::maps::look::ramp);
+        let up = match way {
+            Some(0) => step.0,
+            Some(1) => -step.0,
+            Some(2) => step.1,
+            Some(_) => -step.1,
+            None => 0,
+        };
+        let want = match up {
+            0 => 1000,
+            u if u > 0 => UPHILL,
+            _ => DOWNHILL,
+        };
+        let h = self.race.hill[k];
+        let next = h + (want - h).clamp(-HILL_STEP, HILL_STEP);
+        if next != h {
+            self.race.hill_was[k] = h;
+            self.race.hill[k] = next;
+            self.race.hill_t[k] = now;
         }
     }
 
@@ -1094,6 +1258,9 @@ impl State {
         self.race.boost[k] = (0, 0);
         self.race.slip[k] = (0, 0);
         self.race.pace[k] = 0;
+        self.race.hill[k] = 1000;
+        self.race.hill_was[k] = 1000;
+        self.race.hill_t[k] = 0;
         for i in [2 * k, 2 * k + 1] {
             if self.fig[i].present {
                 self.rewalk(i);
@@ -1125,8 +1292,9 @@ impl State {
             }
         }
         if rides(i) {
-            let n = GATES.len();
-            let g = GATES[(usize::from(self.race.gate[k]) + n - 1) % n];
+            let gates = self.track().gates;
+            let n = gates.len();
+            let g = gates[(usize::from(self.race.gate[k]) + n - 1) % n];
             // A little to the side by its number, where a bike fits: in
             // the tunnel nearer the middle.
             let side = trig::flat(g.yaw.wrapping_add(16_384));
@@ -1141,16 +1309,18 @@ impl State {
                     )
                 })
                 .find(|&p| {
-                    let z = ground.stand(p, M).z;
-                    z <= M && ground.fits(p, z, crate::geo::STAND)
+                    // (On the floor as high as the gate's, Arena 33.)
+                    let z = ground.stand(p, g.z + M).z;
+                    z <= g.z + M && ground.fits(p, z, crate::geo::STAND)
                 })
                 .unwrap_or(g.at);
-            self.place_on(i, p, M, g.yaw);
+            self.place_on(i, p, g.z + M, g.yaw);
             let b = self.fig[i].body(now);
             self.race.was[k] = (b.p.0, b.p.1, b.z);
+            let way = line_after(self.track(), p) as u16;
             if self.fig[i].bot {
                 let m = &mut self.fig[i].mind;
-                m.way = line_after(p) as u16;
+                m.way = way;
                 m.track = (p.0, p.1, b.z);
                 m.track_t = now;
                 m.stuck = 0;
@@ -1273,9 +1443,10 @@ impl State {
         // the way the bike faces, out of the lane (granskning 0117, fynd
         // 6: it burst at the lane's tyres, beside its own bike).
         let from = (b.p.0, b.p.1, b.z + DRONE_UP);
-        let after = line_after(b.p);
-        let (w, to) = match line_in_sight(&self.ground(), from, after) {
-            Some(c) => (c, LINE[c].p),
+        let track = self.track();
+        let after = line_after(track, b.p);
+        let (w, to) = match line_in_sight(track, &self.ground(), from, after) {
+            Some(c) => (c, track.line[c].p),
             None => {
                 let f = trig::flat(self.fig[d].yaw);
                 (after, (b.p.0 + f.0, b.p.1 + f.1))
@@ -1336,15 +1507,16 @@ impl State {
         let to = match sees {
             Some(t) => (t.0, t.1),
             None => {
-                if apart(LINE[usize::from(w)].p, (s.p.0, s.p.1)) < i64::from(5 * M) {
-                    w = ((usize::from(w) + 1) % LINE.len()) as u8;
+                let line = self.track().line;
+                if apart(line[usize::from(w)].p, (s.p.0, s.p.1)) < i64::from(5 * M) {
+                    w = ((usize::from(w) + 1) % line.len()) as u8;
                 }
                 // The first of the line's next points it sees, or straight
                 // on until it sees one.
-                match line_in_sight(&ground, s.p, usize::from(w)) {
+                match line_in_sight(self.track(), &ground, s.p, usize::from(w)) {
                     Some(c) => {
                         w = c as u8;
-                        LINE[c].p
+                        line[c].p
                     }
                     None => (s.p.0 + s.v.0, s.p.1 + s.v.1),
                 }
@@ -1502,6 +1674,7 @@ impl State {
     /// The person at `i` leaves a race: a bot rides on in its place.
     pub(crate) fn race_leave(&mut self, i: usize) {
         let now = self.t;
+        let track = self.track();
         let name = crate::bot::name(i);
         let mut clean = [0u8; crate::NAME];
         let n = crate::wire::clean_name(name, &mut clean);
@@ -1516,7 +1689,7 @@ impl State {
         f.mind.skill = 1;
         if f.alive {
             let p = f.pos(now);
-            f.mind.way = line_after(p) as u16;
+            f.mind.way = line_after(track, p) as u16;
             f.mind.track = (p.0, p.1, f.b.z);
             f.mind.track_t = now;
         }

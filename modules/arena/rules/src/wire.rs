@@ -45,8 +45,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// Arena 29. 28 since map 6 is Fjället, Arena 30. 29 since map 7 is
 /// Skärgården, Arena 31. 30 since a room has twelve places, game 4 is
 /// the race and map 8 Virveln, a view of a race says where each bike is
-/// in it, and a page says which seat its player wants, Arena 32.)
-pub const VERSION: u8 = 30;
+/// in it, and a page says which seat its player wants, Arena 32. 31 since
+/// map 9 is Lavinen, where the bikes are skis, and a view of a race says
+/// each bike's pace by the slope, Arena 33.)
+pub const VERSION: u8 = 31;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -1434,8 +1436,9 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
 /// The race's part of a view (Arena 32): a byte, 0 where the room does
 /// not race; else for each bike its laps, next gate and when it passed
 /// the last, its boosts and the boost and slip it rides, its item and
-/// when it finished; the coins and boxes that lie, a bit each; and the
-/// oil on the track.
+/// when it finished, when its two last changed places and its pace by the
+/// slope (Arena 33); the coins and boxes of the track that lie, a bit
+/// each; and the oil on the track.
 fn write_race(s: &State, w: &mut Out<'_>) {
     if !s.race() {
         w.u8(0);
@@ -1455,12 +1458,14 @@ fn write_race(s: &State, w: &mut Out<'_>) {
         w.u8(r.item[k]);
         w.u32(time32(r.done[k]));
         w.u32(time32(r.swap_t[k]));
+        w.u16(r.hill[k].clamp(0, i32::from(u16::MAX)) as u16);
     }
     w.u8(r.swapped);
-    let coins = (0..COUNT_COINS)
+    let track = s.track();
+    let coins = (0..track.coins.len().min(COUNT_COINS))
         .filter(|&c| r.coin_at[c] <= s.t)
         .fold(0u64, |m, c| m | 1 << c);
-    let boxes = (0..COUNT_BOXES)
+    let boxes = (0..track.boxes.len().min(COUNT_BOXES))
         .filter(|&c| r.box_at[c] <= s.t)
         .fold(0u32, |m, c| m | 1 << c);
     w.u32(coins as u32);
@@ -1493,6 +1498,8 @@ fn read_race(r: &mut In<'_>, race: &mut Race) -> Option<()> {
         race.item[k] = r.u8()?;
         race.done[k] = time64(r.u32()?);
         race.swap_t[k] = time64(r.u32()?);
+        race.hill[k] = i32::from(r.u16()?);
+        race.hill_was[k] = race.hill[k];
     }
     race.swapped = r.u8()?;
     let coins = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;

@@ -249,7 +249,9 @@ pub struct Map {
     /// grass, 8 inside the factory's hall (Fabriken, Arena 28), 9 the
     /// jungle's damp heat (Djungeln, Arena 29), 10 a winter's day on the
     /// snow ([`SNOW_THEME`], Fjället, Arena 30), 11 a summer's evening
-    /// on the sea ([`SEA_THEME`], Skärgården, Arena 31). The others, and their
+    /// on the sea ([`SEA_THEME`], Skärgården, Arena 31), 12 an evening at
+    /// the speedway ([`RACE_THEME`], Virveln, Arena 32), 13 the polar
+    /// twilight in the snow ([`SKI_THEME`], Lavinen, Arena 33). The others, and their
     /// floors of sand and grass, wait for new maps (granskning 0090,
     /// fynd 7).
     pub theme: u8,
@@ -278,6 +280,8 @@ pub struct Map {
     /// without them, on a map that has any.
     pub unbuilt: u64,
     pub indexes: Option<&'static crate::geo::Indexes<'static>>,
+    /// Its track, on a map where the race is ridden (Arena 33).
+    pub track: Option<&'static crate::race::Track>,
 }
 
 impl Map {
@@ -1562,10 +1566,14 @@ const RACE_ONLY: u8 = 1 << crate::mode::RACE;
 /// The light of Virveln (Arena 32): a summer's evening at the speedway,
 /// the sun low in the west and the floodlights on.
 pub const RACE_THEME: u8 = 12;
+/// The light of Lavinen (Arena 33): the polar twilight on a mountain in
+/// the snow, the sun just under the horizon in the south and the sky
+/// pink and violet over it.
+pub const SKI_THEME: u8 = 13;
 
 /// Every map, in the order matches go through them: those of the game
 /// that is played, each in turn.
-pub const MAPS: [Map; 9] = [
+pub const MAPS: [Map; 10] = [
     Map {
         name: "Kanalen",
         hx: 400 * T,
@@ -1595,6 +1603,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &CANAL_BREAKS,
         unbuilt: crate::geo::unbuilt_of(&CANAL_SOLIDS),
         indexes: Some(&CANAL_INDEXES),
+        track: None,
     },
     Map {
         name: "Varvet",
@@ -1625,6 +1634,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &YARD_BREAKS,
         unbuilt: crate::geo::unbuilt_of(&YARD_SOLIDS),
         indexes: Some(&YARD_INDEXES),
+        track: None,
     },
     Map {
         name: "Staden",
@@ -1649,6 +1659,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: None,
     },
     // In the game of the flag the first zone's middle is where the flag
     // stands, and each start's place to buy is where its player brings
@@ -1682,6 +1693,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: None,
     },
     Map {
         name: "Fabriken",
@@ -1712,6 +1724,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &FACTORY_BREAKS,
         unbuilt: crate::geo::unbuilt_of(&FACTORY_SOLIDS),
         indexes: Some(&FACTORY_INDEXES),
+        track: None,
     },
     Map {
         name: "Djungeln",
@@ -1742,6 +1755,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: None,
     },
     Map {
         name: "Fjället",
@@ -1769,6 +1783,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: None,
     },
     Map {
         name: "Skärgården",
@@ -1800,6 +1815,7 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: None,
     },
     Map {
         name: "Virveln",
@@ -1824,6 +1840,32 @@ pub const MAPS: [Map; 9] = [
         breaks: &[],
         unbuilt: 0,
         indexes: None,
+        track: Some(&crate::virveln::TRACK),
+    },
+    Map {
+        name: "Lavinen",
+        hx: crate::lavinen::HALF_X * T,
+        hy: crate::lavinen::HALF_Y * T,
+        solids: &crate::lavinen::LAVINEN_SOLIDS,
+        index: &crate::lavinen::LAVINEN_INDEX,
+        #[cfg(feature = "fine")]
+        fine: &crate::lavinen::LAVINEN_FINE,
+        spawns: [crate::lavinen::GRID[0]; 5],
+        spawn_z: 0,
+        facing: 16_384,
+        buy: (0, 0, 0, 0),
+        spots: &[],
+        zones: [(0, 0); 2],
+        theme: SKI_THEME,
+        games: RACE_ONLY,
+        wake: &[],
+        loot: &[],
+        props: &[],
+        bikes: &[],
+        breaks: &[],
+        unbuilt: 0,
+        indexes: None,
+        track: Some(&crate::lavinen::TRACK),
     },
 ];
 
