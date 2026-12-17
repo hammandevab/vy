@@ -64,7 +64,7 @@ fn handlers(page: &str) -> Vec<String> {
 #[test]
 fn review_0118_every_html_answer_has_a_policy_that_stops_scripts() {
     let (dir, _, _) = site_dir();
-    // Arena with a picture: the window in the hero and a lifted-out card.
+    // Arena with a picture: a lifted-out card and one in the list.
     std::fs::copy(dir.join("hello.vyp"), dir.join("arena.vyp")).unwrap();
     std::fs::copy(
         dir.join(PREVIEW_DIR).join("hello.png"),
@@ -111,14 +111,8 @@ fn review_0118_every_html_answer_has_a_policy_that_stops_scripts() {
             assert!(!page.contains(never), "{url}: {never}");
         }
         assert_eq!(handlers(&page), Vec::<String>::new(), "{url}");
-        // `url(` only for the mark's own gradient, in the page.
-        for (i, _) in page.match_indices("url(") {
-            assert!(
-                page[i..].starts_with("url(#"),
-                "{url}: {}",
-                &page[i..i + 20]
-            );
-        }
+        // No `url(` at all: the mark is a word, not a picture.
+        assert!(!page.contains("url("), "{url}");
         for src in page.split(" src=\"").skip(1) {
             let src = src.split('"').next().unwrap();
             assert!(src.starts_with(PREVIEW_PREFIX), "{url}: {src}");
@@ -128,17 +122,14 @@ fn review_0118_every_html_answer_has_a_policy_that_stops_scripts() {
         }
     }
     let front = String::from_utf8(get(&site, "/", "text/html").body).unwrap();
-    assert!(
-        front.contains("<span class=\"field\">vy://vy.example/arena</span>"),
-        "the window in the hero is drawn"
-    );
-    assert_eq!(front.matches("src=\"/_previews/arena.png\"").count(), 3);
+    assert!(!front.contains("class=\"window\""), "no window in the hero");
+    assert_eq!(front.matches("src=\"/_previews/arena.png\"").count(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The lifted-out cards and the window in the hero take the manifest's
-/// name and the host as text: nothing of them is markup, also where the
-/// card has no picture and shows the name's first character.
+/// The lifted-out cards take the manifest's name and the host as text:
+/// nothing of them is markup, also where the card has no picture and
+/// shows the name's first character.
 #[test]
 fn review_0118_the_lifted_out_pages_escape_their_manifests() {
     let draft =
@@ -165,7 +156,6 @@ fn review_0118_the_lifted_out_pages_escape_their_manifests() {
     assert!(!page.contains("<img src=x"));
     assert_eq!(handlers(&page), Vec::<String>::new());
     let name = "&lt;img src=x onerror=alert(1)&gt; &quot;Arena&quot; &amp; &#39;co&#39;";
-    assert!(page.contains(&format!("<span class=\"tab\">{name}</span>")));
     assert!(page.contains(&format!("<h3><a href=\"/arena\">{name}</a></h3>")));
     assert!(page.contains("<span class=\"shot\">&lt;</span>"));
     assert!(page.contains("vy://vy.example&quot;&gt;&lt;script&gt;/arena"));
