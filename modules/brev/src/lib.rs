@@ -193,8 +193,15 @@ const MAX_ASKS: usize = 16;
 /// the relay did not wait (it waits up to 20 s, two at a time).
 const QUICK_MS: i64 = 5_000;
 /// The pause after an empty answer that came at once, the first time; it
-/// doubles each time up to `PAUSE_MOST_MS`.
-const PAUSE_MS: i64 = 5_000;
+/// doubles each time up to `QUICK_PAUSE_MOST_MS`. Short, so that a letter
+/// to a page the relay had no room to wait for comes within seconds: two
+/// windows on one computer share an address, and the relay lets one wait
+/// per address (granskning 0113, fynd 5; the owner saw a minute).
+const PAUSE_MS: i64 = 2_000;
+/// The longest pause after an empty answer that came at once: a round
+/// every four seconds asks the relay for 15 challenges a minute, well
+/// under the 120 one address may ask for.
+const QUICK_PAUSE_MOST_MS: i64 = 4_000;
 /// The first pause before a new try after an error; it doubles each time.
 const RETRY_MS: i64 = 2_000;
 /// The longest pause of either kind.
@@ -744,7 +751,7 @@ impl Page {
             if now_ms().saturating_sub(self.fetch_began) < QUICK_MS {
                 // The relay did not wait: two others wait already. A
                 // pause, longer each time, before the next round.
-                self.pause = (self.pause * 2).clamp(PAUSE_MS, PAUSE_MOST_MS);
+                self.pause = (self.pause * 2).clamp(PAUSE_MS, QUICK_PAUSE_MOST_MS);
                 return self.sleep(self.pause);
             }
             self.pause = 0;
