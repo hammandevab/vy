@@ -1445,8 +1445,11 @@ impl State {
 
     /// The place a person who comes into a race takes, as it asked: `seat`
     /// 1 a rider's, 2 a passenger's, 0 either. A place a bot has, or none
-    /// has; a seat as asked first, then one whose other is a person (two
-    /// people ride together), then a rider's before a passenger's.
+    /// has; one whose other is a person first, so that two people ride
+    /// together before either rides with a bot (the owner, 17 December:
+    /// people fill the bikes together first, whatever seat they asked
+    /// for, and they change seats each lap anyway); then a seat as asked,
+    /// then a rider's before a passenger's.
     pub(crate) fn race_place_for(&self, seat: u8) -> Option<usize> {
         (0..SLOTS)
             .filter(|&i| !self.fig[i].present || self.fig[i].bot)
@@ -1458,8 +1461,8 @@ impl State {
                     _ => true,
                 };
                 (
-                    asked,
                     mate.present && !mate.bot,
+                    asked,
                     seat != 0 || rides(i),
                     core::cmp::Reverse(i),
                 )

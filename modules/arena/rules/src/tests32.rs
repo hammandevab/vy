@@ -141,6 +141,24 @@ fn a_race_seats_six_bikes_of_two() {
     assert_eq!(p, r + 1, "a passenger rides with a person");
 }
 
+/// Two people ride the same bike before either rides with a bot (the
+/// owner, 17 December), whatever seat the second asked for: a rider
+/// asking for a rider's seat gets the first person's passenger seat, and
+/// a passenger asking for a passenger's seat gets its rider's.
+#[test]
+fn two_people_fill_one_bike_before_they_ride_with_bots() {
+    for (first, second) in [(1u8, 1u8), (2, 2), (1, 2), (2, 1), (1, 0), (2, 0)] {
+        let (mut s, a) = racing(7, first, 1);
+        let b = s.join_seat(b"Tva", None, false, second).unwrap();
+        assert_eq!(b, a ^ 1, "first asked {first}, second asked {second}");
+        assert!(!s.fig[a].bot && !s.fig[b].bot);
+        let c = s.join_seat(b"Tre", None, false, 1).unwrap();
+        assert_ne!(c / 2, a / 2, "the bike is full: a third rides another");
+        let d = s.join_seat(b"Fyra", None, false, 1).unwrap();
+        assert_eq!(d, c ^ 1, "and a fourth rides with the third");
+    }
+}
+
 #[test]
 fn the_passenger_goes_where_its_bike_goes() {
     let (mut s, _) = racing(2, 2, 1);
