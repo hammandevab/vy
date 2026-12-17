@@ -154,6 +154,7 @@ conformance/         guldbilder, förväntade semantiska träd och manifestutkas
 tools/               spec_trace.py, build_modules.sh, test_modules.sh, arena_cases.py (Arenas konformansfall)
 tools/ljud           qoa.py: WAV till QOA och tillbaka, för sidor med inspelat ljud (vy_sdk::qoa avkodar)
 tools/koncept3d      konceptet och 3D-provet som 3D-lagret byggdes efter; inte en del av klienten
+tools/webb-prov      W0 för webbvisningen (docs/webb/W0.md): klientens regler och vy-render i en webbsida; inte en del av klienten
 docs/SDK.md          guiden till vy-sdk och vy_sdk::ui, med en hel exempelsida
 docs/EXEMPEL.md      de tolv exempelsidorna och hur de körs lokalt
 docs/multiplayer/    rum och en motor utan tick, och muslåsningen i ABI 1.2: vad som är byggt
