@@ -2532,3 +2532,5 @@ mod shell_rest_tests;
 mod shell_sealed_tests;
 #[cfg(test)]
 mod shell_storage_tests;
+#[cfg(test)]
+mod shell_welcome_tests;

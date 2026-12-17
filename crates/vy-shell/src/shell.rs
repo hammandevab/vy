@@ -833,6 +833,8 @@ pub struct Shell {
     /// pressed or let up by the user ([`Shell::key_synthetic`]).
     synthetic: bool,
     hover: Option<String>,
+    /// The shortcut of an empty tab that has the keyboard (Tab).
+    welcome: Option<usize>,
     clock_headless: i64,
     started: Instant,
     quit: bool,
@@ -973,6 +975,7 @@ impl Shell {
             ctrl_keys: (false, false),
             ctrl_from_lock: false,
             hover: None,
+            welcome: None,
             clock_headless: 0,
             started: Instant::now(),
             quit: false,
@@ -1510,6 +1513,7 @@ impl Shell {
         self.address.set_committed(&display);
         self.address.blur();
         self.hover = None;
+        self.welcome = None;
         self.relayout();
         self.show_active();
         self.refresh_find();
@@ -2910,9 +2914,9 @@ impl Shell {
         let blocks: Vec<Block>;
         let detail: String;
         let page_view = match tab {
-            None => PageView::Empty,
+            None => PageView::Empty(None),
             Some(t) => match &t.state {
-                State::Empty => PageView::Empty,
+                State::Empty => PageView::Empty(self.welcome),
                 State::Loading => PageView::Loading,
                 State::Running => {
                     if t.under_min {
@@ -4808,13 +4812,24 @@ impl Shell {
 
     fn update_hover(&mut self) {
         let was = self.hover.clone();
+        let (x, y) = self.pointer;
         self.hover = self
-            .page_point(self.pointer.0, self.pointer.1)
+            .page_point(x, y)
             .and_then(|(px, py)| {
                 self.tabs
                     .get(self.active)
                     .and_then(|t| t.link_at(px, py))
                     .map(|l| l.url.clone())
+            })
+            .or_else(|| {
+                // What a shortcut opens, as for a link.
+                let welcome = !self.form_open();
+                let at = self
+                    .layout
+                    .shortcuts
+                    .iter()
+                    .position(|r| welcome && r.contains(x, y))?;
+                Some(chrome::SHORTCUTS[at].address.to_string())
             });
         if was != self.hover {
             self.frame_dirty = true;
@@ -4952,6 +4967,77 @@ impl Shell {
             return;
         }
         self.click_chrome(x, y);
+    }
+
+    /// The active tab is empty, and shows the welcome with [`chrome::SHORTCUTS`].
+    fn welcome_shown(&self) -> bool {
+        self.tabs
+            .get(self.active)
+            .is_some_and(|t| t.state == State::Empty)
+    }
+
+    /// Open shortcut `i` of an empty tab: its address, as if typed.
+    pub fn open_shortcut(&mut self, i: usize) {
+        if let Some(s) = chrome::SHORTCUTS.get(i) {
+            self.address.cancel();
+            self.welcome = None;
+            self.navigate(s.address);
+        }
+    }
+
+    /// Tab and Shift+Tab go round the shortcuts of an empty tab, from the
+    /// address field too; Enter opens the one that has the keyboard, and
+    /// Escape lets it go. False for a key that is not one of these here.
+    fn welcome_key(&mut self, code: i32, shift: bool) -> bool {
+        if !self.welcome_shown() || self.panel.is_some() || self.find_focused() {
+            return false;
+        }
+        let typing = self.address.focused();
+        let n = chrome::SHORTCUTS.len();
+        match (code, self.welcome) {
+            (key::TAB, at) => {
+                self.address.blur();
+                self.welcome = Some(match (at.filter(|_| !typing), shift) {
+                    (None, false) => 0,
+                    (None, true) => n - 1,
+                    (Some(i), false) => (i + 1) % n,
+                    (Some(i), true) => (i + n - 1) % n,
+                });
+            }
+            (key::ENTER, Some(i)) if !typing => self.open_shortcut(i),
+            (key::ESCAPE, Some(_)) if !typing => self.welcome = None,
+            _ => return false,
+        }
+        self.frame_dirty = true;
+        true
+    }
+
+    /// The shortcuts of an empty tab as the accessibility tree has them
+    /// (SPEC-10.2.1): links, ids from 1, in the page's coordinates.
+    fn welcome_nodes(&self) -> Vec<vy_runtime::SemNode> {
+        let page = self.layout.page;
+        let zoom = self.tabs.get(self.active).map_or(1.0, |t| t.zoom);
+        chrome::SHORTCUTS
+            .iter()
+            .zip(&self.layout.shortcuts)
+            .enumerate()
+            .map(|(i, (s, r))| vy_runtime::SemNode {
+                id: i as i32 + 1,
+                parent_id: 0,
+                role: vy_abi::role::LINK,
+                x: (r.x - page.x) / zoom,
+                y: (r.y - page.y) / zoom,
+                w: r.w / zoom,
+                h: r.h / zoom,
+                text: format!("{} – {} ({})", s.name, s.line, s.address),
+            })
+            .collect()
+    }
+
+    /// Which shortcut node `id` is, in an empty tab.
+    fn welcome_node(&self, id: i32) -> Option<usize> {
+        let i = usize::try_from(id).ok()?.checked_sub(1)?;
+        (self.welcome_shown() && i < self.layout.shortcuts.len()).then_some(i)
     }
 
     /// A link the page registered was clicked (SPEC-5.2.10, SPEC-2.1.7).
@@ -5172,6 +5258,24 @@ impl Shell {
                 }
                 return;
             }
+        }
+        // An empty tab's shortcuts and its field; not while the login form
+        // has the keys.
+        let welcome = !self.form_open();
+        if let Some(i) = layout
+            .shortcuts
+            .iter()
+            .position(|r| welcome && r.contains(x, y))
+        {
+            self.open_shortcut(i);
+            return;
+        }
+        if welcome && layout.welcome_field.is_some_and(|r| r.contains(x, y)) {
+            if !self.address.focused() {
+                self.address.focus_all();
+            }
+            self.frame_dirty = true;
+            return;
         }
         if layout.address.contains(x, y) {
             let offset = self.address_offset_at(x);
@@ -5422,6 +5526,9 @@ impl Shell {
                 _ => {}
             }
         }
+        if down && !ctrl && self.welcome_key(code, shift) {
+            return true;
+        }
         if self.address.focused() {
             if down {
                 self.address_key(code, ctrl, shift);
@@ -5654,6 +5761,7 @@ impl Shell {
     pub fn a11y_snapshot(&self) -> a11y::Snapshot {
         let tab = self.tabs.get(self.active);
         let running = tab.filter(|t| t.state == State::Running);
+        let welcome = self.welcome_shown();
         a11y::Snapshot {
             title: self.title(),
             width: self.width,
@@ -5673,8 +5781,16 @@ impl Shell {
                     }
                 })
                 .unwrap_or_default(),
-            sem: running.map(|t| t.sem.clone()).unwrap_or_default(),
-            focus: running.and_then(|t| t.focus),
+            sem: if welcome {
+                self.welcome_nodes()
+            } else {
+                running.map(|t| t.sem.clone()).unwrap_or_default()
+            },
+            focus: if welcome {
+                self.welcome.map(|i| i as i32 + 1)
+            } else {
+                running.and_then(|t| t.focus)
+            },
             inaccessible: running.is_some_and(|t| t.has_tree == Some(false)),
         }
     }
@@ -5707,6 +5823,12 @@ impl Shell {
         // asks (review 0071:6).
         if self.form_open() {
             return false;
+        }
+        if let Some(i) = self.welcome_node(id) {
+            self.address.blur();
+            self.welcome = Some(i);
+            self.frame_dirty = true;
+            return true;
         }
         let now = self.now_ms();
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -5749,6 +5871,10 @@ impl Shell {
     pub fn activate_node(&mut self, id: i32) -> bool {
         if self.form_open() {
             return false;
+        }
+        if let Some(i) = self.welcome_node(id) {
+            self.open_shortcut(i);
+            return true;
         }
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
