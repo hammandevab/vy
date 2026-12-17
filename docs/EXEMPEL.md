@@ -988,8 +988,9 @@ trappsteg upp mot muren, läktare utanför och tält innanför. På bakrakan gå
 bro tre meter upp som slutar i ett hopp, och inre halvan under den i en tunnel; genom västra
 kurvans insida går en genväg med en vägtull, en bom som betald är lite snabbare än kurvan och
 obetald långsammare och kostar 30 i skada; fyra reklampelare står längs raksträckornas kanter.
-Ett rum tar tolv; i menyn väljer man var man börjar, som förare, som passagerare eller där det
-är ledigt, och bottar fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
+Ett rum tar tolv. Människor fyller cyklarna två och två först, så att den som kommer in åker med
+den som sitter ensam med en bott; annars väljer man i menyn att börja som förare, som passagerare
+eller där det är ledigt, och bottar fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
 `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
 det (trådens version 30; `docs/notes/arena-32.md`).
 

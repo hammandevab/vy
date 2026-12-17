@@ -4442,10 +4442,11 @@ impl State {
         self.join_seat(name, setup, public, 0)
     }
 
-    /// As [`State::join_as`]; in a race the person takes the seat it asked
-    /// for when one is free of people: 1 a rider's, 2 a passenger's, 0
-    /// either (`race::State::race_place_for`, Arena 32). Elsewhere `seat`
-    /// is not looked at.
+    /// As [`State::join_as`]; in a race the person first rides with a
+    /// person who rides with a bot, and else takes the seat it asked for
+    /// when one is free of people: 1 a rider's, 2 a passenger's, 0 either
+    /// (`race::State::race_place_for`, Arena 32 and granskning 0121).
+    /// Elsewhere `seat` is not looked at.
     pub fn join_seat(
         &mut self,
         name: &[u8],
