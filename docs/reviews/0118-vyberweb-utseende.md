@@ -137,4 +137,4 @@ Koordinatorn rättade fynd 1 och 4 i commitet efter den här sidan.
 - **Fynd 1.** Kortet för Brev på förstasidan säger nu att det är ett prov, att krypteringen inte är granskad än och att man inte ska skriva något hemligt. Testet är grönt.
 - **Fynd 4.** Den röda texten i kontopanelen har färgen #B63E22 och läser i AA. Testet är grönt.
 - **Fynd 2.** PR #71 slås ihop först efter Racet, så att plattan pekar på något som finns. Testet hålls till dess.
-- **Fynd 3** står kvar med sitt test.
+- **Fynd 3.** Rättat i grenens andra varv, när fönstret blev ljust (docs/notes/vyberweb-utseende.md): ett lågt fönster utelämnar raden under namnet och tangenterna, och alla genvägar syns. Testet är grönt.
