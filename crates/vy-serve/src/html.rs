@@ -81,99 +81,75 @@ pub const FEATURED: [(&str, &str); 3] = [
     ),
 ];
 
-/// The style of every page: dark, the system's own faces, nothing fetched.
+/// The style of every page: light, in the manner of a Scandinavian studio.
+/// Paper, ink, hairlines on a grid, and one accent (a deep spruce, as in
+/// VyberWeb's window) for the download and the `vy://` links. Heavy
+/// grotesque headings from the system's own faces (Helvetica Neue on a
+/// Mac, Segoe UI on Windows), nothing fetched; no gradient, no shadow.
 const STYLE: &str = "\
-:root{color-scheme:dark;--bg:#0b0d12;--card:#141821;--card2:#1a1f2b;--line:#262c3a;\
---text:#e9ecf3;--muted:#9aa3b5;--accent:#a996ff;--teal:#2dd4bf;--button:#5b3fe0}\
+:root{color-scheme:light;--paper:#fff;--stone:#f0f0ed;--rule:#d4d4cf;--ink:#1a1a18;--muted:#62625c;\
+--accent:#1f5f45;--deep:#174a36;\
+--sans:\"Helvetica Neue\",\"Segoe UI\",system-ui,-apple-system,Roboto,Arial,sans-serif}\
 *{box-sizing:border-box}\
-body{margin:0;background:radial-gradient(60rem 32rem at 78% -8rem,rgba(109,74,255,.28),transparent 70%),\
-radial-gradient(44rem 26rem at -6rem 4rem,rgba(45,212,191,.12),transparent 70%),var(--bg);\
-background-repeat:no-repeat;color:var(--text);\
-font:16px/1.55 system-ui,-apple-system,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,sans-serif}\
-a{color:var(--accent)}a:hover{color:#c9bdff}\
-a:focus-visible,.button:focus-visible{outline:3px solid var(--teal);outline-offset:3px;border-radius:.4rem}\
-.wrap{max-width:74rem;margin-left:auto;margin-right:auto;padding-left:1.25rem;padding-right:1.25rem}\
-.skip{position:absolute;left:-999rem}.skip:focus{left:1rem;top:1rem;background:var(--card);padding:.5rem 1rem;z-index:1}\
-.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-top:1.25rem;padding-bottom:1.25rem}\
-.brand{display:inline-flex;align-items:center;gap:.6rem;color:var(--text);text-decoration:none;\
-font-weight:700;font-size:1.2rem;letter-spacing:-.01em}.brand .w{color:var(--accent)}\
-.top nav{display:flex;gap:1rem;font-size:.95rem}.top nav a{color:var(--muted);text-decoration:none;white-space:nowrap}\
-.top nav a:hover{color:var(--text)}\
-.hero{display:grid;gap:2.5rem;align-items:center;padding-top:2.5rem}\
-@media(min-width:60rem){.hero{grid-template-columns:1.05fr 1fr;padding-top:4.5rem;margin-bottom:5rem}}\
-.eyebrow{display:inline-block;margin:0 0 1rem;padding:.25rem .75rem;border:1px solid var(--line);\
-border-radius:99rem;color:var(--muted);font-size:.85rem;background:rgba(20,24,33,.7)}\
-h1{margin:0;font-size:clamp(2.75rem,7vw,4.75rem);line-height:1.02;letter-spacing:-.035em}\
-.grad{background:linear-gradient(100deg,#fff 10%,#c9bdff 55%,#5eead4);-webkit-background-clip:text;\
-background-clip:text;color:transparent}\
-.lead{font-size:1.25rem;color:#c8cedb;max-width:34rem;margin:1.25rem 0 2rem}\
-.button{display:inline-block;padding:.95rem 1.4rem;border-radius:.8rem;color:#fff;font-weight:700;\
-text-decoration:none;background:linear-gradient(135deg,#6d4aff,#4b55f0);\
-box-shadow:0 10px 30px -10px rgba(109,74,255,.8),inset 0 1px 0 rgba(255,255,255,.18)}\
-.button:hover{color:#fff;filter:brightness(1.1)}\
-.fine{color:var(--muted);font-size:.9rem;max-width:34rem;margin:1rem 0 0}\
-.facts{list-style:none;padding:0;margin:2rem 0 0;display:flex;flex-wrap:wrap;gap:.5rem}\
-.facts li{padding:.35rem .8rem;border-radius:99rem;background:var(--card);border:1px solid var(--line);\
-font-size:.85rem;color:#c8cedb}\
-.window{border-radius:.9rem;overflow:hidden;border:1px solid #2b3142;background:#0e1016;\
-box-shadow:0 30px 80px -20px rgba(0,0,0,.8),0 0 0 1px rgba(169,150,255,.08)}\
-.window .strip{display:flex;gap:.4rem;align-items:flex-end;padding:.5rem .6rem 0;background:#0e1016}\
-.window .tab{background:#1a1d27;color:var(--text);font-size:.8rem;padding:.4rem .9rem;\
-border-radius:.5rem .5rem 0 0;box-shadow:inset 0 2px 0 #8b6cff}\
-.window .plus{color:var(--muted);font-size:.85rem;padding:.3rem .5rem}\
-.window .row{display:flex;gap:.5rem;align-items:center;padding:.45rem .6rem;background:#1a1d27;\
-color:var(--muted);font-size:.8rem}\
-.window .field{flex:1;padding:.3rem .8rem;border-radius:99rem;background:#0f1118;border:1px solid #2e3342;\
-color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\
-.window img{display:block;width:100%;height:auto}\
-main h2{font-size:1.6rem;letter-spacing:-.02em;margin:0 0 .4rem}\
-.intro{color:var(--muted);margin:0 0 1.5rem;max-width:44rem}\
-section{margin-bottom:4rem}\
-.featured,.pages{list-style:none;padding:0;margin:0;display:grid;gap:1.25rem}\
-.featured{grid-template-columns:repeat(auto-fill,minmax(19rem,1fr))}\
-.pages{grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))}\
-.featured li,.pages li{display:flex;flex-direction:column;background:linear-gradient(180deg,var(--card2),var(--card));\
-border:1px solid var(--line);border-radius:1rem;padding:.75rem;transition:border-color .15s,transform .15s}\
-.featured li:hover,.pages li:hover{border-color:#4a3fa0;transform:translateY(-2px)}\
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans)}\
+a{color:var(--ink);text-decoration-thickness:1px;text-underline-offset:.2em}a:hover{color:var(--accent)}\
+a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}\
+.wrap{width:min(72rem,100% - 2.5rem);margin-left:auto;margin-right:auto}\
+.skip{position:absolute;left:-999rem}.skip:focus{left:1rem;top:1rem;background:var(--paper);padding:.5rem 1rem;z-index:1}\
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 2rem;\
+padding:1.4rem 0 1.2rem;border-bottom:1px solid var(--rule)}\
+.brand{font-weight:800;font-size:1.15rem;letter-spacing:-.02em;text-decoration:none}\
+.top nav{display:flex;gap:clamp(1rem,3vw,1.75rem);font-size:.95rem}.top nav a{text-decoration:none}.top nav a:hover{text-decoration:underline}\
+.hero{padding:clamp(2.5rem,8vw,6.5rem) 0 clamp(3rem,7vw,6rem)}\
+h1{margin:0 0 0 -.025em;font-size:clamp(3.75rem,15.5vw,12.5rem);line-height:.9;font-weight:800;letter-spacing:-.055em}\
+.intro{display:grid;gap:2rem 3rem;margin-top:clamp(2rem,5vw,3.5rem);padding-top:1.5rem;border-top:2px solid var(--ink)}\
+@media(min-width:56rem){.intro{grid-template-columns:7fr 5fr}}\
+.lead{margin:0;font-size:clamp(1.35rem,2.4vw,1.85rem);line-height:1.3;letter-spacing:-.012em;max-width:30ch}\
+.get{margin:.35rem 0 0}\
+.button{display:inline-block;padding:1rem 1.35rem;background:var(--accent);color:#fff;font-weight:700;\
+text-decoration:none;border-radius:2px}\
+.button:hover{background:var(--deep);color:#fff}.button:focus-visible{outline:3px solid var(--ink)}\
+.fine{color:var(--muted);font-size:.9rem;margin:1rem 0 0;max-width:30rem}\
+.list{padding-bottom:clamp(3rem,7vw,5.5rem)}\
+.head{display:grid;gap:.5rem 3rem;padding-top:1.1rem;margin-bottom:2rem;border-top:2px solid var(--ink)}\
+@media(min-width:56rem){.head{grid-template-columns:7fr 5fr}}\
+h2{margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.1;font-weight:800;letter-spacing:-.03em}\
+.head p{margin:.2rem 0 0;color:var(--muted);max-width:34rem}\
+.featured,.pages{list-style:none;padding:0;margin:0;display:grid;gap:2.75rem 1.5rem}\
+.featured{grid-template-columns:repeat(auto-fill,minmax(18rem,1fr))}\
+.pages{grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:2.25rem 1.5rem}\
+.featured li,.pages li{display:flex;flex-direction:column}\
 .featured img,.pages img,.shot{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;\
-border-radius:.65rem;background:#0e1016}\
-.shot{display:grid;place-items:center;font-size:3rem;font-weight:800;color:#c9bdff;\
-background:radial-gradient(circle at 30% 20%,rgba(139,108,255,.45),transparent 60%),#10131b}\
-h3{font-size:1.15rem;margin:.85rem .25rem .25rem}h3 a{color:var(--text);text-decoration:none}\
-h3 a:hover{color:var(--accent)}\
-.featured h3{font-size:1.35rem}\
-li p{margin:.25rem .25rem .5rem;color:#c8cedb;font-size:.95rem}\
+border:1px solid var(--rule);background:var(--stone)}\
+.shot{display:grid;place-items:center;font-size:3.5rem;font-weight:800;letter-spacing:-.04em;color:var(--muted)}\
+h3{font-size:1.2rem;line-height:1.25;letter-spacing:-.01em;margin:1rem 0 .3rem}h3 a{text-decoration:none}\
+.featured h3{font-size:1.45rem}\
+li p{margin:0 0 .75rem}\
 .pages li>p:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;\
-color:var(--muted);font-size:.9rem}\
-.open{margin-top:auto!important;padding-top:.5rem;font-size:.85rem;color:var(--muted)}\
-.open a{display:block;overflow-wrap:anywhere;font-family:ui-monospace,\"Cascadia Mono\",Consolas,monospace}\
-.featured .open{font-size:.9rem}\
-.doc{max-width:46rem;padding-top:1rem;padding-bottom:4rem}\
-.doc .card{background:var(--card);border:1px solid var(--line);border-radius:1rem;padding:1.25rem 1.5rem}\
-.doc .card>img{display:block;width:100%;height:auto;margin:1rem 0;border-radius:.6rem}\
-.doc h1{font-size:2.4rem;margin:1rem 0 .5rem}.doc h2{font-size:1.4rem}\
-.doc .open{font-size:1rem;margin:0;padding:0}.doc .open a{display:inline-block;margin-left:.35rem;padding:.4rem .85rem;\
-border-radius:.6rem;background:var(--button);color:#fff;text-decoration:none}\
-footer{border-top:1px solid var(--line);color:var(--muted);font-size:.9rem;padding-top:1.5rem;padding-bottom:3rem;margin-top:2rem}\
-footer p{margin:.3rem 0;overflow-wrap:anywhere}";
+color:var(--muted);font-size:.92rem}\
+.open{margin-top:auto!important;font-size:.85rem;color:var(--muted)}\
+.open a{display:block;overflow-wrap:anywhere;color:var(--accent)}\
+.doc{padding:2.5rem 0 4rem}.doc>*{max-width:46rem}\
+.doc h1{font-size:clamp(2.25rem,6vw,3.5rem);line-height:1.05;letter-spacing:-.035em;margin:1.5rem 0 1rem}\
+.doc h2{font-size:1.4rem;margin:1.5rem 0 .5rem}\
+.doc .card>img{display:block;width:100%;height:auto;margin:1.5rem 0;border:1px solid var(--rule)}\
+.doc .open{font-size:1rem;margin:0}.doc .open a{display:inline-block;margin-left:.4rem;padding:.5rem .85rem;\
+background:var(--accent);color:#fff;text-decoration:none;border-radius:2px}\
+footer{border-top:1px solid var(--rule);color:var(--muted);font-size:.9rem;padding:1.5rem 0 3rem;margin-top:1rem;\
+display:grid;gap:.4rem 3rem}\
+@media(min-width:56rem){footer.wrap{grid-template-columns:repeat(3,1fr)}}\
+footer p{margin:0;overflow-wrap:anywhere}footer a{color:var(--muted)}";
 
-/// The mark and word of VyberWeb, drawn here: a rounded square with a V,
-/// and the name. Nobody else's mark.
-const BRAND: &str = "<a class=\"brand\" href=\"/\" aria-label=\"VyberWeb, förstasidan\">\
-<svg width=\"30\" height=\"30\" viewBox=\"0 0 32 32\" aria-hidden=\"true\" focusable=\"false\">\
-<defs><linearGradient id=\"vg\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\
-<stop offset=\"0\" stop-color=\"#8b6cff\"/><stop offset=\"1\" stop-color=\"#2dd4bf\"/></linearGradient></defs>\
-<rect width=\"32\" height=\"32\" rx=\"9\" fill=\"url(#vg)\"/>\
-<path d=\"M9.5 10.5 16 22.5l6.5-12\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.4\" \
-stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\
-<span>Vyber<span class=\"w\">Web</span></span></a>";
+/// The name of VyberWeb as its mark: a word in heavy type, linking home.
+const BRAND: &str =
+    "<a class=\"brand\" href=\"/\" aria-label=\"VyberWeb, förstasidan\">VyberWeb</a>";
 
 /// A document with `title`, in `lang`, around `body`.
 fn document(lang: &str, title: &str, body: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"dark\">\n<title>{title}</title>\n\
+         <meta name=\"color-scheme\" content=\"light\">\n<title>{title}</title>\n\
          <style>{STYLE}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
         lang = escape(lang),
         title = escape(title),
@@ -185,7 +161,7 @@ fn header() -> String {
     format!(
         "<header class=\"wrap top\">\n{BRAND}\n<nav aria-label=\"Sajten\">\
          <a href=\"/#sidor\">Sidor</a><a href=\"{DOWNLOAD}\">Ladda ner</a>\
-         <a href=\"{SOURCE}\">GitHub</a></nav>\n</header>\n"
+         <a href=\"{SOURCE}\">Källkod</a></nav>\n</header>\n"
     )
 }
 
@@ -229,8 +205,8 @@ pub fn page(
         "{header}<main class=\"wrap doc\">\n<div class=\"card\">\n{open}{preview}{body}</div>\n\
          <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i VyberWeb. \
          Webbläsaren visar reservtexten ur manifestet.</p>\n\
-         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a> · \
-         <a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
+         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a></p>\n\
+         <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
          </footer>\n</main>\n",
         header = header(),
         open = open_line(vy_address),
@@ -286,25 +262,6 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
         .iter()
         .filter_map(|(name, line)| entries.iter().find(|e| e.name == *name).map(|e| (e, *line)))
         .collect();
-    // The window in the hero shows the first lifted-out page that has a
-    // picture; the same page has a card below, so the picture is
-    // decoration here.
-    let window = featured
-        .iter()
-        .find_map(|(e, _)| e.preview.as_deref().map(|src| (e, src)))
-        .map(|(e, src)| {
-            format!(
-                "<div class=\"window\" aria-hidden=\"true\">\n<div class=\"strip\">\
-                 <span class=\"tab\">{title}</span><span class=\"plus\">+</span></div>\n\
-                 <div class=\"row\"><span>‹ › ↻</span><span class=\"field\">vy://{host}/{name}\
-                 </span></div>\n<img src=\"{src}\" alt=\"\">\n</div>\n",
-                title = escape(&e.manifest.name),
-                host = escape(host),
-                name = escape(e.name),
-                src = escape(src),
-            )
-        })
-        .unwrap_or_default();
     let mut lifted = String::new();
     for (e, line) in &featured {
         lifted.push_str(&card(host, e, line, false));
@@ -313,8 +270,9 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
         lifted
     } else {
         format!(
-            "<section class=\"wrap\" aria-labelledby=\"prova\">\n<h2 id=\"prova\">Prova först</h2>\n\
-             <p class=\"intro\">Öppna adressen i VyberWeb, eller läs reservtexten här.</p>\n\
+            "<section class=\"wrap list\" aria-labelledby=\"prova\">\n<div class=\"head\">\
+             <h2 id=\"prova\">Prova först</h2>\n\
+             <p>Öppna adressen i VyberWeb, eller läs reservtexten här.</p></div>\n\
              <ul class=\"featured\">\n{lifted}</ul>\n</section>\n"
         )
     };
@@ -324,20 +282,18 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
     }
     let main = format!(
         "<a class=\"skip\" href=\"#sidor\">Till alla sidor</a>\n{header}<main>\n\
-         <section class=\"wrap hero\" aria-labelledby=\"rubrik\">\n<div>\n\
-         <p class=\"eyebrow\">Provbygge för Windows</p>\n\
-         <h1 id=\"rubrik\"><span class=\"grad\">VyberWeb</span></h1>\n\
+         <section class=\"wrap hero\" aria-labelledby=\"rubrik\">\n\
+         <h1 id=\"rubrik\">VyberWeb</h1>\n<div class=\"intro\">\n\
          <p class=\"lead\">Webben utan HTML, CSS och JavaScript. Sidorna är små program som ritar \
-         sig själva och körs i en sandlåda.</p>\n\
-         <p><a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
+         sig själva och körs i en sandlåda.</p>\n<div>\n\
+         <p class=\"get\"><a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
          <p class=\"fine\">En zip-fil från GitHub. Packa upp den och starta en av filerna i mappen \
          VyberWeb. Programmet är inte signerat, så Windows kan fråga först.</p>\n\
-         <ul class=\"facts\"><li>Sidor i WebAssembly</li>\
-         <li>Ritar sig själva</li><li>Bara det du tillåter</li></ul>\n\
-         </div>\n{window}</section>\n{lifted}\
-         <section class=\"wrap\" aria-labelledby=\"sidor\">\n<h2 id=\"sidor\">Alla sidor</h2>\n\
-         <p class=\"intro\">{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
-         själv i VyberWeb; webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p>\n\
+         </div>\n</div>\n</section>\n{lifted}\
+         <section class=\"wrap list\" aria-labelledby=\"sidor\">\n<div class=\"head\">\
+         <h2 id=\"sidor\">Alla sidor</h2>\n\
+         <p>{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
+         själv i VyberWeb; webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p></div>\n\
          <ul class=\"pages\">\n{items}</ul>\n</section>\n</main>\n\
          <footer class=\"wrap\">\n<p>Utgivarnyckel: <a href=\"/.well-known/vy-key\">/.well-known/vy-key</a></p>\n\
          <p>Källkoden: <a href=\"{SOURCE}\">{SOURCE}</a></p>\n\
@@ -466,7 +422,7 @@ mod tests {
             },
         ];
         let html = index("www.vyber.se", &entries);
-        assert!(html.contains("<h1 id=\"rubrik\"><span class=\"grad\">VyberWeb</span></h1>"));
+        assert!(html.contains("<h1 id=\"rubrik\">VyberWeb</h1>"));
         assert!(html.contains("Webben utan HTML, CSS och JavaScript."));
         assert!(html.contains("sandlåda"));
         assert!(html.contains(&format!(
@@ -480,9 +436,10 @@ mod tests {
         assert!(!lifted.contains("/hello"), "hello is not lifted out");
         assert!(lifted.contains("<span class=\"shot\">B</span>"));
         assert!(lifted.contains(FEATURED[0].1) && lifted.contains(FEATURED[1].1));
-        // The window in the hero shows Arena, as decoration.
-        assert!(html.contains("<span class=\"field\">vy://www.vyber.se/arena</span>"));
-        assert!(html.contains("<img src=\"/_previews/arena.png\" alt=\"\">"));
+        // No picture in the hero, and no window drawn around one: the
+        // pictures are the pages' own, in the lists.
+        assert!(!html.contains("class=\"window\"") && !html.contains("alt=\"\""));
+        assert_eq!(html.matches("src=\"/_previews/arena.png\"").count(), 2);
         assert!(html.contains("3 sidor på www.vyber.se"));
         for page in ["hello", "brev", "arena"] {
             let open = format!(
@@ -511,6 +468,81 @@ mod tests {
             "{outside:?}"
         );
         assert!(html.contains("ingen spårning"));
+    }
+
+    /// `rgb` or `rrggbb` as `0xRRGGBB`.
+    fn rgb(hex: &str) -> u32 {
+        let six: String = if hex.len() == 3 {
+            hex.chars().flat_map(|c| [c, c]).collect()
+        } else {
+            hex.to_string()
+        };
+        u32::from_str_radix(&six, 16).unwrap()
+    }
+
+    /// Relative luminance of `0xRRGGBB` (WCAG 2.2).
+    fn luminance(v: u32) -> f64 {
+        let channel = |shift: u32| {
+            let c = f64::from((v >> shift) & 0xFF) / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    /// The look the owner chose (docs/notes/vyberweb-utseende.md): light,
+    /// paper and ink with hairlines and one accent, the system's own faces.
+    /// No gradient, no shadow, no glow, no blur, no picture drawn by the
+    /// style; every text colour reads at WCAG AA (4.5:1) on the paper and
+    /// on the stone, and white on the accent; no hue but the accent's.
+    #[test]
+    fn the_pages_are_light_and_plain() {
+        assert!(STYLE.contains("color-scheme:light") && !STYLE.contains("dark"));
+        for never in [
+            "gradient",
+            "shadow",
+            "blur",
+            "filter",
+            "url(",
+            "@import",
+            "@font-face",
+            "opacity",
+        ] {
+            assert!(!STYLE.contains(never), "{never}");
+        }
+        let hex = |s: &'static str| -> &'static str {
+            &s[..s.find(|c: char| !c.is_ascii_hexdigit()).unwrap_or(s.len())]
+        };
+        let colour = |name: &str| {
+            let at = STYLE.find(&format!("--{name}:#")).unwrap() + name.len() + 4;
+            luminance(rgb(hex(&STYLE[at..])))
+        };
+        let ratio = |a: f64, b: f64| (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        for text in ["ink", "muted", "accent"] {
+            for ground in ["paper", "stone"] {
+                let r = ratio(colour(text), colour(ground));
+                assert!(r >= 4.5, "{text} on {ground}: {r:.2}");
+            }
+        }
+        for ground in ["accent", "deep"] {
+            assert!(
+                ratio(luminance(0xFF_FFFF), colour(ground)) >= 4.5,
+                "{ground}"
+            );
+        }
+        let hued: Vec<&str> = STYLE
+            .match_indices('#')
+            .map(|(i, _)| hex(&STYLE[i + 1..]))
+            .filter(|h| {
+                let v = rgb(h);
+                let c = [v >> 16, (v >> 8) & 0xFF, v & 0xFF];
+                c.iter().max().unwrap() - c.iter().min().unwrap() > 16
+            })
+            .collect();
+        assert_eq!(hued, ["1f5f45", "174a36"], "the accent and its hover");
     }
 
     fn page_with_preview(m: &Manifest) -> String {
