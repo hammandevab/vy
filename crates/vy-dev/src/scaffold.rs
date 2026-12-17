@@ -915,12 +915,13 @@ mod tests {
         assert!(names.iter().any(|n| n == "TextBox"), "{names:?}");
         // What a version under work adds is not in the template until a
         // client with it is released (crate::handbook::UNDER_WORK): Brev's
-        // answer, of ABI 1.7.
-        let under_work = ["MsgDone"];
+        // answer, of ABI 1.7, and the events of sealed text, of 1.8.
+        let under_work = ["MsgDone", "MsgSize", "MsgSent", "MsgShow"];
         assert!(crate::handbook::UNDER_WORK.contains(&"1.7"));
+        assert!(crate::handbook::UNDER_WORK.contains(&"1.8"));
         for name in under_work {
             assert!(names.iter().any(|n| n == name), "{name}");
-            assert!(!CLAUDE_MD.contains(name), "{name} is of ABI 1.7");
+            assert!(!CLAUDE_MD.contains(name), "{name} is of an ABI under work");
         }
         names.retain(|n| !under_work.contains(&n.as_str()));
         for name in &names {
