@@ -19,7 +19,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 1,6 MB (varav musiken 1,1) och 21 bilder om 7,1 MB (sexton med sin höjd i alfa), och en regelmodul om 550 KB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,3 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -709,7 +709,8 @@ kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner d
 ## Arena (`arena`)
 
 Ett spel i förstaperson för två lag om fem i ett rum på servern, med köp av vapen och granater i
-början av varje runda, som i den sortens spel. Fyra spel finns. I **Utslagning** vinner det lag
+början av varje runda, som i den sortens spel. Fem spel finns; det femte, **Racet**, är ett
+cykellopp och står för sig själv nedan. I **Utslagning** vinner det lag
 som slår ut det andra rundan. I **Zoner** anfaller lagen varannan runda: anfallarna vinner om de
 tar en av banans två zoner och håller den i 25 sekunder, försvararna om tiden går ut, och ett lag
 som slås ut har förlorat. Först till tio rundor vinner matchen, bäst av nitton (fem före Arena 26). Varje spel har sin bana,
@@ -969,6 +970,24 @@ siktlinjen, öga mot öga, är under 32 meter, som på Djungeln, och ingen linje
 når en hemö (`tests31`). Bottarna tar flaggan var den än ligger på deras vägar och bär hem den, och
 ingen fastnar i vattnet mellan klipporna. Nytt är granit, tallar och röda bräder, havet som golv
 och en sommarkväll med låg sol över havet (trådens version 29; `docs/notes/arena-31.md`).
+
+**Racet** (Arena 32). Sex cyklar med två på var, åtta varv på **Virveln**, och den som först
+går i mål vinner. Föraren styr med musen och W, hoppar med Mellanslag och boostar med V, en boost
+per tryck; passageraren sitter på pakethållaren, ser över förarens huvud, skjuter på de andra
+cyklarna, använder cykelns sak med X och köper med B för cykelns pengar: vapen, granater, skydd
+åt föraren, nitro, olja, minor och jaktskal. Pengarna är mynt som den tar som kör över dem, och
+150 för varje utslagen. Lådor på banan ger en sak efter placeringen: olja, mina, ett jaktskal som
+söker cykeln före, sköld, nitro, en pengasäck eller åska som får alla andra att slira. En utslagen
+cykel är tillbaka vid sista porten efter tre sekunder, och ingen skjuter de första tre sekunderna.
+Cyklarna går igenom varandra. Virveln (160 × 80 meter, `tools/virveln.py`) är en oval en kväll på
+en marknad, tolv meter bred, med två raksträckor om 80 meter och två doserade kurvor i fyra
+trappsteg upp mot muren, läktare utanför och tält innanför. På bakrakan går yttre halvan upp på en
+bro tre meter upp som slutar i ett hopp, och inre halvan under den i en tunnel; genom västra
+kurvans insida går en genväg med en vägtull (150, eller en sladd och 30 i skada). Ett rum tar
+tolv; i menyn väljer man att köra, sitta på pakethållaren eller ta det som är ledigt, och bottar
+fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
+`virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
+det (trådens version 30; `docs/notes/arena-32.md`).
 
 En barrikad byggs med E nedhållen vid en plats för en, stilla: inom en och en halv meter, på sin
 egen halva, inte där man själv står i vägen för den, och från köptiden till 20 sekunder in i
