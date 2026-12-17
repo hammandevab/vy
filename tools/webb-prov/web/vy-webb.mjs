@@ -100,7 +100,8 @@ export async function openPage(core, wasm, options = {}) {
         }
       }
       // The rule sees the fuel left and may take some (host.rs settle_fuel).
-      let left = 0n;
+      // Without the rewrite nothing is counted: the rule gets fuel enough.
+      let left = 1n << 62n;
       if (fuel) {
         left = limit.value - fuel.value;
         if (left < 0n) left = 0n;

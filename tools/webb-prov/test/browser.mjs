@@ -1,0 +1,192 @@
+// W0 in a browser without a window: the web view (web/index.html) runs
+// each conformance case of the pages W0 runs in Chrome, draws it on a
+// canvas, and this test reads the canvas back and compares it with the
+// golden image (at most 0.1 % of the pixels may differ, as SPEC-12.2.2
+// says for the client), and the frames' fuel with the client's. Then it
+// times what question 2 asks about: vy-render in the browser.
+//
+//   node tools/webb-prov/test/browser.mjs [module...] [--runs N] [--dump DIR] [--json FILE]
+//
+// Chrome is found as $CHROME, google-chrome, chromium or chromium-browser;
+// with none of them the test says so and exits 2. It talks to Chrome over
+// the DevTools protocol with Node's own WebSocket: nothing to install.
+// --dump writes each case's display list and styles for examples/raster.rs,
+// which times the same drawing natively.
+
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cases, golden, differing, needBuilt, serve, summary, clientStats } from './common.mjs';
+
+const argv = process.argv.slice(2);
+const flag = (name) => {
+  const i = argv.indexOf(name);
+  if (i < 0) return undefined;
+  const v = argv[i + 1];
+  argv.splice(i, 2);
+  return v;
+};
+const runs = Number(flag('--runs') ?? 20);
+const dump = flag('--dump');
+const jsonOut = flag('--json');
+const modules = argv.length ? argv : ['hello', 'text', 'dashboard'];
+
+function findChrome() {
+  for (const c of [process.env.CHROME, 'google-chrome', 'chromium', 'chromium-browser', 'google-chrome-stable']) {
+    if (!c) continue;
+    try {
+      return execFileSync('which', [c], { encoding: 'utf8' }).trim();
+    } catch {}
+  }
+  return null;
+}
+
+const chromePath = findChrome();
+if (!chromePath) {
+  console.error('no Chrome or Chromium here ($CHROME, google-chrome, chromium): nothing run');
+  process.exit(2);
+}
+needBuilt(modules);
+const list = cases(modules);
+const client = clientStats(list.map((c) => c.name));
+
+const server = await serve(0);
+const origin = `http://127.0.0.1:${server.address().port}`;
+const profile = mkdtempSync(join(tmpdir(), 'vy-webb-chrome-'));
+const chromeArgs = [
+  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+];
+// Chrome's sandbox does not start as root (as in a container).
+if (process.getuid?.() === 0) chromeArgs.unshift('--no-sandbox');
+const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+const cleanup = async () => {
+  const exited = new Promise((ok) => chrome.once('exit', ok));
+  chrome.kill();
+  await exited;
+  server.close();
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+};
+
+try {
+  const browserWs = await new Promise((ok, fail) => {
+    let err = '';
+    const timer = setTimeout(() => fail(new Error(`Chrome did not start:\n${err}`)), 30000);
+    chrome.stderr.on('data', (d) => {
+      err += d;
+      const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) { clearTimeout(timer); ok(m[1]); }
+    });
+  });
+  const http = browserWs.replace(/^ws:\/\/([^/]+)\/.*$/, 'http://$1');
+  const version = await (await fetch(`${http}/json/version`)).json();
+  const target = (await (await fetch(`${http}/json/list`)).json()).find((t) => t.type === 'page');
+
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
+  let next = 1;
+  const waiting = new Map();
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    if (msg.id && waiting.has(msg.id)) {
+      waiting.get(msg.id)(msg);
+      waiting.delete(msg.id);
+    }
+  };
+  const send = (method, params = {}) => new Promise((ok, fail) => {
+    const id = next++;
+    waiting.set(id, (msg) => (msg.error ? fail(new Error(msg.error.message)) : ok(msg.result)));
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) {
+      throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    }
+    return r.result.value;
+  };
+
+  await send('Page.navigate', { url: `${origin}/` });
+  for (let i = 0; i < 100 && (await evaluate('typeof window.vyWebb')) !== 'object'; i++) {
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+
+  console.log(`${version.Browser}, headless`);
+  // A first pass for V8 to tier the core's code up, as a page that has been
+  // open a while has it; the numbers are from the second.
+  for (const kase of list) await evaluate(`vyWebb.runCase(${JSON.stringify(kase)}, ${runs}).then(() => 0)`);
+  const results = [];
+  let failed = 0;
+  if (dump) mkdirSync(dump, { recursive: true });
+  for (const kase of list) {
+    const r = await evaluate(`vyWebb.runCase(${JSON.stringify(kase)}, ${runs})`);
+    const pixels = Buffer.from(r.pixels, 'base64');
+    const g = golden(kase.name);
+    const diff = g.width === r.width && g.height === r.height ? differing(pixels, g) : r.width * r.height;
+    const mine = summary(r.frames.map(Number));
+    const theirs = client[kase.name];
+    const fuelSame = theirs && mine.frames === theirs.frames && mine.costliest === theirs.costliest
+      && mine.costliestFrame === theirs.costliestFrame && mine.last === theirs.last;
+    const ok = fuelSame && r.canvasEqualsCore && diff <= 0.001 * r.width * r.height;
+    if (!ok) failed++;
+    if (dump) {
+      writeFileSync(join(dump, `${kase.name}.dl`), Buffer.from(r.displayList, 'base64'));
+      writeFileSync(join(dump, `${kase.name}.styles`), Buffer.from(r.styles, 'base64'));
+      writeFileSync(join(dump, `${kase.name}.size`), `${r.width} ${r.height} ${kase.scale}\n`);
+    }
+    delete r.pixels;
+    delete r.displayList;
+    delete r.styles;
+    results.push({ ...r, differing: diff, fuel: mine, fuelSameAsClient: !!fuelSame });
+    console.log(
+      `${kase.name.padEnd(28)} ${String(diff).padStart(4)} px differ  fuel ${fuelSame ? 'as the client' : 'DIFFERS'}`
+      + `  draw ${r.firstRenderMs.toFixed(1)} ms first, ${r.renderMedianMs.toFixed(2)} ms warm`
+      + `  rewrite ${r.load.rewrite.toFixed(1)} compile ${r.load.compile.toFixed(1)} ms${ok ? '' : '  FAIL'}`,
+    );
+  }
+
+  const ops = await evaluate(`vyWebb.ops2000(${Math.max(runs, 100)})`);
+  console.log(`ops-2000 (SPEC-13.2.1) at 1280x800: ${ops.firstMs.toFixed(1)} ms first, ${ops.medianMs.toFixed(2)} ms median, ${ops.bestMs.toFixed(2)} ms best`);
+
+  // What the rewrite costs: frames in a row with it, without the NaNs,
+  // and without any rewrite.
+  const overhead = [];
+  for (const name of ['text-800x600@1', 'dashboard-1280x800@1']) {
+    const kase = list.find((c) => c.name === name);
+    if (!kase) continue;
+    const row = { case: name };
+    for (const [label, opts] of [['fuel+nan', {}], ['fuel', { nan: false }], ['none', { fuel: false }]]) {
+      row[label] = await evaluate(`vyWebb.frames(${JSON.stringify(kase)}, 300, ${JSON.stringify(opts)})`);
+    }
+    overhead.push(row);
+    console.log(`${name}: ms per frame ${['fuel+nan', 'fuel', 'none'].map((l) => `${l} ${row[l].msPerFrame.toFixed(3)}`).join(', ')}`);
+  }
+
+  // The first image of a page in a fresh navigation: fetching and
+  // compiling the core, the page, its first frame, drawing.
+  const first = [];
+  for (const kase of ['hello-800x600@1', 'text-800x600@1', 'dashboard-1280x800@1'].map((n) => list.find((c) => c.name === n)).filter(Boolean)) {
+    await send('Page.navigate', { url: `${origin}/?page=${kase.module}&w=${kase.width}&h=${kase.height}&scale=${kase.scale}` });
+    let f = null;
+    for (let i = 0; i < 200 && !f; i++) {
+      await new Promise((ok) => setTimeout(ok, 50));
+      f = await evaluate('window.vyFirst ?? null').catch(() => null);
+    }
+    first.push(f);
+    if (f) {
+      console.log(`first image of ${f.page}: ${f.sinceNavigationMs.toFixed(0)} ms after the navigation began; core ${f.coreMs.toFixed(0)} ms (compile ${f.coreCompileMs.toFixed(0)}), page ${f.pageMs.toFixed(1)}, draw ${f.drawMs.toFixed(1)}`);
+    }
+  }
+
+  if (jsonOut) {
+    writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, first }, null, 2));
+  }
+  console.log(`${list.length - failed} of ${list.length} cases: the golden image on the canvas and the client's fuel`);
+  ws.close();
+  await cleanup();
+  process.exit(failed ? 1 : 0);
+} catch (e) {
+  await cleanup();
+  throw e;
+}

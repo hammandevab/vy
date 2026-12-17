@@ -1,0 +1,174 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vy i webbläsaren – W0</title>
+<style>
+  html, body { margin: 0; background: #1a1a2e; color: #f5f5f0; font: 13px system-ui, sans-serif; }
+  canvas { display: block; }
+  #status { position: fixed; right: 8px; bottom: 8px; margin: 0; opacity: 0.7; }
+</style>
+<canvas id="page"></canvas>
+<pre id="status"></pre>
+<script type="module">
+// W0 of docs/webb: one Vy page in a plain web page. `?page=hello` (or
+// text, dashboard) runs the page at the window's size; test/browser.mjs
+// calls window.vyWebb instead.
+import { openPage, runCase, physical } from './vy-webb.mjs';
+
+const canvas = document.getElementById('page');
+const status = document.getElementById('status');
+let corePromise = null;
+let coreMs = 0;
+
+async function core() {
+  if (!corePromise) {
+    corePromise = (async () => {
+      const bytes = await (await fetch('vy_webb_prov.wasm')).arrayBuffer();
+      const t = performance.now();
+      const m = await WebAssembly.compile(bytes);
+      coreMs = performance.now() - t;
+      return m;
+    })();
+  }
+  return corePromise;
+}
+
+async function pageBytes(name) {
+  return new Uint8Array(await (await fetch(`pages/${name}.wasm`)).arrayBuffer());
+}
+
+/** Put RGBA on the canvas and read it back as the canvas holds it. */
+function draw(rgba, w, h, scale) {
+  canvas.width = w;
+  canvas.height = h;
+  canvas.style.width = `${w / scale}px`;
+  canvas.style.height = `${h / scale}px`;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const t = performance.now();
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer), w, h), 0, 0);
+  const putMs = performance.now() - t;
+  return { putMs, back: ctx.getImageData(0, 0, w, h).data };
+}
+
+function base64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+function median(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+window.vyWebb = {
+  /** One conformance case: fuel, pixels on the canvas, and what it took. */
+  async runCase(kase, runs = 20) {
+    const c = await core();
+    const wasm = await pageBytes(kase.module);
+    const r = await runCase(c, wasm, kase);
+    const [w, h] = physical(kase.width, kase.height, kase.scale);
+    let t = performance.now();
+    const rgba = r.page.render(w, h, kase.scale);
+    const firstRenderMs = performance.now() - t;
+    const warm = [];
+    for (let i = 0; i < runs; i++) {
+      t = performance.now();
+      r.page.renderOnly(w, h, kase.scale);
+      warm.push(performance.now() - t);
+    }
+    const { putMs, back } = draw(rgba, w, h, kase.scale);
+    let sameAsCore = 0;
+    for (let i = 0; i < rgba.length; i++) if (rgba[i] === back[i]) sameAsCore++;
+    return {
+      name: kase.name,
+      coreCompileMs: coreMs,
+      load: r.page.loadMs,
+      rewrittenBytes: r.page.rewrittenBytes,
+      initFuel: String(r.initFuel),
+      frames: r.frames.map(String),
+      runMs: r.runMs,
+      firstRenderMs,
+      renderMedianMs: median(warm),
+      renderBestMs: Math.min(...warm),
+      putMs,
+      canvasEqualsCore: sameAsCore === rgba.length,
+      width: w,
+      height: h,
+      pixels: base64(back),
+      displayList: base64(r.page.displayList()),
+      styles: base64(r.page.styles()),
+      info: r.page.info(),
+      devicePixelRatio,
+      userAgent: navigator.userAgent,
+    };
+  },
+
+  /** SPEC-13.2.1's frame of 2 000 opcodes, drawn `runs` times at 1280 × 800. */
+  async ops2000(runs = 50) {
+    const c = await core();
+    const inst = await WebAssembly.instantiate(c, { webb: { page_in() {}, page_out() {} } });
+    const x = inst.exports;
+    x.webb_bench_prepare(1280, 800);
+    let t = performance.now();
+    const units = x.webb_bench_render(1280, 800, 1);
+    const firstMs = performance.now() - t;
+    const ms = [];
+    for (let i = 0; i < runs; i++) {
+      t = performance.now();
+      x.webb_bench_render(1280, 800, 1);
+      ms.push(performance.now() - t);
+    }
+    return { units: Number(units), firstMs, medianMs: median(ms), bestMs: Math.min(...ms) };
+  },
+
+  /** `n` frames of a page in a row, with the rewrite as given: ms per frame. */
+  async frames(kase, n, options) {
+    const c = await core();
+    const wasm = await pageBytes(kase.module);
+    const page = await openPage(c, wasm, { memoryMax: kase.memoryMax, ...options });
+    page.init(kase.width, kase.height, kase.scale);
+    page.frame();
+    const t = performance.now();
+    let fuel = 0n;
+    for (let i = 0; i < n; i++) fuel += page.frame();
+    return { msPerFrame: (performance.now() - t) / n, fuelPerFrame: String(fuel / BigInt(n)) };
+  },
+};
+
+// Shown in a window: the page at the window's size, or at `w`, `h` and
+// `scale` when the address gives them. `window.vyFirst` says what the
+// first image took, from the start of the navigation.
+const q = new URLSearchParams(location.search);
+if (q.has('page')) {
+  const name = q.get('page');
+  const scale = Number(q.get('scale') ?? devicePixelRatio);
+  const width = Number(q.get('w') ?? innerWidth);
+  const height = Number(q.get('h') ?? innerHeight);
+  const t0 = performance.now();
+  const manifest = await (await fetch(`manifests/${name}.json`)).json().catch(() => ({}));
+  const c = await core();
+  const t1 = performance.now();
+  const page = await openPage(c, await pageBytes(name), { memoryMax: manifest.memory_max ?? 256 });
+  page.init(width, height, scale);
+  let fuel = 0n;
+  while (page.wantsFrame()) fuel = page.frame();
+  const t2 = performance.now();
+  const [w, h] = physical(width, height, scale);
+  draw(page.render(w, h, scale), w, h, scale);
+  const t3 = performance.now();
+  window.vyFirst = {
+    page: name,
+    sinceNavigationMs: t3,
+    scriptStartMs: t0,
+    coreMs: t1 - t0,
+    coreCompileMs: coreMs,
+    pageMs: t2 - t1,
+    load: page.loadMs,
+    drawMs: t3 - t2,
+    fuel: String(fuel),
+  };
+  status.textContent = `${name}: ${t3.toFixed(1)} ms, frame ${fuel} fuel`;
+}
+</script>
