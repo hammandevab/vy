@@ -129,6 +129,8 @@ Det gör klienten inte i dag, och det är litet att bygga.
 
 Vid sidan av: klienten anmäler sig för `vy://` hos systemet.
 
+W0 är gjort (2026-12-17): svaren, mätningarna och förslaget till W1 står i `docs/webb/W0.md`.
+
 Varje steg är en egen PR med egna tester. Inget av det rör ABI:t eller specens frysta delar. W2
 behöver mer än en mening i specen: vad en server svarar en webbläsare, och att webbvisningen inte
 är en klient. Webbvisningen blir också projektets första JavaScript, och den drar in nya beroenden
