@@ -11,10 +11,14 @@ import { fileURLToPath } from 'node:url';
 
 export const prov = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const root = resolve(prov, '../..');
-const target = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
+// Where cargo puts what it builds: $CARGO_TARGET_DIR when it is set, and
+// otherwise each workspace's own target. build.sh builds the core in the
+// prov's workspace, and vy-cli is built in the root's.
+const provTarget = process.env.CARGO_TARGET_DIR ?? join(prov, 'target');
+const rootTarget = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
 export const coreWasm = process.env.VY_WEBB_CORE
-  ?? join(target, 'wasm32-unknown-unknown/release/vy_webb_prov.wasm');
-export const vyCli = process.env.VY_CLI ?? join(target, 'debug/vy-cli');
+  ?? join(provTarget, 'wasm32-unknown-unknown/release/vy_webb_prov.wasm');
+export const vyCli = process.env.VY_CLI ?? join(rootTarget, 'debug/vy-cli');
 export const pageWasm = (module) => join(root, 'target/wasm', `${module}.wasm`);
 
 /** Exit with a message unless the files the tests need are built. */
