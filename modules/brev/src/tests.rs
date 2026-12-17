@@ -1,5 +1,7 @@
 //! The page against the SDK's mock host: what it asks the relay and the
-//! client, in what order, and what it does with the answers.
+//! client, in what order, and what it does with the answers. The mock
+//! keeps no text: the page gets handles (SPEC-K.2.2), and a test delivers
+//! the client's answers itself.
 
 use super::*;
 use alloc::vec;
@@ -27,7 +29,7 @@ fn page(messaging: bool) -> Page {
             height: 600.0,
             scale: 1.0,
         },
-        7,
+        8,
     )
     .unwrap()
 }
@@ -82,14 +84,27 @@ fn press(page: &mut Page, part: impl Fn(&Layout) -> Rect) -> bool {
     })
 }
 
-/// An answer of `msg_open`, as the client gives it (SPEC-J.2.4): a letter
-/// of the art text.
-fn opened(session: u8, status: u8, name: &str, text: &str) -> Vec<u8> {
-    opened_as(msg::ART_TEXT, session, status, name, text)
+/// An answer of `msg_hold`, as the client gives it (SPEC-K.2.3): who a
+/// letter of text is from, and its handle; nothing of the text.
+fn held(session: u8, status: u8, name: &str, handle: i32) -> Vec<u8> {
+    let mut b = who(session, status, name);
+    b.push(msg::ART_TEXT);
+    b.extend_from_slice(&handle.to_le_bytes());
+    b
 }
 
-/// An answer of `msg_open` for a letter of `art` (beslut 23).
-fn opened_as(art: u8, session: u8, status: u8, name: &str, text: &str) -> Vec<u8> {
+/// An answer of `msg_hold` for the page's own data (art 1, beslut 23).
+fn held_data(session: u8, status: u8, name: &str, data: &[u8]) -> Vec<u8> {
+    let mut b = who(session, status, name);
+    b.push(msg::ART_DATA);
+    b.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    b.extend_from_slice(data);
+    b
+}
+
+/// The part of an answer of `msg_hold` up to the sender's device: the
+/// session, the status, the service, the account, the name.
+fn who(session: u8, status: u8, name: &str) -> Vec<u8> {
     let mut b = vec![session; 16];
     b.push(status);
     b.push(15);
@@ -98,9 +113,69 @@ fn opened_as(art: u8, session: u8, status: u8, name: &str, text: &str) -> Vec<u8
     b.push(name.len() as u8);
     b.extend_from_slice(name.as_bytes());
     b.extend_from_slice(&[8; 16]);
-    b.push(art);
-    b.extend_from_slice(&(text.len() as u32).to_le_bytes());
-    b.extend_from_slice(text.as_bytes());
+    b
+}
+
+/// The calls of sealed text the page has made, by import.
+fn calls(import: &str) -> Vec<(Vec<f64>, Vec<u8>)> {
+    mock::with(|h| {
+        h.sealed_calls
+            .iter()
+            .filter(|(name, _, _)| *name == import)
+            .map(|(_, nums, bytes)| (nums.clone(), bytes.clone()))
+            .collect()
+    })
+}
+
+/// The id of the newest request of `import`.
+fn request_of(import: &str) -> i32 {
+    mock::with(|h| {
+        h.msg_requests
+            .iter()
+            .rposition(|(name, _)| *name == import)
+            .expect("a request of the import") as i32
+            + 1
+    })
+}
+
+/// A frame, with the answers the client gives before it delivered first.
+fn frame(page: &mut Page) {
+    mock::with(|h| h.new_frame());
+    mock::run_frame(page, 16).unwrap();
+}
+
+/// The client's answer to the newest `msg_measure`: `height` at the
+/// width it was asked for.
+fn measured(page: &mut Page, height: f32) -> bool {
+    let (nums, _) = calls("msg_measure").pop().expect("a measure");
+    page.event(Event::MsgSize {
+        request: request_of("msg_measure"),
+        height: Ok(height),
+        width: nums[1] as i32,
+    })
+}
+
+/// Press the composer of the conversation shown, and let the client give
+/// the talk `talk`.
+fn talk(page: &mut Page, talk: i32) {
+    assert!(press(page, |l| l.field));
+    let id = request_of("msg_talk");
+    let mut answer = talk.to_le_bytes().to_vec();
+    answer.extend_from_slice(&[8; 16]);
+    page.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&answer),
+    });
+}
+
+/// What the client's compose box sent, as `MSG_SENT` bears it: the
+/// session, the sent letter's handle, the device and the envelope.
+fn sent_answer(session: u8, letter: i32, envelope: &[u8]) -> Vec<u8> {
+    let mut b = vec![session; 16];
+    b.extend_from_slice(&letter.to_le_bytes());
+    b.extend_from_slice(&[8; 16]);
+    b.extend_from_slice(&(envelope.len() as u16).to_le_bytes());
+    b.extend_from_slice(envelope);
     b
 }
 
@@ -154,7 +229,15 @@ fn manifest_asks_for_no_storage() {
     for cap in ["\"messaging\"", "\"net\"", "\"ime\""] {
         assert!(draft.contains(cap), "{cap}");
     }
-    assert!(draft.contains("\"abi\": \"1.7\""));
+    assert!(draft.contains("\"abi\": \"1.8\""));
+    assert!(
+        draft.contains("\"messaging\": {\"sealed\": true}"),
+        "a sealed page (SPEC-K.2.1)"
+    );
+    assert!(
+        !draft.contains("clipboard"),
+        "never with sealed (SPEC-8.2.7)"
+    );
     assert!(draft.contains("https://brev.exempel.test"));
     assert_eq!(relay(), RELAY);
 }
@@ -219,10 +302,12 @@ fn the_page_asks_on_a_press_and_takes_a_no() {
     assert_eq!(p.phase, Phase::Denied);
 }
 
-/// A letter from bosse: opened by the client, a new conversation, and
-/// acknowledged with a proof of its own; the next fetch goes on from its
-/// id. The answer goes in the session the letter came in, and the
-/// envelope to the relay as the client gave it.
+/// A letter from bosse: held by the client, a new conversation with its
+/// handle, and acknowledged with a proof of its own; the next fetch goes
+/// on from its id. The client measures it before it is drawn, and draws
+/// it; the page never asks for the text. The answer is written in the
+/// client's box of a talk in the session the letter came in, and its
+/// envelope goes to the relay as the client gave it.
 #[test]
 fn a_letter_comes_and_an_answer_goes() {
     let mut p = ready();
@@ -232,11 +317,10 @@ fn a_letter_comes_and_an_answer_goes() {
     queue.extend_from_slice(b"envelope");
     relay_says(&mut p, 200, &queue);
     let (import, bytes, id) = last_ask();
-    assert_eq!((import, bytes.as_slice()), ("msg_open", &b"envelope"[..]));
-    let letter = opened(4, msg::NEW, "bosse", "Hej Ada!");
+    assert_eq!((import, bytes.as_slice()), ("msg_hold", &b"envelope"[..]));
     p.event(Event::MsgDone {
         request: id,
-        answer: Ok(&letter),
+        answer: Ok(&held(4, msg::NEW, "bosse", 1)),
     });
     assert_eq!(p.contacts.len(), 1);
     let c = &p.contacts[0];
@@ -244,8 +328,25 @@ fn a_letter_comes_and_an_answer_goes() {
         (c.name.as_str(), c.note, c.session),
         ("bosse", Note::New, Some([4; 16]))
     );
-    assert_eq!(c.letters[0].text, "Hej Ada!");
+    assert_eq!(c.letters[0].handle, 1);
     assert_eq!(p.selected, Some(0));
+    // Measured in the next frame, at a width of 64s, in the fixed look;
+    // not drawn before it is.
+    frame(&mut p);
+    let (nums, _) = calls("msg_measure").pop().unwrap();
+    assert_eq!(nums, [1.0, 320.0, LOOK as f64]);
+    assert!(calls("dl_letter").is_empty());
+    assert!(measured(&mut p, 40.0));
+    frame(&mut p);
+    let (nums, _) = calls("dl_letter").pop().unwrap();
+    assert_eq!((nums[0], nums[3], nums[4]), (1.0, 320.0, LOOK as f64));
+    assert_eq!(nums[5] as u32 as i32, INK.0 as i32, "in the page's colour");
+    let (nums, _) = calls("sem_letter").pop().unwrap();
+    assert_eq!(nums, [ID_LETTER as f64, 1.0]);
+    // Measured once at a width: the next frame asks nothing.
+    frame(&mut p);
+    assert_eq!(calls("msg_measure").len(), 1);
+
     // Acknowledged: a challenge, a proof, the id.
     relay_says(&mut p, 200, &nonce_answer());
     let (_, _, id) = last_ask();
@@ -260,34 +361,20 @@ fn a_letter_comes_and_an_answer_goes() {
     relay_says(&mut p, 200, &[1]);
     assert_eq!(last_post().0, "nonce", "and the next fetch");
 
-    // The answer.
-    p.event(Event::Focus {
-        node: NodeId(ID_COMPOSER),
-        gained: true,
-        keyboard: false,
-    });
-    p.event(Event::TextInput { text: "Hej Bosse!" });
-    p.event(Event::KeyDown {
-        code: key::ENTER,
-        modifiers: Modifiers(0),
-        repeat: false,
-    });
-    let (import, bytes, id) = last_ask();
-    assert_eq!(import, "msg_seal");
-    let mut expected = vec![TO_SESSION];
-    expected.extend_from_slice(&[4; 16]);
-    expected.push(msg::ART_TEXT);
-    expected.extend_from_slice(&10u32.to_le_bytes());
-    expected.extend_from_slice(b"Hej Bosse!");
-    assert_eq!(bytes, expected);
-    assert_eq!(p.contacts[0].letters[1].state, State::Sending);
-    let mut sealed = vec![4u8; 16];
-    sealed.extend_from_slice(&[8; 16]);
-    sealed.extend_from_slice(b"sealed envelope");
-    p.event(Event::MsgDone {
-        request: id,
-        answer: Ok(&sealed),
-    });
+    // The answer: a talk in the session, on a press in the composer.
+    talk(&mut p, 2);
+    let (_, bytes) = calls("msg_talk").pop().unwrap();
+    assert_eq!(bytes, [&[TO_SESSION][..], &[4; 16]].concat());
+    assert_eq!(p.contacts[0].talk, Some(2));
+    assert_eq!(p.contacts[0].note, Note::None, "the client has asked");
+    frame(&mut p);
+    let (nums, _) = calls("dl_compose").pop().unwrap();
+    assert_eq!((nums[0], nums[1]), (2.0, ID_COMPOSER as f64));
+    // Enter in the client's box: the page gets the envelope.
+    assert!(p.event(Event::MsgSent {
+        talk: 2,
+        answer: Ok(&sent_answer(4, 3, b"sealed envelope")),
+    }));
     assert_eq!(
         last_post(),
         (
@@ -295,14 +382,21 @@ fn a_letter_comes_and_an_answer_goes() {
             [&[1][..], b"sealed envelope"].concat()
         )
     );
+    assert_eq!(p.contacts[0].letters[1].handle, 3);
+    assert_eq!(p.contacts[0].letters[1].state, State::Sending);
     relay_says(&mut p, 200, &[1, 0, 0, 0, 0, 0, 0, 0, 9]);
     assert_eq!(p.contacts[0].letters[1].state, State::Sent);
-    assert!(p.input.is_empty());
+    let asked: Vec<&str> = mock::with(|h| h.msg_requests.iter().map(|r| r.0).collect());
+    assert!(
+        !asked.contains(&"msg_open") && !asked.contains(&"msg_seal"),
+        "no plain text asked for: {asked:?}"
+    );
 }
 
-/// A contact by name: the relay's bundle for the first letter, sealed to
-/// it; an account the relay does not know is said to be one. A no from
-/// the client to the first letter leaves it unsent.
+/// A contact by name: the relay's bundle, and a talk to its device on a
+/// press; an account the relay does not know is said to be one. A no
+/// from the client leaves the contact without a talk, and the next press
+/// asks again.
 #[test]
 fn a_contact_by_name_and_a_first_letter() {
     let mut p = ready();
@@ -316,6 +410,7 @@ fn a_contact_by_name_and_a_first_letter() {
     assert_eq!(last_post(), (String::from("keys"), b"\x01cyrus".to_vec()));
     relay_says(&mut p, 404, b"no such account");
     assert_eq!(p.contacts[0].note, Note::Missing);
+    assert!(!press(&mut p, |l| l.field), "no bundle, no talk");
 
     p.event(Event::TextInput { text: "bosse" });
     p.event(Event::KeyDown {
@@ -326,26 +421,23 @@ fn a_contact_by_name_and_a_first_letter() {
     relay_says(&mut p, 200, b"\x01the bundle");
     assert_eq!(p.selected, Some(1));
     assert_eq!(p.contacts[1].bundle.as_deref(), Some(&b"the bundle"[..]));
-    p.event(Event::Focus {
-        node: NodeId(ID_COMPOSER),
-        gained: true,
-        keyboard: true,
-    });
-    p.event(Event::TextInput { text: "Hej" });
-    assert!(press(&mut p, |l| l.send));
+    assert!(press(&mut p, |l| l.field));
     let (import, bytes, id) = last_ask();
-    assert_eq!(import, "msg_seal");
+    assert_eq!(import, "msg_talk");
     assert_eq!(bytes[..3], [TO_BUNDLE, 10, 0]);
-    assert_eq!(&bytes[3..13], b"the bundle");
+    assert_eq!(&bytes[3..], b"the bundle");
+    assert!(p.contacts[1].talking);
+    assert!(!press(&mut p, |l| l.field), "one at a time");
     p.event(Event::MsgDone {
         request: id,
         answer: Err(VyError::Denied),
     });
-    assert_eq!(
-        p.contacts[1].letters[0].state,
-        State::Failed("inte skickat")
-    );
-    assert_eq!(p.contacts[1].session, None);
+    let c = &p.contacts[1];
+    assert_eq!((c.talk, c.talking), (None, false));
+    assert!(c.problem.is_some_and(|w| w.contains("nej")));
+    talk(&mut p, 1);
+    assert_eq!(p.contacts[1].talk, Some(1));
+    assert_eq!(p.contacts[1].problem, None);
 }
 
 /// An envelope whose sender's certificate has run out (`Net`) is not
@@ -361,7 +453,7 @@ fn a_letter_the_client_cannot_vouch_for_yet_stays() {
         queue.extend_from_slice(env);
     }
     relay_says(&mut p, 200, &queue);
-    let first = mock::with(|h| h.msg_requests.len() as i32) - 1;
+    let first = request_of("msg_hold") - 1;
     p.event(Event::MsgDone {
         request: first,
         answer: Err(VyError::Net),
@@ -375,22 +467,31 @@ fn a_letter_the_client_cannot_vouch_for_yet_stays() {
     assert!(p.contacts.is_empty());
 }
 
-/// The composer takes at most `MAX_INPUT` bytes: a first letter with who
-/// it is from must fit in a body the relay reads (beslut 18).
+/// The client's compose box takes at most `MAX_INPUT` bytes: a first
+/// letter with who it is from must fit in a body the relay reads (beslut
+/// 18). What the user types into the composer before the box is there is
+/// not the page's to keep.
 #[test]
 fn the_composer_has_a_limit() {
     let mut p = ready();
     p.contacts.push(Contact::new("bosse"));
+    p.contacts[0].session = Some([4; 16]);
     p.selected = Some(0);
     p.event(Event::Focus {
         node: NodeId(ID_COMPOSER),
         gained: true,
         keyboard: true,
     });
-    let long = "x".repeat(MAX_INPUT);
-    assert!(p.event(Event::TextInput { text: &long }));
-    assert!(!p.event(Event::TextInput { text: "y" }));
-    assert_eq!(p.input.len(), MAX_INPUT);
+    assert!(!p.event(Event::TextInput { text: "hej" }));
+    talk(&mut p, 1);
+    frame(&mut p);
+    let (nums, _) = calls("dl_compose").pop().unwrap();
+    assert_eq!(nums[8], MAX_INPUT as f64);
+    assert_eq!(nums[6], LOOK as f64);
+    // The box is inside the field's frame, whose line is the accent while
+    // it has the focus (SPEC-K.4.2).
+    let field = p.layout().field;
+    assert!(nums[2] > field.x as f64 && nums[4] < field.w as f64);
 }
 
 /// How many requests the page has begun, all told.
@@ -507,12 +608,12 @@ fn every_envelope_is_fetched_also_past_sixteen() {
     let opens = mock::with(|h| {
         h.msg_requests
             .iter()
-            .filter(|(name, _)| *name == "msg_open")
+            .filter(|(name, _)| *name == "msg_hold")
             .count()
     });
     assert_eq!(opens, MAX_ASKS);
     assert_eq!(p.cursor, 16);
-    let first = mock::with(|h| h.msg_requests.len() as i32) - 15;
+    let first = request_of("msg_hold") - 15;
     for request in first..first + 16 {
         p.event(Event::MsgDone {
             request,
@@ -552,7 +653,7 @@ fn a_held_letter_is_fetched_again_once_a_letter_opens() {
     let (_, _, id) = last_ask();
     p.event(Event::MsgDone {
         request: id,
-        answer: Ok(&opened(4, msg::NEW, "bosse", "andra")),
+        answer: Ok(&held(4, msg::NEW, "bosse", 1)),
     });
     relay_says(&mut p, 200, &nonce_answer());
     let (_, _, id) = last_ask();
@@ -564,42 +665,41 @@ fn a_held_letter_is_fetched_again_once_a_letter_opens() {
     assert_eq!(round(&mut p), 4, "from before the held one");
     relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
     let (import, bytes, _) = last_ask();
-    assert_eq!((import, bytes.as_slice()), ("msg_open", &b"aaaa"[..]));
+    assert_eq!((import, bytes.as_slice()), ("msg_hold", &b"aaaa"[..]));
 }
 
 /// Fynd 1: a letter from a device of a contact that is not the one the
 /// client knew (`CHANGED`) marks the contact "ny enhet, bekräfta" until
-/// the user has written to it, which the client asks about first; a no
-/// leaves the mark.
+/// the user has a talk with it, which the client asks about first; a no
+/// leaves the mark. The talk the contact had is dropped: it sealed to the
+/// old device.
 #[test]
 fn a_new_device_is_marked_until_the_user_has_written() {
     let mut p = ready();
-    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
-    let (_, _, id) = last_ask();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa"), (6, b"bbbb")]));
+    let first = request_of("msg_hold") - 1;
     p.event(Event::MsgDone {
-        request: id,
-        answer: Ok(&opened(4, msg::CHANGED, "bosse", "det ar jag")),
+        request: first,
+        answer: Ok(&held(4, msg::KNOWN, "bosse", 1)),
+    });
+    talk(&mut p, 2);
+    p.event(Event::MsgDone {
+        request: first + 1,
+        answer: Ok(&held(5, msg::CHANGED, "bosse", 3)),
     });
     assert_eq!(p.contacts[0].note, Note::Changed);
     assert_eq!(p.contacts[0].second_line(), "ny enhet, bekräfta");
-    mock::with(|h| h.new_frame());
-    mock::run_frame(&mut p, 16).unwrap();
+    assert_eq!(p.contacts[0].talk, None);
+    assert_eq!(calls("msg_drop").pop().unwrap().0, [2.0]);
+    frame(&mut p);
     let shown = mock::with(|h| h.sem.iter().any(|n| n.text.contains("ny enhet")));
     assert!(shown);
-    p.event(Event::Focus {
-        node: NodeId(ID_COMPOSER),
-        gained: true,
-        keyboard: true,
-    });
-    for answer in [Err(VyError::Denied), Ok(&[4u8; 40][..])] {
-        p.event(Event::TextInput { text: "vem?" });
-        p.event(Event::KeyDown {
-            code: key::ENTER,
-            modifiers: Modifiers(0),
-            repeat: false,
-        });
-        let (import, _, id) = last_ask();
-        assert_eq!(import, "msg_seal");
+    let talked = [&4i32.to_le_bytes()[..], &[8; 16]].concat();
+    for answer in [Err(VyError::Denied), Ok(&talked[..])] {
+        assert!(press(&mut p, |l| l.field));
+        let (import, bytes, id) = last_ask();
+        assert_eq!(import, "msg_talk");
+        assert_eq!(bytes, [&[TO_SESSION][..], &[5; 16]].concat());
         let still = answer.is_err();
         p.event(Event::MsgDone {
             request: id,
@@ -610,53 +710,36 @@ fn a_new_device_is_marked_until_the_user_has_written() {
 }
 
 /// Fynd 1: the relay says 410 to a letter for a device that has been
-/// replaced. The letter is not sent, its text is back in the composer,
-/// the account's new bundle is fetched, and the contact is marked as a
-/// new device: the next letter goes to the bundle, which the client asks
-/// about.
+/// replaced. The letter is not sent and the page never had its text: it
+/// says so. The account's new bundle is fetched, the talk is dropped, and
+/// the contact is marked as a new device: the next talk is to the bundle,
+/// which the client asks about.
 #[test]
 fn a_letter_to_a_replaced_device_fetches_the_new_bundle() {
     let mut p = ready();
     relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
-    let (_, _, id) = last_ask();
     p.event(Event::MsgDone {
-        request: id,
-        answer: Ok(&opened(4, msg::KNOWN, "bosse", "hej")),
+        request: request_of("msg_hold"),
+        answer: Ok(&held(4, msg::KNOWN, "bosse", 1)),
     });
-    p.event(Event::Focus {
-        node: NodeId(ID_COMPOSER),
-        gained: true,
-        keyboard: true,
-    });
-    p.event(Event::TextInput { text: "svar" });
-    p.event(Event::KeyDown {
-        code: key::ENTER,
-        modifiers: Modifiers(0),
-        repeat: false,
-    });
-    let (_, _, id) = last_ask();
-    p.event(Event::MsgDone {
-        request: id,
-        answer: Ok(&[4u8; 40]),
+    talk(&mut p, 2);
+    p.event(Event::MsgSent {
+        talk: 2,
+        answer: Ok(&sent_answer(4, 3, &[4u8; 40])),
     });
     assert_eq!(last_post().0, "send");
     relay_says(&mut p, 410, b"replaced by a new device\n");
     assert!(matches!(
         p.contacts[0].letters[1].state,
-        State::Failed("mottagaren har en ny enhet: skicka igen")
+        State::Failed("mottagaren har en ny enhet: skriv igen")
     ));
-    assert_eq!(p.input, "svar");
     assert_eq!(last_post(), (String::from("keys"), b"\x01bosse".to_vec()));
     relay_says(&mut p, 200, b"\x01the new bundle");
     let c = &p.contacts[0];
-    assert_eq!((c.session, c.note), (None, Note::Changed));
-    p.event(Event::KeyDown {
-        code: key::ENTER,
-        modifiers: Modifiers(0),
-        repeat: false,
-    });
+    assert_eq!((c.session, c.note, c.talk), (None, Note::Changed, None));
+    assert!(press(&mut p, |l| l.field));
     let (import, bytes, _) = last_ask();
-    assert_eq!((import, bytes[0]), ("msg_seal", TO_BUNDLE));
+    assert_eq!((import, bytes[0]), ("msg_talk", TO_BUNDLE));
 }
 
 /// Fynd 1: the relay says 410 to the page's own fetch when another device
@@ -690,10 +773,10 @@ fn a_replaced_device_says_so_and_can_take_it_back() {
 fn contacts_are_chosen_with_the_keyboard_and_the_focus_is_drawn() {
     let mut p = ready();
     relay_says(&mut p, 200, &queue(&[(5, b"aaaa"), (6, b"bbbb")]));
-    let first = mock::with(|h| h.msg_requests.len() as i32) - 1;
+    let first = request_of("msg_hold") - 1;
     for (request, name) in [(first, "bosse"), (first + 1, "cyrus")] {
         // Two accounts: the account's number after the service's host.
-        let mut letter = opened(request as u8, msg::NEW, name, "hej");
+        let mut letter = held(request as u8, msg::NEW, name, request);
         letter[33..49].fill(request as u8);
         p.event(Event::MsgDone {
             request,
@@ -736,30 +819,65 @@ fn contacts_are_chosen_with_the_keyboard_and_the_focus_is_drawn() {
         })
     };
     assert!(ring(Rect::new(row.x, row.y, row.w, 2.0)));
-    // A button's ring, and Enter on it.
+    // The composer's ring, and Enter on it: a talk in cyrus's session.
     p.event(Event::Focus {
-        node: NodeId(ID_SEND),
+        node: NodeId(ID_COMPOSER),
         gained: true,
         keyboard: true,
     });
     mock::run_frame(&mut p, 16).unwrap();
-    assert!(ring(p.layout().send.inset(-4.0)));
-    p.input = String::from("hej cyrus");
+    assert!(ring(p.layout().field));
     p.event(Event::KeyDown {
         code: key::ENTER,
         modifiers: Modifiers(0),
         repeat: false,
     });
     let (import, bytes, _) = last_ask();
-    assert_eq!((import, bytes[0]), ("msg_seal", TO_SESSION));
+    assert_eq!((import, bytes[0]), ("msg_talk", TO_SESSION));
 }
 
-/// Beslut 23, the half of `page_data_never_draws_as_a_letter_and_text_
-/// never_reaches_the_page` that steg 1 can have: another page's data,
-/// which the client says is of the art data, is never drawn as a letter,
-/// nor made a conversation or a request; it is acknowledged like any
-/// envelope. A letter of the art text from the same sender right after
-/// is one. (That text never reaches the page is steg 2, bilaga K.)
+/// SPEC-K.2.4: the client measures a letter at no more than four pairs
+/// of width and look. The page lays letters out at a multiple of 64 from
+/// 192 to 384 in one look, so a window of any width, and any number of
+/// resizes, needs no fifth.
+#[test]
+fn a_letter_is_measured_at_four_widths_at_most() {
+    let mut p = ready();
+    relay_says(&mut p, 200, &queue(&[(5, b"aaaa")]));
+    p.event(Event::MsgDone {
+        request: request_of("msg_hold"),
+        answer: Ok(&held(4, msg::KNOWN, "bosse", 1)),
+    });
+    for width in [800.0, 480.0, 640.0, 1920.0, 3000.0, 400.0, 720.0, 800.0] {
+        p.resize(Window {
+            width,
+            height: 600.0,
+            scale: 1.0,
+        });
+        frame(&mut p);
+        if p.contacts[0].letters[0].measuring {
+            measured(&mut p, 60.0);
+        }
+        frame(&mut p);
+    }
+    let widths: Vec<f64> = calls("msg_measure").iter().map(|c| c.0[1]).collect();
+    let mut seen = widths.clone();
+    seen.sort_by(f64::total_cmp);
+    seen.dedup();
+    assert_eq!(widths.len(), seen.len(), "a width once: {widths:?}");
+    assert!(seen.len() <= 4, "{seen:?}");
+    assert!(seen
+        .iter()
+        .all(|w| (192.0..=384.0).contains(w) && w % 64.0 == 0.0));
+    assert!(calls("msg_measure").iter().all(|c| c.0[2] == LOOK as f64));
+}
+
+/// Beslut 23, the page's half of `page_data_never_draws_as_a_letter_
+/// and_text_never_reaches_the_page`: another page's data, which the
+/// client says is of the art data, is never drawn as a letter, nor made a
+/// conversation or a request; it is acknowledged like any envelope. A
+/// letter of the art text from the same sender right after is one, as a
+/// handle: its text never reaches the page (SPEC-K.2.3).
 #[test]
 fn page_data_never_draws_as_a_letter() {
     let mut p = ready();
@@ -770,26 +888,21 @@ fn page_data_never_draws_as_a_letter() {
     );
     // Both are asked at once: the last two requests.
     let (import, _, second) = last_ask();
-    assert_eq!(import, "msg_open");
-    let data = opened_as(msg::ART_DATA, 4, msg::NEW, "bosse", "{\"kvitto\": 1}");
+    assert_eq!(import, "msg_hold");
+    let data = held_data(4, msg::NEW, "bosse", b"{\"kvitto\": 1}");
     p.event(Event::MsgDone {
         request: second - 1,
         answer: Ok(&data),
     });
     assert!(p.contacts.is_empty(), "no conversation and no request");
     assert_eq!(p.selected, None);
-    let letter = opened(4, msg::NEW, "bosse", "Hej Ada!");
     p.event(Event::MsgDone {
         request: second,
-        answer: Ok(&letter),
+        answer: Ok(&held(4, msg::NEW, "bosse", 1)),
     });
     assert_eq!(p.contacts.len(), 1);
-    let texts: Vec<&str> = p.contacts[0]
-        .letters
-        .iter()
-        .map(|l| l.text.as_str())
-        .collect();
-    assert_eq!(texts, ["Hej Ada!"]);
+    let handles: Vec<i32> = p.contacts[0].letters.iter().map(|l| l.handle).collect();
+    assert_eq!(handles, [1]);
     // Both are acknowledged.
     relay_says(&mut p, 200, &nonce_answer());
     let (_, _, id) = last_ask();

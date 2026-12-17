@@ -2614,8 +2614,9 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         );
     }
 
-    /// SPEC-J.2.10, SPEC-J.2.9: the envelope in `brev-800x600@1-samtal`
-    /// is what the case makes. Ada's device is the one the headless
+    /// SPEC-J.2.10, SPEC-J.2.9, SPEC-K.2.15: the envelope in
+    /// `brev2-800x600@1-samtal` and `brev2-800x600@1-skriv` is what the
+    /// cases make. Ada's device is the one the headless
     /// wallet makes at its first draw from the case's seed; the relay's
     /// bundle of it is the one Bosse seals his first letter to, with his
     /// own keys, which are only here. Made again, byte for byte, it is the
@@ -2629,8 +2630,17 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         let cases = load_cases(&root()).unwrap();
         let case = cases
             .iter()
-            .find(|c| c.name == "brev-800x600@1-samtal")
+            .find(|c| c.name == "brev2-800x600@1-samtal")
             .unwrap();
+        let skriv = cases
+            .iter()
+            .find(|c| c.name == "brev2-800x600@1-skriv")
+            .unwrap();
+        assert_eq!(
+            (&skriv.fetch, &skriv.identity, &skriv.messaging),
+            (&case.fetch, &case.identity, &case.messaging),
+            "the same relay, persona and seed"
+        );
         let who = case.identity.as_ref().unwrap();
         let ada = who.persona().unwrap();
         let seed = case.messaging.as_ref().unwrap().seed;

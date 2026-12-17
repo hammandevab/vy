@@ -58,7 +58,7 @@ fn ready() -> Page {
             height: 600.0,
             scale: 1.0,
         },
-        7,
+        8,
     )
     .unwrap();
     relay_says(&mut p, 200, &nonce_answer());
@@ -91,8 +91,9 @@ fn fetch_cursor(page: &mut Page) -> u64 {
     u64::from_le_bytes(body[at..at + 8].try_into().unwrap())
 }
 
-/// An answer of `msg_open` (SPEC-J.2.4).
-fn opened(session: u8, name: &str, text: &str) -> Vec<u8> {
+/// An answer of `msg_hold` (SPEC-K.2.3): who, and the letter's handle.
+/// (Steg 1 had the text of `msg_open` here; steg 2's page never has it.)
+fn held(session: u8, name: &str, handle: i32) -> Vec<u8> {
     let mut b = vec![session; 16];
     b.push(msg::NEW);
     b.push(15);
@@ -101,10 +102,9 @@ fn opened(session: u8, name: &str, text: &str) -> Vec<u8> {
     b.push(name.len() as u8);
     b.extend_from_slice(name.as_bytes());
     b.extend_from_slice(&[8; 16]);
-    // The letter's art (beslut 23): text.
+    // The letter's art (beslut 23): text, as a handle.
     b.push(msg::ART_TEXT);
-    b.extend_from_slice(&(text.len() as u32).to_le_bytes());
-    b.extend_from_slice(text.as_bytes());
+    b.extend_from_slice(&handle.to_le_bytes());
     b
 }
 
@@ -154,13 +154,15 @@ fn review_0109_an_offline_page_tries_again() {
 #[test]
 fn review_0109_an_envelope_not_taken_now_is_fetched_again() {
     let mut p = ready();
-    mock::with(|h| h.msg_refusal = VyError::Rate.code());
+    // The client takes no more now: steg 2's `msg_hold` (steg 1 had
+    // `msg_open` and `msg_refusal` here).
+    mock::with(|h| h.sealed_refusal = VyError::Rate.code());
     let mut queue = vec![1, 1, 0];
     queue.extend_from_slice(&9u64.to_le_bytes());
     queue.extend_from_slice(&4u16.to_le_bytes());
     queue.extend_from_slice(b"envl");
     relay_says(&mut p, 200, &queue);
-    mock::with(|h| h.msg_refusal = 0);
+    mock::with(|h| h.sealed_refusal = 0);
     assert!(p.done.is_empty(), "not acknowledged");
     let cursor = fetch_cursor(&mut p);
     assert!(cursor < 9, "the next fetch starts after it: {cursor}");
@@ -183,11 +185,11 @@ fn review_0109_a_conversation_can_be_chosen_without_a_mouse() {
     let first = last_ask() - 1;
     p.event(Event::MsgDone {
         request: first,
-        answer: Ok(&opened(4, "bosse", "Hej!")),
+        answer: Ok(&held(4, "bosse", 1)),
     });
     p.event(Event::MsgDone {
         request: first + 1,
-        answer: Ok(&opened(5, "cyrus", "Hallå!")),
+        answer: Ok(&held(5, "cyrus", 2)),
     });
     assert_eq!(p.contacts.len(), 2);
     assert_eq!(p.selected, Some(0));
