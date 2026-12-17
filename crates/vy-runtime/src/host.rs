@@ -680,6 +680,13 @@ impl Host {
         std::mem::take(&mut self.pending_fuel)
     }
 
+    /// Fuel charged for host work since the last [`Host::take_host_fuel`],
+    /// for a test; the counter stays.
+    #[cfg(test)]
+    pub(crate) fn host_fuel(&self) -> u64 {
+        self.host_fuel
+    }
+
     /// Fuel charged for host work since the previous call; resets the counter.
     pub(crate) fn take_host_fuel(&mut self) -> u64 {
         std::mem::take(&mut self.host_fuel)
