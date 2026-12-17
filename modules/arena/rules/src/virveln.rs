@@ -25,7 +25,7 @@
 use crate::byn::{Free, T, Z};
 use crate::geo::Solid;
 use crate::maps::look::*;
-use crate::race::{gate, pad, way, Gate, Pad, Way};
+use crate::race::{gate, pad, way, Gate, Pad, Track, Way};
 
 /// Half the floor along x and along y, in tenths of a metre.
 pub const HALF_X: i32 = 800;
@@ -652,6 +652,27 @@ pub const VIRVELN_SOLIDS: [Solid; VIRVELN.count()] = {
 };
 
 crate::index_of!(pub VIRVELN_INDEX, &VIRVELN_SOLIDS, HALF_X * T, HALF_Y * T);
+
+/// The track (`race::Track`, Arena 33): the bridge is its fork, the
+/// tunnel under it the line; bikes, not skis; no pit.
+pub const TRACK: Track = Track {
+    gates: &GATES,
+    line: &LINE,
+    fork: &BRIDGE,
+    fork_at: FORK_AT,
+    fork_join: (JOIN_DECK + 1) % LINE.len(),
+    cut: &CUT,
+    cut_at: CUT_AT,
+    cut_join: JOIN_CUT,
+    pads: &PADS,
+    coins: &COINS,
+    boxes: &BOXES,
+    toll: TOLL,
+    grid: GRID,
+    skis: false,
+    pits: &[],
+};
+const _: () = assert!(TRACK.fits());
 #[cfg(feature = "fine")]
 crate::fine_of!(pub VIRVELN_FINE, &VIRVELN_SOLIDS, HALF_X * T, HALF_Y * T);
 

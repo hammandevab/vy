@@ -1,6 +1,7 @@
 //! The race's bots (Arena 32): a rider rides the racing line
-//! ([`crate::virveln::LINE`]) and now and then the bridge or the
-//! shortcut, boosts where the line says and jumps off the bridge's end; a
+//! ([`crate::race::Track::line`]) and now and then the fork or the
+//! shortcut, boosts where the line says and jumps off the bridge's end
+//! and over Lavinen's gorge (Arena 33); a
 //! passenger shoots at the bikes about it that it sees, uses the bike's
 //! item when it is of use, and buys for the bike's money.
 //!
@@ -10,18 +11,23 @@
 //! for a passenger, a sight line or two each time it thinks.
 
 use crate::geo::{isqrt, M, P};
-use crate::race::{self, item, shop, way_at, way_next, BIKES, BOOST, JUMP};
-use crate::virveln::{CUT_AT, FORK_AT};
+use crate::race::{self, item, shop, way_at, way_next, BIKES, BOOST, JUMP, LEAP, TURN};
 use crate::weapons::{self, gear, NONE};
 use crate::{shot, trig, Phase, State};
 
-/// A rider has reached a point of the line this near it.
+/// A rider has reached a point of the line this near it; a point of a
+/// hairpin or beside a rock ([`TURN`]) only this near it, so that it does
+/// not turn early into the rock or the wall (Arena 33).
 const REACH: i64 = 5 * M as i64;
+const TURN_REACH: i64 = 2 * M as i64;
 /// It jumps this near a point where the line says so.
 const JUMP_NEAR: i64 = 4 * M as i64;
 /// A passenger shoots at a bike this near, and looks at the nearest few.
 const SHOOTS: i64 = 35 * M as i64;
 const LOOKS: usize = 3;
+/// A rider whose next point is one it jumps at as it reaches it
+/// ([`LEAP`]) thinks this often, so that it jumps where it should.
+const LEAP_MS: i64 = 30;
 /// A rider that has not gone [`STUCK_MOVE`] in [`STUCK_MS`] steers to
 /// the point after the next; one stuck [`STUCK_OUT`] falls, and is back
 /// at its last gate.
@@ -62,8 +68,11 @@ pub fn think(s: &mut State, i: usize) {
         if boost {
             s.race.asked |= 1 << race::bike_of(i);
         }
+        let leap = way_at(s.track(), s.fig[i].mind.way).flags & LEAP != 0;
         s.fig[i].mind.think_at = if s.phase == Phase::Freeze {
             s.phase_end + 20 + 13 * i as i64
+        } else if leap {
+            now + LEAP_MS
         } else {
             now + ride_ms
         };
@@ -90,19 +99,30 @@ pub fn think(s: &mut State, i: usize) {
 pub(crate) fn steer(s: &mut State, i: usize, sure: bool) -> (u8, bool, bool) {
     let now = s.t;
     let k = race::bike_of(i);
+    let track = s.track();
     let body = s.fig[i].body(now);
     let p = body.p;
     let mut w = s.fig[i].mind.way;
-    // On past the points it has reached.
+    // On past the points it has reached; at one it jumps at as it reaches
+    // it, it jumps (Arena 33).
+    let mut leap = false;
     for _ in 0..4 {
-        let at = way_at(w).p;
-        let next = way_at(way_next(w)).p;
-        let past = i64::from(p.0 - at.0) * i64::from(next.0 - at.0)
-            + i64::from(p.1 - at.1) * i64::from(next.1 - at.1)
-            > 0;
-        if apart(at, p) >= REACH && !past {
+        let here = way_at(track, w);
+        let at = here.p;
+        let next = way_at(track, way_next(track, w)).p;
+        let past = here.flags & TURN == 0
+            && i64::from(p.0 - at.0) * i64::from(next.0 - at.0)
+                + i64::from(p.1 - at.1) * i64::from(next.1 - at.1)
+                > 0;
+        let reach = if here.flags & TURN != 0 {
+            TURN_REACH
+        } else {
+            REACH
+        };
+        if apart(at, p) >= reach && !past {
             break;
         }
+        leap |= here.flags & LEAP != 0 && !body.air;
         w = choose(s, i, w);
     }
     // Stuck against something: on to the point after the next, and after
@@ -118,10 +138,10 @@ pub(crate) fn steer(s: &mut State, i: usize, sure: bool) -> (u8, bool, bool) {
         return (0, false, false);
     } else if now - m.track_t > STUCK_MS && s.fig[i].mind.stuck == 0 {
         s.fig[i].mind.stuck = 1;
-        w = way_next(w);
+        w = way_next(track, w);
     }
     s.fig[i].mind.way = w;
-    let at = way_at(w);
+    let at = way_at(track, w);
     // Its own lane, a little to the side of the line, so that the bikes
     // do not ride in one file.
     let (_, _, line_off, _) = tune(s.setup.bots);
@@ -140,7 +160,7 @@ pub(crate) fn steer(s: &mut State, i: usize, sure: bool) -> (u8, bool, bool) {
     // faced would ride as backwards, at half its speed.
     s.fig[i].yaw = yaw as u16;
     let dir = ((yaw as u16).wrapping_add(128) >> 8) as u8;
-    let jump = at.flags & JUMP != 0 && apart(at.p, p) < JUMP_NEAR;
+    let jump = leap || (at.flags & JUMP != 0 && apart(at.p, p) < JUMP_NEAR);
     let boost = s.race.boosts[k] > 0
         && (if sure {
             at.flags & BOOST != 0 || s.race.boosts[k] > 1
@@ -153,17 +173,22 @@ pub(crate) fn steer(s: &mut State, i: usize, sure: bool) -> (u8, bool, bool) {
 /// The way after `w` for the rider at `i`: at the fork the bridge or the
 /// tunnel, at the shortcut the lane when the bike can pay the toll.
 fn choose(s: &mut State, i: usize, w: u16) -> u16 {
+    let track = s.track();
     if w >> 8 == 0 {
         let k = usize::from(w & 255);
-        if k == FORK_AT && s.below(2) == 0 {
+        if !track.fork.is_empty() && k == track.fork_at && s.below(2) == 0 {
             return 256;
         }
         let purse = s.purse(race::bike_of(i));
-        if k == CUT_AT && purse >= race::TOLL_PRICE + 100 && s.below(3) > 0 {
+        if !track.cut.is_empty()
+            && k == track.cut_at
+            && purse >= race::TOLL_PRICE + 100
+            && s.below(3) > 0
+        {
             return 512;
         }
     }
-    way_next(w)
+    way_next(track, w)
 }
 
 /// The passenger at `i` shoots at the rider of another bike near it that

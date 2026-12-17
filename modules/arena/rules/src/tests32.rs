@@ -95,14 +95,22 @@ fn whole_race(seed: u64, bots: u8, most: i64) -> (i64, u8, State) {
     (most, NOBODY, s)
 }
 
+/// (Since Arena 33 the race has two maps, Virveln and Lavinen:
+/// `tests33::the_race_rides_virveln_and_lavinen_by_turns`.)
 #[test]
 fn virveln_is_the_race_s_map_and_only_its() {
     let k = virveln();
     let map = crate::maps::get(k);
     assert!(map.plays(mode::RACE));
     for (j, m) in crate::maps::MAPS.iter().enumerate() {
-        assert_eq!(m.plays(mode::RACE), j == usize::from(k), "{}", m.name);
+        assert_eq!(
+            m.plays(mode::RACE),
+            j == usize::from(k) || m.name == "Lavinen",
+            "{}",
+            m.name
+        );
     }
+    assert_eq!(map.track, Some(&crate::virveln::TRACK));
     assert_eq!(Setup::on(k).mode, mode::RACE);
     let s = setup(1).clean();
     assert_eq!(s.mode, mode::RACE);
@@ -550,7 +558,7 @@ fn a_player_can_win_against_the_bots() {
     for seed in 20..28 {
         let (mut s, i) = racing(seed, 1, 1);
         assert_eq!(i, 0);
-        s.fig[0].mind.way = race::line_after(s.fig[0].pos(s.t)) as u16;
+        s.fig[0].mind.way = race::line_after(s.track(), s.fig[0].pos(s.t)) as u16;
         let mut seq = 0u16;
         let mut pressed = false;
         let mut next_shot = 0;

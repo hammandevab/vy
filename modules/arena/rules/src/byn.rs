@@ -556,6 +556,28 @@ impl Free {
         self
     }
 
+    /// One step of a ramp in the world from `x0`, `y0` to `x1`, `y1`,
+    /// rising along `way` (0 towards +x, 1 −x, 2 +y, 3 −y) to its top
+    /// edge `edge` twentieths up, a quarter of a metre over its low edge:
+    /// a step of [`Free::ramp`], as deep as it is drawn (Lavinen, Arena
+    /// 33: its slopes are longer than a stair's).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) const fn step(self, x0: i32, y0: i32, x1: i32, y1: i32, edge: i32, way: u8) -> Free {
+        assert!(
+            x0 < x1 && y0 < y1 && edge > 0 && edge % 5 == 0 && way < 4,
+            "a step of a ramp"
+        );
+        self.add(Solid {
+            x0: x0 * T,
+            y0: y0 * T,
+            x1: x1 * T,
+            y1: y1 * T,
+            z0: 0,
+            z1: edge * Z - RAMP_RISE / 2,
+            look: RAMP_PX + way,
+        })
+    }
+
     /// A place out in the open where a weapon lies.
     pub(crate) const fn out_cache(self, x: i32, y: i32, good: bool) -> Free {
         self.cache(at(0, 0, 0), x, y, 0, good)

@@ -59,7 +59,7 @@ impl Page {
     /// the riders now.
     fn race_order(&self, room: i64) -> [u8; BIKES] {
         let c = &self.client;
-        race::order_of(&c.world.race, |k| c.body(2 * k, room).p)
+        race::order_of(c.track(), &c.world.race, |k| c.body(2 * k, room).p)
     }
 
     /// Top middle in a race: the bike's place, the race's time, its lap.
