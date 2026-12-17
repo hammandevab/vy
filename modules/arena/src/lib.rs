@@ -332,6 +332,10 @@ const LISTED: u8 = 0x80;
 /// built besides went over (granskning 0087, fynd 1).
 const HEAVY: u64 = 260_000;
 
+/// How long the eye takes to go over to its new place on the bike when
+/// the two on it change places, in ms (Arena 32).
+const SWAP_EYE_MS: f32 = 400.0;
+
 const OTHER_VERSION: &str = "Servern kör en annan version av Arena. Ladda om sidan.";
 
 /// The room the player wants to be in.
@@ -1252,15 +1256,27 @@ impl Page {
         }
         // A passenger looks over its rider's head, as the room has its eye
         // (`race::seat_eye`, Arena 32).
-        let (back, up) = if c.carried() && alive {
+        let seat = |behind: bool| {
             let k = arena_rules::geo::M as f32;
-            (
-                arena_rules::race::SEAT_BACK as f32 / k,
-                arena_rules::race::SEAT_UP as f32 / k,
-            )
-        } else {
-            (0.0, 0.0)
+            if behind && alive {
+                (
+                    arena_rules::race::SEAT_BACK as f32 / k,
+                    arena_rules::race::SEAT_UP as f32 / k,
+                )
+            } else {
+                (0.0, 0.0)
+            }
         };
+        let (mut back, mut up) = seat(c.carried());
+        // After the two on the bike changed places the eye goes over from
+        // the one place to the other in a moment (Arena 32).
+        let since = (now - c.swapped_at) as f32 / SWAP_EYE_MS;
+        if (0.0..1.0).contains(&since) {
+            let (b0, u0) = seat(c.sat_behind);
+            let e = since * since * (3.0 - 2.0 * since);
+            back = b0 + (back - b0) * e;
+            up = u0 + (up - u0) * e;
+        }
         Eye {
             at: [
                 at[0] - back * libm::sinf(yaw),

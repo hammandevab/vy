@@ -907,6 +907,13 @@ pub fn read_info(b: &[u8]) -> Option<Info> {
 /// last input the room has taken is `ack`. The count of bytes written;
 /// `out` holds [`MAX_VIEW`].
 pub fn write_view(s: &State, you: u8, out: &mut [u8]) -> usize {
+    // The place the person sits in now: in a race the two on a bike
+    // change places after every lap (`State::seat_of`).
+    let you = if usize::from(you) < SLOTS {
+        s.seat_of(usize::from(you)) as u8
+    } else {
+        you
+    };
     let mut w = Out::new(out);
     w.u8(VERSION);
     w.u8(you);
@@ -1447,7 +1454,9 @@ fn write_race(s: &State, w: &mut Out<'_>) {
         w.u32(time32(r.slip[k].1));
         w.u8(r.item[k]);
         w.u32(time32(r.done[k]));
+        w.u32(time32(r.swap_t[k]));
     }
+    w.u8(r.swapped);
     let coins = (0..COUNT_COINS)
         .filter(|&c| r.coin_at[c] <= s.t)
         .fold(0u64, |m, c| m | 1 << c);
@@ -1483,7 +1492,9 @@ fn read_race(r: &mut In<'_>, race: &mut Race) -> Option<()> {
         race.slip[k] = (time64(r.u32()?), time64(r.u32()?));
         race.item[k] = r.u8()?;
         race.done[k] = time64(r.u32()?);
+        race.swap_t[k] = time64(r.u32()?);
     }
+    race.swapped = r.u8()?;
     let coins = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
     for c in 0..COUNT_COINS {
         race.coin_at[c] = if coins & 1 << c != 0 { 0 } else { i64::MAX };

@@ -266,7 +266,13 @@ pub const GAME_NAMES: [&str; 5] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan"
 /// The seats a player may ask for in a race (Arena 32), in the order
 /// `wire::write_join_seat` numbers them: either, a rider's, a
 /// passenger's.
-pub const SEAT_NAMES: [&str; 3] = ["Vilken plats som helst", "Föraren", "Passageraren"];
+/// (Where the player begins: the two on a bike change places after
+/// every lap.)
+pub const SEAT_NAMES: [&str; 3] = [
+    "Vilken plats som helst",
+    "Börja som förare",
+    "Börja som passagerare",
+];
 
 /// What is typed as a room's code: its letters and digits, in capitals,
 /// eight at most. (The server takes no other code.)
@@ -1191,7 +1197,7 @@ impl Menu {
         let about = match game {
             1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
             3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
-            4 => "Sex cyklar, två på var: en kör, en skjuter. Åtta varv, först i mål vinner.",
+            4 => "Sex cyklar, två på var: en kör, en skjuter, och efter varje varv byter de plats. Åtta varv, först i mål vinner.",
             2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
             _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
         };

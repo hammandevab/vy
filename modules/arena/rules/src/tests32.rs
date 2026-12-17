@@ -52,12 +52,41 @@ fn calm(s: &mut State) {
 
 /// A whole race of bots, a person sitting still on one passenger's seat:
 /// how long it took and who won, or none in `most` ms.
+/// The person who came in at `slot` rides as a bot of the room's level
+/// would when it is at the bar (the two on a bike change places after
+/// every lap), and sits still behind.
+pub(crate) fn person_rides(s: &mut State, slot: usize, seq: &mut u16) {
+    let me = s.seat_of(slot);
+    if !s.fig[me].alive || !race::rides(me) || s.phase != Phase::Play {
+        return;
+    }
+    let (dir, jump, _) = crate::race_bot::steer(s, me, false);
+    *seq = seq.wrapping_add(1);
+    let t = s.t;
+    s.input(
+        slot,
+        Input::Move {
+            seq: *seq,
+            t,
+            dir,
+            moving: true,
+            walking: false,
+            duck: false,
+            jump,
+            sprint: false,
+            slide: false,
+        },
+    );
+}
+
 fn whole_race(seed: u64, bots: u8, most: i64) -> (i64, u8, State) {
-    let (mut s, _) = racing(seed, 2, bots);
+    let (mut s, me) = racing(seed, 2, bots);
     let start = s.t;
     let matches = s.matches;
+    let mut seq = 0;
     while s.t < start + most {
-        let t = s.t + 500;
+        person_rides(&mut s, me, &mut seq);
+        let t = s.t + 100;
         s.advance(t);
         if s.phase == Phase::MatchEnd && s.matches == matches {
             return (s.t - start, s.winner, s);
@@ -506,11 +535,22 @@ fn a_player_can_win_against_the_bots() {
         s.fig[0].mind.way = race::line_after(s.fig[0].pos(s.t)) as u16;
         let mut seq = 0u16;
         let mut pressed = false;
+        let mut next_shot = 0;
         let matches = s.matches;
         let start = s.t;
         while s.t < start + 10 * 60_000 {
-            if s.fig[0].alive {
-                let (dir, jump, boost) = crate::race_bot::steer(&mut s, 0, true);
+            // It rides every other lap, and sits behind its bot on the
+            // others (the two change places after every lap).
+            let me = s.seat_of(0);
+            if s.fig[me].alive && !race::rides(me) && s.t >= next_shot {
+                // Behind its bot it shoots and buys as a person who
+                // does not miss would (granskning 0117's player).
+                next_shot = s.t + 100;
+                seq = seq.wrapping_add(1);
+                crate::review_0117::shoot_true(&mut s, 0, seq);
+            }
+            if s.fig[me].alive && race::rides(me) {
+                let (dir, jump, boost) = crate::race_bot::steer(&mut s, me, true);
                 // A boost is one press of the key: the player presses
                 // and lets go, and presses again while it wants more.
                 pressed = boost && !pressed;
@@ -678,4 +718,114 @@ fn oil_is_felt_along_the_whole_way_since_the_last_beat() {
     assert!(s.race.slip[0].1 <= s.t);
     s.advance(s.t + race::BEAT + 1);
     assert!(s.race.slip[0].1 > s.t, "it slipped");
+}
+
+fn name_at(s: &State, i: usize) -> std::vec::Vec<u8> {
+    s.fig[i].name[..usize::from(s.fig[i].name_len)].to_vec()
+}
+
+#[test]
+fn the_two_on_every_bike_change_places_after_every_lap() {
+    // The owner's wish: after every lap the rider sits behind and the one
+    // behind rides; people and bots alike, and once a lap.
+    let (mut s, me) = racing(42, 1, 1);
+    let start = s.t;
+    let mut seq = 0;
+    let mut laps = [0u8; BIKES];
+    let mut names: [_; BIKES] =
+        core::array::from_fn(|k| (name_at(&s, 2 * k), name_at(&s, 2 * k + 1)));
+    let mut swaps = 0;
+    let matches = s.matches;
+    while s.t < start + 10 * 60_000 && !(s.phase == Phase::MatchEnd && s.matches == matches) {
+        person_rides(&mut s, me, &mut seq);
+        let t = s.t + 100;
+        s.advance(t);
+        for k in 0..BIKES {
+            let now = (name_at(&s, 2 * k), name_at(&s, 2 * k + 1));
+            if s.race.lap[k] != laps[k] {
+                assert_eq!(s.race.lap[k], laps[k] + 1, "bike {k}: one lap at a time");
+                laps[k] = s.race.lap[k];
+                if s.race.done[k] == NEVER {
+                    assert_eq!(
+                        now,
+                        (names[k].1.clone(), names[k].0.clone()),
+                        "bike {k} lap {}",
+                        laps[k]
+                    );
+                    assert_eq!(u32::from(s.race.swapped >> k & 1), u32::from(laps[k]) % 2);
+                    swaps += 1;
+                }
+            } else {
+                assert_eq!(now, names[k], "bike {k}: nobody moves between laps");
+            }
+            names[k] = now;
+        }
+    }
+    assert!(swaps >= 6 * (LAPS as usize - 3), "{swaps} changes");
+    // The person rode and sat behind in turn.
+    assert_eq!(s.seat_of(me), me ^ usize::from(laps[0] % 2), "{laps:?}");
+}
+
+#[test]
+fn nobody_gets_two_places_or_loses_one() {
+    // Two people on two bikes, one who comes in in the middle of the race
+    // and one who goes: after every beat each person the room's server
+    // knows by a place sits in exactly one, its own name there, its moves
+    // go to that place and its view says it.
+    let (mut s, a) = racing(43, 1, 1);
+    let b = s.join_seat(b"Tva", None, false, 2).unwrap();
+    let start = s.t;
+    let (mut sa, mut sb) = (0u16, 0u16);
+    let mut people: std::vec::Vec<(usize, &[u8])> = std::vec![(a, b"Spelare"), (b, b"Tva")];
+    let mut view = [0u8; wire::MAX_VIEW];
+    let mut joined = false;
+    while s.t < start + 150_000 {
+        person_rides(&mut s, a, &mut sa);
+        person_rides(&mut s, b, &mut sb);
+        let t = s.t + 100;
+        s.advance(t);
+        if !joined && s.race.lap.iter().any(|&l| l >= 2) {
+            joined = true;
+            let c = s.join_seat(b"Tre", None, false, 0).unwrap();
+            assert!(people.iter().all(|&(p, _)| p != c), "a place already taken");
+            people.push((c, b"Tre"));
+            s.leave(b);
+            people.retain(|&(p, _)| p != b);
+        }
+        let mut seats = [false; SLOTS];
+        for slot in 0..SLOTS {
+            let i = s.seat_of(slot);
+            assert!(!seats[i], "two in place {i}");
+            seats[i] = true;
+            assert_eq!(s.seat_of(i), slot, "the same both ways");
+        }
+        for &(p, name) in &people {
+            let i = s.seat_of(p);
+            assert!(s.fig[i].present && !s.fig[i].bot, "{p} lost its place");
+            assert_eq!(name_at(&s, i), name, "{p} in place {i}");
+            let others = (0..SLOTS).filter(|&j| name_at(&s, j) == name).count();
+            assert_eq!(others, 1, "{name:?} in two places");
+            let n = wire::write_view(&s, p as u8, &mut view);
+            assert!(n > 2);
+            assert_eq!(usize::from(view[1]), i, "{p}'s view");
+        }
+    }
+    assert!(joined);
+}
+
+#[test]
+fn for_half_a_second_after_the_change_nobody_on_the_bike_shoots_or_boosts() {
+    let (mut s, _) = racing(44, 1, 1);
+    calm(&mut s);
+    s.race.boosts[0] = 3;
+    s.race_swap(0, true);
+    assert!(s.holds_fire_at(0) && s.holds_fire_at(1) && !s.holds_fire_at(2));
+    s.race.asked |= 1;
+    s.advance(s.t + race::BEAT + 1);
+    assert_eq!(s.race.boosts[0], 3, "no boost while they change places");
+    s.advance(s.t + race::SWAP_HOLD);
+    assert!(!s.holds_fire_at(0));
+    s.race.asked |= 1;
+    s.advance(s.t + race::BEAT + 1);
+    assert_eq!(s.race.boosts[0], 2);
 }
