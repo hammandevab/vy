@@ -158,7 +158,16 @@ def items():
     out.append((LANE[0] - 1, 8.8, LANE[0] - 0.5, 9.2, 1.0, 3.0, "BARRIER"))
     out.append((LANE[1] + 0.5, 8.8, LANE[1] + 1, 9.2, 1.0, 3.0, "BARRIER"))
     out.append((LANE[0] - 1, 8.8, LANE[1] + 1, 9.2, 3.0, 3.4, "BARRIER"))
+    # Advertising columns along the straights' edges, in the marquees'
+    # stripes, that break the lines along them (granskning 0117, fynd 2):
+    # off the racing line, the grid, the pads, the coins and the boxes.
+    for x0, y0 in PILLARS:
+        out.append((x0, y0, x0 + 1.2, y0 + 1.2, 0, 3.5, "TENTS"))
     return out
+
+
+# The advertising columns: their south-west corners (1.2 m square).
+PILLARS = [(13.4, -24.6), (-2.6, -35.9), (37.4, 34.6), (-35.6, 34.6)]
 
 
 def ramp():
