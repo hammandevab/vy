@@ -562,10 +562,13 @@ fn review_0103_the_cloth_is_seen_from_every_side() {
 /// The four games in the start menu, in every window: each name is drawn
 /// in the window, the rows are 21 apart and nothing of the tab is drawn
 /// over them, a click on a name chooses that game, and "play now" with
-/// Flaggan asks for FLAGG1 to play the flag. In the tab of a room of
-/// one's own too. (Green.)
+/// the last of them asks for its room: Flaggan's FLAGG1 when the games
+/// were four, Racet's RACET1 since. In the tab of a room of one's own
+/// too. (Green.)
 #[test]
 fn review_0103_the_four_games_fit_the_menu_in_every_window() {
+    // (Five games since the race, Arena 32, in rows of 18 in the tab to
+    // play.)
     let names = crate::menu::GAME_NAMES;
     let mut out = Vec::new();
     for (w, h) in [
@@ -589,10 +592,11 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
                 .filter_map(|n| texts.iter().find(|(t, _, _)| t == n).map(|t| (t.1, t.2)))
                 .collect();
             let tab = if own { "own" } else { "play" };
-            if rows.len() != 4 {
+            if rows.len() != names.len() {
                 out.push(alloc::format!(
-                    "{w} x {h} {tab}: {} of the four drawn",
-                    rows.len()
+                    "{w} x {h} {tab}: {} of the {} drawn",
+                    rows.len(),
+                    names.len()
                 ));
                 continue;
             }
@@ -603,7 +607,7 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
                         names[k]
                     ));
                 }
-                if k > 0 && (y - rows[k - 1].1 - if own { 28.0 } else { 21.0 }).abs() > 0.5 {
+                if k > 0 && (y - rows[k - 1].1 - if own { 28.0 } else { 18.0 }).abs() > 0.5 {
                     out.push(alloc::format!(
                         "{w} x {h} {tab}: rows {} apart",
                         y - rows[k - 1].1
@@ -614,7 +618,7 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
             // tab to play; a room of one's own has its three columns as
             // before).
             let (x0, y0) = rows[0];
-            let y1 = rows[3].1 + 16.0;
+            let y1 = rows[names.len() - 1].1 + 16.0;
             for (t, x, y) in &texts {
                 if own || names.contains(&t.as_str()) {
                     continue;
@@ -641,7 +645,7 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
                 d.key(key::ENTER);
                 d.frames(8);
                 let asked = d.asked.first().map(|(c, s)| (c.clone(), s.map(|s| s.mode)));
-                if asked != Some((String::from("FLAGG1"), Some(mode::FLAG))) {
+                if asked != Some((String::from("RACET1"), Some(mode::RACE))) {
                     out.push(alloc::format!("{w} x {h}: play now asked {asked:?}"));
                 }
             }

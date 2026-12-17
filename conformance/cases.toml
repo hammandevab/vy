@@ -3865,6 +3865,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 semantic = "arena"
 
@@ -3912,6 +3914,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a020000020402010a0407055349535431040a020202020100000a0609044b415454030a02000001020100030003045a4f4e31020a020101010100000a080a035554320a0a020000030704020a0006"},
@@ -3965,6 +3969,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 
 [[case]]
@@ -4010,6 +4016,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 semantic = "arena-nekad"
 events = [
@@ -4060,6 +4068,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 semantic = "arena-kop"
 fetch = [
@@ -4117,6 +4127,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4172,6 +4184,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4228,6 +4242,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4283,6 +4299,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4339,6 +4357,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4394,6 +4414,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4449,6 +4471,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4504,6 +4528,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4559,6 +4585,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4615,6 +4643,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4672,6 +4702,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4732,6 +4764,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4787,6 +4821,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4842,6 +4878,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4898,6 +4936,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4953,6 +4993,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5008,6 +5050,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5063,6 +5107,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5118,6 +5164,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5173,6 +5221,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5228,6 +5278,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5283,6 +5335,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5338,6 +5392,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5393,6 +5449,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5448,6 +5506,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5503,6 +5563,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5557,6 +5619,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 semantic = "arena-tangenter"
 events = [
@@ -5607,6 +5671,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum
@@ -5656,6 +5722,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar
@@ -5705,6 +5773,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)
@@ -5755,6 +5825,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5811,6 +5883,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5866,6 +5940,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5921,6 +5997,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5976,6 +6054,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6032,6 +6112,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6088,6 +6170,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6144,6 +6228,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6200,6 +6286,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6256,6 +6344,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6313,6 +6403,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6369,6 +6461,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6426,6 +6520,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6483,6 +6579,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6538,6 +6636,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6593,6 +6693,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6648,6 +6750,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6704,6 +6808,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6760,6 +6866,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6816,6 +6924,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6872,6 +6982,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6927,6 +7039,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6984,6 +7098,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7040,6 +7156,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7096,6 +7214,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7154,6 +7274,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7210,6 +7332,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7266,6 +7390,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7322,6 +7448,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7377,6 +7505,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7433,6 +7563,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7489,6 +7621,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7545,6 +7679,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7601,6 +7737,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7657,6 +7795,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7713,6 +7853,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7768,6 +7910,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7824,6 +7968,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7880,6 +8026,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7936,6 +8084,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7991,6 +8141,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8046,6 +8198,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8101,6 +8255,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8156,6 +8312,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8211,6 +8369,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8266,6 +8426,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8321,6 +8483,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8376,6 +8540,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8431,6 +8597,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8486,6 +8654,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8541,6 +8711,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8596,6 +8768,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8651,6 +8825,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8706,6 +8882,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8761,6 +8939,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8816,6 +8996,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8871,6 +9053,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8926,6 +9110,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8981,6 +9167,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9036,6 +9224,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9091,6 +9281,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9146,6 +9338,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9201,6 +9395,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9210,6 +9406,520 @@ events = [
   {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
   {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
   {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virveln"                   # racet på Virveln (frö 3, 4 s, Arena 32): spelaren kör den första cykeln på startgriden på framrakan, ljusen släcks om två sekunder, de andra cyklarna bredvid och framför
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00a00f000001701700000000000001080000ff0100040801030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ffffffff000000000000000000000000000000000000000000ffffffffffffffffffff0c0001064d657320383064000000000000000000000000000000ffff0900400000000000000054f2ff0025e5ff00000000000000000000000000000000000088130000000000ffffffff0000010305536b72757664002c01000000000000000000000000ff010100400000000000000054f2ff0025e5ff00000000000000000000000000000000000088130000000000ffffffff0000028706427269636b6164000000000000000000000000000000ffff0afa510000ae0000000024faff0025e5ff00000000000000000000000000000000005288130000000000ffffffff00000307054b7567676564002c01000000000000000000000000ff010100400000ae0000000024faff0025e5ff00000000000000000000000000000000000088130000000000ffffffff00000483034e697464000000000000000000000000000000ffff0b46350000f8000000003cf6ff0043e0ff00000000000000000000000000000000003588130000000000ffffffff000005030442756c7464002c01000000000000000000000000ff010100400000f8000000003cf6ff0043e0ff00000000000000000000000000000000000088130000000000ffffffff000006830356657664000000000000000000000000000000ffff0ca4380000420100000054f2ff0043e0ff00000000000000000000000000000000003988130000000000ffffffff00000703054c6167657264002c01000000000000000000000000ff010100400000420100000054f2ff0043e0ff00000000000000000000000000000000000088130000000000ffffffff0000088306537072696e7464000000000000000000000000000000ffff0daa2d00008c0100000024faff0043e0ff00000000000000000000000000000000002e88130000000000ffffffff0000090307466ac3a464657264002c01000000000000000000000000ff0101004000008c0100000024faff0043e0ff00000000000000000000000000000000000088130000000000ffffffff00000a830656656e74696c64000000000000000000000000000000ffff0e15480000d6010000003cf6ff0025e5ff00000000000000000000000000000000004888130000000000ffffffff00000b0305506564616c64002c01000000000000000000000000ff010100400000d6010000003cf6ff0025e5ff00000000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff000100000000010000000000000000000000000000000000ffffffff000100000000010000000000000000000000000000000000ffffffff000100000000010000000000000000000000000000000000ffffffff000100000000010000000000000000000000000000000000ffffffff000100000000010000000000000000000000000000000000ffffffffffffff3f00000000ffff0000000001000000010000000005000000000000000000000000000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelnkurvan"             # racet på Virveln (frö 3, 12 s, Arena 32): spelaren kör in i östra kurvan, doseringen i trappsteg upp mot muren till höger, fem cyklar framför
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900100000e02e000000b0360000b4e2ff0000000000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e000000b0360000b4e2ff00000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61645d0000000000000000000000000000ffff0adc050000e02e0000317f3f00a7a7f0ff803e000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff0101dc056df3e02e0000317f3f00a7a7f0ff803e0000000000000000000000000000000088130000000000ffffffff00000423034e697464370000000000000000000000000000ffff0bdc050000e02e0000006e41000060f0ff007d0000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101dc0523f5e02e0000006e41000060f0ff007d0000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0cdc050000e02e0000cf5c43005918f0ff80bb0000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff0101dc055dfae02e0000cf5c43005918f0ff80bb0000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0ddc050000e02e000049e73f0035a6ecff007d000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff0101dc05e5f0e02e000049e73f0035a6ecff007d0000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c64540000000000000000000000000000ffff0edc050000e02e000018d641008d5eecff80bb0000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff0101dc05a4eee02e000018d641008d5eecff80bb0000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001cc6c2100464ce3ff000000008c23000034850000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelnbron"               # racet på Virveln (frö 3, 12 s, Arena 32): spelaren på bron tre meter upp över bakrakan, blicken västerut mot brons slut där hoppet är och västra kurvan bortom
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900c00000e02e000000881300004c1d0000ee020000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e000000881300004c1d0000ee0200000000000000000000000000000088130000000000ffffffff0000022706427269636b61585d0000000000000000000000000000ffff0a91140000e02e0000dae33d0002b3f1ff0000000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff01014d016df3e02e0000dae33d0002b3f1ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697416370000000000000000000000000000ffff0b0dad0000e02e0000351c35005b60e9ff00000000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101150e23f5e02e0000351c35005b60e9ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c852b0000e02e000048d13200e048e8ff00000000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff010128295dfae02e000048d13200e048e8ff00000000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0d0e160000e02e000086723d00ac67f3ff0000000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff0101be6be5f0e02e000086723d00ac67f3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c4a540000000000000000000000000000ffff0e4e2a0000e02e0000142a3500e69deaff00000000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff01014767a4eee02e0000142a3500e69deaff00000000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001cc6c2100464ce3ff000000008c23000034850000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelntunneln"            # racet på Virveln (frö 3, 12 s, Arena 32): spelaren i tunneln under bron, blicken västerut längs mynten och lådorna, stödmuren till höger
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900c00000e02e0000007c150000e119000000000000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e0000007c150000e1190000000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61585d0000000000000000000000000000ffff0a91140000e02e0000dae33d0002b3f1ff0000000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff01014d016df3e02e0000dae33d0002b3f1ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697416370000000000000000000000000000ffff0b0dad0000e02e0000351c35005b60e9ff00000000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101150e23f5e02e0000351c35005b60e9ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c852b0000e02e000048d13200e048e8ff00000000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff010128295dfae02e000048d13200e048e8ff00000000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0d0e160000e02e000086723d00ac67f3ff0000000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff0101be6be5f0e02e000086723d00ac67f3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c4a540000000000000000000000000000ffff0e4e2a0000e02e0000142a3500e69deaff00000000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff01014767a4eee02e0000142a3500e69deaff00000000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001cc6c2100464ce3ff000000008c23000034850000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelnpassagerare"        # racet på Virveln (frö 3, 12 s, Arena 32): spelaren sitter på pakethållaren och ser över förarens huvud, fem cyklar framför på framrakan, siktet och cykelns boost och sak nere i mitten
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e01e02e000002303f09000000000001080000ff0100040801030100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001400640000000000000000ffffffff00000000000000e02e000001000000000000000000ffffffffffffffffffff0c0003064d757474657264000000000000000000000000000000ffff0900400000e02e00000048f4ff00b4e2ff00000000000000000000000000000000001f8813e02e000000ffffffff00000101064d657320383064002c01000000000000000000000000ff010100400000e02e00000048f4ff00b4e2ff00000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61645c0000000000000000000000000000ffff0a00400000e02e000000dc050000a8e4ff0000000000000000000000000000000000168813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff01010040a4f0e02e000000dc050000a8e4ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697464640000000000000000000000000000ffff0b00400000e02e000000dc050000b4e2ff0000000000000000000000000000000000168813e02e000000ffffffff000005030442756c7464006400000000000000000000000000ff01010040d1f6e02e000000dc050000b4e2ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c00400000e02e000000dc050000c0e0ff0000000000000000000000000000000000248813e02e000000ffffffff00000703054c6167657264006400000000000000000000000000ff01010040b1f0e02e000000dc050000c0e0ff00000000000000000000000000000000000088130000000000ffffffff0000080306537072696e7464000000000000000000000000000000ffff0d00400000e02e000000f4010000aee3ff0000000000000000000000000000000000198813e02e000000ffffffff0000090307466ac3a464657264005e01000000000000000000000000030100004043f0e02e000000f4010000aee3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c64640000000000000000000000000000ffff0e00400000e02e000000f4010000bae1ff0000000000000000000000000000000000188813e02e000000ffffffff00000b0305506564616c640064000000000d000d000000000000ff0101004059f6e02e000000f4010000bae1ff00000000000000000000000000000000000088130000000000ffffffff000000019b7421001623e3ff0000000003013c2800000000000000000000000000ffff000000000000000000000000ffffffffffffffffff010002b824000000d417000034210000000000000000000003ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c23000000d417000008200000000000000000000000ffffffff0002b824000000d417000034210000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c23000000d417000008200000000000000000000000ffffffffffffff3f00000000f9ff000000004100000018ae2a00000109ff03a4123800ccbce7ff803e00005d2b00000103ff0101d237000060f0ff862100005d2b00000105ff0147723800afc4efff000000005d2b00000107ff01392334002e62e5ff803e00005d2b00000109ff0300983a0096f3e7ff155500005d2b0000010bff01d17c3600f91ce7ff00000000a82b00000109ff031a433b00d9d0e8ff803e0000f32b00000109ff03d9ab3b007e8be9ff803e00003e2c00000109ff037b273c00740beaff803e0000ed2c00000103ff0178643b00e124f4ff00000000ed2c00000105ff010f733a000054f2ffb47f0000ed2c00000107ff0171cf38008c34e7ff007d0000ed2c00000109ff03008c3c00eae5ebff7d280000ed2c0000010bff017f663a00a182eaff00000000382d00000109ff0310553d0095afecff00000000832d00000109ff0363bf3d000072edff09190000ce2d00000109ff0378583e00fc88edff000000007d2e00000103ff01a08739000054f2ff9d1d00007d2e00000105ff01fee93d002376f9ff000000007d2e00000107ff01a51f3b000084eaff101600007d2e00000109ff033cc43f001b17efff803e00007d2e0000010b0201ace33c003f1ff1ff635c01007d2e0000070b020d361e3d005cf0f0ff00000000c82e00000109ff0387f93f005458f0ff803e0000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelngenvagen"           # racet på Virveln (frö 3, 12 s, Arena 32): spelaren i genvägen genom västra kurvans insida, blicken söderut mot vägtullens portal och de gula och svarta ränderna
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900800000e02e000000a3d0ff008e12000000000000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e000000a3d0ff008e120000000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61585d0000000000000000000000000000ffff0a91140000e02e0000dae33d0002b3f1ff0000000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff01014d016df3e02e0000dae33d0002b3f1ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697416370000000000000000000000000000ffff0b0dad0000e02e0000351c35005b60e9ff00000000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101150e23f5e02e0000351c35005b60e9ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c852b0000e02e000048d13200e048e8ff00000000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff010128295dfae02e000048d13200e048e8ff00000000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0d0e160000e02e000086723d00ac67f3ff0000000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff0101be6be5f0e02e000086723d00ac67f3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c4a540000000000000000000000000000ffff0e4e2a0000e02e0000142a3500e69deaff00000000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff01014767a4eee02e0000142a3500e69deaff00000000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001cc6c2100464ce3ff000000008c23000034850000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelnsaker"              # racet på Virveln (frö 3, 12 s, Arena 32): olja på banan och ett jaktskal på väg mot spelaren, mynt längs muren och en rad lådor; spelaren har ett jaktskal och tre boost och åker på en
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900400000e02e000000b80b0000bae1ff0000000000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e000000b80b0000bae1ff00000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61585d0000000000000000000000000000ffff0a91140000e02e0000dae33d0002b3f1ff0000000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff01014d016df3e02e0000dae33d0002b3f1ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697416370000000000000000000000000000ffff0b0dad0000e02e0000351c35005b60e9ff00000000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101150e23f5e02e0000351c35005b60e9ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c852b0000e02e000048d13200e048e8ff00000000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff010128295dfae02e000048d13200e048e8ff00000000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0d0e160000e02e000086723d00ac67f3ff0000000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff0101be6be5f0e02e000086723d00ac67f3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c4a540000000000000000000000000000ffff0e4e2a0000e02e0000142a3500e69deaff00000000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff01014767a4eee02e0000142a3500e69deaff00000000000000000000000000000000000088130000000000ffffffff0000010b010003004c1d0000aee3ff00af000088fa00000000f42e0000983a0000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff0100010000000003b42d0000f4330000000000000000000003ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001008e120000b4e2ff000000001027000088900000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelncyklar"             # racet på Virveln (frö 3, 12 s, Arena 32): spelaren står vid muren och ser fem cyklar från sidan, en förare och en passagerare på pakethållaren på varje
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 179
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e00e02e000002303f09000000000001080000ff010004080103000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e02e0000e02e0000ffffffff00000000000000e02e000000000000000000000000ffffffffffffffffffff0c0021064d657320383064640000000000000000000000000000ffff0900000000e02e000000000000004fdeff0000000000000000000000000000000000008813e02e000000ffffffff0000010305536b72757664006400000000000000000000000000ff010100400000e02e000000000000004fdeff00000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61645d0000000000000000000000000000ffff0a00400000e02e00000006ffff0019e7ff0000000000000000000000000000000000158813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff010100406df3e02e00000006ffff0019e7ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697464370000000000000000000000000000ffff0b00400000e02e00000006ffff0025e5ff00000000000000000000000000000000002e8813e02e000000ffffffff000005030442756c74640064000000001a001a000000000000ff0101004023f5e02e00000006ffff0025e5ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0c00400000e02e00000006ffff0031e3ff00000000000000000000000000000000002c8813e02e000000ffffffff00000703054c6167657264006400000000330033000000000000ff010100405dfae02e00000006ffff0031e3ff00000000000000000000000000000000000088130000000000ffffffff0000082306537072696e7464640000000000000000000000000000ffff0d00400000e02e0000001efbff001fe6ff0000000000000000000000000000000000168813e02e000000ffffffff0000090307466ac3a464657264006400000000000000000000000000ff01010040e5f0e02e0000001efbff001fe6ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c64540000000000000000000000000000ffff0e00400000e02e0000001efbff002be4ff00000000000000000000000000000000002a8813e02e000000ffffffff00000b0305506564616c64006400000000270027000000000000ff01010040a4eee02e0000001efbff002be4ff00000000000000000000000000000000000088130000000000ffffffff000000000000000000000000000000ffff000000000000000000000000ffffffffffffffffff01000100000000010000000000000000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c230000000000000000000000f02300000429000000ffffffff0002b8240000000000000000000000542400006829000000ffffffff0002c422000000d4170000401f0000000000000000000004ffffffff00028c230000000000000000000000f02300000429000000ffffffffffffff3f00000000f9ff000001cc6c2100464ce3ff000000008c23000034850000010039000000183d2800000109ff01da91310000a8e4fff31e00003d280000010b0401cf6a2500382de4ff7e4d01003d280000070b040dcc452500fdebe3ff00000000cd2900000103ff01369335000072edfff1110000cd2900000105ff01756d29003c75e7ff00000000cd2900000107ff01e06e2c004f3be3ff803e0000cd2900000109ff0176d53500fd92e6ff803e0000cd290000010bff01cbda29009a90e2ff803e00005d2b00000103ff017fe0370079a4eeff000000005d2b00000105ff015e252e00008ae9ff0c6800005d2b00000107ff01ecbd3400e9e1e4ff803e00005d2b00000109ff01516d3900c01be8ff803e00005d2b0000010bff01d9f12d00c823e3ff803e0000ed2c00000103ff0118273b00da5af2ff00000000ed2c00000105ff011f683300560decff00000000ed2c00000107ff0121b63d006f9ae9ff007d0000ed2c00000109ff01c25c3c008cf5e9ff803e0000ed2c0000010bff0100c832008dcae4ff262800007d2e00000103ff01c81f3d00a9f2f5ff000000007d2e00000105ff0194733600006ceeff1e8100007d2e0000010704017dd933004df4e8ffee5a01007d2e00000707040def2334002eebe8ff000000007d2e00000109ff01d98a3e00690befff803e00007d2e0000010bff01a44636008d36e7ff00000000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+]
+
+[[case]]
+name = "arena-1280x800@1-virvelnbutik"              # racet på Virveln (frö 3, 12 s, Arena 32): passageraren öppnar butiken med B: vapen, granater och skydd åt föraren, och cykelns nitro, olja, mina och jaktskal
+module = "arena"
+width = 1280
+height = 800
+scale = 1
+frames = 87
+capabilities = ["net"]
+resources = [
+  {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.png", w = 512, h = 512},
+  {path = "modules/arena/res/sand.png", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.png", w = 512, h = 512},
+  {path = "modules/arena/res/brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/crate.png", w = 512, h = 512},
+  {path = "modules/arena/res/container.png", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.png", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/roof.png", w = 512, h = 512},
+  {path = "modules/arena/res/metal.png", w = 512, h = 512},
+  {path = "modules/arena/res/sky.png", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.png", w = 512, h = 512},
+  {path = "modules/arena/res/wood.png", w = 512, h = 512},
+  {path = "modules/arena/res/paving.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.png", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.png", w = 512, h = 512},
+  {path = "modules/arena/res/grass.png", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.png", w = 512, h = 512},
+  {path = "modules/arena/res/hay.png", w = 512, h = 512},
+  {path = "modules/arena/res/rock.png", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.png", w = 512, h = 512},
+  {path = "modules/arena/res/grating.png", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.png", w = 512, h = 512},
+  {path = "modules/arena/res/goods.png", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.png", w = 512, h = 512},
+  {path = "modules/arena/res/forest.png", w = 512, h = 512},
+  {path = "modules/arena/res/water.png", w = 512, h = 512},
+  {path = "modules/arena/res/snow.png", w = 512, h = 512},
+  {path = "modules/arena/res/ice.png", w = 512, h = 512},
+  {path = "modules/arena/res/firs.png", w = 512, h = 512},
+  {path = "modules/arena/res/granite.png", w = 512, h = 512},
+  {path = "modules/arena/res/sea.png", w = 512, h = 512},
+  {path = "modules/arena/res/pines.png", w = 512, h = 512},
+  {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
+]
+fetch = [
+  {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
+  {url = "http://localhost:8080/_vy/room/arena/sync", hex = "1e01e02e000002303f09000000000001080000ff0100040801030100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001400640000000000000000ffffffff00000000000000c22e000001000000000000000000ffffffffffffffffffff0c0003064d757474657264000000000000000000000000000000ffff09761f0000e02e0000f0b63a002acbecff00000000000000000000000000000000001f8813e02e000000ffffffff00000101064d657320383064008403000000000000000000000000ff010100400000e02e0000f0b63a002acbecff00000000000000000000000000000000000088130000000000ffffffff0000022706427269636b61575c0000000000000000000000000000ffff0aca150000e02e0000faaa3d007cdbf1ff0000000000000000000000000000000000168813e02e000000ffffffff00000307054b7567676564006400000000000000000000000000ff0101f2d1a4f0e02e0000faaa3d007cdbf1ff00000000000000000000000000000000000088130000000000ffffffff00000423034e697464640000000000000000000000000000ffff0bfd150000e02e000082173c003e29f0ff0000000000000000000000000000000000168813e02e000000ffffffff000005030442756c7464006400000000000000000000000000ff01013a07d1f6e02e000082173c003e29f0ff00000000000000000000000000000000000088130000000000ffffffff000006230356657664640000000000000000000000000000ffff0cca230000e02e0000e6873a00e878eeff0000000000000000000000000000000000248813e02e000000ffffffff00000703054c6167657264006400000000000000000000000000ff0101596eb1f0e02e0000e6873a00e878eeff00000000000000000000000000000000000088130000000000ffffffff0000080306537072696e7464000000000000000000000000000000ffff0d54190000e02e0000d6683d00d469f3ff0000000000000000000000000000000000198813e02e000000ffffffff0000090307466ac3a464657264005e01000000000000000000000000030100ef6243f0e02e0000d6683d00d469f3ff00000000000000000000000000000000000088130000000000ffffffff00000a230656656e74696c64640000000000000000000000000000ffff0ee7170000e02e00008ef93b004ec0f1ff0000000000000000000000000000000000188813e02e000000ffffffff00000b0305506564616c640064000000000d000d000000000000ff01013c3959f6e02e00008ef93b004ec0f1ff00000000000000000000000000000000000088130000000000ffffffff000000019b7421001623e3ff0000000003013c2800000000000000000000000000ffff000000000000000000000000ffffffffffffffffff010002b824000000d417000034210000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c23000000d417000008200000000000000000000000ffffffff0002b824000000d417000034210000000000000000000000ffffffff0002c422000000d4170000401f0000000000000000000000ffffffff00028c23000000d417000008200000000000000000000000ffffffffffffff3f00000000f9ff000000004100000018ae2a00000109ff03a4123800ccbce7ff803e00005d2b00000103ff0101d237000060f0ff862100005d2b00000105ff0147723800afc4efff000000005d2b00000107ff01392334002e62e5ff803e00005d2b00000109ff0300983a0096f3e7ff155500005d2b0000010bff01d17c3600f91ce7ff00000000a82b00000109ff031a433b00d9d0e8ff803e0000f32b00000109ff03d9ab3b007e8be9ff803e00003e2c00000109ff037b273c00740beaff803e0000ed2c00000103ff0178643b00e124f4ff00000000ed2c00000105ff010f733a000054f2ffb47f0000ed2c00000107ff0171cf38008c34e7ff007d0000ed2c00000109ff03008c3c00eae5ebff7d280000ed2c0000010bff017f663a00a182eaff00000000382d00000109ff0310553d0095afecff00000000832d00000109ff0363bf3d000072edff09190000ce2d00000109ff0378583e00fc88edff000000007d2e00000103ff01a08739000054f2ff9d1d00007d2e00000105ff01fee93d002376f9ff000000007d2e00000107ff01a51f3b000084eaff101600007d2e00000109ff033cc43f001b17efff803e00007d2e0000010b0201ace33c003f1ff1ff635c01007d2e0000070b020d361e3d005cf0f0ff00000000c82e00000109ff0387f93f005458f0ff803e0000"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 1},  # Enter i startmenyn: spela nu, och musen låses vid det trycket
+  {kind = "fetch_done", after_frames = 60},         # modellerna är byggda efter 60 frames; den sextioförsta ber om ett rum
+  {kind = "fetch_done", after_frames = 2},          # svaret på första frågan: rummets läge
+  {kind = "key_down", code = 5, after_frames = 2},  # B öppnar butiken
 ]
 
 [[case]]
@@ -9256,6 +9966,8 @@ resources = [
   {path = "modules/arena/res/sea.png", w = 512, h = 512},
   {path = "modules/arena/res/pines.png", w = 512, h = 512},
   {path = "modules/arena/res/falu.png", w = 512, h = 512},
+  {path = "modules/arena/res/stands.png", w = 512, h = 512},
+  {path = "modules/arena/res/tents.png", w = 512, h = 512},
 ]
 semantic = "arena-paus"
 fetch = [

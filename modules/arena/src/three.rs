@@ -75,6 +75,10 @@ pub mod image {
     pub const PINES: u16 = 34;
     /// The red boards of its cottages and boathouses.
     pub const FALU: u16 = 35;
+    /// Virveln's (Arena 32): its stands full of people, and the fair's
+    /// tents in red and white.
+    pub const STANDS: u16 = 36;
+    pub const TENTS: u16 = 37;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -173,6 +177,35 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::GRANITE => (image::GRANITE, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
         look::PINES => (image::PINES, Lay::World { tile: 3.0 }, [1.0; 3], 0.06),
         look::FALU => (image::FALU, Lay::World { tile: 2.0 }, [1.0; 3], 0.06),
+        // Virveln's (Arena 32): the banking a paler asphalt, the wall
+        // white, the stands and the tents their own, the tyres dark and
+        // the bridge's deck concrete.
+        look::BANK => (
+            image::ASPHALT,
+            Lay::World { tile: 4.0 },
+            [1.18, 1.16, 1.14],
+            0.14,
+        ),
+        look::BARRIER => (
+            image::CONCRETE,
+            Lay::World { tile: 3.2 },
+            [1.35, 1.35, 1.38],
+            0.1,
+        ),
+        look::STANDS => (image::STANDS, Lay::World { tile: 4.0 }, [1.0; 3], 0.04),
+        look::TYRES => (
+            image::GRATING,
+            Lay::World { tile: 0.8 },
+            [0.42, 0.42, 0.46],
+            0.3,
+        ),
+        look::TENTS => (image::TENTS, Lay::World { tile: 6.0 }, [1.0; 3], 0.05),
+        look::DECK => (
+            image::CONCRETE,
+            Lay::World { tile: 3.2 },
+            [0.95, 0.93, 0.9],
+            0.06,
+        ),
         _ => (image::METAL, Lay::World { tile: 1.2 }, [1.0; 3], 0.55),
     }
 }
@@ -333,6 +366,8 @@ fn look_of(theme: u8) -> Look {
         // The sea in the evening: the haze over it shining towards the
         // low sun.
         11 => (1.0, 0.5),
+        // The speedway in the evening (Arena 32).
+        12 => (1.05, 0.35),
         _ => (0.95, 0.3),
     };
     Look {
@@ -377,8 +412,9 @@ fn grade_of(theme: u8) -> Grade {
         4 => -0.15,
         // The mountain's cold.
         10 => -0.08,
-        // The evening sun on the sea.
+        // The evening sun on the sea, and on the speedway.
         11 => 0.16,
+        12 => 0.12,
         _ => 0.03,
     };
     Grade {
@@ -593,6 +629,22 @@ fn weather(theme: u8) -> Weather {
             fog_full: 260.0,
             fog_most: 0.75,
             sky_tint: [1.3, 1.22, 1.24],
+        },
+        // Virveln (Arena 32): a summer's evening at the speedway, the sun
+        // low in the west over the stands, the light warm, the sky
+        // clear.
+        12 => Weather {
+            floor: image::ASPHALT,
+            floor_tint: [0.9, 0.9, 0.92],
+            sun_dir: [-0.7, 0.42, 0.58],
+            sun: [1.36, 1.04, 0.74],
+            sky: [0.54, 0.6, 0.76],
+            ground: [0.3, 0.3, 0.32],
+            fog: [0.9, 0.78, 0.7],
+            fog_start: 40.0,
+            fog_full: 300.0,
+            fog_most: 0.7,
+            sky_tint: [1.34, 1.18, 1.16],
         },
         // The ruins: the sun high and hard.
         _ => Weather {
@@ -1220,8 +1272,13 @@ impl Three {
                 return true
             }
             Job::Look(k, l, p) => self.looks[k][usize::from(l)][usize::from(p)],
-            // A shape the map has no prop of is none of its own.
-            Job::Prop(k, s) if !props::uses(&MAPS[k], s) => return true,
+            // A shape the map has no prop of is none of its own; but a
+            // race's track has the bikes everyone rides (Arena 32).
+            Job::Prop(k, s)
+                if !props::uses(&MAPS[k], s) && !(is_bike(s) && MAPS[k].plays(mode::RACE)) =>
+            {
+                return true
+            }
             Job::Prop(_, s) => self.props[s],
             Job::Dome(k) => self.domes[k],
             Job::Skirts(k, p) => self.skirts[k][p],
@@ -1330,6 +1387,15 @@ impl Three {
     }
 
     /// Whether the grenades are uploaded, and the fire of napalm.
+    /// Whether a bike's shapes are up, near and far (Arena 32: in a race
+    /// every figure rides one from the start, and the bikes are built
+    /// with what the map needs, not after the sounds as on Staden).
+    pub fn bikes_ready(&self) -> bool {
+        (0..props::SHAPES)
+            .filter(|&s| is_bike(s))
+            .all(|s| self.props[s].done())
+    }
+
     pub fn nades_ready(&self) -> bool {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
     }
@@ -1367,7 +1433,8 @@ impl Three {
             return first;
         }
         let team = c.world.fig[i.min(SLOTS - 1)].team();
-        figures::agent_of(usize::from(team.min(1)), i)
+        // (Two by two in a race, Arena 32.)
+        figures::agent_of(usize::from(team % 2), i)
     }
 
     /// Whether every part agent `a` wears is uploaded (as it is seen near).
@@ -1601,6 +1668,11 @@ const DROPS_SEEN: f32 = 45.0;
 /// seen from far off (`figures::far_of`): six figures in view were a
 /// sixth of a frame (granskning 0087, fynd 1).
 pub const FIGURE_FAR: f32 = 12.0;
+/// In a race (Arena 32), where twelve figures on six bikes ride in a
+/// pack, a figure is drawn as from far off nearer, and so is a bike: the
+/// pack in front was two thirds of a frame.
+pub const RACE_FAR: f32 = 7.0;
+pub const RACE_BIKE_FAR: f32 = 9.0;
 
 /// The eye: where it is, which way it looks and how wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2305,6 +2377,7 @@ impl Three {
 
         self.zones(f, c, v)?;
         self.flag(f, c, v)?;
+        self.race_things(f, c, v)?;
         self.storm(c, v)?;
         self.thrown(f, c, v, if hidden { &[] } else { &clouds }, &shares)?;
         self.mines(f, c, v)?;
@@ -2489,6 +2562,74 @@ impl Three {
                 m.receives = false;
                 put(f, id, &m)?;
             }
+        }
+        Ok(())
+    }
+
+    /// What lies on the track in a race (Arena 32): the coins that lie,
+    /// gold and turning; the item boxes that lie, turning over and over
+    /// in changing colours; and the oil, black and shining.
+    fn race_things(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
+        use arena_rules::virveln::{BOXES, COINS};
+        let w = &c.world;
+        if !c.race() {
+            return Ok(());
+        }
+        let (Some(cube), Some(ball)) = (self.cube.id(), self.ball.id()) else {
+            return Ok(());
+        };
+        let t = v.room as f32 / 1000.0;
+        let at = |p: (i32, i32, i32), up: f32| {
+            [
+                models::metres(p.0),
+                models::metres(p.2) + up,
+                models::metres(p.1),
+            ]
+        };
+        let near = |p: V3, r: f32| away(v.eye.at, p) < 70.0 && in_view(&v.eye, p, r);
+        for (k, &p) in COINS.iter().enumerate() {
+            let p = at(p, 0.7 + 0.08 * sin(3.0 * t + k as f32));
+            if w.race.coin_at[k] != 0 || !near(p, 0.4) {
+                continue;
+            }
+            let mut m = Mesh::new(mul(
+                &mul(&shift(p), &turn_y(2.4 * t + k as f32)),
+                &sized([0.5, 0.5, 0.08]),
+            ));
+            m.tint = [1.7, 1.25, 0.32];
+            m.gloss = 0.9;
+            m.casts = false;
+            put(f, cube, &m)?;
+        }
+        for (k, &p) in BOXES.iter().enumerate() {
+            let p = at(p, 0.9);
+            if w.race.box_at[k] != 0 || !near(p, 0.7) {
+                continue;
+            }
+            let hue = 0.8 * t + k as f32 * 0.7;
+            let mut m = Mesh::new(mul(
+                &mul(&shift(p), &mul(&turn_y(1.1 * t + k as f32), &turn_x(0.6))),
+                &sized([0.75, 0.75, 0.75]),
+            ));
+            m.tint = [
+                1.0 + 0.8 * sin(hue),
+                1.0 + 0.8 * sin(hue + 2.1),
+                1.0 + 0.8 * sin(hue + 4.2),
+            ];
+            m.gloss = 0.6;
+            m.casts = false;
+            put(f, cube, &m)?;
+        }
+        for o in w.race.oil.iter().filter(|o| o.lies(v.room)) {
+            let p = at(o.p, 0.02);
+            if !near(p, 1.6) {
+                continue;
+            }
+            let mut m = Mesh::new(mul(&shift(p), &sized([3.0, 0.03, 3.0])));
+            m.tint = [0.05, 0.05, 0.06];
+            m.gloss = 1.0;
+            m.casts = false;
+            put(f, ball, &m)?;
         }
         Ok(())
     }
@@ -2707,6 +2848,18 @@ impl Three {
                 continue;
             }
             if away(v.eye.at, at) < NEAR_BY || !in_view(&v.eye, at, 0.5) {
+                continue;
+            }
+            // A homing shell of the race: a red light that hums along
+            // the track (Arena 32).
+            if n.kind == nade::HOMING {
+                let pulse = 1.0 + 0.25 * sin(v.room as f32 / 40.0);
+                let mut m = Mesh::new(mul(&shift(at), &sized([0.34, 0.26, 0.34])));
+                m.tint = [3.4 * pulse, 0.5, 0.3];
+                m.unlit = true;
+                m.casts = false;
+                put(f, ball, &m)?;
+                self.shine(at, [2.6, 0.4, 0.2], 5.0, v.eye.at);
                 continue;
             }
             // A staff's bolt: a small violet light (Arena 25).
@@ -3123,7 +3276,15 @@ impl Three {
         } else {
             (0.0, 0.0)
         };
-        let pose = rig::pose(&Stance {
+        // A passenger in a race sits on its rider's carrier, turned the
+        // way it aims (Arena 32).
+        let rider = i.wrapping_sub(1);
+        let seat = alive
+            && c.race()
+            && i % 2 == 1
+            && c.world.fig[rider].present
+            && c.world.fig[rider].alive();
+        let stance = Stance {
             speed,
             heading: if speed > 0.05 {
                 libm::atan2f(right, ahead)
@@ -3152,8 +3313,14 @@ impl Three {
             t: v.now as f32 / 1000.0 + i as f32 * 1.7,
             sprint: run.0,
             slide: run.1,
-        });
-        let at = c.drawn(i, v.room);
+        };
+        let (pose, at, yaw) = if seat {
+            let bike = yaw_radians(c.world.fig[rider].yaw);
+            let twist = libm::remainderf(yaw - bike, TAU);
+            (rig::seated(&stance, twist), c.drawn(rider, v.room), bike)
+        } else {
+            (rig::pose(&stance), c.drawn(i, v.room), yaw)
+        };
         // One who rides sideways drifts: the bike turns part of the way
         // towards where it goes and leans into it, most going straight
         // across and less and less towards back (Arena 21). It turns and
@@ -3215,7 +3382,7 @@ impl Three {
         // as (granskning 0104, fynd 9): no weapon's model is number MAX.
         let c4 = alive && fig.hand == weapons::C4_HAND;
         let arm = if c4 { (u8::MAX, 0) } else { (wid, fig.blade) };
-        let far = away(v.eye.at, at) > FIGURE_FAR;
+        let far = away(v.eye.at, at) > if c.race() { RACE_FAR } else { FIGURE_FAR };
         self.posed(
             f,
             &pose,
@@ -3229,11 +3396,26 @@ impl Three {
         if c4 && pose.armed && !far {
             self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
         }
+        // The carrier under a passenger.
+        if seat && !far {
+            if let Some(id) = self.cube.id() {
+                let mut m = Mesh::new(mul(
+                    &base,
+                    &mul(
+                        &shift([0.0, rig::CARRIER[1] - 0.1, rig::CARRIER[2]]),
+                        &sized([0.3, 0.04, 0.46]),
+                    ),
+                ));
+                m.tint = [0.22, 0.22, 0.24];
+                m.gloss = 0.5;
+                put(f, id, &m)?;
+            }
+        }
         // Its bike under it, the cranks turning with its feet; or its
         // skis, and its poles in its hands (Arena 30).
         if alive && fig.riding() {
             let paint = fig.hand - weapons::BIKE_HAND;
-            let far = away(v.eye.at, at) > props::FAR;
+            let far = away(v.eye.at, at) > if c.race() { RACE_BIKE_FAR } else { props::FAR };
             if paint >= weapons::SKIS {
                 let on = Skis::On(pace.stride, speed);
                 self.skis(f, &base, paint, on, far, !far)?;
@@ -3902,7 +4084,7 @@ pub(crate) fn agent(c: &Client, i: usize) -> usize {
     }
     // A team of a faction wears the faction's (Arena 24).
     let team = c.world.fig[i.min(SLOTS - 1)].team();
-    figures::agent_of_faction(c.faction_of_team(team), usize::from(team.min(1)), i)
+    figures::agent_of_faction(c.faction_of_team(team), usize::from(team % 2), i)
 }
 
 /// How near the eye the scene is drawn from, and how far.
