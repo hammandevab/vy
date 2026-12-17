@@ -62,9 +62,16 @@ const chromeArgs = [
 if (process.getuid?.() === 0) chromeArgs.unshift('--no-sandbox');
 const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
 const cleanup = async () => {
-  const exited = new Promise((ok) => chrome.once('exit', ok));
-  chrome.kill();
-  await exited;
+  // Chrome writes to its profile until it has exited: wait for that, but
+  // not for ever.
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    const exited = new Promise((ok) => {
+      chrome.once('exit', ok);
+      setTimeout(ok, 5000);
+    });
+    chrome.kill();
+    await exited;
+  }
   server.close();
   rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 };
