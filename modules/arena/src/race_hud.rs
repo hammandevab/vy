@@ -251,11 +251,15 @@ impl Page {
                         key(act::ABILITY)
                     )
                 } else {
+                    // (Both on a bike use its item, the rider too: one
+                    // person alone on a bike rides it, granskning 0117,
+                    // fynd 8.)
                     format!(
-                        "Du kör: styr med musen och {}, {} hoppar, {} boostar",
+                        "Du kör: styr med musen och {}, {} hoppar, {} boostar, {} använder saker",
                         key(act::FORWARD),
                         key(act::JUMP),
-                        key(act::SPRINT)
+                        key(act::SPRINT),
+                        key(act::ABILITY)
                     )
                 });
             }
