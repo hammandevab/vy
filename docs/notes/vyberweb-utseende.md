@@ -2,100 +2,123 @@
 
 Ägaren bad den 16 december 2026: "Kom också ihåg att hotta upp själva Vy platformen och döpa om
 browsern till VyberWeb." Namnet bytte grenen `vyberweb` (notes/vyberweb.md). Den här grenen
-(`vyberweb-utseende`) gör två saker: förstasidan på www.vyber.se för en vanlig webbläsare, och
-VyberWeb-fönstrets egen yta. Specen är oförändrad, inga nya beroenden, och inget i de frysta delarna
-eller i sidornas guldbilder är rört.
+(`vyberweb-utseende`, PR #71) gör två saker: VyberWeb-fönstrets egen yta och förstasidan på
+www.vyber.se för en vanlig webbläsare. Specen är oförändrad, inga nya beroenden, och inget i de
+frysta delarna eller i sidornas guldbilder är rört.
 
-## 1. www.vyber.se i en vanlig webbläsare
+## Riktningen
 
-`crates/vy-serve/src/html.rs`. Förstasidan är en landningssida för VyberWeb:
+Den första versionen var mörk, med violetta accenter, en glöd bakom namnet och en sajt med
+gradienter. Ägaren svarade: "Jag ville ju att du skulle hotta upp själva viberweb klienten
+primärt!" och "Sen ser viber.se väldigt AI-genererat ut...". Han valde stilen **skandinavisk ren:
+ljus, luftig, stark typografi, få färger, som en svensk designbyrå**, och det viktigaste först:
+**flikarna och adressfältet**, fönstrets topp som syns hela tiden.
 
-- mörk, med systemets egna typsnitt, stilen inline och inget skript;
-- överst VyberWeb-märket (en egen rundad fyrkant med ett V, inline SVG, inget lånat varumärke),
-  "Sidor", "Ladda ner" och "GitHub";
-- rubriken VyberWeb och meningen "Webben utan HTML, CSS och JavaScript. Sidorna är små program som
-  ritar sig själva och körs i en sandlåda.";
-- knappen **Ladda ner VyberWeb för Windows (provbygge)** mot
-  `https://github.com/hammandevab/vy/releases/download/provbygge/VyberWeb-Windows-provbygge.zip`
-  (`html::DOWNLOAD`), med en rad om zip-filen och att Windows kan fråga först (programmet är inte
-  signerat, som `Instruktioner.txt` säger);
-- ett VyberWeb-fönster ritat i CSS med den första framlyfta sidans bild (dekoration: samma sida har
-  ett kort längre ner);
-- **Prova först**: de av Arena, Brev och Hopp 3D som sajten har (`html::FEATURED`), i den ordningen,
-  med bild och en kort rad var. Manifestens sammanfattningar är för långa för ett kort, så raderna
-  står i `FEATURED`. En framlyft sida utan bild får en yta med sin första bokstav;
-- **Alla sidor**: rutnätet som förut, med bild, namn, sammanfattningen (tre rader syns, hela texten
-  finns kvar för skärmläsare) och "Öppna i VyberWeb: vy://…";
-- en fot med utgivarnyckeln, källkoden och "Sajten har ingen spårning och hämtar inget från andra
-  sajter."
+Så nu är allt papper och bläck med tunna linjer:
 
-Reservsidan per paket (`html::page`) och sidan för en adress utan paket har samma stil.
-Reservsidan visar "Öppna i VyberWeb" med adressen som knapp, bilden, reservtexten och paketets
-identitet som förut.
+| Namn | Färg | Var |
+| --- | --- | --- |
+| papper | `#FFFFFF` | adressraden, vald flik, den tomma fliken, sajten |
+| sten | `#F0F0ED` | flikraden, adressfältet |
+| linje | `#D4D4CF` | hårlinjerna |
+| kant | `#8A8A84` | kanten på en knapp eller ett fält (3:1), pilar som inte går att trycka på |
+| grå | `#62625C` | text i andra hand (6,1:1 på papper, 5,4:1 på sten) |
+| bläck | `#1A1A18` | text och glyfer |
+| gran | `#1F5F45` | den enda accenten (7,6:1): fältet med tangenterna, en beviljad capability, svaret som gör det, laddningen |
 
-Varje HTML-svar har nu `Content-Security-Policy` (`CSP_HTML` i `lib.rs`): bara sidans egen stil och
-serverns egna bilder, inget skript, ingen form, ingen ram hos en annan sajt. Löftet om inga externa
-resurser hålls alltså av webbläsaren och inte bara av koden. Chrome ritar sidan likadant med
-huvudet.
+Två färger är signaler och inte accenter: tegelrött `#B63E22` varnar ("begränsat läge",
+sandlådan, grafikkortet), och frågeraden är blekgul `#FFF4D6` som förut. Inga gradienter, ingen
+glöd, inga skuggor, ingen violett. Typsnittet i fönstret är DejaVu Sans i 400 och 700, de enda
+vy-render har; på sajten systemets egna (Helvetica Neue på en Mac, Segoe UI på Windows).
 
-**Tester som beskrev den gamla layouten och är ändrade** (i `vy-serve`):
-- `index_lists_packages`: titeln är "VyberWeb – sidor på …", korten har `h3` (under avsnittens `h2`)
-  och raden heter "Öppna i VyberWeb:";
-- `index_escapes_and_links`: samma, och bilden länkar som förut till reservsidan.
+## 1. VyberWeb-fönstret
 
-Nya: `the_front_page_is_vyberweb` (rubrik, mening, knappen, framlyfta sidor i ordning, inga skript,
-ingen `<link>`, inga andra externa länkar än nedladdningen och källkoden) och CSP-huvudet i
-`html_fallback_for_browsers` och `index_lists_packages`.
+`crates/vy-shell/src/chrome.rs`. Geometrin är densamma som förut: flikradens och adressradens
+höjd, var knapparna, fältet, märkena och Vy-ID-knappen står, och alla tangenter.
 
-## 2. VyberWeb-fönstret
+**Flikarna.** Flikraden är sten med en hårlinje under. Vald flik är papper inom hårlinjer och
+öppen mot adressraden under, som en mapp, med titeln i fet bläck; de andra har grå titel och en
+hårlinje emellan. Inga plattor och inga linjer i accenten. "+" och helskärmsknappen är bara
+glyfer i bläck.
 
-`crates/vy-shell/src/chrome.rs` och `shell.rs`.
+**Adressraden.** Papper med en hårlinje mot sidan. Bakåt och framåt är tunna vinklar i bläck, eller
+i kantens grå när de inte går att trycka på; ladda om är en glyf. Fältet är sten utan kant, och
+papper inom en ring av gran när det har tangenterna. Markeringen i fältet är ljust grön.
 
-**Färgerna.** Raderna (flikraden och adressraden) är en lugn mörk skiffer; vald flik har samma färg
-som adressraden, så att de hänger ihop, och en violett linje överst. De andra flikarna står som
-mörkare plattor på raden med dämpad text. Bakåt, framåt och ladda om är runda knappar som syns när
-de går att trycka på; adressfältet är en mörk, rundad ruta som får en violett ring när den har
-tangenterna. Markörerna i fältet (capabilities, "begränsat läge", ljud, låst mus) har mörka varianter
-med samma betydelse: grönt beviljat, grått inte, rött varning. Kontrasten är minst 4,5:1 för all text
-i raderna utom de avstängda pilarna.
+**Märkena** står i fältet som förut, som små textmärken på papper med en kant runt:
+- en beviljad capability (`net`, `ime`, `messaging` …) är **fylld** med gran och har vit fet text;
+  en som inte är beviljad är **öppen**, grå inom kantens grå. Fylld eller öppen säger det utan
+  färgen (WCAG 1.4.1), och ett klick byter som förut;
+- "begränsat läge", sandlådan och grafikkortet är fet tegelröd text inom tegelröd kant;
+- låst mus, ljud och "Ctrl+W igen" är gran inom gran; zoom, "otillgänglig" och "+2" är grå inom
+  en hårlinje.
 
-Det som ligger över sidan eller raderna som ett blad är ljust som förut, med kallare grå:
-kontopanelen, sökrutan, devtools och statusraden. **Frågeraden** (SPEC-11.3.8, SPEC-11.3.11) är
-samma gula rad med samma bakgrund (`DIALOG_BG`, som testerna i vy-cli läser) och en varmare kant, i
-klientens egen mörka rad: den ser ut som klientens och aldrig som en sida. Knapparna är violetta i
-stället för blå, också i det skalet ritar i sidytan (fel och "Sidan stannade"); texterna där
-(fel, reservtext, "Sidan stannade", "Hämtar sidan…") har samma färger som förut. Värdens
-textmarkering över en sida är violett i stället för blå, sökträffarna som förut.
+**Vy-ID-knappen** står till höger om fältet som förut, som de andra knapparna: papper inom kantens
+grå, text i bläck.
 
-**Den tomma fliken** visar en välkomst: märket och VyberWeb, "Webben utan HTML, CSS och
-JavaScript.", ett stort fält i mitten och fyra genvägar, och tangenterna längst ner.
-- Fältet i mitten ger adressfältet tangenterna (som Ctrl+L) och visar det som skrivs där. Det är
-  ingen egen ruta: adressen skrivs i adressfältet som förut.
-- Genvägarna är `chrome::SHORTCUTS`: Arena (`vy://www.vyber.se/arena`), Racet, Brev
-  (`vy://www.vyber.se/brev`) och Hopp (`vy://www.vyber.se/hopp`). Racet är ett spel i Arenas meny:
-  sidan får inte veta varifrån den öppnades, så Racets platta säger "i Arenas meny" och öppnar
-  Arena. Pekaren över en platta visar adressen nere till vänster och handen, som för en länk.
-- Ett klick öppnar adressen med `Shell::navigate`, som om den skrivits. Ingen ny auktoritet: samma
-  hämtning, signatur, nyckelkontroll och frågor som för en skriven adress.
-- Tab och Skift+Tab går runt genvägarna (även från adressfältet i en ny flik), Enter öppnar den som
-  har ringen och Escape släpper den. Skärmläsaren får dem som länkar med namn och adress
-  (`Shell::a11y_snapshot`), och kan flytta till dem (Focus) och trycka på dem (Click).
-- Under 684 punkters bredd står plattorna två och två, i stället för fyra i en rad.
+**Frågeraden** (SPEC-11.3.8, SPEC-11.3.11) ligger kvar över adressraden från kant till kant, blekgul
+med en ockra kant, med vem som frågar i fetstil och vad ett svar betyder under: den är den enda
+gula ytan i fönstret, står där ingen sida ritar och ser ut som klientens. "Tillåt" och "Logga
+in" är gran med vit text; "Neka" och "Avbryt" papper inom kanten. Testerna i vy-cli som läser
+`DIALOG_BG` är oförändrade.
 
-**Det som är som förut:** geometrin (flikradens och adressradens höjd, var knapparna och fältet
-står), tangenterna, tillgänglighetsträdet för en sida, och allt som frågar.
+Kontopanelen, sökrutan, statusraden, raden i helskärm och utvecklarverktygen följer samma
+färger. Skalets egna vyer i sidytan (fel, reservtext, "Sidan stannade") har bläck i stället för
+den gamla svarta och knappar i gran.
 
-**Guldbilder.** De sex skalfallen (`shell-*` i `conformance/cases.toml`) ritar fönstret med sidan,
-och deras rader är nya. Sidytan är pixel för pixel densamma i alla sex (jämfört under raderna, 78
-punkter gånger skalan). Inga sidors guldbilder är ändrade. `tests/bin.rs` läser flikradens färg i
-övre vänstra hörnet och är ändrat till den nya.
+**Den tomma fliken** står på papper, i en spalt på högst 680 punkter, vänsterställd:
+- **VyberWeb** som ordbild, 56 punkter fet, tätt satt: bokstav för bokstav, var och en där den
+  slutar i ordet, lite närmare för varje (DejaVu Sans är luftig och har ingen spärrning);
+- "Webben utan HTML, CSS och JavaScript." i grått;
+- fältet: det som skrivs i adressfältet, stort, på en linje i bläck som blir gran när det har
+  tangenterna, och "Ctrl+L" till höger;
+- genvägarna (Arena, Racet, Brev, Hopp) som ett register: en linje över var, namnet i fetstil och
+  raden under i grått, fyra i bredd eller två och två; den som har tangentbordet har en ram i gran;
+- tangenterna längst ner, tangenten i fet bläck och vad den gör i grått, utan mittpunkter.
 
-**Nya tester** i `crates/vy-cli/src/shell_welcome_tests.rs` (vy-shell ligger nära taket i
-SPEC-12.3.1): välkomsten i tre fönsterstorlekar från det smalaste, genvägen som adress (pekare,
-hand, klick, fältet i mitten), och Tab, Enter och skärmläsaren.
+Funktionen är densamma som förut (`chrome::SHORTCUTS`, `Shell::open_shortcut`, Tab och Skift+Tab,
+Enter, Escape, länkar för skärmläsaren). I ett lågt fönster faller raden under namnet och
+tangenterna bort, så att alla genvägar syns: det rättar granskning 0118:s fynd 3, och testet
+`review_0118_every_shortcut_is_in_sight_in_a_low_window` är grönt.
 
-**Taket.** vy-shell med SPEC.md och CLAUDE.md är 392 882 tokens av 400 000 efter grenen (förut
-389 105): kvar är cirka 7 100. Nästa ändring i fönstret bör flytta tester till vy-cli först.
+## 2. www.vyber.se i en vanlig webbläsare
+
+`crates/vy-serve/src/html.rs`. Samma färger, typografin som bärande element och ett rutnät med
+hårlinjer:
+- överst ordet **VyberWeb** i fetstil (ingen bildlogga, ingen SVG), "Sidor", "Ladda ner" och
+  "Källkod", och en hårlinje;
+- rubriken **VyberWeb** mycket stor och tätt satt, en linje i bläck under, och två spalter:
+  meningen om vad VyberWeb är till vänster och nedladdningen till höger, en grön knapp
+  **Ladda ner VyberWeb för Windows (provbygge)** och raden om zip-filen;
+- **Prova först** och **Alla sidor** med rubriken till vänster och ingressen till höger över en
+  linje i bläck, och sidorna i ett lugnt rutnät: bilden inom en hårlinje, namnet, raden och
+  "Öppna i VyberWeb: vy://…" i gran;
+- en fot i tre spalter.
+
+Borta: gradienterna, glöden, piller-raden, ögonbrynsetiketten, fönstret som var ritat runt Arenas
+bild i hjälten, och SVG-märket. Reservsidan per paket och sidan för en adress utan paket har
+samma stil. CSP:n (`CSP_HTML`) och allt den lovar är oförändrat: en stil inline, inga skript,
+inget utifrån.
+
+## Tester
+
+- `vy-serve`: `the_pages_are_light_and_plain` (nytt) läser stilen: ljus, inga gradienter,
+  skuggor, oskärpa, filter, `url(` eller typsnitt utifrån, varje textfärg i AA på papper och på
+  sten och vitt i AA på accenten, och ingen kulör utom accentens. `the_front_page_is_vyberweb`
+  och granskning 0118:s två tester säger nu att hjälten inte har något fönster och att Arenas bild
+  står två gånger (Prova först och Alla sidor), inte tre.
+- `vy-cli`: `shell_welcome_tests` läser ordbilden som ett ord och har fått det låga fönstret
+  480 × 360; granskning 0118:s kontrasttest (`..._the_rows_and_the_welcome_read_at_aa`) gäller
+  de nya färgerna oförändrat, och fynd 3:s test är inte längre ignorerat. Brevs fönstertest
+  (`spec_j_2_1_...`) skriver frågeraden och den beviljade `messaging` med `VY_SHOT_DIR`.
+- `vy-shell`: `tests/bin.rs` läser flikradens nya färg i övre vänstra hörnet.
+- **Guldbilder.** De sex `shell-*` är gjorda om med `conformance --update shell-`. Fem skiljer sig
+  bara i raderna (de översta 78 punkterna, 156 vid skala 2). Den sjätte,
+  `shell-document-300x200@1`, är skalets egen reservtext i sidytan, och den har det nya bläcket.
+  Inga sidors guldbilder är ändrade.
+
+**Taket** (SPEC-12.3.1): vy-shell med SPEC.md och CLAUDE.md är nu 392 088 tokens, mot 392 901
+före grenens andra varv: cirka 7 900 kvar. Det nya är kortare än det mörka.
 
 ## Skärmbilder
 
@@ -106,46 +129,49 @@ I `docs/notes/vyberweb-utseende/`:
 | `tom-flik-1024x720.png` | tom flik i fönstrets startstorlek |
 | `tom-flik-skriver-1024x720.png` | efter ett klick i fältet, med en adress skriven |
 | `tom-flik-tab-1024x720.png` | två flikar, Hopp vald med Tab |
-| `tom-flik-480x600.png` | det smalaste fönstret |
-| `fonster-chat-1024x720.png` | fönstret med Teamkanalen (lokal fil: "begränsat läge", net, ime) |
+| `tom-flik-480x600.png`, `tom-flik-480x360.png` | det smalaste fönstret, och ett lågt |
+| `fonster-chat-1024x720.png` | Teamkanalen som lokal fil: "begränsat läge", `net` och `ime` inte beviljade |
+| `fonster-brev-1024x720.png` | Brev som lokal fil: `net`, `ime` och `messaging` inte beviljade |
 | `fonster-hopp3d-1024x720.png` | fönstret med Hopp 3D |
+| `fragerad-brev-800x600.png` | frågan om `messaging` i fönstrets egen rad (SPEC-11.3.11) |
+| `beviljad-brev-800x600.png` | efter "Tillåt": `messaging` fylld, och Vy-ID-knappen |
 | `sajten-1440.png`, `sajten-390.png` | förstasidan, bred och i en telefon |
 | `sajten-reserv-arena.png` | Arenas reservsida |
 
-Så togs de: fönstret med `vy-shell --screenshot <png> --size 1024x720 [--manifest <utkast>]
-<modul>`, den tomma fliken med `VY_SHOT_DIR=<katalog> cargo test -p vy-cli --lib shell_welcome`
-(testerna skriver det fönstret visar). Sajten med Chrome utan fönster mot HTML:en från
-`vy_serve::index_page` för alla utkast i `conformance/manifests/` utom Studio, med en guldbild per
-sida som förhandsbild: på sajten är bilderna de `tools/publish_site.sh` ritar, och Brevs är en
-annan än i bilden här.
+Så togs de: fönstret med en sida med `vy-shell --screenshot <png> --size 1024x720 --manifest
+<utkast> <modul>`. Den tomma fliken med `VY_SHOT_DIR=<katalog>` och vy-cli:s tester
+`shell_welcome` (som förut), frågeraden och det beviljade märket med samma variabel och
+`spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet`. Sajten med Chrome utan
+fönster mot HTML:en från `html::index`, `html::page` och `html::not_found` för alla utkast i
+`conformance/manifests/` utom Studio, med en guldbild per sida som förhandsbild. Chrome ritade
+med Inter, som systemets typsnitt här; på en Mac blir det Helvetica Neue och på Windows Segoe UI.
 
 ## Grindar
 
-På grenen, i den här miljön: `cargo test -p vy-serve` (59 + 12 gröna), `cargo test -p vy-shell`
-(130 + 5 gröna, GL-testet hoppas över utan skärm som förut), vy-cli:s tester för fönstret
-(`shell_welcome`, granskningarna 0069–0116, helskärm, identitet, Brev, `shell_*`, förseglat: 132
-gröna, 7 ignorerade som förut) och `tests/review_0114`, `review_0115`, de sex skalfallen i
-konformansen (0,000 %), `cargo fmt --all --check`, clippy med `-D warnings` för vy-serve, vy-shell
-och vy-cli, och spec_trace (297 av 297). Resten av vy-cli (budgettesterna, hela konformansen) är
-inte körd här: uppdraget gällde fönstrets tester, maskinen delades med Arenas bygge, och ingen
-sidas ritning är ändrad. CI kör hela sviten.
+På grenen, i den här miljön: `cargo fmt --all --check`; clippy med `-D warnings` för vy-serve,
+vy-shell och vy-cli; `cargo test -p vy-serve` (63 + 12 gröna, 3 ignorerade som förut);
+`cargo test -p vy-shell` (129 + 5 gröna och doktesterna; GL-testet hoppas över utan skärm som
+förut; `spec_9_7_1_reproducible_build` grönt i första körningen och utelämnat i den sista, efter
+en färgändring i kontopanelen); vy-cli:s tester för fönstret (`shell_`, `review_`, helskärm,
+identitet, Brev, förseglat: 134 gröna, 8 ignorerade, förut 133 och 9) och `tests/review_0114`
+(8) och `review_0115` (10); de sex `shell-*` i konformansen (0,000 %); spec_trace (297 av 297).
+Resten av vy-cli (budgettesterna, hela konformansen) är inte körd här: maskinen delades med en
+annan agents bygge, och ingen sidas ritning är ändrad. CI kör hela sviten.
 
 ## Det som återstår, och ägarens beslut
 
 1. **Racet** finns på grenen `racet` (Arena 32), inte på `main`. Tills den är inne öppnar Racets
-   platta en Arena utan Racet i menyn. Ska plattan stå kvar så, vänta, eller ska sidor kunna öppnas
-   på en viss plats (det vore en specfråga: en sida får i dag inte veta sin adress)?
-2. **Genvägarna pekar på www.vyber.se**, inbyggt i klienten. För VyberWeb som ägarens produkt är det
-   meningen; för en Vy-klient i allmänhet vore det en sajt som klienten gynnar. Ska de gå att byta,
-   eller stå fast?
-3. **Ljust läge.** Fönstret följer inte systemets ljusa eller mörka läge; raderna är alltid mörka.
-4. **Märket** är en platshållare som går att byta: en fyrkant med ett V i violett och turkos, samma
-   i fönstret och på sajten.
-5. **Nedladdningen** pekar på provbygget. När en släppt klient finns ska `html::DOWNLOAD` och raden
-   "Provbygge för Windows" bytas.
-6. **Bara huvudlöst sett.** Fönstret ritar raderna med samma mjukvara som skärmbilderna (raderna går
-   aldrig genom GL-vägen), men ett riktigt fönster på Windows är inte provat här: kolla flikarna,
-   fältets ring och den tomma fliken i provbygget.
-7. **Arena och Brev** säger "Vy frågar" om klienten i sina egna texter (notes/vyberweb.md); det
+   platta en Arena utan Racet i menyn (granskning 0118, fynd 2; testet är ignorerat till dess).
+2. **Genvägarna pekar på www.vyber.se**, inbyggt i klienten. Ska de gå att byta, eller stå fast?
+3. **Mörkt läge.** Fönstret följer inte systemets ljusa eller mörka läge; raderna är alltid ljusa.
+4. **Logga.** Det finns ingen: VyberWeb är en ordbild i typografin, i fönstret och på sajten. Har
+   ägaren en logga kan den ersätta ordet överst på sajten och i den tomma fliken.
+5. **Accenten** är gran (`#1F5F45`). Den går att byta på ett ställe i vardera `chrome.rs` och
+   `html.rs`; testerna kräver bara AA och en enda kulör.
+6. **Nedladdningen** pekar på provbygget. När en släppt klient finns ska `html::DOWNLOAD` och
+   knappens text bytas.
+7. **Bara huvudlöst sett.** Raderna ritas med samma mjukvara som skärmbilderna, men ett riktigt
+   fönster på Windows är inte provat här: kolla flikarna, fältets ring och den tomma fliken i
+   provbygget.
+8. **Arena och Brev** säger "Vy frågar" om klienten i sina egna texter (notes/vyberweb.md); det
    kräver nya guldbilder för sidorna och är inte gjort här.
-8. **Granskningssidan** skrivs av en annan agent.
