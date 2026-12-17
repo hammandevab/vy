@@ -485,6 +485,105 @@ fn a_jump_at_the_edge_clears_the_gorge_and_a_ride_off_it_falls_in() {
     }
 }
 
+/// Bike 0's rider, a person, rides the racing line along the whole crest
+/// from its head (gate 2 passed) at its own pace, pressing no boost, and
+/// the last stretch to the gorge in the lane `lane` metres north of the
+/// floor's middle; it jumps when it is `jump` metres or less from the
+/// edge, or not at all. Its pace when it comes to the edge, and the room
+/// a second and a half after.
+fn crest_to_the_gorge(lane: i32, jump: Option<i32>) -> (i32, State) {
+    let (mut s, i) = racing(11, 1, 1);
+    assert_eq!(i, 0);
+    calm(&mut s);
+    s.race.gate[0] = 3;
+    s.race.boosts[0] = 0;
+    s.place_on(0, GATES[2].at, 9 * M, GATES[2].yaw);
+    let b = s.fig[0].body(s.t);
+    s.race.was[0] = (b.p.0, b.p.1, b.z);
+    let edge = PITS[0].2;
+    let from = LINE
+        .iter()
+        .position(|w| w.p == (480 * M / 10, 175 * M / 10))
+        .unwrap();
+    let to = LINE.iter().position(|w| w.p == (-22 * M, 14 * M)).unwrap();
+    let mut ways: Vec<P> = LINE[from..=to].iter().map(|w| w.p).collect();
+    ways.extend([(-30 * M, lane * M), (-60 * M, lane * M)]);
+    let (mut k, mut seq, mut pace) = (0, 1000u16, 0);
+    while s.t < 20_000 + s.round_t0 + 40_000 {
+        let p = s.fig[0].pos(s.t);
+        if p.0 <= edge {
+            break;
+        }
+        while k + 1 < ways.len() {
+            let (a, b) = (ways[k], ways[k + 1]);
+            let past = i64::from(p.0 - a.0) * i64::from(b.0 - a.0)
+                + i64::from(p.1 - a.1) * i64::from(b.1 - a.1)
+                > 0;
+            if apart(a, p) < 2.0 || past {
+                k += 1;
+            } else {
+                break;
+            }
+        }
+        pace = s.race_pace(0, s.t);
+        let leap = jump.is_some_and(|j| p.0 - edge <= j * M / 10);
+        seq = seq.wrapping_add(1);
+        let (mv, yaw) = toward(&s, 0, ways[k], seq, leap);
+        s.input(0, Input::Aim { yaw, pitch: 0 });
+        s.input(0, mv);
+        let t = s.t + 30;
+        s.advance(t);
+    }
+    assert!(s.fig[0].pos(s.t).0 <= edge, "came to the edge");
+    let t = s.t + 1_500;
+    s.advance(t);
+    (pace, s)
+}
+
+/// Granskning 0123, fynd 1: no boost pad carries a bike over the gorge.
+/// One that rides the whole crest at its own pace without jumping, in
+/// five lanes across it, comes to the edge at its own pace and falls in;
+/// one that jumps at the edge lands on the shelf, in every lane. (A boost
+/// of its own, from the key, may still carry it over without a jump:
+/// `a_jump_at_the_edge_clears_the_gorge_and_a_ride_off_it_falls_in`.)
+#[test]
+fn only_a_jump_takes_a_bike_over_the_gorge() {
+    for lane in [11, 13, 15, 17, 19] {
+        let (pace, s) = crest_to_the_gorge(lane, None);
+        assert_eq!(pace, race::PACE, "lane {lane}: at its own pace at the edge");
+        assert!(!s.fig[0].alive, "lane {lane}: into the gorge and out");
+        let (pace, s) = crest_to_the_gorge(lane, Some(7));
+        assert_eq!(pace, race::PACE, "lane {lane}: at its own pace at the edge");
+        let b = s.fig[0].body(s.t);
+        assert!(
+            s.fig[0].alive && b.z == 4 * M && b.p.0 < PITS[0].0,
+            "lane {lane}: on the shelf, at {}",
+            show(b.p, b.z)
+        );
+    }
+}
+
+/// The pad past the gorge, on the shelf: who has landed takes its boost
+/// down the serpentines.
+#[test]
+fn the_pad_past_the_gorge_boosts_who_has_landed() {
+    let pad = PADS
+        .iter()
+        .find(|p| p.x1 < PITS[0].0 && p.y0 >= PITS[0].1 && p.y1 <= PITS[0].3)
+        .expect("a pad on the shelf");
+    assert_eq!(pad.z, 4 * M);
+    let (_, mut s) = crest_to_the_gorge(15, Some(7));
+    // It has landed short of the pad, and rides on west over it.
+    assert!(s.fig[0].pos(s.t).0 > pad.x1);
+    let mut boosted = false;
+    for _ in 0..15 {
+        let t = s.t + 100;
+        s.advance(t);
+        boosted |= s.race_pace(0, s.t) == race::BOOST_PACE;
+    }
+    assert!(boosted, "boosted on the shelf");
+}
+
 /// A bike that comes down into the gorge falls with both on it, and is
 /// back on the crest before it a moment later.
 #[test]
@@ -562,7 +661,10 @@ struct Ride {
     took: i64,
     winner: u8,
     laps: [u8; BIKES],
+    /// Bots that fell into the gorge, and bikes that came over it (passed
+    /// gate 5, the head of the first leg past the shelf).
     pits: u32,
+    over: u32,
     stuck: u32,
     cut: u32,
     outs: u32,
@@ -575,10 +677,15 @@ fn bots_race(seed: u64, bots: u8) -> Ride {
     let mut r = Ride::default();
     let mut seq = s.hap_seq;
     let (mut moves, mut was) = (0u16, false);
+    let mut gates = s.race.gate;
     while s.t < start + 11 * 60_000 {
         person_rides(&mut s, me, &mut moves, false, &mut was);
         let t = s.t + 100;
         s.advance(t);
+        for (was, &now) in gates.iter().zip(s.race.gate.iter()) {
+            r.over += u32::from(*was == 5 && now == 6);
+        }
+        gates = s.race.gate;
         for h in haps_since(&s, seq) {
             match h.kind {
                 hap::RACE if h.b == race::what::TOLL => r.cut += 1,
@@ -590,7 +697,7 @@ fn bots_race(seed: u64, bots: u8) -> Ride {
                             p.0 >= x0 && p.0 <= x1 && p.1 >= y0 && p.1 <= y1
                         });
                         if pit {
-                            r.pits += 1;
+                            r.pits += u32::from(s.fig[usize::from(h.b)].bot);
                         } else {
                             r.stuck += 1;
                         }
@@ -615,12 +722,13 @@ fn bots_race(seed: u64, bots: u8) -> Ride {
 
 /// Bots ride whole races on Lavinen: up the climb, over the gorge, down
 /// the serpentines and through the tunnel or the passage, and one wins.
-/// Few fall into the gorge, and none is stuck.
+/// Few fall into the gorge (they jump it at their own pace, granskning
+/// 0123, fynd 1), and none is stuck.
 #[test]
 fn bots_ride_whole_races_on_lavinen() {
     let t0 = std::time::Instant::now();
-    let mut pits = 0;
-    for seed in [7, 8] {
+    let (mut pits, mut over) = (0, 0);
+    for seed in 7..13 {
         let r = bots_race(seed, 1);
         println!("{r:?}");
         assert!(usize::from(r.winner) < BIKES, "nobody won: {r:?}");
@@ -634,9 +742,14 @@ fn bots_ride_whole_races_on_lavinen() {
         }
         assert_eq!(r.stuck, 0, "stuck: {r:?}");
         pits += r.pits;
+        over += r.over;
     }
-    // Of some 96 jumps over the gorge in the two races.
-    assert!(pits <= 6, "{pits} fell into the gorge");
+    println!("bots fell into the gorge {pits} times; bikes came over it {over} times");
+    assert!(over >= 6 * 40, "{over} times over the gorge");
+    assert!(
+        pits * 10 <= over,
+        "{pits} fell into the gorge, {over} came over"
+    );
     println!("worked out in {} ms", t0.elapsed().as_millis());
 }
 
@@ -734,13 +847,12 @@ fn a_view_of_a_race_on_lavinen_says_what_its_track_has() {
 /// A player who rides as the bots' best when it is at the bar and shoots
 /// without missing when it sits behind (`tests32::a_player_can_win_against_the_bots`,
 /// on Virveln), its partner a medium bot, against five bikes of medium
-/// bots: how often it wins on Lavinen. Lavinen has few lines to shoot
-/// along, so the shots count for less than on Virveln, where the same
-/// player wins four of eight.
+/// bots: how often it wins on Lavinen, in forty races (granskning 0123,
+/// fynd 7: eight were too few to hold a bound).
 #[test]
 fn a_player_wins_some_races_on_lavinen() {
     let mut wins = 0;
-    for seed in 20..28 {
+    for seed in 20..60 {
         let (mut s, i) = racing(seed, 1, 1);
         assert_eq!(i, 0);
         s.fig[0].mind.way = race::line_after(s.track(), s.fig[0].pos(s.t)) as u16;
@@ -794,6 +906,6 @@ fn a_player_wins_some_races_on_lavinen() {
         );
         wins += usize::from(s.winner == 0);
     }
-    println!("the player won {wins} of 8");
-    assert!(wins >= 2, "the player won {wins} of 8");
+    println!("the player won {wins} of 40");
+    assert!(wins >= 15, "the player won {wins} of 40");
 }
