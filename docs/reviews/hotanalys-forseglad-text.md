@@ -154,8 +154,9 @@ sitter vid en upplåst dator.
 
 ## Test som bevisar begränsningen
 
-Inga är skrivna; förslaget säger var de ska stå. Varje mening i bilagan får dessutom sina
-`spec_k_*`-tester.
+Förslaget sade var de ska stå. Sedan steg 2 började byggas finns en del av dem, under de här
+namnen eller som `spec_k_*`-tester; resten är kvar att skriva (`docs/brev/README.md`, Steg 2).
+Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 
 | Punkt | Test | Var | Vad det ska visa |
 | --- | --- | --- | --- |

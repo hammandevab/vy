@@ -147,7 +147,7 @@ modules/studio       Studio – sidan som kör en agent mot ett projekt, lokalt 
 modules/widgets      referenssida 12 – alla komponenter i vy_sdk::ui
 modules/sprites      referenssida 13 – dl_sprite (ABI 1.1): ett ark i delar, speglat och skalat
 modules/intyg        referenssida 14 – id_sign (ABI 1.4): en sida som ber klienten intyga vem användaren är
-modules/brev         Brev, steg 1 (ABI 1.7, under arbete): brev förseglade och öppnade av klienten
+modules/brev         Brev, steg 2 (ABI 1.8, under arbete): brev förseglade, öppnade och ritade av klienten
 modules/{kanban,kalkyl,rita,skriv,block,rymd,hopp,dockor,hoppsprite,hopp3d,tassar,arena}  exempelsidorna (docs/EXEMPEL.md)
 modules/arena/{rules,room}  Arenas regler utan tick och dess regelmodul för servern (target/rooms/arena.wasm)
 conformance/         guldbilder, förväntade semantiska träd och manifestutkast per modul
