@@ -9,14 +9,18 @@
 //! 2. `vy-render`, unchanged, drawing the display list into RGBA for a
 //!    canvas.
 //! 3. The client's rules for the imports, `crates/vy-runtime/src/host.rs`
-//!    with `sealed.rs`, `rng.rs` and `abi_check.rs`, compiled here
-//!    *unchanged* through `#[path]`. They name six things of wasmtime;
-//!    `wasmtime/` gives those six for a page in a browser. What the rules
-//!    take from vy-runtime's `lib.rs` through `crate::` is below, copied.
+//!    with `sealed.rs`, `rng.rs`, `abi_check.rs` and `page.rs`, compiled
+//!    here *unchanged* through `#[path]`. Since W1 they name nothing of
+//!    wasmtime: they read and write the page's memory through
+//!    `page::PageMemory`. `link.rs` links them as vy-runtime's `wasm.rs`
+//!    does, to the shim in `wasmtime/`, which gives `Caller` and `Linker`
+//!    for a page in a browser. What the rules take from vy-runtime's
+//!    `lib.rs` through `crate::` is below, copied.
 //!
 //! JavaScript talks to this module through plain exports (`webb_*`) and
 //! two imports (`webb.page_in`, `webb.page_out`) that copy bytes between
-//! the page's memory and this module's copy of it. No wasm-bindgen.
+//! the page's memory and this module: exactly the range a rule reads or
+//! writes, when it does (granskning 0120, fynd 1). No wasm-bindgen.
 #![allow(clippy::missing_safety_doc)]
 
 pub mod instrument;
@@ -30,6 +34,10 @@ pub mod abi_check;
 #[path = "../../../crates/vy-runtime/src/host.rs"]
 #[allow(dead_code, clippy::all)]
 pub mod host;
+mod link;
+#[path = "../../../crates/vy-runtime/src/page.rs"]
+#[allow(dead_code)]
+pub mod page;
 #[path = "../../../crates/vy-runtime/src/rng.rs"]
 #[allow(dead_code, clippy::all)]
 mod rng;
@@ -46,7 +54,7 @@ pub use vy_render::Resource;
 
 use std::cell::{RefCell, UnsafeCell};
 use vy_abi::limits;
-use wasmtime::{Caller, Import, Linker, Memory, StoreLimits, Trap};
+use wasmtime::{Caller, Import, Linker, Trap};
 
 // ---------------------------------------------------------------------------
 // What host.rs and abi_check.rs name through `crate::`, copied from
@@ -146,47 +154,9 @@ pub struct Options {
 /// Which arguments of an import name bytes in the page's memory: pairs of
 /// parameter indices (pointer, length) that the rule reads, and that it
 /// writes.
-#[derive(Clone, Default)]
-struct Roles {
-    reads: Vec<(usize, usize)>,
-    writes: Vec<(usize, usize)>,
-}
-
-/// The roles from the ABI table's parameter names (`ptr`/`len`,
-/// `url_ptr`/`url_len`, `dst_ptr`/`max`). `None` for an import that reads
-/// a structure from a lone pointer (the 3D layer, among others): not in W0.
-fn roles_of(name: &str) -> Option<Roles> {
-    let sig = vy_abi::import(name)?;
-    let names: Vec<&str> = sig
-        .args
-        .split(',')
-        .filter_map(|a| a.split(':').next())
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-        .collect();
-    let find = |n: &str| names.iter().position(|x| *x == n);
-    let mut roles = Roles::default();
-    for (i, n) in names.iter().enumerate() {
-        let Some(base) = n.strip_suffix("ptr") else {
-            continue;
-        };
-        if base == "dst_" {
-            let len = find("max").or_else(|| find("len"))?;
-            roles.writes.push((i, len));
-        } else {
-            let len = find(&format!("{base}len"))?;
-            roles.reads.push((i, len));
-        }
-    }
-    Some(roles)
-}
-
 struct Page {
     host: host::Host,
     rules: Vec<Import<host::Host>>,
-    roles: Vec<Option<Roles>>,
-    /// As large as the page's memory; holds the bytes the current call names.
-    mirror: Vec<u8>,
     frames: u64,
     last_frame_at: i64,
     dt_reset: bool,
@@ -256,17 +226,6 @@ unsafe fn page_in(_: u32, _: u32, _: *mut u8) {}
 #[cfg(not(target_arch = "wasm32"))]
 unsafe fn page_out(_: *const u8, _: u32, _: u32) {}
 
-/// The range `(ptr, len)` names within a memory of `size` bytes, cut at
-/// its end; `None` when it is empty or starts outside.
-fn range(ptr: u64, len: u64, size: usize) -> Option<(usize, usize)> {
-    let (ptr, len) = (ptr as u32 as i32, len as u32 as i32);
-    if ptr < 0 || len <= 0 || ptr as usize >= size {
-        return None;
-    }
-    let end = (ptr as usize).saturating_add(len as usize).min(size);
-    Some((ptr as usize, end - ptr as usize))
-}
-
 fn with_page<R>(f: impl FnOnce(&mut Page) -> R) -> Option<R> {
     PAGE.with(|p| p.borrow_mut().as_mut().map(f))
 }
@@ -328,9 +287,8 @@ fn load(wasm: &[u8], memory_max: u32, nan: bool) -> Result<Vec<u8>, String> {
     }
     let rewritten = instrument::instrument(wasm, memory_max, nan)?;
     let mut linker = Linker::new();
-    host::link_imports(&mut linker).map_err(|e| e.to_string())?;
+    link::link_imports(&mut linker).map_err(|e| e.to_string())?;
     let rules = linker.into_imports();
-    let roles = rules.iter().map(|r| roles_of(&r.name)).collect();
     let options = Options {
         abi_minor: vy_abi::ABI_MINOR,
         memory_max_pages: memory_max,
@@ -350,14 +308,11 @@ fn load(wasm: &[u8], memory_max: u32, nan: bool) -> Result<Vec<u8>, String> {
         messaging: IdGrant::Off,
         sealing: Sealing::Plain,
     };
-    let mut host = host::Host::new(StoreLimits, options);
-    host.memory = Some(Memory);
+    let host = host::Host::new(options);
     PAGE.with(|p| {
         *p.borrow_mut() = Some(Page {
             host,
             rules,
-            roles,
-            mirror: Vec::new(),
             frames: 0,
             last_frame_at: 0,
             dt_reset: true,
@@ -370,7 +325,7 @@ fn load(wasm: &[u8], memory_max: u32, nan: bool) -> Result<Vec<u8>, String> {
 
 /// The rule for `vy.<name>`: its index, with its signature in `out`
 /// (`params>result`, [`wasmtime::Ty::letter`]); -1 for a name the rules do
-/// not define, -2 for one W0 cannot copy the memory of.
+/// not define.
 #[no_mangle]
 pub unsafe extern "C" fn webb_import(ptr: *const u8, len: u32) -> i32 {
     let name = std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize)).unwrap_or("");
@@ -382,9 +337,6 @@ pub unsafe extern "C" fn webb_import(ptr: *const u8, len: u32) -> i32 {
         else {
             return -1;
         };
-        if p.roles[i].is_none() {
-            return -2;
-        }
         out(p.rules[i].sig.letters().into_bytes());
         i as i32
     })
@@ -399,30 +351,16 @@ pub extern "C" fn webb_call(index: u32) -> i32 {
     let io = io();
     with_page(|p| {
         let i = index as usize;
-        let Some(roles) = p.roles.get(i).cloned().flatten() else {
+        let Some(rule) = p.rules.get(i) else {
             out(b"no such rule".to_vec());
             return 2;
         };
-        let size = io.page_len as usize;
-        p.mirror.resize(size, 0);
-        let base = p.mirror.as_mut_ptr();
-        for &(ptr, len) in roles.reads.iter().chain(&roles.writes) {
-            if let Some((at, n)) = range(io.args[ptr], io.args[len], size) {
-                // SAFETY: `at + n <= size`, the mirror's length.
-                unsafe { page_in(at as u32, n as u32, base.add(at)) };
-            }
-        }
-        let caller = Caller::new(&mut p.host, &mut p.mirror, &mut io.fuel);
-        let n = p.rules[i].sig.params.len();
-        match (p.rules[i].body)(caller, &io.args[..n]) {
+        // The rules read and write the page's memory themselves, through
+        // `link::JsMemory`: nothing is copied before or after the call.
+        let caller = Caller::new(&mut p.host, &mut [], &mut io.fuel);
+        let n = rule.sig.params.len();
+        match (rule.body)(caller, &io.args[..n]) {
             Ok(v) => {
-                let base = p.mirror.as_ptr();
-                for &(ptr, len) in &roles.writes {
-                    if let Some((at, n)) = range(io.args[ptr], io.args[len], size) {
-                        // SAFETY: as above.
-                        unsafe { page_out(base.add(at), at as u32, n as u32) };
-                    }
-                }
                 io.args[0] = v;
                 0
             }
