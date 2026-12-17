@@ -617,3 +617,22 @@ impl<E: Engine> Steps for Runtime<E> {
         fuel
     }
 }
+
+/// SPEC-9.3.8: every byte a call reads from the page's memory is paid for,
+/// at least 1 ns of logical time (one unit of fuel) each, whether the call
+/// goes on to succeed or is refused. Every import that reads a length the
+/// page gives is called with 8 bytes, with everything granted.
+#[test]
+#[ignore = "SPEC-9.3.8: the rules pay for what they read in the next commit"]
+fn spec_9_3_8_every_byte_read_is_paid_refused_or_not() {
+    for (name, call) in reading_calls() {
+        let mut host = granted();
+        let _ = host.take_pending_fuel();
+        let mut mem = Recorder::new();
+        let _ = call(&mut host, &mut mem, 8);
+        let read = mem.read_bytes();
+        assert!(read > 0, "{name}");
+        let paid = host.take_pending_fuel();
+        assert!(paid >= read, "{name}: read {read} bytes, paid {paid}");
+    }
+}
