@@ -2,7 +2,7 @@
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
     {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 10, "w": 120, "h": 25, "text": "Brev"},
-    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 16, "y": 37, "w": 768, "h": 16, "text": "Nycklarna stannar i Vy-klienten. Sidan ser texten, och sparar ingenting."},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 16, "y": 37, "w": 768, "h": 16, "text": "Nycklarna och texten stannar i Vy-klienten. Sidan ser bara kuvert, och sparar ingenting."},
     {"id": 4, "parent_id": 1, "role": 2, "role_name": "heading", "x": 16, "y": 76, "w": 224, "h": 18.75, "text": "Kontakter"},
     {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 16, "y": 104, "w": 0, "h": 0, "text": "Vy-ID-namn"},
     {"id": -1001, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 16, "y": 104, "w": 140, "h": 36, "text": ""},
