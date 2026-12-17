@@ -288,6 +288,15 @@ fn two(tag: char, a: i32, b: i32) -> String {
     format!("{tag}{}{}", hex(&a.to_le_bytes()), hex(&b.to_le_bytes()))
 }
 
+/// The window's frame into `VY_SHOT_DIR/<name>`, when it is set
+/// (docs/notes/vyberweb-utseende.md).
+fn shot(shell: &mut Shell, name: &str) {
+    if let Some(dir) = std::env::var_os("VY_SHOT_DIR") {
+        let png = shell.frame().encode_png().unwrap();
+        std::fs::write(Path::new(&dir).join(name), png).unwrap();
+    }
+}
+
 fn answer(shell: &mut Shell, allow: bool) {
     shell.advance_clock(DIALOG_ARM_MS);
     shell.frame();
@@ -394,9 +403,11 @@ fn spec_j_2_1_asked_at_the_first_msg_device_and_answered_by_the_wallet() {
     ] {
         assert!(question.contains(part), "{question}");
     }
+    shot(&mut shell, "brev-fraga-800x600.png");
     answer(&mut shell, true);
     assert_eq!(shell.question(), None);
     assert_eq!(shell.tab_badges(tab), [("messaging", true)]);
+    shot(&mut shell, "brev-beviljad-800x600.png");
     let lines = said_at_least(&mut shell, tab, &mut seen, 3);
     assert_eq!(lines[..2], [two('c', 8, 1), two('m', 1, 0)], "{lines:?}");
     let publication = unhex(lines[2].strip_prefix('v').expect("the publication"));
