@@ -90,3 +90,11 @@ pausade den 5 s, och pausen dubblades upp till 60 s. Testet för pausen följer 
 
 **Rekommendation.** Slå ihop för ägarens prov. Rätta fynd 1 i reläet före en publik lansering. Fynd 3
 kan följa med.
+
+## Efter granskningen
+
+Koordinatorn rättade fynd 3 i commitet efter den här sidan.
+- Kommentaren till `PAUSE_MOST_MS` säger att den gäller felpausen.
+- Att `PAUSE_MS` också är pausen när klienten inte tar något kuvert två gånger i rad står här: den pausen är nu också 2 s.
+
+Fynd 1 och 2 rättas i reläet före en publik lansering. Testet för fynd 1 står kvar ignorerat.
