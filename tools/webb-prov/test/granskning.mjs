@@ -184,11 +184,13 @@ const MAX_LOG_BYTES = 4096; // vy_abi::limits
 const MAX_MEMORY_PAGES = 4096; // vy_abi::limits
 
 // Fynd 1. host.rs refuses a length over the rule's cap, or a call without
-// the capability, before it reads a byte ("nothing copied"). The prov copies
-// every range a call names before the rule runs, and back after it, cut
-// only at the end of the page's memory, and the rule's fuel does not pay
-// for it: a call of a few fuel units can make the core copy the whole memory.
-test('fynd 1: a call copies no more than its rule may read, and nothing when the rule refuses', { ignore: 'fynd 1' }, async () => {
+// the capability, before it reads a byte ("nothing copied"). W0's prov copied
+// every range a call names before the rule ran, and back after it, cut
+// only at the end of the page's memory, and the rule's fuel did not pay
+// for it: a call of a few fuel units could make the core copy the whole
+// memory. Since W1 the rules read through page::PageMemory, and the core
+// copies only the range a rule asks for (src/link.rs).
+test('fynd 1: a call copies no more than its rule may read, and nothing when the rule refuses', async () => {
   const c = await bare(hello, 256 * 65536);
   assert(c.loaded === 0, `hello refused: ${c.why()}`);
   const log = c.call('log', [1, 0, 0x7fffffff]);
@@ -299,10 +301,13 @@ test('the core refuses a page that imports outside vy, imports a memory, starts 
   assert(ok.loaded === 0, `the plain page was refused: ${ok.why()}`);
 });
 
+// Since W1 a range that runs past the end is refused whole, as in the
+// client (`slice`), and nothing of it is copied; W0 copied the part inside.
 test('a call copies only inside the page memory, and only the ranges it names', async () => {
   const c = await bare(hello, 65536);
   c.call('log', [1, 65536 - 10, 100]);
   c.call('log', [1, 70000, 5]);
+  c.call('log', [1, 65536 - 10, 10]);
   c.call('dl_rect', [0, 0, 0, 0, 0, 0]);
   assert(c.seen.outside === 0, 'a copy went outside the page memory');
   assert(c.seen.in === 10 && c.seen.out === 0, `copied ${c.seen.in} in, ${c.seen.out} out`);

@@ -202,7 +202,7 @@ Med webbvisningen (W2, inte W1):
 | Fynd 1, tak | `review_0120_finding_1_nothing_is_read_above_a_cap` och `review_0120_finding_1_a_read_is_the_range_the_page_gave` (vy-runtime, `page_tests.rs`): varje import som läser en längd anropas med `i32::MAX` och med allt beviljat, och minnet tillfrågas om 0 byte; med 4 byte läser var och en sina 4 | grön |
 | Fynd 1, tillstånd | `review_0120_finding_1_nothing_is_read_without_the_capability` (vy-runtime): utan tillstånd läses ingenting, vilken längd det än är | grön |
 | Fynd 1, 3D-lagret och skrivning | `review_0120_finding_1_the_3d_structures_are_read_at_their_size` och `review_0120_finding_1_a_write_outside_memory_writes_nothing` (vy-runtime); `review_0120_the_rules_name_nothing_of_wasmtime` (vy-runtime): reglerna nämner inget ur wasmtime | grön |
-| Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs` | W1 punkt 2 och 3, när provet använder klientens regler |
+| Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs`: provets kärna läser genom `PageMemory` (`src/link.rs`), och 0 byte kopieras där W0 kopierade 16 och 64 MiB | grön (kräver Node, inte i CI) |
 | Fynd 1, läsning före vägran | ett test att varje läst byte är betalt också när anropet vägras | egen PR, ändrar klientens bränsle |
 | Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
 | Fynd 2 i limmet | `fynd 2` i `granskning.mjs`, när provets kärna laddar genom `Runtime::load_with` | W1 punkt 3 |
