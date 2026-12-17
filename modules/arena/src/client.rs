@@ -814,6 +814,12 @@ impl Client {
         maps::get(self.world.map)
     }
 
+    /// The track of the race on the map played: its own, or Virveln's on
+    /// a map without one, as the room has it (`State::track`, Arena 33).
+    pub fn track(&self) -> &'static arena_rules::race::Track {
+        self.map().track.unwrap_or(&arena_rules::virveln::TRACK)
+    }
+
     pub fn ground(&self) -> Ground<'static> {
         self.map().ground().without(self.gone())
     }

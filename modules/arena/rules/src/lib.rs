@@ -29,6 +29,7 @@ pub mod faction;
 pub mod fjallet;
 pub mod flag;
 pub mod geo;
+pub mod lavinen;
 pub mod maps;
 pub mod motion;
 pub mod nade;
@@ -145,6 +146,8 @@ mod tests30;
 mod tests31;
 #[cfg(test)]
 mod tests32;
+#[cfg(test)]
+mod tests33;
 #[cfg(test)]
 mod tests4;
 #[cfg(test)]
@@ -4314,7 +4317,7 @@ impl State {
     fn home(&self, i: usize) -> (P, i32, u16) {
         let map = self.the_map();
         if self.race() {
-            let at = virveln::GRID[race::bike_of(i) % virveln::GRID.len()];
+            let at = self.track().grid[race::bike_of(i) % race::BIKES];
             return (at, 0, 16_384);
         }
         if self.alone() && !map.wake.is_empty() {

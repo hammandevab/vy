@@ -665,7 +665,7 @@ fn against_bots(seed: u64, plan: Plan) -> (u8, [u8; BIKES], i64) {
     let matches = s.matches;
     let start = s.t;
     if plan != Plan::Shoots {
-        s.fig[0].mind.way = race::line_after(s.fig[0].pos(s.t)) as u16;
+        s.fig[0].mind.way = race::line_after(s.track(), s.fig[0].pos(s.t)) as u16;
     }
     let mut seq = 0u16;
     let mut pressed = false;
@@ -890,7 +890,7 @@ fn review_0117_a_race_with_people_is_the_same_skipped_and_ticked() {
                         way[k] = (way[k] + 1) % LINE.len();
                     }
                     if dice.one_in(50) {
-                        way[k] = race::line_after(p);
+                        way[k] = race::line_after(fast.track(), p);
                     }
                     let (mut mv, yaw) =
                         toward(&fast, i, LINE[way[k]].p, s, dice.one_in(6), dice.one_in(4));
