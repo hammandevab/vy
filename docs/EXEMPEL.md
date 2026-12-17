@@ -1002,8 +1002,10 @@ match; i Eget rum väljer värden bana. Från mållinjen går startrakan österu
 stenar, Backen åtta meter upp, brant först och flack sedan, med två boostplattor som liftens
 band, och Krönet västerut åtta meter upp längs berget, över den nedre filen på Isbron, en bro
 av is. Krönet slutar i Klyftan: hyllan ligger elva meter bort och fyra meter lägre, den som
-hoppar vid kanten flyger i över en sekund, och den som faller ner är ute i tre sekunder. Från
-hyllan går tre serpentiner ner till norra dalen, och genom Toppen går en tunnel i ett S med
+hoppar vid kanten flyger i över en sekund, och den som kör över kanten utan att hoppa faller ner
+och är ute i tre sekunder. Ingen boostplatta bär någon över, bara en boost av egen tangent; på
+hyllan efter klyftan ger en platta fart ner i serpentinerna. Från hyllan går tre serpentiner
+ner till norra dalen, och genom Toppen går en tunnel i ett S med
 gruvgången rakt igenom bredvid, genvägen med tull. Den nedre filen går under Isbron tillbaka.
 Oljan är is på den här banan, och butikens grupp heter Släden. Av paren av platser 30 meter
 eller mer isär ser 1,04 % varandra (Virveln 14,4 %). Fallen `lavinen`, `lavinenbacken`,
