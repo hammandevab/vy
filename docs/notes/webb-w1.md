@@ -62,5 +62,58 @@ och 0 pixlar.
 
 Kvar av W1: att köra sidan i en Worker med en klocka som sista skydd, att läsa hela paketet
 (manifest, resurser, bilder), fler referenssidor och Tab och fokus i en webbläsare, fart och storlek,
-och testerna i CI. Steg 3 ligger ovanpå `webb-lasbransle` (PR #79, rättningen av en läsning före en
-vägran), som ska vara inne före W2.
+och testerna i CI. Steg 3 ligger ovanpå `main` med `webb-lasbransle` (PR #79, rättningen av en
+läsning före en vägran).
+
+Historien (granskning 0125, fynd 4): mellan `d1fe41d` och `152766a` (före ombaseringen `73fa7eb` och
+`e28677d`) föll `browser.mjs`, för att `index.html` gav kärnan bara två av dess fyra importer. Det
+rättades i `5193360`, så "varje commit grön för sig" gäller inte provet i Chrome där. Hänvisningen
+till `a1b7f14` står bara i meddelandet till `5193360`, inte i någon fil: det var en tidigare hash för
+`d1fe41d`.
+
+## Efter granskning 0125
+
+- **Fynd 1, som blockerade.** `Flow` följde `br`, `br_if` och `br_table` men inte `br_on_null` och
+  `br_on_non_null`, så en storlek genom dem sågs som konstanten på den andra vägen och betalades med
+  den. Nu följer `Flow::step` varje hopp, också `br_on_cast` och `br_on_cast_fail`, och efter en
+  instruktion den inte känner är ingenting en konstant i resten av kroppen: varje kopiering och
+  fyllning efter den betalas med sin verkliga storlek och prövas efteråt. `kind` räknar bara
+  instruktioner ur åtta förslag (mvp, sign_extension, saturating_float_to_int, bulk_memory,
+  reference_types, simd, tail_call och function_references) och vägrar resten, trådar, undantag och
+  GC inräknade. Inom de åtta vägras varje instruktion som wasmparsers egen tabell
+  (`for_each_operator!`) märker som ett hopp, ett block, ett anrop eller en retur och som `kind` inte
+  listar. Förslaget och märkningen läses ur tabellen när omskrivningen kompileras, så en ny
+  instruktion vid nästa uppgradering vägras i stället för att räknas som rak kod, och ett test fäller
+  bygget om wasmparsers lista över hopp ändras.
+- **Ett fel till, i samma följning.** När jag prövade stoppet mot wasmtime stoppade klienten en sida
+  en fyllning tidigare än omskrivningen. I en slinga är en lokal aldrig en konstant för cranelift
+  förrän den har satts i slingan, för slingans huvud förseglas först vid `end`. `Flow` såg en lokal
+  som satts före slingan som en konstant där, och en fyllning på högst 128 byte prövades då först vid
+  nästa slinghuvud. Nu ser `Flow` slingan som cranelift: ingenting är en konstant i den förrän det har
+  satts där, och efter `end` är lokalen det den var före slingan, om ingen väg tillbaka gav något
+  annat. Prövat mot wasmtime med 100 byte tio miljoner gånger: i en slinga, efter en, genom två i
+  varandra och efter ett `if`, med samma antal fyllningar före stoppet.
+- På de 28 sidorna i `target/wasm` ger omskrivningen samma byte som före rättningarna, och lika
+  snabbt (Arena, 7,3 MB, omkring 300 ms i Node båda gångerna). Det som har ändrats rör bara sidor som
+  gör det testerna gör.
+- Testerna, i CI: `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och
+  `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` i `fuel_price_tests.rs`,
+  jämförda med wasmtime (granskarens sida, 12 MiB hundra gånger, stoppas efter lika många fyllningar
+  som i wasmtime, och utan rättningen kör den alla hundra för 2 606 bränsle), och fem tester av `Flow`
+  och `kind` i `instrument.rs`. Utanför CI: `0125 fynd 1` i `granskning.mjs`.
+- **Fynd 2.** `review_0125_the_import_table_links_every_import_as_the_client_does`: en konstgjord
+  sida importerar alla 61 och anropar var och en två gånger med argument som alla skiljer sig, länkad
+  båda vägarna: samma bränsle och utfall i varje anrop, samma lista efter varje frame, samma svar och
+  minne. Många anrop vägras tidigt (ingen resurs, inget ljud, ingen scen), så det testet ensamt
+  fångade 20 av 39 byten mellan två argument av samma typ, när jag prövade dem en i taget. Därför också
+  `review_0125_the_table_passes_every_argument_as_the_client_does`, som läser `wasm.rs` och
+  `imports.rs` och kräver samma regel och varje argument på samma plats och med samma typ, för alla
+  61.
+- **Fynd 3.** `openPage` tar bara `memoryMax`, och `webb_load` har inget val för NaN: kärnan skriver
+  alltid om dem. Limmet har ingen egen hård gräns; kärnan ger den (`webb_hard_limit`). En import med
+  `f32` som nämns i en globals eller en tabells startvärde vägras när sidan laddas
+  (`review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web` och `0125 fynd 3` i
+  `granskning.mjs`). `browser.mjs` mäter sidan som den alltid körs.
+- **Ett anrop som stoppas** vid den hårda gränsen räknas nu som hela gränsen, som klienten räknar det
+  (wasmtimes bränsle kvar är då 0). Felet säger 64 ms i båda; webbvisningen sa 76 ms för granskarens
+  sida med 12 MiB, för att den räknade med det sista som lades till efter gränsen.
