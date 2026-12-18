@@ -18,8 +18,8 @@
 #[allow(dead_code)]
 mod instrument;
 
-use crate::page::{Engine, Export, SliceMemory, Start};
-use crate::{sha256, Error, Host, Options, Runtime, Wasmtime};
+use crate::page::{Engine, Export, PageMemory, SliceMemory, Start};
+use crate::{sha256, Capabilities, Error, Host, IdGrant, Options, Runtime, Sealing, Wasmtime};
 use std::path::Path;
 use vy_abi::{event, key, limits, modifier};
 
@@ -600,4 +600,330 @@ fn the_import_table_links_what_the_client_links() {
         assert!(typed.0.len() > 30, "{name}");
         assert_eq!(typed, table, "{name}");
     }
+}
+
+/// A rule's path and its arguments, from the first call of a rule in
+/// `text` (`host::x(..)` or `sealed::x(..)`), or from a rule passed by
+/// name (`with_host(&mut c, host::x)`).
+fn rule_call(text: &str) -> (String, Vec<String>) {
+    let start = ["host::", "sealed::"]
+        .iter()
+        .filter_map(|p| {
+            text.match_indices(p)
+                .find(|(i, _)| {
+                    let rest = &text[i + p.len()..];
+                    let ident = rest
+                        .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .unwrap_or(rest.len());
+                    ident > 0 && rest[ident..].starts_with('(')
+                })
+                .map(|(i, _)| i)
+        })
+        .min();
+    let Some(start) = start else {
+        let by_name = text.split("with_host(&mut c, ").nth(1).expect(text);
+        let path = by_name.split(')').next().unwrap().trim().to_string();
+        return (path, vec!["host".into()]);
+    };
+    let open = start + text[start..].find('(').unwrap();
+    let path = text[start..open].to_string();
+    let (mut depth, mut args, mut arg) = (0, Vec::new(), String::new());
+    for c in text[open + 1..].chars() {
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' if depth > 0 => depth -= 1,
+            ')' => break,
+            ',' if depth == 0 => {
+                args.push(std::mem::take(&mut arg));
+                continue;
+            }
+            _ => {}
+        }
+        arg.push(c);
+    }
+    args.push(arg);
+    let args = args
+        .into_iter()
+        .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|a| !a.is_empty())
+        .collect();
+    (path, args)
+}
+
+/// Granskning 0125, fynd 2: for every import, the table calls the
+/// same rule as `wasm.rs` links, with each argument the page gave in
+/// the same place and of the same type. Read from the two sources, so
+/// that it holds for the imports no test page reaches the end of
+/// (`review_0125_the_import_table_links_every_import_as_the_client_does`
+/// runs all of them both ways as well).
+#[test]
+fn review_0125_the_table_passes_every_argument_as_the_client_does() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let wasm = std::fs::read_to_string(dir.join("wasm.rs")).unwrap();
+    let table = std::fs::read_to_string(dir.join("imports.rs")).unwrap();
+    let link = &wasm[wasm.find("fn link_imports").unwrap()..];
+    let link = &link[..link.find("\n}\n").unwrap()];
+
+    // The client: name, parameters, and the rule's arguments with each
+    // parameter written as its place and type (`#2:f32`).
+    let mut client = std::collections::BTreeMap::new();
+    for segment in link.split("linker.func_wrap(").skip(1) {
+        let params: Vec<(&str, &str)> = segment
+            .split("Caller<'_, Wasm>")
+            .nth(1)
+            .unwrap()
+            .split('|')
+            .next()
+            .unwrap()
+            .split(',')
+            .filter_map(|p| p.split_once(':'))
+            .map(|(n, t)| (n.trim(), t.trim()))
+            .collect();
+        let (path, args) = rule_call(segment);
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| match params.iter().position(|(n, _)| n == a) {
+                Some(j) => format!("#{j}:{}", params[j].1),
+                None if a == "&mut c.data_mut().host" || a == "&c.data().host" => "host".into(),
+                None => a.clone(),
+            })
+            .collect();
+        let name = segment.split(',').nth(1).unwrap().trim();
+        if let Some(name) = name.strip_prefix('"') {
+            client.insert(name.trim_end_matches('"').to_string(), (path, args));
+        } else {
+            // The loop over the requests of bilaga J: its names and kinds.
+            let list = link.split("for (name, kind) in [").nth(1).unwrap();
+            for pair in list.split("] {").next().unwrap().split("),") {
+                let Some((name, kind)) = pair.split_once(',') else {
+                    continue;
+                };
+                let name = name.trim().trim_start_matches('(').trim();
+                let kind = kind.trim().trim_end_matches(')').trim();
+                let args = args
+                    .iter()
+                    .map(|a| match a.as_str() {
+                        "name" => name.to_string(),
+                        "kind" => kind.to_string(),
+                        _ => a.clone(),
+                    })
+                    .collect();
+                client.insert(name.trim_matches('"').to_string(), (path.clone(), args));
+            }
+        }
+    }
+
+    // The table: the same, from `a[j]` and how it is turned back.
+    let body = &table[table.find("static IMPORTS").unwrap()..table.find("#[cfg(test)]").unwrap()];
+    let mut ours = std::collections::BTreeMap::new();
+    for entry in body.split("Import {").skip(1) {
+        let name = entry.split('"').nth(1).unwrap().to_string();
+        let (path, args) = rule_call(entry);
+        let args: Vec<String> = args
+            .iter()
+            .map(|a| {
+                let place = a.split("a[").nth(1).and_then(|r| r.split(']').next());
+                match place {
+                    Some(j) if *a == format!("a[{j}] as u32 as i32") => format!("#{j}:i32"),
+                    Some(j) if *a == format!("f32::from_bits(a[{j}] as u32)") => {
+                        format!("#{j}:f32")
+                    }
+                    Some(j) if *a == format!("a[{j}] as i64") => format!("#{j}:i64"),
+                    Some(_) => panic!("{name}: {a} is not how an argument is turned back"),
+                    None => a.clone(),
+                }
+            })
+            .collect();
+        ours.insert(name, (path, args));
+    }
+
+    assert_eq!(
+        client.len(),
+        vy_abi::imports().count(),
+        "{:?}",
+        client.keys()
+    );
+    for (name, linked) in &client {
+        assert_eq!(ours.get(name), Some(linked), "{name}");
+    }
+    assert_eq!(ours.len(), client.len());
+}
+
+/// Bytes of memory the page of every import has its data, its results and
+/// what the imports write in.
+const ALL_IMPORTS_MEMORY: u32 = 16 * 1024;
+
+/// A page that imports every import of the ABI and calls one of them in
+/// each frame: the import `dt_ms / 2` in [`vy_abi::imports`] order, with
+/// arguments of the first set or the second (`dt_ms % 2`), its result
+/// stored at 8192 + 8 × `dt_ms`. The frame opens its list and makes text
+/// style 1 first, and closes the list after, so the drawing calls draw. Every argument of a call is another value,
+/// so two that trade places give another call. The first set is small
+/// numbers (ids, levels, lengths), the second numbers that point into the
+/// page's data. `exit` is called last.
+fn every_import() -> (Vec<u8>, usize) {
+    use std::fmt::Write;
+    let mut sigs: Vec<_> = vy_abi::imports().map(|(s, _)| s).collect();
+    sigs.sort_by_key(|s| s.name == "exit");
+    let ty = |t: &vy_abi::Ty| match t {
+        vy_abi::Ty::I32 => "i32",
+        vy_abi::Ty::I64 => "i64",
+        vy_abi::Ty::F32 => "f32",
+    };
+    let mut wat = String::from("(module\n");
+    for (n, sig) in sigs.iter().enumerate() {
+        let params: Vec<_> = sig.params.iter().map(ty).collect();
+        let result = sig
+            .result
+            .map(|r| format!(" (result {})", ty(&r)))
+            .unwrap_or_default();
+        writeln!(
+            wat,
+            r#"(import "vy" "{}" (func $i{n} (param {}){result}))"#,
+            sig.name,
+            params.join(" ")
+        )
+        .unwrap();
+    }
+    wat.push_str(r#"(memory (export "memory") 1) (data (i32.const 0) ""#);
+    for i in 0..4096u32 {
+        write!(wat, "\\{:02x}", 32 + (i * 7 + i / 95) % 95).unwrap();
+    }
+    wat.push_str("\")\n");
+    let calls = sigs.len() * 2;
+    let at = |name: &str| sigs.iter().position(|s| s.name == name).expect(name);
+    write!(
+        wat,
+        "(func (export \"vy_frame\") (param $dt i32) (result i32)
+         (drop (call $i{}))
+         (drop (call $i{} (i32.const {}) (f32.const 16) (i32.const 400) (i32.const 0)))
+         (block $done\n",
+        at("dl_begin"),
+        at("text_style"),
+        vy_abi::font::SANS,
+    )
+    .unwrap();
+    for c in (0..calls).rev() {
+        writeln!(wat, "(block $c{c}").unwrap();
+    }
+    write!(wat, "(br_table").unwrap();
+    for c in 0..calls {
+        write!(wat, " $c{c}").unwrap();
+    }
+    wat.push_str(" $done (local.get $dt)))\n");
+    for c in 0..calls {
+        let (sig, set) = (sigs[c / 2], c % 2);
+        let mut args = String::new();
+        for (j, p) in sig.params.iter().enumerate() {
+            let j = j as u32 + 1;
+            match (p, set) {
+                (vy_abi::Ty::I32, 0) => write!(args, " (i32.const {j})"),
+                (vy_abi::Ty::I32, _) => write!(args, " (i32.const {})", 64 * j + 3),
+                (vy_abi::Ty::I64, 0) => write!(args, " (i64.const {j})"),
+                (vy_abi::Ty::I64, _) => write!(args, " (i64.const {})", 64 * j + 3),
+                (vy_abi::Ty::F32, 0) => write!(args, " (f32.const {})", j as f32 * 8.5),
+                (vy_abi::Ty::F32, _) => write!(args, " (f32.const {})", 100.0 + j as f32 * 3.25),
+            }
+            .unwrap();
+        }
+        let call = format!("(call $i{} {args})", c / 2);
+        let value = match sig.result {
+            None => format!("{call} (i64.const 0)"),
+            Some(vy_abi::Ty::I64) => call,
+            Some(_) => format!("(i64.extend_i32_s {call})"),
+        };
+        writeln!(
+            wat,
+            "(i64.store (i32.const {}) {value}) (br $done))",
+            8192 + 8 * c
+        )
+        .unwrap();
+    }
+    wat.push_str(&format!("(drop (call $i{})) i32.const 0)", at("dl_end")));
+    wat.push_str(
+        r#"(func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+        (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+        (func (export "vy_resize") (param i32 i32 f32))
+        (func (export "vy_suspend") (result i32) i32.const 0)
+        (func (export "vy_alloc") (param i32) (result i32) i32.const 12288))"#,
+    );
+    (wat::parse_str(&wat).expect("test WAT"), calls)
+}
+
+/// The page of every import, linked by `start` with every capability and
+/// grant on: each call's fuel, each frame's list, and the page's memory.
+fn run_every_import(
+    wasm: &[u8],
+    calls: usize,
+    start: fn(Start<'_>) -> Result<Wasmtime, Error>,
+) -> (Log, Vec<Vec<u8>>, Vec<u8>) {
+    let options = Options {
+        capabilities: Capabilities {
+            net: true,
+            storage: true,
+            clipboard: true,
+            hires_time: true,
+            ime: true,
+            persist_frame: true,
+        },
+        clipboard: Some(b"urklipp".to_vec()),
+        net_origins: vec!["https://example.org".into()],
+        navigation: true,
+        identity: IdGrant::On,
+        messaging: IdGrant::On,
+        sealing: Sealing::Page,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load_with(wasm, &sha256(wasm), options, |s| {
+        Ok(Counted {
+            inner: start(s)?,
+            by_page: false,
+            log: Vec::new(),
+        })
+    })
+    .unwrap_or_else(|e| panic!("load: {e}"));
+    let _ = rt.init(800, 600, 1.0);
+    let lists = (0..calls)
+        .map(|c| match rt.frame_with_dt(c as i32) {
+            Ok(list) => list.to_vec(),
+            Err(e) => e.to_string().into_bytes(),
+        })
+        .collect();
+    let memory = rt
+        .engine
+        .inner
+        .memory()
+        .read(0, ALL_IMPORTS_MEMORY)
+        .expect("the page's memory")
+        .into_owned();
+    (std::mem::take(&mut rt.engine.log), lists, memory)
+}
+
+/// Granskning 0125, fynd 2: every import in the table is what the client
+/// links, not only the ones the reference pages use. A page calls each of
+/// them twice with arguments that all differ, linked by the client's typed
+/// signatures and by the table: the same fuel and outcome in every call,
+/// the same list after every frame, and the same results and memory.
+#[test]
+fn review_0125_the_import_table_links_every_import_as_the_client_does() {
+    assert_eq!(crate::imports::imports().len(), vy_abi::imports().count());
+    let (wasm, calls) = every_import();
+    let typed = run_every_import(&wasm, calls, Wasmtime::start);
+    let table = run_every_import(&wasm, calls, Wasmtime::start_by_table);
+    // `vy_init` and every call but `exit`'s second: the page has ended.
+    assert_eq!(typed.0.len(), calls, "every call ran: {:?}", typed.0);
+    for (n, (a, b)) in typed.0.iter().zip(&table.0).enumerate() {
+        assert_eq!(a, b, "call {n}");
+    }
+    for (n, (a, b)) in typed.1.iter().zip(&table.1).enumerate() {
+        assert_eq!(a, b, "the list after frame {n}");
+    }
+    assert_eq!(typed.2, table.2, "results and memory");
+    // The calls did something: most imports gave a result that is not 0.
+    let results = &typed.2[8192..8192 + 8 * calls];
+    let nonzero = results
+        .chunks(8)
+        .filter(|r| r.iter().any(|b| *b != 0))
+        .count();
+    assert!(nonzero > calls / 2, "{nonzero} of {calls} results");
 }
