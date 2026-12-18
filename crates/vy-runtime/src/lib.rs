@@ -1927,6 +1927,8 @@ fn json_escape(s: &str) -> String {
 mod tests;
 
 #[cfg(test)]
+mod compile_limit_tests;
+#[cfg(test)]
 mod fuel_price_tests;
 #[cfg(test)]
 mod page_tests;
