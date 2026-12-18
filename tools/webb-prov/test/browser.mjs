@@ -77,24 +77,83 @@ const chromeArgs = [
 // on a CI runner (Ubuntu 24.04 restricts the namespaces it uses). The pages
 // are the prov's own, from 127.0.0.1.
 if (process.getuid?.() === 0 || process.env.CI === 'true') chromeArgs.unshift('--no-sandbox');
-const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
+// In a process group of its own, so that the cleanup can wait for every
+// process Chrome started, not only the first.
+const group = process.platform !== 'win32';
+const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'], detached: group });
+let browserWs = null;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Wait until `done()` holds, at most `ms`: whether it holds. */
+const until = async (done, ms) => {
+  for (const end = Date.now() + ms; !done() && Date.now() < end;) await sleep(50);
+  return done();
+};
+const exited = () => chrome.exitCode !== null || chrome.signalCode !== null;
+/** Whether a process of Chrome's group is left (its first process, where there are no groups). */
+const running = () => {
+  if (!group) return !exited();
+  try {
+    process.kill(-chrome.pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
+};
+const signal = (sig) => {
+  try {
+    if (group) process.kill(-chrome.pid, sig);
+    else chrome.kill(sig);
+  } catch {}
+};
+/**
+ * Close Chrome and remove its profile (granskning 0128, fynd 4). First as
+ * a user closes it, with Browser.close over its DevTools connection, so
+ * that it ends its own processes; then wait for its first process and
+ * every process of its group, and signal only those that do not end in
+ * time. Its profile is removed after that, with retries. If it still
+ * cannot be, that is said and the run's result stands: the exit code is
+ * the tests' alone.
+ */
 const cleanup = async () => {
-  // Chrome writes to its profile until it has exited: wait for that, but
-  // not for ever.
-  if (chrome.exitCode === null && chrome.signalCode === null) {
-    const exited = new Promise((ok) => {
-      chrome.once('exit', ok);
-      setTimeout(ok, 5000);
+  if (browserWs && !exited()) {
+    await new Promise((ok) => {
+      const timer = setTimeout(ok, 5000);
+      const done = () => { clearTimeout(timer); ok(); };
+      try {
+        const ws = new WebSocket(browserWs);
+        ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+        ws.onmessage = done;
+        ws.onclose = done;
+        ws.onerror = done;
+      } catch {
+        done();
+      }
     });
-    chrome.kill();
-    await exited;
+  }
+  if (!(await until(exited, 10000))) signal('SIGTERM');
+  if (!(await until(() => !running(), 10000))) {
+    signal('SIGKILL');
+    await until(() => !running(), 5000);
   }
   server.close();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  let left = null;
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      rmSync(profile, { recursive: true, force: true });
+      left = null;
+      break;
+    } catch (e) {
+      left = e;
+      await sleep(200 * attempt);
+    }
+  }
+  if (left) {
+    console.warn(`warning: Chrome's profile ${profile} is left (${left.code ?? left.message}); the result above stands`);
+  }
 };
 
 try {
-  const browserWs = await new Promise((ok, fail) => {
+  browserWs = await new Promise((ok, fail) => {
     let err = '';
     const timer = setTimeout(() => fail(new Error(`Chrome did not start:\n${err}`)), 30000);
     chrome.stderr.on('data', (d) => {
