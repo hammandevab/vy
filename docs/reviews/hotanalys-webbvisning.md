@@ -350,9 +350,9 @@ och ramar. Den som kan påverka bygget (2), genom paketen som byggstadiet hämta
   och inget skript i HTML:en. `require-trusted-types-for 'script'` med `trusted-types vy-webb`:
   den enda policyn som får skapas är limmets, och den släpper bara igenom adressen till
   `vy-webb-worker.mjs` bredvid limmet. Ett inbäddat skript, `eval` och en Worker ur något annat
-  vägras. Filerna under `/webb/assets/` och paketen har
-  `Cross-Origin-Resource-Policy: same-origin`, så en annan sajt kan inte bädda in kärnan eller läsa
-  paketen genom en egen sida.
+  vägras. Filerna under `/webb/assets/`, paketen och manifesten, modulerna och resurserna under
+  `/_vy/` och nyckelfilen har `Cross-Origin-Resource-Policy: same-origin`, så en annan sajt kan
+  inte bädda in kärnan eller läsa paketen genom en egen sida.
 - **En version byts aldrig.** Filerna sparas i ett år (`immutable`) under sin version, och HTML:en
   (`no-cache`) namnger dagens. En rättning av limmet når besökaren vid nästa sidladdning; en gammal
   version kan inte blandas med en ny, eftersom filerna hänvisar till varandra inom samma `<v>`.
@@ -376,9 +376,14 @@ sådant webbläsaren vet om användaren.
   modifierarbitarna, pekarens läge i logiska bildpunkter och hjulets steg. En tangent tabellen inte
   har når ingen sida. Inget annat ur webbläsarens händelser når sidan, inte tidsstämplar, inte
   `key` med tecknet, inte tryck eller lutning.
-- Tab konsumeras av kärnan (SPEC-10.3.1) medan canvasen har fokus. Tangenter som webbläsaren tar
-  själv, F6, Ctrl+L, Ctrl+W, Ctrl+T, når aldrig sidan, så användaren kommer alltid ur canvasen och
-  fliken. Raden ovanför canvasen säger hur.
+- Tab konsumeras av kärnan (SPEC-10.3.1) medan canvasen har fokus. Klientens egna genvägar
+  (Ctrl eller Cmd med L, F, T, W, Tab, M, `+`, `-` och 0; Alt med pilarna åt sidan; F5, F11, F12)
+  och F6 ger kärnan ingen sida, varken trycket eller släppet, och limmet hindrar aldrig webbläsaren
+  i dem (granskning 0133, fynd 3). Användaren kommer alltid ur canvasen och fliken, och raden
+  ovanför canvasen säger hur i varje bredd: F6 eller Ctrl+L, Cmd+L på en Mac.
+- En levande sidas `random` är klientens ChaCha20 med en nyckel ur webbläsarens
+  `crypto.getRandomValues`, ny för varje sida (SPEC-5.2.11, granskning 0133, fynd 1). Utan den
+  visas ingen sida levande.
 - Ingen text (`ime` beviljas inte), ingen låst mus (`pointer_lock` svarar att klienten inte kan
   låsa, SPEC-E.2.2), inget ljud ut. Det som kräver en fråga till användaren finns inte i W2.
 - Sidor som begär `net`, `identity` eller `messaging` startas inte; `/webb/<sida>` visar
@@ -411,6 +416,10 @@ sådant webbläsaren vet om användaren.
 | Versionerna | `w2_the_files_are_versioned_by_their_hash` (vy-serve): filerna under `/webb/assets/<v>/` med rätt typ, `immutable`, CORP, `nosniff` och CSP, 404 för en annan `<v>`, ett annat namn och `..`, och en ändrad fil ger en ny `<v>`; `w2_half_a_viewer_does_not_start`: en sajt där en fil saknas startar inte | grön |
 | Tangenter och fokus | `spec_10_3_1_the_key_table_is_pinned` och `spec_10_3_1_the_table_agrees_with_the_frozen_listing` (vy-keys): tabellen är klientens, tangent för tangent; i `granskning.mjs` `W2: every key of the client's table reaches the page with its HID code, and no other key`, `... the modifier keys, the buttons and the wheel ...` och `... Tab by its name moves the focus as in the client, and Hopp jumps on its keys` (dokumentets Tab-fall och `hopp-800x600@1-jump` ger sina guldbilder); `served.mjs`: tangenter, Skift, Escape, klick, högerklick och hjul från Chrome når sidan som klientens händelser, Tab når den inte och tangentbordet stannar på canvasen, och Space startar Hopp | grön |
 | Låset och ljudet | `W2: a live page asking for the mouse lock is told the web view cannot lock it` (`granskning.mjs`): `POINTER_LOCK` med `a = 0`, `b = 4` | grön |
+| Webbläsarens tangenter | `0133 fynd 3: the client's shortcuts and F6 reach no page, and their releases neither` (`granskning.mjs`): 17 genvägar med sina modifierare och släppet utan dem når inte sidan, men L, F7, AltGr+L, en pil och Skift+W gör det; `served.mjs`: F6, Ctrl+L, Cmd+L och F12 ur Chrome når inte sidan, och raden säger "F6 eller Ctrl+L tar dig ut ur sidan" | grön |
+| Slumpen | `0133 fynd 1: a live page draws from the browser's CSPRNG, a headless one from the seed` (`granskning.mjs`): två levande laddningar drar olika byte, två huvudlösa samma, och utan `crypto.getRandomValues` öppnas ingen sida levande; `served.mjs`: två besök av samma sida i Chrome drar olika byte | grön |
+| En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
+| CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
 | Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` och en som ritar med 3D-lagret har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
 
 ## Vad som inte är prövat
