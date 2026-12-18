@@ -1,4 +1,4 @@
-// W2 end to end (docs/webb/W2.md): a site published as tools/publish_site.sh
+// W2 end to end (SPEC-7.2.3, docs/webb/W2.md): a site published as tools/publish_site.sh
 // publishes it, served by vy-serve, opened in Chrome at /webb/<page>. Run by
 // browser.mjs, with its Chrome; `node browser.mjs --served` runs this alone.
 //

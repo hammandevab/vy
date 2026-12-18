@@ -1,5 +1,5 @@
-//! The web view's routes (docs/webb/W2.md, docs/reviews/hotanalys-webbvisning.md,
-//! "W2: vad sajten serverar"): its page only for the site's own packages,
+//! The web view's routes (SPEC-7.2.3, docs/webb/W2.md,
+//! docs/reviews/hotanalys-webbvisning.md, "W2: vad sajten serverar"): its page only for the site's own packages,
 //! by their name in the path and nothing else, with the strict headers;
 //! its files under a version that is their hash; the pages it does not run
 //! answered with why; and the links to it only where it runs the page.
@@ -70,11 +70,12 @@ fn version(body: &str) -> String {
     body[at..at + 16].to_string()
 }
 
-/// W2: `/webb/<page>` for a page the viewer runs is the viewer's page,
-/// with no script or style of its own inside, the script and the
-/// stylesheet from the versioned files, and the headers of the plan.
+/// SPEC-7.2.3: `/webb/<page>` for a page the viewer runs is the viewer's
+/// page, at an address of its own, with no script or style of its own
+/// inside, the script and the stylesheet from the versioned files, and
+/// the headers of the plan; `/<page>` stays the fallback.
 #[test]
-fn w2_the_viewer_page_has_the_strict_headers() {
+fn spec_7_2_3_the_viewer_page_has_the_strict_headers() {
     let (site, _) = site();
     let r = get(&site, "/webb/hello", HTML);
     assert_eq!(r.status, 200);
@@ -118,13 +119,15 @@ fn w2_the_viewer_page_has_the_strict_headers() {
     assert!(body.contains("<canvas id=\"vy\" tabindex=\"0\""));
     assert!(body.contains("href=\"vy://vy.example/hello\""));
     assert!(body.contains("F6 eller Ctrl+L"));
+    let fallback = String::from_utf8(get(&site, "/hello", HTML).body).unwrap();
+    assert!(!fallback.contains("<script") && !fallback.contains("<canvas"));
 }
 
-/// W2: only the site's own packages, by the name in the path: no
+/// SPEC-7.2.3: only the site's own packages, by the name in the path: no
 /// parameter changes which page, and no name the site does not publish,
 /// no directory and nothing outside the directory has a viewer page.
 #[test]
-fn w2_only_the_sites_own_pages_by_their_path() {
+fn spec_7_2_3_only_the_sites_own_pages_by_their_path() {
     let (site, _) = site();
     let hello = get(&site, "/webb/hello", HTML).body;
     for url in ["/webb/hello?package=chat", "/webb/hello?page=kub#x"] {
