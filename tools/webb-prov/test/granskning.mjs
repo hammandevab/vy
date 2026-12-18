@@ -264,9 +264,10 @@ test('the core takes memory_max 4096 and refuses 0', async () => {
 // page passes to a rule goes through JavaScript as a Number. The client
 // hands the rule the bits as they are and vy-dl writes them into the list
 // (vy-runtime `review_0120_nan_argument_bits_reach_the_list`); here a
-// signalling NaN comes out quiet, so the two lists differ (SPEC §2,
-// principle 5).
-test('fynd 3: an f32 argument reaches the rule with its bits, NaNs included', { ignore: 'fynd 3' }, async () => {
+// signalling NaN came out quiet, so the two lists differed (SPEC §2,
+// principle 5). Since W1 the rewrite passes every f32 argument of an
+// import as its bits (instrument::for_web).
+test('fynd 3: an f32 argument reaches the rule with its bits, NaNs included', async () => {
   const nans = [0x7fc12345, 0x7fa00001, 0xffc00000, 0x7f800001];
   const frame = [...op.call(0), ...op.drop];
   nans.forEach((bits, i) => {

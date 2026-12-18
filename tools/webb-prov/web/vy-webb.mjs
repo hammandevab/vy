@@ -148,7 +148,8 @@ export async function openPage(core, wasm, options = {}) {
         const at = io + 8 * i;
         switch (params[i]) {
           case 'i': v.setUint32(at, args[i] >>> 0, true); v.setUint32(at + 4, 0, true); break;
-          case 'f': v.setFloat32(at, args[i], true); v.setUint32(at + 4, 0, true); break;
+          // The rewrite passes an f32 as its bits (instrument::for_web).
+          case 'f': v.setUint32(at, args[i] >>> 0, true); v.setUint32(at + 4, 0, true); break;
           case 'I': v.setBigInt64(at, args[i], true); break;
         }
       }

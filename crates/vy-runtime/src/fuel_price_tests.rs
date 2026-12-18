@@ -12,7 +12,10 @@
 //! The pages are the ones `tools/build_modules.sh` puts in `target/wasm`,
 //! as CI builds them before `cargo test`.
 
+// `for_web`, which passes `f32` arguments as bits, is the web page's: its
+// imports then have other signatures than the client links.
 #[path = "../../../tools/webb-prov/src/instrument.rs"]
+#[allow(dead_code)]
 mod instrument;
 
 use crate::page::{Engine, Export, SliceMemory, Start};

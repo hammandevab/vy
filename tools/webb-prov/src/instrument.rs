@@ -30,6 +30,14 @@
 //!
 //! **Memory.** The memory's `max` is lowered to `memory_max`, so a
 //! `memory.grow` past it returns -1 as with the client's store limits.
+//!
+//! **`f32` as bits ([`for_web`]).** An `f32` the page passes to an import
+//! becomes a JavaScript number on the way to the glue and an `f32` again,
+//! and a signalling NaN comes out quiet (granskning 0120, fynd 3). For a
+//! web page every import with an `f32` parameter is imported with `i32`
+//! in its place, and the page calls it through a small function of its own
+//! that hands over the bits (`i32.reinterpret_f32`). The function is not
+//! counted, as the client counts no instruction for passing an argument.
 
 use wasmparser::{BinaryReader, CodeSectionReader, MemorySectionReader, Operator, ValType};
 
@@ -52,10 +60,31 @@ pub struct Instrumented {
 
 /// Rewrite `wasm` (already through the ABI check). `canon_nan` adds the
 /// NaN rewrite; without it the count is the same and the module faster.
+/// The imports keep their signatures, so the module runs in the client's
+/// engine too (`vy-runtime`'s `fuel_price_tests.rs`).
 pub fn instrument(
     wasm: &[u8],
     memory_max_pages: u32,
     canon_nan: bool,
+) -> Result<Instrumented, String> {
+    rewrite(wasm, memory_max_pages, canon_nan, false)
+}
+
+/// [`instrument`] for a web page: and every `f32` the page passes to an
+/// import passed as its bits.
+pub fn for_web(
+    wasm: &[u8],
+    memory_max_pages: u32,
+    canon_nan: bool,
+) -> Result<Instrumented, String> {
+    rewrite(wasm, memory_max_pages, canon_nan, true)
+}
+
+fn rewrite(
+    wasm: &[u8],
+    memory_max_pages: u32,
+    canon_nan: bool,
+    f32_bits: bool,
 ) -> Result<Instrumented, String> {
     if wasm.len() < 8 || &wasm[0..4] != b"\0asm" || wasm[4..8] != [1, 0, 0, 0] {
         return Err("not a WebAssembly core module".into());
@@ -64,6 +93,12 @@ pub fn instrument(
     let info = Info::read(wasm, &sections)?;
     let used = info.globals;
     let limit = info.globals + 1;
+    let bits = if f32_bits {
+        Bits::plan(&info)
+    } else {
+        Bits::default()
+    };
+    bits.unused_elsewhere(wasm, &sections)?;
 
     let mut out = wasm[0..8].to_vec();
     let mut stats = Instrumented {
@@ -81,6 +116,9 @@ pub fn instrument(
             globals_done = true;
         }
         match id {
+            1 if !bits.wrappers.is_empty() => section(&mut out, 1, &bits.types(body, &info)?),
+            2 if !bits.wrappers.is_empty() => section(&mut out, 2, &bits.imports(&info)?),
+            3 if !bits.wrappers.is_empty() => section(&mut out, 3, &bits.functions(body)?),
             5 => section(&mut out, 5, &memory(body, start, memory_max_pages)?),
             6 => {
                 let (count, rest) = count(body)?;
@@ -108,6 +146,7 @@ pub fn instrument(
                     used,
                     limit,
                     canon_nan,
+                    bits: &bits,
                 };
                 section(&mut out, 10, &code.rewrite(start, end, &mut stats)?);
             }
@@ -159,6 +198,11 @@ fn sections(wasm: &[u8]) -> Result<Vec<(u8, usize, usize)>, String> {
 struct Info {
     /// Parameter count of each type (0 for a type that is not a function).
     type_params: Vec<u32>,
+    /// Parameters and results of each type (empty for one that is not a
+    /// function).
+    types: Vec<(Vec<ValType>, Vec<ValType>)>,
+    /// Each imported function: its module, name and type.
+    func_imports: Vec<(String, String, u32)>,
     /// Type of each defined function.
     func_types: Vec<u32>,
     /// Globals imported and defined: the first new global's index.
@@ -170,6 +214,8 @@ impl Info {
         let e = |e: wasmparser::BinaryReaderError| e.to_string();
         let mut info = Info {
             type_params: Vec::new(),
+            types: Vec::new(),
+            func_imports: Vec::new(),
             func_types: Vec::new(),
             globals: 0,
         };
@@ -180,19 +226,29 @@ impl Info {
                     let types = wasmparser::TypeSectionReader::new(reader).map_err(e)?;
                     for group in types {
                         for sub in group.map_err(e)?.into_types() {
-                            let params = match &sub.composite_type.inner {
-                                wasmparser::CompositeInnerType::Func(f) => f.params().len() as u32,
-                                _ => 0,
+                            let (params, results) = match &sub.composite_type.inner {
+                                wasmparser::CompositeInnerType::Func(f) => {
+                                    (f.params().to_vec(), f.results().to_vec())
+                                }
+                                _ => (Vec::new(), Vec::new()),
                             };
-                            info.type_params.push(params);
+                            info.type_params.push(params.len() as u32);
+                            info.types.push((params, results));
                         }
                     }
                 }
                 2 => {
                     let imports = wasmparser::ImportSectionReader::new(reader).map_err(e)?;
                     for import in imports {
-                        if let wasmparser::TypeRef::Global(_) = import.map_err(e)?.ty {
-                            info.globals += 1;
+                        let import = import.map_err(e)?;
+                        match import.ty {
+                            wasmparser::TypeRef::Global(_) => info.globals += 1,
+                            wasmparser::TypeRef::Func(t) => info.func_imports.push((
+                                import.module.to_string(),
+                                import.name.to_string(),
+                                t,
+                            )),
+                            _ => {}
                         }
                     }
                 }
@@ -268,6 +324,7 @@ struct Code<'a> {
     used: u32,
     limit: u32,
     canon_nan: bool,
+    bits: &'a Bits,
 }
 
 /// What an instruction does to the count.
@@ -405,7 +462,7 @@ impl Code<'_> {
         let reader =
             CodeSectionReader::new(BinaryReader::new(&self.wasm[start..end], start)).map_err(e)?;
         let mut s = Vec::new();
-        uleb(&mut s, reader.count());
+        uleb(&mut s, reader.count() + self.bits.wrappers.len() as u32);
         for (i, body) in reader.into_iter().enumerate() {
             let body = body.map_err(e)?;
             let ty = *self
@@ -419,6 +476,11 @@ impl Code<'_> {
                 .get(ty as usize)
                 .ok_or("function type out of range")?;
             let new = self.body(&body, params, stats)?;
+            uleb(&mut s, new.len() as u32);
+            s.extend_from_slice(&new);
+        }
+        for w in &self.bits.wrappers {
+            let new = w.body(self.info);
             uleb(&mut s, new.len() as u32);
             s.extend_from_slice(&new);
         }
@@ -459,11 +521,27 @@ impl Code<'_> {
             let (op, at) = ops.read_with_offset().map_err(e)?;
             let raw = &self.wasm[at..ops.original_position()];
             pending += cost(&op);
+            if let Operator::RefFunc { function_index } = op {
+                if self.bits.wrapper(function_index).is_some() {
+                    return Err("an import with f32 parameters is referenced, not called".into());
+                }
+            }
             match kind(&op)? {
                 Kind::Plain => out.extend_from_slice(raw),
                 Kind::Flush => {
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
-                    out.extend_from_slice(raw);
+                    // A call of an import with `f32` parameters goes to the
+                    // function that passes their bits ([`for_web`]).
+                    match op {
+                        Operator::Call { function_index }
+                        | Operator::ReturnCall { function_index }
+                            if self.bits.wrapper(function_index).is_some() =>
+                        {
+                            out.push(raw[0]);
+                            uleb(&mut out, self.bits.wrapper(function_index).unwrap());
+                        }
+                        _ => out.extend_from_slice(raw),
+                    }
                 }
                 Kind::Loop => {
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
@@ -608,4 +686,187 @@ fn read_uleb(bytes: &[u8], mut pos: usize) -> Result<(u32, usize), String> {
         }
     }
     Err("LEB128 too long".into())
+}
+
+/// The imports a web page gets `f32` parameters of as bits ([`for_web`]).
+#[derive(Default)]
+struct Bits {
+    wrappers: Vec<Wrapper>,
+    /// The first new type's index.
+    first_type: u32,
+    /// The first wrapper's function index.
+    first_function: u32,
+}
+
+/// An import with `f32` parameters: its function index and type, and its
+/// type with `i32` in their place.
+struct Wrapper {
+    import: u32,
+    ty: u32,
+}
+
+impl Bits {
+    fn plan(info: &Info) -> Self {
+        let wrappers: Vec<Wrapper> = info
+            .func_imports
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, _, ty))| {
+                info.types
+                    .get(*ty as usize)
+                    .is_some_and(|(params, _)| params.contains(&ValType::F32))
+            })
+            .map(|(i, (_, _, ty))| Wrapper {
+                import: i as u32,
+                ty: *ty,
+            })
+            .collect();
+        Bits {
+            wrappers,
+            first_type: info.types.len() as u32,
+            first_function: (info.func_imports.len() + info.func_types.len()) as u32,
+        }
+    }
+
+    /// The function a call of `function` goes to instead, if any.
+    fn wrapper(&self, function: u32) -> Option<u32> {
+        let k = self.wrappers.iter().position(|w| w.import == function)?;
+        Some(self.first_function + k as u32)
+    }
+
+    /// An import with `f32` parameters may only be called: not exported,
+    /// started or put in a table.
+    fn unused_elsewhere(&self, wasm: &[u8], sections: &[(u8, usize, usize)]) -> Result<(), String> {
+        if self.wrappers.is_empty() {
+            return Ok(());
+        }
+        let e = |e: wasmparser::BinaryReaderError| e.to_string();
+        let taken = |f: u32| -> Result<(), String> {
+            if self.wrapper(f).is_some() {
+                Err("an import with f32 parameters is used other than by a call".into())
+            } else {
+                Ok(())
+            }
+        };
+        for &(id, start, end) in sections {
+            let reader = BinaryReader::new(&wasm[start..end], start);
+            match id {
+                7 => {
+                    for export in wasmparser::ExportSectionReader::new(reader).map_err(e)? {
+                        let export = export.map_err(e)?;
+                        if export.kind == wasmparser::ExternalKind::Func {
+                            taken(export.index)?;
+                        }
+                    }
+                }
+                8 => taken(
+                    BinaryReader::new(&wasm[start..end], start)
+                        .read_var_u32()
+                        .map_err(e)?,
+                )?,
+                9 => {
+                    for element in wasmparser::ElementSectionReader::new(reader).map_err(e)? {
+                        match element.map_err(e)?.items {
+                            wasmparser::ElementItems::Functions(functions) => {
+                                for f in functions {
+                                    taken(f.map_err(e)?)?;
+                                }
+                            }
+                            wasmparser::ElementItems::Expressions(_, exprs) => {
+                                for expr in exprs {
+                                    for op in expr.map_err(e)?.get_operators_reader() {
+                                        if let Operator::RefFunc { function_index } =
+                                            op.map_err(e)?
+                                        {
+                                            taken(function_index)?;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The type section with a type for each wrapped import: its own with
+    /// `i32` for every `f32` parameter.
+    fn types(&self, body: &[u8], info: &Info) -> Result<Vec<u8>, String> {
+        let (count, rest) = count(body)?;
+        let mut s = Vec::new();
+        uleb(&mut s, count + self.wrappers.len() as u32);
+        s.extend_from_slice(rest);
+        let code = |t: &ValType| match t {
+            ValType::I32 | ValType::F32 => Ok(0x7F),
+            ValType::I64 => Ok(0x7E),
+            _ => Err(format!("{t:?} in an import is not in vy")),
+        };
+        for w in &self.wrappers {
+            let (params, results) = &info.types[w.ty as usize];
+            s.push(0x60);
+            uleb(&mut s, params.len() as u32);
+            for p in params {
+                s.push(code(p)?);
+            }
+            uleb(&mut s, results.len() as u32);
+            for r in results {
+                s.push(code(r)?);
+            }
+        }
+        Ok(s)
+    }
+
+    /// The import section with each wrapped import given its new type.
+    fn imports(&self, info: &Info) -> Result<Vec<u8>, String> {
+        let mut s = Vec::new();
+        uleb(&mut s, info.func_imports.len() as u32);
+        for (i, (module, name, ty)) in info.func_imports.iter().enumerate() {
+            for text in [module, name] {
+                uleb(&mut s, text.len() as u32);
+                s.extend_from_slice(text.as_bytes());
+            }
+            s.push(0x00);
+            let ty = match self.wrappers.iter().position(|w| w.import == i as u32) {
+                Some(k) => self.first_type + k as u32,
+                None => *ty,
+            };
+            uleb(&mut s, ty);
+        }
+        Ok(s)
+    }
+
+    /// The function section with a wrapper of each wrapped import's own type.
+    fn functions(&self, body: &[u8]) -> Result<Vec<u8>, String> {
+        let (count, rest) = count(body)?;
+        let mut s = Vec::new();
+        uleb(&mut s, count + self.wrappers.len() as u32);
+        s.extend_from_slice(rest);
+        for w in &self.wrappers {
+            uleb(&mut s, w.ty);
+        }
+        Ok(s)
+    }
+}
+
+impl Wrapper {
+    /// `local.get` each parameter, `i32.reinterpret_f32` each `f32`, and
+    /// call the import.
+    fn body(&self, info: &Info) -> Vec<u8> {
+        let (params, _) = &info.types[self.ty as usize];
+        let mut b = vec![0x00];
+        for (i, p) in params.iter().enumerate() {
+            b.push(0x20);
+            uleb(&mut b, i as u32);
+            if *p == ValType::F32 {
+                b.push(0xBC);
+            }
+        }
+        b.push(0x10);
+        uleb(&mut b, self.import);
+        b.push(0x0B);
+        b
+    }
 }
