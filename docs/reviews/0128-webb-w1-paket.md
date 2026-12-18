@@ -194,3 +194,30 @@ cachen.
 **Dom efter rättningen.** Slå ihop efter fynd 4. Fynd 1–3 är rättade och prövade med mina egna
 paket. Webbvisningen är inte mildare än klienten i något av testets 16 fall eller mina 23. Kvar är
 städningen i Chrome-testet, några rader, så att grinden inte blir röd av sig själv.
+
+## Fynd 4 efter rättningen
+
+Granskat: `1fe8395`, tre commits ovanpå sidan ovan (`d34241e`, `2143c29`, `1fe8395`). Bara proven
+och noteringen är ändrade.
+
+- **Fynd 4 är rättat.** Chrome startar i en egen processgrupp och stängs med `Browser.close`.
+  Skriptet väntar på hela gruppen innan profilen tas bort, och en profil som ändå blir kvar ger
+  bara en varning. Här, på samma upptagna maskin som förut:
+  - fem körningar av `CI=true node browser.mjs --runs 3` slutade alla med kod 0 och 17 av 17,
+    utan varning, utan kvarlämnad profil och utan Chrome-process kvar (75–89 s per körning);
+  - med en `vy-cli` som inte svarar faller 14 tester, och koden är 1;
+  - utan Chrome i `PATH` är koden 2 ("nothing run").
+- **De utfyllda paketen** skrivs inte längre till disk, och `target/webb-packages` är 156 KB i
+  stället för 133 MB. Node och Chrome får samma byte som klienten och `package.rs` fick:
+  - jag byggde de tre paketen själv i Python och fick testets hash för alla tre;
+  - jag hämtade dem hela från provets server och fick samma hash;
+  - `packageCases` prövar hashen själv. Strömmen från servern prövas inte mot hashen, men en
+    felaktig ström skulle fälla jämförelsen i Chrome.
+- **Grindar:**
+  - `cargo fmt --all --check` och clippy för `vy-proto` med alla mål: rent;
+  - `cargo test -p vy-proto`: 45 gröna, 0 ignorerade;
+  - `spec_trace.py`: 298 av 298;
+  - med `CI=true`: `granskning.mjs` 21 av 21, `fuel.mjs` 13 av 13 (ett fall överhoppat och
+    utskrivet).
+
+**Dom.** Slå ihop. Fynd 1–4 är rättade och prövade, och inget av dem blockerar längre.
