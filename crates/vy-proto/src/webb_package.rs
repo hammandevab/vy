@@ -6,9 +6,12 @@
 //! tampered with, to the client's [`Fetcher`] and to that file, and compare
 //! what each says: the same refusal with the same text, or the same
 //! restriction. The one difference by design: a page the client trusts is
-//! not confirmed in the web view, which cannot ask DNS (SPEC-7.4.5).
+//! not confirmed in the web view, which asks no DNS (SPEC-7.4.5) and keeps
+//! no pinned keys or key log. The package and the key file are given to
+//! both as the bytes the site serves, so the client's caps and its reading
+//! of the key file are held too (granskning 0128, fynd 1).
 //!
-//! They also write the packages, the key file and what the client said
+//! They also write the packages, the key files and what the client said
 //! about each to `target/webb-packages/`, where the prototype's own tests
 //! (`granskning.mjs`, `browser.mjs`) give the same bytes to the core built
 //! for wasm32, in Node and in Chrome, and hold it to the same answers.
@@ -17,6 +20,7 @@
 #[allow(dead_code)]
 mod package;
 
+use crate::fetch::MAX_PACKAGE_DOWNLOAD_BYTES;
 use crate::test_server::{Response, TestServer};
 use crate::*;
 use std::path::{Path, PathBuf};
@@ -63,9 +67,53 @@ fn frame(manifest: &[u8], package: &Package) -> Vec<u8> {
     zstd::stream::encode_all(&tar_write(&entries)[..], ZSTD_LEVEL).unwrap()
 }
 
-/// The cases: a name, the package's bytes, and whether the site serves its
-/// key file (with key A in it).
-fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
+/// `bytes` and a zstd skippable frame of zeros after them, `total` bytes
+/// in all: a package that unpacks to the same as `bytes`, and is `total`
+/// bytes on the wire (granskning 0128, fynd 1).
+fn padded(bytes: &[u8], total: u64) -> Vec<u8> {
+    let total = total as usize;
+    let mut out = bytes.to_vec();
+    out.extend_from_slice(&0x184D_2A50u32.to_le_bytes());
+    out.extend_from_slice(&((total - bytes.len() - 8) as u32).to_le_bytes());
+    out.resize(total, 0);
+    out
+}
+
+/// The key files a site serves in the cases, by the name each is written
+/// under: key A's as `vy-publish keygen` writes it, the same after a byte
+/// order mark, the same with a comment of 200 bytes that are not UTF-8
+/// filled out to 16 300 bytes (more than 16 KiB once a browser's `text()`
+/// has made each a U+FFFD), and one a byte over the client's cap.
+fn key_files() -> Vec<(&'static str, Vec<u8>)> {
+    let plain = key_file(&[SigningKey::from_seed(&[7; 32]).public()]).into_bytes();
+    let mut bom = "\u{feff}".as_bytes().to_vec();
+    bom.extend_from_slice(&plain);
+    let mut invalid = plain.clone();
+    invalid.extend_from_slice(b"# ");
+    invalid.extend_from_slice(&[0xff; 200]);
+    invalid.push(b' ');
+    invalid.resize(16_299, b'x');
+    invalid.push(b'\n');
+    let mut over = plain.clone();
+    over.extend_from_slice(b"# ");
+    over.resize(MAX_KEY_FILE_BYTES as usize, b'x');
+    over.push(b'\n');
+    vec![
+        ("vy-key", plain),
+        ("vy-key-bom", bom),
+        ("vy-key-invalid-bytes", invalid),
+        ("vy-key-over-cap", over),
+    ]
+}
+
+/// The key id of the case `key-id-quote`: one that would end the string in
+/// JSON written without escaping, and name another page (granskning 0128,
+/// fynd 2). Not signed, so any text.
+const QUOTED_KEY_ID: &str = "0123\",\"identity\":\"aaaa\",\"name\":\"Banken";
+
+/// The cases: a name, the package's bytes, and the key file the site
+/// serves (by its name in [`key_files`]), or none.
+fn cases() -> Vec<(&'static str, Vec<u8>, Option<&'static str>)> {
     let a = SigningKey::from_seed(&[7; 32]);
     let b = SigningKey::from_seed(&[8; 32]);
     let valid = sprites(&a);
@@ -98,16 +146,40 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
     // Without `sig`: the canonical bytes that are signed, as they are.
     let unsigned = sprites(&a).manifest.signed_bytes();
 
+    let mut quoted = sprites(&a);
+    if let Some(sig) = quoted.manifest.sig.as_mut() {
+        sig.key_id = QUOTED_KEY_ID.to_string();
+    }
+
+    let cap = MAX_PACKAGE_DOWNLOAD_BYTES;
+    let key = Some("vy-key");
     vec![
-        ("valid", bytes.clone(), true),
-        ("module-byte", module_byte.pack().unwrap(), true),
-        ("oversize-resource", oversize.pack().unwrap(), true),
-        ("unknown-capability", frame(&unknown, &asks), true),
-        ("truncated-zstd", bytes[..bytes.len() / 2].to_vec(), true),
-        ("bad-signature", bad_signature.pack().unwrap(), true),
-        ("key-not-published", sprites(&b).pack().unwrap(), true),
-        ("unsigned", frame(&unsigned, &valid), true),
-        ("no-key-file", bytes, false),
+        ("valid", bytes.clone(), key),
+        ("module-byte", module_byte.pack().unwrap(), key),
+        ("oversize-resource", oversize.pack().unwrap(), key),
+        ("unknown-capability", frame(&unknown, &asks), key),
+        ("truncated-zstd", bytes[..bytes.len() / 2].to_vec(), key),
+        ("bad-signature", bad_signature.pack().unwrap(), key),
+        ("key-not-published", sprites(&b).pack().unwrap(), key),
+        ("unsigned", frame(&unsigned, &valid), key),
+        ("no-key-file", bytes.clone(), None),
+        ("padded-to-the-cap", padded(&bytes, cap), key),
+        ("padded-over-the-cap", padded(&bytes, cap + 1), key),
+        // Granskning 0128's own: 50 MiB of padding, so that a reader that
+        // stops at the cap plus one byte leaves most of it unread.
+        (
+            "padded-50-mib",
+            padded(&bytes, bytes.len() as u64 + 8 + 50 * 1024 * 1024),
+            key,
+        ),
+        ("key-file-bom", bytes.clone(), Some("vy-key-bom")),
+        (
+            "key-file-invalid-bytes",
+            bytes.clone(),
+            Some("vy-key-invalid-bytes"),
+        ),
+        ("key-file-over-the-cap", bytes, Some("vy-key-over-cap")),
+        ("key-id-quote", quoted.pack().unwrap(), key),
     ]
 }
 
@@ -161,8 +233,8 @@ fn code(r: &Restriction) -> &'static str {
 
 /// The client: the package served at a loopback address with the key
 /// file (or a 404 for it), fetched by its [`Fetcher`] on a first visit.
-fn by_client(name: &str, bytes: &[u8], keys: Option<&str>) -> Said {
-    let (body, keys) = (bytes.to_vec(), keys.map(str::to_string));
+fn by_client(name: &str, bytes: &[u8], keys: Option<&[u8]>) -> Said {
+    let (body, keys) = (bytes.to_vec(), keys.map(<[u8]>::to_vec));
     let server = TestServer::start(move |req| {
         if req.path == WELL_KNOWN_KEY_PATH {
             return match &keys {
@@ -195,19 +267,31 @@ fn by_client(name: &str, bytes: &[u8], keys: Option<&str>) -> Said {
 }
 
 /// The web view's reading of the same bytes, the key file or why it could
-/// not be had.
-fn by_web_view(bytes: &[u8], keys: Option<&str>) -> Said {
+/// not be had; for a page it loads, also the manifest's name and the key id
+/// its signature names, which `webb_package_info` reports.
+fn by_web_view(bytes: &[u8], keys: Option<&[u8]>) -> (Said, Option<(String, String)>) {
     match package::open(bytes, keys.ok_or_else(|| "HTTP 404".to_string())) {
-        Err(text) => Said::Refused(text),
-        Ok(opened) => Said::Restricted(opened.restriction.code()),
+        Err(text) => (Said::Refused(text), None),
+        Ok(opened) => {
+            let manifest = &opened.package.manifest;
+            let key_id = manifest.sig.as_ref().map(|s| s.key_id.clone());
+            let page = (manifest.name.clone(), key_id.unwrap_or_default());
+            (Said::Restricted(opened.restriction.code()), Some(page))
+        }
     }
 }
 
 /// What the web view must say where the client says `client`: the same,
-/// but for a page the client trusts, which it cannot confirm in DNS.
+/// but for a page the client trusts, which it cannot confirm, and for a
+/// body over the client's cap, the client's text after the address (the
+/// core does not know the address; the glue does).
 fn expected_in_web_view(client: &Said) -> Said {
     match client {
-        Said::Trusted => Said::Restricted("not_confirmed_in_dns"),
+        Said::Trusted => Said::Restricted("not_confirmed"),
+        Said::Refused(text) => match text.split_once(": body over ") {
+            Some((_url, rest)) => Said::Refused(format!("body over {rest}")),
+            None => client.clone(),
+        },
         other => other.clone(),
     }
 }
@@ -215,35 +299,60 @@ fn expected_in_web_view(client: &Said) -> Said {
 /// The web view refuses a package where the client refuses it, with the
 /// client's text, and restricts a page for the client's reason: a byte of
 /// the module changed, a resource longer than its manifest says, a
-/// capability no ABI has, a zstd stream cut short; a signature changed,
-/// signed by a key the site does not publish, unsigned, and no key file.
-/// A valid page, which the client trusts on loopback, the web view leaves
-/// unconfirmed. Then the cases are written for the prototype's tests.
+/// capability no ABI has, a zstd stream cut short, a package a byte over
+/// the client's cap; a signature changed, signed by a key the site does
+/// not publish, unsigned, no key file, a key file after a byte order mark
+/// or a byte over the cap. A valid page, which the client trusts on
+/// loopback, the web view leaves unconfirmed: also when it is padded to
+/// the cap, and when its key file has 200 bytes that are not UTF-8. Then
+/// the cases are written for the prototype's tests.
 #[test]
 fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
-    let keys = key_file(&[SigningKey::from_seed(&[7; 32]).public()]);
     let out = root().join("target/webb-packages");
     std::fs::create_dir_all(&out).unwrap();
-    std::fs::write(out.join("vy-key"), &keys).unwrap();
+    let key_files = key_files();
+    for (file, bytes) in &key_files {
+        std::fs::write(out.join(file), bytes).unwrap();
+    }
+    let key_file = |name: &str| {
+        let found = key_files.iter().find(|(file, _)| *file == name);
+        found.map(|(_, bytes)| bytes.as_slice()).unwrap()
+    };
     let mut expected = Vec::new();
-    for (name, bytes, serve_keys) in cases() {
-        let keys = serve_keys.then_some(keys.as_str());
+    for (name, bytes, served) in cases() {
+        let keys = served.map(key_file);
         let client = by_client(name, &bytes, keys);
-        let web = by_web_view(&bytes, keys);
+        let (web, page) = by_web_view(&bytes, keys);
         assert_eq!(web, expected_in_web_view(&client), "{name}");
         // What the client says is what each case is about.
         let about = match name {
-            "valid" => matches!(client, Said::Trusted),
+            "valid" | "padded-to-the-cap" | "key-file-invalid-bytes" => {
+                matches!(client, Said::Trusted)
+            }
             "bad-signature" => client == Said::Restricted("bad_signature"),
-            "key-not-published" => client == Said::Restricted("key_not_published"),
-            "no-key-file" => client == Said::Restricted("key_file_unavailable"),
+            "key-not-published" | "key-id-quote" => client == Said::Restricted("key_not_published"),
+            "no-key-file" | "key-file-bom" | "key-file-over-the-cap" => {
+                client == Said::Restricted("key_file_unavailable")
+            }
             "unsigned" => matches!(client, Said::Refused(_) | Said::Restricted("unsigned")),
+            "padded-over-the-cap" | "padded-50-mib" => {
+                matches!(&client, Said::Refused(t) if t.ends_with(": body over 43057152 bytes"))
+            }
             _ => matches!(client, Said::Refused(_)),
         };
         assert!(about, "{name}: the client said {client:?}");
         std::fs::write(out.join(format!("{name}.vyp")), &bytes).unwrap();
+        let page = match page {
+            Some((page_name, key_id)) => format!(
+                "{{\"name\": {}, \"keyId\": {}}}",
+                serde_json_string(&page_name),
+                serde_json_string(&key_id)
+            ),
+            None => "null".to_string(),
+        };
+        let served = served.map_or("null".to_string(), |f| format!("\"{f}\""));
         expected.push(format!(
-            "  \"{name}\": {{\"keyFile\": {serve_keys}, \"client\": {}, \"webView\": {}}}",
+            "  \"{name}\": {{\"keyFile\": {served}, \"client\": {}, \"webView\": {}, \"page\": {page}}}",
             client.json(),
             web.json()
         ));
@@ -255,8 +364,13 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
     .unwrap();
 }
 
-/// The web view caps the key file where the client does.
+/// The web view caps the key file and the package where the client does.
 #[test]
-fn webb_w1_the_key_file_cap_is_the_clients() {
+fn webb_w1_the_caps_are_the_clients() {
     assert_eq!(package::MAX_KEY_FILE_BYTES, MAX_KEY_FILE_BYTES);
+    assert_eq!(
+        package::MAX_PACKAGE_DOWNLOAD_BYTES,
+        MAX_PACKAGE_DOWNLOAD_BYTES
+    );
+    assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 43_057_152);
 }
