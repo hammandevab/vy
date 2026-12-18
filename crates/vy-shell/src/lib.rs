@@ -282,6 +282,7 @@ mod tests {
             inaccessible: true,
             needs_gpu: false,
             locked: false,
+            sealed_box: false,
             close_again: false,
             sound: None,
             loading: false,

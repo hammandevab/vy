@@ -206,6 +206,10 @@ pub enum Ask<'a> {
         /// The page's publisher is not confirmed (SPEC-J.2.1, SPEC-7.4.7):
         /// every wording says so.
         unconfirmed: bool,
+        /// The page is sealed (bilaga K) and never sees a letter's text;
+        /// else it reads the letters (bilaga J). Every wording says which
+        /// (SPEC-11.3.13).
+        sealed: bool,
     },
     /// The page asks for Brev and nobody is logged in: log in, and be
     /// asked then, or say no (SPEC-11.3.11).
@@ -229,7 +233,7 @@ pub enum Ask<'a> {
         changed: bool,
     },
     /// May the client put a letter's text in the system's clipboard, as a
-    /// sealed page asked with `msg_copy` (SPEC-K.2.11)?
+    /// sealed page asked with `msg_copy` (SPEC-K.2.11, SPEC-11.3.13)?
     Copy {
         /// The site that asks: the page's host.
         host: &'a str,
@@ -327,16 +331,46 @@ impl Ask<'_> {
                 name,
                 service,
                 unconfirmed,
+                sealed: true,
             } => (
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 vec![
                     format!(
-                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar här och sajten ser bara förseglade brev."
+                        "Den får veta vem du är ({name}, {service}). Nycklarna stannar här och sidan ser aldrig texten i breven."
                     ),
-                    format!("Den får veta vem du är ({name}). Nycklarna stannar här."),
-                    format!("Den får veta att du är {name}."),
-                    "Den får veta vem du är.".to_string(),
+                    format!("Den får veta vem du är ({name}). Sidan ser aldrig texten."),
+                    format!("Den får veta att du är {name}, inte breven."),
+                    "Den ser vem du är, inte breven.".to_string(),
                 ],
+            ),
+            Ask::Messaging {
+                host,
+                name,
+                service,
+                unconfirmed,
+                sealed: false,
+            } => (
+                who(host, &|site, short| msg_asks(site, unconfirmed, short)),
+                vec![
+                    format!(
+                        "Den får veta vem du är ({name}, {service}) och läser breven i klartext. Nycklarna stannar här."
+                    ),
+                    format!("Den får veta vem du är ({name}) och läser breven."),
+                    format!("Den får veta att du är {name} och läser breven."),
+                    "Den ser vem du är och breven.".to_string(),
+                ],
+            ),
+            Ask::Copy { host } => (
+                who(host, &|site, short| match short {
+                    0 => format!("{site} vill kopiera ett brev till urklippet."),
+                    1 => format!("{site}: kopiera ett brev?"),
+                    _ => format!("{site}: kopiera?"),
+                }),
+                own(&[
+                    "Texten hamnar i urklippet, där andra program kan läsa den.",
+                    "Andra program kan läsa urklippet.",
+                    "Andra program kan läsa den.",
+                ]),
             ),
             Ask::MsgLogin { host, unconfirmed } => (
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
@@ -376,18 +410,6 @@ impl Ask<'_> {
                         "Första brevet.".to_string(),
                     ]
                 },
-            ),
-            Ask::Copy { host } => (
-                who(host, &|site, short| match short {
-                    0 => format!("{site} vill kopiera ett brev till urklippet."),
-                    1 => format!("{site}: kopiera ett brev?"),
-                    _ => format!("{site}: kopiera?"),
-                }),
-                own(&[
-                    "Texten hamnar i urklippet, där andra program kan läsa den.",
-                    "Andra program kan läsa urklippet.",
-                    "Andra program kan läsa den.",
-                ]),
             ),
         }
     }
@@ -508,6 +530,13 @@ pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
 /// to get out.
 pub const LOCKED: &str = "musen är låst · Esc släpper";
 
+/// The marker while what the user types goes to a box of the client's in
+/// the page (SPEC-K.4.1, SPEC-11.3.13): it stands in the address field,
+/// where the page cannot draw, and a box a page drew itself has none.
+pub const SEALED_BOX: &str = "förseglad ruta: sidan ser inte det du skriver";
+/// [`SEALED_BOX`] where the address would have too little room for it.
+pub const SEALED_BOX_SHORT: &str = "förseglad ruta";
+
 /// The marker after a first Ctrl+W on a tab whose page has held the mouse
 /// lock (SPEC-11.3.7): a second press closes it.
 pub const CLOSE_AGAIN: &str = "Ctrl+W igen stänger fliken";
@@ -555,6 +584,9 @@ pub struct View<'a> {
     /// The mouse is locked for the page (SPEC-E.2.5): the marker
     /// [`LOCKED`], first from the right.
     pub locked: bool,
+    /// What the user types goes to a box of the client's (SPEC-K.4.1):
+    /// the marker [`SEALED_BOX`], after the lock's.
+    pub sealed_box: bool,
     /// A first Ctrl+W waits for a second (SPEC-11.3.7): the marker
     /// [`CLOSE_AGAIN`], first from the right.
     pub close_again: bool,
@@ -936,6 +968,9 @@ pub struct Layout {
     pub badges: Vec<(&'static str, Rect)>,
     /// The "mouse is locked" marker, while it shows (SPEC-E.2.5).
     pub locked: Option<Rect>,
+    /// The marker of a box of the client's that has the keys, while it
+    /// shows (SPEC-11.3.13).
+    pub sealed_box: Option<Rect>,
     /// The button at the right of the tab strip that goes to full screen
     /// and back (SPEC-11.3.9).
     pub fullscreen: Rect,
@@ -1268,6 +1303,17 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.locked {
         fixed += pill_w(text, styles.on, LOCKED);
     }
+    // Whole while the address keeps its room beside it.
+    let sealed_box = view.sealed_box.then(|| {
+        let long = pill_w(text, styles.on, SEALED_BOX);
+        let label = if w - 122.0 - fixed - long >= MIN_ADDRESS_ROOM {
+            SEALED_BOX
+        } else {
+            SEALED_BOX_SHORT
+        };
+        fixed += pill_w(text, styles.on, label);
+        label
+    });
     if let Some(silenced) = view.sound {
         let label = if silenced { SILENCED } else { SOUNDS };
         fixed += pill_w(text, styles.on, label);
@@ -1370,6 +1416,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     }
     if view.locked {
         layout.locked = Some(mark(&mut dl, text, styles.on, ACCENT, LOCKED));
+    }
+    if let Some(label) = sealed_box {
+        layout.sealed_box = Some(mark(&mut dl, text, styles.on, ACCENT, label));
     }
     if let Some(silenced) = view.sound {
         let label = if silenced { SILENCED } else { SOUNDS };
@@ -2131,6 +2180,7 @@ mod tests {
             inaccessible: false,
             needs_gpu: false,
             locked: false,
+            sealed_box: false,
             close_again: false,
             sound: None,
             loading: false,
@@ -2702,6 +2752,7 @@ mod tests {
                 name: "ada",
                 service: "id.exempel.test",
                 unconfirmed: false,
+                sealed: true,
             },
             Ask::MsgLogin {
                 host: &host,
@@ -2724,6 +2775,7 @@ mod tests {
                 name: "ada",
                 service: "id.exempel.test",
                 unconfirmed: true,
+                sealed: false,
             },
             Ask::MsgLogin {
                 host: &host,

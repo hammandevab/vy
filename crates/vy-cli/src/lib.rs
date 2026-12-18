@@ -1058,7 +1058,7 @@ impl HeadlessWallet {
         letters: Option<Letters<'_>>,
     ) -> Result<bool, vy_runtime::Error> {
         let (Some(focused), Some(sealed), Some(letters)) =
-            (rt.sealed_focus(), self.sealed.as_mut(), letters)
+            (rt.sealed_typing(), self.sealed.as_mut(), letters)
         else {
             return Ok(false);
         };

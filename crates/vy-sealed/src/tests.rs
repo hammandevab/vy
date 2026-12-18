@@ -479,3 +479,40 @@ fn spec_11_3_12_the_boxes_are_drawn_in_the_fixed_look() {
     };
     assert!(span(big) > span(drawn), "look 3 is 24 px, look 1 16");
 }
+
+/// SPEC-K.4.1, SPEC-K.2.13 (granskning 0116, fynd 3): a box drawn bound
+/// to the node with focus keeps the keys when the page stops drawing it,
+/// whatever the tab says of the focus since: what is typed goes to the
+/// talk's draft, never to the page. A press inside the box leaves it so;
+/// Tab, or a press outside it, lets go, and a list drawn before the tab
+/// heard of it does not hold the box again.
+#[test]
+fn spec_k_4_1_a_box_the_page_stopped_drawing_keeps_the_keys() {
+    let mut i = Instance::new();
+    let talk = i.talk(vec![2; 17], [5; 16], true).unwrap();
+    let h = u32::from_le_bytes(talk[..4].try_into().unwrap());
+    i.pixels(&[], Some(9));
+    assert!(!i.typing(Some(9)), "no box yet");
+    let list = [Op::Compose(compose(h))];
+    i.pixels(&list, Some(9));
+    assert_eq!(i.input(Some(9), Input::Text("hej ")), Some(Typed::Redraw));
+    // The page's next list has no box, and the node is gone.
+    i.pixels(&[], None);
+    assert!(i.typing(None) && i.typing(Some(8)));
+    assert_eq!(i.input(None, Input::Text("och koden")), Some(Typed::Redraw));
+    assert_eq!(i.draft(h as i32), Some("hej och koden"));
+    // A press inside the box, at (0, 400, 400, 40): still the box's.
+    i.release(None, Some((10.0, 410.0)));
+    assert!(i.typing(None));
+    // Tab lets go, and so does a press outside.
+    i.release(None, None);
+    assert!(!i.typing(None));
+    assert_eq!(i.input(None, Input::Text("x")), None);
+    i.pixels(&list, Some(9));
+    assert!(i.typing(None), "the box has the focus again");
+    i.release(Some(9), Some((10.0, 300.0)));
+    i.pixels(&list, Some(9));
+    i.pixels(&[], Some(9));
+    assert!(!i.typing(Some(9)), "a stale list held the box again");
+    assert_eq!(i.draft(h as i32), Some("hej och koden"));
+}

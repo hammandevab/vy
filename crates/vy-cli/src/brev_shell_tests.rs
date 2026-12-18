@@ -38,6 +38,62 @@ pub(crate) fn letter_wasm() -> Vec<u8> {
 /// The page of [`letter_wasm`] with two imports of sealed text (ABI 1.8,
 /// SPEC appendix K) besides: `4` `msg_hold` and `5` `msg_talk`.
 fn sealed_wasm() -> Vec<u8> {
+    wat::parse_str(sealed_wat()).unwrap()
+}
+
+/// The page of [`sealed_wasm`] with a `textbox`, node 2, at (0, 100, 300,
+/// 40), whose frames bind the compose box of the instance's first handle
+/// to it until the node gets the focus: then it draws no box, as a page
+/// may (granskning 0116, fynd 3). It logs `f` with the `a` and `b` of a
+/// `FOCUS`, and `x` with the bytes of a `MSG_SENT`; each event asks for a
+/// frame.
+fn boxed_wasm() -> Vec<u8> {
+    let wat = sealed_wat()
+        .replacen(
+            r#"(memory (export "memory") 2)"#,
+            r#"(import "vy" "sem_node"
+                (func $node (param i32 i32 i32 f32 f32 f32 f32 i32 i32) (result i32)))
+            (import "vy" "dl_compose"
+                (func $compose (param i32 i32 f32 f32 f32 f32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 2)
+            (global $gone (mut i32) (i32.const 0))"#,
+            1,
+        )
+        .replacen(
+            "(drop (call $dl_begin))",
+            "(drop (call $dl_begin))
+                (drop (call $node (i32.const 2) (i32.const 0) (i32.const 5)
+                    (f32.const 0) (f32.const 100) (f32.const 300) (f32.const 40)
+                    (i32.const 0) (i32.const 0)))
+                (if (i32.eqz (global.get $gone)) (then
+                    (drop (call $compose (i32.const 1) (i32.const 2)
+                        (f32.const 0) (f32.const 100) (f32.const 300) (f32.const 40)
+                        (i32.const 1) (i32.const 0xff) (i32.const 280)))))",
+            1,
+        )
+        .replacen(
+            "(if (i32.eq (local.get 0) (i32.const 32)) (then",
+            "(if (i32.and (i32.eq (local.get 0) (i32.const 10)) (i32.eq (local.get 2) (i32.const 1))) (then
+                    (global.set $gone (i32.const 1))
+                    (call $say (i32.const 102) (i32.const 1000) (i32.const 8))))
+                (if (i32.and (i32.eq (local.get 0) (i32.const 24)) (i32.eqz (local.get 2))) (then
+                    (call $say (i32.const 120) (local.get 3) (local.get 4))))
+                (if (i32.eq (local.get 0) (i32.const 32)) (then",
+            1,
+        )
+        .replacen(
+            "i32.const 0)\n            (func (export \"vy_resize\")",
+            "i32.const 1)\n            (func (export \"vy_resize\")",
+            1,
+        );
+    assert!(
+        wat.contains("$gone")
+            && wat.contains("i32.const 1)\n            (func (export \"vy_resize\")")
+    );
+    wat::parse_str(wat).unwrap()
+}
+
+fn sealed_wat() -> String {
     let imports = r#"(import "vy" "msg_open" (func $open (param i32 i32) (result i32)))"#;
     let open = "(local.set $r (call $open (i32.const 8193) (local.get $n)))))";
     let wat = LETTER_WAT
@@ -62,7 +118,7 @@ fn sealed_wasm() -> Vec<u8> {
             1,
         );
     assert!(wat.contains("$hold") && wat.contains("call $talk"));
-    wat::parse_str(wat).unwrap()
+    wat
 }
 
 const LETTER_WAT: &str = r#"(module
@@ -762,10 +818,15 @@ fn messaging_is_asked_for_an_unconfirmed_publisher_by_origin_and_key() {
 /// The sealed page of [`sealed_wasm`] at `vy://brev.example`, ABI 1.8 with
 /// `messaging` {sealed: true}, for ada, who has said yes to the site.
 fn sealed_and_connected(world: &World, dir: &Path) -> (Shell, u32, usize) {
+    sealed_page_connected(world, dir, sealed_wasm())
+}
+
+/// [`sealed_and_connected`] for the page `wasm`.
+fn sealed_page_connected(world: &World, dir: &Path, wasm: Vec<u8>) -> (Shell, u32, usize) {
     let mut shell = shell_over(world, dir);
     register(&mut shell, "ada");
     let sealed = r#", "capabilities": {"messaging": {"sealed": true}}"#;
-    let tab = shell.open_tab_loaded(page_of("brev.example", "1.8", sealed, sealed_wasm()));
+    let tab = shell.open_tab_loaded(page_of("brev.example", "1.8", sealed, wasm));
     settle(&mut shell, 1, TIMEOUT).unwrap();
     assert_eq!(shell.tab_status(tab), "running");
     let mut seen = 0;
@@ -866,5 +927,122 @@ fn spec_k_2_7_msg_talk_asks_as_msg_seal_does() {
         "the instance's first handle"
     );
     assert_eq!(talked[4..], published.cert.id(), "bosse's device");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Bosse's wallet, logged in and published, and a talk to him that Ada's
+/// page asked for on a press and Ada said yes to: the instance's first
+/// handle, 1.
+fn talk_to_bosse(
+    shell: &mut Shell,
+    tab: u32,
+    seen: &mut usize,
+    world: &World,
+    dir: &Path,
+) -> (Wallet, Receiver<Done>) {
+    let (mut bosse, heard) = other(world, dir, "bosse");
+    let theirs = brev(
+        &mut bosse,
+        &heard,
+        1,
+        BrevAsk::Device {
+            op: msg::OP_PUBLISH,
+            challenge: CHALLENGE.to_vec(),
+        },
+    );
+    let bundle = vy_brev::verify_publication(&theirs, ORIGIN, CHALLENGE)
+        .unwrap()
+        .bundle();
+    let mut to = vec![msg::TO_BUNDLE];
+    to.extend_from_slice(&(bundle.len() as u16).to_le_bytes());
+    to.extend_from_slice(&bundle);
+    press_in_page(shell);
+    give(shell, 5, &to);
+    until(shell, "the question about bosse", |s| {
+        s.question().is_some()
+    });
+    answer(shell, true);
+    let lines = said_at_least(shell, tab, seen, 3);
+    assert!(lines.contains(&two('m', 2, 0)), "{lines:?}");
+    (bosse, heard)
+}
+
+/// SPEC-K.4.1, SPEC-K.2.13, SPEC-11.3.13, granskning 0116 fynd 3, in the
+/// window: the page binds the compose box to its `textbox` and stops
+/// binding it as soon as the node gets the focus, with the node left in
+/// place. What the user writes after that is still the client's,
+/// whatever the tab process says of the focus: the page is given no
+/// text, and Enter seals what was written to the talk's recipient, who
+/// opens it. A press outside the box moves the focus from it, and the
+/// page is given text as ever. While the box has the keys, and only
+/// then, the client's row carries the marker of a sealed box.
+#[test]
+fn spec_k_4_1_the_keys_stay_with_the_box_the_page_stopped_drawing() {
+    let dir = scratch("sealed-kept");
+    let world = World::new();
+    let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
+    let (mut bosse, heard) = talk_to_bosse(&mut shell, tab, &mut seen, &world, &dir);
+    shell.frame();
+    assert_eq!(shell.layout().sealed_box, None, "no box has the keys");
+    let page = shell.layout().page;
+    click_at(&mut shell, Rect::new(page.x, page.y + 100.0, 300.0, 40.0));
+    pump(&mut shell);
+    let lines = said(&shell, tab, &mut seen);
+    assert!(lines.contains(&two('f', 2, 1)), "{lines:?}");
+    // The client's row says whose the keys are (SPEC-11.3.13), also in
+    // full screen with the mouse locked, where the rows stay.
+    shell.frame();
+    assert!(shell.layout().sealed_box.is_some(), "no marker");
+    shell.toggle_fullscreen();
+    let generation = shell.tab_generation(tab);
+    let lock = Inbound::Message(ToShell::PointerLock(true));
+    shell.handle(Incoming::Tab(tab, generation, lock));
+    pump(&mut shell);
+    assert!(shell.pointer_locked(), "the lock is given");
+    shell.frame();
+    assert!(shell.layout().bare.is_none(), "the rows gave way");
+    assert!(shell.layout().sealed_box.is_some());
+    shell.key(key::ESCAPE, true, 0, false);
+    shell.key(key::ESCAPE, false, 0, false);
+    shell.toggle_fullscreen();
+    pump(&mut shell);
+    assert!(!shell.pointer_locked());
+    // Nor does the tab process decide: one that says nothing has the
+    // focus, as a taken-over one could, changes nothing.
+    let generation = shell.tab_generation(tab);
+    shell.handle(Incoming::Tab(
+        tab,
+        generation,
+        Inbound::Message(ToShell::Focus(None)),
+    ));
+
+    shell.text_input("hemlig kod 4711");
+    pump(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), Vec::<String>::new());
+    shell.key(key::ENTER, true, 0, false);
+    shell.key(key::ENTER, false, 0, false);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 1);
+    let sent = unhex(lines[0].strip_prefix('x').expect("MSG_SENT"));
+    let opened = brev(
+        &mut bosse,
+        &heard,
+        2,
+        BrevAsk::Open {
+            envelope: sent[38..].to_vec(),
+        },
+    );
+    assert!(opened.ends_with(b"hemlig kod 4711"));
+
+    shell.frame();
+    assert!(shell.layout().sealed_box.is_some(), "the marker went");
+
+    // A press outside the box: the text is the page's again.
+    press_in_page(&mut shell);
+    said(&shell, tab, &mut seen);
+    shell.frame();
+    assert_eq!(shell.layout().sealed_box, None);
+    shell.text_input("ab");
+    let lines = said_at_least(&mut shell, tab, &mut seen, 1);
+    assert_eq!(lines, [returned(-999)]);
     let _ = std::fs::remove_dir_all(&dir);
 }

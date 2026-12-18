@@ -146,6 +146,7 @@ fn view<'a>(
         inaccessible: true,
         needs_gpu: true,
         locked: false,
+        sealed_box: false,
         close_again: false,
         sound: Some(false),
         loading: true,
