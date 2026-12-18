@@ -954,7 +954,8 @@ utkast hade 13,5 % och Staden har 5,5 % (`tests30`). Tunnelns mynning ligger tol
 sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsikt har ett räcke en meter
 över bröstvärnet, så att ingen hoppar ut på skogen. Den sista ringen hamnar alltid där man kan stå. Där cyklarna står på Staden står tio par
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
-(trådens version 28; `docs/notes/arena-30.md`).
+(trådens version 28; `docs/notes/arena-30.md`). Skidorna glider i snön varje stavtag, som på
+Lavinen, och låter inte som cykeldäck (Arena 34).
 
 **Skärgården** (Arena 31). En bana för Flaggan, 88 × 60 meter, en skärgård en sommarkväll: havet en
 hand djupt överallt mellan öar av granit som står en, två och tre meter upp ur det, under täta
@@ -990,7 +991,10 @@ kurvans insida går en genväg med en vägtull, en bom som betald är lite snabb
 obetald långsammare och kostar 30 i skada; fyra reklampelare står längs raksträckornas kanter.
 Ett rum tar tolv. Människor fyller cyklarna två och två först, så att den som kommer in åker med
 den som sitter ensam med en bott; annars väljer man i menyn att börja som förare, som passagerare
-eller där det är ledigt, och bottar fyller resten. Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
+eller där det är ledigt, och bottar fyller resten. Två som ändå åker med var sin bott, för att en
+tredje gick eller för att rummet bytte till Racet från ett annat spel, åker ihop från loppets start
+eller från nästa mållinje där ingen av cyklarna är i luften: den ena går över till den andras
+cykel, i bottens plats, och båda får veta vem de åker med (Arena 34, trådens version 32). Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
 `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
 det (trådens version 30; `docs/notes/arena-32.md`).
 
