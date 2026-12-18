@@ -123,9 +123,26 @@ fn check_abi(args: &[String]) -> Result<ExitCode> {
     let Some(path) = args.first() else {
         return Ok(usage());
     };
-    let report = vy_cli::check_abi(path)?;
-    print!("{report}");
-    Ok(if report.ok() {
+    let checked = vy_cli::check_abi(path)?;
+    let b = &checked.report.branches;
+    // What the client counts before it compiles (SPEC-9.3.9), and its
+    // limits; a module over one is refused here as the client refuses it.
+    println!(
+        "branches (SPEC-9.3.9): {} in function {} at most, {} squared, {} in all; \
+         this client's limits {}, {} and {}",
+        b.most,
+        b.function,
+        b.squared,
+        b.total,
+        vy_runtime::compile_limit::MAX_FUNCTION_BRANCHES,
+        vy_runtime::compile_limit::MAX_MODULE_BRANCHES_SQUARED,
+        vy_runtime::compile_limit::MAX_MODULE_BRANCHES
+    );
+    print!("{}", checked.report);
+    if let Err(e) = &checked.compiles {
+        println!("{e}");
+    }
+    Ok(if checked.report.ok() && checked.compiles.is_ok() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
