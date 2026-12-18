@@ -516,3 +516,41 @@ fn spec_k_4_1_a_box_the_page_stopped_drawing_keeps_the_keys() {
     assert!(!i.typing(Some(9)), "a stale list held the box again");
     assert_eq!(i.draft(h as i32), Some("hej och koden"));
 }
+
+/// SPEC-K.4.1 (granskning 0134, fynd 5): the page may bind the node with
+/// focus to another box, the compose box of another talk or the search
+/// box. The keys go to that box from the list that binds it, a box of
+/// the client's has them all the while (so the marker of SPEC-11.3.13
+/// stays), and what is typed is never the page's.
+#[test]
+fn spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys() {
+    let mut i = Instance::new();
+    let first = i.talk(vec![2; 17], [5; 16], true).unwrap();
+    let second = i.talk(vec![3; 17], [6; 16], true).unwrap();
+    let [a, b] = [first, second].map(|t| u32::from_le_bytes(t[..4].try_into().unwrap()));
+    let find = Op::Find(vy_dl::Find {
+        x: 0.0,
+        y: 400.0,
+        w: 400.0,
+        h: 40.0,
+        node: 9,
+        look: 1,
+        color: 0x1020_30FF,
+    });
+    i.pixels(&[Op::Compose(compose(a))], Some(9));
+    assert_eq!(i.input(Some(9), Input::Text("ett")), Some(Typed::Redraw));
+    i.pixels(&[Op::Compose(compose(b))], Some(9));
+    assert!(i.typing(Some(9)));
+    assert_eq!(i.input(Some(9), Input::Text("två")), Some(Typed::Redraw));
+    i.pixels(std::slice::from_ref(&find), Some(9));
+    assert!(i.typing(Some(9)));
+    assert_eq!(i.input(Some(9), Input::Text("tre")), Some(Typed::Redraw));
+    // And when the page stops drawing it, the search box keeps them.
+    i.pixels(&[], Some(9));
+    assert!(i.typing(Some(9)));
+    assert_eq!(i.input(Some(9), Input::Text("!")), Some(Typed::Redraw));
+    assert_eq!(
+        (i.draft(a as i32), i.draft(b as i32), i.query()),
+        (Some("ett"), Some("två"), "tre!")
+    );
+}

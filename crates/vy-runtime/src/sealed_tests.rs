@@ -748,6 +748,48 @@ fn spec_k_4_1_the_keys_stay_with_the_box_until_the_user_moves_the_focus() {
     assert!(rt.sealed_typing().is_none());
 }
 
+/// SPEC-K.4.1 (granskning 0134, fynd 5): the page may bind the node with
+/// focus to another box, the compose box of another talk or the search
+/// box. That box has the keys from the frame that binds it, and the page
+/// gets no key and no text all the while.
+#[test]
+fn spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys() {
+    let mut seen = 0;
+    let mut rt = sealed_runtime(IdGrant::On, Sealing::Page);
+    for (handle, id) in [(1i32, 5u8), (2, 6)] {
+        let talk = call(&mut rt, TALK, 192, 17, 0, 0);
+        let mut answer = handle.to_le_bytes().to_vec();
+        answer.extend_from_slice(&[id; 16]);
+        rt.msg_done(talk, Ok(&answer)).unwrap();
+    }
+    call(&mut rt, 411, 1, 0, 0, 0);
+    rt.frame().unwrap();
+    rt.event(event::POINTER_DOWN, 1000, 11_000, 1, 0).unwrap();
+    rt.event(event::POINTER_UP, 1000, 11_000, 1, 0).unwrap();
+    assert!(matches!(rt.sealed_typing(), Some(SealedBox::Compose(c)) if c.talk == 1));
+    log(&mut rt, &mut seen);
+    for (talk, find) in [(2, 0), (0, 1)] {
+        call(&mut rt, 411, talk, find, 0, 0);
+        rt.frame().unwrap();
+        match rt.sealed_typing() {
+            Some(SealedBox::Compose(c)) => assert_eq!((c.talk, find), (2, 0)),
+            Some(SealedBox::Find(_)) => assert_eq!(find, 1),
+            None => panic!("no box has the keys"),
+        }
+        rt.event(event::KEY_DOWN, 4, 0, 0, 0).unwrap();
+        rt.event(event::KEY_UP, 4, 0, 0, 0).unwrap();
+        assert!(!rt.text_input("hemligt").unwrap());
+        assert!(
+            log(&mut rt, &mut seen).is_empty(),
+            "the page got a key or text"
+        );
+    }
+    assert!(!rt
+        .read_memory(0, 65_536)
+        .windows(7)
+        .any(|w| w == b"hemligt"));
+}
+
 /// SPEC-K.2.3 to SPEC-K.2.12 with SPEC-4.3.4: the imports of bilaga K are
 /// new in 1.8, so a module that imports one needs a manifest that
 /// declares 1.8.
