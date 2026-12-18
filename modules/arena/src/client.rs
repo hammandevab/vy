@@ -2618,10 +2618,10 @@ impl Client {
                     steps[i] = Some(if p.stride < half { 0 } else { 1 });
                 }
                 // A bike rolling is heard each half turn of its cranks
-                // (Arena 21); skis in a race on them each push of the poles
-                // (Arena 33).
+                // (Arena 21); skis each push of the poles, in a race on them
+                // (Arena 33) and on Fjället (Arena 34).
                 let push = p.stride < before;
-                let heard = if race_skis && skis { push } else { foot };
+                let heard = if skis { push } else { foot };
                 rolls[i] = heard && alive && fig.riding() && !body.air && p.speed() > ROLL_SPEED;
             }
             p.was = at;
@@ -2656,6 +2656,8 @@ impl Client {
             }
             let (riding, fig_yaw, fig_dir, fig_moving) =
                 (fig.riding(), fig.yaw, fig.dir, fig.has(flag::MOVING));
+            let skis = arena_rules::weapons::skis(fig.hand)
+                || (race_skis && arena_rules::weapons::rides(fig.hand));
             // An infiltrator's steps are hardly heard (Arena 23).
             let soft = if self.faction_of_team(fig.team()) == arena_rules::faction::INFILTRATORS {
                 STEPS_SOFT
@@ -2678,8 +2680,9 @@ impl Client {
             // sideways, as a car's that drifts; on grass and sand they
             // scrape as a slide does (Arena 21).
             if riding && !b.air {
-                // (Skis in a race on them glide over the snow, Arena 33.)
-                if rolls[i] && race_skis {
+                // (Skis glide over the snow: in a race on them, Arena 33,
+                // and a pair of Fjället's, Arena 34.)
+                if rolls[i] && skis {
                     let snow = crate::sound::cue::SKID + crate::sound::ground::SAND;
                     self.cue(snow, at, gain * 0.5);
                 } else if rolls[i] {
