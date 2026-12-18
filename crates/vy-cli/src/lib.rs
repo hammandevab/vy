@@ -270,10 +270,23 @@ pub fn is_copy_gesture(code: i32, modifiers: i32) -> bool {
     shortcut && matches!(code, C | X)
 }
 
-/// Validate a module file against the Vy ABI.
-pub fn check_abi(path: &str) -> Result<AbiReport> {
+/// What `check-abi` says of a module: the ABI check's report, and whether
+/// this client compiles the module (SPEC-9.3.9): the error it refuses it
+/// with, word for word as `Runtime::load` gives it.
+pub struct AbiCheck {
+    /// The ABI check's report, with what it counted for SPEC-9.3.9.
+    pub report: AbiReport,
+    /// `Err` when the client refuses the module before compiling it.
+    pub compiles: Result<(), vy_runtime::Error>,
+}
+
+/// Validate a module file against the Vy ABI, and against what this
+/// client compiles (SPEC-9.3.9).
+pub fn check_abi(path: &str) -> Result<AbiCheck> {
     let bytes = fs::read(path).with_context(|| format!("reading {path}"))?;
-    Ok(check_abi_bytes(&bytes)?)
+    let report = check_abi_bytes(&bytes)?;
+    let compiles = vy_runtime::compile_limit::check(&report.branches, &bytes);
+    Ok(AbiCheck { report, compiles })
 }
 
 /// Parse `WxH` into logical width and height.
