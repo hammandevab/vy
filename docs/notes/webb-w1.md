@@ -213,5 +213,15 @@ Ovanpå `webb-w1-vakt`. Två saker:
 - **Småsaker.** `?package=` är provets (ovan). `fuel.mjs` och `browser.mjs` säger vilka fall de
   hoppar över och varför: `shell-hello-800x600@1` (skalets fall), och fyra av sprites fem, som
   inte ritas ur paketet.
+- **Fynd 4, Chrome-testets städning.** `browser.mjs` tog bort Chromes profil medan Chromes
+  barnprocesser ännu skrev i den, och slutade då med kod 1 efter "17 of 17" (`ENOTEMPTY`). Nu
+  startas Chrome i en egen processgrupp och stängs med `Browser.close` över DevTools. Skriptet
+  väntar på huvudprocessen och sedan på hela gruppen, med en signal bara till det som inte slutat
+  i tid, och tar bort profilen med försök på nytt. Går den ändå inte att ta bort sägs det som en
+  varning, och koden är testernas: 0, 1 när ett test faller, 2 utan Chrome.
+- **Paketen på disk.** Testet i `vy-proto` skrev 133 MB till `target/webb-packages` vid varje
+  körning, mest nollor. De tre utfyllda paketen skrivs nu som hur de görs (av `valid`, hur många
+  byte) och hashen av de byte klienten och `package.rs` fick. `common.mjs` gör samma byte och
+  prövar hashen, och provets server skickar dem som en ström. Katalogen är 156 KB.
 
 Kvar av W1: fler referenssidor och Tab och fokus i en webbläsare, och fart och storlek.
