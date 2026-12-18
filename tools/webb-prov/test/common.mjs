@@ -3,6 +3,8 @@
 // a small file server for the browser.
 
 import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { Readable, pipeline } from 'node:stream';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
@@ -28,19 +30,67 @@ export const pageWasm = (module) => join(root, 'target/wasm', `${module}.wasm`);
  */
 export const packagesDir = join(root, 'target/webb-packages');
 
-/** The cases of packagesDir, or an exit with what to run. */
-export function packageCases() {
+/** expected.json of packagesDir, or an exit with what to run. */
+function expectedPackages() {
   const file = join(packagesDir, 'expected.json');
   if (!existsSync(file)) {
     console.error(`missing: ${file}\nrun cargo test -p vy-proto webb_w1`);
     process.exit(2);
   }
-  const cases = JSON.parse(readFileSync(file, 'utf8'));
-  return Object.entries(cases).map(([name, c]) => ({
-    name,
-    ...c,
-    bytes: readFileSync(join(packagesDir, `${name}.vyp`)),
-  }));
+  return JSON.parse(readFileSync(file, 'utf8'));
+}
+
+/**
+ * A padded package as vy-proto's test made it (`padded` in
+ * webb_package.rs): the package `from` and a zstd skippable frame of zeros
+ * after it, `total` bytes in all. The test writes how to make it and the
+ * hash of the bytes it compared, not the bytes (granskning 0128).
+ */
+export function paddedBytes(from, total) {
+  const out = new Uint8Array(total);
+  out.set(paddingHead(from, total), 0);
+  return out;
+}
+
+/** `from` and the skippable frame's header: magic, then the zeros' length. */
+function paddingHead(from, total) {
+  const head = new Uint8Array(from.length + 8);
+  head.set(from, 0);
+  const header = new DataView(head.buffer, from.length, 8);
+  header.setUint32(0, 0x184d2a50, true);
+  header.setUint32(4, total - from.length - 8, true);
+  return head;
+}
+
+/** The same bytes as paddedBytes, as a stream that never holds them all. */
+function paddedStream(from, total) {
+  return Readable.from((function* chunks() {
+    yield paddingHead(from, total);
+    const zeros = new Uint8Array(1 << 16);
+    for (let left = total - from.length - 8; left > 0; left -= zeros.length) {
+      yield left >= zeros.length ? zeros : zeros.subarray(0, left);
+    }
+  })());
+}
+
+/**
+ * The cases of packagesDir, each with its bytes, or an exit with what to
+ * run. A padded case's bytes are made here and held to the hash of those
+ * vy-proto's test gave the client and package.rs.
+ */
+export function packageCases() {
+  const cases = expectedPackages();
+  return Object.entries(cases).map(([name, c]) => {
+    let bytes;
+    if (c.padded) {
+      bytes = paddedBytes(readFileSync(join(packagesDir, `${c.padded.from}.vyp`)), c.padded.total);
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      if (hash !== c.padded.sha256) throw new Error(`${name}: made ${hash}, vy-proto compared ${c.padded.sha256}`);
+    } else {
+      bytes = new Uint8Array(readFileSync(join(packagesDir, `${name}.vyp`)));
+    }
+    return { name, ...c, bytes };
+  });
 }
 
 /**
@@ -314,7 +364,17 @@ export function serve(port = 0) {
     if (m) return join(root, 'conformance/manifests', `${m[1]}.json`);
     return null;
   };
+  // A padded package is made as it is sent, from the valid one: the
+  // server never holds it, and stops when the reader does.
+  const padded = existsSync(join(packagesDir, 'expected.json')) ? expectedPackages() : {};
   const server = createServer((req, res) => {
+    const m = new URL(req.url, 'http://x').pathname.match(/^\/packages\/([a-z0-9-]+)\.vyp$/);
+    const p = m && padded[m[1]]?.padded;
+    if (p) {
+      res.writeHead(200, { 'content-type': TYPES['.vyp'], 'cache-control': 'no-store' });
+      pipeline(paddedStream(readFileSync(join(packagesDir, `${p.from}.vyp`)), p.total), res, () => {});
+      return;
+    }
     const file = route(req.url);
     if (!file || !existsSync(file)) {
       res.writeHead(404).end();
