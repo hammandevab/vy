@@ -73,6 +73,7 @@ pub const FUEL_PER_MODEL_BYTE: u64 = 4;
 pub const FUEL_PER_SOUND_BYTE: u64 = 4;
 /// Fuel per triangle a `dl_mesh` puts in the list.
 pub const FUEL_PER_TRIANGLE: u64 = 8;
+pub const FUEL_PER_READ_BYTE: u64 = 1;
 /// Soft budget for one `vy_frame`: 8 ms of logical time.
 pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;
 /// Hard limit at which a call into the module is aborted: eight budgets.

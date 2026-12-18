@@ -297,3 +297,33 @@ fn review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does() {
                 (drop (memory.grow (i32.add (local.get $n) (i32.const 100000))))";
     compare("failed grow", &every_kind(grow), drive_mix);
 }
+
+/// A read that is refused is paid for (SPEC-9.3.8), and counted the same
+/// both ways: the page calls `sem_node` with text that is not UTF-8, which
+/// is read and then refused.
+#[test]
+fn review_0122_the_rewrite_counts_a_paid_refusal_as_wasmtime_does() {
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "vy" "sem_node" (func $node
+                (param i32 i32 i32 f32 f32 f32 f32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 64) "\ff\fe\ff\fe\ff\fe\ff\fe")
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param $n i32) (result i32) (local $i i32)
+                (loop $again
+                    (drop (call $node (local.get $i) (i32.const 0) (i32.const 4)
+                        (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1)
+                        (i32.const 64) (i32.const 8)))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br_if $again (i32.lt_u (local.get $i) (i32.add (local.get $n) (i32.const 1)))))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+    )
+    .expect("test WAT");
+    let calls = compare("paid refusal", &wasm, drive_mix);
+    assert_eq!(calls, 1 + 4 + 4);
+}

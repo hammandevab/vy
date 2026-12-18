@@ -205,6 +205,25 @@ test('fynd 1: a call copies no more than its rule may read, and nothing when the
   assert(c.seen.in + c.seen.out <= MAX_LOG_BYTES, note);
 });
 
+// Granskning 0122, fynd 1. A rule that read and then refused paid nothing
+// for the read, and here every read is a copy: a sound past the quota
+// copied 4 MiB for 0 fuel. Since SPEC-9.3.8 the quota is tried before the
+// bytes are read (SPEC-9.3.5, SPEC-F.2.2), and a read before a refusal is
+// paid for.
+test('granskning 0122, fynd 1: a sound past the quota copies nothing', async () => {
+  const c = await bare(hello, 256 * 65536);
+  assert(c.loaded === 0, `hello refused: ${c.why()}`);
+  const sound = 4 * 1024 * 1024;
+  for (let i = 0; i < 4; i++) {
+    const r = c.call('snd_sample', [0, sound, 44100]);
+    assert(r.status === 0 && r.result > 0, `sound ${i}: status ${r.status}, result ${r.result}`);
+  }
+  const before = c.seen.in;
+  const past = c.call('snd_sample', [0, sound, 44100]);
+  assert(past.status === 0 && past.result === -4, `past the quota: status ${past.status}, result ${past.result} (E_QUOTA is -4)`);
+  assert(c.seen.in === before, `copied ${c.seen.in - before} bytes for a sound past the quota`);
+});
+
 // Fynd 2. vy-runtime's Runtime::load refuses memory_max 0 or over
 // MAX_MEMORY_PAGES (SPEC-8.1.3) whatever the manifest says. The prov's
 // webb_load takes what it is given and makes it the memory's max.

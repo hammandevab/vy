@@ -34,7 +34,7 @@ use crate::page::PageMemory;
 use crate::rng::Rng;
 use crate::{
     ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
-    FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
+    FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -460,6 +460,10 @@ pub struct Host {
     pending_fuel: u64,
     /// Fuel charged for host work since the last [`Host::take_host_fuel`].
     host_fuel: u64,
+    /// Bytes [`slice`] has read from the page's memory in the import call
+    /// being made: paid for at least [`crate::FUEL_PER_READ_BYTE`] each,
+    /// refused or not.
+    pub(crate) read_now: u64,
 }
 
 impl Host {
@@ -542,6 +546,7 @@ impl Host {
             clipboard_written: None,
             pending_fuel: 0,
             host_fuel: 0,
+            read_now: 0,
         }
     }
 
@@ -676,7 +681,16 @@ impl Host {
 
     /// Fuel owed for host work in the import call being made, for the
     /// engine to settle before the call returns; resets the debt.
+    ///
+    /// A call owes at least [`crate::FUEL_PER_READ_BYTE`] for every byte
+    /// it read from the page's memory (granskning 0122, fynd 1): a call
+    /// refused after its read pays for the read, and one that already
+    /// pays more for what it read pays nothing more.
     pub(crate) fn take_pending_fuel(&mut self) -> u64 {
+        let floor = std::mem::take(&mut self.read_now).saturating_mul(FUEL_PER_READ_BYTE);
+        if self.pending_fuel < floor {
+            self.owe(floor - self.pending_fuel);
+        }
         std::mem::take(&mut self.pending_fuel)
     }
 
@@ -749,8 +763,11 @@ impl Fault {
 
 /// Bytes of module memory, or `E_ARG` when `len` is above `cap` or the
 /// range is outside memory. The cap is tried first: the memory is asked
-/// for nothing then, and for exactly `len` bytes otherwise.
+/// for nothing then, and for exactly `len` bytes otherwise. What is read
+/// is counted in `host`, and the call pays for it whether it goes on to
+/// succeed or is refused ([`Host::take_pending_fuel`]).
 pub(crate) fn slice<'a>(
+    host: &mut Host,
     mem: &'a dyn PageMemory,
     ptr: i32,
     len: i32,
@@ -763,8 +780,38 @@ pub(crate) fn slice<'a>(
     if len as u32 > cap {
         return Err(Fault::TooLong { what, len, cap });
     }
-    mem.read(ptr as u32, len as u32)
-        .ok_or(Fault::Code(err::E_ARG))
+    let bytes = mem
+        .read(ptr as u32, len as u32)
+        .ok_or(Fault::Code(err::E_ARG))?;
+    host.read_now = host.read_now.saturating_add(bytes.len() as u64);
+    Ok(bytes)
+}
+
+/// What [`slice`] tries before it reads, and nothing more: `E_ARG` when
+/// `len` is above `cap` or the range is outside memory. Nothing is read,
+/// so a rule can refuse for a reason that needs only the length (a quota)
+/// before it copies a byte.
+fn span(
+    mem: &dyn PageMemory,
+    ptr: i32,
+    len: i32,
+    what: &'static str,
+    cap: u32,
+) -> Result<(), Fault> {
+    if ptr < 0 || len < 0 {
+        return Err(Fault::Code(err::E_ARG));
+    }
+    if len as u32 > cap {
+        return Err(Fault::TooLong { what, len, cap });
+    }
+    // A read of nothing at the range's end copies nothing (PageMemory).
+    let end = (ptr as u32)
+        .checked_add(len as u32)
+        .ok_or(Fault::Code(err::E_ARG))?;
+    match mem.read(end, 0) {
+        Some(_) => Ok(()),
+        None => Err(Fault::Code(err::E_ARG)),
+    }
 }
 
 /// What a page may ask of identity (SPEC appendix G), as the client
@@ -1142,13 +1189,14 @@ impl Sounds {
 
 /// UTF-8 string in module memory, capped like [`slice`]; invalid UTF-8 is `E_ARG`.
 fn string(
+    host: &mut Host,
     mem: &dyn PageMemory,
     ptr: i32,
     len: i32,
     what: &'static str,
     cap: u32,
 ) -> Result<String, Fault> {
-    let bytes = slice(mem, ptr, len, what, cap)?;
+    let bytes = slice(host, mem, ptr, len, what, cap)?;
     std::str::from_utf8(&bytes)
         .map(str::to_owned)
         .map_err(|_| Fault::Code(err::E_ARG))
@@ -1165,7 +1213,7 @@ pub(crate) fn abi_version() -> i32 {
 }
 
 pub(crate) fn log(host: &mut Host, mem: &mut dyn PageMemory, lvl: i32, ptr: i32, len: i32) -> i32 {
-    match slice(mem, ptr, len, "message", limits::MAX_LOG_BYTES) {
+    match slice(host, mem, ptr, len, "message", limits::MAX_LOG_BYTES) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             host.charge(text.len());
@@ -1251,7 +1299,7 @@ pub(crate) fn dl_text(
         if host.text.get_style(sid).is_none() {
             return Err(Fault::Code(err::E_STYLE));
         }
-        let text = string(mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
+        let text = string(host, mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
         host.frame_text_room(text.len())?;
         host.charge(text.len());
         let size = host.text.measure(sid, w, &text)?;
@@ -1381,10 +1429,12 @@ pub(crate) fn m3_model(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len:
     // Tried in the order SPEC-D.5.1 gives: the length before
     // any copy, then the bytes, then the quota.
     let result = (|| {
-        let bytes = slice(mem, ptr, len, "model", m3::MAX_MODEL_BYTES)?;
-        if bytes.len() < m3::MODEL_HEADER_BYTES as usize {
+        // Too short is told by the length: nothing is read for it.
+        span(mem, ptr, len, "model", m3::MAX_MODEL_BYTES)?;
+        if len < m3::MODEL_HEADER_BYTES as i32 {
             return Err(Fault::Code(err::E_ARG));
         }
+        let bytes = slice(host, mem, ptr, len, "model", m3::MAX_MODEL_BYTES)?;
         host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_MODEL_BYTE));
         let model = vy_render::Model::parse(&bytes)?;
         Ok(host.images.models.add(model)?)
@@ -1411,6 +1461,7 @@ pub(crate) fn dl_scene(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     let result = (|| {
         host.dl.may_scene()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::SCENE_ARG_BYTES as i32,
@@ -1444,17 +1495,28 @@ pub(crate) fn dl_mesh(host: &mut Host, mem: &mut dyn PageMemory, model: i32, ptr
             .and_then(|id| host.images.models.get(id));
         triangles = living.map_or(0, |m| m.triangles());
         let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
         host.dl.may_mesh(triangles, vertices)?;
-        let bytes = slice(
+        // One error for both (SPEC-D.5.4): the bytes outside memory or the
+        // model not living, told before the bytes are read.
+        span(
             mem,
             ptr,
             m3::MESH_ARG_BYTES as i32,
             "mesh",
             m3::MESH_ARG_BYTES,
         )?;
-        if living.is_none() {
+        if !alive {
             return Err(Fault::Code(err::E_ARG));
         }
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::MESH_ARG_BYTES as i32,
+            "mesh",
+            m3::MESH_ARG_BYTES,
+        )?;
         let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         let (image, flags) = (word(12), word(17));
@@ -1514,6 +1576,7 @@ pub(crate) fn dl_look(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i3
     let result = (|| {
         host.dl.may_look()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::LOOK_ARG_BYTES as i32,
@@ -1547,6 +1610,7 @@ pub(crate) fn dl_light(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     let result = (|| {
         host.dl.may_light()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::LIGHT_ARG_BYTES as i32,
@@ -1583,17 +1647,28 @@ pub(crate) fn dl_glass(host: &mut Host, mem: &mut dyn PageMemory, model: i32, pt
             .and_then(|id| host.images.models.get(id));
         triangles = living.map_or(0, |m| m.triangles());
         let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
         host.dl.may_glass(triangles, vertices)?;
-        let bytes = slice(
+        // One error for both (SPEC-D.5.4): the bytes outside memory or the
+        // model not living, told before the bytes are read.
+        span(
             mem,
             ptr,
             m3::GLASS_ARG_BYTES as i32,
             "glass",
             m3::GLASS_ARG_BYTES,
         )?;
-        if living.is_none() {
+        if !alive {
             return Err(Fault::Code(err::E_ARG));
         }
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::GLASS_ARG_BYTES as i32,
+            "glass",
+            m3::GLASS_ARG_BYTES,
+        )?;
         let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
         let (image, flags) = (word(12), word(18));
@@ -1655,6 +1730,7 @@ pub(crate) fn dl_shade(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     let result = (|| {
         host.dl.may_shade()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::SHADE_ARG_BYTES as i32,
@@ -1694,6 +1770,7 @@ pub(crate) fn dl_grade(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     let result = (|| {
         host.dl.may_grade()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::GRADE_ARG_BYTES as i32,
@@ -1729,6 +1806,7 @@ pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> 
     let result = (|| {
         host.dl.may_relief()?;
         let bytes = slice(
+            host,
             mem,
             ptr,
             m3::RELIEF_ARG_BYTES as i32,
@@ -1782,7 +1860,7 @@ pub(crate) fn dl_path(
         if !host.dl.is_open() {
             return Err(Fault::Code(err::E_DL_STATE));
         }
-        let bytes = slice(mem, ptr, len, "path", limits::MAX_PATH_BYTES)?;
+        let bytes = slice(host, mem, ptr, len, "path", limits::MAX_PATH_BYTES)?;
         host.charge_draw(bytes.len());
         let cmds = vy_dl::decode_path_cmds(&bytes).map_err(|_| Fault::Code(err::E_ARG))?;
         host.dl.path(color as u32, stroke_w, &cmds)?;
@@ -1849,7 +1927,7 @@ pub(crate) fn text_measure(
         if host.text.get_style(sid).is_none() {
             return Err(Fault::Code(err::E_STYLE));
         }
-        let text = string(mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
+        let text = string(host, mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
         host.charge(text.len());
         let size = host.text.measure(sid, max_w, &text)?;
         Ok(pack_x100(size.w, size.h))
@@ -1876,7 +1954,7 @@ pub(crate) fn text_caret(
         if host.text.get_style(sid).is_none() {
             return Err(Fault::Code(err::E_STYLE));
         }
-        let text = string(mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
+        let text = string(host, mem, ptr, len, "text", limits::MAX_TEXT_BYTES)?;
         let offset = usize::try_from(byte_offset).map_err(|_| Fault::Code(err::E_ARG))?;
         host.charge(text.len());
         let (x, y) = host.text.caret(sid, &text, offset)?;
@@ -1964,7 +2042,7 @@ pub(crate) fn id_sign(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len: 
             return Err(Fault::Code(err::E_ARG));
         }
         let most = vy_abi::id::MAX_CHALLENGE as u32;
-        let challenge = slice(mem, ptr, len, "challenge", most)?;
+        let challenge = slice(host, mem, ptr, len, "challenge", most)?;
         let now = host.clock_ms;
         while host.id_times.front().is_some_and(|at| now - at >= 60_000) {
             host.id_times.pop_front();
@@ -2034,7 +2112,7 @@ pub(crate) fn msg_request(
         if len < least {
             return Err(Fault::Code(err::E_ARG));
         }
-        let bytes = slice(mem, ptr, len, name, most as u32)?;
+        let bytes = slice(host, mem, ptr, len, name, most as u32)?;
         let formed = match kind {
             MsgKind::Device => matches!(bytes[0], msg::OP_PUBLISH | msg::OP_PROVE),
             MsgKind::Seal => seal_form(&bytes),
@@ -2109,10 +2187,13 @@ pub(crate) fn snd_sample(
         if !(snd::MIN_RATE..=snd::MAX_RATE).contains(&rate) {
             return Err(Fault::Code(err::E_ARG));
         }
-        let bytes = slice(mem, ptr, len, "sound", snd::MAX_SOUND_BYTES as u32)?;
-        host.sounds.room(bytes.len())?;
-        // Paid for when the bytes are read (SPEC-9.3.5): a
-        // sound past the quota is not read.
+        // The bytes must lie in memory before the quota is tried
+        // (SPEC-F.2.2), and a sound past the quota is not read
+        // (SPEC-9.3.5): the range is tried without reading it.
+        span(mem, ptr, len, "sound", snd::MAX_SOUND_BYTES as u32)?;
+        host.sounds.room(len as usize)?;
+        let bytes = slice(host, mem, ptr, len, "sound", snd::MAX_SOUND_BYTES as u32)?;
+        // Paid for when the bytes are read (SPEC-9.3.5).
         host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_SOUND_BYTE));
         Ok(host.sounds.add(rate as u32, &bytes))
     })();
@@ -2176,8 +2257,9 @@ pub(crate) fn fetch_begin(
         return err::E_ARG;
     }
     let checked = (|| {
-        let url = string(mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES)?;
+        let url = string(host, mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES)?;
         let body = slice(
+            host,
             mem,
             body_ptr,
             body_len,
@@ -2351,34 +2433,53 @@ pub(crate) fn state_put(
     if !host.caps.storage {
         return host.denied("state_put", "storage");
     }
-    let copied = (|| {
-        let key = slice(mem, key_ptr, key_len, "key", limits::MAX_STATE_KEY_BYTES)?;
-        let val = slice(
+    // The key is read, since the quota depends on the value it may
+    // replace; the value only once it fits (granskning 0122, fynd 1).
+    let checked = (|| {
+        let key = slice(
+            host,
+            mem,
+            key_ptr,
+            key_len,
+            "key",
+            limits::MAX_STATE_KEY_BYTES,
+        )?;
+        span(
             mem,
             val_ptr,
             val_len,
             "value",
             limits::MAX_STATE_VALUE_BYTES,
         )?;
-        Ok::<(Vec<u8>, Vec<u8>), Fault>((key.to_vec(), val.to_vec()))
+        Ok::<Vec<u8>, Fault>(key.to_vec())
     })();
-    match copied {
-        Err(fault) => host.refuse("state_put", &fault),
-        Ok((key, val)) => {
-            let old = host
-                .state
-                .get(&key)
-                .map_or(0, |v| (key.len() + v.len()) as u64);
-            let after = host.state_bytes() - old + (key.len() + val.len()) as u64;
-            if after > host.state_quota {
-                return host.refuse("state_put", &err::E_QUOTA.into());
-            }
-            host.charge(key.len() + val.len());
-            host.state.insert(key, val);
-            host.state_revision += 1;
-            err::OK
-        }
+    let key = match checked {
+        Err(fault) => return host.refuse("state_put", &fault),
+        Ok(key) => key,
+    };
+    let old = host
+        .state
+        .get(&key)
+        .map_or(0, |v| (key.len() + v.len()) as u64);
+    let after = host.state_bytes() - old + key.len() as u64 + val_len as u64;
+    if after > host.state_quota {
+        return host.refuse("state_put", &err::E_QUOTA.into());
     }
+    let val = match slice(
+        host,
+        mem,
+        val_ptr,
+        val_len,
+        "value",
+        limits::MAX_STATE_VALUE_BYTES,
+    ) {
+        Ok(val) => val.to_vec(),
+        Err(fault) => return host.refuse("state_put", &fault),
+    };
+    host.charge(key.len() + val.len());
+    host.state.insert(key, val);
+    host.state_revision += 1;
+    err::OK
 }
 
 pub(crate) fn state_get(
@@ -2392,7 +2493,14 @@ pub(crate) fn state_get(
     if !host.caps.storage {
         return host.denied("state_get", "storage");
     }
-    let key = match slice(mem, key_ptr, key_len, "key", limits::MAX_STATE_KEY_BYTES) {
+    let key = match slice(
+        host,
+        mem,
+        key_ptr,
+        key_len,
+        "key",
+        limits::MAX_STATE_KEY_BYTES,
+    ) {
         Ok(k) => k.to_vec(),
         Err(fault) => return host.refuse("state_get", &fault),
     };
@@ -2433,7 +2541,14 @@ pub(crate) fn state_delete(
     if !host.caps.storage {
         return host.denied("state_delete", "storage");
     }
-    match slice(mem, key_ptr, key_len, "key", limits::MAX_STATE_KEY_BYTES) {
+    match slice(
+        host,
+        mem,
+        key_ptr,
+        key_len,
+        "key",
+        limits::MAX_STATE_KEY_BYTES,
+    ) {
         Err(fault) => host.refuse("state_delete", &fault),
         Ok(key) => {
             let key = key.to_vec();
@@ -2455,7 +2570,7 @@ pub(crate) fn navigate(
     url_len: i32,
     replace: i32,
 ) -> i32 {
-    match string(mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES) {
+    match string(host, mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES) {
         Ok(url) => {
             host.charge(url.len());
             if !(url.starts_with("vy://") || url.starts_with("https://")) {
@@ -2485,7 +2600,7 @@ pub(crate) fn link_register(
     url_ptr: i32,
     url_len: i32,
 ) -> i32 {
-    match string(mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES) {
+    match string(host, mem, url_ptr, url_len, "url", limits::MAX_URL_BYTES) {
         Ok(url) => {
             host.charge(url.len());
             let link = Link {
@@ -2586,12 +2701,16 @@ pub(crate) fn clipboard_write(
     if !host.caps.clipboard && !host.copy_gesture {
         return host.denied("clipboard_write", "clipboard");
     }
-    match slice(mem, ptr, len, "text", limits::MAX_CLIPBOARD_BYTES) {
+    if let Err(fault) = span(mem, ptr, len, "text", limits::MAX_CLIPBOARD_BYTES) {
+        return host.refuse("clipboard_write", &fault);
+    }
+    // A host without a clipboard refuses before the text is read.
+    if host.clipboard.is_none() {
+        return host.denied_headless("clipboard_write", "the clipboard");
+    }
+    match slice(host, mem, ptr, len, "text", limits::MAX_CLIPBOARD_BYTES) {
         Err(fault) => host.refuse("clipboard_write", &fault),
         Ok(bytes) => {
-            if host.clipboard.is_none() {
-                return host.denied_headless("clipboard_write", "the clipboard");
-            }
             let bytes = bytes.to_vec();
             host.charge(bytes.len());
             host.clipboard_written = Some(bytes.clone());
@@ -2631,7 +2750,7 @@ pub(crate) fn sem_node(
         let text = if len == 0 {
             String::new()
         } else {
-            string(mem, ptr, len, "text", limits::MAX_SEM_TEXT_BYTES)?
+            string(host, mem, ptr, len, "text", limits::MAX_SEM_TEXT_BYTES)?
         };
         host.frame_text_room(text.len())?;
         host.charge(text.len());
