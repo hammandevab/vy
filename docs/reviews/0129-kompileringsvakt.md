@@ -149,3 +149,82 @@ storlek:
 
 **Rekommendation.** Slå ihop efter fynd 1 och meningen i fynd 2. Fynd 3–5 kräver inget före merge.
 För öppen punkt 1 föreslår jag tidsgräns och minnestak, före en publik lansering.
+
+## Efter rättningen
+
+Granskat: `294c506`, fyra commits ovanpå sidan: `6c6b354` (`spec:`), `c48df27` (vakten),
+`c9e4311` (`check-abi`) och `294c506` (noteringen). Jag har inte ändrat i koden.
+
+**Dom.** Slå ihop, men bara tillsammans med grenen som bygger tidsgränsen och minnestaket, inte
+före. Fynd 1, 3 och 4 är rättade. Fynd 2 är rättat i meningen, men meningen lovar nu något som
+klienten inte gör än (villkoren nedan).
+
+- **Fynd 1 är rättat.**
+  - En `br_table` räknas nu en gång för varje mål, standardmålet medräknat. `memory.grow` räknas
+    också. Ett `block`, en `loop` eller ett `if` med typ räknas en gång till.
+  - Jag körde grenens `vy-cli check-abi` på mina former från förut, och alla vägras:
+    - 1 000 `br_table` med 128 mål räknas till 128 000.
+    - 32 768 `memory.grow` eller block med typ räknas till 32 768.
+    - En `br_table` till 16 384 block med resultat räknas till 32 768.
+    - 4 097 `memory.grow` räknas till 4 097, och 2 049 `loop (result i32)` till 4 098.
+  - Vid gränsen godtas de: 4 096 `memory.grow`, 4 096 `block (result i32)` och 31 `br_table` med
+    128 mål (3 968).
+  - Tiden vid gränsen mätte jag med samma former i första omgången: 4 096 `memory.grow` 0,63–0,76 s
+    och 4 096 block med parameter 0,29 s. Det stämmer med författarens mätning, där `call_indirect`
+    är värst. Mitt mätprogram byggde jag inte om nu, för disken räckte inte.
+- **De riktiga sidorna** godtas alla 28 av `check-abi`. Arena har 1 104 i en funktion, 4 010 501
+  i kvadrat och 15 457 sammanlagt, samma som noteringen. Marginalen är 3,7 gånger.
+- **Fynd 3 är rättat.**
+  - `check-abi` skriver talen och gränserna på första raden. Vägrar klienten modulen slutar
+    utskriften med klientens fel, ord för ord, och koden är 1.
+  - Felet namnger funktionen ur namnsektionen, inom citattecken och kortat till 80 tecken; tecken
+    som inte syns skrivs som escape. Det säger också vad som ska ändras: "Split the function into
+    smaller ones".
+- **Fynd 4 är rättat.**
+  - Testet tar alla 618 operatorer ur wasmparsers `for_each_operator!`. Jag körde testets listor och
+    makro i en egen liten crate. Där går det igenom.
+  - När jag tog bort `MemorySize` ur listan över det som inte räknas föll testet med
+    `operators not yet counted or not: [("mvp", "MemorySize")]`. En wasmparser med en ny operator
+    fäller alltså testet. Ändras makrots form slutar testet kompilera.
+  - Min premiss var delvis fel: klientens wasmtime kompilerar `ref.i31`, `i31.get_s`, `i31.get_u`,
+    `ref.eq` och `extern.convert_any`. Författaren mätte dem linjära, och testet håller det.
+- **Fynd 2 och meningen.**
+  - SPEC-9.3.9 säger nu att gränserna bara håller den del av tiden som växer snabbare än antalet.
+    Resten, alltså tid i proportion till storleken och minne av lokaler gånger block, "hålls av
+    flikprocessens tidsgräns och minnestak för laddningen".
+  - Det finns inte än. Ingen laddning har en tidsgräns, och ett minnestak finns bara i Windows
+    (jobbet). Min form med 16 000 lokaler och 16 384 block (1,0 GB) räknas fortfarande till 0 och
+    godtas, som väntat.
+  - Det är godtagbart på tre villkor:
+    1. Grenen slås ihop tillsammans med grenen för tidsgränsen och taket, aldrig ensam.
+    2. Den grenen ger ett tak i alla tre systemen, eller så säger meningen var det gäller. Linux har
+       `RLIMIT_DATA`. macOS håller inte `RLIMIT_DATA` för minne som mappas, och det är där
+       wasmtime och allokatorn tar sitt, så där behövs ett annat sätt.
+    3. Gärna ett ignorerat test här för en laddning som når tidsgränsen och en som når taket. Då
+       syns luckan i backloggen om ordningen glider, som när specen annars kommer före koden.
+- **Små saker, inget före merge:**
+  - Kommentaren över `NOT_COUNTED` hänvisar till
+    `spec_9_3_9_the_clients_engine_compiles_no_gc_or_exceptions`. Testet heter
+    `spec_9_3_9_what_the_client_compiles_of_gc_and_exceptions`.
+  - `check-abi` skriver `ABI 1.0: OK` före vägran. Sista raden och koden 1 är rätt, men en läsare
+    kan stanna vid OK. En modul utan något som räknas får "0 in function 0".
+  - Opkodstabellen hålls mot listorna av ett fall per instruktion som räknas och av sidorna, inte
+    operator för operator. Det räcker så länge ett nytt namn i listan kommer med sitt fall.
+
+**Bevis.**
+
+- `cargo fmt --all --check`: rent.
+- `cargo clippy -p vy-runtime -p vy-cli --all-targets -- -D warnings`: rent. `vy-runtime` med
+  `--no-default-features`: rent.
+- `cargo test -p vy-runtime`: 178 gröna och 1 ignorerat (`review_0116`, från förut), bland dem nio
+  `spec_9_3_9_*`.
+- `cargo test -p vy-cli --test bin`: 5 gröna, också `spec_9_3_9_check_abi_refuses_what_the_client_refuses`.
+- `cargo test -p vy-cli --lib abi_doc::tests`: 16 gröna, det frysta och listningarna.
+- Diffen mot `5d965cc` är tom för `docs/SPEC-fryst.txt` och `docs/ABI-*.md`, och meningen står kvar
+  i §9.3.
+- `python3 tools/spec_trace.py`: 299 av 299.
+- `tools/webb-prov`: `cargo check` rent.
+- Inte kört: hela `cargo test --workspace`, modulgrinden, konformansen och prestandagrinden.
+
+**Rekommendation.** Slå ihop tillsammans med grenen för tidsgränsen och minnestaket, med villkoren
+under fynd 2.
