@@ -63,6 +63,11 @@ pub const CACHE_CONTROL_PREVIEW: &str = "public, max-age=3600";
 /// another site, no form, not in another site's frame.
 pub const CSP_HTML: &str = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; \
                             base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// `Cross-Origin-Resource-Policy` of packages, manifests, blobs, the key
+/// file and the web view's files: a page of another site cannot load them
+/// into itself through a browser (a Vy client is no browser and is not
+/// held by it).
+pub const CORP: &str = "same-origin";
 /// File extension of packages.
 pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
@@ -546,7 +551,10 @@ impl Site {
                 continue;
             };
             if path.is_dir() {
-                if !name.starts_with('.') {
+                // `<dir>/webb/` holds the web view's files: its address
+                // is the web view's (`WEBB_PREFIX`), so a package put
+                // there would be listed and never reached.
+                if !name.starts_with('.') && !(prefix.is_empty() && name == WEBB_DIR) {
                     self.scan(&path, &format!("{prefix}{name}/"))?;
                 }
             } else if let Some(stem) = name.strip_suffix(&format!(".{PACKAGE_EXTENSION}")) {
@@ -742,7 +750,15 @@ impl Site {
 
     /// Route one request.
     pub fn reply(&self, req: &RequestInfo) -> Reply {
-        let (reply, kind) = self.route(req);
+        self.reply_encoded(req, None)
+    }
+
+    /// Route one request whose `Accept-Encoding` is `accept_encoding`:
+    /// the web view's files go gzipped to a browser that takes it
+    /// ([`webb::accepts_gzip`]); everything else as [`Site::reply`].
+    pub fn reply_encoded(&self, req: &RequestInfo, accept_encoding: Option<&str>) -> Reply {
+        let gzip = webb::accepts_gzip(accept_encoding);
+        let (reply, kind) = self.route(req, gzip);
         reply.count(kind, &self.stats);
         if req.method == "HEAD" {
             Reply {
@@ -754,7 +770,7 @@ impl Site {
         }
     }
 
-    fn route(&self, req: &RequestInfo) -> (Reply, Counted) {
+    fn route(&self, req: &RequestInfo, gzip: bool) -> (Reply, Counted) {
         let path = req.url.split('?').next().unwrap_or("/");
         if let Some(rest) = path.strip_prefix(ROOM_PREFIX) {
             let has_page = |name: &str| {
@@ -831,7 +847,8 @@ impl Site {
             return match &self.key_text {
                 Some(text) => (
                     Reply::new(200, text.as_bytes().to_vec(), "text/plain; charset=utf-8")
-                        .header("Cache-Control", CACHE_CONTROL_PAGE),
+                        .header("Cache-Control", CACHE_CONTROL_PAGE)
+                        .header("Cross-Origin-Resource-Policy", CORP),
                     Counted::Keys,
                 ),
                 None => (self.not_found(path, accept), Counted::None),
@@ -901,7 +918,8 @@ impl Site {
                     (
                         Reply::new(200, b.bytes.as_ref().clone(), &b.mime)
                             .header("ETag", &etag)
-                            .header("Cache-Control", CACHE_CONTROL_BLOB),
+                            .header("Cache-Control", CACHE_CONTROL_BLOB)
+                            .header("Cross-Origin-Resource-Policy", CORP),
                         Counted::Blob,
                     )
                 }
@@ -934,7 +952,7 @@ impl Site {
         }
 
         if let Some(rest) = path.strip_prefix(WEBB_PREFIX) {
-            return self.webb(req, path, rest, accept);
+            return self.webb(req, path, rest, accept, gzip);
         }
 
         let Some(name) = package_name(path) else {
@@ -1001,6 +1019,7 @@ impl Site {
             Reply::new(200, body.as_ref().clone(), media)
                 .header("ETag", etag)
                 .header("Cache-Control", CACHE_CONTROL_PAGE)
+                .header("Cross-Origin-Resource-Policy", CORP)
                 .header("Vary", "Accept"),
             kind,
         )
@@ -1009,12 +1028,19 @@ impl Site {
     /// `/webb/...` (docs/webb/W2.md): the viewer's files, or the viewer's
     /// page for one of the site's own packages; 404 for everything else,
     /// and for everything on a site published without the viewer.
-    fn webb(&self, req: &RequestInfo, path: &str, rest: &str, accept: &str) -> (Reply, Counted) {
+    fn webb(
+        &self,
+        req: &RequestInfo,
+        path: &str,
+        rest: &str,
+        accept: &str,
+        gzip: bool,
+    ) -> (Reply, Counted) {
         let Some(viewer) = &self.viewer else {
             return (self.not_found(path, accept), Counted::None);
         };
         if rest.starts_with("assets/") {
-            return match viewer.asset(rest) {
+            return match viewer.asset(rest, gzip) {
                 Some(reply) => (reply, Counted::Webb),
                 None => (self.not_found(path, accept), Counted::None),
             };
@@ -1325,7 +1351,7 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     };
     let reply = match unread {
         Some(status) => site.refuse_unread(status),
-        None => site.reply(&info),
+        None => site.reply_encoded(&info, header("Accept-Encoding").as_deref()),
     };
     // A player asks many times a second: an answered question is counted
     // (the room's status page shows how many), not written.

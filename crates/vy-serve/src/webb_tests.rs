@@ -118,7 +118,11 @@ fn spec_7_2_3_the_viewer_page_has_the_strict_headers() {
     assert!(!body.contains("<style") && !body.contains(" style="));
     assert!(body.contains("<canvas id=\"vy\" tabindex=\"0\""));
     assert!(body.contains("href=\"vy://vy.example/hello\""));
-    assert!(body.contains("F6 eller Ctrl+L"));
+    assert!(body.contains("F6 eller Ctrl+L (Cmd+L på Mac)"));
+    assert!(
+        body.contains("<p class=\"stuck\">")
+            && body.contains("<a href=\"/hello\">sidans reservtext</a>")
+    );
     let fallback = String::from_utf8(get(&site, "/hello", HTML).body).unwrap();
     assert!(!fallback.contains("<script") && !fallback.contains("<canvas"));
 }
@@ -226,6 +230,22 @@ fn w2_pages_the_viewer_does_not_run_say_why() {
     assert_eq!(pages, ["docs/intro", "hello"]);
 }
 
+/// Granskning 0133: a package in `<dir>/webb/` is not taken: its address
+/// would be the web view's, so it would be listed and never reached.
+#[test]
+fn w2_no_package_is_taken_from_the_viewers_directory() {
+    let (_, dir) = site();
+    std::fs::copy(dir.join("hello.vyp"), dir.join(WEBB_DIR).join("gömd.vyp")).unwrap();
+    let site = Site::open(&config(&dir)).unwrap();
+    assert!(
+        !site.packages().iter().any(|p| p.starts_with("webb/")),
+        "{:?}",
+        site.packages()
+    );
+    let front = String::from_utf8(get(&site, "/", HTML).body).unwrap();
+    assert!(!front.contains("webb/g"), "the front page lists it");
+}
+
 /// W2: "Öppna i webbläsaren" beside "Öppna i VyberWeb", on the front page
 /// and on the page's own fallback, for the pages the viewer runs only,
 /// and nowhere on a site published without the viewer.
@@ -249,6 +269,140 @@ fn w2_the_browser_link_only_where_the_viewer_runs_the_page() {
     assert_eq!(get(&bare, "/webb/hello", HTML).status, 404);
     let front = String::from_utf8(get(&bare, "/", HTML).body).unwrap();
     assert!(!front.contains("/webb/"));
+}
+
+/// Granskning 0133, fynd 4: what the web view fetches from the site, the
+/// package and the key file, and the module and resources by hash, have
+/// `Cross-Origin-Resource-Policy: same-origin` too, as the viewer's files
+/// do; a page of another site cannot load them into itself.
+#[test]
+fn w2_packages_and_the_key_file_are_same_origin_resources() {
+    let (site, _) = site();
+    let package = get(&site, "/hello", vy_manifest::MEDIA_PACKAGE);
+    let manifest = get(&site, "/hello", vy_manifest::MEDIA_MANIFEST);
+    let key = get(&site, WELL_KNOWN_KEY_PATH, "*/*");
+    let decoded = vy_manifest::Manifest::decode(&manifest.body).unwrap();
+    let blob = get(
+        &site,
+        &format!("{BLOB_PREFIX}{}", decoded.module.hash.hex()),
+        "*/*",
+    );
+    for (what, r) in [
+        ("package", package),
+        ("manifest", manifest),
+        ("key file", key),
+        ("module", blob),
+    ] {
+        assert_eq!(r.status, 200, "{what}");
+        assert_eq!(r.get("Cross-Origin-Resource-Policy"), Some(CORP), "{what}");
+    }
+}
+
+/// `plain` as one gzip member of stored (uncompressed) deflate blocks:
+/// what `gzip` writes, without a compressor in the tests.
+fn gzip_stored(plain: &[u8]) -> Vec<u8> {
+    let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+    let chunks: Vec<&[u8]> = plain.chunks(0xffff).collect();
+    for (i, chunk) in chunks.iter().enumerate() {
+        gz.push(u8::from(i + 1 == chunks.len()));
+        let len = chunk.len() as u16;
+        gz.extend_from_slice(&len.to_le_bytes());
+        gz.extend_from_slice(&(!len).to_le_bytes());
+        gz.extend_from_slice(chunk);
+    }
+    gz.extend_from_slice(&crate::webb::crc32(plain).to_le_bytes());
+    gz.extend_from_slice(&(plain.len() as u32).to_le_bytes());
+    gz
+}
+
+/// Granskning 0133, fynd 5: a file published with its gzip beside it goes
+/// gzipped to a browser that takes gzip, and as it is to one that does
+/// not; both answers say they vary by `Accept-Encoding`. A gzip that is
+/// not of its file stops the server, as half a viewer does.
+#[test]
+fn w2_the_files_go_gzipped_to_a_browser_that_takes_it() {
+    let (_, dir) = site();
+    for (name, _) in WEBB_FILES {
+        let plain = std::fs::read(dir.join(WEBB_DIR).join(name)).unwrap();
+        std::fs::write(
+            dir.join(WEBB_DIR).join(format!("{name}.gz")),
+            gzip_stored(&plain),
+        )
+        .unwrap();
+    }
+    let site = Site::open(&config(&dir)).unwrap();
+    let v = version(&String::from_utf8(get(&site, "/webb/hello", HTML).body).unwrap());
+    let url = format!("/webb/assets/{v}/vy-webb.wasm");
+    let plain = b"// vy-webb.wasm\n".to_vec();
+    let asked = |encoding: Option<&str>| {
+        let req = RequestInfo {
+            method: "GET".into(),
+            url: url.clone(),
+            accept: Some("*/*".into()),
+            if_none_match: None,
+            host: None,
+            body: Vec::new(),
+            from: None,
+        };
+        site.reply_encoded(&req, encoding)
+    };
+    for encoding in [
+        Some("gzip"),
+        Some("br, gzip;q=0.5"),
+        Some("*"),
+        Some("x-gzip"),
+        Some("gzip, deflate, br, zstd"),
+    ] {
+        let r = asked(encoding);
+        assert_eq!(r.get("Content-Encoding"), Some("gzip"), "{encoding:?}");
+        assert_eq!(r.body, gzip_stored(&plain), "{encoding:?}");
+        assert_eq!(r.get("Content-Type"), Some("application/wasm"));
+        assert_eq!(r.get("Vary"), Some("Accept-Encoding"));
+    }
+    for encoding in [
+        None,
+        Some("identity"),
+        Some("gzip;q=0"),
+        Some("br"),
+        Some("*;q=0"),
+        Some("gzip;q=0, *"),
+    ] {
+        let r = asked(encoding);
+        assert_eq!(r.get("Content-Encoding"), None, "{encoding:?}");
+        assert_eq!(r.body, plain, "{encoding:?}");
+        assert_eq!(r.get("Vary"), Some("Accept-Encoding"));
+    }
+    // Over TCP, from the request's own header.
+    {
+        use std::io::{Read, Write};
+        let handle = start(config(&dir), false).unwrap();
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", handle.port())).unwrap();
+        write!(
+            stream,
+            "GET {url} HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).unwrap();
+        let at = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let head = String::from_utf8_lossy(&response[..at]).to_ascii_lowercase();
+        assert!(
+            head.starts_with("http/1.1 200") && head.contains("content-encoding: gzip"),
+            "{head}"
+        );
+        assert_eq!(response[at..], gzip_stored(&plain)[..]);
+        handle.stop();
+    }
+    // A gzip of something else: the server does not start.
+    std::fs::write(
+        dir.join(WEBB_DIR).join("viewer.mjs.gz"),
+        gzip_stored(b"// old\n"),
+    )
+    .unwrap();
+    let Err(Error::Io(why)) = Site::open(&config(&dir)) else {
+        panic!("a site whose viewer.mjs.gz is not viewer.mjs opened");
+    };
+    assert!(why.contains("viewer.mjs.gz"), "{why}");
 }
 
 /// W2: a site with half a viewer does not start: a missing file is an

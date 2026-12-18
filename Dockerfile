@@ -40,7 +40,7 @@ RUN cargo build --release --locked -p vy-cli -p vy-publish
 # fäller bygget om kärnan inte blir till, så att en ny bild aldrig serverar
 # sajten utan /webb/ (publish_site.sh vägrar också med VY_SITE_WEBB=1).
 RUN cd tools/webb-prov \
-    && clang --version | head -1 && llvm-ar --version | head -2 \
+    && command -v clang && command -v llvm-ar && clang --version | head -1 \
     && CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar CARGO_TARGET_DIR=/src/target \
        cargo build --release --locked --target wasm32-unknown-unknown \
     && test -s /src/target/wasm32-unknown-unknown/release/vy_webb_prov.wasm

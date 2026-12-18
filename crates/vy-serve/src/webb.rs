@@ -43,17 +43,22 @@ pub const PERMISSIONS_POLICY: &str = "camera=(), microphone=(), geolocation=(), 
 /// version of the files is used at once.
 pub const CACHE_CONTROL_VIEWER: &str = "no-cache";
 
+/// One of [`WEBB_FILES`], and its gzip beside it (`<name>.gz`) when the
+/// site was published with one.
+type File = (Arc<Vec<u8>>, Option<Arc<Vec<u8>>>);
+
 /// The viewer's files, read once when the server starts.
 pub struct Viewer {
     version: String,
-    files: Vec<Arc<Vec<u8>>>,
+    files: Vec<File>,
 }
 
 impl Viewer {
     /// The files under `<dir>/webb/`: `None` when the directory is not
     /// there (a site without the web view), an error when it is there
-    /// and one of [`WEBB_FILES`] is missing: a site published with half a
-    /// viewer does not start.
+    /// and one of [`WEBB_FILES`] is missing, or has a `.gz` beside it that
+    /// is not that file (by gzip's own CRC-32 and length): a site
+    /// published with half a viewer, or an old one, does not start.
     pub fn open(dir: &Path) -> Result<Option<Viewer>, String> {
         let dir = dir.join(WEBB_DIR);
         if !dir.is_dir() {
@@ -64,11 +69,23 @@ impl Viewer {
         for (name, _) in WEBB_FILES {
             let bytes = std::fs::read(dir.join(name))
                 .map_err(|e| format!("{}: {e}", dir.join(name).display()))?;
+            let gz_path = dir.join(format!("{name}.gz"));
+            let gz = match std::fs::read(&gz_path) {
+                Ok(gz) if is_gzip_of(&gz, &bytes) => Some(Arc::new(gz)),
+                Ok(_) => {
+                    return Err(format!(
+                        "{} is not a gzip of {name} (published from another build?)",
+                        gz_path.display()
+                    ))
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(format!("{}: {e}", gz_path.display())),
+            };
             all.extend_from_slice(name.as_bytes());
             all.push(0);
             all.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
             all.extend_from_slice(&bytes);
-            files.push(Arc::new(bytes));
+            files.push((Arc::new(bytes), gz));
         }
         let version = Hash::of(&all).hex()[..16].to_string();
         Ok(Some(Viewer { version, files }))
@@ -86,19 +103,28 @@ impl Viewer {
     }
 
     /// `/webb/assets/<version>/<file>`: the file, kept for ever by the
-    /// browser; `None` for any other version or name.
-    pub fn asset(&self, rest: &str) -> Option<Reply> {
+    /// browser, and gzipped (`Content-Encoding: gzip`) when it was
+    /// published with a gzip and the browser takes one (`gzip`); `None`
+    /// for any other version or name.
+    pub fn asset(&self, rest: &str, gzip: bool) -> Option<Reply> {
         let (version, name) = rest.strip_prefix("assets/")?.split_once('/')?;
         if version != self.version {
             return None;
         }
         let i = WEBB_FILES.iter().position(|(n, _)| *n == name)?;
+        let (plain, gz) = &self.files[i];
+        let reply = match gz.as_ref().filter(|_| gzip) {
+            Some(gz) => Reply::new(200, gz.as_ref().clone(), WEBB_FILES[i].1)
+                .header("Content-Encoding", "gzip"),
+            None => Reply::new(200, plain.as_ref().clone(), WEBB_FILES[i].1),
+        };
         Some(
-            Reply::new(200, self.files[i].as_ref().clone(), WEBB_FILES[i].1)
+            reply
+                .header("Vary", "Accept-Encoding")
                 .header("Cache-Control", crate::CACHE_CONTROL_BLOB)
                 .header("Content-Security-Policy", CSP_WEBB)
                 .header("X-Content-Type-Options", "nosniff")
-                .header("Cross-Origin-Resource-Policy", "same-origin"),
+                .header("Cross-Origin-Resource-Policy", crate::CORP),
         )
     }
 
@@ -111,6 +137,57 @@ impl Viewer {
             "text/html; charset=utf-8",
         ))
     }
+}
+
+/// True when `gz` is one gzip member whose content is `plain`: its magic
+/// and method (RFC 1952), and its trailer's CRC-32 and length.
+fn is_gzip_of(gz: &[u8], plain: &[u8]) -> bool {
+    let n = gz.len();
+    if n < 18 || gz[..3] != [0x1f, 0x8b, 8] {
+        return false;
+    }
+    let le = |at: usize| u32::from_le_bytes([gz[at], gz[at + 1], gz[at + 2], gz[at + 3]]);
+    le(n - 4) == plain.len() as u32 && le(n - 8) == crc32(plain)
+}
+
+/// CRC-32 (ISO 3309, as gzip has it), bit by bit: the server runs it once
+/// per file when it starts.
+pub(crate) fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// Whether an `Accept-Encoding` header takes gzip: `gzip` (or `x-gzip`)
+/// with a weight over 0, or else `*` with one (RFC 9110, 12.5.3).
+pub fn accepts_gzip(header: Option<&str>) -> bool {
+    let Some(header) = header else {
+        return false;
+    };
+    let mut named = None;
+    let mut any = None;
+    for part in header.split(',') {
+        let mut fields = part.split(';');
+        let coding = fields.next().unwrap_or("").trim();
+        let q = fields
+            .find_map(|f| f.trim().strip_prefix("q=").map(str::trim))
+            .map_or(1.0, |q| q.parse::<f32>().unwrap_or(0.0));
+        if coding.eq_ignore_ascii_case("gzip") || coding.eq_ignore_ascii_case("x-gzip") {
+            named = Some(q);
+        } else if coding == "*" {
+            any = Some(q);
+        }
+    }
+    named.or(any).is_some_and(|q| q > 0.0)
 }
 
 /// The headers of the viewer's page.

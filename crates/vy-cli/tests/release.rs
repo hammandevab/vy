@@ -905,20 +905,48 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     files.sort();
-    assert_eq!(
-        files,
-        [
-            "viewer.mjs",
-            "vy-webb-worker.mjs",
-            "vy-webb.mjs",
-            "vy-webb.wasm",
-            "webb.css"
-        ]
-    );
+    let five = [
+        "viewer.mjs",
+        "vy-webb-worker.mjs",
+        "vy-webb.mjs",
+        "vy-webb.wasm",
+        "webb.css",
+    ];
+    let mut want: Vec<String> = five
+        .iter()
+        .flat_map(|f| [f.to_string(), format!("{f}.gz")])
+        .collect();
+    want.sort();
+    assert_eq!(files, want);
     assert_eq!(
         std::fs::read(dir.join("out-webb/webb/vy-webb.wasm")).unwrap(),
         b"\0asm core"
     );
+    // Each gzip is its file: gzip itself says so (granskning 0133, fynd 5).
+    for f in five {
+        let gz = dir.join("out-webb/webb").join(format!("{f}.gz"));
+        let unzipped = Command::new("gzip").arg("-dc").arg(&gz).output().unwrap();
+        assert!(unzipped.status.success(), "{f}.gz");
+        assert_eq!(
+            unzipped.stdout,
+            std::fs::read(dir.join("out-webb/webb").join(f)).unwrap()
+        );
+    }
+    // A core older than a source it is built from is refused (granskning
+    // 0133): the glue is never published with an old core.
+    std::fs::create_dir_all(dir.join("tools/webb-prov/src")).unwrap();
+    std::fs::write(dir.join("tools/webb-prov/src/lib.rs"), "// newer").unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(dir.join("core.wasm"))
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
+    let (ok, _) = webb("out-webb-old", Some(&dir.join("core.wasm")), true);
+    assert!(!ok, "an old core was published");
+    assert!(!dir.join("out-webb-old/webb").exists());
+    std::fs::remove_dir_all(dir.join("tools/webb-prov/src")).unwrap();
 
     // A wrong name: nothing is asked of any tool and nothing is written.
     // Tassar is a wrong name too, since its ABI is released.
