@@ -1,0 +1,222 @@
+// W2 end to end (docs/webb/W2.md): a site published as tools/publish_site.sh
+// publishes it, served by vy-serve, opened in Chrome at /webb/<page>. Run by
+// browser.mjs, with its Chrome; `node browser.mjs --served` runs this alone.
+//
+// What it shows:
+// - vy-serve answers /webb/<page> as the plan says: the viewer's page with
+//   its headers for a page the web view runs, why VyberWeb is needed for
+//   one that asks for the network or draws with the 3D layer, 404 for a
+//   name the site does not publish, and the link only where the viewer
+//   runs the page;
+// - Hopp, from its signed package through the served viewer, draws the
+//   golden image of hopp-800x600@1-unsaved on the canvas, the same with
+//   `?package=chat` in the address, and a key press starts its run;
+// - a key, the modifier keys, a click and the wheel reach a page as the
+//   client gives them, Tab moves no key to the page and keeps the keyboard
+//   on the canvas;
+// - the page's CSP stops a connection to another site, an inline script,
+//   eval and a Worker from anything but the viewer's own file.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  servedSite, startServe, eventPage, eventBars, golden, differing, root,
+} from './common.mjs';
+
+/** The row above the canvas, in CSS pixels (web/webb.css). */
+const BAR = 44;
+
+export async function servedViewer({ send, evaluate }) {
+  let failed = 0;
+  const check = (ok, what) => {
+    if (!ok) failed++;
+    console.log(`  ${ok ? 'ok    ' : 'FAILED'} ${what}`);
+  };
+  const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
+  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d'], [{
+    name: 'tangenter',
+    draft: { ...hello, name: 'Tangenter', summary: 'W2: visar den senaste händelsen som streck.', memory_max: 2 },
+    wasm: eventPage(),
+  }]);
+  const serve = await startServe(site);
+  const { origin } = serve;
+  try {
+    console.log(`W2, the served viewer: vy-serve at ${origin}`);
+    const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
+    check(started?.[2] === 'document, hopp, tangenter',
+      `vy-serve runs the web view for ${started?.[2]} (not chat: the network; not hopp3d: the 3D layer)`);
+
+    // ---- what vy-serve answers ------------------------------------------------
+    const get = (path) => fetch(`${origin}${path}`, { headers: { Accept: 'text/html' }, redirect: 'manual' });
+    const hopp = await get('/webb/hopp');
+    const hoppHtml = await hopp.text();
+    const csp = hopp.headers.get('content-security-policy') ?? '';
+    check(hopp.status === 200 && csp.includes("script-src 'self' 'wasm-unsafe-eval'")
+      && csp.includes("connect-src 'self'") && csp.includes("require-trusted-types-for 'script'")
+      && hopp.headers.get('x-content-type-options') === 'nosniff'
+      && hopp.headers.get('cross-origin-opener-policy') === 'same-origin',
+    `/webb/hopp: ${hopp.status}, ${csp}`);
+    const asset = hoppHtml.match(/src="(\/webb\/assets\/[0-9a-f]{16}\/)viewer\.mjs"/)?.[1];
+    const core = asset && await fetch(`${origin}${asset}vy-webb.wasm`);
+    check(core?.status === 200 && core.headers.get('content-type') === 'application/wasm'
+      && core.headers.get('cache-control')?.includes('immutable')
+      && core.headers.get('cross-origin-resource-policy') === 'same-origin',
+    `the core at ${asset}vy-webb.wasm: ${core?.status}, ${core?.headers.get('cache-control')}`);
+    const same = await (await get('/webb/hopp?package=chat&page=tangenter')).text();
+    check(same === hoppHtml, '/webb/hopp?package=chat&page=tangenter is /webb/hopp');
+    for (const [page, why] of [['chat', 'nätet'], ['hopp3d', '3D-lagret']]) {
+      const r = await get(`/webb/${page}`);
+      const html = await r.text();
+      check(r.status === 200 && html.includes('Den här sidan behöver VyberWeb') && html.includes(why)
+        && !html.includes('<script'), `/webb/${page}: needs VyberWeb (${why}), no script`);
+    }
+    const missing = await Promise.all(['/webb/nope', '/webb//evil.example/x', '/webb/..%2fhopp', `${asset}index.html`]
+      .map(async (p) => [p, (await get(p)).status]));
+    check(missing.every(([, s]) => s === 404), `404: ${missing.map(([p, s]) => `${p} ${s}`).join(', ')}`);
+    const front = await (await get('/')).text();
+    const link = (p) => `<a href="/webb/${p}">Öppna i webbläsaren</a>`;
+    check(front.includes(link('hopp')) && front.includes(link('document')) && !front.includes(link('chat'))
+      && !front.includes(link('hopp3d')), 'the front page links to the web view for the pages it runs, and only those');
+
+    // ---- Hopp in Chrome -----------------------------------------------------------
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const state = () => evaluate(`({ state: document.body?.dataset.state ?? null,
+      frames: Number(document.getElementById('vy')?.dataset.frames ?? 0),
+      status: document.getElementById('vy-status')?.textContent ?? '',
+      focused: document.activeElement?.id ?? null })`).catch(() => ({ state: null, frames: 0 }));
+    const until = async (f, ms = 20000) => {
+      let s = null;
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) {
+        s = await state();
+        if (f(s)) return s;
+      }
+      return s;
+    };
+    const open = async (path) => {
+      await send('Page.navigate', { url: `${origin}${path}` });
+      await sleep(100);
+      return until((s) => s.state === 'running' && s.frames >= 1 || s.state === 'failed' || s.state === 'stopped');
+    };
+    const canvas = async () => {
+      const r = await evaluate(`(() => {
+        const c = document.getElementById('vy');
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let s = '';
+        for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000));
+        return { w: c.width, h: c.height, px: btoa(s) };
+      })()`);
+      return { ...r, px: Buffer.from(r.px, 'base64') };
+    };
+    /** Wait until the page has drawn a frame past `frames`, and a little more. */
+    const after = async (frames) => {
+      await until((s) => s.frames > frames, 5000);
+      await sleep(150);
+      return state();
+    };
+
+    const g = golden('hopp-800x600@1-unsaved');
+    for (const path of ['/webb/hopp', '/webb/hopp?package=chat']) {
+      const s = await open(path);
+      const c = await canvas();
+      const diff = c.w === g.width && c.h === g.height ? differing(c.px, g) : c.w * c.h;
+      check(s.state === 'running' && diff <= 0.001 * c.w * c.h,
+        `${path}: ${s.status} ${c.w}x${c.h}, ${diff} pixels differ from hopp-800x600@1-unsaved, keyboard on ${s.focused}`);
+    }
+    // Space starts the run, as in the client.
+    const before = await state();
+    const key = async (code, key, vk, type, modifiers = 0) => send('Input.dispatchKeyEvent', {
+      type, code, key, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers,
+    });
+    await key('Space', ' ', 32, 'rawKeyDown');
+    await key('Space', ' ', 32, 'keyUp');
+    await sleep(500);
+    const ran = await after(before.frames);
+    const c = await canvas();
+    const moved = differing(c.px, g);
+    check(ran.frames > before.frames + 3 && moved > 0.05 * c.w * c.h,
+      `Space reached Hopp: ${ran.frames - before.frames} frames since, ${moved} pixels from the title`);
+    // How fast it runs here, for the log: frames drawn in 2 s with the
+    // right arrow held (no check; the machines differ).
+    await key('ArrowRight', 'ArrowRight', 39, 'rawKeyDown');
+    const f0 = (await state()).frames;
+    const t0 = Date.now();
+    await sleep(2000);
+    const f1 = (await state()).frames;
+    await key('ArrowRight', 'ArrowRight', 39, 'keyUp');
+    console.log(`  info   Hopp running at 800x600 in this Chrome: ${((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0)} frames a second`);
+
+    // ---- every kind of input on the event page -------------------------------------
+    await open('/webb/tangenter');
+    const bars = async () => eventBars((await canvas()).px, 800);
+    const step = async (what, f, want) => {
+      const s0 = await state();
+      await f();
+      if (want !== null) await after(s0.frames);
+      else await sleep(300);
+      const got = await bars();
+      const s = await state();
+      const ok = want === null ? true : want.every((v, i) => v === null || v === got[i]);
+      return { ok, got, s, what };
+    };
+    const results = [];
+    results.push(await step('KeyA down', () => key('KeyA', 'a', 65, 'rawKeyDown'), [4, 5, 0, 0]));
+    results.push(await step('KeyA up', () => key('KeyA', 'a', 65, 'keyUp'), [4, 6, 0, 0]));
+    results.push(await step('Shift+KeyB', () => key('KeyB', 'B', 66, 'rawKeyDown', 8), [5, 5, 1, 0]));
+    results.push(await step('Escape', () => key('Escape', 'Escape', 27, 'rawKeyDown'), [41, 5, 0, 0]));
+    results.push(await step('ArrowUp', () => key('ArrowUp', 'ArrowUp', 38, 'rawKeyDown'), [82, 5, 0, 0]));
+    const press = (type, button, x, y, extra = {}) => send('Input.dispatchMouseEvent', {
+      type, x, y: y + BAR, button, buttons: type === 'mousePressed' ? (button === 'left' ? 1 : 2) : 0,
+      clickCount: 1, ...extra,
+    });
+    // A click at 3, 2 in the canvas: x × 100 in a; y × 100 in b is wider
+    // than the canvas, and not read.
+    results.push(await step('left button down at 3, 2', () => press('mousePressed', 'left', 3, 2), [300, 2, null, 1]));
+    results.push(await step('left button up', () => press('mouseReleased', 'left', 3, 2), [300, 3, null, 1]));
+    results.push(await step('right button down', () => press('mousePressed', 'right', 3, 2), [300, 2, null, 2]));
+    results.push(await step('wheel', () => press('mouseWheel', 'none', 3, 2, { deltaX: 0, deltaY: 2 }), [0, 4, null, 0]));
+    for (const r of results) check(r.ok, `${r.what}: the page got [a, kind, b, c] = [${r.got.join(', ')}]`);
+    // Tab is the host's (SPEC-10.3.1): the page is not given it, and the
+    // keyboard stays on the canvas (F6 and Ctrl+L are the way out).
+    const tabbed = await step('Tab', async () => {
+      await key('Tab', 'Tab', 9, 'rawKeyDown');
+      await key('Tab', 'Tab', 9, 'keyUp');
+    }, null);
+    const last = results.at(-1).got;
+    check(tabbed.got.join() === last.join() && tabbed.s.focused === 'vy',
+      `Tab: the page still shows [${tabbed.got.join(', ')}], the keyboard is on ${tabbed.s.focused}`);
+
+    // ---- the page's CSP ---------------------------------------------------------------
+    // DevTools may eval in any page unless told not to.
+    const strict = async (expression) => {
+      const r = await send('Runtime.evaluate', {
+        expression, awaitPromise: true, returnByValue: true, allowUnsafeEvalBlockedByCSP: false,
+      });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    };
+    const csps = await strict(`(async () => {
+      const seen = [];
+      document.addEventListener('securitypolicyviolation', (e) => seen.push(e.effectiveDirective));
+      const out = {};
+      out.fetch = await fetch('https://example.com/').then(() => 'fetched', (e) => e.name);
+      try { const s = document.createElement('script'); s.textContent = 'window.inline = 1'; document.body.append(s); out.inline = 'appended'; }
+      catch (e) { out.inline = e.name; }
+      try { out.eval = String(eval('1 + 1')); } catch (e) { out.eval = e.name; }
+      try { new Worker('data:text/javascript,1'); out.worker = 'started'; } catch (e) { out.worker = e.name; }
+      await new Promise((ok) => setTimeout(ok, 200));
+      out.ranInline = window.inline === 1;
+      out.violations = seen;
+      return out;
+    })()`);
+    check(csps.fetch === 'TypeError' && csps.inline === 'TypeError' && csps.eval !== '2'
+      && csps.worker === 'TypeError' && !csps.ranInline,
+    `the CSP stops another site, an inline script, eval and a foreign Worker: ${JSON.stringify(csps)}`);
+  } finally {
+    await send('Emulation.clearDeviceMetricsOverride').catch(() => {});
+    await serve.close();
+    site.close();
+  }
+  return failed;
+}

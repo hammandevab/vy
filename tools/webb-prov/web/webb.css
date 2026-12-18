@@ -1,0 +1,57 @@
+/* The web view (W2, docs/webb/W2.md): the site's light look (PR 71,
+   crates/vy-serve/src/html.rs) on one row above the page, and the page
+   filling the rest of the window. The row is 44 px high, always: the tests
+   size the window by it. */
+:root {
+  color-scheme: light;
+  --paper: #fff;
+  --stone: #f0f0ed;
+  --rule: #d4d4cf;
+  --ink: #1a1a18;
+  --muted: #62625c;
+  --accent: #1f5f45;
+  --deep: #174a36;
+  --sans: "Helvetica Neue", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.4 var(--sans);
+  overflow: hidden;
+}
+a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: .2em; }
+a:hover { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  height: 44px;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bar p { margin: 0; }
+.brand { font-weight: 800; letter-spacing: -.02em; text-decoration: none; }
+.name { font-weight: 700; }
+#vy-status { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+body[data-state="failed"] #vy-status, body[data-state="stopped"] #vy-status { color: var(--ink); }
+.exit { color: var(--muted); font-size: .85rem; }
+.open { color: var(--accent); font-weight: 700; text-decoration: none; }
+.open:hover { color: var(--deep); text-decoration: underline; }
+main { min-height: 0; background: var(--stone); }
+#vy {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+#vy:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 40rem) { .exit { display: none; } }

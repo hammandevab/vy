@@ -1,0 +1,282 @@
+//! The web view's routes (docs/webb/W2.md, docs/reviews/hotanalys-webbvisning.md,
+//! "W2: vad sajten serverar"): its page only for the site's own packages,
+//! by their name in the path and nothing else, with the strict headers;
+//! its files under a version that is their hash; the pages it does not run
+//! answered with why; and the links to it only where it runs the page.
+
+use crate::tests::{config, get, site_dir};
+use crate::*;
+use std::path::Path;
+use vy_manifest::{Draft, SigningKey};
+
+/// A module that imports `imports` (name, params, result) from `vy`.
+fn module_importing(imports: &str) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module {imports} (memory (export "memory") 2)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+    ))
+    .unwrap()
+}
+
+/// `name.vyp` in `dir` from the conformance draft `draft` with `module`,
+/// declaring ABI `abi`.
+fn publish(dir: &Path, name: &str, draft: &str, abi: &str, module: Vec<u8>, key: &SigningKey) {
+    let path = format!(
+        "{}/../../conformance/manifests/{draft}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let json = std::fs::read_to_string(path).unwrap();
+    let json = json.replacen("\"abi\": \"1.0\"", &format!("\"abi\": \"{abi}\""), 1);
+    let draft = Draft::from_json(&json).unwrap();
+    let package = vy_publish::build(&draft, module, Vec::new(), key).unwrap();
+    std::fs::write(dir.join(format!("{name}.vyp")), package.pack().unwrap()).unwrap();
+}
+
+/// The viewer's five files under `dir/webb/`, each saying its own name.
+fn write_viewer(dir: &Path) {
+    std::fs::create_dir_all(dir.join(WEBB_DIR)).unwrap();
+    for (name, _) in WEBB_FILES {
+        std::fs::write(dir.join(WEBB_DIR).join(name), format!("// {name}\n")).unwrap();
+    }
+}
+
+/// The tests' site with the viewer, `hello` (runs), `chat` (asks for the
+/// network), `kub` (draws with the 3D layer) and `docs/intro`.
+fn site() -> (Site, std::path::PathBuf) {
+    let (dir, _, key) = site_dir();
+    publish(&dir, "chat", "chat", "1.0", module_importing(""), &key);
+    publish(
+        &dir,
+        "kub",
+        "hello",
+        "1.1",
+        module_importing(r#"(import "vy" "dl_scene" (func (param i32) (result i32)))"#),
+        &key,
+    );
+    write_viewer(&dir);
+    (Site::open(&config(&dir)).unwrap(), dir)
+}
+
+const HTML: &str = "text/html,application/xhtml+xml";
+
+/// The version in the viewer page's script address.
+fn version(body: &str) -> String {
+    let at = body.find("/webb/assets/").unwrap() + "/webb/assets/".len();
+    body[at..at + 16].to_string()
+}
+
+/// W2: `/webb/<page>` for a page the viewer runs is the viewer's page,
+/// with no script or style of its own inside, the script and the
+/// stylesheet from the versioned files, and the headers of the plan.
+#[test]
+fn w2_the_viewer_page_has_the_strict_headers() {
+    let (site, _) = site();
+    let r = get(&site, "/webb/hello", HTML);
+    assert_eq!(r.status, 200);
+    assert_eq!(r.get("Content-Type"), Some("text/html; charset=utf-8"));
+    assert_eq!(r.get("Content-Security-Policy"), Some(CSP_WEBB));
+    assert_eq!(r.get("X-Content-Type-Options"), Some("nosniff"));
+    assert_eq!(r.get("Cross-Origin-Opener-Policy"), Some("same-origin"));
+    assert_eq!(r.get("Referrer-Policy"), Some("no-referrer"));
+    assert_eq!(r.get("Cache-Control"), Some("no-cache"));
+    let permissions = r.get("Permissions-Policy").unwrap();
+    for device in [
+        "camera=()",
+        "microphone=()",
+        "clipboard-read=()",
+        "clipboard-write=()",
+    ] {
+        assert!(permissions.contains(device), "{permissions}");
+    }
+    for part in [
+        "default-src 'none'",
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "connect-src 'self'",
+        "style-src 'self'",
+        "frame-ancestors 'none'",
+        "require-trusted-types-for 'script'",
+        "trusted-types vy-webb",
+    ] {
+        assert!(CSP_WEBB.contains(part), "{part}");
+    }
+    assert!(!CSP_WEBB.contains("unsafe-inline") && !CSP_WEBB.contains("data:"));
+    let body = String::from_utf8(r.body).unwrap();
+    let v = version(&body);
+    assert!(body.contains(&format!(
+        "<script type=\"module\" src=\"/webb/assets/{v}/viewer.mjs\"></script>"
+    )));
+    assert!(body.contains(&format!(
+        "<link rel=\"stylesheet\" href=\"/webb/assets/{v}/webb.css\">"
+    )));
+    assert_eq!(body.matches("<script").count(), 1, "one script, by address");
+    assert!(!body.contains("<style") && !body.contains(" style="));
+    assert!(body.contains("<canvas id=\"vy\" tabindex=\"0\""));
+    assert!(body.contains("href=\"vy://vy.example/hello\""));
+    assert!(body.contains("F6 eller Ctrl+L"));
+}
+
+/// W2: only the site's own packages, by the name in the path: no
+/// parameter changes which page, and no name the site does not publish,
+/// no directory and nothing outside the directory has a viewer page.
+#[test]
+fn w2_only_the_sites_own_pages_by_their_path() {
+    let (site, _) = site();
+    let hello = get(&site, "/webb/hello", HTML).body;
+    for url in ["/webb/hello?package=chat", "/webb/hello?page=kub#x"] {
+        assert_eq!(get(&site, url, HTML).body, hello, "{url}");
+    }
+    assert_eq!(get(&site, "/webb/docs/intro", HTML).status, 200);
+    for url in [
+        "/webb/",
+        "/webb/nope",
+        "/webb/docs/",
+        "/webb/docs",
+        "/webb/..%2fhello",
+        "/webb/%2e%2e/hello",
+        "/webb//evil.example/hello",
+        "/webb/https://evil.example/hello",
+        "/webb/.well-known/vy-key",
+        "/webb/_vy/id",
+        "/webb/hello/",
+        "/webb/assets",
+    ] {
+        let r = get(&site, url, HTML);
+        assert_eq!(r.status, 404, "{url}");
+        assert_ne!(r.get("Content-Security-Policy"), Some(CSP_WEBB), "{url}");
+    }
+    let post = site.reply(&RequestInfo {
+        method: "POST".into(),
+        url: "/webb/hello".into(),
+        accept: None,
+        if_none_match: None,
+        host: None,
+        body: Vec::new(),
+        from: None,
+    });
+    assert_eq!(post.status, 405);
+}
+
+/// W2: the viewer's files under the version that is their hash, kept for
+/// ever; another version, another name or a path out of the directory is
+/// 404. A changed file has a new version.
+#[test]
+fn w2_the_files_are_versioned_by_their_hash() {
+    let (site, dir) = site();
+    let v = version(&String::from_utf8(get(&site, "/webb/hello", HTML).body).unwrap());
+    assert!(v.bytes().all(|b| b.is_ascii_hexdigit()), "{v}");
+    for (name, media) in WEBB_FILES {
+        let r = get(&site, &format!("/webb/assets/{v}/{name}"), "*/*");
+        assert_eq!(r.status, 200, "{name}");
+        assert_eq!(r.get("Content-Type"), Some(media));
+        assert_eq!(r.body, format!("// {name}\n").into_bytes());
+        assert_eq!(r.get("Cache-Control"), Some(CACHE_CONTROL_BLOB));
+        assert_eq!(r.get("Cross-Origin-Resource-Policy"), Some("same-origin"));
+        assert_eq!(r.get("X-Content-Type-Options"), Some("nosniff"));
+        assert_eq!(r.get("Content-Security-Policy"), Some(CSP_WEBB));
+    }
+    let other = format!("{:016x}", u64::from_str_radix(&v, 16).unwrap() ^ 1);
+    for url in [
+        format!("/webb/assets/{other}/viewer.mjs"),
+        format!("/webb/assets/{v}/index.html"),
+        format!("/webb/assets/{v}/../dev.key.pub"),
+        format!("/webb/assets/{v}/%2e%2e/dev.key.pub"),
+        format!("/webb/assets/{v}/"),
+        format!("/webb/assets/{v}"),
+    ] {
+        assert_eq!(get(&site, &url, "*/*").status, 404, "{url}");
+    }
+    assert!(site.stats().snapshot().webb >= 5);
+    // A new file is a new version, for a server started with it.
+    std::fs::write(dir.join(WEBB_DIR).join("viewer.mjs"), "// changed\n").unwrap();
+    let again = Site::open(&config(&dir)).unwrap();
+    let w = version(&String::from_utf8(get(&again, "/webb/hello", HTML).body).unwrap());
+    assert_ne!(v, w);
+    assert_eq!(
+        get(&again, &format!("/webb/assets/{v}/viewer.mjs"), "*/*").status,
+        404
+    );
+}
+
+/// W2: a page that asks for the network or draws with the 3D layer is not
+/// run: its address says why it needs VyberWeb, where VyberWeb is
+/// downloaded, and shows the fallback, without a script.
+#[test]
+fn w2_pages_the_viewer_does_not_run_say_why() {
+    let (site, _) = site();
+    for (page, why) in [("chat", "nätet"), ("kub", "3D-lagret")] {
+        let r = get(&site, &format!("/webb/{page}"), HTML);
+        assert_eq!(r.status, 200, "{page}");
+        assert_eq!(r.get("Content-Security-Policy"), Some(CSP_HTML));
+        let body = String::from_utf8(r.body).unwrap();
+        assert!(body.contains("Den här sidan behöver VyberWeb"), "{page}");
+        assert!(body.contains(why), "{page}: {why}");
+        assert!(body.contains(&format!("href=\"{}\"", html::DOWNLOAD)));
+        assert!(body.contains(&format!("href=\"vy://vy.example/{page}\"")));
+        assert!(!body.contains("<script") && !body.contains("/webb/assets/"));
+    }
+    let (_, pages) = site.web_view().unwrap();
+    assert_eq!(pages, ["docs/intro", "hello"]);
+}
+
+/// W2: "Öppna i webbläsaren" beside "Öppna i VyberWeb", on the front page
+/// and on the page's own fallback, for the pages the viewer runs only,
+/// and nowhere on a site published without the viewer.
+#[test]
+fn w2_the_browser_link_only_where_the_viewer_runs_the_page() {
+    let (site, dir) = site();
+    let front = String::from_utf8(get(&site, "/", HTML).body).unwrap();
+    let link = |page: &str| format!("<a href=\"/webb/{page}\">Öppna i webbläsaren</a>");
+    assert!(front.contains(&link("hello")));
+    assert!(front.contains(&link("docs/intro")));
+    assert!(!front.contains(&link("chat")) && !front.contains(&link("kub")));
+    let hello = String::from_utf8(get(&site, "/hello", HTML).body).unwrap();
+    assert!(hello.contains(&link("hello")));
+    assert!(hello.contains("href=\"vy://vy.example/hello\""));
+    let chat = String::from_utf8(get(&site, "/chat", HTML).body).unwrap();
+    assert!(!chat.contains("/webb/"));
+    // Without the viewer's files: no web view, and no link to one.
+    std::fs::remove_dir_all(dir.join(WEBB_DIR)).unwrap();
+    let bare = Site::open(&config(&dir)).unwrap();
+    assert!(bare.web_view().is_none());
+    assert_eq!(get(&bare, "/webb/hello", HTML).status, 404);
+    let front = String::from_utf8(get(&bare, "/", HTML).body).unwrap();
+    assert!(!front.contains("/webb/"));
+}
+
+/// W2: a site with half a viewer does not start: a missing file is an
+/// error, not a site that serves a page whose script is not there.
+#[test]
+fn w2_half_a_viewer_does_not_start() {
+    let (_, dir) = site();
+    std::fs::remove_file(dir.join(WEBB_DIR).join("vy-webb.wasm")).unwrap();
+    let Err(Error::Io(why)) = Site::open(&config(&dir)) else {
+        panic!("a site without the core opened");
+    };
+    assert!(why.contains("vy-webb.wasm"), "{why}");
+}
+
+/// W2: the files the server serves are the prototype's own, and
+/// `tools/publish_site.sh` copies each of them.
+#[test]
+fn w2_the_files_are_the_prototypes() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let publish = std::fs::read_to_string(format!("{root}/tools/publish_site.sh")).unwrap();
+    for (name, _) in WEBB_FILES {
+        assert!(publish.contains(name), "publish_site.sh copies {name}");
+        if name != "vy-webb.wasm" {
+            let path = format!("{root}/tools/webb-prov/web/{name}");
+            assert!(Path::new(&path).is_file(), "{path}");
+        }
+    }
+    let worker =
+        std::fs::read_to_string(format!("{root}/tools/webb-prov/web/vy-webb.mjs")).unwrap();
+    assert!(
+        worker.contains("createPolicy('vy-webb'"),
+        "the one Trusted Types policy"
+    );
+}

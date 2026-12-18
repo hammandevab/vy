@@ -22,6 +22,7 @@ import {
   skippedCases, skippedLine,
 } from './common.mjs';
 import { MAX_PACKAGE_DOWNLOAD_BYTES } from '../web/vy-webb.mjs';
+import { servedViewer } from './served.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => {
@@ -32,6 +33,9 @@ const flag = (name) => {
   return v;
 };
 const runs = Number(flag('--runs') ?? 20);
+// W2 alone: the served viewer (served.mjs), without the cases before it.
+const servedOnly = argv.includes('--served');
+if (servedOnly) argv.splice(argv.indexOf('--served'), 1);
 const dump = flag('--dump');
 const jsonOut = flag('--json');
 const modules = argv.length ? argv : ['hello', 'text', 'dashboard'];
@@ -51,7 +55,7 @@ if (!chromePath) {
   console.error('no Chrome or Chromium here ($CHROME, google-chrome, chromium): nothing run');
   process.exit(2);
 }
-needBuilt([...modules, 'arena', 'sprites']);
+needBuilt([...modules, 'arena', 'sprites', 'hopp', 'document', 'chat', 'hopp3d']);
 const list = cases(modules);
 // W1, "läsa hela paketet": the signed packages vy-proto's test wrote, and
 // the sprites case drawn from the valid one, its sheet from the package.
@@ -190,17 +194,26 @@ try {
     return r.result.value;
   };
 
+  console.log(`${version.Browser}, headless`);
+  // W2: the served viewer, first, on a site of its own (served.mjs).
+  const servedFailed = await servedViewer({ send, evaluate });
+  if (servedOnly) {
+    console.log(servedFailed ? `W2: ${servedFailed} FAILED` : 'W2: all held');
+    ws.close();
+    await cleanup();
+    process.exit(servedFailed ? 1 : 0);
+  }
+
   await send('Page.navigate', { url: `${origin}/` });
   for (let i = 0; i < 100 && (await evaluate('typeof window.vyWebb')) !== 'object'; i++) {
     await new Promise((ok) => setTimeout(ok, 100));
   }
 
-  console.log(`${version.Browser}, headless`);
   // A first pass for V8 to tier the core's code up, as a page that has been
   // open a while has it; the numbers are from the second.
   for (const kase of list) await evaluate(`vyWebb.runCase(${JSON.stringify(kase)}, ${runs}).then(() => 0)`);
   const results = [];
-  let failed = 0;
+  let failed = servedFailed ? 1 : 0;
   if (dump) mkdirSync(dump, { recursive: true });
   for (const kase of list) {
     const r = await evaluate(`vyWebb.runCase(${JSON.stringify(kase)}, ${runs})`);
@@ -325,7 +338,7 @@ try {
   if (jsonOut) {
     writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, packages: said, watchdog: guard, first }, null, 2));
   }
-  console.log(`${list.length + 4 - failed} of ${list.length + 4}: the cases with the golden image on the canvas and the client's fuel, the packages, the case from its package, the watchdog, and the viewer on a package`);
+  console.log(`${list.length + 5 - failed} of ${list.length + 5}: the cases with the golden image on the canvas and the client's fuel, the packages, the case from its package, the watchdog, the viewer on a package, and the served viewer (W2)`);
   ws.close();
   await cleanup();
   process.exit(failed ? 1 : 0);

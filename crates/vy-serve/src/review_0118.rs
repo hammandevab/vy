@@ -144,11 +144,13 @@ fn review_0118_the_lifted_out_pages_escape_their_manifests() {
             name: "arena",
             manifest: &hostile,
             preview: Some("/_previews/arena.png".into()),
+            browser: None,
         },
         Entry {
             name: "brev",
             manifest: &hostile,
             preview: None,
+            browser: None,
         },
     ];
     let page = html::index("vy.example\"><script>", &entries);
@@ -159,7 +161,13 @@ fn review_0118_the_lifted_out_pages_escape_their_manifests() {
     assert!(page.contains(&format!("<h3><a href=\"/arena\">{name}</a></h3>")));
     assert!(page.contains("<span class=\"shot\">&lt;</span>"));
     assert!(page.contains("vy://vy.example&quot;&gt;&lt;script&gt;/arena"));
-    let fallback = html::page(&hostile, "vy://vy.example/arena", &hostile.identity(), None);
+    let fallback = html::page(
+        &hostile,
+        "vy://vy.example/arena",
+        &hostile.identity(),
+        None,
+        None,
+    );
     assert!(!fallback.contains("<script") && !fallback.contains("<img src=x"));
 }
 

@@ -413,6 +413,25 @@ pub fn module_initial_pages(wasm: &[u8]) -> Result<u32, String> {
     Err("no memory".to_string())
 }
 
+/// The names the module imports from `vy`, in the order of its import
+/// section: what a server can tell of a page without running it, as
+/// `vy-serve` tells whether the web view can show it (docs/webb/W2.md).
+pub fn module_imports(wasm: &[u8]) -> Result<Vec<String>, String> {
+    use wasmparser::{Parser, Payload};
+    let mut names = Vec::new();
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::ImportSection(reader) = payload.map_err(|e| e.to_string())? {
+            for import in reader {
+                let import = import.map_err(|e| e.to_string())?;
+                if import.module == "vy" {
+                    names.push(import.name.to_string());
+                }
+            }
+        }
+    }
+    Ok(names)
+}
+
 /// Loose BCP 47 syntax: a 2–8 letter primary subtag and optional 1–8
 /// character alphanumeric subtags.
 pub fn is_bcp47(tag: &str) -> bool {

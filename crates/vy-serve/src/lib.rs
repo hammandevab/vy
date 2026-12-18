@@ -72,9 +72,11 @@ mod brev;
 mod id;
 mod keep;
 mod rooms;
+mod webb;
 pub use brev::BREV_PREFIX;
 pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
+pub use webb::{fit as webb_fit, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES, WEBB_PREFIX};
 
 /// Server settings.
 #[derive(Clone, Debug)]
@@ -164,6 +166,8 @@ pub struct Stats {
     pub rooms: AtomicU64,
     /// Requests to the ID service answered (docs/identitet/README.md).
     pub ids: AtomicU64,
+    /// The web view's files served (docs/webb/W2.md); its pages count as HTML.
+    pub webb: AtomicU64,
     /// 304 answers.
     pub not_modified: AtomicU64,
     /// 404 answers.
@@ -193,6 +197,8 @@ pub struct StatsSnapshot {
     pub rooms: u64,
     /// Requests to the ID service answered.
     pub ids: u64,
+    /// The web view's files served.
+    pub webb: u64,
     /// 304 answers.
     pub not_modified: u64,
     /// 404 answers.
@@ -215,6 +221,7 @@ impl Stats {
             previews: get(&self.previews),
             rooms: get(&self.rooms),
             ids: get(&self.ids),
+            webb: get(&self.webb),
             not_modified: get(&self.not_modified),
             not_found: get(&self.not_found),
             rejected: get(&self.rejected),
@@ -293,6 +300,7 @@ impl Reply {
             (200, Counted::Preview) => &stats.previews,
             (200, Counted::Room) => &stats.rooms,
             (200, Counted::Id) => &stats.ids,
+            (200, Counted::Webb) => &stats.webb,
             _ => &stats.rejected,
         };
         counter.fetch_add(1, Ordering::Relaxed);
@@ -310,6 +318,7 @@ enum Counted {
     Preview,
     Room,
     Id,
+    Webb,
     None,
 }
 
@@ -322,6 +331,8 @@ struct Loaded {
     package_etag: String,
     manifest_bytes: Arc<Vec<u8>>,
     manifest_etag: String,
+    /// Whether the web view runs the page (docs/webb/W2.md).
+    fit: Fit,
 }
 
 /// A blob by hash.
@@ -348,6 +359,8 @@ pub struct Site {
     relay: brev::Relay,
     /// The relay is turned on (`Config::brev_relay`).
     brev_relay: bool,
+    /// The web view's files, when the site has them (`<dir>/webb/`).
+    viewer: Option<webb::Viewer>,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -422,6 +435,7 @@ impl Site {
                 config.dir.display()
             )));
         }
+        let viewer = webb::Viewer::open(&config.dir).map_err(Error::Io)?;
         let site = Site {
             dir: config.dir.clone(),
             host_name: Mutex::new(config.host_name.clone().unwrap_or_default()),
@@ -437,6 +451,7 @@ impl Site {
             kept: keep::Kept::new(),
             relay: brev::Relay::new(),
             brev_relay: config.brev_relay,
+            viewer,
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -550,6 +565,18 @@ impl Site {
             }
         }
         Ok(())
+    }
+
+    /// The web view (docs/webb/W2.md), when the site has its files: their
+    /// version, and the pages it runs, in name order.
+    pub fn web_view(&self) -> Option<(&str, Vec<String>)> {
+        let viewer = self.viewer.as_ref()?;
+        let pages = self
+            .packages()
+            .into_iter()
+            .filter(|name| self.load(name).is_some_and(|l| l.fit == Fit::Runs))
+            .collect();
+        Some((viewer.version(), pages))
     }
 
     /// Request counters.
@@ -692,8 +719,13 @@ impl Site {
                 );
             }
         }
+        let fit = webb::fit(
+            &package.manifest,
+            vy_manifest::module_imports(&package.module),
+        );
         let loaded = Arc::new(Loaded {
             modified,
+            fit,
             identity: package.identity(),
             manifest: package.manifest,
             package_etag: etag_of(&bytes),
@@ -901,6 +933,10 @@ impl Site {
             };
         }
 
+        if let Some(rest) = path.strip_prefix(WEBB_PREFIX) {
+            return self.webb(req, path, rest, accept);
+        }
+
         let Some(name) = package_name(path) else {
             return (bad_request(), Counted::None);
         };
@@ -913,6 +949,7 @@ impl Site {
                     name,
                     manifest: &l.manifest,
                     preview: self.preview_url(name),
+                    browser: self.in_browser(name, l),
                 })
                 .collect();
             let html = html::index(&self.host_for(req), &entries);
@@ -947,6 +984,7 @@ impl Site {
                 &self.vy_address(req, path),
                 &loaded.identity,
                 self.preview_url(&name).as_deref(),
+                self.in_browser(&name, &loaded).as_deref(),
             );
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
@@ -966,6 +1004,56 @@ impl Site {
                 .header("Vary", "Accept"),
             kind,
         )
+    }
+
+    /// `/webb/...` (docs/webb/W2.md): the viewer's files, or the viewer's
+    /// page for one of the site's own packages; 404 for everything else,
+    /// and for everything on a site published without the viewer.
+    fn webb(&self, req: &RequestInfo, path: &str, rest: &str, accept: &str) -> (Reply, Counted) {
+        let Some(viewer) = &self.viewer else {
+            return (self.not_found(path, accept), Counted::None);
+        };
+        if rest.starts_with("assets/") {
+            return match viewer.asset(rest) {
+                Some(reply) => (reply, Counted::Webb),
+                None => (self.not_found(path, accept), Counted::None),
+            };
+        }
+        // A page by its name, as `/<name>` names it; not a directory's
+        // index, and nothing the site does not publish.
+        let page = format!("/{rest}");
+        let name = package_name(&page).filter(|_| !rest.is_empty() && !rest.ends_with('/'));
+        let Some((name, loaded)) = name.and_then(|n| self.load(&n).map(|l| (n, l))) else {
+            return (self.not_found(path, accept), Counted::None);
+        };
+        let address = self.vy_address(req, &page);
+        match loaded.fit {
+            Fit::Runs => (
+                viewer.page(&loaded.manifest, &name, &address),
+                Counted::Html,
+            ),
+            Fit::NeedsVyberWeb(why) => {
+                let html = html::needs_vyberweb(
+                    &loaded.manifest,
+                    &address,
+                    &loaded.identity,
+                    self.preview_url(&name).as_deref(),
+                    why,
+                );
+                (
+                    Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
+                        .header("Cache-Control", CACHE_CONTROL_PAGE)
+                        .header("Content-Security-Policy", CSP_HTML),
+                    Counted::Html,
+                )
+            }
+        }
+    }
+
+    /// The address of the web view for package `name`, when the site has
+    /// the viewer and the viewer runs the page.
+    fn in_browser(&self, name: &str, loaded: &Loaded) -> Option<String> {
+        (self.viewer.is_some() && loaded.fit == Fit::Runs).then(|| format!("{WEBB_PREFIX}{name}"))
     }
 
     fn vy_address(&self, req: &RequestInfo, path: &str) -> String {
@@ -1284,6 +1372,8 @@ mod review_0113;
 mod review_0118;
 #[cfg(test)]
 mod room_tests;
+#[cfg(test)]
+mod webb_tests;
 
 #[cfg(test)]
 mod tests {
