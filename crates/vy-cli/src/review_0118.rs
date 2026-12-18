@@ -293,10 +293,9 @@ fn review_0118_the_rows_and_the_welcome_read_at_aa() {
 }
 
 /// Fynd 2: the tile Racet says "i Arenas meny" and opens Arena, but
-/// Arena on this branch (and on main) has no Racet: it is on the branch
-/// `racet`. A tile names what its address opens.
+/// Arena then had no Racet: it was on the branch `racet`. A tile names
+/// what its address opens; Racet is in Arena's menu since PR #72.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0118_every_tile_names_what_it_opens() {
     let menu = std::fs::read_to_string(root().join("modules/arena/src/menu.rs")).unwrap();
     for s in SHORTCUTS {
