@@ -260,6 +260,33 @@ for name in $names; do
   count=$((count + 1))
 done
 
+# The web view (docs/webb/W2.md): the core, tools/webb-prov built for wasm32
+# (tools/webb-prov/build.sh; the Dockerfile builds it in a step of its own), and
+# the four files around it, copied to <out-dir>/webb/, where vy-serve serves them
+# under /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where
+# build.sh puts it. Without it the site is published without the web view, and
+# this says so; with VY_SITE_WEBB=1 (the Dockerfile) a missing core stops the
+# script, so that no image is built without it.
+webb_core=""
+for c in ${VY_WEBB_CORE:-} \
+    "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/vy_webb_prov.wasm" \
+    tools/webb-prov/target/wasm32-unknown-unknown/release/vy_webb_prov.wasm; do
+  if [ -s "$c" ]; then webb_core=$c; break; fi
+done
+if [ -n "$webb_core" ]; then
+  mkdir -p "$out/webb"
+  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css; do
+    cp "tools/webb-prov/web/$f" "$out/webb/$f"
+  done
+  cp "$webb_core" "$out/webb/vy-webb.wasm"
+  echo "web view: $out/webb/ (the core from $webb_core)"
+elif [ "${VY_SITE_WEBB:-}" = 1 ]; then
+  echo "error: VY_SITE_WEBB=1 but the web view's core is not built (tools/webb-prov/build.sh)" >&2
+  exit 1
+else
+  echo "web view: left out, its core is not built (tools/webb-prov/build.sh)"
+fi
+
 echo
 echo "$count packages, $count previews and dev.key.pub in $out. Serve them with:"
 echo "  cargo run --release -p vy-serve -- --dir $out --public-key $out/dev.key.pub --port 8080"

@@ -478,8 +478,17 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .collect();
     assert_eq!(
         published,
-        ["VY_SITE_AHEAD=\"arena brev\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" tools/publish_site.sh /srv $key; \\"]
+        ["VY_SITE_AHEAD=\"arena brev\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \\"]
     );
+    // The web view (docs/webb/W2.md): the image builds its core in a step
+    // of its own, the site is published with it or not at all
+    // (VY_SITE_WEBB=1), and the step checks that it is there.
+    let (build, _) = docker.split_once("\nFROM scratch").unwrap();
+    assert!(build.contains(
+        "--no-install-recommends musl-tools clang llvm \\\n    && rm -rf /var/lib/apt/lists/*"
+    ));
+    assert!(build.contains("cargo build --release --locked --target wasm32-unknown-unknown"));
+    assert!(build.contains("test -s /srv/webb/vy-webb.wasm"));
     let env = docker
         .lines()
         .find(|l| l.starts_with("ENV VY_DIR="))
@@ -693,6 +702,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
             .env("VY_SITE_PREBUILT", "1")
             .env_remove("VY_SITE_AHEAD")
             .env_remove("VY_SITE_ORIGIN")
+            .env_remove("VY_SITE_WEBB")
+            .env_remove("VY_WEBB_CORE")
+            .env_remove("CARGO_TARGET_DIR")
             .current_dir(&dir);
         // The second site is one on the net.
         if out == "out-ahead" {
@@ -821,6 +833,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
             .env("VY_SITE_ROOMS", rooms)
             .env_remove("VY_SITE_AHEAD")
             .env_remove("VY_SITE_ORIGIN")
+            .env_remove("VY_SITE_WEBB")
+            .env_remove("VY_WEBB_CORE")
+            .env_remove("CARGO_TARGET_DIR")
             .current_dir(&dir);
         bash.output().unwrap().status.success()
     };
@@ -841,6 +856,69 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         "the page was published without its rules"
     );
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
+
+    // The web view (docs/webb/W2.md): without its core the site is
+    // published without it, unless VY_SITE_WEBB=1 (the image) says it must
+    // be there; with the core, the core and the four files beside it are
+    // in <out>/webb/, the five vy-serve serves.
+    assert!(!dir.join("out-plain/webb").exists());
+    let webb = |out: &str, core: Option<&Path>, must: bool| {
+        let mut bash = Command::new("bash");
+        bash.args(["tools/publish_site.sh", out])
+            .env("VY_SITE_PREBUILT", "1")
+            .env_remove("VY_SITE_AHEAD")
+            .env_remove("VY_SITE_ORIGIN")
+            .env_remove("CARGO_TARGET_DIR")
+            .env_remove("VY_WEBB_CORE")
+            .env_remove("VY_SITE_WEBB")
+            .current_dir(&dir);
+        if let Some(core) = core {
+            bash.env("VY_WEBB_CORE", core);
+        }
+        if must {
+            bash.env("VY_SITE_WEBB", "1");
+        }
+        let done = bash.output().unwrap();
+        (
+            done.status.success(),
+            String::from_utf8_lossy(&done.stdout).to_string(),
+        )
+    };
+    let (ok, said) = webb("out-webb-none", None, false);
+    assert!(ok && said.contains("web view: left out"), "{said}");
+    let (ok, _) = webb("out-webb-must", None, true);
+    assert!(!ok, "VY_SITE_WEBB=1 published a site without the web view");
+    std::fs::create_dir_all(dir.join("tools/webb-prov/web")).unwrap();
+    for f in [
+        "viewer.mjs",
+        "vy-webb.mjs",
+        "vy-webb-worker.mjs",
+        "webb.css",
+    ] {
+        std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
+    }
+    std::fs::write(dir.join("core.wasm"), b"\0asm core").unwrap();
+    let (ok, said) = webb("out-webb", Some(&dir.join("core.wasm")), true);
+    assert!(ok, "{said}");
+    let mut files: Vec<String> = std::fs::read_dir(dir.join("out-webb/webb"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "viewer.mjs",
+            "vy-webb-worker.mjs",
+            "vy-webb.mjs",
+            "vy-webb.wasm",
+            "webb.css"
+        ]
+    );
+    assert_eq!(
+        std::fs::read(dir.join("out-webb/webb/vy-webb.wasm")).unwrap(),
+        b"\0asm core"
+    );
 
     // A wrong name: nothing is asked of any tool and nothing is written.
     // Tassar is a wrong name too, since its ABI is released.

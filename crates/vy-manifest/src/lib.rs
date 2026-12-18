@@ -32,8 +32,8 @@ pub use sign::{
     parse_key_file, PublicKey, SigningKey, DNS_TXT_LABEL, DNS_TXT_PREFIX, KEY_ID_HEX_LEN,
 };
 pub use validate::{
-    is_bcp47, is_date, is_key_id, is_origin, module_initial_pages, png_dimensions, Problem,
-    AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, RESOURCE_MIMES,
+    is_bcp47, is_date, is_key_id, is_origin, module_imports, module_initial_pages, png_dimensions,
+    Problem, AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, RESOURCE_MIMES,
 };
 
 use std::fmt;
@@ -1191,6 +1191,23 @@ mod tests {
             "nothing to show without a fallback"
         );
         assert!(!m.needs_fallback(false, 100, 100));
+    }
+
+    /// The names a module imports from `vy`, in order, and nothing from
+    /// another module (what `vy-serve` reads of a page for the web view).
+    #[test]
+    fn module_imports_lists_the_vy_names() {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "dl_begin" (func))
+                (import "env" "other" (func))
+                (import "vy" "dl_scene" (func (param i32)))
+                (memory (export "memory") 1))"#,
+        )
+        .unwrap();
+        assert_eq!(module_imports(&wasm).unwrap(), ["dl_begin", "dl_scene"]);
+        assert_eq!(module_imports(&module(2)).unwrap(), Vec::<String>::new());
+        assert!(module_imports(b"\0asm\x02").is_err());
     }
 
     /// SPEC-8.1.3, decision 29: `memory_max` is 1..=4096 pages and at

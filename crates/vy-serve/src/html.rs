@@ -135,6 +135,9 @@ color:var(--muted);font-size:.92rem}\
 .doc .card>img{display:block;width:100%;height:auto;margin:1.5rem 0;border:1px solid var(--rule)}\
 .doc .open{font-size:1rem;margin:0}.doc .open a{display:inline-block;margin-left:.4rem;padding:.5rem .85rem;\
 background:var(--accent);color:#fff;text-decoration:none;border-radius:2px}\
+.doc .open.web{margin-top:.6rem}.doc .open.web a{background:var(--paper);color:var(--accent);\
+border:1px solid var(--accent);padding:calc(.5rem - 1px) calc(.85rem - 1px)}.doc .open.web a:hover{color:var(--deep)}\
+.needs{border-left:3px solid var(--accent);padding:.2rem 0 .2rem 1rem;margin:1.5rem 0}\
 footer{border-top:1px solid var(--rule);color:var(--muted);font-size:.9rem;padding:1.5rem 0 3rem;margin-top:1rem;\
 display:grid;gap:.4rem 3rem}\
 @media(min-width:56rem){footer.wrap{grid-template-columns:repeat(3,1fr)}}\
@@ -176,20 +179,61 @@ fn preview_img(src: &str, name: &str, lazy: bool) -> String {
     )
 }
 
-/// "Open in VyberWeb" with the page's `vy://` address.
-fn open_line(addr: &str) -> String {
+/// "Open in VyberWeb" with the page's `vy://` address, and beside it
+/// "Open in the browser" with the web view's address (docs/webb/W2.md)
+/// when the web view runs the page.
+fn open_lines(addr: &str, browser: Option<&str>) -> String {
     let addr = escape(addr);
-    format!("<p class=\"open\">Öppna i VyberWeb: <a href=\"{addr}\">{addr}</a></p>\n")
+    let mut lines =
+        format!("<p class=\"open\">Öppna i VyberWeb: <a href=\"{addr}\">{addr}</a></p>\n");
+    if let Some(href) = browser {
+        lines.push_str(&format!(
+            "<p class=\"open web\">Utan VyberWeb: <a href=\"{}\">Öppna i webbläsaren</a></p>\n",
+            escape(href)
+        ));
+    }
+    lines
 }
 
 /// The whole fallback page for a package at `vy_address`; `preview` is
-/// the URL path of its preview image when one exists.
+/// the URL path of its preview image when one exists, `browser` the web
+/// view's address for it when the web view runs it.
 pub fn page(
     manifest: &Manifest,
     vy_address: &str,
     identity: &Hash,
     preview: Option<&str>,
+    browser: Option<&str>,
 ) -> String {
+    fallback(
+        manifest,
+        &open_lines(vy_address, browser),
+        identity,
+        preview,
+    )
+}
+
+/// What the web view's address shows for a page it does not run
+/// (docs/webb/W2.md): the fallback page, and above it why the page needs
+/// VyberWeb, with where to download it.
+pub fn needs_vyberweb(
+    manifest: &Manifest,
+    vy_address: &str,
+    identity: &Hash,
+    preview: Option<&str>,
+    why: &str,
+) -> String {
+    let top = format!(
+        "<p class=\"needs\">Den här sidan behöver VyberWeb: {}. \
+         <a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n{}",
+        escape(why),
+        open_lines(vy_address, None)
+    );
+    fallback(manifest, &top, identity, preview)
+}
+
+/// The fallback page with `top` above the preview and the text.
+fn fallback(manifest: &Manifest, top: &str, identity: &Hash, preview: Option<&str>) -> String {
     let body = match &manifest.fallback {
         Some(md) => markdown(md),
         None => format!(
@@ -209,7 +253,7 @@ pub fn page(
          <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
          </footer>\n</main>\n",
         header = header(),
-        open = open_line(vy_address),
+        open = top,
         identity = identity,
     );
     document(&manifest.lang, &manifest.name, &main)
@@ -224,6 +268,9 @@ pub struct Entry<'a> {
     pub manifest: &'a Manifest,
     /// URL path of the preview image when one exists.
     pub preview: Option<String>,
+    /// The web view's address for the package when it runs it
+    /// (docs/webb/W2.md).
+    pub browser: Option<String>,
 }
 
 /// A card of one package: its preview or a ground with its initial, its
@@ -249,7 +296,7 @@ fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
         "<li lang=\"{lang}\">\n{shot}<h3><a href=\"{href}\">{title}</a></h3>\n<p>{text}</p>\n{open}</li>\n",
         lang = escape(&e.manifest.lang),
         text = escape(text),
-        open = open_line(&format!("vy://{host}/{}", e.name)),
+        open = open_lines(&format!("vy://{host}/{}", e.name), e.browser.as_deref()),
     )
 }
 
@@ -305,6 +352,37 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
     document("sv", &format!("VyberWeb – sidor på {host}"), &main)
 }
 
+/// The web view's page for package `name` (docs/webb/W2.md): one row
+/// with the site's mark, the page's name, what the viewer says, how to
+/// leave the canvas with the keyboard and the page's `vy://` address,
+/// and the canvas below it. Nothing inline: the stylesheet and the
+/// script are the viewer's files under `assets` (`/webb/assets/<v>/`),
+/// and the script reads the page's name from the address.
+pub fn viewer(manifest: &Manifest, name: &str, vy_address: &str, assets: &str) -> String {
+    let title = escape(&manifest.name);
+    let lang = escape(&manifest.lang);
+    format!(
+        "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light\">\n\
+         <title>{title} – VyberWeb i webbläsaren</title>\n\
+         <link rel=\"stylesheet\" href=\"{assets}webb.css\">\n\
+         <script type=\"module\" src=\"{assets}viewer.mjs\"></script>\n</head>\n\
+         <body data-state=\"loading\">\n<header class=\"bar\">\n{BRAND}\n\
+         <span class=\"name\" lang=\"{lang}\">{title}</span>\n\
+         <p id=\"vy-status\" role=\"status\">Laddar sidan …</p>\n\
+         <p class=\"exit\">F6 eller Ctrl+L tar dig ut ur sidan</p>\n\
+         <a class=\"open\" href=\"{address}\">Öppna i VyberWeb</a>\n</header>\n\
+         <main>\n<canvas id=\"vy\" tabindex=\"0\" lang=\"{lang}\" \
+         aria-label=\"{title}, en Vy-sida ritad i webbläsaren\"></canvas>\n\
+         <noscript><p>Webbvisningen kör sidan med JavaScript och WebAssembly. Utan dem finns \
+         <a href=\"/{href}\">sidans reservtext</a>.</p></noscript>\n</main>\n</body>\n</html>\n",
+        assets = escape(assets),
+        address = escape(vy_address),
+        href = escape(name),
+    )
+}
+
 /// A short HTML page for an address that has no package.
 pub fn not_found(path: &str) -> String {
     let main = format!(
@@ -358,11 +436,13 @@ mod tests {
                 name: "hello",
                 manifest: &plain,
                 preview: Some("/_previews/hello.png".into()),
+                browser: None,
             },
             Entry {
                 name: "docs/x",
                 manifest: &hostile,
                 preview: None,
+                browser: None,
             },
         ];
         let html = index("vy.example:8443", &entries);
@@ -381,7 +461,13 @@ mod tests {
             !html.contains("class=\"featured\""),
             "none of FEATURED here"
         );
-        let page = page(&plain, "vy://vy.example/hello", &plain.identity(), None);
+        let page = page(
+            &plain,
+            "vy://vy.example/hello",
+            &plain.identity(),
+            None,
+            None,
+        );
         assert!(!page.contains("<img"));
         let page = page_with_preview(&plain);
         assert!(page.contains("<img src=\"/_previews/hello.png\""));
@@ -409,16 +495,19 @@ mod tests {
                 name: "hello",
                 manifest: &hello,
                 preview: Some("/_previews/hello.png".into()),
+                browser: None,
             },
             Entry {
                 name: "brev",
                 manifest: &brev,
                 preview: None,
+                browser: None,
             },
             Entry {
                 name: "arena",
                 manifest: &arena,
                 preview: Some("/_previews/arena.png".into()),
+                browser: None,
             },
         ];
         let html = index("www.vyber.se", &entries);
@@ -551,6 +640,7 @@ mod tests {
             "vy://vy.example/hello",
             &m.identity(),
             Some("/_previews/hello.png"),
+            None,
         )
     }
 }

@@ -15,8 +15,10 @@
 # RUN-steg i byggstadiet; bara dev.key.pub följer med i bilden.
 
 FROM rust:1.97-slim-bookworm AS build
+# clang och llvm (llvm-ar) ur bildens egen Debian, bara i byggstadiet: zstd-sys
+# kompilerar zstd:s C för wasm32 i webbvisningens kärna (docs/webb/W2.md).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends musl-tools \
+    && apt-get install -y --no-install-recommends musl-tools clang llvm \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 # rust-toolchain.toml pekar ut exakt 1.97.0; installera den verktygskedjan
@@ -33,6 +35,15 @@ RUN rustup show && cargo --version && rustc --print sysroot && ls "$(rustc --pri
 # Servern som statisk binär; publiceringsverktygen körs bara här i bygget.
 RUN cargo build --release --locked --target x86_64-unknown-linux-musl -p vy-serve
 RUN cargo build --release --locked -p vy-cli -p vy-publish
+# Webbvisningens kärna (docs/webb/W2.md, tools/webb-prov): klientens regler och
+# vy-render för wasm32, som /webb/<sida> kör i webbläsaren. Ett eget steg som
+# fäller bygget om kärnan inte blir till, så att en ny bild aldrig serverar
+# sajten utan /webb/ (publish_site.sh vägrar också med VY_SITE_WEBB=1).
+RUN cd tools/webb-prov \
+    && clang --version | head -1 && llvm-ar --version | head -2 \
+    && CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar CARGO_TARGET_DIR=/src/target \
+       cargo build --release --locked --target wasm32-unknown-unknown \
+    && test -s /src/target/wasm32-unknown-unknown/release/vy_webb_prov.wasm
 ARG VY_KEY=
 # Sajtens origin, för sidor som talar med sin egen server (Arena): en sida får inte veta
 # var den hämtades, så origin skrivs in när paketet signeras (tools/publish_site.sh).
@@ -76,8 +87,9 @@ RUN set -eu; \
     if [ "$rooms" = 0 ]; then \
         echo "rooms: left out. With no address given no page can reach them; with the site's address in VY_SITE_ORIGIN, or RAILWAY_PUBLIC_DOMAIN, they are published."; \
     fi; \
-    VY_SITE_AHEAD="arena brev" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" tools/publish_site.sh /srv $key; \
-    rm -rf /tmp/key
+    VY_SITE_AHEAD="arena brev" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \
+    rm -rf /tmp/key; \
+    test -s /srv/webb/vy-webb.wasm
 
 FROM scratch
 COPY --from=build /src/target/x86_64-unknown-linux-musl/release/vy-serve /vy-serve

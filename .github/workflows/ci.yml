@@ -113,11 +113,15 @@ jobs:
           "$cc" --version | head -1
           cargo fetch --locked --target wasm32-unknown-unknown
           cargo build --release --locked --offline --target wasm32-unknown-unknown
+      # browser.mjs also publishes a site of its own with vy-publish and serves
+      # it with vy-serve, and opens the web view at /webb/<page> (W2,
+      # tools/webb-prov/test/served.mjs).
       - name: Web view prototype, tests in Node and Chrome
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           node --version
+          cargo build -p vy-publish -p vy-serve
           node tools/webb-prov/test/fuel.mjs
           node tools/webb-prov/test/granskning.mjs
           node tools/webb-prov/test/browser.mjs --runs 3

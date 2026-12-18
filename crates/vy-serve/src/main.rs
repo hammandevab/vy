@@ -112,6 +112,20 @@ fn main() -> ExitCode {
     for p in packages {
         eprintln!("  /{p}");
     }
+    // The web view (docs/webb/W2.md): the pages a browser can run under
+    // /webb/, or that the site was published without it.
+    match handle.site().web_view() {
+        Some((version, pages)) => eprintln!(
+            "web view {version} under {}: {}",
+            vy_serve::WEBB_PREFIX,
+            pages.join(", ")
+        ),
+        None => eprintln!(
+            "no web view: {} has no {}/",
+            config.dir.display(),
+            vy_serve::WEBB_DIR
+        ),
+    }
     // Pages with a room module beside their package have rooms
     // (docs/multiplayer/README.md); one whose module was refused is
     // served without, and the reason is also at /_vy/room/<page>.
