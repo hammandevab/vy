@@ -153,14 +153,41 @@ som bränslet inte mäter: läsningen före en vägran ovan tog två minuter, oc
 eller kärnan kan ta hur lång tid som helst. Så länge går fliken inte att rulla, klicka i eller
 stänga.
 
-- **Sidan och kärnan körs i en dedikerad `Worker`.** Huvudtråden har canvasen
-  (`transferControlToOffscreen`) och tar emot händelser, och skickar dem som data till Worker:n.
-  Det som bara finns på huvudtråden (det dolda textfältet för text, urklipp, låst mus) blir
-  meddelanden när W2 och W3 behöver dem.
+- **Sidan och kärnan körs i en dedikerad `Worker`** (byggt i W1 punkt 7: `openWorkerPage` och
+  `web/vy-webb-worker.mjs`). Huvudtråden kör aldrig kärnan, omskrivningen eller sidan. Den skickar
+  varje anrop som ett meddelande, ett metodnamn ur en fast lista, och ritar pixlarna som kommer
+  tillbaka (utan kopia) med `putImageData`. Det som bara finns på huvudtråden (det dolda textfältet
+  för text, urklipp, låst mus) blir meddelanden när W2 och W3 behöver dem.
 - **En klocka på huvudtråden som sista skydd:** svarar Worker:n inte inom 2 sekunder på ett anrop,
-  avslutar huvudtråden den (`terminate`) och visar textreserven. Bränslet är gränsen som ger samma
-  utfall överallt; klockan finns för ett fel i omskrivningen eller i kärnan.
+  eller inom 10 sekunder när sidan laddas (kontroll, omskrivning, kompilering, start), avslutar
+  huvudtråden den (`terminate`) och säger att sidan stoppades. Provet visar det på en statusrad,
+  och webbvisningen ska visa textreserven när W2 serverar den. Klockorna kan göras kortare för ett
+  test men aldrig längre. Bränslet är gränsen som ger samma utfall överallt; klockan finns för
+  arbete som bränslet inte mäter och för ett fel i omskrivningen eller i kärnan.
 - Ingen `SharedArrayBuffer` och inga trådar: sidan har ingen klocka finare än den värden ger.
+
+### Omskrivningens eget arbete (granskning 0125, fynd 5)
+
+Omskrivningen arbetar innan sidan körs, och det arbetet mäter inget bränsle. Den följde varje lokal
+genom varje hopp, och efter rättningen av slingorna sparade den en kopia av alla lokaler för varje
+väg tillbaka. En sida på 8 KB tog 2,3 GB och 6 s, och en på 8 MiB hade kunnat ta minuter. Den lade
+också till fyra lokaler, så en funktion med fler än 49 996 vägrades av webbläsaren men togs av
+klienten.
+
+- **Bara de lokaler som kan bli en storlek följs:** de som läses precis före en kopiering,
+  fyllning eller `memory.grow`, och de som kopieras till dem. Vägarna tillbaka till en slinga slås
+  ihop när de kommer.
+- **Arbetet har ett tak:** en miljon enheter för en funktion och 16 miljoner för en modul. Över
+  taket tas ingen lokal som konstant, och varje storlek betalas med sin verkliga storlek efter
+  instruktionen. Det ger samma tal som wasmtime, men prövat tidigare. Undantaget är en
+  `memory.grow` på högst 128 sidor som misslyckas, som wasmtime tar betalt för men inte
+  omskrivningen. Vad omskrivningen håller är aldrig mer än vad den har arbetat, högst 16 MiB. De
+  28 sidorna i `target/wasm` ligger långt under (som mest 89 000 enheter i en funktion) och skrivs
+  om till samma byte som före rättningen.
+- **En funktion med fler än 49 996 lokaler** får omskrivningens fyra värden i globaler i stället
+  för i lokaler, och körs i webbläsaren som i klienten.
+- Klockan i Worker:n är skyddet för det som ändå tar för lång tid, till exempel webbläsarens egen
+  kompilering av en sådan sida.
 
 ### `openPage({ fuel: false })` följer inte med (1)
 
@@ -236,7 +263,8 @@ Med webbvisningen (W2, inte W1):
 | Prislistan | `review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page` (vy-runtime, `fuel_price_tests.rs`): omskrivningen körs på de 14 referenssidorna, och varje anrop jämförs med wasmtimes tal, `vy_init`, frames och händelser; `..._for_every_kind_of_instruction` och `review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does`: en konstgjord modul med varje sorts instruktion, kopiering och fyllning med känd och okänd storlek, och `memory.grow` som lyckas och misslyckas | grön |
 | Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat | grön |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
-| Worker | ett test i Chrome utan fönster: en sida som räknar till den hårda gränsen, och huvudtråden svarar på en händelse under tiden; och en Worker som inte svarar avslutas | W1 punkt 7 |
+| Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker | grön (kräver Node och Chrome, inte i CI) |
+| Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8 | grön |
 | `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (kräver Node, inte i CI) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
 | Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
