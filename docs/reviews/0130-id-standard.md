@@ -91,3 +91,26 @@ snarare nyttigt: Brev godtar bara konton från användarens egen tjänst.
   sparade filen. Ingen startfil gör så.
 
 **Rekommendation.** Merge efter fynd 1. Fynd 2–4 kan vänta.
+
+## Efter rättningen
+
+Granskat: `b3e71a7`, ett commit till på grenen. Bara text: dokumentet, `Instruktioner.txt`, tre
+startfiler och en kommentar i `shell.rs`.
+
+- **Fynd 1 är rättat.** `docs/identitet/README.md` säger nu att fältet har ditt förra val, annars
+  `www.vyber.se`, att tjänsten står först i rutan och att du kan skriva en annan. Det stämmer med
+  koden. Startfilerna och `open_login` säger "annars VyberWebs egen". Startfilerna är fortfarande
+  CRLF på varje rad.
+- **Fynd 4:s förslag är gjort.** `Instruktioner.txt` säger vad den gör som har provat
+  `Prova Vy-ID.cmd`. Knappen heter "Vy-ID: …" i klienten, så "knappen Vy-ID" går att hitta.
+- **Två småsaker i orden, inte blockerande.** "Aldrig sajten du råkar titta på" är sant som "aldrig
+  tagen från sajten", men på `vy://www.vyber.se/brev` är det just den sajten som står där. "Aldrig
+  en som sajten väljer" vore exaktare. I `Prova Vy-ID.cmd` är kommentaren ombruten mitt i en
+  mening ("Efter en" ensamt på slutet av raden).
+- **Fynd 2 och 3 står kvar** som de var, och ingen av dem är blockerande.
+- **Grindarna.** `cargo fmt --all --check` och `cargo clippy -p vy-shell --all-targets -- -D warnings`
+  är rena. Testerna som läser startfilerna (`review_0091`, `0113`, `0114`, `0115`) är gröna, och
+  `tools/spec_trace.py` ger 298 av 298. De frysta filerna är orörda. Jag körde inte om
+  `vy-shell`s tester, eftersom bara en kommentar har ändrats där.
+
+**Rekommendation.** Merge.
