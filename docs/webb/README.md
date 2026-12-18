@@ -122,7 +122,8 @@ Det gör klienten inte i dag, och det är litet att bygga.
 | --- | --- | --- |
 | W0 | Ett prov som svarar på tre frågor | vi vet om bränslet går att räkna till samma tal som i klienten, hur fort ritkoden går i en webbläsare, och om reglerna för anropen går att lösa från motorn |
 | W1 | Webbvisningen ritar: referenssidorna utan `net` | samma bilder som guldbilderna, i en webbläsare utan fönster som ett test kör |
-| W2 | Tangenter, mus, text, `storage`, `net`, ljud | Kanban och Kalkyl går att använda; `vy-serve` serverar webbvisningen som reserv |
+| W2 | `vy-serve` serverar webbvisningen under `/webb/<sida>`; tangenter, mus och fokus, i begränsat läge (`docs/webb/W2.md`) | Hopp går att spela på www.vyber.se/webb/hopp i Chrome och Edge |
+| W2b | Text, `storage`, `net`, ljud | Kanban och Kalkyl går att använda |
 | W3 | 3D-lagret och låst mus | Arena går att spela i en flik i Chrome, Edge och Firefox på dator |
 | W4 | Plånboken, efter Vy-ID steg 2 och efter besked från butikerna | ett konto, flera sajter, en fråga per sajt |
 | W5 | Safari | när ägaren vill betala för Apples program |

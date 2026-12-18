@@ -1,4 +1,4 @@
-# Hotanalys: webbvisningen (W1)
+# Hotanalys: webbvisningen (W1 och W2)
 
 Skriven av byggagenten före koden, som granskningarna 0067 och 0120 bad om. Webbvisningen är Vys
 kärna i en vanlig webbsida, så att den som öppnar www.vyber.se i en webbläsare får sidan och inte
@@ -26,8 +26,10 @@ manifestet, modulen och resurserna (bilder och typsnitt). Den använder klienten
 `vy-manifest` byggd för wasm32 och prövar signaturen mot sajtens `/.well-known/vy-key`. Se
 avsnittet om paketet nedan.
 
-W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev:
-de kommer i W2 och senare, och W2 får en egen hotanalys för det som är nytt där.
+W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev.
+W2 (`docs/webb/W2.md`) låter `vy-serve` servera webbvisningen på sajten, under `/webb/<sida>`, med
+tangentbord, mus och fokus. Den beviljar fortfarande ingen capability. Det som är nytt i W2 står i
+avsnitten "W2: …" nedan.
 
 ## Vem kan missbruka
 
@@ -321,15 +323,61 @@ nyckelfilen.
 
 I dag: en webbläsare (`Accept: text/html`) får HTML med sidans textreserv, utan skript, och
 klienten får paketet eller manifestet för samma adress (SPEC-7.2.1); svaret har `Vary: Accept`.
-Med webbvisningen (W2, inte W1):
+Det står kvar i W2. Hotanalysen tänkte sig först att samma adress skulle ge webbvisningen. W2
+väljer en egen adress, `/webb/<sida>`: den som inte kör skript, sökmotorer och skärmläsare får
+samma sida som förut, och webbvisningen förväxlas aldrig med textreserven. `/<sida>` och
+förstasidan får en länk "Öppna i webbläsaren" för de sidor webbvisningen kör. Det behöver en mening
+i specen utanför de frysta delarna (§7.2), som förstudien säger.
 
-- Samma adress ger en webbläsare webbvisningens sida. **Textreserven står kvar i den**, för den som
-  inte kör skript, för sökmotorer och för en skärmläsare tills det semantiska trädet speglas.
-- Skriptet hämtar paketet från samma adress med klientens `Accept`. Kärnan och typsnitten ligger på
-  adresser som namnger sina byte, som `application/wasm`, och sparas länge.
-- Sidan säger att det är en webbvisning och länkar till VyberWeb.
-- Det behöver en mening i specen utanför de frysta delarna (§7), som förstudien säger. W1 ändrar
-  inget i `vy-serve`: testerna kör mot en egen server på 127.0.0.1.
+### W2: vad sajten serverar (2, 3)
+
+**Vad.** `vy-serve` serverar `/webb/<sida>`, en HTML utan skript och stil i sig, och filerna under
+`/webb/assets/<v>/`: `viewer.mjs`, limmet, Worker:n, kärnan och stilen. `<v>` är de första 16
+hextecknen av SHA-256 över filerna. Kärnan byggs i bildens byggstadie med clang och llvm ur bildens
+Debian (`docs/webb/W2.md`).
+
+**Vem kan missbruka.** Sajten själv (2), som alltid i webbvisningen. En annan sajt (3), med länkar
+och ramar. Den som kan påverka bygget (2), genom paketen som byggstadiet hämtar.
+
+**Hur det begränsas.**
+
+- **Bara sajtens egna sidor.** `/webb/<namn>` svarar 404 för ett namn sajten inte publicerar.
+  `viewer.mjs` tar sidans namn ur `location.pathname` och hämtar `/<namn>` och
+  `/.well-known/vy-key` från samma origin (`connect-src 'self'`). Ingen parameter läses:
+  `?package=` och `?page=` finns bara i provets `index.html`, som inte serveras.
+- **CSP:n i avsnittet ovan**, nu skickad av `vy-serve` på `/webb/<sida>`, med `style-src 'self'`
+  utan `'unsafe-inline'`, och inget skript i HTML:en. Filerna under `/webb/assets/` och paketen har
+  `Cross-Origin-Resource-Policy: same-origin`, så en annan sajt kan inte bädda in kärnan eller läsa
+  paketen genom en egen sida.
+- **En version byts aldrig.** Filerna sparas i ett år (`immutable`) under sin version, och HTML:en
+  (`no-cache`) namnger dagens. En rättning av limmet når besökaren vid nästa sidladdning; en gammal
+  version kan inte blandas med en ny, eftersom filerna hänvisar till varandra inom samma `<v>`.
+- **Bygget.** Byggstadiet installerar `clang` och `llvm` med apt ur bildens egen Debian, och lådorna
+  för kärnan hämtas av cargo ur `Cargo.lock`, som för klienten. Inget av byggverktygen följer med
+  till bilden, som är `FROM scratch`. Kärnan är ett program sajten skickar till besökaren; den är
+  lika betrodd som sajten (se "Säkerheten är en webbsidas").
+
+### W2: tangentbord, mus och fokus (1)
+
+**Vad.** `viewer.mjs` tar `keydown`, `keyup`, pekarhändelser och hjulet på canvasen och skickar dem
+som klientens händelser till Worker:n, ett meddelande per händelse ur en fast lista.
+
+**Vem kan missbruka.** Sidan (1): den vill ha fler tangenter än sina, hålla kvar fokus, eller se
+sådant webbläsaren vet om användaren.
+
+**Hur det begränsas.**
+
+- Limmet skickar bara det klienten skickar: HID-koden ur en tabell som är klientens egen
+  (`keymap.rs`, flyttad så att båda använder den), modifierarbitarna, pekarens läge i logiska
+  bildpunkter och hjulets steg. Inget annat ur webbläsarens händelser når sidan, inte tidsstämplar,
+  inte `key` med tecknet, inte tryck eller lutning.
+- Tab konsumeras av kärnan (SPEC-10.3.1) medan canvasen har fokus. Tangenter som webbläsaren tar
+  själv, F6, Ctrl+L, Ctrl+W, Ctrl+T, når aldrig sidan, så användaren kommer alltid ur canvasen och
+  fliken. Raden ovanför canvasen säger hur.
+- Ingen text (`ime` beviljas inte), ingen låst mus (`pointer_lock` svarar att klienten inte kan
+  låsa, SPEC-E.2.2), inget ljud ut. Det som kräver en fråga till användaren finns inte i W2.
+- Sidor som begär `net`, `identity` eller `messaging` startas inte; `/webb/<sida>` visar
+  textreserven och säger att sidan behöver VyberWeb.
 
 ## Test som bevisar begränsningen
 
@@ -353,8 +401,11 @@ Med webbvisningen (W2, inte W1):
 | Paketet | `webb_w1_the_web_view_reads_a_package_as_the_client_does` (vy-proto): sexton paket, giltigt och manipulerat (en byte i modulen, en för lång resurs, en okänd capability, avhuggen zstd, en ändrad signatur, en nyckel sajten inte publicerar, osignerat, ingen nyckelfil; utfyllt till taket, en byte förbi det och med 50 MiB; nyckelfilen efter ett BOM, med 200 ogiltiga byte i 16 300 och en byte över taket; ett nyckel-id med citattecken), lästa av klientens `Fetcher` och av kärnans `package.rs`, båda som byte: samma vägran med samma text och samma skäl till begränsat läge, och ett giltigt paket som klienten litar på (loopback) är obekräftat i webbvisningen; `webb_w1_the_caps_are_the_clients`; `W1: the core reads each package as the client does` (med namnet och nyckel-id:t kärnan rapporterar), `granskning 0128, fynd 1: the glue reads to the cap plus one byte and no further`, `granskning 0128, fynd 3: ...` och `... draws the golden image from its own resource` i `granskning.mjs`, och raderna `packages` och `the package valid` i `browser.mjs`: samma paket i kärnan byggd för wasm32, i Node och i Chrome genom limmets `fetch` (av 50 MiB-paketet läses 43 057 153 byte), i tråden och i en Worker, och sprites-sidan ur sitt paket ritar guldbilden med klientens bränsle | grön (i CI sedan `webb-w1-paket`) |
 | Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8; `review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused` (vy-runtime): 999 998 och 999 994 globaler (med en funktion om 49 999 lokaler) skrivs om under gränsen, 999 999 och 999 995 vägras med skälet | grön |
 | `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (Node, i CI sedan `webb-w1-paket`) |
-| CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
-| Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
+| CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, serverad av `vy-serve`, och att ett inbäddat skript och en `fetch` till en annan origin vägras; tester i `vy-serve` att varje svar under `/webb/` har rubrikerna | W2 punkt 3 och 5 |
+| Bara egna sidor | tester i `vy-serve`: 404 för ett namn som inte är publicerat, för `..` och kodade snedstreck; `browser.mjs`: `/webb/hopp?package=x` hämtar Hopps paket och inget annat | W2 punkt 3 och 5 |
+| Versionerna | tester i `vy-serve`: filerna under `/webb/assets/<v>/` med rätt typ, `immutable` och CORP, 404 för en annan `<v>`, och HTML:en namnger dagens `<v>` | W2 punkt 3 |
+| Tangenter och fokus | `granskning.mjs`: tabellen är klientens, och Tab flyttar fokus som i klienten; `browser.mjs`: ett tangenttryck når Hopp (fallet `hopp-800x600@1-jump`) | W2 punkt 2 och 5 |
+| Sidor som behöver VyberWeb | tester i `vy-serve`: `/webb/arena` har textreserven och meddelandet men inget skript | W2 punkt 3 |
 
 ## Vad som inte är prövat
 
