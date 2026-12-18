@@ -217,6 +217,32 @@ impl Shell {
         self.frame_dirty = true;
     }
 
+    /// True, and said in the tab's log, when `text` is a letter's text the
+    /// window put in the clipboard (`msg_copy`) and tab `index` shows a
+    /// page of a sealed origin: such a text is not given to that page by a
+    /// paste or as its clipboard (granskning 0116, fynd 2). It would bring
+    /// the text behind a handle into the page (SPEC-K.2.13). `what` says
+    /// which.
+    pub(super) fn letter_withheld(&mut self, index: usize, text: &str, what: &str) -> bool {
+        let Some(tab) = self.tabs.get(index) else {
+            return false;
+        };
+        let sealed = tab.sealed.is_some()
+            || tab
+                .origin
+                .as_deref()
+                .is_some_and(|o| self.grants.is_sealed(o));
+        if !sealed || !self.copied_letters.contains(&letter_hash(text)) {
+            return false;
+        }
+        if let Some(tab) = self.tabs.get_mut(index) {
+            tab.log(format!(
+                "[host] {what}: not given to the page: the clipboard holds a sealed letter the client copied"
+            ));
+        }
+        true
+    }
+
     /// The page of tab `id` asked something of Brev, and its runtime gave
     /// the request the id `request` (SPEC-J.2.2 to SPEC-J.2.4).
     pub(super) fn msg_requested(&mut self, id: TabId, request: i32, kind: u8, bytes: Vec<u8>) {
@@ -239,9 +265,32 @@ impl Shell {
             );
             if kind == MsgKind::Drop.code() {
                 let _ = s.drop_handle(h);
-            } else if let Some(text) = s.store().text(h).filter(|_| on) {
-                let text = text.to_string();
-                self.config.clipboard.write(&text);
+                return;
+            }
+            let text = s.store().text(h).filter(|_| on).map(str::to_string);
+            // The window tries the gesture itself (SPEC-K.2.11, K.2.13):
+            // a taken-over tab process could ask at any time.
+            let now = self.now_ms();
+            let pressed = self
+                .tab(id)
+                .and_then(|t| t.letter_gesture_ms)
+                .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
+            match text {
+                Some(text) if pressed => {
+                    self.config.clipboard.write(&text);
+                    self.copied_letters.push_back(letter_hash(&text));
+                    while self.copied_letters.len() > COPIED_LETTERS {
+                        self.copied_letters.pop_front();
+                    }
+                }
+                Some(_) => {
+                    if let Some(tab) = self.tab_mut(id) {
+                        tab.log(format!(
+                            "[host] msg_copy: refused by the main process (no press, key or text of the user's within {GESTURE_WINDOW_MS} ms)"
+                        ));
+                    }
+                }
+                None => {}
             }
             return;
         }
@@ -831,6 +880,16 @@ impl Shell {
             tab.tick_due = true;
         }
     }
+}
+
+/// The most letters' texts the window remembers having copied
+/// ([`Shell::letter_withheld`]).
+const COPIED_LETTERS: usize = 64;
+
+/// SHA-256 of a letter's text as the clipboard holds it, its line ends
+/// made one (a clipboard may give `\r\n` back for `\n`).
+fn letter_hash(text: &str) -> [u8; 32] {
+    vy_runtime::sha256(text.replace('\r', "").as_bytes())
 }
 
 #[cfg(test)]
