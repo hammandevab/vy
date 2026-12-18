@@ -406,6 +406,10 @@ struct Tab {
     /// Clock reading of the last copy gesture (Ctrl+C or Ctrl+X) delivered
     /// to the page that no `clipboard_write` has used yet (SPEC-8.2.4).
     copy_gesture_ms: Option<i64>,
+    /// Clock reading of the last press, key or text the user gave the
+    /// page (not one the window system made up, nor a replayed one): the
+    /// window tries `msg_copy` against it itself (SPEC-K.2.11, K.2.13).
+    letter_gesture_ms: Option<i64>,
     /// The clipboard as the tab's runtime holds it, for `clipboard_read`:
     /// what it last wrote or was last sent; `None` before the load.
     clipboard_sent: Option<Vec<u8>>,
@@ -542,6 +546,7 @@ impl Tab {
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
+            letter_gesture_ms: None,
             clipboard_sent: None,
             focus: None,
             selection: Selection::default(),
@@ -930,6 +935,10 @@ pub struct Shell {
     /// since then the pointer has not moved, no key has gone to a page
     /// and no other tab has been shown (review 0071:3).
     answering: bool,
+    /// SHA-256 of the letters' texts the window has put in the clipboard
+    /// (`msg_copy`), newest last: never pasted into a page of a sealed
+    /// origin (granskning 0116, fynd 2). In memory only.
+    copied_letters: std::collections::VecDeque<[u8; 32]>,
     /// When and where a click shut the account panel.
     panel_shut: Option<(i64, (f32, f32))>,
     /// The devtools panel, while open.
@@ -1052,6 +1061,7 @@ impl Shell {
             row_hidden: false,
             ask_seen: (None, (0.0, 0.0)),
             answering: false,
+            copied_letters: std::collections::VecDeque::new(),
             panel_shut: None,
             panel: None,
             last_service: String::new(),
@@ -1733,6 +1743,7 @@ impl Shell {
             tab.ask_since = None;
             tab.clear_ask = false;
             tab.copy_gesture_ms = None;
+            tab.letter_gesture_ms = None;
             tab.clipboard_sent = None;
             tab.focus = None;
             tab.selection.clear();
@@ -4825,12 +4836,14 @@ impl Shell {
                 .get(self.active)
                 .is_some_and(|t| t.running() && t.capabilities().has(cap::CLIPBOARD))
         {
-            let bytes = self
-                .config
-                .clipboard
-                .read()
-                .map(String::into_bytes)
-                .unwrap_or_default();
+            let text = self.config.clipboard.read().unwrap_or_default();
+            // Not a letter the client copied, to a page of a sealed origin
+            // (granskning 0116, fynd 2).
+            let bytes = if self.letter_withheld(self.active, &text, "clipboard_read") {
+                Vec::new()
+            } else {
+                text.into_bytes()
+            };
             if let Some(tab) = self.tabs.get_mut(self.active) {
                 if tab.clipboard_sent.as_ref() != Some(&bytes) {
                     tab.send(&ToTab::Clipboard {
@@ -4855,6 +4868,15 @@ impl Shell {
                 // a release or a key press; moves and scrolls are not.
                 if kind == event::POINTER_UP || kind == event::KEY_DOWN {
                     tab.gesture_ms = Some(now);
+                }
+                // And for `msg_copy`, as the runtime counts them: a
+                // button or a key, made by the user (SPEC-K.2.11).
+                let pressed = matches!(
+                    kind,
+                    event::POINTER_DOWN | event::POINTER_UP | event::KEY_DOWN | event::KEY_UP
+                );
+                if pressed && !synthetic && tab.replay.is_none() {
+                    tab.letter_gesture_ms = Some(now);
                 }
                 // And a press for the mouse lock, as the runtime counts
                 // them: a button or a key going down, not a repeat, not a
@@ -5813,9 +5835,15 @@ impl Shell {
         if tab.sealed.is_some() && self.sealed_input(vy_sealed::Input::Text(&text)) {
             return;
         }
+        if self.letter_withheld(self.active, &text, "paste") {
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        if tab.replay.is_none() {
+            tab.letter_gesture_ms = Some(now);
+        }
         for chunk in clipboard::paste_chunks(&text) {
             tab.send(&ToTab::TextInput {
                 text: chunk,
@@ -6801,6 +6829,9 @@ impl Shell {
                     clock_ms: now,
                 });
                 tab.tick_due = true;
+                if tab.replay.is_none() {
+                    tab.letter_gesture_ms = Some(now);
+                }
             }
         }
     }
