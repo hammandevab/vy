@@ -1159,8 +1159,9 @@ fn what_is_new_reads_back_as_it_was_written() {
     // with the flag, Arena 26; 25 with explosive, Arena 27; 26 with
     // Fabriken, Arena 28; 27 with Djungeln, Arena 29; 28 with Fjället,
     // Arena 30; 29 with Skärgården, Arena 31; 30 with the race, Arena
-    // 32; 31 with Lavinen and its skis, Arena 33.)
-    assert_eq!(wire::VERSION, 31);
+    // 32; 31 with Lavinen and its skis, Arena 33; 32 with where each sits
+    // by the place it came in at, Arena 34.)
+    assert_eq!(wire::VERSION, 32);
 }
 
 /// Rounds of bots are fought for a while, and either side can win them:

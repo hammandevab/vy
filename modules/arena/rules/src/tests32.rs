@@ -778,7 +778,7 @@ fn the_two_on_every_bike_change_places_after_every_lap() {
                         "bike {k} lap {}",
                         laps[k]
                     );
-                    assert_eq!(u32::from(s.race.swapped >> k & 1), u32::from(laps[k]) % 2);
+                    assert_eq!(s.seat_of(2 * k) == 2 * k + 1, laps[k] % 2 == 1);
                     swaps += 1;
                 }
             } else {
@@ -823,7 +823,10 @@ fn nobody_gets_two_places_or_loses_one() {
             let i = s.seat_of(slot);
             assert!(!seats[i], "two in place {i}");
             seats[i] = true;
-            assert_eq!(s.seat_of(i), slot, "the same both ways");
+            // (Since Arena 34 a person may go over to another bike: the
+            // map is no longer the same both ways, `slot_of` is its other
+            // way.)
+            assert_eq!(s.slot_of(i), slot, "the same both ways");
         }
         for &(p, name) in &people {
             let i = s.seat_of(p);

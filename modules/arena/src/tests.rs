@@ -10518,8 +10518,8 @@ fn the_page_changes_places_after_a_lap() {
     let r = t.room().race;
     assert!(
         said,
-        "the page said it: lap {} swapped {} you {}",
-        r.lap[k], r.swapped, t.page.client.you
+        "the page said it: lap {} seats {:?} you {}",
+        r.lap[k], r.seat, t.page.client.you
     );
     assert_eq!(usize::from(t.page.client.you), me ^ 1);
     assert!(t.page.client.carried());
@@ -10549,6 +10549,54 @@ fn the_page_changes_places_after_a_lap() {
         .count();
     mock::with(|h| h.keys_down.clear());
     assert_eq!(moves, 0);
+}
+
+/// Arena 34: two who ride with a bot each ride one bike from the next
+/// line (granskning 0121, fynd 1). The page's player comes over its line
+/// while another person rides another bike with a bot: it goes over to
+/// that bike, in the bot's seat. It is the same player in the same race:
+/// the page says who it rides with now, and its view of the room goes on.
+#[test]
+fn the_page_goes_over_to_ride_with_another() {
+    use arena_rules::virveln::GATES;
+    let mut t = Table::new();
+    t.page.menu.set_game(4);
+    t.page.menu.seat.selected = 1;
+    t.enter_a_room();
+    let me = t.slot();
+    let k = me / 2;
+    while t.page.client.world.phase != Phase::Play {
+        t.frame();
+    }
+    t.frames(10);
+    // A friend rides behind it, a third rides another bike, and the
+    // friend goes: the third and the page's player ride with a bot each.
+    let friend = t
+        .room()
+        .join_seat("Vän".as_bytes(), None, false, 1)
+        .unwrap();
+    let third = t.room().join_seat(b"Tre", None, false, 1).unwrap();
+    t.room().leave(friend);
+    let j = arena_rules::race::bike_of(t.room().seat_of(third));
+    assert_ne!(j, k);
+    let matches = t.page.client.world.matches;
+    t.frames(10);
+    let g = GATES[0];
+    t.room().race.gate[k] = 0;
+    t.room().place(me, g.at, g.yaw);
+    let mut said = false;
+    for _ in 0..40 {
+        said |= says(&mut t, "Nu åker du med Tre");
+        if said {
+            break;
+        }
+    }
+    assert!(said, "the page said it");
+    assert_eq!(t.room().race.lap[k], 1, "at its line");
+    let seat = t.room().seat_of(me);
+    assert_eq!(arena_rules::race::bike_of(seat), j);
+    assert_eq!(usize::from(t.page.client.you), seat);
+    assert_eq!(t.page.client.world.matches, matches);
 }
 
 /// From the start menu into a room of the player's own, as the menu has
