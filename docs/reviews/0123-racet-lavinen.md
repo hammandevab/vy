@@ -126,3 +126,38 @@ Att Lavinen inte har någon förgrening som Virvelns bro och tunnel är ett val,
 - Rätta fynd 1 och lägg till testet. Mät bottarnas fall i klyftan igen.
 - Fynd 2–6 kan stå som de är tills du har spelat banan.
 - Fynd 7 kan följa med eller vänta till nästa vända.
+
+## Efter rättningen
+
+Granskad: `ba2c9d1` (reglerna) och `39e3f45` (dokumenten) ovanpå granskningssidan, efter att
+grenen flyttats till main `b180f8a`.
+
+**Ny dom.** Slå ihop. Fynd 1 är rättat: krönet har ingen boostplatta längre. Plattan ligger på
+hyllan efter klyftan, och racinglinjens boostpunkt har flyttat till första benets topp. Fynd 7
+är också rättat. Fynd 2–6 väntar på att du spelar banan.
+
+- **Mitt eget prov, igen:** samma ritt västerut längs krönet i fem spår tvärs över filen.
+  - Utan hopp har åkaren sin egen takt (1 500) vid kanten och faller ner i klyftan, i alla fem
+    spåren.
+  - Med ett hopp 0,7 m eller 1,5 m före kanten landar den på hyllan fyra meter ner, i alla fem.
+  - Krönets plattor är borta. De fyra som finns ligger i backen, på hyllan och i norra dalen,
+    långt från kanten.
+- **De nya testerna:** `only_a_jump_takes_a_bike_over_the_gorge` och
+  `the_pad_past_the_gorge_boosts_who_has_landed` är gröna och inte ignorerade. Bottarnas test
+  kräver nu sex lopp och högst ett fall per tio vägar över klyftan. Testet av vinster kör 40 lopp
+  och kräver 15.
+- **Bilderna:** bara `lavinenklyftan` har ritats om. De andra elva bilderna från Lavinen är byte
+  för byte som före rättningen, och Virvelns och alla andra är som på main.
+  - Jag körde rummets ögonblick igen för Lavinens tolv fall och Virvelns nio med de rättade
+    reglerna. Alla svar är byte för byte de som står i `cases.toml`.
+- **Tester och grindar:** reglerna har 524 gröna och 8 ignorerade, både med `fine` och ensamma.
+  Sidan har 360 gröna och 2 ignorerade.
+  - fmt är rent i roten och i Arena, och båda clippy-körningarna är rena. `spec_trace.py` är grön.
+  - `tools/lavinen.py rust` skriver exakt dagens `lavinen.rs`.
+- **Storlek och rummet:**
+  - `arena.wasm` är ombyggd och fortfarande 7 351 649 byte. Regelmodulen är 1 237 316 byte.
+  - `vy-room`s 24 Arena-tester är gröna. Det dyraste anropet på Lavinen kostar 7,50 miljoner
+    bränsle. Att komma ikapp 10 s kostar 27,7–31,1 miljoner av 100.
+- **Liten rest:** anteckningen säger på ett ställe att cyklarna kom över klyftan 271 gånger och
+  på ett annat att bottarna föll 5 gånger av 276. Det ändrar inget.
+- **Fortfarande inte prövat:** konformansen och bildbudgeten, av samma skäl som förut.
