@@ -33,7 +33,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vy_abi::{cap, event, key, modifier};
 use vy_manifest::Manifest;
 use vy_render::{ImageCache, RasterPath, Renderer, RgbaImage, TextEngine};
@@ -63,6 +63,31 @@ pub const GESTURE_WINDOW_MS: i64 = 1000;
 /// shell's row it is the time the question has been in sight
 /// (SPEC-11.3.8; `watch_row`).
 pub const DIALOG_ARM_MS: i64 = 700;
+
+/// How long a page may take to load in a window, from the module handed
+/// to its tab's process until `vy_init` has answered: checked, compiled,
+/// instantiated and started (SPEC-9.3.10). Arena, the largest page, loads
+/// in about a second in a release build on a 2-core machine, so a laptop
+/// twice as slow has a fifth of it; a module that takes longer is one of
+/// those SPEC-9.3.9 does not count. A debug build compiles 10 to 25 times
+/// slower (Arena 24 s, Hopp 3D 12 s) and is given 120 s
+/// (`docs/notes/laddvakt.md`).
+pub const LOAD_DEADLINE: Duration = if cfg!(debug_assertions) {
+    Duration::from_secs(120)
+} else {
+    Duration::from_secs(10)
+};
+
+/// How a stop at the load deadline begins (SPEC-9.3.10).
+const LOAD_STOPPED: &str = "load stopped after";
+/// How a stop by the memory watch begins (macOS, SPEC-9.3.10).
+const MEMORY_STOPPED: &str = "load stopped at";
+/// What the reason says of a tab process that ended while its page loaded.
+const ENDED_LOADING: &str = "Den avslutades medan sidan laddades.";
+/// How often the shell looks at a loading tab process's memory where the
+/// system has no limit it can set (macOS, SPEC-9.3.10).
+#[cfg(target_os = "macos")]
+const MEMORY_WATCH: Duration = Duration::from_millis(100);
 
 /// How long after the shell let a page's code run it asks the tab for
 /// what the page stored (SPEC-9.5.4): what a page saves is on disk about
@@ -428,6 +453,16 @@ struct Tab {
     /// The tab's process was asked for its page's storage and has not
     /// answered: the one snapshot that is taken from it.
     snapshot_asked: bool,
+    /// When the page's load was handed to the tab's process, until
+    /// `vy_init` has answered: what the load deadline counts from
+    /// (SPEC-9.3.10).
+    load_sent: Option<Instant>,
+    /// The memory the tab's process may use for its page
+    /// (`sandbox::memory_cap`, SPEC-9.3.10).
+    memory_cap: usize,
+    /// Why the shell ended the tab's process itself while its page
+    /// loaded: what the tab says when the process is gone (SPEC-9.3.10).
+    load_stop: Option<String>,
 }
 
 /// A load the compilation cache is on for.
@@ -522,6 +557,9 @@ impl Tab {
             save_at: None,
             saved_bytes: 0,
             snapshot_asked: false,
+            load_sent: None,
+            memory_cap: crate::sandbox::DEFAULT_MEMORY_LIMIT,
+            load_stop: None,
         }
     }
 
@@ -902,6 +940,12 @@ pub struct Shell {
     next_live_check: i64,
     /// The compilation cache, when there is one (SPEC-13.1.4).
     code_cache: Option<CodeCache>,
+    /// How long a page may take to load before its tab's process is ended
+    /// ([`LOAD_DEADLINE`] in a window, none headless; SPEC-9.3.10).
+    load_deadline: Option<Duration>,
+    /// What a tab's process may use over its page's `memory_max`
+    /// (`sandbox::MEMORY_HEADROOM` but in tests; SPEC-9.3.10).
+    memory_headroom: usize,
     /// The next page's process is a stand-in that never answers.
     #[cfg(test)]
     stall_next: bool,
@@ -935,6 +979,8 @@ impl Shell {
             .and_then(CodeCache::open);
         // A sound device only where there is a window (SPEC-F.2.7).
         let device = !config.headless;
+        // A window's loads have a deadline; headless tools wait (SPEC-9.3.10).
+        let load_deadline = (!config.headless).then_some(LOAD_DEADLINE);
         let mut shell = Self {
             config,
             inbox_rx,
@@ -1013,6 +1059,8 @@ impl Shell {
             live_reload: false,
             next_live_check: 0,
             code_cache,
+            load_deadline,
+            memory_headroom: crate::sandbox::MEMORY_HEADROOM,
             #[cfg(test)]
             stall_next: false,
         };
@@ -1859,11 +1907,19 @@ impl Shell {
                         (None, Some(s)) => format!("Flikprocessen avslutades ({s})."),
                         (None, None) => "Flikprocessen avslutades.".into(),
                     };
+                    let loading = tab.load_sent.take().is_some();
                     tab.conn = None;
                     tab.loaded = false;
                     tab.tick_pending = false;
                     tab.wants_more = false;
-                    tab.state = State::Gone(reason);
+                    tab.state = match tab.load_stop.take() {
+                        // The shell ended it: why it did (SPEC-9.3.10).
+                        Some(why) => State::Stopped(why),
+                        // It ended while its page loaded: on Linux an
+                        // allocation over RLIMIT_DATA ends it so.
+                        None if loading => State::Gone(format!("{reason} {ENDED_LOADING}")),
+                        None => State::Gone(reason),
+                    };
                 }
                 if active {
                     self.hover = None;
@@ -2040,10 +2096,13 @@ impl Shell {
             (Some(cache), None, Ok(c)) if c.is_process() => Some(cache.offer(&page.wasm)),
             _ => None,
         };
-        // The Windows job's commit limit follows the page's memory_max
-        // (SPEC-9.3.1); elsewhere this does nothing.
+        // The tab process's memory follows the page's memory_max
+        // (SPEC-9.3.1, SPEC-9.3.10): the Windows job's commit limit,
+        // Linux's RLIMIT_DATA; on macOS the shell watches it while the page
+        // loads (`watch_loads`).
+        let memory_cap = crate::sandbox::memory_cap(memory_max_pages, self.memory_headroom);
         if let Ok(c) = &conn {
-            if let Err(e) = c.limit_memory(memory_max_pages) {
+            if let Err(e) = c.limit_memory(memory_cap) {
                 eprintln!("vy-shell: tab {id}: memory limit not set: {e}");
             }
         }
@@ -2154,6 +2213,9 @@ impl Shell {
                 conn.send(&ToTab::Load(Box::new(request)));
                 tab.conn = Some(conn);
                 tab.state = State::Loading;
+                tab.load_sent = Some(Instant::now());
+                tab.memory_cap = memory_cap;
+                tab.load_stop = None;
                 // `vy_init` may store: the load counts as something sent
                 // (it goes past `Tab::send`), so a tab that is never
                 // ticked, one loaded in the background, is asked too
@@ -2177,7 +2239,13 @@ impl Shell {
         let active = Some(id) == self.active_tab();
         match m {
             ToShell::Sandbox(report) => self.sandbox_reported(id, Some(report)),
+            ToShell::Loaded { .. } if self.tab(id).is_some_and(|t| t.load_stop.is_some()) => {
+                // Too late: the shell ended the process at the deadline.
+            }
             ToShell::Loaded { ok, error, .. } => {
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.load_sent = None;
+                }
                 // From here on the process holds the page's storage.
                 if let Some(tab) = self.tab_mut(id).filter(|_| ok) {
                     tab.started = true;
@@ -6244,6 +6312,7 @@ impl Shell {
     /// answers and [`Shell::handle`] reloads a page that changed. The
     /// window calls this when [`Shell::poll_in`] says it is due.
     pub fn poll(&mut self) {
+        self.watch_loads();
         self.ask_for_storage();
         // The words that Ctrl+W again closes the tab go when its time is.
         if let Some((_, at)) = self.close_armed {
@@ -6298,10 +6367,85 @@ impl Shell {
         // whether it still does (SPEC-F.2.8).
         let sound = self.sound_live.then_some(self.sound_check);
         let close = self.close_armed.map(|(_, at)| at + CLOSE_AGAIN_MS + 1);
-        let at = [live, save, sound, close].into_iter().flatten().min()?;
-        Some(std::time::Duration::from_millis(
-            (at - self.now_ms()).max(0) as u64,
-        ))
+        let at = [live, save, sound, close].into_iter().flatten().min();
+        let at = at.map(|at| Duration::from_millis((at - self.now_ms()).max(0) as u64));
+        [at, self.loads_in()].into_iter().flatten().min()
+    }
+
+    /// How long until [`Shell::watch_loads`] has something to look at:
+    /// the first load deadline, and on macOS the next look at a loading
+    /// process's memory.
+    fn loads_in(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let loading = self.tabs.iter().filter_map(|t| t.load_sent);
+        let deadline = self.load_deadline.and_then(|d| {
+            loading
+                .clone()
+                .map(|sent| (sent + d).saturating_duration_since(now))
+                .min()
+        });
+        #[cfg(target_os = "macos")]
+        let deadline = [deadline, loading.clone().next().map(|_| MEMORY_WATCH)]
+            .into_iter()
+            .flatten()
+            .min();
+        let _ = loading;
+        deadline
+    }
+
+    /// The load deadline and the memory watch (SPEC-9.3.10). A tab whose
+    /// page has been loading for longer than the deadline, or whose process
+    /// uses more memory than its page's cap while the page loads where the
+    /// system has no limit the shell can set (macOS), has its process
+    /// ended, and says why; what it says stays when the process is gone,
+    /// and the page can be loaded again. The window calls this when
+    /// [`Shell::poll_in`] says it is due; it never waits for a tab.
+    pub fn watch_loads(&mut self) {
+        let now = Instant::now();
+        let deadline = self.load_deadline;
+        let mut stopped = false;
+        for tab in &mut self.tabs {
+            let Some(sent) = tab.load_sent else {
+                continue;
+            };
+            let why = match deadline {
+                Some(d) if now.duration_since(sent) >= d => Some(format!(
+                    "{LOAD_STOPPED} {d:?}: checking, compiling and starting the page took longer \
+                     than this client allows (SPEC-9.3.10)"
+                )),
+                _ => over_memory(tab),
+            };
+            let Some(why) = why else {
+                continue;
+            };
+            tab.log(format!("[host] {why}"));
+            tab.load_sent = None;
+            tab.load_stop = Some(why.clone());
+            tab.state = State::Stopped(why);
+            tab.loaded = false;
+            tab.tick_pending = false;
+            tab.wants_more = false;
+            if let Some(conn) = tab.conn.as_mut() {
+                conn.kill();
+            }
+            stopped = true;
+        }
+        if stopped {
+            self.frame_dirty = true;
+        }
+    }
+
+    /// Set the load deadline (SPEC-9.3.10); `None` waits for every load,
+    /// as headless tools do. For drivers and tests.
+    pub fn set_load_deadline(&mut self, deadline: Option<Duration>) {
+        self.load_deadline = deadline;
+    }
+
+    /// Set what a tab's process may use over its page's `memory_max`, for
+    /// the loads after this (SPEC-9.3.10). For tests: a cap a test can
+    /// reach without taking a gigabyte.
+    pub fn set_memory_headroom(&mut self, bytes: usize) {
+        self.memory_headroom = bytes;
     }
 
     /// SPEC-9.5.4: a tab whose process was sent something, so that page
@@ -6856,6 +7000,32 @@ pub struct PageLayer<'a> {
     pub place: LayerPlace,
 }
 
+/// Why a loading tab's process is stopped for its memory, where the shell
+/// watches it (macOS, SPEC-9.3.10): its footprint over the page's cap.
+/// Elsewhere the system's own limit ends the process (Linux `RLIMIT_DATA`,
+/// the Windows job), and this is `None`.
+fn over_memory(tab: &Tab) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let pid = tab.conn.as_ref()?.pid()?;
+        let used = crate::sandbox::footprint(pid)?;
+        if used as usize > tab.memory_cap {
+            return Some(format!(
+                "{MEMORY_STOPPED} {} MiB: the tab process used more memory than this client \
+                 gives the page ({} MiB, SPEC-9.3.10)",
+                used >> 20,
+                tab.memory_cap >> 20
+            ));
+        }
+        None
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = tab;
+        None
+    }
+}
+
 /// What a stop means, in plain Swedish, when its reason is one of the
 /// client's own time limits (SPEC-5.3.3): the hard limit on a single
 /// call, or the suspension after repeated breaches of the frame budget.
@@ -6874,6 +7044,20 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
     } else if reason.contains("suspended after repeated budget breaches") {
         Some(
             "Sidan gick över sin tidsbudget flera frames i rad och stoppades av klienten. Ladda om sidan för att börja om.",
+        )
+    } else if reason.starts_with(LOAD_STOPPED) {
+        Some(
+            "Sidan tog för lång tid att ladda och avbröts: att kontrollera, kompilera och starta den tog längre än klientens tidsgräns. Det händer med en mycket stor eller ovanligt byggd modul. Ladda om sidan för att försöka igen.",
+        )
+    } else if reason.starts_with(MEMORY_STOPPED)
+        || reason.contains(ENDED_LOADING) && reason.contains("SIGABRT")
+    {
+        Some(
+            "Sidan behövde mer minne för att laddas än klienten ger en flik, sidans eget minne och 1 GB till, och flikprocessen avslutades. Det händer med en mycket stor eller ovanligt byggd modul. Ladda om sidan för att försöka igen.",
+        )
+    } else if reason.contains(ENDED_LOADING) {
+        Some(
+            "Flikprocessen avslutades medan sidan laddades, innan sidan hade startat. Ladda om sidan för att försöka igen.",
         )
     } else {
         None
