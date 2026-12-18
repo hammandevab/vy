@@ -94,16 +94,20 @@ const EXPORTS = [
  * wasm: the page's module, bytes.
  * options.memoryMax: the manifest's memory_max in pages; the core refuses
  *   what the client refuses (SPEC-8.1.3).
+ * options.live: as for openPackage (W2).
  * Nothing else: the page always runs rewritten, with its fuel counted
  * against the core's hard limit, its NaNs made canonical and its memory
  * held to memory_max.
  */
 export async function openPage(core, wasm, options = {}) {
   for (const key of Object.keys(options)) {
-    if (key !== 'memoryMax') throw new Error(`openPage: no option ${key}`);
+    if (key !== 'memoryMax' && key !== 'live') throw new Error(`openPage: no option ${key}`);
   }
   const memoryMax = options.memoryMax ?? 256;
-  return start(core, (x, withBytes) => withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax)));
+  return start(core, (x, withBytes) => {
+    if (options.live === true) x.webb_live();
+    return withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax));
+  });
 }
 
 /**
@@ -116,17 +120,26 @@ export async function openPage(core, wasm, options = {}) {
  * client refuses is refused with the client's text; one it loads runs
  * with what its manifest says (ABI, memory_max, resources) and, as every
  * page in the web view, in restricted mode: `page.package` says why.
- * No options: everything comes from the manifest.
+ * Everything comes from the manifest. One option: options.live, for the
+ * web view (W2), runs the page on the browser's clock (page.tick) and
+ * answers its mouse lock and sound as the web view does; without it the
+ * page runs on the headless clock, as vy-cli runs the conformance cases.
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
-  for (const key of Object.keys(options)) throw new Error(`openPackage: no option ${key}`);
+  for (const key of Object.keys(options)) {
+    if (key !== 'live') throw new Error(`openPackage: no option ${key}`);
+  }
   if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
     throw new Error('openPackage: the key file is bytes, as served');
   }
   const keys = keyFile ?? null;
-  return start(core, (x, withBytes) => withBytes(bytes, (p, n) => (keys === null
-    ? x.webb_load_package(p, n, 0, -1)
-    : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn)))));
+  return start(core, (x, withBytes) => {
+    // W2: shown in a browser, on its clock (the core's webb_live).
+    if (options.live === true) x.webb_live();
+    return withBytes(bytes, (p, n) => (keys === null
+      ? x.webb_load_package(p, n, 0, -1)
+      : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
+  });
 }
 
 /** A page from the core: `load(x, withBytes)` is the core's status for its load. */
@@ -282,6 +295,88 @@ async function start(core, load) {
     event(kind, a, b, cc, d) {
       return checked(`event ${kind}`, x.webb_event(kind, a, b, cc, d)) === 1;
     },
+    /**
+     * A key of the browser's keyboard (W2): `e` has the KeyboardEvent's
+     * code, repeat and modifier keys, `down`, and for a live page `ms`,
+     * the browser's clock as tick() takes it. The core looks the code
+     * up in the client's table and delivers it as the client does (Tab
+     * moves the focus). True when the page wants a frame, false when not,
+     * null for a key no page is given.
+     */
+    key(e) {
+      if (e.ms !== undefined) x.webb_set_clock(e.ms);
+      const mods = x.webb_modifiers(+!!e.shiftKey, +!!e.ctrlKey, +!!e.altKey, +!!e.metaKey);
+      const code = enc.encode(String(e.code));
+      const s = withBytes(code, (p, n) => x.webb_key(p, n, +!!e.down, +!!e.repeat, mods));
+      return s === -3 ? null : checked(`key ${e.code}`, s) === 1;
+    },
+    /**
+     * The browser's pointer (W2): `what` is 'move', 'down', 'up' or
+     * 'leave'; `e` has the PointerEvent's button, buttons and modifier
+     * keys, and x, y in logical pixels from the page's top left. As key().
+     */
+    pointer(what, e = {}) {
+      if (e.ms !== undefined) x.webb_set_clock(e.ms);
+      const kinds = { move: 0, down: 1, up: 2, leave: 3 };
+      if (!(what in kinds)) throw new Error(`pointer: no ${what}`);
+      const mods = x.webb_modifiers(+!!e.shiftKey, +!!e.ctrlKey, +!!e.altKey, +!!e.metaKey);
+      const arg = what === 'move' ? e.buttons | 0 : e.button | 0;
+      const s = x.webb_pointer(kinds[what], +e.x || 0, +e.y || 0, arg, mods);
+      return s === -3 ? null : checked(`pointer ${what}`, s) === 1;
+    },
+    /** The browser's wheel (W2): dx, dy in logical pixels, or lines when `lines`. */
+    wheel(e) {
+      if (e.ms !== undefined) x.webb_set_clock(e.ms);
+      const mods = x.webb_modifiers(+!!e.shiftKey, +!!e.ctrlKey, +!!e.altKey, +!!e.metaKey);
+      return checked('wheel', x.webb_wheel(+e.dx || 0, +e.dy || 0, +!!e.lines, mods)) === 1;
+    },
+    /**
+     * The end of a rest (SPEC-11.3.10): the page runs again and is given
+     * what came meanwhile. True when it wants a frame.
+     */
+    wake(ms) {
+      if (ms !== undefined) x.webb_set_clock(ms);
+      return checked('wake', x.webb_wake()) === 1;
+    },
+    /** vy_resize (SPEC-5.1.4): the window's new logical size and pixel ratio. */
+    resize(width, height, scale) {
+      checked('vy_resize', x.webb_resize(width, height, scale));
+    },
+    /**
+     * One turn of the web view's loop (W2): the browser's clock, in ms
+     * since the page was opened, then a frame if the page wants one,
+     * drawn at width × height physical pixels as the client's window
+     * draws it (the core's webb_present: only what changed). The frame's
+     * fuel, the changed rectangle `rect` ([x, y, width, height]) and its
+     * RGBA `pixels`, or rect null when nothing changed; null when the page
+     * wanted no frame; `{ resting: true }` while it rests after its forced
+     * vy_suspend (SPEC-5.3.3), until wake().
+     */
+    tick(ms, width, height, scale) {
+      x.webb_set_clock(ms);
+      if (x.webb_suspended() === 1) return { resting: true };
+      if (x.webb_wants_frame() !== 1) return null;
+      checked('vy_frame', x.webb_frame());
+      const fuel = x.webb_frame_fuel();
+      const drawn = x.webb_present(width, height, scale);
+      if (drawn < 0) throw new Error(outText());
+      if (drawn === 0) return { fuel, rect: null, pixels: null };
+      const v = view();
+      const rect = [0, 1, 2, 3].map((i) => v.getUint32(io + 8 * i, true));
+      const [rx, ry, rw, rh] = rect;
+      const whole = new Uint8ClampedArray(x.memory.buffer, x.webb_present_pixels(), width * height * 4);
+      let pixels;
+      if (rx === 0 && rw === width) {
+        pixels = whole.slice(ry * width * 4, (ry + rh) * width * 4);
+      } else {
+        pixels = new Uint8ClampedArray(rw * rh * 4);
+        for (let row = 0; row < rh; row++) {
+          const from = ((ry + row) * width + rx) * 4;
+          pixels.set(whole.subarray(from, from + rw * 4), row * rw * 4);
+        }
+      }
+      return { fuel, rect, pixels };
+    },
     /** The last frame's display list. */
     displayList() {
       x.webb_display_list();
@@ -309,10 +404,31 @@ async function start(core, load) {
   };
 }
 
+/** The Trusted Types policy for the Worker's address, made once. */
+let workerPolicy = null;
+
+/**
+ * `url` as the Worker constructor takes it. Where the page demands
+ * Trusted Types for scripts (the web view's CSP, W2), the one policy,
+ * `vy-webb`, lets through the address of vy-webb-worker.mjs beside this
+ * file and nothing else.
+ */
+function workerScript(url) {
+  if (!globalThis.trustedTypes?.createPolicy) return url;
+  const own = new URL('./vy-webb-worker.mjs', import.meta.url).href;
+  workerPolicy ??= globalThis.trustedTypes.createPolicy('vy-webb', {
+    createScriptURL: (u) => {
+      if (u !== own) throw new TypeError(`not the web view's worker: ${u}`);
+      return u;
+    },
+  });
+  return workerPolicy.createScriptURL(url.href);
+}
+
 /** A Worker running `url`, the same in a browser and in Node. */
 async function spawnWorker(url) {
   if (typeof Worker !== 'undefined') {
-    const w = new Worker(url, { type: 'module' });
+    const w = new Worker(workerScript(url), { type: 'module' });
     return {
       post: (m, transfer) => w.postMessage(m, transfer),
       listen: (onMessage, onError) => {
@@ -354,10 +470,13 @@ export async function openWorkerPage(core, wasm, options = {}) {
 
 /**
  * openPackage in a Worker of its own, with the clocks of openWorkerPage
- * (options.watchdogMs, options.loadWatchdogMs).
+ * (options.watchdogMs, options.loadWatchdogMs) and openPackage's
+ * options.live.
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
-  return startWorker({ op: 'package', core, bytes, keyFile: keyFile ?? null }, options, 'openWorkerPackage');
+  const { live, ...clocks } = options;
+  const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: live === true ? { live } : {} };
+  return startWorker(opening, clocks, 'openWorkerPackage');
 }
 
 /** A Worker, given its page by `opening`, its clocks from `options`. */
@@ -429,6 +548,12 @@ async function startWorker(opening, options, caller) {
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),
     event: call('event'),
+    key: call('key'),
+    pointer: call('pointer'),
+    wheel: call('wheel'),
+    resize: call('resize'),
+    tick: call('tick'),
+    wake: call('wake'),
     displayList: call('displayList'),
     styles: call('styles'),
     render: call('render'),
@@ -445,14 +570,18 @@ export function physical(width, height, scale) {
 }
 
 /** Event kinds (SPEC bilaga A). */
-export const KIND = { pointer_move: 1, pointer_up: 3, scroll: 4, key_down: 5, key_up: 6, pointer_leave: 9 };
+export const KIND = {
+  pointer_move: 1, pointer_down: 2, pointer_up: 3, scroll: 4, key_down: 5, key_up: 6, pointer_leave: 9,
+};
 
 /**
  * Run a conformance case as vy-cli's runner does: init, frames while the
  * page wants them (at most `frames`, 1 + the events by default), each
- * event followed by the frames it asks for. The fuel of every frame, and
- * the page open after its last frame. `open` is openPage or
- * openWorkerPage.
+ * event followed by the frames it asks for, at most `after_frames` of
+ * them before the next event when it says so. Tab and a press move the
+ * host's focus in the core, as in the client (SPEC-10.3.1). The fuel of
+ * every frame, and the page open after its last frame. `open` is openPage
+ * or openWorkerPage.
  */
 export async function runCase(core, wasm, kase, open = openPage) {
   const page = await open(core, wasm, { memoryMax: kase.memoryMax });
@@ -461,22 +590,28 @@ export async function runCase(core, wasm, kase, open = openPage) {
   const frames = [];
   const t0 = performance.now();
   const initFuel = await page.init(kase.width, kase.height, kase.scale);
-  const run = async () => {
-    while (frames.length < cap && (await page.wantsFrame())) frames.push(await page.frame());
+  const run = async (most = Infinity) => {
+    let ran = 0;
+    while (frames.length < cap && ran < most && (await page.wantsFrame())) {
+      frames.push(await page.frame());
+      ran++;
+    }
   };
-  await run();
   const x100 = (v) => Math.round(v * 100);
   for (const e of events) {
+    await run(e.after_frames ?? Infinity);
     switch (e.kind) {
       case 'pointer_move': await page.event(KIND.pointer_move, x100(e.x), x100(e.y), e.buttons ?? 0, e.modifiers ?? 0); break;
+      case 'pointer_down': await page.event(KIND.pointer_down, x100(e.x), x100(e.y), e.button ?? 1, e.modifiers ?? 0); break;
+      case 'pointer_up': await page.event(KIND.pointer_up, x100(e.x), x100(e.y), e.button ?? 1, e.modifiers ?? 0); break;
       case 'pointer_leave': await page.event(KIND.pointer_leave, 0, 0, 0, 0); break;
       case 'scroll': await page.event(KIND.scroll, x100(e.dx ?? 0), x100(e.dy), e.lines ? 1 : 0, e.modifiers ?? 0); break;
       case 'key_down': await page.event(KIND.key_down, e.code, e.modifiers ?? 0, e.repeat ? 1 : 0, 0); break;
       case 'key_up': await page.event(KIND.key_up, e.code, e.modifiers ?? 0, 0, 0); break;
-      default: throw new Error(`event ${e.kind}: not in W0`);
+      default: throw new Error(`event ${e.kind}: not in the web view`);
     }
-    await run();
   }
+  await run();
   const runMs = performance.now() - t0;
   return { page, initFuel, frames, runMs };
 }

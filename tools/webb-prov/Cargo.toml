@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "W0 and W1 of docs/webb: Vy's rules, call order, display list and drawing compiled to wasm32 for a web page"
+description = "W0, W1 and W2 of docs/webb: Vy's rules, call order, display list and drawing compiled to wasm32 for a web page"
 
 # Not part of the client's workspace (docs/webb/W0.md): the prov is beside the
 # client, like tools/koncept3d/prov. Cargo.lock is the root's, so every crate
@@ -24,6 +24,8 @@ wasmparser = "=0.220.1"
 vy-runtime = { path = "../../crates/vy-runtime", default-features = false }
 # The client's reading of a package and of its signature (W1, src/package.rs).
 vy-manifest = { path = "../../crates/vy-manifest" }
+# The client's keys, one table with vy-shell (W2, docs/webb/W2.md).
+vy-keys = { path = "../../crates/vy-keys" }
 
 [profile.release]
 opt-level = 3

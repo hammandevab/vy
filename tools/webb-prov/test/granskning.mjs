@@ -19,11 +19,11 @@ import {
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
 } from '../web/vy-webb.mjs';
 import {
-  coreWasm, pageWasm, needBuilt, prov, I32, F32, uleb, name, op, page,
-  packageCases, packageKeyFile, packagesDir, cases, golden, differing,
+  coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
+  packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
 } from './common.mjs';
 
-needBuilt(['hello', 'arena', 'sprites']);
+needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
 
@@ -568,6 +568,137 @@ test('fynd 6: without CARGO_TARGET_DIR the tests look for the core where build.s
     `import('${join(prov, 'test/common.mjs')}').then((m) => console.log(m.coreWasm))`], { env, encoding: 'utf8' }).trim();
   const built = join(prov, 'target/wasm32-unknown-unknown/release/vy_webb_prov.wasm');
   assert(looked === built, `build.sh writes ${built}, the tests read ${looked}`);
+});
+
+// --- W2: keys, pointer and focus as the client has them ----------------------------
+
+/** The client's key table, read from crates/vy-keys (the one vy-shell uses). */
+function clientKeys() {
+  const src = readFileSync(join(root, 'crates/vy-keys/src/lib.rs'), 'utf8');
+  const table = src.slice(src.indexOf('pub const KEYS'), src.indexOf('];'));
+  return [...table.matchAll(/\("(\w+)", (0x[0-9A-F]+)\)/g)].map((m) => [m[1], Number(m[2])]);
+}
+
+/** The event page, live, at 256 × 80: send(f) runs f(page), then what the page last got. */
+async function eventProbe() {
+  const p = await openPage(core, eventPage(), { memoryMax: 2, live: true });
+  p.init(256, 80, 1);
+  const shown = () => {
+    while (p.wantsFrame()) p.frame();
+    return eventBars(p.render(256, 80, 1), 256);
+  };
+  shown();
+  return { page: p, send: (f) => [f(p), shown()] };
+}
+
+// W2 (docs/webb/W2.md): the browser's KeyboardEvent.code goes through the
+// client's own table, in the core: every key the client gives a page
+// reaches it with the client's HID code, and nothing else reaches it.
+test('W2: every key of the client\'s table reaches the page with its HID code, and no other key', async () => {
+  const keys = clientKeys();
+  assert(keys.length === 105, `the table has ${keys.length} keys`);
+  const { send } = await eventProbe();
+  const wrong = [];
+  for (const [code, hid] of keys) {
+    // Tab is the host's focus (SPEC-10.3.1): the page never gets it.
+    if (code === 'Tab') continue;
+    const [r, [a, kind]] = send((p) => p.key({ code, down: true }));
+    if (r === null || a !== hid || kind !== 5) wrong.push(`${code}: ${a} kind ${kind}, not ${hid}`);
+    send((p) => p.key({ code, down: false }));
+  }
+  assert(!wrong.length, wrong.join('; '));
+  const [, before] = send((p) => p.key({ code: 'KeyA', down: false }));
+  for (const code of ['MediaPlayPause', 'SuperLeft', 'OSLeft', 'keya', 'KeyA ', '', 'Fn', 'IntlRo']) {
+    const [r, now] = send((p) => p.key({ code, down: true }));
+    assert(r === null, `${JSON.stringify(code)} is no key of the client's`);
+    assert(JSON.stringify(now) === JSON.stringify(before), `${JSON.stringify(code)} reached the page`);
+  }
+  const [, tab] = send((p) => p.key({ code: 'Tab', down: true }));
+  assert(JSON.stringify(tab) === JSON.stringify(before), 'Tab reached the page');
+});
+
+test('W2: the modifier keys, the buttons and the wheel are the client\'s bits', async () => {
+  const { send } = await eventProbe();
+  const mods = [
+    [{ shiftKey: true }, 1], [{ ctrlKey: true }, 2], [{ altKey: true }, 4], [{ metaKey: true }, 8],
+    [{ shiftKey: true, ctrlKey: true, altKey: true, metaKey: true }, 15],
+  ];
+  for (const [m, bits] of mods) {
+    const [, [a, kind, b]] = send((p) => p.key({ code: 'KeyW', down: true, ...m }));
+    assert(a === 0x1a && kind === 5 && b === bits, `${JSON.stringify(m)}: ${a} ${kind} ${b}`);
+  }
+  // PointerEvent.button 0 main, 1 middle, 2 secondary, 3 back, 4 forward
+  // are vy_abi::button 1, 3, 2, 4, 5 (as vy-shell names winit's).
+  for (const [button, vy] of [[0, 1], [1, 3], [2, 2], [3, 4], [4, 5]]) {
+    const [, [x, kind, , c]] = send((p) => p.pointer('down', { x: 0.5, y: 1, button }));
+    assert(kind === 2 && x === 50 && c === vy, `button ${button}: kind ${kind}, x ${x}, button ${c}`);
+    const [, [, up, , cu]] = send((p) => p.pointer('up', { x: 0.5, y: 1, button }));
+    assert(up === 3 && cu === vy, `button ${button} up: kind ${up}, button ${cu}`);
+  }
+  // PointerEvent.buttons are the same bits as POINTER_MOVE.c (mask).
+  const [, [, move, , held]] = send((p) => p.pointer('move', { x: 1, y: 1, buttons: 1 | 4 }));
+  assert(move === 1 && held === 5, `move: kind ${move}, buttons ${held}`);
+  const [, [, , , repeat]] = send((p) => p.key({ code: 'KeyW', down: true, repeat: true }));
+  assert(repeat === 1, `a key held down repeats: c ${repeat}`);
+  const [none] = send((p) => p.pointer('down', { x: 1, y: 1, button: 5 }));
+  assert(none === null, 'a sixth button is given to no page');
+  const [, [, kind]] = send((p) => p.wheel({ dx: 0, dy: 1, lines: true }));
+  assert(kind === 4, `the wheel is SCROLL, not ${kind}`);
+});
+
+// SPEC-10.3.1 through the browser's keys: Tab by its name moves the host's
+// focus as in the client, and the document's Tab cases draw their golden
+// images; Hopp's jump case, its keys given by name, draws its own.
+test('W2: Tab by its name moves the focus as in the client, and Hopp jumps on its keys', async () => {
+  const names = { 43: 'Tab', 44: 'Space', 82: 'ArrowUp' };
+  for (const name of ['document-1280x800@1-tab3', 'document-800x600@1-tab5', 'hopp-800x600@1-jump']) {
+    const kase = cases([name.split('-')[0]], ['capabilities']).find((k) => k.name === name);
+    const p = await openPage(core, readFileSync(pageWasm(kase.module)), { memoryMax: kase.memoryMax });
+    p.init(kase.width, kase.height, kase.scale);
+    let frames = 0;
+    const run = (most = Infinity) => {
+      for (let n = 0; frames < kase.frames && n < most && p.wantsFrame(); n++, frames++) p.frame();
+    };
+    kase.frames ??= 1 + kase.events.length;
+    for (const e of kase.events) {
+      run(e.after_frames);
+      assert(e.kind === 'key_down' || e.kind === 'key_up', `${name}: ${e.kind}`);
+      p.key({ code: names[e.code], down: e.kind === 'key_down', shiftKey: (e.modifiers ?? 0) & 1 });
+    }
+    run();
+    const [w, h] = physical(kase.width, kase.height, kase.scale);
+    const diff = differing(p.render(w, h, kase.scale), golden(name));
+    assert(diff <= 0.001 * w * h, `${name}: ${diff} pixels differ from the golden image`);
+    console.log(`    ${name}: ${frames} frames, ${diff} pixels differ`);
+  }
+});
+
+// W2: the mouse lock is no capability, and the browser's Pointer Lock does
+// not ask the user (docs/webb/W2.md): a live page that asks for it is
+// told at once that this client cannot lock the mouse (SPEC-E.2.2, a = 0,
+// b = 4). Sound is taken and not played.
+test('W2: a live page asking for the mouse lock is told the web view cannot lock it', async () => {
+  const p = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2, live: true });
+  p.init(256, 80, 1);
+  const shown = () => {
+    while (p.wantsFrame()) p.frame();
+    return eventBars(p.render(256, 80, 1), 256);
+  };
+  shown();
+  // The answer comes within the key's own call: the page's last event.
+  p.key({ code: 'Space', down: true });
+  const [a, kind, b] = shown();
+  assert(kind === 11 && a === 0 && b === 4, `POINTER_LOCK a ${a} b ${b} (kind ${kind}), not a 0 b 4`);
+  const info = p.info();
+  assert(info.logs.length === 0 || !info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
+  // Headless, as vy-cli runs the cases, the lock is given (SPEC-E.2.8).
+  const h = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2 });
+  h.init(256, 80, 1);
+  while (h.wantsFrame()) h.frame();
+  h.key({ code: 'Space', down: true });
+  while (h.wantsFrame()) h.frame();
+  const [, hk] = eventBars(h.render(256, 80, 1), 256);
+  assert(hk === 5, `headless, the core leaves the lock to its host: kind ${hk}`);
 });
 
 // --- run ------------------------------------------------------------------------

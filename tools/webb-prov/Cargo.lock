@@ -825,6 +825,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-keys"
+version = "0.8.0"
+
+[[package]]
 name = "vy-manifest"
 version = "0.8.0"
 dependencies = [
@@ -870,6 +874,7 @@ version = "0.1.0"
 dependencies = [
  "vy-abi",
  "vy-dl",
+ "vy-keys",
  "vy-manifest",
  "vy-render",
  "vy-runtime",
