@@ -964,3 +964,149 @@ fn review_0125_the_import_table_links_every_import_as_the_client_does() {
         .count();
     assert!(nonzero > calls / 2, "{nonzero} of {calls} results");
 }
+
+/// A function of `locals` locals, the parameter `$p` counted, `sizes` of
+/// them read as the size of a `memory.fill`, then `branches` × `br_if`
+/// back to a loop (`back`) or out of a block, never taken; and a float
+/// that is made canonical. It runs from `vy_frame`.
+fn branchy(locals: u32, sizes: u32, branches: u32, back: bool) -> Vec<u8> {
+    use std::fmt::Write;
+    let mut f = format!(
+        "(func $f (param $p i32) (local {})",
+        "i32 ".repeat(locals as usize - 1)
+    );
+    f.push_str(" (drop (f32.div (f32.const 0) (f32.const 0)))");
+    for i in 0..sizes {
+        write!(f, " (local.set {} (local.get $p))", i + 1).unwrap();
+        write!(
+            f,
+            " (memory.fill (i32.const 0) (i32.const 1) (local.get {}))",
+            i + 1
+        )
+        .unwrap();
+    }
+    f.push_str(if back { " (loop $l" } else { " (block $l" });
+    for _ in 0..branches {
+        f.push_str(" (br_if $l (i32.const 0))");
+    }
+    f.push_str("))");
+    wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") 1)
+            {f}
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param $n i32) (result i32)
+                (call $f (i32.add (local.get $n) (i32.const 7)))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+    .expect("test WAT")
+}
+
+/// Granskning 0125, fynd 5: the rewrite's own work is bounded, whatever
+/// the page. The reviewer's pages, 49 999 locals and 2 000 `br_if` back
+/// to a loop (8 KB; 2.3 GB and 6 s in the core before) or 20 000 out of a
+/// block (80 KB; 5.4 s), cost it next to nothing now: no local of them is
+/// a size, so none is followed. Pages where 1 100 locals are sizes and
+/// 1 000 branches meet them would cost over a million units; the
+/// function stops at [`instrument::FUNCTION_WORK`], what the rewrite holds
+/// is at most that many values, and the pages still cost what wasmtime
+/// counts. Asserted on the rewrite's own counter, not on time. (wasmtime
+/// is not asked about the reviewer's pages: in a test build cranelift
+/// takes minutes over 20 000 branches; their output is validated.)
+#[test]
+fn review_0125_finding_5_the_rewrites_work_is_bounded() {
+    for (what, wasm, most) in [
+        ("8 KB, loop", branchy(49_999, 0, 2_000, true), 10_000),
+        ("80 KB, block", branchy(49_999, 0, 20_000, false), 100_000),
+    ] {
+        let page = instrument::for_web(&wasm, 16, true).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(page.flow_most <= most, "{what}: {} units", page.flow_most);
+        crate::check_abi_bytes(&page.wasm).unwrap_or_else(|e| panic!("{what}: {e}"));
+    }
+    for (what, wasm) in [
+        ("sizes, loop", branchy(1_101, 1_100, 1_000, true)),
+        ("sizes, block", branchy(1_101, 1_100, 1_000, false)),
+    ] {
+        let page = instrument::for_web(&wasm, 16, true).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(
+            page.flow_most <= instrument::FUNCTION_WORK + 100_000,
+            "{what}: {} units",
+            page.flow_most
+        );
+        assert!(
+            page.flow_most > instrument::FUNCTION_WORK,
+            "{what}: the limit was not reached"
+        );
+        let calls = compare(what, &wasm, drive_mix);
+        assert_eq!(calls, 1 + 4 + 4, "{what}");
+    }
+}
+
+/// Granskning 0125, fynd 5: the rewrite adds four locals of its own to a
+/// function, and a function may have 50 000 in all, the client's limit and
+/// the browsers'. One with more than 49 996 keeps the rewrite's values in
+/// four globals instead, so it runs in a browser as in the client, for the
+/// same fuel.
+#[test]
+fn review_0125_finding_5_a_function_with_49_999_locals_is_rewritten() {
+    let wasm = branchy(49_999, 3, 10, true);
+    let page = instrument::for_web(&wasm, 16, true).expect("the rewrite");
+    crate::check_abi_bytes(&page.wasm).expect("valid");
+    let calls = compare("49 999 locals", &wasm, drive_mix);
+    assert_eq!(calls, 1 + 4 + 4);
+}
+
+/// Granskning 0125, fynd 5: the same for a whole module. Forty functions
+/// that would each cost the most a function may stop at
+/// [`instrument::MODULE_WORK`] all together. (That such a function costs
+/// what wasmtime counts is the test above; wasmtime is not asked about
+/// forty, which a test build of cranelift takes minutes over.)
+#[test]
+fn review_0125_finding_5_a_module_has_a_limit_of_its_own() {
+    use std::fmt::Write;
+    let mut funcs = String::new();
+    let mut calls = String::new();
+    for k in 0..40 {
+        let mut f = format!("(func $f{k} (param $p i32) (local {})", "i32 ".repeat(600));
+        for i in 1..=600 {
+            write!(
+                f,
+                " (local.set {i} (local.get $p)) (drop (memory.grow (local.get {i})))"
+            )
+            .unwrap();
+        }
+        f.push_str(" (block $b");
+        f.push_str(&" (br_if $b (i32.const 0))".repeat(2_000));
+        f.push_str("))\n");
+        funcs.push_str(&f);
+        write!(calls, " (call $f{k} (local.get $n))").unwrap();
+    }
+    let wasm = wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") 1)
+            {funcs}
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param $n i32) (result i32) {calls} i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+    .expect("test WAT");
+    let page = instrument::for_web(&wasm, 16, true).expect("the rewrite");
+    assert!(
+        page.flow_work <= instrument::MODULE_WORK + instrument::FUNCTION_WORK,
+        "{} units",
+        page.flow_work
+    );
+    assert!(
+        page.flow_work > instrument::MODULE_WORK,
+        "{} units: the limit was not reached",
+        page.flow_work
+    );
+    crate::check_abi_bytes(&page.wasm).expect("valid");
+}
