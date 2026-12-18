@@ -56,6 +56,11 @@ pub struct Instrumented {
     pub checks: u32,
     /// Places where a NaN is made canonical.
     pub nan_sites: u32,
+    /// The work of following the sizes held in locals, in all functions
+    /// (see [`FUNCTION_WORK`]).
+    pub flow_work: u64,
+    /// The same in the costliest function.
+    pub flow_most: u64,
 }
 
 /// Rewrite `wasm` (already through the ABI check). `canon_nan` adds the
@@ -99,6 +104,9 @@ fn rewrite(
         Bits::default()
     };
     bits.unused_elsewhere(wasm, &sections)?;
+    // A function with more than MAX_LOCALS − 4 locals keeps the rewrite's
+    // values in four globals of the module's ([`Scratch`]).
+    let crowded = info.crowded(wasm, &sections)?.then_some(info.globals + 2);
 
     let mut out = wasm[0..8].to_vec();
     let mut stats = Instrumented {
@@ -106,13 +114,15 @@ fn rewrite(
         charges: 0,
         checks: 0,
         nan_sites: 0,
+        flow_work: 0,
+        flow_most: 0,
     };
     let mut globals_done = false;
     let mut exports_done = false;
     for &(id, start, end) in &sections {
         let body = &wasm[start..end];
         if id != 0 && !globals_done && order(id) > order(6) {
-            section(&mut out, 6, &globals(&[], 0));
+            section(&mut out, 6, &globals(&[], 0, crowded.is_some()));
             globals_done = true;
         }
         match id {
@@ -122,7 +132,7 @@ fn rewrite(
             5 => section(&mut out, 5, &memory(body, start, memory_max_pages)?),
             6 => {
                 let (count, rest) = count(body)?;
-                section(&mut out, 6, &globals(rest, count));
+                section(&mut out, 6, &globals(rest, count, crowded.is_some()));
                 globals_done = true;
             }
             7 => {
@@ -147,6 +157,7 @@ fn rewrite(
                     limit,
                     canon_nan,
                     bits: &bits,
+                    crowded,
                 };
                 section(&mut out, 10, &code.rewrite(start, end, &mut stats)?);
             }
@@ -210,6 +221,28 @@ struct Info {
 }
 
 impl Info {
+    /// Some function has more than [`MAX_LOCALS`] − 4 locals, its
+    /// parameters counted.
+    fn crowded(&self, wasm: &[u8], sections: &[(u8, usize, usize)]) -> Result<bool, String> {
+        let e = |e: wasmparser::BinaryReaderError| e.to_string();
+        let Some(&(_, start, end)) = sections.iter().find(|s| s.0 == 10) else {
+            return Ok(false);
+        };
+        let reader =
+            CodeSectionReader::new(BinaryReader::new(&wasm[start..end], start)).map_err(e)?;
+        for (i, body) in reader.into_iter().enumerate() {
+            let ty = *self.func_types.get(i).ok_or("more bodies than functions")?;
+            let mut count = u64::from(*self.type_params.get(ty as usize).unwrap_or(&0));
+            for local in body.map_err(e)?.get_locals_reader().map_err(e)? {
+                count += u64::from(local.map_err(e)?.0);
+            }
+            if count + 4 > MAX_LOCALS {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn read(wasm: &[u8], sections: &[(u8, usize, usize)]) -> Result<Self, String> {
         let e = |e: wasmparser::BinaryReaderError| e.to_string();
         let mut info = Info {
@@ -300,14 +333,21 @@ fn memory(body: &[u8], start: usize, memory_max_pages: u32) -> Result<Vec<u8>, S
 
 /// The global section's entries `rest` (`count` of them) and the two
 /// counters: `vy_fuel` from 0 and `vy_fuel_limit` from `i64::MAX`.
-fn globals(rest: &[u8], count: u32) -> Vec<u8> {
+fn globals(rest: &[u8], count: u32, crowded: bool) -> Vec<u8> {
     let mut s = Vec::new();
-    uleb(&mut s, count + 2);
+    uleb(&mut s, count + if crowded { 6 } else { 2 });
     s.extend_from_slice(rest);
     for init in [0, i64::MAX] {
         s.extend_from_slice(&[0x7E, 0x01, 0x42]);
         sleb(&mut s, init);
         s.push(0x0B);
+    }
+    if crowded {
+        // [`Scratch`] globals: two i32, an f32 and an f64, from 0.
+        s.extend_from_slice(&[0x7F, 0x01, 0x41, 0x00, 0x0B]);
+        s.extend_from_slice(&[0x7F, 0x01, 0x41, 0x00, 0x0B]);
+        s.extend_from_slice(&[0x7D, 0x01, 0x43, 0, 0, 0, 0, 0x0B]);
+        s.extend_from_slice(&[0x7C, 0x01, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0x0B]);
     }
     s
 }
@@ -325,6 +365,60 @@ struct Code<'a> {
     limit: u32,
     canon_nan: bool,
     bits: &'a Bits,
+    /// The first of the four globals a function too full for four more
+    /// locals of the rewrite's own uses in their place ([`Scratch`]).
+    crowded: Option<u32>,
+}
+
+/// The most locals a function may have, its parameters counted: the
+/// client's (wasmparser's `MAX_WASM_FUNCTION_LOCALS`) and the browsers'
+/// (V8's `kV8MaxWasmFunctionLocals`) alike.
+const MAX_LOCALS: u64 = 50_000;
+
+/// Where the rewrite keeps a value of its own for a moment: in a local it
+/// adds to the function, or, in a function with more than
+/// [`MAX_LOCALS`] − 4 locals, in a global it adds to the module
+/// (granskning 0125, fynd 5). Each is set and read again in one straight
+/// run of the rewrite's own instructions, with no call between, so a
+/// global holds it as well as a local.
+#[derive(Clone, Copy)]
+enum Scratch {
+    Local(u32),
+    Global(u32),
+}
+
+impl Scratch {
+    fn get(self, out: &mut Vec<u8>) {
+        let (op, i) = match self {
+            Scratch::Local(i) => (0x20, i),
+            Scratch::Global(i) => (0x23, i),
+        };
+        out.push(op);
+        uleb(out, i);
+    }
+
+    fn set(self, out: &mut Vec<u8>) {
+        let (op, i) = match self {
+            Scratch::Local(i) => (0x21, i),
+            Scratch::Global(i) => (0x24, i),
+        };
+        out.push(op);
+        uleb(out, i);
+    }
+
+    /// Set, and left on the stack.
+    fn tee(self, out: &mut Vec<u8>) {
+        match self {
+            Scratch::Local(i) => {
+                out.push(0x22);
+                uleb(out, i);
+            }
+            Scratch::Global(_) => {
+                self.set(out);
+                self.get(out);
+            }
+        }
+    }
 }
 
 /// What an instruction does to the count.
@@ -627,28 +721,31 @@ impl Code<'_> {
         let groups = locals.read_var_u32().map_err(e)?;
         let groups_start = locals.original_position();
         let mut declared: u64 = 0;
-        // Each declared local starts as the zero of its declaration
-        // (cranelift's `declare_locals`): one constant per group.
-        let mut zeros = Vec::new();
-        for group in 0..groups {
+        // Where each group of declared locals ends, for [`Flow::new`].
+        let mut ends = Vec::new();
+        for _ in 0..groups {
             let n = locals.read_var_u32().map_err(e)?;
             declared += u64::from(n);
             locals.read::<ValType>().map_err(e)?;
-            zeros.extend((0..n).map(|_| {
-                Val::Const(Const {
-                    def: group,
-                    value: 0,
-                })
-            }));
+            ends.push(u32::try_from(u64::from(params) + declared).map_err(|_| "too many locals")?);
         }
         let groups_end = locals.original_position();
         let base = u32::try_from(u64::from(params) + declared).map_err(|_| "too many locals")?;
-        let (tmp, res, f, d) = (base, base + 1, base + 2, base + 3);
 
         let mut out = Vec::new();
-        uleb(&mut out, groups + 3);
-        out.extend_from_slice(&self.wasm[groups_start..groups_end]);
-        out.extend_from_slice(&[0x02, 0x7F, 0x01, 0x7D, 0x01, 0x7C]);
+        let [tmp, res, f, d] = match self.crowded {
+            Some(g) if u64::from(base) + 4 > MAX_LOCALS => {
+                uleb(&mut out, groups);
+                out.extend_from_slice(&self.wasm[groups_start..groups_end]);
+                [g, g + 1, g + 2, g + 3].map(Scratch::Global)
+            }
+            _ => {
+                uleb(&mut out, groups + 3);
+                out.extend_from_slice(&self.wasm[groups_start..groups_end]);
+                out.extend_from_slice(&[0x02, 0x7F, 0x01, 0x7D, 0x01, 0x7C]);
+                [base, base + 1, base + 2, base + 3].map(Scratch::Local)
+            }
+        };
 
         // Entering the function costs 1 and is checked (`fuel_function_entry`).
         self.charge(&mut out, 1, stats);
@@ -660,7 +757,8 @@ impl Code<'_> {
             let (op, at) = reader.read_with_offset().map_err(e)?;
             ops.push((op, at, reader.original_position()));
         }
-        let mut flow = Flow::new(params, zeros);
+        let limit = FUNCTION_WORK.min(MODULE_WORK.saturating_sub(stats.flow_work));
+        let mut flow = Flow::new(params, &ends, sizes(&ops), limit);
         for (n, (op, at, to)) in ops.iter().enumerate() {
             let op = op.clone();
             let raw = &self.wasm[*at..*to];
@@ -708,40 +806,33 @@ impl Code<'_> {
                     // The length is on top of the stack: kept, the
                     // instruction run, then the length added and checked.
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
-                    out.push(0x22);
-                    uleb(&mut out, tmp);
+                    tmp.tee(&mut out);
                     out.extend_from_slice(raw);
-                    self.add_local(&mut out, tmp);
+                    self.add_scratch(&mut out, tmp);
                     self.check(&mut out, stats);
                 }
                 Kind::Grow => {
                     // The pages are added, and checked, only when the grow
                     // did not return -1 (`translate_memory_grow`).
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
-                    out.push(0x22);
-                    uleb(&mut out, tmp);
+                    tmp.tee(&mut out);
                     out.extend_from_slice(raw);
-                    out.push(0x21);
-                    uleb(&mut out, res);
-                    out.push(0x20);
-                    uleb(&mut out, res);
+                    res.set(&mut out);
+                    res.get(&mut out);
                     out.extend_from_slice(&[0x41, 0x7F, 0x47, 0x04, 0x40]);
-                    self.add_local(&mut out, tmp);
+                    self.add_scratch(&mut out, tmp);
                     self.check(&mut out, stats);
                     out.push(0x0B);
-                    out.push(0x20);
-                    uleb(&mut out, res);
+                    res.get(&mut out);
                 }
                 Kind::Nan32 => {
                     out.extend_from_slice(raw);
                     if self.canon_nan {
                         stats.nan_sites += 1;
-                        out.push(0x21);
-                        uleb(&mut out, f);
+                        f.set(&mut out);
                         out.extend_from_slice(&[0x43, 0x00, 0x00, 0xC0, 0x7F]);
                         for _ in 0..3 {
-                            out.push(0x20);
-                            uleb(&mut out, f);
+                            f.get(&mut out);
                         }
                         out.extend_from_slice(&[0x5C, 0x1B]);
                     }
@@ -750,18 +841,18 @@ impl Code<'_> {
                     out.extend_from_slice(raw);
                     if self.canon_nan {
                         stats.nan_sites += 1;
-                        out.push(0x21);
-                        uleb(&mut out, d);
+                        d.set(&mut out);
                         out.extend_from_slice(&[0x44, 0, 0, 0, 0, 0, 0, 0xF8, 0x7F]);
                         for _ in 0..3 {
-                            out.push(0x20);
-                            uleb(&mut out, d);
+                            d.get(&mut out);
                         }
                         out.extend_from_slice(&[0x62, 0x1B]);
                     }
                 }
             }
         }
+        stats.flow_work += flow.work;
+        stats.flow_most = stats.flow_most.max(flow.work);
         Ok(out)
     }
 
@@ -779,12 +870,11 @@ impl Code<'_> {
         uleb(out, self.used);
     }
 
-    /// `vy_fuel += local` for an `i32` local, unsigned.
-    fn add_local(&self, out: &mut Vec<u8>, local: u32) {
+    /// `vy_fuel += value` for an `i32` the rewrite keeps, unsigned.
+    fn add_scratch(&self, out: &mut Vec<u8>, value: Scratch) {
         out.push(0x23);
         uleb(out, self.used);
-        out.push(0x20);
-        uleb(out, local);
+        value.get(out);
         out.extend_from_slice(&[0xAD, 0x7C, 0x24]);
         uleb(out, self.used);
     }
@@ -1055,6 +1145,24 @@ impl Wrapper {
 /// charged before it runs and not checked after.
 const SMALL_BULK_OP_COST: u64 = 128;
 
+/// The most work [`Flow`] does for one function, and for a whole module,
+/// in units of one local's value compared or copied (granskning 0125,
+/// fynd 5). Past either, it takes no value held in a local as a constant
+/// for the rest of the function, or of the module: every bulk instruction
+/// whose size comes from a local is charged its real size after it has
+/// run: the same count as wasmtime's, checked earlier where cranelift
+/// would have seen a constant of at most 128 (see [`Flow`]). One
+/// difference is left: a `memory.grow` of such a constant that fails is
+/// charged by wasmtime and not here: at most 128 units for a grow that
+/// did nothing. [`Flow`]
+/// holds no more values than it has done units of work, each of 16 bytes,
+/// so at most 16 MiB for a function. Of the 28 pages in `target/wasm`,
+/// the costliest function takes some 89 000 units (Hopp 3D) and the
+/// costliest module some 180 000 (Arena).
+pub const FUNCTION_WORK: u64 = 1 << 20;
+/// See [`FUNCTION_WORK`].
+pub const MODULE_WORK: u64 = 1 << 24;
+
 /// A value cranelift sees as a constant: which `iconst` made it (values
 /// from different instructions are different, even when equal) and what
 /// it is.
@@ -1076,8 +1184,55 @@ enum Val {
     /// the local held before the loop. At the `end` the parameter becomes
     /// what came in, if no way back brought anything else.
     Head { at: u32, local: u32 },
+    /// In a loop's ways back: none has brought anything but the head's own
+    /// value yet.
+    Unset,
     /// Anything else.
     Other,
+}
+
+/// The locals whose value can become the size of a bulk instruction or a
+/// `memory.grow`: read just before one (`local.get`, then only `nop` or
+/// `local.tee`), or copied into such a local the same way. What any other
+/// local holds never reaches a size, so [`Flow`] follows only these.
+/// Sorted.
+fn sizes(ops: &[(Operator, usize, usize)]) -> Vec<u32> {
+    use Operator as O;
+    let mut sinks = Vec::new();
+    // (y, x): local y can be given what local x holds.
+    let mut copies: Vec<(u32, u32)> = Vec::new();
+    let mut chain: Option<u32> = None;
+    for (op, _, _) in ops {
+        chain = match *op {
+            O::LocalGet { local_index } => Some(local_index),
+            O::Nop => chain,
+            O::LocalTee { local_index } => {
+                copies.extend(chain.map(|x| (local_index, x)));
+                chain
+            }
+            O::LocalSet { local_index } => {
+                copies.extend(chain.map(|x| (local_index, x)));
+                None
+            }
+            O::MemoryCopy { .. }
+            | O::MemoryFill { .. }
+            | O::MemoryInit { .. }
+            | O::MemoryGrow { .. } => {
+                sinks.extend(chain);
+                None
+            }
+            _ => None,
+        };
+    }
+    copies.sort_unstable();
+    let mut found = std::collections::BTreeSet::new();
+    while let Some(y) = sinks.pop() {
+        if found.insert(y) {
+            let from = copies.partition_point(|&(a, _)| a < y);
+            sinks.extend(copies[from..].iter().take_while(|c| c.0 == y).map(|c| c.1));
+        }
+    }
+    found.into_iter().collect()
 }
 
 /// What a body's locals hold as cranelift sees them, instruction by
@@ -1091,16 +1246,29 @@ enum Val {
 /// constant where it is not, and a bulk instruction cheap where it is not
 /// (granskning 0125, fynd 1). So [`Flow::step`] lists every instruction
 /// that branches or writes a local, and from an instruction it does not
-/// know on, nothing in the body is taken as a constant: every bulk
-/// instruction after it is charged its real size, after it has run.
+/// know on, no local is taken as a constant: every bulk instruction whose
+/// size comes from a local is charged its real size, after it has run.
+/// The same holds past [`FUNCTION_WORK`] or [`MODULE_WORK`] (fynd 5). A
+/// size the instruction just before gives (`i32.const`) is a constant to
+/// cranelift whatever came before, and stays one.
+///
+/// Only the locals [`sizes`] finds are followed, as `slots`; ways that
+/// meet are merged as they arrive, for a loop's ways back too, so what
+/// [`Flow`] holds is at most a few copies of them for each open block.
 struct Flow {
-    /// The locals; `None` for all of them in code that cannot be reached.
+    /// The locals followed, by index; their values are `locals`.
+    slots: Vec<u32>,
+    /// What they hold; `None` in code that cannot be reached.
     locals: Option<Vec<Val>>,
     /// The value on top of the stack, when the last instruction made it.
     top: Val,
     frames: Vec<Frame>,
-    /// An instruction [`Flow::step`] does not know has been passed.
+    /// An instruction [`Flow::step`] does not know has been passed, or the
+    /// work has reached `limit`.
     lost: bool,
+    /// Units of work done, and the most there may be.
+    work: u64,
+    limit: u64,
 }
 
 enum FrameKind {
@@ -1115,10 +1283,8 @@ struct Frame {
     /// began, for its end.
     entry: Option<Vec<Val>>,
     /// The locals of every way out to the block's or the `if`'s end met so
-    /// far.
+    /// far; for a loop, of every way back to its head ([`back`]).
     out: Option<Vec<Val>>,
-    /// The locals of every way back to the loop's head.
-    back: Vec<Vec<Val>>,
     /// An `if`'s `else` has been seen.
     has_else: bool,
 }
@@ -1129,7 +1295,6 @@ impl Frame {
             kind,
             entry,
             out: None,
-            back: Vec::new(),
             has_else: false,
         }
     }
@@ -1149,15 +1314,47 @@ fn meet(a: Option<Vec<Val>>, b: &Option<Vec<Val>>) -> Option<Vec<Val>> {
     }
 }
 
+/// A way back to the loop at `at` merged into what the others brought:
+/// for each local, the one value other than the head's own that they
+/// brought (`Unset` while there is none), or `Other` when there were two.
+fn back(at: u32, merged: &mut [Val], way: &[Val]) {
+    for (i, (m, w)) in merged.iter_mut().zip(way).enumerate() {
+        let head = Val::Head {
+            at,
+            local: i as u32,
+        };
+        if *w == head || *w == *m {
+            continue;
+        }
+        *m = if *m == Val::Unset { *w } else { Val::Other };
+    }
+}
+
 impl Flow {
-    fn new(params: u32, zeros: Vec<Val>) -> Self {
-        let mut locals = vec![Val::Other; params as usize];
-        locals.extend(zeros);
+    /// A body with `params` parameters, its declared locals in groups
+    /// ending (one past the last index) at `ends`, following `slots`.
+    fn new(params: u32, ends: &[u32], slots: Vec<u32>, limit: u64) -> Self {
+        // A declared local starts as the zero of its group (cranelift's
+        // `declare_locals`: one constant per group); a parameter is not a
+        // constant.
+        let locals = slots
+            .iter()
+            .map(|&l| match ends.partition_point(|&e| e <= l) {
+                _ if l < params => Val::Other,
+                group => Val::Const(Const {
+                    def: group as u32,
+                    value: 0,
+                }),
+            })
+            .collect();
         Flow {
+            slots,
             locals: Some(locals),
             top: Val::Other,
             frames: Vec::new(),
             lost: false,
+            work: 0,
+            limit,
         }
     }
 
@@ -1169,23 +1366,55 @@ impl Flow {
         }
     }
 
+    /// Where the local `index` is followed, if it is.
+    fn slot(&self, index: u32) -> Option<usize> {
+        self.slots.binary_search(&index).ok()
+    }
+
+    /// `copies` copies or comparisons of every local followed; past the
+    /// limit, nothing more is followed.
+    fn spend(&mut self, copies: u64) {
+        self.work += 1 + copies * self.slots.len() as u64;
+        if self.work > self.limit {
+            self.lose();
+        }
+    }
+
+    /// From here on no local is taken as a constant.
+    fn lose(&mut self) {
+        self.lost = true;
+        self.locals = None;
+        self.frames = Vec::new();
+    }
+
     /// Record a way out to the frame `depth` labels from the top.
     fn branch(&mut self, depth: u32) {
         let Some(i) = self.frames.len().checked_sub(depth as usize + 1) else {
             return; // the function's own label: a return
         };
-        let here = self.locals.clone();
+        self.spend(1);
+        if self.lost {
+            return;
+        }
+        let Some(here) = self.locals.as_ref() else {
+            return; // from code that cannot be reached: no way at all
+        };
         let frame = &mut self.frames[i];
         match frame.kind {
-            FrameKind::Loop { .. } => frame.back.extend(here),
-            _ => frame.out = meet(frame.out.take(), &here),
+            FrameKind::Loop { at } => {
+                let merged = frame
+                    .out
+                    .get_or_insert_with(|| vec![Val::Unset; here.len()]);
+                back(at, merged, here);
+            }
+            _ => frame.out = meet(frame.out.take(), &self.locals),
         }
     }
 
     /// A loop's end: what its head gave each local becomes what came in,
     /// where every way back brought that or the head's own value again,
     /// and something else where one did not. Everywhere it is held.
-    fn seal(&mut self, at: u32, entry: Option<Vec<Val>>, back: Vec<Vec<Val>>) {
+    fn seal(&mut self, at: u32, entry: Option<Vec<Val>>, back: Option<Vec<Val>>) {
         let Some(entry) = entry else {
             return; // the loop cannot be reached
         };
@@ -1197,10 +1426,10 @@ impl Flow {
                     at,
                     local: i as u32,
                 };
-                if back.iter().all(|b| b[i] == head || b[i] == *e) {
-                    *e
-                } else {
-                    Val::Other
+                match back.as_ref().map_or(Val::Unset, |b| b[i]) {
+                    Val::Unset => *e,
+                    b if b == head || b == *e => *e,
+                    _ => Val::Other,
                 }
             })
             .collect();
@@ -1215,7 +1444,6 @@ impl Flow {
         for frame in &mut self.frames {
             all.extend(frame.entry.iter_mut());
             all.extend(frame.out.iter_mut());
-            all.extend(frame.back.iter_mut());
         }
         for locals in all {
             locals.iter_mut().for_each(substitute);
@@ -1226,32 +1454,33 @@ impl Flow {
     fn step(&mut self, op: &Operator, n: usize) -> Result<(), String> {
         use Operator as O;
         let top = std::mem::replace(&mut self.top, Val::Other);
+        let constant = |value: u64| {
+            Val::Const(Const {
+                def: 1 << 31 | n as u32,
+                value,
+            })
+        };
+        if self.lost {
+            self.top = match *op {
+                O::I32Const { value } => constant(u64::from(value as u32)),
+                O::I64Const { value } => constant(value as u64),
+                O::Nop => top,
+                _ => Val::Other,
+            };
+            return Ok(());
+        }
         match *op {
-            O::I32Const { value } => {
-                self.top = Val::Const(Const {
-                    def: 1 << 31 | n as u32,
-                    value: u64::from(value as u32),
-                })
-            }
-            O::I64Const { value } => {
-                self.top = Val::Const(Const {
-                    def: 1 << 31 | n as u32,
-                    value: value as u64,
-                })
-            }
+            O::I32Const { value } => self.top = constant(u64::from(value as u32)),
+            O::I64Const { value } => self.top = constant(value as u64),
             O::Nop => self.top = top,
             O::LocalGet { local_index } => {
-                self.top = self
-                    .locals
-                    .as_ref()
-                    .and_then(|l| l.get(local_index as usize).copied())
-                    .unwrap_or(Val::Other);
+                if let (Some(i), Some(locals)) = (self.slot(local_index), self.locals.as_ref()) {
+                    self.top = locals[i];
+                }
             }
             O::LocalSet { local_index } | O::LocalTee { local_index } => {
-                if let Some(locals) = self.locals.as_mut() {
-                    if let Some(slot) = locals.get_mut(local_index as usize) {
-                        *slot = top;
-                    }
+                if let (Some(i), Some(locals)) = (self.slot(local_index), self.locals.as_mut()) {
+                    locals[i] = top;
                 }
                 if matches!(op, O::LocalTee { .. }) {
                     self.top = top;
@@ -1259,15 +1488,15 @@ impl Flow {
             }
             O::Block { .. } => self.frames.push(Frame::new(FrameKind::Block, None)),
             // Blocks whose `catch` clauses branch from any call or throw
-            // inside: known as blocks, and nothing after them is a constant.
-            O::TryTable { .. } | O::Try { .. } => {
-                self.lost = true;
-                self.frames.push(Frame::new(FrameKind::Block, None));
+            // inside: nothing after them is followed.
+            O::TryTable { .. } | O::Try { .. } | O::Delegate { .. } => self.lose(),
+            O::If { .. } => {
+                self.spend(1);
+                let entry = self.locals.clone();
+                self.frames.push(Frame::new(FrameKind::If, entry));
             }
-            O::If { .. } => self
-                .frames
-                .push(Frame::new(FrameKind::If, self.locals.clone())),
             O::Loop { .. } => {
+                self.spend(2);
                 let at = n as u32;
                 let entry = self.locals.clone();
                 if let Some(locals) = self.locals.as_mut() {
@@ -1281,6 +1510,7 @@ impl Flow {
                 self.frames.push(Frame::new(FrameKind::Loop { at }, entry));
             }
             O::Else => {
+                self.spend(2);
                 let here = self.locals.take();
                 if let Some(frame) = self.frames.last_mut() {
                     frame.out = meet(frame.out.take(), &here);
@@ -1288,18 +1518,24 @@ impl Flow {
                     self.locals = frame.entry.clone();
                 }
             }
-            // A legacy `try`'s end, after which nothing is a constant.
-            O::Delegate { .. } => {
-                self.lost = true;
-                self.frames.pop();
-            }
             O::End => {
                 if let Some(frame) = self.frames.pop() {
+                    // A loop's end puts what its head became in every
+                    // open frame.
+                    let frames = 1 + 2 * self.frames.len() as u64;
+                    self.spend(if matches!(frame.kind, FrameKind::Loop { .. }) {
+                        frames
+                    } else {
+                        2
+                    });
+                    if self.lost {
+                        return Ok(());
+                    }
                     let here = self.locals.take();
                     match frame.kind {
                         FrameKind::Loop { at } => {
                             self.locals = here;
-                            self.seal(at, frame.entry, frame.back);
+                            self.seal(at, frame.entry, frame.out);
                         }
                         FrameKind::Block => self.locals = meet(here, &frame.out),
                         FrameKind::If if frame.has_else => self.locals = meet(here, &frame.out),
@@ -1335,11 +1571,14 @@ impl Flow {
             // Straight-line code of a proposal the rewrite knows.
             _ if !unknown(op) => {}
             // Anything else, an exception's `throw` among them: from here
-            // on, nothing is taken as a constant.
-            _ => self.lost = true,
+            // on, no local is followed.
+            _ => self.lose(),
         }
         if self.lost {
-            self.top = Val::Other;
+            self.top = match *op {
+                O::I32Const { .. } | O::I64Const { .. } | O::Nop => self.top,
+                _ => Val::Other,
+            };
         }
         Ok(())
     }
@@ -1353,8 +1592,7 @@ mod tests {
     /// The constant [`Flow`] sees on top of the stack after `ops`, in a
     /// body with one parameter and one declared `i32` (local 1).
     fn top_after(ops: Vec<Operator<'static>>) -> Option<u64> {
-        let zero = Val::Const(Const { def: 0, value: 0 });
-        let mut flow = Flow::new(1, vec![zero]);
+        let mut flow = Flow::new(1, &[2], vec![0, 1], u64::MAX);
         for (n, op) in ops.iter().enumerate() {
             flow.step(op, n).expect("step");
         }
@@ -1450,8 +1688,9 @@ mod tests {
         assert_eq!(top_after(changed), None, "a way back brought another 5");
     }
 
-    /// From an instruction [`Flow`] does not know on, nothing is a
-    /// constant, so a bulk instruction is charged its real size.
+    /// From an instruction [`Flow`] does not know on, no local is a
+    /// constant, so a bulk instruction with a size from a local is charged
+    /// its real size.
     #[test]
     fn review_0125_flow_knows_no_constant_after_an_instruction_it_does_not_know() {
         use Operator as O;
@@ -1462,8 +1701,10 @@ mod tests {
             let name = format!("{unknown:?}");
             let read = [set(), vec![unknown.clone(), O::LocalGet { local_index: 1 }]].concat();
             assert_eq!(top_after(read), None, "{name}");
+            // A constant the instruction just before makes is one to
+            // cranelift whatever came before.
             let made = [set(), vec![unknown, O::I32Const { value: 5 }]].concat();
-            assert_eq!(top_after(made), None, "{name}: a constant after it");
+            assert_eq!(top_after(made), Some(5), "{name}: a constant after it");
         }
     }
 
