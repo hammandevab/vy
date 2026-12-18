@@ -345,8 +345,12 @@ och ramar. Den som kan påverka bygget (2), genom paketen som byggstadiet hämta
   `viewer.mjs` tar sidans namn ur `location.pathname` och hämtar `/<namn>` och
   `/.well-known/vy-key` från samma origin (`connect-src 'self'`). Ingen parameter läses:
   `?package=` och `?page=` finns bara i provets `index.html`, som inte serveras.
-- **CSP:n i avsnittet ovan**, nu skickad av `vy-serve` på `/webb/<sida>`, med `style-src 'self'`
-  utan `'unsafe-inline'`, och inget skript i HTML:en. Filerna under `/webb/assets/` och paketen har
+- **CSP:n i avsnittet ovan**, nu skickad av `vy-serve` på `/webb/<sida>` och på filerna (en
+  Worker lyder under den CSP dess skript kom med), med `style-src 'self'` utan `'unsafe-inline'`,
+  och inget skript i HTML:en. `require-trusted-types-for 'script'` med `trusted-types vy-webb`:
+  den enda policyn som får skapas är limmets, och den släpper bara igenom adressen till
+  `vy-webb-worker.mjs` bredvid limmet. Ett inbäddat skript, `eval` och en Worker ur något annat
+  vägras. Filerna under `/webb/assets/` och paketen har
   `Cross-Origin-Resource-Policy: same-origin`, så en annan sajt kan inte bädda in kärnan eller läsa
   paketen genom en egen sida.
 - **En version byts aldrig.** Filerna sparas i ett år (`immutable`) under sin version, och HTML:en
@@ -367,10 +371,11 @@ sådant webbläsaren vet om användaren.
 
 **Hur det begränsas.**
 
-- Limmet skickar bara det klienten skickar: HID-koden ur en tabell som är klientens egen
-  (`keymap.rs`, flyttad så att båda använder den), modifierarbitarna, pekarens läge i logiska
-  bildpunkter och hjulets steg. Inget annat ur webbläsarens händelser når sidan, inte tidsstämplar,
-  inte `key` med tecknet, inte tryck eller lutning.
+- Limmet skickar bara det klienten skickar: `KeyboardEvent.code`, som kärnan slår upp i
+  klientens egen tabell (`crates/vy-keys`, som `vy-shell` också använder) och ger sidan som HID-kod,
+  modifierarbitarna, pekarens läge i logiska bildpunkter och hjulets steg. En tangent tabellen inte
+  har når ingen sida. Inget annat ur webbläsarens händelser når sidan, inte tidsstämplar, inte
+  `key` med tecknet, inte tryck eller lutning.
 - Tab konsumeras av kärnan (SPEC-10.3.1) medan canvasen har fokus. Tangenter som webbläsaren tar
   själv, F6, Ctrl+L, Ctrl+W, Ctrl+T, når aldrig sidan, så användaren kommer alltid ur canvasen och
   fliken. Raden ovanför canvasen säger hur.
@@ -401,11 +406,12 @@ sådant webbläsaren vet om användaren.
 | Paketet | `webb_w1_the_web_view_reads_a_package_as_the_client_does` (vy-proto): sexton paket, giltigt och manipulerat (en byte i modulen, en för lång resurs, en okänd capability, avhuggen zstd, en ändrad signatur, en nyckel sajten inte publicerar, osignerat, ingen nyckelfil; utfyllt till taket, en byte förbi det och med 50 MiB; nyckelfilen efter ett BOM, med 200 ogiltiga byte i 16 300 och en byte över taket; ett nyckel-id med citattecken), lästa av klientens `Fetcher` och av kärnans `package.rs`, båda som byte: samma vägran med samma text och samma skäl till begränsat läge, och ett giltigt paket som klienten litar på (loopback) är obekräftat i webbvisningen; `webb_w1_the_caps_are_the_clients`; `W1: the core reads each package as the client does` (med namnet och nyckel-id:t kärnan rapporterar), `granskning 0128, fynd 1: the glue reads to the cap plus one byte and no further`, `granskning 0128, fynd 3: ...` och `... draws the golden image from its own resource` i `granskning.mjs`, och raderna `packages` och `the package valid` i `browser.mjs`: samma paket i kärnan byggd för wasm32, i Node och i Chrome genom limmets `fetch` (av 50 MiB-paketet läses 43 057 153 byte), i tråden och i en Worker, och sprites-sidan ur sitt paket ritar guldbilden med klientens bränsle | grön (i CI sedan `webb-w1-paket`) |
 | Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8; `review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused` (vy-runtime): 999 998 och 999 994 globaler (med en funktion om 49 999 lokaler) skrivs om under gränsen, 999 999 och 999 995 vägras med skälet | grön |
 | `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (Node, i CI sedan `webb-w1-paket`) |
-| CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, serverad av `vy-serve`, och att ett inbäddat skript och en `fetch` till en annan origin vägras; tester i `vy-serve` att varje svar under `/webb/` har rubrikerna | W2 punkt 3 och 5 |
-| Bara egna sidor | tester i `vy-serve`: 404 för ett namn som inte är publicerat, för `..` och kodade snedstreck; `browser.mjs`: `/webb/hopp?package=x` hämtar Hopps paket och inget annat | W2 punkt 3 och 5 |
-| Versionerna | tester i `vy-serve`: filerna under `/webb/assets/<v>/` med rätt typ, `immutable` och CORP, 404 för en annan `<v>`, och HTML:en namnger dagens `<v>` | W2 punkt 3 |
-| Tangenter och fokus | `granskning.mjs`: tabellen är klientens, och Tab flyttar fokus som i klienten; `browser.mjs`: ett tangenttryck når Hopp (fallet `hopp-800x600@1-jump`) | W2 punkt 2 och 5 |
-| Sidor som behöver VyberWeb | tester i `vy-serve`: `/webb/arena` har textreserven och meddelandet men inget skript | W2 punkt 3 |
+| CSP | `spec_7_2_3_the_viewer_page_has_the_strict_headers` (vy-serve, `webb_tests.rs`): sidans rubriker och CSP, ett skript och det genom sin adress, ingen stil i HTML:en; `served.mjs` (kört av `browser.mjs`, Chrome utan fönster mot en riktig `vy-serve`): Hopp ritar under CSP:n, och en `fetch` till en annan origin, ett inbäddat skript, `eval` och en Worker ur en `data:`-adress vägras, med `connect-src` och `require-trusted-types-for` som skäl | grön |
+| Bara egna sidor | `spec_7_2_3_only_the_sites_own_pages_by_their_path` (vy-serve): `?package=` och `?page=` ändrar inget, 404 för ett namn som inte är publicerat, för `/webb/`, en katalog, `..` och `%2e%2e`, ett tomt led (`//evil.example`), `https://`, `.well-known` och `_vy`, och 405 för `POST`; `served.mjs`: `/webb/hopp?package=chat` ritar Hopps guldbild | grön |
+| Versionerna | `w2_the_files_are_versioned_by_their_hash` (vy-serve): filerna under `/webb/assets/<v>/` med rätt typ, `immutable`, CORP, `nosniff` och CSP, 404 för en annan `<v>`, ett annat namn och `..`, och en ändrad fil ger en ny `<v>`; `w2_half_a_viewer_does_not_start`: en sajt där en fil saknas startar inte | grön |
+| Tangenter och fokus | `spec_10_3_1_the_key_table_is_pinned` och `spec_10_3_1_the_table_agrees_with_the_frozen_listing` (vy-keys): tabellen är klientens, tangent för tangent; i `granskning.mjs` `W2: every key of the client's table reaches the page with its HID code, and no other key`, `... the modifier keys, the buttons and the wheel ...` och `... Tab by its name moves the focus as in the client, and Hopp jumps on its keys` (dokumentets Tab-fall och `hopp-800x600@1-jump` ger sina guldbilder); `served.mjs`: tangenter, Skift, Escape, klick, högerklick och hjul från Chrome når sidan som klientens händelser, Tab når den inte och tangentbordet stannar på canvasen, och Space startar Hopp | grön |
+| Låset och ljudet | `W2: a live page asking for the mouse lock is told the web view cannot lock it` (`granskning.mjs`): `POINTER_LOCK` med `a = 0`, `b = 4` | grön |
+| Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` och en som ritar med 3D-lagret har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
 
 ## Vad som inte är prövat
 
