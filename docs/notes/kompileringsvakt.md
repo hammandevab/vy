@@ -17,17 +17,20 @@ modulen innan en motor startas när
 
 | Gräns | Värde | Störst bland de riktiga sidorna | Marginal |
 | --- | --- | --- | --- |
-| i en funktion | 4 096 | 999 (Arena), 1 046 (Arenas regelmodul) | 3,9 gånger |
-| funktionernas antal i kvadrat, summerade | 2^25 = 33 554 432 | 3 349 607 (Arena) | 10 gånger |
-| i hela modulen | 2^17 = 131 072 | 14 217 (Arena) | 9,2 gånger |
+| i en funktion | 4 096 | 1 104 (Arena), 1 095 (Arenas regelmodul) | 3,7 gånger |
+| funktionernas antal i kvadrat, summerade | 2^25 = 33 554 432 | 4 010 501 (Arena) | 8,4 gånger |
+| i hela modulen | 2^17 = 131 072 | 15 457 (Arena) | 8,5 gånger |
 
-Felet säger vilken gräns, vilken funktion, hur många och varför, till exempel
+(Talen efter granskning 0129, som också räknar målen i en `br_table`, `memory.grow` och block
+med typ; se det avsnittet.) Felet säger vilken gräns, vilken funktion, med namnet ur
+namnsektionen när modulen har ett, hur många, varför och vad som ska ändras, till exempel
 
 ```
-module refused before compiling: function 6 has 4097 branching instructions (br, br_if,
-br_table, if, loop, call_indirect, table and bulk memory instructions and the like); this client
-compiles at most 4096 in one function, since the time to compile grows faster than their
-number (SPEC-9.3.9)
+module refused before compiling: function 6 ("game_step") has 4097 branching instructions (br,
+br_if, the targets of a br_table, if, loop, typed blocks, call_indirect, table, memory.grow and
+bulk memory instructions and the like); this client compiles at most 4096 in one function, since
+the time to compile grows faster than their number (SPEC-9.3.9). Split the function into
+smaller ones
 ```
 
 ## Hur det mättes
@@ -99,6 +102,10 @@ inbäddade 11 / 23 ms; `call` 25 / 103 ms; anrop av en import 28 / 142 ms; `call
 85 ms; `table.size` 8 / 12 ms; `data.drop` 6 / 16 ms; `elem.drop` 24 / 102 ms;
 `i32.trunc_f32_s` 7 / 12 ms; `i32.div_s` 5 / 8 ms; `f32.min` 9 / 31 ms; `return` i en `if` 278 ms /
 2,47 s (som `if` räknas redan). Tiden växer med antalet, inte med dess kvadrat.
+
+Två av dem räknas ändå efter granskning 0129: `memory.grow`, som här mättes med en konstant
+storlek och med en storlek ur en lokal är kvadratisk, och målen i en `br_table`, som är det när
+det finns många `br_table` (avsnittet nedan).
 
 ### Flera funktioner
 
@@ -176,6 +183,87 @@ Webbvisningen: på `main` är `tools/webb-prov` fortfarande W0, som kompilerar `
 de byggs om på den här grenen gäller vakten där också, utan ändring. Ett test i W1 som laddar en
 sida över gränsen i webbvisningen vore värt att lägga till då.
 
+## Efter granskning 0129
+
+Granskningen hittade tre former av samma slag som inte räknades, och en sorts växt i minnet som
+vakten inte mäter.
+
+**Det som räknas nu också** (fynd 1):
+
+- en `br_table` en gång för varje mål, standardmålet medräknat, i stället för en gång: varje mål
+  är en väg ut, som en `br_if` (1 000 `br_table` med 128 mål tog 42 s);
+- `memory.grow`, som är kvadratisk med bränsle när storleken kommer ur en lokal (32 768 tog
+  28 s; med en konstant hade jag mätt den linjär);
+- varje `block`, `loop` och `if` med parametrar eller resultat en gång till (32 768 `block (param
+  i32)` tog 8,5 s). En `loop` eller `if` med typ räknas alltså två gånger.
+
+**Vid gränsen**, en funktion som räknas till 4 096 (eller strax under), tre körningar. Mätt med
+ett program byggt med klientens releaseprofil (thin LTO, en codegen-enhet). Det kompilerar
+4 096 tomma `loop` på 0,18–0,24 s, där tabellerna ovan, med ett annat bygge och en annan dag,
+har 0,36–0,39 s: jämför inom tabellen.
+
+| Form | Räknas | Tid |
+| --- | --- | --- |
+| 31 `br_table`, var och en till 128 egna block | 3 999 | 11–20 ms |
+| en `br_table` till 4 095 olika block | 4 096 | 10–18 ms |
+| en `br_table` till 2 047 block med `(result i32)` | 4 095 | 67 ms |
+| `memory.grow` med en storlek ur en lokal | 4 096 | 265–348 ms |
+| `block (param i32)` | 4 096 | 182–188 ms |
+| `block (result i32)` | 4 096 | 199–247 ms |
+| `block (param i32) (result i32)` | 4 096 | 207–222 ms |
+| 2 048 `loop (result i32)` | 4 096 | 92–107 ms |
+| 2 048 `if (result i32)` med `else` | 4 096 | 34–46 ms |
+| och som förut: tom `loop` | 4 096 | 183–242 ms |
+| inbäddade `loop` | 4 096 | 202–253 ms |
+| inbäddade `if` | 4 096 | 254–339 ms |
+| `call_indirect` | 4 096 | 355–459 ms |
+| `memory.fill` | 4 096 | 267–387 ms |
+
+Två funktioner vid gränsen (summan av kvadraterna 2^25): `call_indirect` 0,77–0,82 s,
+`memory.grow` 0,47–0,49 s, `block (result i32)` 0,42–0,44 s. De former granskningen mätte till
+sekunder och minuter vägras alla: 1 000 `br_table` med 128 mål räknas till 129 000, och 32 768
+`memory.grow` eller block med typ till 32 768.
+
+**De riktiga sidorna** med den nya räkningen:
+
+| Modul | Störst i en funktion | Summa av kvadraterna | Sammanlagt |
+| --- | --- | --- | --- |
+| `arena` | 1 104 | 4 010 501 | 15 457 |
+| Arenas regelmodul | 1 095 | 2 994 277 | 9 483 |
+| `hopp3d` | 875 | 2 005 982 | 7 434 |
+| `tassar` | 739 | 1 312 157 | 3 537 |
+| `hopp` | 658 | 1 027 936 | 3 724 |
+| `hoppsprite` | 593 | 949 397 | 3 687 |
+
+Testet håller nu varje sida under en tredjedel av gränsen per funktion och under en sjättedel
+av de två andra (en åttondel hade lämnat Arenas kvadratsumma 4 % från testets gräns).
+
+**Varje operator har en klass** (fynd 4). Testet `spec_9_3_9_every_operator_is_counted_or_not`
+tar alla 618 operatorer ur wasmparsers `for_each_operator!` och kräver att var och en står i
+listan över det som räknas eller i listan över det som inte räknas, och i bara en. En wasmparser
+med en ny operator fäller testet tills den har mätts och förts in. Referensräkningen i testerna
+använder samma listor.
+
+**GC och undantag.** En GC-typ (`struct`, `array`) vägras redan av ABI-kontrollen. `ref.test`,
+`ref.cast`, `br_on_cast`, `any.convert_extern` och `try_table` passerar kontrollen men vägras av
+klientens wasmtime, som saknar `gc`. Men `ref.i31`, `i31.get_s`, `i31.get_u`, `ref.eq` och
+`extern.convert_any` kompileras, och de är linjära: 4 096 / 16 384 på 9 / 22, 11 / 34, 12 / 33,
+19 / 57 och 7 / 18 ms. Testet `spec_9_3_9_what_the_client_compiles_of_gc_and_exceptions` håller
+just det, och faller om wasmtime börjar kompilera något av det som vägras.
+
+**Författaren.** `vy-cli check-abi` skriver nu talen på en egen rad och vägrar en modul som
+klienten vägrar, med klientens text och kod 1. `vy-publish build` vägrade den redan, eftersom
+den laddar modulen genom `Runtime::load`, och `vy-dev build` skriver felet som en varning. Felet
+namnger funktionen ur namnsektionen när den finns. Namnet är sidans eget, så det står inom
+citattecken och kortas till 80 tecken.
+
+**Det som inte räknas** (fynd 2). Minnet när en funktion kompileras växer med antalet lokaler
+gånger antalet block: granskningen mätte 16 000 lokaler efter 4 096 `br_if`, vid gränsen, till
+6,8 s och 1,8 GB. Vakten mäter det inte. SPEC-9.3.9 säger nu vad gränserna håller, den del av
+tiden som växer snabbare än antalet av det som räknas, och att resten hålls av flikprocessens
+tidsgräns och minnestak för laddningen. De byggs i nästa gren; i dag har flikprocessen ett tak
+för minnet bara i Windows (jobbets `memory_max` plus 1 GB).
+
 ## Det som är kvar
 
 - **Tiden som växer med antalet.** Gränserna tar bort det kvadratiska, men en modul får vara
@@ -184,14 +272,15 @@ sida över gränsen i webbvisningen vore värt att lägga till då.
   modul vakten släpper igenom tar därför fortfarande sekunder (tabellerna ovan: upp till 12 s för
   131 072 `call_indirect` i 787 KB), och 8 MiB av `call` i små funktioner, räknat från
   8 192 × 16 (557 KB, 1,60 s), omkring 24 s.
-  Det är samma fråga som den kalla halvan av SPEC-13.1.4, som är öppen i M3. En vakt för den
-  behöver ett beslut: en gräns för kodens storlek, eller att huvudprocessen ger upp en flik vars
-  laddning tar mer än en viss tid (flikprocessen är redan sandlådad och går att döda).
+  Det är samma fråga som den kalla halvan av SPEC-13.1.4, som är öppen i M3. Ägarens ombud har
+  valt granskning 0129:s förslag: en tidsgräns för laddningen, där huvudprocessen avslutar
+  flikprocessen, och ett minnestak för flikprocessen (`RLIMIT_DATA` i Linux). Det är nästa gren,
+  och det tar också minnet i fynd 2.
 - **Arenas regelmodul.** `vy-room` kompilerar rummens regelmoduler med bränsle i en egen motor
   och laddar inte genom `vy-runtime`, så vakten gäller inte där. Regelmodulen kommer från sidans
   egen server, men en sådan server som tar emot moduler från andra behöver samma vakt.
-- **`vy-cli check-abi` och `vy-dev build`** visar inte räkningen. En författare får veta det
-  först när klienten vägrar sidan; en rad i rapporten vore billig.
+- **`vy-dev build`** skriver vaktens fel som en varning och bygger ändå; `check-abi` och
+  `vy-publish build` vägrar.
 
 ## Iakttagelse om wasmtime (inte rapporterad)
 
@@ -199,9 +288,12 @@ Skriven här för ägaren; ingen utanför projektet är kontaktad.
 
 Med `Config::consume_fuel(true)` växer kompileringstiden i wasmtime 50.0.1
 med kvadraten på antalet `br`, `br_if`, `br_table`, `if` och `loop` i en funktion, och på
-antalet `memory.fill`, `memory.copy` och `memory.init`. Utan bränsle är samma funktioner
+antalet `memory.fill`, `memory.copy`, `memory.init` och `memory.grow` med en storlek ur en lokal,
+och på antalet block med parametrar eller resultat. Utan bränsle är samma funktioner
 linjära: 16 000 `br_if` till samma block 58 ms mot 2,88 s, 16 000 inbäddade `loop` 50 ms mot
 7,19 s. Troligen är det bränslevariabeln som skrivs vid varje sådan instruktion och följer med
 som blockparameter genom alla block efter den. `call_indirect` och `table.get` (lata
-funcref-tabeller) är kvadratiska också utan bränsle: 16 000 `call_indirect` 3,8–4,3 s. Den som
-vill rapportera det har modulerna att återskapa av tabellerna ovan.
+funcref-tabeller) är kvadratiska också utan bränsle: 16 000 `call_indirect` 3,8–4,3 s. Block
+med resultat tar minne som växer med kvadraten, med eller utan bränsle (granskning 0129: 32 768
+`block (result i32)` 2,3 GB). Den som vill rapportera det har modulerna att återskapa av
+tabellerna ovan.
