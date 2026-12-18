@@ -117,3 +117,30 @@ till `a1b7f14` står bara i meddelandet till `5193360`, inte i någon fil: det v
 - **Ett anrop som stoppas** vid den hårda gränsen räknas nu som hela gränsen, som klienten räknar det
   (wasmtimes bränsle kvar är då 0). Felet säger 64 ms i båda; webbvisningen sa 76 ms för granskarens
   sida med 12 MiB, för att den räknade med det sista som lades till efter gränsen.
+
+## Vakten (grenen `webb-w1-vakt`)
+
+Ovanpå `webb-w1-steg3` (PR #80). Två saker:
+
+- **Fynd 5 i granskning 0125: omskrivningens eget arbete.** `Flow` följer bara lokaler som kan
+  bli en storlek (`sizes`), slår ihop vägarna tillbaka till en slinga när de kommer och räknar sitt
+  arbete. Över `FUNCTION_WORK` (en miljon enheter) eller `MODULE_WORK` (16 miljoner) tas ingen lokal
+  som konstant i resten. Varje storlek betalas då efter instruktionen och prövas där. Det är samma
+  tal som wasmtimes, utom för en `memory.grow` på högst 128 sidor som misslyckas. En funktion med
+  fler än 49 996 lokaler får omskrivningens fyra värden i globaler (`Scratch`) i stället för att
+  vägras av webbläsaren. Granskarens sidor skrivs om på 35 och 11 ms i stället för 6 och 5,4 s. De
+  28 sidorna i `target/wasm` ger samma byte som förut, och Arena skrivs om på 200 ms i stället för
+  270. Taket är långt över vad de 28 sidorna använder: som mest 89 000 enheter i en funktion (Hopp
+  3D) och 180 000 i en modul (Arena).
+- **W1 punkt 7: en Worker med en klocka.** Se hotanalysen. `index.html`, `fuel.mjs` och
+  `browser.mjs` kör sidor bara i en Worker. `granskning.mjs` och `browser.mjs` visar att en sida som
+  loopar för evigt och en omskrivning som tar för lång tid stoppas av klockan, medan huvudtråden
+  aldrig står still i 50 ms. Att köra en frame tar nu också meddelandet dit och tillbaka: 0,15 ms per
+  frame för text i Chrome, mot 0,065 ms på huvudtråden.
+
+Iakttaget utanför provet, inte prövat i ett releasebygge: klientens egen kompilering (cranelift i ett
+testbygge) av en funktion med 2 000 lokaler och 2 000 `br_if` tog 4,4 s, och med 20 000 hopp mer än
+tre minuter. En sådan sida på några hundra KB kostar alltså klienten mer än webbvisningen.
+
+Kvar av W1: att läsa hela paketet (manifest, resurser, bilder), fler referenssidor och Tab och fokus
+i en webbläsare, fart och storlek, och testerna i CI.
