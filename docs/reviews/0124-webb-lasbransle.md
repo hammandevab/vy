@@ -110,3 +110,38 @@ release-bygge och i webbvisningen innan W2.
 
 **Rekommendation.** Slå ihop efter fynd 1, som är några ord i specen och hotanalysen (eller några
 rader kod). Fynd 2 och 3 kräver inget före merge.
+
+## Efter rättningen
+
+Granskat: `e721f80`, två commits till ovanpå sidan: `cf640c3` (`spec:`, meningen och ett test) och
+`e721f80` (hotanalysen). `host.rs` är orörd sedan granskningen.
+
+- **Fynd 1 är rättat.** SPEC-9.3.8 säger nu att det som kan nekas för längderna och id:n ensamma
+  prövas "innan de byte det gäller läses", och att det ett anrop måste läsa för att kunna pröva får
+  läsas först och betalas. Det nya testet `spec_9_3_8_a_cap_is_tried_before_the_bytes_it_concerns`
+  prövar ett tak: ett värde en byte över sitt tak läses inte, bara nyckeln, som betalas.
+- **Meningen stämmer med klienten.** Jag gick igenom de 29 importer som läser sidans minne. I alla
+  prövas tak, kvot, en modell som inte lever och ett urklipp som saknas innan de byte de gäller
+  läses. Läser en import före en annan prövning är det byte som prövningen inte gäller, eller byte
+  som en prövning tidigare i ordningen behöver: texten i `dl_text`, `sem_node` och `link_register`
+  för UTF-8, och en modells innehåll före kvoten, som den frysta SPEC-D.5.1 bestämmer. Allt det
+  betalas.
+- **Inget fryst berörs.** Diffen mot `origin/main` är fortfarande en enda ny rad i §9.3 och tom för
+  `docs/SPEC-fryst.txt` och `docs/ABI-*.md`. Meningen strider inte mot SPEC-5.3.3, SPEC-F.2.2 eller
+  SPEC-D.5.1, vars "utan kopia" för en för kort modell grenen nu håller också i webbvisningen.
+- **Små saker, inget före merge:**
+  - Hotanalysen säger att adressen i `fetch_begin` är något anropet "måste läsa för att pröva"
+    kroppens tak. Det måste den inte. Adressen läses först för att dess egna prövningar kommer först,
+    och det tillåter meningen.
+  - `text_caret` och `fetch_begin` läser också före en prövning som inte behöver byten.
+    `text_caret` läser texten före ett negativt `byte_offset`, som varken är en längd eller ett id.
+    `fetch_begin` läser kroppen, upp till 1 MB, före sina två gränser för nätet (`E_RATE`). De
+    kommer efter prövningarna av adressen och avgörs alltså inte av längderna ensamma, men de
+    behöver inte kroppen. Båda betalas, kroppen med 32 bränsle per byte sedan förut. När
+    webbvisningen får `net` kan det vara värt att läsa kroppen efter gränserna.
+- **Grindar:** `cargo fmt --all --check` rent. `cargo clippy -p vy-runtime --all-targets --
+  -D warnings` rent. `cargo test -p vy-runtime`: 169 gröna, med det nya testet, och 1 ignorerat som
+  förut. `spec_trace.py`: 298 av 298. Testerna för det frysta och ABI-listningarna i `vy-cli`: 16 av 16. Konformansen körde jag
+  inte igen; koden är densamma som i de 148 fallen ovan.
+
+**Dom efter rättningen.** Slå ihop. Fynd 2 och 3 och de små sakerna ovan kräver inget före merge.
