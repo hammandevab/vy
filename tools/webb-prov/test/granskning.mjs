@@ -346,8 +346,15 @@ test('0125 fynd 3: the hard limit is the core\'s, and an f32 import in a global 
 // but taken by the client. The reviewer's two pages, written here: 49 999
 // locals, 2 000 br_if back to a loop or 20 000 out of a block. The bound
 // on the work itself is asserted in vy-runtime, on the rewrite's counter.
+// Since the compile guard (SPEC-9.3.9) a function holds at most 4 096
+// branches, so the block page has 4 000 here, and the reviewer's 20 000
+// are refused before anything is rewritten, as the client refuses them.
 test('0125 fynd 5: the reviewer\'s pages are rewritten, and taken by the browser', async () => {
-  for (const [what, back, n, run] of [['loop', true, 2000, true], ['block', false, 20000, false]]) {
+  const blocks = (n) => [0x02, 0x40, ...Array.from({ length: n }, () => [...op.i32(0), 0x0d, 0x00]).flat(), 0x0b];
+  const over = page({ frame: blocks(20000), extra: { frameLocals: 49998 } });
+  const refused = await openPage(core, over, { memoryMax: 256 }).then(() => null, (e) => e);
+  assert(refused && /SPEC-9\.3\.9/.test(String(refused.message ?? refused)), `20 000 branches taken: ${refused}`);
+  for (const [what, back, n, run] of [['loop', true, 2000, true], ['block', false, 4000, false]]) {
     const code = [
       back ? 0x03 : 0x02, 0x40,
       ...Array.from({ length: n }, () => [...op.i32(0), 0x0d, 0x00]).flat(),
