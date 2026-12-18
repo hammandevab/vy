@@ -228,6 +228,12 @@ pub enum Ask<'a> {
         /// The wallet knew the account with another key.
         changed: bool,
     },
+    /// May the client put a letter's text in the system's clipboard, as a
+    /// sealed page asked with `msg_copy` (SPEC-K.2.11)?
+    Copy {
+        /// The site that asks: the page's host.
+        host: &'a str,
+    },
 }
 
 impl Ask<'_> {
@@ -371,6 +377,18 @@ impl Ask<'_> {
                     ]
                 },
             ),
+            Ask::Copy { host } => (
+                who(host, &|site, short| match short {
+                    0 => format!("{site} vill kopiera ett brev till urklippet."),
+                    1 => format!("{site}: kopiera ett brev?"),
+                    _ => format!("{site}: kopiera?"),
+                }),
+                own(&[
+                    "Texten hamnar i urklippet, där andra program kan läsa den.",
+                    "Andra program kan läsa urklippet.",
+                    "Andra program kan läsa den.",
+                ]),
+            ),
         }
     }
 
@@ -382,6 +400,7 @@ impl Ask<'_> {
             | Ask::Identity { .. }
             | Ask::Messaging { .. } => ("Tillåt", "Neka"),
             Ask::Peer { .. } => ("Skicka", "Avbryt"),
+            Ask::Copy { .. } => ("Kopiera", "Avbryt"),
             Ask::Login { .. } | Ask::MsgLogin { .. } => ("Logga in", "Nej"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
         }

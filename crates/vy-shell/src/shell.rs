@@ -381,10 +381,6 @@ struct Tab {
     /// Clock reading of the last copy gesture (Ctrl+C or Ctrl+X) delivered
     /// to the page that no `clipboard_write` has used yet (SPEC-8.2.4).
     copy_gesture_ms: Option<i64>,
-    /// Clock reading of the last press, key or text the user gave the
-    /// page (not one the window system made up, nor a replayed one): the
-    /// window tries `msg_copy` against it itself (SPEC-K.2.11, K.2.13).
-    letter_gesture_ms: Option<i64>,
     /// The clipboard as the tab's runtime holds it, for `clipboard_read`:
     /// what it last wrote or was last sent; `None` before the load.
     clipboard_sent: Option<Vec<u8>>,
@@ -511,7 +507,6 @@ impl Tab {
             ask_since: None,
             clear_ask: false,
             copy_gesture_ms: None,
-            letter_gesture_ms: None,
             clipboard_sent: None,
             focus: None,
             selection: Selection::default(),
@@ -1692,7 +1687,6 @@ impl Shell {
             tab.ask_since = None;
             tab.clear_ask = false;
             tab.copy_gesture_ms = None;
-            tab.letter_gesture_ms = None;
             tab.clipboard_sent = None;
             tab.focus = None;
             tab.selection.clear();
@@ -4798,15 +4792,6 @@ impl Shell {
                 if kind == event::POINTER_UP || kind == event::KEY_DOWN {
                     tab.gesture_ms = Some(now);
                 }
-                // And for `msg_copy`, as the runtime counts them: a
-                // button or a key, made by the user (SPEC-K.2.11).
-                let pressed = matches!(
-                    kind,
-                    event::POINTER_DOWN | event::POINTER_UP | event::KEY_DOWN | event::KEY_UP
-                );
-                if pressed && !synthetic && tab.replay.is_none() {
-                    tab.letter_gesture_ms = Some(now);
-                }
                 // And a press for the mouse lock, as the runtime counts
                 // them: a button or a key going down, not a repeat, not a
                 // release (SPEC-E.2.1, SPEC-E.2.7).
@@ -5770,9 +5755,6 @@ impl Shell {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
-        if tab.replay.is_none() {
-            tab.letter_gesture_ms = Some(now);
-        }
         for chunk in clipboard::paste_chunks(&text) {
             tab.send(&ToTab::TextInput {
                 text: chunk,
@@ -6682,9 +6664,6 @@ impl Shell {
                     clock_ms: now,
                 });
                 tab.tick_due = true;
-                if tab.replay.is_none() {
-                    tab.letter_gesture_ms = Some(now);
-                }
             }
         }
     }
