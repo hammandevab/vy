@@ -149,7 +149,6 @@ fn review_0121_one_who_leaves_and_comes_back_rides_with_its_mate() {
 /// and in the next ones: nothing brings them together but a fourth who
 /// comes in.
 #[test]
-#[ignore = "fynd 1"]
 fn review_0121_two_left_apart_ride_together_by_the_next_race() {
     let (mut s, a) = racing(3, 1, true);
     let b = s.join_seat(b"Tva", None, false, 1).unwrap();
@@ -171,7 +170,6 @@ fn review_0121_two_left_apart_ride_together_by_the_next_race() {
 /// the second person, who came in where a bot of its team was, often
 /// rides another bike than the first, each with a bot.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0121_a_room_turned_to_the_race_seats_two_together() {
     let mut apart = Vec::new();
     for seed in 0..6u64 {
@@ -277,7 +275,7 @@ fn review_0121_nobody_without_a_bike_or_with_two() {
                 if before.contains(&1) {
                     assert_eq!(before[k], 1, "{before:?}, onto bike {k}");
                 }
-                onto_swapped += usize::from(s.race.swapped & 1 << k != 0);
+                onto_swapped += usize::from(s.seat_of(slot) != slot);
                 joined += 1;
                 active.push(slot);
             } else {

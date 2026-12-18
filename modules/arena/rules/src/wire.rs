@@ -47,8 +47,10 @@ use crate::{Blocks, Course, Hap, Input, Phase, Setup, State, BLOCKS, HAPS, NAME,
 /// the race and map 8 Virveln, a view of a race says where each bike is
 /// in it, and a page says which seat its player wants, Arena 32. 31 since
 /// map 9 is Lavinen, where the bikes are skis, and a view of a race says
-/// each bike's pace by the slope, Arena 33.)
-pub const VERSION: u8 = 31;
+/// each bike's pace by the slope, Arena 33. 32 since a view of a race
+/// says where each sits by the place it came in at, as a person may go
+/// over to another bike, and happening 8 of a race is that, Arena 34.)
+pub const VERSION: u8 = 32;
 /// The first byte of what a page says of its player when it comes in,
 /// when the page also says what the player wants the room to play: the
 /// four bytes of a [`Setup`] follow it, and then the name. Without it
@@ -1437,8 +1439,9 @@ pub fn read_view(buf: &[u8]) -> Option<World> {
 /// not race; else for each bike its laps, next gate and when it passed
 /// the last, its boosts and the boost and slip it rides, its item and
 /// when it finished, when its two last changed places and its pace by the
-/// slope (Arena 33); the coins and boxes of the track that lie, a bit
-/// each; and the oil on the track.
+/// slope (Arena 33); where each sits by the place it came in at (Arena
+/// 34); the coins and boxes of the track that lie, a bit each; and the oil
+/// on the track.
 fn write_race(s: &State, w: &mut Out<'_>) {
     if !s.race() {
         w.u8(0);
@@ -1460,7 +1463,9 @@ fn write_race(s: &State, w: &mut Out<'_>) {
         w.u32(time32(r.swap_t[k]));
         w.u16(r.hill[k].clamp(0, i32::from(u16::MAX)) as u16);
     }
-    w.u8(r.swapped);
+    for &i in &r.seat {
+        w.u8(i);
+    }
     let track = s.track();
     let coins = (0..track.coins.len().min(COUNT_COINS))
         .filter(|&c| r.coin_at[c] <= s.t)
@@ -1501,7 +1506,12 @@ fn read_race(r: &mut In<'_>, race: &mut Race) -> Option<()> {
         race.hill[k] = i32::from(r.u16()?);
         race.hill_was[k] = race.hill[k];
     }
-    race.swapped = r.u8()?;
+    for i in race.seat.iter_mut() {
+        *i = r.u8()?;
+        if usize::from(*i) >= SLOTS {
+            return None;
+        }
+    }
     let coins = u64::from(r.u32()?) | u64::from(r.u32()?) << 32;
     for c in 0..COUNT_COINS {
         race.coin_at[c] = if coins & 1 << c != 0 { 0 } else { i64::MAX };

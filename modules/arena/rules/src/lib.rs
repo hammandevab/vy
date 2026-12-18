@@ -149,6 +149,8 @@ mod tests32;
 #[cfg(test)]
 mod tests33;
 #[cfg(test)]
+mod tests34;
+#[cfg(test)]
 mod tests4;
 #[cfg(test)]
 mod tests5;
@@ -4490,8 +4492,8 @@ impl State {
                 self.settle();
             }
             // The place the server knows it by: the one it sits in, as
-            // its bike's two have changed places or not.
-            return Some(self.seat_of(i));
+            // the race has seated those who came before (`Race::seat`).
+            return Some(self.slot_of(i));
         }
         let people = |s: &State, team: u8| {
             s.fig
@@ -4567,8 +4569,8 @@ impl State {
     /// What player `i` asks for, taken at the room's present moment.
     ///
     /// `i` is the place the person came in at, as the room's server knows
-    /// it; in a race it may sit in the other place on its bike
-    /// ([`State::seat_of`]).
+    /// it; in a race it may sit in the other place on its bike, or on
+    /// another bike ([`State::seat_of`]).
     pub fn input(&mut self, i: usize, input: Input) {
         let i = self.seat_of(i);
         if i >= SLOTS || !self.fig[i].present || self.fig[i].bot {

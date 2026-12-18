@@ -1122,14 +1122,15 @@ impl Client {
             (self.live && i != usize::from(self.you)).then(|| self.course_body(i, room).p)
         });
         let me_before = self.live.then(|| self.my_body(room).p);
-        // In a race the two on a bike change places after every lap: the
-        // player is the same, in the other place on its bike (Arena 32).
+        // In a race the two on a bike change places after every lap, and
+        // one who rides with a bot goes over to another who does: the
+        // player is the same, in another place of the same race (Arena 32
+        // and 34).
         let swapped = self.live
             && world.setup.mode == mode::RACE
             && usize::from(world.you) < SLOTS
             && usize::from(self.you) < SLOTS
-            && world.you != self.you
-            && race::bike_of(usize::from(world.you)) == race::bike_of(usize::from(self.you));
+            && world.you != self.you;
         let first = !self.live
             || (world.you != self.you && !swapped)
             || world.matches != self.world.matches;
@@ -1448,6 +1449,12 @@ impl Client {
             what::USED if race::bike_of(usize::from(h.a)) == self.bike() => {
                 self.cue(cue::WHOOSH, None, 0.8);
                 None
+            }
+            // (One came over to ride with the other, Arena 34.)
+            what::PAIR if mine => {
+                self.cue(cue::ALARM, None, 0.7);
+                let mate = self.world.fig[usize::from(self.you) ^ 1].name();
+                Some(format!("Nu åker du med {mate}"))
             }
             what::SWAP if mine => {
                 self.cue(cue::ALARM, None, 0.7);

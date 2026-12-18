@@ -1172,3 +1172,89 @@ fn review_0088_the_module_and_the_rules_give_the_same_bytes_with_riders_on_stade
     assert_eq!(census.broken, 0);
     assert!(riders >= 2 && riding_answers >= 1_000, "{riders} rode");
 }
+
+/// Arena 34 (granskning 0121, fynd 1): three come into a race through the
+/// server, the first rides and the second behind it, the third rides
+/// another bike; the first goes before the lights go green, and the two
+/// left ride with a bot each.
+/// From the next line on the ground they ride one bike, the server
+/// knowing each by the place it came in at: every answer of the built
+/// module is the bytes of the rules here, each one's view says its seat,
+/// and nothing closes the room.
+#[test]
+fn two_left_apart_in_a_race_ride_one_bike_through_the_server() {
+    let setup = Setup {
+        mode: mode::RACE,
+        map: race_map("Virveln"),
+        bots: 1,
+        fill: true,
+        takeover: false,
+    };
+    let mut rooms = Rooms::new(Limits::default(), counting()).unwrap();
+    rooms.add_module("arena", &module()).unwrap();
+    let mut twin = counting();
+    let mut seed = [0u8; 8];
+    twin(&mut seed);
+    let mut home = State::new();
+    home.open(u64::from_le_bytes(seed));
+    let opened = 3_600_000u64;
+    let mut tickets = Vec::new();
+    for (k, name) in [&b"Ada"[..], b"Bo", b"Cy"].into_iter().enumerate() {
+        let now = opened + 400 * k as u64;
+        let answer = rooms
+            .join(now, "arena", &join_with(b"PAR", setup, false, name))
+            .unwrap();
+        home.advance((now - opened) as i64);
+        let slot = home.join_with(name, Some(setup)).unwrap();
+        assert_eq!(usize::from(answer[TICKET]), slot);
+        tickets.push((slot, answer[..TICKET].to_vec()));
+    }
+    assert_eq!([tickets[0].0, tickets[1].0, tickets[2].0], [0, 1, 2]);
+    let now = opened + 1_200;
+    rooms.leave(now, "arena", &tickets[0].1).unwrap();
+    home.advance((now - opened) as i64);
+    home.leave(0);
+    let bike = |s: &State, slot: usize| arena_rules::race::bike_of(s.seat_of(slot));
+    let (bo, cy) = (tickets[1].0, tickets[2].0);
+    assert_ne!(bike(&home, bo), bike(&home, cy), "apart");
+    let mut now = now;
+    let mut met = None;
+    let mut seq = 0u16;
+    while now < opened + 180_000 && met.is_none_or(|t| now < t + 10_000) {
+        now += 97;
+        for &(slot, ref ticket) in &tickets[1..] {
+            seq = seq.wrapping_add(1);
+            let room_now = (now - opened) as i64;
+            let inputs = [Input::Move {
+                seq,
+                t: room_now,
+                dir: 0,
+                moving: false,
+                walking: false,
+                duck: false,
+                jump: false,
+                sprint: false,
+                slide: false,
+            }];
+            let mut ask = [0u8; wire::MAX_ASK];
+            let n = wire::write_ask((0, 0), &inputs, &mut ask);
+            let answer = rooms
+                .sync(now, "arena", &[&ticket[..], &ask[..n]].concat())
+                .unwrap();
+            home.advance(room_now);
+            home.input(slot, inputs[0]);
+            home.input(slot, Input::Aim { yaw: 0, pitch: 0 });
+            let mut expected = [0u8; wire::MAX_VIEW];
+            let m = wire::write_view(&home, slot as u8, &mut expected);
+            assert_eq!(answer, &expected[..m], "at {now} for place {slot}");
+            let world = wire::read_view(&answer).unwrap();
+            assert_eq!(usize::from(world.you), home.seat_of(slot));
+        }
+        if met.is_none() && bike(&home, bo) == bike(&home, cy) {
+            met = Some(now);
+        }
+    }
+    assert!(met.is_some(), "the two never rode one bike");
+    let census = rooms.census();
+    assert_eq!((census.rooms, census.players, census.broken), (1, 2, 0));
+}

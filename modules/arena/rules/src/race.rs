@@ -162,6 +162,9 @@ pub mod what {
     pub const GO: u8 = 6;
     /// The two on bike `a` changed places.
     pub const SWAP: u8 = 7;
+    /// A person came over from bike `c` to ride bike `a` with the person
+    /// on it, in its bot's place, and the bot went to bike `c` (Arena 34).
+    pub const PAIR: u8 = 8;
 }
 
 /// What the passenger buys while the bike rides ([`State::race_price`]):
@@ -409,10 +412,12 @@ pub struct Race {
     /// The drones in flight, by their place among the grenades:
     /// the rider they make for, and the point of the line they fly to.
     pub drones: [(u8, u8); nade::NADES],
-    /// A bit for each bike whose two have changed places an odd number of
-    /// times: the person at place `2k` then sits behind, at `2k + 1`, and
-    /// the other rides (`State::seat_of`). When they last changed.
-    pub swapped: u8,
+    /// Where each sits, by the place the room's server knows it by (the
+    /// one it came in at): the two on a bike change places after every
+    /// lap, and a person who rides with a bot goes over to another who
+    /// does (Arena 34, `State::seat_of`). When each bike's two last
+    /// changed.
+    pub seat: [u8; SLOTS],
     pub swap_t: [i64; BIKES],
     /// On skis: each bike's pace by the slope, in 1000ths ([`DOWNHILL`]),
     /// since when, and what it was before then.
@@ -439,7 +444,7 @@ impl Race {
         box_at: [0; COUNT_BOXES],
         oil: [Oil::NONE; OILS],
         drones: [(NOBODY, 0); nade::NADES],
-        swapped: 0,
+        seat: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
         swap_t: [0; BIKES],
         hill: [1000; BIKES],
         hill_t: [0; BIKES],
@@ -662,14 +667,22 @@ impl State {
     }
 
     /// The place in the room of the person the room's server knows by
-    /// `slot` (the place it came in at): its own, or in a race the other
-    /// on its bike when the two have changed places. The same both ways.
+    /// `slot` (the place it came in at): its own, or in a race where the
+    /// race has seated it (`Race::seat`).
     pub fn seat_of(&self, slot: usize) -> usize {
-        if slot < SLOTS && self.race.swapped & 1 << bike_of(slot) != 0 {
-            slot ^ 1
+        if slot < SLOTS {
+            usize::from(self.race.seat[slot])
         } else {
             slot
         }
+    }
+
+    /// The place the room's server knows the one in place `i` by: the
+    /// other way of [`State::seat_of`].
+    pub fn slot_of(&self, i: usize) -> usize {
+        (0..SLOTS)
+            .find(|&slot| usize::from(self.race.seat[slot]) == i)
+            .unwrap_or(i)
     }
 
     /// The two on bike `k` change places: who they are (their names,
@@ -680,9 +693,29 @@ impl State {
     /// where the bike is; for a moment neither shoots or boosts.
     pub(crate) fn race_swap(&mut self, k: usize, told: bool) {
         let now = self.t;
-        let (r, p) = (2 * k, 2 * k + 1);
-        let here = self.fig[r].body(now);
-        let (mut a, mut b) = (self.fig[r], self.fig[p]);
+        let here = self.fig[2 * k].body(now);
+        self.race_trade(2 * k, 2 * k + 1);
+        if told {
+            self.race.swap_t[k] = now;
+            self.race.asked &= !(1 << k);
+            self.happened(
+                hap::RACE,
+                k as u8,
+                what::SWAP,
+                0,
+                (here.p.0, here.p.1, here.z),
+            );
+        }
+    }
+
+    /// The ones in places `x` and `y` change places, as the two on a
+    /// bike do ([`State::race_swap`]): who they are goes over, what the
+    /// places have stays, and the room's server knows each by the place
+    /// it came in at as before (`Race::seat`). A bot that comes to a bar
+    /// rides on from where its bike is.
+    pub(crate) fn race_trade(&mut self, x: usize, y: usize) {
+        let now = self.t;
+        let (mut a, mut b) = (self.fig[x], self.fig[y]);
         macro_rules! trade {
             ($($f:ident),*) => {
                 $(core::mem::swap(&mut a.$f, &mut b.$f);)*
@@ -706,38 +739,82 @@ impl State {
             ack,
             since
         );
-        for f in [&mut a, &mut b] {
+        for (f, i) in [(&mut a, x), (&mut b, y)] {
             f.trigger = false;
             f.mind.think_at = now;
+            if rides(i) {
+                let here = self.fig[i].body(now);
+                f.mind.way = line_after(self.track(), here.p) as u16;
+                f.mind.track = (here.p.0, here.p.1, here.z);
+                f.mind.track_t = now;
+                f.mind.stuck = 0;
+            }
         }
-        a.mind.way = line_after(self.track(), here.p) as u16;
-        a.mind.track = (here.p.0, here.p.1, here.z);
-        a.mind.track_t = now;
-        a.mind.stuck = 0;
-        (self.fig[r], self.fig[p]) = (a, b);
-        self.race.swapped ^= 1 << k;
-        if told {
-            self.race.swap_t[k] = now;
-            self.race.asked &= !(1 << k);
-            self.happened(
-                hap::RACE,
-                k as u8,
-                what::SWAP,
-                0,
-                (here.p.0, here.p.1, here.z),
-            );
-        }
+        (self.fig[x], self.fig[y]) = (a, b);
+        let (sx, sy) = (self.slot_of(x), self.slot_of(y));
+        self.race.seat[sx] = y as u8;
+        self.race.seat[sy] = x as u8;
     }
 
     /// Everyone back in the place they came in at (before a race, and
     /// when the room leaves the race).
     pub(crate) fn race_unswap(&mut self) {
-        for k in 0..BIKES {
-            if self.race.swapped & 1 << k != 0 {
-                self.race_swap(k, false);
+        for slot in 0..SLOTS {
+            let i = self.seat_of(slot);
+            if i != slot {
+                self.race_trade(i, slot);
             }
         }
         self.race.swap_t = [0; BIKES];
+    }
+
+    /// The person who rides bike `k` with a bot: its place.
+    pub(crate) fn alone_on(&self, k: usize) -> Option<usize> {
+        let (r, p) = (self.fig[2 * k], self.fig[2 * k + 1]);
+        let person = |f: &crate::Figure| f.present && !f.bot;
+        match (person(&r), person(&p)) {
+            (true, false) if p.present => Some(2 * k),
+            (false, true) if r.present => Some(2 * k + 1),
+            _ => None,
+        }
+    }
+
+    /// Bike `k` is at its line, where its two have just changed places,
+    /// and on the ground: a person who rides it with a bot goes over to
+    /// the first bike on the ground where another person rides with a
+    /// bot, in that bot's place, and the bot comes here (the owner,
+    /// granskning 0121, fynd 1). Never onto a bike in the air or one that
+    /// has finished; then at the next line, of either bike. The two on
+    /// the other bike are not touched: the one there shoots on.
+    pub(crate) fn race_pair(&mut self, k: usize) {
+        let now = self.t;
+        let Some(me) = self.alone_on(k) else {
+            return;
+        };
+        let ground = |s: &State, j: usize| {
+            let d = &s.fig[2 * j];
+            d.present && d.alive && !d.body(now).air && s.race.done[j] == NEVER
+        };
+        if !ground(self, k) {
+            return;
+        }
+        let Some((j, mate)) = (0..BIKES)
+            .filter(|&j| j != k && ground(self, j))
+            .find_map(|j| Some((j, self.alone_on(j)?)))
+        else {
+            return;
+        };
+        self.race_trade(me, mate ^ 1);
+        // (What the bot that rode there asked for goes with it.)
+        self.race.asked &= !(1 << j);
+        let here = self.fig[2 * j].body(now);
+        self.happened(
+            hap::RACE,
+            j as u8,
+            what::PAIR,
+            k as u8,
+            (here.p.0, here.p.1, here.z),
+        );
     }
 
     /// Whether figure `i` is in the world for shots and blasts: present,
@@ -812,10 +889,23 @@ impl State {
     pub(crate) fn race_start(&mut self) {
         let now = self.t;
         // Everyone in the place it came in at, as it chose (to ride or
-        // to sit behind).
+        // to sit behind), but two who would ride with a bot each ride one
+        // bike: the later goes to the earlier's (granskning 0121, fynd 1
+        // och 2).
         self.race_unswap();
         self.race = Race::NEW;
         self.race_at = NEVER;
+        let mut alone = [0; BIKES];
+        let mut n = 0;
+        for k in 0..BIKES {
+            if let Some(i) = self.alone_on(k) {
+                alone[n] = i;
+                n += 1;
+            }
+        }
+        for two in alone[..n].chunks_exact(2) {
+            self.race_trade(two[1], two[0] ^ 1);
+        }
         // The places on the grid, dealt anew.
         let mut order = [0usize, 1, 2, 3, 4, 5];
         for k in (1..BIKES).rev() {
@@ -1018,8 +1108,10 @@ impl State {
         }
         self.happened(hap::RACE, k as u8, what::LAP, self.race.lap[k], at);
         // After every lap the two on the bike change places (the owner,
-        // Arena 32).
+        // Arena 32), and one who rides with a bot goes over to another
+        // who does (Arena 34).
         self.race_swap(k, true);
+        self.race_pair(k);
         false
     }
 
