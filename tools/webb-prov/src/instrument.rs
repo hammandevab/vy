@@ -893,27 +893,53 @@ impl Bits {
     }
 
     /// An import with `f32` parameters may only be called: not exported,
-    /// started or put in a table.
+    /// started, put in a table or named in a global's or a table's
+    /// initializer. The page is refused when it is loaded, and not stopped
+    /// later by a call with the other signature.
     fn unused_elsewhere(&self, wasm: &[u8], sections: &[(u8, usize, usize)]) -> Result<(), String> {
         if self.wrappers.is_empty() {
             return Ok(());
         }
         let e = |e: wasmparser::BinaryReaderError| e.to_string();
-        let taken = |f: u32| -> Result<(), String> {
+        let taken = |f: u32, place: &str| -> Result<(), String> {
             if self.wrapper(f).is_some() {
-                Err("an import with f32 parameters is used other than by a call".into())
+                Err(format!(
+                    "an import with f32 parameters is used other than by a call (in {place})"
+                ))
             } else {
                 Ok(())
             }
         };
+        // `ref.func` in a constant expression: a global's or a table's
+        // initializer (granskning 0125, fynd 3).
+        let named = |expr: wasmparser::ConstExpr, place: &str| -> Result<(), String> {
+            for op in expr.get_operators_reader() {
+                if let Operator::RefFunc { function_index } = op.map_err(e)? {
+                    taken(function_index, place)?;
+                }
+            }
+            Ok(())
+        };
         for &(id, start, end) in sections {
             let reader = BinaryReader::new(&wasm[start..end], start);
             match id {
+                4 => {
+                    for table in wasmparser::TableSectionReader::new(reader).map_err(e)? {
+                        if let wasmparser::TableInit::Expr(expr) = table.map_err(e)?.init {
+                            named(expr, "a table's initializer")?;
+                        }
+                    }
+                }
+                6 => {
+                    for global in wasmparser::GlobalSectionReader::new(reader).map_err(e)? {
+                        named(global.map_err(e)?.init_expr, "a global's initializer")?;
+                    }
+                }
                 7 => {
                     for export in wasmparser::ExportSectionReader::new(reader).map_err(e)? {
                         let export = export.map_err(e)?;
                         if export.kind == wasmparser::ExternalKind::Func {
-                            taken(export.index)?;
+                            taken(export.index, "an export")?;
                         }
                     }
                 }
@@ -921,24 +947,19 @@ impl Bits {
                     BinaryReader::new(&wasm[start..end], start)
                         .read_var_u32()
                         .map_err(e)?,
+                    "the start section",
                 )?,
                 9 => {
                     for element in wasmparser::ElementSectionReader::new(reader).map_err(e)? {
                         match element.map_err(e)?.items {
                             wasmparser::ElementItems::Functions(functions) => {
                                 for f in functions {
-                                    taken(f.map_err(e)?)?;
+                                    taken(f.map_err(e)?, "an element segment")?;
                                 }
                             }
                             wasmparser::ElementItems::Expressions(_, exprs) => {
                                 for expr in exprs {
-                                    for op in expr.map_err(e)?.get_operators_reader() {
-                                        if let Operator::RefFunc { function_index } =
-                                            op.map_err(e)?
-                                        {
-                                            taken(function_index)?;
-                                        }
-                                    }
+                                    named(expr.map_err(e)?, "an element segment")?;
                                 }
                             }
                         }

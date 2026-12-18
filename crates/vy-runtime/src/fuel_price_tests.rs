@@ -567,6 +567,43 @@ fn review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it() {
     }
 }
 
+/// Granskning 0125, fynd 3: for a web page, an import with `f32`
+/// parameters named in a global's or a table's initializer is refused when
+/// the page is rewritten, as one exported or put in a table is; the page
+/// would otherwise call it with the signature it was imported by and stop.
+/// Called, it is taken.
+#[test]
+fn review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web() {
+    let page = |extra: &str| {
+        wat::parse_str(format!(
+            r#"(module
+                (type $rect (func (param f32 f32 f32 f32 f32 i32) (result i32)))
+                (import "vy" "dl_rect" (func $dl_rect (type $rect)))
+                (memory (export "memory") 1)
+                {extra}
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                    (call $dl_rect (f32.const 1) (f32.const 2) (f32.const 3) (f32.const 4)
+                        (f32.const 0) (i32.const -1)))
+                (func (export "vy_frame") (param i32) (result i32) (i32.const 0))
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) (i32.const 0))
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) (i32.const 0))
+                (func (export "vy_alloc") (param i32) (result i32) (i32.const 0)))"#
+        ))
+        .expect("test WAT")
+    };
+    for (extra, place) in [
+        ("(global $g funcref (ref.func $dl_rect))", "global"),
+        ("(table 1 funcref (ref.func $dl_rect))", "table"),
+    ] {
+        let refused = instrument::for_web(&page(extra), 16, true)
+            .err()
+            .unwrap_or_else(|| panic!("{extra}: taken"));
+        assert!(refused.contains(place), "{extra}: {refused}");
+    }
+    assert!(instrument::for_web(&page(""), 16, true).is_ok());
+}
+
 /// A runtime of the client's engine with its imports linked by `start`,
 /// driven as above: each call's fuel, and the last list.
 fn run_linked(wasm: &[u8], start: fn(Start<'_>) -> Result<Wasmtime, Error>) -> (Log, Vec<u8>) {

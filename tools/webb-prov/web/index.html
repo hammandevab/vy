@@ -127,11 +127,11 @@ window.vyWebb = {
     return { units: Number(units), firstMs, medianMs: median(ms), bestMs: Math.min(...ms) };
   },
 
-  /** `n` frames of a page in a row, with the rewrite as given: ms per frame. */
-  async frames(kase, n, options) {
+  /** `n` frames of a page in a row, as it always runs: ms per frame. */
+  async frames(kase, n) {
     const c = await core();
     const wasm = await pageBytes(kase.module);
-    const page = await openPage(c, wasm, { memoryMax: kase.memoryMax, ...options });
+    const page = await openPage(c, wasm, { memoryMax: kase.memoryMax });
     page.init(kase.width, kase.height, kase.scale);
     page.frame();
     const t = performance.now();

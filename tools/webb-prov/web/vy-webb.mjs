@@ -11,11 +11,6 @@
 // keeps no state of the page's but its fuel counter. It runs the same in a
 // page and in Node; drawing on a canvas is the caller's (index.html).
 
-/** CALL_HARD_LIMIT_FUEL: eight budgets of 8 ms (SPEC-5.3.3). */
-export const HARD_LIMIT = 64_000_000n;
-/** FRAME_BUDGET_FUEL. */
-export const FRAME_BUDGET = 8_000_000n;
-
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
 
@@ -40,16 +35,16 @@ const EXPORTS = [
  * wasm: the page's module, bytes.
  * options.memoryMax: the manifest's memory_max in pages; the core refuses
  *   what the client refuses (SPEC-8.1.3).
- * options.nan: make NaNs canonical as the client does (default true).
- * Nothing else: the page always runs rewritten, with its fuel counted and
- * its memory held to memory_max.
+ * Nothing else: the page always runs rewritten, with its fuel counted
+ * against the core's hard limit, its NaNs made canonical and its memory
+ * held to memory_max.
  */
 export async function openPage(core, wasm, options = {}) {
   for (const key of Object.keys(options)) {
-    if (key !== 'memoryMax' && key !== 'nan') throw new Error(`openPage: no option ${key}`);
+    if (key !== 'memoryMax') throw new Error(`openPage: no option ${key}`);
   }
   const memoryMax = options.memoryMax ?? 256;
-  const nan = options.nan ?? true;
+  let hardLimit = 0n;
   let page = null;
   let fuel = null;
   let limit = null;
@@ -80,13 +75,13 @@ export async function openPage(core, wasm, options = {}) {
         const args = [...kinds].map((k, i) =>
           k === 'f' ? v.getFloat32(io + 8 * i, true) : v.getInt32(io + 8 * i, true));
         const start = fuel.value;
-        limit.value = start + HARD_LIMIT;
+        limit.value = start + hardLimit;
         let status = 0;
         let result = 0;
         try {
           result = page.exports[name](...args) ?? 0;
         } catch (e) {
-          status = e instanceof OverBudget || fuel.value - start >= HARD_LIMIT ? 1 : 2;
+          status = e instanceof OverBudget || fuel.value - start >= hardLimit ? 1 : 2;
           if (status === 2) trap = e;
         }
         const spent = fuel.value - start;
@@ -100,6 +95,7 @@ export async function openPage(core, wasm, options = {}) {
   });
   x = c.exports;
   io = x.webb_io();
+  hardLimit = x.webb_hard_limit();
   const outBytes = () => {
     const v = view();
     const len = v.getUint32(io + IO_OUT_LEN, true);
@@ -128,7 +124,7 @@ export async function openPage(core, wasm, options = {}) {
   };
 
   const t0 = performance.now();
-  const status = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax, nan ? 1 : 0));
+  const status = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax));
   if (status !== 0) throw new Error(`refused: ${outText()}`);
   const rewritten = outBytes();
   const t1 = performance.now();
