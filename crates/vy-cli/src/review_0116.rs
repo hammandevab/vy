@@ -253,7 +253,6 @@ fn holding_a_letter(tag: &str) -> (Shell, u32, PathBuf) {
 /// for a copy that no gesture of the user's came before puts nothing in
 /// the system's clipboard; after the user's press the letter is there.
 #[test]
-#[ignore = "fynd 1"]
 fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
     let (mut shell, tab, dir) = holding_a_letter("copy");
     shell.advance_clock(5_000);
@@ -276,7 +275,6 @@ fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
 /// page outside the client's boxes gives it the text as `TEXT_INPUT`
 /// (SPEC-8.2.4). The page here logs a line for each text it gets.
 #[test]
-#[ignore = "fynd 2"]
 fn a_copied_letter_does_not_reach_the_page_by_a_paste() {
     let (mut shell, tab, dir) = holding_a_letter("paste");
     press_in_page(&mut shell);
@@ -291,6 +289,65 @@ fn a_copied_letter_does_not_reach_the_page_by_a_paste() {
         after[before..].is_empty(),
         "the page was given the letter's text: {:?}",
         &after[before..]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Fynd 1, after the fix: what the window system makes up (a key it
+/// sends when the window gets the focus back with a key held) is no
+/// gesture of the user's, and neither is anything long past; the
+/// window's own clock decides, not the tab's.
+#[test]
+fn a_key_the_window_system_made_up_is_no_gesture_for_a_copy() {
+    let (mut shell, tab, dir) = holding_a_letter("made-up");
+    shell.advance_clock(5_000);
+    shell.set_clipboard_text("något annat");
+    shell.key_synthetic(V, true, 0);
+    shell.key_synthetic(V, false, 0);
+    pump(&mut shell);
+    copy_first(&mut shell, tab);
+    assert_eq!(shell.clipboard_text().as_deref(), Some("något annat"));
+    assert!(
+        shell
+            .tab_logs(tab)
+            .iter()
+            .any(|l| l.contains("msg_copy: refused by the main process")),
+        "the refusal is said in the tab's log"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Fynd 2, after the fix: only the letter the client copied is held
+/// back. Another text in the clipboard is pasted into the page as ever
+/// (SPEC-8.2.4), and so is the letter's text once the user has put
+/// something else in the clipboard.
+#[test]
+fn other_text_is_pasted_into_the_page_as_ever() {
+    let (mut shell, tab, dir) = holding_a_letter("other");
+    press_in_page(&mut shell);
+    copy_first(&mut shell, tab);
+    assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER), "copied");
+    shell.set_clipboard_text("ab12");
+    let before = lines(&shell, tab).len();
+    shell.key(V, true, modifier::CTRL, false);
+    shell.key(V, false, modifier::CTRL, false);
+    pump(&mut shell);
+    // The page says a line for each text it is given.
+    assert!(
+        lines(&shell, tab).len() > before,
+        "the pasted text did not reach the page"
+    );
+    // With `\r\n` for `\n`, as a clipboard may give it back, the letter
+    // is still the one the client copied.
+    shell.set_clipboard_text(&format!("{LETTER}\r"));
+    let before = lines(&shell, tab).len();
+    shell.key(V, true, modifier::CTRL, false);
+    shell.key(V, false, modifier::CTRL, false);
+    pump(&mut shell);
+    assert_eq!(
+        lines(&shell, tab).len(),
+        before,
+        "the letter came back with a \\r"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
