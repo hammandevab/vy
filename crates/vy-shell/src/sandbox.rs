@@ -816,6 +816,77 @@ mod platform {
 #[cfg(windows)]
 pub use job::{contain, spawn_strict, StrictChild, TabJob};
 
+/// Memory a tab process may use before its page is known: the largest
+/// `memory_max` (4 096 pages, 256 MB, SPEC-8.1.3) plus [`MEMORY_HEADROOM`].
+/// The shell tightens it to [`memory_cap`] once the page's own
+/// `memory_max` is known (SPEC-9.3.10).
+pub const DEFAULT_MEMORY_LIMIT: usize = (256 << 20) + MEMORY_HEADROOM;
+
+/// What a tab process may use over its page's `memory_max`: wasmtime, the
+/// compiled code and what compiling it takes, decoded images
+/// (SPEC-9.3.10). The largest page measured, Arena, peaks at 60 MiB of
+/// data while it loads (`docs/notes/laddvakt.md`).
+pub const MEMORY_HEADROOM: usize = 1 << 30;
+
+/// The memory a tab process may use for a page of `memory_max_pages`, with
+/// `headroom` over it ([`MEMORY_HEADROOM`] but in tests): the Windows
+/// job's commit limit, Linux's `RLIMIT_DATA`, and what the shell's watch
+/// on macOS allows (SPEC-9.3.10).
+pub fn memory_cap(memory_max_pages: u32, headroom: usize) -> usize {
+    (memory_max_pages as usize) * 65_536 + headroom
+}
+
+/// Bound process `pid`'s data, `RLIMIT_DATA`, to `bytes`, soft and hard,
+/// so that the process cannot raise it again (SPEC-9.3.10). Since Linux
+/// 4.7 the limit counts every private writable mapping: the heap,
+/// thread stacks, wasmtime's accessible linear memory and the memory
+/// images it maps from a memfd. Not the address space wasmtime reserves
+/// without access, which is why `RLIMIT_AS` cannot be used. An
+/// allocation over it fails, and the tab process ends ("memory allocation
+/// of … bytes failed", `SIGABRT`). Set by the shell on its child, which
+/// may only lower it: the shell sets [`DEFAULT_MEMORY_LIMIT`] at spawn
+/// and the page's cap at load.
+#[cfg(target_os = "linux")]
+pub fn limit_data(pid: u32, bytes: usize) -> std::io::Result<()> {
+    let limit = libc::rlimit {
+        rlim_cur: bytes as libc::rlim_t,
+        rlim_max: bytes as libc::rlim_t,
+    };
+    // SAFETY: a valid limit for a process of the same user; the old one is
+    // not asked for.
+    let r = unsafe {
+        libc::prlimit(
+            pid as libc::pid_t,
+            libc::RLIMIT_DATA,
+            &limit,
+            std::ptr::null_mut(),
+        )
+    };
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Process `pid`'s physical footprint, the memory macOS charges it with
+/// (Activity Monitor's "Memory"), or `None` when it cannot be read. macOS
+/// refuses an `RLIMIT_DATA` under some hundreds of GB, so the shell
+/// watches this instead while a page loads (SPEC-9.3.10).
+#[cfg(target_os = "macos")]
+pub fn footprint(pid: u32) -> Option<u64> {
+    // SAFETY: an all-zero rusage_info_v2 is valid; the call fills it.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: a buffer of the flavor's own type, for any pid.
+    let r = unsafe {
+        libc::proc_pid_rusage(
+            pid as libc::c_int,
+            libc::RUSAGE_INFO_V2,
+            (&mut info as *mut libc::rusage_info_v2).cast(),
+        )
+    };
+    (r == 0).then_some(info.ri_phys_footprint)
+}
+
 /// The shell's side on Windows: the job object every tab process runs in,
 /// and the strict spawn into an AppContainer.
 #[cfg(windows)]
@@ -853,13 +924,7 @@ mod job {
     };
     use windows_sys::Win32::System::WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
 
-    /// Memory a tab process may commit: the largest `memory_max` (4 096
-    /// pages, 256 MB, SPEC-8.1.3) plus headroom for wasmtime, the compiled
-    /// code and decoded images. [`TabJob::limit_memory`] tightens it once
-    /// the page's own `memory_max` is known.
-    pub const DEFAULT_MEMORY_LIMIT: usize = (256 << 20) + (1 << 30);
-    /// Headroom over the page's `memory_max`.
-    pub const MEMORY_HEADROOM: usize = 1 << 30;
+    use super::DEFAULT_MEMORY_LIMIT;
 
     fn err(what: &str) -> io::Error {
         let e = io::Error::last_os_error();
@@ -926,10 +991,10 @@ mod job {
             Ok(())
         }
 
-        /// Limit the process to `memory_max_pages` of linear memory plus
-        /// [`MEMORY_HEADROOM`] (SPEC-9.3.1).
-        pub fn limit_memory(&self, memory_max_pages: u32) -> io::Result<()> {
-            self.set_limits((memory_max_pages as usize) * 65_536 + MEMORY_HEADROOM)
+        /// Limit the process to `bytes`: [`super::memory_cap`] of the
+        /// page's `memory_max` (SPEC-9.3.1, SPEC-9.3.10).
+        pub fn limit_memory(&self, bytes: usize) -> io::Result<()> {
+            self.set_limits(bytes)
         }
 
         fn assign(&self, process: HANDLE) -> io::Result<()> {
