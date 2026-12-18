@@ -791,6 +791,14 @@ frågar dessutom i klientens rad varje gång, och sidan får inte veta svaret (b
 ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus, vad sidan än gör med
 rutan (beslut 38), och klientens adressfält säger när en riktig ruta har dem (beslut 39).
 
+Granskning 0134: en text som fönstret har kopierat ur ett brev ges aldrig till någon sida, vilken
+origin den än har, varken som urklippet, med Ctrl+V eller som text ur inmatningsmetoden (fynd 2 och
+3, beslut 40). SPEC-K.2.11 säger nu precis vad sidan kan lära sig av frågan om en kopia: aldrig
+texten, men att klienten frågade (låset släpps) och att användaren sade ja (Ctrl+V ger ingen text).
+SPEC-K.4.1 säger att en ruta som sidan binder till noden med fokus får tangenterna, och SPEC-K.2.15
+att en klient utan användare kopierar utan att fråga (fynd 1 och 5). Fynd 4, att listan över
+kopierade brev glöms vid en omstart, är kvar i backloggen.
+
 Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
 handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
@@ -848,8 +856,8 @@ Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står s
 steg 1b. Den 16 december 2026 ändrade ägaren beslut 4, 19 och 20, och ägarens ombud tog beslut 21
 enligt rekommendationen. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: ägaren
 sade ja till 22 den 16 december 2026, och ägarens ombud tog 23 och 24–35 samma dag enligt
-rekommendationen. Beslut 36 kom med provet på Windows och står efter 21, och 37–39 med granskning
-0116. Ägaren kan ändra varje beslut som ombudet har tagit.
+rekommendationen. Beslut 36 kom med provet på Windows och står efter 21, 37–39 med granskning
+0116 och 40 med granskning 0134. Ägaren kan ändra varje beslut som ombudet har tagit.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
@@ -878,6 +886,7 @@ rekommendationen. Beslut 36 kom med provet på Windows och står efter 21, och 3
 | 37 | `msg_copy` (SPEC-K.2.11): efter granskning 0116 (fynd 2) kunde en förseglad sida lägga ett brev i systemets urklipp efter vilket tryck som helst, där andra program och urklippets historik kan läsa det | **Beslutat** av ägarens ombud den 18 december 2026: klienten frågar i sin rad varje gång, som för vidarebefordran (beslut 28), på ett oanvänt tryck som en fråga; `msg_copy` svarar 0 och sidan får aldrig veta svaret. Användarens egen markering och Ctrl+C (SPEC-K.4.3) frågar inte. |
 | 38 | Tangenterna när sidan slutar binda skrivrutan (SPEC-K.4.1, granskning 0116, fynd 3): sidan kunde ta det användaren skrev genom att sluta binda rutan, eller ta bort noden, och rita en egen ruta på samma ställe | **Beslutat** av ägarens ombud den 18 december 2026: en ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus med Tab eller ett tryck utanför den, eller lämnar sidan; det användaren skriver hamnar i samtalets utkast och aldrig hos sidan. Fönstrets process går efter det den själv har sett, inte efter flikprocessens besked om fokus (SPEC-K.2.13). |
 | 39 | Hur användaren vet att en ruta är klientens (granskning 0116, fynd 3) | **Beslutat** av ägarens ombud den 18 december 2026: medan en riktig ruta har tangenterna står "förseglad ruta: sidan ser inte det du skriver" i adressfältet, där sidan inte kan rita, och raderna står kvar i helskärm; frågan om `messaging` säger om sidan är förseglad (1.8) eller läser breven (1.7) (SPEC-11.3.13). |
+| 40 | Ett kopierat brev och andra sidor (granskning 0134, fynd 3): efter ett ja till `msg_copy` gav fönstret brevet som urklippet till varje sida med `clipboard` vid nästa tryck, vilken origin den än hade, och en Ctrl+V i en sida utanför en förseglad origin gav den texten | **Beslutat** av ägarens ombud den 18 december 2026, det säkra valet: klienten ger aldrig en text som den har kopierat ur ett brev till någon sida, vilken origin den än har, varken som urklippet (SPEC-5.2.12), vid en inklistring (SPEC-8.2.4) eller som text som inmatningsmetoden lämnar (fynd 2); det är strängare än granskningens val (a), som lät Ctrl+V vara. Användaren kan klistra in brevet i klientens skrivruta och i andra program. En sida läser då ett tomt urklipp, och Ctrl+V ger den ingen text (SPEC-K.2.11). |
 
 Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
 Två val gjordes utan ägarbeslut, som tekniska:
