@@ -294,10 +294,13 @@ test('fynd 3: an f32 argument reaches the rule with its bits, NaNs included', as
 // Fynd 4. wasmtime checks the fuel after every bulk instruction that is
 // not small (post_translate_bulk_op in wasmtime-cranelift 50), so a
 // memory.fill that passes the limit stops the page there (vy-runtime
-// `review_0120_a_fill_past_the_limit_stops_before_the_next_import`). The rewrite
-// adds the bytes after the fill but checks only at the next function entry
-// or loop: the page goes on, and its next import runs with no fuel left.
-test('fynd 4: no rule runs after a memory.fill has passed the hard limit', { ignore: 'fynd 4' }, async () => {
+// `review_0120_a_fill_past_the_limit_stops_before_the_next_import`). W0's
+// rewrite added the bytes after the fill but checked only at the next
+// function entry or loop: the page went on, and its next import ran with
+// no fuel left. Since W1 it checks where wasmtime does: after a bulk
+// instruction or a grow that succeeded, unless its size is a constant of
+// at most 128.
+test('fynd 4: no rule runs after a memory.fill has passed the hard limit', async () => {
   const msg = [...Buffer.from('after')];
   const at = 65_100_000;
   const wasm = page({

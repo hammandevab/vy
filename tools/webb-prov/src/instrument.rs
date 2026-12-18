@@ -499,9 +499,19 @@ impl Code<'_> {
         let groups = locals.read_var_u32().map_err(e)?;
         let groups_start = locals.original_position();
         let mut declared: u64 = 0;
-        for _ in 0..groups {
-            declared += u64::from(locals.read_var_u32().map_err(e)?);
+        // Each declared local starts as the zero of its declaration
+        // (cranelift's `declare_locals`): one constant per group.
+        let mut zeros = Vec::new();
+        for group in 0..groups {
+            let n = locals.read_var_u32().map_err(e)?;
+            declared += u64::from(n);
             locals.read::<ValType>().map_err(e)?;
+            zeros.extend((0..n).map(|_| {
+                Some(Const {
+                    def: group,
+                    value: 0,
+                })
+            }));
         }
         let groups_end = locals.original_position();
         let base = u32::try_from(u64::from(params) + declared).map_err(|_| "too many locals")?;
@@ -516,10 +526,20 @@ impl Code<'_> {
         self.charge(&mut out, 1, stats);
         self.check(&mut out, stats);
         let mut pending: i64 = 0;
-        let mut ops = body.get_operators_reader().map_err(e)?;
-        while !ops.eof() {
-            let (op, at) = ops.read_with_offset().map_err(e)?;
-            let raw = &self.wasm[at..ops.original_position()];
+        let mut reader = body.get_operators_reader().map_err(e)?;
+        let mut ops = Vec::new();
+        while !reader.eof() {
+            let (op, at) = reader.read_with_offset().map_err(e)?;
+            ops.push((op, at, reader.original_position()));
+        }
+        let mut flow = Flow::new(params, zeros);
+        for (n, (op, at, to)) in ops.iter().enumerate() {
+            let op = op.clone();
+            let raw = &self.wasm[*at..*to];
+            // The size a bulk instruction or `memory.grow` is given, when
+            // cranelift sees it as a constant (`value_as_const_int`).
+            let units = flow.top.map(|c| c.value);
+            flow.step(&op, n, &ops)?;
             pending += cost(&op);
             if let Operator::RefFunc { function_index } = op {
                 if self.bits.wrapper(function_index).is_some() {
@@ -548,18 +568,27 @@ impl Code<'_> {
                     out.extend_from_slice(raw);
                     self.check(&mut out, stats);
                 }
+                // A size known when compiled and at most 128 units is
+                // charged with the instructions and not checked; any other
+                // is charged after the instruction and checked there
+                // (`pre_translate_bulk_op`, `post_translate_bulk_op`).
+                Kind::Bulk | Kind::Grow if units.is_some_and(|u| u <= SMALL_BULK_OP_COST) => {
+                    pending += units.unwrap_or(0) as i64;
+                    out.extend_from_slice(raw);
+                }
                 Kind::Bulk => {
                     // The length is on top of the stack: kept, the
-                    // instruction run, then the length added.
+                    // instruction run, then the length added and checked.
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
                     out.push(0x22);
                     uleb(&mut out, tmp);
                     out.extend_from_slice(raw);
                     self.add_local(&mut out, tmp);
+                    self.check(&mut out, stats);
                 }
                 Kind::Grow => {
-                    // The pages are added only when the grow did not
-                    // return -1 (`translate_memory_grow`).
+                    // The pages are added, and checked, only when the grow
+                    // did not return -1 (`translate_memory_grow`).
                     self.charge(&mut out, std::mem::take(&mut pending), stats);
                     out.push(0x22);
                     uleb(&mut out, tmp);
@@ -570,6 +599,7 @@ impl Code<'_> {
                     uleb(&mut out, res);
                     out.extend_from_slice(&[0x41, 0x7F, 0x47, 0x04, 0x40]);
                     self.add_local(&mut out, tmp);
+                    self.check(&mut out, stats);
                     out.push(0x0B);
                     out.push(0x20);
                     uleb(&mut out, res);
@@ -868,5 +898,208 @@ impl Wrapper {
         uleb(&mut b, self.import);
         b.push(0x0B);
         b
+    }
+}
+
+/// wasmtime-cranelift's `SMALL_BULK_OP_COST`: a bulk instruction or a
+/// `memory.grow` whose size is a constant costing at most this much is
+/// charged before it runs and not checked after.
+const SMALL_BULK_OP_COST: u64 = 128;
+
+/// A value cranelift sees as a constant: which `iconst` made it (values
+/// from different instructions are different, even when equal) and what
+/// it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Const {
+    def: u32,
+    value: u64,
+}
+
+/// What a body's locals hold as cranelift sees them, instruction by
+/// instruction: a local holds a constant where every way to the
+/// instruction brings the same one (cranelift's SSA builder, which drops a
+/// block parameter that only ever gets one value). And whether the value
+/// the last instruction left on the stack is such a constant.
+struct Flow {
+    /// The locals, `None` for a value that is not a constant; `None` for
+    /// all of them in code that cannot be reached.
+    locals: Option<Vec<Option<Const>>>,
+    /// The value on top of the stack, when the last instruction made it.
+    top: Option<Const>,
+    frames: Vec<Frame>,
+}
+
+enum FrameKind {
+    Block,
+    Loop,
+    If,
+}
+
+struct Frame {
+    kind: FrameKind,
+    /// The locals where the `if` began, for its `else`.
+    entry: Option<Vec<Option<Const>>>,
+    /// The locals of every way out to the frame's end met so far.
+    out: Option<Vec<Option<Const>>>,
+    /// An `if`'s `else` has been seen.
+    has_else: bool,
+}
+
+/// The locals of two ways that meet: what both agree on.
+fn meet(
+    a: Option<Vec<Option<Const>>>,
+    b: &Option<Vec<Option<Const>>>,
+) -> Option<Vec<Option<Const>>> {
+    match (a, b) {
+        (None, b) => b.clone(),
+        (a, None) => a,
+        (Some(a), Some(b)) => Some(
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| if x == y { *x } else { None })
+                .collect(),
+        ),
+    }
+}
+
+impl Flow {
+    fn new(params: u32, zeros: Vec<Option<Const>>) -> Self {
+        let mut locals = vec![None; params as usize];
+        locals.extend(zeros);
+        Flow {
+            locals: Some(locals),
+            top: None,
+            frames: Vec::new(),
+        }
+    }
+
+    /// Record a way out to the frame `depth` labels from the top.
+    fn branch(&mut self, depth: u32) {
+        let Some(i) = self.frames.len().checked_sub(depth as usize + 1) else {
+            return; // the function's own label: a return
+        };
+        let here = self.locals.clone();
+        let frame = &mut self.frames[i];
+        if !matches!(frame.kind, FrameKind::Loop) {
+            frame.out = meet(frame.out.take(), &here);
+        }
+    }
+
+    /// The instruction `ops[n]`, `op`, run.
+    fn step(
+        &mut self,
+        op: &Operator,
+        n: usize,
+        ops: &[(Operator, usize, usize)],
+    ) -> Result<(), String> {
+        use Operator as O;
+        let top = self.top.take();
+        match *op {
+            O::I32Const { value } => {
+                self.top = Some(Const {
+                    def: 1 << 31 | n as u32,
+                    value: u64::from(value as u32),
+                })
+            }
+            O::I64Const { value } => {
+                self.top = Some(Const {
+                    def: 1 << 31 | n as u32,
+                    value: value as u64,
+                })
+            }
+            O::Nop => self.top = top,
+            O::LocalGet { local_index } => {
+                self.top = self
+                    .locals
+                    .as_ref()
+                    .and_then(|l| l.get(local_index as usize).copied().flatten());
+            }
+            O::LocalSet { local_index } | O::LocalTee { local_index } => {
+                if let Some(locals) = self.locals.as_mut() {
+                    if let Some(slot) = locals.get_mut(local_index as usize) {
+                        *slot = top;
+                    }
+                }
+                if matches!(op, O::LocalTee { .. }) {
+                    self.top = top;
+                }
+            }
+            O::Block { .. } => self.frames.push(Frame {
+                kind: FrameKind::Block,
+                entry: None,
+                out: None,
+                has_else: false,
+            }),
+            O::If { .. } => self.frames.push(Frame {
+                kind: FrameKind::If,
+                entry: self.locals.clone(),
+                out: None,
+                has_else: false,
+            }),
+            O::Loop { .. } => {
+                // A local set anywhere in the loop is not a constant at its
+                // header: the way back brings another value.
+                if let Some(locals) = self.locals.as_mut() {
+                    let mut depth = 0usize;
+                    for (later, _, _) in &ops[n + 1..] {
+                        match later {
+                            O::Block { .. } | O::Loop { .. } | O::If { .. } => depth += 1,
+                            O::End if depth == 0 => break,
+                            O::End => depth -= 1,
+                            O::LocalSet { local_index } | O::LocalTee { local_index } => {
+                                if let Some(slot) = locals.get_mut(*local_index as usize) {
+                                    *slot = None;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                self.frames.push(Frame {
+                    kind: FrameKind::Loop,
+                    entry: None,
+                    out: None,
+                    has_else: false,
+                });
+            }
+            O::Else => {
+                let here = self.locals.take();
+                if let Some(frame) = self.frames.last_mut() {
+                    frame.out = meet(frame.out.take(), &here);
+                    frame.has_else = true;
+                    self.locals = frame.entry.clone();
+                }
+            }
+            O::End => {
+                if let Some(frame) = self.frames.pop() {
+                    let here = self.locals.take();
+                    self.locals = match frame.kind {
+                        FrameKind::Loop => here,
+                        FrameKind::Block => meet(here, &frame.out),
+                        FrameKind::If if frame.has_else => meet(here, &frame.out),
+                        FrameKind::If => meet(meet(here, &frame.out), &frame.entry),
+                    };
+                }
+            }
+            O::Br { relative_depth } => {
+                self.branch(relative_depth);
+                self.locals = None;
+            }
+            O::BrIf { relative_depth } => self.branch(relative_depth),
+            O::BrTable { ref targets } => {
+                for t in targets.targets() {
+                    self.branch(t.map_err(|e| e.to_string())?);
+                }
+                self.branch(targets.default());
+                self.locals = None;
+            }
+            O::Return
+            | O::Unreachable
+            | O::ReturnCall { .. }
+            | O::ReturnCallIndirect { .. }
+            | O::ReturnCallRef { .. } => self.locals = None,
+            _ => {}
+        }
+        Ok(())
     }
 }

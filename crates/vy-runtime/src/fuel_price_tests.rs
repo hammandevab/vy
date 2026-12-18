@@ -97,9 +97,14 @@ impl Engine for Counted {
     }
 }
 
-fn run(wasm: &[u8], by_page: bool, drive: fn(&mut Runtime<Counted>)) -> Log {
+fn run_capped(
+    wasm: &[u8],
+    by_page: bool,
+    drive: fn(&mut Runtime<Counted>),
+    memory_max_pages: u32,
+) -> Log {
     let options = Options {
-        memory_max_pages: limits::MAX_MEMORY_PAGES,
+        memory_max_pages,
         ..Options::default()
     };
     let mut rt = Runtime::load_with(wasm, &sha256(wasm), options, |start| {
@@ -116,10 +121,20 @@ fn run(wasm: &[u8], by_page: bool, drive: fn(&mut Runtime<Counted>)) -> Log {
 
 /// The same page, counted by wasmtime and by its rewritten self.
 fn compare(name: &str, wasm: &[u8], drive: fn(&mut Runtime<Counted>)) -> usize {
-    let rewritten = instrument::instrument(wasm, limits::MAX_MEMORY_PAGES, true)
+    compare_capped(name, wasm, drive, limits::MAX_MEMORY_PAGES)
+}
+
+/// As [`compare`], with the page's memory held to `memory_max_pages`.
+fn compare_capped(
+    name: &str,
+    wasm: &[u8],
+    drive: fn(&mut Runtime<Counted>),
+    memory_max_pages: u32,
+) -> usize {
+    let rewritten = instrument::instrument(wasm, memory_max_pages, true)
         .unwrap_or_else(|e| panic!("{name}: the rewrite refused the page: {e}"));
-    let by_wasmtime = run(wasm, false, drive);
-    let by_page = run(&rewritten.wasm, true, drive);
+    let by_wasmtime = run_capped(wasm, false, drive, memory_max_pages);
+    let by_page = run_capped(&rewritten.wasm, true, drive, memory_max_pages);
     assert_eq!(by_wasmtime.len(), by_page.len(), "{name}: calls");
     for (n, (a, b)) in by_wasmtime.iter().zip(&by_page).enumerate() {
         assert_eq!(a, b, "{name}: call {n}, wasmtime against the rewrite");
@@ -290,15 +305,22 @@ fn review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_kind_of_instruc
     assert_eq!(calls, 1 + 4 + 4);
 }
 
-/// A `memory.grow` that fails, with a size known when compiled and one
-/// known only when run: wasmtime and the rewrite both charge the
-/// instructions and no pages. (W0.md's förbehåll, that wasmtime charges a
-/// failed grow of a constant size, does not show here.)
+/// A `memory.grow` that fails. wasmtime charges the pages of one whose
+/// size is a constant of at most 128 whether it succeeds or not, and only
+/// when it succeeds for one of a larger or unknown size
+/// (`pre_translate_bulk_op`); the rewrite does the same (W0.md's
+/// förbehåll, rättat). The memory is held to 3 pages: the first frame's
+/// grows succeed, the later ones fail.
 #[test]
 fn review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does() {
-    let grow = "(drop (memory.grow (i32.const 100000))) \
-                (drop (memory.grow (i32.add (local.get $n) (i32.const 100000))))";
-    compare("failed grow", &every_kind(grow), drive_mix);
+    for grow in [
+        "(drop (memory.grow (i32.const 1))) (drop (memory.grow (local.get $n)))",
+        "(drop (memory.grow (i32.const 100000))) \
+         (drop (memory.grow (i32.add (local.get $n) (i32.const 100000))))",
+    ] {
+        let calls = compare_capped("failed grow", &every_kind(grow), drive_mix, 3);
+        assert_eq!(calls, 1 + 4 + 4);
+    }
 }
 
 /// A read that is refused is paid for (SPEC-9.3.8), and counted the same
