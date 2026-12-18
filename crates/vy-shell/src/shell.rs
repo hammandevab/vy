@@ -209,6 +209,22 @@ enum IdAsk {
 /// login that went well.
 const ID_SERVICE_FILE: &str = "id-service.txt";
 
+/// The ID service the login form names when the user has chosen none:
+/// VyberWeb's own, the one its start page leads to. It is a name the
+/// client ships with, never a host a page names (review 0069:4), and the
+/// user sees it in the form and can write another.
+pub const DEFAULT_ID_SERVICE: &str = "www.vyber.se";
+
+/// The ID service the login form opens with, from the one the client was
+/// started for or the one kept from the last login (`named`): that one
+/// when it is a plain host name, else VyberWeb's own.
+pub fn chosen_service(named: Option<String>) -> String {
+    named
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 255 && s.chars().all(|c| c.is_ascii_graphic()))
+        .unwrap_or_else(|| DEFAULT_ID_SERVICE.to_string())
+}
+
 mod brev;
 
 /// A page's request for an assertion, while it has no answer
@@ -856,8 +872,8 @@ pub struct Shell {
     /// The ID service the user chose, which is what the login form is
     /// filled in with: the one the client was started for
     /// (`VY_ID_SERVICE`), else the one of the last login that went well,
-    /// kept across runs, else nothing. Never a host a page names (review
-    /// 0069:4).
+    /// kept across runs, else VyberWeb's own ([`DEFAULT_ID_SERVICE`]).
+    /// Never a host a page names (review 0069:4).
     last_service: String,
     /// Keys that went down while the login form was open: their
     /// releases are nobody's, also when the form has closed since
@@ -1008,10 +1024,7 @@ impl Shell {
             let named = std::env::var("VY_ID_SERVICE")
                 .ok()
                 .or_else(|| std::fs::read_to_string(kept).ok());
-            shell.last_service = named
-                .map(|s| s.trim().to_string())
-                .filter(|s| s.len() <= 255 && s.chars().all(|c| c.is_ascii_graphic()))
-                .unwrap_or_default();
+            shell.last_service = chosen_service(named);
             let keep = vy_id::keep::Keep::at(shell.config.data_dir.join("identity"));
             shell.start_wallet(
                 keep,
@@ -6984,6 +6997,29 @@ pub mod hid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With no ID service chosen, the login form names VyberWeb's own, so
+    /// that Brev and Arena's settings work from the start page without a
+    /// launcher that sets `VY_ID_SERVICE`. One the user chose, by the
+    /// variable or by a login kept from before, wins; a name that is no
+    /// plain host is not used.
+    #[test]
+    fn the_login_form_names_vyberwebs_own_service_when_none_is_chosen() {
+        assert_eq!(chosen_service(None), "www.vyber.se");
+        assert_eq!(chosen_service(Some(String::new())), DEFAULT_ID_SERVICE);
+        assert_eq!(chosen_service(Some(" \n".into())), DEFAULT_ID_SERVICE);
+        assert_eq!(chosen_service(Some("a b".into())), DEFAULT_ID_SERVICE);
+        assert_eq!(chosen_service(Some("x".repeat(256))), DEFAULT_ID_SERVICE);
+        assert_eq!(
+            chosen_service(Some("127.0.0.1:8080\n".into())),
+            "127.0.0.1:8080"
+        );
+        assert_eq!(chosen_service(Some("id.example".into())), "id.example");
+        // VyberWeb's own is the one its start page leads to.
+        assert!(crate::chrome::SHORTCUTS
+            .iter()
+            .any(|s| s.name == "Brev" && s.address == format!("vy://{DEFAULT_ID_SERVICE}/brev")));
+    }
 
     /// SPEC-5.3.3 (granskning 0013): the stops the client's own time
     /// limits cause are explained in plain Swedish; the texts are the
