@@ -17,17 +17,24 @@ SPEC-9.3.9:s sista led ("det hålls av flikprocessens tidsgräns och minnestak f
 - **Minnestaket.** En flikprocess får använda sidans `memory_max` och 1 GiB till, samma tal som
   Windows-jobbet redan hade (`sandbox::memory_cap`, `MEMORY_HEADROOM`). Innan sidan är känd
   gäller det största `memory_max`, 4 096 sidor, och 1 GiB (`DEFAULT_MEMORY_LIMIT`).
-  - **Windows:** jobbets gräns, som förut.
+  - **Windows:** jobbets gräns, som förut. En process över den slutar som Rusts `abort` slutar
+    där, med `exit code: 0xc0000409`, och fliken säger samma sak som för `SIGABRT` (granskning
+    0131, fynd 3). Jobbets eget besked om att gränsen nåddes läses inte: det är inte prövat i
+    Windows här, och utgångskoden räcker för förklaringen.
   - **Linux:** `RLIMIT_DATA`, mjuk och hård, satt av fönstret med `prlimit` på barnet, först när
     processen startar och sedan sänkt till sidans tak innan laddningen skickas. Processen kan inte
     höja den. `RLIMIT_DATA` räknar privata skrivbara avbildningar: heapen, trådarnas stackar,
     wasmtimes åtkomliga linjära minne och minnesbilderna från en memfd. Den reserverade
     adressrymden utan åtkomst räknas inte, och därför går `RLIMIT_AS` inte att använda. En
     allokering över taket misslyckas, och processen slutar med "memory allocation of … bytes
-    failed" och `SIGABRT`. Fliken säger då att sidan behövde mer minne än klienten ger en flik.
+    failed" och `SIGABRT`, utan kärndump: `RLIMIT_CORE` sätts till 0 i samma anrop. Fliken säger
+    då att processen avbröts medan sidan laddades, oftast för att sidan behövde mer minne än
+    klienten ger en flik. "Oftast": allt annat som avbryter processen, som en stack som tar slut,
+    ser likadant ut, och vad processens data var när den slutade går inte att läsa efteråt.
   - **macOS:** `setrlimit(RLIMIT_DATA)` vägras under omkring 390 GiB på arm64 (EINVAL), och
     macOS tillämpar varken den eller `RLIMIT_AS` på avbildat minne. Fönstret läser i stället
-    flikprocessens `ri_phys_footprint` (`proc_pid_rusage`) tio gånger i sekunden medan sidan laddas,
+    flikprocessens `ri_phys_footprint` (`proc_pid_rusage`) var 100:e ms och vid varje händelse i
+    fönstret medan sidan laddas,
     och avslutar processen när den är över taket (`sandbox::footprint`, `watch_loads`). Det
     gäller bara medan sidan laddas: sedan håller wasmtime sidans minne till `memory_max`.
     `sandbox::footprint` är typkontrollerad och lintad för `x86_64-apple-darwin` här, i en egen
@@ -80,10 +87,15 @@ kompilera, med marginalen sänkt till 64 MiB.
 
 I `crates/vy-cli/src/shell_load_tests.rs`, med klientens egna flikprocesser (`vy-cli --tab`):
 
-- `spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads`: två funktioner av
-  4 000 `loop`, som ett felsökningsbygge kompilerar på omkring 20 s, med gränsen 1 s. Fliken
-  stoppas efter 1–6 s med orsaken och förklaringen. Processen är borta, och en annan flik med
-  `hello` laddas och körs medan den långsamma laddar. Sedan laddar samma flik `hello`.
+- `spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads`: 8 192 funktioner av
+  16 `call_indirect`, 131 072 i allt, vid SPEC-9.3.9:s gräns för en modul. Ett releasebygge
+  kompilerar den på 4–9 s och ett felsökningsbygge på minuter, så testet gäller i båda (granskning
+  0131, fynd 4). Med gränsen 1 s stoppas fliken med orsaken och förklaringen. En annan flik med
+  `hello` laddas och körs medan den långsamma laddar, och sedan laddar samma flik `hello`. Att
+  processen är borta ses i `/proc`, alltså bara i Linux.
+- `spec_9_3_10_a_new_address_takes_the_old_clock_with_it`: en fil som inte finns, öppnad medan
+  den långsamma sidan laddar, misslyckas och står kvar som misslyckad förbi den gamla gränsen
+  (granskning 0131, fynd 2).
 - `spec_9_3_10_a_page_over_the_memory_cap_ends_only_its_tab` (Linux): fliken slutar med
   `SIGABRT` och säger att sidan behövde mer minne. Fliken med `hello` körs vidare, och samma
   flik laddar sedan `hello` under samma tak.
