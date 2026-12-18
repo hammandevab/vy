@@ -34,14 +34,33 @@ taket, mot 16 och 64 MiB förut). Fynd 2–4 står kvar märkta.
 - Bränslet: `fuel_price_tests.rs` kör omskrivningen på de 14 referenssidorna och på en konstgjord
   modul, och varje anrop, `vy_init` också, har samma tal som wasmtimes. `text` kostar 726 258 i sin
   `vy_init`, mer än sju frames.
-- En misslyckad `memory.grow` med konstant storlek kostar i båda bara sina instruktioner; W0.md:s
-  förbehåll om den syns inte.
-- `state_put` som vägras med `E_QUOTA` kopierar 1 MiB för 13 bränsle, också i klienten (se
-  hotanalysen). Inte rättat: rättningen ändrar bränslet.
+- En misslyckad `memory.grow` med konstant storlek över 128 sidor kostar i båda bara sina
+  instruktioner. Med en storlek på högst 128 tar wasmtime betalt för sidorna ändå, och W0:s
+  omskrivning gjorde det inte; det rättades i steg 3 (nedan).
+- `state_put` som vägras med `E_QUOTA` kopierade 1 MiB för 13 bränsle, också i klienten (se
+  hotanalysen). Rättat i `webb-lasbransle` (SPEC-9.3.8): kvoten prövas före värdet, och en läsning
+  före en vägran betalas.
 
-## Nästa del
+## Steg 3 (grenen `webb-w1-steg3`)
 
-W1 punkt 3: omskrivningen prövar bränslet efter kopiering, fyllning och `memory.grow` (fynd 4) och
-skickar `f32` som bitar (fynd 3); provets kärna laddar genom `Runtime::load_with` med en motor för
-JavaScript, så att fynd 2 blir grönt och provets egen anropsordning i `lib.rs` försvinner. För det
-behöver `vy-runtime` gå att bygga utan wasmtime (wasmtime som en valfri del, utan nytt beroende).
+W1 punkt 3, i fyra commits:
+
+- **`vy-runtime` utan wasmtime.** Funktionen `wasmtime` är på som standard. Utan den är craten
+  reglerna, kontrollen och anropsordningen; `imports.rs` har de 61 importerna som en tabell för en
+  motor som inte är wasmtime. Ett test kör de 14 referenssidorna med importerna länkade typade och
+  genom tabellen, och bränslet och listorna är desamma. CI kör clippy utan wasmtime.
+- **Provets kärna är `vy-runtime`.** `JsEngine` är en `page::Engine`; sidan laddas genom
+  `Runtime::load_with` och körs i klientens anropsordning. Ersättningen för wasmtime, filerna genom
+  `#[path]`, de kopierade konstanterna och provets egen anropsordning är borta, och så är
+  `openPage({ fuel: false })`.
+- **`f32` som bitar** (`instrument::for_web`) och **bränslet prövat där wasmtime prövar det**,
+  med en konstant storlek sedd som cranelift ser den.
+
+`granskning.mjs`: alla tester gröna, inga märkta (fynd 1–4 och 6, och att `openPage` inte har någon
+väg förbi omskrivningen). `fuel.mjs` och `browser.mjs` (Chrome 153): 13 av 13 med klientens bränsle
+och 0 pixlar.
+
+Kvar av W1: att köra sidan i en Worker med en klocka som sista skydd, att läsa hela paketet
+(manifest, resurser, bilder), fler referenssidor och Tab och fokus i en webbläsare, fart och storlek,
+och testerna i CI. Steg 3 ligger ovanpå `webb-lasbransle` (PR #79, rättningen av en läsning före en
+vägran), som ska vara inne före W2.
