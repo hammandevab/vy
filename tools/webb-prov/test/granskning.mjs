@@ -159,7 +159,7 @@ async function bare(wasm, bytes, memoryMax = 256) {
       x.webb_free(p, b.length);
     }
   };
-  const loaded = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax, 1));
+  const loaded = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax));
   return {
     loaded,
     why: outText,
@@ -255,6 +255,14 @@ test('openPage has no way around the rewrite', async () => {
     refused = e.message;
   }
   assert(refused !== null && refused.includes('fuel'), `fuel: false was taken (${refused})`);
+  // Granskning 0125, fynd 3: nor without the NaN rewrite.
+  refused = null;
+  try {
+    await openPage(core, hello, { nan: false });
+  } catch (e) {
+    refused = e.message;
+  }
+  assert(refused !== null && refused.includes('nan'), `nan: false was taken (${refused})`);
   const p = await openPage(core, hello, { memoryMax: 256 });
   p.init(100, 100, 1);
   assert(p.frame() > 0n, 'a frame without fuel counted');
@@ -392,6 +400,29 @@ test('0125 fynd 1: a fill through br_on_null is stopped at the hard limit', asyn
     stopped = e;
   }
   assert(stopped instanceof OverBudget, `the frame ran: ${stopped?.message ?? 'returned'}`);
+});
+
+// Granskning 0125, fynd 3: the glue takes the hard limit from the core and
+// has no number of its own; an import with f32 parameters named in a
+// global's initializer is refused when the page is loaded, as a reference
+// to it elsewhere is, instead of trapping when it is called.
+test('0125 fynd 3: the hard limit is the core\'s, and an f32 import in a global is refused', async () => {
+  const glue = await import('../web/vy-webb.mjs');
+  assert(!('HARD_LIMIT' in glue), 'the glue has its own HARD_LIMIT');
+  const instance = await WebAssembly.instantiate(core, {
+    webb: { page_in() {}, page_out() {}, page_size: () => 0, page_call: () => 2 },
+  });
+  assert(instance.exports.webb_hard_limit() === 64_000_000n, `hard limit ${instance.exports.webb_hard_limit()}`);
+  const rect = ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]];
+  const inGlobal = page({
+    imports: [rect],
+    extra: { globals: [[0x70, 0x00, 0xd2, 0x00, 0x0b]] }, // (global funcref (ref.func $dl_rect))
+  });
+  const c = await bare(inGlobal, 65536);
+  assert(c.loaded !== 0, 'taken');
+  assert(c.why().includes('global'), `refused for another reason: ${c.why()}`);
+  const plain = await bare(page({ imports: [rect] }), 65536);
+  assert(plain.loaded === 0, `the plain page was refused: ${plain.why()}`);
 });
 
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no

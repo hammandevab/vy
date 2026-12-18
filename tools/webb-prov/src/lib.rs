@@ -28,7 +28,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell, UnsafeCell};
 use vy_runtime::host::Host;
 use vy_runtime::page::{Engine, Export, PageMemory, Start};
-use vy_runtime::{imports, Error, Options, Runtime, FUEL_PER_MS};
+use vy_runtime::{imports, Error, Options, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS};
 
 /// The block JavaScript and this module share: arguments in, result out,
 /// fuel left, the page's memory size.
@@ -204,11 +204,14 @@ impl Engine for JsEngine {
         let used = io.fuel;
         match status {
             0 => Ok((io.args[0] as u32 as i32, used)),
+            // Stopped at the hard limit: the client's engine counts the
+            // call as using the whole limit, whatever the last instruction
+            // added past it (its fuel left is 0), and so does this one.
             1 => Err((
                 Error::OverBudget {
-                    used_ms: used.div_ceil(FUEL_PER_MS) as u32,
+                    used_ms: CALL_HARD_LIMIT_FUEL.div_ceil(FUEL_PER_MS) as u32,
                 },
-                used,
+                CALL_HARD_LIMIT_FUEL,
             )),
             _ => Err((Error::Trap("the page trapped".into()), used)),
         }
@@ -275,11 +278,13 @@ pub unsafe extern "C" fn webb_free(ptr: *mut u8, len: u32) {
 
 /// Load a page's module as the headless client does, through
 /// `Runtime::load_with`: its hash, the ABI, `memory_max` (SPEC-8.1.3) and
-/// then the rewrite ([`instrument::for_web`], `f32` arguments as bits), with no capabilities, the headless
-/// clock and random source. 0 and the module to run in `out`, or -1 and
-/// why in `out`.
+/// then the rewrite ([`instrument::for_web`]: fuel counted, NaNs made
+/// canonical, `f32` arguments as bits), with no capabilities, the headless
+/// clock and random source. There is no way to load a page without the
+/// whole rewrite (granskning 0125, fynd 3). 0 and the module to run in
+/// `out`, or -1 and why in `out`.
 #[no_mangle]
-pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32, nan: u32) -> i32 {
+pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) -> i32 {
     let wasm = std::slice::from_raw_parts(ptr, len as usize);
     let options = Options {
         memory_max_pages: memory_max,
@@ -291,7 +296,7 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32, na
         &vy_runtime::sha256(wasm),
         options,
         |start: Start<'_>| {
-            let page = instrument::for_web(start.wasm, start.memory_max_pages, nan != 0)
+            let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
                 .map_err(Error::Invalid)?;
             rewritten = page.wasm;
             Ok(JsEngine { host: start.host })
@@ -314,6 +319,14 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32, na
             -1
         }
     }
+}
+
+/// The most fuel one call of a page's export may use, the client's
+/// `CALL_HARD_LIMIT_FUEL`: the glue sets the page's `vy_fuel_limit` from
+/// it, and keeps no number of its own.
+#[no_mangle]
+pub extern "C" fn webb_hard_limit() -> i64 {
+    CALL_HARD_LIMIT_FUEL as i64
 }
 
 /// The rule for `vy.<name>`: its index, with its signature in `out`
