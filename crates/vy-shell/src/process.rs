@@ -306,7 +306,7 @@ type Pipes = (
 /// and, on Windows, into a job object. The report names those layers and
 /// any that failed (nothing outside Windows).
 fn start(exe: &Path, args: &[std::ffi::OsString]) -> io::Result<Pipes> {
-    #[cfg_attr(not(windows), allow(unused_mut))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_mut))]
     let mut host = crate::sandbox::Report::default();
     #[cfg(windows)]
     if crate::sandbox::Mode::from_env() == crate::sandbox::Mode::Strict {
@@ -358,6 +358,14 @@ fn start(exe: &Path, args: &[std::ffi::OsString]) -> io::Result<Pipes> {
     };
     #[cfg(not(windows))]
     let job = None;
+    // Linux: the child's data is bounded from here on, before it has read
+    // a page, and tightened to the page's cap at load (SPEC-9.3.10). A
+    // limit, not a layer of the sandbox; one not set is a warning.
+    #[cfg(target_os = "linux")]
+    if let Err(e) = crate::sandbox::limit_data(child.id(), crate::sandbox::DEFAULT_MEMORY_LIMIT) {
+        eprintln!("vy-shell: a tab runs without RLIMIT_DATA: {e}");
+        host.warnings.push(format!("RLIMIT_DATA: {e}"));
+    }
     Ok((
         Proc::Std(child, job),
         Box::new(stdin),
@@ -558,18 +566,26 @@ impl TabConnection {
         }
     }
 
-    /// Bound the tab process's memory to `memory_max_pages` of linear
-    /// memory plus headroom once the page is known (SPEC-9.3.1): the job's
-    /// commit limit on Windows; elsewhere wasmtime's own limit is the
-    /// bound and this does nothing.
-    pub fn limit_memory(&self, memory_max_pages: u32) -> io::Result<()> {
+    /// Bound the tab process's memory to `bytes`, the page's
+    /// [`crate::sandbox::memory_cap`], once the page is known (SPEC-9.3.1,
+    /// SPEC-9.3.10): the job's commit limit on Windows, `RLIMIT_DATA` on
+    /// Linux. On macOS the shell watches the process's footprint while
+    /// the page loads instead, and this does nothing; nor for a thread.
+    pub fn limit_memory(&self, bytes: usize) -> io::Result<()> {
         #[cfg(windows)]
         if let Kind::Process(p) = &self.kind {
             if let Some(job) = p.job() {
-                return job.limit_memory(memory_max_pages);
+                return job.limit_memory(bytes);
             }
         }
-        let _ = memory_max_pages;
+        // (A test's stalled process has no pid: 0 would be this process.)
+        #[cfg(target_os = "linux")]
+        if let Kind::Process(c) = &self.kind {
+            if c.id() != 0 {
+                return crate::sandbox::limit_data(c.id(), bytes);
+            }
+        }
+        let _ = bytes;
         Ok(())
     }
 
