@@ -138,3 +138,62 @@ fn spec_4_3_4_check_abi_says_what_the_module_needs() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// SPEC-9.3.9: `check-abi` says what the client counts before it compiles,
+/// and refuses a module the client refuses, with the client's own words
+/// (granskning 0129, fynd 3): a function of 4 097 `loop`s, named
+/// `game_step` in the name section.
+#[test]
+fn spec_9_3_9_check_abi_refuses_what_the_client_refuses() {
+    let module = |loops: usize| {
+        let wat = format!(
+            r#"(module
+                (memory (export "memory") 1)
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024)
+                (func $game_step {}))"#,
+            "(loop) ".repeat(loops)
+        );
+        wat::parse_str(wat).unwrap()
+    };
+    let dir = std::env::temp_dir().join(format!("vy-check-abi-9-3-9-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for loops in [4096, 4097] {
+        let wasm = module(loops);
+        let path = dir.join(format!("loops-{loops}.wasm"));
+        std::fs::write(&path, &wasm).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_vy-cli"))
+            .arg("check-abi")
+            .arg(&path)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        let first = format!("branches (SPEC-9.3.9): {loops} in function 6 at most");
+        assert!(text.starts_with(&first), "{text}");
+        let client = vy_runtime::Runtime::load(
+            &wasm,
+            &vy_runtime::sha256(&wasm),
+            vy_runtime::Options::default(),
+        );
+        if loops == 4096 {
+            assert!(client.is_ok());
+            assert!(out.status.success(), "{text}");
+            assert_eq!(text.lines().last(), Some("ABI 1.0: OK"), "{text}");
+        } else {
+            let Err(refused) = client else {
+                panic!("the client compiled 4 097 loops")
+            };
+            assert!(!out.status.success(), "{text}");
+            assert_eq!(text.lines().last(), Some(refused.to_string().as_str()));
+            assert!(
+                text.contains(r#"function 6 ("game_step") has 4097"#),
+                "{text}"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
