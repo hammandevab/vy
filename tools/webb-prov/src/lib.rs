@@ -33,7 +33,7 @@ use vy_abi::event;
 use vy_runtime::host::Host;
 use vy_runtime::page::{Engine, Export, PageMemory, Start};
 use vy_runtime::{
-    imports, ClockSource, Error, Options, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
+    imports, ClockSource, Error, Options, RandomSource, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
 };
 
 /// The block JavaScript and this module share: arguments in, result out,
@@ -233,8 +233,9 @@ impl Engine for JsEngine {
 
 thread_local! {
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
-    /// Set by [`webb_live`] for the next page loaded.
-    static LIVE: Cell<bool> = const { Cell::new(false) };
+    /// Set by [`webb_live`] for the next page loaded: the key of its
+    /// `random` (SPEC-5.2.11).
+    static LIVE: Cell<Option<[u8; 32]>> = const { Cell::new(None) };
 }
 
 /// The runtime of the page, and what the canvas was last given.
@@ -253,6 +254,9 @@ struct Page {
     /// The window's rasterizer for a live page ([`webb_present`]): the
     /// reference's bytes, drawing only what changed, on this one thread.
     renderer: Option<vy_render::Renderer>,
+    /// Keys whose press was the browser's ([`browsers_key`]): their
+    /// release is not the page's either.
+    kept: Vec<i32>,
 }
 
 /// The most events kept for a resting page; the rest of a long rest is
@@ -399,9 +403,13 @@ pub extern "C" fn webb_package_info() {
 /// Load `wasm`, whose hash `sha256` is, as the headless client does,
 /// through `Runtime::load_with`, and rewrite it for the web.
 fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<String>) -> i32 {
-    let live = LIVE.with(|l| l.replace(false));
-    if live {
+    let key = LIVE.with(|l| l.take());
+    let live = key.is_some();
+    if let Some(key) = key {
         options.clock = ClockSource::External;
+        // The client's own generator, keyed by the browser's CSPRNG: a
+        // page shown in a tab is no headless run (SPEC-5.2.11).
+        options.random = RandomSource::ChaCha20(key);
     }
     let mut rewritten = Vec::new();
     let loaded = Runtime::load_with(wasm, sha256, options, |start: Start<'_>| {
@@ -421,6 +429,7 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     live,
                     resting: Vec::new(),
                     renderer: None,
+                    kept: Vec::new(),
                 })
             });
             out(rewritten);
@@ -573,15 +582,28 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
     Ok(redraw)
 }
 
-/// The next page loaded is shown in a browser (W2): its clock is the
-/// browser's, set by [`webb_set_clock`] before each call into it
-/// (SPEC-5.2.11, as the shell passes its monotonic clock), and what it
-/// asks of the mouse lock and of sound is answered by [`settle`]. Without
-/// it a page runs on the headless clock, frame by frame, as `vy-cli`
-/// runs the conformance cases.
+/// The next page loaded is shown in a browser (W2). Its `random` is the
+/// client's ChaCha20 keyed by the 32 bytes at `key`, which the glue takes
+/// from the browser's CSPRNG (`crypto.getRandomValues`) for each page, as
+/// the client keys it from the system's entropy; its clock is the
+/// browser's, set by [`webb_set_clock`] before each call into it, as the
+/// shell passes its monotonic clock (SPEC-5.2.11); and what it asks of
+/// the mouse lock and of sound is answered by [`settle`]. Without it a
+/// page runs on the headless clock and the seeded generator, frame by
+/// frame, as `vy-cli` runs the conformance cases. 0, or -1 for a key that
+/// is not 32 bytes.
 #[no_mangle]
-pub extern "C" fn webb_live() {
-    LIVE.with(|l| l.set(true));
+pub unsafe extern "C" fn webb_live(key: *const u8, len: u32) -> i32 {
+    if len != 32 {
+        return -1;
+    }
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(std::slice::from_raw_parts(key, 32));
+    // The glue's copy, in memory it got from `webb_alloc`, is not left
+    // behind.
+    std::ptr::write_bytes(key.cast_mut(), 0, 32);
+    LIVE.with(|l| l.set(Some(seed)));
+    0
 }
 
 /// 1 while the page rests after its forced `vy_suspend` (SPEC-5.3.3).
@@ -609,6 +631,37 @@ pub extern "C" fn webb_wake() -> i32 {
         }
     }
     redraw | with_page(|p| i32::from(p.rt.wants_frame())).unwrap_or(0)
+}
+
+/// The tab was hidden (`visible` 0) or shown again (1), at the browser's
+/// clock `ms`, as the shell tells a page (`vy-shell`, `tab.rs`): the
+/// clock first; hidden, `vy_suspend` so that the page may put its state
+/// away (SPEC-5.1.5) and then `VISIBILITY` 0; shown, `VISIBILITY` 1 (and
+/// the next `dt_ms` is 0, SPEC-5.1.2). A page that rests is woken when
+/// its tab is hidden, as in the client (SPEC-11.3.10). 1 when the page
+/// wants a frame, 0 when not, or -1 or -2.
+#[no_mangle]
+pub extern "C" fn webb_visibility(visible: i32, ms: f64) -> i32 {
+    webb_set_clock(ms);
+    if visible != 0 {
+        return webb_event(event::VISIBILITY, 1, 0, 0, 0);
+    }
+    if webb_suspended() == 1 {
+        let woken = webb_wake();
+        if woken < 0 {
+            return woken;
+        }
+    }
+    with_page(|p| {
+        let hidden =
+            p.rt.suspend()
+                .and_then(|_| p.rt.event(event::VISIBILITY, 0, 0, 0, 0));
+        match hidden.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
 }
 
 /// The browser's monotonic clock for a live page, in ms since it was
@@ -723,13 +776,45 @@ pub extern "C" fn webb_wheel(dx: f32, dy: f32, lines: i32, modifiers: i32) -> i3
     )
 }
 
+/// The client's own shortcuts, which it never gives a page (`vy-shell`,
+/// `Shell::key`): with Ctrl or Cmd (Ctrl not with Alt, which is AltGr)
+/// L, F, T, W, Tab, M, `=`, keypad `+`, `-`, keypad `-`, 0 and keypad 0;
+/// with Alt the left and right arrows; and F5, F11 and F12 whatever is
+/// held. And F6, the browser's way to its address bar. In the web view
+/// the browser keeps them all (Ctrl+L and Cmd+L, F6 and F12 are the way
+/// out of the canvas), and no page is given them, as in the client.
+fn browsers_key(code: i32, modifiers: i32) -> bool {
+    use vy_abi::modifier;
+    let alt = modifiers & modifier::ALT != 0;
+    let command = modifiers & modifier::CTRL != 0 && !alt || modifiers & modifier::META != 0;
+    let named = |names: &[&str]| names.iter().any(|n| vy_keys::hid_code(n) == Some(code));
+    named(&["F5", "F6", "F11", "F12"])
+        || command
+            && named(&[
+                "KeyL",
+                "KeyF",
+                "KeyT",
+                "KeyW",
+                "Tab",
+                "KeyM",
+                "Equal",
+                "NumpadAdd",
+                "Minus",
+                "NumpadSubtract",
+                "Digit0",
+                "Numpad0",
+            ])
+        || alt && named(&["ArrowLeft", "ArrowRight"])
+}
+
 /// A key of the browser's keyboard: the `KeyboardEvent.code` at
 /// `ptr`/`len`, looked up in the client's table (`vy_keys`, the one
 /// `vy-shell` uses) and delivered as `KEY_DOWN` or `KEY_UP` with
 /// `modifiers` ([`webb_modifiers`]) and, for a key held down, `repeat`
 /// (SPEC-5.2.6) through [`webb_event`]: Tab moves the host's focus there
-/// (SPEC-10.3.1). -3 for a key the table does not name, which goes
-/// nowhere; otherwise as `webb_event`.
+/// (SPEC-10.3.1). -3 for a key the table does not name and -4 for one of
+/// [`browsers_key`], and for the release of a key whose press was one:
+/// neither goes to the page. Otherwise as `webb_event`.
 #[no_mangle]
 pub unsafe extern "C" fn webb_key(
     ptr: *const u8,
@@ -742,6 +827,22 @@ pub unsafe extern "C" fn webb_key(
     let Some(code) = vy_keys::hid_code(name) else {
         return -3;
     };
+    let kept = with_page(|p| {
+        if down != 0 && browsers_key(code, modifiers) {
+            if !p.kept.contains(&code) {
+                p.kept.push(code);
+            }
+            return true;
+        }
+        if down == 0 && p.kept.contains(&code) {
+            p.kept.retain(|k| *k != code);
+            return true;
+        }
+        false
+    });
+    if kept == Some(true) {
+        return -4;
+    }
     if down != 0 {
         webb_event(event::KEY_DOWN, code, modifiers, i32::from(repeat != 0), 0)
     } else {

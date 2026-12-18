@@ -11,7 +11,7 @@ import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
-  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility',
 ]);
 
 let send = null;

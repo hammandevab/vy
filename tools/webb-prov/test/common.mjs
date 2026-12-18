@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { Readable, pipeline } from 'node:stream';
 import { createServer } from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { inflateSync } from 'node:zlib';
+import { inflateSync, gzipSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -426,6 +426,11 @@ export const section = (id, body) => [id, ...uleb(body.length), ...body];
 export const op = {
   i32: (v) => [0x41, ...sleb(v)],
   f32bits: (bits) => [0x43, bits & 0xff, (bits >>> 8) & 0xff, (bits >>> 16) & 0xff, bits >>> 24],
+  f32: (v) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(v);
+    return [0x43, ...b];
+  },
   call: (f) => [0x10, ...uleb(f)],
   drop: [0x1a],
   fill: [0xfc, 0x0b, 0x00],
@@ -460,7 +465,7 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
     ['vy_frame', [I32], [I32], [...frame, ...op.i32(0)]],
     ['vy_event', [I32, I32, I32, I32, I32], [I32], extra.event ?? op.i32(0)],
     ['vy_resize', [I32, I32, F32], [], []],
-    ['vy_suspend', [], [I32], op.i32(0)],
+    ['vy_suspend', [], [I32], extra.suspend ?? op.i32(0)],
     ['vy_alloc', [I32], [I32], op.i32(0)],
   ];
   const funcs = exports.map(([, p, r]) => uleb(type(p, r)));
@@ -498,7 +503,7 @@ export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'w
  * conformance drafts `names` signed with their modules from target/wasm,
  * `extra` pages ({ name, draft (an object), wasm (bytes) }) signed the
  * same way, the key file, and the web view's files under webb/ (the core
- * as vy-webb.wasm). The key is made for the run and kept outside the site.
+ * as vy-webb.wasm), each with its gzip. The key is made for the run and kept outside the site.
  * `close()` removes both.
  */
 export function servedSite(names, extra = []) {
@@ -527,6 +532,10 @@ export function servedSite(names, extra = []) {
   mkdirSync(join(dir, 'webb'));
   for (const f of WEBB_FILES) copyFileSync(join(prov, 'web', f), join(dir, 'webb', f));
   copyFileSync(coreWasm, join(dir, 'webb/vy-webb.wasm'));
+  // Each with its gzip, as publish_site.sh writes them.
+  for (const f of [...WEBB_FILES, 'vy-webb.wasm']) {
+    writeFileSync(join(dir, 'webb', `${f}.gz`), gzipSync(readFileSync(join(dir, 'webb', f)), { level: 9 }));
+  }
   return {
     dir,
     close() {
@@ -573,7 +582,9 @@ export async function startServe(site) {
  * code), a green one as wide as its kind, and a blue one as wide as its
  * `b` (the modifier bits) times ten, and a red one as wide as its `c` (a
  * button, a repeat) times ten. Each bar is 10 pixels high, 20 apart.
- * `lockOnKey`: a key going down also asks for the mouse lock.
+ * A fifth bar, green, is as wide as the kind of the last event before the
+ * last vy_suspend, plus 100. `lockOnKey`: a key going down also asks for
+ * the mouse lock.
  */
 export function eventPage({ lockOnKey = false } = {}) {
   const f32 = (v) => {
@@ -602,15 +613,18 @@ export function eventPage({ lockOnKey = false } = {}) {
       ...bar(20, 0, 1, 0x00ff00ff),
       ...bar(40, 8, 10, 0x0000ffff),
       ...bar(60, 12, 10, 0xff0000ff),
+      ...bar(80, 16, 1, 0x00ff00ff),
       ...op.call(1), ...op.drop,
     ],
     extra: {
       event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...op.i32(1)],
+      // vy_suspend: the kind of the last event before it, plus 100.
+      suspend: [0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x00, ...op.i32(100), 0x6a, 0x36, 0x02, 0x10, ...op.i32(0)],
     },
   });
 }
 
-/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c]. */
+/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended]. */
 export function eventBars(rgba, width) {
   const run = (y, channel) => {
     let n = 0;
@@ -622,5 +636,34 @@ export function eventBars(rgba, width) {
     }
     return n;
   };
-  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10)];
+  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1)];
+}
+
+/**
+ * A page that draws its first four `random` bytes (SPEC-5.2.11) as four
+ * red bars from the top left, as wide in pixels as each byte, 20 apart.
+ */
+export function randomPage() {
+  const bar = (i) => [
+    ...op.f32(0), ...op.f32(i * 20), 0x41, 0x00, 0x2d, 0x00, ...uleb(16 + i), 0xb3, ...op.f32(10), ...op.f32(0),
+    ...op.i32(0xff0000ff | 0), ...op.call(3), ...op.drop,
+  ];
+  return page({
+    imports: [['random', [I32, I32], [I32]], ['dl_begin', [], [I32]], ['dl_end', [], [I32]],
+      ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]]],
+    frame: [
+      ...op.i32(16), ...op.i32(4), ...op.call(0), ...op.drop,
+      ...op.call(1), ...op.drop, ...bar(0), ...bar(1), ...bar(2), ...bar(3), ...op.call(2), ...op.drop,
+    ],
+  });
+}
+
+/** The four bytes randomPage drew, from RGBA rows `width` wide, as "a,b,c,d". */
+export function randomBars(rgba, width) {
+  const run = (y) => {
+    let n = 0;
+    while (n < width && rgba[(y * width + n) * 4] > 200 && rgba[(y * width + n) * 4 + 1] < 50) n++;
+    return n;
+  };
+  return [0, 1, 2, 3].map((i) => run(i * 20 + 5)).join(',');
 }

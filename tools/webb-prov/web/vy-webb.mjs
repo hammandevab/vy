@@ -105,9 +105,27 @@ export async function openPage(core, wasm, options = {}) {
   }
   const memoryMax = options.memoryMax ?? 256;
   return start(core, (x, withBytes) => {
-    if (options.live === true) x.webb_live();
+    if (options.live === true) live(x, withBytes);
     return withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax));
   });
+}
+
+/**
+ * Make the next page the core loads a live one (W2): 32 bytes from the
+ * browser's CSPRNG key its `random`, the client's ChaCha20, as the client
+ * keys it from the system for every page (SPEC-5.2.11). There is no
+ * fallback: without crypto.getRandomValues no page is shown live.
+ */
+function live(x, withBytes) {
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('no CSPRNG here (crypto.getRandomValues) for the page\'s random');
+  }
+  const key = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  try {
+    if (withBytes(key, (p, n) => x.webb_live(p, n)) !== 0) throw new Error('the core refused the key');
+  } finally {
+    key.fill(0);
+  }
 }
 
 /**
@@ -121,9 +139,10 @@ export async function openPage(core, wasm, options = {}) {
  * with what its manifest says (ABI, memory_max, resources) and, as every
  * page in the web view, in restricted mode: `page.package` says why.
  * Everything comes from the manifest. One option: options.live, for the
- * web view (W2), runs the page on the browser's clock (page.tick) and
- * answers its mouse lock and sound as the web view does; without it the
- * page runs on the headless clock, as vy-cli runs the conformance cases.
+ * web view (W2), runs the page on the browser's clock (page.tick) and its
+ * CSPRNG, and answers its mouse lock and sound as the web view does;
+ * without it the page runs on the headless clock and the seeded
+ * generator, as vy-cli runs the conformance cases.
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
   for (const key of Object.keys(options)) {
@@ -134,8 +153,8 @@ export async function openPackage(core, bytes, keyFile, options = {}) {
   }
   const keys = keyFile ?? null;
   return start(core, (x, withBytes) => {
-    // W2: shown in a browser, on its clock (the core's webb_live).
-    if (options.live === true) x.webb_live();
+    // W2: shown in a browser, on its clock and its CSPRNG (webb_live).
+    if (options.live === true) live(x, withBytes);
     return withBytes(bytes, (p, n) => (keys === null
       ? x.webb_load_package(p, n, 0, -1)
       : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
@@ -301,14 +320,17 @@ async function start(core, load) {
      * the browser's clock as tick() takes it. The core looks the code
      * up in the client's table and delivers it as the client does (Tab
      * moves the focus). True when the page wants a frame, false when not,
-     * null for a key no page is given.
+     * null for a key no page is given: one the client has no code for,
+     * and the client's own shortcuts and F6, which the browser keeps.
      */
     key(e) {
       if (e.ms !== undefined) x.webb_set_clock(e.ms);
       const mods = x.webb_modifiers(+!!e.shiftKey, +!!e.ctrlKey, +!!e.altKey, +!!e.metaKey);
       const code = enc.encode(String(e.code));
       const s = withBytes(code, (p, n) => x.webb_key(p, n, +!!e.down, +!!e.repeat, mods));
-      return s === -3 ? null : checked(`key ${e.code}`, s) === 1;
+      // -3: no key of the client's; -4: one the browser keeps, as the
+      // client keeps its shortcuts. Neither reaches the page.
+      return s === -3 || s === -4 ? null : checked(`key ${e.code}`, s) === 1;
     },
     /**
      * The browser's pointer (W2): `what` is 'move', 'down', 'up' or
@@ -337,6 +359,14 @@ async function start(core, load) {
     wake(ms) {
       if (ms !== undefined) x.webb_set_clock(ms);
       return checked('wake', x.webb_wake()) === 1;
+    },
+    /**
+     * The tab hidden or shown (W2), at the browser's clock `ms`: hidden,
+     * vy_suspend and then VISIBILITY 0, as the client does (SPEC-5.1.5);
+     * shown, VISIBILITY 1. True when the page wants a frame.
+     */
+    visibility(shown, ms) {
+      return checked('visibility', x.webb_visibility(shown ? 1 : 0, ms)) === 1;
     },
     /** vy_resize (SPEC-5.1.4): the window's new logical size and pixel ratio. */
     resize(width, height, scale) {
@@ -554,6 +584,7 @@ async function startWorker(opening, options, caller) {
     resize: call('resize'),
     tick: call('tick'),
     wake: call('wake'),
+    visibility: call('visibility'),
     displayList: call('displayList'),
     styles: call('styles'),
     render: call('render'),
