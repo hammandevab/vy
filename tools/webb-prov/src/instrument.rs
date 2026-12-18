@@ -1166,11 +1166,8 @@ const SMALL_BULK_OP_COST: u64 = 128;
 /// fynd 5). Past either, it takes no value held in a local as a constant
 /// for the rest of the function, or of the module: every bulk instruction
 /// whose size comes from a local is charged its real size after it has
-/// run: the same count as wasmtime's, checked earlier where cranelift
-/// would have seen a constant of at most 128 (see [`Flow`]). One
-/// difference is left: a `memory.grow` of such a constant that fails is
-/// charged by wasmtime and not here: at most 128 units for a grow that
-/// did nothing. [`Flow`]
+/// run, which differs from wasmtime where cranelift sees a constant (see
+/// "Where it differs" at [`Flow`]). [`Flow`]
 /// holds no more values than it has done units of work, each of 16 bytes,
 /// so at most 16 MiB for a function. Of the 28 pages in `target/wasm`,
 /// the costliest function takes some 89 000 units (Hopp 3D) and the
@@ -1271,6 +1268,25 @@ fn sizes(ops: &[(Operator, usize, usize)]) -> Vec<u32> {
 /// Only the locals [`sizes`] finds are followed, as `slots`; ways that
 /// meet are merged as they arrive, for a loop's ways back too, so what
 /// [`Flow`] holds is at most a few copies of them for each open block.
+///
+/// **Where it differs** (granskning 0126, fynd 1). [`Flow`] follows the
+/// locals and the value the instruction just before leaves; cranelift
+/// follows every value on the stack. A size of at most 128 that reaches a
+/// bulk instruction another way, under other values or through an empty
+/// `block`, or through a local past [`FUNCTION_WORK`], is a constant to
+/// cranelift and not here. wasmtime charges it before the instruction and
+/// does not check; the rewrite charges it after and checks. So:
+/// - a copy, fill or init costs the same both ways, but is checked
+///   earlier here, and a call that ends within that size of the hard
+///   limit can be stopped in the web view and not in the client;
+/// - a `memory.grow` of such a size that fails costs wasmtime its pages
+///   (at most 128) and the rewrite nothing for them, as a failed grow of a
+///   size cranelift does not see as a constant costs nothing for them in
+///   the client either.
+///
+/// Where they differ the web view is the stricter, but for the failed
+/// grow, which does no work. `review_0126_where_the_rewrite_and_wasmtime_differ`
+/// holds the three against wasmtime.
 struct Flow {
     /// The locals followed, by index; their values are `locals`.
     slots: Vec<u32>,

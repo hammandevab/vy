@@ -144,3 +144,20 @@ tre minuter. En sådan sida på några hundra KB kostar alltså klienten mer än
 
 Kvar av W1: att läsa hela paketet (manifest, resurser, bilder), fler referenssidor och Tab och fokus
 i en webbläsare, fart och storlek, och testerna i CI.
+
+Efter granskning 0126 (rättat på samma gren):
+
+- **Fynd 1, där bränslet skiljer sig.** Omskrivningen följer lokalerna och värdet närmast före.
+  Cranelift följer hela stacken. En storlek på högst 128 som cranelift ser som konstant men
+  omskrivningen inte ser blir därför olika, också före taket (genom ett tomt `block`, under andra
+  värden). En fyllning kostar lika men prövas tidigare. Ett anrop strax över den hårda gränsen
+  stoppas i webbvisningen men inte i klienten. En misslyckad `memory.grow` kostar sina sidor (högst
+  128) i klienten men inte i webbvisningen. Texten vid `FUNCTION_WORK` och `Flow` och i
+  hotanalysen säger nu just det. `review_0126_where_the_rewrite_and_wasmtime_differ` låser de tre
+  mot wasmtime. Att följa hela stacken valde jag bort: det kräver varje instruktions in- och utdata,
+  och ett fel där vore ett hål.
+- **Fynd 2, globalerna.** En sida som inte lämnar plats för omskrivningens två globaler (sex med en
+  funktion om fler än 49 996 lokaler) under gränsen 1 000 000 vägras av webbvisningen med ett skäl.
+  Det är en känd skillnad mot klienten.
+- **Fynd 3, Worker:n.** Den avslutas när laddningen misslyckas. En Worker i Node tar inte heller
+  förälderns flaggor längre (`--input-type` från `-e` hindrade den från att starta).

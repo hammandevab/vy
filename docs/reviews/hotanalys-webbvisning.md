@@ -143,6 +143,25 @@ anrop kördes med 0 bränsle kvar. Med `storage` vore det en skrivning som klien
   utanför åtta förslag och varje hopp, block, anrop eller retur som den inte listar, efter
   wasmparsers egen tabell. En ny instruktion vid nästa uppgradering av wasmparser vägras alltså i
   stället för att räknas som rak kod.
+- **Där omskrivningen och wasmtime skiljer sig** (granskning 0126, fynd 1). Omskrivningen följer
+  lokalerna och värdet som instruktionen närmast före lämnar; cranelift följer varje värde på
+  stacken. En storlek på högst 128 som når en kopiering, fyllning eller `memory.grow` på annat
+  sätt är en konstant för cranelift men inte för omskrivningen: under andra värden, genom ett tomt
+  `block`, eller genom en lokal efter arbetets tak (nedan). Det gäller före taket också.
+  - wasmtime tar betalt före instruktionen och prövar inte efteråt. Omskrivningen tar betalt efter
+    den och prövar där.
+  - En kopiering eller fyllning kostar lika mycket båda vägarna, men prövas tidigare i webbvisningen.
+    Ett anrop som slutar högst så mycket över den hårda gränsen släpps igenom av klienten och stoppas
+    av webbvisningen.
+  - En `memory.grow` av en sådan storlek som misslyckas kostar sina sidor i klienten (högst 128),
+    men inget för sidorna i webbvisningen. Klienten tar inte heller betalt för sidorna när en
+    `memory.grow` med en storlek cranelift inte ser som konstant misslyckas. Sidan kan alltså inte
+    göra något i webbvisningen som den inte kan i klienten, och en misslyckad `memory.grow` gör
+    inget arbete.
+  - Webbvisningen är alltså den strängare, utom för den misslyckade `memory.grow`.
+    `review_0126_where_the_rewrite_and_wasmtime_differ` låser alla tre mot wasmtime. Att följa hela
+    stacken som cranelift skulle kräva att omskrivningen kände varje instruktions in- och utdata,
+    och ett fel där vore ett hål åt andra hållet.
 
 ### Huvudtråden eller en Worker (1)
 
@@ -158,6 +177,8 @@ stänga.
   varje anrop som ett meddelande, ett metodnamn ur en fast lista, och ritar pixlarna som kommer
   tillbaka (utan kopia) med `putImageData`. Det som bara finns på huvudtråden (det dolda textfältet
   för text, urklipp, låst mus) blir meddelanden när W2 och W3 behöver dem.
+- **Worker:n avslutas med sidan:** vid `close()`, när klockan går ut och när laddningen misslyckas
+  (granskning 0126, fynd 3). En sida som kärnan vägrar lämnar ingen Worker efter sig.
 - **En klocka på huvudtråden som sista skydd:** svarar Worker:n inte inom 2 sekunder på ett anrop,
   eller inom 10 sekunder när sidan laddas (kontroll, omskrivning, kompilering, start), avslutar
   huvudtråden den (`terminate`) och säger att sidan stoppades. Provet visar det på en statusrad,
@@ -179,13 +200,17 @@ klienten.
   ihop när de kommer.
 - **Arbetet har ett tak:** en miljon enheter för en funktion och 16 miljoner för en modul. Över
   taket tas ingen lokal som konstant, och varje storlek betalas med sin verkliga storlek efter
-  instruktionen. Det ger samma tal som wasmtime, men prövat tidigare. Undantaget är en
-  `memory.grow` på högst 128 sidor som misslyckas, som wasmtime tar betalt för men inte
-  omskrivningen. Vad omskrivningen håller är aldrig mer än vad den har arbetat, högst 16 MiB. De
+  instruktionen. Där cranelift ser en konstant skiljer det sig från wasmtime så som står under
+  fynd 4 ovan. Vad omskrivningen håller är aldrig mer än vad den har arbetat, högst 16 MiB. De
   28 sidorna i `target/wasm` ligger långt under (som mest 89 000 enheter i en funktion) och skrivs
   om till samma byte som före rättningen.
 - **En funktion med fler än 49 996 lokaler** får omskrivningens fyra värden i globaler i stället
   för i lokaler, och körs i webbläsaren som i klienten.
+- **En känd skillnad: globalerna** (granskning 0126, fynd 2). En modul får ha 1 000 000 globaler i
+  klienten och i en webbläsare. Omskrivningen behöver två egna, räknaren och dess gräns, och fyra
+  till för en funktion med fler än 49 996 lokaler. Räknaren måste vara en global som limmet läser.
+  En sida som har för många globaler för att de ska få plats tas av klienten men vägras av
+  webbvisningen, med skälet "the web view cannot show this page". En sida behöver aldrig så många.
 - Klockan i Worker:n är skyddet för det som ändå tar för lång tid, till exempel webbläsarens egen
   kompilering av en sådan sida.
 
@@ -261,10 +286,10 @@ Med webbvisningen (W2, inte W1):
 | Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs`: fyra NaN, två av dem signalerande, når listan med sina bitar; `review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web` (vy-runtime): en import med `f32` som nämns i en globals eller en tabells startvärde vägras när sidan laddas | grön (limmet kräver Node, inte i CI) |
 | Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs`: ingen regel körs efter en `memory.fill` som gått förbi gränsen; `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime, `fuel_price_tests.rs`) och `0125 fynd 1` i `granskning.mjs`: en fyllning med en storlek genom `br_on_null` eller `br_on_non_null` stoppas där wasmtime stoppar den | grön (limmet kräver Node, inte i CI) |
 | Prislistan | `review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page` (vy-runtime, `fuel_price_tests.rs`): omskrivningen körs på de 14 referenssidorna, och varje anrop jämförs med wasmtimes tal, `vy_init`, frames och händelser; `..._for_every_kind_of_instruction` och `review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does`: en konstgjord modul med varje sorts instruktion, kopiering och fyllning med känd och okänd storlek, och `memory.grow` som lyckas och misslyckas | grön |
-| Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat | grön |
+| Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat; `review_0126_where_the_rewrite_and_wasmtime_differ` (vy-runtime): där cranelift ser en konstant som omskrivningen inte ser (här genom ett tomt `block`) kostar en fyllning lika, en misslyckad `memory.grow` på 5 sidor 5 mindre i webbvisningen, och ett anrop som slutar strax över gränsen släpps igenom av wasmtime och stoppas av omskrivningen | grön |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
-| Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker | grön (kräver Node och Chrome, inte i CI) |
-| Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8 | grön |
+| Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker; `0126 fynd 3: no Worker is left running ...`: en Node-process med en vägrad sida, en laddning som klockan stoppar och en stängd sida slutar av sig själv | grön (kräver Node och Chrome, inte i CI) |
+| Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8; `review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused` (vy-runtime): 999 998 och 999 994 globaler (med en funktion om 49 999 lokaler) skrivs om under gränsen, 999 999 och 999 995 vägras med skälet | grön |
 | `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (kräver Node, inte i CI) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
 | Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
