@@ -173,9 +173,10 @@ fn spec_9_3_9_check_abi_says_none_for_nothing_counted() {
 /// `game_step` in the name section.
 #[test]
 fn spec_9_3_9_check_abi_refuses_what_the_client_refuses() {
-    let module = |loops: usize| {
+    let module_with = |loops: usize, import: &str| {
         let wat = format!(
             r#"(module
+                {import}
                 (memory (export "memory") 1)
                 (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
                 (func (export "vy_frame") (param i32) (result i32) i32.const 0)
@@ -188,6 +189,7 @@ fn spec_9_3_9_check_abi_refuses_what_the_client_refuses() {
         );
         wat::parse_str(wat).unwrap()
     };
+    let module = |loops: usize| module_with(loops, "");
     let dir = std::env::temp_dir().join(format!("vy-check-abi-9-3-9-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for loops in [4096, 4097] {
@@ -226,6 +228,31 @@ fn spec_9_3_9_check_abi_refuses_what_the_client_refuses() {
             assert!(
                 text.contains(r#"function 6 ("game_step") has 4097"#),
                 "{text}"
+            );
+            // With an ABI problem too: the problem, then the client's own
+            // refusal (granskning 0131:5).
+            let both = module_with(loops, r#"(import "vy" "nothing" (func))"#);
+            std::fs::write(&path, both).unwrap();
+            let out2 = Command::new(env!("CARGO_BIN_EXE_vy-cli"))
+                .arg("check-abi")
+                .arg(&path)
+                .output()
+                .unwrap();
+            let text2 = String::from_utf8(out2.stdout).unwrap();
+            let lines2: Vec<&str> = text2.lines().collect();
+            assert!(!out2.status.success(), "{text2}");
+            let n = lines2.len();
+            assert!(
+                lines2[n - 3].contains("unknown import vy::nothing"),
+                "{text2}"
+            );
+            assert_eq!(
+                lines2[n - 2],
+                "This client also refuses to compile the module:"
+            );
+            assert!(
+                lines2[n - 1].contains(r#"function 7 ("game_step") has 4097"#),
+                "{text2}"
             );
         }
     }
