@@ -121,7 +121,10 @@ fn two_who_ride_with_bots_ride_one_bike_from_the_next_line() {
                     .expect("told");
                 assert_eq!(usize::from(pair.a), kb);
                 let left = usize::from(pair.c);
-                assert_ne!(s.race.lap[left], laps[left], "seed {seed}: not at a line");
+                assert!(
+                    s.race.lap[left] != laps[left] || s.race.lap[kb] != laps[kb],
+                    "seed {seed}: not at a line"
+                );
                 assert!(s.fig[2 * left].bot && s.fig[2 * left + 1].bot);
                 assert!(s.fig[2 * left].present && s.fig[2 * left].alive);
             }
@@ -191,8 +194,10 @@ fn nobody_goes_over_to_a_bike_in_the_air() {
     assert_eq!(alone(&s), 2, "onto a bike in the air");
     s.race_pair(kc);
     assert_eq!(alone(&s), 2, "from a bike in the air");
-    // Landed: the one on bike `kc` shoots, and goes on shooting.
+    // Landed: the one on bike `kc`, a lap ahead, shoots, and goes on
+    // shooting.
     s.advance(t + 2_000);
+    s.race.lap[kc] = s.race.lap[kb] + 1;
     assert!(!s.fig[2 * kc].body(s.t).air);
     let shooter = s.seat_of(c);
     s.fig[shooter].trigger = true;
@@ -268,6 +273,8 @@ fn a_race_begins_with_people_two_by_two() {
 #[test]
 fn a_view_says_where_each_sits() {
     let (mut s, b, c) = two_apart(8);
+    let kc = race::bike_of(s.seat_of(c));
+    s.race.lap[kc] = 1;
     s.race_pair(race::bike_of(s.seat_of(b)));
     assert_eq!(alone(&s), 0);
     assert_ne!(s.seat_of(b), b);
@@ -375,4 +382,114 @@ fn people_come_and_go_and_ride_two_by_two() {
         }
     }
     assert!(pairs > 5 && starts > 5, "{pairs} pairs, {starts} starts");
+}
+
+/// Granskning 0136, fynd 1: two who ride with a bot each ride one bike
+/// from the next line of either, on the bike further ahead of the two:
+/// the one further back comes forward, whoever's line it is. Three come
+/// into a race, all ride, and the first goes after 40 to 100 s; at the
+/// moment they meet the bike they ride was not behind the other, and
+/// when one of the two led the race they ride the leader's bike.
+#[test]
+fn the_pair_rides_the_bike_further_ahead() {
+    let (mut forward, mut at_its_line) = (0, 0);
+    for seed in 0..24u64 {
+        let mut s = State::new();
+        s.open(seed);
+        let a = s
+            .join_seat(b"Ett", Some(setup(mode::RACE)), false, 1)
+            .unwrap();
+        let b = s.join_seat(b"Tva", None, false, 1).unwrap();
+        let c = s.join_seat(b"Tre", None, false, 1).unwrap();
+        s.advance(FREEZE + race::HOLD_FIRE + 1);
+        let mut q = [0u16; 3];
+        let goes = s.t + 40_000 + 60_000 * (seed as i64 % 7) / 6;
+        while s.t < goes {
+            for (n, &slot) in [a, b, c].iter().enumerate() {
+                person_rides(&mut s, slot, &mut q[n]);
+            }
+            let t = s.t + 100;
+            s.advance(t);
+        }
+        s.leave(a);
+        assert_eq!(alone(&s), 2, "seed {seed}: apart");
+        let from = s.hap_seq;
+        let start = s.t;
+        while alone(&s) == 2 {
+            assert!(s.t < start + 120_000, "seed {seed}: still apart");
+            person_rides(&mut s, b, &mut q[1]);
+            person_rides(&mut s, c, &mut q[2]);
+            let (before, laps) = (s.race_order(), s.race.lap);
+            let t = s.t + 20;
+            s.advance(t);
+            if alone(&s) == 2 {
+                continue;
+            }
+            let pair = haps_since(&s, from)
+                .into_iter()
+                .find(|h| h.kind == hap::RACE && h.b == what::PAIR)
+                .expect("told");
+            let (on, left) = (usize::from(pair.a), usize::from(pair.c));
+            assert_eq!(race::bike_of(s.seat_of(b)), on, "seed {seed}");
+            assert_eq!(race::bike_of(s.seat_of(c)), on, "seed {seed}");
+            let after = s.race_order();
+            let place = |order: &[u8; BIKES], k: usize| {
+                order.iter().position(|&o| usize::from(o) == k).unwrap()
+            };
+            assert!(
+                place(&before, on) < place(&before, left)
+                    || place(&after, on) < place(&after, left),
+                "seed {seed}: the pair rides bike {on}, behind bike {left}: {before:?} {after:?}"
+            );
+            if usize::from(before[0]) == left {
+                assert_eq!(usize::from(after[0]), on, "seed {seed}: the lead was lost");
+            }
+            forward += 1;
+            at_its_line += usize::from(s.race.lap[on] != laps[on]);
+        }
+    }
+    // Both ways came about: the one behind came forward at the line of
+    // the bike ahead, and at its own.
+    assert_eq!(forward, 24);
+    assert!(
+        at_its_line > 0 && at_its_line < 24,
+        "{at_its_line} at the line ahead"
+    );
+}
+
+/// Granskning 0136, fynd 2: what each on the two bikes asked of its
+/// bike's boost goes with it. The one who stays and rides keeps the boost
+/// it asked for; the bot that rode the bike ahead takes its own with it,
+/// and so does a person who rode the bike it leaves.
+#[test]
+fn the_one_who_stays_keeps_its_boost() {
+    // Tre rides bike `kc` a lap ahead, and asked for a boost: Tva comes
+    // over to sit behind it.
+    let (mut s, b, c) = two_apart(10);
+    let (kb, kc) = (race::bike_of(s.seat_of(b)), race::bike_of(s.seat_of(c)));
+    assert!(race::rides(s.seat_of(c)));
+    s.race.lap[kc] = s.race.lap[kb] + 1;
+    s.race.asked = 1 << kc | 1 << kb;
+    s.race_pair(kb);
+    assert_eq!(race::bike_of(s.seat_of(b)), kc);
+    assert_ne!(
+        s.race.asked & 1 << kc,
+        0,
+        "the rider who stays lost its boost"
+    );
+    assert_ne!(
+        s.race.asked & 1 << kb,
+        0,
+        "the bot that rides on asked for it"
+    );
+    // Tva's bike, ridden by a bot, a lap ahead: Tre leaves the bar of its
+    // own bike for the bot's on the bike ahead.
+    let (mut s, b, c) = two_apart(10);
+    let (kb, kc) = (race::bike_of(s.seat_of(b)), race::bike_of(s.seat_of(c)));
+    s.race.lap[kb] = s.race.lap[kc] + 1;
+    s.race.asked = 1 << kc | 1 << kb;
+    s.race_pair(kc);
+    assert_eq!(race::bike_of(s.seat_of(c)), kb);
+    assert!(race::rides(s.seat_of(c)), "in the bot's place, at the bar");
+    assert_eq!(s.race.asked, 0, "the bot's and Tre's own went with them");
 }

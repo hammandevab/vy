@@ -10553,9 +10553,11 @@ fn the_page_changes_places_after_a_lap() {
 
 /// Arena 34: two who ride with a bot each ride one bike from the next
 /// line (granskning 0121, fynd 1). The page's player comes over its line
-/// while another person rides another bike with a bot: it goes over to
-/// that bike, in the bot's seat. It is the same player in the same race:
-/// the page says who it rides with now, and its view of the room goes on.
+/// while another person rides another bike with a bot, a lap ahead: it
+/// goes over to that bike, in the bot's seat (the one behind comes
+/// forward, granskning 0136, fynd 1). It is the same player in the same
+/// race: the page says who it rides with now, and its view of the room
+/// goes on.
 #[test]
 fn the_page_goes_over_to_ride_with_another() {
     use arena_rules::virveln::GATES;
@@ -10580,6 +10582,7 @@ fn the_page_goes_over_to_ride_with_another() {
     let j = arena_rules::race::bike_of(t.room().seat_of(third));
     assert_ne!(j, k);
     let matches = t.page.client.world.matches;
+    t.room().race.lap[j] = 2;
     t.frames(10);
     let g = GATES[0];
     t.room().race.gate[k] = 0;
