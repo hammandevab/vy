@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   cases, golden, differing, needBuilt, serve, summary, clientStats, page, packageCases,
+  skippedCases, skippedLine,
 } from './common.mjs';
 import { MAX_PACKAGE_DOWNLOAD_BYTES } from '../web/vy-webb.mjs';
 
@@ -56,6 +57,13 @@ const list = cases(modules);
 // the sprites case drawn from the valid one, its sheet from the package.
 const packages = packageCases();
 const fromPackage = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
+// What is not run is said, not skipped in silence (granskning 0128): the
+// cases of these pages W0 cannot run, and of sprites all but the one
+// drawn from its package.
+console.log(`${modules.join(', ')}: ${list.length} cases; ${skippedLine(skippedCases(modules))}`);
+const notFromPackage = cases(['sprites'], ['resources']).filter((k) => k.name !== fromPackage.name)
+  .map((k) => ({ name: k.name, why: 'only sprites-800x600@1 is drawn from the package' }));
+console.log(`sprites from its package: 1 case; ${skippedLine([...skippedCases(['sprites'], ['resources']), ...notFromPackage])}`);
 const client = clientStats([...list.map((c) => c.name), fromPackage.name]);
 
 const server = await serve(0);

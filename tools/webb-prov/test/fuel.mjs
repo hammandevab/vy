@@ -8,11 +8,15 @@
 
 import { readFileSync } from 'node:fs';
 import { runCase, physical, openWorkerPage } from '../web/vy-webb.mjs';
-import { cases, clientStats, summary, golden, differing, needBuilt, coreWasm, pageWasm } from './common.mjs';
+import {
+  cases, clientStats, summary, golden, differing, needBuilt, coreWasm, pageWasm, skippedCases, skippedLine,
+} from './common.mjs';
 
 const modules = process.argv.length > 2 ? process.argv.slice(2) : ['hello', 'text', 'dashboard'];
 needBuilt(modules);
 const list = cases(modules);
+// The cases W0 cannot run are said, not skipped in silence (granskning 0128).
+console.log(`${modules.join(', ')}: ${list.length} cases; ${skippedLine(skippedCases(modules))}`);
 const client = clientStats(list.map((c) => c.name));
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 
@@ -39,5 +43,5 @@ for (const kase of list) {
     + `${diff} px differ${ok ? '' : '  FAIL'}`,
   );
 }
-console.log(`${list.length - failed} of ${list.length} cases: the client's fuel to the unit and its image`);
+console.log(`${list.length - failed} of ${list.length} cases: the client's fuel to the unit and its image; ${skippedCases(modules).length} skipped (above)`);
 process.exit(failed ? 1 : 0);

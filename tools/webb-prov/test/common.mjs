@@ -146,6 +146,23 @@ export function unsupported(kase, extra = []) {
 }
 
 /**
+ * The cases of these modules W0 cannot run, each with why: what a test
+ * that runs `cases(modules, extra)` says it skipped.
+ */
+export function skippedCases(modules, extra = []) {
+  return allCases()
+    .filter((c) => modules.includes(c.module))
+    .map((c) => ({ name: c.name, why: unsupported(c, extra) }))
+    .filter((c) => c.why !== null);
+}
+
+/** One line for skipped cases ({name, why}): how many, which and why. */
+export function skippedLine(skipped) {
+  if (!skipped.length) return 'skipped: none';
+  return `skipped ${skipped.length}: ${skipped.map((c) => `${c.name} (${c.why})`).join(', ')}`;
+}
+
+/**
  * The cases of these modules W0 can run, with the manifest's memory_max.
  * `extra`: keys the caller handles, as `resources` for a page read from
  * its package, which carries them.
