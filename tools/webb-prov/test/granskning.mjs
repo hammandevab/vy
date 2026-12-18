@@ -495,11 +495,12 @@ test('W1: the core reads each package as the client does', async () => {
 // Granskning 0128, fynd 1: the glue reads a body as it streams in and
 // stops one byte past the client's cap, so it never holds a package of
 // 50 MB; the core refuses what is over. The glue's caps are the client's:
-// vy-proto's test writes a package and a key file a byte over each.
+// vy-proto's test describes a package and writes a key file a byte over each.
 test('granskning 0128, fynd 1: the glue reads to the cap plus one byte and no further', async () => {
-  const over = (name) => statSync(join(packagesDir, name)).size - 1;
-  assert(MAX_PACKAGE_DOWNLOAD_BYTES === over('padded-over-the-cap.vyp'), `${MAX_PACKAGE_DOWNLOAD_BYTES}`);
-  assert(MAX_KEY_FILE_BYTES === over('vy-key-over-cap'), `${MAX_KEY_FILE_BYTES}`);
+  const overCap = packageCases().find((c) => c.name === 'padded-over-the-cap').padded.total - 1;
+  assert(MAX_PACKAGE_DOWNLOAD_BYTES === overCap, `${MAX_PACKAGE_DOWNLOAD_BYTES}, ${overCap}`);
+  const overKey = statSync(join(packagesDir, 'vy-key-over-cap')).size - 1;
+  assert(MAX_KEY_FILE_BYTES === overKey, `${MAX_KEY_FILE_BYTES}`);
   // A body that never ends, in chunks of 1 000 bytes, read to a cap of
   // 16 384: 16 385 bytes come back, and the stream is cancelled after
   // the chunk that crossed the cap, with at most one more pulled ahead.

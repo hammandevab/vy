@@ -25,7 +25,7 @@ use crate::test_server::{Response, TestServer};
 use crate::*;
 use std::path::{Path, PathBuf};
 use vy_manifest::{
-    key_file, tar_write, Draft, Package, SigningKey, ENTRY_MANIFEST, ENTRY_MODULE,
+    key_file, tar_write, Draft, Hash, Package, SigningKey, ENTRY_MANIFEST, ENTRY_MODULE,
     ENTRY_RESOURCE_PREFIX, MEDIA_PACKAGE, ZSTD_LEVEL,
 };
 
@@ -69,7 +69,8 @@ fn frame(manifest: &[u8], package: &Package) -> Vec<u8> {
 
 /// `bytes` and a zstd skippable frame of zeros after them, `total` bytes
 /// in all: a package that unpacks to the same as `bytes`, and is `total`
-/// bytes on the wire (granskning 0128, fynd 1).
+/// bytes on the wire (granskning 0128, fynd 1). `paddedBytes` in the
+/// prototype's `test/common.mjs` makes the same bytes.
 fn padded(bytes: &[u8], total: u64) -> Vec<u8> {
     let total = total as usize;
     let mut out = bytes.to_vec();
@@ -319,7 +320,10 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
         found.map(|(_, bytes)| bytes.as_slice()).unwrap()
     };
     let mut expected = Vec::new();
-    for (name, bytes, served) in cases() {
+    let cases = cases();
+    let valid = cases[0].1.clone();
+    assert_eq!(cases[0].0, "valid");
+    for (name, bytes, served) in cases {
         let keys = served.map(key_file);
         let client = by_client(name, &bytes, keys);
         let (web, page) = by_web_view(&bytes, keys);
@@ -341,7 +345,23 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
             _ => matches!(client, Said::Refused(_)),
         };
         assert!(about, "{name}: the client said {client:?}");
-        std::fs::write(out.join(format!("{name}.vyp")), &bytes).unwrap();
+        // A padded package is the valid one and zeros: written as how to
+        // make it and the hash of what was compared here, not as 43 and
+        // 52 MB of zeros at every run. The prototype's tests make the same
+        // bytes, check the hash, and serve them as a stream.
+        let file = out.join(format!("{name}.vyp"));
+        let padded = if name.starts_with("padded-") {
+            assert!(bytes.starts_with(&valid), "{name}");
+            let _ = std::fs::remove_file(&file);
+            format!(
+                "{{\"from\": \"valid\", \"total\": {}, \"sha256\": \"{}\"}}",
+                bytes.len(),
+                Hash::of(&bytes).hex()
+            )
+        } else {
+            std::fs::write(&file, &bytes).unwrap();
+            "null".to_string()
+        };
         let page = match page {
             Some((page_name, key_id)) => format!(
                 "{{\"name\": {}, \"keyId\": {}}}",
@@ -352,7 +372,7 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
         };
         let served = served.map_or("null".to_string(), |f| format!("\"{f}\""));
         expected.push(format!(
-            "  \"{name}\": {{\"keyFile\": {served}, \"client\": {}, \"webView\": {}, \"page\": {page}}}",
+            "  \"{name}\": {{\"keyFile\": {served}, \"client\": {}, \"webView\": {}, \"page\": {page}, \"padded\": {padded}}}",
             client.json(),
             web.json()
         ));
