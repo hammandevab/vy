@@ -329,7 +329,7 @@ const COUNTED_OTHERWISE: &[&str] = &["Block", "Loop", "If", "BrTable"];
 /// (`legacy_exceptions`, `relaxed_simd`, `memory_control`,
 /// `stack_switching`, `shared_everything_threads`) or by the client's
 /// wasmtime (`threads`; `gc`, which would also need measuring before it is
-/// turned on: `spec_9_3_9_the_clients_engine_compiles_no_gc_or_exceptions`).
+/// turned on: `spec_9_3_9_what_the_client_compiles_of_gc_and_exceptions`).
 #[rustfmt::skip]
 const NOT_COUNTED: &[&str] = &[
     // mvp

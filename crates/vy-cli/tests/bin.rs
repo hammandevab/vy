@@ -139,6 +139,34 @@ fn spec_4_3_4_check_abi_says_what_the_module_needs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// SPEC-9.3.9: a module with nothing counted is said to have none, not "0
+/// in function 0" (granskning 0129).
+#[test]
+fn spec_9_3_9_check_abi_says_none_for_nothing_counted() {
+    let wat = r#"(module
+        (memory (export "memory") 1)
+        (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+        (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+        (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+        (func (export "vy_resize") (param i32 i32 f32))
+        (func (export "vy_suspend") (result i32) i32.const 0)
+        (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#;
+    let path = std::env::temp_dir().join(format!("vy-check-abi-none-{}.wasm", std::process::id()));
+    std::fs::write(&path, wat::parse_str(wat).unwrap()).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vy-cli"))
+        .arg("check-abi")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.starts_with("branches (SPEC-9.3.9): none in any function, 0 squared, 0 in all"),
+        "{text}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
 /// SPEC-9.3.9: `check-abi` says what the client counts before it compiles,
 /// and refuses a module the client refuses, with the client's own words
 /// (granskning 0129, fynd 3): a function of 4 097 `loop`s, named
@@ -189,6 +217,12 @@ fn spec_9_3_9_check_abi_refuses_what_the_client_refuses() {
             };
             assert!(!out.status.success(), "{text}");
             assert_eq!(text.lines().last(), Some(refused.to_string().as_str()));
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(
+                lines[lines.len() - 2],
+                "ABI 1.0: OK, but this client refuses to compile the module:"
+            );
+            assert!(!lines.contains(&"ABI 1.0: OK"), "{text}");
             assert!(
                 text.contains(r#"function 6 ("game_step") has 4097"#),
                 "{text}"
