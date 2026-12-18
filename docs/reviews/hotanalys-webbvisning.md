@@ -88,8 +88,10 @@ enda gräns, och för 0 bränsle. `log(1, 0, 0x7fffffff)` kopierade 16 MiB.
     framens text är full.
 
   Rättningen (SPEC-9.3.8, grenen `webb-lasbransle`) har två delar. Det ett anrop kan nekas för av
-  längderna och id:n ensamma prövas innan något läses: ljudets och lagringens kvot, en modell som
-  inte lever, ett urklipp värden inte har. Ett ljud över kvoten läses alltså inte alls, som
+  längderna och id:n ensamma prövas innan de byte det gäller läses: ljudets och lagringens kvot,
+  ett tak, en modell som inte lever, ett urklipp värden inte har. Det anropet måste läsa för att
+  pröva läses först och betalas: lagringens nyckel före kvoten, adressen i `fetch_begin` före
+  kroppens tak. Ett ljud över kvoten läses alltså inte alls, som
   SPEC-9.3.5 och den frysta SPEC-F.2.2 ("utan kopia") säger. Det som bara kan avgöras av byten
   själva betalas: `slice` räknar varje byte den läser, och anropet betalar minst 1 bränsle per
   läst byte (`FUEL_PER_READ_BYTE`), nekat eller inte. **Rättningen ska vara inne innan
