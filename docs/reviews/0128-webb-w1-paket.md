@@ -133,3 +133,64 @@ pröva loggen i kärnan (`KeyLog` finns i `vy-manifest`).
 
 **Rekommendation.** Slå ihop efter fynd 1: ett tak i kärnan och i limmet, nyckelfilen som byte, och
 två fall till i testet. Fynd 2 är en rad och kan tas med. Fynd 3 före W2.
+
+## Efter rättningen
+
+Granskat: `95440b4`, tre commits ovanpå sidan ovan (`b2e1a02`, `9d51022`, `95440b4`). I `crates/` är
+fortfarande bara testet i `vy-proto` ändrat.
+
+- **Fynd 1 är rättat.**
+  - Limmet läser paket och nyckelfil medan de strömmar in och slutar vid taket plus en byte
+    (`readCapped` avbryter strömmen). Kärnan vägrar ett paket över taket innan det packas upp. Den
+    tar nyckelfilen som byte och läser den med `from_utf8_lossy`, som klienten.
+  - Jag körde mina fall igen: de 20 från förut och tre nya (ett id som slutar med `\`, en
+    nyckelfil på 16 383 byte, och vanliga byte efter ramen förbi taket). Alla 23 gav samma svar i
+    klientens `Fetcher` och i `package.rs`, och kärnan för wasm32 i Node sa detsamma.
+  - 50 MiB fyllnad: klienten säger "…/page: body over 43057152 bytes", webbvisningen samma text
+    utan adressen. Genom `fetch` i Node läste limmet 43 057 153 av 52 434 914 byte.
+  - BOM: båda säger "nyckelfilen kunde inte hämtas". 200 ogiltiga byte i 16 300: båda godtar
+    nyckelfilen.
+  - Testet har sju nya fall, bland dem mina tre, och de är inte ignorerade. Det enda som skiljer i
+    texten är adressen före "body over", som kärnan inte känner. Testet tar bort den och jämför
+    resten.
+- **Fynd 2 är rättat.** Id:t skrivs med `json_string`. Med mitt id rapporterar kärnan namnet
+  "Sprites", paketets egen identitet och id:t som det står. Ett id som slutar med `\` går också
+  igenom. Testet jämför namn och id i alla 16 fall, i Node och i Chrome.
+- **Fynd 3 är rättat.** Skälet heter nu `not_confirmed` och lyder "webbvisningen kan inte bekräfta
+  nyckeln (nyckelloggen, sparade nycklar och DNS prövas inte här)". Det säger inte att något är
+  kontrollerat, och inte att bara DNS saknas. Ett test håller texten.
+- **Småsakerna är rättade.** `?package=` och `?page=` är märkta som provets egna. `fuel.mjs` och
+  `browser.mjs` säger vilka fall de hoppar över och varför.
+
+**4 (ny, blockerar). Chrome-testet kan falla fast alla tester gått igenom.**
+
+- `browser.mjs` tar bort Chromes profil när den är klar. Ibland skriver Chromes barnprocesser
+  fortfarande i den när huvudprocessen har avslutats. Då faller borttagningen med `ENOTEMPTY`, och
+  skriptet slutar med kod 1 efter "17 of 17".
+- Här hände det i två av fyra körningar (två av tre efter rättningen). Maskinen har två kärnor och
+  en annan agent bygger samtidigt, så på GitHubs maskin händer det troligen mer sällan, men inte
+  aldrig. En kvarlämnad profil i `/tmp` från i natt tyder på att det hänt förut.
+- Koden är äldre (`3876682`), men den här PR:en gör `browser.mjs` till en grind. Då blir grinden
+  röd slumpvis.
+- Rättning: låt inte städningen avgöra utfallet (varna i stället). Eller stäng Chrome med
+  `Browser.close` och vänta på hela processgruppen innan profilen tas bort.
+
+**Smått.** Testet i `vy-proto` skriver 133 MB till `target/webb-packages` vid varje körning, mest
+nollor. Det fungerar, men glesa filer, eller fyllnaden gjord i Node, vore snällare mot diskar och
+cachen.
+
+**Grindar efter rättningen.**
+
+- `cargo fmt --all --check` och provets fmt: rent. Clippy för `vy-proto` med alla mål, och för
+  kärnan för wasm32: rent.
+- `cargo test -p vy-proto`: 45 gröna, 0 ignorerade.
+- `spec_trace.py`: 298 av 298.
+- Kärnan byggd som CI bygger den: inga varningar.
+- Med `CI=true`: `fuel.mjs` 13 av 13, ett fall överhoppat och utskrivet. `granskning.mjs` 21 av
+  21. `browser.mjs --runs 3` 17 av 17 i alla tre körningarna, men kod 1 i två av dem (fynd 4).
+- Klientens bränsle kom från `/tmp/w1/vy-cli-k`, som författaren använde. Talen stämde till
+  enheten.
+
+**Dom efter rättningen.** Slå ihop efter fynd 4. Fynd 1–3 är rättade och prövade med mina egna
+paket. Webbvisningen är inte mildare än klienten i något av testets 16 fall eller mina 23. Kvar är
+städningen i Chrome-testet, några rader, så att grinden inte blir röd av sig själv.
