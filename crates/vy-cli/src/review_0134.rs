@@ -10,7 +10,7 @@ use crate::review_0116::{self as r, LETTER, ORIGIN, V};
 use crate::{render, Letters, Persona, RenderRequest, ScriptedEvent, Step};
 use std::time::Duration;
 use vy_abi::err::{E_GESTURE, OK};
-use vy_abi::{event, lock, modifier, msg};
+use vy_abi::{event, key, lock, modifier, msg};
 use vy_manifest::{Draft, SigningKey};
 use vy_shell::headless::settle;
 use vy_shell::page::LoadedPage;
@@ -209,23 +209,32 @@ fn events(shell: &Shell, tab: u32) -> Vec<[i32; 3]> {
         .collect()
 }
 
-/// Fynd 1, SPEC-K.2.11: the page never gets the letter's text and is told
-/// nothing of the question, but it can learn two things, and nothing
-/// more. A page with the mouse locked gets the lock taken back by the
-/// client when the question comes (SPEC-11.3.8); that is all it gets until
-/// the user answers. And after a yes, the user's Ctrl+V in the page gives
-/// it the release of V and no text, where after a no it gets the text the
-/// clipboard held.
+/// The user presses [`L`], on which the page of [`telling_wasm`] asks for
+/// the mouse lock; the window holds the pointer when the client gives it.
+fn ask_for_the_lock(shell: &mut Shell) {
+    shell.key(L, true, 0, false);
+    shell.key(L, false, 0, false);
+    r::pump(shell);
+    shell.lock_held();
+    r::pump(shell);
+}
+
+/// Granskning 0134, fynd 1, and 0135, fynd 1, SPEC-K.2.11: the page never
+/// gets the letter's text and is told nothing of the question, but it can
+/// learn that the client asked and what the user answered, and nothing
+/// more. By the mouse lock: a page with it locked gets it taken back by
+/// the client when the question comes (SPEC-11.3.8, SPEC-E.2.4), which is
+/// all it gets of the question by itself; a request while the question
+/// shows is answered `a = 0`, `b = 3` (SPEC-E.2.2), and one after it has
+/// closed is granted, so the page can see when it closed. And by a paste:
+/// after a yes, the user's Ctrl+V in the page gives it the release of V
+/// and no text, where after a no it gets the text the clipboard held.
 #[test]
-fn spec_k_2_11_the_page_learns_no_text_and_at_most_two_signs() {
+fn spec_k_2_11_the_page_learns_no_text_only_that_it_was_asked_and_the_answer() {
     let (mut shell, tab, dir) = r::holding("0134-signs", telling_wasm());
     shell.set_clipboard_text("ab12");
     r::press_in_page(&mut shell);
-    shell.key(L, true, 0, false);
-    shell.key(L, false, 0, false);
-    r::pump(&mut shell);
-    shell.lock_held();
-    r::pump(&mut shell);
+    ask_for_the_lock(&mut shell);
     assert!(shell.pointer_locked());
     assert!(events(&shell, tab).contains(&[event::POINTER_LOCK, 1, 0]));
     let before = events(&shell, tab).len();
@@ -238,8 +247,33 @@ fn spec_k_2_11_the_page_learns_no_text_and_at_most_two_signs() {
         "the page was told more than that the lock was taken back"
     );
 
-    // A no: Ctrl+V gives the page the clipboard's text.
+    // A request for the lock while the question shows, on a new press: not
+    // now (SPEC-E.2.2).
+    let before = events(&shell, tab).len();
+    ask_for_the_lock(&mut shell);
+    assert!(!shell.pointer_locked());
+    let locks: Vec<[i32; 3]> = events(&shell, tab)[before..]
+        .iter()
+        .filter(|e| e[0] == event::POINTER_LOCK)
+        .copied()
+        .collect();
+    assert_eq!(locks, [[event::POINTER_LOCK, 0, lock::UNAVAILABLE]]);
+
+    // A no, and the next request is granted: the question has closed.
     r::answer_no(&mut shell);
+    assert_eq!(shell.question(), None);
+    let before = events(&shell, tab).len();
+    ask_for_the_lock(&mut shell);
+    assert!(shell.pointer_locked());
+    assert!(events(&shell, tab)[before..].contains(&[event::POINTER_LOCK, 1, 0]));
+    // Escape lets go of it (SPEC-E.2.4); under the lock Ctrl+V is a key
+    // like any other (SPEC-8.2.4).
+    shell.key(key::ESCAPE, true, 0, false);
+    shell.key(key::ESCAPE, false, 0, false);
+    r::pump(&mut shell);
+    assert!(!shell.pointer_locked());
+
+    // After the no, Ctrl+V gives the page the clipboard's text.
     let before = events(&shell, tab).len();
     ctrl_v(&mut shell);
     let kinds: Vec<i32> = events(&shell, tab)[before..].iter().map(|e| e[0]).collect();
