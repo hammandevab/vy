@@ -1615,9 +1615,21 @@ fn spec_9_3_1_byte_caps_per_call() {
                 if returns_code(case) {
                     assert_eq!(stats.ops_reported, err::E_ARG, "case {case}");
                 }
-                // A refused call is free; cases 2 and 5 also pay for dl_end's END byte.
+                // Nothing over the cap is read or paid for; cases 2 and 5
+                // pay for dl_end's END byte, and a call pays for what it
+                // read before the refusal (SPEC-9.3.8): the 10 bytes of
+                // URL in case 10, the 1-byte key in case 12.
                 let end = u64::from(matches!(case, 2 | 5)) * FUEL_PER_DRAW_BYTE;
-                assert_eq!(stats.host_fuel, end, "case {case}: a refused call is free");
+                let read = match case {
+                    10 => 10,
+                    12 => 1,
+                    _ => 0,
+                } * FUEL_PER_READ_BYTE;
+                assert_eq!(
+                    stats.host_fuel,
+                    end + read,
+                    "case {case}: a refused call pays only for what it read"
+                );
             } else {
                 assert_eq!(new.len(), 1, "case {case}: {new:?}");
                 assert!(
@@ -5263,7 +5275,8 @@ fn spec_9_3_4_what_the_3d_imports_are_charged() {
     assert!(matches!(dl[..], [vy_dl::Op::Scene(_), vy_dl::Op::Mesh(m)] if m.model == 3));
     // A flag nobody knows in what the frame's `dl_mesh` reads: the model
     // of the frame is living and has a triangle, the `MESH` is refused,
-    // and no triangle is charged.
+    // and no triangle is charged; its 72 bytes were read and are
+    // (SPEC-9.3.8).
     let refusals = host_logs(&rt).len();
     rt.event(7, 2048 + 68, 8, 0, 0).unwrap();
     let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
@@ -5271,7 +5284,9 @@ fn spec_9_3_4_what_the_3d_imports_are_charged() {
     assert_eq!(host_logs(&rt)[refusals..], ["dl_mesh: E_ARG"]);
     assert_eq!(
         rt.last_frame().host_fuel,
-        4 * model_bytes(1).len() as u64 + scene_only,
+        4 * model_bytes(1).len() as u64
+            + scene_only
+            + u64::from(vy_abi::m3::MESH_ARG_BYTES) * FUEL_PER_READ_BYTE,
         "a dl_mesh that lays no MESH is charged no triangle"
     );
 }
@@ -7290,7 +7305,8 @@ fn spec_h_2_4_dl_glass_refuses_a_bad_model_image_or_value() {
 /// SPEC-9.3.4: `dl_look`, `dl_light` and `dl_glass` are charged their
 /// opcode's bytes at the draw rate, and a `dl_glass` that lays its
 /// `GLASS` its model's triangles more, as `dl_mesh`; one that is refused
-/// lays nothing and is charged no triangle.
+/// lays nothing and is charged no triangle, only the bytes it read
+/// (SPEC-9.3.8).
 #[test]
 fn spec_9_3_4_what_light_and_glass_are_charged() {
     let mut rt = h_runtime(Vec::new());
@@ -7319,7 +7335,11 @@ fn spec_9_3_4_what_light_and_glass_are_charged() {
     m3_call(&mut rt, 7, 3584 + 72, 8);
     rt.frame_with_dt(5).unwrap();
     let bytes = vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::LIGHT_BYTES + 1;
-    assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
+    let read = u64::from(vy_abi::m3::GLASS_ARG_BYTES) * FUEL_PER_READ_BYTE;
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        bytes as u64 * FUEL_PER_DRAW_BYTE + read
+    );
 }
 
 /// Granskning 0078: SPEC-4.3.4 for ABI 1.5. A module that imports
@@ -7643,12 +7663,17 @@ fn spec_9_3_4_what_shade_grade_and_relief_are_charged() {
         ),
         "{ops:?}"
     );
-    // The grade's contrast made 0: refused, nothing laid.
+    // The grade's contrast made 0: refused, nothing laid, and the bytes
+    // it read paid for (SPEC-9.3.8).
     h_store(&mut rt, 4608 + 4, &0.0f32.to_le_bytes());
     rt.frame_with_dt(6).unwrap();
     let bytes =
         vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::SHADE_BYTES + vy_dl::RELIEF_BYTES + 1;
-    assert_eq!(rt.last_frame().host_fuel, bytes as u64 * FUEL_PER_DRAW_BYTE);
+    let read = u64::from(vy_abi::m3::GRADE_ARG_BYTES) * FUEL_PER_READ_BYTE;
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        bytes as u64 * FUEL_PER_DRAW_BYTE + read
+    );
 }
 
 /// SPEC-I.1.1 with SPEC-4.3.4: a module that imports `dl_shade`,

@@ -76,13 +76,24 @@ enda gräns, och för 0 bränsle. `log(1, 0, 0x7fffffff)` kopierade 16 MiB.
   Limmet kopierar alltså bara det en regel ber om, efter tak och tillstånd. Det största taket är en
   modell för `m3_model`, omkring 8 MiB, och kopian släpps när anropet är klart. Kärnan håller ingen
   spegel av sidans minne.
-- **Det som återstår: en läsning före en vägran är obetald.** Några regler läser först och vägrar
-  sedan av ett annat skäl utan att ta betalt: `state_put` som vägras med `E_QUOTA` har redan
-  kopierat upp till 1 MiB. Det gäller **klienten också**. Mätt i `vy-runtime` (felsökningsbygge):
-  1 000 sådana anrop i en frame kostade 13 002 bränsle och tog 27 ms, alltså omkring två minuter
-  innan den hårda gränsen på 64 miljoner stoppar framen. Rättningen är att ta betalt per läst byte
-  där läsningen sker, i `slice`. Det ändrar bränslet för sådana anrop i klienten, och hör därför
-  till en egen PR med eget test, inte till punkt 2 som inte får ändra beteende.
+- **En läsning före en vägran var obetald, och rättas före W2.** Några regler läste först och
+  vägrade sedan av ett annat skäl utan att ta betalt. Det gällde **klienten också**, men i
+  webbvisningen är varje läsning en kopia, så där var det större (granskning 0122, fynd 1):
+  - `snd_sample` som vägras med `E_QUOTA` kopierade 4 194 304 byte för 0 bränsle, det största
+    fallet;
+  - `state_put` som vägras med `E_QUOTA` kopierade upp till 1 MiB. 1 000 sådana anrop i en frame
+    kostade 13 002 bränsle och tog 27 ms i klienten (felsökningsbygge), alltså minuter innan den
+    hårda gränsen stoppar framen;
+  - mindre: `msg_seal` och `msg_open` (upp till 40 KiB) före `E_RATE`, `dl_text` (64 KiB) när
+    framens text är full.
+
+  Rättningen (SPEC-9.3.8, grenen `webb-lasbransle`) har två delar. Det ett anrop kan nekas för av
+  längderna och id:n ensamma prövas innan något läses: ljudets och lagringens kvot, en modell som
+  inte lever, ett urklipp värden inte har. Ett ljud över kvoten läses alltså inte alls, som
+  SPEC-9.3.5 och den frysta SPEC-F.2.2 ("utan kopia") säger. Det som bara kan avgöras av byten
+  själva betalas: `slice` räknar varje byte den läser, och anropet betalar minst 1 bränsle per
+  läst byte (`FUEL_PER_READ_BYTE`), nekat eller inte. **Rättningen ska vara inne innan
+  webbvisningen kör sidor på sajten (W2).**
 
 ### Fynd 2: `memory_max` över taket (1)
 
@@ -203,7 +214,7 @@ Med webbvisningen (W2, inte W1):
 | Fynd 1, tillstånd | `review_0120_finding_1_nothing_is_read_without_the_capability` (vy-runtime): utan tillstånd läses ingenting, vilken längd det än är | grön |
 | Fynd 1, 3D-lagret och skrivning | `review_0120_finding_1_the_3d_structures_are_read_at_their_size` och `review_0120_finding_1_a_write_outside_memory_writes_nothing` (vy-runtime); `review_0120_the_rules_name_nothing_of_wasmtime` (vy-runtime): reglerna nämner inget ur wasmtime | grön |
 | Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs`: provets kärna läser genom `PageMemory` (`src/link.rs`), och 0 byte kopieras där W0 kopierade 16 och 64 MiB | grön (kräver Node, inte i CI) |
-| Fynd 1, läsning före vägran | ett test att varje läst byte är betalt också när anropet vägras | egen PR, ändrar klientens bränsle |
+| Fynd 1, läsning före vägran | `spec_9_3_8_every_byte_read_is_paid_refused_or_not`, `spec_9_3_8_a_refused_read_is_paid_in_the_frame`, `review_0122_finding_1_a_read_before_a_refusal_is_paid` och `review_0122_finding_1_past_a_quota_nothing_is_read` (vy-runtime, `page_tests.rs`) | grön, före W2 |
 | Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
 | Fynd 2 i limmet | `fynd 2` i `granskning.mjs`, när provets kärna laddar genom `Runtime::load_with` | W1 punkt 3 |
 | Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |

@@ -107,6 +107,19 @@ pub const FUEL_PER_MODEL_BYTE: u64 = 4;
 /// largest size, 4 MiB, is twice a frame's budget and has to be made in
 /// pieces or over a few frames.
 pub const FUEL_PER_SOUND_BYTE: u64 = 4;
+/// The least fuel a byte read from the page's memory costs: a call pays
+/// at least this much for each byte it read, whether it goes on to
+/// succeed or is refused (SPEC-5.3.3: copying is host work). Most calls
+/// pay more for what they read, at [`FUEL_PER_HOST_BYTE`], or at
+/// [`FUEL_PER_MODEL_BYTE`] for a model; this is what is left for a call
+/// that reads and then refuses, which paid nothing before (granskning
+/// 0122, fynd 1). One unit, a logical nanosecond, is more than a copy
+/// costs on the build machine, here and in a web page.
+///
+/// A rule refuses for what it can tell from the lengths alone before it
+/// reads: a sound or a stored value past its quota, or a clipboard the
+/// host does not have, is not read at all (SPEC-9.3.5, SPEC-F.2.2).
+pub const FUEL_PER_READ_BYTE: u64 = 1;
 /// Fuel charged per triangle of the model a `dl_mesh` puts in the list.
 /// What is charged and how much is this client's own and not ABI
 /// (SPEC-D.4.5, SPEC-9.3.4), so that it can follow a measurement: ten times the 0.77 ns a

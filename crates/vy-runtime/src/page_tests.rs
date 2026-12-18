@@ -219,19 +219,20 @@ fn review_0120_finding_1_nothing_is_read_without_the_capability() {
 }
 
 /// What a rule reads is what its `slice` asks for: the length the page
-/// gave and never more, and for `log` exactly that range. With 4 bytes
-/// every call above reads them, so it is the cap that stops it there.
+/// gave and never more, and for `log` exactly that range. With 8 bytes
+/// (a model's header) every call above reads them, so it is the cap that
+/// stops it there.
 #[test]
 fn review_0120_finding_1_a_read_is_the_range_the_page_gave() {
     for (name, call) in reading_calls() {
         let mut host = granted();
         let mut mem = Recorder::new();
-        let _ = call(&mut host, &mut mem, 4);
+        let _ = call(&mut host, &mut mem, 8);
         let reads = mem.reads.borrow();
         // Each call gets as far as its read: above, the cap stopped it.
-        assert!(reads.contains(&(0, 4)), "{name}: {reads:?}");
+        assert!(reads.contains(&(0, 8)), "{name}: {reads:?}");
         for &(_, len) in reads.iter() {
-            assert!(len <= 4, "{name}: {reads:?}");
+            assert!(len <= 8, "{name}: {reads:?}");
         }
     }
     let mut host = granted();
@@ -619,11 +620,10 @@ impl<E: Engine> Steps for Runtime<E> {
 }
 
 /// SPEC-9.3.8: every byte a call reads from the page's memory is paid for,
-/// at least 1 ns of logical time (one unit of fuel) each, whether the call
-/// goes on to succeed or is refused. Every import that reads a length the
-/// page gives is called with 8 bytes, with everything granted.
+/// at least [`crate::FUEL_PER_READ_BYTE`] each, whether the call goes on to
+/// succeed or is refused. Every import that reads a length the page gives
+/// is called with 8 bytes, with everything granted.
 #[test]
-#[ignore = "SPEC-9.3.8: the rules pay for what they read in the next commit"]
 fn spec_9_3_8_every_byte_read_is_paid_refused_or_not() {
     for (name, call) in reading_calls() {
         let mut host = granted();
@@ -633,6 +633,95 @@ fn spec_9_3_8_every_byte_read_is_paid_refused_or_not() {
         let read = mem.read_bytes();
         assert!(read > 0, "{name}");
         let paid = host.take_pending_fuel();
-        assert!(paid >= read, "{name}: read {read} bytes, paid {paid}");
+        assert!(
+            paid >= read * crate::FUEL_PER_READ_BYTE,
+            "{name}: read {read} bytes, paid {paid}"
+        );
     }
+}
+
+/// Granskning 0122, fynd 1: a call that reads and is then refused paid
+/// nothing for what it read. `msg_open` refused for the requests that
+/// wait (`E_RATE`) has read its whole envelope, and pays for it.
+#[test]
+fn review_0122_finding_1_a_read_before_a_refusal_is_paid() {
+    let mut host = granted();
+    host.msg_waiting = (1..=vy_abi::msg::MAX_PENDING).collect();
+    let _ = host.take_pending_fuel();
+    let mut mem = Recorder::new();
+    let len = vy_abi::msg::MAX_ENVELOPE;
+    let code = host::msg_request(&mut host, &mut mem, "msg_open", MsgKind::Open, 0, len);
+    assert_eq!(code, err::E_RATE);
+    assert_eq!(mem.read_bytes(), len as u64);
+    assert_eq!(
+        host.take_pending_fuel(),
+        len as u64 * crate::FUEL_PER_READ_BYTE
+    );
+}
+
+/// Granskning 0122, fynd 1: what the lengths and ids tell is tried before
+/// anything is read. A sound past the quota is not read and costs as a
+/// call (SPEC-9.3.5, SPEC-F.2.2); a value past the storage quota is not
+/// read, only its key; a host without a clipboard reads nothing of a
+/// write to it. (A `dl_mesh` of a model that does not live reads nothing
+/// either: `spec_9_3_4_what_the_3d_imports_are_charged`.)
+#[test]
+fn review_0122_finding_1_past_a_quota_nothing_is_read() {
+    let sound = vy_abi::snd::MAX_SOUND_BYTES;
+    let mut host = granted();
+    host.sounds.set_given(i32::MAX as u32);
+    let mut mem = Recorder::new();
+    let code = host::snd_sample(&mut host, &mut mem, 0, sound, 44_100);
+    assert_eq!(code, err::E_QUOTA);
+    assert_eq!(mem.read_bytes(), 0);
+    assert_eq!(host.take_pending_fuel(), 0);
+
+    let mut host = granted();
+    let value = limits::MAX_STATE_VALUE_BYTES as i32;
+    let mut mem = Recorder::new();
+    let code = host::state_put(&mut host, &mut mem, 0, 1, 16, value);
+    assert_eq!(code, err::E_QUOTA);
+    assert_eq!(mem.read_bytes(), 1, "the key alone");
+    assert_eq!(host.take_pending_fuel(), crate::FUEL_PER_READ_BYTE);
+
+    let mut host = granted();
+    host.clipboard = None;
+    let mut mem = Recorder::new();
+    let code = host::clipboard_write(&mut host, &mut mem, 0, 1 << 20);
+    assert_eq!(code, err::E_DENIED);
+    assert_eq!(mem.read_bytes(), 0);
+}
+
+/// The floor goes through the engine: a page that asks 1 000 times in a
+/// frame for a value under a 200-byte key that has none (`E_RESOURCE`)
+/// pays for the 200 000 bytes it had read.
+#[test]
+fn spec_9_3_8_a_refused_read_is_paid_in_the_frame() {
+    let wasm = wat(r#"(module
+        (import "vy" "state_get" (func $get (param i32 i32 i32 i32) (result i32)))
+        (memory (export "memory") 1)
+        (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+        (func (export "vy_frame") (param i32) (result i32) (local $i i32)
+            (loop $again
+                (drop (call $get (i32.const 0) (i32.const 200) (i32.const 0) (i32.const 0)))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (br_if $again (i32.lt_u (local.get $i) (i32.const 1000))))
+            i32.const 0)
+        (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+        (func (export "vy_resize") (param i32 i32 f32))
+        (func (export "vy_suspend") (result i32) i32.const 0)
+        (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#);
+    let options = Options {
+        capabilities: Capabilities {
+            storage: true,
+            ..Capabilities::default()
+        },
+        ..Options::default()
+    };
+    let mut rt = Runtime::load(&wasm, &sha256(&wasm), options).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    rt.frame().unwrap();
+    let stats = rt.last_frame();
+    assert_eq!(stats.host_fuel, 1000 * 200 * crate::FUEL_PER_READ_BYTE);
+    assert!(stats.fuel > stats.host_fuel);
 }

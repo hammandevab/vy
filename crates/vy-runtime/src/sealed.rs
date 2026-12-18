@@ -302,7 +302,7 @@ pub(crate) fn msg_hold(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len:
         if len < 1 {
             return Err(Fault::Code(err::E_ARG));
         }
-        let bytes = slice(mem, ptr, len, "envelope", msg::MAX_ENVELOPE as u32)?;
+        let bytes = slice(host, mem, ptr, len, "envelope", msg::MAX_ENVELOPE as u32)?;
         admit(host)?;
         host.charge(bytes.len());
         Ok(ask(host, MsgKind::Hold, bytes.to_vec(), Some(Asked::Hold)))
@@ -421,7 +421,7 @@ pub(crate) fn sem_letter(host: &mut Host, node: i32, letter: i32) -> i32 {
 pub(crate) fn msg_talk(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len: i32) -> i32 {
     let result = (|| {
         sealed_page(host)?;
-        let bytes = slice(mem, ptr, len, "recipient", sealed::MAX_TALK as u32)?;
+        let bytes = slice(host, mem, ptr, len, "recipient", sealed::MAX_TALK as u32)?;
         if crate::host::recipient_rest(&bytes) != Some(&[]) {
             return Err(Fault::Code(err::E_ARG));
         }
