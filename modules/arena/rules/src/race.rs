@@ -780,39 +780,54 @@ impl State {
     }
 
     /// Bike `k` is at its line, where its two have just changed places,
-    /// and on the ground: a person who rides it with a bot goes over to
-    /// the first bike on the ground where another person rides with a
-    /// bot, in that bot's place, and the bot comes here (the owner,
-    /// granskning 0121, fynd 1). Never onto a bike in the air or one that
-    /// has finished; then at the next line, of either bike. The two on
-    /// the other bike are not touched: the one there shoots on.
+    /// and on the ground. When a person rides it with a bot, and another
+    /// person rides with a bot on another bike on the ground, the one of
+    /// the two on the bike further back in the race (`race_order`) goes
+    /// over to the bike ahead, in that bot's place, and the bot goes back
+    /// to the bike it left (the owner, granskning 0121, fynd 1; 0136,
+    /// fynd 1): pairing never costs the pair the place in the race the
+    /// one ahead had. Never onto or off a bike in the air or one that has
+    /// finished; then at the next line, of either bike. The one who stays
+    /// is not touched: it shoots on.
     pub(crate) fn race_pair(&mut self, k: usize) {
         let now = self.t;
-        let Some(me) = self.alone_on(k) else {
-            return;
-        };
         let ground = |s: &State, j: usize| {
             let d = &s.fig[2 * j];
             d.present && d.alive && !d.body(now).air && s.race.done[j] == NEVER
         };
-        if !ground(self, k) {
+        if self.alone_on(k).is_none() || !ground(self, k) {
             return;
         }
-        let Some((j, mate)) = (0..BIKES)
+        let Some(j) = (0..BIKES)
             .filter(|&j| j != k && ground(self, j))
-            .find_map(|j| Some((j, self.alone_on(j)?)))
+            .find(|&j| self.alone_on(j).is_some())
         else {
             return;
         };
-        self.race_trade(me, mate ^ 1);
-        // (What the bot that rode there asked for goes with it.)
-        self.race.asked &= !(1 << j);
-        let here = self.fig[2 * j].body(now);
+        let order = self.race_order();
+        let place = |b: usize| order.iter().position(|&o| usize::from(o) == b);
+        let (back, ahead) = if place(k) > place(j) { (k, j) } else { (j, k) };
+        let (Some(me), Some(mate)) = (self.alone_on(back), self.alone_on(ahead)) else {
+            return;
+        };
+        let bot = mate ^ 1;
+        // What each asked of its bike's boost goes with it: the person's
+        // from the bike it leaves, when it rode it, and the bot's from the
+        // bike ahead, when the bot rode it, not the one who stays
+        // (granskning 0136, fynd 2).
+        if rides(me) {
+            self.race.asked &= !(1 << back);
+        }
+        if rides(bot) {
+            self.race.asked &= !(1 << ahead);
+        }
+        self.race_trade(me, bot);
+        let here = self.fig[2 * ahead].body(now);
         self.happened(
             hap::RACE,
-            j as u8,
+            ahead as u8,
             what::PAIR,
-            k as u8,
+            back as u8,
             (here.p.0, here.p.1, here.z),
         );
     }
@@ -890,8 +905,9 @@ impl State {
         let now = self.t;
         // Everyone in the place it came in at, as it chose (to ride or
         // to sit behind), but two who would ride with a bot each ride one
-        // bike: the later goes to the earlier's (granskning 0121, fynd 1
-        // och 2).
+        // bike: the one on the bike of the higher number goes to the
+        // other's, in its bot's place (granskning 0121, fynd 1 och 2;
+        // 0136, fynd 3). The places on the grid are dealt after.
         self.race_unswap();
         self.race = Race::NEW;
         self.race_at = NEVER;
