@@ -101,8 +101,10 @@ fn gone(pid: u32) -> bool {
 /// functions of 16 `call_indirect`, 131 072 in all, at SPEC-9.3.9's limit
 /// for a module, which a release build compiles in 4 to 9 s (two builds of
 /// the timing tool, `docs/notes/kompileringsvakt.md`) and a debug build in
-/// minutes: either way well past the test's deadline of 1 s.
-fn slow_page() -> Source {
+/// minutes: either way well past the test's deadline of 1 s. Each test
+/// names its own file (`tag`): two tests that write the same file at once
+/// read each other's half-written page (granskning 0131, fynd 6).
+fn slow_page(tag: &str) -> Source {
     let function = format!(
         "(func {})\n",
         "(call_indirect (type $t) (i32.const 0)) ".repeat(16)
@@ -111,7 +113,7 @@ fn slow_page() -> Source {
         "(type $t (func)) (table 1 funcref) (elem (i32.const 0) $nop) (func $nop) {}",
         function.repeat(8192)
     );
-    page("slow", &module)
+    page(&format!("slow-{tag}"), &module)
 }
 
 /// A page that takes longer to load than the deadline ([`slow_page`]) has
@@ -123,7 +125,7 @@ fn slow_page() -> Source {
 fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
     let mut shell = shell();
     shell.set_load_deadline(Some(Duration::from_secs(1)));
-    let slow = shell.open_tab(Some(slow_page()));
+    let slow = shell.open_tab(Some(slow_page("deadline")));
     until(&mut shell, |s| s.tab_pid(slow).is_some());
     let started = Instant::now();
     let pid = shell.tab_pid(slow).unwrap();
@@ -172,7 +174,7 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
 fn spec_9_3_10_a_new_address_takes_the_old_clock_with_it() {
     let mut shell = shell();
     shell.set_load_deadline(Some(Duration::from_secs(1)));
-    let tab = shell.open_tab(Some(slow_page()));
+    let tab = shell.open_tab(Some(slow_page("new-address")));
     until(&mut shell, |s| s.tab_pid(tab).is_some());
     let missing = std::env::temp_dir().join(format!("vy-load-missing-{}.wasm", std::process::id()));
     shell.navigate_tab(
