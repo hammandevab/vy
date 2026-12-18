@@ -180,7 +180,7 @@ samma byte.
 | Verb | Kropp | Svar | Prövning |
 | --- | --- | --- | --- |
 | `nonce` | – | en fråga, 32 byte, som gäller två minuter, en gång | per adress |
-| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1) |
+| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
 | `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
 | `send` | ett kuvert | dess id i kön | `vy_brev::peek`: bara kuvert av den förseglade formen (steg 1b), och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); 410 till en ersatt enhet; ingen avsändare krävs, och ingen syns |
 | `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel |
@@ -610,6 +610,7 @@ Vad steg 1 levererar:
 | `brev_relay_delete_removes_queue_and_keys` | `vy-serve` | IAM-011 |
 | `brev_relay_a_new_device_replaces_the_old` | `vy-serve` | en enhet per konto (beslut 9); den gamlas kö står kvar åt den, `send` till den och dess hämtning efter kön ger 410 |
 | `brev_relay_counts_senders_queues_and_the_whole`, `brev_relay_registers_a_certificate_at_most_a_day_past_its_time`, `brev_relay_is_off_unless_it_is_turned_on` | `vy-serve` | gränserna per adress, kö och relä; certifikatets tid vid `device`; strömbrytaren (granskning 0109) |
+| `brev_relay_names_a_vy_id_from_another_service`, `a_vy_id_from_another_service_is_named_as_such` | `vy-serve`, `modules/brev` | reläets ord för ett Vy-ID från en annan ID-tjänst, och vad sidan säger då (granskning 0132) |
 | `review_0109_*` (sju) | `vy-serve` | två klienter genom ett relä, loggen, och fynd 3 och 7 |
 | `review_0109_*` (tre) | `vy-id` | ny enhet syns (fynd 1), främlingar trycker inte ut samtal (fynd 2), uppspelning och ändrade byte |
 | `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `vy-serve` | beslut 18 |

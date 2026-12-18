@@ -116,6 +116,24 @@ fn origin() -> String {
     parse_origin(&raw).into()
 }
 
+/// What the page says when the relay will not take the user's Vy-ID: the
+/// site by name, since the login form may name another service.
+fn not_here_text(why: NotHere) -> String {
+    let origin = origin();
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+        .unwrap_or(&origin);
+    match why {
+        NotHere::Elsewhere => format!(
+            "Reläet tar bara emot konton hos {host}, och ditt Vy-ID är inte ett av dem: det kommer från en annan ID-tjänst, eller från ett konto som inte finns kvar. Logga ut under Vy-ID uppe till höger, logga in eller skapa ett konto med ID-tjänsten {host} och ladda sedan om sidan."
+        ),
+        NotHere::RunOut => String::from(
+            "Certifikatet för ditt Vy-ID har gått ut. Logga ut under Vy-ID uppe till höger, logga in igen och ladda sedan om sidan.",
+        ),
+    }
+}
+
 /// The relay: `/_vy/brev/` under the site's own origin, which the
 /// manifest lists under `net` (SPEC-5.2.8).
 fn relay() -> String {
@@ -267,11 +285,20 @@ enum Phase {
     /// Another device of the account has taken over at the relay (410):
     /// the page can take it back.
     Replaced,
-    /// The relay will not take the user's Vy-ID (403, `why`): it is not an
+    /// The relay will not take the user's Vy-ID (403): it is not an
     /// account of the site's ID service, or its certificate ran out. A new
     /// try helps only once the user has logged in again, so the page waits
-    /// for a press.
-    NotHere(&'static str),
+    /// for a press or a reload.
+    NotHere(NotHere),
+}
+
+/// Why the relay will not take the user's Vy-ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NotHere {
+    /// Not an account of the site's ID service.
+    Elsewhere,
+    /// The account's certificate ran out.
+    RunOut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -585,14 +612,11 @@ impl Page {
             // The relay knows why it says no to this Vy-ID: a new try
             // does not help before the user logs in again.
             Net::Device if status == 403 && body.trim_ascii_end() == relay::NOT_THIS_SERVICE => {
-                self.not_here(
-                    "Reläet tar bara emot konton från den här sajtens ID-tjänst, och ditt Vy-ID är inte ett av dem: det kommer från en annan ID-tjänst, eller från ett konto som inte finns kvar här. Logga ut under Vy-ID uppe till höger, logga in eller skapa ett konto här och tryck Försök igen.",
-                )
+                self.not_here(NotHere::Elsewhere)
             }
-            Net::Device if status == 403 && body.trim_ascii_end() == relay::CERT_RUN_OUT => self
-                .not_here(
-                    "Intyget för ditt Vy-ID har gått ut. Logga ut under Vy-ID uppe till höger, logga in igen och tryck Försök igen.",
-                ),
+            Net::Device if status == 403 && body.trim_ascii_end() == relay::CERT_RUN_OUT => {
+                self.not_here(NotHere::RunOut)
+            }
             Net::Device if status == 403 && self.retries < 1 => {
                 // A challenge that went stale while the user was asked.
                 self.retries += 1;
@@ -656,7 +680,7 @@ impl Page {
         }
     }
 
-    fn not_here(&mut self, why: &'static str) -> bool {
+    fn not_here(&mut self, why: NotHere) -> bool {
         let _ = log(Level::Warn, "brev: the relay does not take this Vy-ID");
         self.wake_at = None;
         self.phase = Phase::NotHere(why);
@@ -1171,7 +1195,10 @@ impl Page {
     fn press_card(&mut self) -> bool {
         match self.phase {
             Phase::Connect | Phase::Replaced => self.connect(),
-            Phase::Offline(_) | Phase::NotHere(_) => self.resume(),
+            Phase::Offline(_) => self.resume(),
+            // A new device for whoever is logged in now: published again,
+            // also when one was registered before (granskning 0132, fynd 2).
+            Phase::NotHere(_) => self.connect(),
             _ => false,
         }
     }
@@ -1334,7 +1361,7 @@ impl Page {
                 "Ingen kontakt",
                 format!("Brev nådde inte reläet: {why}. Brev försöker igen av sig självt, med allt längre paus, medan sidan visas."),
             ),
-            Phase::NotHere(why) => ("Ditt Vy-ID fungerar inte här", String::from(why)),
+            Phase::NotHere(why) => ("Ditt Vy-ID fungerar inte här", not_here_text(why)),
             Phase::Replaced => (
                 "Brev används på en annan enhet",
                 String::from(
@@ -1744,10 +1771,13 @@ impl App for Page {
                 width,
             } => self.sized(request, height, width),
             Event::MsgSent { talk, answer } => self.sent(talk, answer),
+            // Logging out takes `messaging` back; the page that says the
+            // Vy-ID does not fit here keeps saying what to do, since it
+            // has no device or letters yet (granskning 0132, fynd 1).
             Event::Capability {
                 cap: Capability::Messaging,
                 granted: false,
-            } => {
+            } if !matches!(self.phase, Phase::NotHere(_)) => {
                 self.phase = Phase::Revoked;
                 true
             }
