@@ -897,7 +897,49 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     ] {
         std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
     }
+    // A stand-in core, and its dep-info as cargo writes it beside the
+    // core: the files the build read, here two, older than the core.
+    let ago = |secs: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+    let aged = |path: &Path, secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(ago(secs))
+            .unwrap();
+    };
+    let read = [
+        dir.join("tools/webb-prov/src/lib.rs"),
+        dir.join("crates/vy-runtime/src/host.rs"),
+    ];
+    for f in &read {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "// read by the core").unwrap();
+        aged(f, 7200);
+    }
     std::fs::write(dir.join("core.wasm"), b"\0asm core").unwrap();
+    aged(&dir.join("core.wasm"), 3600);
+    let real = dir.canonicalize().unwrap();
+    let dep_info = |files: &[PathBuf]| {
+        let listed: Vec<String> = files
+            .iter()
+            .map(|f| {
+                real.join(f.strip_prefix(&dir).unwrap())
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        std::fs::write(
+            dir.join("core.d"),
+            format!(
+                "{}: {}\n",
+                real.join("core.wasm").display(),
+                listed.join(" ")
+            ),
+        )
+        .unwrap();
+    };
+    dep_info(&read);
     let (ok, said) = webb("out-webb", Some(&dir.join("core.wasm")), true);
     assert!(ok, "{said}");
     let mut files: Vec<String> = std::fs::read_dir(dir.join("out-webb/webb"))
@@ -932,21 +974,34 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
             std::fs::read(dir.join("out-webb/webb").join(f)).unwrap()
         );
     }
-    // A core older than a source it is built from is refused (granskning
-    // 0133): the glue is never published with an old core.
-    std::fs::create_dir_all(dir.join("tools/webb-prov/src")).unwrap();
-    std::fs::write(dir.join("tools/webb-prov/src/lib.rs"), "// newer").unwrap();
-    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-    std::fs::File::options()
-        .write(true)
-        .open(dir.join("core.wasm"))
-        .unwrap()
-        .set_modified(past)
-        .unwrap();
+    // A core older than a file its build read is refused, and only that
+    // (granskning 0133, fynd 7): the files are the ones its dep-info
+    // lists. A file the core does not read, newer than it, does not
+    // matter; one it reads does; so does a dep-info that is gone, and one
+    // from another checkout.
+    std::fs::write(dir.join("crates/vy-runtime/src/wasm.rs"), "// not read").unwrap();
+    let (ok, said) = webb("out-webb-unread", Some(&dir.join("core.wasm")), true);
+    assert!(ok, "a file the core does not read stopped it: {said}");
+    std::fs::write(&read[1], "// read, and newer").unwrap();
     let (ok, _) = webb("out-webb-old", Some(&dir.join("core.wasm")), true);
     assert!(!ok, "an old core was published");
     assert!(!dir.join("out-webb-old/webb").exists());
-    std::fs::remove_dir_all(dir.join("tools/webb-prov/src")).unwrap();
+    aged(&read[1], 7200);
+    let (ok, said) = webb("out-webb-again", Some(&dir.join("core.wasm")), true);
+    assert!(ok, "{said}");
+    std::fs::write(
+        dir.join("core.d"),
+        format!(
+            "{}: /elsewhere/vy/crates/vy-abi/src/lib.rs\n",
+            real.join("core.wasm").display()
+        ),
+    )
+    .unwrap();
+    let (ok, _) = webb("out-webb-elsewhere", Some(&dir.join("core.wasm")), true);
+    assert!(!ok, "a core built from another checkout was published");
+    std::fs::remove_file(dir.join("core.d")).unwrap();
+    let (ok, _) = webb("out-webb-no-deps", Some(&dir.join("core.wasm")), true);
+    assert!(!ok, "a core without its dep-info was published");
 
     // A wrong name: nothing is asked of any tool and nothing is written.
     // Tassar is a wrong name too, since its ABI is released.
