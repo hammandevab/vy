@@ -361,8 +361,141 @@ fn cost(op: &Operator) -> i64 {
     }
 }
 
+/// The proposals whose instructions the rewrite has gone through one by one:
+/// each of them that leaves straight-line code, costs other than 1 or makes
+/// a float is listed in [`kind`] and in [`Flow::step`], and the rest of them
+/// are straight-line code costing 1. An instruction of any other proposal
+/// wasmparser knows (exceptions, GC, threads, stack switching ...) is
+/// refused, whatever the ABI check lets through.
+const PROPOSALS: [&str; 8] = [
+    "mvp",
+    "sign_extension",
+    "saturating_float_to_int",
+    "bulk_memory",
+    "reference_types",
+    "simd",
+    "tail_call",
+    "function_references",
+];
+
+/// What wasmparser says of an instruction: the proposal it came with
+/// ([`proposal`]), and whether it is [`unknown`] to the rewrite, worked out
+/// from the annotation after it in `wasmparser::for_each_operator!` when
+/// the rewrite is compiled.
+macro_rules! describe {
+    ($( @$proposal:ident $op:ident $({ $($payload:tt)* })? => $visit:ident ($($ann:tt)*) )*) => {
+        fn proposal(op: &Operator) -> &'static str {
+            match op {
+                $( Operator::$op { .. } => stringify!($proposal), )*
+            }
+        }
+
+        /// The instruction can leave straight-line code, or comes from a
+        /// proposal the rewrite has not gone through: it is not in
+        /// [`PROPOSALS`], or wasmparser's annotation names a branch, a
+        /// block, a call, a return or an exception tag in it.
+        fn unknown(op: &Operator) -> bool {
+            match op {
+                $( Operator::$op { .. } => {
+                    const UNKNOWN: bool =
+                        !counted(stringify!($proposal)) || leaves(stringify!($($ann)*));
+                    UNKNOWN
+                } )*
+            }
+        }
+
+        /// Every instruction wasmparser knows, by name, for the tests.
+        #[cfg(test)]
+        const OPERATORS: &[(&str, &str, &str)] = &[
+            $( (stringify!($op), stringify!($proposal), stringify!($($ann)*)), )*
+        ];
+    };
+}
+wasmparser::for_each_operator!(describe);
+
+/// `a` and `b` are the same text (a `const fn`, for [`unknown`]).
+const fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The proposal is one of [`PROPOSALS`].
+const fn counted(proposal: &str) -> bool {
+    let mut i = 0;
+    while i < PROPOSALS.len() {
+        if same(PROPOSALS[i].as_bytes(), proposal.as_bytes()) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The words of wasmparser's annotations that name a way out of
+/// straight-line code, `~` left off.
+const WAYS_OUT: [&str; 12] = [
+    "br",
+    "br_table",
+    "block",
+    "end",
+    "implicit_else",
+    "ret",
+    "func",
+    "type",
+    "type_diff",
+    "tag",
+    "try_table",
+    "switch",
+];
+
+/// wasmparser's annotation of an instruction names a way out of
+/// straight-line code.
+const fn leaves(arity: &str) -> bool {
+    let b = arity.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        while i < b.len() && (b[i] == b' ' || b[i] == b'~') {
+            i += 1;
+        }
+        let start = i;
+        while i < b.len() && b[i] != b' ' {
+            i += 1;
+        }
+        let (_, word) = b.split_at(start);
+        let (word, _) = word.split_at(i - start);
+        let mut k = 0;
+        while k < WAYS_OUT.len() {
+            if same(WAYS_OUT[k].as_bytes(), word) {
+                return true;
+            }
+            k += 1;
+        }
+    }
+    false
+}
+
+/// How the rewrite counts `op`, or why it refuses it. Every instruction
+/// that leaves straight-line code is listed here; any other one wasmparser
+/// marks as such, and every one of a proposal outside [`PROPOSALS`], is
+/// refused, so an instruction the rewrite does not know is never counted
+/// as straight-line code.
 fn kind(op: &Operator) -> Result<Kind, String> {
     use Operator as O;
+    let proposal = proposal(op);
+    if !counted(proposal) {
+        return Err(format!(
+            "{op:?} ({proposal}) is not in W0 (its fuel is not counted)"
+        ));
+    }
     Ok(match op {
         O::Loop { .. } => Kind::Loop,
         O::Unreachable
@@ -381,6 +514,7 @@ fn kind(op: &Operator) -> Result<Kind, String> {
         | O::BrTable { .. }
         | O::BrOnNull { .. }
         | O::BrOnNonNull { .. } => Kind::Flush,
+        O::Block { .. } => Kind::Plain,
         O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => Kind::Bulk,
         O::MemoryGrow { .. } => Kind::Grow,
         O::F32Add
@@ -407,18 +541,7 @@ fn kind(op: &Operator) -> Result<Kind, String> {
         | O::F64Trunc
         | O::F64Nearest
         | O::F64PromoteF32 => Kind::Nan64,
-        O::TableGrow { .. }
-        | O::TableFill { .. }
-        | O::TableCopy { .. }
-        | O::TableInit { .. }
-        | O::Throw { .. }
-        | O::ThrowRef
-        | O::TryTable { .. }
-        | O::Try { .. }
-        | O::Rethrow { .. }
-        | O::Delegate { .. }
-        | O::BrOnCast { .. }
-        | O::BrOnCastFail { .. } => {
+        O::TableGrow { .. } | O::TableFill { .. } | O::TableCopy { .. } | O::TableInit { .. } => {
             return Err(format!("{op:?} is not in W0 (its fuel is not counted)"))
         }
         O::F32x4Add
@@ -446,6 +569,11 @@ fn kind(op: &Operator) -> Result<Kind, String> {
         | O::F64x2Nearest
         | O::F64x2PromoteLowF32x4 => {
             return Err(format!("{op:?}: SIMD floats are not rewritten in W0"))
+        }
+        _ if unknown(op) => {
+            return Err(format!(
+                "{op:?} leaves straight-line code in a way the rewrite does not count"
+            ))
         }
         _ => Kind::Plain,
     })
@@ -507,7 +635,7 @@ impl Code<'_> {
             declared += u64::from(n);
             locals.read::<ValType>().map_err(e)?;
             zeros.extend((0..n).map(|_| {
-                Some(Const {
+                Val::Const(Const {
                     def: group,
                     value: 0,
                 })
@@ -538,8 +666,8 @@ impl Code<'_> {
             let raw = &self.wasm[*at..*to];
             // The size a bulk instruction or `memory.grow` is given, when
             // cranelift sees it as a constant (`value_as_const_int`).
-            let units = flow.top.map(|c| c.value);
-            flow.step(&op, n, &ops)?;
+            let units = flow.constant();
+            flow.step(&op, n)?;
             pending += cost(&op);
             if let Operator::RefFunc { function_index } = op {
                 if self.bits.wrapper(function_index).is_some() {
@@ -915,61 +1043,108 @@ struct Const {
     value: u64,
 }
 
+/// What a local or the top of the stack holds, as cranelift sees it while
+/// it compiles the instruction (`value_as_const_int`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Val {
+    /// A constant.
+    Const(Const),
+    /// What a loop's head gives `local` while the loop is compiled: the
+    /// head is not sealed until the loop's `end`, so cranelift's SSA
+    /// builder gives a block parameter there, never a constant, whatever
+    /// the local held before the loop. At the `end` the parameter becomes
+    /// what came in, if no way back brought anything else.
+    Head { at: u32, local: u32 },
+    /// Anything else.
+    Other,
+}
+
 /// What a body's locals hold as cranelift sees them, instruction by
 /// instruction: a local holds a constant where every way to the
 /// instruction brings the same one (cranelift's SSA builder, which drops a
-/// block parameter that only ever gets one value). And whether the value
-/// the last instruction left on the stack is such a constant.
+/// block parameter that only ever gets one value), and not in a loop
+/// before it is set there. And what the last instruction left on top of
+/// the stack.
+///
+/// A way to an instruction that is not seen would make a local look
+/// constant where it is not, and a bulk instruction cheap where it is not
+/// (granskning 0125, fynd 1). So [`Flow::step`] lists every instruction
+/// that branches or writes a local, and from an instruction it does not
+/// know on, nothing in the body is taken as a constant: every bulk
+/// instruction after it is charged its real size, after it has run.
 struct Flow {
-    /// The locals, `None` for a value that is not a constant; `None` for
-    /// all of them in code that cannot be reached.
-    locals: Option<Vec<Option<Const>>>,
+    /// The locals; `None` for all of them in code that cannot be reached.
+    locals: Option<Vec<Val>>,
     /// The value on top of the stack, when the last instruction made it.
-    top: Option<Const>,
+    top: Val,
     frames: Vec<Frame>,
+    /// An instruction [`Flow::step`] does not know has been passed.
+    lost: bool,
 }
 
 enum FrameKind {
     Block,
-    Loop,
+    Loop { at: u32 },
     If,
 }
 
 struct Frame {
     kind: FrameKind,
-    /// The locals where the `if` began, for its `else`.
-    entry: Option<Vec<Option<Const>>>,
-    /// The locals of every way out to the frame's end met so far.
-    out: Option<Vec<Option<Const>>>,
+    /// The locals where the `if` began, for its `else`; where the loop
+    /// began, for its end.
+    entry: Option<Vec<Val>>,
+    /// The locals of every way out to the block's or the `if`'s end met so
+    /// far.
+    out: Option<Vec<Val>>,
+    /// The locals of every way back to the loop's head.
+    back: Vec<Vec<Val>>,
     /// An `if`'s `else` has been seen.
     has_else: bool,
 }
 
+impl Frame {
+    fn new(kind: FrameKind, entry: Option<Vec<Val>>) -> Self {
+        Frame {
+            kind,
+            entry,
+            out: None,
+            back: Vec::new(),
+            has_else: false,
+        }
+    }
+}
+
 /// The locals of two ways that meet: what both agree on.
-fn meet(
-    a: Option<Vec<Option<Const>>>,
-    b: &Option<Vec<Option<Const>>>,
-) -> Option<Vec<Option<Const>>> {
+fn meet(a: Option<Vec<Val>>, b: &Option<Vec<Val>>) -> Option<Vec<Val>> {
     match (a, b) {
         (None, b) => b.clone(),
         (a, None) => a,
         (Some(a), Some(b)) => Some(
             a.iter()
                 .zip(b)
-                .map(|(x, y)| if x == y { *x } else { None })
+                .map(|(x, y)| if x == y { *x } else { Val::Other })
                 .collect(),
         ),
     }
 }
 
 impl Flow {
-    fn new(params: u32, zeros: Vec<Option<Const>>) -> Self {
-        let mut locals = vec![None; params as usize];
+    fn new(params: u32, zeros: Vec<Val>) -> Self {
+        let mut locals = vec![Val::Other; params as usize];
         locals.extend(zeros);
         Flow {
             locals: Some(locals),
-            top: None,
+            top: Val::Other,
             frames: Vec::new(),
+            lost: false,
+        }
+    }
+
+    /// The size on top of the stack, if cranelift sees it as a constant.
+    fn constant(&self) -> Option<u64> {
+        match self.top {
+            Val::Const(c) => Some(c.value),
+            _ => None,
         }
     }
 
@@ -980,29 +1155,65 @@ impl Flow {
         };
         let here = self.locals.clone();
         let frame = &mut self.frames[i];
-        if !matches!(frame.kind, FrameKind::Loop) {
-            frame.out = meet(frame.out.take(), &here);
+        match frame.kind {
+            FrameKind::Loop { .. } => frame.back.extend(here),
+            _ => frame.out = meet(frame.out.take(), &here),
+        }
+    }
+
+    /// A loop's end: what its head gave each local becomes what came in,
+    /// where every way back brought that or the head's own value again,
+    /// and something else where one did not. Everywhere it is held.
+    fn seal(&mut self, at: u32, entry: Option<Vec<Val>>, back: Vec<Vec<Val>>) {
+        let Some(entry) = entry else {
+            return; // the loop cannot be reached
+        };
+        let became: Vec<Val> = entry
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let head = Val::Head {
+                    at,
+                    local: i as u32,
+                };
+                if back.iter().all(|b| b[i] == head || b[i] == *e) {
+                    *e
+                } else {
+                    Val::Other
+                }
+            })
+            .collect();
+        let substitute = |v: &mut Val| {
+            if let Val::Head { at: a, local } = *v {
+                if a == at {
+                    *v = became[local as usize];
+                }
+            }
+        };
+        let mut all: Vec<&mut Vec<Val>> = self.locals.iter_mut().collect();
+        for frame in &mut self.frames {
+            all.extend(frame.entry.iter_mut());
+            all.extend(frame.out.iter_mut());
+            all.extend(frame.back.iter_mut());
+        }
+        for locals in all {
+            locals.iter_mut().for_each(substitute);
         }
     }
 
     /// The instruction `ops[n]`, `op`, run.
-    fn step(
-        &mut self,
-        op: &Operator,
-        n: usize,
-        ops: &[(Operator, usize, usize)],
-    ) -> Result<(), String> {
+    fn step(&mut self, op: &Operator, n: usize) -> Result<(), String> {
         use Operator as O;
-        let top = self.top.take();
+        let top = std::mem::replace(&mut self.top, Val::Other);
         match *op {
             O::I32Const { value } => {
-                self.top = Some(Const {
+                self.top = Val::Const(Const {
                     def: 1 << 31 | n as u32,
                     value: u64::from(value as u32),
                 })
             }
             O::I64Const { value } => {
-                self.top = Some(Const {
+                self.top = Val::Const(Const {
                     def: 1 << 31 | n as u32,
                     value: value as u64,
                 })
@@ -1012,7 +1223,8 @@ impl Flow {
                 self.top = self
                     .locals
                     .as_ref()
-                    .and_then(|l| l.get(local_index as usize).copied().flatten());
+                    .and_then(|l| l.get(local_index as usize).copied())
+                    .unwrap_or(Val::Other);
             }
             O::LocalSet { local_index } | O::LocalTee { local_index } => {
                 if let Some(locals) = self.locals.as_mut() {
@@ -1024,43 +1236,28 @@ impl Flow {
                     self.top = top;
                 }
             }
-            O::Block { .. } => self.frames.push(Frame {
-                kind: FrameKind::Block,
-                entry: None,
-                out: None,
-                has_else: false,
-            }),
-            O::If { .. } => self.frames.push(Frame {
-                kind: FrameKind::If,
-                entry: self.locals.clone(),
-                out: None,
-                has_else: false,
-            }),
+            O::Block { .. } => self.frames.push(Frame::new(FrameKind::Block, None)),
+            // Blocks whose `catch` clauses branch from any call or throw
+            // inside: known as blocks, and nothing after them is a constant.
+            O::TryTable { .. } | O::Try { .. } => {
+                self.lost = true;
+                self.frames.push(Frame::new(FrameKind::Block, None));
+            }
+            O::If { .. } => self
+                .frames
+                .push(Frame::new(FrameKind::If, self.locals.clone())),
             O::Loop { .. } => {
-                // A local set anywhere in the loop is not a constant at its
-                // header: the way back brings another value.
+                let at = n as u32;
+                let entry = self.locals.clone();
                 if let Some(locals) = self.locals.as_mut() {
-                    let mut depth = 0usize;
-                    for (later, _, _) in &ops[n + 1..] {
-                        match later {
-                            O::Block { .. } | O::Loop { .. } | O::If { .. } => depth += 1,
-                            O::End if depth == 0 => break,
-                            O::End => depth -= 1,
-                            O::LocalSet { local_index } | O::LocalTee { local_index } => {
-                                if let Some(slot) = locals.get_mut(*local_index as usize) {
-                                    *slot = None;
-                                }
-                            }
-                            _ => {}
-                        }
+                    for (i, v) in locals.iter_mut().enumerate() {
+                        *v = Val::Head {
+                            at,
+                            local: i as u32,
+                        };
                     }
                 }
-                self.frames.push(Frame {
-                    kind: FrameKind::Loop,
-                    entry: None,
-                    out: None,
-                    has_else: false,
-                });
+                self.frames.push(Frame::new(FrameKind::Loop { at }, entry));
             }
             O::Else => {
                 let here = self.locals.take();
@@ -1070,22 +1267,35 @@ impl Flow {
                     self.locals = frame.entry.clone();
                 }
             }
+            // A legacy `try`'s end, after which nothing is a constant.
+            O::Delegate { .. } => {
+                self.lost = true;
+                self.frames.pop();
+            }
             O::End => {
                 if let Some(frame) = self.frames.pop() {
                     let here = self.locals.take();
-                    self.locals = match frame.kind {
-                        FrameKind::Loop => here,
-                        FrameKind::Block => meet(here, &frame.out),
-                        FrameKind::If if frame.has_else => meet(here, &frame.out),
-                        FrameKind::If => meet(meet(here, &frame.out), &frame.entry),
-                    };
+                    match frame.kind {
+                        FrameKind::Loop { at } => {
+                            self.locals = here;
+                            self.seal(at, frame.entry, frame.back);
+                        }
+                        FrameKind::Block => self.locals = meet(here, &frame.out),
+                        FrameKind::If if frame.has_else => self.locals = meet(here, &frame.out),
+                        FrameKind::If => self.locals = meet(meet(here, &frame.out), &frame.entry),
+                    }
                 }
             }
             O::Br { relative_depth } => {
                 self.branch(relative_depth);
                 self.locals = None;
             }
-            O::BrIf { relative_depth } => self.branch(relative_depth),
+            // A branch taken or not: the way that goes on keeps the locals.
+            O::BrIf { relative_depth }
+            | O::BrOnNull { relative_depth }
+            | O::BrOnNonNull { relative_depth }
+            | O::BrOnCast { relative_depth, .. }
+            | O::BrOnCastFail { relative_depth, .. } => self.branch(relative_depth),
             O::BrTable { ref targets } => {
                 for t in targets.targets() {
                     self.branch(t.map_err(|e| e.to_string())?);
@@ -1098,8 +1308,233 @@ impl Flow {
             | O::ReturnCall { .. }
             | O::ReturnCallIndirect { .. }
             | O::ReturnCallRef { .. } => self.locals = None,
-            _ => {}
+            // A call comes back to the next instruction, or not at all, and
+            // writes no local of this body.
+            O::Call { .. } | O::CallIndirect { .. } | O::CallRef { .. } => {}
+            // Straight-line code of a proposal the rewrite knows.
+            _ if !unknown(op) => {}
+            // Anything else, an exception's `throw` among them: from here
+            // on, nothing is taken as a constant.
+            _ => self.lost = true,
+        }
+        if self.lost {
+            self.top = Val::Other;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasmparser::{BlockType, RefType};
+
+    /// The constant [`Flow`] sees on top of the stack after `ops`, in a
+    /// body with one parameter and one declared `i32` (local 1).
+    fn top_after(ops: Vec<Operator<'static>>) -> Option<u64> {
+        let zero = Val::Const(Const { def: 0, value: 0 });
+        let mut flow = Flow::new(1, vec![zero]);
+        for (n, op) in ops.iter().enumerate() {
+            flow.step(op, n).expect("step");
+        }
+        flow.constant()
+    }
+
+    /// Local 1 is the parameter on the way that branches at `branch`, and
+    /// 5 on the way that goes on; after the block it is read.
+    fn through(branch: Operator<'static>) -> Vec<Operator<'static>> {
+        use Operator as O;
+        vec![
+            O::Block {
+                blockty: BlockType::Empty,
+            },
+            O::LocalGet { local_index: 0 },
+            O::LocalSet { local_index: 1 },
+            O::LocalGet { local_index: 0 },
+            branch,
+            O::Drop,
+            O::I32Const { value: 5 },
+            O::LocalSet { local_index: 1 },
+            O::End,
+            O::LocalGet { local_index: 1 },
+        ]
+    }
+
+    /// Granskning 0125, fynd 1: the local after the block is not a
+    /// constant when a branch can bring the parameter there, whichever
+    /// instruction branches.
+    #[test]
+    fn review_0125_flow_follows_every_branch_to_the_end_of_a_block() {
+        use Operator as O;
+        let cast = |relative_depth| O::BrOnCast {
+            relative_depth,
+            from_ref_type: RefType::FUNCREF,
+            to_ref_type: RefType::FUNC,
+        };
+        let cast_fail = |relative_depth| O::BrOnCastFail {
+            relative_depth,
+            from_ref_type: RefType::FUNCREF,
+            to_ref_type: RefType::FUNC,
+        };
+        for branch in [
+            O::BrIf { relative_depth: 0 },
+            O::BrOnNull { relative_depth: 0 },
+            O::BrOnNonNull { relative_depth: 0 },
+            cast(0),
+            cast_fail(0),
+        ] {
+            let name = format!("{branch:?}");
+            assert_eq!(top_after(through(branch)), None, "{name}");
+        }
+        // Without the branch the local is the constant.
+        assert_eq!(top_after(through(O::Nop)), Some(5));
+    }
+
+    /// In a loop a local is not a constant until it is set there: the
+    /// loop's head is not sealed while cranelift compiles the loop. After
+    /// the loop it is what came in again, unless a way back brought
+    /// something else. (`fuel_price_tests.rs` holds wasmtime to the same.)
+    #[test]
+    fn review_0125_flow_sees_a_loop_as_cranelift_does() {
+        use Operator as O;
+        let loop_ = || O::Loop {
+            blockty: BlockType::Empty,
+        };
+        let block = || O::Block {
+            blockty: BlockType::Empty,
+        };
+        let set5 = || vec![O::I32Const { value: 5 }, O::LocalSet { local_index: 1 }];
+        let get = || O::LocalGet { local_index: 1 };
+        let inside = [set5(), vec![loop_(), get()]].concat();
+        assert_eq!(top_after(inside), None, "in the loop");
+        let after = [set5(), vec![loop_(), get(), O::Drop, O::End, get()]].concat();
+        assert_eq!(top_after(after), Some(5), "after it");
+        let changed = [
+            set5(),
+            vec![
+                loop_(),
+                block(),
+                O::LocalGet { local_index: 0 },
+                O::BrIf { relative_depth: 0 },
+                O::I32Const { value: 5 },
+                O::LocalSet { local_index: 1 },
+                O::LocalGet { local_index: 0 },
+                O::BrIf { relative_depth: 1 },
+                O::End,
+                O::End,
+                get(),
+            ],
+        ]
+        .concat();
+        assert_eq!(top_after(changed), None, "a way back brought another 5");
+    }
+
+    /// From an instruction [`Flow`] does not know on, nothing is a
+    /// constant, so a bulk instruction is charged its real size.
+    #[test]
+    fn review_0125_flow_knows_no_constant_after_an_instruction_it_does_not_know() {
+        use Operator as O;
+        let set = || vec![O::I32Const { value: 5 }, O::LocalSet { local_index: 1 }];
+        let known = [set(), vec![O::LocalGet { local_index: 1 }]].concat();
+        assert_eq!(top_after(known), Some(5));
+        for unknown in [O::AtomicFence, O::Throw { tag_index: 0 }, O::RefI31] {
+            let name = format!("{unknown:?}");
+            let read = [set(), vec![unknown.clone(), O::LocalGet { local_index: 1 }]].concat();
+            assert_eq!(top_after(read), None, "{name}");
+            let made = [set(), vec![unknown, O::I32Const { value: 5 }]].concat();
+            assert_eq!(top_after(made), None, "{name}: a constant after it");
+        }
+    }
+
+    /// `kind` counts what it lists and refuses what it does not know: an
+    /// instruction of another proposal, branching or not.
+    #[test]
+    fn review_0125_kind_refuses_what_it_does_not_list() {
+        use Operator as O;
+        for op in [
+            O::BrOnCast {
+                relative_depth: 0,
+                from_ref_type: RefType::FUNCREF,
+                to_ref_type: RefType::FUNC,
+            },
+            O::Throw { tag_index: 0 },
+            O::ThrowRef,
+            O::AtomicFence,
+            O::RefI31,
+            O::TableGrow { table: 0 },
+        ] {
+            assert!(kind(&op).is_err(), "{op:?}");
+        }
+        for op in [
+            O::BrOnNull { relative_depth: 0 },
+            O::BrOnNonNull { relative_depth: 0 },
+            O::CallRef { type_index: 0 },
+            O::ReturnCallRef { type_index: 0 },
+        ] {
+            assert!(matches!(kind(&op), Ok(Kind::Flush)), "{op:?}");
+        }
+        assert!(matches!(kind(&O::RefAsNonNull), Ok(Kind::Plain)));
+        assert!(matches!(kind(&O::I32Add), Ok(Kind::Plain)));
+    }
+
+    /// Every instruction wasmparser marks as leaving straight-line code,
+    /// in a proposal the rewrite counts, is one [`kind`] and [`Flow::step`]
+    /// list by name. And the branches wasmparser knows in any proposal are
+    /// the ones [`Flow::step`] follows: a new one, at the next upgrade,
+    /// fails here before it can be passed as straight-line code.
+    #[test]
+    fn review_0125_every_way_out_wasmparser_knows_is_listed() {
+        let listed = [
+            "Block",
+            "Loop",
+            "If",
+            "Else",
+            "End",
+            "Br",
+            "BrIf",
+            "BrTable",
+            "Return",
+            "Call",
+            "CallIndirect",
+            "ReturnCall",
+            "ReturnCallIndirect",
+            "CallRef",
+            "ReturnCallRef",
+            "BrOnNull",
+            "BrOnNonNull",
+        ];
+        let mut counted: Vec<&str> = OPERATORS
+            .iter()
+            .filter(|(_, proposal, arity)| PROPOSALS.contains(proposal) && leaves(arity))
+            .map(|(name, _, _)| *name)
+            .collect();
+        counted.sort_unstable();
+        let mut want = listed.to_vec();
+        want.sort_unstable();
+        assert_eq!(counted, want);
+
+        let branches: Vec<&str> = OPERATORS
+            .iter()
+            .filter(|(_, _, arity)| {
+                arity
+                    .split_whitespace()
+                    .any(|t| matches!(t, "br" | "br_table" | "try_table" | "~try_table"))
+            })
+            .map(|(name, _, _)| *name)
+            .collect();
+        assert_eq!(
+            branches,
+            [
+                "TryTable",
+                "Br",
+                "BrIf",
+                "BrTable",
+                "BrOnCast",
+                "BrOnCastFail",
+                "BrOnNull",
+                "BrOnNonNull"
+            ]
+        );
+        assert_eq!(OPERATORS.len(), 618, "wasmparser's list has changed");
     }
 }

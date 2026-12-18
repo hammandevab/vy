@@ -54,6 +54,9 @@ const op = {
   call: (f) => [0x10, ...uleb(f)],
   drop: [0x1a],
   fill: [0xfc, 0x0b, 0x00],
+  get: (l) => [0x20, ...uleb(l)],
+  set: (l) => [0x21, ...uleb(l)],
+  tee: (l) => [0x22, ...uleb(l)],
 };
 
 /**
@@ -61,7 +64,7 @@ const op = {
  * exports with empty bodies but `frame`'s (the body of vy_frame, which
  * returns 0 after it), a memory of `pages`, optional data at an offset,
  * and `extra` to break it on purpose (`imports` of another kind, a start
- * function, a body of vy_init).
+ * function, a body of vy_init, `i32` locals for vy_frame, globals).
  */
 function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) {
   const types = [];
@@ -86,8 +89,9 @@ function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) 
     ['vy_alloc', [I32], [I32], op.i32(0)],
   ];
   const funcs = exports.map(([, p, r]) => uleb(type(p, r)));
-  const bodies = exports.map(([, , , code]) => {
-    const body = [0x00, ...code, 0x0b];
+  const bodies = exports.map(([n, , , code]) => {
+    const locals = n === 'vy_frame' && extra.frameLocals ? [0x01, ...uleb(extra.frameLocals), I32] : [0x00];
+    const body = [...locals, ...code, 0x0b];
     return [...uleb(body.length), ...body];
   });
   const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
@@ -95,6 +99,7 @@ function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) 
   if (imps.length) out.push(...section(2, vec(imps)));
   out.push(...section(3, vec(funcs)));
   out.push(...section(5, vec([[0x00, ...uleb(pages)]])));
+  if (extra.globals) out.push(...section(6, vec(extra.globals)));
   out.push(...section(7, vec([
     ...exports.map(([n], i) => [...name(n), 0x00, ...uleb(fn + i)]),
     [...name('memory'), 0x02, 0x00],
@@ -355,6 +360,38 @@ test('a call copies only inside the page memory, and only the ranges it names', 
   c.call('dl_rect', [0, 0, 0, 0, 0, 0]);
   assert(c.seen.outside === 0, 'a copy went outside the page memory');
   assert(c.seen.in === 10 && c.seen.out === 0, `copied ${c.seen.in} in, ${c.seen.out} out`);
+});
+
+// Granskning 0125, fynd 1: a size held in a local through br_on_null was
+// taken as the constant on the other way, and 12 MiB filled a hundred
+// times was charged 5 bytes a time. The client stops such a frame at the
+// hard limit; so does the web view.
+test('0125 fynd 1: a fill through br_on_null is stopped at the hard limit', async () => {
+  const size = 12 * MIB;
+  const fill = [
+    0x03, 0x40, // loop
+    0x02, 0x40, // block
+    ...op.i32(size), ...op.set(1),
+    0xd0, 0x70, // ref.null func
+    0xd5, 0x00, // br_on_null 0
+    ...op.drop,
+    ...op.i32(5), ...op.set(1),
+    0x0b, // end block
+    ...op.i32(0), ...op.i32(0), ...op.get(1), ...op.fill,
+    ...op.get(2), ...op.i32(1), 0x6a, ...op.tee(2), // i += 1
+    ...op.i32(100), 0x49, 0x0d, 0x00, // br_if 0 while i < 100
+    0x0b, // end loop
+  ];
+  const wasm = page({ frame: fill, pages: 200, extra: { frameLocals: 2 } });
+  const p = await openPage(core, wasm, { memoryMax: 256 });
+  p.init(100, 100, 1);
+  let stopped = null;
+  try {
+    p.frame();
+  } catch (e) {
+    stopped = e;
+  }
+  assert(stopped instanceof OverBudget, `the frame ran: ${stopped?.message ?? 'returned'}`);
 });
 
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no
