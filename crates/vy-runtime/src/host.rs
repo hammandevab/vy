@@ -680,13 +680,15 @@ impl Host {
     }
 
     /// Fuel owed for host work in the import call being made, for the
-    /// engine to settle before the call returns; resets the debt.
+    /// engine to settle before the call returns to the page (SPEC-5.3.3);
+    /// resets the debt. An engine that has spent the page's fuel with it
+    /// stops the page as if an instruction had.
     ///
     /// A call owes at least [`crate::FUEL_PER_READ_BYTE`] for every byte
     /// it read from the page's memory (granskning 0122, fynd 1): a call
     /// refused after its read pays for the read, and one that already
     /// pays more for what it read pays nothing more.
-    pub(crate) fn take_pending_fuel(&mut self) -> u64 {
+    pub fn take_pending_fuel(&mut self) -> u64 {
         let floor = std::mem::take(&mut self.read_now).saturating_mul(FUEL_PER_READ_BYTE);
         if self.pending_fuel < floor {
             self.owe(floor - self.pending_fuel);
@@ -696,7 +698,7 @@ impl Host {
 
     /// Fuel charged for host work since the last [`Host::take_host_fuel`],
     /// for a test; the counter stays.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "wasmtime"))]
     pub(crate) fn host_fuel(&self) -> u64 {
         self.host_fuel
     }
@@ -1181,7 +1183,7 @@ impl Sounds {
 
     /// For a test (granskning 0051): as if `given` sounds had been made
     /// already, so that the last ids can be reached.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "wasmtime"))]
     pub(crate) fn set_given(&mut self, given: u32) {
         self.last = given;
     }

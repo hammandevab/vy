@@ -41,7 +41,7 @@
 //! [`is_tmp_name`]): whatever else lies in the directory is not its to
 //! touch (granskning 0014:3).
 
-use crate::{sha256, Error};
+use crate::{sha256, CompileCache, Error};
 use sha2::{Digest, Sha256};
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
@@ -78,24 +78,6 @@ pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const STAMP_FILE: &str = "VERSION";
 /// Longest stamp read: a stamp is the format and a version, a few bytes.
 const MAX_STAMP_BYTES: u64 = 256;
-
-/// How a runtime gets the compiled code of its module (SPEC-13.1.4).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum CompileCache {
-    /// No cache: every load compiles and nothing is kept. The default, so
-    /// `vy-cli render`, the conformance suite and the tests keep no state.
-    #[default]
-    Off,
-    /// The host process holds the cache, since a tab process has no file
-    /// system: `code` is what its [`CodeStore`] held for this module, if
-    /// anything. Code that deserializes is used instead of compiling; when
-    /// the load compiles (nothing offered, or the offer refused), the
-    /// serialized module is kept for the host ([`crate::Runtime::take_code`]).
-    Host {
-        /// The entry the host process read for this module.
-        code: Option<Vec<u8>>,
-    },
-}
 
 /// How [`crate::Runtime::load`] got the compiled module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

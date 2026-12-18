@@ -15,7 +15,7 @@
 #[path = "../../../tools/webb-prov/src/instrument.rs"]
 mod instrument;
 
-use crate::page::{Engine, Export, SliceMemory};
+use crate::page::{Engine, Export, SliceMemory, Start};
 use crate::{sha256, Error, Host, Options, Runtime, Wasmtime};
 use std::path::Path;
 use vy_abi::{event, key, limits, modifier};
@@ -326,4 +326,39 @@ fn review_0122_the_rewrite_counts_a_paid_refusal_as_wasmtime_does() {
     .expect("test WAT");
     let calls = compare("paid refusal", &wasm, drive_mix);
     assert_eq!(calls, 1 + 4 + 4);
+}
+
+/// A runtime of the client's engine with its imports linked by `start`,
+/// driven as above: each call's fuel, and the last list.
+fn run_linked(wasm: &[u8], start: fn(Start<'_>) -> Result<Wasmtime, Error>) -> (Log, Vec<u8>) {
+    let options = Options {
+        memory_max_pages: limits::MAX_MEMORY_PAGES,
+        ..Options::default()
+    };
+    let mut rt = Runtime::load_with(wasm, &sha256(wasm), options, |s| {
+        Ok(Counted {
+            inner: start(s)?,
+            by_page: false,
+            log: Vec::new(),
+        })
+    })
+    .unwrap_or_else(|e| panic!("load: {e}"));
+    drive(&mut rt);
+    let list = rt.display_list().to_vec();
+    (std::mem::take(&mut rt.engine.log), list)
+}
+
+/// The table of imports (`crate::imports`), which an engine that is not
+/// wasmtime calls the rules by, is what the client links: every reference
+/// page costs the same fuel in every call and draws the same last list,
+/// linked either way.
+#[test]
+fn the_import_table_links_what_the_client_links() {
+    for name in REFERENCE_PAGES {
+        let wasm = reference_page(name);
+        let typed = run_linked(&wasm, Wasmtime::start);
+        let table = run_linked(&wasm, Wasmtime::start_by_table);
+        assert!(typed.0.len() > 30, "{name}");
+        assert_eq!(typed, table, "{name}");
+    }
 }
