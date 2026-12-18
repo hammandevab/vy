@@ -66,3 +66,29 @@ ut samtidigt. Ser ägaren fortfarande "Ingen kontakt" efteråt beror felet på n
 **Nya beroenden.** Inga.
 
 **Rekommendation.** Merge efter fynd 1. Fynd 2–6 tas gärna i samma commit.
+
+## Efter rättningen
+
+Granskat: `980259b` ("brev: sidan efter granskning 0132"). Alla sex fynden är rättade.
+
+1. **Rättat.** När `messaging` tas tillbaka står sidan kvar i NotHere, och texterna slutar med "och
+   ladda sedan om sidan". Jag körde mitt tillfälliga test igen (403, utloggning, inloggning): sidan
+   står kvar i NotHere, "Försök igen" finns i trädet, och ett tryck ger en ny fråga och
+   `msg_device` op 1. Klienten ger `E_GESTURE` när frågan om `messaging` är öppen, och då visar
+   sidan "Anslut till Brev" (`vy-runtime`, `host.rs`). Knappen fungerar alltså också, och omladdning
+   är inte det enda sättet. En sida som redan är ansluten blir fortfarande "Brev är avstängt".
+2. **Rättat.** Ett tryck går till `connect()`. Vägen över "Brev används på en annan enhet" ger nu
+   op 1, alltså en ny publicering.
+3. **Rättat.** "Certifikatet för ditt Vy-ID har gått ut."
+4. **Rättat.** Texten nämner sajten två gånger: "konton hos www.vyber.se" och "med ID-tjänsten
+   www.vyber.se". Namnet tas ur `origin()` när kortet ritas. I testet blev det `brev.exempel.test`,
+   utan `https://` och utan snedstreck.
+5. **Rättat.** Testet prövar nu indragningen och ett vanligt "refused": först ett nytt försök, sedan
+   `Offline`.
+6. **Rättat.** Raden `device` nämner de två svaren, och de två testerna står i testtabellen.
+
+Grindarna är gröna: `cargo fmt --all --check` (roten och `modules/brev`), `cargo test --workspace`
+i `modules/brev` (25 gröna, 2 ignorerade) och wasm32-clippy. `980259b` rör inget i `vy-serve`, så
+körningarna av `vy-serve` ovan gäller fortfarande. Mina tillfälliga tester är borttagna.
+
+**Rekommendation.** Merge.
