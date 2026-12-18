@@ -89,12 +89,26 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
+          # The runner image has clang on PATH but llvm-ar only under
+          # /usr/lib/llvm-N/bin, so both places are looked in.
           for v in 18 17 16 ''; do
             cc=$(command -v "clang${v:+-$v}" || true)
             ar=$(command -v "llvm-ar${v:+-$v}" || true)
+            if [ -n "$v" ] && [ -x "/usr/lib/llvm-$v/bin/llvm-ar" ]; then
+              [ -n "$cc" ] || { [ -x "/usr/lib/llvm-$v/bin/clang" ] && cc="/usr/lib/llvm-$v/bin/clang"; }
+              [ -n "$ar" ] || ar="/usr/lib/llvm-$v/bin/llvm-ar"
+            fi
             if [ -n "$cc" ] && [ -n "$ar" ]; then break; fi
           done
-          if [ -z "$cc" ] || [ -z "$ar" ]; then echo "no clang and llvm-ar for zstd-sys on wasm32"; exit 1; fi
+          # Else the toolchain's own llvm-ar (the llvm-tools component, from
+          # the same place as rustc itself).
+          if [ -n "$cc" ] && [ -z "$ar" ]; then
+            rustup component add llvm-tools
+            ar="$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')/bin/llvm-ar"
+            [ -x "$ar" ] || ar=""
+          fi
+          if [ -z "$cc" ]; then echo "no clang for zstd-sys on wasm32"; exit 1; fi
+          if [ -z "$ar" ]; then echo "no llvm-ar for zstd-sys on wasm32"; exit 1; fi
           export CC_wasm32_unknown_unknown="$cc" AR_wasm32_unknown_unknown="$ar"
           "$cc" --version | head -1
           cargo fetch --locked --target wasm32-unknown-unknown
