@@ -106,7 +106,17 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    i klientens inställningar. En äldre klient utan bilaga K vet inget om det, och användaren av en
    sådan har inget skydd mot sidan; det är steg 1:s läge.
 4. **Urklippet**: en förseglad sida kan inte få `clipboard` (SPEC-8.2.7), så den kan inte läsa
-   tillbaka det `msg_copy` eller användarens Ctrl+C lade där. `msg_copy` kräver ett tryck (SPEC-K.2.11).
+   tillbaka det `msg_copy` eller användarens Ctrl+C lade där. `msg_copy` kräver ett tryck, en tangent
+   eller en text inom 1 s (SPEC-K.2.11), och fönstrets process prövar det själv mot det användaren
+   gav sidan, inte mot det flikprocessen säger (SPEC-K.2.13, granskning 0116, fynd 1). Inte heller
+   genom en inklistring: en text som fönstret har lagt i urklippet ur ett brev ges aldrig till en
+   sida från en förseglad origin, varken som `TEXT_INPUT` när användaren trycker Ctrl+V utanför
+   klientens ruta eller som urklippet till en sida där som har `clipboard` (fynd 2). Den skulle annars
+   föra texten bakom ett handtag in i sidan, som SPEC-K.2.13 säger aldrig sker. Fönstret minns
+   kontrollsumman (SHA-256) av de senaste 64 texterna det kopierat, bara i minnet. Det som är kvar:
+   texten ligger i systemets urklipp och dess historik, där andra program kan läsa den, efter
+   vilket tryck som helst i sidan; att bara kopiera efter klientens egen fråga eller bara genom
+   användarens markering (SPEC-K.4.3) är en ändring av SPEC-K.2.11 och väntar på ägarens beslut.
 5. **Vidarebefordran frågar varje gång** i klientens rad, med namnet på den brevet är från och på
    mottagaren (SPEC-K.2.10, beslut 28). Ett nytt samtal kräver redan ett ja för ett nytt konto
    (SPEC-K.2.7). Sidan kan alltså inte skicka ett brev någonstans utan att användaren läser vart.
@@ -139,9 +149,11 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
     (beslut 32).
 12. **Devtools** spelar in handtag och höjder och aldrig text, och uppspelningen ritar förseglad text som
     tomma rutor (SPEC-9.5.7, beslut 33). Ingen text hamnar i en fil.
-13. **Användaren själv** kan kopiera ett brev och klistra in det i ett fält som sidan har ritat; då får
-    sidan det som `TEXT_INPUT` (SPEC-8.2.4). Det är användarens val, och skrivrutan, där inklistring är
-    klientens (SPEC-K.4.1), ligger där användaren skriver brev.
+13. **Användaren själv** kan kopiera ett brev och klistra in det i ett fält som sidan har ritat. Ett
+    brev som klienten kopierade klistras inte in i en sida från en förseglad origin (punkt 4); en text
+    användaren har ändrat, eller kopierat på annat sätt, ges sidan som `TEXT_INPUT` (SPEC-8.2.4). Det
+    är användarens val, och skrivrutan, där inklistring är klientens (SPEC-K.4.1), ligger där
+    användaren skriver brev.
 14. **Falska brev**: sidan ritar var den vill i sin yta och kan rita text som ser ut som ett brev. Det
     skyddar bilaga K inte mot, och kan inte: ett märke klienten ritade i sidans yta kunde sidan härma.
     Skärmläsaren får klientens märkning, som sidan inte kan göra (SPEC-K.5.1). Beslut 34.
@@ -174,6 +186,8 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 2, 10 | `a_sealed_letter_is_measured_with_the_clients_font` | `vy-sealed`, `vy-runtime` | en sida vars typsnitt har en ligatur för ett ord får samma höjder för en text med och utan ordet; ett `look` utanför 0–3 och en bredd under 192 är `E_ARG` |
 | 3 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | nedgraderingen nekas, och bara användaren tar bort pinnen |
 | 4 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | manifestet avvisas; utan tryck `E_GESTURE` |
+| 4, 8 | `a_copy_without_a_gesture_leaves_the_clipboard_as_it_was`, `a_key_the_window_system_made_up_is_no_gesture_for_a_copy` | `vy-cli` (`review_0116.rs`) | fönstret prövar trycket själv: en begäran från flikprocessen utan användarens tryck, tangent eller text inom 1 s, eller efter en tangent fönstersystemet hittade på, lämnar urklippet orört (granskning 0116, fynd 1) |
+| 4, 13 | `a_copied_letter_does_not_reach_the_page_by_a_paste`, `other_text_is_pasted_into_the_page_as_ever` | `vy-cli` (`review_0116.rs`) | Ctrl+V med ett brev klienten kopierat ger inte sidan texten, också med `\r\n`; en annan text klistras in som förut (fynd 2) |
 | 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
 | 7 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | SPEC-K.5.1 |

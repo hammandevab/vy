@@ -780,11 +780,15 @@ klient med den släpps förrän ägaren fryser den. Det byggda:
   samtal (`talk_in`, `talk_to`), klientens skrivruta i fältet, och kuvertet från `MSG_SENT` till
   reläet. Knappen Skicka finns inte: bara Enter i klientens ruta skickar.
 
-Kvar i fönstret: att fönstret självt prövar trycket före `msg_copy` (granskning 0116, fynd 1),
-frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
+Kvar i fönstret: frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
 bindningarna från `sem_letter` går ännu inte över till fönstret), att ta bort en förseglad origin
 i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan har ingen sökruta än
 (`dl_find`).
+
+Granskning 0116: fönstret prövar själv trycket före `msg_copy` (fynd 1), och en text det har
+kopierat ur ett brev klistras aldrig in i en sida från en förseglad origin (fynd 2). Fynd 3, att
+sidan kan ta det användaren skriver genom att sluta binda rutan eller rita en egen, väntar på
+ägarens beslut om SPEC-K.4.1 (se hotanalysen, punkt 14).
 
 Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
