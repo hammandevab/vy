@@ -114,3 +114,53 @@ NaN, utan relaxed SIMD), i en egen crate med rotens `Cargo.lock`, utan klientens
 **Rekommendation.** Slå ihop. Före W2: rätta texten om bränslet (fynd 1), avsluta Worker:n när
 laddningen vägras (fynd 3) och bestäm vad som gäller för globalerna (fynd 2). Fynd 4 gäller klienten
 och hör till backloggen, som ett ignorerat test.
+
+## Efter rättningen
+
+Granskat: `a5415c0`, tre commits ovanpå sidan ovan (`89a1f0d`, `af0d686`, `a5415c0`). I `crates/`
+är fortfarande bara `fuel_price_tests.rs` ändrad.
+
+- **Fynd 1 är rättat, med text och test.** Kommentaren vid `Flow` och `FUNCTION_WORK` och
+  hotanalysen säger nu var det skiljer, före och efter taket: en fyllning kostar lika men prövas
+  tidigare, ett anrop strax över den hårda gränsen stoppas bara i webbvisningen, och en misslyckad
+  `memory.grow` kostar sina sidor bara i klienten. Det stämmer med mina mätningar. Att webbvisningen
+  annars aldrig är mildare än klienten stämmer också så långt jag kan se: det skulle kräva att
+  omskrivningen såg en konstant som cranelift inte ser, och något sådant fall har jag inte hittat,
+  varken i 0125 eller här. `review_0126_where_the_rewrite_and_wasmtime_differ` låser alla tre mot
+  wasmtime. Vid gränsen kör testet den omskrivna modulen i ett wasmtime utan bränsle, så det är
+  omskrivningens egen kontroll som stoppar anropet. Att inte följa hela stacken är ett rimligt val.
+- **Fynd 2 är rättat.** I Node laddas min sida med 999 998 globaler, och den med 1 000 000 vägras med
+  skälet "the web view cannot show this page". Testet prövar båda gränserna, också med en funktion
+  med 49 999 lokaler. Skillnaden står i hotanalysen som känd.
+- **Fynd 3 är rättat.** Mitt prov med en vägrad sida avslutas nu efter 3 ms i stället för att hänga.
+  Det nya testet kör en vägrad sida, en laddning som klockan stoppar och en stängd sida i en egen
+  process, som måste avslutas av sig själv.
+- **Fynd 4** gäller klienten och står kvar för backloggen.
+
+**Småsaker kvar, inget före merge.**
+
+- Noteringen `docs/notes/webb-w1.md` anger fortfarande testbyggets tider (4,4 s och över tre
+  minuter). I releasebygget är det 71 ms för 2 000 lokaler och 2 000 hopp, men 42 s för 80 000 hopp
+  till ett block. Tiden växer kvadratiskt med hoppen, och det kommer av bränslet (fynd 4).
+- Två äldre rader i hotanalysen säger mer än som gäller nu: "Omskrivningen prövar där wasmtime
+  prövar" och, i tabellen, "en konstant storlek ser den som cranelift gör". Den nya punkten under
+  dem säger hur det faktiskt är.
+- Ett anrop som slutar över den hårda gränsen utan att stoppas räknas som 64 000 000 i klienten,
+  eftersom wasmtime inte kan ha mindre än noll kvar. I webbvisningen räknas det med sitt verkliga
+  tal, till exempel 64 000 066. Båda räknar framen som över budget. Limmet kan räkna sådana anrop som
+  gränsen, som det redan gör med ett stoppat anrop.
+
+**Grindar efter rättningen.**
+
+- `cargo fmt --all --check`: rent. Clippy för `vy-runtime`: rent med och utan wasmtime. Kärnan för
+  wasm32: rent.
+- `cargo test -p vy-runtime`: 186 gröna och 1 ignorerat (`review_0116`), utan wasmtime 14. De två nya
+  testerna är inte ignorerade.
+- `spec_trace.py`: 298 av 298.
+- `granskning.mjs`: 17 av 17. `fuel.mjs`: 13 av 13. `browser.mjs` i Chrome 153: 14 av 14.
+- Mina prov körde jag om med den nya kärnan, med samma utfall som förut. Sidan som når taket går
+  igenom 5 varv och stoppas på det sjätte. Vid den hårda gränsen stoppas sidan med `block` och
+  släpps sidan med `nop`.
+
+**Dom efter rättningen.** Slå ihop. Fynd 1–3 är rättade och prövade. Kvar är tre små textrader och
+fynd 4, som gäller klienten och hör till backloggen.
