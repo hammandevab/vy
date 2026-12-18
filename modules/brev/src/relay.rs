@@ -16,6 +16,12 @@ pub const NONCE: usize = 32;
 pub const MAX_BODY: usize = 1024;
 /// The most envelopes one acknowledgement names.
 pub const MAX_ACK: usize = 64;
+/// The relay's answer (403) to a device whose Vy-ID is not an account of
+/// the site's ID service: another service's, or one it no longer has.
+pub const NOT_THIS_SERVICE: &[u8] = b"not an account of this ID service";
+/// The relay's answer (403) to a device whose account certificate ran out
+/// more than a day ago.
+pub const CERT_RUN_OUT: &[u8] = b"the account's certificate has run out";
 
 fn body(parts: &[&[u8]]) -> Vec<u8> {
     let mut out = Vec::with_capacity(1 + parts.iter().map(|p| p.len()).sum::<usize>());

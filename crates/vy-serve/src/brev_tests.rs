@@ -1108,3 +1108,28 @@ fn brev_relay_keeps_and_logs_nothing_of_who_sent_a_letter() {
         assert!(!log.contains(needle), "{needle} in the log");
     }
 }
+
+/// A device whose Vy-ID is another ID service's account is refused with
+/// words the page Brev knows (`modules/brev/src/relay.rs`), so that the
+/// page can tell the user to log in with an account here.
+#[test]
+fn brev_relay_names_a_vy_id_from_another_service() {
+    let (here, dir, _) = site_with_service();
+    let (there, other, _) = site_with_service();
+    let mut bo = Person::new(&there, "bosse");
+    assert_eq!(bo.register(&there).status, 200);
+    let r = bo.register(&here);
+    assert_eq!(r.status, 403);
+    assert_eq!(
+        String::from_utf8_lossy(&r.body).trim_end(),
+        crate::brev::NOT_THIS_SERVICE
+    );
+    let page = include_str!("../../../modules/brev/src/relay.rs");
+    assert!(
+        page.contains(&format!("b\"{}\"", crate::brev::NOT_THIS_SERVICE)),
+        "the page reads the same words"
+    );
+    assert!(page.contains("b\"the account's certificate has run out\""));
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(other);
+}

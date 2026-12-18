@@ -267,6 +267,11 @@ enum Phase {
     /// Another device of the account has taken over at the relay (410):
     /// the page can take it back.
     Replaced,
+    /// The relay will not take the user's Vy-ID (403, `why`): it is not an
+    /// account of the site's ID service, or its certificate ran out. A new
+    /// try helps only once the user has logged in again, so the page waits
+    /// for a press.
+    NotHere(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -577,6 +582,17 @@ impl Page {
                 self.phase = Phase::Ready;
                 self.challenge(Next::Fetch)
             }
+            // The relay knows why it says no to this Vy-ID: a new try
+            // does not help before the user logs in again.
+            Net::Device if status == 403 && body.trim_ascii_end() == relay::NOT_THIS_SERVICE => {
+                self.not_here(
+                    "Reläet tar bara emot konton från den här sajtens ID-tjänst, och ditt Vy-ID är inte ett av dem: det kommer från en annan ID-tjänst, eller från ett konto som inte finns kvar här. Logga ut under Vy-ID uppe till höger, logga in eller skapa ett konto här och tryck Försök igen.",
+                )
+            }
+            Net::Device if status == 403 && body.trim_ascii_end() == relay::CERT_RUN_OUT => self
+                .not_here(
+                    "Intyget för ditt Vy-ID har gått ut. Logga ut under Vy-ID uppe till höger, logga in igen och tryck Försök igen.",
+                ),
             Net::Device if status == 403 && self.retries < 1 => {
                 // A challenge that went stale while the user was asked.
                 self.retries += 1;
@@ -638,6 +654,13 @@ impl Page {
             }
             Net::Device | Net::Ack => self.offline(status),
         }
+    }
+
+    fn not_here(&mut self, why: &'static str) -> bool {
+        let _ = log(Level::Warn, "brev: the relay does not take this Vy-ID");
+        self.wake_at = None;
+        self.phase = Phase::NotHere(why);
+        true
     }
 
     fn offline(&mut self, status: i32) -> bool {
@@ -1148,7 +1171,7 @@ impl Page {
     fn press_card(&mut self) -> bool {
         match self.phase {
             Phase::Connect | Phase::Replaced => self.connect(),
-            Phase::Offline(_) => self.resume(),
+            Phase::Offline(_) | Phase::NotHere(_) => self.resume(),
             _ => false,
         }
     }
@@ -1311,6 +1334,7 @@ impl Page {
                 "Ingen kontakt",
                 format!("Brev nådde inte reläet: {why}. Brev försöker igen av sig självt, med allt längre paus, medan sidan visas."),
             ),
+            Phase::NotHere(why) => ("Ditt Vy-ID fungerar inte här", String::from(why)),
             Phase::Replaced => (
                 "Brev används på en annan enhet",
                 String::from(
@@ -1331,6 +1355,7 @@ impl Page {
             Phase::Connect => Some("Anslut till Brev"),
             Phase::Replaced => Some("Använd Brev här"),
             Phase::Offline(_) => Some("Försök igen nu"),
+            Phase::NotHere(_) => Some("Försök igen"),
             _ => None,
         };
         if let Some(label) = label {
@@ -1631,7 +1656,7 @@ impl App for Page {
                 SUBTITLE,
             )?;
             if self.phase != Phase::Ready {
-                if let Phase::Offline(_) = self.phase {
+                if let Phase::Offline(_) | Phase::NotHere(_) = self.phase {
                     f.rect(Rect::new(0.0, HEADER_H, window.w, 4.0), 0.0, WARN_BG)?;
                 }
                 return self.draw_card(f, &l);
@@ -1646,7 +1671,7 @@ impl App for Page {
             Event::PointerDown { x, y, .. } => {
                 let l = self.layout();
                 match self.phase {
-                    Phase::Connect | Phase::Replaced | Phase::Offline(_)
+                    Phase::Connect | Phase::Replaced | Phase::Offline(_) | Phase::NotHere(_)
                         if l.connect.contains(x, y) =>
                     {
                         self.press_card()
