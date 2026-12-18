@@ -12,106 +12,14 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { openPage, OverBudget } from '../web/vy-webb.mjs';
-import { coreWasm, pageWasm, needBuilt, prov } from './common.mjs';
+import { openPage, openWorkerPage, OverBudget, Stopped } from '../web/vy-webb.mjs';
+import {
+  coreWasm, pageWasm, needBuilt, prov, I32, F32, uleb, name, op, page,
+} from './common.mjs';
 
-needBuilt(['hello']);
+needBuilt(['hello', 'arena']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
-
-// --- a WebAssembly module, written out ---------------------------------------
-
-const I32 = 0x7f;
-const F32 = 0x7d;
-const uleb = (n) => {
-  const out = [];
-  do {
-    let b = n & 0x7f;
-    n >>>= 7;
-    if (n) b |= 0x80;
-    out.push(b);
-  } while (n);
-  return out;
-};
-const sleb = (n) => {
-  const out = [];
-  for (;;) {
-    const b = n & 0x7f;
-    n >>= 7;
-    if ((n === 0 && !(b & 0x40)) || (n === -1 && b & 0x40)) {
-      out.push(b);
-      return out;
-    }
-    out.push(b | 0x80);
-  }
-};
-const name = (s) => [...uleb(s.length), ...Buffer.from(s)];
-const vec = (items) => [...uleb(items.length), ...items.flat()];
-const section = (id, body) => [id, ...uleb(body.length), ...body];
-const op = {
-  i32: (v) => [0x41, ...sleb(v)],
-  f32bits: (bits) => [0x43, bits & 0xff, (bits >>> 8) & 0xff, (bits >>> 16) & 0xff, bits >>> 24],
-  call: (f) => [0x10, ...uleb(f)],
-  drop: [0x1a],
-  fill: [0xfc, 0x0b, 0x00],
-  get: (l) => [0x20, ...uleb(l)],
-  set: (l) => [0x21, ...uleb(l)],
-  tee: (l) => [0x22, ...uleb(l)],
-};
-
-/**
- * A page: `imports` from `vy` (name and [params, results]), the six
- * exports with empty bodies but `frame`'s (the body of vy_frame, which
- * returns 0 after it), a memory of `pages`, optional data at an offset,
- * and `extra` to break it on purpose (`imports` of another kind, a start
- * function, a body of vy_init, `i32` locals for vy_frame, globals).
- */
-function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) {
-  const types = [];
-  const type = (params, results) => {
-    const key = JSON.stringify([params, results]);
-    let i = types.findIndex((t) => t.key === key);
-    if (i < 0) {
-      i = types.length;
-      types.push({ key, bytes: [0x60, ...vec(params.map((p) => [p])), ...vec(results.map((r) => [r]))] });
-    }
-    return i;
-  };
-  const imps = imports.map(([n, params, results]) => [...name('vy'), ...name(n), 0x00, ...uleb(type(params, results))]);
-  for (const raw of extra.imports ?? []) imps.push(raw(type));
-  const fn = imps.length;
-  const exports = [
-    ['vy_init', [I32, I32, I32, F32], [I32], extra.init ?? op.i32(0)],
-    ['vy_frame', [I32], [I32], [...frame, ...op.i32(0)]],
-    ['vy_event', [I32, I32, I32, I32, I32], [I32], op.i32(0)],
-    ['vy_resize', [I32, I32, F32], [], []],
-    ['vy_suspend', [], [I32], op.i32(0)],
-    ['vy_alloc', [I32], [I32], op.i32(0)],
-  ];
-  const funcs = exports.map(([, p, r]) => uleb(type(p, r)));
-  const bodies = exports.map(([n, , , code]) => {
-    const locals = n === 'vy_frame' && extra.frameLocals ? [0x01, ...uleb(extra.frameLocals), I32] : [0x00];
-    const body = [...locals, ...code, 0x0b];
-    return [...uleb(body.length), ...body];
-  });
-  const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
-  out.push(...section(1, vec(types.map((t) => t.bytes))));
-  if (imps.length) out.push(...section(2, vec(imps)));
-  out.push(...section(3, vec(funcs)));
-  out.push(...section(5, vec([[0x00, ...uleb(pages)]])));
-  if (extra.globals) out.push(...section(6, vec(extra.globals)));
-  out.push(...section(7, vec([
-    ...exports.map(([n], i) => [...name(n), 0x00, ...uleb(fn + i)]),
-    [...name('memory'), 0x02, 0x00],
-  ])));
-  if (extra.start) out.push(...section(8, uleb(fn)));
-  out.push(...section(10, vec(bodies)));
-  if (data) {
-    const [at, bytes] = data;
-    out.push(...section(11, vec([[0x00, ...op.i32(at), 0x0b, ...uleb(bytes.length), ...bytes]])));
-  }
-  return new Uint8Array(out);
-}
 
 // --- the core without the glue, to see what a call copies ---------------------
 
@@ -423,6 +331,94 @@ test('0125 fynd 3: the hard limit is the core\'s, and an f32 import in a global 
   assert(c.why().includes('global'), `refused for another reason: ${c.why()}`);
   const plain = await bare(page({ imports: [rect] }), 65536);
   assert(plain.loaded === 0, `the plain page was refused: ${plain.why()}`);
+});
+
+// Granskning 0125, fynd 5: the rewrite's own work grew with locals times
+// branches (2.3 GB and 6 s for 8 KB, 5.4 s for 80 KB), and it added four
+// locals, so a function with more than 49 996 was refused by the browser
+// but taken by the client. The reviewer's two pages, written here: 49 999
+// locals, 2 000 br_if back to a loop or 20 000 out of a block. The bound
+// on the work itself is asserted in vy-runtime, on the rewrite's counter.
+test('0125 fynd 5: the reviewer\'s pages are rewritten, and taken by the browser', async () => {
+  for (const [what, back, n, run] of [['loop', true, 2000, true], ['block', false, 20000, false]]) {
+    const code = [
+      back ? 0x03 : 0x02, 0x40,
+      ...Array.from({ length: n }, () => [...op.i32(0), 0x0d, 0x00]).flat(),
+      0x0b,
+    ];
+    const wasm = page({ frame: code, extra: { frameLocals: 49998 } });
+    const t = performance.now();
+    const p = await openPage(core, wasm, { memoryMax: 256 });
+    const ms = performance.now() - t;
+    assert(p.loadMs.rewrite < 1000, `${what}: the rewrite took ${p.loadMs.rewrite} ms`);
+    if (run) {
+      p.init(100, 100, 1);
+      assert(p.frame() > 0n, `${what}: no frame`);
+    }
+    console.log(`    ${what}: ${wasm.length} bytes, rewritten in ${p.loadMs.rewrite.toFixed(0)} ms, loaded in ${ms.toFixed(0)} ms`);
+  }
+});
+
+/** The longest the main thread went without running, while `f` ran. */
+async function mainThreadGap(f) {
+  let last = performance.now();
+  let most = 0;
+  const tick = setInterval(() => {
+    const now = performance.now();
+    most = Math.max(most, now - last);
+    last = now;
+  }, 1);
+  try {
+    const value = await f();
+    return { value, gapMs: Math.max(most, performance.now() - last) };
+  } finally {
+    clearInterval(tick);
+  }
+}
+
+// W1 punkt 7: the page and the core run in a Worker, and a clock on the
+// main thread stops a Worker that does not answer. A page that loops for
+// ever is stopped by its fuel at 64 ms of logical time; with the clock at
+// 20 ms the clock stops it first, which is the guard working. The main
+// thread runs all the while.
+test('W1 punkt 7: a page that loops for ever is stopped by the Worker\'s clock', async () => {
+  const forever = page({ frame: [0x03, 0x40, 0x0c, 0x00, 0x0b] }); // loop br 0 end
+  const p = await openWorkerPage(core, forever, { memoryMax: 256, watchdogMs: 20 });
+  await p.init(100, 100, 1);
+  const r = await mainThreadGap(() => p.frame().then(() => null, (e) => e));
+  const e = r.value;
+  assert(e instanceof Stopped, `the frame ended otherwise: ${e?.message ?? 'it returned'}`);
+  assert(/no answer from the worker in 20 ms/.test(e.message), e.message);
+  let after = null;
+  await p.wantsFrame().catch((x) => { after = x; });
+  assert(after instanceof Stopped, 'a call after the stop was answered');
+  assert(r.gapMs < 50, `the main thread stood still for ${r.gapMs.toFixed(0)} ms`);
+  console.log(`    stopped after ${e.afterMs.toFixed(0)} ms; the main thread's longest pause ${r.gapMs.toFixed(1)} ms`);
+});
+
+// The same for the load: Arena (7 MB) takes the rewrite some 200 ms; with
+// the load's clock at 50 ms, the Worker is stopped while it rewrites, and
+// the main thread runs all the while. Without the clock it loads.
+test('W1 punkt 7: a rewrite that takes too long is stopped by the Worker\'s clock', async () => {
+  const arena = readFileSync(pageWasm('arena'));
+  const r = await mainThreadGap(() =>
+    openWorkerPage(core, arena, { memoryMax: 256, loadWatchdogMs: 50 }).then(() => null, (e) => e));
+  const e = r.value;
+  assert(e instanceof Stopped, `the load ended otherwise: ${e?.message ?? 'it loaded'}`);
+  assert(/loading the page: no answer/.test(e.message), e.message);
+  assert(r.gapMs < 50, `the main thread stood still for ${r.gapMs.toFixed(0)} ms`);
+  const p = await openWorkerPage(core, arena, { memoryMax: 256 });
+  assert(p.loadMs.rewrite > 50, `the rewrite took only ${p.loadMs.rewrite.toFixed(0)} ms: the test proves nothing`);
+  p.close();
+  console.log(`    stopped after ${e.afterMs.toFixed(0)} ms (the rewrite alone takes ${p.loadMs.rewrite.toFixed(0)} ms); the main thread's longest pause ${r.gapMs.toFixed(1)} ms`);
+});
+
+test('W1 punkt 7: openWorkerPage takes no longer clock and no option it does not know', async () => {
+  for (const options of [{ watchdogMs: 60000 }, { loadWatchdogMs: 0 }, { fuel: false }]) {
+    let refused = null;
+    await openWorkerPage(core, hello, options).catch((e) => { refused = e; });
+    assert(refused !== null, `${JSON.stringify(options)} was taken`);
+  }
 });
 
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no

@@ -1,0 +1,45 @@
+// The web view's Worker (W1 punkt 7, docs/reviews/hotanalys-webbvisning.md):
+// the core and the page run here, never on the tab's main thread. The main
+// thread (vy-webb.mjs, openWorkerPage) sends each call as a message and
+// waits for the answer with a clock; when the answer does not come in
+// time, it ends this Worker. Nothing here decides anything the core does
+// not: a call is one method of openPage's page, by name, from a fixed list.
+// It runs the same in a browser and in Node (worker_threads).
+
+import { openPage, OverBudget } from './vy-webb.mjs';
+
+/** The page's methods the main thread may call. */
+const METHODS = new Set([
+  'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
+]);
+
+let send = null;
+let page = null;
+
+async function handle(m) {
+  try {
+    if (m.op === 'open') {
+      if (page) throw new Error('a page is open already');
+      page = await openPage(m.core, m.wasm, m.options);
+      send({ id: m.id, ok: true, value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes } });
+      return;
+    }
+    if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
+    if (!page) throw new Error('no page is open');
+    const value = page[m.method](...m.args);
+    // Pixels and lists go back without a copy.
+    const transfer = ArrayBuffer.isView(value) ? [value.buffer] : [];
+    send({ id: m.id, ok: true, value }, transfer);
+  } catch (e) {
+    send({ id: m.id, ok: false, overBudget: e instanceof OverBudget, message: e.message });
+  }
+}
+
+if (typeof WorkerGlobalScope !== 'undefined') {
+  send = (message, transfer = []) => self.postMessage(message, transfer);
+  self.onmessage = (event) => handle(event.data);
+} else {
+  const { parentPort } = await import('node:worker_threads');
+  send = (message, transfer = []) => parentPort.postMessage(message, transfer);
+  parentPort.on('message', handle);
+}

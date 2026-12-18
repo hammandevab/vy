@@ -242,6 +242,7 @@ export function serve(port = 0) {
     const path = decodeURIComponent(new URL(url, 'http://x').pathname);
     if (path === '/' || path === '/index.html') return join(prov, 'web/index.html');
     if (path === '/vy-webb.mjs') return join(prov, 'web/vy-webb.mjs');
+    if (path === '/vy-webb-worker.mjs') return join(prov, 'web/vy-webb-worker.mjs');
     if (path === '/vy_webb_prov.wasm') return coreWasm;
     let m = path.match(/^\/pages\/([a-z0-9]+)\.wasm$/);
     if (m) return pageWasm(m[1]);
@@ -260,4 +261,98 @@ export function serve(port = 0) {
     res.end(readFileSync(file));
   });
   return new Promise((ok) => server.listen(port, '127.0.0.1', () => ok(server)));
+}
+
+// --- a WebAssembly module, written out ---------------------------------------
+
+export const I32 = 0x7f;
+export const F32 = 0x7d;
+export const uleb = (n) => {
+  const out = [];
+  do {
+    let b = n & 0x7f;
+    n >>>= 7;
+    if (n) b |= 0x80;
+    out.push(b);
+  } while (n);
+  return out;
+};
+export const sleb = (n) => {
+  const out = [];
+  for (;;) {
+    const b = n & 0x7f;
+    n >>= 7;
+    if ((n === 0 && !(b & 0x40)) || (n === -1 && b & 0x40)) {
+      out.push(b);
+      return out;
+    }
+    out.push(b | 0x80);
+  }
+};
+export const name = (s) => [...uleb(s.length), ...Buffer.from(s)];
+export const vec = (items) => [...uleb(items.length), ...items.flat()];
+export const section = (id, body) => [id, ...uleb(body.length), ...body];
+export const op = {
+  i32: (v) => [0x41, ...sleb(v)],
+  f32bits: (bits) => [0x43, bits & 0xff, (bits >>> 8) & 0xff, (bits >>> 16) & 0xff, bits >>> 24],
+  call: (f) => [0x10, ...uleb(f)],
+  drop: [0x1a],
+  fill: [0xfc, 0x0b, 0x00],
+  get: (l) => [0x20, ...uleb(l)],
+  set: (l) => [0x21, ...uleb(l)],
+  tee: (l) => [0x22, ...uleb(l)],
+};
+
+/**
+ * A page: `imports` from `vy` (name and [params, results]), the six
+ * exports with empty bodies but `frame`'s (the body of vy_frame, which
+ * returns 0 after it), a memory of `pages`, optional data at an offset,
+ * and `extra` to break it on purpose (`imports` of another kind, a start
+ * function, a body of vy_init, `i32` locals for vy_frame, globals).
+ */
+export function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) {
+  const types = [];
+  const type = (params, results) => {
+    const key = JSON.stringify([params, results]);
+    let i = types.findIndex((t) => t.key === key);
+    if (i < 0) {
+      i = types.length;
+      types.push({ key, bytes: [0x60, ...vec(params.map((p) => [p])), ...vec(results.map((r) => [r]))] });
+    }
+    return i;
+  };
+  const imps = imports.map(([n, params, results]) => [...name('vy'), ...name(n), 0x00, ...uleb(type(params, results))]);
+  for (const raw of extra.imports ?? []) imps.push(raw(type));
+  const fn = imps.length;
+  const exports = [
+    ['vy_init', [I32, I32, I32, F32], [I32], extra.init ?? op.i32(0)],
+    ['vy_frame', [I32], [I32], [...frame, ...op.i32(0)]],
+    ['vy_event', [I32, I32, I32, I32, I32], [I32], op.i32(0)],
+    ['vy_resize', [I32, I32, F32], [], []],
+    ['vy_suspend', [], [I32], op.i32(0)],
+    ['vy_alloc', [I32], [I32], op.i32(0)],
+  ];
+  const funcs = exports.map(([, p, r]) => uleb(type(p, r)));
+  const bodies = exports.map(([n, , , code]) => {
+    const locals = n === 'vy_frame' && extra.frameLocals ? [0x01, ...uleb(extra.frameLocals), I32] : [0x00];
+    const body = [...locals, ...code, 0x0b];
+    return [...uleb(body.length), ...body];
+  });
+  const out = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+  out.push(...section(1, vec(types.map((t) => t.bytes))));
+  if (imps.length) out.push(...section(2, vec(imps)));
+  out.push(...section(3, vec(funcs)));
+  out.push(...section(5, vec([[0x00, ...uleb(pages)]])));
+  if (extra.globals) out.push(...section(6, vec(extra.globals)));
+  out.push(...section(7, vec([
+    ...exports.map(([n], i) => [...name(n), 0x00, ...uleb(fn + i)]),
+    [...name('memory'), 0x02, 0x00],
+  ])));
+  if (extra.start) out.push(...section(8, uleb(fn)));
+  out.push(...section(10, vec(bodies)));
+  if (data) {
+    const [at, bytes] = data;
+    out.push(...section(11, vec([[0x00, ...op.i32(at), 0x0b, ...uleb(bytes.length), ...bytes]])));
+  }
+  return new Uint8Array(out);
 }

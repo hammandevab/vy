@@ -17,7 +17,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cases, golden, differing, needBuilt, serve, summary, clientStats } from './common.mjs';
+import { cases, golden, differing, needBuilt, serve, summary, clientStats, page } from './common.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => {
@@ -47,7 +47,7 @@ if (!chromePath) {
   console.error('no Chrome or Chromium here ($CHROME, google-chrome, chromium): nothing run');
   process.exit(2);
 }
-needBuilt(modules);
+needBuilt([...modules, 'arena']);
 const list = cases(modules);
 const client = clientStats(list.map((c) => c.name));
 
@@ -170,6 +170,20 @@ try {
     console.log(`${name}: ms per frame ${row['fuel+nan'].msPerFrame.toFixed(3)}`);
   }
 
+  // W1 punkt 7: the page and the core run in a Worker. A page that loops
+  // for ever, its frame held to a clock of 20 ms, and Arena's rewrite, its
+  // load held to 50 ms, are both stopped by the clock, and the tab's main
+  // thread runs all the while (it is never still for 50 ms).
+  const forever = Buffer.from(page({ frame: [0x03, 0x40, 0x0c, 0x00, 0x0b] })).toString('base64');
+  const guard = await evaluate(`vyWebb.watchdog(${JSON.stringify(forever)})`);
+  const guarded = guard.loop.stopped && guard.rewrite.stopped && guard.loop.gapMs < 50
+    && guard.rewrite.gapMs < 50 && guard.rewrite.rewriteMs > 50;
+  if (!guarded) failed++;
+  console.log(
+    `watchdog: a page that loops for ever stopped after ${guard.loop.afterMs?.toFixed(0)} ms, the main thread's longest pause ${guard.loop.gapMs.toFixed(1)} ms; `
+    + `Arena's load stopped after ${guard.rewrite.afterMs?.toFixed(0)} ms (the rewrite takes ${guard.rewrite.rewriteMs.toFixed(0)} ms), longest pause ${guard.rewrite.gapMs.toFixed(1)} ms${guarded ? '' : '  FAIL'}`,
+  );
+
   // The first image of a page in a fresh navigation: fetching and
   // compiling the core, the page, its first frame, drawing.
   const first = [];
@@ -187,9 +201,9 @@ try {
   }
 
   if (jsonOut) {
-    writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, first }, null, 2));
+    writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, watchdog: guard, first }, null, 2));
   }
-  console.log(`${list.length - failed} of ${list.length} cases: the golden image on the canvas and the client's fuel`);
+  console.log(`${list.length + 1 - failed} of ${list.length + 1}: the cases with the golden image on the canvas and the client's fuel, and the watchdog`);
   ws.close();
   await cleanup();
   process.exit(failed ? 1 : 0);

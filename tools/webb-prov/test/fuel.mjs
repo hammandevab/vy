@@ -2,12 +2,12 @@
 // with the page's module rewritten to count fuel and the client's rules
 // for the imports (tools/webb-prov). The frames' fuel must be the client's
 // to the unit, as `vy-cli conformance --stats` prints it, and the image
-// the golden one.
+// the golden one. Each page runs in a Worker, as the web view runs it.
 //
 //   node tools/webb-prov/test/fuel.mjs [module...]    (hello text dashboard)
 
 import { readFileSync } from 'node:fs';
-import { runCase, physical } from '../web/vy-webb.mjs';
+import { runCase, physical, openWorkerPage } from '../web/vy-webb.mjs';
 import { cases, clientStats, summary, golden, differing, needBuilt, coreWasm, pageWasm } from './common.mjs';
 
 const modules = process.argv.length > 2 ? process.argv.slice(2) : ['hello', 'text', 'dashboard'];
@@ -20,11 +20,13 @@ let failed = 0;
 const pad = (s, n) => String(s).padEnd(n);
 console.log(`${pad('case', 28)}${pad('frames', 8)}${pad('costliest (frame)', 22)}${pad('last', 10)}${pad('client', 30)}image`);
 for (const kase of list) {
-  const r = await runCase(core, readFileSync(pageWasm(kase.module)), kase);
+  // In a Worker, as the web view runs a page (W1 punkt 7).
+  const r = await runCase(core, readFileSync(pageWasm(kase.module)), kase, openWorkerPage);
   const mine = summary(r.frames.map(Number));
   const theirs = client[kase.name];
   const [w, h] = physical(kase.width, kase.height, kase.scale);
-  const px = r.page.render(w, h, kase.scale);
+  const px = await r.page.render(w, h, kase.scale);
+  r.page.close();
   const g = golden(kase.name);
   const diff = g.width === w && g.height === h ? differing(px, g) : w * h;
   const same = theirs && mine.frames === theirs.frames && mine.costliest === theirs.costliest
