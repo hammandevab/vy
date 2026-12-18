@@ -21,6 +21,11 @@ En webbsida på sajtens egen origin hämtar två program och kör dem i webbläs
 Mellan dem står limmet i JavaScript. Det ger sidan bara `vy.*`, och varje sådan funktion är ett
 anrop av kärnans regler. Bilden läggs på en canvas.
 
+Sedan W1 ("läsa hela paketet") läser kärnan det signerade paketet som sajten serverar, med
+manifestet, modulen och resurserna (bilder och typsnitt). Den använder klientens egen kod ur
+`vy-manifest` byggd för wasm32 och prövar signaturen mot sajtens `/.well-known/vy-key`. Se
+avsnittet om paketet nedan.
+
 W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev:
 de kommer i W2 och senare, och W2 får en egen hotanalys för det som är nytt där.
 
@@ -256,6 +261,52 @@ origin: dess lagring, dess server. Därför tar webbvisningen sidans namn ur den
 laddades från, aldrig ur en parameter eller en annan adress, och hämtar paketet med `connect-src
 'self'`. En annan sajt kan länka till en sida på www.vyber.se, inte få en egen sida körd där.
 
+### Ett paket läst i webbläsaren (1, 2, 4)
+
+**Vad.** Webbvisningen hämtar sidans paket och sajtens `/.well-known/vy-key` från sin egen origin
+(`connect-src 'self'`) och ger båda till kärnan, i Worker:n. Kärnan läser paketet med klientens
+`Package::unpack`, samma funktion som klientens `Fetcher` anropar. Den gör ingen kopia i JavaScript
+och använder `vy-manifest` byggt för wasm32, zstd:s C-kod inräknad, kompilerad med clang. Kärnan
+prövar sedan signaturen med `Manifest::verify` och startar modulen med det manifestet säger: hash,
+ABI, `memory_max` och resurserna med sina bildstorlekar, som klientens fönster ger dem till en
+flik.
+
+**Vem kan missbruka.** Sidans utgivare (1) kan skriva ett paket som ska få kärnan att packa upp
+för mycket, läsa fel eller tro på fel manifest: en zstd-bomb, poster i fel ordning, för långa
+resurser, CBOR som inte är kanonisk, en okänd capability, en bild eller ett typsnitt som är fel
+byggt. Den som har tagit över sajtens lagring (2) eller nätet utan TLS (4) kan byta paketet eller
+nyckelfilen.
+
+**Hur det begränsas.**
+
+- **Samma vägran som klienten, med samma text.** Kärnan vägrar det `Package::unpack` vägrar:
+  - zstd som inte går att läsa eller som packar upp till mer än `MAX_PACKAGE_BYTES` (taket gäller
+    medan den packar upp);
+  - tar med fel poster;
+  - ett manifest som inte går att avkoda, utan signatur eller med en okänd capability;
+  - en modul eller resurs vars hash eller storlek inte stämmer.
+
+  Texten är klientens (`package: …`). Nyckelfilen läses upp till klientens tak, 16 KiB, och ett
+  test håller de två talen lika.
+- **Signaturen prövas som vid ett första besök i klienten, utom DNS.** Ordningen är:
+  osignerad, nyckelfilen, nyckeln i den, signaturen under nyckeln. **Webbläsaren kan inte göra
+  DNS-halvan av SPEC-7.4.2 och SPEC-7.4.5**, att nyckeln också står i `_vy.<värd>`, eftersom en
+  webbsida inte kan fråga DNS. Även en sida vars signatur håller är alltså inte bekräftad, och
+  webbvisningen lämnar **aldrig begränsat läge i W1** (SPEC-7.4.3): ingen capability beviljas.
+  Skälet visas som klienten visar sitt ("begränsat läge: …").
+- **Nyckelloggen (SPEC-7.6.2) och pinnarna** hämtas och sparas inte. De kan bara lägga till skäl
+  att begränsa en sida, och sidan är redan begränsad.
+- **En utbytt nyckelfil** på samma origin kan få ett förfalskat paket att se ut som signerat med en
+  publicerad nyckel. Det är samma läge som klienten har vid ett första besök utan DNS, och sidan
+  får ändå ingenting mer.
+- **Allt detta körs i kärnan, i Worker:n.** Uppackning och avkodning sker i kärnans eget minne i
+  wasm, och klockan stoppar en uppackning som tar för lång tid.
+- **Vägen till capabilities i webbvisningen**, om den någonsin ska ge sådana (W3 eller senare),
+  är att dela `vy-proto` bakom en funktion `net`, som `vy-runtime` delades bakom `wasmtime`. Då
+  kan klientens förtroendebeslut och dess `grants` byggas för wasm32 utan `ureq` och `getrandom`.
+  `getrandom` med `js` vore nya beroenden och används inte. Hur DNS-halvan skulle göras från en
+  webbsida är en öppen fråga.
+
 ### Vad en server svarar en webbläsare (3)
 
 I dag: en webbläsare (`Accept: text/html`) får HTML med sidans textreserv, utan skript, och
@@ -277,20 +328,21 @@ Med webbvisningen (W2, inte W1):
 | Fynd 1, tak | `review_0120_finding_1_nothing_is_read_above_a_cap` och `review_0120_finding_1_a_read_is_the_range_the_page_gave` (vy-runtime, `page_tests.rs`): varje import som läser en längd anropas med `i32::MAX` och med allt beviljat, och minnet tillfrågas om 0 byte; med 4 byte läser var och en sina 4 | grön |
 | Fynd 1, tillstånd | `review_0120_finding_1_nothing_is_read_without_the_capability` (vy-runtime): utan tillstånd läses ingenting, vilken längd det än är | grön |
 | Fynd 1, 3D-lagret och skrivning | `review_0120_finding_1_the_3d_structures_are_read_at_their_size` och `review_0120_finding_1_a_write_outside_memory_writes_nothing` (vy-runtime); `review_0120_the_rules_name_nothing_of_wasmtime` (vy-runtime): reglerna nämner inget ur wasmtime | grön |
-| Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs`: provets kärna läser genom `PageMemory` (`src/link.rs`), och 0 byte kopieras där W0 kopierade 16 och 64 MiB | grön (kräver Node, inte i CI) |
+| Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs`: provets kärna läser genom `PageMemory` (`JsMemory` i `src/lib.rs`), och 0 byte kopieras där W0 kopierade 16 och 64 MiB | grön (Node, i CI sedan `webb-w1-paket`) |
 | Fynd 1, läsning före vägran | `spec_9_3_8_every_byte_read_is_paid_refused_or_not`, `spec_9_3_8_a_refused_read_is_paid_in_the_frame`, `review_0122_finding_1_a_read_before_a_refusal_is_paid` och `review_0122_finding_1_past_a_quota_nothing_is_read` (vy-runtime, `page_tests.rs`) | grön, före W2 |
 | Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
-| Fynd 2 i limmet | `fynd 2` i `granskning.mjs`: provets kärna laddar genom `Runtime::load_with` och vägrar 4 097 och 65 536 sidor | grön (kräver Node, inte i CI) |
+| Fynd 2 i limmet | `fynd 2` i `granskning.mjs`: provets kärna laddar genom `Runtime::load_with` och vägrar 4 097 och 65 536 sidor | grön (Node, i CI sedan `webb-w1-paket`) |
 | Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |
 | Importerna som en tabell | `the_import_table_links_what_the_client_links` (vy-runtime): de 14 referenssidorna med importerna länkade typade och genom tabellen (`imports.rs`) ger samma bränsle och listor; `review_0125_the_import_table_links_every_import_as_the_client_does`: en konstgjord sida anropar alla 61 två gånger med argument som alla skiljer sig, samma bränsle, listor, svar och minne båda vägarna; `review_0125_the_table_passes_every_argument_as_the_client_does`: för alla 61 samma regel och varje argument på samma plats med samma typ, läst ur `wasm.rs` och `imports.rs` | grön |
-| Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs`: fyra NaN, två av dem signalerande, når listan med sina bitar; `review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web` (vy-runtime): en import med `f32` som nämns i en globals eller en tabells startvärde vägras när sidan laddas | grön (limmet kräver Node, inte i CI) |
-| Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs`: ingen regel körs efter en `memory.fill` som gått förbi gränsen; `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime, `fuel_price_tests.rs`) och `0125 fynd 1` i `granskning.mjs`: en fyllning med en storlek genom `br_on_null` eller `br_on_non_null` stoppas där wasmtime stoppar den | grön (limmet kräver Node, inte i CI) |
+| Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs`: fyra NaN, två av dem signalerande, når listan med sina bitar; `review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web` (vy-runtime): en import med `f32` som nämns i en globals eller en tabells startvärde vägras när sidan laddas | grön (limmet i Node, i CI sedan `webb-w1-paket`) |
+| Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs`: ingen regel körs efter en `memory.fill` som gått förbi gränsen; `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime, `fuel_price_tests.rs`) och `0125 fynd 1` i `granskning.mjs`: en fyllning med en storlek genom `br_on_null` eller `br_on_non_null` stoppas där wasmtime stoppar den | grön (limmet i Node, i CI sedan `webb-w1-paket`) |
 | Prislistan | `review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page` (vy-runtime, `fuel_price_tests.rs`): omskrivningen körs på de 14 referenssidorna, och varje anrop jämförs med wasmtimes tal, `vy_init`, frames och händelser; `..._for_every_kind_of_instruction` och `review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does`: en konstgjord modul med varje sorts instruktion, kopiering och fyllning med känd och okänd storlek, och `memory.grow` som lyckas och misslyckas | grön |
 | Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat; `review_0126_where_the_rewrite_and_wasmtime_differ` (vy-runtime): där cranelift ser en konstant som omskrivningen inte ser (här genom ett tomt `block`) kostar en fyllning lika, en misslyckad `memory.grow` på 5 sidor 5 mindre i webbvisningen, och ett anrop som slutar strax över gränsen släpps igenom av wasmtime och stoppas av omskrivningen | grön |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
-| Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker; `0126 fynd 3: no Worker is left running ...`: en Node-process med en vägrad sida, en laddning som klockan stoppar och en stängd sida slutar av sig själv | grön (kräver Node och Chrome, inte i CI) |
+| Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker; `0126 fynd 3: no Worker is left running ...`: en Node-process med en vägrad sida, en laddning som klockan stoppar och en stängd sida slutar av sig själv | grön (Node och Chrome, i CI sedan `webb-w1-paket`) |
+| Paketet | `webb_w1_the_web_view_reads_a_package_as_the_client_does` (vy-proto): nio paket, giltigt och manipulerat (en byte i modulen, en för lång resurs, en okänd capability, avhuggen zstd, en ändrad signatur, en nyckel sajten inte publicerar, osignerat, ingen nyckelfil), lästa av klientens `Fetcher` och av kärnans `package.rs`: samma vägran med samma text och samma skäl till begränsat läge, och ett giltigt paket som klienten litar på (loopback) är obekräftat i webbvisningen; `webb_w1_the_key_file_cap_is_the_clients`; `W1: the core reads each package as the client does` och `... draws the golden image from its own resource` i `granskning.mjs`, och raderna `packages` och `the package valid` i `browser.mjs`: samma paket i kärnan byggd för wasm32, i Node och i Chrome, i tråden och i en Worker, och sprites-sidan ur sitt paket ritar guldbilden med klientens bränsle | grön (i CI sedan `webb-w1-paket`) |
 | Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8; `review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused` (vy-runtime): 999 998 och 999 994 globaler (med en funktion om 49 999 lokaler) skrivs om under gränsen, 999 999 och 999 995 vägras med skälet | grön |
-| `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (kräver Node, inte i CI) |
+| `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (Node, i CI sedan `webb-w1-paket`) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
 | Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
 
@@ -299,3 +351,5 @@ Med webbvisningen (W2, inte W1):
 - Att Safari, Firefox och Edge håller CSP:n på samma sätt som Chrome. Testerna kör Chrome.
 - `require-trusted-types-for` finns inte i alla webbläsare; där den saknas skyddar den inget.
 - En extern granskning av sandlådan (M4) gäller klienten, inte webbvisningen.
+- Paket som `vy-publish` inte kan göra, till exempel med en bild eller ett typsnitt som är fel
+  byggt, prövas av klientens egna tester av `vy-render`, inte med webbvisningen.
