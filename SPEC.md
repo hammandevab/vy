@@ -127,6 +127,7 @@ i modulens linjära minne, UTF-8 utan nollterminering. Statuskoder: `0` = ok, ne
 - **[SPEC-7.1.3]** `vy://` kräver TLS; `localhost` är enda undantaget.
 - **[SPEC-7.2.1]** Ett svar är antingen hela paketet (`application/vy-package+zstd`) eller bara manifestet (`application/vy-manifest+cbor`) med adresser till modul och resurser.
 - **[SPEC-7.2.2]** Ett svar med annan medietyp renderas aldrig; klienten visar en felvy med möjlighet att öppna adressen externt.
+- **[SPEC-7.2.3]** En server får servera en webbvisning av sina egna sidor för vanliga webbläsare, på en egen adress per sida som är skild från sidans adress, där en webbläsare får textreserven. Webbvisningen är inte en Vy-klient: den tar sidan bara ur sin egen adress, kör bara paket från sin egen origin, beviljar ingen capability och säger att sidan körs i begränsat läge (SPEC-7.4.3).
 - **[SPEC-7.3.1]** Moduler och resurser cachas per SHA-256, inte per URL; en post med matchande hash hämtas aldrig om.
 - **[SPEC-7.3.2]** Manifestet hämtas med vanlig HTTP-cache (`ETag`, `max-age`).
 - **[SPEC-7.4.1]** Manifestet bär en Ed25519-signatur över sin kanoniska CBOR-kodning utan `sig`-fältet.
