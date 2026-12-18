@@ -134,6 +134,15 @@ anrop kördes med 0 bränsle kvar. Med `storage` vore det en skrivning som klien
   misslyckas, och dess tal jämförs med wasmtimes eget, för `vy_init` och för varje frame och
   händelse. Byter klienten version av wasmtime och listan ändras, fäller testet bygget i stället för
   att två program ger olika tal.
+- **Omskrivningen räknar bara det den känner** (granskning 0125, fynd 1). En storlek som cranelift
+  ser som en konstant på högst 128 betalas med instruktionerna och prövas inte efteråt; ser
+  omskrivningen en konstant där cranelift inte gör det, betalar sidan för lite. Den följde inte
+  `br_on_null` och `br_on_non_null`, och en sida kunde fylla 1,2 GiB för 2 107 bränsle. Nu följer den
+  varje hopp och ser en slinga som cranelift (inget är en konstant i den förrän det satts där). Efter
+  en instruktion den inte känner tar den ingenting som en konstant, och den vägrar varje instruktion
+  utanför åtta förslag och varje hopp, block, anrop eller retur som den inte listar, efter
+  wasmparsers egen tabell. En ny instruktion vid nästa uppgradering av wasmparser vägras alltså i
+  stället för att räknas som rak kod.
 
 ### Huvudtråden eller en Worker (1)
 
@@ -159,8 +168,9 @@ W0:s lim har ett val som kör sidan utan omskrivning, för att mäta vad omskriv
 finns varken bränsle, minnestak eller NaN-val.
 
 - **Limmet har ingen väg förbi omskrivningen.** Det instansierar bara de byte kärnan har skrivit om,
-  och `openPage` vägrar val den inte känner. Vad omskrivningen kostar mättes i W0 (`W0.md`);
-  `browser.mjs` mäter nu bara NaN-delen, med och utan.
+  och `openPage` vägrar val den inte känner. Sedan granskning 0125 (fynd 3) finns inte heller valet
+  att låta bli att skriva om NaN, och limmet tar den hårda gränsen från kärnan i stället för att ha
+  en egen. Vad omskrivningen kostar mättes i W0 (`W0.md`).
 
 ### En CSP för sidan som serverar webbvisningen (1, 3)
 
@@ -220,13 +230,14 @@ Med webbvisningen (W2, inte W1):
 | Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
 | Fynd 2 i limmet | `fynd 2` i `granskning.mjs`: provets kärna laddar genom `Runtime::load_with` och vägrar 4 097 och 65 536 sidor | grön (kräver Node, inte i CI) |
 | Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |
-| Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs`: fyra NaN, två av dem signalerande, når listan med sina bitar | grön (limmet kräver Node, inte i CI) |
-| Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs`: ingen regel körs efter en `memory.fill` som gått förbi gränsen | grön (limmet kräver Node, inte i CI) |
+| Importerna som en tabell | `the_import_table_links_what_the_client_links` (vy-runtime): de 14 referenssidorna med importerna länkade typade och genom tabellen (`imports.rs`) ger samma bränsle och listor; `review_0125_the_import_table_links_every_import_as_the_client_does`: en konstgjord sida anropar alla 61 två gånger med argument som alla skiljer sig, samma bränsle, listor, svar och minne båda vägarna; `review_0125_the_table_passes_every_argument_as_the_client_does`: för alla 61 samma regel och varje argument på samma plats med samma typ, läst ur `wasm.rs` och `imports.rs` | grön |
+| Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs`: fyra NaN, två av dem signalerande, når listan med sina bitar; `review_0125_an_f32_import_named_in_an_initializer_is_refused_for_the_web` (vy-runtime): en import med `f32` som nämns i en globals eller en tabells startvärde vägras när sidan laddas | grön (limmet kräver Node, inte i CI) |
+| Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs`: ingen regel körs efter en `memory.fill` som gått förbi gränsen; `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime, `fuel_price_tests.rs`) och `0125 fynd 1` i `granskning.mjs`: en fyllning med en storlek genom `br_on_null` eller `br_on_non_null` stoppas där wasmtime stoppar den | grön (limmet kräver Node, inte i CI) |
 | Prislistan | `review_0120_the_rewrite_counts_what_wasmtime_counts_for_every_reference_page` (vy-runtime, `fuel_price_tests.rs`): omskrivningen körs på de 14 referenssidorna, och varje anrop jämförs med wasmtimes tal, `vy_init`, frames och händelser; `..._for_every_kind_of_instruction` och `review_0120_the_rewrite_counts_a_failed_grow_as_wasmtime_does`: en konstgjord modul med varje sorts instruktion, kopiering och fyllning med känd och okänd storlek, och `memory.grow` som lyckas och misslyckas | grön |
-| Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal; `fynd 4` prövar en stor fyllning. Var en sida stoppas när en storlek bara är konstant genom en slinga eller en sammanslagning är inte prövat mot wasmtime | delvis |
+| Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat | grön |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
 | Worker | ett test i Chrome utan fönster: en sida som räknar till den hårda gränsen, och huvudtråden svarar på en händelse under tiden; och en Worker som inte svarar avslutas | W1 punkt 7 |
-| `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om | grön (kräver Node, inte i CI) |
+| `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (kräver Node, inte i CI) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
 | Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
 
