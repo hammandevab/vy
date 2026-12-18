@@ -181,6 +181,9 @@ Ovanpå `webb-w1-vakt`. Två saker:
     eftersom DNS inte kan frågas från en webbsida.
   - `webb_load_package` startar modulen med manifestets hash, ABI, `memory_max` och resurser.
   - `openPackage` och `openWorkerPackage` i limmet; `?package=<namn>` i `index.html`.
+    **Parametern finns bara i W1-provet**, för att pröva en sida för hand, liksom `?page=`. Den får
+    inte följa med till W2: där tar webbvisningen sidans namn ur adressen den själv laddades från,
+    aldrig ur en parameter (hotanalysen, "Bara sajtens egna sidor"; granskning 0128).
   - Testerna: `vy-proto`:s `webb_package.rs` ger nio paket, giltigt och manipulerat, till
     klientens `Fetcher` och till `package.rs`, och jämför. Klienten och webbvisningen säger samma
     sak om alla nio, utom att ett giltigt paket, som klienten litar på (på loopback), är obekräftat
@@ -190,5 +193,25 @@ Ovanpå `webb-w1-vakt`. Två saker:
     kommer ur paketet.
   - Det osignerade paketet vägras av båda: ett paket måste ha `sig` (SPEC-8.1.1). Begränsat läge
     för en osignerad sida finns bara för ett manifest utan paket.
+
+### Efter granskning 0128
+
+- **Fynd 1, taken.** Limmet läser paketet och nyckelfilen som de strömmar in och slutar en byte
+  efter klientens tak (`readCapped`): 43 057 152 byte för ett paket, 16 384 för nyckelfilen. Det
+  håller aldrig mer än taket och den sista biten. Kärnan vägrar ett paket över taket innan något
+  packas upp, med klientens text efter adressen ("body over 43057152 bytes"). Den tar nyckelfilen
+  som byte, prövar taket på byten och läser dem med `from_utf8_lossy`, ett BOM kvar, som
+  klientens `discover_keys`. Testet har sex fall till: paketet utfyllt med en zstd-ram som hoppas
+  över till taket (godtas) och en byte förbi det (vägras), granskarens 50 MiB (limmet läser
+  43 057 153 byte av 52 434 914 i Chrome), och nyckelfilen efter ett BOM, med 200 ogiltiga byte i
+  16 300, och en byte över taket.
+- **Fynd 2.** `webb_package_info` skyddar nyckelns id som namnet. Ett fall har ett id med
+  citattecken; namnet och id:t som kärnan rapporterar jämförs med paketets för varje fall.
+- **Fynd 3.** Skälet heter `not_confirmed` och säger "webbvisningen kan inte bekräfta nyckeln
+  (nyckelloggen, sparade nycklar och DNS prövas inte här)". Det gäller också där klienten skulle
+  säga "nyckeln saknas i nyckelloggen" eller "okänd nyckel för sajten".
+- **Småsaker.** `?package=` är provets (ovan). `fuel.mjs` och `browser.mjs` säger vilka fall de
+  hoppar över och varför: `shell-hello-800x600@1` (skalets fall), och fyra av sprites fem, som
+  inte ritas ur paketet.
 
 Kvar av W1: fler referenssidor och Tab och fokus i en webbläsare, och fart och storlek.

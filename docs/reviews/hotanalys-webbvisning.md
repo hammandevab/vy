@@ -286,8 +286,15 @@ nyckelfilen.
   - ett manifest som inte går att avkoda, utan signatur eller med en okänd capability;
   - en modul eller resurs vars hash eller storlek inte stämmer.
 
-  Texten är klientens (`package: …`). Nyckelfilen läses upp till klientens tak, 16 KiB, och ett
-  test håller de två talen lika.
+  Texten är klientens (`package: …`).
+- **Klientens tak, räknat som klienten räknar.** Limmet läser paketet och nyckelfilen som de
+  strömmar in och slutar en byte efter klientens tak: 43 057 152 byte för ett paket, 16 KiB för
+  nyckelfilen (`readCapped`). Kärnan vägrar ett paket över taket innan något packas upp, med
+  klientens text ("body over 43057152 bytes"; klienten sätter adressen före). Nyckelfilen ges
+  till kärnan som byte, prövas mot taket i byte och läses med `from_utf8_lossy`, ett BOM kvar,
+  som klienten läser den. Ett test håller limmets och kärnans tak lika med klientens, och
+  jämför klientens och webbvisningens svar för ett paket utfyllt till taket och förbi det, och
+  för nyckelfiler med BOM, med ogiltiga byte och över taket (granskning 0128, fynd 1).
 - **Signaturen prövas som vid ett första besök i klienten, utom DNS.** Ordningen är:
   osignerad, nyckelfilen, nyckeln i den, signaturen under nyckeln. **Webbläsaren kan inte göra
   DNS-halvan av SPEC-7.4.2 och SPEC-7.4.5**, att nyckeln också står i `_vy.<värd>`, eftersom en
@@ -295,7 +302,10 @@ nyckelfilen.
   webbvisningen lämnar **aldrig begränsat läge i W1** (SPEC-7.4.3): ingen capability beviljas.
   Skälet visas som klienten visar sitt ("begränsat läge: …").
 - **Nyckelloggen (SPEC-7.6.2) och pinnarna** hämtas och sparas inte. De kan bara lägga till skäl
-  att begränsa en sida, och sidan är redan begränsad.
+  att begränsa en sida, och sidan är redan begränsad. Därför säger webbvisningen inte att bara
+  DNS saknas, utan "webbvisningen kan inte bekräfta nyckeln (nyckelloggen, sparade nycklar och
+  DNS prövas inte här)", också där klienten skulle säga "nyckeln saknas i nyckelloggen" eller
+  "okänd nyckel för sajten" (granskning 0128, fynd 3).
 - **En utbytt nyckelfil** på samma origin kan få ett förfalskat paket att se ut som signerat med en
   publicerad nyckel. Det är samma läge som klienten har vid ett första besök utan DNS, och sidan
   får ändå ingenting mer.
@@ -340,7 +350,7 @@ Med webbvisningen (W2, inte W1):
 | Prislistan, stoppet | omskrivningen prövar efter samma instruktioner som wasmtime (`post_translate_bulk_op`), och en konstant storlek ser den som cranelift gör, också genom en lokal. `review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it` och `review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it` (vy-runtime): en storlek genom `br_on_null` och `br_on_non_null`, i en slinga, efter en, genom två i varandra och efter ett `if` betalas som i wasmtime och stoppas efter lika många fyllningar; fem tester i `instrument.rs`: `Flow` följer varje hopp och ser en slinga som cranelift, tar ingenting som konstant efter en instruktion den inte känner, och `kind` vägrar det den inte listar, och varje hopp i wasmparsers tabell är listat; `review_0126_where_the_rewrite_and_wasmtime_differ` (vy-runtime): där cranelift ser en konstant som omskrivningen inte ser (här genom ett tomt `block`) kostar en fyllning lika, en misslyckad `memory.grow` på 5 sidor 5 mindre i webbvisningen, och ett anrop som slutar strax över gränsen släpps igenom av wasmtime och stoppas av omskrivningen | grön |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
 | Worker | `W1 punkt 7: a page that loops for ever ...` och `... a rewrite that takes too long ...` i `granskning.mjs` (Node) och raden `watchdog` i `browser.mjs` (Chrome utan fönster): en sida vars frame loopar för evigt och Arenas laddning stoppas av klockan, ett anrop efter stoppet nekas, och huvudtråden står aldrig still i 50 ms under tiden (som längst 1,6 och 7 ms i Node, 4,1 och 8,5 ms i Chrome); `openWorkerPage takes no longer clock ...`: klockan kan inte göras längre; `fuel.mjs` och `browser.mjs` kör alla fall i en Worker; `0126 fynd 3: no Worker is left running ...`: en Node-process med en vägrad sida, en laddning som klockan stoppar och en stängd sida slutar av sig själv | grön (Node och Chrome, i CI sedan `webb-w1-paket`) |
-| Paketet | `webb_w1_the_web_view_reads_a_package_as_the_client_does` (vy-proto): nio paket, giltigt och manipulerat (en byte i modulen, en för lång resurs, en okänd capability, avhuggen zstd, en ändrad signatur, en nyckel sajten inte publicerar, osignerat, ingen nyckelfil), lästa av klientens `Fetcher` och av kärnans `package.rs`: samma vägran med samma text och samma skäl till begränsat läge, och ett giltigt paket som klienten litar på (loopback) är obekräftat i webbvisningen; `webb_w1_the_key_file_cap_is_the_clients`; `W1: the core reads each package as the client does` och `... draws the golden image from its own resource` i `granskning.mjs`, och raderna `packages` och `the package valid` i `browser.mjs`: samma paket i kärnan byggd för wasm32, i Node och i Chrome, i tråden och i en Worker, och sprites-sidan ur sitt paket ritar guldbilden med klientens bränsle | grön (i CI sedan `webb-w1-paket`) |
+| Paketet | `webb_w1_the_web_view_reads_a_package_as_the_client_does` (vy-proto): sexton paket, giltigt och manipulerat (en byte i modulen, en för lång resurs, en okänd capability, avhuggen zstd, en ändrad signatur, en nyckel sajten inte publicerar, osignerat, ingen nyckelfil; utfyllt till taket, en byte förbi det och med 50 MiB; nyckelfilen efter ett BOM, med 200 ogiltiga byte i 16 300 och en byte över taket; ett nyckel-id med citattecken), lästa av klientens `Fetcher` och av kärnans `package.rs`, båda som byte: samma vägran med samma text och samma skäl till begränsat läge, och ett giltigt paket som klienten litar på (loopback) är obekräftat i webbvisningen; `webb_w1_the_caps_are_the_clients`; `W1: the core reads each package as the client does` (med namnet och nyckel-id:t kärnan rapporterar), `granskning 0128, fynd 1: the glue reads to the cap plus one byte and no further`, `granskning 0128, fynd 3: ...` och `... draws the golden image from its own resource` i `granskning.mjs`, och raderna `packages` och `the package valid` i `browser.mjs`: samma paket i kärnan byggd för wasm32, i Node och i Chrome genom limmets `fetch` (av 50 MiB-paketet läses 43 057 153 byte), i tråden och i en Worker, och sprites-sidan ur sitt paket ritar guldbilden med klientens bränsle | grön (i CI sedan `webb-w1-paket`) |
 | Omskrivningens arbete | `review_0125_finding_5_the_rewrites_work_is_bounded`, `..._a_module_has_a_limit_of_its_own` och `..._a_function_with_49_999_locals_is_rewritten` (vy-runtime, `fuel_price_tests.rs`): granskarens sidor kostar under 10 000 och 100 000 enheter, sidor som når taket stannar där och betalar ändå som i wasmtime, en modul stannar vid sitt tak, och en funktion med 49 999 lokaler körs med samma bränsle; `0125 fynd 5` i `granskning.mjs`: granskarens sidor godtas av V8; `review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused` (vy-runtime): 999 998 och 999 994 globaler (med en funktion om 49 999 lokaler) skrivs om under gränsen, 999 999 och 999 995 vägras med skälet | grön |
 | `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false`, `nan: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om; `0125 fynd 3`: den hårda gränsen är kärnans | grön (Node, i CI sedan `webb-w1-paket`) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
