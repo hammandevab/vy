@@ -2,11 +2,14 @@
 // cases W0 can run, the golden images, the client's own fuel numbers, and
 // a small file server for the browser.
 
-import { readFileSync, existsSync } from 'node:fs';
+import {
+  readFileSync, existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { Readable, pipeline } from 'node:stream';
 import { createServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { inflateSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +24,9 @@ const rootTarget = process.env.CARGO_TARGET_DIR ?? join(root, 'target');
 export const coreWasm = process.env.VY_WEBB_CORE
   ?? join(provTarget, 'wasm32-unknown-unknown/release/vy_webb_prov.wasm');
 export const vyCli = process.env.VY_CLI ?? join(rootTarget, 'debug/vy-cli');
+// W2: the site's tools, as `cargo build -p vy-publish -p vy-serve` builds them.
+export const vyPublish = process.env.VY_PUBLISH ?? join(rootTarget, 'debug/vy-publish');
+export const vyServe = process.env.VY_SERVE ?? join(rootTarget, 'debug/vy-serve');
 export const pageWasm = (module) => join(root, 'target/wasm', `${module}.wasm`);
 
 /**
@@ -180,17 +186,17 @@ export function allCases() {
 }
 
 const KEYS = new Set(['name', 'module', 'width', 'height', 'scale', 'frames', 'semantic', 'events']);
-const TAB = 43;
+const EVENTS = ['pointer_move', 'pointer_down', 'pointer_up', 'pointer_leave', 'scroll', 'key_down', 'key_up'];
 
-/** Why W0 cannot run a case, or null. */
+/**
+ * Why the web view's runner (vy-webb.mjs, runCase) cannot run a case, or
+ * null. Since W2 it runs Tab and presses (the host's focus, in the core)
+ * and `after_frames`.
+ */
 export function unsupported(kase, extra = []) {
   for (const k of Object.keys(kase)) if (!KEYS.has(k) && !extra.includes(k)) return `key ${k}`;
   for (const e of kase.events ?? []) {
-    if (e.after_frames !== undefined) return 'after_frames';
-    if (!['pointer_move', 'pointer_leave', 'scroll', 'key_down', 'key_up'].includes(e.kind)) {
-      return `event ${e.kind}`;
-    }
-    if (e.code === TAB) return 'Tab (the host\'s focus)';
+    if (!EVENTS.includes(e.kind)) return `event ${e.kind}`;
   }
   return null;
 }
@@ -452,7 +458,7 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
   const exports = [
     ['vy_init', [I32, I32, I32, F32], [I32], extra.init ?? op.i32(0)],
     ['vy_frame', [I32], [I32], [...frame, ...op.i32(0)]],
-    ['vy_event', [I32, I32, I32, I32, I32], [I32], op.i32(0)],
+    ['vy_event', [I32, I32, I32, I32, I32], [I32], extra.event ?? op.i32(0)],
     ['vy_resize', [I32, I32, F32], [], []],
     ['vy_suspend', [], [I32], op.i32(0)],
     ['vy_alloc', [I32], [I32], op.i32(0)],
@@ -480,4 +486,141 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
     out.push(...section(11, vec([[0x00, ...op.i32(at), 0x0b, ...uleb(bytes.length), ...bytes]])));
   }
   return new Uint8Array(out);
+}
+
+// --- W2: a site served by vy-serve, with the web view -----------------------
+
+/** The viewer's files beside the core, as tools/publish_site.sh copies them. */
+export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'webb.css'];
+
+/**
+ * A site as tools/publish_site.sh makes one, in a new directory: the
+ * conformance drafts `names` signed with their modules from target/wasm,
+ * `extra` pages ({ name, draft (an object), wasm (bytes) }) signed the
+ * same way, the key file, and the web view's files under webb/ (the core
+ * as vy-webb.wasm). The key is made for the run and kept outside the site.
+ * `close()` removes both.
+ */
+export function servedSite(names, extra = []) {
+  for (const tool of [vyPublish, vyServe]) {
+    if (!existsSync(tool)) {
+      console.error(`${tool} is not built: cargo build -p vy-publish -p vy-serve`);
+      process.exit(2);
+    }
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'vy-webb-site-'));
+  const work = mkdtempSync(join(tmpdir(), 'vy-webb-key-'));
+  const key = join(work, 'site.key');
+  const run = (...args) => execFileSync(vyPublish, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  run('keygen', '--out', key);
+  run('pubkey', '--key', key, '--out', join(dir, 'dev.key.pub'));
+  for (const name of names) {
+    run('build', '--manifest', join(root, 'conformance/manifests', `${name}.json`), '--module', pageWasm(name),
+      '--key', key, '--out', join(dir, `${name}.vyp`));
+  }
+  for (const { name, draft, wasm } of extra) {
+    writeFileSync(join(work, `${name}.json`), JSON.stringify(draft));
+    writeFileSync(join(work, `${name}.wasm`), wasm);
+    run('build', '--manifest', join(work, `${name}.json`), '--module', join(work, `${name}.wasm`),
+      '--key', key, '--out', join(dir, `${name}.vyp`));
+  }
+  mkdirSync(join(dir, 'webb'));
+  for (const f of WEBB_FILES) copyFileSync(join(prov, 'web', f), join(dir, 'webb', f));
+  copyFileSync(coreWasm, join(dir, 'webb/vy-webb.wasm'));
+  return {
+    dir,
+    close() {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(work, { recursive: true, force: true });
+    },
+  };
+}
+
+/**
+ * vy-serve on 127.0.0.1 with `site` (servedSite), on a free port: its
+ * origin, what it printed when it started, and close().
+ */
+export async function startServe(site) {
+  const child = spawn(vyServe, [
+    '--dir', site.dir, '--bind', '127.0.0.1', '--port', '0', '--public-key', join(site.dir, 'dev.key.pub'), '--quiet',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  const port = await new Promise((ok, fail) => {
+    const timer = setTimeout(() => fail(new Error(`vy-serve did not start:\n${said}`)), 30000);
+    child.stderr.on('data', (d) => {
+      said += d;
+      const m = said.match(/ on 127\.0\.0\.1:(\d+) /);
+      if (m) { clearTimeout(timer); ok(Number(m[1])); }
+    });
+    child.on('exit', (code) => fail(new Error(`vy-serve exited with ${code}:\n${said}`)));
+  });
+  // The rest of what it says at the start (the web view's line among it).
+  await new Promise((ok) => setTimeout(ok, 200));
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    said: () => said,
+    close: () => new Promise((ok) => {
+      if (child.exitCode !== null) return ok();
+      child.on('exit', ok);
+      child.kill('SIGTERM');
+    }),
+  };
+}
+
+/**
+ * A page that shows on its canvas the last event it was given: from the
+ * top left, a red bar as wide in pixels as the event's `a` (a key's HID
+ * code), a green one as wide as its kind, and a blue one as wide as its
+ * `b` (the modifier bits) times ten, and a red one as wide as its `c` (a
+ * button, a repeat) times ten. Each bar is 10 pixels high, 20 apart.
+ * `lockOnKey`: a key going down also asks for the mouse lock.
+ */
+export function eventPage({ lockOnKey = false } = {}) {
+  const f32 = (v) => {
+    const b = Buffer.alloc(4);
+    b.writeFloatLE(v);
+    return [0x43, ...b];
+  };
+  const load = (offset) => [0x41, 0x00, 0x28, 0x02, ...uleb(offset), 0xb2]; // i32.load, f32.convert_i32_s
+  const bar = (y, offset, times, rgba) => [
+    ...f32(0), ...f32(y), ...load(offset), ...f32(times), 0x94, ...f32(10), ...f32(0), ...op.i32(rgba | 0),
+    ...op.call(2), ...op.drop,
+  ];
+  const store = (local, offset) => [0x41, 0x00, ...op.get(local), 0x36, 0x02, ...uleb(offset)];
+  // With lockOnKey, a KEY_DOWN also asks for the mouse lock (ABI 1.2).
+  const lock = lockOnKey
+    ? [...op.get(0), ...op.i32(5), 0x46, 0x04, 0x40, ...op.i32(1), ...op.call(3), ...op.drop, 0x0b]
+    : [];
+  return page({
+    imports: [
+      ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
+      ...(lockOnKey ? [['pointer_lock', [I32], [I32]]] : []),
+    ],
+    frame: [
+      ...op.call(0), ...op.drop,
+      ...bar(0, 4, 1, 0xff0000ff),
+      ...bar(20, 0, 1, 0x00ff00ff),
+      ...bar(40, 8, 10, 0x0000ffff),
+      ...bar(60, 12, 10, 0xff0000ff),
+      ...op.call(1), ...op.drop,
+    ],
+    extra: {
+      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...op.i32(1)],
+    },
+  });
+}
+
+/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c]. */
+export function eventBars(rgba, width) {
+  const run = (y, channel) => {
+    let n = 0;
+    while (n < width) {
+      const at = (y * width + n) * 4;
+      const on = rgba[at + channel] > 200 && rgba[at + (channel + 1) % 3] < 50;
+      if (!on) break;
+      n++;
+    }
+    return n;
+  };
+  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10)];
 }

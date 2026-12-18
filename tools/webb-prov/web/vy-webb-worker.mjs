@@ -11,6 +11,7 @@ import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake',
 ]);
 
 let send = null;
@@ -22,15 +23,16 @@ async function handle(m) {
       if (page) throw new Error('a page is open already');
       page = m.op === 'open'
         ? await openPage(m.core, m.wasm, m.options)
-        : await openPackage(m.core, m.bytes, m.keyFile);
+        : await openPackage(m.core, m.bytes, m.keyFile, m.options ?? {});
       send({ id: m.id, ok: true, value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes, package: page.package } });
       return;
     }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
     if (!page) throw new Error('no page is open');
     const value = page[m.method](...m.args);
-    // Pixels and lists go back without a copy.
-    const transfer = ArrayBuffer.isView(value) ? [value.buffer] : [];
+    // Pixels and lists go back without a copy, a tick's image too.
+    const transfer = ArrayBuffer.isView(value) ? [value.buffer]
+      : ArrayBuffer.isView(value?.pixels) ? [value.pixels.buffer] : [];
     send({ id: m.id, ok: true, value }, transfer);
   } catch (e) {
     send({ id: m.id, ok: false, overBudget: e instanceof OverBudget, message: e.message });

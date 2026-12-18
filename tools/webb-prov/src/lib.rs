@@ -1,6 +1,8 @@
-//! W0 and W1 of docs/webb: the client's rules for the imports, the order it
-//! calls a page in, its display list and its drawing, compiled to wasm32 for
-//! a web page whose JavaScript runs the page's module (`web/vy-webb.mjs`).
+//! W0, W1 and W2 of docs/webb: the client's rules for the imports, the order
+//! it calls a page in, its display list and its drawing, and since W2 its
+//! keys (`vy-keys`) and the way it turns the keyboard and the pointer into
+//! events, compiled to wasm32 for a web page whose JavaScript runs the
+//! page's module (`web/vy-webb.mjs`).
 //!
 //! Three things are here, one per question of W0 (docs/webb/W0.md):
 //!
@@ -27,9 +29,12 @@ pub mod package;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell, UnsafeCell};
+use vy_abi::event;
 use vy_runtime::host::Host;
 use vy_runtime::page::{Engine, Export, PageMemory, Start};
-use vy_runtime::{imports, Error, Options, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS};
+use vy_runtime::{
+    imports, ClockSource, Error, Options, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
+};
 
 /// The block JavaScript and this module share: arguments in, result out,
 /// fuel left, the page's memory size.
@@ -228,6 +233,8 @@ impl Engine for JsEngine {
 
 thread_local! {
     static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
+    /// Set by [`webb_live`] for the next page loaded.
+    static LIVE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The runtime of the page, and what the canvas was last given.
@@ -237,7 +244,21 @@ struct Page {
     raster: Option<vy_render::RasterReport>,
     /// What [`webb_load_package`] found: JSON for [`webb_package_info`].
     package: Option<String>,
+    /// Shown in a browser (W2, [`webb_live`]): the browser's clock, and
+    /// the lock and sound answered as this host answers them.
+    live: bool,
+    /// Events that came while a live page rested after its forced
+    /// `vy_suspend`, for [`webb_wake`] to give it in order.
+    resting: Vec<[i32; 5]>,
+    /// The window's rasterizer for a live page ([`webb_present`]): the
+    /// reference's bytes, drawing only what changed, on this one thread.
+    renderer: Option<vy_render::Renderer>,
 }
+
+/// The most events kept for a resting page; the rest of a long rest is
+/// dropped, as a key held down repeats far fewer times than this in
+/// 250 ms.
+const MAX_RESTING_EVENTS: usize = 256;
 
 fn with_page<R>(f: impl FnOnce(&mut Page) -> R) -> Option<R> {
     PAGE.with(|p| p.borrow_mut().as_mut().map(f))
@@ -377,7 +398,11 @@ pub extern "C" fn webb_package_info() {
 
 /// Load `wasm`, whose hash `sha256` is, as the headless client does,
 /// through `Runtime::load_with`, and rewrite it for the web.
-fn load(wasm: &[u8], sha256: &[u8; 32], options: Options, package: Option<String>) -> i32 {
+fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<String>) -> i32 {
+    let live = LIVE.with(|l| l.replace(false));
+    if live {
+        options.clock = ClockSource::External;
+    }
     let mut rewritten = Vec::new();
     let loaded = Runtime::load_with(wasm, sha256, options, |start: Start<'_>| {
         let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
@@ -393,6 +418,9 @@ fn load(wasm: &[u8], sha256: &[u8; 32], options: Options, package: Option<String
                     image: None,
                     raster: None,
                     package,
+                    live,
+                    resting: Vec::new(),
+                    renderer: None,
                 })
             });
             out(rewritten);
@@ -481,14 +509,18 @@ pub extern "C" fn webb_init(width: u32, height: u32, scale: f32) -> i32 {
     .unwrap_or(-1)
 }
 
-/// `vy_frame` through the client's call order (SPEC-5.1.2): the headless
-/// clock's `dt_ms`, the budget and its events, focus after the frame. 0,
-/// or -1 or -2 ([`failed`]).
+/// `vy_frame` through the client's call order (SPEC-5.1.2): `dt_ms` from
+/// the headless clock, or for a live page from the browser's
+/// ([`webb_set_clock`]), the budget and its events, focus after the
+/// frame. 0, or -1 or -2 ([`failed`]).
 #[no_mangle]
 pub extern "C" fn webb_frame() -> i32 {
-    with_page(|p| match p.rt.frame() {
-        Ok(_) => 0,
-        Err(e) => failed(e),
+    with_page(|p| {
+        let ran = p.rt.frame().map(|_| ()).and_then(|()| settle(p));
+        match ran {
+            Ok(_) => 0,
+            Err(e) => failed(e),
+        }
     })
     .unwrap_or(-1)
 }
@@ -499,11 +531,222 @@ pub extern "C" fn webb_frame() -> i32 {
 /// ([`failed`]).
 #[no_mangle]
 pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
-    with_page(|p| match p.rt.event(kind, a, b, c, d) {
-        Ok(redraw) => i32::from(redraw),
+    with_page(|p| {
+        if p.live && p.rt.is_suspended() {
+            if p.resting.len() < MAX_RESTING_EVENTS {
+                p.resting.push([kind, a, b, c, d]);
+            }
+            return 0;
+        }
+        let delivered = p.rt.event(kind, a, b, c, d);
+        match delivered.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// What a live page asked of the host since the last call, answered as
+/// the web view answers it (W2): a mouse lock is never given, the lock
+/// cannot be had in this client at all (`POINTER_LOCK` with `a = 0`,
+/// `b = UNSUPPORTED`, SPEC-E.2.2), and sound is taken and not played, as a
+/// host without a sound device does (SPEC-F.2.7). True when an answer
+/// makes the page want a frame. A headless page is left as it was: the
+/// tests drive it as `vy-cli` does.
+fn settle(p: &mut Page) -> Result<bool, Error> {
+    if !p.live {
+        return Ok(false);
+    }
+    p.rt.take_sounds();
+    let mut redraw = false;
+    // An answer can lead the page to ask again; a page that asks for
+    // ever is not answered for ever (as vy-cli's `answer_lock`).
+    for _ in 0..8 {
+        let asked = p.rt.take_lock_requests();
+        if asked.last() != Some(&true) {
+            break;
+        }
+        redraw |=
+            p.rt.event(event::POINTER_LOCK, 0, vy_abi::lock::UNSUPPORTED, 0, 0)?;
+    }
+    Ok(redraw)
+}
+
+/// The next page loaded is shown in a browser (W2): its clock is the
+/// browser's, set by [`webb_set_clock`] before each call into it
+/// (SPEC-5.2.11, as the shell passes its monotonic clock), and what it
+/// asks of the mouse lock and of sound is answered by [`settle`]. Without
+/// it a page runs on the headless clock, frame by frame, as `vy-cli`
+/// runs the conformance cases.
+#[no_mangle]
+pub extern "C" fn webb_live() {
+    LIVE.with(|l| l.set(true));
+}
+
+/// 1 while the page rests after its forced `vy_suspend` (SPEC-5.3.3).
+#[no_mangle]
+pub extern "C" fn webb_suspended() -> i32 {
+    with_page(|p| i32::from(p.rt.is_suspended())).unwrap_or(0)
+}
+
+/// The end of a live page's rest (SPEC-11.3.10, the client's measure:
+/// 250 ms, kept by the glue): it runs again, its budget counted afresh,
+/// and is given what came meanwhile, in order. 1 when it wants a frame,
+/// 0 when not, or -1 or -2.
+#[no_mangle]
+pub extern "C" fn webb_wake() -> i32 {
+    let held = with_page(|p| {
+        p.rt.wake();
+        std::mem::take(&mut p.resting)
+    })
+    .unwrap_or_default();
+    let mut redraw = 0;
+    for [kind, a, b, c, d] in held {
+        match webb_event(kind, a, b, c, d) {
+            s if s < 0 => return s,
+            s => redraw |= s,
+        }
+    }
+    redraw | with_page(|p| i32::from(p.rt.wants_frame())).unwrap_or(0)
+}
+
+/// The browser's monotonic clock for a live page, in ms since it was
+/// opened; a value that goes backwards is ignored (`Runtime::set_clock_ms`).
+#[no_mangle]
+pub extern "C" fn webb_set_clock(ms: f64) {
+    with_page(|p| p.rt.set_clock_ms(ms as i64));
+}
+
+/// `vy_resize` through the client's call order (SPEC-5.1.4): the
+/// browser's window changed size or pixel ratio. 0, or -1 or -2.
+#[no_mangle]
+pub extern "C" fn webb_resize(width: u32, height: u32, scale: f32) -> i32 {
+    with_page(|p| match p.rt.resize(width, height, scale) {
+        Ok(()) => 0,
         Err(e) => failed(e),
     })
     .unwrap_or(-1)
+}
+
+/// The modifier bits of SPEC-A.5.1 for the browser's `shiftKey`,
+/// `ctrlKey`, `altKey` and `metaKey` (each 0 or 1), as `vy-shell` makes
+/// them of `winit`'s state.
+#[no_mangle]
+pub extern "C" fn webb_modifiers(shift: i32, ctrl: i32, alt: i32, meta: i32) -> i32 {
+    use vy_abi::modifier;
+    let bit = |on: i32, b: i32| if on != 0 { b } else { 0 };
+    bit(shift, modifier::SHIFT)
+        | bit(ctrl, modifier::CTRL)
+        | bit(alt, modifier::ALT)
+        | bit(meta, modifier::META)
+}
+
+/// The page's button (`vy_abi::button`) for the browser's
+/// `PointerEvent.button` (0 main, 1 auxiliary, 2 secondary, 3 back,
+/// 4 forward), as `vy-shell` names `winit`'s; `None` for another, which
+/// no page is given.
+fn button(browser: i32) -> Option<i32> {
+    use vy_abi::button;
+    match browser {
+        0 => Some(button::PRIMARY),
+        1 => Some(button::MIDDLE),
+        2 => Some(button::SECONDARY),
+        3 => Some(button::BACK),
+        4 => Some(button::FORWARD),
+        _ => None,
+    }
+}
+
+/// The held buttons of `POINTER_MOVE.c` (`vy_abi::button::mask` of each)
+/// for the browser's `PointerEvent.buttons` (1 main, 2 secondary,
+/// 4 auxiliary, 8 back, 16 forward).
+fn buttons(browser: i32) -> i32 {
+    use vy_abi::button;
+    [
+        (1, button::PRIMARY),
+        (2, button::SECONDARY),
+        (4, button::MIDDLE),
+        (8, button::BACK),
+        (16, button::FORWARD),
+    ]
+    .iter()
+    .filter(|(bit, _)| browser & bit != 0)
+    .fold(0, |held, &(_, b)| held | button::mask(b))
+}
+
+/// Logical pixels × 100, as the shell rounds them.
+fn x100(v: f32) -> i32 {
+    (v * 100.0).round() as i32
+}
+
+/// The browser's pointer over the page, at `x`, `y` in logical pixels
+/// from its top left, as `vy-shell` delivers its own: `what` 0 moved
+/// (`arg` the browser's `buttons`), 1 a button down and 2 up (`arg` the
+/// browser's `button`), 3 left the page. A press moves the host's focus
+/// first (SPEC-10.3.1). -3 for a button the page is not given; otherwise
+/// as [`webb_event`].
+#[no_mangle]
+pub extern "C" fn webb_pointer(what: i32, x: f32, y: f32, arg: i32, modifiers: i32) -> i32 {
+    let (kind, c) = match what {
+        0 => (event::POINTER_MOVE, buttons(arg)),
+        1 | 2 => {
+            let Some(b) = button(arg) else {
+                return -3;
+            };
+            let kind = if what == 1 {
+                event::POINTER_DOWN
+            } else {
+                event::POINTER_UP
+            };
+            (kind, b)
+        }
+        3 => return webb_event(event::POINTER_LEAVE, 0, 0, 0, 0),
+        _ => return -3,
+    };
+    webb_event(kind, x100(x), x100(y), c, modifiers)
+}
+
+/// The browser's wheel: `SCROLL` with the distance the view moves, `dx`
+/// and `dy` in logical pixels, or in lines when `lines` is 1 (SPEC
+/// bilaga A). The browser's `deltaX` and `deltaY` already say how far
+/// the view moves; `winit`'s say how far the content does, and the shell
+/// turns them round.
+#[no_mangle]
+pub extern "C" fn webb_wheel(dx: f32, dy: f32, lines: i32, modifiers: i32) -> i32 {
+    webb_event(
+        event::SCROLL,
+        x100(dx),
+        x100(dy),
+        i32::from(lines != 0),
+        modifiers,
+    )
+}
+
+/// A key of the browser's keyboard: the `KeyboardEvent.code` at
+/// `ptr`/`len`, looked up in the client's table (`vy_keys`, the one
+/// `vy-shell` uses) and delivered as `KEY_DOWN` or `KEY_UP` with
+/// `modifiers` ([`webb_modifiers`]) and, for a key held down, `repeat`
+/// (SPEC-5.2.6) through [`webb_event`]: Tab moves the host's focus there
+/// (SPEC-10.3.1). -3 for a key the table does not name, which goes
+/// nowhere; otherwise as `webb_event`.
+#[no_mangle]
+pub unsafe extern "C" fn webb_key(
+    ptr: *const u8,
+    len: u32,
+    down: i32,
+    repeat: i32,
+    modifiers: i32,
+) -> i32 {
+    let name = std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize)).unwrap_or("");
+    let Some(code) = vy_keys::hid_code(name) else {
+        return -3;
+    };
+    if down != 0 {
+        webb_event(event::KEY_DOWN, code, modifiers, i32::from(repeat != 0), 0)
+    } else {
+        webb_event(event::KEY_UP, code, modifiers, 0, 0)
+    }
 }
 
 /// Fuel the last frame used, host work included.
@@ -552,6 +795,57 @@ pub extern "C" fn webb_render(width: u32, height: u32, scale: f32) -> i32 {
         }
     })
     .unwrap_or(-1)
+}
+
+/// Draw the last frame for the browser's canvas (W2) as the client's
+/// window draws it: `vy_render::Renderer`, which gives the reference's
+/// bytes and draws only the pixels the list changed since the last
+/// frame, here on one thread, and tells the page's budget what the
+/// drawing took (SPEC-5.3.3), as the window does. The changed rectangle
+/// in `args[0..4]` (x, y, width, height, physical pixels) and 1; 0 when
+/// nothing changed; -1 with why in `out`. The pixels are
+/// [`webb_present_pixels`], the whole canvas.
+#[no_mangle]
+pub extern "C" fn webb_present(width: u32, height: u32, scale: f32) -> i32 {
+    with_page(|p| {
+        let list = p.rt.display_list().to_vec();
+        let renderer = p
+            .renderer
+            .get_or_insert_with(|| vy_render::Renderer::with_bands(1));
+        let (text, images) = p.rt.raster_parts();
+        let report = match renderer.render(&list, width, height, scale, text, images) {
+            Ok(report) => report,
+            Err(e) => {
+                out(e.to_string().into_bytes());
+                return -1;
+            }
+        };
+        let redrawn = renderer.info().redrawn;
+        // A page that rests or has ended is not charged.
+        let _ = p.rt.raster_report(&report);
+        match redrawn {
+            Some(rect) => {
+                for (arg, v) in io().args.iter_mut().zip(rect) {
+                    *arg = u64::from(v);
+                }
+                1
+            }
+            None => 0,
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// The pixels of the last [`webb_present`], RGBA row by row from the
+/// top, the whole canvas.
+#[no_mangle]
+pub extern "C" fn webb_present_pixels() -> *const u8 {
+    with_page(|p| {
+        p.renderer
+            .as_ref()
+            .map_or(std::ptr::null(), |r| r.image().data.as_ptr())
+    })
+    .unwrap_or(std::ptr::null())
 }
 
 /// The last image's RGBA bytes, row by row from the top.
