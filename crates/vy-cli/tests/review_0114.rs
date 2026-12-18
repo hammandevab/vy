@@ -399,6 +399,8 @@ fn review_0114_the_log_lines_keep_their_prefix() {
         "crates/vy-shell/src",
         "crates/vy-audio/src",
         "crates/vy-render/src",
+        "crates/vy-ipc/src",
+        "crates/vy-sandbox/src",
     ] {
         for entry in std::fs::read_dir(root().join(dir)).unwrap().flatten() {
             let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
