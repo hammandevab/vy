@@ -275,7 +275,7 @@ pub unsafe extern "C" fn webb_free(ptr: *mut u8, len: u32) {
 
 /// Load a page's module as the headless client does, through
 /// `Runtime::load_with`: its hash, the ABI, `memory_max` (SPEC-8.1.3) and
-/// then the rewrite ([`instrument`]), with no capabilities, the headless
+/// then the rewrite ([`instrument::for_web`], `f32` arguments as bits), with no capabilities, the headless
 /// clock and random source. 0 and the module to run in `out`, or -1 and
 /// why in `out`.
 #[no_mangle]
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32, na
         &vy_runtime::sha256(wasm),
         options,
         |start: Start<'_>| {
-            let page = instrument::instrument(start.wasm, start.memory_max_pages, nan != 0)
+            let page = instrument::for_web(start.wasm, start.memory_max_pages, nan != 0)
                 .map_err(Error::Invalid)?;
             rewritten = page.wasm;
             Ok(JsEngine { host: start.host })
