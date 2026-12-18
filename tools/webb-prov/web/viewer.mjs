@@ -137,6 +137,9 @@ async function main() {
     return;
   }
   say('Begränsat läge: sidan får inga behörigheter här och sparar inget.', 'running');
+  // Why the client would have run it in restricted mode too, as its
+  // address field says (SPEC-7.4.3).
+  if (page.package?.reason) status.title = `Begränsat läge: ${page.package.reason}`;
   canvas.width = size.pw;
   canvas.height = size.ph;
   const ctx = canvas.getContext('2d');
