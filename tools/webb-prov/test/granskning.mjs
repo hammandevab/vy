@@ -413,6 +413,37 @@ test('W1 punkt 7: a rewrite that takes too long is stopped by the Worker\'s cloc
   console.log(`    stopped after ${e.afterMs.toFixed(0)} ms (the rewrite alone takes ${p.loadMs.rewrite.toFixed(0)} ms); the main thread's longest pause ${r.gapMs.toFixed(1)} ms`);
 });
 
+// Granskning 0126, fynd 3: a page the core refuses while it loads left its
+// Worker running, and Node with it. In a process of its own: a refused
+// page, a page whose load the clock stopped and a page that loaded and was
+// closed; the process must end by itself, which it does only when no
+// Worker is left.
+test('0126 fynd 3: no Worker is left running when a load is refused or stopped', async () => {
+  const script = `
+    import { readFileSync } from 'node:fs';
+    import { openWorkerPage } from ${JSON.stringify(join(prov, 'web/vy-webb.mjs'))};
+    const core = await WebAssembly.compile(readFileSync(${JSON.stringify(coreWasm)}));
+    const hello = readFileSync(${JSON.stringify(pageWasm('hello'))});
+    const arena = readFileSync(${JSON.stringify(pageWasm('arena'))});
+    const said = [];
+    await openWorkerPage(core, hello, { memoryMax: 0 }).then(() => said.push('loaded'), (e) => said.push('refused'));
+    await openWorkerPage(core, arena, { memoryMax: 256, loadWatchdogMs: 20 }).then(() => said.push('loaded'), (e) => said.push('stopped'));
+    const p = await openWorkerPage(core, hello, { memoryMax: 256 });
+    p.close();
+    said.push('closed');
+    console.log(said.join(' '));
+  `;
+  const t = performance.now();
+  let out = null;
+  try {
+    out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10000 }).trim();
+  } catch (e) {
+    throw new Error(`the process did not end by itself in 10 s (${e.message.split('\n')[0]}): a Worker is left`);
+  }
+  assert(out === 'refused stopped closed', out);
+  console.log(`    ${out}; the process ended by itself after ${(performance.now() - t).toFixed(0)} ms`);
+});
+
 test('W1 punkt 7: openWorkerPage takes no longer clock and no option it does not know', async () => {
   for (const options of [{ watchdogMs: 60000 }, { loadWatchdogMs: 0 }, { fuel: false }]) {
     let refused = null;

@@ -249,7 +249,9 @@ async function spawnWorker(url) {
     };
   }
   const { Worker: NodeWorker } = await import('node:worker_threads');
-  const w = new NodeWorker(url);
+  // The Worker takes none of the parent's flags: `--input-type`, say,
+  // which a script given with `-e` has, stops a Worker from starting.
+  const w = new NodeWorker(url, { execArgv: [] });
   return {
     post: (m, transfer) => w.postMessage(m, transfer),
     listen: (onMessage, onError) => {
@@ -321,7 +323,15 @@ export async function openWorkerPage(core, wasm, options = {}) {
       worker.post({ id, ...message });
     });
   };
-  const loaded = await ask('loading the page', { op: 'open', core, wasm, options: { memoryMax: options.memoryMax ?? 256 } }, loadMs);
+  let loaded;
+  try {
+    loaded = await ask('loading the page', { op: 'open', core, wasm, options: { memoryMax: options.memoryMax ?? 256 } }, loadMs);
+  } catch (e) {
+    // A page the core refused, or any other failed load: the Worker, with
+    // the core in it, ends with it (granskning 0126, fynd 3).
+    stop(e instanceof Stopped ? e : new Stopped(`loading the page failed: ${e.message}`));
+    throw e;
+  }
   const call = (method) => (...args) => ask(method, { op: 'call', method, args }, callMs);
   return {
     loadMs: loaded.loadMs,
