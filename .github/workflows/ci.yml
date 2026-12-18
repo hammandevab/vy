@@ -250,6 +250,31 @@ jobs:
           curl -fsS -o /dev/null http://localhost:8099/arena
           curl -fsS -H 'Accept: application/vy-package+zstd' -o arena.vyp http://localhost:8099/arena
           [ -s arena.vyp ]
+      # The web view (docs/webb/W2.md, granskning 0133, fynd 6), from the
+      # image as Railway serves it: /webb/hopp with its CSP and the viewer's
+      # script, the core under its version kept for ever and gzipped for a
+      # browser that takes it, a page that needs VyberWeb with no script,
+      # and 404 for a page the site does not have.
+      - name: The image serves the web view
+        run: |
+          docker logs vy 2>&1 | grep -E "^web view [0-9a-f]{16} under /webb/: .*hopp"
+          curl -fsS -D hopp.h -o hopp.html -H 'Accept: text/html' http://localhost:8099/webb/hopp
+          grep -i "^content-security-policy: .*script-src 'self' 'wasm-unsafe-eval'.*require-trusted-types-for 'script'" hopp.h
+          grep -q '<script type="module" src="/webb/assets/[0-9a-f]\{16\}/viewer.mjs"></script>' hopp.html
+          assets=$(grep -o '/webb/assets/[0-9a-f]\{16\}/' hopp.html | head -1)
+          curl -fsS -D core.h -o core.wasm "http://localhost:8099${assets}vy-webb.wasm"
+          grep -i '^content-type: application/wasm' core.h
+          grep -i '^cache-control: public, max-age=31536000, immutable' core.h
+          [ "$(head -c 4 core.wasm | od -An -tx1 | tr -d ' ')" = 0061736d ] || { echo "::error::the core is no wasm"; exit 1; }
+          curl -fsS -D gz.h -o core.wasm.gz -H 'Accept-Encoding: gzip' "http://localhost:8099${assets}vy-webb.wasm"
+          grep -i '^content-encoding: gzip' gz.h
+          gzip -dc core.wasm.gz | cmp - core.wasm
+          echo "the core: $(wc -c < core.wasm) bytes, gzipped $(wc -c < core.wasm.gz)"
+          curl -fsS -o arena.html -H 'Accept: text/html' http://localhost:8099/webb/arena
+          grep -q "Den här sidan behöver VyberWeb" arena.html
+          if grep -q "<script" arena.html; then echo "::error::/webb/arena has a script"; exit 1; fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8099/webb/ingen-sida)
+          [ "$code" = 404 ] || { echo "::error::/webb/ingen-sida answered $code"; exit 1; }
       # The site is an ID service (docs/identitet/README.md): it shows the
       # key it signs with, as the host it was started as, and gives a nonce
       # (the version, 88 bytes, and in 12 more what a password costs there).

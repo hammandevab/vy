@@ -262,10 +262,12 @@ done
 
 # The web view (docs/webb/W2.md): the core, tools/webb-prov built for wasm32
 # (tools/webb-prov/build.sh; the Dockerfile builds it in a step of its own), and
-# the four files around it, copied to <out-dir>/webb/, where vy-serve serves them
-# under /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where
-# build.sh puts it. Without it the site is published without the web view, and
-# this says so; with VY_SITE_WEBB=1 (the Dockerfile) a missing core stops the
+# the four files around it, copied to <out-dir>/webb/, each with its gzip beside it
+# (`gzip -9 -n`, no name or time in it), where vy-serve serves them under
+# /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it;
+# one older than a source it is built from is refused, so that an old core is never
+# published with new glue. Without it the site is published without the web view,
+# and this says so; with VY_SITE_WEBB=1 (the Dockerfile) a missing core stops the
 # script, so that no image is built without it.
 webb_core=""
 for c in ${VY_WEBB_CORE:-} \
@@ -274,11 +276,26 @@ for c in ${VY_WEBB_CORE:-} \
   if [ -s "$c" ]; then webb_core=$c; break; fi
 done
 if [ -n "$webb_core" ]; then
+  sources=()
+  for d in tools/webb-prov/src tools/webb-prov/Cargo.toml tools/webb-prov/Cargo.lock \
+      crates/vy-abi crates/vy-dl crates/vy-keys crates/vy-manifest crates/vy-render crates/vy-runtime; do
+    [ -e "$d" ] && sources+=("$d")
+  done
+  if [ ${#sources[@]} -gt 0 ]; then
+    newer=$(find "${sources[@]}" -type f -newer "$webb_core" -not -path '*/target/*' -print -quit)
+    if [ -n "$newer" ]; then
+      echo "error: the web view's core $webb_core is older than $newer: build it again (tools/webb-prov/build.sh)" >&2
+      exit 1
+    fi
+  fi
   mkdir -p "$out/webb"
   for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css; do
     cp "tools/webb-prov/web/$f" "$out/webb/$f"
   done
   cp "$webb_core" "$out/webb/vy-webb.wasm"
+  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css vy-webb.wasm; do
+    gzip -9 -n -c "$out/webb/$f" > "$out/webb/$f.gz"
+  done
   echo "web view: $out/webb/ (the core from $webb_core)"
 elif [ "${VY_SITE_WEBB:-}" = 1 ]; then
   echo "error: VY_SITE_WEBB=1 but the web view's core is not built (tools/webb-prov/build.sh)" >&2

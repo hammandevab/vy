@@ -355,7 +355,8 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
 /// The web view's page for package `name` (docs/webb/W2.md): one row
 /// with the site's mark, the page's name, what the viewer says, how to
 /// leave the canvas with the keyboard and the page's `vy://` address,
-/// and the canvas below it. Nothing inline: the stylesheet and the
+/// and the canvas below it, with a line that the stylesheet shows when
+/// the script has not started after a while (granskning 0133). Nothing inline: the stylesheet and the
 /// script are the viewer's files under `assets` (`/webb/assets/<v>/`),
 /// and the script reads the page's name from the address.
 pub fn viewer(manifest: &Manifest, name: &str, vy_address: &str, assets: &str) -> String {
@@ -371,10 +372,13 @@ pub fn viewer(manifest: &Manifest, name: &str, vy_address: &str, assets: &str) -
          <body data-state=\"loading\">\n<header class=\"bar\">\n{BRAND}\n\
          <span class=\"name\" lang=\"{lang}\">{title}</span>\n\
          <p id=\"vy-status\" role=\"status\">Laddar sidan …</p>\n\
-         <p class=\"exit\">F6 eller Ctrl+L tar dig ut ur sidan</p>\n\
+         <p class=\"exit\" id=\"vy-exit\">F6 eller Ctrl+L (Cmd+L på Mac) tar dig ut ur sidan</p>\n\
          <a class=\"open\" href=\"{address}\">Öppna i VyberWeb</a>\n</header>\n\
          <main>\n<canvas id=\"vy\" tabindex=\"0\" lang=\"{lang}\" \
          aria-label=\"{title}, en Vy-sida ritad i webbläsaren\"></canvas>\n\
+         <p class=\"stuck\">Startar inte sidan? Webbvisningen behöver JavaScript och \
+         WebAssembly, i en ny Chrome eller Edge. Utan dem finns \
+         <a href=\"/{href}\">sidans reservtext</a>.</p>\n\
          <noscript><p>Webbvisningen kör sidan med JavaScript och WebAssembly. Utan dem finns \
          <a href=\"/{href}\">sidans reservtext</a>.</p></noscript>\n</main>\n</body>\n</html>\n",
         assets = escape(assets),
