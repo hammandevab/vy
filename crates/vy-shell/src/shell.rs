@@ -898,8 +898,8 @@ pub struct Shell {
     /// and no other tab has been shown (review 0071:3).
     answering: bool,
     /// SHA-256 of the letters' texts the window has put in the clipboard
-    /// (`msg_copy`), newest last: never pasted into a page of a sealed
-    /// origin (granskning 0116, fynd 2). In memory only.
+    /// (`msg_copy`), newest last: given to no page (beslut 40). In memory
+    /// only.
     copied_letters: std::collections::VecDeque<[u8; 32]>,
     /// When and where a click shut the account panel.
     panel_shut: Option<(i64, (f32, f32))>,
@@ -4766,8 +4766,7 @@ impl Shell {
                 .is_some_and(|t| t.running() && t.capabilities().has(cap::CLIPBOARD))
         {
             let text = self.config.clipboard.read().unwrap_or_default();
-            // Not a letter the client copied, to a page of a sealed origin
-            // (granskning 0116, fynd 2).
+            // Not a letter the client copied (SPEC-K.2.11, beslut 40).
             let bytes = if self.letter_withheld(self.active, &text, "clipboard_read") {
                 Vec::new()
             } else {
@@ -6660,6 +6659,12 @@ impl Shell {
             return;
         }
         if self.sealed_input(vy_sealed::Input::Text(text)) {
+            return;
+        }
+        // A letter the client copied, as an input method's own clipboard
+        // gives it back, is no page's (granskning 0134, fynd 2); one
+        // character is what a key gives, and stays the user's.
+        if text.chars().nth(1).is_some() && self.letter_withheld(self.active, text, "text_input") {
             return;
         }
         let now = self.now_ms();
