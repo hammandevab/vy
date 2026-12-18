@@ -177,11 +177,10 @@ genom den, och den enda `Module::new` i klienten (`compile_cache.rs`) nås bara 
 visar att en modul över en gräns aldrig når `start`, som `review_0120_finding_2` gör för
 `memory_max`.
 
-Webbvisningen: på `main` är `tools/webb-prov` fortfarande W0, som kompilerar `abi_check.rs` genom
-`#[path]` men inte laddar genom `load_with`; den räknar alltså, men vägrar inte. W1-grenarna
-(PR 80, `webb-w1-vakt` och `webb-w1-paket`) låter webbvisningens kärna ladda genom `Runtime::load_with`, så när
-de byggs om på den här grenen gäller vakten där också, utan ändring. Ett test i W1 som laddar en
-sida över gränsen i webbvisningen vore värt att lägga till då.
+Webbvisningen: sedan W1 steg 3 (PR 80) laddar webbvisningens kärna genom `Runtime::load_with`, i
+`vy-runtime` utan wasmtime, så vakten gäller där utan ändring. Grenen är byggd om på `main` med
+steg 3, och `granskning.mjs` har ett test: kärnan byggd för wasm32 vägrar en sida med en funktion
+av 4 097 `loop` med klientens text, och tar 4 096.
 
 ## Efter granskning 0129
 
