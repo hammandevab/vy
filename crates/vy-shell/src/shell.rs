@@ -4226,7 +4226,8 @@ impl Shell {
 
     /// Open the login form, for tab `for_tab` when a page's request is
     /// why. The service's host is filled in with the one the user chose
-    /// last, and with no other: never the host of the page shown, which
+    /// last, else VyberWeb's own ([`DEFAULT_ID_SERVICE`]), and with no
+    /// other: never the host of the page shown, which
     /// would make a login to the site in front of the user of a name
     /// and a password typed without a thought (review 0069:4).
     fn open_login(&mut self, for_tab: Option<TabId>) {

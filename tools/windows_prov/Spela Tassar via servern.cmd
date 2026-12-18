@@ -15,8 +15,8 @@ echo.
 echo Stäng fönstret när ni har spelat klart.
 rem Servern är också ID-tjänst. En sida på den kan spara på kontot, som
 rem Arena sparar inställningar och tangenter (docs/identitet/README.md, "Det
-rem en sida sparar"), och klienten fyller bara i en tjänst användaren valt:
-rem här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
+rem en sida sparar"), och klienten fyller i en tjänst användaren valt, annars
+rem VyberWebs egen: här väljer filen servern åt dig. Variabeln fyller bara i formuläret för
 rem att logga in; den som redan är inloggad hos en annan tjänst förblir det.
 set "VY_ID_SERVICE=www.vyber.se"
 "%~dp0VyberWeb.exe" "vy://www.vyber.se/tassar" 2> "%~dp0vy-logg-tassar-servern.txt"

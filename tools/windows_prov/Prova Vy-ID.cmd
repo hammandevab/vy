@@ -61,8 +61,9 @@ call :starta
 ping -n 3 127.0.0.1 >nul
 
 :uppe
-rem Klienten fyller bara i den ID-tjänst du själv har valt, aldrig sajtens
-rem egen. Här väljer den här filen åt dig: den lilla servern. Efter en
+rem Klienten fyller i den ID-tjänst du själv har valt, annars VyberWebs egen
+rem (www.vyber.se), aldrig sajtens. Här väljer den här filen åt dig: den lilla
+rem servern. Efter en
 rem inloggning minns klienten tjänsten själv.
 set "VY_ID_SERVICE=127.0.0.1:%PORT%"
 rem VY_PROV_ARGS är tom när du dubbelklickar. Arbetsflödet som bygger
