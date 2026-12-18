@@ -264,9 +264,12 @@ done
 # (tools/webb-prov/build.sh; the Dockerfile builds it in a step of its own), and
 # the four files around it, copied to <out-dir>/webb/, each with its gzip beside it
 # (`gzip -9 -n`, no name or time in it), where vy-serve serves them under
-# /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it;
-# one older than a source it is built from is refused, so that an old core is never
-# published with new glue. Without it the site is published without the web view,
+# /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it.
+# One older than a file its build read is refused, so that an old core is never
+# published with new glue: the files are the ones cargo's dep-info beside it
+# (vy_webb_prov.d) lists, and no other, so that a file the core does not read does
+# not matter (granskning 0133, fynd 7). A core without its dep-info, or built from
+# another checkout than this one, is refused too: nothing would say it is current. Without it the site is published without the web view,
 # and this says so; with VY_SITE_WEBB=1 (the Dockerfile) a missing core stops the
 # script, so that no image is built without it.
 webb_core=""
@@ -275,18 +278,44 @@ for c in ${VY_WEBB_CORE:-} \
     tools/webb-prov/target/wasm32-unknown-unknown/release/vy_webb_prov.wasm; do
   if [ -s "$c" ]; then webb_core=$c; break; fi
 done
-if [ -n "$webb_core" ]; then
-  sources=()
-  for d in tools/webb-prov/src tools/webb-prov/Cargo.toml tools/webb-prov/Cargo.lock \
-      crates/vy-abi crates/vy-dl crates/vy-keys crates/vy-manifest crates/vy-render crates/vy-runtime; do
-    [ -e "$d" ] && sources+=("$d")
-  done
-  if [ ${#sources[@]} -gt 0 ]; then
-    newer=$(find "${sources[@]}" -type f -newer "$webb_core" -not -path '*/target/*' -print -quit)
-    if [ -n "$newer" ]; then
-      echo "error: the web view's core $webb_core is older than $newer: build it again (tools/webb-prov/build.sh)" >&2
-      exit 1
+# The first file of the core's dep-info that is newer than the core, gone, or not in
+# this checkout; nothing when the core is current. Cargo writes one line,
+# `<core>: <file> <file> ...`, with a space in a name as `\ `.
+webb_core_stale() {
+  local core=$1 deps=${1%.wasm}.d here here_real line f
+  if [ ! -s "$deps" ]; then
+    echo "$deps (no dep-info beside the core)"
+    return
+  fi
+  here=$(pwd)
+  here_real=$(pwd -P)
+  IFS= read -r line < "$deps" || true
+  line=${line#*: }
+  line=${line//\\ /$'\037'}
+  local files=()
+  read -r -a files <<< "$line"
+  for f in ${files[@]+"${files[@]}"}; do
+    f=${f//$'\037'/ }
+    case "$f" in
+      "$here"/* | "$here_real"/*) ;;
+      /*)
+        echo "$f (built from another checkout)"
+        return
+        ;;
+      *) f="$here/$f" ;;
+    esac
+    if [ ! -e "$f" ] || [ "$f" -nt "$core" ]; then
+      echo "$f"
+      return
     fi
+  done
+}
+
+if [ -n "$webb_core" ]; then
+  stale=$(webb_core_stale "$webb_core")
+  if [ -n "$stale" ]; then
+    echo "error: the web view's core $webb_core is older than what it is built from: $stale; build it again (tools/webb-prov/build.sh)" >&2
+    exit 1
   fi
   mkdir -p "$out/webb"
   for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css; do
