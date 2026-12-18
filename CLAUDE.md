@@ -132,6 +132,9 @@ crates/vy-dl         display list-buffert och validering
 crates/vy-runtime    wasmtime-instans, ABI-importer, budget
 crates/vy-render     rasterisering (mjukvara som referens, OpenGL i fönstret), text
 crates/vy-audio      ljudet: sidornas ljud blandat och skickat till systemets utgång (bilaga F)
+crates/vy-keys       tangenttabellen: de fysiska tangenter en sida får, som USB HID-koder, delad av vy-shell och webbvisningen (no_std)
+crates/vy-sandbox    flikprocessens sandlåda i operativsystemet: låsningen barnet gör, det huvudprocessen lägger runt det, och rapporten om båda
+crates/vy-ipc        det huvudprocessen och flikprocesserna säger varandra: meddelandena, deras byte och transporterna
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
 crates/vy-cli        headless: render, check-abi, conformance, bench, id
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket
