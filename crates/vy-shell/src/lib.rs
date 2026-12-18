@@ -26,7 +26,7 @@ pub mod grants;
 pub mod headless;
 pub mod history;
 pub mod identity;
-pub mod ipc;
+pub use vy_ipc as ipc;
 #[cfg(feature = "window")]
 pub mod keymap;
 pub mod markdown;
@@ -35,7 +35,7 @@ pub mod pace;
 pub mod page;
 pub mod paths;
 pub mod process;
-pub mod sandbox;
+pub use vy_sandbox as sandbox;
 pub mod selection;
 pub mod shell;
 pub mod storage;

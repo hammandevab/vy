@@ -114,6 +114,18 @@ pub fn sweep(dir: &Path) {
 mod tests {
     use super::*;
 
+    /// SPEC-9.3.2: the storage caps the main process holds a tab's
+    /// messages to (`ipc`'s test of the caps) hold for the file the shell
+    /// reads back.
+    #[test]
+    fn spec_9_3_2_the_storage_file_is_held_to_the_caps() {
+        let big = encode(&[(
+            Vec::new(),
+            vec![0; vy_abi::limits::MAX_STATE_VALUE_BYTES as usize + 1],
+        )]);
+        assert_eq!(decode(&big), None);
+    }
+
     /// SPEC-9.5.4 (granskning 0017:6): a save is a temporary file renamed
     /// over the origin's, and a client ended between the two leaves the
     /// temporary one. The next client removes those that are old, and

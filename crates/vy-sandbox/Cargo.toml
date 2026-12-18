@@ -1,0 +1,30 @@
+[package]
+name = "vy-sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The OS sandbox of a Vy tab process: the lockdown the child applies to itself, what the main process puts around it, and the report of both"
+
+[dependencies]
+
+# Job objects, AppContainer, token integrity, mitigation policies and pipes
+# (SPEC-9.1.3). The crate, version and features vy-shell had for them: no
+# new crate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+] }
+
+# seccomp, Landlock and prctl on Linux, sandbox_init's neighbours on macOS:
+# the libc crate the tree already has (getrandom, wasmtime), no new crate.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
