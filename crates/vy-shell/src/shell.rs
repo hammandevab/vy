@@ -69,8 +69,8 @@ pub const DIALOG_ARM_MS: i64 = 700;
 /// instantiated and started (SPEC-9.3.10). Arena, the largest page, loads
 /// in about a second in a release build on a 2-core machine, so a laptop
 /// twice as slow has a fifth of it; a module that takes longer is one of
-/// those SPEC-9.3.9 does not count. A debug build compiles 10 to 25 times
-/// slower (Arena 24 s, Hopp 3D 12 s) and is given 120 s
+/// those SPEC-9.3.9 does not count. A debug build compiles about ten times
+/// slower (Arena 12 s, Hopp 3D 5 s in a tab process) and is given 120 s
 /// (`docs/notes/laddvakt.md`).
 pub const LOAD_DEADLINE: Duration = if cfg!(debug_assertions) {
     Duration::from_secs(120)
@@ -1668,6 +1668,9 @@ impl Shell {
                 return;
             };
             retire_process(tab, &mut self.retired, &self.reaper, grace_deadline());
+            // The last page's load clock goes with its process (granskning 0131:2).
+            tab.load_sent = None;
+            tab.load_stop = None;
             tab.generation += 1;
             generation = tab.generation;
             let display = source.display();
@@ -7035,11 +7038,16 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
         Some(
             "Sidan tog för lång tid att ladda och avbröts: att kontrollera, kompilera och starta den tog längre än klientens tidsgräns. Det händer med en mycket stor eller ovanligt byggd modul. Ladda om sidan för att försöka igen.",
         )
-    } else if reason.starts_with(MEMORY_STOPPED)
-        || reason.contains(ENDED_LOADING) && reason.contains("SIGABRT")
-    {
+    } else if reason.starts_with(MEMORY_STOPPED) {
         Some(
             "Sidan behövde mer minne för att laddas än klienten ger en flik, sidans eget minne och 1 GB till, och flikprocessen avslutades. Det händer med en mycket stor eller ovanligt byggd modul. Ladda om sidan för att försöka igen.",
+        )
+    } else if reason.contains(ENDED_LOADING) && aborted(reason) {
+        // An allocation over the cap aborts the process (SIGABRT on Unix, a
+        // fast fail on Windows), and so would anything else that aborts:
+        // what it most often is, not more.
+        Some(
+            "Flikprocessen avbröts medan sidan laddades, oftast för att sidan behövde mer minne för att laddas än klienten ger en flik, sidans eget minne och 1 GB till. Ladda om sidan för att försöka igen.",
         )
     } else if reason.contains(ENDED_LOADING) {
         Some(
@@ -7048,6 +7056,13 @@ fn stop_explanation(reason: &str, saves: bool) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether a process's exit status (as `ExitStatus` shows it) is an abort:
+/// `SIGABRT`, or Windows' fast fail, `0xc0000409`, as Rust's `abort` ends
+/// a process there.
+fn aborted(status: &str) -> bool {
+    status.contains("SIGABRT") || status.contains("0xc0000409")
 }
 
 /// Who drew the 3D layer of the tab's last frame, when it had one that
@@ -7190,6 +7205,21 @@ mod tests {
             let soft = stop_explanation(&suspended, true).expect("the suspension");
             assert!(soft.contains("tidsbudget") && soft != hard, "{suspended}");
         }
+        // An end while the page loaded (SPEC-9.3.10): an abort, as an
+        // allocation over the cap ends it on Linux and Windows, is most
+        // often memory; another end is said as what it is.
+        for abort in ["signal: 6 (SIGABRT)", "exit code: 0xc0000409"] {
+            let r = format!("Flikprocessen avslutades ({abort}). {ENDED_LOADING}");
+            assert!(
+                stop_explanation(&r, true).unwrap().contains("mer minne"),
+                "{r}"
+            );
+        }
+        let r = format!("Flikprocessen avslutades (exit status: 1). {ENDED_LOADING}");
+        assert!(
+            !stop_explanation(&r, true).unwrap().contains("minne"),
+            "{r}"
+        );
         for other in [
             vy_runtime::Error::Trap("unreachable".into()).to_string(),
             vy_runtime::Error::Exited(0).to_string(),
