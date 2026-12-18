@@ -42,16 +42,18 @@ pub struct AbiReport {
 }
 
 /// What [`check_abi_bytes`] counted of the instructions the compiled code
-/// branches at, in every function the module defines.
+/// branches at, in every function the module defines (SPEC-9.3.9).
 ///
-/// Counted, once each: `br`, `br_if`, `br_table` (whatever its targets),
-/// `if`, `loop`, `br_on_null`, `br_on_non_null`, `br_on_cast`,
-/// `br_on_cast_fail`, `try_table`, `throw`, `throw_ref`, `call_indirect`,
-/// `return_call_indirect`, `table.get`, `table.set`, `table.grow`,
-/// `table.fill`, `table.copy`, `table.init`, `memory.fill`, `memory.copy`
-/// and `memory.init`: those that wasmtime with fuel was measured to
-/// compile in a time that grows faster than their number
-/// (`docs/notes/kompileringsvakt.md`), and those of the same kind.
+/// Counted once each: `br`, `br_if`, `if`, `loop`, `br_on_null`,
+/// `br_on_non_null`, `br_on_cast`, `br_on_cast_fail`, `try_table`,
+/// `throw`, `throw_ref`, `call_indirect`, `return_call_indirect`,
+/// `table.get`, `table.set`, `table.grow`, `table.fill`, `table.copy`,
+/// `table.init`, `memory.grow`, `memory.fill`, `memory.copy` and
+/// `memory.init`; a `br_table` once for each of its targets, the default
+/// one too; and once more each `block`, `loop` and `if` with parameters or
+/// results. Those are what wasmtime with fuel was measured to compile in a
+/// time that grows faster than their number (`docs/notes/kompileringsvakt.md`,
+/// granskning 0129), and those of the same kind.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Branches {
     /// The most in one function.
@@ -71,30 +73,45 @@ impl Branches {
             self.most = n;
             self.function = function;
         }
-        // `n` is at most the function's size in bytes, so under 2^32.
-        self.squared = self.squared.saturating_add(n * n);
+        // `n` is at most about the function's size in bytes, so under 2^32;
+        // saturating all the same.
+        self.squared = self.squared.saturating_add(n.saturating_mul(n));
         self.total = self.total.saturating_add(n);
     }
 }
 
-/// Whether the instruction `reader` is at is one [`Branches`] counts. Read
-/// from its opcode, without decoding the rest: the validator reads it
-/// right after, and a test holds the table to wasmparser's names
-/// (`compile_limit_tests`).
-fn branches_at(reader: &wasmparser::BinaryReader<'_>) -> bool {
+/// How many [`Branches`] the instruction `reader` is at counts for. Read
+/// from its opcode and the immediate right after it, without decoding the
+/// rest: the validator reads the instruction right after, and tests hold
+/// the table to wasmparser's names and every operator wasmparser has to a
+/// class (`compile_limit_tests`).
+fn branches_at(reader: &wasmparser::BinaryReader<'_>) -> u64 {
+    // A block type other than 0x40 (none) has parameters or results.
+    fn typed(at: &mut wasmparser::BinaryReader<'_>) -> u64 {
+        u64::from(!matches!(at.read_u8(), Ok(0x40)))
+    }
     let mut at = reader.clone();
     match at.read_u8() {
-        // loop, if, throw, throw_ref, br, br_if, br_table, call_indirect,
-        // return_call_indirect, try_table, table.get, table.set,
-        // br_on_null, br_on_non_null
-        Ok(0x03 | 0x04 | 0x08 | 0x0a | 0x0c | 0x0d | 0x0e | 0x11 | 0x13 | 0x1f | 0x25 | 0x26)
-        | Ok(0xd5 | 0xd6) => true,
+        // block, counted only with a type
+        Ok(0x02) => typed(&mut at),
+        // loop and if, and once more with a type
+        Ok(0x03 | 0x04) => 1 + typed(&mut at),
+        // throw, throw_ref, br, br_if, call_indirect, return_call_indirect,
+        // try_table, table.get, table.set, memory.grow, br_on_null,
+        // br_on_non_null
+        Ok(0x08 | 0x0a | 0x0c | 0x0d | 0x11 | 0x13 | 0x1f | 0x25 | 0x26 | 0x40)
+        | Ok(0xd5 | 0xd6) => 1,
+        // br_table: each target, and the default one
+        Ok(0x0e) => at.read_var_u32().map_or(0, |n| u64::from(n) + 1),
         // br_on_cast, br_on_cast_fail
-        Ok(0xfb) => matches!(at.read_var_u32(), Ok(24 | 25)),
+        Ok(0xfb) => u64::from(matches!(at.read_var_u32(), Ok(24 | 25))),
         // memory.init, memory.copy, memory.fill, table.init, table.copy,
         // table.grow, table.fill
-        Ok(0xfc) => matches!(at.read_var_u32(), Ok(8 | 10 | 11 | 12 | 14 | 15 | 17)),
-        _ => false,
+        Ok(0xfc) => u64::from(matches!(
+            at.read_var_u32(),
+            Ok(8 | 10 | 11 | 12 | 14 | 15 | 17)
+        )),
+        _ => 0,
     }
 }
 
@@ -122,9 +139,7 @@ fn validate(bytes: &[u8]) -> Result<Branches, wasmparser::BinaryReaderError> {
         reader.set_features(*func.features());
         let mut n = 0;
         while !reader.eof() {
-            if branches_at(&reader) {
-                n += 1;
-            }
+            n += branches_at(&reader);
             reader.visit_operator(&mut func.visitor(reader.original_position()))??;
         }
         func.finish(reader.original_position())?;
