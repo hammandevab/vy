@@ -113,3 +113,62 @@ Inget av det ändrar vad klienten gör.
 
 **Rekommendation.** Slå ihop tillsammans med `klient-kompileringsvakt` när `macos-app` har byggt
 grenen (fynd 1). Ta med fynd 2. Fynd 3–5 kan vänta, men fynd 3 gäller ägarens Windows.
+
+## Efter rättningen
+
+Granskat igen: `aceeb13`. Hela kedjan, vakten och laddvakten, är ombaserad på `origin/main`
+(`aed8fff`, med W1 steg 3). Efter min sida kom `821c994` (fynd 2–5), `0a12865` (noteringen) och
+`aceeb13` (webbkärnan vägrar en sida över vakten).
+
+**Dom.** Slå ihop när två saker är gjorda. macOS-bygget ska vara grönt: det har inte körts, eftersom
+GitHub aldrig gav jobbet en Mac (fynd 1). Testfilen ska få ett eget namn per test, ett ord (fynd 6).
+Fynd 2–5 är rättade som jag föreslog, och vakten står kvar före motorn efter ombaseringen.
+
+| Fynd | Nu |
+| --- | --- |
+| 1. macOS | **Inte byggt.** Körningen [50299085297](https://github.com/hammandevab/vy/actions/runs/50299085297) gällde rätt commit (`aceeb13` på `klient-vakter-2`). Jobbet stod i kö i 15 minuter och avbröts sedan: "The job was not acquired by Runner of type hosted even after multiple attempts". GitHub skriver att det just nu är ont om Mac-maskiner med arm64. Inget kompilerades. Kör om den med `gh run rerun 50299085297 --repo hammandevab/vy`, eller med "Re-run jobs" i Actions. |
+| 2. Klockan | **Rättat.** `navigate_tab` nollställer `load_sent` och `load_stop`. Det nya testet `spec_9_3_10_a_new_address_takes_the_old_clock_with_it` är grönt. |
+| 3. Windows | **Rättat.** `exit code: 0xc0000409` ger samma förklaring som SIGABRT, och texten säger "oftast" mer minne, vilket stämmer. `RLIMIT_CORE` sätts till 0 i samma anrop. En rest finns. I Windows strikta läge (`VY_SANDBOX=strict`) skriver fönstret flikprocessens utgångskod decimalt (`exit code: 3221226505`, i `StrictChild::try_wait`). Där får fliken bara den allmänna förklaringen. Det är litet, och läget är frivilligt. |
+| 4. Testet | **Rättat.** 131 072 `call_indirect`, vid gränsen för en modul, tar 4–9 s i release. Kontrollen i `/proc` görs bara i Linux. Men se fynd 6. |
+| 5. Talen | **Rättat.** Talen i kommentarerna och noteringen stämmer nu. När ABI:t inte håller skriver `check-abi` först problemen och sedan "This client also refuses …", och ett test visar det. |
+
+**Vakten efter ombaseringen.** `Runtime::load_with` är nu generisk över motorn. Hashen, ABI:t,
+versionen och `memory_max` prövas först, sedan `compile_limit::check`, och först efter det kallas
+`start`. Vakten gäller därför båda motorerna: wasmtime, genom `Runtime::load`, och webbkärnan, som
+laddar genom samma `load_with`. `compile_limit` ligger inte bakom flaggan `wasmtime`, bara dess tester
+gör det. `Wasmtime::start` nås bara genom `load_with`. Den enda andra `Module::new` är fortfarande
+`vy-room` (0129, fynd 5). `granskning.mjs` är grönt, 13 av 13. Det nya testet där webbkärnan vägrar
+4 097 `loop` och tar 4 096 är med.
+
+**6 (före merge, ett ord). Två tester skriver samma fil samtidigt.**
+
+- `slow_page()` skriver modulen till `vy-load-slow-<pid>.wasm`. Både tidsgränstestet och testet för
+  fynd 2 anropar den, och testerna körs parallellt i samma process. Det ena kan alltså läsa filen
+  medan det andra skriver om den.
+- Min första körning av de fyra testerna fällde testet för fynd 2 efter 120 s. Den långsamma sidan
+  blev aldrig en process, och fliken sa "Filen kunde inte öppnas": filen var tom eller halv.
+- Ensamt var testet grönt, och de två testerna ihop var gröna två gånger. Alla fyra var gröna två
+  gånger till.
+- Rättning: ett eget namn per test, till exempel `slow_page(tag)`.
+- Ett test som fäller då och då i `cargo test --workspace` fäller CI då och då. Därför före merge.
+
+**Bevis på `aceeb13`.**
+
+- `cargo fmt --all --check`: rent.
+- `cargo clippy -p vy-shell -p vy-cli -p vy-runtime --all-targets -- -D warnings`: rent. Även
+  `vy-runtime` utan `wasmtime` är rent.
+- `cargo test -p vy-cli --lib shell_load`: 4 av 4 i två körningar av tre (fynd 6). Hopp 3D laddades
+  på 5,0 s med 29 MiB och Arena på 12,2 s med 67 MiB.
+- `cargo test -p vy-cli --test bin`: 6 av 6.
+- Det frysta, ABI-listningarna och `spec_12_3_1`: 17 av 17. vy-shell har nu 396 271 tokens, 3 729
+  kvar.
+- `cargo test -p vy-shell --lib`: 130 gröna och 2 ignorerade.
+- `cargo test -p vy-runtime --lib spec_9_3_9`: 9 gröna. Utan `wasmtime` är 14 tester gröna, men
+  inget av dem prövar vakten; det gör webbtestet.
+- `node --test tools/webb-prov/test/granskning.mjs`: 13 av 13, med kärnan byggd från `aceeb13`.
+- `python3 tools/spec_trace.py`: 300 av 300.
+- Inte kört: hela arbetsytan, modulgrinden, konformansen, och inget i Windows eller macOS.
+
+**Rekommendation.** Slå ihop tillsammans med kompileringsvakten när två saker är gjorda: testfilen har
+fått ett eget namn per test (fynd 6), och en omkörning av `macos-app` på `aceeb13` eller senare är grön
+(fynd 1). Det återstående i fynd 3 kan vänta.
