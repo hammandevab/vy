@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/vy-abi",
+    "crates/vy-keys",
     "crates/vy-manifest",
     "crates/vy-proto",
     "crates/vy-dl",
@@ -32,6 +33,7 @@ rust-version = "1.97"
 
 [workspace.dependencies]
 vy-abi = { path = "crates/vy-abi" }
+vy-keys = { path = "crates/vy-keys" }
 vy-dl = { path = "crates/vy-dl" }
 vy-manifest = { path = "crates/vy-manifest" }
 vy-render = { path = "crates/vy-render" }

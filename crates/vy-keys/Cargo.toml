@@ -1,0 +1,12 @@
+[package]
+name = "vy-keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The physical keys a Vy client passes to a page, as USB HID usage codes, named as KeyboardEvent.code names them (no_std)"
+
+[dependencies]
+
+[dev-dependencies]
+vy-abi.workspace = true

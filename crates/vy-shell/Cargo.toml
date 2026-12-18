@@ -37,6 +37,8 @@ a11y-linux = ["window", "accesskit_winit/accesskit_unix", "accesskit_winit/async
 
 [dependencies]
 vy-abi.workspace = true
+# The keys a page is given, one table with the web view (docs/webb/W2.md).
+vy-keys.workspace = true
 vy-dl.workspace = true
 vy-manifest.workspace = true
 vy-proto.workspace = true
