@@ -550,7 +550,7 @@ impl<E: Engine> Runtime<E> {
         // What the module would cost to compile, as the ABI check counted
         // it, before an engine sees it (SPEC-9.3.9): the same for every
         // host that loads through here.
-        compile_limit::check(&report.branches)?;
+        compile_limit::check(&report.branches, wasm)?;
         let compile_cache = std::mem::take(&mut options.compile_cache);
         let engine = start(Start {
             wasm,

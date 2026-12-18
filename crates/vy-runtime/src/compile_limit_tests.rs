@@ -128,7 +128,6 @@ fn spec_9_3_9_the_functions_squares_and_their_sum_are_bounded_too() {
 /// function of 4 096 reaches the engine and one of 4 097 is refused before
 /// it, in each shape.
 #[test]
-#[ignore = "SPEC-9.3.9: the count of br_table targets, memory.grow and typed blocks comes in the next commit (granskning 0129, fynd 1)"]
 fn spec_9_3_9_br_table_targets_memory_grow_and_typed_blocks_count_to_the_limit() {
     // One `br_table` with `n - 1` targets and the default: `n`.
     let table = |n: usize| {
@@ -180,7 +179,6 @@ fn spec_9_3_9_br_table_targets_memory_grow_and_typed_blocks_count_to_the_limit()
 /// The error names the function by the module's name section when it has
 /// one, quoted, and says to split it; without a name, by its index.
 #[test]
-#[ignore = "SPEC-9.3.9: the count of br_table targets, memory.grow and typed blocks comes in the next commit (granskning 0129, fynd 1)"]
 fn spec_9_3_9_the_error_names_the_function_and_says_what_to_do() {
     let named = wat(&format!(
         r#"(module
@@ -560,7 +558,6 @@ fn spec_9_3_9_every_operator_is_counted_or_not() {
 /// that wasmtime was measured to compile in a time that grows only with
 /// their number, do not count. The same by opcode as by name.
 #[test]
-#[ignore = "SPEC-9.3.9: the count of br_table targets, memory.grow and typed blocks comes in the next commit (granskning 0129, fynd 1)"]
 fn spec_9_3_9_the_count_is_of_the_instructions_named() {
     let counted = [
         ("(block (br 0))", 1),
@@ -704,7 +701,6 @@ fn spec_9_3_9_the_count_changes_nothing_the_abi_check_says() {
 /// the largest function under a third of 4 096, the squares and the sum
 /// under a sixth of theirs. Each page reaches the engine.
 #[test]
-#[ignore = "SPEC-9.3.9: the count of br_table targets, memory.grow and typed blocks comes in the next commit (granskning 0129, fynd 1)"]
 fn spec_9_3_9_the_reference_pages_are_far_under_the_limits() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
     let mut checked = 0;
