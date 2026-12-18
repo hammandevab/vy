@@ -692,6 +692,22 @@ fn review_0122_finding_1_past_a_quota_nothing_is_read() {
     assert_eq!(mem.read_bytes(), 0);
 }
 
+/// SPEC-9.3.8: what the lengths tell is tried before the bytes it is
+/// about are read. A value one byte over its cap is refused before it is
+/// read; the key the call needs to try the quota may be read first, and
+/// is paid for like any read (granskning 0124, fynd 1).
+#[test]
+fn spec_9_3_8_a_cap_is_tried_before_the_bytes_it_concerns() {
+    let mut host = granted();
+    let _ = host.take_pending_fuel();
+    let value = limits::MAX_STATE_VALUE_BYTES as i32 + 1;
+    let mut mem = Recorder::new();
+    let code = host::state_put(&mut host, &mut mem, 0, 1, 16, value);
+    assert_eq!(code, err::E_ARG);
+    assert_eq!(mem.read_bytes(), 1, "the key alone, not the value");
+    assert_eq!(host.take_pending_fuel(), crate::FUEL_PER_READ_BYTE);
+}
+
 /// The floor goes through the engine: a page that asks 1 000 times in a
 /// frame for a value under a 200-byte key that has none (`E_RESOURCE`)
 /// pays for the 200 000 bytes it had read.
