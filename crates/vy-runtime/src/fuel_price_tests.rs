@@ -353,6 +353,220 @@ fn review_0122_the_rewrite_counts_a_paid_refusal_as_wasmtime_does() {
     assert_eq!(calls, 1 + 4 + 4);
 }
 
+/// A page that fills memory `$k` times with a size held in a local
+/// (granskning 0125, fynd 1). Through `br_on_null` and `br_on_non_null`
+/// the local is the size `$p` on the way that branches and 5 on the way
+/// that goes on, so the fill's size is not a constant to cranelift; the
+/// rewrite took it as the 5 and charged 5 bytes for `$p`. `$take` says
+/// whether the branch is taken. And sizes of 100 bytes, charged with the
+/// instructions and checked at the next loop's head or function entry
+/// where cranelift sees a constant, and charged and checked after the fill
+/// where it does not: `$steady`, set before the loop and read in it, where
+/// it is not a constant (the loop's head is not sealed); `$merged`, set on
+/// both ways of an `if` by two instructions, not a constant; `$after_loop`,
+/// set before a loop that reads it and read after it, a constant again;
+/// and `$nested`, the same through a loop in a loop. The memory has
+/// `pages`, and `extra` is spliced into the module.
+fn sizes_in_locals(pages: u32, extra: &str) -> Vec<u8> {
+    wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") {pages})
+            (global $done (mut i32) (i32.const 0))
+            (func $f)
+            (elem declare func $f)
+            (func $on_null (param $p i32) (param $k i32) (param $take i32)
+                (local $n i32) (local $i i32)
+                (loop $l
+                    (block $b
+                        (local.set $n (local.get $p))
+                        (br_on_null $b (select (result funcref) (ref.null func) (ref.func $f)
+                            (local.get $take)))
+                        (drop)
+                        (local.set $n (i32.const 5)))
+                    (memory.fill (i32.const 0) (i32.const 7) (local.get $n))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $on_non_null (param $p i32) (param $k i32) (param $take i32)
+                (local $n i32) (local $i i32)
+                (loop $l
+                    (block $b (result (ref func))
+                        (local.set $n (local.get $p))
+                        (br_on_non_null $b (select (result funcref) (ref.func $f) (ref.null func)
+                            (local.get $take)))
+                        (local.set $n (i32.const 5))
+                        (ref.func $f))
+                    (drop)
+                    (memory.fill (i32.const 0) (i32.const 9) (local.get $n))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $steady (param $p i32) (param $k i32) (param $take i32)
+                (local $n i32) (local $i i32)
+                (local.set $n (i32.const 100))
+                (loop $l
+                    (memory.fill (i32.const 0) (i32.const 3) (local.get $n))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $merged (param $p i32) (param $k i32) (param $take i32)
+                (local $n i32) (local $i i32)
+                (loop $l
+                    (if (local.get $take)
+                        (then (local.set $n (i32.const 100)))
+                        (else (local.set $n (i32.const 100))))
+                    (memory.fill (i32.const 0) (i32.const 4) (local.get $n))
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $fill_after_loop
+                (local $n i32)
+                (local.set $n (i32.const 100))
+                (loop $once (drop (local.get $n)))
+                (memory.fill (i32.const 0) (i32.const 5) (local.get $n)))
+            (func $fill_nested
+                (local $n i32) (local $j i32)
+                (local.set $n (i32.const 100))
+                (loop $outer
+                    (loop $inner (drop (local.get $n)) (br_if $inner (i32.const 0)))
+                    (memory.fill (i32.const 0) (i32.const 6) (local.get $n))
+                    (local.set $j (i32.add (local.get $j) (i32.const 1)))
+                    (br_if $outer (i32.lt_u (local.get $j) (i32.const 2))))
+                (memory.fill (i32.const 0) (i32.const 6) (local.get $n)))
+            (func $after_loop (param $p i32) (param $k i32) (param $take i32)
+                (local $i i32)
+                (loop $l
+                    (call $fill_after_loop)
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $nested (param $p i32) (param $k i32) (param $take i32)
+                (local $i i32)
+                (loop $l
+                    (call $fill_nested)
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (global.set $done (local.get $i))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k)))))
+            (func $all (param $p i32)
+                (call $on_null (local.get $p) (i32.const 3) (i32.const 1))
+                (call $on_null (local.get $p) (i32.const 2) (i32.const 0))
+                (call $on_non_null (local.get $p) (i32.const 3) (i32.const 1))
+                (call $on_non_null (local.get $p) (i32.const 2) (i32.const 0))
+                (call $steady (local.get $p) (i32.const 3) (i32.const 1))
+                (call $merged (local.get $p) (i32.const 3) (i32.const 1))
+                (call $merged (local.get $p) (i32.const 2) (i32.const 0))
+                (call $after_loop (local.get $p) (i32.const 3) (i32.const 1))
+                (call $nested (local.get $p) (i32.const 3) (i32.const 1)))
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (call $all (i32.const 1000))
+                i32.const 0)
+            (func (export "vy_frame") (param $n i32) (result i32)
+                (call $all (i32.add (i32.mul (local.get $n) (i32.const 4096)) (i32.const 300)))
+                i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (call $all (i32.add (i32.mul (local.get 1) (i32.const 1000)) (i32.const 129)))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024)
+            {extra})"#
+    ))
+    .expect("test WAT")
+}
+
+/// Granskning 0125, fynd 1: a size held in a local through `br_on_null`
+/// or `br_on_non_null`, branch taken or not, through a loop or an `if`, is
+/// charged what wasmtime charges for it.
+#[test]
+fn review_0125_a_size_through_br_on_null_is_charged_as_wasmtime_charges_it() {
+    let calls = compare("br_on_null", &sizes_in_locals(8, ""), drive_mix);
+    assert_eq!(calls, 1 + 4 + 4);
+}
+
+/// Granskning 0125, fynd 1, as the reviewer ran it: 12 MiB filled a
+/// hundred times, through `br_on_null` and through `br_on_non_null`, in
+/// one call held to the hard limit; and 100 bytes filled ten million times
+/// with the size held in a local through loops and an `if`.
+/// wasmtime stops each; the rewrite, run with no fuel of wasmtime's and its
+/// own limit at the hard limit, stops it after as many fills: it checks
+/// where wasmtime checks.
+#[test]
+fn review_0125_a_fill_through_br_on_null_is_stopped_where_wasmtime_stops_it() {
+    use wasmtime::{Config, Engine, Instance, Module, Store};
+    let wasm = sizes_in_locals(
+        200,
+        r#"(export "done" (global $done))
+           (func (export "on_null") (param i32 i32)
+               (call $on_null (local.get 0) (local.get 1) (i32.const 1)))
+           (func (export "on_non_null") (param i32 i32)
+               (call $on_non_null (local.get 0) (local.get 1) (i32.const 1)))
+           (func (export "steady") (param i32 i32)
+               (call $steady (local.get 0) (local.get 1) (i32.const 1)))
+           (func (export "merged") (param i32 i32)
+               (call $merged (local.get 0) (local.get 1) (i32.const 1)))
+           (func (export "after_loop") (param i32 i32)
+               (call $after_loop (local.get 0) (local.get 1) (i32.const 1)))
+           (func (export "nested") (param i32 i32)
+               (call $nested (local.get 0) (local.get 1) (i32.const 1)))"#,
+    );
+    let rewritten = instrument::instrument(&wasm, 256, true).expect("the rewrite");
+    let limit = crate::CALL_HARD_LIMIT_FUEL;
+    for (attack, size, times, most) in [
+        ("on_null", 12 << 20, 100, 10),
+        ("on_non_null", 12 << 20, 100, 10),
+        ("steady", 100, 10_000_000, 1_000_000),
+        ("merged", 100, 10_000_000, 1_000_000),
+        ("after_loop", 100, 10_000_000, 1_000_000),
+        ("nested", 100, 10_000_000, 1_000_000),
+    ] {
+        // wasmtime, counting.
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        let engine = Engine::new(&config).expect("engine");
+        let mut store = Store::new(&engine, ());
+        store.set_fuel(limit).expect("fuel");
+        let module = Module::new(&engine, &wasm).expect("module");
+        let instance = Instance::new(&mut store, &module, &[]).expect("instance");
+        let run = instance
+            .get_typed_func::<(i32, i32), ()>(&mut store, attack)
+            .expect("export");
+        let stopped = run.call(&mut store, (size, times));
+        assert!(stopped.is_err(), "{attack}: wasmtime stops it");
+        let done = instance.get_global(&mut store, "done").expect("done");
+        let by_wasmtime = done.get(&mut store).unwrap_i32();
+
+        // The rewrite, with wasmtime not counting.
+        let engine = Engine::new(&Config::new()).expect("engine");
+        let mut store = Store::new(&engine, ());
+        let module = Module::new(&engine, &rewritten.wasm).expect("module");
+        let instance = Instance::new(&mut store, &module, &[]).expect("instance");
+        let fuel_limit = instance
+            .get_global(&mut store, instrument::LIMIT_EXPORT)
+            .expect("limit");
+        fuel_limit
+            .set(&mut store, wasmtime::Val::I64(limit as i64))
+            .expect("set the limit");
+        let run = instance
+            .get_typed_func::<(i32, i32), ()>(&mut store, attack)
+            .expect("export");
+        let stopped = run.call(&mut store, (size, times));
+        let done = instance.get_global(&mut store, "done").expect("done");
+        let by_rewrite = done.get(&mut store).unwrap_i32();
+        let fuel = instance
+            .get_global(&mut store, instrument::FUEL_EXPORT)
+            .expect("fuel")
+            .get(&mut store)
+            .unwrap_i64();
+        assert!(
+            stopped.is_err(),
+            "{attack}: the rewrite let {by_rewrite} fills of {size} bytes through for {fuel} fuel"
+        );
+        assert!(by_wasmtime < most, "{attack}: {by_wasmtime} fills");
+        assert_eq!(by_rewrite, by_wasmtime, "{attack}: fills before the stop");
+        assert!(fuel as u64 >= limit, "{attack}: {fuel}");
+    }
+}
+
 /// A runtime of the client's engine with its imports linked by `start`,
 /// driven as above: each call's fuel, and the last list.
 fn run_linked(wasm: &[u8], start: fn(Start<'_>) -> Result<Wasmtime, Error>) -> (Log, Vec<u8>) {
