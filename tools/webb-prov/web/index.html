@@ -11,8 +11,9 @@
 <script type="module">
 // W0 of docs/webb: one Vy page in a plain web page. `?page=hello` (or
 // text, dashboard) runs the page at the window's size; test/browser.mjs
-// calls window.vyWebb instead.
-import { openPage, runCase, physical } from './vy-webb.mjs';
+// calls window.vyWebb instead. The page and the core run in a Worker
+// (openWorkerPage, W1 punkt 7): this thread only draws what comes back.
+import { openWorkerPage, runCase, physical, Stopped } from './vy-webb.mjs';
 
 const canvas = document.getElementById('page');
 const status = document.getElementById('status');
@@ -67,20 +68,25 @@ window.vyWebb = {
   async runCase(kase, runs = 20) {
     const c = await core();
     const wasm = await pageBytes(kase.module);
-    const r = await runCase(c, wasm, kase);
+    const r = await runCase(c, wasm, kase, openWorkerPage);
     const [w, h] = physical(kase.width, kase.height, kase.scale);
     let t = performance.now();
-    const rgba = r.page.render(w, h, kase.scale);
+    const rgba = await r.page.render(w, h, kase.scale);
     const firstRenderMs = performance.now() - t;
+    // Drawing in the Worker, with the message there and back.
     const warm = [];
     for (let i = 0; i < runs; i++) {
       t = performance.now();
-      r.page.renderOnly(w, h, kase.scale);
+      await r.page.renderOnly(w, h, kase.scale);
       warm.push(performance.now() - t);
     }
     const { putMs, back } = draw(rgba, w, h, kase.scale);
     let sameAsCore = 0;
     for (let i = 0; i < rgba.length; i++) if (rgba[i] === back[i]) sameAsCore++;
+    const displayList = await r.page.displayList();
+    const styles = await r.page.styles();
+    const info = await r.page.info();
+    r.page.close();
     return {
       name: kase.name,
       coreCompileMs: coreMs,
@@ -97,9 +103,9 @@ window.vyWebb = {
       width: w,
       height: h,
       pixels: base64(back),
-      displayList: base64(r.page.displayList()),
-      styles: base64(r.page.styles()),
-      info: r.page.info(),
+      displayList: base64(displayList),
+      styles: base64(styles),
+      info,
       devicePixelRatio,
       userAgent: navigator.userAgent,
     };
@@ -131,13 +137,54 @@ window.vyWebb = {
   async frames(kase, n) {
     const c = await core();
     const wasm = await pageBytes(kase.module);
-    const page = await openPage(c, wasm, { memoryMax: kase.memoryMax });
-    page.init(kase.width, kase.height, kase.scale);
-    page.frame();
+    const page = await openWorkerPage(c, wasm, { memoryMax: kase.memoryMax });
+    await page.init(kase.width, kase.height, kase.scale);
+    await page.frame();
     const t = performance.now();
     let fuel = 0n;
-    for (let i = 0; i < n; i++) fuel += page.frame();
+    for (let i = 0; i < n; i++) fuel += await page.frame();
+    page.close();
     return { msPerFrame: (performance.now() - t) / n, fuelPerFrame: String(fuel / BigInt(n)) };
+  },
+
+  /**
+   * W1 punkt 7: a page that loops for ever (`forever`, base64), its frame
+   * held to a clock of 20 ms, and Arena's load held to 50 ms. Each Worker
+   * is stopped; how long this thread went without running meanwhile.
+   */
+  async watchdog(forever) {
+    const c = await core();
+    const gap = async (f) => {
+      let last = performance.now();
+      let most = 0;
+      const tick = setInterval(() => {
+        const now = performance.now();
+        most = Math.max(most, now - last);
+        last = now;
+      }, 1);
+      try {
+        const value = await f();
+        return { value, gapMs: Math.max(most, performance.now() - last) };
+      } finally {
+        clearInterval(tick);
+      }
+    };
+    const out = (r) => ({
+      stopped: r.value instanceof Stopped,
+      message: r.value?.message ?? null,
+      afterMs: r.value?.afterMs ?? null,
+      gapMs: r.gapMs,
+    });
+    const bytes = Uint8Array.from(atob(forever), (ch) => ch.charCodeAt(0));
+    const page = await openWorkerPage(c, bytes, { memoryMax: 256, watchdogMs: 20 });
+    await page.init(100, 100, 1);
+    const loop = await gap(() => page.frame().then(() => null, (e) => e));
+    const arena = await pageBytes('arena');
+    const load = await gap(() => openWorkerPage(c, arena, { memoryMax: 256, loadWatchdogMs: 50 })
+      .then((p) => { p.close(); return null; }, (e) => e));
+    const whole = await openWorkerPage(c, arena, { memoryMax: 256 });
+    whole.close();
+    return { loop: out(loop), rewrite: { ...out(load), rewriteMs: whole.loadMs.rewrite } };
   },
 };
 
@@ -154,13 +201,21 @@ if (q.has('page')) {
   const manifest = await (await fetch(`manifests/${name}.json`)).json().catch(() => ({}));
   const c = await core();
   const t1 = performance.now();
-  const page = await openPage(c, await pageBytes(name), { memoryMax: manifest.memory_max ?? 256 });
-  page.init(width, height, scale);
+  let page = null;
   let fuel = 0n;
-  while (page.wantsFrame()) fuel = page.frame();
-  const t2 = performance.now();
-  const [w, h] = physical(width, height, scale);
-  draw(page.render(w, h, scale), w, h, scale);
+  let t2 = 0;
+  try {
+    page = await openWorkerPage(c, await pageBytes(name), { memoryMax: manifest.memory_max ?? 256 });
+    await page.init(width, height, scale);
+    while (await page.wantsFrame()) fuel = await page.frame();
+    t2 = performance.now();
+    const [w, h] = physical(width, height, scale);
+    draw(await page.render(w, h, scale), w, h, scale);
+  } catch (e) {
+    // A page the fuel or the clock stopped, or one the core refused.
+    status.textContent = `${name}: ${e instanceof Stopped ? 'stopped' : 'refused'}: ${e.message}`;
+    throw e;
+  }
   const t3 = performance.now();
   window.vyFirst = {
     page: name,

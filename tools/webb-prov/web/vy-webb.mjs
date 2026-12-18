@@ -10,9 +10,26 @@
 // and calls the page's exports when the core's call order asks for one. It
 // keeps no state of the page's but its fuel counter. It runs the same in a
 // page and in Node; drawing on a canvas is the caller's (index.html).
+//
+// openPage runs the page on the thread that calls it. The web view calls
+// openWorkerPage, which runs openPage in a Worker (vy-webb-worker.mjs) and
+// stops the Worker when a call does not come back in time (W1 punkt 7):
+// the tab's main thread never runs the core or the page.
 
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
+
+/** A Worker stopped by its clock, or a page closed: no call is answered. */
+export class Stopped extends Error {}
+
+/**
+ * How long the main thread waits for one call of a page in its Worker, and
+ * for the page to be checked, rewritten, compiled and started. The fuel
+ * stops a page at 64 ms of logical time; the clock is the last guard, for
+ * work the fuel does not measure and for a fault in the core.
+ */
+export const WATCHDOG_MS = 2000;
+export const LOAD_WATCHDOG_MS = 10000;
 
 const IO_FUEL = 128;
 const IO_PAGE_LEN = 136;
@@ -218,6 +235,111 @@ export async function openPage(core, wasm, options = {}) {
   };
 }
 
+/** A Worker running `url`, the same in a browser and in Node. */
+async function spawnWorker(url) {
+  if (typeof Worker !== 'undefined') {
+    const w = new Worker(url, { type: 'module' });
+    return {
+      post: (m, transfer) => w.postMessage(m, transfer),
+      listen: (onMessage, onError) => {
+        w.onmessage = (e) => onMessage(e.data);
+        w.onerror = (e) => onError(new Error(e.message ?? 'the worker failed'));
+      },
+      terminate: () => w.terminate(),
+    };
+  }
+  const { Worker: NodeWorker } = await import('node:worker_threads');
+  const w = new NodeWorker(url);
+  return {
+    post: (m, transfer) => w.postMessage(m, transfer),
+    listen: (onMessage, onError) => {
+      w.on('message', onMessage);
+      w.on('error', onError);
+    },
+    terminate: () => w.terminate(),
+  };
+}
+
+/**
+ * Open a page in a Worker of its own (W1 punkt 7). The same as openPage,
+ * but every method returns a promise, and a call that is not answered in
+ * time stops the Worker: the call, and every one after it, fails with
+ * Stopped. close() ends the Worker.
+ * core: the compiled core module; wasm: the page's bytes.
+ * options.memoryMax: as for openPage.
+ * options.watchdogMs, options.loadWatchdogMs: a shorter clock than
+ *   WATCHDOG_MS for each call, or than LOAD_WATCHDOG_MS for the load
+ *   (tests); never a longer one.
+ */
+export async function openWorkerPage(core, wasm, options = {}) {
+  const clocks = { watchdogMs: WATCHDOG_MS, loadWatchdogMs: LOAD_WATCHDOG_MS };
+  for (const key of Object.keys(options)) {
+    if (key !== 'memoryMax' && !(key in clocks)) throw new Error(`openWorkerPage: no option ${key}`);
+  }
+  for (const [key, most] of Object.entries(clocks)) {
+    const ms = options[key];
+    if (ms !== undefined && !(ms > 0 && ms <= most)) {
+      throw new Error(`openWorkerPage: ${key} ${ms} is not in 1..${most}`);
+    }
+  }
+  const callMs = options.watchdogMs ?? WATCHDOG_MS;
+  const loadMs = options.loadWatchdogMs ?? LOAD_WATCHDOG_MS;
+  const worker = await spawnWorker(new URL('./vy-webb-worker.mjs', import.meta.url));
+  const waiting = new Map();
+  let next = 0;
+  let dead = null;
+  const stop = (why) => {
+    if (dead) return;
+    dead = why;
+    worker.terminate();
+    for (const w of waiting.values()) w.fail(why);
+    waiting.clear();
+  };
+  worker.listen((m) => {
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    if (m.ok) w.done(m.value);
+    else w.fail(m.overBudget ? new OverBudget(m.message) : new Error(m.message));
+  }, (e) => stop(new Stopped(`the worker failed: ${e.message}`)));
+  const ask = (what, message, ms) => {
+    if (dead) return Promise.reject(dead);
+    const id = next++;
+    return new Promise((done, fail) => {
+      const t0 = performance.now();
+      const clock = setTimeout(() => {
+        stop(new Stopped(`${what}: no answer from the worker in ${ms} ms; it was stopped`));
+      }, ms);
+      waiting.set(id, {
+        done: (v) => { clearTimeout(clock); done(v); },
+        fail: (e) => {
+          clearTimeout(clock);
+          if (e instanceof Stopped) e.afterMs = performance.now() - t0;
+          fail(e);
+        },
+      });
+      worker.post({ id, ...message });
+    });
+  };
+  const loaded = await ask('loading the page', { op: 'open', core, wasm, options: { memoryMax: options.memoryMax ?? 256 } }, loadMs);
+  const call = (method) => (...args) => ask(method, { op: 'call', method, args }, callMs);
+  return {
+    loadMs: loaded.loadMs,
+    rewrittenBytes: loaded.rewrittenBytes,
+    init: call('init'),
+    wantsFrame: call('wantsFrame'),
+    frame: call('frame'),
+    event: call('event'),
+    displayList: call('displayList'),
+    styles: call('styles'),
+    render: call('render'),
+    renderOnly: call('renderOnly'),
+    info: call('info'),
+    /** End the Worker; nothing more is answered. */
+    close: () => stop(new Stopped('closed')),
+  };
+}
+
 /** Physical pixels for a logical size, as vy-cli rounds them. */
 export function physical(width, height, scale) {
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
@@ -230,30 +352,31 @@ export const KIND = { pointer_move: 1, pointer_up: 3, scroll: 4, key_down: 5, ke
  * Run a conformance case as vy-cli's runner does: init, frames while the
  * page wants them (at most `frames`, 1 + the events by default), each
  * event followed by the frames it asks for. The fuel of every frame, and
- * the page open after its last frame.
+ * the page open after its last frame. `open` is openPage or
+ * openWorkerPage.
  */
-export async function runCase(core, wasm, kase, options = {}) {
-  const page = await openPage(core, wasm, { memoryMax: kase.memoryMax, ...options });
+export async function runCase(core, wasm, kase, open = openPage) {
+  const page = await open(core, wasm, { memoryMax: kase.memoryMax });
   const events = kase.events ?? [];
   const cap = kase.frames ?? 1 + events.length;
   const frames = [];
   const t0 = performance.now();
-  const initFuel = page.init(kase.width, kase.height, kase.scale);
-  const run = () => {
-    while (frames.length < cap && page.wantsFrame()) frames.push(page.frame());
+  const initFuel = await page.init(kase.width, kase.height, kase.scale);
+  const run = async () => {
+    while (frames.length < cap && (await page.wantsFrame())) frames.push(await page.frame());
   };
-  run();
+  await run();
   const x100 = (v) => Math.round(v * 100);
   for (const e of events) {
     switch (e.kind) {
-      case 'pointer_move': page.event(KIND.pointer_move, x100(e.x), x100(e.y), e.buttons ?? 0, e.modifiers ?? 0); break;
-      case 'pointer_leave': page.event(KIND.pointer_leave, 0, 0, 0, 0); break;
-      case 'scroll': page.event(KIND.scroll, x100(e.dx ?? 0), x100(e.dy), e.lines ? 1 : 0, e.modifiers ?? 0); break;
-      case 'key_down': page.event(KIND.key_down, e.code, e.modifiers ?? 0, e.repeat ? 1 : 0, 0); break;
-      case 'key_up': page.event(KIND.key_up, e.code, e.modifiers ?? 0, 0, 0); break;
+      case 'pointer_move': await page.event(KIND.pointer_move, x100(e.x), x100(e.y), e.buttons ?? 0, e.modifiers ?? 0); break;
+      case 'pointer_leave': await page.event(KIND.pointer_leave, 0, 0, 0, 0); break;
+      case 'scroll': await page.event(KIND.scroll, x100(e.dx ?? 0), x100(e.dy), e.lines ? 1 : 0, e.modifiers ?? 0); break;
+      case 'key_down': await page.event(KIND.key_down, e.code, e.modifiers ?? 0, e.repeat ? 1 : 0, 0); break;
+      case 'key_up': await page.event(KIND.key_up, e.code, e.modifiers ?? 0, 0, 0); break;
       default: throw new Error(`event ${e.kind}: not in W0`);
     }
-    run();
+    await run();
   }
   const runMs = performance.now() - t0;
   return { page, initFuel, frames, runMs };
