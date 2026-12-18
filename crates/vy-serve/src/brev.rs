@@ -63,6 +63,10 @@ use vy_brev::{Published, DEVICE_ID};
 
 /// Where requests to the relay begin.
 pub const BREV_PREFIX: &str = "/_vy/brev/";
+
+/// The answer to a device whose Vy-ID is not an account of this ID
+/// service. The page Brev reads it word for word (its `relay.rs`).
+pub const NOT_THIS_SERVICE: &str = "not an account of this ID service";
 /// The version of the bodies.
 const VERSION: u8 = 1;
 /// The length of a challenge.
@@ -711,7 +715,9 @@ impl Relay {
         let Some((uid, name, expires)) =
             account(&issuer, &published.account_cert, &published.cert.account)
         else {
-            return text(403, "refused");
+            // Said as such, so that the page can tell the user to log in
+            // with an account here (modules/brev, relay::NOT_THIS_SERVICE).
+            return text(403, NOT_THIS_SERVICE);
         };
         if (now / 1000).saturating_sub(DEVICE_GRACE_S) > expires {
             return text(403, "the account's certificate has run out");

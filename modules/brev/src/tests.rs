@@ -1025,3 +1025,51 @@ fn review_0119_the_pause_after_an_error_still_doubles_to_a_minute() {
         relay_says(&mut p, status, body);
     }
 }
+
+/// A Vy-ID that is not an account of the site's ID service (made at the
+/// local test server, or before the service kept its accounts): the relay
+/// says so (403), and the page says what to do instead of a vague "no
+/// contact", tries nothing by itself, and tries again at a press.
+#[test]
+fn a_vy_id_from_another_service_is_named_as_such() {
+    let mut p = page(true);
+    relay_says(&mut p, 200, &nonce_answer());
+    assert_eq!(p.phase, Phase::Connecting);
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    let asked = posted();
+    relay_says(&mut p, 403, b"not an account of this ID service\n");
+    assert!(matches!(p.phase, Phase::NotHere(_)));
+    frame_at(&mut p, 600_000);
+    assert_eq!(posted(), asked, "no try of its own");
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let said = mock::with(|h| {
+        h.sem
+            .iter()
+            .any(|n| n.text == "Ditt Vy-ID fungerar inte här")
+            && h.sem
+                .iter()
+                .any(|n| n.id == ID_CONNECT && n.text == "Försök igen")
+    });
+    assert!(said);
+    assert!(press(&mut p, |l| l.connect));
+    assert_eq!(p.phase, Phase::Start);
+    assert!(posted() > asked, "a new challenge at the press");
+
+    // A certificate that ran out is named too; any other no is still a
+    // no contact, tried again after a pause.
+    let mut p = page(true);
+    relay_says(&mut p, 200, &nonce_answer());
+    assert_eq!(p.phase, Phase::Connecting);
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    relay_says(&mut p, 403, b"the account's certificate has run out\n");
+    assert!(matches!(p.phase, Phase::NotHere(w) if w.contains("gått ut")));
+}
