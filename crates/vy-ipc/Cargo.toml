@@ -1,0 +1,15 @@
+[package]
+name = "vy-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What a Vy client's main process and its tab processes say to each other: the messages, their bytes and the transports that carry them"
+
+[dependencies]
+vy-abi.workspace = true
+vy-dl.workspace = true
+vy-render.workspace = true
+vy-runtime.workspace = true
+# A tab's sandbox report travels in `ToShell::Sandbox`.
+vy-sandbox.workspace = true

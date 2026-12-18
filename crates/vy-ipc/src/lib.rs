@@ -15,6 +15,7 @@
 //! so a shared-memory ring buffer per tab (the target of SPEC-11.2.1) can
 //! replace the pipes without touching the messages: it carries the same
 //! frames, only without the copy.
+#![deny(missing_docs)]
 
 use std::io::{self, BufRead, Read, Write};
 use std::sync::mpsc::{Receiver, Sender};
@@ -712,7 +713,7 @@ pub enum ToShell {
     /// What the tab process's lockdown applied and what it could not
     /// (SPEC-9.1.3), sent once, just before its first [`ToTab::Load`] is
     /// handled: before any page code has run in the process.
-    Sandbox(crate::sandbox::Report),
+    Sandbox(vy_sandbox::Report),
     /// The module wrote the clipboard (SPEC-5.2.12).
     Clipboard(Vec<u8>),
     /// The IME composition rectangle changed (`ime_begin`/`ime_end`, SPEC-5.2.6).
@@ -1584,7 +1585,7 @@ impl ToShell {
             S_STORAGE => Self::Storage(get_entries(&mut r)?),
             S_STORAGE_SNAPSHOT => Self::StorageSnapshot(get_entries(&mut r)?),
             S_STORAGE_UNCHANGED => Self::StorageUnchanged,
-            S_SANDBOX => Self::Sandbox(crate::sandbox::Report {
+            S_SANDBOX => Self::Sandbox(vy_sandbox::Report {
                 layers: get_lines(&mut r, "sandbox layers")?,
                 warnings: get_lines(&mut r, "sandbox warnings")?,
             }),
@@ -1888,11 +1889,11 @@ mod tests {
             ToShell::Stopped {
                 reason: "module trapped: unreachable".into(),
             },
-            ToShell::Sandbox(crate::sandbox::Report {
+            ToShell::Sandbox(vy_sandbox::Report {
                 layers: vec!["no_new_privs".into(), "seccomp allowlist".into()],
                 warnings: vec!["landlock: Operation not supported (os error 95)".into()],
             }),
-            ToShell::Sandbox(crate::sandbox::Report::default()),
+            ToShell::Sandbox(vy_sandbox::Report::default()),
             ToShell::Code {
                 cached: false,
                 micros: 41_500,
@@ -2146,7 +2147,7 @@ mod tests {
                 id: u32::MAX,
                 bytes: vec![0; vy_abi::m3::MAX_MODEL_BYTES as usize],
             },
-            ToShell::Sandbox(crate::sandbox::Report {
+            ToShell::Sandbox(vy_sandbox::Report {
                 layers: vec!["l".repeat(MAX_SANDBOX_LINE_BYTES); MAX_SANDBOX_LINES],
                 warnings: vec!["w".repeat(MAX_SANDBOX_LINE_BYTES); MAX_SANDBOX_LINES],
             }),
@@ -2290,14 +2291,14 @@ mod tests {
                 "model",
             ),
             (
-                ToShell::Sandbox(crate::sandbox::Report {
+                ToShell::Sandbox(vy_sandbox::Report {
                     layers: vec!["l".into(); MAX_SANDBOX_LINES + 1],
                     warnings: vec![],
                 }),
                 "sandbox layers",
             ),
             (
-                ToShell::Sandbox(crate::sandbox::Report {
+                ToShell::Sandbox(vy_sandbox::Report {
                     layers: vec![],
                     warnings: vec!["w".repeat(MAX_SANDBOX_LINE_BYTES + 1)],
                 }),
@@ -2329,12 +2330,8 @@ mod tests {
             ),
             Err(DecodeError::Value("code"))
         );
-        // The same storage caps hold for the file the shell reads back.
-        let big = crate::storage::encode(&[(
-            Vec::new(),
-            vec![0; limits::MAX_STATE_VALUE_BYTES as usize + 1],
-        )]);
-        assert_eq!(crate::storage::decode(&big), None);
+        // (The same storage caps hold for the file the shell reads back:
+        // `vy_shell::storage`'s test of SPEC-9.3.2.)
     }
 
     /// SPEC-11.2.1: the same frames travel over a pipe transport and an
