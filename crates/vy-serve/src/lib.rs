@@ -1322,9 +1322,15 @@ mod tests {
     /// A directory with `hello.vyp`, `docs/intro.vyp`, `docs/index.json`,
     /// a preview for `hello` only, and a key file.
     pub(crate) fn site_dir() -> (PathBuf, Package, SigningKey) {
+        // The clock alone is not enough: on Windows two tests that start
+        // together can read the same time, share a directory and read each
+        // other's half-written key file ("no keys in file"). The counter
+        // makes every directory of this process its own.
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "vy-serve-test-{}-{}",
+            "vy-serve-test-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
             SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .unwrap()
