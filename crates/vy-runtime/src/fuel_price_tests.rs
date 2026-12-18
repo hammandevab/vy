@@ -1199,3 +1199,122 @@ fn review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused() {
         }
     }
 }
+
+/// A page whose `vy_frame` passes `size` through an empty `block` to
+/// `op` (`memory.fill` or `memory.grow`, its result dropped): cranelift
+/// still sees the constant there, the rewrite does not.
+fn through_an_empty_block(op: &str, size: u32) -> Vec<u8> {
+    let body = match op {
+        "fill" => format!("(i32.const 0) (i32.const 1) (i32.const {size}) (block) (memory.fill)"),
+        _ => format!("(i32.const {size}) (block) (memory.grow) (drop)"),
+    };
+    wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") 1)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) {body} i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+    .expect("test WAT")
+}
+
+/// `fill_last($k)`: a loop of `$k` turns, then a fill of 100 through an
+/// empty `block`, the last thing before the call returns.
+fn fill_last() -> Vec<u8> {
+    wat::parse_str(
+        r#"(module
+            (memory (export "memory") 1)
+            (func (export "fill_last") (param $k i32)
+                (local $i i32)
+                (loop $l
+                    (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                    (br_if $l (i32.lt_u (local.get $i) (local.get $k))))
+                (i32.const 0) (i32.const 1) (i32.const 100) (block) (memory.fill)))"#,
+    )
+    .expect("test WAT")
+}
+
+/// Granskning 0126, fynd 1: where the rewrite and wasmtime differ. A size
+/// of at most 128 that cranelift sees as a constant and the rewrite does
+/// not (here through an empty `block`; past [`instrument::FUNCTION_WORK`]
+/// also through a local) is charged by wasmtime before the instruction and
+/// not checked, by the rewrite after it and checked there. So:
+/// - a fill costs the same both ways;
+/// - a `memory.grow` that fails costs wasmtime its pages and the rewrite
+///   nothing for them (5 here);
+/// - a call that ends just past the hard limit after such a fill returns
+///   in the client and is stopped in the web view, the stricter of the two.
+///
+/// These are the differences the threat analysis states; a rewrite that
+/// sees what cranelift sees fails this test and should change it.
+#[test]
+fn review_0126_where_the_rewrite_and_wasmtime_differ() {
+    // The fill: the same count.
+    compare_capped("fill", &through_an_empty_block("fill", 100), drive_mix, 2);
+    // The failed grow: wasmtime charges the 5 pages, the rewrite does not.
+    let wasm = through_an_empty_block("grow", 5);
+    let rewritten = instrument::instrument(&wasm, 2, true).expect("the rewrite");
+    let by_wasmtime = run_capped(&wasm, false, drive_mix, 2);
+    let by_page = run_capped(&rewritten.wasm, true, drive_mix, 2);
+    assert_eq!(by_wasmtime.len(), by_page.len());
+    let mut frames = 0;
+    for ((export, a), (_, b)) in by_wasmtime.iter().zip(&by_page) {
+        let (Ok(a), Ok(b)) = (a, b) else {
+            panic!("{export:?}: {a:?} {b:?}");
+        };
+        if matches!(export, Export::Frame { .. }) {
+            assert_eq!(*a, *b + 5, "{export:?}: wasmtime {a}, the rewrite {b}");
+            frames += 1;
+        } else {
+            assert_eq!(a, b, "{export:?}");
+        }
+    }
+    assert_eq!(frames, 4);
+
+    // Near the hard limit: a loop, then the fill of 100 through the empty
+    // block. With the limit 50 below what the whole call counts, wasmtime
+    // has charged the fill and checks no more before the call returns; the
+    // rewrite checks after the fill and stops it.
+    use wasmtime::{Config, Engine, Instance, Module, Store};
+    let wasm = fill_last();
+    let page = instrument::instrument(&wasm, 2, true).expect("the rewrite");
+    let rewritten = |limit: i64| {
+        let engine = Engine::new(&Config::new()).expect("engine");
+        let mut store = Store::new(&engine, ());
+        let module = Module::new(&engine, &page.wasm).expect("module");
+        let instance = Instance::new(&mut store, &module, &[]).expect("instance");
+        let global = |store: &mut Store<()>, name| instance.get_global(&mut *store, name).unwrap();
+        global(&mut store, instrument::LIMIT_EXPORT)
+            .set(&mut store, wasmtime::Val::I64(limit))
+            .unwrap();
+        let run = instance
+            .get_typed_func::<i32, ()>(&mut store, "fill_last")
+            .unwrap();
+        let done = run.call(&mut store, 100_000);
+        let used = global(&mut store, instrument::FUEL_EXPORT)
+            .get(&mut store)
+            .unwrap_i64();
+        (done.is_ok(), used)
+    };
+    let (_, whole) = rewritten(i64::MAX);
+    let limit = whole - 50;
+    let mut config = Config::new();
+    config.consume_fuel(true);
+    let engine = Engine::new(&config).expect("engine");
+    let mut store = Store::new(&engine, ());
+    store.set_fuel(limit as u64).unwrap();
+    let module = Module::new(&engine, &wasm).expect("module");
+    let instance = Instance::new(&mut store, &module, &[]).expect("instance");
+    let run = instance
+        .get_typed_func::<i32, ()>(&mut store, "fill_last")
+        .unwrap();
+    assert!(
+        run.call(&mut store, 100_000).is_ok(),
+        "wasmtime lets the call through with {limit} fuel"
+    );
+    let (returned, _) = rewritten(limit);
+    assert!(!returned, "the rewrite stops it at {limit}");
+}
