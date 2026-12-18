@@ -229,27 +229,19 @@ impl Shell {
         self.frame_dirty = true;
     }
 
-    /// True, and said in the tab's log, when `text` is a letter's text the
-    /// window put in the clipboard (`msg_copy`) and tab `index` shows a
-    /// page of a sealed origin: such a text is not given to that page by a
-    /// paste or as its clipboard (granskning 0116, fynd 2). It would bring
-    /// the text behind a handle into the page (SPEC-K.2.13). `what` says
-    /// which.
+    /// True, and said in tab `index`'s log, when `text` is a letter's text
+    /// the window put in the clipboard (`msg_copy`): no page of any origin
+    /// gets such a text, by a paste, as its clipboard or from the input
+    /// method (SPEC-K.2.11; granskning 0134, fynd 2 and 3, beslut 40). It
+    /// would bring the text behind a handle into a page (SPEC-K.2.13).
+    /// `what` says which.
     pub(super) fn letter_withheld(&mut self, index: usize, text: &str, what: &str) -> bool {
-        let Some(tab) = self.tabs.get(index) else {
-            return false;
-        };
-        let sealed = tab.sealed.is_some()
-            || tab
-                .origin
-                .as_deref()
-                .is_some_and(|o| self.grants.is_sealed(o));
-        if !sealed || !self.copied_letters.contains(&letter_hash(text)) {
+        if self.copied_letters.is_empty() || !self.copied_letters.contains(&letter_hash(text)) {
             return false;
         }
         if let Some(tab) = self.tabs.get_mut(index) {
             tab.log(format!(
-                "[host] {what}: not given to the page: the clipboard holds a sealed letter the client copied"
+                "[host] {what}: not given to the page: a sealed letter the client copied"
             ));
         }
         true

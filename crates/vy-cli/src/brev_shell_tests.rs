@@ -93,7 +93,7 @@ fn boxed_wasm() -> Vec<u8> {
     wat::parse_str(wat).unwrap()
 }
 
-fn sealed_wat() -> String {
+pub(crate) fn sealed_wat() -> String {
     let imports = r#"(import "vy" "msg_open" (func $open (param i32 i32) (result i32)))"#;
     let open = "(local.set $r (call $open (i32.const 8193) (local.get $n)))))";
     let wat = LETTER_WAT
@@ -121,7 +121,7 @@ fn sealed_wat() -> String {
     wat
 }
 
-const LETTER_WAT: &str = r#"(module
+pub(crate) const LETTER_WAT: &str = r#"(module
             (import "vy" "dl_begin" (func $dl_begin (result i32)))
             (import "vy" "dl_end" (func $dl_end (result i32)))
             (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
