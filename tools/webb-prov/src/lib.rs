@@ -1,6 +1,6 @@
-//! W0 of docs/webb: the client's rules for the imports, its display list
-//! and its drawing, compiled to wasm32 for a web page whose JavaScript runs
-//! the page's module (`web/vy-webb.mjs`).
+//! W0 and W1 of docs/webb: the client's rules for the imports, the order it
+//! calls a page in, its display list and its drawing, compiled to wasm32 for
+//! a web page whose JavaScript runs the page's module (`web/vy-webb.mjs`).
 //!
 //! Three things are here, one per question of W0 (docs/webb/W0.md):
 //!
@@ -8,177 +8,39 @@
 //!    fuel the client counts.
 //! 2. `vy-render`, unchanged, drawing the display list into RGBA for a
 //!    canvas.
-//! 3. The client's rules for the imports, `crates/vy-runtime/src/host.rs`
-//!    with `sealed.rs`, `rng.rs`, `abi_check.rs` and `page.rs`, compiled
-//!    here *unchanged* through `#[path]`. Since W1 they name nothing of
-//!    wasmtime: they read and write the page's memory through
-//!    `page::PageMemory`. `link.rs` links them as vy-runtime's `wasm.rs`
-//!    does, to the shim in `wasmtime/`, which gives `Caller` and `Linker`
-//!    for a page in a browser. What the rules take from vy-runtime's
-//!    `lib.rs` through `crate::` is below, copied.
+//! 3. `vy-runtime` without wasmtime (W1): its check of the page's program,
+//!    its rules for the imports through `vy_runtime::imports`, and its
+//!    `Runtime`, the order a page is called in (frames, events, focus and
+//!    Tab, the budget), loaded through `Runtime::load_with` with
+//!    [`JsEngine`], an engine that runs the page in JavaScript. Nothing of
+//!    the client is copied here.
 //!
 //! JavaScript talks to this module through plain exports (`webb_*`) and
-//! two imports (`webb.page_in`, `webb.page_out`) that copy bytes between
-//! the page's memory and this module: exactly the range a rule reads or
-//! writes, when it does (granskning 0120, fynd 1). No wasm-bindgen.
+//! four imports: `webb.page_call` calls one of the page's six exports,
+//! `webb.page_size` gives the size of the page's memory, and
+//! `webb.page_in` and `webb.page_out` copy exactly the range a rule reads
+//! or writes (granskning 0120, fynd 1). No wasm-bindgen.
 #![allow(clippy::missing_safety_doc)]
 
 pub mod instrument;
 
-// The client's rules, as they are in the repository. They are written for
-// vy-runtime, where much of them is used by `lib.rs` (the `Runtime`), so
-// what this prov does not use is not dead in the client.
-#[path = "../../../crates/vy-runtime/src/abi_check.rs"]
-#[allow(dead_code)]
-pub mod abi_check;
-// host.rs names vy-runtime's `wasmtime` feature for two helpers of its tests.
-#[path = "../../../crates/vy-runtime/src/host.rs"]
-#[allow(dead_code, unexpected_cfgs, clippy::all)]
-pub mod host;
-mod link;
-#[path = "../../../crates/vy-runtime/src/page.rs"]
-#[allow(dead_code)]
-pub mod page;
-#[path = "../../../crates/vy-runtime/src/rng.rs"]
-#[allow(dead_code, clippy::all)]
-mod rng;
-#[path = "../../../crates/vy-runtime/src/sealed.rs"]
-#[allow(dead_code, clippy::all)]
-mod sealed;
-
-pub use host::{
-    CannedResponse, Capabilities, IdGrant, LogSource, Storage, GESTURE_WINDOW_MS, HEADLESS_FRAME_MS,
-};
-pub use rng::RandomSource;
-pub use sealed::Sealing;
-pub use vy_render::Resource;
-
-use std::cell::{RefCell, UnsafeCell};
-use vy_abi::limits;
-use wasmtime::{Caller, Import, Linker, Trap};
-
-// ---------------------------------------------------------------------------
-// What host.rs and abi_check.rs name through `crate::`, copied from
-// crates/vy-runtime/src/lib.rs (the values must stay the client's: the fuel
-// test compares the two counts, docs/webb/W0.md).
-
-/// Fuel units per millisecond of logical time (SPEC-5.3.3).
-pub const FUEL_PER_MS: u64 = 1_000_000;
-/// Fuel per byte of host work inside an import.
-pub const FUEL_PER_HOST_BYTE: u64 = 32;
-/// Fuel per byte a `dl_*` call reads or writes for the display list.
-pub const FUEL_PER_DRAW_BYTE: u64 = 8;
-/// Fuel per byte of a model `m3_model` reads.
-pub const FUEL_PER_MODEL_BYTE: u64 = 4;
-/// Fuel per byte of a sound `snd_sample` reads.
-pub const FUEL_PER_SOUND_BYTE: u64 = 4;
-/// Fuel per triangle a `dl_mesh` puts in the list.
-pub const FUEL_PER_TRIANGLE: u64 = 8;
-pub const FUEL_PER_READ_BYTE: u64 = 1;
-/// Soft budget for one `vy_frame`: 8 ms of logical time.
-pub const FRAME_BUDGET_FUEL: u64 = limits::FRAME_BUDGET_MS as u64 * FUEL_PER_MS;
-/// Hard limit at which a call into the module is aborted: eight budgets.
-pub const CALL_HARD_LIMIT_FUEL: u64 = 8 * FRAME_BUDGET_FUEL;
-
-/// Where the clock comes from (vy-runtime `ClockSource`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ClockSource {
-    /// Completed frames × 16 ms.
-    #[default]
-    Headless,
-    /// Set by the host.
-    External,
-}
-
-/// How `fetch_begin` is served (vy-runtime `Transport`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Transport {
-    /// Canned responses only.
-    #[default]
-    Canned,
-    /// Queued for the host.
-    External,
-}
-
-/// vy-runtime's compilation cache; nothing to cache here.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CompileCache;
-
-/// What the ABI check refuses with (vy-runtime `Error::Invalid`).
-#[derive(Debug)]
-pub enum Error {
-    /// Not valid WebAssembly.
-    Invalid(String),
-}
-
-/// Per-instance settings (vy-runtime `Options`, field for field: host.rs
-/// takes it apart in `Host::new`).
-pub struct Options {
-    /// Minor ABI version the manifest declares.
-    pub abi_minor: u32,
-    /// Largest linear memory in pages.
-    pub memory_max_pages: u32,
-    /// Granted capabilities.
-    pub capabilities: Capabilities,
-    /// Package resources.
-    pub resources: Vec<Resource>,
-    /// Storage from an earlier visit.
-    pub storage: Storage,
-    /// Storage quota.
-    pub storage_quota_bytes: u64,
-    /// Canned fetch responses.
-    pub fetch: Vec<CannedResponse>,
-    /// Origins the manifest lists under `net`.
-    pub net_origins: Vec<String>,
-    /// The clipboard.
-    pub clipboard: Option<Vec<u8>>,
-    /// Compilation cache (unused).
-    pub compile_cache: CompileCache,
-    /// The clock.
-    pub clock: ClockSource,
-    /// The random source.
-    pub random: RandomSource,
-    /// Fetch transport.
-    pub transport: Transport,
-    /// Whether `navigate` is carried out.
-    pub navigation: bool,
-    /// Identity grant.
-    pub identity: IdGrant,
-    /// Brev grant.
-    pub messaging: IdGrant,
-    /// Sealed text.
-    pub sealing: Sealing,
-}
-
-// ---------------------------------------------------------------------------
-// The page: host state, rules, and the copy of the page's memory.
-
-/// Which arguments of an import name bytes in the page's memory: pairs of
-/// parameter indices (pointer, length) that the rule reads, and that it
-/// writes.
-struct Page {
-    host: host::Host,
-    rules: Vec<Import<host::Host>>,
-    frames: u64,
-    last_frame_at: i64,
-    dt_reset: bool,
-    image: Option<vy_render::RgbaImage>,
-    raster: Option<vy_render::RasterReport>,
-}
-
-thread_local! {
-    static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
-}
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell, UnsafeCell};
+use vy_runtime::host::Host;
+use vy_runtime::page::{Engine, Export, PageMemory, Start};
+use vy_runtime::{imports, Error, Options, Runtime, FUEL_PER_MS};
 
 /// The block JavaScript and this module share: arguments in, result out,
 /// fuel left, the page's memory size.
 #[repr(C)]
 pub struct Io {
-    /// Arguments of the import being called, as bits; the result in `[0]`.
+    /// Arguments of the import or export being called, as bits; the
+    /// result in `[0]`.
     pub args: [u64; 16],
-    /// Fuel left, before and after the call.
+    /// For an import: the fuel left, before and after the call. For an
+    /// export ([`page_call`]): the fuel it used.
     pub fuel: u64,
-    /// The page's memory in bytes.
+    /// The page's memory in bytes, while an import runs.
     pub page_len: u32,
     /// Bytes in [`out`] after a call that writes it.
     pub out_len: u32,
@@ -200,7 +62,7 @@ static IO: Shared<Io> = Shared(UnsafeCell::new(Io {
 static OUT: Shared<Vec<u8>> = Shared(UnsafeCell::new(Vec::new()));
 
 fn io() -> &'static mut Io {
-    // SAFETY: single-threaded; no reference outlives an export call.
+    // SAFETY: single-threaded; no reference outlives the code that took it.
     unsafe { &mut *IO.0.get() }
 }
 
@@ -221,15 +83,170 @@ extern "C" {
     fn page_in(page_ptr: u32, len: u32, dst: *mut u8);
     /// Copy `len` bytes at `src` here to `page_ptr` in the page's memory.
     fn page_out(src: *const u8, page_ptr: u32, len: u32);
+    /// The page's memory in bytes.
+    fn page_size() -> u32;
+    /// Call the page's export `export` ([`export_code`]) with the
+    /// arguments in [`Io::args`] and fuel for the hard limit: 0 and its
+    /// result in `args[0]`, 1 when the fuel ran out, 2 when it trapped;
+    /// the fuel it used in [`Io::fuel`].
+    fn page_call(export: u32) -> u32;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 unsafe fn page_in(_: u32, _: u32, _: *mut u8) {}
 #[cfg(not(target_arch = "wasm32"))]
 unsafe fn page_out(_: *const u8, _: u32, _: u32) {}
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn page_size() -> u32 {
+    0
+}
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn page_call(_: u32) -> u32 {
+    2
+}
+
+// ---------------------------------------------------------------------------
+// The engine.
+
+/// The page's memory, in the other program: every read is a copy of
+/// exactly the range a rule asks for, every write a copy back.
+pub struct JsMemory {
+    size: u32,
+}
+
+impl JsMemory {
+    fn inside(&self, ptr: u32, len: u32) -> bool {
+        ptr.checked_add(len).is_some_and(|end| end <= self.size)
+    }
+}
+
+impl PageMemory for JsMemory {
+    fn read(&self, ptr: u32, len: u32) -> Option<Cow<'_, [u8]>> {
+        if !self.inside(ptr, len) {
+            return None;
+        }
+        let mut bytes = vec![0; len as usize];
+        // SAFETY: `bytes` holds `len` bytes.
+        unsafe { page_in(ptr, len, bytes.as_mut_ptr()) };
+        Some(Cow::Owned(bytes))
+    }
+
+    fn write(&mut self, ptr: u32, len: u32, fill: &mut dyn FnMut(&mut [u8])) -> bool {
+        if !self.inside(ptr, len) {
+            return false;
+        }
+        let mut bytes = vec![0; len as usize];
+        fill(&mut bytes);
+        // SAFETY: `bytes` holds `len` bytes.
+        unsafe { page_out(bytes.as_ptr(), ptr, len) };
+        true
+    }
+}
+
+/// The engine of a web page: the page's module runs in the browser's
+/// WebAssembly and counts its own fuel ([`instrument`]); its imports come
+/// back here through [`webb_call`].
+pub struct JsEngine {
+    host: Host,
+}
+
+thread_local! {
+    /// The host state of the engine whose export call is running, for the
+    /// imports the page makes meanwhile ([`webb_call`]).
+    static CURRENT: Cell<*mut Host> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// The number JavaScript knows each export by, and its arguments as bits.
+fn export_code(export: Export) -> (u32, [u64; 5]) {
+    let i = |v: i32| u64::from(v as u32);
+    let f = |v: f32| u64::from(v.to_bits());
+    match export {
+        Export::Init {
+            abi_minor,
+            width,
+            height,
+            scale,
+        } => (0, [i(abi_minor), i(width), i(height), f(scale), 0]),
+        Export::Frame { dt_ms } => (1, [i(dt_ms), 0, 0, 0, 0]),
+        Export::Event { kind, a, b, c, d } => (2, [i(kind), i(a), i(b), i(c), i(d)]),
+        Export::Resize {
+            width,
+            height,
+            scale,
+        } => (3, [i(width), i(height), f(scale), 0, 0]),
+        Export::Suspend => (4, [0; 5]),
+        Export::Alloc { len } => (5, [i(len), 0, 0, 0, 0]),
+    }
+}
+
+impl Engine for JsEngine {
+    type Memory<'a> = JsMemory;
+
+    fn host(&self) -> &Host {
+        &self.host
+    }
+
+    fn host_mut(&mut self) -> &mut Host {
+        &mut self.host
+    }
+
+    fn call(&mut self, export: Export) -> Result<(i32, u64), (Error, u64)> {
+        let (code, args) = export_code(export);
+        io().args[..5].copy_from_slice(&args);
+        // The page's imports reach the host through CURRENT while the page
+        // runs; this frame does not touch `self` until it returns.
+        let host: *mut Host = &mut self.host;
+        let before = CURRENT.with(|c| c.replace(host));
+        // SAFETY: an import of `webb`; JavaScript calls the page and returns.
+        let status = unsafe { page_call(code) };
+        CURRENT.with(|c| c.set(before));
+        let io = io();
+        let used = io.fuel;
+        match status {
+            0 => Ok((io.args[0] as u32 as i32, used)),
+            1 => Err((
+                Error::OverBudget {
+                    used_ms: used.div_ceil(FUEL_PER_MS) as u32,
+                },
+                used,
+            )),
+            _ => Err((Error::Trap("the page trapped".into()), used)),
+        }
+    }
+
+    fn memory(&mut self) -> JsMemory {
+        // SAFETY: an import of `webb`.
+        JsMemory {
+            size: unsafe { page_size() },
+        }
+    }
+}
+
+thread_local! {
+    static PAGE: RefCell<Option<Page>> = const { RefCell::new(None) };
+}
+
+/// The runtime of the page, and what the canvas was last given.
+struct Page {
+    rt: Runtime<JsEngine>,
+    image: Option<vy_render::RgbaImage>,
+    raster: Option<vy_render::RasterReport>,
+}
 
 fn with_page<R>(f: impl FnOnce(&mut Page) -> R) -> Option<R> {
     PAGE.with(|p| p.borrow_mut().as_mut().map(f))
+}
+
+/// Why a call failed, in `out`: -2 for a call stopped at the hard limit,
+/// -1 for anything else.
+fn failed(e: Error) -> i32 {
+    let over = matches!(e, Error::OverBudget { .. });
+    out(e.to_string().into_bytes());
+    if over {
+        -2
+    } else {
+        -1
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -256,244 +273,159 @@ pub unsafe extern "C" fn webb_free(ptr: *mut u8, len: u32) {
     drop(Vec::from_raw_parts(ptr, len as usize, len as usize));
 }
 
-/// The client's minor ABI version, for `vy_init`.
-#[no_mangle]
-pub extern "C" fn webb_abi_minor() -> i32 {
-    vy_abi::ABI_MINOR as i32
-}
-
-/// Check the page's module against the ABI (the client's `abi_check.rs`),
-/// rewrite it ([`instrument`]) and make the host state, as the headless
-/// client makes it: no capabilities, the headless clock and random
-/// source. 0 and the new module in `out`, or -1 and why in `out`.
+/// Load a page's module as the headless client does, through
+/// `Runtime::load_with`: its hash, the ABI, `memory_max` (SPEC-8.1.3) and
+/// then the rewrite ([`instrument`]), with no capabilities, the headless
+/// clock and random source. 0 and the module to run in `out`, or -1 and
+/// why in `out`.
 #[no_mangle]
 pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32, nan: u32) -> i32 {
     let wasm = std::slice::from_raw_parts(ptr, len as usize);
-    match load(wasm, memory_max, nan != 0) {
-        Ok(bytes) => {
-            out(bytes);
+    let options = Options {
+        memory_max_pages: memory_max,
+        ..Options::default()
+    };
+    let mut rewritten = Vec::new();
+    let loaded = Runtime::load_with(
+        wasm,
+        &vy_runtime::sha256(wasm),
+        options,
+        |start: Start<'_>| {
+            let page = instrument::instrument(start.wasm, start.memory_max_pages, nan != 0)
+                .map_err(Error::Invalid)?;
+            rewritten = page.wasm;
+            Ok(JsEngine { host: start.host })
+        },
+    );
+    match loaded {
+        Ok(rt) => {
+            PAGE.with(|p| {
+                *p.borrow_mut() = Some(Page {
+                    rt,
+                    image: None,
+                    raster: None,
+                })
+            });
+            out(rewritten);
             0
         }
         Err(e) => {
-            out(e.into_bytes());
+            out(e.to_string().into_bytes());
             -1
         }
     }
 }
 
-fn load(wasm: &[u8], memory_max: u32, nan: bool) -> Result<Vec<u8>, String> {
-    let mut report = abi_check::check_abi_bytes(wasm).map_err(|Error::Invalid(e)| e)?;
-    report.newer_than(vy_abi::ABI_MINOR);
-    if !report.ok() {
-        return Err(report.problems.join("\n"));
-    }
-    let rewritten = instrument::instrument(wasm, memory_max, nan)?;
-    let mut linker = Linker::new();
-    link::link_imports(&mut linker).map_err(|e| e.to_string())?;
-    let rules = linker.into_imports();
-    let options = Options {
-        abi_minor: vy_abi::ABI_MINOR,
-        memory_max_pages: memory_max,
-        capabilities: Capabilities::default(),
-        resources: Vec::new(),
-        storage: Storage::new(),
-        storage_quota_bytes: host::DEFAULT_STORAGE_QUOTA_BYTES,
-        fetch: Vec::new(),
-        net_origins: Vec::new(),
-        clipboard: None,
-        compile_cache: CompileCache,
-        clock: ClockSource::Headless,
-        random: RandomSource::default(),
-        transport: Transport::Canned,
-        navigation: false,
-        identity: IdGrant::Off,
-        messaging: IdGrant::Off,
-        sealing: Sealing::Plain,
-    };
-    let host = host::Host::new(options);
-    PAGE.with(|p| {
-        *p.borrow_mut() = Some(Page {
-            host,
-            rules,
-            frames: 0,
-            last_frame_at: 0,
-            dt_reset: true,
-            image: None,
-            raster: None,
-        })
-    });
-    Ok(rewritten.wasm)
-}
-
 /// The rule for `vy.<name>`: its index, with its signature in `out`
-/// (`params>result`, [`wasmtime::Ty::letter`]); -1 for a name the rules do
-/// not define.
+/// (`params>result`, one letter each: `i` for `i32`, `I` for `i64`, `f`
+/// for `f32`); -1 for a name the rules do not define.
 #[no_mangle]
 pub unsafe extern "C" fn webb_import(ptr: *const u8, len: u32) -> i32 {
     let name = std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize)).unwrap_or("");
-    with_page(|p| {
-        let Some(i) = p
-            .rules
-            .iter()
-            .position(|r| r.module == vy_abi::IMPORT_MODULE && r.name == name)
-        else {
-            return -1;
-        };
-        out(p.rules[i].sig.letters().into_bytes());
-        i as i32
-    })
-    .unwrap_or(-1)
+    let (Some((index, _)), Some(sig)) = (imports::import(name), vy_abi::import(name)) else {
+        return -1;
+    };
+    let letter = |t: &vy_abi::Ty| match t {
+        vy_abi::Ty::I32 => 'i',
+        vy_abi::Ty::I64 => 'I',
+        vy_abi::Ty::F32 => 'f',
+    };
+    let mut s: String = sig.params.iter().map(letter).collect();
+    s.push('>');
+    s.extend(sig.result.iter().map(letter));
+    out(s.into_bytes());
+    index as i32
 }
 
-/// Run rule `index` with the arguments and fuel in [`Io`]: 0 and the
-/// result in `args[0]`, 1 when the fuel ran out (the page must trap), 2
-/// for another error (in `out`).
+/// Run rule `index` with the arguments and fuel in [`Io`], as the client's
+/// engine does: the rule, then the fuel it owes for host work taken from
+/// what is left. 0 and the result in `args[0]`, 1 when the fuel ran out
+/// (the page must stop), 2 for another error (in `out`).
 #[no_mangle]
 pub extern "C" fn webb_call(index: u32) -> i32 {
-    let io = io();
-    with_page(|p| {
-        let i = index as usize;
-        let Some(rule) = p.rules.get(i) else {
-            out(b"no such rule".to_vec());
-            return 2;
-        };
-        // The rules read and write the page's memory themselves, through
-        // `link::JsMemory`: nothing is copied before or after the call.
-        let caller = Caller::new(&mut p.host, &mut [], &mut io.fuel);
-        let n = rule.sig.params.len();
-        match (rule.body)(caller, &io.args[..n]) {
-            Ok(v) => {
-                io.args[0] = v;
-                0
-            }
-            Err(e) if e.trap() == Some(Trap::OutOfFuel) => 1,
-            Err(e) => {
-                out(e.to_string().into_bytes());
-                2
-            }
+    let Some(rule) = imports::imports().get(index as usize) else {
+        out(b"no such rule".to_vec());
+        return 2;
+    };
+    let current = CURRENT.with(Cell::get);
+    let run = |host: &mut Host| {
+        let io = io();
+        let args = io.args;
+        let mut mem = JsMemory { size: io.page_len };
+        let result = (rule.call)(host, &mut mem, &args);
+        let owed = host.take_pending_fuel();
+        let left = io.fuel;
+        if owed > 0 && owed >= left {
+            io.fuel = 0;
+            return 1;
         }
-    })
-    .unwrap_or(2)
-}
-
-/// After `vy_init` returned 0: the first frame is wanted, with `dt_ms` 0
-/// (vy-runtime `Runtime::init`).
-#[no_mangle]
-pub extern "C" fn webb_after_init() {
-    with_page(|p| {
-        p.host.wants_frame = true;
-        p.dt_reset = true;
-    });
-}
-
-/// Before `vy_frame`: its `dt_ms` from the headless clock, and the host
-/// state a frame starts from (vy-runtime `Runtime::frame` and
-/// `run_frame`).
-#[no_mangle]
-pub extern "C" fn webb_frame_begin() -> i32 {
-    with_page(|p| {
-        let now = p.host.clock_ms;
-        let dt = if p.dt_reset {
-            0
-        } else {
-            i32::try_from(now - p.last_frame_at).unwrap_or(i32::MAX)
-        };
-        p.dt_reset = false;
-        p.last_frame_at = now;
-        let host = &mut p.host;
-        host.wants_frame = false;
-        host.sounds.plays = 0;
-        host.clear_sem();
-        if host.dl.is_open() {
-            host.log(
-                LogSource::Host,
-                vy_abi::level::WARN,
-                "display list left open before vy_frame; list closed by host".into(),
-            );
-            let _ = host.dl.end();
-        }
-        dt
-    })
-    .unwrap_or(0)
-}
-
-/// After `vy_frame` (`ok` 1 when it returned): the clock moves on, and a
-/// list left open is closed.
-#[no_mangle]
-pub extern "C" fn webb_frame_end(ok: u32) {
-    with_page(|p| {
-        p.frames += 1;
-        p.host.clock_ms = p.frames as i64 * HEADLESS_FRAME_MS;
-        if ok != 0 && p.host.dl.is_open() {
-            p.host.log(
-                LogSource::Host,
-                vy_abi::level::WARN,
-                "vy_frame returned without dl_end; list closed by host".into(),
-            );
-            let _ = p.host.dl.end();
-        }
-    });
-}
-
-/// Before `vy_event`: what the client's `Runtime::event` notes first (a
-/// press, a gesture, the keys held, SPEC-5.2.6, SPEC-5.2.12). 0 to deliver
-/// the event, -1 for one whose handling in the client is more than this
-/// (Tab and a pointer press move the host's focus, SPEC-10.3.1): not in W0.
-#[no_mangle]
-pub extern "C" fn webb_event_begin(kind: i32, a: i32, c: i32) -> i32 {
-    use vy_abi::{event, key};
-    with_page(|p| {
-        let host = &mut p.host;
-        if kind == event::POINTER_DOWN
-            || (matches!(kind, event::KEY_DOWN | event::KEY_UP) && a == key::TAB)
-        {
-            return -1;
-        }
-        if kind == event::KEY_DOWN && c == 0 {
-            host.press_ms = Some(host.clock_ms);
-            host.pressed_since_release = true;
-            host.sounds.pressed = true;
-            host.id_press_ms = Some(host.clock_ms);
-            host.msg_press_ms = Some(host.clock_ms);
-        }
-        if matches!(
-            kind,
-            event::POINTER_UP | event::KEY_DOWN | event::KEY_UP | event::TEXT_INPUT
-        ) {
-            host.last_gesture_ms = Some(host.clock_ms);
-        }
-        match kind {
-            event::KEY_DOWN if !host.keys_down.contains(&a) => host.keys_down.push(a),
-            event::KEY_UP => host.keys_down.retain(|k| *k != a),
-            _ => {}
-        }
+        io.fuel = left - owed;
+        io.args[0] = result;
         0
+    };
+    if current.is_null() {
+        // Outside an export call (a test calling a rule on its own).
+        with_page(|p| run(&mut p.rt.engine_mut().host)).unwrap_or(2)
+    } else {
+        // SAFETY: set by `JsEngine::call` for the call that is running; the
+        // runtime does not touch the host until the page returns.
+        run(unsafe { &mut *current })
+    }
+}
+
+/// `vy_init` (SPEC-5.1.1) through the client's call order: 0, or -1 or -2
+/// ([`failed`]).
+#[no_mangle]
+pub extern "C" fn webb_init(width: u32, height: u32, scale: f32) -> i32 {
+    with_page(|p| match p.rt.init(width, height, scale) {
+        Ok(()) => 0,
+        Err(e) => failed(e),
     })
     .unwrap_or(-1)
 }
 
-/// After `vy_event` returned `result`: anything but 0 wants a frame
-/// (SPEC-5.1.3).
+/// `vy_frame` through the client's call order (SPEC-5.1.2): the headless
+/// clock's `dt_ms`, the budget and its events, focus after the frame. 0,
+/// or -1 or -2 ([`failed`]).
 #[no_mangle]
-pub extern "C" fn webb_event_end(result: i32) {
-    with_page(|p| {
-        if result != 0 {
-            p.host.wants_frame = true;
-        }
-    });
+pub extern "C" fn webb_frame() -> i32 {
+    with_page(|p| match p.rt.frame() {
+        Ok(_) => 0,
+        Err(e) => failed(e),
+    })
+    .unwrap_or(-1)
+}
+
+/// `vy_event` through the client's call order (SPEC-5.1.3): Tab and a
+/// press move the host's focus first (SPEC-10.3.1), a key held is kept
+/// (SPEC-5.2.6). 1 when the page wants a frame, 0 when not, or -1 or -2
+/// ([`failed`]).
+#[no_mangle]
+pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
+    with_page(|p| match p.rt.event(kind, a, b, c, d) {
+        Ok(redraw) => i32::from(redraw),
+        Err(e) => failed(e),
+    })
+    .unwrap_or(-1)
+}
+
+/// Fuel the last frame used, host work included.
+#[no_mangle]
+pub extern "C" fn webb_frame_fuel() -> i64 {
+    with_page(|p| p.rt.last_frame().fuel as i64).unwrap_or(0)
 }
 
 /// 1 when the page wants a frame.
 #[no_mangle]
 pub extern "C" fn webb_wants_frame() -> i32 {
-    with_page(|p| i32::from(p.host.wants_frame)).unwrap_or(0)
+    with_page(|p| i32::from(p.rt.wants_frame())).unwrap_or(0)
 }
 
 /// The display list of the last frame: its bytes in `out`.
 #[no_mangle]
 pub extern "C" fn webb_display_list() -> u32 {
     with_page(|p| {
-        let bytes = p.host.dl.bytes().to_vec();
+        let bytes = p.rt.display_list().to_vec();
         let n = bytes.len() as u32;
         out(bytes);
         n
@@ -508,15 +440,9 @@ pub extern "C" fn webb_display_list() -> u32 {
 #[no_mangle]
 pub extern "C" fn webb_render(width: u32, height: u32, scale: f32) -> i32 {
     with_page(|p| {
-        let host = &mut p.host;
-        match vy_render::render(
-            host.dl.bytes(),
-            width,
-            height,
-            scale,
-            &mut host.text,
-            &host.images,
-        ) {
+        let list = p.rt.display_list().to_vec();
+        let (text, images) = p.rt.raster_parts();
+        match vy_render::render(&list, width, height, scale, text, images) {
             Ok(r) => {
                 p.raster = Some(r.report);
                 p.image = Some(r.image);
@@ -549,7 +475,7 @@ pub extern "C" fn webb_pixels() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn webb_styles() -> u32 {
     with_page(|p| {
-        let text = &p.host.text;
+        let text = p.rt.text_engine_mut();
         let n = text.style_count();
         let mut bytes = Vec::with_capacity(n * 16);
         for id in 1..=n as u16 {
@@ -602,8 +528,8 @@ pub extern "C" fn webb_bench_render(width: u32, height: u32, scale: f32) -> i64 
 pub extern "C" fn webb_info() {
     let json = with_page(|p| {
         let logs: Vec<String> = p
-            .host
-            .log
+            .rt
+            .logs()
             .iter()
             .map(|l| format!("{:?} {}: {}", l.source, l.level, l.message))
             .collect();
@@ -615,11 +541,11 @@ pub extern "C" fn webb_info() {
         });
         format!(
             "{{\"frames\":{},\"clock_ms\":{},\"wants_frame\":{},\"display_list_bytes\":{},\"semantic_nodes\":{},\"raster\":{},\"logs\":{}}}",
-            p.frames,
-            p.host.clock_ms,
-            p.host.wants_frame,
-            p.host.dl.bytes().len(),
-            p.host.sem.len(),
+            p.rt.frames(),
+            p.rt.now_ms(),
+            p.rt.wants_frame(),
+            p.rt.display_list().len(),
+            p.rt.semantic_tree().len(),
             raster,
             json_strings(&logs)
         )

@@ -132,6 +132,9 @@ async function bare(wasm, bytes, memoryMax = 256) {
         if (ptr + len > memory.length) seen.outside++;
         memory.set(new Uint8Array(x.memory.buffer, src, len), ptr);
       },
+      page_size: () => memory.length,
+      // The rules are called one by one here; the page never runs.
+      page_call: () => 2,
     },
   });
   x = inst.exports;
@@ -225,13 +228,31 @@ test('granskning 0122, fynd 1: a sound past the quota copies nothing', async () 
 });
 
 // Fynd 2. vy-runtime's Runtime::load refuses memory_max 0 or over
-// MAX_MEMORY_PAGES (SPEC-8.1.3) whatever the manifest says. The prov's
-// webb_load takes what it is given and makes it the memory's max.
-test('fynd 2: the core refuses memory_max over 4096 pages, as Runtime::load does', { ignore: 'fynd 2' }, async () => {
+// MAX_MEMORY_PAGES (SPEC-8.1.3) whatever the manifest says. W0's webb_load
+// took what it was given and made it the memory's max; since W1 it loads
+// through Runtime::load_with, which refuses before an engine is started.
+test('fynd 2: the core refuses memory_max over 4096 pages, as Runtime::load does', async () => {
   for (const pages of [MAX_MEMORY_PAGES + 1, 65536]) {
     const c = await bare(hello, 65536, pages);
     assert(c.loaded !== 0, `memory_max ${pages} pages was taken: the page may grow to ${pages * 64 / 1024} MiB`);
   }
+});
+
+// Granskning 0120 (fynd 8) and the threat analysis: openPage({ fuel: false })
+// ran the page without the rewrite, so without fuel, memory cap or NaN
+// rewrite. The glue has no such way since W1, and takes no option it does
+// not know.
+test('openPage has no way around the rewrite', async () => {
+  let refused = null;
+  try {
+    await openPage(core, hello, { fuel: false });
+  } catch (e) {
+    refused = e.message;
+  }
+  assert(refused !== null && refused.includes('fuel'), `fuel: false was taken (${refused})`);
+  const p = await openPage(core, hello, { memoryMax: 256 });
+  p.init(100, 100, 1);
+  assert(p.frame() > 0n, 'a frame without fuel counted');
 });
 
 test('the core takes memory_max 4096 and refuses 0', async () => {

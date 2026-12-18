@@ -1,14 +1,15 @@
-// The web view's host for one Vy page, written by hand (W0 of docs/webb).
+// The web view's host for one Vy page, written by hand (W0 and W1 of
+// docs/webb).
 //
 // The browser runs the page's module with its own WebAssembly. Everything
 // the client decides is in the core module, vy_webb_prov.wasm: the ABI
-// check, the rewrite that counts fuel (question 1), the rules of the
-// imports from crates/vy-runtime/src/host.rs (question 3) and vy-render
-// (question 2). This file is what is between them: it gives the page its
-// imports, copies the bytes a call names between the two memories, keeps
-// the fuel, and calls the page's exports as the client's Runtime does.
-// It runs the same in a page and in Node; drawing on a canvas is the
-// caller's (index.html).
+// check, the rewrite that counts fuel (W0, question 1), the client's rules
+// for the imports and the order it calls a page in (vy-runtime without
+// wasmtime, W1), and vy-render (question 2). This file is what is between
+// them: it gives the page its imports, each a call of its rule in the core,
+// and calls the page's exports when the core's call order asks for one. It
+// keeps no state of the page's but its fuel counter. It runs the same in a
+// page and in Node; drawing on a canvas is the caller's (index.html).
 
 /** CALL_HARD_LIMIT_FUEL: eight budgets of 8 ms (SPEC-5.3.3). */
 export const HARD_LIMIT = 64_000_000n;
@@ -23,36 +24,82 @@ const IO_PAGE_LEN = 136;
 const IO_OUT_LEN = 140;
 const IO_OUT_PTR = 144;
 
+/** The page's exports, by the number the core's engine calls them by. */
+const EXPORTS = [
+  ['vy_init', 'iiif'],
+  ['vy_frame', 'i'],
+  ['vy_event', 'iiiii'],
+  ['vy_resize', 'iif'],
+  ['vy_suspend', ''],
+  ['vy_alloc', 'i'],
+];
+
 /**
  * Open a page.
  * core: the compiled core module (WebAssembly.Module).
  * wasm: the page's module, bytes.
- * options.memoryMax: the manifest's memory_max in pages.
+ * options.memoryMax: the manifest's memory_max in pages; the core refuses
+ *   what the client refuses (SPEC-8.1.3).
  * options.nan: make NaNs canonical as the client does (default true).
- * options.fuel: rewrite the module to count fuel (default true). Without
- *   it the page runs as it is: the count and the limit are gone, and so is
- *   the NaN rewrite. Only for measuring what the rewrite costs.
+ * Nothing else: the page always runs rewritten, with its fuel counted and
+ * its memory held to memory_max.
  */
 export async function openPage(core, wasm, options = {}) {
+  for (const key of Object.keys(options)) {
+    if (key !== 'memoryMax' && key !== 'nan') throw new Error(`openPage: no option ${key}`);
+  }
   const memoryMax = options.memoryMax ?? 256;
   const nan = options.nan ?? true;
-  const counting = options.fuel ?? true;
   let page = null;
+  let fuel = null;
+  let limit = null;
+  let x = null;
+  let io = 0;
+  const view = () => new DataView(x.memory.buffer);
+  /** Fuel each export used the last time the core called it. */
+  const used = new Map();
+  let trap = null;
   const c = await WebAssembly.instantiate(core, {
     webb: {
       page_in(ptr, len, dst) {
-        new Uint8Array(c.exports.memory.buffer, dst, len).set(
+        new Uint8Array(x.memory.buffer, dst, len).set(
           new Uint8Array(page.exports.memory.buffer, ptr, len));
       },
       page_out(src, ptr, len) {
         new Uint8Array(page.exports.memory.buffer, ptr, len).set(
-          new Uint8Array(c.exports.memory.buffer, src, len));
+          new Uint8Array(x.memory.buffer, src, len));
+      },
+      page_size() {
+        return page.exports.memory.buffer.byteLength;
+      },
+      // One of the six exports, as the core's call order asks for it:
+      // the arguments as bits, fuel for the hard limit, the fuel it used.
+      page_call(code) {
+        const [name, kinds] = EXPORTS[code];
+        let v = view();
+        const args = [...kinds].map((k, i) =>
+          k === 'f' ? v.getFloat32(io + 8 * i, true) : v.getInt32(io + 8 * i, true));
+        const start = fuel.value;
+        limit.value = start + HARD_LIMIT;
+        let status = 0;
+        let result = 0;
+        try {
+          result = page.exports[name](...args) ?? 0;
+        } catch (e) {
+          status = e instanceof OverBudget || fuel.value - start >= HARD_LIMIT ? 1 : 2;
+          if (status === 2) trap = e;
+        }
+        const spent = fuel.value - start;
+        used.set(name, spent);
+        v = view();
+        v.setInt32(io, result, true);
+        v.setBigUint64(io + IO_FUEL, spent, true);
+        return status;
       },
     },
   });
-  const x = c.exports;
-  const io = x.webb_io();
-  const view = () => new DataView(x.memory.buffer);
+  x = c.exports;
+  io = x.webb_io();
   const outBytes = () => {
     const v = view();
     const len = v.getUint32(io + IO_OUT_LEN, true);
@@ -69,24 +116,31 @@ export async function openPage(core, wasm, options = {}) {
       x.webb_free(ptr, bytes.length);
     }
   };
+  /** A call of the core's call order: its status, or the error it gave. */
+  const checked = (what, status) => {
+    if (status === -2) throw new OverBudget(`${what}: ${outText()}`);
+    if (status < 0) {
+      const why = trap ? `${outText()}: ${trap.message}` : outText();
+      trap = null;
+      throw new Error(`${what}: ${why}`);
+    }
+    return status;
+  };
 
   const t0 = performance.now();
   const status = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax, nan ? 1 : 0));
   if (status !== 0) throw new Error(`refused: ${outText()}`);
   const rewritten = outBytes();
   const t1 = performance.now();
-  const module = await WebAssembly.compile(counting ? rewritten : wasm);
+  const module = await WebAssembly.compile(rewritten);
   const t2 = performance.now();
 
   // The page's imports: each one a call of its rule in the core.
-  let fuel = null;
-  let limit = null;
   const imports = { vy: {} };
   const enc = new TextEncoder();
   for (const imp of WebAssembly.Module.imports(module)) {
     const index = withBytes(enc.encode(imp.name), (p, n) => x.webb_import(p, n));
     if (index === -1) throw new Error(`no rule for ${imp.module}.${imp.name}`);
-    if (index === -2) throw new Error(`${imp.name}: its memory is not copied in W0`);
     const [params, result] = outText().split('>');
     imports.vy[imp.name] = (...args) => {
       let v = view();
@@ -96,88 +150,49 @@ export async function openPage(core, wasm, options = {}) {
           case 'i': v.setUint32(at, args[i] >>> 0, true); v.setUint32(at + 4, 0, true); break;
           case 'f': v.setFloat32(at, args[i], true); v.setUint32(at + 4, 0, true); break;
           case 'I': v.setBigInt64(at, args[i], true); break;
-          case 'F': v.setFloat64(at, args[i], true); break;
         }
       }
-      // The rule sees the fuel left and may take some (host.rs settle_fuel).
-      // Without the rewrite nothing is counted: the rule gets fuel enough.
-      let left = 1n << 62n;
-      if (fuel) {
-        left = limit.value - fuel.value;
-        if (left < 0n) left = 0n;
-      }
+      // The rule sees the fuel left and may take some for host work.
+      let left = limit.value - fuel.value;
+      if (left < 0n) left = 0n;
       v.setBigUint64(io + IO_FUEL, left, true);
       v.setUint32(io + IO_PAGE_LEN, page.exports.memory.buffer.byteLength, true);
       const s = x.webb_call(index);
       v = view();
-      if (fuel) fuel.value = limit.value - v.getBigUint64(io + IO_FUEL, true);
+      fuel.value = limit.value - v.getBigUint64(io + IO_FUEL, true);
       if (s === 1) throw new OverBudget(`${imp.name}: all fuel consumed`);
       if (s !== 0) throw new Error(`${imp.name}: ${outText()}`);
       switch (result) {
         case 'i': return v.getInt32(io, true);
         case 'I': return v.getBigInt64(io, true);
-        case 'f': return v.getFloat32(io, true);
-        case 'F': return v.getFloat64(io, true);
         default: return undefined;
       }
     };
   }
   page = await WebAssembly.instantiate(module, imports);
   const t3 = performance.now();
-  if (counting) {
-    fuel = page.exports.vy_fuel;
-    limit = page.exports.vy_fuel_limit;
-  }
-
-  /** Call an export with the hard limit: its result and the fuel it used. */
-  const call = (name, ...args) => {
-    const start = fuel ? fuel.value : 0n;
-    if (fuel) limit.value = start + HARD_LIMIT;
-    try {
-      const r = page.exports[name](...args);
-      return [r, fuel ? fuel.value - start : 0n];
-    } catch (e) {
-      const used = fuel ? fuel.value - start : 0n;
-      if (e instanceof OverBudget || used >= HARD_LIMIT) {
-        throw new OverBudget(`${name} stopped after ${used} fuel (SPEC-5.3.3)`);
-      }
-      throw e;
-    }
-  };
+  fuel = page.exports.vy_fuel;
+  limit = page.exports.vy_fuel_limit;
 
   return {
     /** Milliseconds: core check and rewrite, compiling the page, instantiating. */
     loadMs: { rewrite: t1 - t0, compile: t2 - t1, instantiate: t3 - t2 },
     rewrittenBytes: rewritten.length,
-    /** vy_init (SPEC-5.1.1). */
+    /** vy_init (SPEC-5.1.1); the fuel it used. */
     init(width, height, scale) {
-      const [r, used] = call('vy_init', x.webb_abi_minor(), width, height, scale);
-      if (r !== 0) throw new Error(`vy_init returned ${r}`);
-      x.webb_after_init();
-      return used;
+      checked('vy_init', x.webb_init(width, height, scale));
+      return used.get('vy_init');
     },
     /** True when the page wants a frame (SPEC-6.2.1). */
     wantsFrame: () => x.webb_wants_frame() === 1,
     /** vy_frame with the headless clock's dt_ms; the fuel it used. */
     frame() {
-      const dt = x.webb_frame_begin();
-      let ok = 0;
-      try {
-        const [, used] = call('vy_frame', dt);
-        ok = 1;
-        return used;
-      } finally {
-        x.webb_frame_end(ok);
-      }
+      checked('vy_frame', x.webb_frame());
+      return x.webb_frame_fuel();
     },
-    /** vy_event; true when the page asked for a frame. */
+    /** vy_event through the client's call order; true when the page wants a frame. */
     event(kind, a, b, cc, d) {
-      if (x.webb_event_begin(kind, a, cc) !== 0) {
-        throw new Error(`event ${kind}: not in W0 (the host's focus)`);
-      }
-      const [r] = call('vy_event', kind, a, b, cc, d);
-      x.webb_event_end(r);
-      return r !== 0;
+      return checked(`event ${kind}`, x.webb_event(kind, a, b, cc, d)) === 1;
     },
     /** The last frame's display list. */
     displayList() {
