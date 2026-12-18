@@ -24,6 +24,8 @@ mod review_0091;
 mod test_server;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod webb_package;
 
 pub use address::{to_https, Address, AddressError, DEFAULT_PORT};
 pub use cache::{

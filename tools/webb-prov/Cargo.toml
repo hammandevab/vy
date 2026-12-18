@@ -22,6 +22,8 @@ vy-render = { path = "../../crates/vy-render" }
 wasmparser = "=0.220.1"
 # The client's rules, check and call order, without its engine (W1).
 vy-runtime = { path = "../../crates/vy-runtime", default-features = false }
+# The client's reading of a package and of its signature (W1, src/package.rs).
+vy-manifest = { path = "../../crates/vy-manifest" }
 
 [profile.release]
 opt-level = 3

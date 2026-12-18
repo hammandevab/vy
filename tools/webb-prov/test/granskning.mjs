@@ -14,12 +14,15 @@
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { openPage, openWorkerPage, OverBudget, Stopped } from '../web/vy-webb.mjs';
+import {
+  openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
+} from '../web/vy-webb.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, I32, F32, uleb, name, op, page,
+  packageCases, packageKeys, cases, golden, differing,
 } from './common.mjs';
 
-needBuilt(['hello', 'arena']);
+needBuilt(['hello', 'arena', 'sprites']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
 
@@ -452,6 +455,48 @@ test('W1 punkt 7: openWorkerPage takes no longer clock and no option it does not
     await openWorkerPage(core, hello, options).catch((e) => { refused = e; });
     assert(refused !== null, `${JSON.stringify(options)} was taken`);
   }
+});
+
+// W1, "läsa hela paketet": the core reads a signed package with the
+// client's own vy-manifest. vy-proto's test webb_w1_the_web_view_reads_a_package_as_the_client_does
+// gives the same packages to the client's Fetcher, writes them with what
+// it said (target/webb-packages), and holds the native reading to it; here
+// the core built for wasm32 is held to the same: a byte of the module, a
+// resource longer than declared, an unknown capability and a cut zstd
+// stream refused with the client's text; a changed signature, a key the
+// site does not publish and no key file restricted for the client's
+// reason; a valid page, which the client trusts on loopback, not
+// confirmed (no DNS from a web page). In the thread and in a Worker.
+test('W1: the core reads each package as the client does', async () => {
+  const keys = packageKeys();
+  for (const c of packageCases()) {
+    for (const [how, open] of [['in the thread', openPackage], ['in a Worker', openWorkerPackage]]) {
+      const said = await open(core, c.bytes, c.keyFile ? keys : null).then(
+        (p) => { p.close?.(); return { kind: 'restricted', what: p.package.restriction }; },
+        (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, '') }),
+      );
+      assert(said.kind === c.webView.kind && said.what === c.webView.what,
+        `${c.name} ${how}: ${JSON.stringify(said)}; the client said ${JSON.stringify(c.client)}`);
+    }
+  }
+});
+
+// The valid package is the sprites page, its sheet as resource 1: read
+// from the package in a Worker, it draws the golden image of its
+// conformance case, the image coming from the package's own resource.
+test('W1: the signed sprites package draws the golden image from its own resource', async () => {
+  const valid = packageCases().find((c) => c.name === 'valid');
+  const kase = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
+  const keys = packageKeys();
+  const r = await runCase(core, valid.bytes, kase, (c, bytes) => openWorkerPackage(c, bytes, keys));
+  const [w, h] = physical(kase.width, kase.height, kase.scale);
+  const px = await r.page.render(w, h, kase.scale);
+  assert(r.page.package.restriction === 'not_confirmed_in_dns', JSON.stringify(r.page.package));
+  r.page.close();
+  const g = golden(kase.name);
+  const diff = differing(px, g);
+  assert(diff <= 0.001 * w * h, `${diff} pixels differ from the golden image`);
+  console.log(`    ${r.page.package.name}: ${r.frames.length} frames, ${diff} pixels differ; begränsat läge: ${r.page.package.reason}`);
 });
 
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no

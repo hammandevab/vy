@@ -6,7 +6,7 @@
 // not: a call is one method of openPage's page, by name, from a fixed list.
 // It runs the same in a browser and in Node (worker_threads).
 
-import { openPage, OverBudget } from './vy-webb.mjs';
+import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
@@ -18,10 +18,12 @@ let page = null;
 
 async function handle(m) {
   try {
-    if (m.op === 'open') {
+    if (m.op === 'open' || m.op === 'package') {
       if (page) throw new Error('a page is open already');
-      page = await openPage(m.core, m.wasm, m.options);
-      send({ id: m.id, ok: true, value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes } });
+      page = m.op === 'open'
+        ? await openPage(m.core, m.wasm, m.options)
+        : await openPackage(m.core, m.bytes, m.keyFile);
+      send({ id: m.id, ok: true, value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes, package: page.package } });
       return;
     }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);

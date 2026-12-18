@@ -17,7 +17,9 @@ import { spawn, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cases, golden, differing, needBuilt, serve, summary, clientStats, page } from './common.mjs';
+import {
+  cases, golden, differing, needBuilt, serve, summary, clientStats, page, packageCases,
+} from './common.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => {
@@ -47,9 +49,13 @@ if (!chromePath) {
   console.error('no Chrome or Chromium here ($CHROME, google-chrome, chromium): nothing run');
   process.exit(2);
 }
-needBuilt([...modules, 'arena']);
+needBuilt([...modules, 'arena', 'sprites']);
 const list = cases(modules);
-const client = clientStats(list.map((c) => c.name));
+// W1, "läsa hela paketet": the signed packages vy-proto's test wrote, and
+// the sprites case drawn from the valid one, its sheet from the package.
+const packages = packageCases();
+const fromPackage = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
+const client = clientStats([...list.map((c) => c.name), fromPackage.name]);
 
 const server = await serve(0);
 const origin = `http://127.0.0.1:${server.address().port}`;
@@ -172,6 +178,30 @@ try {
     console.log(`${name}: ms per frame ${row['fuel+nan'].msPerFrame.toFixed(3)}`);
   }
 
+  // W1, "läsa hela paketet": each package read in Chrome as the client's
+  // Fetcher read it (the core's text for a refusal, the reason for a
+  // restriction), and the sprites case from the signed package: the golden
+  // image and the client's fuel.
+  const said = await evaluate(`vyWebb.packages(${JSON.stringify(packages.map((c) => c.name))}, ${JSON.stringify(packages.filter((c) => c.keyFile).map((c) => c.name))})`);
+  const wrong = said.filter((s) => {
+    const c = packages.find((p) => p.name === s.name);
+    return s.kind !== c.webView.kind || s.what !== c.webView.what;
+  });
+  if (wrong.length) failed++;
+  const fromPkg = await evaluate(`vyWebb.runCase(${JSON.stringify(fromPackage)}, 3, 'valid')`);
+  const pkgDiff = differing(Buffer.from(fromPkg.pixels, 'base64'), golden(fromPackage.name));
+  const pkgMine = summary(fromPkg.frames.map(Number));
+  const pkgTheirs = client[fromPackage.name];
+  const pkgFuel = pkgTheirs && pkgMine.frames === pkgTheirs.frames && pkgMine.costliest === pkgTheirs.costliest
+    && pkgMine.last === pkgTheirs.last;
+  const pkgOk = pkgFuel && fromPkg.canvasEqualsCore && pkgDiff <= 0.001 * fromPkg.width * fromPkg.height
+    && fromPkg.package?.restriction === 'not_confirmed_in_dns';
+  if (!pkgOk) failed++;
+  console.log(
+    `packages: ${said.length - wrong.length} of ${said.length} read as the client read them${wrong.length ? `  FAIL ${JSON.stringify(wrong)}` : ''}; `
+    + `${fromPackage.name} from its package: ${pkgDiff} px differ, fuel ${pkgFuel ? 'as the client' : 'DIFFERS'}, begränsat läge: ${fromPkg.package?.reason}${pkgOk ? '' : '  FAIL'}`,
+  );
+
   // W1 punkt 7: the page and the core run in a Worker. A page that loops
   // for ever, its frame held to a clock of 20 ms, and Arena's rewrite, its
   // load held to 50 ms, are both stopped by the clock, and the tab's main
@@ -202,10 +232,23 @@ try {
     }
   }
 
-  if (jsonOut) {
-    writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, watchdog: guard, first }, null, 2));
+  // The web view itself on a package: `?package=valid` reads the signed
+  // package and the site's key file, and says why it is restricted.
+  await send('Page.navigate', { url: `${origin}/?package=valid&w=800&h=600&scale=1` });
+  let viewed = null;
+  for (let i = 0; i < 200 && !viewed; i++) {
+    await new Promise((ok) => setTimeout(ok, 50));
+    viewed = await evaluate('window.vyFirst ?? null').catch(() => null);
   }
-  console.log(`${list.length + 1 - failed} of ${list.length + 1}: the cases with the golden image on the canvas and the client's fuel, and the watchdog`);
+  const viewedOk = viewed?.package?.restriction === 'not_confirmed_in_dns';
+  if (!viewedOk) failed++;
+  console.log(`first image of the package valid: ${viewed ? `${viewed.sinceNavigationMs.toFixed(0)} ms; ${viewed.package?.name}, begränsat läge: ${viewed.package?.reason}` : 'none'}${viewedOk ? '' : '  FAIL'}`);
+  first.push(viewed);
+
+  if (jsonOut) {
+    writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, packages: said, watchdog: guard, first }, null, 2));
+  }
+  console.log(`${list.length + 4 - failed} of ${list.length + 4}: the cases with the golden image on the canvas and the client's fuel, the packages, the case from its package, the watchdog, and the viewer on a package`);
   ws.close();
   await cleanup();
   process.exit(failed ? 1 : 0);
