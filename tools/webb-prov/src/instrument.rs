@@ -107,6 +107,17 @@ fn rewrite(
     // A function with more than MAX_LOCALS − 4 locals keeps the rewrite's
     // values in four globals of the module's ([`Scratch`]).
     let crowded = info.crowded(wasm, &sections)?.then_some(info.globals + 2);
+    // The rewrite's own globals must fit under the limit the client and the
+    // browsers share. A page with more globals than leave room is one the
+    // web view cannot show (granskning 0126, fynd 2).
+    let own = if crowded.is_some() { 6 } else { 2 };
+    if u64::from(info.globals) + own > MAX_GLOBALS {
+        return Err(format!(
+            "the web view cannot show this page: it has {} globals, and the rewrite needs {own} \
+             of its own, over the limit of {MAX_GLOBALS} a browser holds a module to",
+            info.globals
+        ));
+    }
 
     let mut out = wasm[0..8].to_vec();
     let mut stats = Instrumented {
@@ -369,6 +380,11 @@ struct Code<'a> {
     /// locals of the rewrite's own uses in their place ([`Scratch`]).
     crowded: Option<u32>,
 }
+
+/// The most globals a module may have, imported ones counted: the client's
+/// (wasmparser's `MAX_WASM_GLOBALS`) and the browsers' (V8's
+/// `kV8MaxWasmGlobals`) alike.
+const MAX_GLOBALS: u64 = 1_000_000;
 
 /// The most locals a function may have, its parameters counted: the
 /// client's (wasmparser's `MAX_WASM_FUNCTION_LOCALS`) and the browsers'

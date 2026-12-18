@@ -1110,3 +1110,92 @@ fn review_0125_finding_5_a_module_has_a_limit_of_its_own() {
     );
     crate::check_abi_bytes(&page.wasm).expect("valid");
 }
+
+/// A page with `globals` globals of its own, and, when `crowded`, a
+/// function of 49 999 locals; written byte by byte around a small module,
+/// as a WAT text of a million globals would take long to read.
+fn many_globals(globals: u32, crowded: bool) -> Vec<u8> {
+    let f = if crowded {
+        format!(
+            "(func $f (param i32) (local {}) (drop (f32.div (f32.const 0) (f32.const 0))))",
+            "i32 ".repeat(49_998)
+        )
+    } else {
+        String::new()
+    };
+    let base = wat::parse_str(format!(
+        r#"(module
+            (memory (export "memory") 1)
+            {f}
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#
+    ))
+    .expect("test WAT");
+    let uleb = |out: &mut Vec<u8>, mut v: u64| loop {
+        let b = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            break;
+        }
+        out.push(b | 0x80);
+    };
+    let mut body = Vec::new();
+    uleb(&mut body, u64::from(globals));
+    for _ in 0..globals {
+        body.extend_from_slice(&[0x7f, 0x00, 0x41, 0x00, 0x0b]);
+    }
+    let mut section = vec![6];
+    uleb(&mut section, body.len() as u64);
+    section.extend_from_slice(&body);
+    // In before the export section, the first one after where globals go.
+    let mut at = 8;
+    while base[at] != 7 {
+        let mut size = 0u64;
+        let mut shift = 0;
+        let mut i = at + 1;
+        loop {
+            size |= u64::from(base[i] & 0x7f) << shift;
+            shift += 7;
+            i += 1;
+            if base[i - 1] & 0x80 == 0 {
+                break;
+            }
+        }
+        at = i + size as usize;
+    }
+    [&base[..at], &section, &base[at..]].concat()
+}
+
+/// Granskning 0126, fynd 2: a module may have 1 000 000 globals, in the
+/// client and in a browser alike, and the rewrite adds two of its own, six
+/// with a function of 49 999 locals. A page with more than leave room for
+/// them is refused by the web view, with what it cannot do, where the
+/// browser would refuse the rewritten module without saying why; one with
+/// room is rewritten to a module the limit takes.
+#[test]
+fn review_0126_a_page_with_too_many_globals_for_the_web_view_is_refused() {
+    for (globals, crowded, taken) in [
+        (999_998, false, true),
+        (999_999, false, false),
+        (999_994, true, true),
+        (999_995, true, false),
+    ] {
+        let wasm = many_globals(globals, crowded);
+        crate::check_abi_bytes(&wasm).expect("the client takes the page");
+        match instrument::for_web(&wasm, 16, true) {
+            Ok(page) => {
+                assert!(taken, "{globals} globals, crowded {crowded}: rewritten");
+                crate::check_abi_bytes(&page.wasm).expect("under the limit");
+            }
+            Err(why) => {
+                assert!(!taken, "{globals} globals, crowded {crowded}: {why}");
+                assert!(why.contains("the web view cannot show this page"), "{why}");
+            }
+        }
+    }
+}
