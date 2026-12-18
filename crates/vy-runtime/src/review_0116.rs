@@ -76,7 +76,6 @@ fn holds(rt: &Runtime, text: &str) -> bool {
 /// the user goes on writing must not reach the page until the user moves
 /// the focus: it was written in the client's box.
 #[test]
-#[ignore = "fynd 3"]
 fn text_written_after_the_page_unbinds_its_box_stays_out_of_the_page() {
     let mut rt = page();
     rt.event(402, 0, 0, 0, 0).unwrap();

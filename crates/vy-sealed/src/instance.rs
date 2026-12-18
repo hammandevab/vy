@@ -95,6 +95,14 @@ pub struct Instance {
     changed: bool,
     /// The compose and search boxes of the last list drawn.
     boxes: Vec<Op>,
+    /// The box last drawn bound to the node with focus: it has the keys
+    /// until the user moves the focus ([`Instance::release`]), whatever
+    /// the page draws or the tab says of the focus since (SPEC-K.4.1,
+    /// SPEC-K.2.13), and what is typed goes to its talk's draft or query.
+    held: Option<Op>,
+    /// The node the user moved the focus away from, until the tab says
+    /// another has it: a stale list does not hold its box again.
+    left: Option<u32>,
     /// What was handed to the wallet to seal, by its ticket: the talk and
     /// the draft, until the wallet answers.
     sends: BTreeMap<u64, (i32, Zeroizing<String>)>,
@@ -117,6 +125,15 @@ fn normal(bytes: &[u8]) -> Zeroizing<String> {
         text.replace("\r\n", "\n")
             .replace(['\r', '\u{2028}', '\u{2029}'], "\n"),
     )
+}
+
+/// The node a compose or search box is bound to, and its rectangle.
+fn bound(op: &Op) -> Option<(u32, [f32; 4])> {
+    match op {
+        Op::Compose(c) => Some((c.node, [c.x, c.y, c.w, c.h])),
+        Op::Find(f) => Some((f.node, [f.x, f.y, f.w, f.h])),
+        _ => None,
+    }
 }
 
 /// Where the art is in what the wallet's `msg_open` gave (SPEC-J.2.4).
@@ -144,6 +161,8 @@ impl Instance {
             last: BTreeMap::new(),
             changed: false,
             boxes: Vec::new(),
+            held: None,
+            left: None,
             sends: BTreeMap::new(),
         }
     }
@@ -402,28 +421,47 @@ impl Instance {
         Typed::Redraw
     }
 
-    /// What the user typed or pressed while node `focus` has focus: `None`
-    /// when no box of the last list drawn is bound to it, and the key or
-    /// the text is the page's (SPEC-K.4.1).
-    pub fn input(&mut self, focus: u32, input: Input<'_>) -> Option<Typed> {
-        let bx = self.boxes.iter().find(|op| match op {
-            Op::Compose(c) => c.node == focus,
-            Op::Find(f) => f.node == focus,
-            _ => false,
-        })?;
-        Some(match *bx {
+    /// The box that has the keys while node `focus` has focus
+    /// (SPEC-K.4.1): the one bound to it in the last list drawn, or else
+    /// the one held since the user gave a box the focus.
+    fn typing_box(&self, focus: Option<u32>) -> Option<Op> {
+        let now = self.boxes.iter().find(|op| bound(op).map(|b| b.0) == focus);
+        now.or(self.held.as_ref()).cloned()
+    }
+
+    /// Whether a box of the client's has the keys while node `focus` has
+    /// focus: what the user types is not the page's (SPEC-K.4.1).
+    pub fn typing(&self, focus: Option<u32>) -> bool {
+        focus.is_some_and(|f| {
+            self.boxes
+                .iter()
+                .any(|op| bound(op).map(|b| b.0) == Some(f))
+        }) || self.held.is_some()
+    }
+
+    /// What the user typed or pressed while node `focus` has focus, for
+    /// the box that has the keys: `None` when none has them, and the key
+    /// or the text is the page's.
+    pub fn input(&mut self, focus: Option<u32>, input: Input<'_>) -> Option<Typed> {
+        Some(match self.typing_box(focus)? {
             Op::Compose(c) => self.compose_input(&c, input),
             _ => self.find_input(input),
         })
     }
 
-    /// Whether node `focus` is bound to a box of the last list drawn.
-    pub fn has_box(&self, focus: u32) -> bool {
-        self.boxes.iter().any(|op| match op {
-            Op::Compose(c) => c.node == focus,
-            Op::Find(f) => f.node == focus,
-            _ => false,
-        })
+    /// The user moved the focus away from node `focus` (SPEC-K.4.1): with
+    /// Tab or Shift+Tab (`at` is `None`), or with a press at `at` in the
+    /// page outside the box held, which a press inside leaves as it is.
+    pub fn release(&mut self, focus: Option<u32>, at: Option<(f32, f32)>) {
+        let inside = |op: &Op, (x, y): (f32, f32)| {
+            bound(op).is_some_and(|(_, [bx, by, bw, bh])| {
+                x >= bx && y >= by && x < bx + bw && y < by + bh
+            })
+        };
+        if !matches!((&self.held, at), (Some(op), Some(p)) if inside(op, p)) {
+            self.held = None;
+            self.left = focus;
+        }
     }
 
     /// Keep what `ticket` seals until the wallet answers it.
@@ -458,6 +496,12 @@ impl Instance {
             .filter(|op| matches!(op, Op::Compose(_) | Op::Find(_)))
             .cloned()
             .collect();
+        if self.left != focus {
+            self.left = None;
+            if let Some(op) = focus.and_then(|_| self.typing_box(focus)) {
+                self.held = Some(op);
+            }
+        }
         let mut out = Sealed {
             scale: self.scale,
             ..Sealed::default()

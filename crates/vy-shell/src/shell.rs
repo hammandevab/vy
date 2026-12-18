@@ -609,7 +609,12 @@ impl Tab {
             // SPEC-J.2.3).
             (Some(origin), false) if self.msg_ask.is_some() => {
                 let host = origin.strip_prefix("vy://").unwrap_or(origin);
-                Some(self.msg_ask.as_ref()?.question(host, self.unconfirmed))
+                let sealed = self.sealed.is_some();
+                Some(
+                    self.msg_ask
+                        .as_ref()?
+                        .question(host, self.unconfirmed, sealed),
+                )
             }
             _ => self.asks.front().map(|cap| match *cap {
                 "net" if self.unconfirmed => chrome::Ask::Unconfirmed(
@@ -1325,7 +1330,7 @@ impl Shell {
             && self
                 .tabs
                 .get(self.active)
-                .is_some_and(|t| t.question().is_none())
+                .is_some_and(|t| t.question().is_none() && !brev::typing(t))
     }
 
     /// To full screen, or back: the user's F11 and button, never a page's
@@ -3100,6 +3105,7 @@ impl Shell {
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
             needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
             locked: self.lock.is_some(),
+            sealed_box: tab.is_some_and(brev::typing),
             close_again: self.close_again_shown(),
             sound: self.sound_shown,
             loading: tab.is_some_and(|t| t.state == State::Loading),

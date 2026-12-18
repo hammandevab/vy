@@ -66,8 +66,14 @@ impl MsgAsk {
     }
 
     /// The question as the chrome shows it, for the site `host`, whose
-    /// publisher DNS may not confirm (SPEC-J.2.1, SPEC-7.4.7).
-    pub(super) fn question<'a>(&'a self, host: &'a str, unconfirmed: bool) -> chrome::Ask<'a> {
+    /// publisher DNS may not confirm (SPEC-J.2.1, SPEC-7.4.7), and whose
+    /// page is `sealed` (SPEC-11.3.13).
+    pub(super) fn question<'a>(
+        &'a self,
+        host: &'a str,
+        unconfirmed: bool,
+        sealed: bool,
+    ) -> chrome::Ask<'a> {
         match self {
             MsgAsk::Login { .. } => chrome::Ask::MsgLogin { host, unconfirmed },
             MsgAsk::Messaging { who, .. } => chrome::Ask::Messaging {
@@ -75,6 +81,7 @@ impl MsgAsk {
                 name: &who.name,
                 service: &who.service,
                 unconfirmed,
+                sealed,
             },
             MsgAsk::Copy { .. } => chrome::Ask::Copy { host },
             MsgAsk::Peer { peer, .. } => chrome::Ask::Peer {
@@ -771,23 +778,32 @@ impl Shell {
         made.map_err(|r| r.code())
     }
 
-    /// A key for the active tab: the client's box takes it while the node
-    /// bound to it has focus, all but Tab and Escape (SPEC-K.4.1).
+    /// A key or a press for the active tab: the client's box takes a key
+    /// while it has the keys, all but Tab and Escape; Tab, and a press
+    /// outside the box, move the focus from it (SPEC-K.4.1). The window
+    /// goes by what it saw itself (SPEC-K.2.13).
     pub(super) fn sealed_key(&mut self, kind: i32, a: i32, b: i32) -> bool {
         use vy_abi::{event, key};
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            let focus = tab.focus.map(|f| f as u32);
+            let at = (a as f32 / 100.0, b as f32 / 100.0);
+            match (kind, tab.sealed.as_mut()) {
+                (event::KEY_DOWN, Some(s)) if a == key::TAB => s.release(focus, None),
+                (event::POINTER_DOWN, Some(s)) => s.release(focus, Some(at)),
+                _ => {}
+            }
+        }
         if (kind != event::KEY_DOWN && kind != event::KEY_UP) || a == key::TAB || a == key::ESCAPE {
             return false;
         }
         if kind == event::KEY_DOWN {
             return self.sealed_input(Input::Key(a, b));
         }
-        let tab = self.tabs.get(self.active);
-        tab.and_then(|t| Some((t.sealed.as_ref()?, t.focus?)))
-            .is_some_and(|(s, f)| s.has_box(f as u32))
+        self.tabs.get(self.active).is_some_and(typing)
     }
 
-    /// What the user typed or pressed for the active tab, when the node
-    /// with focus is bound to the client's box: whether the box took it.
+    /// What the user typed or pressed for the active tab, while a box of
+    /// the client's has the keys (SPEC-K.4.1): whether the box took it.
     /// Enter seals the draft to the talk, and the page gets `MSG_SENT`
     /// when the wallet has answered; Enter in the search box gives the
     /// page `MSG_SHOW` (SPEC-K.2.8, SPEC-K.2.9).
@@ -795,10 +811,11 @@ impl Shell {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return false;
         };
-        let (Some(s), Some(focus)) = (tab.sealed.as_mut(), tab.focus) else {
+        let focus = tab.focus.map(|f| f as u32);
+        let Some(s) = tab.sealed.as_mut() else {
             return false;
         };
-        let Some(typed) = s.input(focus as u32, input) else {
+        let Some(typed) = s.input(focus, input) else {
             return false;
         };
         match typed {
@@ -908,6 +925,12 @@ impl Shell {
             tab.tick_due = true;
         }
     }
+}
+
+/// Whether a box of the client's has the keys in tab `tab` (SPEC-K.4.1).
+pub(super) fn typing(tab: &super::Tab) -> bool {
+    let focus = tab.focus.map(|f| f as u32);
+    tab.sealed.as_ref().is_some_and(|s| s.typing(focus))
 }
 
 /// The most letters' texts the window remembers having copied
