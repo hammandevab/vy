@@ -274,7 +274,9 @@ Brev går också att öppna i vanliga VyberWeb: starta VyberWeb.exe och klicka
 på Brev på startsidan. Då används din vanliga plånbok, och ID-tjänsten
 www.vyber.se står redan i inloggningen. Breven och kontakterna från
 "Brev - person 1.cmd" och "Brev - person 2.cmd" ligger i deras egna mappar och
-syns inte där.
+syns inte där. Har du provat "Prova Vy-ID.cmd" står den lilla servern
+(127.0.0.1) i stället: logga ut med knappen Vy-ID till höger om adressfältet,
+och skriv www.vyber.se i fältet för ID-tjänsten när du loggar in igen.
 
 En vän på en annan dator kan vara person 2: den kör "Brev - person 1.cmd"
 på sin dator. Skicka vy-logg-brev-1.txt och vy-logg-brev-2.txt om något

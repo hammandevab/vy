@@ -57,8 +57,9 @@ klient som släpps med den är v0.7.0.
   kan rita där, så ett lösenordsfält nere i en sida är aldrig Vys.
 - **Lösenordet** sparas aldrig. Medan inloggningen är öppen får ingen sida några tangenter
   eller klick: stäng den ("Avbryt" eller Esc) för att komma tillbaka till sidan.
-- **ID-tjänsten** som står ifylld är den du själv valde förra gången, aldrig sajten du råkar titta på.
-  Första gången är fältet tomt.
+- **ID-tjänsten** som står ifylld är den du själv valde förra gången, och annars VyberWebs egen,
+  www.vyber.se, dit startsidans rutor leder. Aldrig sajten du råkar titta på. Tjänsten står först
+  i rutan, och du kan skriva en annan.
 
 ## Tanken på en minut
 
