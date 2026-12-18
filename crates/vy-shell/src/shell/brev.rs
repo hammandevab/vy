@@ -50,14 +50,18 @@ pub(super) enum MsgAsk {
     Messaging { request: i32, who: Who },
     /// May the page write to this account?
     Peer { request: i32, peer: Peer },
+    /// May the client put this letter's text in the clipboard? No request:
+    /// the page learns nothing of the answer (SPEC-K.2.11).
+    Copy { letter: i32 },
 }
 
 impl MsgAsk {
-    fn request(&self) -> i32 {
+    fn request(&self) -> Option<i32> {
         match self {
             MsgAsk::Login { request }
             | MsgAsk::Messaging { request, .. }
-            | MsgAsk::Peer { request, .. } => *request,
+            | MsgAsk::Peer { request, .. } => Some(*request),
+            MsgAsk::Copy { .. } => None,
         }
     }
 
@@ -72,6 +76,7 @@ impl MsgAsk {
                 service: &who.service,
                 unconfirmed,
             },
+            MsgAsk::Copy { .. } => chrome::Ask::Copy { host },
             MsgAsk::Peer { peer, .. } => chrome::Ask::Peer {
                 host,
                 name: &peer.name,
@@ -267,30 +272,30 @@ impl Shell {
                 let _ = s.drop_handle(h);
                 return;
             }
-            let text = s.store().text(h).filter(|_| on).map(str::to_string);
-            // The window tries the gesture itself (SPEC-K.2.11, K.2.13):
-            // a taken-over tab process could ask at any time.
+            if !on || s.store().text(h).is_none() {
+                return;
+            }
+            // The window asks the user each time, on a press it gave the
+            // page itself (SPEC-K.2.11, SPEC-K.2.13): a taken-over tab
+            // process could ask at any time.
             let now = self.now_ms();
-            let pressed = self
-                .tab(id)
-                .and_then(|t| t.letter_gesture_ms)
-                .is_some_and(|at| now - at <= GESTURE_WINDOW_MS);
-            match text {
-                Some(text) if pressed => {
-                    self.config.clipboard.write(&text);
-                    self.copied_letters.push_back(letter_hash(&text));
-                    while self.copied_letters.len() > COPIED_LETTERS {
-                        self.copied_letters.pop_front();
-                    }
-                }
-                Some(_) => {
-                    if let Some(tab) = self.tab_mut(id) {
-                        tab.log(format!(
-                            "[host] msg_copy: refused by the main process (no press, key or text of the user's within {GESTURE_WINDOW_MS} ms)"
-                        ));
-                    }
-                }
-                None => {}
+            let shown = self.index_of(id) == Some(self.active) && self.focused;
+            let form_open = self.form_open();
+            let may_ask = self.tab(id).is_some_and(|t| {
+                t.msg_press_ms
+                    .is_some_and(|at| now - at <= GESTURE_WINDOW_MS)
+                    && shown
+                    && t.running()
+                    && !t.hidden
+                    && t.question().is_none()
+                    && !form_open
+            });
+            if may_ask {
+                self.msg_ask(id, MsgAsk::Copy { letter: h });
+            } else if let Some(tab) = self.tab_mut(id) {
+                tab.log(format!(
+                    "[host] msg_copy: refused by the main process (no unused press of the user's within {GESTURE_WINDOW_MS} ms, or the client may not ask now)"
+                ));
             }
             return;
         }
@@ -427,6 +432,21 @@ impl Shell {
             MsgAsk::Login { request } | MsgAsk::Messaging { request, .. } => {
                 self.messaging_answered(id, request, allow);
             }
+            // The page is told nothing, yes or no (SPEC-K.2.11).
+            MsgAsk::Copy { letter } => {
+                let tab = self.tab(id).filter(|t| t.msg_state == ID_ON);
+                let text = tab
+                    .and_then(|t| t.sealed.as_ref()?.store().text(letter))
+                    .filter(|_| allow)
+                    .map(|t| Zeroizing::new(t.to_string()));
+                if let Some(text) = text {
+                    self.config.clipboard.write(&text);
+                    self.copied_letters.push_back(letter_hash(&text));
+                    while self.copied_letters.len() > COPIED_LETTERS {
+                        self.copied_letters.pop_front();
+                    }
+                }
+            }
             MsgAsk::Peer { request, .. } => {
                 let pending = self
                     .tab_mut(id)
@@ -547,6 +567,10 @@ impl Shell {
                     tab.msg_ask = None;
                     tab.ask_shown(now);
                     gone.push(request);
+                }
+                Some(MsgAsk::Copy { .. }) => {
+                    tab.msg_ask = None;
+                    tab.ask_shown(now);
                 }
                 _ => {}
             }
@@ -862,7 +886,11 @@ impl Shell {
             return;
         };
         tab.msg_pending.remove(at);
-        if tab.msg_ask.as_ref().is_some_and(|a| a.request() == request) {
+        if tab
+            .msg_ask
+            .as_ref()
+            .is_some_and(|a| a.request() == Some(request))
+        {
             tab.msg_ask = None;
             tab.ask_shown(now);
         }

@@ -495,9 +495,10 @@ fn spec_k_2_6_sem_letter_binds_a_node_in_the_clients_tree() {
     assert_eq!(result_at(&origin, 3004), err::E_DENIED);
 }
 
-/// SPEC-K.2.11: `msg_copy` needs a letter of the instance and a press, a
-/// key or text within 1 s; then it is 0 and the client is told, with no
-/// id and no answer: the page gets nothing back.
+/// SPEC-K.2.11: `msg_copy` needs a letter of the instance and an unused
+/// press within 1 s, as a question does (SPEC-J.2.2); then it is 0 and
+/// the client is told, with no id and no answer, and asks the user: the
+/// page gets nothing back, and the press is used. Text alone is no press.
 #[test]
 fn spec_k_2_11_copy_needs_a_press_and_never_reaches_the_page() {
     let mut seen = 0;
@@ -505,9 +506,20 @@ fn spec_k_2_11_copy_needs_a_press_and_never_reaches_the_page() {
     measured_letter(&mut rt, &mut seen, 1);
     rt.take_msg_requests();
     assert_eq!(call(&mut rt, COPY, 1, 0, 0, 0), err::E_GESTURE);
+    rt.text_input("x").unwrap();
+    assert_eq!(
+        call(&mut rt, COPY, 1, 0, 0, 0),
+        err::E_GESTURE,
+        "text is no press"
+    );
     rt.event(event::POINTER_DOWN, 100, 100, 1, 0).unwrap();
     assert_eq!(call(&mut rt, COPY, 7, 0, 0, 0), err::E_ARG);
     assert_eq!(call(&mut rt, COPY, 1, 0, 0, 0), 0);
+    assert_eq!(
+        call(&mut rt, COPY, 1, 0, 0, 0),
+        err::E_GESTURE,
+        "the press is used"
+    );
     assert_eq!(
         rt.take_msg_requests(),
         [MsgRequest {
@@ -518,7 +530,9 @@ fn spec_k_2_11_copy_needs_a_press_and_never_reaches_the_page() {
         }]
     );
     let after = log(&mut rt, &mut seen);
-    assert!(after.iter().all(|e| e[0] == event::POINTER_DOWN));
+    assert!(after
+        .iter()
+        .all(|e| e[0] == event::POINTER_DOWN || e[0] == event::TEXT_INPUT));
 }
 
 /// SPEC-K.2.12: `msg_drop` lets a letter's or a talk's handle go: 0, the

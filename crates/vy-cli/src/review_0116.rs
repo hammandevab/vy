@@ -101,6 +101,13 @@ fn answer_yes(shell: &mut Shell) {
     pump(shell);
 }
 
+fn answer_no(shell: &mut Shell) {
+    shell.frame();
+    let r = shell.layout().deny.expect("a question is shown");
+    click_at(shell, r);
+    pump(shell);
+}
+
 /// A request from the tab process, as a taken-over one could send it.
 fn forge(shell: &mut Shell, tab: u32, id: i32, kind: MsgKind, bytes: Vec<u8>) {
     let generation = shell.tab_generation(tab);
@@ -120,6 +127,14 @@ fn forge(shell: &mut Shell, tab: u32, id: i32, kind: MsgKind, bytes: Vec<u8>) {
 /// id 0 and the handle.
 fn copy_first(shell: &mut Shell, tab: u32) {
     forge(shell, tab, 0, MsgKind::Copy, 1i32.to_le_bytes().to_vec());
+}
+
+/// A press in the page, `msg_copy` on it, and the user's yes in the row.
+fn copied(shell: &mut Shell, tab: u32) {
+    press_in_page(shell);
+    copy_first(shell, tab);
+    answer_yes(shell);
+    assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER), "copied");
 }
 
 /// Bosse's wallet, logged in, and what it answers.
@@ -249,9 +264,10 @@ fn holding_a_letter(tag: &str) -> (Shell, u32, PathBuf) {
 }
 
 /// Fynd 1: SPEC-K.2.13 has the window's process try SPEC-K.2.11 itself,
-/// and `msg_copy` needs a press, a key or a text within 1 s. A request
-/// for a copy that no gesture of the user's came before puts nothing in
-/// the system's clipboard; after the user's press the letter is there.
+/// and `msg_copy` needs an unused press within 1 s. A request for a copy
+/// that no press of the user's came before puts nothing in the system's
+/// clipboard and asks nothing; after the user's press and yes the letter
+/// is there.
 #[test]
 fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
     let (mut shell, tab, dir) = holding_a_letter("copy");
@@ -263,9 +279,35 @@ fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
         Some("något annat"),
         "a letter's text in the clipboard with no gesture"
     );
+    assert_eq!(shell.question(), None);
+    copied(&mut shell, tab);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-K.2.11, beslut 37 (granskning 0116, fynd 2): the
+/// client asks in its row each time, naming the site and that other
+/// programs can read the clipboard. A no leaves the clipboard as it was;
+/// the press is used, so the page cannot ask again on it; and the page
+/// learns nothing of the answer, no or yes.
+#[test]
+fn a_copy_the_user_says_no_to_leaves_the_clipboard_and_tells_the_page_nothing() {
+    let (mut shell, tab, dir) = holding_a_letter("copy-no");
+    shell.set_clipboard_text("något annat");
+    let said = lines(&shell, tab).len();
     press_in_page(&mut shell);
     copy_first(&mut shell, tab);
-    assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER));
+    let question = shell.question().expect("the client asks");
+    assert!(
+        question.contains("brev.example") && question.contains("urklippet"),
+        "{question}"
+    );
+    answer_no(&mut shell);
+    assert_eq!(shell.question(), None);
+    assert_eq!(shell.clipboard_text().as_deref(), Some("något annat"));
+    copy_first(&mut shell, tab);
+    assert_eq!(shell.question(), None, "asked again on a used press");
+    copied(&mut shell, tab);
+    assert_eq!(lines(&shell, tab).len(), said, "the page was told");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -277,9 +319,7 @@ fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
 #[test]
 fn a_copied_letter_does_not_reach_the_page_by_a_paste() {
     let (mut shell, tab, dir) = holding_a_letter("paste");
-    press_in_page(&mut shell);
-    copy_first(&mut shell, tab);
-    assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER), "copied");
+    copied(&mut shell, tab);
     let before = lines(&shell, tab).len();
     shell.key(V, true, modifier::CTRL, false);
     shell.key(V, false, modifier::CTRL, false);
@@ -324,9 +364,7 @@ fn a_key_the_window_system_made_up_is_no_gesture_for_a_copy() {
 #[test]
 fn other_text_is_pasted_into_the_page_as_ever() {
     let (mut shell, tab, dir) = holding_a_letter("other");
-    press_in_page(&mut shell);
-    copy_first(&mut shell, tab);
-    assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER), "copied");
+    copied(&mut shell, tab);
     shell.set_clipboard_text("ab12");
     let before = lines(&shell, tab).len();
     shell.key(V, true, modifier::CTRL, false);

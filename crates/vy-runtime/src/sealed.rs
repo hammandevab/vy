@@ -555,10 +555,13 @@ pub(crate) fn msg_copy(host: &mut Host, letter: i32) -> i32 {
         if !host.mirror.is_letter(letter) {
             return Err(Fault::Code(err::E_ARG));
         }
-        if !host.recent_gesture() {
+        if !pressed(host) {
             return Err(Fault::Code(err::E_GESTURE));
         }
         tell(host, MsgKind::Copy, letter);
+        // The client asks the user (SPEC-K.2.11): the press is used, and
+        // the next question needs its own.
+        host.msg_press_ms = None;
         Ok(())
     })();
     match result {
