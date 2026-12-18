@@ -1,6 +1,10 @@
 //! Static ABI validation of a module before it is compiled (SPEC §4.2, §5.1, §5.2).
 //!
 //! Used by `Runtime::load` and by `vy-cli check-abi`, so both report the same problems.
+//! The validation also counts, function by function, the instructions the
+//! compiled code branches at ([`Branches`]), for the client's limit on what
+//! it compiles (`crate::compile_limit`, SPEC-9.3.9): one pass over the code
+//! where a second would double the time the check takes.
 
 use crate::Error;
 use std::collections::BTreeMap;
@@ -31,6 +35,103 @@ pub struct AbiReport {
     pub exports: Vec<String>,
     /// Declared memory limits in pages (min, max).
     pub memory: Option<(u64, Option<u64>)>,
+    /// The instructions each function branches at, counted while it was
+    /// validated: the client's own measure of what compiling the module
+    /// costs (SPEC-9.3.9), not the ABI's, so never a problem here.
+    pub branches: Branches,
+}
+
+/// What [`check_abi_bytes`] counted of the instructions the compiled code
+/// branches at, in every function the module defines.
+///
+/// Counted, once each: `br`, `br_if`, `br_table` (whatever its targets),
+/// `if`, `loop`, `br_on_null`, `br_on_non_null`, `br_on_cast`,
+/// `br_on_cast_fail`, `try_table`, `throw`, `throw_ref`, `call_indirect`,
+/// `return_call_indirect`, `table.get`, `table.set`, `table.grow`,
+/// `table.fill`, `table.copy`, `table.init`, `memory.fill`, `memory.copy`
+/// and `memory.init`: those that wasmtime with fuel was measured to
+/// compile in a time that grows faster than their number
+/// (`docs/notes/kompileringsvakt.md`), and those of the same kind.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Branches {
+    /// The most in one function.
+    pub most: u64,
+    /// That function's index among all functions, imports first.
+    pub function: u32,
+    /// Each function's count squared, the squares added.
+    pub squared: u64,
+    /// All of them, in every function.
+    pub total: u64,
+}
+
+impl Branches {
+    /// Count function `function`'s `n`.
+    pub(crate) fn add(&mut self, function: u32, n: u64) {
+        if n > self.most {
+            self.most = n;
+            self.function = function;
+        }
+        // `n` is at most the function's size in bytes, so under 2^32.
+        self.squared = self.squared.saturating_add(n * n);
+        self.total = self.total.saturating_add(n);
+    }
+}
+
+/// Whether the instruction `reader` is at is one [`Branches`] counts. Read
+/// from its opcode, without decoding the rest: the validator reads it
+/// right after, and a test holds the table to wasmparser's names
+/// (`compile_limit_tests`).
+fn branches_at(reader: &wasmparser::BinaryReader<'_>) -> bool {
+    let mut at = reader.clone();
+    match at.read_u8() {
+        // loop, if, throw, throw_ref, br, br_if, br_table, call_indirect,
+        // return_call_indirect, try_table, table.get, table.set,
+        // br_on_null, br_on_non_null
+        Ok(0x03 | 0x04 | 0x08 | 0x0a | 0x0c | 0x0d | 0x0e | 0x11 | 0x13 | 0x1f | 0x25 | 0x26)
+        | Ok(0xd5 | 0xd6) => true,
+        // br_on_cast, br_on_cast_fail
+        Ok(0xfb) => matches!(at.read_var_u32(), Ok(24 | 25)),
+        // memory.init, memory.copy, memory.fill, table.init, table.copy,
+        // table.grow, table.fill
+        Ok(0xfc) => matches!(at.read_var_u32(), Ok(8 | 10 | 11 | 12 | 14 | 15 | 17)),
+        _ => false,
+    }
+}
+
+/// Validate `bytes` as [`wasmparser::Validator::validate_all`] does, with
+/// [`features`]: every section first, then every function's code, and
+/// count the [`Branches`] of each function on the way.
+fn validate(bytes: &[u8]) -> Result<Branches, wasmparser::BinaryReaderError> {
+    use wasmparser::{FuncValidatorAllocations, Parser, ValidPayload, Validator};
+
+    let mut validator = Validator::new_with_features(features());
+    let mut parser = Parser::new(0);
+    parser.set_features(features());
+    let mut functions = Vec::new();
+    for payload in parser.parse_all(bytes) {
+        if let ValidPayload::Func(func, body) = validator.payload(&payload?)? {
+            functions.push((func, body));
+        }
+    }
+    let mut branches = Branches::default();
+    let mut allocations = FuncValidatorAllocations::default();
+    for (func, body) in functions {
+        let mut func = func.into_validator(allocations);
+        let mut reader = body.get_binary_reader();
+        func.read_locals(&mut reader)?;
+        reader.set_features(*func.features());
+        let mut n = 0;
+        while !reader.eof() {
+            if branches_at(&reader) {
+                n += 1;
+            }
+            reader.visit_operator(&mut func.visitor(reader.original_position()))??;
+        }
+        func.finish(reader.original_position())?;
+        branches.add(func.index(), n);
+        allocations = func.into_allocations();
+    }
+    Ok(branches)
 }
 
 impl AbiReport {
@@ -127,11 +228,10 @@ fn invalid(e: wasmparser::BinaryReaderError) -> Error {
 pub fn check_abi_bytes(bytes: &[u8]) -> Result<AbiReport, Error> {
     use wasmparser::{ExternalKind, Parser, Payload, TypeRef};
 
-    wasmparser::Validator::new_with_features(features())
-        .validate_all(bytes)
-        .map_err(invalid)?;
-
-    let mut report = AbiReport::default();
+    let mut report = AbiReport {
+        branches: validate(bytes).map_err(invalid)?,
+        ..AbiReport::default()
+    };
     let mut types: Vec<wasmparser::FuncType> = Vec::new();
     // function index space: imported functions first, then defined
     let mut func_types: Vec<u32> = Vec::new();

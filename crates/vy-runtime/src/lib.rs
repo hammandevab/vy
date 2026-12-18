@@ -18,6 +18,7 @@
 
 pub mod abi_check;
 pub mod compile_cache;
+pub mod compile_limit;
 pub mod host;
 pub mod page;
 mod rng;
@@ -164,6 +165,9 @@ pub enum Error {
     /// `memory_max` is above the limit, zero, or below the module's initial
     /// memory plus one page (SPEC-8.1.3).
     MemoryMax(u32),
+    /// The module would take too long to compile: what of it, against the
+    /// client's own limit (SPEC-9.3.9). Nothing was compiled.
+    CompileLimit(String),
     /// wasmtime could not compile or instantiate the module.
     Instantiate(String),
     /// `vy_init` returned a non-zero code.
@@ -211,6 +215,7 @@ impl fmt::Display for Error {
             ),
             Self::Abi(r) => write!(f, "module refused by the ABI check:\n{r}"),
             Self::MemoryMax(p) => write!(f, "memory_max {p} pages is out of range (SPEC-8.1.3)"),
+            Self::CompileLimit(s) => write!(f, "module refused before compiling: {s}"),
             Self::Instantiate(s) => write!(f, "cannot instantiate module: {s}"),
             Self::InitFailed(c) => write!(f, "vy_init returned {c}"),
             Self::NotInitialized => f.write_str("init was not called"),
@@ -491,8 +496,9 @@ impl<E: Engine> Runtime<E> {
     /// Verify `wasm` as [`Runtime::load`] does, then start it in the engine
     /// `start` makes. Everything that does not need an engine is tried
     /// first: the hash (SPEC-9.4.1), the ABI (SPEC-4.2.*, SPEC-5.*), the
-    /// manifest's minor version (SPEC-4.3.3) and `memory_max` (SPEC-8.1.3),
-    /// so an engine is never handed a page the client refuses.
+    /// manifest's minor version (SPEC-4.3.3), `memory_max` (SPEC-8.1.3) and
+    /// what the module would cost to compile (SPEC-9.3.9), so an engine is
+    /// never handed a page the client refuses.
     pub fn load_with(
         wasm: &[u8],
         expected_sha256: &[u8; 32],
@@ -511,6 +517,10 @@ impl<E: Engine> Runtime<E> {
                 return Err(Error::MemoryMax(pages));
             }
         }
+        // What the module would cost to compile, as the ABI check counted
+        // it, before an engine sees it (SPEC-9.3.9): the same for every
+        // host that loads through here.
+        compile_limit::check(&report.branches)?;
         let compile_cache = std::mem::take(&mut options.compile_cache);
         let engine = start(Start {
             wasm,
