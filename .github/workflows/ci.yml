@@ -70,6 +70,26 @@ jobs:
       # the shell cases included (a tab process per case, SPEC-9.1.1).
       - name: Conformance
         run: cargo run -p vy-cli -- conformance
+      # The web view's prototype (tools/webb-prov, docs/webb/W0.md), on the
+      # pages and the vy-cli the steps above built: its core for wasm32, then
+      # fuel.mjs (the client's fuel and images, each page in a Worker),
+      # granskning.mjs (the reviews' findings, the Worker's clock) and
+      # browser.mjs (the same in the Google Chrome the runner image has,
+      # headless). Node is the image's own; nothing is downloaded. A test
+      # that fails, is skipped or finds no Chrome fails the step.
+      - name: Web view prototype, core for wasm32
+        working-directory: tools/webb-prov
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: cargo build --release --locked --target wasm32-unknown-unknown
+      - name: Web view prototype, tests in Node and Chrome
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          node --version
+          node tools/webb-prov/test/fuel.mjs
+          node tools/webb-prov/test/granskning.mjs
+          node tools/webb-prov/test/browser.mjs --runs 3
       # SPEC-9.6.1, SPEC-11.3.2: the windowed client builds, and its headless
       # screenshot is the same pipeline the window presents.
       - name: Build the client

@@ -6,6 +6,8 @@
 //   node tools/webb-prov/test/granskning.mjs              the tests that hold
 //   node tools/webb-prov/test/granskning.mjs --ignored    the findings' tests
 //
+// With CI=true (as in .github/workflows/ci.yml) an ignored test fails.
+//
 // After tools/webb-prov/build.sh. The pages under test are written here,
 // byte by byte (`page` below), so that nothing else needs building.
 
@@ -468,10 +470,14 @@ test('fynd 6: without CARGO_TARGET_DIR the tests look for the core where build.s
 // --- run ------------------------------------------------------------------------
 
 const ignored = process.argv.includes('--ignored');
+// In CI (GitHub sets CI=true) a test that is skipped fails the run: the
+// backlog lives in Rust, where `#[ignore]` is counted.
+const strict = process.env.CI === 'true';
 let failed = 0;
 for (const t of tests) {
   if (t.ignore && !ignored) {
-    console.log(`ignored  ${t.title} (${t.ignore})`);
+    console.log(`ignored  ${t.title} (${t.ignore})${strict ? '  FAIL: nothing is skipped in CI' : ''}`);
+    if (strict) failed++;
     continue;
   }
   try {

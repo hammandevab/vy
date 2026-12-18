@@ -58,8 +58,10 @@ const chromeArgs = [
   '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
   '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
 ];
-// Chrome's sandbox does not start as root (as in a container).
-if (process.getuid?.() === 0) chromeArgs.unshift('--no-sandbox');
+// Chrome's sandbox does not start as root (as in a container), nor always
+// on a CI runner (Ubuntu 24.04 restricts the namespaces it uses). The pages
+// are the prov's own, from 127.0.0.1.
+if (process.getuid?.() === 0 || process.env.CI === 'true') chromeArgs.unshift('--no-sandbox');
 const chrome = spawn(chromePath, chromeArgs, { stdio: ['ignore', 'ignore', 'pipe'] });
 const cleanup = async () => {
   // Chrome writes to its profile until it has exited: wait for that, but
