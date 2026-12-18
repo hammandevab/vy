@@ -108,7 +108,11 @@ window.vyWebb = {
   /** SPEC-13.2.1's frame of 2 000 opcodes, drawn `runs` times at 1280 × 800. */
   async ops2000(runs = 50) {
     const c = await core();
-    const inst = await WebAssembly.instantiate(c, { webb: { page_in() {}, page_out() {} } });
+    // The drawing alone: no page runs, so the page imports are not called.
+    const none = () => 0;
+    const inst = await WebAssembly.instantiate(c, {
+      webb: { page_in: none, page_out: none, page_size: none, page_call: () => 2 },
+    });
     const x = inst.exports;
     x.webb_bench_prepare(1280, 800);
     let t = performance.now();
