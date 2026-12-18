@@ -824,7 +824,7 @@ pub const DEFAULT_MEMORY_LIMIT: usize = (256 << 20) + MEMORY_HEADROOM;
 
 /// What a tab process may use over its page's `memory_max`: wasmtime, the
 /// compiled code and what compiling it takes, decoded images
-/// (SPEC-9.3.10). The largest page measured, Arena, peaks at 60 MiB of
+/// (SPEC-9.3.10). The largest page measured, Arena, peaks at 67 MiB of
 /// data while it loads (`docs/notes/laddvakt.md`).
 pub const MEMORY_HEADROOM: usize = 1 << 30;
 
@@ -843,27 +843,23 @@ pub fn memory_cap(memory_max_pages: u32, headroom: usize) -> usize {
 /// images it maps from a memfd. Not the address space wasmtime reserves
 /// without access, which is why `RLIMIT_AS` cannot be used. An
 /// allocation over it fails, and the tab process ends ("memory allocation
-/// of … bytes failed", `SIGABRT`). Set by the shell on its child, which
-/// may only lower it: the shell sets [`DEFAULT_MEMORY_LIMIT`] at spawn
-/// and the page's cap at load.
+/// of … bytes failed", `SIGABRT`), without a core dump: `RLIMIT_CORE` is
+/// 0 too. Set by the shell on its child, which may only lower it: the
+/// shell sets [`DEFAULT_MEMORY_LIMIT`] at spawn and the page's cap at load.
 #[cfg(target_os = "linux")]
 pub fn limit_data(pid: u32, bytes: usize) -> std::io::Result<()> {
-    let limit = libc::rlimit {
-        rlim_cur: bytes as libc::rlim_t,
-        rlim_max: bytes as libc::rlim_t,
-    };
-    // SAFETY: a valid limit for a process of the same user; the old one is
-    // not asked for.
-    let r = unsafe {
-        libc::prlimit(
-            pid as libc::pid_t,
-            libc::RLIMIT_DATA,
-            &limit,
-            std::ptr::null_mut(),
-        )
-    };
-    if r != 0 {
-        return Err(std::io::Error::last_os_error());
+    for (resource, bytes) in [(libc::RLIMIT_DATA, bytes), (libc::RLIMIT_CORE, 0)] {
+        let limit = libc::rlimit {
+            rlim_cur: bytes as libc::rlim_t,
+            rlim_max: bytes as libc::rlim_t,
+        };
+        // SAFETY: a valid limit for a process of the same user; the old
+        // one is not asked for.
+        let r =
+            unsafe { libc::prlimit(pid as libc::pid_t, resource, &limit, std::ptr::null_mut()) };
+        if r != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
     }
     Ok(())
 }

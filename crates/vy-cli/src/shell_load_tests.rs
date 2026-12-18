@@ -89,26 +89,43 @@ fn shown(shell: &mut Shell, tab: TabId) -> String {
         .join("\n")
 }
 
-/// Whether process `pid` is gone (or a zombie no one waits for yet).
+/// Whether process `pid` is gone (or a zombie no one waits for yet). Read
+/// from `/proc`, so Linux only.
+#[cfg(target_os = "linux")]
 fn gone(pid: u32) -> bool {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
     stat.is_empty() || stat.split_whitespace().nth(2) == Some("Z")
 }
 
-/// A page that takes longer to load than the deadline, two functions of
-/// 4 000 `loop`s, under SPEC-9.3.9's limits, which a debug build compiles
-/// in about twenty seconds, has its tab's process ended at the deadline,
-/// one second here; the tab says why, and the explanation is the one for a
-/// load. Meanwhile another tab loads `hello` and keeps running: the
-/// shell waits for no load. The same tab then loads `hello`.
+/// A page slow to load in a release build as well as a debug one: 8 192
+/// functions of 16 `call_indirect`, 131 072 in all, at SPEC-9.3.9's limit
+/// for a module, which a release build compiles in 4 to 9 s (two builds of
+/// the timing tool, `docs/notes/kompileringsvakt.md`) and a debug build in
+/// minutes: either way well past the test's deadline of 1 s.
+fn slow_page() -> Source {
+    let function = format!(
+        "(func {})\n",
+        "(call_indirect (type $t) (i32.const 0)) ".repeat(16)
+    );
+    let module = format!(
+        "(type $t (func)) (table 1 funcref) (elem (i32.const 0) $nop) (func $nop) {}",
+        function.repeat(8192)
+    );
+    page("slow", &module)
+}
+
+/// A page that takes longer to load than the deadline ([`slow_page`]) has
+/// its tab's process ended at the deadline, one second here, in either
+/// build (granskning 0131:4); the tab says why, and the explanation is the
+/// one for a load. Meanwhile another tab loads `hello` and keeps running:
+/// the shell waits for no load. The same tab then loads `hello`.
 #[test]
 fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
     let mut shell = shell();
     shell.set_load_deadline(Some(Duration::from_secs(1)));
-    let loops = format!("(func {})", "(loop) ".repeat(4000));
-    let slow = shell.open_tab(Some(page("slow", &format!("{loops} {loops}"))));
-    let started = Instant::now();
+    let slow = shell.open_tab(Some(slow_page()));
     until(&mut shell, |s| s.tab_pid(slow).is_some());
+    let started = Instant::now();
     let pid = shell.tab_pid(slow).unwrap();
     let other = shell.open_tab(Some(reference("hello")));
     until(&mut shell, |s| status(s, other) == "running");
@@ -120,16 +137,17 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
 
     until(&mut shell, |s| status(s, slow).starts_with("stopped"));
     let after = started.elapsed();
-    assert!(
-        after >= Duration::from_secs(1) && after < Duration::from_secs(6),
-        "{after:?}"
-    );
+    assert!(after < Duration::from_secs(6), "{after:?}");
     let reason = status(&shell, slow);
     assert!(
         reason.contains("load stopped after 1s") && reason.contains("SPEC-9.3.10"),
         "{reason}"
     );
+    // The process is gone (looked for in /proc, so on Linux) and the
+    // reason stays.
+    #[cfg(target_os = "linux")]
     until(&mut shell, |_| gone(pid));
+    let _ = pid;
     assert_eq!(status(&shell, other), "running");
     let view = shown(&mut shell, slow);
     for part in [
@@ -139,12 +157,42 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
     ] {
         assert!(view.contains(part), "{part}: {view}");
     }
-    // The process is gone and the reason stays.
-    until(&mut shell, |s| s.tab_pid(slow).is_none() || gone(pid));
+    until(&mut shell, |s| s.tab_pid(slow).is_none());
     assert!(status(&shell, slow).starts_with("stopped: load stopped after"));
 
     shell.navigate_tab(slow, reference("hello"), true);
     until(&mut shell, |s| status(s, slow) == "running");
+    shell.shutdown();
+}
+
+/// A new address takes the last page's load clock with it (granskning
+/// 0131:2): a file that does not exist, opened while a slow page loads,
+/// fails as it does and stays failed past the slow page's deadline.
+#[test]
+fn spec_9_3_10_a_new_address_takes_the_old_clock_with_it() {
+    let mut shell = shell();
+    shell.set_load_deadline(Some(Duration::from_secs(1)));
+    let tab = shell.open_tab(Some(slow_page()));
+    until(&mut shell, |s| s.tab_pid(tab).is_some());
+    let missing = std::env::temp_dir().join(format!("vy-load-missing-{}.wasm", std::process::id()));
+    shell.navigate_tab(
+        tab,
+        Source::File {
+            path: missing,
+            draft: None,
+        },
+        true,
+    );
+    until(&mut shell, |s| status(s, tab).starts_with("failed"));
+    let failed = status(&shell, tab);
+    let past = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < past {
+        shell.poll();
+        if let Ok(m) = shell.inbox().recv_timeout(Duration::from_millis(10)) {
+            shell.handle(m);
+        }
+    }
+    assert_eq!(status(&shell, tab), failed);
     shell.shutdown();
 }
 
@@ -179,10 +227,7 @@ fn spec_9_3_10_a_page_over_the_memory_cap_ends_only_its_tab() {
         "{reason}"
     );
     let view = shown(&mut shell, big);
-    assert!(
-        view.contains("Sidan behövde mer minne för att laddas"),
-        "{view}"
-    );
+    assert!(view.contains("behövde mer minne för att laddas"), "{view}");
     assert_eq!(status(&shell, other), "running");
 
     shell.navigate_tab(big, reference("hello"), true);

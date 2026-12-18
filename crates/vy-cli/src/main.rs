@@ -144,16 +144,16 @@ fn check_abi(args: &[String]) -> Result<ExitCode> {
     match &checked.compiles {
         Ok(()) => print!("{report}"),
         // The ABI may hold and the client still refuse: its last line says
-        // both, and the client's error follows, word for word.
+        // both. Or the ABI does not hold either: its problems, and then the
+        // client's own refusal. The client's error follows word for word.
         Err(e) => {
-            let (head, last) = report
-                .trim_end()
-                .rsplit_once('\n')
-                .unwrap_or(("", report.trim_end()));
-            if !head.is_empty() {
-                println!("{head}");
+            let text = report.trim_end();
+            match text.strip_suffix(": OK") {
+                Some(head) => {
+                    println!("{head}: OK, but this client refuses to compile the module:")
+                }
+                None => println!("{text}\nThis client also refuses to compile the module:"),
             }
-            println!("{last}, but this client refuses to compile the module:");
             println!("{e}");
         }
     }
