@@ -13,7 +13,10 @@
 // text, dashboard) runs the page at the window's size; test/browser.mjs
 // calls window.vyWebb instead. The page and the core run in a Worker
 // (openWorkerPage, W1 punkt 7): this thread only draws what comes back.
-import { openWorkerPage, openWorkerPackage, runCase, physical, Stopped } from './vy-webb.mjs';
+import {
+  openWorkerPage, openWorkerPackage, runCase, physical, Stopped,
+  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
+} from './vy-webb.mjs';
 
 const canvas = document.getElementById('page');
 const status = document.getElementById('status');
@@ -37,15 +40,24 @@ async function pageBytes(name) {
   return new Uint8Array(await (await fetch(`pages/${name}.wasm`)).arrayBuffer());
 }
 
-/** A package, as the site serves it. */
+/**
+ * A package, as the site serves it, read up to the client's cap plus one
+ * byte: the core refuses a package over the cap (granskning 0128, fynd 1).
+ */
 async function packageBytes(name) {
-  return new Uint8Array(await (await fetch(`packages/${name}.vyp`)).arrayBuffer());
+  const r = await fetch(`packages/${name}.vyp`);
+  if (!r.ok) throw new Error(`packages/${name}.vyp: status ${r.status}`);
+  return readCapped(r, MAX_PACKAGE_DOWNLOAD_BYTES);
 }
 
-/** The site's own /.well-known/vy-key (SPEC-7.4.2), or null when it cannot be had. */
-async function siteKeys() {
-  const r = await fetch('/.well-known/vy-key').catch(() => null);
-  return r && r.ok ? r.text() : null;
+/**
+ * The site's own /.well-known/vy-key (SPEC-7.4.2): its bytes as served, up
+ * to the client's cap plus one byte, or null when it cannot be had (the
+ * client takes only a 200). `path` is for the tests' other key files.
+ */
+async function siteKeys(path = '/.well-known/vy-key') {
+  const r = await fetch(path).catch(() => null);
+  return r && r.status === 200 ? readCapped(r, MAX_KEY_FILE_BYTES) : null;
 }
 
 /** Put RGBA on the canvas and read it back as the canvas holds it. */
@@ -167,21 +179,29 @@ window.vyWebb = {
   },
 
   /**
-   * W1, "läsa hela paketet": each package `names` names, from the site,
-   * with the site's key file where `keyed` says: what the web view says of
-   * it, refused (the core's text) or restricted (why).
+   * W1, "läsa hela paketet": each package of `cases` ({name, keyFile}),
+   * from the site, with the key file the case names (`vy-key` is the
+   * site's /.well-known/vy-key, the others are the tests' own under keys/)
+   * or none: what the web view says of it, refused (the core's text) or
+   * restricted (why), and the page's name and key id as the core reports
+   * them.
    */
-  async packages(names, keyed) {
+  async packages(cases) {
     const c = await core();
-    const keys = await siteKeys();
     const out = [];
-    for (const name of names) {
+    for (const { name, keyFile } of cases) {
       const bytes = await packageBytes(name);
-      const said = await openWorkerPackage(c, bytes, keyed.includes(name) ? keys : null).then(
-        (p) => { p.close(); return { kind: 'restricted', what: p.package.restriction }; },
+      const keys = keyFile === null ? null
+        : await siteKeys(keyFile === 'vy-key' ? '/.well-known/vy-key' : `keys/${keyFile}`);
+      const said = await openWorkerPackage(c, bytes, keys).then(
+        (p) => {
+          p.close();
+          const { restriction, name: page, key_id: keyId } = p.package;
+          return { kind: 'restricted', what: restriction, page, keyId };
+        },
         (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, '') }),
       );
-      out.push({ name, ...said });
+      out.push({ name, bytes: bytes.length, ...said });
     }
     return out;
   },

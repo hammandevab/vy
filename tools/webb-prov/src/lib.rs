@@ -298,8 +298,10 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) ->
 
 /// Load a signed package as the client loads one (W1, "läsa hela
 /// paketet"): read by [`package::open`], the client's `Package::unpack`
-/// and its signature judged against the site's `/.well-known/vy-key`
-/// (`key_len` `u32::MAX`: the glue could not fetch it), then the module
+/// and its signature judged against the site's `/.well-known/vy-key`, its
+/// bytes as served (`key_len` `u32::MAX`: the glue could not fetch it);
+/// the glue stops reading each at the client's cap plus one byte, and the
+/// core refuses what is over it (granskning 0128, fynd 1). Then the module
 /// loaded as [`webb_load`] loads one, with what the manifest says: its
 /// hash, its ABI, its `memory_max` and its resources with their image
 /// sizes, as the client's window hands them to a tab. No capability is
@@ -317,8 +319,7 @@ pub unsafe extern "C" fn webb_load_package(
     let keys = if key_len == u32::MAX {
         Err("the glue could not fetch it".to_string())
     } else {
-        std::str::from_utf8(std::slice::from_raw_parts(key_ptr, key_len as usize))
-            .map_err(|_| "not UTF-8".to_string())
+        Ok(std::slice::from_raw_parts(key_ptr, key_len as usize))
     };
     let opened = match package::open(bytes, keys) {
         Ok(opened) => opened,
@@ -349,10 +350,13 @@ pub unsafe extern "C" fn webb_load_package(
         .as_ref()
         .map(|s| s.key_id.as_str())
         .unwrap_or("");
+    // `key_id` is any text and not signed: escaped like the name
+    // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":\"{key_id}\",\"restriction\":\"{}\",\"reason\":{},\"resources\":{}}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{}}}",
         json_string(&manifest.name),
         opened.package.identity().hex(),
+        json_string(key_id),
         restriction.code(),
         json_string(restriction.reason()),
         manifest.resources.len(),

@@ -43,8 +43,11 @@ export function packageCases() {
   }));
 }
 
-/** The key file the packages' site serves. */
-export const packageKeys = () => readFileSync(join(packagesDir, 'vy-key'), 'utf8');
+/**
+ * A key file of the packages' cases, by its name there (`vy-key` is the
+ * one the site serves at /.well-known/vy-key): its bytes, as served.
+ */
+export const packageKeyFile = (name) => new Uint8Array(readFileSync(join(packagesDir, name)));
 
 /** Exit with a message unless the files the tests need are built. */
 export function needBuilt(modules) {
@@ -282,6 +285,10 @@ export function serve(port = 0) {
     if (path === '/vy-webb-worker.mjs') return join(prov, 'web/vy-webb-worker.mjs');
     if (path === '/vy_webb_prov.wasm') return coreWasm;
     if (path === '/.well-known/vy-key') return join(packagesDir, 'vy-key');
+    // The cases' other key files, for the tests only (index.html's
+    // vyWebb.packages): the glue reads them as it reads the site's.
+    let k = path.match(/^\/keys\/(vy-key[a-z0-9-]*)$/);
+    if (k) return join(packagesDir, k[1]);
     let m = path.match(/^\/pages\/([a-z0-9]+)\.wasm$/);
     if (m) return pageWasm(m[1]);
     m = path.match(/^\/packages\/([a-z0-9-]+)\.vyp$/);

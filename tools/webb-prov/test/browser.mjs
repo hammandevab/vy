@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import {
   cases, golden, differing, needBuilt, serve, summary, clientStats, page, packageCases,
 } from './common.mjs';
+import { MAX_PACKAGE_DOWNLOAD_BYTES } from '../web/vy-webb.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => {
@@ -182,11 +183,19 @@ try {
   // Fetcher read it (the core's text for a refusal, the reason for a
   // restriction), and the sprites case from the signed package: the golden
   // image and the client's fuel.
-  const said = await evaluate(`vyWebb.packages(${JSON.stringify(packages.map((c) => c.name))}, ${JSON.stringify(packages.filter((c) => c.keyFile).map((c) => c.name))})`);
+  // The glue reads each through fetch, to the client's cap plus one byte
+  // (granskning 0128, fynd 1): the package with 50 MiB of padding comes in
+  // one byte over the cap, not whole. The name and key id the core
+  // reports are the package's, a key id with quotes in it too (fynd 2).
+  const said = await evaluate(`vyWebb.packages(${JSON.stringify(packages.map((c) => ({ name: c.name, keyFile: c.keyFile })))})`);
   const wrong = said.filter((s) => {
     const c = packages.find((p) => p.name === s.name);
-    return s.kind !== c.webView.kind || s.what !== c.webView.what;
+    const page = s.kind === 'restricted' ? { name: s.page, keyId: s.keyId } : null;
+    const read = Math.min(c.bytes.length, MAX_PACKAGE_DOWNLOAD_BYTES + 1);
+    return s.kind !== c.webView.kind || s.what !== c.webView.what
+      || JSON.stringify(page) !== JSON.stringify(c.page) || s.bytes !== read;
   });
+  const far = said.find((s) => s.name === 'padded-50-mib');
   if (wrong.length) failed++;
   const fromPkg = await evaluate(`vyWebb.runCase(${JSON.stringify(fromPackage)}, 3, 'valid')`);
   const pkgDiff = differing(Buffer.from(fromPkg.pixels, 'base64'), golden(fromPackage.name));
@@ -195,10 +204,11 @@ try {
   const pkgFuel = pkgTheirs && pkgMine.frames === pkgTheirs.frames && pkgMine.costliest === pkgTheirs.costliest
     && pkgMine.last === pkgTheirs.last;
   const pkgOk = pkgFuel && fromPkg.canvasEqualsCore && pkgDiff <= 0.001 * fromPkg.width * fromPkg.height
-    && fromPkg.package?.restriction === 'not_confirmed_in_dns';
+    && fromPkg.package?.restriction === 'not_confirmed';
   if (!pkgOk) failed++;
   console.log(
-    `packages: ${said.length - wrong.length} of ${said.length} read as the client read them${wrong.length ? `  FAIL ${JSON.stringify(wrong)}` : ''}; `
+    `packages: ${said.length - wrong.length} of ${said.length} read as the client read them${wrong.length ? `  FAIL ${JSON.stringify(wrong)}` : ''} `
+    + `(of padded-50-mib the glue read ${far?.bytes} bytes); `
     + `${fromPackage.name} from its package: ${pkgDiff} px differ, fuel ${pkgFuel ? 'as the client' : 'DIFFERS'}, begränsat läge: ${fromPkg.package?.reason}${pkgOk ? '' : '  FAIL'}`,
   );
 
@@ -240,7 +250,7 @@ try {
     await new Promise((ok) => setTimeout(ok, 50));
     viewed = await evaluate('window.vyFirst ?? null').catch(() => null);
   }
-  const viewedOk = viewed?.package?.restriction === 'not_confirmed_in_dns';
+  const viewedOk = viewed?.package?.restriction === 'not_confirmed';
   if (!viewedOk) failed++;
   console.log(`first image of the package valid: ${viewed ? `${viewed.sinceNavigationMs.toFixed(0)} ms; ${viewed.package?.name}, begränsat läge: ${viewed.package?.reason}` : 'none'}${viewedOk ? '' : '  FAIL'}`);
   first.push(viewed);

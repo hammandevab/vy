@@ -31,6 +31,48 @@ export class Stopped extends Error {}
 export const WATCHDOG_MS = 2000;
 export const LOAD_WATCHDOG_MS = 10000;
 
+/**
+ * The client's caps on what it downloads, in bytes as they come over the
+ * network: a package (vy_proto::fetch::MAX_PACKAGE_DOWNLOAD_BYTES) and the
+ * site's /.well-known/vy-key (MAX_KEY_FILE_BYTES). The glue reads a body
+ * up to one byte past its cap (readCapped) and the core refuses what is
+ * over, with the client's text (granskning 0128, fynd 1). granskning.mjs
+ * holds the two to the files vy-proto's test writes from the client's own.
+ */
+export const MAX_PACKAGE_DOWNLOAD_BYTES = 43057152;
+export const MAX_KEY_FILE_BYTES = 16384;
+
+/**
+ * The body of `response`, read as it streams in, up to `cap` + 1 bytes:
+ * a body over the cap comes back one byte over it, and the rest is never
+ * read (the stream is cancelled), so the glue never holds more than the
+ * cap plus the last chunk. The core says what is over.
+ */
+export async function readCapped(response, cap) {
+  if (response.body === null) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const take = Math.min(value.length, cap + 1 - total);
+    chunks.push(take === value.length ? value : value.subarray(0, take));
+    total += take;
+    if (total > cap) {
+      await reader.cancel();
+      break;
+    }
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
 const IO_FUEL = 128;
 const IO_PAGE_LEN = 136;
 const IO_OUT_LEN = 140;
@@ -67,8 +109,10 @@ export async function openPage(core, wasm, options = {}) {
 /**
  * Open a signed package as the client does (W1, "läsa hela paketet"):
  * the core reads it with the client's vy-manifest and judges its
- * signature against `keyFile`, the text of the site's own
- * /.well-known/vy-key (null when it could not be fetched). A package the
+ * signature against `keyFile`, the bytes of the site's own
+ * /.well-known/vy-key as served (null when it could not be fetched). Both
+ * are the bytes readCapped gave: the core refuses a package over the
+ * client's cap, and reads the key file as the client does. A package the
  * client refuses is refused with the client's text; one it loads runs
  * with what its manifest says (ABI, memory_max, resources) and, as every
  * page in the web view, in restricted mode: `page.package` says why.
@@ -76,7 +120,10 @@ export async function openPage(core, wasm, options = {}) {
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
   for (const key of Object.keys(options)) throw new Error(`openPackage: no option ${key}`);
-  const keys = keyFile === null || keyFile === undefined ? null : new TextEncoder().encode(keyFile);
+  if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
+    throw new Error('openPackage: the key file is bytes, as served');
+  }
+  const keys = keyFile ?? null;
   return start(core, (x, withBytes) => withBytes(bytes, (p, n) => (keys === null
     ? x.webb_load_package(p, n, 0, -1)
     : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn)))));

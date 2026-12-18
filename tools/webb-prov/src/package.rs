@@ -8,15 +8,26 @@
 //! signature is checked by `Manifest::verify` against the keys of the
 //! site's own `/.well-known/vy-key`, in the order the client checks a first
 //! visit (`Fetcher::trust`, `Fetcher::unconfirmed`). What the client then
-//! asks DNS (SPEC-7.4.2, SPEC-7.4.5) a web page cannot ask, so a page whose
-//! signature holds is still not confirmed, and every page runs in
-//! restricted mode (SPEC-7.4.3): no capabilities.
+//! asks DNS (SPEC-7.4.2, SPEC-7.4.5), and what it keeps of a site (its
+//! pinned keys, SPEC-7.4.4, and its key log, SPEC-7.6.2), a web page does
+//! not have, so a page whose signature holds is still not confirmed, and
+//! every page runs in restricted mode (SPEC-7.4.3): no capabilities.
+//!
+//! The package and the key file come as the bytes the site served, cut by
+//! the glue at the client's cap plus one byte: over the cap is refused as
+//! the client refuses it, before anything is unpacked or decoded
+//! (granskning 0128, fynd 1).
 //!
 //! vy-proto does not build for wasm32 (its `getrandom`), so its `Fetcher`
 //! is not here; `vy-proto`'s test `webb_package` runs this file against the
 //! client's `Fetcher` on the same packages and compares what each says.
 
 use vy_manifest::{parse_key_file, Package, PackageError, PublicKey};
+
+/// The largest package the client downloads
+/// (`vy_proto::fetch::MAX_PACKAGE_DOWNLOAD_BYTES`; the vy-proto test holds
+/// the two equal).
+pub const MAX_PACKAGE_DOWNLOAD_BYTES: u64 = vy_manifest::MAX_PACKAGE_BYTES;
 
 /// The largest `/.well-known/vy-key` the client reads
 /// (`vy_proto::fetch::MAX_KEY_FILE_BYTES`; the vy-proto test holds the two
@@ -36,9 +47,12 @@ pub enum Restriction {
     KeyNotPublished { key_id: String },
     /// The signature does not hold under the published key.
     BadSignature,
-    /// The signature holds under a key the site publishes, and DNS, which
-    /// a web page cannot ask, has not confirmed it (SPEC-7.4.5).
-    NotConfirmedInDns { key_id: String },
+    /// The signature holds under a key the site publishes, and nothing
+    /// else confirms it: the web view asks no DNS (SPEC-7.4.5) and keeps no
+    /// pinned keys (SPEC-7.4.4) or key log (SPEC-7.6.2), so it says the
+    /// same where the client would trust the page and where it would say
+    /// the key is unknown for the site or missing from the key log.
+    NotConfirmed { key_id: String },
 }
 
 impl Restriction {
@@ -49,20 +63,24 @@ impl Restriction {
             Restriction::KeyFileUnavailable(_) => "key_file_unavailable",
             Restriction::KeyNotPublished { .. } => "key_not_published",
             Restriction::BadSignature => "bad_signature",
-            Restriction::NotConfirmedInDns { .. } => "not_confirmed_in_dns",
+            Restriction::NotConfirmed { .. } => "not_confirmed",
         }
     }
 
     /// The reason in Swedish, as the client's chrome shows it after
     /// "begränsat läge: " (`vy-shell`'s `restriction_reason`), and for the
-    /// browser's own reason the same way.
+    /// web view's own reason the same way: that it cannot confirm the key,
+    /// and what it does not check (granskning 0128, fynd 3).
     pub fn reason(&self) -> &'static str {
         match self {
             Restriction::Unsigned => "sidan är osignerad",
             Restriction::KeyFileUnavailable(_) => "nyckelfilen kunde inte hämtas",
             Restriction::KeyNotPublished { .. } => "nyckeln är inte publicerad",
             Restriction::BadSignature => "signaturen stämmer inte",
-            Restriction::NotConfirmedInDns { .. } => "nyckeln kan inte bekräftas i DNS härifrån",
+            Restriction::NotConfirmed { .. } => {
+                "webbvisningen kan inte bekräfta nyckeln (nyckelloggen, sparade nycklar och DNS \
+                 prövas inte här)"
+            }
         }
     }
 }
@@ -74,10 +92,14 @@ pub struct Opened {
 }
 
 /// Read `bytes` as the client reads a package, and judge its signature
-/// against `key_file`, the body of the site's `/.well-known/vy-key`, or
-/// `Err` with why it could not be had. `Err` is a refusal, with the
-/// client's text for it.
-pub fn open(bytes: &[u8], key_file: Result<&str, String>) -> Result<Opened, String> {
+/// against `key_file`, the body of the site's `/.well-known/vy-key` as it
+/// was served, or `Err` with why it could not be had. `Err` is a refusal,
+/// with the client's text for it; a package over the client's cap with the
+/// text the client gives after the address (`<url>: body over … bytes`).
+pub fn open(bytes: &[u8], key_file: Result<&[u8], String>) -> Result<Opened, String> {
+    if bytes.len() as u64 > MAX_PACKAGE_DOWNLOAD_BYTES {
+        return Err(format!("body over {MAX_PACKAGE_DOWNLOAD_BYTES} bytes"));
+    }
     let package = Package::unpack(bytes).map_err(refused)?;
     let restriction = judge(&package, key_file);
     Ok(Opened {
@@ -93,17 +115,19 @@ fn refused(e: PackageError) -> String {
 
 /// The client's first visit (`Fetcher::trust`), without what it asks DNS
 /// and the key log: unsigned, then the key file, then the key in it and
-/// the signature under it (`Fetcher::unconfirmed`).
-fn judge(package: &Package, key_file: Result<&str, String>) -> Restriction {
+/// the signature under it (`Fetcher::unconfirmed`). The key file is held
+/// to the client's cap in bytes as served, and read as the client's
+/// `discover_keys` reads it: `from_utf8_lossy`, a byte order mark kept.
+fn judge(package: &Package, key_file: Result<&[u8], String>) -> Restriction {
     let manifest = &package.manifest;
     let Some(sig) = &manifest.sig else {
         return Restriction::Unsigned;
     };
-    let published: Vec<PublicKey> = match key_file.and_then(|text| {
-        if text.len() as u64 > MAX_KEY_FILE_BYTES {
-            return Err(format!("over {MAX_KEY_FILE_BYTES} bytes"));
+    let published: Vec<PublicKey> = match key_file.and_then(|bytes| {
+        if bytes.len() as u64 > MAX_KEY_FILE_BYTES {
+            return Err(format!("body over {MAX_KEY_FILE_BYTES} bytes"));
         }
-        parse_key_file(text).map_err(|e| e.to_string())
+        parse_key_file(&String::from_utf8_lossy(bytes)).map_err(|e| e.to_string())
     }) {
         Ok(keys) => keys,
         Err(why) => return Restriction::KeyFileUnavailable(why),
@@ -116,7 +140,7 @@ fn judge(package: &Package, key_file: Result<&str, String>) -> Restriction {
     if manifest.verify(&key).is_none() {
         return Restriction::BadSignature;
     }
-    Restriction::NotConfirmedInDns {
+    Restriction::NotConfirmed {
         key_id: sig.key_id.clone(),
     }
 }

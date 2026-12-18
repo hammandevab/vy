@@ -11,15 +11,16 @@
 // After tools/webb-prov/build.sh. The pages under test are written here,
 // byte by byte (`page` below), so that nothing else needs building.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
+  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
 } from '../web/vy-webb.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, I32, F32, uleb, name, op, page,
-  packageCases, packageKeys, cases, golden, differing,
+  packageCases, packageKeyFile, packagesDir, cases, golden, differing,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites']);
@@ -425,7 +426,7 @@ test('W1 punkt 7: a rewrite that takes too long is stopped by the Worker\'s cloc
 // Worker is left.
 test('0126 fynd 3: no Worker is left running when a load is refused or stopped', async () => {
   const script = `
-    import { readFileSync } from 'node:fs';
+    import { readFileSync, statSync } from 'node:fs';
     import { openWorkerPage } from ${JSON.stringify(join(prov, 'web/vy-webb.mjs'))};
     const core = await WebAssembly.compile(readFileSync(${JSON.stringify(coreWasm)}));
     const hello = readFileSync(${JSON.stringify(pageWasm('hello'))});
@@ -462,23 +463,79 @@ test('W1 punkt 7: openWorkerPage takes no longer clock and no option it does not
 // gives the same packages to the client's Fetcher, writes them with what
 // it said (target/webb-packages), and holds the native reading to it; here
 // the core built for wasm32 is held to the same: a byte of the module, a
-// resource longer than declared, an unknown capability and a cut zstd
-// stream refused with the client's text; a changed signature, a key the
-// site does not publish and no key file restricted for the client's
-// reason; a valid page, which the client trusts on loopback, not
-// confirmed (no DNS from a web page). In the thread and in a Worker.
+// resource longer than declared, an unknown capability, a cut zstd
+// stream and a package a byte over the client's cap refused with the
+// client's text; a changed signature, a key the site does not publish, no
+// key file, one after a byte order mark and one a byte over the cap
+// restricted for the client's reason; a valid page, which the client
+// trusts on loopback, not confirmed: also padded to the cap, and with 200
+// bytes in its key file that are not UTF-8. The page's name and key id as
+// the core reports them, a key id with quotes in it too. In the thread and
+// in a Worker.
 test('W1: the core reads each package as the client does', async () => {
-  const keys = packageKeys();
   for (const c of packageCases()) {
+    const keys = c.keyFile === null ? null : packageKeyFile(c.keyFile);
     for (const [how, open] of [['in the thread', openPackage], ['in a Worker', openWorkerPackage]]) {
-      const said = await open(core, c.bytes, c.keyFile ? keys : null).then(
-        (p) => { p.close?.(); return { kind: 'restricted', what: p.package.restriction }; },
-        (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, '') }),
+      const said = await open(core, c.bytes, keys).then(
+        (p) => {
+          p.close?.();
+          const { restriction, name: page, key_id: keyId } = p.package;
+          return { kind: 'restricted', what: restriction, page: { name: page, keyId } };
+        },
+        (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, ''), page: null }),
       );
       assert(said.kind === c.webView.kind && said.what === c.webView.what,
         `${c.name} ${how}: ${JSON.stringify(said)}; the client said ${JSON.stringify(c.client)}`);
+      assert(JSON.stringify(said.page) === JSON.stringify(c.page),
+        `${c.name} ${how}: the core reported ${JSON.stringify(said.page)}, the package has ${JSON.stringify(c.page)}`);
     }
   }
+});
+
+// Granskning 0128, fynd 1: the glue reads a body as it streams in and
+// stops one byte past the client's cap, so it never holds a package of
+// 50 MB; the core refuses what is over. The glue's caps are the client's:
+// vy-proto's test writes a package and a key file a byte over each.
+test('granskning 0128, fynd 1: the glue reads to the cap plus one byte and no further', async () => {
+  const over = (name) => statSync(join(packagesDir, name)).size - 1;
+  assert(MAX_PACKAGE_DOWNLOAD_BYTES === over('padded-over-the-cap.vyp'), `${MAX_PACKAGE_DOWNLOAD_BYTES}`);
+  assert(MAX_KEY_FILE_BYTES === over('vy-key-over-cap'), `${MAX_KEY_FILE_BYTES}`);
+  // A body that never ends, in chunks of 1 000 bytes, read to a cap of
+  // 16 384: 16 385 bytes come back, and the stream is cancelled after
+  // the chunk that crossed the cap, with at most one more pulled ahead.
+  let pulled = 0;
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) {
+      pulled += 1000;
+      controller.enqueue(new Uint8Array(1000).fill(7));
+    },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 1 });
+  const got = await readCapped(new Response(body), 16384);
+  assert(got.length === 16385 && cancelled, `${got.length} bytes, cancelled ${cancelled}`);
+  assert(pulled <= 19000, `${pulled} bytes pulled`);
+  // A body under the cap comes back whole, and one at it too.
+  for (const n of [0, 5, 16384]) {
+    const whole = await readCapped(new Response(new Uint8Array(n).fill(1)), 16384);
+    assert(whole.length === n && whole.every((b) => b === 1), `${n}: ${whole.length}`);
+  }
+  console.log(`    16 385 of a body that never ends, ${pulled} bytes pulled; the caps ${MAX_PACKAGE_DOWNLOAD_BYTES} and ${MAX_KEY_FILE_BYTES}`);
+});
+
+// Granskning 0128, fynd 3: where the client would trust the page, or say
+// its key is unknown for the site or missing from the key log, the web
+// view says that it cannot confirm the key and what it does not check.
+test('granskning 0128, fynd 3: the reason says the web view cannot confirm the key', async () => {
+  const valid = packageCases().find((c) => c.name === 'valid');
+  const p = await openPackage(core, valid.bytes, packageKeyFile('vy-key'));
+  const { restriction, reason } = p.package;
+  p.close?.();
+  assert(restriction === 'not_confirmed', restriction);
+  for (const said of ['webbvisningen kan inte bekräfta nyckeln', 'nyckelloggen', 'sparade nycklar', 'DNS']) {
+    assert(reason.includes(said), `${JSON.stringify(said)} not in ${JSON.stringify(reason)}`);
+  }
+  console.log(`    begränsat läge: ${reason}`);
 });
 
 // The valid package is the sprites page, its sheet as resource 1: read
@@ -487,11 +544,11 @@ test('W1: the core reads each package as the client does', async () => {
 test('W1: the signed sprites package draws the golden image from its own resource', async () => {
   const valid = packageCases().find((c) => c.name === 'valid');
   const kase = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
-  const keys = packageKeys();
+  const keys = packageKeyFile('vy-key');
   const r = await runCase(core, valid.bytes, kase, (c, bytes) => openWorkerPackage(c, bytes, keys));
   const [w, h] = physical(kase.width, kase.height, kase.scale);
   const px = await r.page.render(w, h, kase.scale);
-  assert(r.page.package.restriction === 'not_confirmed_in_dns', JSON.stringify(r.page.package));
+  assert(r.page.package.restriction === 'not_confirmed', JSON.stringify(r.page.package));
   r.page.close();
   const g = golden(kase.name);
   const diff = differing(px, g);
