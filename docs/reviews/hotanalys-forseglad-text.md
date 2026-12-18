@@ -129,21 +129,25 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    exempel ur urklippshistoriken i fcitx5 på Linux (granskning 0134, fynd 2). Den skulle annars föra
    texten bakom ett handtag in i en sida, som SPEC-K.2.13 säger aldrig sker. Användaren kan klistra
    in den i klientens skrivruta och i andra program. Fönstret minns kontrollsumman (SHA-256) av de
-   senaste 64 texterna det kopierat, bara i minnet; markering och Ctrl+C i ett brev (SPEC-K.4.3) ska
-   lägga sin summa i samma lista när de byggs i fönstret.
+   senaste 4 096 texterna det kopierat, bara i minnet; markering och Ctrl+C i ett brev
+   (SPEC-K.4.3) ska lägga sin summa i samma lista när de byggs i fönstret.
    Det som är kvar:
    - Efter ett ja ligger texten i systemets urklipp och dess historik, där andra program kan läsa
      den, och frågan säger det.
-   - Sidan får aldrig texten, men den kan sluta sig till två saker (granskning 0134, fynd 1). Har
-     den musen låst släpps låset när frågan kommer, med `POINTER_LOCK` (SPEC-11.3.8): då vet den att
-     klienten frågade. Och efter ett ja ger en Ctrl+V i sidan `KEY_UP` för V men ingen `TEXT_INPUT`:
+   - Sidan får aldrig texten, men den kan sluta sig till två saker: att klienten frågade och vad
+     användaren svarade (granskning 0134, fynd 1, och 0135, fynd 1). Har den musen låst släpps
+     låset när frågan kommer, med `POINTER_LOCK` (SPEC-11.3.8, SPEC-E.2.4): då vet den att
+     klienten frågade. Låset ges inte medan frågan visas (SPEC-E.2.2), så en sida som ber om det
+     igen inom sin sekund efter ett tryck ser när frågan stängdes, och om den stängdes före 0,7 s
+     var svaret nej. Och efter ett ja ger en Ctrl+V i sidan `KEY_UP` för V men ingen `TEXT_INPUT`:
      då kan den gissa att användaren sade ja. Varje annan sida kan på samma sätt se att urklippet
-     håller något som den inte får, som om urklippet vore tomt. Det är en bit, aldrig text.
+     håller något som den inte får, som om urklippet vore tomt. Det är några bitar, aldrig text.
    - Text som inmatningsmetoden lämnar som ett enda tecken prövas inte, för det är vad en tangent
      ger, och användaren ska kunna skriva det tecknet. Ett brev på ett tecken kan alltså nå en sida
      ur inmatningsmetodens historik.
    - Listan glöms när Vy startas om, men urklippet finns kvar. Ett brev som ligger kvar där kan då
-     klistras in i en sida (granskning 0134, fynd 4, i backloggen).
+     klistras in i en sida (granskning 0134, fynd 4, i backloggen). SPEC-K.2.11 lovar därför bara
+     det som klienten har kopierat sedan den startade (granskning 0135, fynd 2).
 5. **Vidarebefordran frågar varje gång** i klientens rad, med namnet på den brevet är från och på
    mottagaren (SPEC-K.2.10, beslut 28). Ett nytt samtal kräver redan ett ja för ett nytt konto
    (SPEC-K.2.7). Sidan kan alltså inte skicka ett brev någonstans utan att användaren läser vart.
@@ -233,7 +237,7 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 4 | `a_copy_the_user_says_no_to_leaves_the_clipboard_and_tells_the_page_nothing` | `vy-cli` (`review_0116.rs`) | klienten frågar varje gång; ett nej lämnar urklippet orört, trycket är använt, och sidan får inget veta efter nej eller ja (beslut 37) |
 | 4, 13 | `a_copied_letter_does_not_reach_the_page_by_a_paste`, `other_text_is_pasted_into_the_page_as_ever` | `vy-cli` (`review_0116.rs`) | Ctrl+V med ett brev klienten kopierat ger inte sidan texten, också med `\r\n`; en annan text klistras in som förut (fynd 2) |
 | 4, 13 | `a_copied_letter_does_not_reach_the_page_from_the_input_method`, `a_page_of_another_site_gets_no_copied_letter` | `vy-cli` (`review_0134.rs`) | text som inmatningsmetoden lämnar prövas som en inklistring; en annan sajts sida med `clipboard` läser ett tomt urklipp efter ett ja och får brevet varken med Ctrl+V eller ur inmatningsmetoden, men annan text som förut (granskning 0134, fynd 2 och 3, beslut 40) |
-| 4 | `spec_k_2_11_the_page_learns_no_text_and_at_most_two_signs` | `vy-cli` (`review_0134.rs`) | medan frågan står får sidan bara beskedet att låset släpptes; efter ett ja ger Ctrl+V `KEY_UP` för V och ingen text, efter ett nej texten i urklippet (granskning 0134, fynd 1) |
+| 4 | `spec_k_2_11_the_page_learns_no_text_only_that_it_was_asked_and_the_answer` | `vy-cli` (`review_0134.rs`) | av frågan själv får sidan bara beskedet att låset släpptes; ber den om låset medan frågan står får den `a = 0`, `b = 3`, och efter frågan låset; efter ett ja ger Ctrl+V `KEY_UP` för V och ingen text, efter ett nej texten i urklippet (granskning 0134, fynd 1, och 0135, fynd 1) |
 | 1, 8 | `spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys` | `vy-sealed`, `vy-runtime` | binder sidan noden med fokus till ett annat samtals ruta eller sökrutan får den rutan tangenterna, en ruta har dem hela tiden, och sidan får ingen tangent och ingen text (granskning 0134, fynd 5) |
 | 15 | `spec_k_2_15_a_run_without_a_user_copies_without_asking` | `vy-cli` (`review_0134.rs`) | utan användare lägger `msg_copy` på ett tryck brevets text i körningens urklipp utan fråga, och utan tryck `E_GESTURE` |
 | 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |

@@ -927,7 +927,7 @@ pub(super) fn typing(tab: &super::Tab) -> bool {
 
 /// The most letters' texts the window remembers having copied
 /// ([`Shell::letter_withheld`]).
-const COPIED_LETTERS: usize = 64;
+const COPIED_LETTERS: usize = 4096;
 
 /// SHA-256 of a letter's text as the clipboard holds it, its line ends
 /// made one (a clipboard may give `\r\n` back for `\n`).
