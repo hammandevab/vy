@@ -1969,6 +1969,8 @@ fn json_escape(s: &str) -> String {
 mod tests;
 
 #[cfg(all(test, feature = "wasmtime"))]
+mod compile_limit_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod fuel_price_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
