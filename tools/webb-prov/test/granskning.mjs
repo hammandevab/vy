@@ -557,6 +557,20 @@ test('W1: the signed sprites package draws the golden image from its own resourc
   console.log(`    ${r.page.package.name}: ${r.frames.length} frames, ${diff} pixels differ; begränsat läge: ${r.page.package.reason}`);
 });
 
+// SPEC-9.3.9 (granskning 0129): the web core loads a page through the
+// client's own Runtime::load_with, so the compile guard refuses for it
+// what it refuses for the window, before anything is rewritten or
+// compiled: a function of 4 097 `loop`s. 4 096 is taken.
+test('SPEC-9.3.9: the web core refuses a page over the compile guard, as the client does', async () => {
+  const loops = (n) => page({ frame: Array(n).fill([0x03, 0x40, 0x0b]).flat() });
+  const at = await bare(loops(4096), 65536);
+  assert(at.loaded === 0, `4 096 refused: ${at.why()}`);
+  const over = await bare(loops(4097), 65536);
+  assert(over.loaded !== 0, '4 097 taken');
+  const why = over.why();
+  assert(why.includes('refused before compiling') && why.includes('has 4097') && why.includes('SPEC-9.3.9'), why);
+});
+
 // Fynd 6. W0.md's way to run the prov: build.sh, then the tests. With no
 // CARGO_TARGET_DIR the core is built in the prov's own workspace,
 // tools/webb-prov/target, but the tests look for it in the root's target.
