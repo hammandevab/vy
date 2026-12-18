@@ -3407,6 +3407,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-ipc"
+version = "0.8.0"
+dependencies = [
+ "vy-abi",
+ "vy-dl",
+ "vy-render",
+ "vy-runtime",
+ "vy-sandbox",
+]
+
+[[package]]
 name = "vy-keys"
 version = "0.8.0"
 dependencies = [
@@ -3492,6 +3503,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-sandbox"
+version = "0.8.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "vy-sdk"
 version = "0.8.0"
 dependencies = [
@@ -3536,17 +3555,18 @@ dependencies = [
  "glow",
  "glutin",
  "glutin-winit",
- "libc",
  "softbuffer",
  "vy-abi",
  "vy-audio",
  "vy-dl",
  "vy-id",
+ "vy-ipc",
  "vy-keys",
  "vy-manifest",
  "vy-proto",
  "vy-render",
  "vy-runtime",
+ "vy-sandbox",
  "vy-sealed",
  "wat",
  "windows-sys 0.61.2",

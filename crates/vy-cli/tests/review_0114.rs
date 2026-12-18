@@ -566,7 +566,7 @@ fn review_0114_the_brev_question_is_whole_for_the_names_it_was_whole_for() {
 #[test]
 fn review_0114_the_note_is_true() {
     let note = read("docs/notes/vyberweb.md");
-    let sandbox = read("crates/vy-shell/src/sandbox.rs");
+    let sandbox = read("crates/vy-sandbox/src/lib.rs");
     assert!(sandbox.contains("CreateAppContainerProfile("));
     assert!(
         !note.contains("skrivbord") || sandbox.contains("CreateDesktop"),

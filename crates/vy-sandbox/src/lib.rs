@@ -35,7 +35,7 @@
 //!   fails the tab runs unsandboxed and says so.
 //!
 //! Every tab process is locked down, a recorded or replayed one included:
-//! the main process writes and reads recordings (`crate::process`).
+//! the main process writes and reads recordings (`vy_shell::process`).
 //! Every layer fails open, so the tab reports what applied and what did
 //! not to the main process before any page code runs in it
 //! (`ToShell::Sandbox`, [`applied`]); the shell adds what it put around
@@ -46,6 +46,7 @@
 //! job object on Windows stays. `vy-shell --tab --sandbox-probe` locks
 //! down and then tries to read a file, write one, open a socket and start
 //! a process, and reports what was refused ([`probe`]).
+#![deny(missing_docs)]
 
 use std::fmt;
 use std::sync::OnceLock;
