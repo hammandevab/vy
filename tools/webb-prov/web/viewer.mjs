@@ -95,12 +95,19 @@ function browsers(e) {
 }
 
 async function main() {
+  // The script runs: the server's "loading" (and the line the stylesheet
+  // shows if it stays) gives way.
+  document.body.dataset.state = 'starting';
+  // The way out, as this computer says it: Cmd+L on a Mac.
+  const exit = document.getElementById('vy-exit');
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform ?? navigator.platform ?? '');
+  if (exit) exit.textContent = `F6 eller ${mac ? 'Cmd+L' : 'Ctrl+L'} tar dig ut ur sidan`;
   const name = pageName();
   if (name === null) {
     say('Ingen sida i adressen.', 'failed');
     return;
   }
-  say('Laddar …', 'loading');
+  say('Laddar …', 'fetching');
   let page;
   try {
     const [core, bytes, keys] = await Promise.all([
@@ -190,7 +197,10 @@ async function main() {
   const key = (e, down) => {
     if (stopped || e.isComposing) return;
     // Tab is the host's focus (SPEC-10.3.1); a key the page is given is
-    // not the browser's too, but its own keys and chords are.
+    // not the browser's too, but its own keys and chords are. Of those,
+    // the core gives the page none of the client's own shortcuts and F6
+    // (F6, Ctrl+L and Cmd+L are the way out of the canvas, F12 the
+    // browser's tools), as the client keeps its shortcuts.
     if (e.code === 'Tab' || !browsers(e)) e.preventDefault();
     if (down) held.add(e.code);
     else held.delete(e.code);
@@ -261,12 +271,14 @@ async function main() {
   }, { passive: false });
 
   // ---- the window ------------------------------------------------------------
-  // A hidden tab gets no frames (SPEC-6.2.1) and holds no keys.
+  // A hidden tab holds no keys, its page may put its state away
+  // (vy_suspend, SPEC-5.1.5) and gets no frames (SPEC-6.2.1); the core
+  // does it in the client's order.
   document.addEventListener('visibilitychange', () => {
     if (stopped) return;
     const shown = document.visibilityState === 'visible';
     if (!shown) letGo();
-    send(page.event(30, shown ? 1 : 0, 0, 0, 0));
+    send(page.visibility(shown, clock()));
   });
   canvas.focus();
 }

@@ -21,6 +21,7 @@ import {
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
+  randomPage, randomBars,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
@@ -579,13 +580,13 @@ function clientKeys() {
   return [...table.matchAll(/\("(\w+)", (0x[0-9A-F]+)\)/g)].map((m) => [m[1], Number(m[2])]);
 }
 
-/** The event page, live, at 256 × 80: send(f) runs f(page), then what the page last got. */
+/** The event page, live, at 256 × 100: send(f) runs f(page), then what the page last got. */
 async function eventProbe() {
   const p = await openPage(core, eventPage(), { memoryMax: 2, live: true });
-  p.init(256, 80, 1);
+  p.init(256, 100, 1);
   const shown = () => {
     while (p.wantsFrame()) p.frame();
-    return eventBars(p.render(256, 80, 1), 256);
+    return eventBars(p.render(256, 100, 1), 256);
   };
   shown();
   return { page: p, send: (f) => [f(p), shown()] };
@@ -600,8 +601,10 @@ test('W2: every key of the client\'s table reaches the page with its HID code, a
   const { send } = await eventProbe();
   const wrong = [];
   for (const [code, hid] of keys) {
-    // Tab is the host's focus (SPEC-10.3.1): the page never gets it.
-    if (code === 'Tab') continue;
+    // Tab is the host's focus (SPEC-10.3.1): the page never gets it. F5,
+    // F6, F11 and F12 are the client's shortcuts and the browser's
+    // (0133 fynd 3, below).
+    if (['Tab', 'F5', 'F6', 'F11', 'F12'].includes(code)) continue;
     const [r, [a, kind]] = send((p) => p.key({ code, down: true }));
     if (r === null || a !== hid || kind !== 5) wrong.push(`${code}: ${a} kind ${kind}, not ${hid}`);
     send((p) => p.key({ code, down: false }));
@@ -624,8 +627,9 @@ test('W2: the modifier keys, the buttons and the wheel are the client\'s bits', 
     [{ shiftKey: true, ctrlKey: true, altKey: true, metaKey: true }, 15],
   ];
   for (const [m, bits] of mods) {
-    const [, [a, kind, b]] = send((p) => p.key({ code: 'KeyW', down: true, ...m }));
-    assert(a === 0x1a && kind === 5 && b === bits, `${JSON.stringify(m)}: ${a} ${kind} ${b}`);
+    // S: no shortcut of the client's with any of them (Ctrl+W would be).
+    const [, [a, kind, b]] = send((p) => p.key({ code: 'KeyS', down: true, ...m }));
+    assert(a === 0x16 && kind === 5 && b === bits, `${JSON.stringify(m)}: ${a} ${kind} ${b}`);
   }
   // PointerEvent.button 0 main, 1 middle, 2 secondary, 3 back, 4 forward
   // are vy_abi::button 1, 3, 2, 4, 5 (as vy-shell names winit's).
@@ -679,10 +683,10 @@ test('W2: Tab by its name moves the focus as in the client, and Hopp jumps on it
 // b = 4). Sound is taken and not played.
 test('W2: a live page asking for the mouse lock is told the web view cannot lock it', async () => {
   const p = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2, live: true });
-  p.init(256, 80, 1);
+  p.init(256, 100, 1);
   const shown = () => {
     while (p.wantsFrame()) p.frame();
-    return eventBars(p.render(256, 80, 1), 256);
+    return eventBars(p.render(256, 100, 1), 256);
   };
   shown();
   // The answer comes within the key's own call: the page's last event.
@@ -693,12 +697,92 @@ test('W2: a live page asking for the mouse lock is told the web view cannot lock
   assert(info.logs.length === 0 || !info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
   // Headless, as vy-cli runs the cases, the lock is given (SPEC-E.2.8).
   const h = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2 });
-  h.init(256, 80, 1);
+  h.init(256, 100, 1);
   while (h.wantsFrame()) h.frame();
   h.key({ code: 'Space', down: true });
   while (h.wantsFrame()) h.frame();
-  const [, hk] = eventBars(h.render(256, 80, 1), 256);
+  const [, hk] = eventBars(h.render(256, 100, 1), 256);
   assert(hk === 5, `headless, the core leaves the lock to its host: kind ${hk}`);
+});
+
+// Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the
+// client's ChaCha20 keyed from the browser's CSPRNG for each page, so two
+// visits draw different bytes; a headless run keeps the seeded generator,
+// and draws the same bytes every time, so the golden images hold.
+test('0133 fynd 1: a live page draws from the browser\'s CSPRNG, a headless one from the seed', async () => {
+  const wasm = randomPage();
+  const draw = async (options) => {
+    const p = await openPage(core, wasm, { memoryMax: 2, ...options });
+    p.init(256, 80, 1);
+    p.frame();
+    return randomBars(p.render(256, 80, 1), 256);
+  };
+  const [a, b] = [await draw({ live: true }), await draw({ live: true })];
+  const [h1, h2] = [await draw({}), await draw({})];
+  assert(a !== b, `two live visits drew the same bytes: ${a}`);
+  assert(a !== h1 && b !== h1, `a live visit drew the seeded bytes ${h1}`);
+  assert(h1 === h2, `two headless runs drew ${h1} and ${h2}`);
+  console.log(`    live ${a} and ${b}; headless ${h1} both times`);
+  // The key is the browser's: without its CSPRNG no page is shown live.
+  const saved = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  Object.defineProperty(globalThis, 'crypto', { value: undefined, configurable: true });
+  try {
+    const e = await openPage(core, wasm, { memoryMax: 2, live: true }).then(() => null, (err) => err);
+    assert(e && /CSPRNG/.test(e.message), `a live page opened without a CSPRNG: ${e?.message}`);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', saved);
+  }
+});
+
+// Granskning 0133, fynd 2 (SPEC-5.1.5): a hidden tab's page is told as the
+// client tells it, on the browser's clock: vy_suspend, then VISIBILITY 0;
+// shown again, VISIBILITY 1.
+test('0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser\'s clock', async () => {
+  const { page: p, send } = await eventProbe();
+  send((q) => q.key({ code: 'KeyA', down: true }));
+  p.visibility(false, 5000);
+  assert(p.info().clock_ms === 5000, `hidden, the clock is ${p.info().clock_ms}, not the browser's 5000`);
+  assert(!p.wantsFrame(), 'a hidden page is given frames');
+  const shown = p.visibility(true, 6000);
+  assert(shown && p.info().clock_ms === 6000, `shown: wants a frame ${shown}, clock ${p.info().clock_ms}`);
+  // The page draws when it is shown: its last event VISIBILITY 1, and
+  // vy_suspend saw the key (kind 5) as the last event before it, so it
+  // came before VISIBILITY 0 (which would have made it 130).
+  const [, [a, kind, , , suspended]] = send(() => null);
+  assert(kind === 30 && a === 1, `shown, the page's last event is ${kind} a ${a}, not VISIBILITY 1`);
+  assert(suspended === 105, `vy_suspend came after the event of kind ${suspended - 100}`);
+});
+
+// Granskning 0133, fynd 3: the client's own shortcuts and F6 are the
+// browser's here, as they are the client's there: the page gets neither
+// the press nor its release. Everything else still reaches it, AltGr too.
+test('0133 fynd 3: the client\'s shortcuts and F6 reach no page, and their releases neither', async () => {
+  const { send } = await eventProbe();
+  const kept = [
+    ['F6', {}], ['F5', {}], ['F11', {}], ['F12', { shiftKey: true }],
+    ['KeyL', { ctrlKey: true }], ['KeyL', { metaKey: true }], ['KeyT', { ctrlKey: true }],
+    ['KeyW', { metaKey: true }], ['KeyF', { ctrlKey: true }], ['Tab', { ctrlKey: true }],
+    ['KeyM', { ctrlKey: true }], ['Equal', { ctrlKey: true }], ['Minus', { metaKey: true }],
+    ['Digit0', { ctrlKey: true }], ['NumpadAdd', { ctrlKey: true }], ['ArrowLeft', { altKey: true }],
+    ['ArrowRight', { altKey: true }],
+  ];
+  const [, before] = send((p) => p.key({ code: 'KeyQ', down: true }));
+  for (const [code, m] of kept) {
+    const [down, afterDown] = send((p) => p.key({ code, down: true, ...m }));
+    // The release comes without the modifier, as when Ctrl goes up first.
+    const [up, afterUp] = send((p) => p.key({ code, down: false }));
+    assert(down === null && up === null, `${code} ${JSON.stringify(m)}: ${down} ${up}`);
+    assert(JSON.stringify(afterDown) === JSON.stringify(before) && JSON.stringify(afterUp) === JSON.stringify(before),
+      `${code} ${JSON.stringify(m)} reached the page: ${afterUp}`);
+  }
+  for (const [code, m, hid] of [
+    ['KeyL', {}, 0x0f], ['F7', {}, 0x40], ['KeyL', { ctrlKey: true, altKey: true }, 0x0f],
+    ['ArrowLeft', {}, 0x50], ['KeyW', { shiftKey: true }, 0x1a],
+  ]) {
+    const [r, [a, kind]] = send((p) => p.key({ code, down: true, ...m }));
+    assert(r !== null && a === hid && kind === 5, `${code} ${JSON.stringify(m)}: ${a} kind ${kind}`);
+    send((p) => p.key({ code, down: false }));
+  }
 });
 
 // --- run ------------------------------------------------------------------------

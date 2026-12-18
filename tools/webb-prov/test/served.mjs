@@ -20,7 +20,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  servedSite, startServe, eventPage, eventBars, golden, differing, root,
+  servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
@@ -37,13 +37,17 @@ export async function servedViewer({ send, evaluate }) {
     name: 'tangenter',
     draft: { ...hello, name: 'Tangenter', summary: 'W2: visar den senaste händelsen som streck.', memory_max: 2 },
     wasm: eventPage(),
+  }, {
+    name: 'slump',
+    draft: { ...hello, name: 'Slump', summary: 'W2: ritar fyra slumpade byte som streck.', memory_max: 2 },
+    wasm: randomPage(),
   }]);
   const serve = await startServe(site);
   const { origin } = serve;
   try {
     console.log(`W2, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'document, hopp, tangenter',
+    check(started?.[2] === 'document, hopp, slump, tangenter',
       `vy-serve runs the web view for ${started?.[2]} (not chat: the network; not hopp3d: the 3D layer)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -124,6 +128,15 @@ export async function servedViewer({ send, evaluate }) {
       check(s.state === 'running' && diff <= 0.001 * c.w * c.h,
         `${path}: ${s.status} ${c.w}x${c.h}, ${diff} pixels differ from hopp-800x600@1-unsaved, keyboard on ${s.focused}`);
     }
+    // The core came gzipped (granskning 0133, fynd 5), and the line for a
+    // script that never starts is not shown.
+    const core2 = await evaluate(`(() => {
+      const e = performance.getEntriesByType('resource').find((r) => r.name.endsWith('/vy-webb.wasm'));
+      const stuck = getComputedStyle(document.querySelector('.stuck')).display;
+      return e ? { encoded: e.encodedBodySize, decoded: e.decodedBodySize, stuck } : { stuck };
+    })()`);
+    check(core2.encoded > 0 && core2.encoded < 0.6 * core2.decoded && core2.stuck === 'none',
+      `the core came as ${core2.encoded} bytes for ${core2.decoded}; the line for a script that never starts: ${core2.stuck}`);
     // Space starts the run, as in the client.
     const before = await state();
     const key = async (code, key, vk, type, modifiers = 0) => send('Input.dispatchKeyEvent', {
@@ -186,6 +199,44 @@ export async function servedViewer({ send, evaluate }) {
     const last = results.at(-1).got;
     check(tabbed.got.join() === last.join() && tabbed.s.focused === 'vy',
       `Tab: the page still shows [${tabbed.got.join(', ')}], the keyboard is on ${tabbed.s.focused}`);
+    // The way out and the browser's tools are the browser's, as the
+    // client keeps its own shortcuts (granskning 0133, fynd 3): F6,
+    // Ctrl+L, Cmd+L and F12 reach no page, pressed or let go. CDP's
+    // modifiers: Ctrl 2, Meta 4.
+    const kept = await step('F6, Ctrl+L, Cmd+L, F12', async () => {
+      for (const [code, name, vk, m] of [['F6', 'F6', 117, 0], ['KeyL', 'l', 76, 2], ['KeyL', 'l', 76, 4], ['F12', 'F12', 123, 0]]) {
+        await key(code, name, vk, 'rawKeyDown', m);
+        await key(code, name, vk, 'keyUp', m);
+      }
+    }, null);
+    const exit = await evaluate("document.getElementById('vy-exit').textContent");
+    check(kept.got.join() === last.join() && exit === 'F6 eller Ctrl+L tar dig ut ur sidan',
+      `F6, Ctrl+L, Cmd+L and F12: the page still shows [${kept.got.join(', ')}]; the row says "${exit}"`);
+
+    // ---- random, from the browser's CSPRNG ----------------------------------------
+    // Two visits of the same page draw different bytes (granskning 0133,
+    // fynd 1, SPEC-5.2.11).
+    const drawn = [];
+    for (let visit = 0; visit < 2; visit++) {
+      await open('/webb/slump');
+      drawn.push(randomBars((await canvas()).px, 800));
+    }
+    check(drawn[0] !== drawn[1] && drawn.every((d) => d !== '0,0,0,0'),
+      `two visits of a page drew ${drawn.join(' and ')} from random`);
+    await open('/webb/tangenter');
+
+    // ---- without scripts: the page says what to do after 8 s ------------------------
+    await send('Emulation.setScriptExecutionDisabled', { value: true });
+    await send('Page.navigate', { url: `${origin}/webb/hopp` });
+    await sleep(1000);
+    const early = await evaluate("getComputedStyle(document.querySelector('.stuck')).visibility");
+    await sleep(8500);
+    const late = await evaluate(`({ v: getComputedStyle(document.querySelector('.stuck')).visibility,
+      state: document.body.dataset.state, link: document.querySelector('.stuck a')?.getAttribute('href') })`);
+    await send('Emulation.setScriptExecutionDisabled', { value: false });
+    check(early === 'hidden' && late.v === 'visible' && late.state === 'loading' && late.link === '/hopp',
+      `without scripts the line is ${early} at 1 s and ${late.v} at 9.5 s, linking ${late.link}`);
+    await open('/webb/tangenter');
 
     // ---- the page's CSP ---------------------------------------------------------------
     // DevTools may eval in any page unless told not to.
