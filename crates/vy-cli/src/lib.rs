@@ -2538,6 +2538,8 @@ mod review_0116;
 #[cfg(test)]
 mod review_0118;
 #[cfg(test)]
+mod review_0134;
+#[cfg(test)]
 mod sealed_tests;
 #[cfg(test)]
 mod shell_load_tests;

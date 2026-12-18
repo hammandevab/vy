@@ -25,13 +25,13 @@ use vy_shell::shell::{Incoming, Shell, DIALOG_ARM_MS};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const CHALLENGE: &[u8] = b"challenge-of-the-relay";
-const ORIGIN: &str = "vy://brev.example";
+pub(crate) const ORIGIN: &str = "vy://brev.example";
 /// Bosse's letter. Hexadecimal, so that the page, which takes what it is
 /// given as text for hexadecimal, calls no import with it: byte 0xFF and
 /// "hemlig kod 4711".
-const LETTER: &str = "ff68656d6c6967206b6f642034373131";
+pub(crate) const LETTER: &str = "ff68656d6c6967206b6f642034373131";
 /// USB HID V, as Ctrl+V.
-const V: i32 = 0x19;
+pub(crate) const V: i32 = 0x19;
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("vy-review-0116-{tag}-{}", std::process::id()));
@@ -53,7 +53,7 @@ fn until(shell: &mut Shell, what: &str, done: impl Fn(&Shell) -> bool) {
     shell.drain();
 }
 
-fn pump(shell: &mut Shell) {
+pub(crate) fn pump(shell: &mut Shell) {
     for _ in 0..4 {
         settle(shell, 1, TIMEOUT).unwrap();
         shell.drain();
@@ -62,13 +62,13 @@ fn pump(shell: &mut Shell) {
     }
 }
 
-fn click_at(shell: &mut Shell, r: Rect) {
+pub(crate) fn click_at(shell: &mut Shell, r: Rect) {
     shell.pointer_move(r.x + r.w / 2.0, r.y + r.h / 2.0);
     shell.pointer_button(button::PRIMARY, true);
     shell.pointer_button(button::PRIMARY, false);
 }
 
-fn press_in_page(shell: &mut Shell) {
+pub(crate) fn press_in_page(shell: &mut Shell) {
     let page = shell.layout().page;
     shell.pointer_move(page.x + 40.0, page.bottom() - 40.0);
     shell.pointer_button(button::PRIMARY, true);
@@ -76,7 +76,7 @@ fn press_in_page(shell: &mut Shell) {
     pump(shell);
 }
 
-fn lines(shell: &Shell, tab: u32) -> Vec<String> {
+pub(crate) fn lines(shell: &Shell, tab: u32) -> Vec<String> {
     shell
         .tab_logs(tab)
         .iter()
@@ -94,7 +94,7 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn answer_yes(shell: &mut Shell) {
+pub(crate) fn answer_yes(shell: &mut Shell) {
     shell.advance_clock(DIALOG_ARM_MS);
     shell.frame();
     let r = shell.layout().allow.expect("a question is shown");
@@ -102,7 +102,7 @@ fn answer_yes(shell: &mut Shell) {
     pump(shell);
 }
 
-fn answer_no(shell: &mut Shell) {
+pub(crate) fn answer_no(shell: &mut Shell) {
     shell.frame();
     let r = shell.layout().deny.expect("a question is shown");
     click_at(shell, r);
@@ -126,12 +126,12 @@ fn forge(shell: &mut Shell, tab: u32, id: i32, kind: MsgKind, bytes: Vec<u8>) {
 
 /// `msg_copy` of the instance's first handle, as a tab process sends it:
 /// id 0 and the handle.
-fn copy_first(shell: &mut Shell, tab: u32) {
+pub(crate) fn copy_first(shell: &mut Shell, tab: u32) {
     forge(shell, tab, 0, MsgKind::Copy, 1i32.to_le_bytes().to_vec());
 }
 
 /// A press in the page, `msg_copy` on it, and the user's yes in the row.
-fn copied(shell: &mut Shell, tab: u32) {
+pub(crate) fn copied(shell: &mut Shell, tab: u32) {
     press_in_page(shell);
     copy_first(shell, tab);
     answer_yes(shell);
@@ -169,7 +169,13 @@ fn brev(w: &mut Wallet, heard: &Receiver<Done>, ticket: u64, ask: BrevAsk) -> Ve
 /// Ada's shell with the sealed page at `vy://brev.example`, `messaging`
 /// granted and her device published, and Bosse's letter held by the
 /// window under the instance's first handle, 1.
-fn holding_a_letter(tag: &str) -> (Shell, u32, PathBuf) {
+pub(crate) fn holding_a_letter(tag: &str) -> (Shell, u32, PathBuf) {
+    holding(tag, crate::brev_shell_tests::letter_wasm())
+}
+
+/// [`holding_a_letter`] with the page `wasm`, which takes what it is given
+/// as text as the page of `brev_shell_tests` does.
+pub(crate) fn holding(tag: &str, wasm: Vec<u8>) -> (Shell, u32, PathBuf) {
     let dir = scratch(tag);
     let world = World::new();
     let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
@@ -191,7 +197,6 @@ fn holding_a_letter(tag: &str) -> (Shell, u32, PathBuf) {
     click_at(&mut shell, parts.register);
     until(&mut shell, "the new account", |s| s.who().is_some());
 
-    let wasm = crate::brev_shell_tests::letter_wasm();
     let draft = Draft::from_json(
         r#"{"abi": "1.8", "name": "Brev", "summary": "s", "lang": "sv", "memory_max": 32, "published": "2026-12-16", "capabilities": {"messaging": {"sealed": true}}}"#,
     )
