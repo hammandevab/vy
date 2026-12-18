@@ -1042,7 +1042,7 @@ fn a_vy_id_from_another_service_is_named_as_such() {
     });
     let asked = posted();
     relay_says(&mut p, 403, b"not an account of this ID service\n");
-    assert!(matches!(p.phase, Phase::NotHere(_)));
+    assert_eq!(p.phase, Phase::NotHere(NotHere::Elsewhere));
     frame_at(&mut p, 600_000);
     assert_eq!(posted(), asked, "no try of its own");
     mock::with(|h| h.new_frame());
@@ -1071,5 +1071,32 @@ fn a_vy_id_from_another_service_is_named_as_such() {
         answer: Ok(&[7u8; 16][..]),
     });
     relay_says(&mut p, 403, b"the account's certificate has run out\n");
-    assert!(matches!(p.phase, Phase::NotHere(w) if w.contains("gått ut")));
+    assert_eq!(p.phase, Phase::NotHere(NotHere::RunOut));
+    // Logging out takes `messaging` back: the page keeps saying what to do.
+    p.event(Event::Capability {
+        cap: Capability::Messaging,
+        granted: false,
+    });
+    assert_eq!(p.phase, Phase::NotHere(NotHere::RunOut));
+
+    // A plain no (a challenge gone stale) is tried once more at once; the
+    // second is a no contact, tried again after a pause.
+    let mut p = page(true);
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    let asked = posted();
+    relay_says(&mut p, 403, b"refused\n");
+    assert!(posted() > asked, "a new challenge");
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    relay_says(&mut p, 403, b"refused\n");
+    assert!(matches!(p.phase, Phase::Offline(_)));
 }
