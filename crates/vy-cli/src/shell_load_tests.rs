@@ -102,7 +102,6 @@ fn gone(pid: u32) -> bool {
 /// load. Meanwhile another tab loads `hello` and keeps running: the
 /// shell waits for no load. The same tab then loads `hello`.
 #[test]
-#[ignore = "SPEC-9.3.10: the load deadline and the memory cap come in the next commit"]
 fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
     let mut shell = shell();
     shell.set_load_deadline(Some(Duration::from_secs(1)));
@@ -158,7 +157,6 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
 /// same cap.
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "SPEC-9.3.10: the load deadline and the memory cap come in the next commit"]
 fn spec_9_3_10_a_page_over_the_memory_cap_ends_only_its_tab() {
     let mut shell = shell();
     shell.set_memory_headroom(64 << 20);
@@ -207,7 +205,6 @@ fn data_kib(pid: u32) -> u64 {
 /// how long the load took (a debug build) is printed for the note.
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "SPEC-9.3.10: the load deadline and the memory cap come in the next commit"]
 fn spec_9_3_10_the_largest_pages_load_under_a_quarter_of_the_cap() {
     let mut shell = shell();
     shell.set_memory_headroom(256 << 20);
