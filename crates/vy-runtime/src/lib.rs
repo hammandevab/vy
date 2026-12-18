@@ -17,16 +17,20 @@
 #![deny(missing_docs)]
 
 pub mod abi_check;
+#[cfg(feature = "wasmtime")]
 pub mod compile_cache;
 pub mod host;
+pub mod imports;
 pub mod page;
 mod rng;
 mod sealed;
+#[cfg(feature = "wasmtime")]
 mod wasm;
 
 pub use abi_check::{check_abi_bytes, AbiReport};
+#[cfg(feature = "wasmtime")]
 pub use compile_cache::{
-    CodeKey, CodeStore, CompileCache, CompileSource, LoadStats, PutError, CLIENT_VERSION,
+    CodeKey, CodeStore, CompileSource, LoadStats, PutError, CLIENT_VERSION,
     COMPILE_CACHE_CAP_BYTES, MAX_CODE_BYTES, MAX_CODE_PER_MODULE_BYTE, STAMP_FILE,
 };
 pub use host::{
@@ -44,11 +48,32 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MAJOR, ABI_MINOR};
 use vy_render::{ImageCache, TextEngine};
+#[cfg(feature = "wasmtime")]
 pub use wasm::Wasmtime;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 use wasm::{engine, Wasm};
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 use wasmtime::{Linker, Store, StoreLimitsBuilder};
+
+/// How a runtime gets the compiled code of its module (SPEC-13.1.4): what
+/// an engine that compiles does with it ([`Wasmtime`] with the
+/// `wasmtime` feature); an engine that does not ignores it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum CompileCache {
+    /// No cache: every load compiles and nothing is kept. The default, so
+    /// `vy-cli render`, the conformance suite and the tests keep no state.
+    #[default]
+    Off,
+    /// The host process holds the cache, since a tab process has no file
+    /// system: `code` is what its `CodeStore` held for this module, if
+    /// anything. Code that deserializes is used instead of compiling; when
+    /// the load compiles (nothing offered, or the offer refused), the
+    /// serialized module is kept for the host (`Runtime::take_code`).
+    Host {
+        /// The entry the host process read for this module.
+        code: Option<Vec<u8>>,
+    },
+}
 
 /// Fuel units per millisecond of logical time (SPEC-5.3.3).
 ///
@@ -402,9 +427,13 @@ fn verify(wasm: &[u8], expected_sha256: &[u8; 32], abi_minor: u32) -> Result<Abi
     Ok(report)
 }
 
-/// One loaded, verified module instance, in the engine `E` ([`Wasmtime`]
-/// unless a host brings another, [`Runtime::load_with`]).
-pub struct Runtime<E: Engine = Wasmtime> {
+/// One loaded, verified module instance, in the engine `E`: the client's
+/// own (`Wasmtime`, the `wasmtime` feature) unless a host brings another
+/// ([`Runtime::load_with`]).
+pub struct Runtime<
+    #[cfg(feature = "wasmtime")] E: Engine = Wasmtime,
+    #[cfg(not(feature = "wasmtime"))] E: Engine,
+> {
     engine: E,
     initialized: bool,
     suspended: bool,
@@ -446,6 +475,7 @@ pub struct Runtime<E: Engine = Wasmtime> {
     event_result_noted: bool,
 }
 
+#[cfg(feature = "wasmtime")]
 impl Runtime<Wasmtime> {
     /// Verify `wasm` against `expected_sha256` and the ABI, compile it and
     /// instantiate it with every `vy` import linked. Nothing in the module runs
@@ -1923,16 +1953,16 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod fuel_price_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod review_0093;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod review_0116;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod sealed_tests;

@@ -6,12 +6,20 @@ license.workspace = true
 repository.workspace = true
 description = "wasmtime instance per tab: ABI imports, fuel budget, memory cap, semantic tree"
 
+[features]
+default = ["wasmtime"]
+# The client's engine, and the compilation cache that goes with it. Without
+# it the crate is the rules, the check of a page's program and the order a
+# page is called in, for an engine a host brings (`page::Engine`): the web
+# view builds it so (docs/webb/W0.md).
+wasmtime = ["dep:wasmtime"]
+
 [dependencies]
 vy-abi.workspace = true
 vy-dl.workspace = true
 vy-render.workspace = true
 wasmparser.workspace = true
-wasmtime.workspace = true
+wasmtime = { workspace = true, optional = true }
 sha2.workspace = true
 crc32fast.workspace = true
 

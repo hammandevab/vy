@@ -35,6 +35,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Lint SDK for wasm32
         run: cargo clippy -p vy-sdk --target wasm32-unknown-unknown -- -D warnings
+      # The rules and the call order without the client's engine, as the
+      # web view builds them (docs/webb/W0.md).
+      - name: Lint vy-runtime without wasmtime
+        run: cargo clippy -p vy-runtime --no-default-features --all-targets -- -D warnings
       # Modules first: the vy-cli tests render target/wasm/*.wasm.
       - name: Build modules
         run: tools/build_modules.sh

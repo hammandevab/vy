@@ -340,10 +340,12 @@ fn review_0120_finding_1_a_write_outside_memory_writes_nothing() {
     assert_eq!(&mem.bytes[4096..4096 + clip as usize], b"urklipp");
 }
 
-/// The rules, the check of the page's program and the random source
-/// name nothing of wasmtime (W0.md, fråga 3): a web page's kernel builds
-/// them as they are, and only `wasm.rs` and the call order know the
-/// client's engine.
+/// The rules, the check of the page's program, the random source and the
+/// table of imports name nothing of wasmtime (W0.md, fråga 3): a web
+/// page's kernel builds them without it, and only `wasm.rs` and the call
+/// order know the client's engine. A `cfg` on the `wasmtime` feature, for
+/// a helper only the engine's tests use, names the feature and not the
+/// engine.
 #[test]
 fn review_0120_the_rules_name_nothing_of_wasmtime() {
     let files = [
@@ -352,9 +354,13 @@ fn review_0120_the_rules_name_nothing_of_wasmtime() {
         ("rng.rs", include_str!("rng.rs")),
         ("abi_check.rs", include_str!("abi_check.rs")),
         ("page.rs", include_str!("page.rs")),
+        ("imports.rs", include_str!("imports.rs")),
     ];
     for (name, text) in files {
         for (n, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("#[cfg(") {
+                continue;
+            }
             let code = line.split("//").next().unwrap_or("");
             assert!(
                 !code.contains("wasmtime") && !code.contains("Caller"),

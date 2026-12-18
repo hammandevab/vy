@@ -99,6 +99,21 @@ impl Wasmtime {
     /// linked, its memory capped at `memory_max_pages`. Nothing in the
     /// module runs yet.
     pub(crate) fn start(start: Start<'_>) -> Result<Self, Error> {
+        Self::start_linked(start, link_imports)
+    }
+
+    /// As [`Wasmtime::start`], with the imports linked through
+    /// [`crate::imports`], the table an engine that is not wasmtime calls
+    /// them by: for a test that the table is what the client links.
+    #[cfg(test)]
+    pub(crate) fn start_by_table(start: Start<'_>) -> Result<Self, Error> {
+        Self::start_linked(start, link_table)
+    }
+
+    fn start_linked(
+        start: Start<'_>,
+        link: fn(&mut Linker<Wasm>) -> wasmtime::Result<()>,
+    ) -> Result<Self, Error> {
         let Start {
             wasm,
             memory_max_pages: pages,
@@ -120,7 +135,7 @@ impl Wasmtime {
             .map_err(|e| Error::Instantiate(e.to_string()))?;
 
         let mut linker: Linker<Wasm> = Linker::new(engine);
-        link_imports(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
+        link(&mut linker).map_err(|e| Error::Instantiate(e.to_string()))?;
         let instance = linker
             .instantiate(&mut store, &module)
             .map_err(|e| Error::Instantiate(e.to_string()))?;
@@ -871,5 +886,53 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
         },
     )?;
 
+    Ok(())
+}
+
+/// Every import linked through [`crate::imports`], with the signature of
+/// `vy_abi::imports()`, its arguments passed as bits and the fuel settled
+/// as [`link_imports`] does.
+#[cfg(test)]
+fn link_table(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
+    use wasmtime::{FuncType, Val, ValType};
+    let ty = |t: &vy_abi::Ty| match t {
+        vy_abi::Ty::I32 => ValType::I32,
+        vy_abi::Ty::I64 => ValType::I64,
+        vy_abi::Ty::F32 => ValType::F32,
+    };
+    for (sig, _) in vy_abi::imports() {
+        let (index, _) = crate::imports::import(sig.name)
+            .ok_or_else(|| wasmtime::Error::msg(format!("{} not in the table", sig.name)))?;
+        let func = FuncType::new(
+            engine(),
+            sig.params.iter().map(ty),
+            sig.result.iter().map(ty),
+        );
+        linker.func_new(
+            vy_abi::IMPORT_MODULE,
+            sig.name,
+            func,
+            move |mut c, params, results| {
+                let args: Vec<u64> = params
+                    .iter()
+                    .map(|v| match v {
+                        Val::I32(x) => *x as u32 as u64,
+                        Val::I64(x) => *x as u64,
+                        Val::F32(bits) => u64::from(*bits),
+                        _ => unreachable!("vy has only i32, i64 and f32"),
+                    })
+                    .collect();
+                let rule = &crate::imports::imports()[index];
+                let r = with_memory(&mut c, |mem, host| (rule.call)(host, mem, &args))?;
+                if let Some(slot) = results.first_mut() {
+                    *slot = match sig.result {
+                        Some(vy_abi::Ty::I64) => Val::I64(r as i64),
+                        _ => Val::I32(r as u32 as i32),
+                    };
+                }
+                Ok(())
+            },
+        )?;
+    }
     Ok(())
 }

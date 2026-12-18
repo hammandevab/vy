@@ -31,8 +31,9 @@ pub mod instrument;
 #[path = "../../../crates/vy-runtime/src/abi_check.rs"]
 #[allow(dead_code)]
 pub mod abi_check;
+// host.rs names vy-runtime's `wasmtime` feature for two helpers of its tests.
 #[path = "../../../crates/vy-runtime/src/host.rs"]
-#[allow(dead_code, clippy::all)]
+#[allow(dead_code, unexpected_cfgs, clippy::all)]
 pub mod host;
 mod link;
 #[path = "../../../crates/vy-runtime/src/page.rs"]
