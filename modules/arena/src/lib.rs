@@ -129,6 +129,8 @@ mod tests19;
 mod tests20;
 #[cfg(test)]
 mod tests24;
+#[cfg(test)]
+mod tests34;
 
 use alloc::format;
 use alloc::string::String;
