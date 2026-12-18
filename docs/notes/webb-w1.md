@@ -142,8 +142,8 @@ Iakttaget utanför provet, inte prövat i ett releasebygge: klientens egen kompi
 testbygge) av en funktion med 2 000 lokaler och 2 000 `br_if` tog 4,4 s, och med 20 000 hopp mer än
 tre minuter. En sådan sida på några hundra KB kostar alltså klienten mer än webbvisningen.
 
-Kvar av W1: att läsa hela paketet (manifest, resurser, bilder), fler referenssidor och Tab och fokus
-i en webbläsare, fart och storlek, och testerna i CI.
+Kvar av W1 efter vakten: att läsa hela paketet (manifest, resurser, bilder), fler referenssidor
+och Tab och fokus i en webbläsare, fart och storlek, och testerna i CI.
 
 Efter granskning 0126 (rättat på samma gren):
 
@@ -161,3 +161,34 @@ Efter granskning 0126 (rättat på samma gren):
   Det är en känd skillnad mot klienten.
 - **Fynd 3, Worker:n.** Den avslutas när laddningen misslyckas. En Worker i Node tar inte heller
   förälderns flaggor längre (`--input-type` från `-e` hindrade den från att starta).
+
+## Paketet (grenen `webb-w1-paket`)
+
+Ovanpå `webb-w1-vakt`. Två saker:
+
+- **Provets tester i CI.** Två steg i grindjobbet efter konformansen:
+  - Kärnan byggs för wasm32. zstd-sys kompilerar zstd:s C med avbildens clang och llvm-ar, som
+    steget letar fram och namnger.
+  - `fuel.mjs`, `granskning.mjs` och `browser.mjs` körs med avbildens Node 22 och Google Chrome.
+    Inget laddas ner utom lådorna i Cargo.lock.
+  - Ett test som faller, hoppas över eller inte hittar Chrome fäller bygget.
+  - Lokalt med CI=true tar testerna omkring 70 s. Kärnan från tomt tar 2 min 43 s på två kärnor.
+- **Kärnan läser hela paketet**, med klientens `vy-manifest`. Ägaren valde alternativ A, beslutet
+  togs genom samordnaren:
+  - `vy-proto` byggs inte för wasm32 (`getrandom`) och rörs inte.
+  - `src/package.rs` läser paketet med `Package::unpack` och prövar signaturen med
+    `Manifest::verify` mot sajtens `/.well-known/vy-key`. Sidan körs alltid i begränsat läge,
+    eftersom DNS inte kan frågas från en webbsida.
+  - `webb_load_package` startar modulen med manifestets hash, ABI, `memory_max` och resurser.
+  - `openPackage` och `openWorkerPackage` i limmet; `?package=<namn>` i `index.html`.
+  - Testerna: `vy-proto`:s `webb_package.rs` ger nio paket, giltigt och manipulerat, till
+    klientens `Fetcher` och till `package.rs`, och jämför. Klienten och webbvisningen säger samma
+    sak om alla nio, utom att ett giltigt paket, som klienten litar på (på loopback), är obekräftat
+    i webbvisningen. Testet skriver paketen och svaren till `target/webb-packages`, och
+    `granskning.mjs` och `browser.mjs` håller kärnan byggd för wasm32 till samma svar, i Node och i
+    Chrome. Sprites-sidan ur sitt signerade paket ritar sin guldbild med klientens bränsle: arket
+    kommer ur paketet.
+  - Det osignerade paketet vägras av båda: ett paket måste ha `sig` (SPEC-8.1.1). Begränsat läge
+    för en osignerad sida finns bara för ett manifest utan paket.
+
+Kvar av W1: fler referenssidor och Tab och fokus i en webbläsare, och fart och storlek.
