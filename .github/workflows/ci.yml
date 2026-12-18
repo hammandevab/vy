@@ -71,17 +71,34 @@ jobs:
       - name: Conformance
         run: cargo run -p vy-cli -- conformance
       # The web view's prototype (tools/webb-prov, docs/webb/W0.md), on the
-      # pages and the vy-cli the steps above built: its core for wasm32, then
-      # fuel.mjs (the client's fuel and images, each page in a Worker),
-      # granskning.mjs (the reviews' findings, the Worker's clock) and
-      # browser.mjs (the same in the Google Chrome the runner image has,
-      # headless). Node is the image's own; nothing is downloaded. A test
-      # that fails, is skipped or finds no Chrome fails the step.
+      # pages and the vy-cli the steps above built, and the packages vy-proto's
+      # test wrote to target/webb-packages with what the client's Fetcher said
+      # of each: its core for wasm32, then fuel.mjs (the client's fuel and
+      # images, each page in a Worker), granskning.mjs (the reviews' findings,
+      # the Worker's clock, the packages) and browser.mjs (the same in the
+      # Google Chrome the runner image has, headless). Node is the image's own.
+      # A test that fails, is skipped or finds no Chrome fails the step.
+      #
+      # zstd-sys (through vy-render and vy-manifest) compiles zstd's C for
+      # wasm32 with the image's clang and llvm-ar, named here so that a
+      # missing one fails the step at once. The crates come from Cargo.lock
+      # (fetched first, as every cargo step does); the build itself is
+      # offline: nothing else is downloaded.
       - name: Web view prototype, core for wasm32
         working-directory: tools/webb-prov
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: cargo build --release --locked --target wasm32-unknown-unknown
+        run: |
+          for v in 18 17 16 ''; do
+            cc=$(command -v "clang${v:+-$v}" || true)
+            ar=$(command -v "llvm-ar${v:+-$v}" || true)
+            if [ -n "$cc" ] && [ -n "$ar" ]; then break; fi
+          done
+          if [ -z "$cc" ] || [ -z "$ar" ]; then echo "no clang and llvm-ar for zstd-sys on wasm32"; exit 1; fi
+          export CC_wasm32_unknown_unknown="$cc" AR_wasm32_unknown_unknown="$ar"
+          "$cc" --version | head -1
+          cargo fetch --locked --target wasm32-unknown-unknown
+          cargo build --release --locked --offline --target wasm32-unknown-unknown
       - name: Web view prototype, tests in Node and Chrome
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target

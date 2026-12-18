@@ -23,6 +23,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 pub mod instrument;
+pub mod package;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -234,6 +235,8 @@ struct Page {
     rt: Runtime<JsEngine>,
     image: Option<vy_render::RgbaImage>,
     raster: Option<vy_render::RasterReport>,
+    /// What [`webb_load_package`] found: JSON for [`webb_package_info`].
+    package: Option<String>,
 }
 
 fn with_page<R>(f: impl FnOnce(&mut Page) -> R) -> Option<R> {
@@ -290,18 +293,94 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) ->
         memory_max_pages: memory_max,
         ..Options::default()
     };
-    let mut rewritten = Vec::new();
-    let loaded = Runtime::load_with(
-        wasm,
-        &vy_runtime::sha256(wasm),
-        options,
-        |start: Start<'_>| {
-            let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
-                .map_err(Error::Invalid)?;
-            rewritten = page.wasm;
-            Ok(JsEngine { host: start.host })
-        },
+    load(wasm, &vy_runtime::sha256(wasm), options, None)
+}
+
+/// Load a signed package as the client loads one (W1, "läsa hela
+/// paketet"): read by [`package::open`], the client's `Package::unpack`
+/// and its signature judged against the site's `/.well-known/vy-key`
+/// (`key_len` `u32::MAX`: the glue could not fetch it), then the module
+/// loaded as [`webb_load`] loads one, with what the manifest says: its
+/// hash, its ABI, its `memory_max` and its resources with their image
+/// sizes, as the client's window hands them to a tab. No capability is
+/// granted: the page is in restricted mode (SPEC-7.4.3), for the reason
+/// [`webb_package_info`] gives. 0 and the module to run in `out`, or -1
+/// and why in `out`, with the client's text for a refused package.
+#[no_mangle]
+pub unsafe extern "C" fn webb_load_package(
+    ptr: *const u8,
+    len: u32,
+    key_ptr: *const u8,
+    key_len: u32,
+) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len as usize);
+    let keys = if key_len == u32::MAX {
+        Err("the glue could not fetch it".to_string())
+    } else {
+        std::str::from_utf8(std::slice::from_raw_parts(key_ptr, key_len as usize))
+            .map_err(|_| "not UTF-8".to_string())
+    };
+    let opened = match package::open(bytes, keys) {
+        Ok(opened) => opened,
+        Err(why) => {
+            out(why.into_bytes());
+            return -1;
+        }
+    };
+    let manifest = &opened.package.manifest;
+    let options = Options {
+        abi_minor: manifest.abi.minor,
+        memory_max_pages: manifest.memory_max,
+        resources: opened
+            .package
+            .resources
+            .iter()
+            .zip(&manifest.resources)
+            .map(|(bytes, r)| vy_render::Resource {
+                bytes: bytes.clone(),
+                pixels: r.w.zip(r.h),
+            })
+            .collect(),
+        ..Options::default()
+    };
+    let restriction = &opened.restriction;
+    let key_id = manifest
+        .sig
+        .as_ref()
+        .map(|s| s.key_id.as_str())
+        .unwrap_or("");
+    let info = format!(
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":\"{key_id}\",\"restriction\":\"{}\",\"reason\":{},\"resources\":{}}}",
+        json_string(&manifest.name),
+        opened.package.identity().hex(),
+        restriction.code(),
+        json_string(restriction.reason()),
+        manifest.resources.len(),
     );
+    let module = &opened.package.module;
+    load(module, &manifest.module.hash.0, options, Some(info))
+}
+
+/// What [`webb_load_package`] found, as JSON in `out`: the page's name,
+/// identity and signing key, and why it is in restricted mode (`code`
+/// and the client's Swedish reason); `null` for a page loaded as a bare
+/// module.
+#[no_mangle]
+pub extern "C" fn webb_package_info() {
+    let json = with_page(|p| p.package.clone()).flatten();
+    out(json.unwrap_or_else(|| "null".into()).into_bytes());
+}
+
+/// Load `wasm`, whose hash `sha256` is, as the headless client does,
+/// through `Runtime::load_with`, and rewrite it for the web.
+fn load(wasm: &[u8], sha256: &[u8; 32], options: Options, package: Option<String>) -> i32 {
+    let mut rewritten = Vec::new();
+    let loaded = Runtime::load_with(wasm, sha256, options, |start: Start<'_>| {
+        let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
+            .map_err(Error::Invalid)?;
+        rewritten = page.wasm;
+        Ok(JsEngine { host: start.host })
+    });
     match loaded {
         Ok(rt) => {
             PAGE.with(|p| {
@@ -309,6 +388,7 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) ->
                     rt,
                     image: None,
                     raster: None,
+                    package,
                 })
             });
             out(rewritten);
@@ -565,6 +645,12 @@ pub extern "C" fn webb_info() {
     })
     .unwrap_or_else(|| "null".into());
     out(json.into_bytes());
+}
+
+/// `item` as a JSON string.
+fn json_string(item: &str) -> String {
+    let list = json_strings(&[item.to_string()]);
+    list[1..list.len() - 1].to_string()
 }
 
 fn json_strings(items: &[String]) -> String {

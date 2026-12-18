@@ -28,3 +28,6 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Network
 
 [dev-dependencies]
 wat.workspace = true
+# To frame a package from a manifest's bytes as they are, for the web
+# view's tests (webb_package.rs): the zstd vy-manifest already packs with.
+zstd.workspace = true

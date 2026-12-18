@@ -21,6 +21,31 @@ export const coreWasm = process.env.VY_WEBB_CORE
 export const vyCli = process.env.VY_CLI ?? join(rootTarget, 'debug/vy-cli');
 export const pageWasm = (module) => join(root, 'target/wasm', `${module}.wasm`);
 
+/**
+ * The packages vy-proto's test `webb_w1_the_web_view_reads_a_package_as_the_client_does`
+ * writes: signed and tampered with, the site's key file, and what the
+ * client's Fetcher said about each (expected.json).
+ */
+export const packagesDir = join(root, 'target/webb-packages');
+
+/** The cases of packagesDir, or an exit with what to run. */
+export function packageCases() {
+  const file = join(packagesDir, 'expected.json');
+  if (!existsSync(file)) {
+    console.error(`missing: ${file}\nrun cargo test -p vy-proto webb_w1`);
+    process.exit(2);
+  }
+  const cases = JSON.parse(readFileSync(file, 'utf8'));
+  return Object.entries(cases).map(([name, c]) => ({
+    name,
+    ...c,
+    bytes: readFileSync(join(packagesDir, `${name}.vyp`)),
+  }));
+}
+
+/** The key file the packages' site serves. */
+export const packageKeys = () => readFileSync(join(packagesDir, 'vy-key'), 'utf8');
+
 /** Exit with a message unless the files the tests need are built. */
 export function needBuilt(modules) {
   const missing = [coreWasm, ...modules.map(pageWasm)].filter((p) => !existsSync(p));
@@ -105,8 +130,8 @@ const KEYS = new Set(['name', 'module', 'width', 'height', 'scale', 'frames', 's
 const TAB = 43;
 
 /** Why W0 cannot run a case, or null. */
-export function unsupported(kase) {
-  for (const k of Object.keys(kase)) if (!KEYS.has(k)) return `key ${k}`;
+export function unsupported(kase, extra = []) {
+  for (const k of Object.keys(kase)) if (!KEYS.has(k) && !extra.includes(k)) return `key ${k}`;
   for (const e of kase.events ?? []) {
     if (e.after_frames !== undefined) return 'after_frames';
     if (!['pointer_move', 'pointer_leave', 'scroll', 'key_down', 'key_up'].includes(e.kind)) {
@@ -117,10 +142,14 @@ export function unsupported(kase) {
   return null;
 }
 
-/** The cases of these modules W0 can run, with the manifest's memory_max. */
-export function cases(modules) {
+/**
+ * The cases of these modules W0 can run, with the manifest's memory_max.
+ * `extra`: keys the caller handles, as `resources` for a page read from
+ * its package, which carries them.
+ */
+export function cases(modules, extra = []) {
   return allCases()
-    .filter((c) => modules.includes(c.module) && !unsupported(c))
+    .filter((c) => modules.includes(c.module) && !unsupported(c, extra))
     .map((c) => {
       const manifest = JSON.parse(readFileSync(join(root, 'conformance/manifests', `${c.module}.json`), 'utf8'));
       return { scale: 1, ...c, memoryMax: manifest.memory_max ?? 256 };
@@ -234,9 +263,17 @@ export function differing(a, golden) {
 
 // --- a file server for the page ----------------------------------------------
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm',
+  '.json': 'application/json',
+  // The client's media type for a package (SPEC-7.2.1), and the key file.
+  '.vyp': 'application/vy-package+zstd',
+  '': 'text/plain; charset=utf-8',
+};
 
-/** Serve the web view on 127.0.0.1: web/, the core, pages and manifests. */
+/** Serve the web view on 127.0.0.1: web/, the core, pages, manifests, packages and the key file. */
 export function serve(port = 0) {
   const route = (url) => {
     const path = decodeURIComponent(new URL(url, 'http://x').pathname);
@@ -244,8 +281,11 @@ export function serve(port = 0) {
     if (path === '/vy-webb.mjs') return join(prov, 'web/vy-webb.mjs');
     if (path === '/vy-webb-worker.mjs') return join(prov, 'web/vy-webb-worker.mjs');
     if (path === '/vy_webb_prov.wasm') return coreWasm;
+    if (path === '/.well-known/vy-key') return join(packagesDir, 'vy-key');
     let m = path.match(/^\/pages\/([a-z0-9]+)\.wasm$/);
     if (m) return pageWasm(m[1]);
+    m = path.match(/^\/packages\/([a-z0-9-]+)\.vyp$/);
+    if (m) return join(packagesDir, `${m[1]}.vyp`);
     m = path.match(/^\/manifests\/([a-z0-9]+)\.json$/);
     if (m) return join(root, 'conformance/manifests', `${m[1]}.json`);
     return null;
@@ -256,7 +296,8 @@ export function serve(port = 0) {
       res.writeHead(404).end();
       return;
     }
-    const ext = file.slice(file.lastIndexOf('.'));
+    const base = file.slice(file.lastIndexOf('/') + 1);
+    const ext = base.includes('.') ? base.slice(base.lastIndexOf('.')) : '';
     res.writeHead(200, { 'content-type': TYPES[ext] ?? 'application/octet-stream', 'cache-control': 'no-store' });
     res.end(readFileSync(file));
   });

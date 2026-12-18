@@ -13,7 +13,7 @@
 // text, dashboard) runs the page at the window's size; test/browser.mjs
 // calls window.vyWebb instead. The page and the core run in a Worker
 // (openWorkerPage, W1 punkt 7): this thread only draws what comes back.
-import { openWorkerPage, runCase, physical, Stopped } from './vy-webb.mjs';
+import { openWorkerPage, openWorkerPackage, runCase, physical, Stopped } from './vy-webb.mjs';
 
 const canvas = document.getElementById('page');
 const status = document.getElementById('status');
@@ -35,6 +35,17 @@ async function core() {
 
 async function pageBytes(name) {
   return new Uint8Array(await (await fetch(`pages/${name}.wasm`)).arrayBuffer());
+}
+
+/** A package, as the site serves it. */
+async function packageBytes(name) {
+  return new Uint8Array(await (await fetch(`packages/${name}.vyp`)).arrayBuffer());
+}
+
+/** The site's own /.well-known/vy-key (SPEC-7.4.2), or null when it cannot be had. */
+async function siteKeys() {
+  const r = await fetch('/.well-known/vy-key').catch(() => null);
+  return r && r.ok ? r.text() : null;
 }
 
 /** Put RGBA on the canvas and read it back as the canvas holds it. */
@@ -65,10 +76,17 @@ function median(xs) {
 
 window.vyWebb = {
   /** One conformance case: fuel, pixels on the canvas, and what it took. */
-  async runCase(kase, runs = 20) {
+  async runCase(kase, runs = 20, fromPackage = null) {
     const c = await core();
-    const wasm = await pageBytes(kase.module);
-    const r = await runCase(c, wasm, kase, openWorkerPage);
+    let r;
+    if (fromPackage) {
+      // The page as the site serves it, signed, its resources in it.
+      const keys = await siteKeys();
+      const bytes = await packageBytes(fromPackage);
+      r = await runCase(c, bytes, kase, (cc, b) => openWorkerPackage(cc, b, keys));
+    } else {
+      r = await runCase(c, await pageBytes(kase.module), kase, openWorkerPage);
+    }
     const [w, h] = physical(kase.width, kase.height, kase.scale);
     let t = performance.now();
     const rgba = await r.page.render(w, h, kase.scale);
@@ -102,6 +120,7 @@ window.vyWebb = {
       canvasEqualsCore: sameAsCore === rgba.length,
       width: w,
       height: h,
+      package: r.page.package,
       pixels: base64(back),
       displayList: base64(displayList),
       styles: base64(styles),
@@ -148,6 +167,26 @@ window.vyWebb = {
   },
 
   /**
+   * W1, "läsa hela paketet": each package `names` names, from the site,
+   * with the site's key file where `keyed` says: what the web view says of
+   * it, refused (the core's text) or restricted (why).
+   */
+  async packages(names, keyed) {
+    const c = await core();
+    const keys = await siteKeys();
+    const out = [];
+    for (const name of names) {
+      const bytes = await packageBytes(name);
+      const said = await openWorkerPackage(c, bytes, keyed.includes(name) ? keys : null).then(
+        (p) => { p.close(); return { kind: 'restricted', what: p.package.restriction }; },
+        (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, '') }),
+      );
+      out.push({ name, ...said });
+    }
+    return out;
+  },
+
+  /**
    * W1 punkt 7: a page that loops for ever (`forever`, base64), its frame
    * held to a clock of 20 ms, and Arena's load held to 50 ms. Each Worker
    * is stopped; how long this thread went without running meanwhile.
@@ -191,21 +230,28 @@ window.vyWebb = {
 // Shown in a window: the page at the window's size, or at `w`, `h` and
 // `scale` when the address gives them. `window.vyFirst` says what the
 // first image took, from the start of the navigation.
+// `?package=sprites` reads the signed package the site serves, with the
+// site's key file, as the client reads it; `?page=` runs a bare module
+// with its draft's memory_max (W0).
 const q = new URLSearchParams(location.search);
-if (q.has('page')) {
-  const name = q.get('page');
+if (q.has('page') || q.has('package')) {
+  const name = q.get('package') ?? q.get('page');
   const scale = Number(q.get('scale') ?? devicePixelRatio);
   const width = Number(q.get('w') ?? innerWidth);
   const height = Number(q.get('h') ?? innerHeight);
   const t0 = performance.now();
-  const manifest = await (await fetch(`manifests/${name}.json`)).json().catch(() => ({}));
   const c = await core();
   const t1 = performance.now();
   let page = null;
   let fuel = 0n;
   let t2 = 0;
   try {
-    page = await openWorkerPage(c, await pageBytes(name), { memoryMax: manifest.memory_max ?? 256 });
+    if (q.has('package')) {
+      page = await openWorkerPackage(c, await packageBytes(name), await siteKeys());
+    } else {
+      const manifest = await (await fetch(`manifests/${name}.json`)).json().catch(() => ({}));
+      page = await openWorkerPage(c, await pageBytes(name), { memoryMax: manifest.memory_max ?? 256 });
+    }
     await page.init(width, height, scale);
     while (await page.wantsFrame()) fuel = await page.frame();
     t2 = performance.now();
@@ -227,7 +273,11 @@ if (q.has('page')) {
     load: page.loadMs,
     drawMs: t3 - t2,
     fuel: String(fuel),
+    package: page.package,
   };
-  status.textContent = `${name}: ${t3.toFixed(1)} ms, frame ${fuel} fuel`;
+  // As the client's chrome says it (SPEC-7.4.3): every page here is in
+  // restricted mode, and the package says why.
+  const restricted = page.package ? `, begränsat läge: ${page.package.reason}` : '';
+  status.textContent = `${name}: ${t3.toFixed(1)} ms, frame ${fuel} fuel${restricted}`;
 }
 </script>

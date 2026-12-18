@@ -61,6 +61,29 @@ export async function openPage(core, wasm, options = {}) {
     if (key !== 'memoryMax') throw new Error(`openPage: no option ${key}`);
   }
   const memoryMax = options.memoryMax ?? 256;
+  return start(core, (x, withBytes) => withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax)));
+}
+
+/**
+ * Open a signed package as the client does (W1, "läsa hela paketet"):
+ * the core reads it with the client's vy-manifest and judges its
+ * signature against `keyFile`, the text of the site's own
+ * /.well-known/vy-key (null when it could not be fetched). A package the
+ * client refuses is refused with the client's text; one it loads runs
+ * with what its manifest says (ABI, memory_max, resources) and, as every
+ * page in the web view, in restricted mode: `page.package` says why.
+ * No options: everything comes from the manifest.
+ */
+export async function openPackage(core, bytes, keyFile, options = {}) {
+  for (const key of Object.keys(options)) throw new Error(`openPackage: no option ${key}`);
+  const keys = keyFile === null || keyFile === undefined ? null : new TextEncoder().encode(keyFile);
+  return start(core, (x, withBytes) => withBytes(bytes, (p, n) => (keys === null
+    ? x.webb_load_package(p, n, 0, -1)
+    : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn)))));
+}
+
+/** A page from the core: `load(x, withBytes)` is the core's status for its load. */
+async function start(core, load) {
   let hardLimit = 0n;
   let page = null;
   let fuel = null;
@@ -141,9 +164,11 @@ export async function openPage(core, wasm, options = {}) {
   };
 
   const t0 = performance.now();
-  const status = withBytes(wasm, (p, n) => x.webb_load(p, n, memoryMax));
+  const status = load(x, withBytes);
   if (status !== 0) throw new Error(`refused: ${outText()}`);
   const rewritten = outBytes();
+  x.webb_package_info();
+  const packageInfo = JSON.parse(outText());
   const t1 = performance.now();
   const module = await WebAssembly.compile(rewritten);
   const t2 = performance.now();
@@ -192,6 +217,8 @@ export async function openPage(core, wasm, options = {}) {
     /** Milliseconds: core check and rewrite, compiling the page, instantiating. */
     loadMs: { rewrite: t1 - t0, compile: t2 - t1, instantiate: t3 - t2 },
     rewrittenBytes: rewritten.length,
+    /** For a package: its name, identity, key and why it is restricted; null for a module. */
+    package: packageInfo,
     /** vy_init (SPEC-5.1.1); the fuel it used. */
     init(width, height, scale) {
       checked('vy_init', x.webb_init(width, height, scale));
@@ -274,14 +301,28 @@ async function spawnWorker(url) {
  *   (tests); never a longer one.
  */
 export async function openWorkerPage(core, wasm, options = {}) {
+  const { memoryMax, ...clocks } = options;
+  return startWorker({ op: 'open', core, wasm, options: { memoryMax: memoryMax ?? 256 } }, clocks, 'openWorkerPage');
+}
+
+/**
+ * openPackage in a Worker of its own, with the clocks of openWorkerPage
+ * (options.watchdogMs, options.loadWatchdogMs).
+ */
+export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
+  return startWorker({ op: 'package', core, bytes, keyFile: keyFile ?? null }, options, 'openWorkerPackage');
+}
+
+/** A Worker, given its page by `opening`, its clocks from `options`. */
+async function startWorker(opening, options, caller) {
   const clocks = { watchdogMs: WATCHDOG_MS, loadWatchdogMs: LOAD_WATCHDOG_MS };
   for (const key of Object.keys(options)) {
-    if (key !== 'memoryMax' && !(key in clocks)) throw new Error(`openWorkerPage: no option ${key}`);
+    if (!(key in clocks)) throw new Error(`${caller}: no option ${key}`);
   }
   for (const [key, most] of Object.entries(clocks)) {
     const ms = options[key];
     if (ms !== undefined && !(ms > 0 && ms <= most)) {
-      throw new Error(`openWorkerPage: ${key} ${ms} is not in 1..${most}`);
+      throw new Error(`${caller}: ${key} ${ms} is not in 1..${most}`);
     }
   }
   const callMs = options.watchdogMs ?? WATCHDOG_MS;
@@ -325,7 +366,7 @@ export async function openWorkerPage(core, wasm, options = {}) {
   };
   let loaded;
   try {
-    loaded = await ask('loading the page', { op: 'open', core, wasm, options: { memoryMax: options.memoryMax ?? 256 } }, loadMs);
+    loaded = await ask('loading the page', opening, loadMs);
   } catch (e) {
     // A page the core refused, or any other failed load: the Worker, with
     // the core in it, ends with it (granskning 0126, fynd 3).
@@ -336,6 +377,7 @@ export async function openWorkerPage(core, wasm, options = {}) {
   return {
     loadMs: loaded.loadMs,
     rewrittenBytes: loaded.rewrittenBytes,
+    package: loaded.package,
     init: call('init'),
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),
