@@ -437,6 +437,7 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
         inaccessible: false,
         needs_gpu: false,
         locked: false,
+        sealed_box: false,
         close_again: false,
         sound: None,
         loading: false,
@@ -533,13 +534,14 @@ fn review_0114_the_brev_question_is_whole_for_the_names_it_was_whole_for() {
     let host = "vy-production-d83b.up.railway.app";
     let mut text = TextEngine::new();
     let styles = Styles::register(&mut text);
-    for n in 1..=12 {
+    for (n, sealed) in (1..=12).flat_map(|n| [(n, true), (n, false)]) {
         let name = "a".repeat(n);
         let ask = Ask::Messaging {
             host,
             name: &name,
             service: host,
             unconfirmed: true,
+            sealed,
         };
         let (_, what) = ask.row_lines();
         let (list, _, _) = draw_dialog(&mut text, &styles, &ask, 1024.0);

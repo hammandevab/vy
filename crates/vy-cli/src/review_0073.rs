@@ -381,6 +381,7 @@ fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<
         inaccessible: false,
         needs_gpu: false,
         locked: false,
+        sealed_box: false,
         close_again: false,
         sound: None,
         loading: false,

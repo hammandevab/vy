@@ -460,6 +460,10 @@ pub struct Runtime<
     deferred: std::collections::VecDeque<(i32, Result<Vec<u8>, i32>)>,
     /// The client's boxes in the page's last list (SPEC-K.4.1).
     boxes: Vec<SealedBox>,
+    /// The box last bound to the node that has the focus: the client
+    /// keeps the keys for it until the user moves the focus, whatever the
+    /// page does with the box (SPEC-K.4.1).
+    typing: Option<SealedBox>,
     /// The locked mouse's movement since the last frame, its buttons and
     /// modifiers (SPEC-E.2.3).
     delta: Option<(i64, i64, i32, i32)>,
@@ -569,6 +573,7 @@ impl<E: Engine> Runtime<E> {
             escape_held: false,
             deferred: std::collections::VecDeque::new(),
             boxes: Vec::new(),
+            typing: None,
             delta: None,
             force_breach: false,
             frame_over: false,
@@ -787,6 +792,11 @@ impl<E: Engine> Runtime<E> {
                     }
                 }
                 self.boxes = self.host().mirror.boxes.clone();
+                // A box bound to the node that has the focus has the keys
+                // from now on, until the user moves the focus (SPEC-K.4.1).
+                if let Some(b) = self.sealed_focus() {
+                    self.typing = Some(b);
+                }
                 self.drop_focus_if_gone()?;
                 self.answer_let_go()?;
                 Ok(self.host().dl.bytes())
@@ -1355,10 +1365,20 @@ impl<E: Engine> Runtime<E> {
         &self.boxes
     }
 
-    /// The box bound to the node that has focus, if one does: the client
-    /// takes the keys and the text then (SPEC-K.4.1).
+    /// The box bound to the node that has focus, if one does (SPEC-K.4.1).
     pub fn sealed_focus(&self) -> Option<SealedBox> {
-        let node = self.focus?;
+        self.box_of(self.focus?)
+    }
+
+    /// The box the client takes the keys and the text for (SPEC-K.4.1):
+    /// the one bound to the node that has focus, or else the one last
+    /// bound to it, as it was then, until the user moves the focus with
+    /// Tab or a press, whatever the page has done with it since.
+    pub fn sealed_typing(&self) -> Option<SealedBox> {
+        self.sealed_focus().or(self.typing)
+    }
+
+    fn box_of(&self, node: i32) -> Option<SealedBox> {
         self.boxes.iter().find(|b| b.node() == node).copied()
     }
 
@@ -1374,7 +1394,7 @@ impl<E: Engine> Runtime<E> {
     /// box has focus, and the pointer within the box that has focus. The
     /// press that moves focus into a box is the page's.
     fn sealed_takes(&self, kind: i32, a: i32, b: i32) -> bool {
-        let Some(focused) = self.sealed_focus() else {
+        let Some(focused) = self.sealed_typing() else {
             return false;
         };
         match kind {
@@ -1425,7 +1445,11 @@ impl<E: Engine> Runtime<E> {
                 let redraw = self.deliver(kind, a, b, c, d)?;
                 return Ok(moved || redraw);
             }
-            event::FOCUS if b == 1 => self.focus = Some(a),
+            event::FOCUS if b == 1 => {
+                // A scripted focus is the user's, as a press is.
+                self.focus = Some(a);
+                self.typing = self.box_of(a);
+            }
             event::FOCUS => {
                 if self.focus == Some(a) {
                     self.focus = None;
@@ -1512,6 +1536,8 @@ impl<E: Engine> Runtime<E> {
             .map(|n| n.id)
             .collect();
         if order.is_empty() {
+            // The user moves the focus, to nothing (SPEC-K.4.1).
+            self.typing = None;
             return Ok(false);
         }
         let n = order.len();
@@ -1524,6 +1550,7 @@ impl<E: Engine> Runtime<E> {
             (Some(i), false) => (i + 1) % n,
             (Some(i), true) => (i + n - 1) % n,
         };
+        self.typing = self.box_of(order[next]);
         self.move_focus(Some(order[next]), true)
     }
 
@@ -1540,6 +1567,9 @@ impl<E: Engine> Runtime<E> {
                 role::is_focusable(n.role) && x >= n.x && y >= n.y && x < n.x + n.w && y < n.y + n.h
             })
             .map(|n| n.id);
+        // The user moves the focus: to a box, or away from every box
+        // (SPEC-K.4.1).
+        self.typing = hit.and_then(|n| self.box_of(n));
         self.move_focus(hit, false)
     }
 
@@ -1578,7 +1608,7 @@ impl<E: Engine> Runtime<E> {
         self.gate()?;
         // Text for the client's box is the client's (SPEC-K.4.1), and
         // never in the module's memory (SPEC-K.2.13).
-        if self.sealed_focus().is_some() {
+        if self.sealed_typing().is_some() {
             return Ok(false);
         }
         let Ok(len) = i32::try_from(text.len()) else {

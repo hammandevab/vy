@@ -1,5 +1,6 @@
 //! Granskning 0116 (docs/reviews/0116-brev-steg-2.md): the window's part
-//! of `msg_copy` (SPEC-K.2.11, SPEC-K.2.13). A shell whose tabs are
+//! of `msg_copy` (SPEC-K.2.11, SPEC-K.2.13) and of its marker and
+//! questions (SPEC-11.3.13). A shell whose tabs are
 //! threads, a wallet over an ID service in this process, and the page of
 //! `brev_shell_tests` under a manifest of ABI 1.8 with `messaging`
 //! {sealed: true}. A request a tab process sends is forged where the test
@@ -284,7 +285,7 @@ fn a_copy_without_a_gesture_leaves_the_clipboard_as_it_was() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// SPEC-K.2.11, beslut 37 (granskning 0116, fynd 2): the
+/// SPEC-K.2.11, SPEC-11.3.13, beslut 37 (granskning 0116, fynd 2): the
 /// client asks in its row each time, naming the site and that other
 /// programs can read the clipboard. A no leaves the clipboard as it was;
 /// the press is used, so the page cannot ask again on it; and the page
@@ -491,4 +492,66 @@ fn the_compose_box_of_brev_has_the_clients_caret() {
         tallest >= 16,
         "no caret: the rightmost mark at x {right} is {tallest} pixels high"
     );
+}
+
+/// The texts a dialog's list draws, in order.
+fn drawn(list: &[u8]) -> Vec<String> {
+    vy_dl::decode(list)
+        .unwrap()
+        .iter()
+        .filter_map(|op| match op {
+            vy_dl::Op::Text { text, .. } => Some(String::from_utf8_lossy(text).into_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// SPEC-11.3.13 (granskning 0116, fynd 3): the question about
+/// `messaging` says, at every width and in every wording, whether the
+/// page is sealed and never sees the letters' text or reads them; the
+/// question about a copy names the site and says that other programs can
+/// read the clipboard, and its answers are to copy and to cancel.
+#[test]
+fn spec_11_3_13_the_questions_say_what_the_page_sees() {
+    use vy_shell::chrome::{draw_dialog, Ask, Styles};
+    let mut text = vy_render::TextEngine::new();
+    let styles = Styles::register(&mut text);
+    let host = "brev.example";
+    for sealed in [true, false] {
+        for name in ["ada", &"a".repeat(40)] {
+            let ask = Ask::Messaging {
+                host,
+                name,
+                service: "id.exempel.test",
+                unconfirmed: false,
+                sealed,
+            };
+            for what in ask.row_lines().1 {
+                let says = if sealed {
+                    what.contains("aldrig texten") || what.contains("inte breven")
+                } else {
+                    what.contains("läser breven") || what.contains("och breven")
+                };
+                assert!(says, "sealed {sealed}: {what}");
+            }
+            for width in [1280.0, 800.0, 480.0] {
+                let (list, _, _) = draw_dialog(&mut text, &styles, &ask, width);
+                let shown = drawn(&list);
+                assert!(ask.row_lines().1.contains(&shown[1]), "{width}: {shown:?}");
+            }
+        }
+    }
+    let ask = Ask::Copy { host };
+    assert_eq!(ask.answers(), ("Kopiera", "Avbryt"));
+    let (who, what) = ask.row_lines();
+    assert!(who.iter().all(|w| w.contains(host)), "{who:?}");
+    assert!(what.iter().all(|w| w.contains("program")), "{what:?}");
+    for width in [1280.0, 800.0, 480.0] {
+        let (list, _, _) = draw_dialog(&mut text, &styles, &ask, width);
+        let shown = drawn(&list);
+        assert!(
+            who.contains(&shown[0]) && what.contains(&shown[1]),
+            "{shown:?}"
+        );
+    }
 }

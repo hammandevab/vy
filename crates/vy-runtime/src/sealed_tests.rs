@@ -692,6 +692,62 @@ fn spec_k_4_1_the_page_gets_no_key_while_a_box_has_focus() {
         .any(|e| e[0] == event::KEY_DOWN && e[1] == 4));
 }
 
+/// SPEC-K.4.1 (granskning 0116, fynd 3): once the user has given a box
+/// the focus, the keys and the text stay the client's when the page stops
+/// binding it, until the user moves the focus: with Tab (here back to the
+/// same node, which no box is bound to now) or with a press elsewhere.
+#[test]
+fn spec_k_4_1_the_keys_stay_with_the_box_until_the_user_moves_the_focus() {
+    let mut seen = 0;
+    let mut rt = sealed_runtime(IdGrant::On, Sealing::Page);
+    let talk = call(&mut rt, TALK, 192, 17, 0, 0);
+    let mut answer = 1i32.to_le_bytes().to_vec();
+    answer.extend_from_slice(&[5; 16]);
+    rt.msg_done(talk, Ok(&answer)).unwrap();
+    call(&mut rt, 411, 1, 0, 0, 0);
+    rt.frame().unwrap();
+    rt.event(event::POINTER_DOWN, 1000, 11_000, 1, 0).unwrap();
+    rt.event(event::POINTER_UP, 1000, 11_000, 1, 0).unwrap();
+    assert!(rt.sealed_focus().is_some());
+    // The page's own decision: no box from its next frame on.
+    call(&mut rt, 411, 0, 0, 0, 0);
+    rt.frame().unwrap();
+    assert!(rt.sealed_focus().is_none(), "no box is bound now");
+    assert!(
+        matches!(rt.sealed_typing(), Some(SealedBox::Compose(c)) if c.talk == 1),
+        "the keys are still the box's"
+    );
+    log(&mut rt, &mut seen);
+    rt.event(event::KEY_DOWN, 4, 0, 0, 0).unwrap();
+    rt.event(event::KEY_UP, 4, 0, 0, 0).unwrap();
+    assert!(!rt.text_input("hemligt").unwrap());
+    assert!(
+        log(&mut rt, &mut seen).is_empty(),
+        "the page got a key or text"
+    );
+    assert!(!rt
+        .read_memory(0, 65_536)
+        .windows(7)
+        .any(|w| w == b"hemligt"));
+    // Tab: the user moves the focus, and from then on the keys are the
+    // page's again.
+    rt.event(event::KEY_DOWN, key::TAB, 0, 0, 0).unwrap();
+    assert!(rt.sealed_typing().is_none());
+    rt.event(event::KEY_DOWN, 4, 0, 0, 0).unwrap();
+    assert!(log(&mut rt, &mut seen)
+        .iter()
+        .any(|e| e[0] == event::KEY_DOWN && e[1] == 4));
+    // Bound and focused again, then a press elsewhere lets it go too.
+    call(&mut rt, 411, 1, 0, 0, 0);
+    rt.frame().unwrap();
+    rt.event(event::POINTER_DOWN, 1000, 11_000, 1, 0).unwrap();
+    call(&mut rt, 411, 0, 0, 0, 0);
+    rt.frame().unwrap();
+    assert!(rt.sealed_typing().is_some());
+    rt.event(event::POINTER_DOWN, 50_000, 40_000, 1, 0).unwrap();
+    assert!(rt.sealed_typing().is_none());
+}
+
 /// SPEC-K.2.3 to SPEC-K.2.12 with SPEC-4.3.4: the imports of bilaga K are
 /// new in 1.8, so a module that imports one needs a manifest that
 /// declares 1.8.

@@ -418,13 +418,14 @@ fn review_0115_the_note_says_that_the_key_is_pinned() {
 fn brev_question_is_whole(host: &str) {
     let mut text = TextEngine::new();
     let styles = Styles::register(&mut text);
-    for n in 1..=12 {
+    for (n, sealed) in (1..=12).flat_map(|n| [(n, true), (n, false)]) {
         let name = "a".repeat(n);
         let ask = Ask::Messaging {
             host,
             name: &name,
             service: host,
             unconfirmed: true,
+            sealed,
         };
         let (_, what) = ask.row_lines();
         let (list, _, _) = draw_dialog(&mut text, &styles, &ask, 1024.0);
