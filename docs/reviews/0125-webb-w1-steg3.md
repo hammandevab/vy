@@ -129,3 +129,62 @@ säger, så "varje commit grön för sig" gäller inte provet där. `bc66d93` h�
 **Rekommendation.** Slå ihop efter fynd 1: två rader i `Flow::step`, ett test i
 `fuel_price_tests.rs`, och "grön" för fynd 4 i hotanalysen först när testet är det. Fynd 2 före
 W2. Fynd 3 och 4 kräver inget före merge.
+
+## Efter rättningen
+
+Granskat: `595c8cf`. Grenen ligger nu på `origin/main` (`6ec5acb`, där #79 är inne); de fem
+commits och den här sidan är desamma som förut (`git range-diff`). Rättningarna är `50c1275`,
+`b7f0314`, `8f77b32` och `595c8cf`. I `crates/` är bara `fuel_price_tests.rs` ändrad, så klientens
+kod är den som Arena kördes med ovan.
+
+- **Fynd 1 är rättat.** Mitt prov stoppas nu i webbvisningen som i klienten ("call aborted after
+  64 ms"), med 12 och 64 MiB per varv, genom `br_on_null` och `br_on_non_null`.
+  - `Flow` följer alla hopp. En slinga ser den som cranelift: inget är en konstant i slingan förrän
+    det satts där, och efter slingan bara om varje väg tillbaka bar samma värde.
+  - `kind` tar bara instruktioner ur åtta förslag och vägrar varje hopp, block, anrop eller retur
+    den inte listar, efter wasmparsers egen tabell. Ett test fäller bygget om tabellen ändras.
+    Trådar, undantag och GC vägras nu av omskrivningen själv.
+  - Jag gick igenom reglerna och prövade fem vägar till i Node: `if` utan `else`, `br_table`,
+    storleken som ett blocks parameter och resultat, nästlade slingor med en väg ut, och en kopia
+    genom en annan lokal och `select`. Alla stoppades efter första fyllningen.
+  - De nya testerna går i CI och är inte ignorerade: två i `fuel_price_tests.rs`, och fem i
+    `instrument.rs`, som `fuel_price_tests.rs` tar in.
+- **Fynd 2 är rättat.** Två nya tester. Jag bytte plats på två argument i tabellen, i kopior, för
+  `msg_forward`, `snd_play` och `dl_rect`. Testet som läser `wasm.rs` och `imports.rs` föll alla
+  tre gångerna. Testet som kör alla 61 importer föll bara för `dl_rect`: de två andra nekas lika
+  vad argumenten än är. Skyddet är alltså det första testet. Det andra lovar i sin kommentar lite
+  mer än det håller, men det gör inget.
+- **Fynd 3 är rättat.** En import med `f32` i en global eller en tabells startvärde vägras när
+  sidan laddas. Valet `nan` är borta, och limmet tar den hårda gränsen från kärnan.
+- **Fynd 4:** inget att göra.
+
+**5 (ny, bör före W2, blockerar inte). Omskrivningens eget arbete växer med lokaler gånger hopp.**
+
+- `Flow` kopierar alla lokaler vid varje hopp. Sedan rättningen sparar den också en kopia för varje
+  väg tillbaka till en slinga.
+- Jag mätte i kärnan genom `openPage`, med en funktion med 49 999 lokaler:
+  - 2 000 `br_if` tillbaka till en slinga (en sida på 8 KB): kärnan tar 2,3 GB och arbetar i 6 s
+    innan sidan vägras. Minnet växer i takt med hoppen, så med dubbelt så många räcker inte
+    kärnans 4 GB (räknat, inte prövat).
+  - 20 000 `br_if` till ett block (80 KB): 5,4 s. Den delen fanns redan i `152766a` (förut `e28677d`). En sida får
+    vara 8 MiB, och tiden växer i takt med storleken: räknat omkring nio minuter.
+- Det är ingen väg förbi bränslet, för det händer innan sidan körs. Men det är arbete som ingen
+  gräns mäter. I dag ska det stoppas av en Worker med en klocka (W1 punkt 7), som inte finns än.
+- Rättning: slå ihop vägarna tillbaka när de kommer, som `out` gör för ett block, och ha ett tak
+  för arbetet. Över taket ser omskrivningen inga konstanter alls och tar betalt för varje storlek
+  efteråt, vilket alltid räcker. Lägg till ett ignorerat test nu, så att det står i backloggen.
+- Litet, samma ställe: omskrivningen lägger till fyra lokaler. En funktion med fler än 49 996
+  lokaler, parametrarna inräknade, vägras därför av webbläsaren, medan klienten tar den.
+
+**Grindar efter rättningen.**
+
+- `cargo fmt --all --check`: rent.
+- `cargo clippy -p vy-runtime --all-targets -- -D warnings`: rent, med och utan wasmtime. Provets
+  kärna för wasm32: rent.
+- `cargo test -p vy-runtime`: 181 gröna och 1 ignorerat (`review_0116`). Utan wasmtime 14.
+- `spec_trace.py`: 298 av 298.
+- Provet, med kärnan och `vy-cli` från grenen: `granskning.mjs` 12 av 12 och `fuel.mjs` 13 av 13.
+- Inte omkört: `browser.mjs` och konformansen, som författaren kör.
+
+**Dom efter rättningen.** Slå ihop. Bränslet håller nu i webbvisningen för allt jag har prövat.
+Fynd 5 ska rättas före W2 och bör stå som ett ignorerat test redan nu, på den här grenen eller nästa.
