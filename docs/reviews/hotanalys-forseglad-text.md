@@ -76,6 +76,11 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    data, art 1, som mottagarens klient aldrig ritar som ett brev och alltid lämnar till sidan (beslut
    23). Det som är kvar: sidan vet vem som skriver, när, hur långt i block om 160 byte och hur högt,
    eftersom den håller samtalen och skickar kuverten.
+   Rutan har tangenterna från det att användaren gav den fokus tills användaren flyttar fokus med
+   Tab eller ett tryck utanför den, eller lämnar sidan (SPEC-K.4.1, beslut 38). En sida som slutar
+   binda rutan, tar bort noden eller ritar en egen ruta på samma ställe medan användaren skriver får
+   alltså inget: texten hamnar i samtalets utkast. Fönstrets process går efter de tangenter och tryck
+   den själv gav sidan, inte efter vad flikprocessen säger om fokus (granskning 0116, fynd 3).
 2. **Mått och tid läcker lite, och mätbart** (SPEC-K.2.4, SPEC-K.3.4, SPEC-K.2.14).
    - *Höjd*: högst fyra par av bredd och fast stil per brev, bredden i steg om 64 logiska pixlar och
      minst 192. Stilen är en av klientens fyra (rollen `ui`, 14 till 24 pixlar, beslut 35), aldrig
@@ -106,17 +111,17 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    i klientens inställningar. En äldre klient utan bilaga K vet inget om det, och användaren av en
    sådan har inget skydd mot sidan; det är steg 1:s läge.
 4. **Urklippet**: en förseglad sida kan inte få `clipboard` (SPEC-8.2.7), så den kan inte läsa
-   tillbaka det `msg_copy` eller användarens Ctrl+C lade där. `msg_copy` kräver ett tryck, en tangent
-   eller en text inom 1 s (SPEC-K.2.11), och fönstrets process prövar det själv mot det användaren
-   gav sidan, inte mot det flikprocessen säger (SPEC-K.2.13, granskning 0116, fynd 1). Inte heller
-   genom en inklistring: en text som fönstret har lagt i urklippet ur ett brev ges aldrig till en
-   sida från en förseglad origin, varken som `TEXT_INPUT` när användaren trycker Ctrl+V utanför
-   klientens ruta eller som urklippet till en sida där som har `clipboard` (fynd 2). Den skulle annars
-   föra texten bakom ett handtag in i sidan, som SPEC-K.2.13 säger aldrig sker. Fönstret minns
-   kontrollsumman (SHA-256) av de senaste 64 texterna det kopierat, bara i minnet. Det som är kvar:
-   texten ligger i systemets urklipp och dess historik, där andra program kan läsa den, efter
-   vilket tryck som helst i sidan; att bara kopiera efter klientens egen fråga eller bara genom
-   användarens markering (SPEC-K.4.3) är en ändring av SPEC-K.2.11 och väntar på ägarens beslut.
+   tillbaka det `msg_copy` eller användarens Ctrl+C lade där. `msg_copy` kräver ett oanvänt tryck inom
+   1 s, och klienten frågar i sin rad varje gång, som för vidarebefordran: texten läggs i urklippet
+   först efter användarens ja, och sidan får inte veta svaret (SPEC-K.2.11, beslut 37). Fönstrets
+   process prövar trycket själv mot det användaren gav sidan, inte mot det flikprocessen säger
+   (SPEC-K.2.13, granskning 0116, fynd 1). Inte heller genom en inklistring: en text som fönstret har
+   lagt i urklippet ur ett brev ges aldrig till en sida från en förseglad origin, varken som
+   `TEXT_INPUT` när användaren trycker Ctrl+V utanför klientens ruta eller som urklippet till en sida
+   där som har `clipboard` (fynd 2). Den skulle annars föra texten bakom ett handtag in i sidan, som
+   SPEC-K.2.13 säger aldrig sker. Fönstret minns kontrollsumman (SHA-256) av de senaste 64 texterna
+   det kopierat, bara i minnet. Det som är kvar: efter ett ja ligger texten i systemets urklipp och
+   dess historik, där andra program kan läsa den, och frågan säger det.
 5. **Vidarebefordran frågar varje gång** i klientens rad, med namnet på den brevet är från och på
    mottagaren (SPEC-K.2.10, beslut 28). Ett nytt samtal kräver redan ett ja för ett nytt konto
    (SPEC-K.2.7). Sidan kan alltså inte skicka ett brev någonstans utan att användaren läser vart.
@@ -156,7 +161,11 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
     användaren skriver brev.
 14. **Falska brev**: sidan ritar var den vill i sin yta och kan rita text som ser ut som ett brev. Det
     skyddar bilaga K inte mot, och kan inte: ett märke klienten ritade i sidans yta kunde sidan härma.
-    Skärmläsaren får klientens märkning, som sidan inte kan göra (SPEC-K.5.1). Beslut 34.
+    Skärmläsaren får klientens märkning, som sidan inte kan göra (SPEC-K.5.1). Beslut 34. En falsk
+    *ruta* syns däremot: medan en riktig ruta har tangenterna står "förseglad ruta: sidan ser inte det
+    du skriver" i klientens adressfält, där sidan inte kan rita (SPEC-11.3.13, beslut 39), också i
+    helskärm med musen låst. En ruta sidan ritat själv har inget märke. Frågan om `messaging` säger
+    dessutom om sidan är förseglad eller läser breven, så att användaren vet vad ett ja ger.
 15. **Ett fall är sin egen värld**, som i bilaga J (SPEC-J.2.10, SPEC-K.2.15): texterna och nycklarna i
     ett fall är testdata ur fallets frö och skyddar ingenting.
 
@@ -180,13 +189,16 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 2 | `a_letter_is_drawn_only_at_a_measured_width`, `a_letter_costs_the_page_by_its_box` | `vy-runtime`, `vy-render` | inget ritas vid ett omätt par; kostnaden är rutans och lika för två texter med samma höjd |
 | 2 | `two_letters_of_the_same_height_give_the_same_display_list` | `vy-cli` | sidans lista och budget beror inte på texten |
 | 1, 2 | `sealed_compose_sends_no_key_or_text_to_the_page`, `the_compose_box_redraws_without_calling_the_page` | `vy-shell`, `vy-cli` | inga tangenter utom Escape, ingen text och ingen `vy_frame` medan användaren skriver |
+| 1, 8 | `text_written_after_the_page_unbinds_its_box_stays_out_of_the_page`, `spec_k_4_1_the_keys_stay_with_the_box_until_the_user_moves_the_focus`, `spec_k_4_1_a_box_the_page_stopped_drawing_keeps_the_keys`, `spec_k_4_1_the_keys_stay_with_the_box_the_page_stopped_drawing` | `vy-runtime`, `vy-sealed`, `vy-cli` (`brev_shell_tests.rs`) | en sida som slutar binda rutan eller tar bort noden får ingen text; i fönstret hamnar den i utkastet och skickas med Enter, vad flikprocessen än säger om fokus; Tab eller ett tryck utanför släpper rutan (granskning 0116, fynd 3, beslut 38) |
+| 14 | `spec_k_4_1_the_keys_stay_with_the_box_the_page_stopped_drawing`, `spec_11_3_13_the_questions_say_what_the_page_sees` | `vy-cli` | märket står i adressfältet bara medan en riktig ruta har tangenterna, också i helskärm med låst mus; frågan om `messaging` säger om sidan är förseglad, och frågan om en kopia säger att andra program kan läsa urklippet (beslut 39) |
 | 2 | `a_measured_height_comes_no_sooner_than_the_next_frame` | `vy-shell` | svarstiden syns bara i hela bilder |
 | 2 | `typing_does_not_change_the_pages_frame_times` | `vy-shell`, `vy-cli` | samma fall med och utan `text_input` i skrivrutan ger sidan samma `dt_ms` och `now_ms` i varje frame, och fönstret visar lika många bilder |
 | 2 | `a_letter_is_laid_out_once_when_it_is_measured` | `vy-sealed` | att rita en `LETTER` lägger inte ut och rastrerar inte texten på nytt |
 | 2, 10 | `a_sealed_letter_is_measured_with_the_clients_font` | `vy-sealed`, `vy-runtime` | en sida vars typsnitt har en ligatur för ett ord får samma höjder för en text med och utan ordet; ett `look` utanför 0–3 och en bredd under 192 är `E_ARG` |
 | 3 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | nedgraderingen nekas, och bara användaren tar bort pinnen |
-| 4 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | manifestet avvisas; utan tryck `E_GESTURE` |
-| 4, 8 | `a_copy_without_a_gesture_leaves_the_clipboard_as_it_was`, `a_key_the_window_system_made_up_is_no_gesture_for_a_copy` | `vy-cli` (`review_0116.rs`) | fönstret prövar trycket själv: en begäran från flikprocessen utan användarens tryck, tangent eller text inom 1 s, eller efter en tangent fönstersystemet hittade på, lämnar urklippet orört (granskning 0116, fynd 1) |
+| 4 | `a_sealed_page_cannot_have_clipboard`, `spec_k_2_11_copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | manifestet avvisas; utan oanvänt tryck `E_GESTURE`, och trycket är använt efter ett anrop |
+| 4, 8 | `a_copy_without_a_gesture_leaves_the_clipboard_as_it_was`, `a_key_the_window_system_made_up_is_no_gesture_for_a_copy` | `vy-cli` (`review_0116.rs`) | fönstret prövar trycket själv: en begäran från flikprocessen utan användarens tryck inom 1 s, eller efter en tangent fönstersystemet hittade på, lämnar urklippet orört och frågar inget (granskning 0116, fynd 1) |
+| 4 | `a_copy_the_user_says_no_to_leaves_the_clipboard_and_tells_the_page_nothing` | `vy-cli` (`review_0116.rs`) | klienten frågar varje gång; ett nej lämnar urklippet orört, trycket är använt, och sidan får inget veta efter nej eller ja (beslut 37) |
 | 4, 13 | `a_copied_letter_does_not_reach_the_page_by_a_paste`, `other_text_is_pasted_into_the_page_as_ever` | `vy-cli` (`review_0116.rs`) | Ctrl+V med ett brev klienten kopierat ger inte sidan texten, också med `\r\n`; en annan text klistras in som förut (fynd 2) |
 | 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |

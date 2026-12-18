@@ -786,9 +786,10 @@ i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan 
 (`dl_find`).
 
 Granskning 0116: fönstret prövar själv trycket före `msg_copy` (fynd 1), och en text det har
-kopierat ur ett brev klistras aldrig in i en sida från en förseglad origin (fynd 2). Fynd 3, att
-sidan kan ta det användaren skriver genom att sluta binda rutan eller rita en egen, väntar på
-ägarens beslut om SPEC-K.4.1 (se hotanalysen, punkt 14).
+kopierat ur ett brev klistras aldrig in i en sida från en förseglad origin (fynd 2). `msg_copy`
+frågar dessutom i klientens rad varje gång, och sidan får inte veta svaret (beslut 37). Fynd 3: en
+ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus, vad sidan än gör med
+rutan (beslut 38), och klientens adressfält säger när en riktig ruta har dem (beslut 39).
 
 Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
@@ -847,8 +848,8 @@ Beslut 17 och 18 kom under steg 1, och 19 och 20 med granskning 0109; de står s
 steg 1b. Den 16 december 2026 ändrade ägaren beslut 4, 19 och 20, och ägarens ombud tog beslut 21
 enligt rekommendationen. Beslut 22–35, för steg 2, står i `docs/brev/bilaga-K-forslag.md`: ägaren
 sade ja till 22 den 16 december 2026, och ägarens ombud tog 23 och 24–35 samma dag enligt
-rekommendationen. Beslut 36 kom med provet på Windows och står efter 21. Ägaren kan ändra varje
-beslut som ombudet har tagit.
+rekommendationen. Beslut 36 kom med provet på Windows och står efter 21, och 37–39 med granskning
+0116. Ägaren kan ändra varje beslut som ombudet har tagit.
 
 | Nr | Beslut | Rekommendation |
 | --- | --- | --- |
@@ -874,6 +875,9 @@ beslut som ombudet har tagit.
 | 20 | Reläet på en publik server (granskning 0109, domen) | **Ändrat av ägaren** den 16 december 2026: på i bilden. Dockerfile sätter `VY_BREV_RELAY=1`, sajten är ID-tjänst med sin volym på `/data`, och sidan Brev publiceras på sajten före en släppt klient (`VY_SITE_AHEAD`) så att Windows-provbygget når den och reläet på samma origin. `vy-serve` har reläet av som standard utan variabeln eller `--brev-relay`, och av svarar det 404 också på en ID-tjänst. Det som gäller för ett publikt relä före beslut 21 står i "Steg 1b" (en känd gräns: ett hemnätverk kan fylla en kö). |
 | 21 | Leveransnyckel för `send` (Signals delivery token): den som skickar visar en nyckel härledd ur mottagarens profilnyckel, så att i huvudsak kontakter kan lägga kuvert i en kö | **Beslutat** av ägarens ombud den 16 december 2026, enligt rekommendationen: leveransnyckeln byggs med profilen i steg 4, före en publik lansering; främlingars första brev får då en egen väg, som Signals val att ta emot från alla. Inte i steg 1b: reläet har aldrig vetat vem som skickar, och räkningen per adress är densamma som förut. Till dess godtas på provsajten att ett hemnätverk med ett /56 kan fylla vem som helsts kö (granskning 0111, fynd 5): det stör att brev kommer fram, inte vad någon kan läsa, och ombudet räknar inte per /48 i stället. |
 | 36 | `messaging` för en sida vars utgivare DNS inte bekräftar (SPEC-7.4.7): provsajten under `up.railway.app` kan inte ha en post i DNS, och utan den fick Brev aldrig `messaging` | **Beslutat** av ägarens ombud den 16 december 2026, enligt rekommendationen: den frågas om som `identity` (SPEC-G.2.7), frågan säger att utgivaren inte är bekräftad, och svaret gäller origin och hela nyckeln tillsammans och sparas så, så att en annan nyckel frågas på nytt (SPEC-J.2.1). Efter ett uppslag som misslyckades (SPEC-7.4.8) ges den aldrig. Den som tar över webbservern och byter nyckel får en ny fråga, inte en Brev-enhet. |
+| 37 | `msg_copy` (SPEC-K.2.11): efter granskning 0116 (fynd 2) kunde en förseglad sida lägga ett brev i systemets urklipp efter vilket tryck som helst, där andra program och urklippets historik kan läsa det | **Beslutat** av ägarens ombud den 18 december 2026: klienten frågar i sin rad varje gång, som för vidarebefordran (beslut 28), på ett oanvänt tryck som en fråga; `msg_copy` svarar 0 och sidan får aldrig veta svaret. Användarens egen markering och Ctrl+C (SPEC-K.4.3) frågar inte. |
+| 38 | Tangenterna när sidan slutar binda skrivrutan (SPEC-K.4.1, granskning 0116, fynd 3): sidan kunde ta det användaren skrev genom att sluta binda rutan, eller ta bort noden, och rita en egen ruta på samma ställe | **Beslutat** av ägarens ombud den 18 december 2026: en ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus med Tab eller ett tryck utanför den, eller lämnar sidan; det användaren skriver hamnar i samtalets utkast och aldrig hos sidan. Fönstrets process går efter det den själv har sett, inte efter flikprocessens besked om fokus (SPEC-K.2.13). |
+| 39 | Hur användaren vet att en ruta är klientens (granskning 0116, fynd 3) | **Beslutat** av ägarens ombud den 18 december 2026: medan en riktig ruta har tangenterna står "förseglad ruta: sidan ser inte det du skriver" i adressfältet, där sidan inte kan rita, och raderna står kvar i helskärm; frågan om `messaging` säger om sidan är förseglad (1.8) eller läser breven (1.7) (SPEC-11.3.13). |
 
 Efter beslut 18 behövde bygget av steg 1 inget nytt ägarbeslut; 19 och 20 kom med granskning 0109.
 Två val gjordes utan ägarbeslut, som tekniska:
