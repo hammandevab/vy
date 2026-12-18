@@ -576,6 +576,18 @@ impl<E: Engine> Runtime<E> {
         })
     }
 
+    /// The engine the page runs in.
+    pub fn engine(&self) -> &E {
+        &self.engine
+    }
+
+    /// The engine the page runs in, to change: for a host that brought its
+    /// own and keeps state in it. The call order does not look at it
+    /// between calls.
+    pub fn engine_mut(&mut self) -> &mut E {
+        &mut self.engine
+    }
+
     fn host(&self) -> &Host {
         self.engine.host()
     }

@@ -156,18 +156,19 @@ try {
   const ops = await evaluate(`vyWebb.ops2000(${Math.max(runs, 100)})`);
   console.log(`ops-2000 (SPEC-13.2.1) at 1280x800: ${ops.firstMs.toFixed(1)} ms first, ${ops.medianMs.toFixed(2)} ms median, ${ops.bestMs.toFixed(2)} ms best`);
 
-  // What the rewrite costs: frames in a row with it, without the NaNs,
-  // and without any rewrite.
+  // What the NaN rewrite costs: frames in a row with it and without it.
+  // A page always runs counting its fuel since W1; what the rewrite as a
+  // whole cost is measured in docs/webb/W0.md.
   const overhead = [];
   for (const name of ['text-800x600@1', 'dashboard-1280x800@1']) {
     const kase = list.find((c) => c.name === name);
     if (!kase) continue;
     const row = { case: name };
-    for (const [label, opts] of [['fuel+nan', {}], ['fuel', { nan: false }], ['none', { fuel: false }]]) {
+    for (const [label, opts] of [['fuel+nan', {}], ['fuel', { nan: false }]]) {
       row[label] = await evaluate(`vyWebb.frames(${JSON.stringify(kase)}, 300, ${JSON.stringify(opts)})`);
     }
     overhead.push(row);
-    console.log(`${name}: ms per frame ${['fuel+nan', 'fuel', 'none'].map((l) => `${l} ${row[l].msPerFrame.toFixed(3)}`).join(', ')}`);
+    console.log(`${name}: ms per frame ${['fuel+nan', 'fuel'].map((l) => `${l} ${row[l].msPerFrame.toFixed(3)}`).join(', ')}`);
   }
 
   // The first image of a page in a fresh navigation: fetching and

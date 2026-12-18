@@ -159,8 +159,8 @@ W0:s lim har ett val som kör sidan utan omskrivning, för att mäta vad omskriv
 finns varken bränsle, minnestak eller NaN-val.
 
 - **Limmet har ingen väg förbi omskrivningen.** Det instansierar bara de byte kärnan har skrivit om,
-  och `openPage` vägrar val den inte känner. Mätningen av vad omskrivningen kostar flyttar till ett
-  skript under `test/`, som inte serveras.
+  och `openPage` vägrar val den inte känner. Vad omskrivningen kostar mättes i W0 (`W0.md`);
+  `browser.mjs` mäter nu bara NaN-delen, med och utan.
 
 ### En CSP för sidan som serverar webbvisningen (1, 3)
 
@@ -218,7 +218,7 @@ Med webbvisningen (W2, inte W1):
 | Fynd 1 i limmet | `fynd 1` i `tools/webb-prov/test/granskning.mjs`: provets kärna läser genom `PageMemory` (`src/link.rs`), och 0 byte kopieras där W0 kopierade 16 och 64 MiB | grön (kräver Node, inte i CI) |
 | Fynd 1, läsning före vägran | `spec_9_3_8_every_byte_read_is_paid_refused_or_not`, `spec_9_3_8_a_refused_read_is_paid_in_the_frame`, `review_0122_finding_1_a_read_before_a_refusal_is_paid` och `review_0122_finding_1_past_a_quota_nothing_is_read` (vy-runtime, `page_tests.rs`) | grön, före W2 |
 | Fynd 2 | `review_0120_finding_2_memory_max_is_refused_before_any_engine` (vy-runtime): 0, 4 097 och 65 536 sidor vägras utan att motorn startas, 4 096 tas | grön |
-| Fynd 2 i limmet | `fynd 2` i `granskning.mjs`, när provets kärna laddar genom `Runtime::load_with` | W1 punkt 3 |
+| Fynd 2 i limmet | `fynd 2` i `granskning.mjs`: provets kärna laddar genom `Runtime::load_with` och vägrar 4 097 och 65 536 sidor | grön (kräver Node, inte i CI) |
 | Samma anropsordning | `review_0120_the_call_order_reaches_the_page_through_the_engine` (vy-runtime): frames, händelser, fokus och Tab, text i sidans minne, `vy_resize` och `vy_suspend` når en annan motor som de sex exporterna, i klientens ordning och för samma bränsle | grön |
 | Fynd 3 | `review_0120_nan_argument_bits_reach_the_list` (vy-runtime, klientens sida) och `fynd 3` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
 | Fynd 4 | `review_0120_a_fill_past_the_limit_stops_before_the_next_import` (vy-runtime, klientens sida) och `fynd 4` i `granskning.mjs` | klienten grön; limmet W1 punkt 3 |
@@ -226,7 +226,7 @@ Med webbvisningen (W2, inte W1):
 | Prislistan, stoppet | att sidan stoppas efter samma instruktion som i klienten (fynd 4) | W1 punkt 3 |
 | Fynd 5 | de två gröna testerna i `granskning.mjs` (importer, minne, start, undantag; kopiering inom sidans minne) | grön |
 | Worker | ett test i Chrome utan fönster: en sida som räknar till den hårda gränsen, och huvudtråden svarar på en händelse under tiden; och en Worker som inte svarar avslutas | W1 punkt 7 |
-| `fuel: false` | ett test att `openPage` vägrar okända val och att limmet inte instansierar byte som kärnan inte har skrivit om | W1 punkt 3 |
+| `fuel: false` | `openPage has no way around the rewrite` i `granskning.mjs`: `openPage` vägrar `fuel: false` och val den inte känner, och limmet kompilerar bara de byte kärnan har skrivit om | grön (kräver Node, inte i CI) |
 | CSP | ett test i Chrome utan fönster att webbvisningen ritar med CSP:n ovan, och att ett inbäddat skript och en `fetch` till en annan origin vägras | W2, när `vy-serve` serverar den |
 | Bara egna sidor | ett test att en parameter med en adress inte ändrar vilket paket som hämtas | W2 |
 
