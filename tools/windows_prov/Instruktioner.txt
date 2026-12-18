@@ -270,6 +270,12 @@ Vy-ID. I varje fönster:
 6. Skriv brevet i fältet och tryck Enter. Brevet kommer fram i det andra
    fönstret.
 
+Brev går också att öppna i vanliga VyberWeb: starta VyberWeb.exe och klicka
+på Brev på startsidan. Då används din vanliga plånbok, och ID-tjänsten
+www.vyber.se står redan i inloggningen. Breven och kontakterna från
+"Brev - person 1.cmd" och "Brev - person 2.cmd" ligger i deras egna mappar och
+syns inte där.
+
 En vän på en annan dator kan vara person 2: den kör "Brev - person 1.cmd"
 på sin dator. Skicka vy-logg-brev-1.txt och vy-logg-brev-2.txt om något
 krånglar.
