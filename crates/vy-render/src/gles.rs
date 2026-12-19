@@ -1,0 +1,894 @@
+//! The GL the GPU path ([`crate::gl`]) draws with: the calls, constants
+//! and handles of OpenGL ES 3.0 that it uses, and no others
+//! (docs/webb/W3.md). A context gives them by implementing [`Gl`]:
+//!
+//! - the window's, through `glow` (feature `gl`): each call is `glow`'s
+//!   call of the same name, with the same arguments;
+//! - the web view's core, through WebGL 2 (feature `gpu` alone): each call
+//!   is the WebGL 2 call of the same name in the glue
+//!   (`tools/webb-prov/src/webgl.rs`).
+//!
+//! The names and signatures are `glow`'s, so that the path reads as it
+//! did; the handles are numbers, as GL's own names are. One call here is
+//! one call of GL: nothing is put together, queued or interpreted.
+#![allow(missing_docs)]
+
+use std::num::NonZeroU32;
+
+macro_rules! constants {
+    ($($name:ident = $value:expr;)*) => {
+        $(pub const $name: u32 = $value;)*
+        /// Every constant, by name, for the test that holds them to
+        /// `glow`'s.
+        #[cfg(all(test, feature = "gl"))]
+        pub(crate) const ALL: &[(&str, u32)] = &[$((stringify!($name), $value)),*];
+    };
+}
+
+constants! {
+    ARRAY_BUFFER = 0x8892;
+    BLEND = 0x0BE2;
+    CLAMP_TO_EDGE = 0x812F;
+    COLOR_ATTACHMENT0 = 0x8CE0;
+    COLOR_BUFFER_BIT = 0x0000_4000;
+    CULL_FACE = 0x0B44;
+    DEPTH_ATTACHMENT = 0x8D00;
+    DEPTH_BUFFER_BIT = 0x0000_0100;
+    DEPTH_COMPONENT = 0x1902;
+    DEPTH_COMPONENT24 = 0x81A6;
+    DEPTH_COMPONENT32F = 0x8CAC;
+    DEPTH_TEST = 0x0B71;
+    DRAW_FRAMEBUFFER = 0x8CA9;
+    ELEMENT_ARRAY_BUFFER = 0x8893;
+    FLOAT = 0x1406;
+    FRAGMENT_SHADER = 0x8B30;
+    FRAMEBUFFER = 0x8D40;
+    FRAMEBUFFER_COMPLETE = 0x8CD5;
+    HALF_FLOAT = 0x140B;
+    INT = 0x1404;
+    LESS = 0x0201;
+    LINEAR = 0x2601;
+    LINEAR_MIPMAP_LINEAR = 0x2703;
+    MAX_TEXTURE_SIZE = 0x0D33;
+    NEAREST = 0x2600;
+    NONE = 0;
+    NO_ERROR = 0;
+    ONE = 1;
+    ONE_MINUS_SRC_ALPHA = 0x0303;
+    PACK_ALIGNMENT = 0x0D05;
+    R16F = 0x822D;
+    R8 = 0x8229;
+    READ_FRAMEBUFFER = 0x8CA8;
+    RED = 0x1903;
+    RENDERBUFFER = 0x8D41;
+    RENDERER = 0x1F01;
+    REPEAT = 0x2901;
+    RGBA = 0x1908;
+    RGBA16F = 0x881A;
+    RGBA32F = 0x8814;
+    RGBA32I = 0x8D82;
+    RGBA8 = 0x8058;
+    RGBA_INTEGER = 0x8D99;
+    SCISSOR_TEST = 0x0C11;
+    SHORT = 0x1402;
+    SRGB8_ALPHA8 = 0x8C43;
+    STATIC_DRAW = 0x88E4;
+    STREAM_DRAW = 0x88E0;
+    TEXTURE0 = 0x84C0;
+    TEXTURE1 = 0x84C1;
+    TEXTURE2 = 0x84C2;
+    TEXTURE3 = 0x84C3;
+    TEXTURE6 = 0x84C6;
+    TEXTURE_2D = 0x0DE1;
+    TEXTURE_COMPARE_MODE = 0x884C;
+    TEXTURE_MAG_FILTER = 0x2800;
+    TEXTURE_MAX_LEVEL = 0x813D;
+    TEXTURE_MIN_FILTER = 0x2801;
+    TEXTURE_WRAP_S = 0x2802;
+    TEXTURE_WRAP_T = 0x2803;
+    TRIANGLES = 0x0004;
+    TRIANGLE_STRIP = 0x0005;
+    UNPACK_ALIGNMENT = 0x0CF5;
+    UNPACK_ROW_LENGTH = 0x0CF2;
+    UNSIGNED_BYTE = 0x1401;
+    UNSIGNED_INT = 0x1405;
+    UNSIGNED_SHORT = 0x1403;
+    VERSION = 0x1F02;
+    VERTEX_SHADER = 0x8B31;
+}
+
+macro_rules! handles {
+    ($($name:ident),*) => {
+        $(
+            /// A GL object's name, never 0.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+            pub struct $name(pub NonZeroU32);
+        )*
+    };
+}
+
+handles!(
+    Shader,
+    Program,
+    Buffer,
+    VertexArray,
+    Texture,
+    Framebuffer,
+    Renderbuffer
+);
+
+/// A uniform's location in a program (GL's, which may be 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UniformLocation(pub u32);
+
+/// Bytes for a texture, or none to leave it undefined (`glow`'s, with
+/// the one form the path uses).
+pub enum PixelUnpackData<'a> {
+    Slice(Option<&'a [u8]>),
+}
+
+/// Where `read_pixels` puts what it reads (`glow`'s, with the one form
+/// the path uses).
+pub enum PixelPackData<'a> {
+    Slice(Option<&'a mut [u8]>),
+}
+
+/// The version a context speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub major: u32,
+    pub minor: u32,
+    /// OpenGL ES (WebGL 2 is OpenGL ES 3.0), not desktop OpenGL.
+    pub is_embedded: bool,
+}
+
+/// A GL context, current on the calling thread for every call. Each
+/// method is the GL call of its name (`glow`'s spelling); its safety is
+/// GL's: the context is current and every handle is one of its own.
+#[allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
+pub trait Gl {
+    fn version(&self) -> Version;
+    unsafe fn active_texture(&self, unit: u32);
+    unsafe fn attach_shader(&self, program: Program, shader: Shader);
+    unsafe fn bind_attrib_location(&self, program: Program, index: u32, name: &str);
+    unsafe fn bind_buffer(&self, target: u32, buffer: Option<Buffer>);
+    unsafe fn bind_framebuffer(&self, target: u32, framebuffer: Option<Framebuffer>);
+    unsafe fn bind_renderbuffer(&self, target: u32, renderbuffer: Option<Renderbuffer>);
+    unsafe fn bind_texture(&self, target: u32, texture: Option<Texture>);
+    unsafe fn bind_vertex_array(&self, vertex_array: Option<VertexArray>);
+    unsafe fn blend_func(&self, src: u32, dst: u32);
+    unsafe fn blit_framebuffer(
+        &self,
+        src_x0: i32,
+        src_y0: i32,
+        src_x1: i32,
+        src_y1: i32,
+        dst_x0: i32,
+        dst_y0: i32,
+        dst_x1: i32,
+        dst_y1: i32,
+        mask: u32,
+        filter: u32,
+    );
+    unsafe fn buffer_data_u8_slice(&self, target: u32, data: &[u8], usage: u32);
+    unsafe fn check_framebuffer_status(&self, target: u32) -> u32;
+    unsafe fn clear(&self, mask: u32);
+    unsafe fn clear_color(&self, red: f32, green: f32, blue: f32, alpha: f32);
+    unsafe fn clear_depth_f32(&self, depth: f32);
+    unsafe fn compile_shader(&self, shader: Shader);
+    unsafe fn create_buffer(&self) -> Result<Buffer, String>;
+    unsafe fn create_framebuffer(&self) -> Result<Framebuffer, String>;
+    unsafe fn create_program(&self) -> Result<Program, String>;
+    unsafe fn create_renderbuffer(&self) -> Result<Renderbuffer, String>;
+    unsafe fn create_shader(&self, shader_type: u32) -> Result<Shader, String>;
+    unsafe fn create_texture(&self) -> Result<Texture, String>;
+    unsafe fn create_vertex_array(&self) -> Result<VertexArray, String>;
+    unsafe fn delete_buffer(&self, buffer: Buffer);
+    unsafe fn delete_framebuffer(&self, framebuffer: Framebuffer);
+    unsafe fn delete_renderbuffer(&self, renderbuffer: Renderbuffer);
+    unsafe fn delete_shader(&self, shader: Shader);
+    unsafe fn delete_texture(&self, texture: Texture);
+    unsafe fn delete_vertex_array(&self, vertex_array: VertexArray);
+    unsafe fn depth_func(&self, func: u32);
+    unsafe fn depth_mask(&self, value: bool);
+    unsafe fn detach_shader(&self, program: Program, shader: Shader);
+    unsafe fn disable(&self, parameter: u32);
+    unsafe fn disable_vertex_attrib_array(&self, index: u32);
+    unsafe fn draw_arrays(&self, mode: u32, first: i32, count: i32);
+    unsafe fn draw_arrays_instanced(&self, mode: u32, first: i32, count: i32, instance_count: i32);
+    unsafe fn draw_buffers(&self, buffers: &[u32]);
+    unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32);
+    unsafe fn enable(&self, parameter: u32);
+    unsafe fn enable_vertex_attrib_array(&self, index: u32);
+    unsafe fn framebuffer_renderbuffer(
+        &self,
+        target: u32,
+        attachment: u32,
+        renderbuffer_target: u32,
+        renderbuffer: Option<Renderbuffer>,
+    );
+    unsafe fn framebuffer_texture_2d(
+        &self,
+        target: u32,
+        attachment: u32,
+        texture_target: u32,
+        texture: Option<Texture>,
+        level: i32,
+    );
+    unsafe fn get_error(&self) -> u32;
+    unsafe fn get_parameter_i32(&self, parameter: u32) -> i32;
+    unsafe fn get_parameter_string(&self, parameter: u32) -> String;
+    unsafe fn get_program_info_log(&self, program: Program) -> String;
+    unsafe fn get_program_link_status(&self, program: Program) -> bool;
+    unsafe fn get_shader_compile_status(&self, shader: Shader) -> bool;
+    unsafe fn get_shader_info_log(&self, shader: Shader) -> String;
+    unsafe fn get_uniform_location(&self, program: Program, name: &str) -> Option<UniformLocation>;
+    unsafe fn link_program(&self, program: Program);
+    unsafe fn pixel_store_i32(&self, parameter: u32, value: i32);
+    unsafe fn read_buffer(&self, src: u32);
+    unsafe fn read_pixels(
+        &self,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        gltype: u32,
+        pixels: PixelPackData,
+    );
+    unsafe fn renderbuffer_storage(
+        &self,
+        target: u32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+    );
+    unsafe fn renderbuffer_storage_multisample(
+        &self,
+        target: u32,
+        samples: i32,
+        internal_format: u32,
+        width: i32,
+        height: i32,
+    );
+    unsafe fn scissor(&self, x: i32, y: i32, width: i32, height: i32);
+    unsafe fn shader_source(&self, shader: Shader, source: &str);
+    unsafe fn tex_image_2d(
+        &self,
+        target: u32,
+        level: i32,
+        internal_format: i32,
+        width: i32,
+        height: i32,
+        border: i32,
+        format: u32,
+        ty: u32,
+        pixels: PixelUnpackData,
+    );
+    unsafe fn tex_parameter_i32(&self, target: u32, parameter: u32, value: i32);
+    unsafe fn tex_sub_image_2d(
+        &self,
+        target: u32,
+        level: i32,
+        x_offset: i32,
+        y_offset: i32,
+        width: i32,
+        height: i32,
+        format: u32,
+        ty: u32,
+        pixels: PixelUnpackData,
+    );
+    unsafe fn uniform_1_f32(&self, location: Option<&UniformLocation>, x: f32);
+    unsafe fn uniform_1_f32_slice(&self, location: Option<&UniformLocation>, v: &[f32]);
+    unsafe fn uniform_1_i32(&self, location: Option<&UniformLocation>, x: i32);
+    unsafe fn uniform_2_f32(&self, location: Option<&UniformLocation>, x: f32, y: f32);
+    unsafe fn uniform_2_i32(&self, location: Option<&UniformLocation>, x: i32, y: i32);
+    unsafe fn uniform_3_f32(&self, location: Option<&UniformLocation>, x: f32, y: f32, z: f32);
+    unsafe fn uniform_3_f32_slice(&self, location: Option<&UniformLocation>, v: &[f32]);
+    unsafe fn uniform_4_f32(
+        &self,
+        location: Option<&UniformLocation>,
+        x: f32,
+        y: f32,
+        z: f32,
+        w: f32,
+    );
+    unsafe fn uniform_matrix_3_f32_slice(
+        &self,
+        location: Option<&UniformLocation>,
+        transpose: bool,
+        v: &[f32],
+    );
+    unsafe fn uniform_matrix_4_f32_slice(
+        &self,
+        location: Option<&UniformLocation>,
+        transpose: bool,
+        v: &[f32],
+    );
+    unsafe fn use_program(&self, program: Option<Program>);
+    unsafe fn vertex_attrib_divisor(&self, index: u32, divisor: u32);
+    unsafe fn vertex_attrib_pointer_f32(
+        &self,
+        index: u32,
+        size: i32,
+        data_type: u32,
+        normalized: bool,
+        stride: i32,
+        offset: i32,
+    );
+    unsafe fn vertex_attrib_pointer_i32(
+        &self,
+        index: u32,
+        size: i32,
+        data_type: u32,
+        stride: i32,
+        offset: i32,
+    );
+    unsafe fn viewport(&self, x: i32, y: i32, width: i32, height: i32);
+}
+
+/// The window's context: every call is `glow`'s of the same name.
+#[cfg(feature = "gl")]
+mod with_glow {
+    use super::*;
+    use glow::HasContext;
+
+    fn unpack(p: PixelUnpackData) -> glow::PixelUnpackData {
+        match p {
+            PixelUnpackData::Slice(s) => glow::PixelUnpackData::Slice(s),
+        }
+    }
+
+    macro_rules! map {
+        ($($ours:ident <=> $theirs:ident),*) => {
+            $(
+                impl From<$ours> for glow::$theirs {
+                    fn from(h: $ours) -> Self {
+                        glow::$theirs(h.0)
+                    }
+                }
+                impl From<glow::$theirs> for $ours {
+                    fn from(h: glow::$theirs) -> Self {
+                        $ours(h.0)
+                    }
+                }
+            )*
+        };
+    }
+
+    map!(
+        Shader <=> NativeShader,
+        Program <=> NativeProgram,
+        Buffer <=> NativeBuffer,
+        VertexArray <=> NativeVertexArray,
+        Texture <=> NativeTexture,
+        Framebuffer <=> NativeFramebuffer,
+        Renderbuffer <=> NativeRenderbuffer
+    );
+
+    fn loc(l: Option<&UniformLocation>) -> Option<glow::NativeUniformLocation> {
+        l.map(|l| glow::NativeUniformLocation(l.0))
+    }
+
+    impl Gl for glow::Context {
+        fn version(&self) -> Version {
+            let v = HasContext::version(self);
+            Version {
+                major: v.major,
+                minor: v.minor,
+                is_embedded: v.is_embedded,
+            }
+        }
+        unsafe fn active_texture(&self, unit: u32) {
+            HasContext::active_texture(self, unit)
+        }
+        unsafe fn attach_shader(&self, program: Program, shader: Shader) {
+            HasContext::attach_shader(self, program.into(), shader.into())
+        }
+        unsafe fn bind_attrib_location(&self, program: Program, index: u32, name: &str) {
+            HasContext::bind_attrib_location(self, program.into(), index, name)
+        }
+        unsafe fn bind_buffer(&self, target: u32, buffer: Option<Buffer>) {
+            HasContext::bind_buffer(self, target, buffer.map(Into::into))
+        }
+        unsafe fn bind_framebuffer(&self, target: u32, framebuffer: Option<Framebuffer>) {
+            HasContext::bind_framebuffer(self, target, framebuffer.map(Into::into))
+        }
+        unsafe fn bind_renderbuffer(&self, target: u32, renderbuffer: Option<Renderbuffer>) {
+            HasContext::bind_renderbuffer(self, target, renderbuffer.map(Into::into))
+        }
+        unsafe fn bind_texture(&self, target: u32, texture: Option<Texture>) {
+            HasContext::bind_texture(self, target, texture.map(Into::into))
+        }
+        unsafe fn bind_vertex_array(&self, vertex_array: Option<VertexArray>) {
+            HasContext::bind_vertex_array(self, vertex_array.map(Into::into))
+        }
+        unsafe fn blend_func(&self, src: u32, dst: u32) {
+            HasContext::blend_func(self, src, dst)
+        }
+        unsafe fn blit_framebuffer(
+            &self,
+            src_x0: i32,
+            src_y0: i32,
+            src_x1: i32,
+            src_y1: i32,
+            dst_x0: i32,
+            dst_y0: i32,
+            dst_x1: i32,
+            dst_y1: i32,
+            mask: u32,
+            filter: u32,
+        ) {
+            HasContext::blit_framebuffer(
+                self, src_x0, src_y0, src_x1, src_y1, dst_x0, dst_y0, dst_x1, dst_y1, mask, filter,
+            )
+        }
+        unsafe fn buffer_data_u8_slice(&self, target: u32, data: &[u8], usage: u32) {
+            HasContext::buffer_data_u8_slice(self, target, data, usage)
+        }
+        unsafe fn check_framebuffer_status(&self, target: u32) -> u32 {
+            HasContext::check_framebuffer_status(self, target)
+        }
+        unsafe fn clear(&self, mask: u32) {
+            HasContext::clear(self, mask)
+        }
+        unsafe fn clear_color(&self, red: f32, green: f32, blue: f32, alpha: f32) {
+            HasContext::clear_color(self, red, green, blue, alpha)
+        }
+        unsafe fn clear_depth_f32(&self, depth: f32) {
+            HasContext::clear_depth_f32(self, depth)
+        }
+        unsafe fn compile_shader(&self, shader: Shader) {
+            HasContext::compile_shader(self, shader.into())
+        }
+        unsafe fn create_buffer(&self) -> Result<Buffer, String> {
+            HasContext::create_buffer(self).map(Into::into)
+        }
+        unsafe fn create_framebuffer(&self) -> Result<Framebuffer, String> {
+            HasContext::create_framebuffer(self).map(Into::into)
+        }
+        unsafe fn create_program(&self) -> Result<Program, String> {
+            HasContext::create_program(self).map(Into::into)
+        }
+        unsafe fn create_renderbuffer(&self) -> Result<Renderbuffer, String> {
+            HasContext::create_renderbuffer(self).map(Into::into)
+        }
+        unsafe fn create_shader(&self, shader_type: u32) -> Result<Shader, String> {
+            HasContext::create_shader(self, shader_type).map(Into::into)
+        }
+        unsafe fn create_texture(&self) -> Result<Texture, String> {
+            HasContext::create_texture(self).map(Into::into)
+        }
+        unsafe fn create_vertex_array(&self) -> Result<VertexArray, String> {
+            HasContext::create_vertex_array(self).map(Into::into)
+        }
+        unsafe fn delete_buffer(&self, buffer: Buffer) {
+            HasContext::delete_buffer(self, buffer.into())
+        }
+        unsafe fn delete_framebuffer(&self, framebuffer: Framebuffer) {
+            HasContext::delete_framebuffer(self, framebuffer.into())
+        }
+        unsafe fn delete_renderbuffer(&self, renderbuffer: Renderbuffer) {
+            HasContext::delete_renderbuffer(self, renderbuffer.into())
+        }
+        unsafe fn delete_shader(&self, shader: Shader) {
+            HasContext::delete_shader(self, shader.into())
+        }
+        unsafe fn delete_texture(&self, texture: Texture) {
+            HasContext::delete_texture(self, texture.into())
+        }
+        unsafe fn delete_vertex_array(&self, vertex_array: VertexArray) {
+            HasContext::delete_vertex_array(self, vertex_array.into())
+        }
+        unsafe fn depth_func(&self, func: u32) {
+            HasContext::depth_func(self, func)
+        }
+        unsafe fn depth_mask(&self, value: bool) {
+            HasContext::depth_mask(self, value)
+        }
+        unsafe fn detach_shader(&self, program: Program, shader: Shader) {
+            HasContext::detach_shader(self, program.into(), shader.into())
+        }
+        unsafe fn disable(&self, parameter: u32) {
+            HasContext::disable(self, parameter)
+        }
+        unsafe fn disable_vertex_attrib_array(&self, index: u32) {
+            HasContext::disable_vertex_attrib_array(self, index)
+        }
+        unsafe fn draw_arrays(&self, mode: u32, first: i32, count: i32) {
+            HasContext::draw_arrays(self, mode, first, count)
+        }
+        unsafe fn draw_arrays_instanced(
+            &self,
+            mode: u32,
+            first: i32,
+            count: i32,
+            instance_count: i32,
+        ) {
+            HasContext::draw_arrays_instanced(self, mode, first, count, instance_count)
+        }
+        unsafe fn draw_buffers(&self, buffers: &[u32]) {
+            HasContext::draw_buffers(self, buffers)
+        }
+        unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32) {
+            HasContext::draw_elements(self, mode, count, element_type, offset)
+        }
+        unsafe fn enable(&self, parameter: u32) {
+            HasContext::enable(self, parameter)
+        }
+        unsafe fn enable_vertex_attrib_array(&self, index: u32) {
+            HasContext::enable_vertex_attrib_array(self, index)
+        }
+        unsafe fn framebuffer_renderbuffer(
+            &self,
+            target: u32,
+            attachment: u32,
+            renderbuffer_target: u32,
+            renderbuffer: Option<Renderbuffer>,
+        ) {
+            HasContext::framebuffer_renderbuffer(
+                self,
+                target,
+                attachment,
+                renderbuffer_target,
+                renderbuffer.map(Into::into),
+            )
+        }
+        unsafe fn framebuffer_texture_2d(
+            &self,
+            target: u32,
+            attachment: u32,
+            texture_target: u32,
+            texture: Option<Texture>,
+            level: i32,
+        ) {
+            HasContext::framebuffer_texture_2d(
+                self,
+                target,
+                attachment,
+                texture_target,
+                texture.map(Into::into),
+                level,
+            )
+        }
+        unsafe fn get_error(&self) -> u32 {
+            HasContext::get_error(self)
+        }
+        unsafe fn get_parameter_i32(&self, parameter: u32) -> i32 {
+            HasContext::get_parameter_i32(self, parameter)
+        }
+        unsafe fn get_parameter_string(&self, parameter: u32) -> String {
+            HasContext::get_parameter_string(self, parameter)
+        }
+        unsafe fn get_program_info_log(&self, program: Program) -> String {
+            HasContext::get_program_info_log(self, program.into())
+        }
+        unsafe fn get_program_link_status(&self, program: Program) -> bool {
+            HasContext::get_program_link_status(self, program.into())
+        }
+        unsafe fn get_shader_compile_status(&self, shader: Shader) -> bool {
+            HasContext::get_shader_compile_status(self, shader.into())
+        }
+        unsafe fn get_shader_info_log(&self, shader: Shader) -> String {
+            HasContext::get_shader_info_log(self, shader.into())
+        }
+        unsafe fn get_uniform_location(
+            &self,
+            program: Program,
+            name: &str,
+        ) -> Option<UniformLocation> {
+            HasContext::get_uniform_location(self, program.into(), name)
+                .map(|l| UniformLocation(l.0))
+        }
+        unsafe fn link_program(&self, program: Program) {
+            HasContext::link_program(self, program.into())
+        }
+        unsafe fn pixel_store_i32(&self, parameter: u32, value: i32) {
+            HasContext::pixel_store_i32(self, parameter, value)
+        }
+        unsafe fn read_buffer(&self, src: u32) {
+            HasContext::read_buffer(self, src)
+        }
+        unsafe fn read_pixels(
+            &self,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            format: u32,
+            gltype: u32,
+            pixels: PixelPackData,
+        ) {
+            let PixelPackData::Slice(s) = pixels;
+            HasContext::read_pixels(
+                self,
+                x,
+                y,
+                width,
+                height,
+                format,
+                gltype,
+                glow::PixelPackData::Slice(s),
+            )
+        }
+        unsafe fn renderbuffer_storage(
+            &self,
+            target: u32,
+            internal_format: u32,
+            width: i32,
+            height: i32,
+        ) {
+            HasContext::renderbuffer_storage(self, target, internal_format, width, height)
+        }
+        unsafe fn renderbuffer_storage_multisample(
+            &self,
+            target: u32,
+            samples: i32,
+            internal_format: u32,
+            width: i32,
+            height: i32,
+        ) {
+            HasContext::renderbuffer_storage_multisample(
+                self,
+                target,
+                samples,
+                internal_format,
+                width,
+                height,
+            )
+        }
+        unsafe fn scissor(&self, x: i32, y: i32, width: i32, height: i32) {
+            HasContext::scissor(self, x, y, width, height)
+        }
+        unsafe fn shader_source(&self, shader: Shader, source: &str) {
+            HasContext::shader_source(self, shader.into(), source)
+        }
+        unsafe fn tex_image_2d(
+            &self,
+            target: u32,
+            level: i32,
+            internal_format: i32,
+            width: i32,
+            height: i32,
+            border: i32,
+            format: u32,
+            ty: u32,
+            pixels: PixelUnpackData,
+        ) {
+            HasContext::tex_image_2d(
+                self,
+                target,
+                level,
+                internal_format,
+                width,
+                height,
+                border,
+                format,
+                ty,
+                unpack(pixels),
+            )
+        }
+        unsafe fn tex_parameter_i32(&self, target: u32, parameter: u32, value: i32) {
+            HasContext::tex_parameter_i32(self, target, parameter, value)
+        }
+        unsafe fn tex_sub_image_2d(
+            &self,
+            target: u32,
+            level: i32,
+            x_offset: i32,
+            y_offset: i32,
+            width: i32,
+            height: i32,
+            format: u32,
+            ty: u32,
+            pixels: PixelUnpackData,
+        ) {
+            HasContext::tex_sub_image_2d(
+                self,
+                target,
+                level,
+                x_offset,
+                y_offset,
+                width,
+                height,
+                format,
+                ty,
+                unpack(pixels),
+            )
+        }
+        unsafe fn uniform_1_f32(&self, location: Option<&UniformLocation>, x: f32) {
+            HasContext::uniform_1_f32(self, loc(location).as_ref(), x)
+        }
+        unsafe fn uniform_1_f32_slice(&self, location: Option<&UniformLocation>, v: &[f32]) {
+            HasContext::uniform_1_f32_slice(self, loc(location).as_ref(), v)
+        }
+        unsafe fn uniform_1_i32(&self, location: Option<&UniformLocation>, x: i32) {
+            HasContext::uniform_1_i32(self, loc(location).as_ref(), x)
+        }
+        unsafe fn uniform_2_f32(&self, location: Option<&UniformLocation>, x: f32, y: f32) {
+            HasContext::uniform_2_f32(self, loc(location).as_ref(), x, y)
+        }
+        unsafe fn uniform_2_i32(&self, location: Option<&UniformLocation>, x: i32, y: i32) {
+            HasContext::uniform_2_i32(self, loc(location).as_ref(), x, y)
+        }
+        unsafe fn uniform_3_f32(&self, location: Option<&UniformLocation>, x: f32, y: f32, z: f32) {
+            HasContext::uniform_3_f32(self, loc(location).as_ref(), x, y, z)
+        }
+        unsafe fn uniform_3_f32_slice(&self, location: Option<&UniformLocation>, v: &[f32]) {
+            HasContext::uniform_3_f32_slice(self, loc(location).as_ref(), v)
+        }
+        unsafe fn uniform_4_f32(
+            &self,
+            location: Option<&UniformLocation>,
+            x: f32,
+            y: f32,
+            z: f32,
+            w: f32,
+        ) {
+            HasContext::uniform_4_f32(self, loc(location).as_ref(), x, y, z, w)
+        }
+        unsafe fn uniform_matrix_3_f32_slice(
+            &self,
+            location: Option<&UniformLocation>,
+            transpose: bool,
+            v: &[f32],
+        ) {
+            HasContext::uniform_matrix_3_f32_slice(self, loc(location).as_ref(), transpose, v)
+        }
+        unsafe fn uniform_matrix_4_f32_slice(
+            &self,
+            location: Option<&UniformLocation>,
+            transpose: bool,
+            v: &[f32],
+        ) {
+            HasContext::uniform_matrix_4_f32_slice(self, loc(location).as_ref(), transpose, v)
+        }
+        unsafe fn use_program(&self, program: Option<Program>) {
+            HasContext::use_program(self, program.map(Into::into))
+        }
+        unsafe fn vertex_attrib_divisor(&self, index: u32, divisor: u32) {
+            HasContext::vertex_attrib_divisor(self, index, divisor)
+        }
+        unsafe fn vertex_attrib_pointer_f32(
+            &self,
+            index: u32,
+            size: i32,
+            data_type: u32,
+            normalized: bool,
+            stride: i32,
+            offset: i32,
+        ) {
+            HasContext::vertex_attrib_pointer_f32(
+                self, index, size, data_type, normalized, stride, offset,
+            )
+        }
+        unsafe fn vertex_attrib_pointer_i32(
+            &self,
+            index: u32,
+            size: i32,
+            data_type: u32,
+            stride: i32,
+            offset: i32,
+        ) {
+            HasContext::vertex_attrib_pointer_i32(self, index, size, data_type, stride, offset)
+        }
+        unsafe fn viewport(&self, x: i32, y: i32, width: i32, height: i32) {
+            HasContext::viewport(self, x, y, width, height)
+        }
+    }
+}
+
+/// A stopwatch for the GL path's statistics ([`crate::gl::GlStats`],
+/// [`crate::FrameInfo`]): `std::time::Instant` where there is one, and
+/// none in the web view's core, where `wasm32-unknown-unknown` has no
+/// clock (`Instant::now` panics there): every reading is then zero.
+pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
+
+impl Stopwatch {
+    pub(crate) fn start() -> Stopwatch {
+        Stopwatch(
+            #[cfg(not(target_arch = "wasm32"))]
+            std::time::Instant::now(),
+        )
+    }
+
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.0.elapsed();
+        #[cfg(target_arch = "wasm32")]
+        std::time::Duration::ZERO
+    }
+}
+
+#[cfg(all(test, feature = "gl"))]
+mod tests {
+    /// docs/webb/W3.md: the interface is `glow`'s, constant for constant.
+    #[test]
+    fn w3_the_constants_are_glows() {
+        let glows: &[(&str, u32)] = &[
+            ("ARRAY_BUFFER", glow::ARRAY_BUFFER),
+            ("BLEND", glow::BLEND),
+            ("CLAMP_TO_EDGE", glow::CLAMP_TO_EDGE),
+            ("COLOR_ATTACHMENT0", glow::COLOR_ATTACHMENT0),
+            ("COLOR_BUFFER_BIT", glow::COLOR_BUFFER_BIT),
+            ("CULL_FACE", glow::CULL_FACE),
+            ("DEPTH_ATTACHMENT", glow::DEPTH_ATTACHMENT),
+            ("DEPTH_BUFFER_BIT", glow::DEPTH_BUFFER_BIT),
+            ("DEPTH_COMPONENT", glow::DEPTH_COMPONENT),
+            ("DEPTH_COMPONENT24", glow::DEPTH_COMPONENT24),
+            ("DEPTH_COMPONENT32F", glow::DEPTH_COMPONENT32F),
+            ("DEPTH_TEST", glow::DEPTH_TEST),
+            ("DRAW_FRAMEBUFFER", glow::DRAW_FRAMEBUFFER),
+            ("ELEMENT_ARRAY_BUFFER", glow::ELEMENT_ARRAY_BUFFER),
+            ("FLOAT", glow::FLOAT),
+            ("FRAGMENT_SHADER", glow::FRAGMENT_SHADER),
+            ("FRAMEBUFFER", glow::FRAMEBUFFER),
+            ("FRAMEBUFFER_COMPLETE", glow::FRAMEBUFFER_COMPLETE),
+            ("HALF_FLOAT", glow::HALF_FLOAT),
+            ("INT", glow::INT),
+            ("LESS", glow::LESS),
+            ("LINEAR", glow::LINEAR),
+            ("LINEAR_MIPMAP_LINEAR", glow::LINEAR_MIPMAP_LINEAR),
+            ("MAX_TEXTURE_SIZE", glow::MAX_TEXTURE_SIZE),
+            ("NEAREST", glow::NEAREST),
+            ("NONE", glow::NONE),
+            ("NO_ERROR", glow::NO_ERROR),
+            ("ONE", glow::ONE),
+            ("ONE_MINUS_SRC_ALPHA", glow::ONE_MINUS_SRC_ALPHA),
+            ("PACK_ALIGNMENT", glow::PACK_ALIGNMENT),
+            ("R16F", glow::R16F),
+            ("R8", glow::R8),
+            ("READ_FRAMEBUFFER", glow::READ_FRAMEBUFFER),
+            ("RED", glow::RED),
+            ("RENDERBUFFER", glow::RENDERBUFFER),
+            ("RENDERER", glow::RENDERER),
+            ("REPEAT", glow::REPEAT),
+            ("RGBA", glow::RGBA),
+            ("RGBA16F", glow::RGBA16F),
+            ("RGBA32F", glow::RGBA32F),
+            ("RGBA32I", glow::RGBA32I),
+            ("RGBA8", glow::RGBA8),
+            ("RGBA_INTEGER", glow::RGBA_INTEGER),
+            ("SCISSOR_TEST", glow::SCISSOR_TEST),
+            ("SHORT", glow::SHORT),
+            ("SRGB8_ALPHA8", glow::SRGB8_ALPHA8),
+            ("STATIC_DRAW", glow::STATIC_DRAW),
+            ("STREAM_DRAW", glow::STREAM_DRAW),
+            ("TEXTURE0", glow::TEXTURE0),
+            ("TEXTURE1", glow::TEXTURE1),
+            ("TEXTURE2", glow::TEXTURE2),
+            ("TEXTURE3", glow::TEXTURE3),
+            ("TEXTURE6", glow::TEXTURE6),
+            ("TEXTURE_2D", glow::TEXTURE_2D),
+            ("TEXTURE_COMPARE_MODE", glow::TEXTURE_COMPARE_MODE),
+            ("TEXTURE_MAG_FILTER", glow::TEXTURE_MAG_FILTER),
+            ("TEXTURE_MAX_LEVEL", glow::TEXTURE_MAX_LEVEL),
+            ("TEXTURE_MIN_FILTER", glow::TEXTURE_MIN_FILTER),
+            ("TEXTURE_WRAP_S", glow::TEXTURE_WRAP_S),
+            ("TEXTURE_WRAP_T", glow::TEXTURE_WRAP_T),
+            ("TRIANGLES", glow::TRIANGLES),
+            ("TRIANGLE_STRIP", glow::TRIANGLE_STRIP),
+            ("UNPACK_ALIGNMENT", glow::UNPACK_ALIGNMENT),
+            ("UNPACK_ROW_LENGTH", glow::UNPACK_ROW_LENGTH),
+            ("UNSIGNED_BYTE", glow::UNSIGNED_BYTE),
+            ("UNSIGNED_INT", glow::UNSIGNED_INT),
+            ("UNSIGNED_SHORT", glow::UNSIGNED_SHORT),
+            ("VERSION", glow::VERSION),
+            ("VERTEX_SHADER", glow::VERTEX_SHADER),
+        ];
+        assert_eq!(super::ALL, glows);
+    }
+
+    /// The GPU path reaches GL through the interface alone: none of its
+    /// files names `glow`, which the web view's core does not have.
+    #[test]
+    fn w3_the_gpu_path_names_only_the_interface() {
+        for (file, src) in [
+            ("gl.rs", include_str!("gl.rs")),
+            ("gl3d.rs", include_str!("gl3d.rs")),
+            ("renderer.rs", include_str!("renderer.rs")),
+        ] {
+            assert!(!src.contains(concat!("glow", "::")), "{file} names glow");
+        }
+    }
+}
