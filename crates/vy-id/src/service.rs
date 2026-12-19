@@ -25,6 +25,7 @@ use crate::{
 };
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
@@ -35,6 +36,11 @@ pub const NONCE: usize = 16 + 8 + 64;
 /// An identity key as it is kept: the seal's nonce, the 32 sealed bytes
 /// and the seal's tag.
 pub const SEALED: usize = 12 + 32 + 16;
+
+mod webb;
+pub use webb::{
+    CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
+};
 
 /// Where the service's signing key is kept in its directory.
 pub const KEY_FILE: &str = "issuer.key";
@@ -276,6 +282,16 @@ pub struct Service {
     /// And for the names that are nobody's, which wait like the others
     /// so that they are not told from them: as many as are remembered.
     failed_unknown: HashMap<String, Failed>,
+    /// The issuer of web certificates, when the operator has given it a
+    /// key of its own (docs/webb/W4.md, step C; SPEC-7.2.7): without one
+    /// no browser is paired and no web certificate is made.
+    webb: Option<webb::Issuer>,
+    /// The browsers paired with an account, kept in [`WEBB_FILE`].
+    pairings: Vec<webb::Pairing>,
+    /// The codes given to browsers and not yet approved, by code.
+    codes: HashMap<[u8; CODE_LEN], webb::Pending>,
+    /// The wrong codes each account has given lately.
+    wrong: HashMap<Uid, Window>,
     /// The lock on the directory, held as long as the service is.
     _lock: Option<std::fs::File>,
 }
@@ -297,9 +313,9 @@ fn counted(from: IpAddr) -> IpAddr {
 /// that is within `most`. Remembers at most `room` askers: when that
 /// many are remembered, those whose window is over are forgotten, and
 /// if that makes no room the asker is refused.
-fn within(
-    map: &mut HashMap<IpAddr, Window>,
-    who: IpAddr,
+fn within<K: Eq + Hash>(
+    map: &mut HashMap<K, Window>,
+    who: K,
     now: u64,
     span: u64,
     most: u32,
@@ -340,6 +356,10 @@ impl Service {
             made: HashMap::new(),
             failed: HashMap::new(),
             failed_unknown: HashMap::new(),
+            webb: None,
+            pairings: Vec::new(),
+            codes: HashMap::new(),
+            wrong: HashMap::new(),
             _lock: None,
         }
     }
@@ -449,6 +469,7 @@ impl Service {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
+        dropped += service.load_pairings()?;
         Ok((service, dropped))
     }
 
@@ -626,6 +647,12 @@ impl Service {
             "password" => self.password(body, r, now),
             "delete" => self.delete(body, r, now),
             "check" => self.check(r, now),
+            "webb-begin" => self.webb_begin(body, r, now),
+            "webb-cert" => self.webb_cert(body, r, now),
+            "webb-end" => self.webb_end(body, r, now),
+            "webb-approve" => self.webb_approve(r, now),
+            "webb-list" => self.webb_list(r, now),
+            "webb-remove" => self.webb_remove(r, now),
             _ => return refuse(404, "not found"),
         };
         answer.unwrap_or_else(|| refuse(400, "malformed"))
@@ -939,6 +966,8 @@ impl Service {
             self.keep(Account { live: Some(l), ..a });
             return Some(refuse(500, "the account could not be removed"));
         }
+        // Its browsers are nobody's either (docs/webb/W4.md, step C).
+        self.unpair(|p| p.uid == uid);
         let mut w = W::new();
         w.u8(VERSION);
         Some(ok(w))
@@ -946,37 +975,67 @@ impl Service {
 
     /// Who an assertion is from, for a page of this site that has no
     /// server of its own to ask: the challenge is a nonce of this
-    /// service's, and the origin is this site's.
+    /// service's, and the origin is this site's. A web certificate holds
+    /// here too, for a browser paired with the account (SPEC-7.2.7): this
+    /// is the one place it is taken, and only for this site's origin.
     fn check(&mut self, mut r: R<'_>, now: u64) -> Option<Answer> {
         let nonce: [u8; NONCE] = r.arr()?;
-        let assertion = r.0;
-        let issuers = [Issuer {
-            host: &self.host,
-            key: self.public,
-        }];
-        let origin = format!("vy://{}", self.host);
-        let Ok(cert) = verify_assertion(assertion, &origin, &nonce, now / 1000, &issuers) else {
-            return Some(refuse(403, "the assertion does not hold"));
+        let cert = match self.who(&nonce, r.0, now, true) {
+            Ok(cert) => cert,
+            Err(no) => return Some(no),
         };
-        // An account that is removed is nobody, whatever its last
-        // certificate says for a few days more.
-        let lives = self
-            .accounts
-            .get(&cert.uid)
-            .and_then(|a| a.live.as_ref())
-            .is_some_and(|l| l.key == cert.key);
-        if !lives {
-            return Some(refuse(403, "the assertion does not hold"));
-        }
-        if !self.take(&nonce, now) {
-            return Some(refuse(403, "the nonce does not hold"));
-        }
         let mut w = W::new();
         w.u8(VERSION)
             .u8(cert.level)
             .put(&cert.uid)
             .str8(cert.name.as_bytes());
         Some(ok(w))
+    }
+
+    /// The certificate of `assertion` over this service's `nonce`, for
+    /// this site's origin, when its account lives and the nonce holds; it
+    /// takes the nonce. By the service's own certificate only, or also by
+    /// a web certificate of a browser still paired with the account when
+    /// `web` says so: what a browser does is never what pairs a browser.
+    fn who(
+        &mut self,
+        nonce: &[u8; NONCE],
+        assertion: &[u8],
+        now: u64,
+        web: bool,
+    ) -> Result<Cert, Answer> {
+        let webb_host = self.webb_host();
+        let mut issuers = vec![Issuer {
+            host: &self.host,
+            key: self.public,
+        }];
+        if let Some(issuer) = self.webb.as_ref().filter(|_| web) {
+            issuers.push(Issuer {
+                host: &webb_host,
+                key: issuer.public,
+            });
+        }
+        let origin = format!("vy://{}", self.host);
+        let Ok(cert) = verify_assertion(assertion, &origin, nonce, now / 1000, &issuers) else {
+            return Err(refuse(403, "the assertion does not hold"));
+        };
+        // An account that is removed is nobody, whatever its last
+        // certificate says for a few days more; and a browser that is no
+        // longer paired is nobody's, whatever its last web certificate
+        // says for the rest of its day.
+        let live = self.accounts.get(&cert.uid).and_then(|a| a.live.as_ref());
+        let lives = if cert.issuer == self.host {
+            live.is_some_and(|l| l.key == cert.key)
+        } else {
+            live.is_some() && self.paired(&cert.uid, &cert.key, now)
+        };
+        if !lives {
+            return Err(refuse(403, "the assertion does not hold"));
+        }
+        if !self.take(nonce, now) {
+            return Err(refuse(403, "the nonce does not hold"));
+        }
+        Ok(cert)
     }
 }
 

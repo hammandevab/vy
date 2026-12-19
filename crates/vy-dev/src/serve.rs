@@ -203,6 +203,7 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         id_dir: None,
         behind_proxy: false,
         brev_relay: false,
+        webb_issuer_key: None,
     }
 }
 

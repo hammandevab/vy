@@ -23,12 +23,17 @@
 // Every page runs in the web view's mode (SPEC-7.2.3): no capability is
 // granted but `net` to its own rooms on this origin, to a signed page, and
 // `ime` (W4, stage B, docs/webb/W4.md), and this thread makes its requests
-// (pageFetch).
+// (pageFetch). On a site that is its own ID service and says so in this
+// page (`<meta name="vy-id">`), a page that asks for `identity` may know
+// who the user is once this browser is paired with the user's account
+// from VyberWeb (W4, step C, SPEC-7.2.7): this thread keeps the browser's
+// web key (webId), asks the user in the row, and signs; no password and
+// no identity key are ever here.
 
 import {
   openWorkerPackage, readCapped, physical, Stopped, OverBudget,
   MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
-  textOf, pageFetch, modeText,
+  textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
 } from './vy-webb.mjs';
 
 /** The client's media type for a package (SPEC-7.2.1). */
@@ -135,6 +140,28 @@ async function main() {
     return;
   }
   say('Laddar …', 'fetching');
+  // W4, step C: the site pairs browsers when its page says so, for this
+  // very host; then what this browser can give a page of `identity`: 1
+  // when it is paired (the user is asked first), 2 when the user said yes
+  // here before, 0 otherwise.
+  const idHost = document.querySelector('meta[name="vy-id"]')?.content ?? null;
+  const id = idHost !== null && idHost === location.host && globalThis.crypto?.subtle
+    && typeof indexedDB !== 'undefined'
+    ? webId({ origin: location.origin, host: idHost, store: idbStore() })
+    : null;
+  let offer = 0;
+  if (id) {
+    try {
+      const kept = await id.record();
+      if (kept?.cert) {
+        const state = await id.renew();
+        if (state === 'paired' || state === 'net') offer = kept.yes ? 2 : 1;
+      }
+    } catch {
+      // No IndexedDB here (a private window may have none): a guest.
+      offer = 0;
+    }
+  }
   let page;
   // What the page asks of the browser (the lock, sound, its requests):
   // what it asks before this thread is ready for it (a request in its
@@ -149,7 +176,7 @@ async function main() {
       fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
     page = await openWorkerPackage(core, bytes, keys, {
-      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name },
+      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer,
     });
   } catch (e) {
     say(`Webbvisningen kan inte öppna sidan: ${e.message.replace(/^refused: /, '')}`, 'failed');
@@ -220,6 +247,8 @@ async function main() {
   let frames = 0;
   /** What the row says while the mouse is not locked. */
   let rowText = running;
+  /** The checks before the user is asked who they are (W4, step C). */
+  const idr = idRules();
   /** What the drawing of the last frames took in the Worker (W3), at most DRAWS. */
   const draws = [];
   /** What the page's last frames took in the core (W4), at most DRAWS. */
@@ -321,7 +350,10 @@ async function main() {
     }
     // A press, for the lock (SPEC-E.2.1); and a gesture the browser lets
     // sound start in, which Escape is not (audioGesture).
-    if (down && !e.repeat && pages) rules.pressed(clock());
+    if (down && !e.repeat && pages) {
+      rules.pressed(clock());
+      idr.pressed(clock());
+    }
     if (down && pages && audioGesture('keydown', e)) audio.gesture();
     if (down) held.add(e.code);
     else held.delete(e.code);
@@ -399,6 +431,8 @@ async function main() {
       supported: typeof canvas.requestPointerLock === 'function',
       visible: document.visibilityState === 'visible',
       focused: document.hasFocus(),
+      // No lock while the row asks the user something (SPEC-11.3.8).
+      asking: idr.asking(),
     });
     if (answer !== 'ask') {
       refuse(answer);
@@ -470,6 +504,174 @@ async function main() {
       delta.sending = false;
       sendDelta();
     });
+  };
+
+  // ---- who the user is (W4, step C; SPEC-7.2.7) ------------------------------
+  // The page asks for an assertion (SPEC-G.2.2); this thread does what the
+  // window's process does (SPEC-G.2.5): with the user's yes for the site
+  // kept, it signs with the web key at once; otherwise it asks in the row,
+  // only right after a press it gave the page, with the tab shown, the
+  // document focused and no other question standing (idRules), after it
+  // has let go of the mouse lock for the page with b = 2, and counts a yes
+  // only once the question has stood 0.7 s (SPEC-11.3.8).
+  let grant = page.package?.id === 'on' ? 2 : page.package?.id === 'ask' ? 1 : 0;
+  const idBox = document.createElement('span');
+  idBox.id = 'vy-id';
+  document.getElementById('vy-exit')?.before(idBox);
+  const button = (text, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  /** The row's words for who the user is, and its buttons. */
+  const idRow = (label, ...buttons) => {
+    idBox.replaceChildren(...(label ? [Object.assign(document.createElement('span'), { textContent: label })] : []), ...buttons);
+  };
+  let pairing = null;
+  const login = async () => {
+    canvas.dataset.idState = 'begun';
+    idRow('', button('Avbryt', cancel));
+    let begun;
+    try {
+      begun = await id.begin();
+    } catch {
+      begun = { code: null, status: 0 };
+    }
+    if (!begun.code) {
+      canvas.dataset.idState = 'refused';
+      rowText = begun.status === 0
+        ? 'Webbläsaren kan inte göra en nyckel här, så sidan körs som gäst. VyberWeb kan.'
+        : 'Sajten gav ingen kod just nu. Sidan körs som gäst.';
+      lockRow();
+      idRow('', button('Logga in', login));
+      return;
+    }
+    const code = `${begun.code.slice(0, 4)} ${begun.code.slice(4)}`;
+    canvas.dataset.idCode = begun.code;
+    canvas.dataset.idState = 'waiting';
+    rowText = `Godkänn koden ${code} i VyberWeb på vy://${idHost}/koppla inom fem minuter.`;
+    lockRow();
+    const until = Date.now() + CODE_MS;
+    pairing = setInterval(async () => {
+      const state = await id.poll().catch(() => 'net');
+      if (state === 'paired') {
+        clearInterval(pairing);
+        canvas.dataset.idState = 'paired';
+        // The page starts again, paired: it asks, and is asked.
+        location.reload();
+      } else if (state === 'gone' || Date.now() > until) {
+        clearInterval(pairing);
+        canvas.dataset.idState = 'expired';
+        rowText = 'Koden gick ut. Sidan körs som gäst.';
+        lockRow();
+        idRow('', button('Logga in', login));
+      }
+    }, PAIR_POLL_MS);
+  };
+  const cancel = async () => {
+    clearInterval(pairing);
+    canvas.dataset.idState = '';
+    await id.end().catch(() => {});
+    rowText = running;
+    lockRow();
+    idRow('', button('Logga in', login));
+  };
+  const logout = async () => {
+    await id.end().catch(() => {});
+    // Every page of the site forgets who the user is (SPEC-G.2.6): this one starts again.
+    location.reload();
+  };
+  if (id && page.package?.id === 'off') {
+    idRow('', button('Logga in', login));
+  } else if (id && grant !== 0) {
+    // Not awaited: nothing is to wait between the handlers above and the
+    // sound below, which they use.
+    id.who().catch(() => null).then((who) => {
+      if (!idr.asking()) idRow(who ? `Inloggad som ${who.name}` : 'Inloggad', button('Logga ut', logout));
+    });
+  }
+  let questionTimer = null;
+  /** The question stands from now: Tillåt counts after YES_AFTER_MS. */
+  const questionShown = () => {
+    idr.shown(clock());
+    const yes = idBox.querySelector('button[data-yes]');
+    if (yes) yes.disabled = true;
+    clearTimeout(questionTimer);
+    questionTimer = setTimeout(() => {
+      if (yes && document.visibilityState === 'visible') yes.disabled = false;
+    }, YES_AFTER_MS);
+  };
+  const answerId = async (r) => {
+    if (stopped) return;
+    if (!id || grant === 0) {
+      send(page.signed(r.id, E_DENIED));
+      return;
+    }
+    if (grant === 2) {
+      const made = await id.assert(r.challenge);
+      if (made.status === E_DENIED) {
+        // The service no longer has this browser: what the page had is taken back.
+        grant = 0;
+        send(page.identity(0));
+      }
+      if (!stopped) send(page.signed(r.id, made.status, made.bytes));
+      return;
+    }
+    const may = r.pressed && idr.ask(clock(), {
+      visible: document.visibilityState === 'visible',
+      focused: document.hasFocus(),
+    });
+    if (!may) {
+      send(page.signed(r.id, E_DENIED));
+      return;
+    }
+    // The lock first: let go for the page with b = 2 (SPEC-E.2.4), before
+    // the question stands, and none while it does.
+    if (rules.held()) {
+      rules.released(false, ctrlDown());
+      ours = true;
+      document.exitPointerLock();
+      send(page.lock(false, 2, clock()));
+    }
+    const who = await id.who().catch(() => null);
+    const before = rowText;
+    const restore = () => {
+      clearTimeout(questionTimer);
+      document.body.dataset.asking = '';
+      canvas.dataset.idState = '';
+      rowText = before;
+      lockRow();
+      idRow(who ? `Inloggad som ${who.name}` : 'Inloggad', button('Logga ut', logout));
+    };
+    const yes = button('Tillåt', async () => {
+      if (!idr.yesCounts(clock())) return;
+      idr.answered();
+      restore();
+      await id.remember().catch(() => {});
+      grant = 2;
+      send(page.identity(2));
+      const made = await id.assert(r.challenge);
+      if (!stopped) send(page.signed(r.id, made.status, made.bytes));
+      canvas.focus();
+    });
+    yes.dataset.yes = '1';
+    const no = button('Neka', () => {
+      idr.answered();
+      restore();
+      grant = 0;
+      send(page.idGrant(0));
+      send(page.signed(r.id, E_DENIED));
+      canvas.focus();
+    });
+    document.body.dataset.asking = '1';
+    document.body.dataset.lock = '';
+    canvas.dataset.idState = 'asking';
+    rowText = `${idHost} vill veta vem du är. Den får ditt namn (${who?.name ?? '?'}), ditt kontonummer och din ID-tjänst (${idHost}).`;
+    say(rowText, 'running');
+    idRow('', yes, no);
+    questionShown();
   };
 
   // ---- sound (W3, step 3; SPEC-7.2.5) ----------------------------------------
@@ -565,9 +767,10 @@ async function main() {
     // The requests of its own rooms (W4, stage B, SPEC-7.2.6), made here
     // with the browser's fetch and answered as they come.
     for (const req of h.fetches ?? []) {
-      pageFetch(req, { origin: location.origin, page: name, cap: fetchCap })
+      pageFetch(req, { origin: location.origin, page: name, cap: fetchCap, identity: grant !== 0 })
         .then(({ status, body }) => { if (!stopped) send(page.fetched(req.id, status, body)); });
     }
+    for (const r of h.ids ?? []) answerId(r);
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
     if (h.sounding && !timer) timer = setInterval(pump, PUMP_MS);
@@ -631,6 +834,7 @@ async function main() {
     if (stopped) return;
     canvas.focus();
     rules.pressed(clock());
+    idr.pressed(clock());
     if (audioGesture('pointerdown', e)) audio.gesture();
     send(page.pointer('down', at(e)));
   });
@@ -664,6 +868,11 @@ async function main() {
     if (stopped) return;
     const shown = document.visibilityState === 'visible';
     if (!shown) letGo();
+    // A question that was hidden counts its 0.7 s again (SPEC-11.3.8).
+    if (idr.asking()) {
+      if (shown) questionShown();
+      else idr.broken();
+    }
     // Hidden, the core lets go of the lock for the page (SPEC-E.2.4) and
     // silences it (SPEC-F.2.6); shown, it is heard again when the
     // document has the focus.

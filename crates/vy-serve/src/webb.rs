@@ -131,9 +131,23 @@ impl Viewer {
         )
     }
 
-    /// The viewer's page for package `name`, which [`fit`] lets it run.
-    pub fn page(&self, manifest: &Manifest, name: &str, vy_address: &str) -> Reply {
-        let body = html::viewer(manifest, name, vy_address, &self.assets());
+    /// The viewer's page for package `name`, which [`fit`] lets it run;
+    /// `id_host` is the host of the site's ID service when it pairs
+    /// browsers (SPEC-7.2.7), for the viewer to know it may.
+    pub fn page(
+        &self,
+        manifest: &Manifest,
+        name: &str,
+        vy_address: &str,
+        id_host: Option<String>,
+    ) -> Reply {
+        let body = html::viewer(
+            manifest,
+            name,
+            vy_address,
+            &self.assets(),
+            id_host.as_deref(),
+        );
         with_viewer_headers(Reply::new(
             200,
             body.into_bytes(),

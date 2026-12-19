@@ -44,8 +44,8 @@ use vy_abi::event;
 use vy_runtime::host::Host;
 use vy_runtime::page::{Engine, Export, PageMemory, Start};
 use vy_runtime::{
-    imports, ClockSource, Error, FetchRequest, Options, RandomSource, Runtime, Transport,
-    CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
+    imports, ClockSource, Error, FetchRequest, IdGrant, IdRequest, Options, RandomSource, Runtime,
+    Transport, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
 };
 
 /// The block JavaScript and this module share: arguments in, result out,
@@ -251,6 +251,9 @@ thread_local! {
     /// Set by [`webb_site`] for the next package loaded: the web view's
     /// own origin and the page's name in its address.
     static SITE: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    /// Set by [`webb_id_offer`] for the next package loaded: what the main
+    /// thread can give of `identity` (W4, step C, SPEC-7.2.7).
+    static ID_OFFER: Cell<IdGrant> = const { Cell::new(IdGrant::Off) };
 }
 
 /// The runtime of the page, and what the canvas was last given.
@@ -298,9 +301,18 @@ struct Page {
     rooms: Option<String>,
     /// `ime` was granted: the text a key gives reaches the page.
     ime: bool,
+    /// What else the page may reach while it may ask for `identity` (W4,
+    /// step C, SPEC-7.2.7): the ID service's nonce,
+    /// `<origin>/_vy/id/nonce`, and its own keeping,
+    /// `<origin>/_vy/keep/<page>/`; nothing when `identity` was not
+    /// offered.
+    id_paths: Option<(String, String)>,
     /// Requests of its rooms the page made, for the main thread to make
     /// with the browser's `fetch` ([`webb_fetch_next`]).
     fetches: Vec<FetchRequest>,
+    /// Requests for an assertion the page got ids for, for the main
+    /// thread to ask the user and sign with the web key ([`webb_id_next`]).
+    ids: Vec<IdRequest>,
 }
 
 /// What came for a page while it rested (SPEC-11.3.10).
@@ -308,6 +320,8 @@ enum Held {
     Event([i32; 5]),
     Text(String),
     Fetched(i32, i32, Vec<u8>),
+    Signed(i32, i32, Vec<u8>),
+    Identity(IdGrant),
 }
 
 /// The mixer's number for the one page a core shows.
@@ -320,6 +334,9 @@ const HOST_LOCK: i32 = 1;
 const HOST_LET_GO: i32 = 2;
 const HOST_SOUNDING: i32 = 4;
 const HOST_FETCH: i32 = 8;
+/// A bit of [`webb_host`]: requests for an assertion wait for the main
+/// thread ([`webb_id_next`]).
+const HOST_ID: i32 = 16;
 
 /// The most events kept for a resting page; the rest of a long rest is
 /// dropped, as a key held down repeats far fewer times than this in
@@ -405,8 +422,9 @@ pub unsafe extern "C" fn webb_load_package(
     key_ptr: *const u8,
     key_len: u32,
 ) -> i32 {
-    // Taken first, so that it is for this package and no later one.
+    // Taken first, so that they are for this package and no later one.
     let site = SITE.with(|s| s.borrow_mut().take());
+    let offer = ID_OFFER.with(|o| o.replace(IdGrant::Off));
     let bytes = std::slice::from_raw_parts(ptr, len as usize);
     let keys = if key_len == u32::MAX {
         Err("the glue could not fetch it".to_string())
@@ -444,11 +462,34 @@ pub unsafe extern "C" fn webb_load_package(
     let mut options = options;
     let mut rooms = None;
     let mut ime = false;
+    let mut id_paths = None;
+    // What the info says of `identity`: "none" when the page could not
+    // have it here, "off" when it could and the main thread offers none
+    // (the browser is not paired), "ask" or "on" as offered.
+    let mut identity = "none";
     if let Some((origin, page)) = site {
         let caps = &manifest.capabilities;
         let asked = caps.net.as_ref().map_or(&[][..], |net| &net.origins[..]);
         rooms = own_rooms(&origin, &page, asked, restriction);
         if rooms.is_some() {
+            // `identity` only with the page's own rooms: its own origin,
+            // its own name, a signature that holds (SPEC-7.2.7). Whether
+            // the site is its own ID service and the browser is paired is
+            // the main thread's offer.
+            if caps.identity.is_some() {
+                identity = match offer {
+                    IdGrant::Off => "off",
+                    IdGrant::Ask => "ask",
+                    IdGrant::On => "on",
+                };
+                if offer != IdGrant::Off {
+                    options.identity = offer;
+                    id_paths = Some((
+                        format!("{origin}/_vy/id/nonce"),
+                        format!("{origin}/_vy/keep/{page}/"),
+                    ));
+                }
+            }
             options.capabilities.net = true;
             options.net_origins = vec![origin];
             options.transport = Transport::External;
@@ -466,7 +507,7 @@ pub unsafe extern "C" fn webb_load_package(
     // `key_id` is any text and not signed: escaped like the name
     // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{}}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"id\":\"{}\"}}",
         json_string(&manifest.name),
         opened.package.identity().hex(),
         json_string(key_id),
@@ -475,6 +516,7 @@ pub unsafe extern "C" fn webb_load_package(
         manifest.resources.len(),
         rooms.is_some(),
         ime,
+        identity,
     );
     let module = &opened.package.module;
     let loaded = load(module, &manifest.module.hash.0, options, Some(info));
@@ -482,6 +524,7 @@ pub unsafe extern "C" fn webb_load_package(
         with_page(|p| {
             p.rooms = rooms;
             p.ime = ime;
+            p.id_paths = id_paths;
         });
     }
     loaded
@@ -600,7 +643,9 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     ctrl_from_lock: false,
                     rooms: None,
                     ime: false,
+                    id_paths: None,
                     fetches: Vec::new(),
+                    ids: Vec::new(),
                 })
             });
             out(rewritten);
@@ -764,11 +809,19 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
     // them to the manifest's origin, the caps and the rate (SPEC-5.2.7,
     // SPEC-5.2.8, SPEC-9.3.1) before they came here.
     let mut redraw = false;
+    let id_on = p.rt.id_grant() != IdGrant::Off;
     for f in p.rt.take_fetch_requests() {
-        if p.rooms
+        let rooms = p
+            .rooms
             .as_deref()
-            .is_some_and(|rooms| room_path(&f.url, rooms))
-        {
+            .is_some_and(|rooms| room_path(&f.url, rooms));
+        // With `identity` (W4, step C, SPEC-7.2.7): the ID service's
+        // nonce, and the page's own keeping; nothing else of the service.
+        let id = id_on
+            && p.id_paths
+                .as_ref()
+                .is_some_and(|(nonce, keep)| f.url == *nonce || room_path(&f.url, keep));
+        if rooms || id {
             p.fetches.push(f);
         } else {
             let denied =
@@ -776,6 +829,9 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
             redraw |= denied.unwrap_or(false);
         }
     }
+    // Its requests for an assertion (SPEC-G.2.2): the main thread asks
+    // the user and signs with the web key (W4, step C).
+    p.ids.extend(p.rt.take_id_requests());
     for sound in p.rt.take_sounds() {
         match sound {
             vy_runtime::Sound::Sample { id, rate, bytes } => {
@@ -808,8 +864,9 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 /// (Escape, a hidden tab: the browser lets go too), each told once; and
 /// [`HOST_SOUNDING`] while anything it plays sounds, heard or silenced,
 /// for the glue to feed the browser's output ([`webb_mix`]) and show it
-/// (SPEC-F.2.8); and [`HOST_FETCH`] while requests of its rooms wait for
-/// the main thread ([`webb_fetch_next`]).
+/// (SPEC-F.2.8); [`HOST_FETCH`] while requests of its rooms wait for
+/// the main thread ([`webb_fetch_next`]); and [`HOST_ID`] while requests
+/// for an assertion do ([`webb_id_next`]).
 #[no_mangle]
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
@@ -820,7 +877,8 @@ pub extern "C" fn webb_host() -> i32 {
             0
         };
         let fetch = if p.fetches.is_empty() { 0 } else { HOST_FETCH };
-        asks | sounding | fetch
+        let id = if p.ids.is_empty() { 0 } else { HOST_ID };
+        asks | sounding | fetch | id
     })
     .unwrap_or(0)
 }
@@ -875,6 +933,116 @@ pub unsafe extern "C" fn webb_fetch_done(id: i32, status: i32, ptr: *const u8, l
         }
     })
     .unwrap_or(-1)
+}
+
+/// What the main thread can give of `identity` to the next package loaded
+/// (W4, step C, SPEC-7.2.7): 0 nothing (the site is not its own ID
+/// service, or the browser is not paired with it), 1 the user is to be
+/// asked first (SPEC-G.2.1), 2 the user has said yes for the site. The
+/// page gets it only when it asks for `identity` and has its own rooms
+/// ([`own_rooms`]); then it may also reach the ID service's nonce and its
+/// own keeping.
+#[no_mangle]
+pub extern "C" fn webb_id_offer(grant: i32) {
+    ID_OFFER.with(|o| o.set(id_grant(grant)));
+}
+
+fn id_grant(grant: i32) -> IdGrant {
+    match grant {
+        1 => IdGrant::Ask,
+        2 => IdGrant::On,
+        _ => IdGrant::Off,
+    }
+}
+
+fn grant_of(grant: IdGrant) -> i32 {
+    match grant {
+        IdGrant::Off => 0,
+        IdGrant::Ask => 1,
+        IdGrant::On => 2,
+    }
+}
+
+/// The next request for an assertion the page made (SPEC-G.2.2), for the
+/// main thread to ask the user and sign: its id, with `args[1]` 1 when
+/// the page had a press within the window when it asked (the main thread
+/// tests its own as well, SPEC-G.2.5), and the challenge in `out`; -1
+/// when none waits.
+#[no_mangle]
+pub extern "C" fn webb_id_next() -> i32 {
+    with_page(|p| {
+        if p.ids.is_empty() {
+            return -1;
+        }
+        let r = p.ids.remove(0);
+        out(r.challenge);
+        io().args[1] = u64::from(r.pressed);
+        r.id
+    })
+    .unwrap_or(-1)
+}
+
+/// The answer to the page's request `id` for an assertion (SPEC-G.2.3):
+/// `status` 0 and the assertion's `len` bytes at `ptr`, or a code
+/// (`E_DENIED`, `E_NET`). `ID_SIGNED` through the client's call order; an
+/// answer to a request that does not wait is nothing. As [`webb_event`].
+#[no_mangle]
+pub unsafe extern "C" fn webb_id_done(id: i32, status: i32, ptr: *const u8, len: u32) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+    with_page(|p| {
+        if p.live && p.rt.is_suspended() {
+            p.resting.push(Held::Signed(id, status, bytes));
+            return 0;
+        }
+        let answer = if status == 0 {
+            Ok(&bytes[..])
+        } else {
+            Err(status)
+        };
+        let done = p.rt.id_signed(id, answer);
+        match done.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// What the page may ask of `identity` from now on (SPEC-G.2.6), as
+/// [`webb_id_offer`] numbers it: 2 when the user said yes, 0 when the
+/// browser was unpaired. The page is told with `CAPABILITY` 7. A page
+/// that was never offered `identity` is not given it here. As
+/// [`webb_event`].
+#[no_mangle]
+pub extern "C" fn webb_identity(grant: i32) -> i32 {
+    let grant = id_grant(grant);
+    with_page(|p| {
+        if p.id_paths.is_none() {
+            return 0;
+        }
+        if p.live && p.rt.is_suspended() {
+            p.resting.push(Held::Identity(grant));
+            return 0;
+        }
+        let told = p.rt.set_identity(grant);
+        match told.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// What the page may ask of `identity` from now on, without telling it:
+/// after the user said no for this visit (SPEC-G.2.2: `id_sign` is then
+/// `E_DENIED`).
+#[no_mangle]
+pub extern "C" fn webb_id_grant(grant: i32) {
+    with_page(|p| {
+        if p.id_paths.is_some() {
+            p.rt.set_id_grant(id_grant(grant));
+        }
+    });
 }
 
 /// Text a key gave in the browser (W4, stage B, SPEC-7.2.6): the `len`
@@ -1030,6 +1198,10 @@ pub extern "C" fn webb_wake() -> i32 {
             Held::Fetched(id, status, body) => unsafe {
                 webb_fetch_done(id, status, body.as_ptr(), body.len() as u32)
             },
+            Held::Signed(id, status, bytes) => unsafe {
+                webb_id_done(id, status, bytes.as_ptr(), bytes.len() as u32)
+            },
+            Held::Identity(grant) => webb_identity(grant_of(grant)),
         };
         match s {
             s if s < 0 => return s,

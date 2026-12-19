@@ -86,6 +86,13 @@ pub mod tag {
     /// What is sealed with the identity key (not signed: the seal's own
     /// associated data).
     pub const SEAL: &[u8] = b"vy-id seal 1\0";
+    /// A browser asks for a code to be paired with an account, by its web
+    /// key (docs/webb/W4.md, step C; SPEC-7.2.7).
+    pub const WEBB_BEGIN: &[u8] = b"vy-id webb begin 1\0";
+    /// A paired browser asks for a web certificate, by its web key.
+    pub const WEBB_CERT: &[u8] = b"vy-id webb cert 1\0";
+    /// A browser ends its pairing, by its web key.
+    pub const WEBB_END: &[u8] = b"vy-id webb end 1\0";
 }
 
 /// How sure the service is of who holds the account.
@@ -444,3 +451,5 @@ mod review_0111;
 mod review_0113;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod webb_tests;

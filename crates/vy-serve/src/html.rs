@@ -358,14 +358,25 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
 /// and the canvas below it, with a line that the stylesheet shows when
 /// the script has not started after a while (granskning 0133). Nothing inline: the stylesheet and the
 /// script are the viewer's files under `assets` (`/webb/assets/<v>/`),
-/// and the script reads the page's name from the address.
-pub fn viewer(manifest: &Manifest, name: &str, vy_address: &str, assets: &str) -> String {
+/// and the script reads the page's name from the address. `id_host`, when
+/// the site is an ID service that pairs browsers (SPEC-7.2.7), is said in
+/// `<meta name="vy-id">` for the script.
+pub fn viewer(
+    manifest: &Manifest,
+    name: &str,
+    vy_address: &str,
+    assets: &str,
+    id_host: Option<&str>,
+) -> String {
     let title = escape(&manifest.name);
     let lang = escape(&manifest.lang);
+    let id = id_host.map_or(String::new(), |h| {
+        format!("<meta name=\"vy-id\" content=\"{}\">\n", escape(h))
+    });
     format!(
         "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"light\">\n\
+         <meta name=\"color-scheme\" content=\"light\">\n{id}\
          <title>{title} – VyberWeb i webbläsaren</title>\n\
          <link rel=\"stylesheet\" href=\"{assets}webb.css\">\n\
          <script type=\"module\" src=\"{assets}viewer.mjs\"></script>\n</head>\n\

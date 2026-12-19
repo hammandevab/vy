@@ -32,6 +32,15 @@
 // there. page.host() hands out its requests, the main thread makes them
 // with pageFetch() and brings the answers back with page.fetched(); text
 // a key gives (textOf()) reaches a page with `ime` through page.text().
+//
+// W4, step C (docs/webb/W4.md, SPEC-7.2.7): a page that asks for
+// `identity` on a site that is its own ID service, opened with
+// options.id (what the main thread can give: 1 ask, 2 the user said yes),
+// may also reach the service's nonce and its own keeping. page.host()
+// hands out its requests for an assertion; the main thread asks the user,
+// signs with the browser's web key (webId()) and brings the answer back
+// with page.signed(); page.identity() and page.idGrant() change what it
+// may ask.
 
 import { webglImports, openGl } from './vy-webb-gl.mjs';
 
@@ -183,7 +192,7 @@ function site(x, withBytes, { origin, page }) {
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
   for (const key of Object.keys(options)) {
-    if (key !== 'live' && key !== 'site') throw new Error(`openPackage: no option ${key}`);
+    if (key !== 'live' && key !== 'site' && key !== 'id') throw new Error(`openPackage: no option ${key}`);
   }
   if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
     throw new Error('openPackage: the key file is bytes, as served');
@@ -195,6 +204,8 @@ export async function openPackage(core, bytes, keyFile, options = {}) {
     // W4, stage B: the web view's own origin and the page's name in its
     // address, which decide what the page may reach (webb_site).
     if (options.site) site(x, withBytes, options.site);
+    // W4, step C: what the main thread can give of `identity` (webb_id_offer).
+    if (options.id !== undefined) x.webb_id_offer(options.id | 0);
     return withBytes(bytes, (p, n) => (keys === null
       ? x.webb_load_package(p, n, 0, -1)
       : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
@@ -466,9 +477,39 @@ async function start(core, load) {
           body: bytes.slice(4 + urlLen),
         });
       }
-      if (lock === null && !sounding && !sounded && fetches.length === 0) return null;
+      // W4, step C: its requests for an assertion, each with its id, its
+      // challenge and whether the page had a press when it asked.
+      const ids = [];
+      for (let id = x.webb_id_next(); id !== -1; id = x.webb_id_next()) {
+        ids.push({ id, challenge: outBytes(), pressed: view().getInt32(io + 8, true) === 1 });
+      }
+      if (lock === null && !sounding && !sounded && fetches.length === 0 && ids.length === 0) return null;
       sounded = sounding;
-      return fetches.length ? { lock, sounding, fetches } : { lock, sounding };
+      const said = { lock, sounding };
+      if (fetches.length) said.fetches = fetches;
+      if (ids.length) said.ids = ids;
+      return said;
+    },
+    /**
+     * The answer to the page's request `id` for an assertion (W4, step C,
+     * SPEC-G.2.3): `status` 0 with the assertion's bytes, or a code
+     * (E_DENIED, E_NET). True when the page wants a frame.
+     */
+    signed(id, status, bytes) {
+      const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(0);
+      return checked('signed', withBytes(b, (p, n) => x.webb_id_done(id | 0, status | 0, p, n))) === 1;
+    },
+    /**
+     * What the page may ask of `identity` from now on, told to it with
+     * CAPABILITY 7 (SPEC-G.2.6): 2 after the user's yes, 0 when the browser
+     * was unpaired. True when the page wants a frame.
+     */
+    identity(grant) {
+      return checked('identity', x.webb_identity(grant | 0)) === 1;
+    },
+    /** The same without telling the page: after a no, for this visit (SPEC-G.2.2). */
+    idGrant(grant) {
+      x.webb_id_grant(grant | 0);
     },
     /**
      * The browser's answer to the page's request `id` (W4, stage B):
@@ -698,10 +739,11 @@ export async function openWorkerPage(core, wasm, options = {}) {
  * the call's own promise is settled (W3).
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
-  const { live, onHost, site: own, ...clocks } = options;
+  const { live, onHost, site: own, id, ...clocks } = options;
   if (onHost !== undefined && typeof onHost !== 'function') throw new Error('openWorkerPackage: onHost is a function');
   const given = live === true ? { live } : {};
   if (own) given.site = { origin: String(own.origin), page: String(own.page) };
+  if (id !== undefined) given.id = id | 0;
   const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: given };
   return startWorker(opening, clocks, 'openWorkerPackage', onHost);
 }
@@ -806,6 +848,9 @@ async function startWorker(opening, options, caller, onHost = null) {
     fetched: call('fetched'),
     fetchCap: call('fetchCap'),
     text: call('text'),
+    signed: call('signed'),
+    identity: call('identity'),
+    idGrant: call('idGrant'),
     audible: call('audible'),
     mute: call('mute'),
     mix: call('mix'),
@@ -858,12 +903,13 @@ export function lockRules() {
      * the browser has no Pointer Lock, 3 when this check refuses it (no
      * press within GESTURE_MS, a release by the user or the browser since
      * the last press, a hidden tab, a document without the focus, the lock
-     * held or a request with the browser already).
+     * held or a request with the browser already, or the viewer asking the
+     * user something in its row: SPEC-11.3.8, W4 step C).
      */
-    ask(ms, { supported, visible, focused }) {
+    ask(ms, { supported, visible, focused, asking = false }) {
       if (!supported) return 4;
       const recent = s.pressMs !== null && ms >= s.pressMs && ms - s.pressMs <= GESTURE_MS;
-      if (s.asked || s.held || !recent || !s.pressSinceRelease || !visible || !focused) return 3;
+      if (s.asked || s.held || !recent || !s.pressSinceRelease || !visible || !focused || asking) return 3;
       s.asked = true;
       return 'ask';
     },
@@ -1001,19 +1047,22 @@ export const FETCH_TIMEOUT_MS = 30_000;
  * Make a page's request of its rooms with the browser's fetch (W4, stage
  * B, SPEC-7.2.6), from the main thread. The core gives only those; this
  * tries again that `req.url` is `origin` + `/_vy/room/<page>/` and one
- * segment of at most 16 lower-case letters, and makes nothing otherwise
- * (E_DENIED). No cookies, no Referer, no redirect followed (E_NET), not
- * from the cache, the body read to `cap` + 1 bytes, and all of it given up
- * after `timeoutMs` (E_NET). `fetchImpl` is the browser's fetch, or a
- * test's. The status and the body.
+ * segment of at most 16 lower-case letters, or, with `identity` (W4, step
+ * C, SPEC-7.2.7: the page may ask who the user is), the ID service's
+ * `/_vy/id/nonce` or `/_vy/keep/<page>/` and such a segment; and makes
+ * nothing otherwise (E_DENIED). No cookies, no Referer, no redirect
+ * followed (E_NET), not from the cache, the body read to `cap` + 1 bytes,
+ * and all of it given up after `timeoutMs` (E_NET). `fetchImpl` is the
+ * browser's fetch, or a test's. The status and the body.
  */
 export async function pageFetch(req, {
-  origin, page, cap, fetchImpl = globalThis.fetch, timeoutMs = FETCH_TIMEOUT_MS,
+  origin, page, cap, identity = false, fetchImpl = globalThis.fetch, timeoutMs = FETCH_TIMEOUT_MS,
 }) {
-  const rooms = `${origin}/_vy/room/${page}/`;
-  const rest = req.url.startsWith(rooms) ? req.url.slice(rooms.length) : null;
+  const under = (prefix) => req.url.startsWith(prefix) && /^[a-z]{1,16}$/.test(req.url.slice(prefix.length));
+  const own = under(`${origin}/_vy/room/${page}/`)
+    || (identity === true && (req.url === `${origin}/_vy/id/nonce` || under(`${origin}/_vy/keep/${page}/`)));
   const method = METHODS[req.method];
-  if (rest === null || !/^[a-z]{1,16}$/.test(rest) || !method) {
+  if (!own || !method) {
     return { status: E_DENIED, body: new Uint8Array(0) };
   }
   let response;
@@ -1036,6 +1085,317 @@ export async function pageFetch(req, {
   } catch {
     return { status: E_NET, body: new Uint8Array(0) };
   }
+}
+
+// ---- the browser's web key and its pairing (W4, step C, SPEC-7.2.7) ----------------
+//
+// The web view has no identity key and never sees a password. It makes a
+// key of its own with WebCrypto, which no script can read out, keeps it in
+// the site's IndexedDB, and pairs it with an account through VyberWeb: the
+// site's ID service gives a code, the user approves it on the page
+// `koppla` in VyberWeb, and the service then gives the browser web
+// certificates by an issuer of their own, `webb.<host>`, that hold only at
+// that service (vy-id's `service/webb.rs`). What is sent is the service's
+// own binary form.
+
+/** The version byte of the service's bodies, and the lengths of their parts. */
+const ID_VERSION = 1;
+const NONCE_LEN = 88;
+/** The letters of a code (vy-id's CODE_LEN). */
+export const CODE_LEN = 8;
+/** How often the viewer asks whether a code was approved, in ms: the service's limit is 120 a minute. */
+export const PAIR_POLL_MS = 3000;
+/** How long a code holds at the service (vy-id's CODE_MS). */
+export const CODE_MS = 5 * 60 * 1000;
+/** A web certificate is renewed before an assertion when it has less than this left, in seconds. */
+export const RENEW_AHEAD_S = 3600;
+/** A yes counts once the question has stood this long (SPEC-11.3.8). */
+export const YES_AFTER_MS = 700;
+
+const ascii = (t) => new TextEncoder().encode(t);
+const joined = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+const u8 = (n) => Uint8Array.of(n);
+const str8 = (bytes) => joined(u8(bytes.length), bytes);
+const u16le = (n) => Uint8Array.of(n & 0xff, (n >> 8) & 0xff);
+
+/**
+ * What a `VYC1` certificate says (SPEC-G.2.4), with nothing checked but
+ * its form: its level, account, key, times (seconds), name and issuer;
+ * null for bytes that are not one.
+ */
+export function certOf(bytes) {
+  try {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (new TextDecoder().decode(b.subarray(0, 4)) !== 'VYC1') return null;
+    let at = 4;
+    const level = b[at++];
+    const uid = b.slice(at, at += 16);
+    const key = b.slice(at, at += 32);
+    const issued = Number(v.getBigUint64(at, true));
+    const expires = Number(v.getBigUint64(at + 8, true));
+    at += 16;
+    const name = new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(at + 1, at + 1 + b[at]));
+    at += 1 + b[at];
+    const issuer = new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(at + 1, at + 1 + b[at]));
+    at += 1 + b[at];
+    if (at + 64 !== b.length) return null;
+    return { level, uid, key, issued, expires, name, issuer };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The bytes an assertion's key signs (SPEC-G.2.4, vy-id's
+ * `assert_message`): "vy-id assert 1" and a zero byte, the origin with its
+ * length in a byte, the challenge with its length in two, and SHA-256 of
+ * the certificate.
+ */
+export async function assertionMessage(origin, challenge, cert, subtle = globalThis.crypto.subtle) {
+  const digest = new Uint8Array(await subtle.digest('SHA-256', cert));
+  return joined(ascii('vy-id assert 1\0'), str8(ascii(origin)), u16le(challenge.length), challenge, digest);
+}
+
+/** `VYA1`: the certificate with its length in two bytes, and the signature. */
+export function assertionOf(cert, sig) {
+  return joined(ascii('VYA1'), u16le(cert.length), cert, sig);
+}
+
+/**
+ * A record kept in memory, for Node and the tests: the same three calls
+ * as idbStore().
+ */
+export function memoryStore() {
+  let kept = null;
+  return {
+    get: async () => kept,
+    put: async (record) => { kept = record; },
+    clear: async () => { kept = null; },
+  };
+}
+
+/**
+ * The site's IndexedDB, `vy-webb`, store `id`: one record, the web key
+ * (a CryptoKey that cannot be read out, kept as the browser keeps one),
+ * its public half, the certificate and whether the user said yes.
+ */
+export function idbStore(indexedDB = globalThis.indexedDB) {
+  const open = () => new Promise((done, fail) => {
+    const r = indexedDB.open('vy-webb', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('id');
+    r.onsuccess = () => done(r.result);
+    r.onerror = () => fail(r.error);
+  });
+  const run = async (mode, f) => {
+    const db = await open();
+    try {
+      return await new Promise((done, fail) => {
+        const t = db.transaction('id', mode);
+        const r = f(t.objectStore('id'));
+        t.oncomplete = () => done(r?.result ?? null);
+        t.onerror = () => fail(t.error);
+        t.onabort = () => fail(t.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+  return {
+    get: () => run('readonly', (s) => s.get('web')),
+    put: (record) => run('readwrite', (s) => s.put(record, 'web')),
+    clear: () => run('readwrite', (s) => s.delete('web')),
+  };
+}
+
+/**
+ * The browser's web key and its pairing with the site's ID service (W4,
+ * step C, SPEC-7.2.7). `origin` is the site's (location.origin), `host`
+ * the host the service signs as (its page's `<meta name="vy-id">`, which
+ * is location.host when the web view may pair at all), `store` where the
+ * record is kept (idbStore(), or memoryStore()), `subtle` WebCrypto's,
+ * `fetchImpl` the browser's fetch and `now` the clock in seconds.
+ *
+ * The key is made with `extractable` false: the browser signs with it and
+ * nothing reads it out. Each request the service is to believe is signed
+ * with it over the service's nonce. The answers are the service's: a
+ * status, or E_NET when there was none.
+ */
+export function webId({
+  origin, host, store, subtle = globalThis.crypto?.subtle, fetchImpl = globalThis.fetch,
+  now = () => Date.now() / 1000,
+}) {
+  const post = async (verb, body) => {
+    try {
+      const r = await fetchImpl(`${origin}/_vy/id/${verb}`, {
+        method: 'POST',
+        body,
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        mode: 'same-origin',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
+    } catch {
+      return { status: E_NET, body: new Uint8Array(0) };
+    }
+  };
+  const nonce = async () => {
+    const r = await post('nonce', u8(ID_VERSION));
+    if (r.status !== 200 || r.body.length < 1 + NONCE_LEN) return null;
+    return r.body.slice(1, 1 + NONCE_LEN);
+  };
+  /** The version, the public key, a nonce and the key's signature over the tag, the host and those. */
+  const byKey = async (record, verb, tag) => {
+    const n = await nonce();
+    if (!n) return { status: E_NET, body: new Uint8Array(0) };
+    const body = joined(u8(ID_VERSION), record.pub, n);
+    const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, joined(ascii(tag), str8(ascii(host)), body)));
+    return post(verb, joined(body, sig));
+  };
+  /** A web certificate for the record, renewed: 'paired', 'waiting', 'gone' or 'net'. */
+  const renew = async (record) => {
+    const r = await byKey(record, 'webb-cert', 'vy-id webb cert 1\0');
+    if (r.status === 200 && r.body[1] === 1) {
+      const cert = r.body.slice(2);
+      const said = certOf(cert);
+      if (!said || said.issuer !== `webb.${host}`) return 'net';
+      await store.put({ ...record, cert });
+      return 'paired';
+    }
+    if (r.status === 200 && r.body[1] === 0) return 'waiting';
+    // Only the service's word that the browser is not paired ends it here:
+    // a nonce that did not hold, or a site without web certificates for a
+    // while, is tried again later.
+    if (r.status === 410) {
+      await store.clear();
+      return 'gone';
+    }
+    return 'net';
+  };
+  return {
+    /** What is kept: the record, or null. */
+    record: () => store.get(),
+    /** Who the certificate kept says the browser is, or null. */
+    async who() {
+      const r = await store.get();
+      return r?.cert ? certOf(r.cert) : null;
+    },
+    /**
+     * A code for this browser (webb-begin), with a new web key when it
+     * has none: the code, or null and the status the service gave.
+     */
+    async begin() {
+      let record = await store.get();
+      if (!record) {
+        const pair = await subtle.generateKey({ name: 'Ed25519' }, false, ['sign']);
+        const pub = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+        record = { priv: pair.privateKey, pub, cert: null, yes: false };
+        await store.put(record);
+      }
+      const r = await byKey(record, 'webb-begin', 'vy-id webb begin 1\0');
+      if (r.status !== 200 || r.body.length !== 1 + CODE_LEN) return { code: null, status: r.status };
+      return { code: new TextDecoder().decode(r.body.subarray(1)), status: 200 };
+    },
+    /** Whether the code was approved: 'paired' (the certificate kept), 'waiting', 'gone' or 'net'. */
+    async poll() {
+      const record = await store.get();
+      return record ? renew(record) : 'gone';
+    },
+    /**
+     * An assertion for a page of the site (SPEC-G.2.4): over `vy://` and
+     * the service's host, never anything the page says, and `challenge`;
+     * with the certificate renewed first when it has less than
+     * RENEW_AHEAD_S left. { status: 0, bytes }, or E_DENIED when the
+     * browser is no longer paired, E_NET when no certificate could be had.
+     */
+    async assert(challenge) {
+      let record = await store.get();
+      if (!record?.cert) return { status: E_DENIED };
+      const said = certOf(record.cert);
+      if (!said || said.expires - now() < RENEW_AHEAD_S) {
+        const renewed = await renew(record);
+        if (renewed === 'gone') return { status: E_DENIED };
+        record = await store.get();
+        const fresh = record?.cert ? certOf(record.cert) : null;
+        if (!fresh || fresh.expires <= now()) return { status: E_NET };
+      }
+      const message = await assertionMessage(`vy://${host}`, challenge, record.cert, subtle);
+      const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, message));
+      return { status: 0, bytes: assertionOf(record.cert, sig) };
+    },
+    /** The user said yes for the site (SPEC-G.2.1): kept until the browser is unpaired. */
+    async remember() {
+      const record = await store.get();
+      if (record) await store.put({ ...record, yes: true });
+    },
+    /** End the pairing here and at the service (webb-end), and forget the key. */
+    async end() {
+      const record = await store.get();
+      if (record) await byKey(record, 'webb-end', 'vy-id webb end 1\0');
+      await store.clear();
+    },
+    renew: async () => {
+      const record = await store.get();
+      return record ? renew(record) : 'gone';
+    },
+  };
+}
+
+/**
+ * The main thread's checks before the user is asked who they are
+ * (SPEC-G.2.5, as the window's process makes them): a press it gave the
+ * page within GESTURE_MS that has not led to a question already, the tab
+ * shown, the document with the focus, and no other question waiting.
+ * And the question's own clock: a yes counts once it has stood
+ * YES_AFTER_MS without a break (SPEC-11.3.8).
+ */
+export function idRules() {
+  const s = { pressMs: null, used: true, asking: false, shownAt: null };
+  return {
+    /** The viewer gave the page a press at `ms`. */
+    pressed(ms) {
+      s.pressMs = ms;
+      s.used = false;
+    },
+    /** May the user be asked now? The press is used when they may. */
+    ask(ms, { visible, focused }) {
+      const recent = s.pressMs !== null && ms >= s.pressMs && ms - s.pressMs <= GESTURE_MS;
+      if (!recent || s.used || !visible || !focused || s.asking) return false;
+      s.used = true;
+      s.asking = true;
+      return true;
+    },
+    /** Whether a question stands: no lock is given meanwhile (SPEC-11.3.8). */
+    asking: () => s.asking,
+    /** The question is on the row from `ms`, or again after a break (a hidden tab). */
+    shown(ms) {
+      s.shownAt = ms;
+    },
+    /** The question went away for a while: its clock begins again when it is back. */
+    broken() {
+      s.shownAt = null;
+    },
+    /** Whether a yes at `ms` counts. */
+    yesCounts(ms) {
+      return s.asking && s.shownAt !== null && ms - s.shownAt >= YES_AFTER_MS;
+    },
+    /** The user answered, or the question was taken away. */
+    answered() {
+      s.asking = false;
+      s.shownAt = null;
+    },
+  };
 }
 
 /** How far ahead of what is heard the mix is queued, in seconds (W3, step 3). */

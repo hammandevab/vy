@@ -13,7 +13,11 @@
 //! itself on Railway: the asker's address is the one the proxy in front
 //! wrote in `X-Real-IP`), `--brev-relay` (`VY_BREV_RELAY=1`: Brev's relay
 //! under `/_vy/brev/` for a site that is an ID service, docs/brev/README.md;
-//! off by default, and then 404 there). At startup it prints the DNS TXT
+//! off by default, and then 404 there), and `VY_WEBB_ISSUER_KEY` (only in
+//! the environment: the web issuer's key as 64 hex digits, which the
+//! operator makes with `openssl rand -hex 32`; with it a site that is an
+//! ID service pairs browsers from VyberWeb, docs/webb/W4.md step C, and
+//! without it the web view runs every page as a guest). At startup it prints the DNS TXT
 //! records a client's first visit needs (SPEC-7.4.5), which are also
 //! served at `/.well-known/vy-dns`.
 
@@ -44,6 +48,21 @@ fn main() -> ExitCode {
     // Brev's relay is off unless it is asked for by name (granskning
     // 0109): an ID service is no relay by itself.
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
+    // The web issuer's key (SPEC-7.2.7): the environment's, never a flag,
+    // which every process on the machine could read, and never said: a
+    // value that is no key is named by its variable only.
+    let webb_issuer_key = match env("VY_WEBB_ISSUER_KEY") {
+        None => None,
+        Some(text) => match vy_serve::WebbIssuerKey::from_hex(&text) {
+            Some(key) => Some(key),
+            None => {
+                eprintln!(
+                    "id: VY_WEBB_ISSUER_KEY is not 64 hex digits (openssl rand -hex 32 makes one): no web certificates"
+                );
+                None
+            }
+        },
+    };
     let mut quiet = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -89,6 +108,7 @@ fn main() -> ExitCode {
         id_dir: id_dir.map(PathBuf::from),
         behind_proxy,
         brev_relay,
+        webb_issuer_key,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
@@ -155,6 +175,14 @@ fn main() -> ExitCode {
         );
         if config.host_name.is_none() {
             eprintln!("id: no --host-name: the certificates are for {host} and hold nowhere else");
+        }
+        match handle.site().webb_issuer() {
+            Some(issuer) => eprintln!(
+                "id: browsers are paired from VyberWeb (vy://{host}/koppla); their certificates are by {issuer}"
+            ),
+            None => eprintln!(
+                "id: no VY_WEBB_ISSUER_KEY: no browser is paired, and the web view runs every page as a guest"
+            ),
         }
         if config.brev_relay {
             eprintln!("brev: the relay is on under {}", vy_serve::BREV_PREFIX);

@@ -112,6 +112,37 @@ pub struct Config {
     /// there whatever the site is (granskning 0109): `vy-serve` turns it
     /// on with `VY_BREV_RELAY=1` or `--brev-relay`.
     pub brev_relay: bool,
+    /// The key of the web issuer, for a site that is an ID service: with
+    /// it the site pairs browsers from VyberWeb and gives them web
+    /// certificates (docs/webb/W4.md, step C; SPEC-7.2.7). `vy-serve`
+    /// takes it from `VY_WEBB_ISSUER_KEY`, which the operator makes;
+    /// without it there are none, and the web view runs its pages as a
+    /// guest.
+    pub webb_issuer_key: Option<WebbIssuerKey>,
+}
+
+/// The web issuer's key (the 32 bytes of its seed): never written out,
+/// not even by `{:?}`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WebbIssuerKey([u8; 32]);
+
+impl WebbIssuerKey {
+    /// The key from 64 hex digits, as `openssl rand -hex 32` writes them;
+    /// none from anything else.
+    pub fn from_hex(text: &str) -> Option<WebbIssuerKey> {
+        vy_id::from_hex::<32>(&text.trim().to_ascii_lowercase()).map(WebbIssuerKey)
+    }
+
+    /// The key from its 32 bytes.
+    pub fn from_seed(seed: [u8; 32]) -> WebbIssuerKey {
+        WebbIssuerKey(seed)
+    }
+}
+
+impl std::fmt::Debug for WebbIssuerKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebbIssuerKey(..)")
+    }
 }
 
 impl Config {
@@ -126,6 +157,7 @@ impl Config {
             id_dir: None,
             behind_proxy: false,
             brev_relay: false,
+            webb_issuer_key: None,
         }
     }
 }
@@ -367,6 +399,9 @@ pub struct Site {
     relay: brev::Relay,
     /// The relay is turned on (`Config::brev_relay`).
     brev_relay: bool,
+    /// The web issuer's key (`Config::webb_issuer_key`), for the ID
+    /// service when the site becomes one.
+    webb_issuer_key: Option<WebbIssuerKey>,
     /// The web view's files, when the site has them (`<dir>/webb/`).
     viewer: Option<webb::Viewer>,
 }
@@ -459,6 +494,7 @@ impl Site {
             kept: keep::Kept::new(),
             relay: brev::Relay::new(),
             brev_relay: config.brev_relay,
+            webb_issuer_key: config.webb_issuer_key.clone(),
             viewer,
         };
         site.scan(&config.dir.clone(), "")?;
@@ -477,7 +513,8 @@ impl Site {
     /// name: a service signs as somebody a client can ask for.
     pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
         let host = self.host_name.lock().unwrap().clone();
-        let opened = self.id.open(dir, &host).map_err(Error::Io)?;
+        let webb = self.webb_issuer_key.as_ref().map(|k| &k.0);
+        let opened = self.id.open(dir, &host, webb).map_err(Error::Io)?;
         // What pages keep for an account is kept beside the accounts, and
         // so are Brev's queues (docs/brev/README.md), when the relay is
         // on: off, it is never opened and answers 404.
@@ -494,6 +531,12 @@ impl Site {
     /// The key the ID service signs with, as hex, when the site is one.
     pub fn id_key(&self) -> Option<String> {
         self.id.public_key()
+    }
+
+    /// The host web certificates are issued as (`webb.<host>`), when the
+    /// site is an ID service with a web issuer (SPEC-7.2.7).
+    pub fn webb_issuer(&self) -> Option<String> {
+        self.id.webb_host()
     }
 
     /// The answer to a room request whose body the server does not read
@@ -1061,7 +1104,7 @@ impl Site {
         let address = self.vy_address(req, &page);
         match self.fit_of(&loaded) {
             Fit::Runs => (
-                viewer.page(&loaded.manifest, &name, &address),
+                viewer.page(&loaded.manifest, &name, &address, self.id.paired_host()),
                 Counted::Html,
             ),
             Fit::NeedsVyberWeb(why) => {

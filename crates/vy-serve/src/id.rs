@@ -49,7 +49,12 @@ impl Hosted {
     /// Start the service that keeps its key and accounts in `dir` and
     /// signs as `host`: how many accounts it has, and how many lines of
     /// its file it could not read.
-    pub(crate) fn open(&self, dir: &Path, host: &str) -> Result<(usize, usize), String> {
+    pub(crate) fn open(
+        &self,
+        dir: &Path,
+        host: &str,
+        webb: Option<&[u8; 32]>,
+    ) -> Result<(usize, usize), String> {
         let mut probe = [0u8; 8];
         getrandom::getrandom(&mut probe).map_err(|e| format!("no randomness: {e}"))?;
         let random = Box::new(|out: &mut [u8]| {
@@ -60,7 +65,15 @@ impl Hosted {
                 std::process::abort();
             }
         });
-        let (service, dropped) = Service::open(dir, host, Limits::default(), random)?;
+        let (mut service, dropped) = Service::open(dir, host, Limits::default(), random)?;
+        // The web issuer (SPEC-7.2.7): a key the operator made, or none.
+        // One that is the service's own is no web issuer: said, without
+        // the key, and the site pairs no browser.
+        if let Some(seed) = webb {
+            if let Err(e) = service.set_webb_issuer(seed) {
+                eprintln!("id: no web certificates: {e}");
+            }
+        }
         let accounts = service.accounts();
         *self.service() = Some(service);
         Ok((accounts, dropped))
@@ -76,6 +89,24 @@ impl Hosted {
         self.service()
             .as_ref()
             .map(|s| (s.host().to_string(), s.public_key()))
+    }
+
+    /// The host web certificates are issued as, when the service gives
+    /// them (SPEC-7.2.7).
+    pub(crate) fn webb_host(&self) -> Option<String> {
+        self.service()
+            .as_ref()
+            .filter(|s| s.webb_public_key().is_some())
+            .map(Service::webb_host)
+    }
+
+    /// The service's own host, when it pairs browsers: what the web view
+    /// is told in its page (SPEC-7.2.7).
+    pub(crate) fn paired_host(&self) -> Option<String> {
+        self.service()
+            .as_ref()
+            .filter(|s| s.webb_public_key().is_some())
+            .map(|s| s.host().to_string())
     }
 
     /// The key the service signs with, as hex, for the operator.
