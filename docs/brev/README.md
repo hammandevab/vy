@@ -926,8 +926,12 @@ kopierade brev glöms vid en omstart, är kvar i backloggen.
 
 Granskning 0135, fynd 3 och 4, och 0134, fynd 6: när fönstret håller tillbaka en inklistring eller
 en text från inmatningsmetoden som är ett kopierat brev står "Vy klistrar inte in ett kopierat brev
-i en sida" i adressfältet i fyra sekunder (SPEC-11.3.13), och det användaren ser som ett tecken ur
-inmatningsmetoden, som en tumme med hudfärg eller en flagga, prövas inte längre. Lämnas sidan medan
+i en sida" i adressfältet i fyra sekunder, i den flik där det hände (SPEC-11.3.13). I helskärm med
+låst mus, när raderna har gett plats åt sidan, syns raden inte, och så får det vara: där är Ctrl+V
+sidans, och bara text ur inmatningsmetoden kan hållas tillbaka (granskning 0140, fynd 5). Det
+användaren ser som ett tecken ur inmatningsmetoden prövas inte längre: högst tio Unicode-tecken,
+ett tecken med accenter, en variantväljare eller en hudfärg efter sig, en flagga, taggar efter en
+svart flagga eller bilder fogade med ZWJ (hotanalysen, punkt 4, säger exakt vad). Lämnas sidan medan
 en ruta har tangenterna, också med `navigate`, får nästa sida i fliken ingen tangent utom Tab och
 ingen text förrän användaren har tryckt i den eller tryckt Tab där (SPEC-K.4.1). Ett tryck inom
 klientens ruta ger fönstret inte till sidan och räknar det inte som sidans tryck, som körmiljön

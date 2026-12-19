@@ -81,7 +81,9 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    binda rutan, tar bort noden eller ritar en egen ruta på samma ställe medan användaren skriver får
    alltså inget: texten hamnar i samtalets utkast. Binder sidan noden med fokus till en annan ruta,
    för ett annat samtal eller för sökningen, får den rutan tangenterna; sidan får ingen text, och
-   märket står kvar (granskning 0134, fynd 5). Fönstrets process går efter de tangenter och tryck
+   märket står kvar (granskning 0134, fynd 5). Resten av det användaren skriver hamnar då i det
+   samtalets utkast, och Enter skickar det till dess mottagare, ett konto som användaren redan har
+   sagt ja till (SPEC-K.2.7; granskning 0135, fynd 4). Fönstrets process går efter de tangenter och tryck
    den själv gav sidan, inte efter vad flikprocessen säger om fokus (granskning 0116, fynd 3).
    Ett tryck inom rutan medan den har tangenterna är klientens: fönstret ger det inte till sidan
    och räknar det inte som sidans tryck, som körmiljön inte heller gör, så en övertagen flik kan
@@ -90,7 +92,9 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    som stod i den och märket med sidan, men tangenterna följer inte med: nästa sida i fliken får
    ingen tangent utom Tab och ingen text förrän användaren har tryckt i den eller tryckt Tab där
    (SPEC-K.4.1, granskning 0135, fynd 4). Det användaren fortsätter att skriva hamnar alltså
-   ingenstans, och sidan får inte texten i rutan.
+   ingenstans, och sidan får inte texten i rutan. Men bara till användarens nästa tryck: sidan ser
+   pekaren och kan lämna sig själv strax före ett tryck den väntar sig, och efter det trycket har
+   nästa sida tangenterna. Då är det märket som skyddar, som mot en falsk ruta (punkt 14).
 2. **Mått och tid läcker lite, och mätbart** (SPEC-K.2.4, SPEC-K.3.4, SPEC-K.2.14).
    - *Höjd*: högst fyra par av bredd och fast stil per brev, bredden i steg om 64 logiska pixlar och
      minst 192. Stilen är en av klientens fyra (rollen `ui`, 14 till 24 pixlar, beslut 35), aldrig
@@ -150,10 +154,13 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
      då kan den gissa att användaren sade ja. Varje annan sida kan på samma sätt se att urklippet
      håller något som den inte får, som om urklippet vore tomt. Det är några bitar, aldrig text.
    - Text som inmatningsmetoden lämnar och som användaren ser som ett tecken prövas inte, för det
-     är vad en tangent eller en emojiväljare ger, och användaren ska kunna skriva det tecknet: ett
-     Unicode-tecken, eller ett med accenter, varianter, hudfärg eller bilder fogade till sig, eller
-     en flagga, högst tio Unicode-tecken (granskning 0135, fynd 3). Ett brev på ett sådant tecken kan
-     alltså nå en sida ur inmatningsmetodens historik. Ett kort brev på två tecken, som 好的, hålls
+     är vad en tangent eller en emojiväljare ger, och användaren ska kunna skriva det tecknet
+     (granskning 0135, fynd 3, och 0140, fynd 3). Det är högst tio Unicode-tecken: ett tecken med
+     accenter efter sig; högst en variantväljare direkt efter ett tecken; en hudfärg direkt efter en
+     bild; taggar bara efter en svart flagga, som i Skottlands flagga; bilder fogade med ZWJ, som en
+     familj; eller en flagga av två regionsbokstäver. Bilder är U+2600–27BF, U+2B1B–2B55 och
+     U+1F000–1FAFF, så pilar, matematiska tecken och punktskrift fogas inte. Ett brev på ett sådant
+     tecken kan alltså nå en sida ur inmatningsmetodens historik. Ett kort brev på två tecken, som 好的, hålls
      tillbaka också när inmatningsmetoden lämnar det i ett stycke, och raden säger det.
    - Listan glöms när Vy startas om, men urklippet finns kvar. Ett brev som ligger kvar där kan då
      klistras in i en sida (granskning 0134, fynd 4, i backloggen). SPEC-K.2.11 lovar därför bara
@@ -210,9 +217,13 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
     tangenterna går till klienten: medan en riktig ruta har dem döljs klientens rader aldrig, så
     märket står i den riktiga adressraden och sidan kan inte rita över den. Ett falskt märke kan
     bara stå när ingen ruta har tangenterna, och Escape tar fram de riktiga raderna. En sida som
-    lämnar sig själv medan en ruta har tangenterna kan inte heller låta nästa sida ta emot det
-    användaren fortsätter att skriva bakom ett falskt märke: nästa sida får inga tangenter förrän
-    användaren har tryckt i den eller tryckt Tab där (punkt 1), och låset kräver ett tryck.
+    lämnar sig själv medan en ruta har tangenterna ger inte nästa sida det användaren fortsätter att
+    skriva: nästa sida får inga tangenter förrän användaren har tryckt i den eller tryckt Tab där
+    (punkt 1). Men sidan ser pekaren och kan lämna sig själv strax före ett tryck den väntar sig, till
+    exempel när användaren har läst ett äldre brev och trycker i rutan igen. Efter det trycket har
+    nästa sida tangenterna, och den kan ha ritat en egen ruta på samma ställe. Märket i adressfältet
+    är då borta, och det är märket som skyddar, precis som mot en falsk ruta på ett annat ställe i
+    samma sida.
 15. **Ett fall är sin egen värld**, som i bilaga J (SPEC-J.2.10, SPEC-K.2.15): texterna och nycklarna i
     ett fall är testdata ur fallets frö och skyddar ingenting. Frågan om en kopia har inget svar i
     ett fall, så en klient utan användare kopierar utan att fråga (granskning 0134, fynd 5); sidan
@@ -252,9 +263,9 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 4, 13 | `a_copied_letter_does_not_reach_the_page_from_the_input_method`, `a_page_of_another_site_gets_no_copied_letter` | `vy-cli` (`review_0134.rs`) | text som inmatningsmetoden lämnar prövas som en inklistring; en annan sajts sida med `clipboard` läser ett tomt urklipp efter ett ja och får brevet varken med Ctrl+V eller ur inmatningsmetoden, men annan text som förut (granskning 0134, fynd 2 och 3, beslut 40) |
 | 4 | `spec_k_2_11_the_page_learns_no_text_only_that_it_was_asked_and_the_answer` | `vy-cli` (`review_0134.rs`) | av frågan själv får sidan bara beskedet att låset släpptes; ber den om låset medan frågan står får den `a = 0`, `b = 3`, och efter frågan låset; efter ett ja ger Ctrl+V `KEY_UP` för V och ingen text, efter ett nej texten i urklippet (granskning 0134, fynd 1, och 0135, fynd 1) |
 | 1, 8 | `spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys` | `vy-sealed`, `vy-runtime` | binder sidan noden med fokus till ett annat samtals ruta eller sökrutan får den rutan tangenterna, en ruta har dem hela tiden, och sidan får ingen tangent och ingen text (granskning 0134, fynd 5) |
-| 1, 8 | `a_press_in_the_clients_box_is_no_press_for_the_page` | `vy-cli` (`brev_shell_tests.rs`) | ett tryck inom rutan når inte sidan och räknas inte som sidans tryck: en begäran om en kopia efter det ger ingen fråga, efter ett tryck utanför rutan ger den en (granskning 0134, fynd 6) |
-| 1, 14 | `spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs` | `vy-cli` (`brev_shell_tests.rs`) | lämnas sidan medan rutan har tangenterna får nästa sida varken tangenter, text eller inklistring, och märket är borta; efter Tab får den text (granskning 0135, fynd 4) |
-| 4, 13 | `spec_11_3_13_a_copied_letter_held_back_is_said_in_the_clients_row`, `one_character_is_what_the_user_sees_as_one` | `vy-cli` (`review_0135.rs`), `vy-shell` | adressfältet säger i fyra sekunder att ett kopierat brev inte klistras in, efter Ctrl+V och efter text ur inmatningsmetoden, och inget efter annan text; det användaren ser som ett tecken prövas inte (granskning 0135, fynd 3) |
+| 1, 8 | `a_press_in_the_clients_box_is_no_press_for_the_page`, `spec_k_4_1_the_pointer_in_the_box_is_the_clients` | `vy-cli` (`brev_shell_tests.rs`), `vy-shell` | ett tryck inom rutan når inte sidan och räknas inte som sidans tryck: en begäran om en kopia efter det ger ingen fråga, och släppet öppner ingen adress utanför Vy; efter ett tryck utanför rutan kommer frågan; rörelser och släpp inom rutan är också klientens (granskning 0134, fynd 6, och 0140, fynd 1) |
+| 1, 14 | `spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs`, `spec_k_4_1_the_pointer_in_the_box_is_the_clients` | `vy-cli` (`brev_shell_tests.rs`), `vy-shell` | rutan och märket går redan medan nästa sida laddas; lämnas sidan medan rutan har tangenterna får nästa sida varken tangenter, text eller inklistring, inte heller efter en rörelse eller ett scroll; efter Tab eller ett tryck får den text, också efter ett tryck i en egen ruta som redan har tangenterna (granskning 0135, fynd 4, och 0140, fynd 1 och 2) |
+| 4, 13 | `spec_11_3_13_a_copied_letter_held_back_is_said_in_the_clients_row`, `one_character_is_what_the_user_sees_as_one` | `vy-cli` (`review_0135.rs`), `vy-shell` | adressfältet säger i fyra sekunder, i den flik där det hände, att ett kopierat brev inte klistras in, efter Ctrl+V och efter text ur inmatningsmetoden, och inget efter annan text; det användaren ser som ett tecken prövas inte, men taggar efter en bokstav, rader av variantväljare och ZWJ mellan annat än bilder gör det (granskning 0135, fynd 3, och 0140, fynd 3 och 5) |
 | 15 | `spec_k_2_15_a_run_without_a_user_copies_without_asking` | `vy-cli` (`review_0134.rs`) | utan användare lägger `msg_copy` på ett tryck brevets text i körningens urklipp utan fråga, och utan tryck `E_GESTURE` |
 | 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
