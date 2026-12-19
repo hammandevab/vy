@@ -131,3 +131,62 @@ Hotanalysens avsnitt stämmer med koden. Fynd 4 är ett tillägg till den.
 **Rekommendation.** Merge och driftsätt. Rätta fynd 1 i nästa PR, med ett test. Fynd 2 och 3 kan
 rättas med ett `spec:`-commit och en ändrad rad. Fynd 4 kan tas när steg C ändå ändrar
 beviljandet.
+
+## Efter rättningen
+
+Granskat: `2815e33`, tre commits (`45f7d7c`, `30fa449`, `2815e33`) ovanpå `0f4c02b`. Jag skrev inte
+rättningen. Mina prov körde jag i en kopia under `/tmp`.
+
+**Dom.** Slå ihop och driftsätt. Alla fyra fynd är rättade. Ägarens ombud har godtagit två val:
+
+- `ime` ges också till en sida vars signatur inte håller, eftersom den bara ger tecknen från
+  tangenter som sidan redan ser.
+- Sidor i en mapp får inga rum tills vidare.
+
+**Fynden.**
+
+- **Fynd 1: rättat.** Kärnan vägrar inte längre någon sida (`webb_site` svarar inget). Origin och
+  namn avgör bara om sidan får `net` (`own_rooms`). I Node öppnas nu dessa namn och origins, alla
+  utan `net` och med `ime`: `docs/intro`, `k%C3%A5k`, `a%2fb`, `..`, `arena/../id`,
+  `http://192.168.1.5:8080`, `https://www.vyber.se/` och `null`. I Chrome körs `/webb/docs/intro`
+  och `/webb/k%C3%A5k`.
+- **Fynd 2: rättat.** SPEC-7.2.3 säger nu att servern avgör efter sitt inställda namn, och att sidan
+  körs utan `net` när sajten nås under ett annat namn. `own_origin` tar bara `:` och en port efter
+  namnet.
+  - Jag prövade 34 origins mot den. Dessa räknas som egna: den egna origin, också med versaler,
+    `[::1]:8080`, `LOCALHOST:8080` och `127.0.0.1:08080`. Den sista är porten med en inledande
+    nolla, som webbläsaren också läser som 8080.
+  - Dessa räknas inte som egna: `[::1]evil.com`, `localhost.evil.com:8080`,
+    `localhost:8080@evil.com`, `:8080.evil.com`, `:8080:8080`, `:443`, en avslutande punkt, `/`,
+    `?`, `#`, `\`, `%2f`, ett användarnamn, `vy://`, `http://` utanför loopback och `vyber.se` utan
+    `www`.
+- **Fynd 3: rättat.** Raden säger nu vad sidan har (`modeText`). Taket på 16 bokstäver står i
+  SPEC-7.2.6, och kommentaren till `webb_load_package` stämmer.
+- **Fynd 4: rättat.** `net` beviljas bara när signaturen stämmer under sajtens nyckelfil
+  (`not_confirmed`). Testet prövar en ändrad signatur, en annan sajts nyckel och ingen nyckelfil, och
+  sidan får `net` i inget av fallen. Ett osignerat paket vägras, som klienten vägrar det (`sig` är
+  obligatoriskt, SPEC-8.1.1). Testet skriver "refused, as the client refuses it".
+- **Tidsgränsen.** `pageFetch` ger upp efter 30 s, för svaret och kroppen
+  (`AbortSignal.timeout`). Det är samma gräns som i `vy-proto` (`fetch.rs`, `timeout_global`).
+
+**Bevis.**
+
+- Jag körde min lista med 30 adresser mot den nya kärnan och fick samma utfall som förut:
+  - 2 lämnas ut: `join` och 16 bokstäver;
+  - 19 får `E_DENIED`;
+  - 7 får `E_ORIGIN`;
+  - 2 får `E_ARG`.
+
+  `pageFetch` gör inget anrop för någon av de 28 som inte lämnas ut.
+- `cargo fmt` (roten och provet) och clippy med `-D warnings` (`vy-serve` och kärnan för wasm32)
+  ger inga anmärkningar.
+- `cargo test -p vy-serve --lib webb`: 13 av 13 gröna. `cargo test -p vy-cli frozen`: 8 och 1
+  gröna. `spec_trace.py`: 306 av 306. `docs/SPEC-fryst.txt` och `docs/ABI-*.md` är orörda.
+- `granskning.mjs`: 38 av 38.
+- `browser.mjs --served` i Chrome 153: 59 kontroller gick igenom och ingen föll. Raden för Arena
+  säger "sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget".
+  Laddningen tog 850 ms av 10 s. Arena gjorde bara anrop under `/_vy/room/arena/` (`list`, `join`,
+  `sync`).
+
+**Inte prövat.** Samma som ovan. Jag har inte kört om hela arbetsytan eller grindarna för moduler,
+konformans och prestanda.
