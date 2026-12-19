@@ -147,15 +147,17 @@ impl Store {
         self.talks.contains_key(&h)
     }
 
-    /// Note a draft's new length in the instance's bytes: `Quota` when the
-    /// whole would pass 16 MiB, and the draft is then as it was.
-    pub fn draft_grew(&mut self, before: usize, after: usize) -> Result<(), Refusal> {
-        let bytes = self.bytes - before + after;
-        if bytes > sealed::MAX_TEXT_BYTES {
-            return Err(Refusal::Quota);
-        }
-        self.bytes = bytes;
-        Ok(())
+    /// The bytes of text the instance may still hold (SPEC-K.2.2): what a
+    /// draft may grow by.
+    pub fn left(&self) -> usize {
+        sealed::MAX_TEXT_BYTES.saturating_sub(self.bytes)
+    }
+
+    /// Note that a draft of `before` bytes is now `after` bytes long: one
+    /// taken to be sealed is 0, and one back in the box after `E_NET` is
+    /// its length again (granskning 0116, fynd 5).
+    pub fn draft_len(&mut self, before: usize, after: usize) {
+        self.bytes = self.bytes - before + after;
     }
 
     /// `msg_measure` (SPEC-K.2.4): the height of letter `h` at `w` in

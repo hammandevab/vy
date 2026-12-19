@@ -330,7 +330,9 @@ impl Instance {
     /// The draft was not sent (`E_NET`): it is in the box again.
     pub fn unsent(&mut self, talk: i32, text: Zeroizing<String>) {
         if let Some(t) = self.store.talk_mut(talk) {
+            let (before, after) = (t.draft.text().len(), text.len());
             t.draft.restore(text);
+            self.store.draft_len(before, after);
             self.changed = true;
         }
     }
@@ -344,37 +346,36 @@ impl Instance {
     /// focus (SPEC-K.4.1).
     pub fn compose_input(&mut self, c: &Compose, input: Input<'_>) -> Typed {
         let talk = c.talk as i32;
+        let left = self.store.left();
         let Some(t) = self.store.talk_mut(talk) else {
             return Typed::Nothing;
         };
         let before = t.draft.text().len();
-        let max = (c.max as usize).min(msg::MAX_TEXT as usize);
+        // Within the instance's quota: a paste is cut to what fits.
+        let max = (c.max as usize)
+            .min(msg::MAX_TEXT as usize)
+            .min(before + left);
         let changed = match input {
             Input::Text(s) => t.draft.insert(&s.replace(['\r', '\n'], " "), max),
             Input::Key(key::ENTER, _) => {
-                return match t.draft.take() {
-                    Some(text) => {
-                        let send = Typed::Send {
-                            talk,
-                            text,
-                            recipient: t.recipient.clone(),
-                            approved: t.approved,
-                        };
-                        self.changed = true;
-                        send
-                    }
-                    None => Typed::Nothing,
+                let Some(text) = t.draft.take() else {
+                    return Typed::Nothing;
                 };
+                let send = Typed::Send {
+                    talk,
+                    text,
+                    recipient: t.recipient.clone(),
+                    approved: t.approved,
+                };
+                // Counted again as the sent letter, if it is sent.
+                self.store.draft_len(before, 0);
+                self.changed = true;
+                return send;
             }
             Input::Key(k, _) => edit(&mut t.draft, k),
         };
         let after = t.draft.text().len();
-        if self.store.draft_grew(before, after).is_err() {
-            if let Some(t) = self.store.talk_mut(talk) {
-                t.draft.backspace();
-            }
-            return Typed::Nothing;
-        }
+        self.store.draft_len(before, after);
         if changed {
             self.changed = true;
             Typed::Redraw
