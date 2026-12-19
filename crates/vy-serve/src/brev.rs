@@ -578,13 +578,24 @@ fn replaced_name(at: u64) -> String {
     format!("{REPLACED}-{at:016x}")
 }
 
-/// When the device in `device_dir` was replaced, if it was.
+/// When the device in `device_dir` was replaced, if it was: by its mark,
+/// or by its `replaced` of before when the mark could not be written in
+/// its place (granskning 0138, A).
 fn replaced_at(device_dir: &Path) -> Option<u64> {
-    std::fs::read_dir(device_dir).ok()?.flatten().find_map(|e| {
+    let marked = std::fs::read_dir(device_dir).ok()?.flatten().find_map(|e| {
         let name = e.file_name();
         let at = name.to_str()?.strip_prefix(REPLACED)?.strip_prefix('-')?;
         u64::from_str_radix(at, 16).ok()
-    })
+    });
+    marked.or_else(|| replaced_before(device_dir))
+}
+
+/// The time in a device's `replaced` of before granskning 0138.
+fn replaced_before(device_dir: &Path) -> Option<u64> {
+    std::fs::read(device_dir.join(REPLACED))
+        .ok()
+        .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
+        .map(u64::from_le_bytes)
 }
 
 /// Device `id`'s files as they were before granskning 0138, put where
@@ -609,14 +620,11 @@ fn move_from_before(device_dir: &Path, id: &[u8; DEVICE_ID], queue_dir: &Path) {
         }
         let _ = std::fs::remove_dir(&own);
     }
-    let mark = device_dir.join(REPLACED);
-    if let Some(at) = std::fs::read(&mark)
-        .ok()
-        .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
-        .map(u64::from_le_bytes)
-    {
-        if write_whole(&device_dir.join(replaced_name(at)), &[]).is_ok() {
-            let _ = std::fs::remove_file(&mark);
+    // The file of before goes only once the mark is there in its place.
+    if let Some(at) = replaced_before(device_dir) {
+        let mark = device_dir.join(replaced_name(at));
+        if write_whole(&mark, &[]).is_ok() && mark.exists() {
+            let _ = std::fs::remove_file(device_dir.join(REPLACED));
         }
     }
 }
@@ -938,15 +946,15 @@ impl Relay {
             own.sort();
             let most = state.limits.max_devices;
             let after = |devices: usize, own: usize| devices + 1 - own.saturating_sub(MAX_REPLACED);
-            if own.is_empty() && after(state.devices.len(), 0) > most {
+            // Nothing goes unless what the account has is enough to make
+            // room, as when the relay holds more than the cap (granskning
+            // 0138, B).
+            if after(state.devices.len() - own.len(), 0) > most {
                 return text(503, FULL);
             }
-            while after(state.devices.len(), own.len()) > most && !own.is_empty() {
+            while after(state.devices.len(), own.len()) > most {
                 let (_, oldest) = own.remove(0);
                 state.drop_device(&oldest);
-            }
-            if after(state.devices.len(), own.len()) > most {
-                return text(503, FULL);
             }
         }
         // The account's device until now is replaced, not removed.
@@ -987,6 +995,8 @@ impl Relay {
             if let Some(at) = dev.replaced.take() {
                 if let Some(dir) = &dir {
                     let _ = std::fs::remove_file(dir.join(replaced_name(at)));
+                    // And the file of before, if it was never moved.
+                    let _ = std::fs::remove_file(dir.join(REPLACED));
                 }
             }
         } else {

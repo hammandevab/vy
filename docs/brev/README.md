@@ -230,7 +230,9 @@ omstart och efter en kvittering.
 nuvarande och ersatta tillsammans. Varje konto kan ha tre (den nuvarande och två ersatta), så 3 334
 konton med tre var fyller taket. När det är fullt får ett konto som redan har en enhet på reläet
 ändå en ny, till exempel när användaren byter dator: den nya tar platsen från kontots äldsta enhet,
-en ersatt först och den nuvarande sist, så att antalet inte växer (granskning 0138, fynd 2). Tas den
+en ersatt först och den nuvarande sist, så att antalet inte växer (granskning 0138, fynd 2). Räcker
+inte kontots egna enheter för att göra plats, till exempel när taket har sänkts under antalet, tas
+ingen bort och den nya får 503 (granskning 0138, B). Tas den
 nuvarande bort på det sättet försvinner också det som väntade i dess kö, och den som skriver till den
 får 404, så att sidan hämtar den nya enhetens nycklar. Ett konto som inte har någon enhet där får 503
 med orden `the relay is full`; sidan säger då "Brev är fullt just nu" och att det inte finns plats
@@ -249,8 +251,12 @@ och en ersatt enhet en fil `replaced` på ett block. Nu ligger alla köers kuver
 funnits samtidigt tog: uppmätt 11 MB för 100 000 kuvert, 16 MB efter att de alla har tagits ut och
 lagts in på nytt tre gånger. En ersatt enhet märks med en tom fil, `replaced-` och tiden, som inte tar
 något block. En start flyttar en enhets `q/` och `replaced` från förut dit de ligger nu
-(`brev_relay_moves_the_files_of_before`). Den som går tillbaka till en version före granskning 0138
-får inte med sig kuverten i `brev/queue/` förrän versionen är tillbaka.
+(`brev_relay_moves_the_files_of_before`). Den gamla filen `replaced` tas bort först när det nya
+märket finns, och så länge den ligger kvar läser reläet den
+(`brev_relay_keeps_a_device_replaced_when_its_mark_cannot_be_moved`). Den som går tillbaka till en
+version före granskning 0138 får inte med sig kuverten i `brev/queue/` förrän versionen är tillbaka.
+Den versionen läser inte heller de nya märkena, så en enhet som har ersatts efter driftsättningen ser
+då ut som kontots nuvarande.
 
 Det reläet då tar som mest, med block om 4 KiB och uppmätt på ext4: 50 000 kuvert och 5 för var och en
 av 10 000 köer, ett block var och omkring 160 byte för namnet, omkring 426 MB; och 10 000 enheter, två

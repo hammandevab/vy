@@ -949,6 +949,91 @@ fn brev_relay_moves_the_files_of_before() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Granskning 0138, A: a start that cannot write a replaced device's new
+/// mark keeps its `replaced` of before and reads it, so the device stays
+/// replaced (410) and the account has one current device. A replaced
+/// device that takes its place back loses the file of before too, so that
+/// the next start does not replace it again.
+#[test]
+fn brev_relay_keeps_a_device_replaced_when_its_mark_cannot_be_moved() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    assert_eq!(ada.register(&site).status, 200);
+    let old = ada.mail.device_cert(ORIGIN).unwrap().id();
+    let old_mail = std::mem::replace(&mut ada.mail, Mailbox::new(&ada.id));
+    assert_eq!(ada.register(&site).status, 200);
+    let new = ada.mail.device_cert(ORIGIN).unwrap().id();
+
+    // As before granskning 0138, and the new mark's place taken.
+    let old_dir = id_dir.join("brev").join(vy_id::hex(&old));
+    let mark = std::fs::read_dir(&old_dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("replaced-"))
+        .unwrap();
+    let name = mark.file_name().to_string_lossy().into_owned();
+    let at = u64::from_str_radix(name.strip_prefix("replaced-").unwrap(), 16).unwrap();
+    std::fs::remove_file(mark.path()).unwrap();
+    std::fs::write(old_dir.join("replaced"), at.to_le_bytes()).unwrap();
+    std::fs::create_dir(old_dir.join(format!("{name}.new"))).unwrap();
+
+    let restart = |site: Site| {
+        drop(site);
+        let site = Site::open(&config(&dir)).unwrap();
+        site.open_id(&id_dir).unwrap();
+        site
+    };
+    let site = restart(site);
+    assert!(
+        old_dir.join("replaced").exists(),
+        "kept until the mark is there"
+    );
+    assert!(
+        !old_dir.join(&name).exists(),
+        "the mark could not be written"
+    );
+    assert_eq!(post(&site, "send", &envelope(&old, 1)).status, 410);
+    assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(new));
+
+    // The old device takes its place back, and keeps it over a start.
+    ada.mail = old_mail;
+    assert_eq!(ada.register(&site).status, 200);
+    assert!(!old_dir.join("replaced").exists());
+    let site = restart(site);
+    assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(old));
+    assert_eq!(post(&site, "send", &envelope(&new, 2)).status, 410);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0138, B: a relay that already holds more devices than its
+/// cap, as when the cap is lowered, drops none of an account's devices
+/// when dropping all it has would not make room: the new one is refused,
+/// and the account keeps its device and what waits for it.
+#[test]
+fn brev_relay_drops_nothing_when_that_would_not_make_room() {
+    let (site, dir, _) = site_with_service();
+    let mut ada = Person::new(&site, "ada");
+    for name in ["bosse", "cyrus"] {
+        assert_eq!(Person::new(&site, name).register(&site).status, 200);
+    }
+    assert_eq!(ada.register(&site).status, 200);
+    let device = ada.mail.device_cert(ORIGIN).unwrap().id();
+    assert_eq!(post(&site, "send", &envelope(&device, 1)).status, 200);
+    site.relay.set_limits(Limits {
+        max_devices: 1,
+        ..Limits::default()
+    });
+    ada.mail = Mailbox::new(&ada.id);
+    let r = ada.register(&site);
+    assert_eq!(
+        (r.status, String::from_utf8_lossy(&r.body).trim_end()),
+        (503, crate::brev::FULL)
+    );
+    assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(device));
+    assert_eq!(site.relay.queued(&device), 1, "its letter still waits");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Granskning 0113, fynd 3: the relay remembers the hashes of at most
 /// `max_seen` acknowledged envelopes, for all devices together, and
 /// forgets the oldest first: one sent again after that is taken again,
