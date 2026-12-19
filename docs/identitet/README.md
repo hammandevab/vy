@@ -250,6 +250,20 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 | `password` | kontonummer, omräkning (tjänstens egen), nytt salt, inloggningsnyckel, låst identitet, nonce, signatur | – |
 | `delete` | kontonummer, nonce, signatur | – |
 | `check` | nonce, intyg | nivå, kontonummer och namn |
+| `webb-begin` | webbnyckel, nonce, signatur med webbnyckeln | en kod på åtta tecken (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) som gäller fem minuter, en gång |
+| `webb-cert` | webbnyckel, nonce, signatur med webbnyckeln | `0` medan koden väntar, eller `1` och ett webbcertifikat för ett dygn |
+| `webb-end` | webbnyckel, nonce, signatur med webbnyckeln | – |
+| `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
+| `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut |
+| `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
+
+De sex sista hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
+till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
+Webbcertifikaten är `VYC1` som identitetens, men från en egen utfärdare med en egen nyckel och
+värden `webb.<värd>`, och ingen annan server känner den: de gäller bara hos tjänsten själv, i
+`check` och därmed för `/_vy/keep/`, och aldrig för att koppla, lista eller ta bort en webbläsare.
+Ett konto har högst fem kopplade webbläsare, och en koppling gäller 30 dagar från godkännandet.
+Kopplingarna sparas i `webb-pairings` bredvid kontona, och tas bort med kontot.
 
 Signaturerna är Ed25519. Varje signerad sak börjar med en egen etikett (`vy_id::tag`), så att en
 signatur gjord för ett ändamål aldrig gäller för ett annat. Varje begäran till tjänsten har
@@ -292,6 +306,32 @@ konton tjänsten har och vilken nyckel den signerar med. Två saker att veta:
 
 Går katalogen inte att använda (nyckeln saknas medan kontona finns, en annan tjänst har den, den
 går inte att skriva i) startar sajten ändå, utan ID-tjänst, och loggen säger varför.
+
+### Webbutfärdarens nyckel (webbvisningen, steg C)
+
+För att besökare ska kunna logga in i webbläsaren (`/webb/<sida>`) genom att koppla den från
+VyberWeb behöver tjänsten en **egen nyckel för webbcertifikaten**. Den görs av ägaren, en gång, och
+finns bara hos Railway: inte i repot, inte i loggen och aldrig hos någon agent.
+
+1. Gör nyckeln på din egen dator, med en rad i en terminal:
+
+   ```sh
+   openssl rand -hex 32
+   ```
+
+   Det skriver 64 hextecken. Kör kommandot en gång till om du vill byta nyckel senare.
+2. I Railway: öppna tjänsten, **Variables**, och lägg till variabeln **`VY_WEBB_ISSUER_KEY`** med de
+   64 hextecknen som värde. Railway startar om tjänsten.
+3. Loggen säger vid start `id: browsers are paired from VyberWeb (vy://<värd>/koppla); their
+   certificates are by webb.<värd>`. Nyckeln själv skrivs aldrig ut.
+
+Variabeln läses av servern när den startar, inte av bygget: den gäller från nästa omstart. Utan
+den, eller med ett värde som inte är 64 hextecken, kopplar sajten inga webbläsare
+(`webb-begin`, `webb-cert` och `webb-approve` svarar 503), loggen säger varför, och
+webbvisningen kör sidorna som gäst, som i steg B. En nyckel som är tjänstens egen godtas inte.
+Byts nyckeln gäller webbläsarnas certifikat inte längre; kopplingarna finns kvar, och nästa gång
+en sida öppnas i webbläsaren får den ett nytt certifikat med den nya nyckeln. Tas variabeln bort kopplas inga nya webbläsare, och de
+kopplade får inga nya certifikat förrän den är tillbaka.
 
 ## En sida frågar: så ser det ut i koden
 
