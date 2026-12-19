@@ -926,3 +926,31 @@ fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
         .talk(&ada.id, ORIGIN, TO_SESSION, &[9; 16], true, NOW);
     assert_eq!(unknown, Err(Refused::Arg));
 }
+
+/// Granskning 0142, fynd B, SPEC-K.2.16: the first account of a forward
+/// has the form a certificate gives an account, or the letter does not
+/// open: the name is one `name_ok` takes, the service a host.
+#[test]
+fn a_forwards_first_account_is_a_name_as_a_certificate_has() {
+    let long = "a".repeat(21);
+    for name in [
+        "ada",
+        "cilla_2",
+        "bo",
+        "Anna",
+        "1abc",
+        "anna hos id",
+        &long,
+        "abc\u{202e}",
+    ] {
+        let text = [
+            &[name.len() as u8][..],
+            name.as_bytes(),
+            b"\x0aid.exempel",
+            b"hej",
+        ]
+        .concat();
+        let first = vy_brev::payload::first_account(&text);
+        assert_eq!(first.is_some(), crate::name_ok(name), "{name:?}");
+    }
+}

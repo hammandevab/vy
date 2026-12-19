@@ -1203,6 +1203,20 @@ fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
     let skipped = b.skipped_len();
     assert_eq!(b.open(&letter).err(), Some(Error::Malformed));
     assert_eq!(b.skipped_len(), skipped, "nothing was kept");
+    // A forward whose first account is the sender's own text, not a name
+    // at a host, does not open either (granskning 0142, fynd B).
+    let claim = [&[2u8, 4][..], b"Anna", &[2], b"id", b"hej"].concat();
+    let strange = sealed::wrap_as(
+        ada.identity_for_tests(),
+        ada.cert(),
+        b"ada",
+        bo.cert(),
+        &a.seal_inner(&claim).unwrap(),
+    );
+    let letter = bo.unseal(&strange).unwrap();
+    let skipped = b.skipped_len();
+    assert_eq!(b.open(&letter).err(), Some(Error::Malformed));
+    assert_eq!(b.skipped_len(), skipped, "nothing was kept");
     let next = seal(&ada, &mut a, b"och vidare");
     assert_eq!(&open(&bo, &mut b, &next).unwrap()[..], b"och vidare");
     assert_eq!(ada.seal(&mut a, 3, b"x").err(), Some(Error::Malformed));

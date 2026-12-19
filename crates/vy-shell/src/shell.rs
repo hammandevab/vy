@@ -5722,8 +5722,11 @@ impl Shell {
                 // copies it), else a copy gesture for the page (SPEC-8.2.4).
                 hid::C | hid::X => {
                     // Ctrl+C after a press in a letter is the client's, its
-                    // release too (SPEC-K.4.3).
-                    if code == hid::C && self.copy_letter_selection() {
+                    // release too (SPEC-K.4.3); but a C whose press the
+                    // page has seen stays the page's, so that it sees the
+                    // release (granskning 0142, fynd C).
+                    let seen = repeat && !self.form_keys.contains(&code);
+                    if code == hid::C && !seen && self.copy_letter_selection() {
                         if !self.form_keys.contains(&code) {
                             self.form_keys.push(code);
                         }

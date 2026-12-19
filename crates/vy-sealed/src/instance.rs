@@ -201,6 +201,9 @@ pub struct Instance {
     selection: Option<Selection>,
     /// The user's no's to a forward in this instance (SPEC-K.2.10).
     noes: u8,
+    /// The account that sent each forward the instance holds: the first
+    /// account is only its word (SPEC-K.2.16).
+    via: BTreeMap<i32, Account>,
 }
 
 impl Default for Instance {
@@ -231,8 +234,18 @@ fn bound(op: &Op) -> Option<(u32, [f32; 4])> {
     }
 }
 
-/// The part of the rectangle `a` (x, y, w, h) that lies within `b`.
+/// Whether a rectangle (x, y, w, h) has a part in sight: finite, and
+/// wider and higher than nothing. A page steers it with its clips.
+fn visible(r: [f32; 4]) -> bool {
+    r.iter().all(|v| v.is_finite()) && r[2] > 0.0 && r[3] > 0.0
+}
+
+/// The part of the rectangle `a` (x, y, w, h) that lies within `b`:
+/// nothing when either is no number.
 fn meet([x, y, w, h]: [f32; 4], [bx, by, bw, bh]: [f32; 4]) -> [f32; 4] {
+    if ![x, y, w, h, bx, by, bw, bh].iter().all(|v| v.is_finite()) {
+        return [0.0; 4];
+    }
     let (x0, y0) = (x.max(bx), y.max(by));
     [x0, y0, (x + w).min(bx + bw) - x0, (y + h).min(by + bh) - y0]
 }
@@ -274,6 +287,7 @@ impl Instance {
             selectable: Vec::new(),
             selection: None,
             noes: 0,
+            via: BTreeMap::new(),
         }
     }
 
@@ -308,7 +322,7 @@ impl Instance {
             lossy(&opened[18..18 + host]),
         );
         let (from, text) = match opened[at] {
-            msg::ART_TEXT => (sender, normal(&opened[at + 5..])),
+            msg::ART_TEXT => (sender.clone(), normal(&opened[at + 5..])),
             ART_FORWARD => {
                 let (from, text) = forwarded(&opened[at + 5..]).ok_or(Refusal::Arg)?;
                 let text = Zeroizing::new(forward_line(&from) + &normal(text));
@@ -316,8 +330,12 @@ impl Instance {
             }
             _ => return Ok(opened.to_vec()),
         };
+        let forward = opened[at] == ART_FORWARD;
         let h = self.store.hold(text)?;
         self.names.insert(h, from);
+        if forward {
+            self.via.insert(h, sender);
+        }
         let mut out = opened[..at].to_vec();
         out.push(msg::ART_TEXT);
         out.extend_from_slice(&h.to_le_bytes());
@@ -422,7 +440,7 @@ impl Instance {
     /// Give back what a [`Typed::Send`] of `len` bytes held, when it was
     /// not sealed.
     pub fn let_go(&mut self, len: usize) {
-        self.store.release(len);
+        self.store.free(len);
     }
 
     /// The user said no to a forward: whether the client may still ask in
@@ -446,9 +464,15 @@ impl Instance {
 
     /// The account letter or talk `h` is from or goes to, its name and
     /// service: `None` for a letter the user wrote, or a handle that is
-    /// none.
+    /// none. For a forward, the account its sender says it was first from.
     pub fn name_of(&self, h: i32) -> Option<(&str, &str)> {
         self.names.get(&h).map(|(n, s)| (n.as_str(), s.as_str()))
+    }
+
+    /// The account that sent the forward `h` to the user, if `h` is one
+    /// the instance holds as it came (SPEC-K.2.16).
+    pub fn via_of(&self, h: i32) -> Option<(&str, &str)> {
+        self.via.get(&h).map(|(n, s)| (n.as_str(), s.as_str()))
     }
 
     /// `msg_drop` (SPEC-K.2.12).
@@ -458,6 +482,7 @@ impl Instance {
         self.marks.retain(|(l, _, _), _| *l != h);
         self.last.remove(&h);
         self.names.remove(&h);
+        self.via.remove(&h);
         if self.selection.is_some_and(|s| s.op.letter as i32 == h) {
             self.selection = None;
         }
@@ -482,7 +507,7 @@ impl Instance {
         let parts = (sealed.get(..16), sealed.get(16..32));
         let len = sealed.get(32..).and_then(|e| u16::try_from(e.len()).ok());
         let ((Some(session), Some(device)), Some(len)) = (parts, len) else {
-            self.store.release(text.len());
+            self.store.free(text.len());
             return Err(Refusal::Arg);
         };
         let envelope = &sealed[32..];
@@ -508,11 +533,11 @@ impl Instance {
     /// bytes it held while it was sealed, and what was typed since goes.
     pub fn unsent(&mut self, talk: i32, text: Zeroizing<String>) {
         let Some(t) = self.store.talk_mut(talk) else {
-            return self.store.release(text.len());
+            return self.store.free(text.len());
         };
         let before = t.draft.text().len();
         t.draft.restore(text);
-        self.store.release(before);
+        self.store.free(before);
         self.changed = true;
     }
 
@@ -525,7 +550,7 @@ impl Instance {
     /// focus (SPEC-K.4.1).
     pub fn compose_input(&mut self, c: &Compose, input: Input<'_>) -> Typed {
         let talk = c.talk as i32;
-        let left = self.store.left();
+        let (left, slot) = (self.store.left(), self.store.room(0));
         let Some(t) = self.store.talk_mut(talk) else {
             return Typed::Nothing;
         };
@@ -536,20 +561,24 @@ impl Instance {
             .min(before + left);
         let changed = match input {
             Input::Text(s) => t.draft.insert(&s.replace(['\r', '\n'], " "), max),
+            // Not without a place for the letter sent: the draft stays.
+            Input::Key(key::ENTER, _) if !slot => return Typed::Nothing,
             Input::Key(key::ENTER, _) => {
                 let Some(text) = t.draft.take() else {
                     return Typed::Nothing;
                 };
-                // Its bytes stay held until the wallet has answered
-                // (granskning 0142, fynd 5).
-                self.changed = true;
-                return Typed::Send {
+                let send = Typed::Send {
                     talk,
                     text,
                     recipient: t.recipient.clone(),
                     approved: t.approved,
                     from: None,
                 };
+                // Its bytes, and a place among the letters, stay held
+                // until the wallet has answered (granskning 0142, fynd 5).
+                let _ = self.store.reserve(0);
+                self.changed = true;
+                return send;
             }
             Input::Key(k, _) => edit(&mut t.draft, k),
         };
@@ -688,11 +717,14 @@ impl Instance {
                 });
             }
             (POINTER_UP, Some(s)) => self.selection = Some(Selection { down: false, ..s }),
+            // Nothing of it in sight: the selection ends (granskning 0142,
+            // fynd A).
+            (_, Some(s)) if s.down && !visible(s.seen) => self.selection = None,
             (_, Some(s)) if s.down => {
                 // The end stays in the part in sight (granskning 0142,
                 // fynd 3).
                 let [x, y, w, h] = s.seen;
-                let at = (at.0.clamp(x, x + w), at.1.clamp(y, (y + h - 0.01).max(y)));
+                let at = (at.0.clamp(x, x + w), at.1.clamp(y, y + (h - 0.01).max(0.0)));
                 if let Some(head) = hit(&s.op, at, self) {
                     self.selection = Some(Selection { head, ..s });
                 }
@@ -814,9 +846,9 @@ impl Instance {
                     let (height, glyphs) = (*height, Arc::clone(glyphs));
                     self.last.insert(key.0, (key.1, key.2));
                     let marks = self.marks_of(key);
-                    if l.flags & 1 != 0 && l.color & 0xFF >= MIN_SELECT_ALPHA {
-                        let rect = [l.x, l.y, l.w, l.h];
-                        let seen = clips.last().map_or(rect, |c| meet(rect, *c));
+                    let rect = [l.x, l.y, l.w, l.h];
+                    let seen = clips.last().map_or(rect, |c| meet(rect, *c));
+                    if l.flags & 1 != 0 && l.color & 0xFF >= MIN_SELECT_ALPHA && visible(seen) {
                         self.selectable.push((*l, seen));
                         // The selection follows its letter where the page
                         // draws it now.

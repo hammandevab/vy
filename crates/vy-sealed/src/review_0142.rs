@@ -62,3 +62,40 @@ fn a_send_holds_its_bytes_until_the_wallet_answers() {
     i.let_go(text.len());
     assert!(i.may_hold(MAX - 1000) && !i.may_hold(MAX - 999));
 }
+
+/// The reviewer's gap after fynd 5: a send holds a place among the 4 096
+/// letters too, so that the page cannot fill them while the wallet seals
+/// and have the sent text lost. With no place left, Enter sends nothing
+/// and the draft stays, and a forward is `Quota`.
+#[test]
+fn a_send_holds_a_place_among_the_letters() {
+    use vy_abi::sealed::MAX_LETTERS;
+    let mut i = Instance::new();
+    i.talk(vec![2; 17], [5; 16], true).unwrap();
+    let c = vy_dl::Compose {
+        x: 0.0,
+        y: 400.0,
+        w: 400.0,
+        h: 40.0,
+        talk: 1,
+        node: 9,
+        look: 1,
+        color: 0xFF,
+        max: 2000,
+    };
+    for _ in 1..MAX_LETTERS {
+        i.hold(&opened(0, b"x")).unwrap();
+    }
+    i.compose_input(&c, Input::Text("hej"));
+    let Typed::Send { text, .. } = i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0)) else {
+        panic!("Enter sends");
+    };
+    assert!(!i.may_hold(0), "the last place is the sent letter's");
+    let sealed = [vec![1; 16], vec![2; 16], vec![3; 200]].concat();
+    i.sent(1, text, None, &sealed).unwrap();
+    i.compose_input(&c, Input::Text("igen"));
+    let enter = i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0));
+    assert_eq!(enter, Typed::Nothing);
+    assert_eq!(i.draft(1), Some("igen"), "the draft stays");
+    assert_eq!(i.forward(2, 1), Err(Refusal::Quota));
+}
