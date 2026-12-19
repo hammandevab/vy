@@ -212,7 +212,10 @@ fn ready() -> Page {
     });
     let (verb, body) = last_post();
     assert_eq!(verb, "fetch");
-    assert_eq!(body, relay::fetch(&NONCE, &[3; 80], 0, true));
+    assert_eq!(
+        body,
+        relay::fetch(&NONCE, &[3; 80], 0, relay::WAIT | relay::NEXT)
+    );
     p
 }
 
@@ -356,7 +359,10 @@ fn a_letter_comes_and_an_answer_goes() {
     });
     assert_eq!(
         last_post(),
-        (String::from("ack"), relay::ack(&NONCE, &[6; 80], &[77]))
+        (
+            String::from("ack"),
+            relay::ack(&NONCE, &[6; 80], &[77], false)
+        )
     );
     relay_says(&mut p, 200, &[1]);
     assert_eq!(last_post().0, "nonce", "and the next fetch");
@@ -637,7 +643,10 @@ fn every_envelope_is_fetched_also_past_sixteen() {
     let ids: Vec<u64> = (1..=16).collect();
     assert_eq!(
         last_post(),
-        (String::from("ack"), relay::ack(&NONCE, &[6; 80], &ids))
+        (
+            String::from("ack"),
+            relay::ack(&NONCE, &[6; 80], &ids, false)
+        )
     );
     relay_says(&mut p, 200, &[1]);
     assert_eq!(round(&mut p), 16);
@@ -919,7 +928,10 @@ fn page_data_never_draws_as_a_letter() {
     });
     assert_eq!(
         last_post(),
-        (String::from("ack"), relay::ack(&NONCE, &[6; 80], &[77, 78]))
+        (
+            String::from("ack"),
+            relay::ack(&NONCE, &[6; 80], &[77, 78], false)
+        )
     );
 }
 
@@ -929,72 +941,222 @@ fn page_data_never_draws_as_a_letter() {
 /// in a minute (`PER_MINUTE` in crates/vy-serve/src/brev.rs).
 const RELAY_PER_MINUTE: usize = 120;
 
-/// Granskning 0119: the challenges a page asks the relay for in one of
-/// the relay's minutes (60 s to 120 s on the clock: it counts by the
-/// clock's minute), when every fetch is answered empty `after` ms after
-/// it began: 20 000 when the relay let it wait, 100 when it did not. A
-/// challenge and its proof take 50 ms, and a frame comes every 16 ms.
-fn challenges_in_a_minute(after: i64) -> usize {
+/// What a page asks the relay in one of the relay's minutes.
+#[derive(Debug, Default)]
+struct Minute {
+    /// Fetches: rounds.
+    rounds: usize,
+    /// Requests the relay counts per address: `nonce` (and `keys`, which
+    /// a page that only waits for letters never asks).
+    counted: usize,
+    /// Requests of every kind.
+    calls: usize,
+}
+
+/// The relay's empty answer to the fetch in `body`, as `crates/vy-serve`
+/// gives it (granskning 0119, fynd 1): no envelopes, and the next
+/// challenge after them when the fetch asked for it with `relay::NEXT`.
+fn nothing_for(body: &[u8]) -> Vec<u8> {
+    let mut answer = vec![1, 0, 0];
+    if body.last().is_some_and(|asks| asks & relay::NEXT != 0) {
+        answer.extend_from_slice(&NONCE);
+    }
+    answer
+}
+
+/// How many requests to the client the page has made, all told.
+fn asked() -> usize {
+    mock::with(|h| h.msg_requests.len())
+}
+
+/// Granskning 0119: what a page asks the relay in one of the relay's
+/// minutes (60 s to 120 s on the clock: it counts by the clock's
+/// minute), when every fetch is answered empty `after` ms after it began:
+/// 20 000 when the relay let it wait, 100 when it did not. The relay
+/// answers as `crates/vy-serve` does now (`nothing_for`). A challenge and
+/// its proof take 50 ms, and a frame comes every 16 ms.
+fn a_minute(after: i64) -> Minute {
     let mut p = ready();
     let mut t = 0;
-    let mut asked = 0;
+    let mut m = Minute::default();
     loop {
         t += after;
         mock::with(|h| h.now_ms = t);
-        let before = posted();
-        relay_says(&mut p, 200, &[1, 0, 0]);
-        // The next round: at once, or at the first frame after the pause.
-        while posted() == before {
-            assert!(t < 200_000, "the page asks again");
+        let (verb, body) = last_post();
+        assert_eq!(verb, "fetch");
+        let (posts, asks) = (posted(), asked());
+        relay_says(&mut p, 200, &nothing_for(&body));
+        // The next round: at once, or at the first frame after the pause;
+        // a request to the relay, or to the client for a proof.
+        while posted() == posts && asked() == asks {
+            assert!(t < 200_000, "the page goes on");
             t += 16;
             frame_at(&mut p, t);
         }
         if t >= 120_000 {
-            return asked;
+            return m;
         }
-        if t >= 60_000 {
-            asked += 1;
-        }
+        let this_minute = usize::from(t >= 60_000);
         t += 50;
         mock::with(|h| h.now_ms = t);
-        round(&mut p);
+        if posted() > posts {
+            assert_eq!(last_post().0, "nonce");
+            m.counted += this_minute;
+            m.calls += this_minute;
+            relay_says(&mut p, 200, &nonce_answer());
+        }
+        let (import, bytes, id) = last_ask();
+        assert_eq!((import, bytes[0]), ("msg_device", OP_PROVE));
+        p.event(Event::MsgDone {
+            request: id,
+            answer: Ok(&[3; 80]),
+        });
+        assert_eq!(last_post().0, "fetch");
+        m.rounds += this_minute;
+        m.calls += this_minute;
     }
 }
 
 /// Granskning 0119: two windows on one computer share an address at the
 /// relay. One waits (three rounds a minute), the other is answered at
-/// once and asks every four seconds: together well under the 120 the
-/// relay lets one address ask for.
+/// once and goes round every four seconds: together well under the 120
+/// the relay lets one address ask for. Since fynd 1 was mended each
+/// round's challenge comes in the answer to the one before, and the
+/// relay counts none of them per address.
 #[test]
 fn review_0119_two_windows_on_one_address_ask_well_under_the_relays_limit() {
-    let waits = challenges_in_a_minute(20_000);
-    let at_once = challenges_in_a_minute(100);
-    assert_eq!(waits, 3);
-    assert!((14..=15).contains(&at_once), "{at_once} a minute");
-    assert!(waits + at_once <= RELAY_PER_MINUTE / 4);
+    let waits = a_minute(20_000);
+    let at_once = a_minute(100);
+    assert_eq!(waits.rounds, 3);
+    assert!((14..=15).contains(&at_once.rounds), "{at_once:?}");
+    assert!(waits.counted + at_once.counted <= RELAY_PER_MINUTE / 4);
 }
 
 /// Granskning 0119, fynd 1: the relay lets one fetch from an address
-/// wait, and counts challenges per address. Ten pages behind one address
+/// wait, and counts `nonce` per address. Ten pages behind one address
 /// (an office, a school's wifi, a mobile operator's CGNAT): at best one
-/// waits and nine are answered at once. Before 66232ac each of those
-/// asked about once a minute once its pause had grown to a minute; now
-/// every four seconds, and the ten together pass 120 in every minute.
-/// Past it `nonce` and `keys` answer 429 until the minute is over: every
-/// page behind the address says "Ingen kontakt", and a contact added
-/// then is "reläet känner inget sådant konto". (Ten is the reviewer's
-/// number; with the 4 s pause the limit is passed at nine.)
+/// waits and nine are answered at once, and go round every four seconds.
+/// When every round began with `nonce` the ten asked for 138 a minute,
+/// past 120 (with the 4 s pause the limit was passed at nine): past it
+/// `nonce` and `keys` answer 429 until the minute is over, every page
+/// behind the address says "Ingen kontakt", and a contact added then is
+/// "reläet känner inget sådant konto". Now the answer to each fetch
+/// carries the next round's challenge, which the relay counts per device
+/// (`crates/vy-serve/src/review_0119.rs`), and the ten ask for none. (Ten
+/// is the reviewer's number.)
 #[test]
-#[ignore = "fynd 1"]
 fn review_0119_ten_pages_behind_one_address_stay_under_the_relays_limit() {
-    let waits = challenges_in_a_minute(20_000);
-    let at_once = challenges_in_a_minute(100);
-    let ten = waits + 9 * at_once;
+    let waits = a_minute(20_000);
+    let at_once = a_minute(100);
+    let ten = waits.counted + 9 * at_once.counted;
     assert!(
         ten <= RELAY_PER_MINUTE,
         "ten pages behind one address ask for {ten} challenges a minute; \
          the relay answers 429 past {RELAY_PER_MINUTE}"
     );
+    assert_eq!((waits.counted, at_once.counted), (0, 0), "{at_once:?}");
+}
+
+/// Granskning 0119, fynd 2: a round was two requests, `nonce` and
+/// `fetch`; now it is one, so a page the relay cannot let wait asks 15
+/// times a minute, not 30.
+#[test]
+fn review_0119_a_round_is_one_request() {
+    let at_once = a_minute(100);
+    assert_eq!(at_once.calls, at_once.rounds, "{at_once:?}");
+    assert!(at_once.calls <= 15, "{at_once:?}");
+}
+
+/// Granskning 0119, fynd 1, at a letter: the relay's answer to a fetch
+/// with an envelope ends with a challenge, and the page acknowledges over
+/// it, asking for the next one (`relay::NEXT` after the ids); the answer
+/// to that is the next fetch's. No `nonce` between, and no proof over a
+/// challenge twice.
+#[test]
+fn review_0119_a_letter_is_fetched_and_acknowledged_without_nonce() {
+    let mut p = ready();
+    let given = [0x11; relay::NONCE];
+    let after = [0x22; relay::NONCE];
+    relay_says(
+        &mut p,
+        200,
+        &[&queue(&[(77, b"envelope")])[..], &given].concat(),
+    );
+    let (import, _, id) = last_ask();
+    assert_eq!(import, "msg_hold");
+    let posts = posted();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&held(4, msg::NEW, "bosse", 1)),
+    });
+    assert_eq!(posted(), posts, "no nonce");
+    let (import, bytes, id) = last_ask();
+    assert_eq!(
+        (import, &bytes[..]),
+        ("msg_device", &[&[OP_PROVE][..], &given].concat()[..])
+    );
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    assert_eq!(
+        last_post(),
+        (
+            String::from("ack"),
+            relay::ack(&given, &[6; 80], &[77], true)
+        )
+    );
+    relay_says(&mut p, 200, &[&[1][..], &after].concat());
+    assert_eq!(posted(), posts + 1, "no nonce");
+    let (_, bytes, id) = last_ask();
+    assert_eq!(bytes, [&[OP_PROVE][..], &after].concat());
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7; 80]),
+    });
+    assert_eq!(
+        last_post(),
+        (
+            String::from("fetch"),
+            relay::fetch(&after, &[7; 80], 77, relay::WAIT | relay::NEXT)
+        )
+    );
+    // An answer without one, as a relay of before gives: a `nonce` first.
+    relay_says(&mut p, 200, &[1, 0, 0]);
+    frame_at(&mut p, 10_000);
+    assert_eq!(last_post().0, "nonce");
+}
+
+/// Granskning 0119: a challenge from an answer that waited longer than
+/// `NEXT_MS` (a page in a hidden tab gets no frames, SPEC-6.2.1, and the
+/// relay holds a challenge two minutes) is not used: the page asks
+/// `nonce` for a fresh one, and does not show "Ingen kontakt" for a 403.
+#[test]
+fn review_0119_a_stale_challenge_from_an_answer_is_not_used() {
+    let mut p = ready();
+    mock::with(|h| h.now_ms = 1_000);
+    relay_says(
+        &mut p,
+        200,
+        &[&[1, 0, 0][..], &[0x33; relay::NONCE]].concat(),
+    );
+    let posts = posted();
+    frame_at(&mut p, 1_000 + NEXT_MS);
+    assert_eq!(posted(), posts + 1);
+    assert_eq!(last_post().0, "nonce");
+    // One that is fresh is used.
+    let mut p = ready();
+    mock::with(|h| h.now_ms = 1_000);
+    relay_says(
+        &mut p,
+        200,
+        &[&[1, 0, 0][..], &[0x33; relay::NONCE]].concat(),
+    );
+    let posts = posted();
+    frame_at(&mut p, 1_000 + NEXT_MS - 1);
+    assert_eq!(posted(), posts, "a proof, no nonce");
+    let (_, bytes, _) = last_ask();
+    assert_eq!(bytes, [&[OP_PROVE][..], &[0x33; relay::NONCE]].concat());
 }
 
 /// Granskning 0119: 66232ac shortens the pause after an empty answer

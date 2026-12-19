@@ -4,6 +4,11 @@
 //! answer that holds begins with it too. Numbers are little-endian. What
 //! the client gives the page (a publication, a proof, an envelope) goes
 //! in as it is: the page reads none of it (SPEC-J.2.9).
+//!
+//! A `fetch` asks for the next challenge, and an `ack` does when its own
+//! came in an answer: the relay ends its answer with it, so that a round
+//! is one request, which the relay does not count per address (granskning
+//! 0119, fynd 1). A relay of before gives none, and the page asks `nonce`.
 
 use alloc::vec::Vec;
 
@@ -16,6 +21,11 @@ pub const NONCE: usize = 32;
 pub const MAX_BODY: usize = 1024;
 /// The most envelopes one acknowledgement names.
 pub const MAX_ACK: usize = 64;
+/// The last byte of `fetch`: the relay may wait for an envelope.
+pub const WAIT: u8 = 1;
+/// The last byte of `fetch`, and the byte after an `ack`'s ids: the
+/// answer ends with the next challenge.
+pub const NEXT: u8 = 2;
 /// The relay's answer (403) to a device whose Vy-ID is not an account of
 /// the site's ID service: another service's, or one it no longer has.
 pub const NOT_THIS_SERVICE: &[u8] = b"not an account of this ID service";
@@ -41,7 +51,8 @@ pub fn nonce() -> Vec<u8> {
     body(&[])
 }
 
-/// The challenge in the relay's answer to `nonce`.
+/// The challenge in the relay's answer to `nonce`, and to an `ack` that
+/// asked for the next one.
 pub fn nonce_of(answer: &[u8]) -> Option<[u8; NONCE]> {
     match answer.split_first() {
         Some((&VERSION, rest)) => rest.try_into().ok(),
@@ -73,26 +84,35 @@ pub fn send(envelope: &[u8]) -> Vec<u8> {
 }
 
 /// `fetch`: the challenge, the client's proof over it, the last id the
-/// page has seen and whether the relay may wait for an envelope.
-pub fn fetch(nonce: &[u8; NONCE], proof: &[u8], cursor: u64, wait: bool) -> Vec<u8> {
-    body(&[nonce, proof, &cursor.to_le_bytes(), &[u8::from(wait)]])
+/// page has seen, and what it asks for ([`WAIT`], [`NEXT`]).
+pub fn fetch(nonce: &[u8; NONCE], proof: &[u8], cursor: u64, asks: u8) -> Vec<u8> {
+    body(&[nonce, proof, &cursor.to_le_bytes(), &[asks]])
 }
 
 /// `ack`: the challenge, the proof, and the ids of the envelopes the page
-/// is done with, at most [`MAX_ACK`].
-pub fn ack(nonce: &[u8; NONCE], proof: &[u8], ids: &[u64]) -> Vec<u8> {
+/// is done with, at most [`MAX_ACK`]; then [`NEXT`] when it asks for the
+/// next challenge, which only a relay that gave the challenge in an
+/// answer reads.
+pub fn ack(nonce: &[u8; NONCE], proof: &[u8], ids: &[u64], next: bool) -> Vec<u8> {
     let ids = &ids[..ids.len().min(MAX_ACK)];
-    let mut listed = Vec::with_capacity(1 + 8 * ids.len());
+    let mut listed = Vec::with_capacity(2 + 8 * ids.len());
     listed.push(ids.len() as u8);
     for id in ids {
         listed.extend_from_slice(&id.to_le_bytes());
     }
+    if next {
+        listed.push(NEXT);
+    }
     body(&[nonce, proof, &listed])
 }
 
-/// The envelopes in the relay's answer to `fetch`, with their ids, or
-/// `None` for an answer of another form.
-pub fn queue_of(answer: &[u8]) -> Option<Vec<(u64, &[u8])>> {
+/// What an answer to `fetch` holds: the envelopes with their ids, and the
+/// next challenge after them when the relay gave one.
+pub type Fetched<'a> = (Vec<(u64, &'a [u8])>, Option<[u8; NONCE]>);
+
+/// The relay's answer to `fetch`, read; `None` for an answer of another
+/// form.
+pub fn queue_of(answer: &[u8]) -> Option<Fetched<'_>> {
     let (&VERSION, rest) = answer.split_first()? else {
         return None;
     };
@@ -106,7 +126,11 @@ pub fn queue_of(answer: &[u8]) -> Option<Vec<(u64, &[u8])>> {
         out.push((u64::from_le_bytes(*id), envelope));
         rest = after;
     }
-    rest.is_empty().then_some(out)
+    match rest.len() {
+        0 => Some((out, None)),
+        NONCE => Some((out, rest.try_into().ok())),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -127,14 +151,19 @@ mod tests {
         assert_eq!(keys("bosse"), b"\x01bosse");
         assert_eq!(bundle_of(b"\x01b"), Some(&b"b"[..]));
         assert_eq!(bundle_of(b"\x01"), None);
-        let f = fetch(&n, &[9; 80], 0x0102, true);
+        let f = fetch(&n, &[9; 80], 0x0102, WAIT);
         assert_eq!(f.len(), 1 + 32 + 80 + 9);
         assert_eq!(f[113..], [2, 1, 0, 0, 0, 0, 0, 0, 1]);
-        let a = ack(&n, &[9; 80], &[5, 6]);
+        let f = fetch(&n, &[9; 80], 0x0102, WAIT | NEXT);
+        assert_eq!(f[113..], [2, 1, 0, 0, 0, 0, 0, 0, 3]);
+        let a = ack(&n, &[9; 80], &[5, 6], false);
         assert_eq!(a.len(), 1 + 32 + 80 + 1 + 16);
         assert_eq!(a[113], 2);
+        let next = ack(&n, &[9; 80], &[5, 6], true);
+        assert_eq!(next[..a.len()], a[..]);
+        assert_eq!(next[a.len()..], [NEXT]);
         let many: Vec<u64> = (0..100).collect();
-        let a = ack(&n, &[9; 80], &many);
+        let a = ack(&n, &[9; 80], &many, true);
         assert_eq!(a[113] as usize, MAX_ACK);
         assert!(a.len() <= MAX_BODY);
     }
@@ -147,12 +176,19 @@ mod tests {
         q.extend_from_slice(b"abc");
         q.extend_from_slice(&10u64.to_le_bytes());
         q.extend_from_slice(&0u16.to_le_bytes());
-        assert_eq!(queue_of(&q), Some(vec![(9, &b"abc"[..]), (10, &b""[..])]));
+        let two = vec![(9, &b"abc"[..]), (10, &b""[..])];
+        assert_eq!(queue_of(&q), Some((two.clone(), None)));
         assert_eq!(queue_of(&q[..q.len() - 1]), None);
         let mut more = q.clone();
         more.push(0);
         assert_eq!(queue_of(&more), None);
-        assert_eq!(queue_of(&[1, 0, 0]), Some(vec![]));
+        assert_eq!(queue_of(&[1, 0, 0]), Some((vec![], None)));
         assert_eq!(queue_of(&[2, 0, 0]), None);
+        // The next challenge after the envelopes, whole or not at all.
+        let next = [&q[..], &[7; NONCE]].concat();
+        assert_eq!(queue_of(&next), Some((two, Some([7; NONCE]))));
+        assert_eq!(queue_of(&next[..next.len() - 1]), None);
+        let empty = [&[1, 0, 0][..], &[7; NONCE]].concat();
+        assert_eq!(queue_of(&empty), Some((vec![], Some([7; NONCE]))));
     }
 }
