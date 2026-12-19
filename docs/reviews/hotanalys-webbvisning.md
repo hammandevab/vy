@@ -443,12 +443,20 @@ spelas.
   efter det senaste släppet med `b` 1 eller 2. Huvudtråden prövar samma sak med de tryck den själv
   har lämnat, och att fliken visas och dokumentet har fokus, innan den ber webbläsaren (SPEC-E.2.7).
   Webbläsaren kräver dessutom sin egen gest. Allt som vägras ger `b = 3`.
-- **Användaren kommer alltid ut.** Escape är webbläsarens och släpper låset; tangenten och dess släpp
-  når aldrig sidan (kärnans regel, och `viewer.mjs` stoppar en Escape som kommer efter webbläsarens
-  släpp). Webbläsaren släpper låset när fönstret tappar fokus och när fliken döljs, och kärnan gör det
-  för sidan när fliken döljs. En ny låsning kräver ett nytt tryck.
+- **Användaren kommer alltid ut.** Escape är webbläsarens och släpper låset; tangenten, dess
+  upprepningar och dess släpp når aldrig sidan: `viewer.mjs` håller dem som `vy-shell` håller dem
+  (`escape_held`), tills en ny Escape som inte är en upprepning, också när webbläsaren själv tog
+  trycket (granskning 0144, fynd 3). Webbläsaren släpper låset när fönstret tappar fokus och när
+  fliken döljs, och kärnan gör det för sidan när fliken döljs. En ny låsning kräver ett nytt tryck.
 - **Raden.** Medan musen är låst säger raden ovanför canvasen "Musen är låst. Escape släpper den.".
-  Sidan ritar bara i canvasen. Webbläsaren visar dessutom sin egen rad om Escape.
+  Sidan ritar bara i canvasen, men sidans namn, upp till 80 tecken, står i raden. Därför har orden om
+  låset raden för sig medan musen är låst: märket, namnet, vägen ut ur canvasen och länken döljs, och
+  orden bryts hellre på två rader än kapas. Namnet ger annars alltid plats först, med "…" (granskning
+  0144, fynd 2). Webbläsaren visar dessutom sin egen rad om Escape.
+- **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens. Medan musen är låst,
+  och medan en Ctrl som hölls när låset släpptes är nere, avbryter visningen `beforeunload`, så att
+  webbläsaren frågar innan fliken stängs eller sidan lämnas (SPEC-7.2.4). Utan låset frågas
+  ingenting.
 - **Tangenter under låset** är sidans som i klienten (SPEC-F.3.1, SPEC-11.3.7), utom Ctrl+M, som
   tystar sidan, och Meta, som inte är Ctrl. De tangenter webbläsaren aldrig lämnar till en sida
   (Ctrl+W, Ctrl+T, Ctrl+N) gör webbläsaren vad den vill med: sidan kan inte hindra någon från att
@@ -457,15 +465,20 @@ spelas.
   nästa frame som i klienten, och klick bär sidans mitt (SPEC-E.2.3). Sidan får inte veta var pekaren
   står medan musen är låst.
 - **Inget ljud utan tryck.** Kärnans regel ger `E_GESTURE` (SPEC-F.2.5), och webbläsarens
-  `AudioContext` görs först vid ett tryck i canvasen, som webbläsaren också kräver.
+  `AudioContext` görs först vid en gest i canvasen som webbläsaren räknar som en (inte Escape, inte
+  ett finger som sätts ned), och återupptas vid nästa sådan gest så länge den inte går (granskning
+  0144, fynd 4).
 - **Fönstrets blandning och dess gränser.** Varje ljud och spelning prövas igen av `Mixer::add` och
   `Mixer::play` (SPEC-F.2.9): 256 ljud, 16 MiB, 32 som låter på en gång, styrkor och takt i sina
   intervall. Summan hålls till klientens egen ljudstyrka, halva utgångens fulla utslag
   (SPEC-11.3.6). Ett block av blandningen är högst en sekund, och huvudtråden köar högst 80 ms före
-  det som hörs.
+  det som hörs. Blandningen görs i Worker:n, där sidan också körs; huvudtråden håller därför själv
+  varje prov till halva utslaget innan det spelas (`audioOut`, granskning 0144, fynd 6).
 - **Tyst när sidan inte syns.** När fliken döljs eller dokumentet tappar fokus tystnar allt och
-  fortsätter inte (SPEC-F.2.6): kärnan släpper rösterna, huvudtråden stoppar det som är köat, och en
-  dold flik tystas av kärnan vad limmet än säger. Knappen i raden och Ctrl+M tystar sidan.
+  fortsätter inte (SPEC-F.2.6): kärnan släpper rösterna, huvudtråden stoppar och kopplar loss det
+  som är köat och släpper ett block som var på väg, och en dold flik tystas av kärnan vad limmet än
+  säger. Knappen i raden och Ctrl+M tystar sidan; medan den är tystad köar huvudtråden ingenting,
+  vad Worker:n än skickar.
 - **Inget tillbaka till sidan.** Huvudtråden säger aldrig sidan något om ljudet; sidans svar är
   desamma hörd, tystad eller utan utgång (SPEC-F.2.7), och där ingenting spelas går tiden ändå
   (SPEC-F.2.8).
@@ -498,6 +511,7 @@ spelas.
 | Versionerna | `w2_the_files_are_versioned_by_their_hash` (vy-serve): filerna under `/webb/assets/<v>/` med rätt typ, `immutable`, CORP, `nosniff` och CSP, 404 för en annan `<v>`, ett annat namn och `..`, och en ändrad fil ger en ny `<v>`; `w2_half_a_viewer_does_not_start`: en sajt där en fil saknas startar inte | grön |
 | Tangenter och fokus | `spec_10_3_1_the_key_table_is_pinned` och `spec_10_3_1_the_table_agrees_with_the_frozen_listing` (vy-keys): tabellen är klientens, tangent för tangent; i `granskning.mjs` `W2: every key of the client's table reaches the page with its HID code, and no other key`, `... the modifier keys, the buttons and the wheel ...` och `... Tab by its name moves the focus as in the client, and Hopp jumps on its keys` (dokumentets Tab-fall och `hopp-800x600@1-jump` ger sina guldbilder); `served.mjs`: tangenter, Skift, Escape, klick, högerklick och hjul från Chrome når sidan som klientens händelser, Tab når den inte och tangentbordet stannar på canvasen, och Space startar Hopp | grön |
 | Låset och ljudet (W4 steg A) | `W3: a live page's mouse lock is the browser's to give, under the client's rules (SPEC-7.2.4)` (`granskning.mjs`): begäran går till webbläsaren och inte till sidan, svaret (1, 3 och 4) och rörelsen når sidan som i klienten, Escape släpper och når inte sidan, ett sent släpp tappas, Ctrl+L är sidans under låset men inte Ctrl+M, Cmd+L och F6, och en Ctrl som hölls när låset släpptes; `W3: a live page's sound is the window's mix, heard only while it may be (SPEC-7.2.5)`: inget före ett tryck, blandningen är fönstrets (toppen halva ljudets), tystad går den vidare ohörd, inte hörd tystnar den och fortsätter inte, svaren är desamma, tiden går där inget spelas, ett block är högst en sekund, och en dold flik tystas; `served.mjs` i Chrome: ingen utgång före ett tryck, Web Audio spelar blandningen efter ett klick, låset ges, rörelsen, Ctrl+L under låset men inte Ctrl+M, knappen och Ctrl+M tystar och slår på, Escape släpper utan att nå sidan, och märket går när ljuden tagit slut | grön (Node och Chrome) |
+| Huvudtrådens prövning, Escape och utgången (granskning 0144) | `granskning 0144, fynd 5` (`granskning.mjs`): `lockRules` ber webbläsaren bara efter ett tryck inom 1 s, inget släpp sedan dess, en flik som visas, ett dokument med fokus och ingen begäran som väntar, och svarar 4 utan Pointer Lock; `fynd 3`: en Escape under låset, dess upprepningar och dess släpp når ingenting förrän en ny Escape, också när webbläsaren tog trycket, och en Ctrl från låset glöms när den släpps eller canvasen tappar tangentbordet; `fynd 4 och 6`: gesterna, `resume()` vid nästa gest, prov klämda till 16 383, inget köat medan sidan är tystad, ett block på väg släpps och det köade stoppas och kopplas loss; `served.mjs`: utan fokus får sidan `b = 3`, raden om låset är hel vid 800 och 480 pixlar bredvid ett namn på 80 breda bokstäver, Escape hållen i 700 ms når inte sidan men nästa Escape gör det, ingen utgång startar av Escape men av nästa klick, tystad köas inget, och `beforeunload` avbryts bara under låset. Varje test faller när dess rättning tas bort | grön (Node och Chrome) |
 | Webbläsarens tangenter | `0133 fynd 3: the client's shortcuts and F6 reach no page, and their releases neither` (`granskning.mjs`): 17 genvägar med sina modifierare och släppet utan dem når inte sidan, men L, F7, AltGr+L, en pil och Skift+W gör det; `served.mjs`: F6, Ctrl+L, Cmd+L och F12 ur Chrome når inte sidan, och raden säger "F6 eller Ctrl+L tar dig ut ur sidan" | grön |
 | Slumpen | `0133 fynd 1: a live page draws from the browser's CSPRNG, a headless one from the seed` (`granskning.mjs`): två levande laddningar drar olika byte, två huvudlösa samma, och utan `crypto.getRandomValues` öppnas ingen sida levande; `served.mjs`: två besök av samma sida i Chrome drar olika byte | grön |
 | En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
@@ -526,7 +540,10 @@ spelas.
 - **W4 steg A:**
   - En riktig dator med mus och högtalare. Testerna kör Chrome utan fönster, där Chrome ger låset
     efter ett klick men vägrade en begäran som kom av en tangent utan ett klick före.
-  - Ett fönster som tappar fokus och en dold flik i Chrome: Chrome utan fönster ändrar inte
-    `document.hasFocus()` och döljer inte en flik när en ny öppnas. Kärnans del (sidan släpper
-    låset och tystnar) är prövad i Node; att huvudtråden stoppar det köade är det inte.
-  - Firefox och Edge, och en webbläsare utan Pointer Lock (`b = 4`) eller utan Web Audio.
+  - En riktig fokusförlust och en dold flik i Chrome: Chrome utan fönster ändrar inte
+    `document.hasFocus()` och döljer inte en flik när en ny öppnas. Testet byter ut
+    `document.hasFocus` för låsets prövning; kärnans del och att utgången stoppar det köade är
+    prövade i Node.
+  - Att Chrome visar sin fråga när Ctrl+W trycks under låset; testet prövar bara att visningen
+    avbryter `beforeunload`.
+  - Firefox och Edge, pekskärm, och en webbläsare utan Pointer Lock (`b = 4`) eller utan Web Audio.
