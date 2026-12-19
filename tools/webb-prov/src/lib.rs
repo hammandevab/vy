@@ -20,7 +20,11 @@
 //! Since W3 (docs/webb/W3.md) a live page's mouse lock is the browser's
 //! to give, under the client's rules ([`webb_host`], [`webb_lock`],
 //! [`webb_delta`]), and what it plays is mixed here by the window's own
-//! mixer (`vy-audio`) for the browser's Web Audio ([`webb_mix`]).
+//! mixer (`vy-audio`) for the browser's Web Audio ([`webb_mix`]). Since
+//! W4's stage B (docs/webb/W4.md) a page that asks for `net` to the web
+//! view's own origin may reach its own rooms there and nothing else
+//! ([`webb_site`], [`webb_fetch_next`], [`webb_fetch_done`]), and one that
+//! asks for `ime` gets the text a key gives ([`webb_text`]).
 //!
 //! JavaScript talks to this module through plain exports (`webb_*`) and
 //! four imports: `webb.page_call` calls one of the page's six exports,
@@ -40,7 +44,8 @@ use vy_abi::event;
 use vy_runtime::host::Host;
 use vy_runtime::page::{Engine, Export, PageMemory, Start};
 use vy_runtime::{
-    imports, ClockSource, Error, Options, RandomSource, Runtime, CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
+    imports, ClockSource, Error, FetchRequest, Options, RandomSource, Runtime, Transport,
+    CALL_HARD_LIMIT_FUEL, FUEL_PER_MS,
 };
 
 /// The block JavaScript and this module share: arguments in, result out,
@@ -243,6 +248,9 @@ thread_local! {
     /// Set by [`webb_live`] for the next page loaded: the key of its
     /// `random` (SPEC-5.2.11).
     static LIVE: Cell<Option<[u8; 32]>> = const { Cell::new(None) };
+    /// Set by [`webb_site`] for the next package loaded: the web view's
+    /// own origin and the page's name in its address.
+    static SITE: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 /// The runtime of the page, and what the canvas was last given.
@@ -255,9 +263,9 @@ struct Page {
     /// Shown in a browser (W2, [`webb_live`]): the browser's clock, and
     /// the lock and sound taken as the web view takes them ([`settle`]).
     live: bool,
-    /// Events that came while a live page rested after its forced
-    /// `vy_suspend`, for [`webb_wake`] to give it in order.
-    resting: Vec<[i32; 5]>,
+    /// What came while a live page rested after its forced `vy_suspend`,
+    /// for [`webb_wake`] to give it in order.
+    resting: Vec<Held>,
     /// The window's rasterizer for a live page ([`webb_present`]): the
     /// reference's bytes, drawing only what changed, on this one thread.
     renderer: Option<vy_render::Renderer>,
@@ -284,6 +292,22 @@ struct Page {
     /// A Ctrl key was held when the lock was let go: keys with Ctrl are
     /// the page's until it is up (SPEC-11.3.7).
     ctrl_from_lock: bool,
+    /// What the page may reach with `net` (W4, stage B): the
+    /// URL of its own rooms, `<origin>/_vy/room/<page>/`, when `net` was
+    /// granted; nothing otherwise.
+    rooms: Option<String>,
+    /// `ime` was granted: the text a key gives reaches the page.
+    ime: bool,
+    /// Requests of its rooms the page made, for the main thread to make
+    /// with the browser's `fetch` ([`webb_fetch_next`]).
+    fetches: Vec<FetchRequest>,
+}
+
+/// What came for a page while it rested (SPEC-11.3.10).
+enum Held {
+    Event([i32; 5]),
+    Text(String),
+    Fetched(i32, i32, Vec<u8>),
 }
 
 /// The mixer's number for the one page a core shows.
@@ -295,6 +319,7 @@ const TAB: vy_audio::Tab = 1;
 const HOST_LOCK: i32 = 1;
 const HOST_LET_GO: i32 = 2;
 const HOST_SOUNDING: i32 = 4;
+const HOST_FETCH: i32 = 8;
 
 /// The most events kept for a resting page; the rest of a long rest is
 /// dropped, as a key held down repeats far fewer times than this in
@@ -406,6 +431,33 @@ pub unsafe extern "C" fn webb_load_package(
             .collect(),
         ..Options::default()
     };
+    // The web view's mode (W4, stage B, SPEC-7.2.3): `net` only
+    // when every origin the page asks for is the web view's own, and then
+    // only for its own rooms; `ime` as the client's standard policy grants
+    // it. Nothing else.
+    let mut options = options;
+    let mut rooms = None;
+    let mut ime = false;
+    if let Some((origin, page)) = SITE.with(|s| s.borrow_mut().take()) {
+        let caps = &manifest.capabilities;
+        let own = caps.net.as_ref().is_some_and(|net| {
+            !net.origins.is_empty()
+                && net
+                    .origins
+                    .iter()
+                    .all(|o| vy_runtime::origin_of(o).as_deref() == Some(origin.as_str()))
+        });
+        if own {
+            options.capabilities.net = true;
+            options.net_origins = vec![origin.clone()];
+            options.transport = Transport::External;
+            rooms = Some(format!("{origin}/_vy/room/{page}/"));
+        }
+        if caps.ime.is_some() {
+            options.capabilities.ime = true;
+            ime = true;
+        }
+    }
     let restriction = &opened.restriction;
     let key_id = manifest
         .sig
@@ -415,16 +467,72 @@ pub unsafe extern "C" fn webb_load_package(
     // `key_id` is any text and not signed: escaped like the name
     // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{}}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{}}}",
         json_string(&manifest.name),
         opened.package.identity().hex(),
         json_string(key_id),
         restriction.code(),
         json_string(restriction.reason()),
         manifest.resources.len(),
+        rooms.is_some(),
+        ime,
     );
     let module = &opened.package.module;
-    load(module, &manifest.module.hash.0, options, Some(info))
+    let loaded = load(module, &manifest.module.hash.0, options, Some(info));
+    if loaded == 0 {
+        with_page(|p| {
+            p.rooms = rooms;
+            p.ime = ime;
+        });
+    }
+    loaded
+}
+
+/// The web view's own origin (`location.origin`: the scheme, host and port
+/// it was loaded from) and the page's name in its address (`/webb/<page>`),
+/// for the next package loaded (W4, stage B). A page whose
+/// `net` names this origin and no other may then reach its own rooms
+/// there, `<origin>/_vy/room/<page>/`, and nothing else; a page that asks
+/// for `ime` gets text ([`webb_text`]). Without it nothing is granted. 0,
+/// or -1 for an origin that is not one `vy_runtime::origin_of` takes
+/// (`https://`, or `http://` to loopback; no path) or a name that is not
+/// one segment of a path.
+#[no_mangle]
+pub unsafe extern "C" fn webb_site(
+    origin_ptr: *const u8,
+    origin_len: u32,
+    page_ptr: *const u8,
+    page_len: u32,
+) -> i32 {
+    let text = |ptr: *const u8, len: u32| {
+        std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize))
+            .unwrap_or("")
+            .to_string()
+    };
+    let (origin, page) = (text(origin_ptr, origin_len), text(page_ptr, page_len));
+    let origin_ok = vy_runtime::origin_of(&origin).as_deref() == Some(origin.as_str());
+    let page_ok = !page.is_empty()
+        && page.len() <= 255
+        && page != "."
+        && page != ".."
+        && page
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if !origin_ok || !page_ok {
+        return -1;
+    }
+    SITE.with(|s| *s.borrow_mut() = Some((origin, page)));
+    0
+}
+
+/// True when `url` is a request of the page's own rooms, `rooms` and one
+/// segment of lower-case letters after it (`join`, `sync`, `leave` …):
+/// nothing else on the site, and nothing that a browser would read as
+/// another path (`..`, `%2e`, a query).
+fn room_path(url: &str, rooms: &str) -> bool {
+    url.strip_prefix(rooms).is_some_and(|rest| {
+        !rest.is_empty() && rest.len() <= 16 && rest.bytes().all(|b| b.is_ascii_lowercase())
+    })
 }
 
 /// What [`webb_load_package`] found, as JSON in `out`: the page's name,
@@ -475,6 +583,9 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     asks: 0,
                     ctrl: [false; 2],
                     ctrl_from_lock: false,
+                    rooms: None,
+                    ime: false,
+                    fetches: Vec::new(),
                 })
             });
             out(rewritten);
@@ -588,7 +699,7 @@ pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
     with_page(|p| {
         if p.live && p.rt.is_suspended() {
             if p.resting.len() < MAX_RESTING_EVENTS {
-                p.resting.push([kind, a, b, c, d]);
+                p.resting.push(Held::Event([kind, a, b, c, d]));
             }
             return 0;
         }
@@ -632,6 +743,24 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
     if !p.live {
         return Ok(false);
     }
+    // The page's requests (W4, stage B): those of its own
+    // rooms go to the main thread; any other is made by nobody, and the
+    // page is told so as FETCH_DONE with E_DENIED. The runtime has held
+    // them to the manifest's origin, the caps and the rate (SPEC-5.2.7,
+    // SPEC-5.2.8, SPEC-9.3.1) before they came here.
+    let mut redraw = false;
+    for f in p.rt.take_fetch_requests() {
+        if p.rooms
+            .as_deref()
+            .is_some_and(|rooms| room_path(&f.url, rooms))
+        {
+            p.fetches.push(f);
+        } else {
+            let denied =
+                p.rt.fetch_complete(f.id, vy_abi::err::E_DENIED, Vec::new())?;
+            redraw |= denied.unwrap_or(false);
+        }
+    }
     for sound in p.rt.take_sounds() {
         match sound {
             vy_runtime::Sound::Sample { id, rate, bytes } => {
@@ -655,7 +784,7 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
         Some(false) => p.asks = HOST_LET_GO,
         None => {}
     }
-    Ok(false)
+    Ok(redraw)
 }
 
 /// What the page asked of the browser since this was last called (W3,
@@ -664,7 +793,8 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 /// (Escape, a hidden tab: the browser lets go too), each told once; and
 /// [`HOST_SOUNDING`] while anything it plays sounds, heard or silenced,
 /// for the glue to feed the browser's output ([`webb_mix`]) and show it
-/// (SPEC-F.2.8).
+/// (SPEC-F.2.8); and [`HOST_FETCH`] while requests of its rooms wait for
+/// the main thread ([`webb_fetch_next`]).
 #[no_mangle]
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
@@ -674,9 +804,94 @@ pub extern "C" fn webb_host() -> i32 {
         } else {
             0
         };
-        asks | sounding
+        let fetch = if p.fetches.is_empty() { 0 } else { HOST_FETCH };
+        asks | sounding | fetch
     })
     .unwrap_or(0)
+}
+
+/// The next request the page made of its own rooms (W4, stage B), for
+/// the main thread to make with the browser's `fetch`: its id, with its
+/// method (`vy_abi::method`) in `args[1]`, and in `out` the URL's length
+/// (four bytes, little-endian), the URL and the body; -1 when none waits.
+#[no_mangle]
+pub extern "C" fn webb_fetch_next() -> i32 {
+    with_page(|p| {
+        if p.fetches.is_empty() {
+            return -1;
+        }
+        let f = p.fetches.remove(0);
+        let mut bytes = (f.url.len() as u32).to_le_bytes().to_vec();
+        bytes.extend_from_slice(f.url.as_bytes());
+        bytes.extend_from_slice(&f.body);
+        out(bytes);
+        io().args[1] = u64::from(f.method as u32);
+        f.id
+    })
+    .unwrap_or(-1)
+}
+
+/// The most bytes of a response the page may be given
+/// (`MAX_FETCH_RESPONSE_BYTES`, SPEC-5.2.7): the main thread reads one
+/// byte past it, and the runtime answers `E_TOO_LARGE` for that.
+#[no_mangle]
+pub extern "C" fn webb_fetch_cap() -> u32 {
+    vy_abi::limits::MAX_FETCH_RESPONSE_BYTES
+}
+
+/// The browser's answer to the page's request `id` (W4, stage B):
+/// `status` the HTTP status, or a negative code (`E_NET`
+/// when the browser got no answer: no connection, or a redirect, which is
+/// not followed), and the body's `len` bytes at `ptr`. `FETCH_DONE`
+/// through the client's call order; an answer to a request the page has
+/// cancelled is nothing. As [`webb_event`].
+#[no_mangle]
+pub unsafe extern "C" fn webb_fetch_done(id: i32, status: i32, ptr: *const u8, len: u32) -> i32 {
+    let body = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+    with_page(|p| {
+        if p.live && p.rt.is_suspended() {
+            p.resting.push(Held::Fetched(id, status, body));
+            return 0;
+        }
+        let done = p.rt.fetch_complete(id, status, body);
+        match done.and_then(|redraw| Ok(settle(p)? || redraw.unwrap_or(false))) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// Text a key gave in the browser (W4, stage B): the `len`
+/// bytes at `ptr`, one character, as `TEXT_INPUT`, when the page was
+/// granted `ime`. Anything else is dropped: no text without `ime`, and
+/// none that is more than one character or a control character (the
+/// glue gives only what a key gives, never a paste). As [`webb_event`];
+/// 0 for text that is dropped.
+#[no_mangle]
+pub unsafe extern "C" fn webb_text(ptr: *const u8, len: u32) -> i32 {
+    let Ok(text) = std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize)) else {
+        return 0;
+    };
+    let mut chars = text.chars();
+    let one = matches!((chars.next(), chars.next()), (Some(c), None) if !c.is_control());
+    with_page(|p| {
+        if !p.ime || !one {
+            return 0;
+        }
+        if p.live && p.rt.is_suspended() {
+            if p.resting.len() < MAX_RESTING_EVENTS {
+                p.resting.push(Held::Text(text.to_string()));
+            }
+            return 0;
+        }
+        let given = p.rt.text_input(text);
+        match given.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
 }
 
 /// The browser's answer to the page's mouse lock (W3, step 2,
@@ -792,8 +1007,16 @@ pub extern "C" fn webb_wake() -> i32 {
     })
     .unwrap_or_default();
     let mut redraw = 0;
-    for [kind, a, b, c, d] in held {
-        match webb_event(kind, a, b, c, d) {
+    for h in held {
+        let s = match h {
+            Held::Event([kind, a, b, c, d]) => webb_event(kind, a, b, c, d),
+            // SAFETY: the bytes are this call's own.
+            Held::Text(text) => unsafe { webb_text(text.as_ptr(), text.len() as u32) },
+            Held::Fetched(id, status, body) => unsafe {
+                webb_fetch_done(id, status, body.as_ptr(), body.len() as u32)
+            },
+        };
+        match s {
             s if s < 0 => return s,
             s => redraw |= s,
         }

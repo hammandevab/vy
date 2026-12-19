@@ -56,7 +56,8 @@ if (!chromePath) {
   process.exit(2);
 }
 // The served viewer alone needs only its site's pages (served.mjs).
-const servedPages = ['hopp', 'document', 'chat', 'hopp3d', 'tassar'];
+// W4, stage B: Arena with its room module (tools/build_modules.sh arena).
+const servedPages = ['hopp', 'document', 'chat', 'hopp3d', 'tassar', 'arena'];
 needBuilt(servedOnly ? servedPages : [...modules, 'arena', 'sprites', ...servedPages]);
 const list = servedOnly ? [] : cases(modules);
 // W1, "läsa hela paketet": the signed packages vy-proto's test wrote, and
@@ -205,7 +206,7 @@ try {
   // W2: the served viewer, first, on a site of its own (served.mjs).
   const servedFailed = await servedViewer({ send, evaluate });
   if (servedOnly) {
-    console.log(servedFailed ? `W2 and W3: ${servedFailed} FAILED` : 'W2 and W3: all held');
+    console.log(servedFailed ? `W2 to W4: ${servedFailed} FAILED` : 'W2 to W4: all held');
     ws.close();
     await cleanup();
     process.exit(servedFailed ? 1 : 0);

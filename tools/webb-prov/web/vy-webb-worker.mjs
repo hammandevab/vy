@@ -12,7 +12,7 @@ import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
   'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo',
-  'lock', 'delta', 'audible', 'mute', 'mix', 'skip',
+  'lock', 'delta', 'audible', 'mute', 'mix', 'skip', 'fetched', 'fetchCap', 'text',
 ]);
 
 let send = null;
