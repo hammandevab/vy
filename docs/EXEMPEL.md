@@ -993,8 +993,9 @@ Ett rum tar tolv. Människor fyller cyklarna två och två först, så att den s
 den som sitter ensam med en bott; annars väljer man i menyn att börja som förare, som passagerare
 eller där det är ledigt, och bottar fyller resten. Två som ändå åker med var sin bott, för att en
 tredje gick eller för att rummet bytte till Racet från ett annat spel, åker ihop från loppets start
-eller från nästa mållinje där ingen av cyklarna är i luften: den ena går över till den andras
-cykel, i bottens plats, och båda får veta vem de åker med (Arena 34, trådens version 32). Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
+eller från nästa mållinje där ingen av cyklarna är i luften: den som ligger efter i loppet går
+över till cykeln som ligger före, i bottens plats, och båda får veta vem de åker med (Arena 34,
+trådens version 32). Fallen `virveln`, `virvelnkurvan`, `virvelnbron`, `virvelntunneln`,
 `virvelnpassagerare`, `virvelngenvagen`, `virvelnsaker`, `virvelncyklar` och `virvelnbutik` visar
 det (trådens version 30; `docs/notes/arena-32.md`).
 

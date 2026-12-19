@@ -15,16 +15,21 @@ kommer in; och Fjällets skidor ska låta som Lavinens, utan att något annat l�
     och pengarna stannar med platsen. Bytet på en cykel efter varje varv är samma byte som förut.
   - `race_unswap` sätter alla tillbaka i platsen de kom in på, före ett lopp och när rummet lämnar
     Racet, också den som har gått över till en annan cykel.
-- **Vid loppets start** åker två som annars skulle ha åkt med var sin bott på en cykel: den senare
-  går till den förres cykel, i bottens plats (fynd 1 och 2). Ett rum som byter till Racet från
-  ett annat spel, där människorna har lagens platser, får alltså människorna två och två.
-- **Vid en mållinje i loppet**: när en cykel kommer över linjen och dess två har bytt plats går en
-  människa som åker där med en bott över till den första andra cykel där en människa åker med en
-  bott, i bottens plats, och botten åker på cykeln den lämnade (`race_pair`). Det sker bara när
-  båda cyklarna står på marken, och aldrig till en cykel som har gått i mål; annars vid nästa
-  linje, av någon av de två cyklarna. Den som blir kvar på den andra cykeln rörs inte: den skjuter
-  vidare om den sköt, och dess cykel får ingen halv sekund utan skott och boost som vid ett byte.
-  Den som går över kommer utan att hålla avtryckaren, som vid ett byte.
+- **Vid loppets start** åker två som annars skulle ha åkt med var sin bott på en cykel: den på
+  cykeln med högre nummer går till den andras cykel, i bottens plats (fynd 1 och 2). Startplatserna
+  delas ut efteråt, så vem som går spelar ingen roll. Ett rum som byter till Racet från ett annat
+  spel, där människorna har lagens platser, får alltså människorna två och två.
+- **Vid en mållinje i loppet**: när en cykel där en människa åker med en bott kommer över linjen,
+  och dess två har bytt plats, och en människa åker med en bott på en annan cykel, går den av de
+  två vars cykel ligger efter i loppet (`race_order`) över till cykeln som ligger före, i bottens
+  plats, och botten åker på cykeln den lämnade (`race_pair`, granskning 0136, fynd 1). Den som
+  ledde behåller alltså sin plats i loppet, vems linje det än var. Det sker bara när båda cyklarna
+  står på marken, och inte med en cykel som har gått i mål; annars vid nästa linje, av någon av
+  de två cyklarna. Den som blir kvar rörs inte: den skjuter vidare om den sköt, och dess cykel får
+  ingen halv sekund utan skott och boost som vid ett byte. Den som går över kommer utan att hålla
+  avtryckaren, som vid ett byte. Det var och en bad om av sin cykels boost följer med den: bottens
+  från cykeln före när botten körde, och människans från cykeln den lämnar när den körde; den som
+  stannar och kör behåller sitt (granskning 0136, fynd 2).
 - **Händelse 8 i loppet** (`race::what::PAIR`): cykel `a` har fått en människa från cykel `c`.
   Sidan säger "Nu åker du med <namn>" till båda på cykeln.
 - **Sidan** tar en ny plats i samma lopp som ett byte, inte som ett nytt rum: ögat glider från
@@ -77,16 +82,33 @@ kommer in; och Fjällets skidor ska låta som Lavinens, utan att något annat l�
 
 ## Det som behöver ägarens beslut
 
-- **Vem som går över, och till vilken plats.** Den som kommer till sin linje går över till den
-  andras cykel, i bottens plats: förare om botten körde, passagerare om den satt bak. Vid starten
-  går den senare till den förres cykel. Två som båda körde blir alltså förare och passagerare,
-  och bytet efter varje varv fortsätter som förut. Ett annat val är att alltid sätta den som kom
-  först som förare.
-- **Utan bottar** (inställningen att fylla med bottar av) paras två bara ihop när de kommer in:
-  en cykel med en tom plats har ingen bott att byta med, och regeln gäller två som åker med var
-  sin bott.
 - **Bilden hoppar** till den nya cykeln när man går över, som ett byte utan glid över banan; sidan
   säger vem man åker med.
 - **Utanför den här grenen:** fallet `stadentornettrangsel` kostar 99 % av en bilds budget i
   bild 132, på main också (7 951 433 bränsle av 8 000 000; grenen 7 951 451). Nästa ändring av
   Staden eller sidans ritning kan ta det över budgeten.
+
+## Efter granskning 0136
+
+- **Fynd 1 (rättat, ombudets beslut).** Förut gick den vars cykel först kom till sin linje över,
+  oftast den som ledde, och paret fortsatte på cykeln som låg efter: i granskarens prov 15 gånger av
+  24, en gång från första plats till sjätte. Nu går den på cykeln som ligger efter över till cykeln
+  som ligger före, vid en linje för någon av de två, och tar bottens plats som förut. Testet
+  `tests34::the_pair_rides_the_bike_further_ahead` kör granskarens prov, 24 frön med tre som åker
+  och en som går efter 40–100 s: paret åker aldrig på cykeln som låg efter, och den som ledde
+  behåller ledningen. Sidans test av en flytt låter den andra ligga ett varv före.
+- **Fynd 2 (rättat).** `race_pair` strök cykelns begärda boost också när den som stannar körde. Nu
+  stryks bottens bara när botten körde cykeln före, och människans bara när den körde cykeln den
+  lämnar (`tests34::the_one_who_stays_keeps_its_boost`).
+- **Fynd 3 (rättat).** Vid starten går den på cykeln med högre nummer, inte den som kom senare;
+  texten säger nu det, i anteckningen och i `race_start`.
+- **Fynd 4.** Frågan om lopp utan bottar är struken: `Setup::clean` fyller alltid Racet.
+- **Fynd 5** står som det var: bilden hoppar till den nya cykeln.
+- **Prövat efter rättningen:** reglerna 534 gröna och 6 ignorerade, sidan 362 gröna och 2
+  ignorerade; fmt och båda clippy-körningarna rena. `arena.wasm` är oförändrad, 7 351 977 byte;
+  regelmodulen är 1 241 739. Rummets svar i `cases.toml` är oförändrade (`tools/arena_cases.py`
+  ger samma fil). `vy-room`s Arena-tester 25 av 25, byggda i en egen byggmapp: det dyraste anropet
+  7,65 miljoner bränsle på Virveln och 7,50 på Lavinen, ikappkörning 10 s 27,8–32,0 respektive
+  27,6–31,1 miljoner. Konformansen: alla 120 Arenas fall går igenom med en `vy-cli` byggd från
+  grenen, med samma fyra små avvikelser som på main.
+
