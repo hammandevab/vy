@@ -171,7 +171,11 @@ förseglar och öppnar) och reläet (som bara läser formen och prövar signatur
    adress får ha högst 50 kuvert som väntar i en kö och 1 000 i alla, en kö högst 1 000 och 32 MiB,
    och alla köer tillsammans högst 50 000 kuvert, ungefär 200 MB på volymen där ID-tjänstens konton
    ligger. En främling kan alltså inte fylla någons kö från en adress, och inte volymen från ett
-   fåtal. En hämtning väntar högst 20 s, högst två i taget och en per konto och per adress, så att
+   fåtal. Sedan granskning 0113 (fynd 2 och 3) tar varje kö fem kuvert till när de 50 000 är fulla,
+   och varje adress får ha fem sådana som väntar, så att den som fyller reläet genom sina egna köer
+   inte stänger någon annans; inget som väntar tas bort för att göra plats. Reläet håller högst
+   10 000 enheter och minns högst 65 536 kvitterade kuverts hashar för alla tillsammans: som mest
+   under 500 MB av volymen och 64 MiB minne (`docs/brev/README.md`). En hämtning väntar högst 20 s, högst två i taget och en per konto och per adress, så att
    ett konto inte håller hälften av serverns fyra trådar (ägarbeslut 11). En engångsnyckel lämnas
    ut en gång; när de är slut går X3DH utan, som specen tillåter. Plånboken räknar X3DH bara för ett
    kuvert som är till den, nämner en förnyckel den har och har en basnyckel den inte sett, och högst
@@ -340,6 +344,7 @@ Gröna sedan steg 1 (`docs/brev/README.md`, "Leveranssteg"):
 | 6 | `brev_wallet_opens_a_pinned_key_with_a_certificate_that_has_run_out`, `brev_wallet_refuses_a_new_contact_with_a_certificate_that_has_run_out` (beslut 17) | `crates/vy-id` |
 | 9 | `brev_relay_queue_has_a_cap_and_a_ttl`, `brev_relay_waiting_fetches_are_bounded`, `brev_relay_hands_out_each_one_time_prekey_once`, `brev_relay_reads_at_most_a_kilobyte_over_a_socket` | `crates/vy-serve` |
 | 9 | `brev_relay_counts_senders_queues_and_the_whole`, `review_0109_a_stranger_cannot_fill_a_queue_from_one_address`, `review_0109_the_relay_counts_a_v6_network_as_one` (fynd 3) | `crates/vy-serve` |
+| 9 | `review_0113_one_sender_cannot_fill_the_whole_relay`, `brev_relay_keeps_a_promise_to_each_queue_when_it_is_full` (granskning 0113, fynd 2); `review_0113_the_relays_devices_fit_its_own_budget`, `brev_relay_holds_at_most_max_devices`, `brev_relay_remembers_at_most_max_seen_hashes` (fynd 3) | `crates/vy-serve` |
 | 9 | `review_0109_one_account_cannot_push_out_every_session` (fynd 2) | `crates/vy-id` |
 | 9 | `an_empty_answer_at_once_is_followed_by_a_pause`, `an_offline_page_tries_again_after_a_pause_and_at_a_press`, `every_envelope_is_fetched_also_past_sixteen`, `review_0109_an_empty_answer_at_once_is_not_asked_again_at_once`, `review_0109_an_envelope_not_taken_now_is_fetched_again` (fynd 4) | `modules/brev` |
 | 2, 6 | `review_0109_a_new_device_of_a_known_account_is_shown`, `brev_relay_a_new_device_replaces_the_old`, `a_new_device_is_marked_until_the_user_has_written`, `a_letter_to_a_replaced_device_fetches_the_new_bundle`, `a_replaced_device_says_so_and_can_take_it_back` (fynd 1) | `crates/vy-id`, `crates/vy-serve`, `modules/brev` |

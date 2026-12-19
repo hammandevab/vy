@@ -180,9 +180,9 @@ samma byte.
 | Verb | Kropp | Svar | Prövning |
 | --- | --- | --- | --- |
 | `nonce` | – | en fråga, 32 byte, som gäller två minuter, en gång | per adress |
-| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
+| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1); högst 10 000 enheter på reläet, nuvarande och ersatta tillsammans, och en ny enhet som skulle göra fler får 503 (granskning 0113, fynd 3). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
 | `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
-| `send` | ett kuvert | dess id i kön | `vy_brev::peek`: bara kuvert av den förseglade formen (steg 1b), och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); 410 till en ersatt enhet; ingen avsändare krävs, och ingen syns |
+| `send` | ett kuvert | dess id i kön | `vy_brev::peek`: bara kuvert av den förseglade formen (steg 1b), och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); när de 50 000 är fulla ändå fem till i varje kö och fem från varje adress, och annars 503 (granskning 0113, fynd 2); 410 till en ersatt enhet; ingen avsändare krävs, och ingen syns |
 | `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel |
 | `ack` | fråga, bevis, kuvertens id | – | bara egen kö |
 | `delete` | fråga, bevis | – | tar bort enhetens kö och nyckelpaket |
@@ -196,8 +196,51 @@ vilken adress ett kuvert kom från finns bara i minnet, och vem som skickade det
 `/_vy/brev/` 404, också på en ID-tjänst, och ingenting sparas för det. Testet
 `brev_relay_is_off_unless_it_is_turned_on` prövar båda lägena. Bilden (`Dockerfile`) sätter
 variabeln sedan den 16 december 2026, när ägaren ändrade beslut 20 för sitt prov: den publika
-servern har ett relä. Gränserna mot den som vill fylla det står i granskning 0113, fynd 2 och 3, och
-ska rättas före en publik lansering.
+servern har ett relä. Granskning 0113 fann två sätt att fylla det (fynd 2 och 3); de är rättade så
+som står härnäst.
+
+**Ett fullt relä är inte fullt för alla** (granskning 0113, fynd 2). Förut räckte 50 adresser och 50
+egna konton för att fylla de 50 000 kuverten med kuvert till de egna köerna, som ingen kvitterar, och
+sedan fick varje brev på reläet 503 i 30 dagar. Nu tar varje kö fem kuvert till när de 50 000 är
+fulla, och varje adress får ha fem sådana som väntar. Den som fyller reläet genom sina egna köer
+fyller alltså ingen annans. Kuverten som kom på det sättet räknas för sig, också i filens namn (det
+slutar på `-p`), så att en omstart inte gör om räkningen per kö och ett kuvert som en främling lagt i
+någons kö innan reläet blev fullt inte tar mottagarens fem. Räkningen per adress börjar om vid en
+omstart, som de andra gränserna per adress, eftersom adressen aldrig skrivs till disk. Inget kuvert som väntar tas någonsin bort för att
+göra plats. Det valdes framför de två andra sätten granskningen nämnde:
+
+- Att först ta bort kuvert i köer som inte har hämtats på länge låter en främling ta bort andras brev
+  billigt. Den som fyller reläet håller sina egna köer färska genom att hämta, eller byter ut sitt
+  skräp genom att kvittera och skicka igen, 60 i minuten per adress, och då är det breven till den
+  som är bortrest som går. Att ta bort ur den längsta kön går inte heller: med `send` öppet för alla
+  (beslut 21) sprider den som fyller reläet sitt skräp i allas köer, och då är det köerna med riktiga
+  brev som blir längst.
+- Att bara räkna taket per mottagare, utan ett tak för hela reläet, ger volymen ett tak bara genom
+  taket för enheter: 10 000 köer om 1 000 kuvert, omkring 40 GB.
+
+Det som återstår: den som har en adress per kö kan fylla också de fem, som den redan i dag kan fylla
+en hel kö med tjugo /64 (beslut 21, granskning 0111, fynd 5). Att stänga en kö kostar alltså ungefär
+en adress, inte femtio för alla. Med leveransnyckeln (beslut 21, steg 4) kan i huvudsak kontakter
+lägga kuvert i en kö, och då kan ingen främling ta någons fem. Testet är
+`review_0113_one_sender_cannot_fill_the_whole_relay`, och
+`brev_relay_keeps_a_promise_to_each_queue_when_it_is_full` visar räkningen per kö och adress, över en
+omstart och efter en kvittering.
+
+**Enheterna och hasharna har tak** (granskning 0113, fynd 3). Reläet håller högst 10 000 enheter,
+nuvarande och ersatta tillsammans; en registrering som skulle göra fler får 503, och sidan försöker
+igen efter en paus. En enhet som redan finns registrerar sig som förut, och ett konto som har tre
+(den nuvarande och två ersatta) får en ny i stället för sin äldsta. Reläet minns högst 65 536
+kvitterade kuverts hashar för alla enheter tillsammans, och glömmer de äldsta först; förut minns varje
+enhet 4 096, utan tak för alla. Hasharna är ett skydd till: plånboken öppnar inte ett kuvert den sett
+förut. Testerna är `review_0113_the_relays_devices_fit_its_own_budget`,
+`brev_relay_holds_at_most_max_devices` och `brev_relay_remembers_at_most_max_seen_hashes`.
+
+Det reläet då tar som mest, med block om 4 KiB: 50 000 kuvert och 5 för var och en av 10 000 köer,
+omkring 410 MB, och enheterna omkring 80 MB, sammanlagt under 500 MB av volymen; i minnet enheternas
+paket och hasharna, omkring 45 MB och under 64 MiB. `review_0113_the_relays_devices_fit_its_own_budget`
+håller reläet till de talen. Det som återstår: den som har 10 000 konton hos ID-tjänsten kan fylla
+taket för enheter, och sedan får ingen ny enhet plats förrän en tas bort, som ID-tjänstens eget tak på
+100 000 konton kan fyllas. Enheterna som redan finns fungerar som förut.
 
 Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
 så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får
@@ -635,8 +678,9 @@ Inte gjort i steg 1, och öppet:
 - En paus i sidan räknas i bilder, så en dold flik hämtar inget förrän den visas igen. Breven väntar
   på reläet under tiden.
 - Reläet räknar IPv6 per /64 som ID-tjänsten. Den som har ett helt /48 har 65 536 sådana. Det finns
-  ingen koll av ledigt utrymme på volymen (std har ingen), bara taket på 50 000 kuvert. Varje enhet
-  minns de 4 096 senaste kvitterade kuvertens hashar, utan tak för alla enheter tillsammans.
+  ingen koll av ledigt utrymme på volymen (std har ingen), bara taken på kuvert och enheter. Sedan
+  granskning 0113 (fynd 3) minns reläet högst 65 536 kvitterade kuverts hashar för alla enheter
+  tillsammans, i stället för 4 096 per enhet utan tak för alla.
 - Frågan om `messaging` har ingen guldbild av klientens rad: ett skalfall i sviten har inga händelser
   och ingen inloggad användare, så frågan kommer aldrig upp där. Ordalydelsen prövas i
   `spec_11_3_11_the_questions_of_brev`, flödet i `brev_shell_tests.rs`, och guldbilden `-nej` visar

@@ -639,7 +639,8 @@ fn brev_relay_waiting_fetches_are_bounded() {
 /// Fynd 3: `send` is counted per address, an IPv6 address by its /64; one
 /// address has at most `max_envelopes` waiting in one queue and
 /// `max_from_one` in all; and all queues together hold at most
-/// `max_total`. Each limit leaves the others' letters room.
+/// `max_total`, and past it each queue `promised` more (granskning 0113,
+/// fynd 2). Each limit leaves the others' letters room.
 #[test]
 fn brev_relay_counts_senders_queues_and_the_whole() {
     let (site, dir, _) = site_with_service();
@@ -670,6 +671,7 @@ fn brev_relay_counts_senders_queues_and_the_whole() {
         max_envelopes: 3,
         max_from_one: 5,
         max_total: 70,
+        promised: 1,
         ..Limits::default()
     });
     // Three from one address in one queue, five in all.
@@ -686,7 +688,139 @@ fn brev_relay_counts_senders_queues_and_the_whole() {
     for n in 0..4u8 {
         assert_eq!(send(&devices[2], 1200 + u32::from(n), addr(20 + n)), 200);
     }
-    assert_eq!(send(&devices[2], 1300, addr(30)), 503);
+    assert_eq!(send(&devices[2], 1300, addr(30)), 200, "the queue's one");
+    assert_eq!(send(&devices[2], 1301, addr(31)), 503);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0113, fynd 2: a full relay keeps its promise. Past
+/// `max_total` each queue takes `promised` envelopes and each address may
+/// have as many waiting, however many the queue had before and however
+/// the relay was filled; they are kept as such over a start, room comes
+/// back as they are acknowledged, and nothing that waits is dropped.
+#[test]
+fn brev_relay_keeps_a_promise_to_each_queue_when_it_is_full() {
+    let (site, dir, id_dir) = site_with_service();
+    let mut people = Vec::new();
+    for name in ["ada", "bosse", "cyrus"] {
+        let mut p = Person::new(&site, name);
+        assert_eq!(p.register(&site).status, 200);
+        people.push(p);
+    }
+    let [own, bo, cy] = [0, 1, 2].map(|i| people[i].mail.device_cert(ORIGIN).unwrap().id());
+    let limits = Limits {
+        max_total: 6,
+        promised: 2,
+        ..Limits::default()
+    };
+    assert_eq!(Limits::default().promised, 5);
+    site.relay.set_limits(limits);
+    let mut n = 0;
+    let mut send = |site: &Site, to: &[u8; 16], from| {
+        n += 1;
+        post_from(site, "send", &envelope(to, n), from).status
+    };
+    // One sender fills the relay: three in Bo's queue, three in its own.
+    for to in [&bo, &bo, &bo, &own, &own, &own] {
+        assert_eq!(send(&site, to, addr(1)), 200);
+    }
+    // Its address has two past the pool, in its own queue, and no more.
+    assert_eq!(send(&site, &own, addr(1)), 200);
+    assert_eq!(send(&site, &own, addr(1)), 200);
+    assert_eq!(send(&site, &cy, addr(1)), 503, "the address's two");
+    assert_eq!(send(&site, &own, addr(2)), 503, "the queue's two");
+    // Bo's queue had three through the pool, and still takes two.
+    assert_eq!(send(&site, &bo, addr(2)), 200);
+    assert_eq!(send(&site, &bo, addr(3)), 200);
+    assert_eq!(send(&site, &bo, addr(4)), 503);
+    assert_eq!(send(&site, &cy, addr(4)), 200);
+    assert_eq!(
+        [&own, &bo, &cy].map(|d| site.relay.queued(d)),
+        [5, 5, 1],
+        "nothing was dropped"
+    );
+    assert_eq!(site.relay.queued_in_all(), 11);
+
+    // Started again: what came past the pool is still that.
+    drop(site);
+    let site = Site::open(&config(&dir)).unwrap();
+    site.open_id(&id_dir).unwrap();
+    site.relay.set_limits(limits);
+    assert_eq!(site.relay.queued_in_all(), 11);
+    assert_eq!(send(&site, &bo, addr(5)), 503);
+    assert_eq!(send(&site, &cy, addr(5)), 200);
+    assert_eq!(send(&site, &cy, addr(6)), 503);
+    // Bo acknowledges the last that came: his queue has room for one.
+    let got = people[1].fetch(&site, 0);
+    assert_eq!(got.len(), 5);
+    assert_eq!(people[1].ack(&site, &[got[4].0]).status, 200);
+    assert_eq!(send(&site, &bo, addr(6)), 200);
+    assert_eq!(send(&site, &bo, addr(7)), 503);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0113, fynd 3: the relay holds at most `max_devices`
+/// devices, current and replaced together. A device new to it is refused
+/// as full when it would make more; a device it has registers again, and
+/// an account that keeps as many as it may (`MAX_REPLACED`) takes a new
+/// one in place of its oldest. A device deleted makes room.
+#[test]
+fn brev_relay_holds_at_most_max_devices() {
+    let (site, dir, id_dir) = site_with_service();
+    assert_eq!(Limits::default().max_devices, 10_000);
+    site.relay.set_limits(Limits {
+        max_devices: 4,
+        ..Limits::default()
+    });
+    let devices = || std::fs::read_dir(id_dir.join("brev")).unwrap().count();
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    let mut cy = Person::new(&site, "cyrus");
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(bo.register(&site).status, 200);
+    for _ in 0..2 {
+        ada.mail = Mailbox::new(&ada.id);
+        assert_eq!(ada.register(&site).status, 200);
+    }
+    assert_eq!(devices(), 4);
+    let r = cy.register(&site);
+    assert_eq!((r.status, &r.body[..]), (503, &b"the relay is full\n"[..]));
+    assert_eq!(keys(&site, "cyrus").status, 404);
+    assert_eq!(bo.register(&site).status, 200, "registered again");
+    ada.mail = Mailbox::new(&ada.id);
+    assert_eq!(ada.register(&site).status, 200, "in place of its oldest");
+    assert_eq!(devices(), 4);
+    let r = post(&site, "delete", &bo.proven(&site));
+    assert_eq!(r.status, 200);
+    assert_eq!(cy.register(&site).status, 200);
+    assert_eq!(devices(), 4);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0113, fynd 3: the relay remembers the hashes of at most
+/// `max_seen` acknowledged envelopes, for all devices together, and
+/// forgets the oldest first: one sent again after that is taken again,
+/// and the wallet refuses it as seen before.
+#[test]
+fn brev_relay_remembers_at_most_max_seen_hashes() {
+    let (site, dir, _) = site_with_service();
+    assert_eq!(Limits::default().max_seen, 65_536);
+    site.relay.set_limits(Limits {
+        max_seen: 2,
+        ..Limits::default()
+    });
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(bo.register(&site).status, 200);
+    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    for n in 0..3 {
+        assert_eq!(post(&site, "send", &envelope(&device, n)).status, 200);
+    }
+    let got = bo.fetch(&site, 0);
+    let ids: Vec<u64> = got.iter().map(|(id, _)| *id).collect();
+    assert_eq!(bo.ack(&site, &ids).status, 200);
+    assert_eq!(post(&site, "send", &envelope(&device, 2)).status, 409);
+    assert_eq!(post(&site, "send", &envelope(&device, 1)).status, 409);
+    assert_eq!(post(&site, "send", &envelope(&device, 0)).status, 200);
     let _ = std::fs::remove_dir_all(dir);
 }
 
