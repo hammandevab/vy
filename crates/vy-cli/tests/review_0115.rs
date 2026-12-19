@@ -304,7 +304,7 @@ fn fitted() -> Vec<String> {
 /// next build, not from a restart.
 #[test]
 fn review_0115_the_note_says_which_pages_the_origin_is_for() {
-    assert_eq!(fitted(), ["arena", "brev"]);
+    assert_eq!(fitted(), ["arena", "brev", "koppla"]);
     let note = read("docs/notes/vyber-se.md");
     let (_, line) = note.split_once("`VY_SITE_ORIGIN=").unwrap();
     let line = line.split("\n- ").next().unwrap();

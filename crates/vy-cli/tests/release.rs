@@ -362,7 +362,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     second.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
-    assert_eq!(fourth, ["intyg"]);
+    fourth.sort();
+    // Koppla (docs/webb/W4.md, step C) pairs a browser with the account
+    // from a released client: id_sign of ABI 1.4 is all it needs.
+    assert_eq!(fourth, ["intyg", "koppla"]);
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
@@ -792,10 +795,11 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    assert_eq!(packages.len(), 26);
+    // Koppla too (docs/webb/W4.md, step C) since W4.
+    assert_eq!(packages.len(), 27);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 26, "a preview of each");
+    assert_eq!(shots.len(), 27, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -813,9 +817,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 27);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 28);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 27, "a preview of each");
+    assert_eq!(shots.len(), 28, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }

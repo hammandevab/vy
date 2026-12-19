@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 600, "h": 420, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 560, "h": 35, "text": "Koppla en webbläsare"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 91, "w": 560, "h": 93.75, "text": "En webbläsare som visar sajtens sidor kan få vara du på localhost:8080, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod; skriv den här och godkänn. Godkänn bara en kod som du själv ser i din egen webbläsare just nu: ingen från sajten ber dig om en kod."},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 204.75, "w": 560, "h": 20, "text": "Koden från webbläsaren"},
+    {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 44, "y": 224.75, "w": 200, "h": 40, "text": ""},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 224.75, "w": 160, "h": 40, "text": "Godkänn"},
+    {"id": 5, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 284.75, "w": 560, "h": 21.25, "text": "Skriv koden"},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 312, "w": 560, "h": 18.75, "text": "Koden står i webbläsarens rad, ovanför sidan."},
+    {"id": 7, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 350.75, "w": 560, "h": 21.25, "text": "Dina webbläsare här"},
+    {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 384, "w": 160, "h": 40, "text": "Visa kopplade"}
+  ]
+}
