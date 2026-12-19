@@ -280,7 +280,8 @@ enum Phase {
     /// `messaging` was taken back while the page ran.
     Revoked,
     /// The relay or the network said no: the page tries again after a
-    /// pause, or when the user asks.
+    /// pause, or when the user asks. [`RELAY_FULL`] says why in words of
+    /// its own.
     Offline(&'static str),
     /// Another device of the account has taken over at the relay (410):
     /// the page can take it back.
@@ -291,6 +292,11 @@ enum Phase {
     /// for a press or a reload.
     NotHere(NotHere),
 }
+
+/// Why the page is offline when the relay has no room for one more
+/// user's device (503 to `device`, granskning 0138, fynd 2): the card says
+/// so plainly instead of "no contact".
+const RELAY_FULL: &str = "reläet är fullt just nu";
 
 /// Why the relay will not take the user's Vy-ID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -616,6 +622,12 @@ impl Page {
             }
             Net::Device if status == 403 && body.trim_ascii_end() == relay::CERT_RUN_OUT => {
                 self.not_here(NotHere::RunOut)
+            }
+            // No room for one more: tried again after a pause, as when
+            // offline, and said as it is.
+            Net::Device if status == 503 && body.trim_ascii_end() == relay::FULL => {
+                let _ = log(Level::Warn, "brev: the relay is full");
+                self.trouble(RELAY_FULL)
             }
             Net::Device if status == 403 && self.retries < 1 => {
                 // A challenge that went stale while the user was asked.
@@ -1355,6 +1367,12 @@ impl Page {
                 "Brev är avstängt",
                 String::from(
                     "Tillståndet togs tillbaka. Det du har läst finns kvar tills du stänger sidan.",
+                ),
+            ),
+            Phase::Offline(RELAY_FULL) => (
+                "Brev är fullt just nu",
+                String::from(
+                    "Det finns inte plats för fler som använder Brev på den här sajten just nu. Brev försöker igen av sig självt, med allt längre paus, medan sidan visas.",
                 ),
             ),
             Phase::Offline(why) => (

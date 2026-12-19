@@ -7,7 +7,7 @@
 
 use crate::brev::{Limits, Relay, NONCE};
 use std::net::{IpAddr, Ipv6Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vy_id::brev::{Mailbox, OP_PROVE, OP_PUBLISH};
 use vy_id::client::Identity;
 
@@ -268,6 +268,82 @@ fn devices_kept_at_a_cap(most: usize) -> usize {
 /// docs/brev/README.md has it.
 const MEMORY: usize = 64 * 1024 * 1024;
 
+/// What the whole relay may take of the volume at most, as
+/// docs/brev/README.md has it: about 510 MB.
+const VOLUME: usize = 520_000_000;
+
+/// What one name takes of its directory at most: a device's in `brev/`
+/// and an envelope's in its queue directory. Measured on ext4 with blocks
+/// of 4 KiB: a directory of 100 000 envelopes' names took 111 bytes a
+/// name, and 160 after its names had all been taken out and put in anew
+/// three times, for a directory never gives back the room its names took
+/// (granskning 0138, fynd 1).
+const NAME: usize = 160;
+
+/// What `path` takes of the volume: its blocks where the system says them,
+/// and elsewhere its length in whole blocks, a directory a block.
+fn on_disk(path: &Path) -> usize {
+    let meta = std::fs::metadata(path).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        meta.blocks() as usize * 512
+    }
+    #[cfg(not(unix))]
+    {
+        if meta.is_dir() {
+            BLOCK
+        } else {
+            (meta.len() as usize).div_ceil(BLOCK) * BLOCK
+        }
+    }
+}
+
+/// What a device's directory and everything in it take of the volume.
+fn device_on_disk(device_dir: &Path) -> usize {
+    let files: usize = std::fs::read_dir(device_dir)
+        .unwrap()
+        .flatten()
+        .map(|e| on_disk(&e.path()))
+        .sum();
+    on_disk(device_dir) + files
+}
+
+/// Measured on this disk: what a current device and a replaced one take
+/// of the volume, each with its file holding all its one-time prekeys and
+/// a queue that has had an envelope; what an envelope's file takes; and
+/// the length of a device's file.
+fn measured_on_disk() -> (usize, usize, usize, usize) {
+    let (relay, dir) = relay("disk");
+    let ada = person("ada", 1);
+    let mut devices = Vec::new();
+    for _ in 0..2 {
+        let mut mail = Mailbox::new(&ada);
+        for _ in 0..12 {
+            assert_eq!(register(&relay, &ada, &mut mail, ORIGIN).0, 200);
+        }
+        let id = mail.device_cert(ORIGIN).unwrap().id();
+        assert_eq!(ask(&relay, "send", &junk(&id, 1), None).0, 200);
+        devices.push(id);
+    }
+    let brev = dir.join("brev");
+    let [old, new] = [0, 1].map(|i| brev.join(vy_id::hex(&devices[i])));
+    let envelopes: Vec<_> = std::fs::read_dir(brev.join(crate::brev::QUEUE))
+        .unwrap()
+        .flatten()
+        .map(|e| on_disk(&e.path()))
+        .collect();
+    assert_eq!(envelopes.len(), 2);
+    let measured = (
+        device_on_disk(&new),
+        device_on_disk(&old),
+        envelopes.into_iter().max().unwrap(),
+        std::fs::metadata(new.join("device")).unwrap().len() as usize,
+    );
+    let _ = std::fs::remove_dir_all(dir);
+    measured
+}
+
 /// Fynd 3. `Limits` says the relay costs about 200 MB of the volume it
 /// shares with the ID service's accounts: 50 000 envelopes of a block
 /// each. The devices came on top, with no cap of their own: every account
@@ -278,27 +354,35 @@ const MEMORY: usize = 64 * 1024 * 1024;
 /// `Limits::max_devices`, current and replaced together, and refuses a
 /// registration that would make more (shown here with a cap of seven); and
 /// it remembers at most `Limits::max_seen` hashes for all of them
-/// together, each kept twice (in order and in a set). What they may take
-/// is counted from what one account's take: of the volume no more than the
-/// envelopes' 200 MB, and of memory no more than `MEMORY`. With the
-/// envelopes that come past `max_total` (fynd 2), the whole relay stays
-/// within the 500 MB docs/brev/README.md says.
+/// together, each kept twice (in order and in a set). What a device and an
+/// envelope take is measured on this disk, with a replaced device's mark
+/// and a queue that has had an envelope (granskning 0138, fynd 1), and
+/// `NAME` for each one's name in its directory: the devices take no more
+/// of the volume than the envelopes' 200 MB, and with the hashes no more
+/// than `MEMORY` of memory; with the envelopes that come past `max_total`
+/// (fynd 2) the whole relay takes no more than `VOLUME`.
 ///
 /// Before the fix this test counted every account's three devices; the
 /// relay's own cap is what it counts now, since that is what binds.
 #[test]
 fn review_0113_the_relays_devices_fit_its_own_budget() {
     assert_eq!(devices_kept_at_a_cap(7), 7);
-    let (kept, len) = devices_of_one_account();
+    let (current, replaced, envelope, len) = measured_on_disk();
     let limits = Limits::default();
     let accounts = vy_id::service::Limits::default().accounts;
-    let devices = (accounts * kept).min(limits.max_devices);
-    let disk = devices * blocks(len);
+    let devices = (accounts * 3).min(limits.max_devices);
+    let disk = devices * (current.max(replaced) + NAME);
     let memory = devices * len + limits.max_seen * 2 * 32;
     let budget = limits.max_total * BLOCK;
-    let envelopes = (limits.max_total + limits.max_devices * limits.promised) * BLOCK;
+    let envelopes = (limits.max_total + limits.max_devices * limits.promised) * (envelope + NAME);
+    println!(
+        "a device: {current} bytes on the disk, {replaced} replaced; an envelope {envelope}; {devices} devices {} MB, envelopes {} MB, memory {} MB",
+        disk / 1_000_000,
+        envelopes / 1_000_000,
+        memory / 1_000_000
+    );
     assert!(
-        disk <= budget && memory <= MEMORY && envelopes + disk <= 500_000_000,
+        disk <= budget && memory <= MEMORY && envelopes + disk <= VOLUME,
         "{devices} devices take {} MB of the volume, beside the envelopes' {} MB (at most {} MB with those past the pool), and up to {} MB of memory",
         disk / 1_000_000,
         budget / 1_000_000,
