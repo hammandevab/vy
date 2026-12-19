@@ -580,9 +580,11 @@ impl Mailbox {
     }
 
     /// `msg_talk` (SPEC-K.2.7): whether the wallet would seal to
-    /// `recipient` for the origin, as [`Mailbox::seal`] tries it, and the
-    /// recipient's device. Nothing is sealed and nothing changes: the
-    /// talk's first letter is sealed with the yes given here.
+    /// `recipient` for the origin, as [`Mailbox::seal`] tries it, the
+    /// recipient's device and the account's name, which the client names
+    /// when it asks before a forward (SPEC-K.2.10). Nothing is sealed and
+    /// nothing changes: the talk's first letter is sealed with the yes
+    /// given here.
     pub fn talk(
         &mut self,
         identity: &Identity,
@@ -591,9 +593,10 @@ impl Mailbox {
         recipient: &[u8],
         approved: bool,
         now: u64,
-    ) -> Result<[u8; DEVICE_ID], Refused> {
+    ) -> Result<([u8; DEVICE_ID], String), Refused> {
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
-        recipient_of(at, identity, to, recipient, approved, now).map(|(_, _, device)| device)
+        recipient_of(at, identity, to, recipient, approved, now)
+            .map(|(_, said, device)| (device, said.name))
     }
 
     /// `msg_open` (SPEC-J.2.4): what `envelope` says, and who it is from,

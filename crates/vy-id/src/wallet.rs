@@ -155,7 +155,8 @@ pub enum BrevAsk {
         envelope: Vec<u8>,
     },
     /// `msg_talk` (SPEC-K.2.7): try a recipient as `Seal` would and seal
-    /// nothing; the answer is the recipient's device.
+    /// nothing; the answer is the recipient's device (16 bytes) and the
+    /// account's name after it, for the client alone (SPEC-K.2.10).
     Talk {
         /// [`crate::brev::TO_BUNDLE`] or [`crate::brev::TO_SESSION`].
         to: u8,
@@ -592,7 +593,7 @@ fn run(
                                 approved,
                             } => mailbox
                                 .talk(identity, &origin, to, &recipient, approved, now)
-                                .map(|device| device.to_vec()),
+                                .map(|(device, name)| [&device[..], name.as_bytes()].concat()),
                         };
                         // Every answer but a refusal before anything was
                         // done may have changed a key or a session.

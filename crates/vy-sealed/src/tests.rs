@@ -554,3 +554,76 @@ fn spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys() {
         (Some("ett"), Some("två"), "tre!")
     );
 }
+
+/// SPEC-K.4.3: in a `LETTER` with the flag the user selects by dragging
+/// with the primary button, from where the press was to where the pointer
+/// is, and the selection is drawn under the text as the client's marks.
+/// A letter without the flag, or the part of one a clip hides, selects
+/// nothing; a press elsewhere lets the selection go, and so does a list
+/// that no longer draws the letter. Whom a letter is from is kept for the
+/// question before a forward (SPEC-K.2.10).
+#[test]
+fn spec_k_4_3_the_user_selects_in_a_letter() {
+    use vy_abi::event::{POINTER_DOWN, POINTER_MOVE, POINTER_UP};
+    let mut i = Instance::new();
+    i.hold(&opened(0, b"hemlig kod 4711")).unwrap();
+    assert_eq!(i.name_of(1), Some("bo"));
+    let size = measure(&mut i, 1, 320, 1).unwrap();
+    let h = i32::from_le_bytes(size[..4].try_into().unwrap()) as f32 / 100.0;
+    let letter = vy_dl::Letter {
+        x: 10.0,
+        y: 200.0,
+        w: 320.0,
+        h,
+        letter: 1,
+        look: 1,
+        color: 0xFF,
+        flags: 1,
+    };
+    let drag = |i: &mut Instance, from: f32, to: f32| {
+        i.pointer(POINTER_DOWN, (from, 205.0));
+        i.pointer(POINTER_MOVE, (to, 205.0));
+        i.pointer(POINTER_UP, (to, 205.0));
+        i.selected().map(|t| t.to_string())
+    };
+    let none = vy_dl::Letter { flags: 0, ..letter };
+    i.pixels(&[Op::Letter(none)], None);
+    assert_eq!(drag(&mut i, 11.0, 400.0), None, "no flag, no selection");
+    let ops = [Op::Letter(letter)];
+    i.pixels(&ops, None);
+    assert_eq!(
+        drag(&mut i, 11.0, 400.0).as_deref(),
+        Some("hemlig kod 4711")
+    );
+    assert!(i.changed(), "the selection is drawn");
+    let drawn = i.pixels(&ops, None);
+    let marks = &drawn.letters[&(1, 320, 1)].1.marks;
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].0[0], 0, "from the start");
+    let part = drag(&mut i, 11.0, 80.0).unwrap();
+    assert!(!part.is_empty() && "hemlig kod 4711".starts_with(part.as_str()) && part.len() < 15);
+    // Backwards, from its right end to its start.
+    assert_eq!(drag(&mut i, 329.0, 0.0).as_deref(), Some("hemlig kod 4711"));
+    // A press outside it, or a list without it, lets it go.
+    assert!(i.pointer(POINTER_DOWN, (5.0, 5.0)));
+    assert!(i.selected().is_none());
+    drag(&mut i, 11.0, 400.0).unwrap();
+    i.pixels(&[], None);
+    assert!(i.selected().is_none());
+    // Under a clip that hides its start, a press there is no press in it.
+    let clipped = [
+        Op::ClipPush {
+            x: 40.0,
+            y: 0.0,
+            w: 600.0,
+            h: 600.0,
+            radius: 0.0,
+        },
+        Op::Letter(letter),
+        Op::ClipPop,
+    ];
+    i.pixels(&clipped, None);
+    assert_eq!(drag(&mut i, 11.0, 400.0), None);
+    let rest = drag(&mut i, 41.0, 400.0).unwrap();
+    assert!("hemlig kod 4711".ends_with(rest.as_str()) && rest.len() < 15);
+}

@@ -652,6 +652,42 @@ impl TextEngine {
             .collect())
     }
 
+    /// The byte in `text`, laid out in `style_id` wrapped at `max_w`,
+    /// nearest the point `(x, y)` in logical pixels from the layout's top
+    /// left: before the glyph under it, after it past its middle; 0 above
+    /// the first line and the end below the last. For the user's selection
+    /// in sealed text (SPEC-K.4.3), whose text has no line endings but
+    /// `\n`. `E_STYLE` for an unknown style.
+    pub fn offset_at(
+        &mut self,
+        style_id: u16,
+        max_w: f32,
+        text: &str,
+        (x, y): (f32, f32),
+    ) -> Result<usize, i32> {
+        let style = self.get_style(style_id).ok_or(err::E_STYLE)?;
+        let shaped = self.layout(style, Some(max_w), text);
+        if y < 0.0 {
+            return Ok(0);
+        }
+        let Some(line) = shaped
+            .lines
+            .get((y / (style.size_px * LINE_HEIGHT_FACTOR)) as usize)
+        else {
+            return Ok(text.len());
+        };
+        let start: usize = text
+            .split('\n')
+            .take(line.line_i)
+            .map(|p| p.len() + 1)
+            .sum();
+        let rel = match line.glyphs.iter().find(|g| x < g.x + g.w / 2.0) {
+            Some(g) => g.start,
+            None => line.glyphs.last().map_or(0, |g| g.end),
+        };
+        Ok((start + rel).min(text.len()))
+    }
+
     /// Lay out `text` at logical origin `(x, y)` wrapped at `max_w`, rasterize
     /// every glyph at `scale` and hand it to `sink` in paint order.
     ///

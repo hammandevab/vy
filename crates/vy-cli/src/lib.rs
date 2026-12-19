@@ -944,6 +944,7 @@ impl HeadlessWallet {
                         let mut talk = |approved: bool| {
                             self.mailbox(&letters, |m, id, origin, now| {
                                 m.talk(id, origin, to, recipient, approved, now)
+                                    .map(|(device, _)| device)
                             })
                         };
                         let first = talk(false);

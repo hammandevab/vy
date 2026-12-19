@@ -1,10 +1,9 @@
 //! Bilaga K, ABI 1.8 (sealed text, docs/brev/bilaga-K-forslag.md, steg 2 in
 //! docs/brev/README.md), against the conformance cases of the sealed page
 //! `modules/brev`: `brev2-800x600@1-samtal` and `brev2-800x600@1-skriv`, run
-//! headless as the suite runs them (SPEC-K.2.15). What is still ignored here
-//! is the backlog: each moves to the crate that builds what it holds, and
-//! loses its `#[ignore]`, as that part is built; none is taken away
-//! (CLAUDE.md).
+//! headless as the suite runs them (SPEC-K.2.15). What the window does,
+//! the forward's question, the selection and where sealed text is kept
+//! (SPEC-K.2.10, SPEC-K.4.3, SPEC-9.5.7), is tried in `brev_shell_tests.rs`.
 
 use crate::conformance::{self, Case, CasePackage};
 use crate::{render_watching, RenderOutput, RenderRequest, ScriptedEvent, Step};
@@ -294,25 +293,4 @@ fn spec_k_5_1_the_exposed_tree_has_the_text_and_the_pages_tree_does_not() {
             assert!(!node.text.contains(t.as_str()), "{node:?}");
         }
     }
-}
-
-/// SPEC-K.2.10: msg_forward needs a press and a yes in the client's row every time (vy-cli brev_shell_tests).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_2_10_forward_asks_in_the_clients_row_every_time() {
-    unimplemented!("SPEC-K.2.10")
-}
-
-/// SPEC-K.4.3: the client draws a selection in a LETTER and copies it on Ctrl+C; the page never learns what is selected (vy-shell).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_k_4_3_a_selection_is_copied_by_the_client() {
-    unimplemented!("SPEC-K.4.3")
-}
-
-/// SPEC-9.5.7: sealed text is per instance, never on disk and never in a devtools recording; sealed origins are kept beside the grants (vy-shell).
-#[test]
-#[ignore = "steg 2: bilaga K is being built"]
-fn spec_9_5_7_sealed_text_is_never_on_disk() {
-    unimplemented!("SPEC-9.5.7")
 }

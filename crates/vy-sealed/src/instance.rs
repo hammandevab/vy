@@ -106,7 +106,21 @@ pub struct Instance {
     /// What was handed to the wallet to seal, by its ticket: the talk and
     /// the draft, until the wallet answers.
     sends: BTreeMap<u64, (i32, Zeroizing<String>)>,
+    /// The account's name a letter is from or a talk goes to, by handle:
+    /// what the client's question before a forward says (SPEC-K.2.10). A
+    /// letter the user sent has none.
+    names: BTreeMap<i32, String>,
+    /// The letters of the last list the user may select in, each with the
+    /// part of it the page's clips leave in sight (SPEC-K.4.3).
+    selectable: Vec<(vy_dl::Letter, [f32; 4])>,
+    /// The user's selection (SPEC-K.4.3): the letter it is in as drawn,
+    /// its two ends in the text, and whether the button is still down.
+    selection: Option<(vy_dl::Letter, usize, usize, bool)>,
 }
+
+/// The user's selection, under the text (as the client's selection over a
+/// page is drawn).
+const SELECTED: u32 = 0x1F5F_4548;
 
 impl Default for Instance {
     fn default() -> Self {
@@ -134,6 +148,12 @@ fn bound(op: &Op) -> Option<(u32, [f32; 4])> {
         Op::Find(f) => Some((f.node, [f.x, f.y, f.w, f.h])),
         _ => None,
     }
+}
+
+/// The part of the rectangle `a` (x, y, w, h) that lies within `b`.
+fn meet([x, y, w, h]: [f32; 4], [bx, by, bw, bh]: [f32; 4]) -> [f32; 4] {
+    let (x0, y0) = (x.max(bx), y.max(by));
+    [x0, y0, (x + w).min(bx + bw) - x0, (y + h).min(by + bh) - y0]
 }
 
 /// Whether `(x, y)` lies in the box `op` draws.
@@ -169,6 +189,9 @@ impl Instance {
             held: None,
             left: None,
             sends: BTreeMap::new(),
+            names: BTreeMap::new(),
+            selectable: Vec::new(),
+            selection: None,
         }
     }
 
@@ -199,6 +222,10 @@ impl Instance {
             return Ok(opened.to_vec());
         }
         let h = self.store.hold(normal(&opened[at + 5..]))?;
+        let host = usize::from(opened[17]);
+        let name = &opened[19 + host + 16..at - 16];
+        self.names
+            .insert(h, String::from_utf8_lossy(name).into_owned());
         let mut out = opened[..=at].to_vec();
         out.extend_from_slice(&h.to_le_bytes());
         self.changed = true;
@@ -285,12 +312,29 @@ impl Instance {
         })
     }
 
+    /// The name of the account talk `h` goes to, as the wallet gave it.
+    pub fn name_talk(&mut self, h: i32, name: &str) {
+        if self.store.is_talk(h) {
+            self.names.insert(h, name.to_string());
+        }
+    }
+
+    /// The account's name letter or talk `h` is from or goes to: `None`
+    /// for a letter the user sent, or a handle that is none.
+    pub fn name_of(&self, h: i32) -> Option<&str> {
+        self.names.get(&h).map(String::as_str)
+    }
+
     /// `msg_drop` (SPEC-K.2.12).
     pub fn drop_handle(&mut self, h: i32) -> Result<(), Refusal> {
         self.store.drop_handle(h)?;
         self.glyphs.retain(|(l, _, _), _| *l != h);
         self.marks.retain(|(l, _, _), _| *l != h);
         self.last.remove(&h);
+        self.names.remove(&h);
+        if self.selection.is_some_and(|s| s.0.letter as i32 == h) {
+            self.selection = None;
+        }
         self.changed = true;
         Ok(())
     }
@@ -472,6 +516,58 @@ impl Instance {
         self.typing_box(focus).is_some_and(|op| inside(&op, at))
     }
 
+    /// The user's primary button went down (`event::POINTER_DOWN`) or up,
+    /// or the pointer moved with it down, at `at` in the page: a press in
+    /// a letter the page lets the user select in starts a selection there,
+    /// a move stretches it and a press elsewhere lets it go (SPEC-K.4.3).
+    /// Whether what is drawn changed. The page gets its pointer events as
+    /// ever, and nothing of this.
+    pub fn pointer(&mut self, kind: i32, at: (f32, f32)) -> bool {
+        use vy_abi::event::{POINTER_DOWN, POINTER_UP};
+        let before = self.selection;
+        let hit = |op: &vy_dl::Letter, me: &mut Self| {
+            let text = me.store.text(op.letter as i32)?;
+            let local = (at.0 - op.x, at.1 - op.y);
+            Some(me.looks.offset_at(op.look, op.w as i32, text, local))
+        };
+        match (kind, self.selection) {
+            (POINTER_DOWN, _) => {
+                let under = self.selectable.iter().rev().find(|(_, [x, y, w, h])| {
+                    at.0 >= *x && at.1 >= *y && at.0 < x + w && at.1 < y + h
+                });
+                let op = under.map(|u| u.0);
+                self.selection = op.and_then(|op| hit(&op, self).map(|o| (op, o, o, true)));
+            }
+            (POINTER_UP, Some((op, a, b, _))) => {
+                self.selection = (a != b).then_some((op, a, b, false));
+            }
+            (_, Some((op, a, _, true))) => {
+                if let Some(b) = hit(&op, self) {
+                    self.selection = Some((op, a, b, true));
+                }
+            }
+            _ => {}
+        }
+        let changed = self.selection != before;
+        self.changed |= changed;
+        changed
+    }
+
+    /// The text the user has selected, for Ctrl+C (SPEC-K.4.3).
+    pub fn selected(&self) -> Option<Zeroizing<String>> {
+        let (op, a, b, _) = self.selection?;
+        let text = self.store.text(op.letter as i32)?;
+        let part = text.get(a.min(b)..a.max(b)).filter(|p| !p.is_empty())?;
+        Some(Zeroizing::new(part.to_string()))
+    }
+
+    /// Let the user's selection go: whether there was one.
+    pub fn unselect(&mut self) -> bool {
+        let had = self.selection.take().is_some();
+        self.changed |= had;
+        had
+    }
+
     /// Keep what `ticket` seals until the wallet answers it.
     pub fn park(&mut self, ticket: u64, talk: i32, text: Zeroizing<String>) {
         self.sends.insert(ticket, (talk, text));
@@ -514,8 +610,18 @@ impl Instance {
             scale: self.scale,
             ..Sealed::default()
         };
+        self.selectable.clear();
+        let mut clips: Vec<[f32; 4]> = Vec::new();
+        let selected = self.selection.take();
         for op in ops {
             match op {
+                Op::ClipPush { x, y, w, h, .. } => {
+                    let clip = [*x, *y, *w, *h];
+                    clips.push(clips.last().map_or(clip, |c| meet(clip, *c)));
+                }
+                Op::ClipPop => {
+                    clips.pop();
+                }
                 Op::Letter(l) => {
                     let key = (l.letter as i32, l.w as i32, l.look);
                     let Some((height, glyphs)) = self.glyphs.get(&key) else {
@@ -526,7 +632,20 @@ impl Instance {
                     }
                     let (height, glyphs) = (*height, Arc::clone(glyphs));
                     self.last.insert(key.0, (key.1, key.2));
-                    let marks = self.marks_of(key);
+                    let mut marks = self.marks_of(key);
+                    if l.flags & 1 != 0 {
+                        let rect = [l.x, l.y, l.w, l.h];
+                        let seen = clips.last().map_or(rect, |c| meet(rect, *c));
+                        self.selectable.push((*l, seen));
+                        // The selection follows its letter where the page
+                        // draws it now, and is drawn under its text.
+                        if let Some((_, a, b, down)) = selected
+                            .filter(|s| (s.0.letter, s.0.w, s.0.look) == (l.letter, l.w, l.look))
+                        {
+                            self.selection = Some((*l, a, b, down));
+                            marks.extend(self.span(key, a.min(b), a.max(b), SELECTED));
+                        }
+                    }
                     out.letters.insert(
                         (l.letter, l.w as u32, l.look),
                         (height, Drawn { glyphs, marks }),
@@ -564,7 +683,7 @@ impl Instance {
         if let Some(m) = self.marks.get(&key) {
             return m.clone();
         }
-        let (h, width, look) = key;
+        let h = key.0;
         let hits: Vec<_> = self
             .find
             .hits()
@@ -574,29 +693,35 @@ impl Instance {
             .collect();
         let at = self.find.at();
         let mut marks = Vec::new();
-        if let (false, Some(text)) = (hits.is_empty(), self.store.text(h)) {
-            let text = Zeroizing::new(text.to_string());
-            let line = Looks::size_px(look) * vy_render::text::LINE_HEIGHT_FACTOR;
-            let s = self.scale;
-            for hit in hits {
-                let places = self
-                    .looks
-                    .places(look, width as f32, &text, &[hit.start, hit.end]);
-                let [(x0, l0), (x1, l1)] = places[..] else {
-                    continue;
-                };
-                let color = if Some(hit) == at { HIT_AT } else { HIT };
-                for k in l0..=l1 {
-                    let left = if k == l0 { x0 } else { 0.0 };
-                    let right = if k == l1 { x1 } else { width as f32 };
-                    let top = k as f32 * line;
-                    let px = |v: f32| (v * s).round() as i32;
-                    marks.push(([px(left), px(top), px(right), px(top + line)], color));
-                }
-            }
+        for hit in hits {
+            let color = if Some(hit) == at { HIT_AT } else { HIT };
+            marks.extend(self.span(key, hit.start, hit.end, color));
         }
         self.marks.insert(key, marks.clone());
         marks
+    }
+
+    /// The marks of the bytes `start` to `end` of the letter at a pair:
+    /// one rectangle for each line they are on, in `color`.
+    fn span(&mut self, key: PairKey, start: usize, end: usize, color: u32) -> Marks {
+        let (h, width, look) = key;
+        let Some(text) = self.store.text(h) else {
+            return Vec::new();
+        };
+        let places = self.looks.places(look, width as f32, text, &[start, end]);
+        let [(x0, l0), (x1, l1)] = places[..] else {
+            return Vec::new();
+        };
+        let line = Looks::size_px(look) * vy_render::text::LINE_HEIGHT_FACTOR;
+        let px = |v: f32| (v * self.scale).round() as i32;
+        (l0..=l1)
+            .map(|k| {
+                let left = if k == l0 { x0 } else { 0.0 };
+                let right = if k == l1 { x1 } else { width as f32 };
+                let top = k as f32 * line;
+                ([px(left), px(top), px(right), px(top + line)], color)
+            })
+            .collect()
     }
 
     /// A box's pixels: `text` laid out in `look` at its width less the

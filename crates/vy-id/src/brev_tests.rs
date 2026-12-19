@@ -875,7 +875,8 @@ fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
     };
     assert!(matches!(talk(&mut ada, false), Err(Refused::Yes(p)) if p.name == "bosse"));
     let before = ada.mail.to_bytes();
-    let device = talk(&mut ada, true).unwrap();
+    let (device, name) = talk(&mut ada, true).unwrap();
+    assert_eq!(name, "bosse", "for the question before a forward");
     assert_eq!(*ada.mail.to_bytes(), *before, "nothing kept");
     let first = ada
         .mail
@@ -898,7 +899,7 @@ fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
     let again = ada
         .mail
         .talk(&ada.id, ORIGIN, TO_SESSION, &session, false, NOW);
-    assert_eq!(again, Ok(device), "a yes given, a session made");
+    assert_eq!(again, Ok((device, name)), "a yes given, a session made");
     let unknown = ada
         .mail
         .talk(&ada.id, ORIGIN, TO_SESSION, &[9; 16], true, NOW);
