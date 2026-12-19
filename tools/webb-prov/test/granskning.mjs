@@ -18,6 +18,7 @@ import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
 } from '../web/vy-webb.mjs';
+import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
@@ -41,6 +42,7 @@ async function bare(wasm, bytes, memoryMax = 256) {
   const seen = { in: 0, out: 0, outside: 0 };
   let x = null;
   const inst = await WebAssembly.instantiate(core, {
+    webgl: noWebGl(),
     webb: {
       page_in(ptr, len, dst) {
         seen.in += len;
@@ -325,6 +327,7 @@ test('0125 fynd 3: the hard limit is the core\'s, and an f32 import in a global 
   const glue = await import('../web/vy-webb.mjs');
   assert(!('HARD_LIMIT' in glue), 'the glue has its own HARD_LIMIT');
   const instance = await WebAssembly.instantiate(core, {
+    webgl: noWebGl(),
     webb: { page_in() {}, page_out() {}, page_size: () => 0, page_call: () => 2 },
   });
   assert(instance.exports.webb_hard_limit() === 64_000_000n, `hard limit ${instance.exports.webb_hard_limit()}`);

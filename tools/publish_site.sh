@@ -262,7 +262,8 @@ done
 
 # The web view (docs/webb/W2.md): the core, tools/webb-prov built for wasm32
 # (tools/webb-prov/build.sh; the Dockerfile builds it in a step of its own), and
-# the four files around it, copied to <out-dir>/webb/, each with its gzip beside it
+# the five files around it (vy-webb-gl.mjs since W3, docs/webb/W3.md), copied to
+# <out-dir>/webb/, each with its gzip beside it
 # (`gzip -9 -n`, no name or time in it), where vy-serve serves them under
 # /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it.
 # One older than a file its build read is refused, so that an old core is never
@@ -318,11 +319,11 @@ if [ -n "$webb_core" ]; then
     exit 1
   fi
   mkdir -p "$out/webb"
-  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css; do
+  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css; do
     cp "tools/webb-prov/web/$f" "$out/webb/$f"
   done
   cp "$webb_core" "$out/webb/vy-webb.wasm"
-  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs webb.css vy-webb.wasm; do
+  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css vy-webb.wasm; do
     gzip -9 -n -c "$out/webb/$f" > "$out/webb/$f.gz"
   done
   echo "web view: $out/webb/ (the core from $webb_core)"

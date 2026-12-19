@@ -327,6 +327,28 @@ export function golden(name) {
   return decodePng(readFileSync(join(root, 'conformance/golden', `${name}.png`)));
 }
 
+/** A frame of the 3D layer's facit (docs/3d-lager/facit), which the owner has seen. */
+export function facit(name) {
+  return decodePng(readFileSync(join(root, 'docs/3d-lager/facit', name)));
+}
+
+/**
+ * The share of the pixels of `a` (RGBA, as `want` is sized) that differ
+ * from `want` by more than `step` in some colour channel: the measure
+ * the facit holds a GPU to (crates/vy-cli/src/koncept3d_tests.rs,
+ * LOOK_STEP 16 and LOOK_LIMIT 0.5 %, as SPEC-11.3.3 says for a GPU path).
+ * 1 when the sizes differ.
+ */
+export function lookDiffers(a, want, step = 16) {
+  if (a.width !== want.width || a.height !== want.height) return 1;
+  let n = 0;
+  for (let i = 0; i < want.data.length; i += 4) {
+    if (Math.abs(a.data[i] - want.data[i]) > step || Math.abs(a.data[i + 1] - want.data[i + 1]) > step
+      || Math.abs(a.data[i + 2] - want.data[i + 2]) > step) n++;
+  }
+  return n / (want.width * want.height);
+}
+
 /** Pixels that differ in any channel, as vy_render::diff_ratio counts them. */
 export function differing(a, golden) {
   let n = 0;
@@ -356,6 +378,7 @@ export function serve(port = 0) {
     if (path === '/' || path === '/index.html') return join(prov, 'web/index.html');
     if (path === '/vy-webb.mjs') return join(prov, 'web/vy-webb.mjs');
     if (path === '/vy-webb-worker.mjs') return join(prov, 'web/vy-webb-worker.mjs');
+    if (path === '/vy-webb-gl.mjs') return join(prov, 'web/vy-webb-gl.mjs');
     if (path === '/vy_webb_prov.wasm') return coreWasm;
     if (path === '/.well-known/vy-key') return join(packagesDir, 'vy-key');
     // The cases' other key files, for the tests only (index.html's
@@ -496,7 +519,7 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
 // --- W2: a site served by vy-serve, with the web view -----------------------
 
 /** The viewer's files beside the core, as tools/publish_site.sh copies them. */
-export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'webb.css'];
+export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'vy-webb-gl.mjs', 'webb.css'];
 
 /**
  * A site as tools/publish_site.sh makes one, in a new directory: the
