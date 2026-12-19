@@ -34,6 +34,11 @@
 //!   (`sealed::compose`): what the user writes there never comes into the
 //!   page, and Enter gives the page the envelope (`Event::MsgSent`), which
 //!   it hands the relay.
+//! - The relay's answer to a fetch, and to an acknowledgement over a
+//!   challenge from one, ends with the next challenge: a round is then
+//!   one request, which the relay counts per device and not per address,
+//!   where many pages may be (granskning 0119, fynd 1). Without one, or
+//!   with one older than `NEXT_MS`, the page asks for one first.
 //! - An empty answer that came at once (the relay had no room to wait) is
 //!   followed by a pause, longer each time; an error by a new try after a
 //!   pause, longer each time, and a button to try now. A pause is timed by
@@ -217,9 +222,14 @@ const QUICK_MS: i64 = 5_000;
 /// per address (granskning 0113, fynd 5; the owner saw a minute).
 const PAUSE_MS: i64 = 2_000;
 /// The longest pause after an empty answer that came at once: a round
-/// every four seconds asks the relay for 15 challenges a minute, well
-/// under the 120 one address may ask for.
+/// every four seconds is 15 requests a minute, each with the challenge
+/// the one before it was answered with, which the relay counts per device
+/// (120 a minute), not per address (granskning 0119, fynd 1).
 const QUICK_PAUSE_MOST_MS: i64 = 4_000;
+/// How long after it came a challenge from the relay's answer is used: a
+/// challenge holds two minutes at the relay, and a page in a hidden tab
+/// may sleep longer than that.
+const NEXT_MS: i64 = 60_000;
 /// The first pause before a new try after an error; it doubles each time.
 const RETRY_MS: i64 = 2_000;
 /// The longest pause after an error (the pause after an empty answer that
@@ -256,7 +266,10 @@ enum Net {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Publish,
-    Prove(Next, [u8; relay::NONCE]),
+    /// A proof for the round, over the challenge, and whether the relay
+    /// gave it in an answer: a relay that does reads `relay::NEXT` after
+    /// an acknowledgement's ids.
+    Prove(Next, [u8; relay::NONCE], bool),
     /// The envelope with this id in the queue, held by the client.
     Hold(u64),
     /// The letter's handle, measured at this width.
@@ -463,6 +476,9 @@ pub struct Page {
     phase: Phase,
     /// The challenge the page holds for the device's publication.
     nonce: Option<[u8; relay::NONCE]>,
+    /// The challenge the relay ended its last answer with, and when it
+    /// came (`now_ms`): the next round's.
+    next: Option<([u8; relay::NONCE], i64)>,
     net: Vec<(Request, Net)>,
     asks: Vec<(i32, Ask)>,
     /// The highest id of an envelope the page has taken, and every one
@@ -591,7 +607,16 @@ impl Page {
         }
     }
 
+    /// A challenge for `next`: for a round, the one the relay ended its
+    /// last answer with while it is fresh, and else one from `nonce`.
     fn challenge(&mut self, next: Next) -> bool {
+        if next != Next::Publish {
+            if let Some((nonce, at)) = self.next.take() {
+                if now_ms().saturating_sub(at) < NEXT_MS {
+                    return self.prove(next, nonce, true);
+                }
+            }
+        }
         self.post("nonce", &relay::nonce(), Net::Nonce(next))
     }
 
@@ -606,7 +631,7 @@ impl Page {
         match purpose {
             Net::Nonce(next) => match relay::nonce_of(&body).filter(|_| ok) {
                 Some(nonce) if next == Next::Publish => self.publish(nonce),
-                Some(nonce) => self.prove(next, nonce),
+                Some(nonce) => self.prove(next, nonce, false),
                 None => self.offline(status),
             },
             Net::Device if ok => {
@@ -654,14 +679,16 @@ impl Page {
                 true
             }
             Net::Fetch => match relay::queue_of(&body).filter(|_| ok) {
-                Some(queue) => {
+                Some((queue, next)) => {
                     self.backoff = 0;
+                    self.next = next.map(|n| (n, now_ms()));
                     self.took(&queue)
                 }
                 None => self.offline(status),
             },
             Net::Ack if ok => {
                 self.acking.clear();
+                self.next = relay::nonce_of(&body).map(|n| (n, now_ms()));
                 self.after_opening()
             }
             Net::Send(c, l) if ok => {
@@ -784,10 +811,12 @@ impl Page {
         }
     }
 
-    fn prove(&mut self, next: Next, nonce: [u8; relay::NONCE]) -> bool {
+    /// Ask the client for the device's proof over `nonce`, which the relay
+    /// gave in an answer when `given`.
+    fn prove(&mut self, next: Next, nonce: [u8; relay::NONCE], given: bool) -> bool {
         match msg::prove(&nonce) {
             Ok(id) => {
-                self.asks.push((id, Ask::Prove(next, nonce)));
+                self.asks.push((id, Ask::Prove(next, nonce, given)));
                 true
             }
             Err(VyError::Denied) => {
@@ -896,18 +925,20 @@ impl Page {
                     self.trouble("klienten svarade inte")
                 }
             }
-            (Ask::Prove(Next::Ack, nonce), Ok(proof)) => {
+            (Ask::Prove(Next::Ack, nonce, given), Ok(proof)) => {
                 let ids: Vec<u64> = self
                     .done
                     .drain(..self.done.len().min(relay::MAX_ACK))
                     .collect();
-                let body = relay::ack(&nonce, proof, &ids);
+                // The next challenge, from a relay that gives one: a relay
+                // of before refuses the byte that asks for it.
+                let body = relay::ack(&nonce, proof, &ids, given);
                 self.acking = ids;
                 self.post("ack", &body, Net::Ack)
             }
-            (Ask::Prove(_, nonce), Ok(proof)) => self.post(
+            (Ask::Prove(_, nonce, _), Ok(proof)) => self.post(
                 "fetch",
-                &relay::fetch(&nonce, proof, self.cursor, true),
+                &relay::fetch(&nonce, proof, self.cursor, relay::WAIT | relay::NEXT),
                 Net::Fetch,
             ),
             (Ask::Hold(id), answer) => {
@@ -1644,6 +1675,7 @@ impl App for Page {
             },
             phase: Phase::Start,
             nonce: None,
+            next: None,
             net: Vec::new(),
             asks: Vec::new(),
             cursor: 0,
