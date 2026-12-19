@@ -1571,7 +1571,7 @@ fn forward_id(lines: &[String]) -> i32 {
     id
 }
 
-/// SPEC-K.2.10, granskning 0142, fynd 8, SPEC-11.3.13, SPEC-K.2.13, in the window:
+/// SPEC-K.2.10, SPEC-K.2.16, SPEC-11.3.13, SPEC-K.2.13, in the window:
 /// `msg_forward` without an unused press is `E_GESTURE` and asks nothing.
 /// On a press the client asks in its own row, naming the site, the account
 /// the letter is from and the one it would go to, each with its ID service

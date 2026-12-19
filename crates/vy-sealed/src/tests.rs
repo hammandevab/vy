@@ -362,7 +362,7 @@ fn sealed_send_goes_only_to_the_conversations_members() {
     assert_eq!(i.forward(1, 2), Err(Refusal::Arg));
 }
 
-/// granskning 0142, fynd 8: a forward of another account's letter is sealed as art 2,
+/// SPEC-K.2.16: a forward of another account's letter is sealed as art 2,
 /// with the account it was first from, and opens as a letter whose text
 /// has the client's line first, from that account; the page gets text
 /// (art 0) and a handle. Forwarded again it keeps the account it was
