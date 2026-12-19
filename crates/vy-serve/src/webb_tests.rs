@@ -299,7 +299,7 @@ fn w3_fit_by_its_branches() {
     assert_eq!(webb_fit(&manifest("1.1", storage), scene()), Fit::Runs);
 }
 
-/// W4, stage B: the web view grants `net` only to the site's
+/// SPEC-7.2.6 (W4, stage B): the web view grants `net` only to the site's
 /// own origin, so a page whose `net` names another needs VyberWeb, and one
 /// that names only the site's own runs: `https://` and the host it is
 /// reached as, or on loopback any of loopback's names with the same port.

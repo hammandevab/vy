@@ -152,7 +152,7 @@ function live(x, withBytes) {
 
 /**
  * The web view's own origin (location.origin) and the page's name in its
- * address, for the package loaded next (W4, stage B): a page
+ * address, for the package loaded next (W4, stage B, SPEC-7.2.6): a page
  * whose `net` names this origin and no other may reach its own rooms
  * there, and one that asks for `ime` gets the text a key gives.
  */
@@ -953,7 +953,7 @@ export function audioGesture(type, { code = '', repeat = false, pointerType = 'm
 }
 
 /**
- * The text a key gives a page with `ime` (W4, stage B): the
+ * The text a key gives a page with `ime` (W4, stage B, SPEC-7.2.6): the
  * KeyboardEvent's `key` when it is one character that is no control
  * character, and the key is pressed without Ctrl, Alt or Meta (AltGr,
  * which is Ctrl and Alt, gives nothing) and is no part of a composition;
@@ -974,7 +974,7 @@ export const E_NET = -31;
 
 /**
  * Make a page's request of its rooms with the browser's fetch (W4, stage
- * B), from the main thread. The core gives only those; this
+ * B, SPEC-7.2.6), from the main thread. The core gives only those; this
  * tries again that `req.url` is `origin` + `/_vy/room/<page>/` and one
  * segment of lower-case letters, and makes nothing otherwise (E_DENIED).
  * No cookies, no Referer, no redirect followed (E_NET), not from the cache,

@@ -208,7 +208,7 @@ fn with_viewer_headers(reply: Reply) -> Reply {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
     /// It runs, in the web view's mode (SPEC-7.2.3): `net` to the site's
-    /// own rooms and `ime` are granted (W4 stage B), and the
+    /// own rooms and `ime` are granted (SPEC-7.2.6, W4 stage B), and the
     /// page does without whatever else it asks for (`storage`,
     /// `clipboard`, `hires_time`, `persist_frame`, `identity`).
     Runs,
@@ -239,7 +239,7 @@ pub fn fit(manifest: &Manifest, imports: Result<Vec<String>, String>) -> Fit {
 /// reached as `host` (`www.vyber.se`, `localhost:8080`): a page whose `net`
 /// names an origin that is not the site's own ([`own_origin`]) needs
 /// VyberWeb, for the web view grants `net` only to its own origin
-/// (W4, stage B); every other page is as `fit` says.
+/// (SPEC-7.2.6); every other page is as `fit` says.
 pub fn fit_here(manifest: &Manifest, fit: Fit, host: &str) -> Fit {
     if fit != Fit::Runs {
         return fit;

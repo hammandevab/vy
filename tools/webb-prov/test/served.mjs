@@ -29,7 +29,7 @@
 //   the row saying Escape lets go, the movement as POINTER_DELTA, a key
 //   with Ctrl the page's under the lock but Ctrl+M, which silences the page
 //   as the button does; and Escape letting go without reaching the page;
-// - W4, stage B (docs/webb/W4.md): a test page
+// - W4, stage B (docs/webb/W4.md, SPEC-7.2.3, SPEC-7.2.6): a test page
 //   reaches its own rooms on the site and no other path or origin, and the
 //   browser makes no request for those; and Arena, published for this site
 //   with its room module, opens at /webb/arena, goes into a room as a guest
