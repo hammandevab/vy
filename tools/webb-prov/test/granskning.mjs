@@ -1219,16 +1219,16 @@ test('W4 stage B: the main thread makes only the rooms\' requests, without cooki
   }
 });
 
-// Granskning 0145, fynd 1 and 4: the web view's origin and the page's name
-// in its address decide whether the page reaches its rooms, never whether
-// it opens. A page in a directory, a name that is not ASCII or has an
+// Granskning 0145, fynd 1 and 4 (SPEC-7.2.3, SPEC-7.2.6): the web view's
+// origin and the page's name in its address decide whether the page
+// reaches its rooms, never whether it opens. A page in a directory, a name that is not ASCII or has an
 // escaped `/`, the web view over http:// on a local network, or an origin
 // that is none: the page opens, with `ime`, without `net`. And `net` needs
 // the signature to hold under a key in the site's key file: a badly
 // signed package, one signed with a key the site does not publish, one
 // without a key file, and an unsigned one (which the client refuses) do
 // not reach their rooms.
-test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that does not hold, runs the page without net', async () => {
+test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that does not hold, runs the page without net (SPEC-7.2.3, SPEC-7.2.6)', async () => {
   const origin = 'http://127.0.0.1:9';
   const lan = 'http://192.168.1.5:8080';
   const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
@@ -1318,7 +1318,7 @@ test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that 
 // the page's requests are given up after the client's whole-request
 // timeout (vy-proto's `Options::new`), so that a server that never
 // answers does not hold one of the page's 64 requests for longer here.
-test('0145: the row says what the page has, and a request no one answers is given up as in the client', async () => {
+test('0145: the row says what the page has, and a request no one answers is given up as in the client (SPEC-7.2.3, SPEC-7.2.6)', async () => {
   for (const [has, want] of [
     [{}, 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.'],
     [{ ime: true }, 'Webbvisningens läge: sidan får text från tangentbordet här, och sparar inget.'],
