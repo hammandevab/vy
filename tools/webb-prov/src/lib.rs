@@ -292,7 +292,7 @@ struct Page {
     /// A Ctrl key was held when the lock was let go: keys with Ctrl are
     /// the page's until it is up (SPEC-11.3.7).
     ctrl_from_lock: bool,
-    /// What the page may reach with `net` (W4, stage B): the
+    /// What the page may reach with `net` (W4, stage B, SPEC-7.2.6): the
     /// URL of its own rooms, `<origin>/_vy/room/<page>/`, when `net` was
     /// granted; nothing otherwise.
     rooms: Option<String>,
@@ -431,7 +431,7 @@ pub unsafe extern "C" fn webb_load_package(
             .collect(),
         ..Options::default()
     };
-    // The web view's mode (W4, stage B, SPEC-7.2.3): `net` only
+    // The web view's mode (W4, stage B, SPEC-7.2.3, SPEC-7.2.6): `net` only
     // when every origin the page asks for is the web view's own, and then
     // only for its own rooms; `ime` as the client's standard policy grants
     // it. Nothing else.
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn webb_load_package(
 
 /// The web view's own origin (`location.origin`: the scheme, host and port
 /// it was loaded from) and the page's name in its address (`/webb/<page>`),
-/// for the next package loaded (W4, stage B). A page whose
+/// for the next package loaded (W4, stage B, SPEC-7.2.6). A page whose
 /// `net` names this origin and no other may then reach its own rooms
 /// there, `<origin>/_vy/room/<page>/`, and nothing else; a page that asks
 /// for `ime` gets text ([`webb_text`]). Without it nothing is granted. 0,
@@ -743,7 +743,7 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
     if !p.live {
         return Ok(false);
     }
-    // The page's requests (W4, stage B): those of its own
+    // The page's requests (W4, stage B, SPEC-7.2.6): those of its own
     // rooms go to the main thread; any other is made by nobody, and the
     // page is told so as FETCH_DONE with E_DENIED. The runtime has held
     // them to the manifest's origin, the caps and the rate (SPEC-5.2.7,
@@ -839,8 +839,8 @@ pub extern "C" fn webb_fetch_cap() -> u32 {
     vy_abi::limits::MAX_FETCH_RESPONSE_BYTES
 }
 
-/// The browser's answer to the page's request `id` (W4, stage B):
-/// `status` the HTTP status, or a negative code (`E_NET`
+/// The browser's answer to the page's request `id` (W4, stage B,
+/// SPEC-7.2.6): `status` the HTTP status, or a negative code (`E_NET`
 /// when the browser got no answer: no connection, or a redirect, which is
 /// not followed), and the body's `len` bytes at `ptr`. `FETCH_DONE`
 /// through the client's call order; an answer to a request the page has
@@ -862,7 +862,7 @@ pub unsafe extern "C" fn webb_fetch_done(id: i32, status: i32, ptr: *const u8, l
     .unwrap_or(-1)
 }
 
-/// Text a key gave in the browser (W4, stage B): the `len`
+/// Text a key gave in the browser (W4, stage B, SPEC-7.2.6): the `len`
 /// bytes at `ptr`, one character, as `TEXT_INPUT`, when the page was
 /// granted `ime`. Anything else is dropped: no text without `ime`, and
 /// none that is more than one character or a control character (the
