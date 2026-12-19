@@ -180,7 +180,7 @@ samma byte.
 | Verb | Kropp | Svar | Prövning |
 | --- | --- | --- | --- |
 | `nonce` | – | en fråga, 32 byte, som gäller två minuter, en gång | per adress |
-| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1); högst 10 000 enheter på reläet, nuvarande och ersatta tillsammans, och en ny enhet som skulle göra fler får 503 (granskning 0113, fynd 3). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
+| `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1); högst 10 000 enheter på reläet, nuvarande och ersatta tillsammans (granskning 0113, fynd 3); när de är så många får ett konto som har en enhet där ändå en ny, i stället för sin äldsta, och ett konto som inte har någon får 503 `the relay is full`, som sidan visar som "Brev är fullt just nu" (granskning 0138, fynd 2). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
 | `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
 | `send` | ett kuvert | dess id i kön | `vy_brev::peek`: bara kuvert av den förseglade formen (steg 1b), och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); när de 50 000 är fulla ändå fem till i varje kö och fem från varje adress, och annars 503 (granskning 0113, fynd 2); 410 till en ersatt enhet; ingen avsändare krävs, och ingen syns |
 | `fetch` | fråga, bevis, markör | kuvert efter markören; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel |
@@ -227,20 +227,41 @@ lägga kuvert i en kö, och då kan ingen främling ta någons fem. Testet är
 omstart och efter en kvittering.
 
 **Enheterna och hasharna har tak** (granskning 0113, fynd 3). Reläet håller högst 10 000 enheter,
-nuvarande och ersatta tillsammans; en registrering som skulle göra fler får 503, och sidan försöker
-igen efter en paus. En enhet som redan finns registrerar sig som förut, och ett konto som har tre
-(den nuvarande och två ersatta) får en ny i stället för sin äldsta. Reläet minns högst 65 536
-kvitterade kuverts hashar för alla enheter tillsammans, och glömmer de äldsta först; förut minns varje
-enhet 4 096, utan tak för alla. Hasharna är ett skydd till: plånboken öppnar inte ett kuvert den sett
-förut. Testerna är `review_0113_the_relays_devices_fit_its_own_budget`,
-`brev_relay_holds_at_most_max_devices` och `brev_relay_remembers_at_most_max_seen_hashes`.
+nuvarande och ersatta tillsammans. Varje konto kan ha tre (den nuvarande och två ersatta), så 3 334
+konton med tre var fyller taket. När det är fullt får ett konto som redan har en enhet på reläet
+ändå en ny, till exempel när användaren byter dator: den nya tar platsen från kontots äldsta enhet,
+en ersatt först och den nuvarande sist, så att antalet inte växer (granskning 0138, fynd 2). Tas den
+nuvarande bort på det sättet försvinner också det som väntade i dess kö, och den som skriver till den
+får 404, så att sidan hämtar den nya enhetens nycklar. Ett konto som inte har någon enhet där får 503
+med orden `the relay is full`; sidan säger då "Brev är fullt just nu" och att det inte finns plats
+för fler, och försöker igen efter en paus. En enhet som redan finns registrerar sig som förut.
+Reläet minns högst 65 536 kvitterade kuverts hashar för alla enheter tillsammans, och glömmer de
+äldsta först; förut minns varje enhet 4 096, utan tak för alla. Hasharna är ett skydd till:
+plånboken öppnar inte ett kuvert den sett förut. Testerna är
+`review_0113_the_relays_devices_fit_its_own_budget`, `brev_relay_holds_at_most_max_devices`,
+`brev_relay_remembers_at_most_max_seen_hashes` och, i sidan, `a_full_relay_is_said_as_such`.
 
-Det reläet då tar som mest, med block om 4 KiB: 50 000 kuvert och 5 för var och en av 10 000 köer,
-omkring 410 MB, och enheterna omkring 80 MB, sammanlagt under 500 MB av volymen; i minnet enheternas
-paket och hasharna, omkring 45 MB och under 64 MiB. `review_0113_the_relays_devices_fit_its_own_budget`
-håller reläet till de talen. Det som återstår: den som har 10 000 konton hos ID-tjänsten kan fylla
-taket för enheter, och sedan får ingen ny enhet plats förrän en tas bort, som ID-tjänstens eget tak på
-100 000 konton kan fyllas. Enheterna som redan finns fungerar som förut.
+**Filerna ligger så att taket håller** (granskning 0138, fynd 1). En katalog lämnar aldrig tillbaka
+det utrymme dess namn har tagit: på ext4 tar en kö som en gång har haft 1 000 kuvert 68 KiB, också
+när bara ett är kvar. Förut hade varje enhet en egen `q/`, som dessutom stod kvar när kön var tom,
+och en ersatt enhet en fil `replaced` på ett block. Nu ligger alla köers kuvert i en katalog,
+`brev/queue/`, med enhetens id först i varje namn, och den tar som mest vad de flesta kuvert som har
+funnits samtidigt tog: uppmätt 11 MB för 100 000 kuvert, 16 MB efter att de alla har tagits ut och
+lagts in på nytt tre gånger. En ersatt enhet märks med en tom fil, `replaced-` och tiden, som inte tar
+något block. En start flyttar en enhets `q/` och `replaced` från förut dit de ligger nu
+(`brev_relay_moves_the_files_of_before`). Den som går tillbaka till en version före granskning 0138
+får inte med sig kuverten i `brev/queue/` förrän versionen är tillbaka.
+
+Det reläet då tar som mest, med block om 4 KiB och uppmätt på ext4: 50 000 kuvert och 5 för var och en
+av 10 000 köer, ett block var och omkring 160 byte för namnet, omkring 426 MB; och 10 000 enheter, två
+block var (katalogen och filen med alla engångsnycklar, med eller utan märket) och namnet, omkring
+84 MB. Sammanlagt omkring 510 MB av volymen, under 520 MB. I minnet tar enheternas paket och hasharna
+omkring 45 MB, under 64 MiB; engångsnycklarna tar så mycket som de är, inte vad vektorn växte till.
+`review_0113_the_relays_devices_fit_its_own_budget` mäter en enhet och ett kuvert på disken och håller
+reläet till de talen. Det som återstår: den som har 3 334 konton hos ID-tjänsten, tio om dygnet per
+adress, kan fylla taket för enheter, och sedan får inget nytt konto plats förrän en enhet tas bort,
+som ID-tjänstens eget tak på 100 000 konton kan fyllas. Konton som redan har en enhet där fungerar som
+förut, också på en ny dator.
 
 Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
 så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får

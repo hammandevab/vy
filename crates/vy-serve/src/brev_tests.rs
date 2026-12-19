@@ -2,7 +2,7 @@
 //! router with clients as the wallet is one (`vy_id::brev::Mailbox`), and
 //! once over a socket. docs/reviews/hotanalys-brev.md names these tests.
 
-use crate::brev::{Limits, DEVICE_GRACE_S, NONCE};
+use crate::brev::{Limits, DEVICE_GRACE_S, NONCE, QUEUE};
 use crate::tests::{config, site_dir};
 use crate::{start, Reply, RequestInfo, Site, BREV_PREFIX};
 use std::net::IpAddr;
@@ -179,6 +179,29 @@ fn envelope(device: &[u8; 16], n: u32) -> Vec<u8> {
     e
 }
 
+/// The files of `device`'s envelopes in the relay's queue directory, and
+/// their bytes.
+fn queue_of(id_dir: &Path, device: &[u8; 16]) -> Vec<(PathBuf, Vec<u8>)> {
+    let prefix = format!("{}-", vy_id::hex(device));
+    files(&id_dir.join("brev").join(QUEUE))
+        .into_iter()
+        .filter(|(p, _)| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&prefix)
+        })
+        .collect()
+}
+
+/// Whether the device in `device_dir` has the mark of a replaced one.
+fn marked_replaced(device_dir: &Path) -> bool {
+    std::fs::read_dir(device_dir)
+        .unwrap()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("replaced-"))
+}
+
 /// Every file under `dir`, and its bytes.
 fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut out = Vec::new();
@@ -249,7 +272,7 @@ fn brev_relay_carries_a_letter_and_never_holds_its_text() {
     // One envelope is left, Ada's: Bosse's acknowledged one has no file.
     assert_eq!(
         kept.iter()
-            .filter(|(p, _)| p.parent().unwrap().ends_with("q"))
+            .filter(|(p, _)| p.parent().unwrap().ends_with(QUEUE))
             .count(),
         1
     );
@@ -428,7 +451,7 @@ fn brev_relay_a_new_device_replaces_the_old() {
     );
     assert_eq!(site.relay.queued(&old.id()), 1, "the old queue is kept");
     let hex: String = old.id().iter().map(|b| format!("{b:02x}")).collect();
-    assert!(id_dir.join("brev").join(&hex).join("replaced").exists());
+    assert!(marked_replaced(&id_dir.join("brev").join(&hex)));
     // Whoever writes to the old device is told it was replaced.
     let more = bo.seal(TO_SESSION, &sealed[..16], b"still the old one?");
     assert_eq!(post(&site, "send", &more[32..]).status, 410);
@@ -449,7 +472,7 @@ fn brev_relay_a_new_device_replaces_the_old() {
     // Registered again, the old device is the account's again.
     assert_eq!(ada.register(&site).status, 200);
     assert_eq!(site.relay.device_of("ada").map(|c| c.id()), Some(old.id()));
-    assert!(!id_dir.join("brev").join(&hex).join("replaced").exists());
+    assert!(!marked_replaced(&id_dir.join("brev").join(&hex)));
     assert!(ada.fetch(&site, 0).is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -558,8 +581,7 @@ fn brev_relay_queue_has_a_cap_and_a_ttl() {
     let r = site.relay.reply_at("POST", "nonce", &[1], None, later);
     assert_eq!(r.status, 200);
     assert_eq!(site.relay.queued(&device), 0);
-    let queue = id_dir.join("brev").join(vy_id::hex(&device)).join("q");
-    assert_eq!(std::fs::read_dir(queue).unwrap().count(), 0);
+    assert_eq!(queue_of(&id_dir, &device).len(), 0);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -697,7 +719,8 @@ fn brev_relay_counts_senders_queues_and_the_whole() {
 /// `max_total` each queue takes `promised` envelopes and each address may
 /// have as many waiting, however many the queue had before and however
 /// the relay was filled; they are kept as such over a start, room comes
-/// back as they are acknowledged, and nothing that waits is dropped.
+/// back to the queue and to the address as they are acknowledged
+/// (granskning 0138, fynd 3), and nothing that waits is dropped.
 #[test]
 fn brev_relay_keeps_a_promise_to_each_queue_when_it_is_full() {
     let (site, dir, id_dir) = site_with_service();
@@ -734,6 +757,17 @@ fn brev_relay_keeps_a_promise_to_each_queue_when_it_is_full() {
     assert_eq!(send(&site, &bo, addr(3)), 200);
     assert_eq!(send(&site, &bo, addr(4)), 503);
     assert_eq!(send(&site, &cy, addr(4)), 200);
+    // The sender's own account acknowledges one of its address's two: the
+    // address has room for one more again.
+    let got = people[0].fetch(&site, 0);
+    assert_eq!(got.len(), 5);
+    assert_eq!(people[0].ack(&site, &[got[4].0]).status, 200);
+    assert_eq!(
+        send(&site, &own, addr(1)),
+        200,
+        "the address's count is down"
+    );
+    assert_eq!(send(&site, &own, addr(1)), 503);
     assert_eq!(
         [&own, &bo, &cy].map(|d| site.relay.queued(d)),
         [5, 5, 1],
@@ -759,11 +793,13 @@ fn brev_relay_keeps_a_promise_to_each_queue_when_it_is_full() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Granskning 0113, fynd 3: the relay holds at most `max_devices`
-/// devices, current and replaced together. A device new to it is refused
-/// as full when it would make more; a device it has registers again, and
-/// an account that keeps as many as it may (`MAX_REPLACED`) takes a new
-/// one in place of its oldest. A device deleted makes room.
+/// Granskning 0113, fynd 3, and 0138, fynd 2: the relay holds at most
+/// `max_devices` devices, current and replaced together. When it is full a
+/// device of an account that has none there is refused with the words the
+/// page Brev reads; a device it has registers again; and an account that
+/// has one moves to a new computer in place of its own oldest device, a
+/// replaced one first and its current one last, so that the total does
+/// not grow. A device deleted makes room.
 #[test]
 fn brev_relay_holds_at_most_max_devices() {
     let (site, dir, id_dir) = site_with_service();
@@ -772,28 +808,144 @@ fn brev_relay_holds_at_most_max_devices() {
         max_devices: 4,
         ..Limits::default()
     });
-    let devices = || std::fs::read_dir(id_dir.join("brev")).unwrap().count();
+    let count = || {
+        std::fs::read_dir(id_dir.join("brev"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name() != QUEUE)
+            .count()
+    };
+    let id = |p: &Person| p.mail.device_cert(ORIGIN).unwrap().id();
+    let mut n = 0;
+    let mut send = |to: &[u8; 16]| {
+        n += 1;
+        post(&site, "send", &envelope(to, n)).status
+    };
     let mut ada = Person::new(&site, "ada");
     let mut bo = Person::new(&site, "bosse");
     let mut cy = Person::new(&site, "cyrus");
+    let mut dan = Person::new(&site, "dan");
+    assert_eq!(ada.register(&site).status, 200);
+    let ada_first = id(&ada);
+    ada.mail = Mailbox::new(&ada.id);
+    assert_eq!(ada.register(&site).status, 200);
+    let ada_second = id(&ada);
+    assert_eq!(bo.register(&site).status, 200);
+    assert_eq!(cy.register(&site).status, 200);
+    assert_eq!(count(), 4);
+
+    // Full: a new account is refused, as the page reads it.
+    let r = dan.register(&site);
+    assert_eq!(r.status, 503);
+    assert_eq!(
+        String::from_utf8_lossy(&r.body).trim_end(),
+        crate::brev::FULL
+    );
+    assert!(include_str!("../../../modules/brev/src/relay.rs")
+        .contains(&format!("b\"{}\"", crate::brev::FULL)));
+    assert_eq!(keys(&site, "dan").status, 404);
+    assert_eq!(bo.register(&site).status, 200, "registered again");
+
+    // Bosse has one device and moves: it goes, and the new one is his.
+    let bo_first = id(&bo);
+    bo.mail = Mailbox::new(&bo.id);
+    assert_eq!(bo.register(&site).status, 200);
+    assert_eq!(site.relay.device_of("bosse").map(|c| c.id()), Some(id(&bo)));
+    assert_eq!(send(&bo_first), 404, "gone, not replaced");
+    assert_eq!(count(), 4);
+
+    // Ada has two: her replaced one goes, and the current is replaced.
+    ada.mail = Mailbox::new(&ada.id);
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(send(&ada_first), 404);
+    assert_eq!(send(&ada_second), 410);
+    assert_eq!(count(), 4);
+
+    // With room, Ada keeps three; full again, a fourth takes the oldest's
+    // place, and Dan is still refused.
+    let r = post(&site, "delete", &cy.proven(&site));
+    assert_eq!(r.status, 200);
+    ada.mail = Mailbox::new(&ada.id);
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(count(), 4);
+    ada.mail = Mailbox::new(&ada.id);
+    assert_eq!(ada.register(&site).status, 200);
+    assert_eq!(send(&ada_second), 404);
+    assert_eq!(count(), 4);
+    assert_eq!(dan.register(&site).status, 503);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0138, fynd 1: before it each device kept its queue in its
+/// own `q/`, and a replaced one its time in `replaced`. A relay started
+/// on such a directory moves them where they are now, envelopes that came
+/// past `max_total` still marked, drops what a write that never ended
+/// left, and goes on as before: the queue is fetched, and the replaced
+/// device is still replaced.
+#[test]
+fn brev_relay_moves_the_files_of_before() {
+    let (site, dir, id_dir) = site_with_service();
+    site.relay.set_limits(Limits {
+        max_total: 1,
+        ..Limits::default()
+    });
+    let mut ada = Person::new(&site, "ada");
+    let mut bo = Person::new(&site, "bosse");
+    assert_eq!(ada.register(&site).status, 200);
+    let ada_old = ada.mail.device_cert(ORIGIN).unwrap().id();
+    ada.mail = Mailbox::new(&ada.id);
     assert_eq!(ada.register(&site).status, 200);
     assert_eq!(bo.register(&site).status, 200);
-    for _ in 0..2 {
-        ada.mail = Mailbox::new(&ada.id);
-        assert_eq!(ada.register(&site).status, 200);
+    let device = bo.mail.device_cert(ORIGIN).unwrap().id();
+    assert_eq!(
+        post_from(&site, "send", &envelope(&device, 1), addr(1)).status,
+        200
+    );
+    assert_eq!(
+        post_from(&site, "send", &envelope(&device, 2), addr(2)).status,
+        200
+    );
+
+    // Laid out as before.
+    let brev = id_dir.join("brev");
+    let own = brev.join(vy_id::hex(&device)).join("q");
+    std::fs::create_dir_all(&own).unwrap();
+    let mut names = Vec::new();
+    for (path, _) in queue_of(&id_dir, &device) {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let before = name.split_once('-').unwrap().1.to_string();
+        std::fs::rename(&path, own.join(&before)).unwrap();
+        names.push(name);
     }
-    assert_eq!(devices(), 4);
-    let r = cy.register(&site);
-    assert_eq!((r.status, &r.body[..]), (503, &b"the relay is full\n"[..]));
-    assert_eq!(keys(&site, "cyrus").status, 404);
-    assert_eq!(bo.register(&site).status, 200, "registered again");
-    ada.mail = Mailbox::new(&ada.id);
-    assert_eq!(ada.register(&site).status, 200, "in place of its oldest");
-    assert_eq!(devices(), 4);
-    let r = post(&site, "delete", &bo.proven(&site));
-    assert_eq!(r.status, 200);
-    assert_eq!(cy.register(&site).status, 200);
-    assert_eq!(devices(), 4);
+    names.sort();
+    assert!(names[1].ends_with("-p"), "{names:?}");
+    std::fs::write(own.join("0000000000000001-0000000000000002.new"), b"half").unwrap();
+    let old_dir = brev.join(vy_id::hex(&ada_old));
+    let mark = std::fs::read_dir(&old_dir)
+        .unwrap()
+        .flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("replaced-"))
+        .unwrap()
+        .path();
+    std::fs::remove_file(&mark).unwrap();
+    std::fs::write(old_dir.join("replaced"), (now_s() * 1000).to_le_bytes()).unwrap();
+    assert!(queue_of(&id_dir, &device).is_empty());
+
+    drop(site);
+    let site = Site::open(&config(&dir)).unwrap();
+    site.open_id(&id_dir).unwrap();
+    assert!(!own.exists(), "the device's own queue is gone");
+    let mut moved: Vec<String> = queue_of(&id_dir, &device)
+        .iter()
+        .map(|(p, _)| p.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    moved.sort();
+    assert_eq!(moved, names);
+    assert!(!old_dir.join("replaced").exists());
+    assert!(marked_replaced(&old_dir));
+    assert_eq!(post(&site, "send", &envelope(&ada_old, 3)).status, 410);
+    assert_eq!(site.relay.queued_in_all(), 2);
+    assert_eq!(bo.fetch(&site, 0).len(), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1170,7 +1322,7 @@ fn brev_relay_the_child_that_sends_sealed_letters() {
 
     let queue = |p: &Person| {
         let device = p.mail.device_cert(ORIGIN).unwrap().id();
-        files(&id_dir.join("brev").join(vy_id::hex(&device)).join("q"))
+        queue_of(&id_dir, &device)
     };
     let mut forbidden = Vec::new();
     for (sender, recipient, count) in [(&ada, &bo, 3), (&bo, &ada, 1)] {

@@ -1026,6 +1026,45 @@ fn review_0119_the_pause_after_an_error_still_doubles_to_a_minute() {
     }
 }
 
+/// A relay with no room for one more user's device says so (503, its own
+/// words), and the page says plainly that Brev is full right now, not
+/// "no contact", and tries again after a pause by itself (granskning
+/// 0138, fynd 2). Another 503 is still a no contact.
+#[test]
+fn a_full_relay_is_said_as_such() {
+    let mut p = page(true);
+    relay_says(&mut p, 200, &nonce_answer());
+    assert_eq!(p.phase, Phase::Connecting);
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    let asked = posted();
+    relay_says(&mut p, 503, b"the relay is full\n");
+    assert_eq!(p.phase, Phase::Offline(RELAY_FULL));
+    mock::with(|h| h.new_frame());
+    mock::run_frame(&mut p, 16).unwrap();
+    let said = mock::with(|h| {
+        h.sem.iter().any(|n| n.text == "Brev är fullt just nu")
+            && h.sem.iter().any(|n| n.text.contains("inte plats för fler"))
+            && !h.sem.iter().any(|n| n.text == "Ingen kontakt")
+    });
+    assert!(said);
+    frame_at(&mut p, 600_000);
+    assert!(posted() > asked, "a new try of its own after a pause");
+
+    let mut p = page(true);
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[7u8; 16][..]),
+    });
+    relay_says(&mut p, 503, b"the keys could not be kept\n");
+    assert!(matches!(p.phase, Phase::Offline(why) if why != RELAY_FULL));
+}
+
 /// A Vy-ID that is not an account of the site's ID service (made at the
 /// local test server, or before the service kept its accounts): the relay
 /// says so (403), and the page says what to do instead of a vague "no

@@ -22,6 +22,10 @@ pub const NOT_THIS_SERVICE: &[u8] = b"not an account of this ID service";
 /// The relay's answer (403) to a device whose account certificate ran out
 /// more than a day ago.
 pub const CERT_RUN_OUT: &[u8] = b"the account's certificate has run out";
+/// The relay's answer (503) when it has no room: to a device, when it
+/// holds as many as it may and the account has none there (granskning
+/// 0138, fynd 2).
+pub const FULL: &[u8] = b"the relay is full";
 
 fn body(parts: &[&[u8]]) -> Vec<u8> {
     let mut out = Vec::with_capacity(1 + parts.iter().map(|p| p.len()).sum::<usize>());

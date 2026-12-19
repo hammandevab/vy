@@ -510,8 +510,18 @@ fn review_0109_what_a_full_queue_costs() {
             200
         );
     }
-    let q = id_dir.join("brev").join(vy_id::hex(&device)).join("q");
-    let kept = files(&q);
+    // The relay keeps every queue's envelopes in one directory since
+    // granskning 0138 (fynd 1), each named for its device.
+    let prefix = format!("{}-", vy_id::hex(&device));
+    let kept: Vec<_> = files(&id_dir.join("brev").join(crate::brev::QUEUE))
+        .into_iter()
+        .filter(|(p, _)| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&prefix)
+        })
+        .collect();
     let bytes: usize = kept.iter().map(|(_, b)| b.len()).sum();
     #[cfg(unix)]
     let on_disk: u64 = {

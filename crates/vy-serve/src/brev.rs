@@ -48,7 +48,9 @@
 //! is ever dropped to make room. The relay holds at most
 //! [`Limits::max_devices`] devices, current and replaced together, and
 //! remembers at most [`Limits::max_seen`] hashes of acknowledged envelopes
-//! for all of them.
+//! for all of them. When it holds as many devices as it may, an account
+//! that has one there still gets a new one, in place of its own oldest;
+//! a new account is told [`FULL`] (granskning 0138, fynd 2).
 //!
 //! A new device of an account takes the place of the one it had (beslut
 //! 9), and the old one is replaced, not removed (fynd 1): its bundle is
@@ -58,11 +60,17 @@
 //! taken over. A replaced device is forgotten after [`Limits::ttl_ms`].
 //!
 //! The queues and the keys are kept in `brev/` of the ID service's
-//! directory, one directory per device: `device` (what it published, all
-//! public), `replaced` (when it was, for a replaced one) and `q/`, a file
-//! per envelope, whose name ends in [`PROMISED`] when it came past
-//! [`Limits::max_total`]. The address an envelope came from is kept in
-//! memory only; who sent it the relay never knows.
+//! directory: a directory per device with `device` (what it published,
+//! all public) and, for a replaced one, an empty file whose name says when
+//! (`replaced-<ms in hex>`); and one directory, [`QUEUE`], with a file per
+//! envelope of every queue, named for its device, its id and its time,
+//! and ending in [`PROMISED`] when it came past [`Limits::max_total`].
+//! A directory never gives back the room its names took, so one for all
+//! envelopes takes what the most there have been at once took, which the
+//! limits bound, where one per queue would take what each queue ever held
+//! (granskning 0138, fynd 1). A start moves a device's `q/` and its
+//! `replaced` of before into place. The address an envelope came from is
+//! kept in memory only; who sent it the relay never knows.
 
 use crate::Reply;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -78,6 +86,10 @@ pub const BREV_PREFIX: &str = "/_vy/brev/";
 /// The answer to a device whose Vy-ID is not an account of this ID
 /// service. The page Brev reads it word for word (its `relay.rs`).
 pub const NOT_THIS_SERVICE: &str = "not an account of this ID service";
+/// The answer (503) when the relay has no room: for a device of an
+/// account that has none there, and for an envelope past what it
+/// promises. The page Brev reads it word for word (its `relay.rs`).
+pub const FULL: &str = "the relay is full";
 /// The version of the bodies.
 const VERSION: u8 = 1;
 /// The length of a challenge.
@@ -87,6 +99,14 @@ const PROOF: usize = DEVICE_ID + 64;
 /// How the name of an envelope's file ends when it came past
 /// [`Limits::max_total`], so that a start counts it as before.
 const PROMISED: &str = "-p";
+/// The directory in `brev/` with every queue's envelopes.
+pub(crate) const QUEUE: &str = "queue";
+/// What a device's own queue was called before granskning 0138.
+const QUEUE_BEFORE: &str = "q";
+/// A replaced device's mark: before granskning 0138 a file with the time
+/// in it, now an empty file with the time after a dash in its name, which
+/// takes no block of the volume.
+const REPLACED: &str = "replaced";
 /// The most challenges out at once.
 const NONCES: usize = 10_000;
 /// The most requests for a challenge or a bundle from one address in a
@@ -136,10 +156,12 @@ pub struct Limits {
     /// that waits is dropped to make room. They add at most
     /// `max_devices × promised` envelopes.
     pub promised: usize,
-    /// Devices on the relay, current and replaced together: a
-    /// registration that would make more is refused (granskning 0113,
-    /// fynd 3). Each is a directory and a file of a block on the volume,
-    /// and its bundle in memory, about 4 KiB with all its one-time keys.
+    /// Devices on the relay, current and replaced together (granskning
+    /// 0113, fynd 3). Past it a new device of an account that has one
+    /// takes the place of the account's oldest, and one of an account that
+    /// has none is refused (granskning 0138, fynd 2). Each is a directory
+    /// and a file of a block on the volume, and its bundle in memory,
+    /// about 4 KiB with all its one-time keys.
     pub max_devices: usize,
     /// Hashes of acknowledged envelopes, for all devices together, that
     /// the relay remembers to refuse one sent again: past it the oldest
@@ -165,9 +187,11 @@ impl Default for Limits {
     /// thousand in all, and 50 000 on the relay: about 200 MB on a disk
     /// with blocks of 4 KiB; and since granskning 0113, five more for
     /// each queue and each address once those are full, 10 000 devices
-    /// and 65 536 hashes. At the most that is 100 000 envelopes, about
-    /// 410 MB, and the devices about 80 MB of the volume and 40 MB of
-    /// memory (docs/brev/README.md).
+    /// and 65 536 hashes. At the most that is 100 000 envelopes, a block
+    /// each and their names, about 426 MB, and the devices two blocks each
+    /// and their names, about 84 MB: about 510 MB of the volume, measured
+    /// in `review_0113_the_relays_devices_fit_its_own_budget`; and about
+    /// 45 MB of memory (docs/brev/README.md).
     fn default() -> Limits {
         Limits {
             max_envelopes: 50,
@@ -351,6 +375,10 @@ impl State {
         self.dir.as_ref().map(|d| d.join(hex(id)))
     }
 
+    fn queue_dir(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.join(QUEUE))
+    }
+
     /// A challenge given out, taken: true when it was given and is fresh.
     fn take_nonce(&mut self, nonce: &[u8], now: u64) -> bool {
         let Ok(nonce) = <[u8; NONCE]>::try_from(nonce) else {
@@ -401,7 +429,7 @@ impl State {
     /// The envelopes after `cursor` in the queue of `id`, as `fetch`
     /// answers them; none when there are none.
     fn after(&self, id: &[u8; DEVICE_ID], cursor: u64) -> Vec<u8> {
-        let (Some(dev), Some(dir)) = (self.devices.get(id), self.device_dir(id)) else {
+        let (Some(dev), Some(dir)) = (self.devices.get(id), self.queue_dir()) else {
             return Vec::new();
         };
         let mut out = Vec::new();
@@ -410,7 +438,7 @@ impl State {
             if usize::from(count) == FETCH_MOST || out.len() + q.len > FETCH_BYTES {
                 break;
             }
-            let Ok(bytes) = std::fs::read(queue_file(&dir, q)) else {
+            let Ok(bytes) = std::fs::read(queue_file(&dir, id, q)) else {
                 continue;
             };
             out.extend_from_slice(&q.id.to_le_bytes());
@@ -427,7 +455,7 @@ impl State {
     /// Envelope `qid` taken out of the queue of `device`, its file removed
     /// and its hash remembered.
     fn take_out(&mut self, device: &[u8; DEVICE_ID], qid: u64) -> bool {
-        let dir = self.device_dir(device);
+        let dir = self.queue_dir();
         let Some(dev) = self.devices.get_mut(device) else {
             return false;
         };
@@ -437,7 +465,7 @@ impl State {
         let q = dev.queue.remove(i);
         dev.bytes -= q.len;
         if let Some(dir) = dir {
-            let _ = std::fs::remove_file(queue_file(&dir, &q));
+            let _ = std::fs::remove_file(queue_file(&dir, device, &q));
         }
         self.queued -= 1;
         self.unhold(&q);
@@ -480,8 +508,12 @@ impl State {
             return;
         };
         self.queued -= dev.queue.len();
+        let queue_dir = self.queue_dir();
         for q in &dev.queue {
             self.unhold(q);
+            if let Some(dir) = &queue_dir {
+                let _ = std::fs::remove_file(queue_file(dir, id, q));
+            }
         }
         if let Some(dir) = self.device_dir(id) {
             let _ = std::fs::remove_dir_all(dir);
@@ -499,16 +531,36 @@ fn lower(counts: &mut HashMap<Option<IpAddr>, usize>, from: Option<IpAddr>) {
     }
 }
 
-fn queue_file(device_dir: &Path, q: &Queued) -> PathBuf {
-    let promised = if q.promised { PROMISED } else { "" };
-    device_dir
-        .join("q")
-        .join(format!("{:016x}-{:016x}{promised}", q.id, q.expires))
+/// The file of envelope `q` to `device` in [`QUEUE`].
+fn queue_file(queue_dir: &Path, device: &[u8; DEVICE_ID], q: &Queued) -> PathBuf {
+    queue_path(queue_dir, device, (q.id, q.expires, q.promised))
 }
 
-/// What the name of an envelope's file says: its id, until when it waits,
-/// and whether it came past `max_total`.
-fn queue_name(name: &str) -> Option<(u64, u64, bool)> {
+/// The file in [`QUEUE`] of the envelope to `device` with id, time and
+/// mark `(id, expires, promised)`.
+fn queue_path(queue_dir: &Path, device: &[u8; DEVICE_ID], q: (u64, u64, bool)) -> PathBuf {
+    let (id, expires, promised) = q;
+    let promised = if promised { PROMISED } else { "" };
+    queue_dir.join(format!(
+        "{}-{id:016x}-{expires:016x}{promised}",
+        hex(device)
+    ))
+}
+
+/// What the name of an envelope's file says: its device, its id, until
+/// when it waits, and whether it came past `max_total`.
+fn queue_name(name: &str) -> Option<([u8; DEVICE_ID], u64, u64, bool)> {
+    let (device, rest) = name.split_once('-')?;
+    if device.len() != 2 * DEVICE_ID || !device.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let device = u128::from_str_radix(device, 16).ok()?.to_be_bytes();
+    let (id, expires, promised) = queue_name_before(rest)?;
+    Some((device, id, expires, promised))
+}
+
+/// The same without the device, as a device's own `q/` named them.
+fn queue_name_before(name: &str) -> Option<(u64, u64, bool)> {
     let (name, promised) = match name.strip_suffix(PROMISED) {
         Some(name) => (name, true),
         None => (name, false),
@@ -519,6 +571,54 @@ fn queue_name(name: &str) -> Option<(u64, u64, bool)> {
         u64::from_str_radix(expires, 16).ok()?,
         promised,
     ))
+}
+
+/// The name of the empty file that says a device was replaced at `at`.
+fn replaced_name(at: u64) -> String {
+    format!("{REPLACED}-{at:016x}")
+}
+
+/// When the device in `device_dir` was replaced, if it was.
+fn replaced_at(device_dir: &Path) -> Option<u64> {
+    std::fs::read_dir(device_dir).ok()?.flatten().find_map(|e| {
+        let name = e.file_name();
+        let at = name.to_str()?.strip_prefix(REPLACED)?.strip_prefix('-')?;
+        u64::from_str_radix(at, 16).ok()
+    })
+}
+
+/// Device `id`'s files as they were before granskning 0138, put where
+/// they are now: the envelopes of its own `q/` into [`QUEUE`], and the
+/// time in its `replaced` into the name of an empty file. What cannot be
+/// moved stays where it was.
+fn move_from_before(device_dir: &Path, id: &[u8; DEVICE_ID], queue_dir: &Path) {
+    let own = device_dir.join(QUEUE_BEFORE);
+    if let Ok(files) = std::fs::read_dir(&own) {
+        let _ = std::fs::create_dir_all(queue_dir);
+        for file in files.flatten() {
+            let name = file.file_name();
+            match name.to_str().and_then(queue_name_before) {
+                Some(q) => {
+                    let _ = std::fs::rename(file.path(), queue_path(queue_dir, id, q));
+                }
+                // What a write that never ended left.
+                None => {
+                    let _ = std::fs::remove_file(file.path());
+                }
+            }
+        }
+        let _ = std::fs::remove_dir(&own);
+    }
+    let mark = device_dir.join(REPLACED);
+    if let Some(at) = std::fs::read(&mark)
+        .ok()
+        .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
+        .map(u64::from_le_bytes)
+    {
+        if write_whole(&device_dir.join(replaced_name(at)), &[]).is_ok() {
+            let _ = std::fs::remove_file(&mark);
+        }
+    }
 }
 
 impl Relay {
@@ -561,11 +661,9 @@ impl Relay {
     /// devices it holds.
     pub(crate) fn open(&self, id_dir: &Path, host: &str, key: [u8; 32], now: u64) -> usize {
         let dir = id_dir.join("brev");
+        let queue_dir = dir.join(QUEUE);
         let issuer = (host.to_string(), key);
         let mut devices = HashMap::new();
-        let mut next_id = 1;
-        let mut queued = 0;
-        let mut promised = 0;
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -583,52 +681,65 @@ impl Relay {
                 else {
                     continue;
                 };
-                let replaced = std::fs::read(path.join("replaced"))
-                    .ok()
-                    .and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok())
-                    .map(u64::from_le_bytes);
-                let mut queue = Vec::new();
-                let mut bytes = 0;
-                if let Ok(files) = std::fs::read_dir(path.join("q")) {
-                    for file in files.flatten() {
-                        let fname = file.file_name();
-                        let Some((qid, expires, past)) = fname.to_str().and_then(queue_name) else {
-                            continue;
-                        };
-                        let Ok(envelope) = std::fs::read(file.path()) else {
-                            continue;
-                        };
-                        if expires <= now {
-                            let _ = std::fs::remove_file(file.path());
-                            continue;
-                        }
-                        next_id = next_id.max(qid + 1);
-                        bytes += envelope.len();
-                        promised += usize::from(past);
-                        queue.push(Queued {
-                            id: qid,
-                            expires,
-                            len: envelope.len(),
-                            hash: sha256(&envelope),
-                            from: None,
-                            promised: past,
-                        });
-                    }
-                }
-                queue.sort_by_key(|q| q.id);
-                queued += queue.len();
+                move_from_before(&path, &id, &queue_dir);
                 devices.insert(
                     id,
                     Dev {
                         uid,
                         name,
                         published: dev,
-                        queue,
-                        bytes,
-                        replaced,
+                        queue: Vec::new(),
+                        bytes: 0,
+                        replaced: replaced_at(&path),
                     },
                 );
             }
+        }
+        let mut next_id = 1;
+        let mut queued = 0;
+        let mut promised = 0;
+        if let Ok(files) = std::fs::read_dir(&queue_dir) {
+            for file in files.flatten() {
+                let fname = file.file_name();
+                let Some(name) = fname.to_str() else {
+                    continue;
+                };
+                // What a write that never ended left.
+                if name.ends_with(".new") {
+                    let _ = std::fs::remove_file(file.path());
+                    continue;
+                }
+                // A device this start does not read keeps its envelopes,
+                // as it keeps its directory.
+                let Some((device, qid, expires, past)) = queue_name(name) else {
+                    continue;
+                };
+                let Some(dev) = devices.get_mut(&device) else {
+                    continue;
+                };
+                if expires <= now {
+                    let _ = std::fs::remove_file(file.path());
+                    continue;
+                }
+                let Ok(envelope) = std::fs::read(file.path()) else {
+                    continue;
+                };
+                next_id = next_id.max(qid + 1);
+                dev.bytes += envelope.len();
+                promised += usize::from(past);
+                queued += 1;
+                dev.queue.push(Queued {
+                    id: qid,
+                    expires,
+                    len: envelope.len(),
+                    hash: sha256(&envelope),
+                    from: None,
+                    promised: past,
+                });
+            }
+        }
+        for dev in devices.values_mut() {
+            dev.queue.sort_by_key(|q| q.id);
         }
         let mut state = self.state();
         state.dir = Some(dir);
@@ -810,15 +921,32 @@ impl Relay {
             return text(403, "the account's certificate has run out");
         }
         let id = published.cert.id();
-        // At most `max_devices` on the relay (granskning 0113, fynd 3): a
-        // device new to it is refused when it would make more, counted as
-        // they will be once the account keeps at most `MAX_REPLACED`
-        // replaced ones (below).
+        // At most `max_devices` on the relay (granskning 0113, fynd 3),
+        // counted as they will be once the account keeps at most
+        // `MAX_REPLACED` replaced ones (below). Past it a device new to the
+        // relay takes the place of its account's oldest, replaced ones
+        // first and the current one last, so that an account that has a
+        // device here can always move to a new computer; one of an account
+        // that has none is refused (granskning 0138, fynd 2).
         if !state.devices.contains_key(&id) {
-            let others = state.devices.values().filter(|d| d.uid == uid).count();
-            let after = state.devices.len() + 1 - others.saturating_sub(MAX_REPLACED);
-            if after > state.limits.max_devices {
-                return text(503, "the relay is full");
+            let mut own: Vec<(u64, [u8; DEVICE_ID])> = state
+                .devices
+                .iter()
+                .filter(|(_, d)| d.uid == uid)
+                .map(|(other, d)| (d.replaced.unwrap_or(u64::MAX), *other))
+                .collect();
+            own.sort();
+            let most = state.limits.max_devices;
+            let after = |devices: usize, own: usize| devices + 1 - own.saturating_sub(MAX_REPLACED);
+            if own.is_empty() && after(state.devices.len(), 0) > most {
+                return text(503, FULL);
+            }
+            while after(state.devices.len(), own.len()) > most && !own.is_empty() {
+                let (_, oldest) = own.remove(0);
+                state.drop_device(&oldest);
+            }
+            if after(state.devices.len(), own.len()) > most {
+                return text(503, FULL);
             }
         }
         // The account's device until now is replaced, not removed.
@@ -830,7 +958,7 @@ impl Relay {
             .collect();
         for other in current {
             if let Some(dir) = state.device_dir(&other) {
-                if write_whole(&dir.join("replaced"), &now.to_le_bytes()).is_err() {
+                if write_whole(&dir.join(replaced_name(now)), &[]).is_err() {
                     return text(503, "the keys could not be kept");
                 }
             }
@@ -852,10 +980,13 @@ impl Relay {
         let dir = state.device_dir(&id);
         if let Some(dev) = state.devices.get_mut(&id) {
             dev.published.update(published);
+            // Its one-time keys take what they are, not what the vector
+            // grew to while they came (granskning 0138, fynd 1).
+            dev.published.one_time.shrink_to_fit();
             dev.name = name;
-            if dev.replaced.take().is_some() {
+            if let Some(at) = dev.replaced.take() {
                 if let Some(dir) = &dir {
-                    let _ = std::fs::remove_file(dir.join("replaced"));
+                    let _ = std::fs::remove_file(dir.join(replaced_name(at)));
                 }
             }
         } else {
@@ -895,7 +1026,7 @@ impl Relay {
         };
         let limits = state.limits;
         let id = state.next_id.max(now << 10);
-        let Some(dir) = state.device_dir(&recipient) else {
+        let Some(dir) = state.queue_dir() else {
             return text(404, "not found");
         };
         let held = state.held_by.get(&from).copied().unwrap_or(0);
@@ -924,7 +1055,7 @@ impl Relay {
         if full {
             let queue_promised = dev.queue.iter().filter(|q| q.promised).count();
             if queue_promised >= limits.promised || promised_by >= limits.promised {
-                return text(503, "the relay is full");
+                return text(503, FULL);
             }
         }
         let q = Queued {
@@ -935,7 +1066,7 @@ impl Relay {
             from: Some(from),
             promised: full,
         };
-        if write_whole(&queue_file(&dir, &q), envelope).is_err() {
+        if write_whole(&queue_file(&dir, &recipient, &q), envelope).is_err() {
             return text(503, "the envelope could not be kept");
         }
         dev.bytes += q.len;
