@@ -614,7 +614,7 @@ fn w2_the_files_are_the_prototypes() {
 /// the site's ID service, in `<meta name="vy-id">`, only when the site is
 /// one and pairs browsers: with the operator's web issuer key. Without
 /// it, and on a site that is no ID service, nothing is said, and the web
-/// view runs every page as a guest.
+/// view runs every page as a guest, without `identity` (SPEC-7.2.3).
 #[test]
 fn spec_7_2_7_the_viewer_is_told_of_pairing_only_with_a_web_issuer() {
     let (dir, _, _) = site_dir();
