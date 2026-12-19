@@ -12,7 +12,7 @@ use vy_id::brev::{Mailbox, OP_PROVE, OP_PUBLISH};
 use vy_id::client::Identity;
 
 const HOST: &str = "vy.example";
-const ORIGIN: &str = "vy://vy.example";
+pub(crate) const ORIGIN: &str = "vy://vy.example";
 const SERVICE_SEED: [u8; 32] = [42; 32];
 /// A block of the disk, as `Limits` counts the relay's cost.
 const BLOCK: usize = 4096;
@@ -25,7 +25,7 @@ fn now_s() -> u64 {
 }
 
 /// An account of the site's ID service: `name`, number `uid`.
-fn person(name: &str, uid: u16) -> Identity {
+pub(crate) fn person(name: &str, uid: u16) -> Identity {
     let mut number = [0u8; 16];
     number[..2].copy_from_slice(&uid.to_le_bytes());
     let said = vy_id::Cert {
@@ -43,7 +43,7 @@ fn person(name: &str, uid: u16) -> Identity {
 }
 
 /// A relay for the ID service the test signs as, in a directory of its own.
-fn relay(tag: &str) -> (Relay, PathBuf) {
+pub(crate) fn relay(tag: &str) -> (Relay, PathBuf) {
     let dir = std::env::temp_dir().join(format!("vy-review-0113-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -81,7 +81,7 @@ fn register(relay: &Relay, id: &Identity, mail: &mut Mailbox, origin: &str) -> (
 
 /// An envelope of the form for `device`, numbered `n`: what anybody can
 /// send, with nothing in it (as review_0111 has it).
-fn junk(device: &[u8; 16], n: u32) -> Vec<u8> {
+pub(crate) fn junk(device: &[u8; 16], n: u32) -> Vec<u8> {
     let mut e = vec![1u8, 3];
     e.extend_from_slice(device);
     e.extend_from_slice(&[9; 28]);

@@ -24,8 +24,8 @@
 //! | `device` | challenge, publication (`vy_brev::Device::publication`) | how many one-time prekeys the relay holds for the device (one byte) |
 //! | `keys` | an account's name | its device's bundle (`vy_brev::Published::bundle`), with a one-time prekey that is then gone |
 //! | `send` | an envelope (`vy_brev::peek` reads its recipient) | its id in the recipient's queue (eight bytes) |
-//! | `fetch` | challenge, proof (`vy_brev::Device::prove`), a cursor (eight bytes), wait (one byte) | how many envelopes (two bytes), then for each its id (eight), its length (two) and its bytes |
-//! | `ack` | challenge, proof, a count (one byte) and that many ids | – |
+//! | `fetch` | challenge, proof (`vy_brev::Device::prove`), a cursor (eight bytes), what it asks for (one byte: [`WAIT`], [`NEXT`]) | how many envelopes (two bytes), then for each its id (eight), its length (two) and its bytes; then the next challenge when it asked for one |
+//! | `ack` | challenge, proof, a count (one byte) and that many ids, then [`NEXT`] when it asks for the next challenge | the next challenge when it asked for one |
 //! | `delete` | challenge, proof | – |
 //!
 //! What it holds to (granskning 0109, fynd 3): `nonce` and `keys` are
@@ -39,6 +39,18 @@
 //! [`Limits::wait_ms`] for an envelope when it asks to, fewer than
 //! [`Limits::max_waiting`] already do, and no other `fetch` of the same
 //! account or from the same address waits.
+//!
+//! A round is one request (granskning 0119, fynd 1): a `fetch` or an
+//! `ack` that asks for it ends its answer with the next challenge, made
+//! as its own is taken, so a page holds one at a time and the relay no
+//! more than before. That challenge is not counted per address, which
+//! many pages may share (an office, a school's wifi, a mobile operator's
+//! CGNAT, a VPN), but per device, [`NEXTS_PER_MINUTE`] a minute; past it
+//! an answer has none, and the page asks `nonce` as a page of before does
+//! for every round. A page of before asks for none, and gets the answers
+//! it always got. The relay looks for envelopes past their time at most
+//! once a second ([`EXPIRE_EVERY_MS`], granskning 0119, fynd 2), not at
+//! every request.
 //!
 //! Since granskning 0113 (fynd 2 and 3) a relay that is full is not full
 //! for everybody: past [`Limits::max_total`] each device's queue still
@@ -74,6 +86,7 @@
 
 use crate::Reply;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -112,9 +125,23 @@ const NONCES: usize = 10_000;
 /// The most requests for a challenge or a bundle from one address in a
 /// minute.
 const PER_MINUTE: u32 = 120;
+/// The last byte of a `fetch`: it may wait for an envelope.
+pub const WAIT: u8 = 1;
+/// The last byte of a `fetch`, and the byte after an `ack`'s ids: its
+/// answer ends with the next challenge (granskning 0119, fynd 1).
+pub const NEXT: u8 = 2;
+/// The most challenges one device gets in answers in a minute. A page the
+/// relay cannot let wait goes round every four seconds, 15 a minute, and
+/// one that acknowledges a queue of a thousand envelopes, sixteen at a
+/// time, about 126; past it the page asks `nonce`, counted per address.
+const NEXTS_PER_MINUTE: u32 = 120;
+/// How often at most the relay looks through every queue for envelopes
+/// past their time (granskning 0119, fynd 2): one a second may wait that
+/// much longer, of its 30 days.
+pub(crate) const EXPIRE_EVERY_MS: u64 = 1_000;
 /// The most envelopes one address sends in a minute.
 const SENDS_PER_MINUTE: u32 = 60;
-/// The most addresses counted in a minute: past it, an address not
+/// The most addresses (or devices) counted in a minute: past it, one not
 /// counted yet is refused until the minute is over, and those counted
 /// keep their count.
 const ADDRESSES: usize = 100_000;
@@ -224,17 +251,25 @@ fn counted(from: Option<IpAddr>) -> Option<IpAddr> {
     })
 }
 
-/// Requests from each address in the current minute.
-#[derive(Default)]
-struct PerMinute {
+/// Requests from each address (or device) in the current minute.
+struct PerMinute<K> {
     minute: u64,
-    counts: HashMap<Option<IpAddr>, u32>,
+    counts: HashMap<K, u32>,
 }
 
-impl PerMinute {
-    /// One more from `from` (counted) at `now`: whether it is within
-    /// `most`.
-    fn hit(&mut self, from: Option<IpAddr>, now: u64, most: u32) -> bool {
+impl<K> Default for PerMinute<K> {
+    fn default() -> PerMinute<K> {
+        PerMinute {
+            minute: 0,
+            counts: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Hash + Eq> PerMinute<K> {
+    /// One more from `from` (an address counted, or a device) at `now`:
+    /// whether it is within `most`.
+    fn hit(&mut self, from: K, now: u64, most: u32) -> bool {
         let minute = now / 60_000;
         if self.minute != minute {
             self.minute = minute;
@@ -283,9 +318,13 @@ struct State {
     waiting: Vec<([u8; 16], Option<IpAddr>)>,
     next_id: u64,
     /// `nonce` and `keys` from each address in the current minute.
-    asks: PerMinute,
+    asks: PerMinute<Option<IpAddr>>,
     /// `send` from each address in the current minute.
-    sends: PerMinute,
+    sends: PerMinute<Option<IpAddr>>,
+    /// Challenges given in answers to each device in the current minute.
+    nexts: PerMinute<[u8; DEVICE_ID]>,
+    /// When the relay last looked for envelopes past their time.
+    expired_at: Option<u64>,
     /// Envelopes in all queues.
     queued: usize,
     /// Envelopes in all queues from each address.
@@ -325,6 +364,16 @@ fn ok(body: Vec<u8>) -> Reply {
         "application/octet-stream",
     )
     .header("Cache-Control", "no-store")
+}
+
+/// The answer to `fetch` after the version: the envelopes `found` (as
+/// `State::after` gives them, none when empty), and `next` after them.
+fn fetched(found: Vec<u8>, next: Option<[u8; NONCE]>) -> Vec<u8> {
+    let mut out = if found.is_empty() { vec![0, 0] } else { found };
+    if let Some(next) = next {
+        out.extend_from_slice(&next);
+    }
+    out
 }
 
 /// What a replaced device and whoever writes to it are told.
@@ -387,9 +436,40 @@ impl State {
         self.nonces.remove(&nonce).is_some_and(|until| now < until)
     }
 
+    /// A new challenge, good until `until`; none when the relay has no
+    /// randomness.
+    fn new_nonce(&mut self, until: u64) -> Option<[u8; NONCE]> {
+        let mut nonce = [0u8; NONCE];
+        getrandom::getrandom(&mut nonce).ok()?;
+        self.nonces.insert(nonce, until);
+        Some(nonce)
+    }
+
+    /// The next challenge for device `id`, whose request asked for one
+    /// (`asked`) and was proven over a challenge it took: none past
+    /// [`NEXTS_PER_MINUTE`] for the device (granskning 0119, fynd 1). It is
+    /// made while the request's own is just taken, so the relay never
+    /// holds more challenges than before.
+    fn next_for(&mut self, id: &[u8; DEVICE_ID], asked: bool, now: u64) -> Option<[u8; NONCE]> {
+        if !asked || !self.nexts.hit(*id, now, NEXTS_PER_MINUTE) {
+            return None;
+        }
+        self.new_nonce(now + self.limits.nonce_ms)
+    }
+
     /// Envelopes past their time are dropped from every queue, and their
-    /// files with them; so are devices replaced longer ago than that.
+    /// files with them; so are devices replaced longer ago than that. It
+    /// goes through every queue, so it is done at most once in
+    /// [`EXPIRE_EVERY_MS`] (granskning 0119, fynd 2), and again at once
+    /// when the clock has gone back.
     fn expire(&mut self, now: u64) {
+        if self
+            .expired_at
+            .is_some_and(|at| now >= at && now - at < EXPIRE_EVERY_MS)
+        {
+            return;
+        }
+        self.expired_at = Some(now);
         let ttl = self.limits.ttl_ms;
         let gone: Vec<([u8; DEVICE_ID], u64)> = self
             .devices
@@ -641,6 +721,8 @@ impl Relay {
                 next_id: 1,
                 asks: PerMinute::default(),
                 sends: PerMinute::default(),
+                nexts: PerMinute::default(),
+                expired_at: None,
                 queued: 0,
                 held_by: HashMap::new(),
                 promised: 0,
@@ -760,6 +842,7 @@ impl Relay {
         state.promised_by.clear();
         state.seen.clear();
         state.seen_order.clear();
+        state.expired_at = None;
         state.expire(now);
         state.devices.len()
     }
@@ -824,13 +907,11 @@ impl Relay {
                 if state.nonces.len() >= NONCES {
                     return text(503, "busy");
                 }
-                let mut nonce = [0u8; NONCE];
-                if getrandom::getrandom(&mut nonce).is_err() {
-                    return text(503, "no randomness");
-                }
                 let until = now + state.limits.nonce_ms;
-                state.nonces.insert(nonce, until);
-                ok(nonce.to_vec())
+                match state.new_nonce(until) {
+                    Some(nonce) => ok(nonce.to_vec()),
+                    None => text(503, "no randomness"),
+                }
             }
             "device" => self.register(&mut state, body, now),
             "keys" => {
@@ -869,18 +950,23 @@ impl Relay {
                 }
                 let (nonce, rest) = body.split_at(NONCE);
                 let (proof, rest) = rest.split_at(PROOF);
-                let count = usize::from(rest[0]);
-                if rest.len() != 1 + 8 * count {
-                    return text(400, "malformed");
-                }
+                let listed = 1 + 8 * usize::from(rest[0]);
+                // A page of before ends with the ids; one that asks for the
+                // next challenge says so after them (granskning 0119).
+                let asked = match rest.len().checked_sub(listed) {
+                    Some(0) => false,
+                    Some(1) if rest[listed] == NEXT => true,
+                    _ => return text(400, "malformed"),
+                };
                 let Some(id) = state.proven(nonce, proof, now) else {
                     return text(403, "refused");
                 };
-                for chunk in rest[1..].chunks(8) {
+                for chunk in rest[1..listed].chunks(8) {
                     let qid = u64::from_le_bytes(chunk.try_into().expect("8 bytes"));
                     state.take_out(&id, qid);
                 }
-                ok(Vec::new())
+                let next = state.next_for(&id, asked, now);
+                ok(next.map_or_else(Vec::new, |n| n.to_vec()))
             }
             "delete" => {
                 if body.len() != NONCE + PROOF {
@@ -1097,7 +1183,9 @@ impl Relay {
     /// [`Limits::wait_ms`] for one, when fewer than
     /// [`Limits::max_waiting`] already wait and none of them is the same
     /// account's or from the same address. A replaced device never waits:
-    /// it gets what is left in its queue, and then 410.
+    /// it gets what is left in its queue, and then 410. Asked for, an
+    /// answer of 200 ends with the next challenge, made before a wait and
+    /// good from the answer on.
     fn fetch(
         &self,
         mut state: MutexGuard<'_, State>,
@@ -1111,14 +1199,23 @@ impl Relay {
         let (nonce, rest) = body.split_at(NONCE);
         let (proof, rest) = rest.split_at(PROOF);
         let cursor = u64::from_le_bytes(rest[..8].try_into().expect("8 bytes"));
-        let wait = rest[8] == 1;
+        // A page of before says 1 or 0: it may wait, or not.
+        let asks = rest[8];
+        if asks & !(WAIT | NEXT) != 0 {
+            return text(400, "malformed");
+        }
+        let (wait, asked) = (asks & WAIT != 0, asks & NEXT != 0);
         let Some(id) = state.proven(nonce, proof, now) else {
             return text(403, "refused");
         };
         let found = state.after(&id, cursor);
         let dev = &state.devices[&id];
         if dev.replaced.is_some() {
-            return if found.is_empty() { gone() } else { ok(found) };
+            if found.is_empty() {
+                return gone();
+            }
+            let next = state.next_for(&id, asked, now);
+            return ok(fetched(found, next));
         }
         let me = (dev.uid, from);
         let busy = state.waiting.len() >= state.limits.max_waiting
@@ -1126,11 +1223,13 @@ impl Relay {
                 .waiting
                 .iter()
                 .any(|(uid, addr)| *uid == me.0 || *addr == me.1);
+        let next = state.next_for(&id, asked, now);
         if !found.is_empty() || !wait || busy {
-            return ok(if found.is_empty() { vec![0, 0] } else { found });
+            return ok(fetched(found, next));
         }
         state.waiting.push(me);
-        let deadline = Instant::now() + Duration::from_millis(state.limits.wait_ms);
+        let began = Instant::now();
+        let deadline = began + Duration::from_millis(state.limits.wait_ms);
         let mut found = Vec::new();
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -1150,7 +1249,10 @@ impl Relay {
         if let Some(i) = state.waiting.iter().position(|w| *w == me) {
             state.waiting.remove(i);
         }
-        ok(if found.is_empty() { vec![0, 0] } else { found })
+        // Its two minutes count from the answer, not from before the wait.
+        let until = now + began.elapsed().as_millis() as u64 + state.limits.nonce_ms;
+        let next = next.filter(|n| state.nonces.get_mut(n).map(|held| *held = until).is_some());
+        ok(fetched(found, next))
     }
 
     /// The current device of `name`, when one is registered: its
@@ -1174,5 +1276,11 @@ impl Relay {
     #[cfg(test)]
     pub(crate) fn queued_in_all(&self) -> usize {
         self.state().queued
+    }
+
+    /// When the relay last looked for envelopes past their time.
+    #[cfg(test)]
+    pub(crate) fn expired_at(&self) -> Option<u64> {
+        self.state().expired_at
     }
 }
