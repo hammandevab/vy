@@ -17,13 +17,13 @@ import { join } from 'node:path';
 import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
-  lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST,
+  lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, SOUND_LOUD,
+  randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
@@ -1062,6 +1062,160 @@ test('granskning 0144, fynd 4 and 6: the output starts in a real gesture and hol
   assert(ctx.started.length === 2 && out.queued() === 1, 'heard again, nothing was queued');
   out.heard(false);
   assert(second.stopped && second.disconnected && out.queued() === 0, 'not heard, a queued block plays on');
+});
+
+// W4, stage B (docs/webb/W4.md): the web view grants `net` only to a page
+// whose `net` names its own origin and no other, and then the page reaches
+// its own rooms there and nothing else: another path, another page's
+// rooms, the ID service, a way out by `..`, a query or an escaped letter
+// is made by nobody, and the page gets FETCH_DONE with E_DENIED; another
+// origin, or the same server by another name, is E_ORIGIN as in the
+// client. Text reaches a page with `ime`, one character at a time.
+test('W4 stage B: a page reaches its own rooms on the web view\'s origin, and no other path or origin', async () => {
+  const origin = 'http://127.0.0.1:9';
+  const urls = [
+    `${origin}/_vy/room/rum/join`,
+    `${origin}/_vy/room/annan/join`,
+    `${origin}/_vy/id/nonce`,
+    `${origin}/_vy/room/rum/../../id/nonce`,
+    `${origin}/_vy/room/rum/join?x=1`,
+    `${origin}/_vy/room/rum/%6aoin`,
+    'https://example.com/_vy/room/rum/join',
+    'http://localhost:9/_vy/room/rum/join',
+    `${origin}/rum`,
+  ];
+  const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
+  const draft = (capabilities) => ({ ...hello, name: 'Rum', summary: 'W4: når sina rum.', memory_max: 2, capabilities });
+  const site = servedSite([], [
+    { name: 'rum', draft: draft({ net: { origins: [origin] }, ime: {} }), wasm: netPage(urls) },
+    { name: 'tva', draft: draft({ net: { origins: [origin, 'https://example.com'] } }), wasm: netPage(urls) },
+    { name: 'tyst', draft: draft({}), wasm: netPage(urls) },
+  ]);
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    const open = (name, options = {}) => openPackage(core, new Uint8Array(readFileSync(join(site.dir, `${name}.vyp`))),
+      keyFile, { live: true, ...options });
+    const W = 1024;
+    let ms = 100;
+    const driven = (p) => {
+      p.init(W, 100, 1);
+      const shown = () => {
+        while (p.wantsFrame()) p.frame();
+        return netBars(p.render(W, 100, 1), W);
+      };
+      const press = (n) => {
+        p.key({ code: `Digit${n}`, down: true, ms: (ms += 10) });
+        p.key({ code: `Digit${n}`, down: false, ms: (ms += 10) });
+        return shown();
+      };
+      shown();
+      return { shown, press };
+    };
+    const p = await open('rum', { site: { origin, page: 'rum' } });
+    assert(p.package.net === true && p.package.ime === true, `net ${p.package.net}, ime ${p.package.ime}`);
+    const { shown, press } = driven(p);
+    // Its own rooms: the request goes to the main thread, and the answer to the page.
+    let bars = press(1);
+    const h = p.host();
+    const asked = h?.fetches ?? [];
+    assert(bars[0] > 100 && asked.length === 1 && asked[0].url === urls[0] && asked[0].method === 1 && asked[0].body.length === 0,
+      `its own rooms: fetch_begin ${bars[0] - 100}, handed out ${JSON.stringify(asked)}`);
+    p.fetched(asked[0].id, 200, new Uint8Array([1, 2, 3]));
+    bars = shown();
+    assert(bars[1] === 300 && bars[2] === 3, `the answer reached the page as status ${bars[1] - 100}, ${bars[2]} bytes`);
+    // Everything else on the site: an id as in the client, then E_DENIED, and nothing made.
+    for (const n of [2, 3, 4, 5, 6, 9]) {
+      bars = press(n);
+      const more = p.host()?.fetches ?? [];
+      assert(bars[0] > 100 && bars[1] === 100 + E_DENIED && bars[2] === 0 && more.length === 0,
+        `${urls[n - 1]}: fetch_begin ${bars[0] - 100}, FETCH_DONE ${bars[1] - 100}, handed out ${more.length}`);
+    }
+    // Another origin, and the same server by another name: E_ORIGIN, as in the client.
+    for (const n of [7, 8]) {
+      bars = press(n);
+      assert(bars[0] === 100 - 30 && (p.host()?.fetches ?? []).length === 0, `${urls[n - 1]}: fetch_begin ${bars[0] - 100}, not E_ORIGIN`);
+    }
+    // Text: one character at a time, and nothing else.
+    p.text('a', (ms += 10));
+    bars = shown();
+    assert(bars[3] === 97 && bars[4] === 1, `text "a" reached the page as ${bars[3]}, ${bars[4]} bytes`);
+    for (const t of ['ab', '\n', '\u0007', '']) p.text(t, (ms += 10));
+    assert(shown()[3] === 97, 'more than one character, or a control character, reached the page');
+    p.text('å', (ms += 10));
+    bars = shown();
+    assert(bars[3] === 0xc3 && bars[4] === 2, `text "å" reached the page as ${bars[3]}, ${bars[4]} bytes`);
+    // A page that names another origin too, one opened without the web
+    // view's origin, and one that asks for nothing: no net, no text.
+    for (const [name, options, why] of [
+      ['tva', { site: { origin, page: 'tva' } }, 'names another origin too'],
+      ['rum', {}, 'is opened without the web view\'s origin'],
+      ['tyst', { site: { origin, page: 'tyst' } }, 'asks for no net'],
+    ]) {
+      const q = await open(name, options);
+      const d = driven(q);
+      bars = d.press(1);
+      q.text('a', (ms += 10));
+      const text = d.shown()[3];
+      assert(q.package.net === false && bars[0] === 100 + E_DENIED && (q.host()?.fetches ?? []).length === 0
+        && text === 0,
+      `a page that ${why}: net ${q.package.net}, fetch_begin ${bars[0] - 100}, text ${text}`);
+    }
+  } finally {
+    site.close();
+  }
+});
+
+// W4, stage B: the main thread makes a page's request of its rooms with the
+// browser's fetch, and only that: no cookies, no Referer, no redirect
+// followed, not from the cache, and the answer read to the cap and a byte.
+// And the text a key gives (textOf): one character, without Ctrl, Alt or
+// Meta, never part of a composition.
+test('W4 stage B: the main thread makes only the rooms\' requests, without cookies, Referer or redirects', async () => {
+  const origin = 'https://www.vyber.se';
+  const calls = [];
+  const answer = (status, body) => async (url, init) => {
+    calls.push({ url, init });
+    return new Response(body, { status });
+  };
+  const failing = async (url, init) => {
+    calls.push({ url, init });
+    throw new TypeError('Failed to fetch: redirect');
+  };
+  const req = (url, method = 1, body = new Uint8Array([7])) => ({ id: 1, method, url, body });
+  const own = `${origin}/_vy/room/arena/join`;
+  let r = await pageFetch(req(own), { origin, page: 'arena', cap: 1000, fetchImpl: answer(200, 'hej') });
+  const init = calls[0]?.init ?? {};
+  assert(r.status === 200 && new TextDecoder().decode(r.body) === 'hej' && calls[0].url === own,
+    `the rooms' answer: ${r.status}, ${r.body?.length} bytes`);
+  assert(init.method === 'POST' && init.credentials === 'omit' && init.redirect === 'error'
+    && init.referrerPolicy === 'no-referrer' && init.mode === 'same-origin' && init.cache === 'no-store'
+    && init.body?.[0] === 7, `made with ${JSON.stringify({ ...init, body: [...(init.body ?? [])] })}`);
+  for (const url of [
+    `${origin}/_vy/room/annan/join`, `${origin}/_vy/id/nonce`, `${origin}/_vy/room/arena/../../id/nonce`,
+    `${origin}/_vy/room/arena/join?x`, `${origin}/_vy/room/arena/%6aoin`, `https://vyber.se/_vy/room/arena/join`,
+    `http://www.vyber.se/_vy/room/arena/join`, `${origin}/_vy/room/arena/`, `${origin}/_vy/room/arena/join/`,
+  ]) {
+    r = await pageFetch(req(url), { origin, page: 'arena', cap: 1000, fetchImpl: answer(200, 'x') });
+    assert(r.status === E_DENIED, `${url}: ${r.status}, not E_DENIED`);
+  }
+  r = await pageFetch(req(own, 9), { origin, page: 'arena', cap: 1000, fetchImpl: answer(200, 'x') });
+  assert(r.status === E_DENIED, `method 9: ${r.status}`);
+  assert(calls.length === 1, `${calls.length - 1} requests made that the page may not make`);
+  r = await pageFetch(req(own), { origin, page: 'arena', cap: 1000, fetchImpl: failing });
+  assert(r.status === E_NET && r.body.length === 0, `no answer (a redirect): ${r.status}`);
+  r = await pageFetch(req(own), { origin, page: 'arena', cap: 4, fetchImpl: answer(200, 'abcdefgh') });
+  assert(r.body.length === 5, `an answer past the cap was read to ${r.body.length} bytes, not the cap and one`);
+  r = await pageFetch(req(own, 0), { origin, page: 'arena', cap: 1000, fetchImpl: answer(204, null) });
+  assert(r.status === 204 && calls.at(-1).init.method === 'GET' && calls.at(-1).init.body === undefined, 'a GET with a body');
+  // The text of a key.
+  for (const [e, want] of [
+    [{ key: 'a' }, 'a'], [{ key: 'Å' }, 'Å'], [{ key: ' ' }, ' '], [{ key: '\u{1F600}' }, '\u{1F600}'],
+    [{ key: 'Enter' }, null], [{ key: 'Dead' }, null], [{ key: '\u0007' }, null], [{ key: '' }, null],
+    [{ key: 'a', ctrlKey: true }, null], [{ key: '@', ctrlKey: true, altKey: true }, null],
+    [{ key: 'a', metaKey: true }, null], [{ key: 'a', isComposing: true }, null],
+  ]) {
+    assert(textOf(e) === want, `${JSON.stringify(e)}: ${JSON.stringify(textOf(e))}, not ${JSON.stringify(want)}`);
+  }
 });
 
 // Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the

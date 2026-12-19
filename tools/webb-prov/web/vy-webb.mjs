@@ -26,6 +26,12 @@
 // the browser's lock and movement back, and page.mix() gives the core's
 // mix for the browser's Web Audio. Which of them the browser gives is the
 // main thread's to decide (viewer.mjs); nothing here asks the browser.
+//
+// W4, stage B (docs/webb/W4.md): a page that asks for `net` to the web
+// view's own origin, opened with options.site, may reach its own rooms
+// there. page.host() hands out its requests, the main thread makes them
+// with pageFetch() and brings the answers back with page.fetched(); text
+// a key gives (textOf()) reaches a page with `ime` through page.text().
 
 import { webglImports, openGl } from './vy-webb-gl.mjs';
 
@@ -145,6 +151,19 @@ function live(x, withBytes) {
 }
 
 /**
+ * The web view's own origin (location.origin) and the page's name in its
+ * address, for the package loaded next (W4, stage B): a page
+ * whose `net` names this origin and no other may reach its own rooms
+ * there, and one that asks for `ime` gets the text a key gives.
+ */
+function site(x, withBytes, { origin, page }) {
+  const enc = new TextEncoder();
+  const status = withBytes(enc.encode(String(origin)), (op, on) =>
+    withBytes(enc.encode(String(page)), (pp, pn) => x.webb_site(op, on, pp, pn)));
+  if (status !== 0) throw new Error(`the core refused the site ${origin} and the page ${page}`);
+}
+
+/**
  * Open a signed package as the client does (W1, "läsa hela paketet"):
  * the core reads it with the client's vy-manifest and judges its
  * signature against `keyFile`, the bytes of the site's own
@@ -162,7 +181,7 @@ function live(x, withBytes) {
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
   for (const key of Object.keys(options)) {
-    if (key !== 'live') throw new Error(`openPackage: no option ${key}`);
+    if (key !== 'live' && key !== 'site') throw new Error(`openPackage: no option ${key}`);
   }
   if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
     throw new Error('openPackage: the key file is bytes, as served');
@@ -171,6 +190,9 @@ export async function openPackage(core, bytes, keyFile, options = {}) {
   return start(core, (x, withBytes) => {
     // W2: shown in a browser, on its clock and its CSPRNG (webb_live).
     if (options.live === true) live(x, withBytes);
+    // W4, stage B: the web view's own origin and the page's name in its
+    // address, which decide what the page may reach (webb_site).
+    if (options.site) site(x, withBytes, options.site);
     return withBytes(bytes, (p, n) => (keys === null
       ? x.webb_load_package(p, n, 0, -1)
       : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
@@ -429,9 +451,42 @@ async function start(core, load) {
       const bits = x.webb_host();
       const sounding = (bits & 4) !== 0;
       const lock = bits & 1 ? 'ask' : bits & 2 ? 'release' : null;
-      if (lock === null && !sounding && !sounded) return null;
+      // W4, stage B: the requests of its rooms the page made, each with its
+      // id, method, URL and body, for the main thread to make (pageFetch).
+      const fetches = [];
+      for (let id = x.webb_fetch_next(); id !== -1; id = x.webb_fetch_next()) {
+        const bytes = outBytes();
+        const urlLen = new DataView(bytes.buffer).getUint32(0, true);
+        fetches.push({
+          id,
+          method: view().getInt32(io + 8, true),
+          url: new TextDecoder().decode(bytes.subarray(4, 4 + urlLen)),
+          body: bytes.slice(4 + urlLen),
+        });
+      }
+      if (lock === null && !sounding && !sounded && fetches.length === 0) return null;
       sounded = sounding;
-      return { lock, sounding };
+      return fetches.length ? { lock, sounding, fetches } : { lock, sounding };
+    },
+    /**
+     * The browser's answer to the page's request `id` (W4, stage B):
+     * `status` the HTTP status, or a negative code (E_NET when there was
+     * no answer), and the body's bytes. True when the page wants a frame.
+     */
+    fetched(id, status, body) {
+      const bytes = body instanceof Uint8Array ? body : new Uint8Array(0);
+      return checked('fetched', withBytes(bytes, (p, n) => x.webb_fetch_done(id | 0, status | 0, p, n))) === 1;
+    },
+    /** The most bytes of a response the page may be given; pageFetch reads one more. */
+    fetchCap: () => x.webb_fetch_cap() >>> 0,
+    /**
+     * Text a key gave (W4, stage B): one character, as textOf() takes it,
+     * for a page with `ime`; dropped otherwise. True when the page wants
+     * a frame.
+     */
+    text(t, ms) {
+      if (ms !== undefined) x.webb_set_clock(ms);
+      return checked('text', withBytes(new TextEncoder().encode(String(t)), (p, n) => x.webb_text(p, n))) === 1;
     },
     /**
      * The browser's answer to the page's mouse lock (W3, step 2): `locked`
@@ -494,7 +549,11 @@ async function start(core, load) {
       x.webb_set_clock(ms);
       if (x.webb_suspended() === 1) return { resting: true };
       if (x.webb_wants_frame() !== 1) return null;
+      // What the page's frame takes here, through the core's call order,
+      // before it is drawn (W4: Arena's frame time in the web core).
+      const t0 = performance.now();
       checked('vy_frame', x.webb_frame());
+      const frameMs = performance.now() - t0;
       const fuel = x.webb_frame_fuel();
       if (gpu.gl) {
         // W3: the canvas is drawn here, at the size the window asks for.
@@ -509,7 +568,7 @@ async function start(core, load) {
         const info = JSON.parse(outText());
         // `byGpu` false: the frame was drawn by the CPU and uploaded, as
         // the window draws one the GPU path does not.
-        const r = { fuel, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
+        const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
         // Once: a GPU that cannot draw the 3D layer (no float framebuffers,
         // say) has the CPU draw it only when it is light, as the window
         // does (SPEC-11.3.4), and the viewer says so.
@@ -521,7 +580,7 @@ async function start(core, load) {
       }
       const drawn = x.webb_present(width, height, scale);
       if (drawn < 0) throw new Error(outText());
-      if (drawn === 0) return { fuel, rect: null, pixels: null };
+      if (drawn === 0) return { fuel, frameMs, rect: null, pixels: null };
       const v = view();
       const rect = [0, 1, 2, 3].map((i) => v.getUint32(io + 8 * i, true));
       const [rx, ry, rw, rh] = rect;
@@ -536,7 +595,7 @@ async function start(core, load) {
           pixels.set(whole.subarray(from, from + rw * 4), row * rw * 4);
         }
       }
-      return { fuel, rect, pixels };
+      return { fuel, frameMs, rect, pixels };
     },
     /** The last frame's display list. */
     displayList() {
@@ -637,9 +696,11 @@ export async function openWorkerPage(core, wasm, options = {}) {
  * the call's own promise is settled (W3).
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
-  const { live, onHost, ...clocks } = options;
+  const { live, onHost, site: own, ...clocks } = options;
   if (onHost !== undefined && typeof onHost !== 'function') throw new Error('openWorkerPackage: onHost is a function');
-  const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: live === true ? { live } : {} };
+  const given = live === true ? { live } : {};
+  if (own) given.site = { origin: String(own.origin), page: String(own.page) };
+  const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: given };
   return startWorker(opening, clocks, 'openWorkerPackage', onHost);
 }
 
@@ -740,6 +801,9 @@ async function startWorker(opening, options, caller, onHost = null) {
     visibility: call('visibility'),
     lock: call('lock'),
     delta: call('delta'),
+    fetched: call('fetched'),
+    fetchCap: call('fetchCap'),
+    text: call('text'),
     audible: call('audible'),
     mute: call('mute'),
     mix: call('mix'),
@@ -886,6 +950,63 @@ export function audioGesture(type, { code = '', repeat = false, pointerType = 'm
   if (type === 'pointerdown') return pointerType === 'mouse';
   if (type === 'pointerup') return pointerType !== 'mouse';
   return false;
+}
+
+/**
+ * The text a key gives a page with `ime` (W4, stage B): the
+ * KeyboardEvent's `key` when it is one character that is no control
+ * character, and the key is pressed without Ctrl, Alt or Meta (AltGr,
+ * which is Ctrl and Alt, gives nothing) and is no part of a composition;
+ * null otherwise. No paste, no composition, no keyboard on a screen.
+ */
+export function textOf(e) {
+  if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return null;
+  const chars = [...String(e.key ?? '')];
+  if (chars.length !== 1 || /\p{Cc}/u.test(chars[0])) return null;
+  return chars[0];
+}
+
+/** Methods by `vy_abi::method`. */
+const METHODS = ['GET', 'POST', 'PUT', 'DELETE'];
+/** E_DENIED and E_NET (SPEC bilaga A). */
+export const E_DENIED = -1;
+export const E_NET = -31;
+
+/**
+ * Make a page's request of its rooms with the browser's fetch (W4, stage
+ * B), from the main thread. The core gives only those; this
+ * tries again that `req.url` is `origin` + `/_vy/room/<page>/` and one
+ * segment of lower-case letters, and makes nothing otherwise (E_DENIED).
+ * No cookies, no Referer, no redirect followed (E_NET), not from the cache,
+ * and the body read to `cap` + 1 bytes. `fetchImpl` is the browser's fetch,
+ * or a test's. The status and the body.
+ */
+export async function pageFetch(req, { origin, page, cap, fetchImpl = globalThis.fetch }) {
+  const rooms = `${origin}/_vy/room/${page}/`;
+  const rest = req.url.startsWith(rooms) ? req.url.slice(rooms.length) : null;
+  const method = METHODS[req.method];
+  if (rest === null || !/^[a-z]{1,16}$/.test(rest) || !method) {
+    return { status: E_DENIED, body: new Uint8Array(0) };
+  }
+  let response;
+  try {
+    response = await fetchImpl(req.url, {
+      method,
+      body: method === 'GET' || req.body.length === 0 ? undefined : req.body,
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      mode: 'same-origin',
+    });
+  } catch {
+    return { status: E_NET, body: new Uint8Array(0) };
+  }
+  try {
+    return { status: response.status, body: await readCapped(response, cap) };
+  } catch {
+    return { status: E_NET, body: new Uint8Array(0) };
+  }
 }
 
 /** How far ahead of what is heard the mix is queued, in seconds (W3, step 3). */

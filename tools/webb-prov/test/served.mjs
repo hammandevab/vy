@@ -28,13 +28,19 @@
 //   row's button; the browser's Pointer Lock given on the page's request,
 //   the row saying Escape lets go, the movement as POINTER_DELTA, a key
 //   with Ctrl the page's under the lock but Ctrl+M, which silences the page
-//   as the button does; and Escape letting go without reaching the page.
+//   as the button does; and Escape letting go without reaching the page;
+// - W4, stage B (docs/webb/W4.md): a test page
+//   reaches its own rooms on the site and no other path or origin, and the
+//   browser makes no request for those; and Arena, published for this site
+//   with its room module, opens at /webb/arena, goes into a room as a guest
+//   on Enter, and is played for a moment, with its load and frame times
+//   written out.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
-  decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD,
+  decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, freePort, roomWasm, netPage, netBars,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
@@ -57,7 +63,18 @@ export async function servedViewer({ send, evaluate }) {
     console.log(`  ${ok ? 'ok    ' : 'FAILED'} ${what}`);
   };
   const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
-  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d', 'tassar'], [{
+  // W4, stage B: the site is published for the address it is served at, as
+  // tools/publish_site.sh publishes it for its own, so that Arena finds
+  // its rooms there; and a page that asks its server for its own rooms
+  // and for what it may not reach.
+  const port = await freePort();
+  const here = `http://127.0.0.1:${port}`;
+  const reaches = [
+    `${here}/_vy/room/rum/join`, `${here}/_vy/room/arena/join`, `${here}/_vy/id/nonce`,
+    `${here}/_vy/room/rum/../../id/nonce`, `${here}/_vy/room/rum/join?x=1`, `${here}/_vy/room/rum/%6aoin`,
+    'https://example.com/_vy/room/rum/join', `http://localhost:${port}/_vy/room/rum/join`, `${here}/hopp`,
+  ];
+  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d', 'tassar', 'arena'], [{
     name: 'tangenter',
     draft: { ...hello, name: 'Tangenter', summary: 'W2: visar den senaste händelsen som streck.', memory_max: 2 },
     wasm: eventPage(),
@@ -74,14 +91,21 @@ export async function servedViewer({ send, evaluate }) {
       summary: 'W3: ber om låst mus vid en tangent och spelar ett ljud vid ett tryck, och visar den senaste händelsen som streck.',
     },
     wasm: eventPage({ lockOnKey: true, soundOnKey: true }),
-  }]);
-  const serve = await startServe(site);
+  }, {
+    name: 'rum',
+    draft: {
+      ...hello, name: 'Rum', memory_max: 2, capabilities: { net: { origins: [here] }, ime: {} },
+      summary: 'W4: frågar sin server efter sina rum och efter det den inte får nå, och visar svaren som streck.',
+    },
+    wasm: netPage(reaches),
+  }], { origin: here, rooms: { arena: roomWasm('arena') } });
+  const serve = await startServe(site, port);
   const { origin } = serve;
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'document, hopp, hopp3d, las, slump, tangenter, tassar',
-      `vy-serve runs the web view for ${started?.[2]} (not chat: the network; the 3D pages since W3)`);
+    check(started?.[2] === 'arena, document, hopp, hopp3d, las, rum, slump, tangenter, tassar',
+      `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
     const get = (path) => fetch(`${origin}${path}`, { headers: { Accept: 'text/html' }, redirect: 'manual' });
@@ -438,7 +462,7 @@ export async function servedViewer({ send, evaluate }) {
     const leaveFree = await asksToLeave();
     const held7 = await lockBars();
     check(!free.locked && held7[6] === 2 && held7[7] === keyBefore && keyBefore === 315
-      && free.row === 'Begränsat läge: sidan får inga behörigheter här och sparar inget.',
+      && free.row === 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.',
     `Escape held 700 ms: the canvas has the pointer ${free.locked}, the page's last POINTER_LOCK ${held7[6]} (2 is 0, 1), its last key ${held7[7]} (Ctrl+L's release ${keyBefore}; Escape would be 41, 341 or 641), the row: "${free.row}"`);
     // Leaving is asked about while the mouse is locked, and only then
     // (SPEC-7.2.4: in place of the second Ctrl+W of SPEC-11.3.7).
@@ -549,6 +573,105 @@ export async function servedViewer({ send, evaluate }) {
     const tassarMs = await evaluate("document.getElementById('vy').dataset.drawMs ?? null");
     console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
     console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
+
+    // ---- W4, stage B: its own rooms and nothing else ---------------------------------
+    const w4 = Date.now();
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    const rum = await open('/webb/rum');
+    const fetched = () => evaluate(`performance.getEntriesByType('resource')
+      .filter((e) => e.initiatorType === 'fetch' && e.name.includes('/_vy/')).map((e) => new URL(e.name).pathname)`);
+    const pressDigit = async (n) => {
+      await key(`Digit${n}`, String(n), 48 + n, 'rawKeyDown');
+      await key(`Digit${n}`, String(n), 48 + n, 'keyUp');
+      await sleep(400);
+      const c = await canvas();
+      return netBars(c.px, c.w);
+    };
+    check(rum.state === 'running' && rum.status === 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.',
+      `/webb/rum: ${rum.state}, the row: "${rum.status}"`);
+    // Its own rooms: made, and vy-serve's answer reaches the page (a page
+    // without a room module has no rooms: 404).
+    let nb = await pressDigit(1);
+    check(nb[0] > 100 && nb[1] === 100 + 404, `its own rooms: fetch_begin ${nb[0] - 100}, FETCH_DONE ${nb[1] - 100} from vy-serve`);
+    // Arena's rooms, the ID service, a way out of its rooms, a query, an
+    // escaped letter, and a page of the site: E_DENIED, made by nobody.
+    const denied = [];
+    for (const n of [2, 3, 4, 5, 6, 9]) {
+      nb = await pressDigit(n);
+      denied.push(nb[1] === 100 - 1 && nb[2] === 0 ? 'E_DENIED' : `${nb[1] - 100}`);
+    }
+    check(denied.every((d) => d === 'E_DENIED'), `every other path on the site: ${denied.join(', ')}`);
+    const others = [];
+    for (const n of [7, 8]) others.push((await pressDigit(n))[0] - 100);
+    check(others.every((o) => o === -30), `another origin, and this server by another name: fetch_begin ${others.join(', ')} (E_ORIGIN is -30)`);
+    const made = await fetched();
+    check(made.length === 1 && made[0] === '/_vy/room/rum/join', `the browser made ${made.length} request(s) under /_vy/: ${made.join(', ')}`);
+    // Text: the 1 of a key reached the page as its text, one character.
+    nb = await pressDigit(1);
+    check(nb[3] === 0x31 && nb[4] === 1, `the text of the key 1 reached the page: byte ${nb[3]}, ${nb[4]} long`);
+
+    // ---- W4, stage B: Arena as a guest -----------------------------------------------
+    // 640 x 400, for Chrome draws WebGL 2 on the CPU here.
+    await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400 + BAR, deviceScaleFactor: 1, mobile: false });
+    const navigated = Date.now();
+    await send('Page.navigate', { url: `${origin}/webb/arena` });
+    await sleep(100);
+    const first = await until((st) => st.state === 'running' && st.frames >= 1 || st.state === 'failed' || st.state === 'stopped', 60000);
+    const firstMs = Date.now() - navigated;
+    const timing = await evaluate(`(() => { const c = document.getElementById('vy');
+      return { load: c.dataset.loadMs, init: c.dataset.initMs, gpu: c.dataset.gpu ?? null }; })()`);
+    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.'
+      && typeof timing.gpu === 'string',
+    `/webb/arena: ${first.state}, drawn on ${timing.gpu}, the row: "${first.status}"`);
+    const [rewriteMs, compileMs, instantiateMs] = (timing.load ?? '0,0,0').split(',').map(Number);
+    console.log(`  info   Arena's load: the core's check and rewrite ${rewriteMs} ms, the browser's compiling ${compileMs} ms, instantiating ${instantiateMs} ms, vy_init ${timing.init} ms; the first frame ${firstMs} ms after the navigation`);
+    check(rewriteMs + compileMs + instantiateMs < 10000, `Arena loads within the Worker's 10 s clock: ${rewriteMs + compileMs + instantiateMs} ms`);
+    // The menu over Kanalen, built after 56 frames (the conformance case's
+    // "nekad"); then Enter, Spela nu: an open room, as a guest.
+    const built = await until((st) => st.frames >= 60 || st.state !== 'running', 240000);
+    const players = async () => {
+      const t = await (await fetch(`${origin}/_vy/room/arena`)).text();
+      return Number(t.match(/players on this server: (\d+)/)?.[1] ?? -1);
+    };
+    const nobody = await players();
+    const menuShot = await shot();
+    await key('Enter', 'Enter', 13, 'rawKeyDown');
+    await key('Enter', 'Enter', 13, 'keyUp');
+    let inRoom = nobody;
+    for (const end = Date.now() + 60000; inRoom <= nobody && Date.now() < end; await sleep(500)) inRoom = await players();
+    const joined = await fetched();
+    check(built.state === 'running' && nobody === 0 && inRoom === 1,
+      `Enter in Arena's menu after ${built.frames} frames: players in the server's rooms ${nobody}, then ${inRoom}`);
+    check(joined.some((p) => p === '/_vy/room/arena/join') && joined.every((p) => p.startsWith('/_vy/room/arena/')),
+      `Arena's requests: ${[...new Set(joined)].join(', ')} (and none of /_vy/id/: it plays as a guest)`);
+    // A view of the room, and a moment of play: forward with W.
+    const playFrom = (await state()).frames;
+    const playAt = Date.now();
+    // The page's own frames in the room, through the core (the drawing
+    // is SwiftShader's, on the CPU): one reading per frame.
+    const roomReadings = new Map();
+    const sample = async (ms) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+        const r = await evaluate(`(() => { const c = document.getElementById('vy');
+          return [c.dataset.frames, c.dataset.frameLastMs, c.dataset.drawMs]; })()`);
+        roomReadings.set(r[0], [Number(r[1]), Number(r[2])]);
+      }
+    };
+    await key('KeyW', 'w', 87, 'rawKeyDown');
+    await sample(3000);
+    await key('KeyW', 'w', 87, 'keyUp');
+    await sample(4000);
+    const playing = await state();
+    const roomShot = await shot();
+    const changed = lookDiffers(roomShot, menuShot);
+    const speed = await evaluate(`(() => { const c = document.getElementById('vy');
+      return { frameMs: c.dataset.frameMs, drawMs: c.dataset.drawMs, by: c.dataset.drawnBy }; })()`);
+    check(playing.state === 'running' && playing.frames > playFrom && changed > 0.2,
+      `in the room: ${playing.frames - playFrom} frames in ${((Date.now() - playAt) / 1000).toFixed(0)} s, ${(changed * 100).toFixed(0)} % of the picture other than the menu's, the row: "${playing.status}"`);
+    const roomFrames = [...roomReadings.values()].map(([f]) => f).sort((a, b) => a - b);
+    const mid = (v) => (v.length ? v[v.length >> 1] : NaN);
+    console.log(`  info   Arena at 640x400 in this Chrome, WebGL 2 on SwiftShader: ${((playing.frames - playFrom) * 1000 / (Date.now() - playAt)).toFixed(1)} frames a second; in the room the page's frame took ${mid(roomFrames)} ms in the core (the middle of ${roomFrames.length}, ${roomFrames[0]} to ${roomFrames.at(-1)} ms), the drawing ${speed.drawMs} ms in the Worker; drawn by the ${speed.by}`);
+    console.log(`  info   W4's part of this test took ${((Date.now() - w4) / 1000).toFixed(0)} s`);
   } finally {
     await send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     await serve.close();

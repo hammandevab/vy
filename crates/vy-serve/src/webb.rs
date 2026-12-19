@@ -207,33 +207,87 @@ fn with_viewer_headers(reply: Reply) -> Reply {
 /// Whether the web view runs a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
-    /// It runs, in restricted mode: whatever the manifest asks for is not
-    /// granted, and the page does without it (`storage`, `ime`,
-    /// `clipboard`, `hires_time`, `persist_frame`).
+    /// It runs, in the web view's mode (SPEC-7.2.3): `net` to the site's
+    /// own rooms and `ime` are granted (W4 stage B), and the
+    /// page does without whatever else it asks for (`storage`,
+    /// `clipboard`, `hires_time`, `persist_frame`, `identity`).
     Runs,
     /// It needs VyberWeb, for the reason given (Swedish, for the page).
     NeedsVyberWeb(&'static str),
 }
 
 /// What the web view does with a page, from what the server can read of
-/// it: its manifest and the names its module imports. A page that asks
-/// for the network, an identity or letters does nothing useful without
-/// them; a module the server cannot read is not run either. A page that
-/// draws with the 3D layer runs since W3: the viewer draws it with WebGL 2,
-/// or says that the browser has none (docs/webb/W3.md).
+/// it: its manifest and the names its module imports. A page that sends
+/// letters does nothing useful without them (Brev stays out of the
+/// browser); a module the server cannot read is not run either. A page
+/// that draws with the 3D layer runs since W3: the viewer draws it with
+/// WebGL 2, or says that the browser has none (docs/webb/W3.md). Since W4's
+/// stage B (docs/webb/W4.md) a page that asks for an identity runs without
+/// it, as a guest (`id_sign` is `E_DENIED`), and whether one that asks for
+/// the network runs depends on where the site is reached ([`fit_here`]).
 pub fn fit(manifest: &Manifest, imports: Result<Vec<String>, String>) -> Fit {
-    let caps = &manifest.capabilities;
-    if caps.net.is_some() {
-        return Fit::NeedsVyberWeb("den hämtar från nätet, och det får ingen sida i webbläsaren");
-    }
-    if caps.identity.is_some() {
-        return Fit::NeedsVyberWeb("den frågar vem du är, och det kan bara VyberWeb svara på");
-    }
-    if caps.messaging.is_some() {
+    if manifest.capabilities.messaging.is_some() {
         return Fit::NeedsVyberWeb("den skickar brev, och nycklarna finns bara i VyberWeb");
     }
     match imports {
         Ok(_) => Fit::Runs,
         Err(_) => Fit::NeedsVyberWeb("webbvisningen kan inte läsa sidans program"),
     }
+}
+
+/// What the web view does with a page that [`fit`] judged `fit`, on a site
+/// reached as `host` (`www.vyber.se`, `localhost:8080`): a page whose `net`
+/// names an origin that is not the site's own ([`own_origin`]) needs
+/// VyberWeb, for the web view grants `net` only to its own origin
+/// (W4, stage B); every other page is as `fit` says.
+pub fn fit_here(manifest: &Manifest, fit: Fit, host: &str) -> Fit {
+    if fit != Fit::Runs {
+        return fit;
+    }
+    let others = manifest
+        .capabilities
+        .net
+        .as_ref()
+        .is_some_and(|net| !net.origins.iter().all(|o| own_origin(o, host)));
+    if others {
+        return Fit::NeedsVyberWeb(
+            "den hämtar från en annan sajt på nätet än den här, och det får ingen sida i webbläsaren",
+        );
+    }
+    fit
+}
+
+/// Whether `origin` (as a manifest names it under `net`) is the site's own
+/// when it is reached as `host`: `https://` and that host and port; or,
+/// for a site on loopback, `http://` or `https://` to any of loopback's
+/// names (`localhost`, `127.0.0.1`, `[::1]`) with the same port, as a page
+/// there is reached at any of them. The viewer holds the page to the one
+/// it was loaded from (`location.origin`).
+pub fn own_origin(origin: &str, host: &str) -> bool {
+    let origin = origin.to_ascii_lowercase();
+    let host = host.to_ascii_lowercase();
+    let (scheme, authority) = match origin.split_once("://") {
+        Some(("https", a)) => ("https", a),
+        Some(("http", a)) => ("http", a),
+        _ => return false,
+    };
+    if authority.is_empty() || authority.contains(['/', '?', '#', '@']) {
+        return false;
+    }
+    let port = |h: &str, default: &str| -> String {
+        let name_end = if h.starts_with('[') {
+            h.find(']').map_or(h.len(), |i| i + 1)
+        } else {
+            h.find(':').unwrap_or(h.len())
+        };
+        h[name_end..]
+            .strip_prefix(':')
+            .map_or(default.to_string(), str::to_string)
+    };
+    if crate::is_loopback_host(&host) {
+        let default = if scheme == "https" { "443" } else { "80" };
+        return crate::is_loopback_host(authority)
+            && port(authority, default) == port(&host, "443");
+    }
+    scheme == "https" && authority == host
 }
