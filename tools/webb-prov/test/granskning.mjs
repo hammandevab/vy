@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
+  lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
@@ -867,6 +868,200 @@ test('W3: a live page\'s sound is the window\'s mix, heard only while it may be 
   assert(p.host()?.sounding === false, 'hidden, the page still sounds');
   const info = p.info();
   assert(!info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
+});
+
+// Granskning 0144, fynd 5 (SPEC-7.2.4, SPEC-E.2.7): the viewer's own check
+// before it asks the browser for the lock, the window's process's in the
+// client. An honest core never asks without a press, so no test page
+// reaches it; the rules are here without the browser (lockRules), and
+// served.mjs shows the viewer goes by them (a document without the focus).
+test('granskning 0144, fynd 5: the viewer asks the browser for the lock only after its own check (SPEC-7.2.4)', async () => {
+  const shown = { supported: true, visible: true, focused: true };
+  let r = lockRules();
+  assert(r.ask(0, { ...shown, supported: false }) === 4, 'a browser without Pointer Lock: not b = 4');
+  assert(r.ask(0, shown) === 3, 'asked without a press');
+  r.pressed(1000);
+  assert(r.ask(1000 + GESTURE_MS + 1, shown) === 3, 'asked past the press\'s second');
+  assert(r.ask(1500, { ...shown, visible: false }) === 3, 'asked in a hidden tab');
+  assert(r.ask(1500, { ...shown, focused: false }) === 3, 'asked in a document without the focus');
+  assert(r.ask(1000 + GESTURE_MS, shown) === 'ask', 'not asked within the press\'s second');
+  assert(r.ask(1000 + GESTURE_MS, shown) === 3, 'asked again while a request is with the browser');
+  assert(r.locked() === true && r.held(), 'the lock the page asked for is not taken');
+  assert(r.ask(1500, shown) === 3, 'asked while the lock is held');
+  // The user's Escape or the browser let go: a new lock needs a new press.
+  r.released(false, false);
+  assert(!r.held() && r.ask(1600, shown) === 3, 'asked again after a release without a new press');
+  r.pressed(1700);
+  assert(r.ask(1800, shown) === 'ask', 'not asked after a new press');
+  // The page let go before the browser answered: the lock that comes is let go at once.
+  r.letGo();
+  assert(r.locked() === false, 'a lock the page let go of is taken');
+  // The viewer's own release, for the page, keeps the press.
+  r.released(true, false);
+  assert(r.ask(1900, shown) === 'ask', 'the page\'s own release cost it its press');
+  r.refused();
+  assert(r.ask(1950, shown) === 'ask', 'a refusal left the request with the browser');
+  // A press that goes backwards on the clock is none.
+  r = lockRules();
+  r.pressed(5000);
+  assert(r.ask(4000, shown) === 3, 'a press after the request counts');
+});
+
+// Granskning 0144, fynd 3 (SPEC-7.2.4, SPEC-E.2.4): an Escape under the
+// lock, its repeats and its release reach nothing, held as vy-shell holds
+// them (escape_held) and not for a time; the next Escape is the page's
+// again. And fynd 5's other half, the Ctrl kept from the lock (SPEC-11.3.7).
+test('granskning 0144, fynd 3: an Escape held from the lock reaches nothing until a new one (SPEC-7.2.4)', async () => {
+  const shown = { supported: true, visible: true, focused: true };
+  const lockedRules = () => {
+    const r = lockRules();
+    r.pressed(0);
+    assert(r.ask(10, shown) === 'ask' && r.locked(), 'no lock');
+    return r;
+  };
+  // Escape seen under the lock: the viewer lets go, and everything of it is dropped.
+  let r = lockedRules();
+  assert(r.key('KeyW', true, false) === 'page', 'a key under the lock is not the page\'s');
+  assert(r.key('Escape', true, false) === 'release', 'Escape under the lock does not let go');
+  assert(r.key('Escape', true, true) === 'drop', 'a repeat under the lock is not dropped');
+  r.released(false, false);
+  for (let i = 0; i < 20; i++) assert(r.key('Escape', true, true) === 'drop', `repeat ${i} after the release reached the page`);
+  assert(r.key('Escape', false, false) === 'drop', 'the release reached the page');
+  assert(r.key('Escape', true, false) === 'page' && r.key('Escape', false, false) === 'page',
+    'a new Escape after the held one did not reach the page');
+  // The browser took the Escape itself: its repeats and its release still reach nothing.
+  r = lockedRules();
+  r.released(false, false);
+  assert(r.key('Escape', true, true) === 'drop' && r.key('Escape', false, false) === 'drop',
+    'the browser\'s Escape, held, reached the page');
+  assert(r.key('Escape', true, false) === 'page', 'the next Escape did not reach the page');
+  // Let go by the browser for another reason (the focus): the next Escape is the page's.
+  r = lockedRules();
+  r.released(false, false);
+  assert(r.key('Escape', true, false) === 'page' && r.key('Escape', false, false) === 'page',
+    'an Escape after a release without one did not reach the page');
+  // The page let go itself (the viewer's release): nothing is held.
+  r = lockedRules();
+  r.released(true, false);
+  assert(r.key('Escape', true, true) === 'page', 'a key held from the page\'s own release was dropped');
+  // SPEC-11.3.7: a Ctrl held when the lock was let go keeps keys with Ctrl
+  // the page's until it is up, or until the canvas loses the keyboard (the
+  // core forgets it then too).
+  r = lockedRules();
+  assert(r.underLock(), 'not under the lock');
+  r.released(false, true);
+  assert(r.underLock(), 'a Ctrl held from the lock is forgotten');
+  r.ctrl(false);
+  assert(!r.underLock(), 'a Ctrl let up is kept');
+  r = lockedRules();
+  r.released(false, true);
+  r.blurred();
+  assert(!r.underLock(), 'a Ctrl from the lock outlived the keyboard');
+});
+
+/** A Web Audio context for audioOut, without a browser: what it is asked to do. */
+function fakeContext(state = 'running') {
+  const ctx = {
+    state, currentTime: 0, destination: {}, resumes: 0, started: [],
+    resume() {
+      ctx.resumes++;
+      return Promise.resolve();
+    },
+    createBuffer(channels, n, rate) {
+      const data = Array.from({ length: channels }, () => new Float32Array(n));
+      return { n, rate, getChannelData: (i) => data[i] };
+    },
+    createBufferSource() {
+      const source = {
+        buffer: null, stopped: false, disconnected: false, onended: null,
+        connect() {},
+        disconnect() { source.disconnected = true; },
+        start(at) { source.at = at; ctx.started.push(source); },
+        stop() { source.stopped = true; },
+      };
+      return source;
+    },
+  };
+  return ctx;
+}
+
+// Granskning 0144, fynd 4 and 6 (SPEC-7.2.5): the browser's output is
+// made in a gesture the browser takes as one (not Escape, not a finger
+// going down), and resumed at the next while it does not run; the main
+// thread plays nothing while the page is silenced or not heard, drops a
+// block that was on its way when it stopped being heard, stops what is
+// queued, and holds every sample to the client's loudness, whatever the
+// Worker sends.
+test('granskning 0144, fynd 4 and 6: the output starts in a real gesture and holds the page to its silence (SPEC-7.2.5)', async () => {
+  const gestures = [
+    ['keydown', { code: 'KeyA' }, true], ['keydown', { code: 'Escape' }, false],
+    ['keydown', { code: 'KeyA', repeat: true }, false], ['pointerdown', { pointerType: 'mouse' }, true],
+    ['pointerdown', { pointerType: 'touch' }, false], ['pointerup', { pointerType: 'touch' }, true],
+    ['pointerup', { pointerType: 'pen' }, true], ['pointerup', { pointerType: 'mouse' }, false],
+  ];
+  for (const [type, e, want] of gestures) {
+    assert(audioGesture(type, e) === want, `${type} ${JSON.stringify(e)}: a gesture ${!want}`);
+  }
+  // Made suspended (the first press was one the browser does not count):
+  // the next gesture resumes it.
+  let made = 0;
+  const ctx = fakeContext('suspended');
+  const pcmOf = (n, v) => Int16Array.from({ length: 2 * n }, (_, i) => (i % 2 ? -v : v));
+  const asked = { mix: 0, skip: [] };
+  let hold = null;
+  const page = {
+    mix(n) {
+      asked.mix++;
+      if (hold) return new Promise((ok) => { hold.release = () => ok(pcmOf(n, 30000)); });
+      return Promise.resolve(pcmOf(n, 30000));
+    },
+    skip(n) {
+      asked.skip.push(n);
+      return Promise.resolve();
+    },
+  };
+  let now = 0;
+  const out = audioOut({ make: () => { made++; return ctx; }, page, clock: () => now });
+  out.gesture();
+  out.gesture();
+  assert(made === 1 && ctx.resumes === 2, `made ${made} times, resumed ${ctx.resumes} times: a suspended output is not resumed at the next gesture`);
+  ctx.state = 'running';
+  out.heard(true);
+  // The Worker's samples are held to the client's loudness here too.
+  await out.pump();
+  const first = ctx.started[0];
+  const left = first?.buffer.getChannelData(0);
+  const right = first?.buffer.getChannelData(1);
+  assert(first && left[0] === LOUDEST / 32768 && right[0] === (-LOUDEST - 1) / 32768 && out.state().peak === LOUDEST + 1,
+    `a sample of 30000 was played as ${left?.[0] * 32768} and ${right?.[0] * 32768}, not held to ${LOUDEST}`);
+  // Silenced: what is queued stops, and nothing more is mixed; its time goes by.
+  out.muted(true);
+  assert(first.stopped && first.disconnected && out.queued() === 0, 'silenced, a queued block plays on');
+  const mixes = asked.mix;
+  now = 0;
+  await out.pump();
+  now = 100;
+  await out.pump();
+  assert(asked.mix === mixes && asked.skip.at(-1) === 4800 && ctx.started.length === 1,
+    `silenced, the output asked for ${asked.mix - mixes} more blocks, and let ${asked.skip.at(-1)} frames go by`);
+  out.muted(false);
+  // A block on its way when the page stops being heard is dropped.
+  hold = {};
+  ctx.currentTime = 1;
+  const pumping = out.pump();
+  out.heard(false);
+  hold.release();
+  await pumping;
+  assert(ctx.started.length === 1 && out.queued() === 0, 'a block that came after the page stopped being heard was played');
+  // Heard again, it plays; not heard, everything queued stops at once.
+  hold = null;
+  out.heard(true);
+  ctx.currentTime = 2;
+  await out.pump();
+  const second = ctx.started.at(-1);
+  assert(ctx.started.length === 2 && out.queued() === 1, 'heard again, nothing was queued');
+  out.heard(false);
+  assert(second.stopped && second.disconnected && out.queued() === 0, 'not heard, a queued block plays on');
 });
 
 // Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the

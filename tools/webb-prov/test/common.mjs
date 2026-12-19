@@ -635,7 +635,12 @@ export async function startServe(site) {
  * button, a repeat) times ten. Each bar is 10 pixels high, 20 apart.
  * A fifth bar, green, is as wide as the kind of the last event before the
  * last vy_suspend, plus 100. `lockOnKey`: a key going down also asks for
- * the mouse lock. `soundOnKey` (W3, step 3): vy_init makes SOUND, and a
+ * the mouse lock, and a seventh bar, red, 40 pixels below the fifth, is
+ * ten times as wide as the last POINTER_LOCK the page got, a × 10 + b + 1
+ * (110 for a lock, 20 for Escape, 40 for refused now), whatever came
+ * after it (granskning 0144, fynd 1); and an eighth, green, 20 pixels
+ * lower, is as wide as the last key event's a, plus 300 for a KEY_UP and
+ * 600 for a repeat (41 for Escape down, 341 up, 641 repeated). `soundOnKey` (W3, step 3): vy_init makes SOUND, and a
  * press (a key or a button going down) plays it at full strength; a sixth
  * bar, blue, 20 pixels lower, is as wide as what the last snd_play
  * returned, plus 60 (60 for 0, 20 for E_GESTURE), none before one.
@@ -662,6 +667,15 @@ export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
   const lock = lockOnKey
     ? [...op.get(0), ...op.i32(5), 0x46, 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
     : [];
+  // With lockOnKey, a POINTER_LOCK is kept at 24 as a × 10 + b + 1, and
+  // a KEY_DOWN or KEY_UP at 28 as a + 300 for an up + 600 for a repeat.
+  const lockSeen = lockOnKey
+    ? [...op.get(0), ...op.i32(11), 0x46, 0x04, 0x40, 0x41, 0x00, ...op.get(1), ...op.i32(10), 0x6c,
+      ...op.get(2), 0x6a, ...op.i32(1), 0x6a, 0x36, 0x02, 0x18, 0x0b,
+      ...op.get(0), ...op.i32(5), 0x46, ...op.get(0), ...op.i32(6), 0x46, 0x72, 0x04, 0x40,
+      0x41, 0x00, ...op.get(1), ...op.get(0), ...op.i32(6), 0x46, ...op.i32(300), 0x6c, 0x6a,
+      ...op.get(3), ...op.i32(600), 0x6c, 0x6a, 0x36, 0x02, 0x1c, 0x0b]
+    : [];
   // With soundOnKey, a KEY_DOWN or a POINTER_DOWN plays the sound whose
   // id vy_init kept at 32 (ABI 1.3), and what snd_play returned, plus 60,
   // is kept at 20.
@@ -684,12 +698,13 @@ export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
       ...bar(60, 12, 10, 0xff0000ff),
       ...bar(80, 16, 1, 0x00ff00ff),
       ...(soundOnKey ? bar(100, 20, 1, 0x0000ffff) : []),
+      ...(lockOnKey ? [...bar(120, 24, 10, 0xff0000ff), ...bar(140, 28, 1, 0x00ff00ff)] : []),
       ...op.call(1), ...op.drop,
     ],
     data: soundOnKey ? [SOUND_AT, SOUND] : null,
     extra: {
       init,
-      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...op.i32(1)],
+      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...lockSeen, ...op.i32(1)],
       // vy_suspend: the kind of the last event before it, plus 100.
       suspend: [0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x00, ...op.i32(100), 0x6a, 0x36, 0x02, 0x10, ...op.i32(0)],
     },
@@ -712,7 +727,7 @@ const SOUND = (() => {
   return [...b];
 })();
 
-/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended, played]. */
+/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended, played, last lock, last key]. */
 export function eventBars(rgba, width) {
   const run = (y, channel) => {
     let n = 0;
@@ -724,7 +739,8 @@ export function eventBars(rgba, width) {
     }
     return n;
   };
-  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1), run(105, 2)];
+  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1), run(105, 2),
+    Math.round(run(125, 0) / 10), run(145, 1)];
 }
 
 /**

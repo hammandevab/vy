@@ -754,6 +754,247 @@ async function startWorker(opening, options, caller, onHost = null) {
   };
 }
 
+// ---- the main thread's half of the lock and of sound (W3, steps 2 and 3) ------------
+//
+// What the window's process does in the client, kept apart from the
+// browser so that granskning.mjs can try it in Node (granskning 0144,
+// fynd 5): viewer.mjs gives these the browser's events and does what they
+// say.
+
+/** A press opens the mouse lock this long (SPEC-E.2.1, SPEC-E.2.7). */
+export const GESTURE_MS = 1000;
+
+/**
+ * The main thread's rules for the mouse lock (SPEC-7.2.4). Its own check
+ * before the browser is asked (SPEC-E.2.7); Escape, which is the user's way
+ * out under the lock and is held from the page, its repeats and its
+ * release, as vy-shell holds it (`escape_held`, SPEC-E.2.4); and a Ctrl key
+ * held since the lock was let go (SPEC-11.3.7).
+ */
+export function lockRules() {
+  const s = {
+    pressMs: null,
+    pressSinceRelease: false,
+    asked: false,
+    held: false,
+    escapeHeld: false,
+    ctrlFromLock: false,
+  };
+  return {
+    /** The viewer gave the page a press at `ms` (SPEC-E.2.1). */
+    pressed(ms) {
+      s.pressMs = ms;
+      s.pressSinceRelease = true;
+    },
+    /**
+     * The page asks for the lock at `ms`: 'ask' when the browser may be
+     * asked now, or `b` of the POINTER_LOCK the page gets instead: 4 where
+     * the browser has no Pointer Lock, 3 when this check refuses it (no
+     * press within GESTURE_MS, a release by the user or the browser since
+     * the last press, a hidden tab, a document without the focus, the lock
+     * held or a request with the browser already).
+     */
+    ask(ms, { supported, visible, focused }) {
+      if (!supported) return 4;
+      const recent = s.pressMs !== null && ms >= s.pressMs && ms - s.pressMs <= GESTURE_MS;
+      if (s.asked || s.held || !recent || !s.pressSinceRelease || !visible || !focused) return 3;
+      s.asked = true;
+      return 'ask';
+    },
+    /** The browser refused the request. */
+    refused() {
+      s.asked = false;
+    },
+    /** The page let go before the browser answered: a lock that comes now is let go at once. */
+    letGo() {
+      s.asked = false;
+    },
+    /**
+     * The canvas has the pointer: true when the page asked for it and has
+     * not let go since, false when the viewer is to let go of it at once.
+     */
+    locked() {
+      const wanted = s.asked;
+      s.asked = false;
+      s.held = true;
+      s.ctrlFromLock = false;
+      return wanted;
+    },
+    /**
+     * The browser let go of the lock, with a Ctrl key down or not. `ours`
+     * when the viewer let go for the page, which knows (b = 0). Otherwise
+     * it was the user's Escape or the browser: a new lock needs a new
+     * press (SPEC-E.2.4), and an Escape that is down now is held from the
+     * page until it is up.
+     */
+    released(ours, ctrlHeld) {
+      s.held = false;
+      s.ctrlFromLock = ctrlHeld;
+      if (!ours) {
+        s.pressSinceRelease = false;
+        s.escapeHeld = true;
+      }
+    },
+    /**
+     * What becomes of a key of the browser's keyboard, `code` its
+     * KeyboardEvent.code: 'page' when it goes on as any key; 'release' for
+     * Escape going down under the lock, which the viewer lets go of as the
+     * user's (b = 1) and which reaches nothing; 'drop' for that Escape's
+     * repeats and its release, until a new Escape that is no repeat
+     * (SPEC-E.2.4). The browser takes an Escape under the lock itself, so
+     * after a release by the browser the same holds.
+     */
+    key(code, down, repeat) {
+      if (code !== 'Escape') return 'page';
+      if (s.held && down) {
+        if (s.escapeHeld && repeat) return 'drop';
+        s.escapeHeld = true;
+        return 'release';
+      }
+      if (!s.escapeHeld) return 'page';
+      if (down && !repeat) {
+        s.escapeHeld = false;
+        return 'page';
+      }
+      if (!down) s.escapeHeld = false;
+      return 'drop';
+    },
+    /** After a key: whether a Ctrl key is still down. A Ctrl let up ends SPEC-11.3.7's hold. */
+    ctrl(stillDown) {
+      if (!stillDown) s.ctrlFromLock = false;
+    },
+    /** The canvas lost the keyboard: its keys are let go, and a Ctrl from the lock with them. */
+    blurred() {
+      s.ctrlFromLock = false;
+    },
+    /** Keys with Ctrl are the page's now (SPEC-F.3.1, SPEC-11.3.7). */
+    underLock: () => s.held || s.ctrlFromLock,
+    /** The canvas has the pointer. */
+    held: () => s.held,
+  };
+}
+
+/**
+ * Whether a browser event is a user gesture that lets the browser start
+ * sound (W3, step 3): the browser's own rule for user activation. A key
+ * going down that is no repeat and not Escape, a mouse button going down,
+ * and a finger or a pen lifted. `type` is the event's, with its `code`,
+ * `repeat` and `pointerType`.
+ */
+export function audioGesture(type, { code = '', repeat = false, pointerType = 'mouse' } = {}) {
+  if (type === 'keydown') return !repeat && code !== 'Escape';
+  if (type === 'pointerdown') return pointerType === 'mouse';
+  if (type === 'pointerup') return pointerType !== 'mouse';
+  return false;
+}
+
+/** How far ahead of what is heard the mix is queued, in seconds (W3, step 3). */
+export const LEAD_S = 0.08;
+/** The loudest sample the client plays: its own loudness, half the output's swing (SPEC-11.3.6). */
+export const LOUDEST = 16383;
+
+/**
+ * The web view's sound output (SPEC-7.2.5): the core's mix queued on a Web
+ * Audio context, LEAD_S ahead of what is heard. `make()` makes the context
+ * (in a gesture); `page` has mix(frames) and skip(frames), as the Worker
+ * gives them; `clock()` is the browser's clock in ms. This is the main
+ * thread's half of SPEC-F.2.9, which does not rely on the Worker, where the
+ * page runs: it plays nothing while the page is silenced or not heard,
+ * stops what is queued at once, drops a block that was on its way when the
+ * page stopped being heard, and holds every sample to the client's
+ * loudness (SPEC-11.3.6).
+ */
+export function audioOut({ make, page, clock }) {
+  const o = {
+    ctx: null, until: 0, sources: new Set(), heard: false, muted: false, generation: 0,
+    skipped: null, frames: 0, peak: 0,
+  };
+  const silence = () => {
+    o.generation++;
+    for (const source of o.sources) {
+      try { source.stop(); } catch {}
+      try { source.disconnect(); } catch {}
+    }
+    o.sources.clear();
+    o.until = 0;
+  };
+  const queue = (pcm) => {
+    const ctx = o.ctx;
+    const n = pcm.length >> 1;
+    const buffer = ctx.createBuffer(2, n, MIX_RATE);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    let peak = 0;
+    for (let i = 0; i < n; i++) {
+      const l = Math.max(-LOUDEST - 1, Math.min(LOUDEST, pcm[2 * i]));
+      const r = Math.max(-LOUDEST - 1, Math.min(LOUDEST, pcm[2 * i + 1]));
+      left[i] = l / 32768;
+      right[i] = r / 32768;
+      peak = Math.max(peak, Math.abs(l), Math.abs(r));
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => o.sources.delete(source);
+    o.sources.add(source);
+    source.start(o.until);
+    o.until += n / MIX_RATE;
+    o.frames += n;
+    o.peak = peak;
+  };
+  return {
+    /** A user gesture (audioGesture): the context is made, or resumed while it does not run. */
+    gesture() {
+      if (!o.ctx) o.ctx = make();
+      if (o.ctx && o.ctx.state !== 'running') o.ctx.resume?.()?.catch?.(() => {});
+    },
+    /** Whether the page is heard: its tab shown, the document with the focus. True when it changed. */
+    heard(on) {
+      if (on === o.heard) return false;
+      o.heard = on;
+      if (!on) silence();
+      return true;
+    },
+    /** The user silences the page, or lets it sound again: silenced, nothing is queued. */
+    muted(on) {
+      o.muted = on;
+      if (on) silence();
+    },
+    /** Stop everything queued: it is not heard, and does not go on later (SPEC-F.2.6). */
+    silence,
+    /**
+     * Feed the output once: a block of the mix while the page is heard
+     * and not silenced and the context runs; otherwise the mix's time goes
+     * by unheard on the browser's clock (SPEC-F.2.8).
+     */
+    async pump() {
+      const ctx = o.ctx;
+      if (ctx && ctx.state === 'running' && o.heard && !o.muted) {
+        o.skipped = null;
+        const now = ctx.currentTime;
+        if (o.until < now + 0.005) o.until = now + 0.02;
+        const want = Math.round((now + LEAD_S - o.until) * MIX_RATE);
+        if (want < 128) return;
+        const generation = o.generation;
+        const pcm = await page.mix(want);
+        // Silenced, not heard or stopped while the block was on its way:
+        // it is dropped (SPEC-F.2.6).
+        if (generation !== o.generation || !o.heard || o.muted || ctx.state !== 'running') return;
+        queue(pcm);
+        return;
+      }
+      const t = clock();
+      const frames = o.skipped === null ? 0 : Math.round((t - o.skipped) * MIX_RATE / 1000);
+      o.skipped = t;
+      if (frames > 0) await page.skip(Math.min(frames, MIX_RATE));
+    },
+    /** Blocks queued and not played yet. */
+    queued: () => o.sources.size,
+    /** For the row and the tests: the context's state, the frames queued so far, the loudest sample of the last block. */
+    state: () => ({ output: o.ctx?.state ?? null, frames: o.frames, peak: o.peak, queued: o.sources.size }),
+  };
+}
+
 /** Physical pixels for a logical size, as vy-cli rounds them. */
 export function physical(width, height, scale) {
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];

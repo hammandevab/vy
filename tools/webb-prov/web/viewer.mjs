@@ -24,7 +24,7 @@
 
 import {
   openWorkerPackage, readCapped, physical, Stopped, OverBudget,
-  MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
+  MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
 } from './vy-webb.mjs';
 
 /** The client's media type for a package (SPEC-7.2.1). */
@@ -40,12 +40,6 @@ const PREFIX = '/webb/';
 const MAX_PIXELS = 1_600_000;
 /** How long a page rests after its forced vy_suspend (SPEC-11.3.10). */
 const REST_MS = 250;
-/** A press opens the mouse lock this long (SPEC-E.2.1, SPEC-E.2.7). */
-const GESTURE_MS = 1000;
-/** An Escape this soon after the browser let go of the lock was the one that did. */
-const ESCAPE_MS = 300;
-/** How far ahead of what is heard the mix is queued, in seconds (W3, step 3). */
-const LEAD_S = 0.08;
 /** How often the mix is fed while something sounds, in ms. */
 const PUMP_MS = 20;
 /** The mark of a page that sounds stays this long after its last sound (SPEC-11.3.6). */
@@ -259,7 +253,7 @@ async function main() {
         }
         if (r.noLayer) {
           rowText = 'Begränsat läge. Grafikkortet här ritar inte 3D-lagret, så sidan ritas utan det. VyberWeb kan.';
-          if (!lock.held) say(rowText, 'running');
+          if (!rules.held()) say(rowText, 'running');
           status.title = `3D-lagret: ${r.noLayer}`;
         }
       }
@@ -273,36 +267,41 @@ async function main() {
 
   // ---- the keyboard --------------------------------------------------------
   const held = new Set();
+  const ctrlDown = () => held.has('ControlLeft') || held.has('ControlRight');
   const key = (e, down) => {
     if (stopped || e.isComposing) return;
-    // The Escape that let go of the lock is the browser's, and its release
-    // too: neither reaches the page (SPEC-E.2.4). One that comes while the
-    // canvas still has the pointer goes to the core, which keeps the rule.
-    if (e.code === 'Escape' && !lock.held && clock() - lock.releasedAt < ESCAPE_MS) {
+    // Escape under the lock is the user's way out, and its repeats and its
+    // release are held from the page until a new Escape (SPEC-E.2.4), as
+    // vy-shell holds them (lockRules in vy-webb.mjs).
+    const what = rules.key(e.code, down, e.repeat);
+    if (what !== 'page') {
       e.preventDefault();
+      if (what === 'release' && document.pointerLockElement === canvas) document.exitPointerLock();
       return;
     }
     // Under the lock, and with a Ctrl held since it was let go, a chord
     // with Ctrl is the page's (SPEC-F.3.1, SPEC-11.3.7), as the core says.
-    const underLock = lock.held || lock.ctrlFromLock;
+    const underLock = rules.underLock();
     // Tab is the host's focus (SPEC-10.3.1); a key the page is given is
     // not the browser's too, but its own keys and chords are. Of those,
     // the core gives the page none of the client's own shortcuts and F6
     // (F6, Ctrl+L and Cmd+L are the way out of the canvas, F12 the
     // browser's tools), as the client keeps its shortcuts.
-    if (e.code === 'Tab' || !browsers(e, underLock)) e.preventDefault();
+    const pages = !browsers(e, underLock);
+    if (e.code === 'Tab' || pages) e.preventDefault();
     // Ctrl+M silences the page and lets it sound again (SPEC-F.2.8), as
     // in the client, with the lock or without: the core does not give it.
     if (down && !e.repeat && e.code === 'KeyM' && e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      setMuted(!audio.muted);
+      setMuted(!muted);
     }
-    // A press, for the lock and for sound (SPEC-E.2.1): Escape under the
-    // lock is none.
-    if (down && !e.repeat && !browsers(e, underLock) && !(lock.held && e.code === 'Escape')) pressed();
+    // A press, for the lock (SPEC-E.2.1); and a gesture the browser lets
+    // sound start in, which Escape is not (audioGesture).
+    if (down && !e.repeat && pages) rules.pressed(clock());
+    if (down && pages && audioGesture('keydown', e)) audio.gesture();
     if (down) held.add(e.code);
     else held.delete(e.code);
-    if (!held.has('ControlLeft') && !held.has('ControlRight')) lock.ctrlFromLock = false;
+    rules.ctrl(ctrlDown());
     send(page.key({
       code: e.code, down, repeat: e.repeat, ms: clock(),
       shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
@@ -311,10 +310,12 @@ async function main() {
   canvas.addEventListener('keydown', (e) => key(e, true));
   canvas.addEventListener('keyup', (e) => key(e, false));
   // Keys held when the canvas loses the keyboard are let go for the page
-  // (SPEC-5.2.6), as the client does when its window loses the focus.
+  // (SPEC-5.2.6), as the client does when its window loses the focus, and
+  // a Ctrl held from the lock with them, as the core forgets it.
   const letGo = () => {
     for (const code of held) send(page.key({ code, down: false, ms: clock() }));
     held.clear();
+    rules.blurred();
   };
   canvas.addEventListener('blur', letGo);
 
@@ -322,103 +323,100 @@ async function main() {
   // The core has the client's rules for the page (SPEC-E.2.1 to E.2.6): it
   // says when the page asks for the lock or lets go (page.host()), and
   // gives the page only what answers what it knows. This thread does what
-  // the window's process does (SPEC-E.2.7): it asks the browser only
-  // after a press it gave the page within 1 s and after the last release
-  // by the user or the browser, while the tab is shown and the document
-  // has the focus.
-  const lock = {
-    /** When this thread last gave the page a press (SPEC-E.2.1), on clock(). */
-    pressMs: null,
-    /** No release by the user or the browser since that press. */
-    pressSinceRelease: false,
-    /** A request is with the browser. */
-    asked: false,
-    /** The canvas has the pointer. */
-    held: false,
-    /** The page let go: the browser's release that follows is no news. */
-    ours: false,
-    /** A Ctrl key was held when the lock was let go (SPEC-11.3.7). */
-    ctrlFromLock: false,
-    /** clock() when the browser let go of the lock. */
-    releasedAt: -Infinity,
-  };
-  function pressed() {
-    lock.pressMs = clock();
-    lock.pressSinceRelease = true;
-    // The browser starts no sound without a gesture, and the page none
-    // without a press (SPEC-F.2.5): the output is made here, in one.
-    startAudio();
-  }
+  // the window's process does (lockRules in vy-webb.mjs, SPEC-E.2.7): it
+  // asks the browser only after a press it gave the page within 1 s and
+  // after the last release by the user or the browser, while the tab is
+  // shown and the document has the focus.
+  const rules = lockRules();
+  /** The viewer let go of the lock for the page: the browser's release that follows is no news. */
+  let ours = false;
+  /** The request is answered by its promise, not by pointerlockerror. */
+  let byPromise = false;
   const shownWithFocus = () => document.visibilityState === 'visible' && document.hasFocus();
   const lockRow = () => {
-    say(lock.held ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
-    document.body.dataset.lock = lock.held ? 'held' : '';
+    say(rules.held() ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
+    document.body.dataset.lock = rules.held() ? 'held' : '';
   };
   const refuse = (why) => {
-    lock.asked = false;
+    rules.refused();
     canvas.dataset.lockRefused = String(why);
     send(page.lock(false, why, clock()));
   };
+  /**
+   * Ask the browser: with unadjustedMovement, the mouse's own movement
+   * without the system's acceleration as the window has it (SPEC-11.3.5),
+   * where the browser has that, and the browser's movement where it says
+   * it has not (NotSupportedError).
+   */
+  const request = () => {
+    const once = (raw) => canvas.requestPointerLock(raw ? { unadjustedMovement: true } : undefined);
+    const r = once(true);
+    byPromise = typeof r?.then === 'function';
+    if (!byPromise) return;
+    r.then(() => { canvas.dataset.lockRaw = '1'; }, (e) => {
+      if (e?.name !== 'NotSupportedError') {
+        refuse(3);
+        return;
+      }
+      const again = once(false);
+      if (typeof again?.then !== 'function') {
+        byPromise = false;
+        return;
+      }
+      again.then(() => { canvas.dataset.lockRaw = '0'; }, () => refuse(3));
+    });
+  };
   const askLock = () => {
-    if (typeof canvas.requestPointerLock !== 'function') {
-      refuse(4);
+    const answer = rules.ask(clock(), {
+      supported: typeof canvas.requestPointerLock === 'function',
+      visible: document.visibilityState === 'visible',
+      focused: document.hasFocus(),
+    });
+    if (answer !== 'ask') {
+      refuse(answer);
       return;
     }
-    const recent = lock.pressMs !== null && clock() - lock.pressMs <= GESTURE_MS;
-    if (lock.asked || !recent || !lock.pressSinceRelease || !shownWithFocus()) {
-      refuse(3);
-      return;
-    }
-    lock.asked = true;
     try {
-      const r = canvas.requestPointerLock();
-      if (r && typeof r.catch === 'function') r.catch(() => { if (lock.asked) refuse(3); });
+      request();
     } catch {
       refuse(3);
     }
   };
   const letGoOfLock = () => {
-    lock.asked = false;
+    rules.letGo();
     if (document.pointerLockElement === canvas) {
-      lock.ours = true;
+      ours = true;
       document.exitPointerLock();
     }
   };
   document.addEventListener('pointerlockchange', () => {
     if (stopped) return;
     if (document.pointerLockElement === canvas) {
-      if (!lock.asked) {
+      if (!rules.locked()) {
         // A lock the page no longer asks for.
-        lock.ours = true;
-        lock.held = true;
+        ours = true;
         document.exitPointerLock();
         return;
       }
-      lock.asked = false;
-      lock.held = true;
-      lock.ctrlFromLock = false;
       delta.x = 0;
       delta.y = 0;
       lockRow();
       send(page.lock(true, 0, clock()));
       return;
     }
-    if (!lock.held) return;
-    lock.held = false;
-    lock.ctrlFromLock = held.has('ControlLeft') || held.has('ControlRight');
-    lockRow();
-    if (lock.ours) {
-      lock.ours = false;
-      return;
-    }
+    if (!rules.held()) return;
+    const wasOurs = ours;
+    ours = false;
     // The user's Escape, or the browser taking the mouse back: a new lock
-    // needs a new press (SPEC-E.2.4).
-    lock.pressSinceRelease = false;
-    lock.releasedAt = clock();
-    send(page.lock(false, shownWithFocus() ? 1 : 2, clock()));
+    // needs a new press, and an Escape held now is not the page's
+    // (SPEC-E.2.4).
+    rules.released(wasOurs, ctrlDown());
+    lockRow();
+    if (!wasOurs) send(page.lock(false, shownWithFocus() ? 1 : 2, clock()));
   });
   document.addEventListener('pointerlockerror', () => {
-    if (!stopped && lock.asked) refuse(3);
+    // A browser whose request has no promise says it here.
+    if (!stopped && !byPromise) refuse(3);
   });
   // The locked mouse's movement, summed while the one before it is on its
   // way: none is lost, and the core sums it until the next frame
@@ -438,23 +436,29 @@ async function main() {
 
   // ---- sound (W3, step 3; SPEC-7.2.5) ----------------------------------------
   // The core mixes what the page plays with the window's mixer; this
-  // thread queues the mix as AudioBuffers, LEAD_S ahead of what is heard.
-  const audio = {
-    ctx: null,
-    /** Where on the output's clock the queued mix ends. */
-    until: 0,
-    sources: new Set(),
-    timer: null,
-    pumping: false,
-    /** The page is heard: its tab shown, the document with the focus. */
-    heard: false,
-    muted: false,
-    sounding: false,
-    /** clock() when the mix last went by unheard. */
-    skipped: null,
-    /** For the tests: the frames queued. */
-    frames: 0,
+  // thread plays the mix (audioOut in vy-webb.mjs), and holds the page to
+  // its silence and to the client's loudness itself.
+  const makeContext = () => {
+    if (typeof AudioContext !== 'function') return null;
+    let ctx;
+    try {
+      ctx = new AudioContext({ sampleRate: MIX_RATE, latencyHint: 'interactive' });
+    } catch {
+      try {
+        ctx = new AudioContext({ latencyHint: 'interactive' });
+      } catch {
+        return null;
+      }
+    }
+    canvas.dataset.audio = ctx.state;
+    ctx.onstatechange = () => { canvas.dataset.audio = ctx.state; };
+    return ctx;
   };
+  const audio = audioOut({ make: makeContext, page, clock });
+  let muted = false;
+  let sounding = false;
+  let timer = null;
+  let pumping = false;
   const soundButton = document.createElement('button');
   soundButton.type = 'button';
   soundButton.id = 'vy-sound';
@@ -465,105 +469,56 @@ async function main() {
   const mark = (on) => {
     clearTimeout(markTimer);
     markTimer = null;
-    soundButton.hidden = !on && !audio.muted;
-    soundButton.textContent = audio.muted ? 'Tystad: slå på ljudet' : 'Sidan hörs: tysta';
-    soundButton.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
-    canvas.dataset.sound = audio.muted ? 'muted' : soundButton.hidden ? '' : 'sounding';
+    soundButton.hidden = !on && !muted;
+    soundButton.textContent = muted ? 'Tystad: slå på ljudet' : 'Sidan hörs: tysta';
+    soundButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    canvas.dataset.sound = muted ? 'muted' : soundButton.hidden ? '' : 'sounding';
+  };
+  /** What the tests read of the output. */
+  const told = () => {
+    const s = audio.state();
+    canvas.dataset.audioFrames = String(s.frames);
+    canvas.dataset.audioPeak = String(s.peak);
+    canvas.dataset.audioQueued = String(s.queued);
   };
   function setMuted(on) {
-    audio.muted = on;
+    muted = on;
+    audio.muted(on);
     send(page.mute(on));
-    mark(audio.sounding);
+    told();
+    mark(sounding);
   }
   soundButton.addEventListener('click', () => {
-    setMuted(!audio.muted);
+    setMuted(!muted);
     canvas.focus();
   });
-  function startAudio() {
-    if (audio.ctx || typeof AudioContext !== 'function') return;
-    try {
-      audio.ctx = new AudioContext({ sampleRate: MIX_RATE, latencyHint: 'interactive' });
-    } catch {
-      try {
-        audio.ctx = new AudioContext({ latencyHint: 'interactive' });
-      } catch {
-        return;
-      }
-    }
-    audio.ctx.resume?.().catch(() => {});
-    canvas.dataset.audio = audio.ctx.state;
-    audio.ctx.onstatechange = () => { canvas.dataset.audio = audio.ctx.state; };
-  }
-  /** Stop everything queued: it is not heard, and does not go on later (SPEC-F.2.6). */
-  const silence = () => {
-    for (const s of audio.sources) {
-      try { s.stop(); } catch {}
-    }
-    audio.sources.clear();
-    audio.until = 0;
-  };
-  const queue = (pcm) => {
-    const n = pcm.length / 2;
-    const ctx = audio.ctx;
-    const buffer = ctx.createBuffer(2, n, MIX_RATE);
-    const left = buffer.getChannelData(0);
-    const right = buffer.getChannelData(1);
-    let peak = 0;
-    for (let i = 0; i < n; i++) {
-      left[i] = pcm[2 * i] / 32768;
-      right[i] = pcm[2 * i + 1] / 32768;
-      peak = Math.max(peak, Math.abs(pcm[2 * i]), Math.abs(pcm[2 * i + 1]));
-    }
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.onended = () => audio.sources.delete(source);
-    audio.sources.add(source);
-    source.start(audio.until);
-    audio.until += n / MIX_RATE;
-    audio.frames += n;
-    canvas.dataset.audioFrames = String(audio.frames);
-    canvas.dataset.audioPeak = String(peak);
-  };
   const pump = async () => {
-    if (audio.pumping || stopped) return;
-    audio.pumping = true;
+    if (pumping || stopped) return;
+    pumping = true;
     try {
-      const ctx = audio.ctx;
-      if (ctx && ctx.state === 'running' && audio.heard) {
-        audio.skipped = null;
-        const now = ctx.currentTime;
-        if (audio.until < now + 0.005) audio.until = now + 0.02;
-        const want = Math.round((now + LEAD_S - audio.until) * MIX_RATE);
-        if (want >= 128) queue(await page.mix(want));
-      } else {
-        // Nothing takes the mix: its time goes by on the browser's clock,
-        // and a play ends when its sound would have (SPEC-F.2.8).
-        const t = clock();
-        const frames = audio.skipped === null ? 0 : Math.round((t - audio.skipped) * MIX_RATE / 1000);
-        audio.skipped = t;
-        if (frames > 0) await page.skip(Math.min(frames, MIX_RATE));
-      }
-      if (!audio.sounding && audio.sources.size === 0) {
-        clearInterval(audio.timer);
-        audio.timer = null;
+      // Nothing sounds: what is queued plays out, and no silence is
+      // queued after it.
+      if (sounding) await audio.pump();
+      told();
+      if (!sounding && audio.queued() === 0) {
+        clearInterval(timer);
+        timer = null;
       }
     } catch (e) {
       stop(e);
     } finally {
-      audio.pumping = false;
+      pumping = false;
     }
   };
   const hear = () => {
     const heard = shownWithFocus();
-    if (heard === audio.heard) return;
-    audio.heard = heard;
+    if (!audio.heard(heard)) return;
     canvas.dataset.heard = heard ? '1' : '0';
     send(page.audible(heard));
+    told();
     if (!heard) {
-      silence();
       // What sounded was cut off, not ended: the mark goes at once.
-      audio.sounding = false;
+      sounding = false;
       mark(false);
     }
   };
@@ -571,23 +526,23 @@ async function main() {
   hostSaid = (h) => {
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
-    if (h.sounding && !audio.timer) audio.timer = setInterval(pump, PUMP_MS);
-    if (h.sounding !== audio.sounding) {
-      audio.sounding = h.sounding;
+    if (h.sounding && !timer) timer = setInterval(pump, PUMP_MS);
+    if (h.sounding !== sounding) {
+      sounding = h.sounding;
       if (h.sounding) mark(true);
       else markTimer = setTimeout(() => mark(false), MARK_HOLD_MS);
     }
   };
   silenceAll = () => {
-    clearInterval(audio.timer);
-    audio.timer = null;
-    silence();
+    clearInterval(timer);
+    timer = null;
+    audio.silence();
   };
   hear();
   window.addEventListener('focus', hear);
   window.addEventListener('blur', () => {
     // A window without the focus has no lock (SPEC-E.2.4) and is not heard (SPEC-F.2.6).
-    if (lock.held) document.exitPointerLock();
+    if (rules.held()) document.exitPointerLock();
     hear();
   });
 
@@ -617,7 +572,7 @@ async function main() {
   };
   canvas.addEventListener('pointermove', (e) => {
     if (stopped) return;
-    if (lock.held) {
+    if (rules.held()) {
       // The locked mouse: its movement, not where the pointer is.
       delta.x += e.movementX;
       delta.y += e.movementY;
@@ -630,14 +585,18 @@ async function main() {
   canvas.addEventListener('pointerdown', (e) => {
     if (stopped) return;
     canvas.focus();
-    pressed();
+    rules.pressed(clock());
+    if (audioGesture('pointerdown', e)) audio.gesture();
     send(page.pointer('down', at(e)));
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (!stopped) send(page.pointer('up', at(e)));
+    if (stopped) return;
+    // A finger or a pen lifted is the browser's gesture, not its touch.
+    if (audioGesture('pointerup', e)) audio.gesture();
+    send(page.pointer('up', at(e)));
   });
   canvas.addEventListener('pointerleave', () => {
-    if (stopped || lock.held) return;
+    if (stopped || rules.held()) return;
     nextMove = null;
     send(page.pointer('leave', { ms: clock() }));
   });
