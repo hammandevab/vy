@@ -1,4 +1,4 @@
-# Hotanalys: webbvisningen (W1 och W2)
+# Hotanalys: webbvisningen (W1, W2 och W3)
 
 Skriven av byggagenten före koden, som granskningarna 0067 och 0120 bad om. Webbvisningen är Vys
 kärna i en vanlig webbsida, så att den som öppnar www.vyber.se i en webbläsare får sidan och inte
@@ -29,7 +29,8 @@ avsnittet om paketet nedan.
 W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev.
 W2 (`docs/webb/W2.md`) låter `vy-serve` servera webbvisningen på sajten, under `/webb/<sida>`, med
 tangentbord, mus och fokus. Den beviljar fortfarande ingen capability. Det som är nytt i W2 står i
-avsnitten "W2: …" nedan.
+avsnitten "W2: …" nedan. W3 (`docs/webb/W3.md`) ritar 3D-sidorna med webbläsarens WebGL 2; det står
+i avsnittet "W3: …".
 
 ## Vem kan missbruka
 
@@ -389,6 +390,36 @@ sådant webbläsaren vet om användaren.
 - Sidor som begär `net`, `identity` eller `messaging` startas inte; `/webb/<sida>` visar
   textreserven och säger att sidan behöver VyberWeb.
 
+### W3: 3D-lagret med WebGL 2 (1)
+
+**Vad.** För en sida vars program importerar `dl_scene` flyttar `viewer.mjs` canvasen till Worker:n
+(`transferControlToOffscreen`), och kärnan ritar den med fönstrets GPU-väg (`vy-render`, `gl.rs` och
+`gl3d.rs`) genom webbläsarens WebGL 2. Kärnan importerar 76 funktioner ur modulen `webgl`, en per
+anrop i `vy-render`:s GL-gränssnitt (`gles.rs`), och `vy-webb-gl.mjs` gör samma anrop i WebGL 2.
+
+**Vem kan missbruka.** Sidan (1): den vill nå WebGL själv, ge grafikkortet mer än det klarar, läsa
+något ur det, eller få Worker:n att stå still.
+
+**Hur det begränsas.**
+
+- **Sidan når inte WebGL.** Modulen `webgl` är kärnans importer, inte sidans: sidans program får
+  bara `vy.*`, som förut (ABI-kontrollen vägrar allt annat). Shaderna är vägens egna texter. Sidan
+  ger bara tal: listans `SCENE` och `MESH`, som `vy-dl` och `scene3d::layer` prövar som i klienten
+  (SPEC-D.6.3), och modeller och bilder, som `m3_model` och `dl_mesh` prövar (SPEC-D.5.1,
+  SPEC-D.5.4).
+- **Mängden** är fönstrets: listans gränser (SPEC-D.4.3), modellernas (SPEC-D.4.4) och budgeten
+  för lagret och 2D-delen (SPEC-D.4.1, SPEC-9.3.3). Grafikkortet får samma arbete som fönstrets för
+  samma lista.
+- **Ingenting läses tillbaka till sidan.** `readPixels` görs bara av vägens egna kontroller när den
+  byggs (fyllningen och sprites, mot referensen), in i kärnans minne.
+- **Webbläsarens gränser** gäller WebGL som för varje webbsida. En förlorad kontext ger ett GL-fel,
+  och sidan stoppas med skälet; den ritas inte i mjukvara.
+- **Klockan.** Efter `gpu()` har varje anrop laddningens klocka, 10 s, i stället för 2 s: webbläsaren
+  håller Worker:n medan grafikkortet ritar bilderna före, i mjukvara sekunder. Sidans egen tid hålls
+  av bränslet som förut, och huvudtråden står aldrig still.
+- **CSP och Trusted Types** är oförändrade. `vy-webb-gl.mjs` är en fil till under
+  `/webb/assets/<v>/`, importerad av limmet under `script-src 'self'`.
+
 ## Test som bevisar begränsningen
 
 | Begränsning | Test | Läge |
@@ -420,7 +451,8 @@ sådant webbläsaren vet om användaren.
 | Slumpen | `0133 fynd 1: a live page draws from the browser's CSPRNG, a headless one from the seed` (`granskning.mjs`): två levande laddningar drar olika byte, två huvudlösa samma, och utan `crypto.getRandomValues` öppnas ingen sida levande; `served.mjs`: två besök av samma sida i Chrome drar olika byte | grön |
 | En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
 | CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
-| Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` och en som ritar med 3D-lagret har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
+| Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
+| 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `served.mjs`: Hopp 3D ritas i Worker:n med WebGL 2 under CSP:n, och dess två foton är facit inom gränsen för ett grafikkort (SPEC-11.3.3) | grön (Chrome med SwiftShader) |
 
 ## Vad som inte är prövat
 

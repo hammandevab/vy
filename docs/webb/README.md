@@ -134,6 +134,9 @@ W0 är gjort (2026-12-17): svaren, mätningarna och förslaget till W1 står i `
 W2 är byggt på grenen `webb-w2` (2026-12-18): vad som skiljer sig från planen och vad som mättes
 står sist i `docs/webb/W2.md`, och meningen i specen är SPEC-7.2.3. Om Railways bygge av bilden
 håller syns först när grenen är på `main`.
+W3 är planerat och dess första steg byggt på grenen `webb-w3` (2026-12-19): 3D-sidorna ritas med
+WebGL 2 av fönstrets GPU-väg (`docs/webb/W3.md`). Planen tar inte Arena: den begär `net` och
+`identity`, som webbvisningen inte beviljar (SPEC-7.2.3).
 
 Varje steg är en egen PR med egna tester. Inget av det rör ABI:t eller specens frysta delar. W2
 behöver mer än en mening i specen: vad en server svarar en webbläsare, och att webbvisningen inte

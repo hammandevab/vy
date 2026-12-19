@@ -26,6 +26,8 @@
 
 pub mod instrument;
 pub mod package;
+#[cfg(target_arch = "wasm32")]
+pub mod webgl;
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell, UnsafeCell};
@@ -257,6 +259,14 @@ struct Page {
     /// Keys whose press was the browser's ([`browsers_key`]): their
     /// release is not the page's either.
     kept: Vec<i32>,
+    /// The page's module imports `dl_scene`: it draws with the 3D layer,
+    /// which the web view draws with WebGL 2 (W3, [`webb_scene`]).
+    scene: bool,
+    /// The window's GPU path on the canvas's WebGL 2 (W3,
+    /// `webb_gpu_start`), and the frame it presents over the page:
+    /// nothing, transparent.
+    #[cfg(target_arch = "wasm32")]
+    gpu: Option<(vy_render::gl::GlRaster, vy_render::RgbaImage)>,
 }
 
 /// The most events kept for a resting page; the rest of a long rest is
@@ -411,6 +421,7 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
         // page shown in a tab is no headless run (SPEC-5.2.11).
         options.random = RandomSource::ChaCha20(key);
     }
+    let scene = imports_scene(wasm);
     let mut rewritten = Vec::new();
     let loaded = Runtime::load_with(wasm, sha256, options, |start: Start<'_>| {
         let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
@@ -430,6 +441,9 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     resting: Vec::new(),
                     renderer: None,
                     kept: Vec::new(),
+                    scene,
+                    #[cfg(target_arch = "wasm32")]
+                    gpu: None,
                 })
             });
             out(rewritten);
@@ -947,6 +961,138 @@ pub extern "C" fn webb_present_pixels() -> *const u8 {
             .map_or(std::ptr::null(), |r| r.image().data.as_ptr())
     })
     .unwrap_or(std::ptr::null())
+}
+
+/// True when `wasm` imports `vy.dl_scene`: the page draws with the 3D
+/// layer (SPEC-D.4.1). A module the parser cannot read imports nothing
+/// here; `Runtime::load_with` refuses it anyway.
+fn imports_scene(wasm: &[u8]) -> bool {
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        let Ok(wasmparser::Payload::ImportSection(imports)) = payload else {
+            continue;
+        };
+        return imports
+            .into_iter()
+            .flatten()
+            .any(|i| i.module == "vy" && i.name == "dl_scene");
+    }
+    false
+}
+
+/// 1 when the loaded page draws with the 3D layer (it imports
+/// `dl_scene`): the web view draws it with WebGL 2 (W3, docs/webb/W3.md),
+/// through `webb_gpu_start` and `webb_present_gl`; 0 when not.
+#[no_mangle]
+pub extern "C" fn webb_scene() -> i32 {
+    with_page(|p| i32::from(p.scene)).unwrap_or(0)
+}
+
+/// Build the window's GPU path (`vy_render::gl::GlRaster`) on the WebGL 2
+/// context the glue made for this page's canvas in the Worker (W3), as
+/// the window builds it on its own context: with the shader's fill when
+/// `fills` is 1, which the path checks against the reference before it
+/// draws with it. 0, or -1 with why in `out` (a shader that did not
+/// compile, a framebuffer that is not complete): the page is not drawn.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn webb_gpu_start(fills: i32) -> i32 {
+    with_page(|p| {
+        // SAFETY: the glue made the context on this Worker's canvas before
+        // this call, and only this thread draws with it.
+        match unsafe { vy_render::gl::GlRaster::new(&webgl::WebGl, fills != 0) } {
+            Ok(raster) => {
+                let none = vy_render::RgbaImage {
+                    width: 0,
+                    height: 0,
+                    data: Vec::new(),
+                };
+                p.gpu = Some((raster, none));
+                0
+            }
+            Err(e) => {
+                out(e.to_string().into_bytes());
+                -1
+            }
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// Draw the last frame on the canvas with the GPU path (W3), as the
+/// window draws a page: `Renderer::render_gl` into the page's framebuffer
+/// (the 3D layer charged as the reference charges it, SPEC-D.4.1, and a
+/// frame the path does not draw drawn by the CPU and uploaded), then
+/// `GlRaster::present` onto the canvas, `width` × `height` physical
+/// pixels. The page's budget is told what the drawing took (SPEC-5.3.3).
+/// 1, or -1 with why in `out`: a list the reference refuses, or GL that
+/// failed (a lost context); the glue stops the page.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn webb_present_gl(width: u32, height: u32, scale: f32) -> i32 {
+    with_page(|p| {
+        let Some((raster, over)) = p.gpu.as_mut() else {
+            out(b"the GPU path was not started (webb_gpu_start)".to_vec());
+            return -1;
+        };
+        let list = p.rt.display_list().to_vec();
+        let renderer = p
+            .renderer
+            .get_or_insert_with(|| vy_render::Renderer::with_bands(1));
+        let (text, images) = p.rt.raster_parts();
+        let gl = &webgl::WebGl;
+        let drawn = renderer.render_gl(gl, raster, &list, width, height, scale, text, images);
+        let report = match drawn {
+            Ok(report) => report,
+            Err(e) => {
+                out(e.to_string().into_bytes());
+                return -1;
+            }
+        };
+        if (over.width, over.height) != (width, height) {
+            *over = vy_render::RgbaImage {
+                width,
+                height,
+                data: vec![0; width as usize * height as usize * 4],
+            };
+        }
+        let at = vy_render::gl::PageAt {
+            x: 0,
+            y: 0,
+            clip: (0, 0, i64::from(width), i64::from(height)),
+        };
+        if let Err(e) = raster.present(gl, over, None, Some(at)) {
+            out(e.to_string().into_bytes());
+            return -1;
+        }
+        // A page that rests or has ended is not charged.
+        let _ = p.rt.raster_report(&report);
+        1
+    })
+    .unwrap_or(-1)
+}
+
+/// How the last frame was drawn on the GPU path, as JSON in `out`: by the
+/// GPU or by the CPU and uploaded, the context, the path's numbers for
+/// the frame, and why the 3D layer is not drawn by the GPU if it is not;
+/// `null` without the path.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn webb_gpu_info() {
+    let json = with_page(|p| {
+        let (raster, _) = p.gpu.as_ref()?;
+        let s = raster.stats();
+        let gpu = p.renderer.as_ref().is_some_and(|r| r.info().gpu);
+        let failed = raster.layer3d_failed().map_or("null".into(), json_string);
+        Some(format!(
+            "{{\"gpu\":{gpu},\"version\":{},\"instances\":{},\"draws\":{},\"upload_bytes\":{},\"layer3d_failed\":{failed}}}",
+            json_string(raster.version()),
+            s.instances,
+            s.draws,
+            s.upload_bytes,
+        ))
+    })
+    .flatten();
+    out(json.unwrap_or_else(|| "null".into()).into_bytes());
 }
 
 /// The last image's RGBA bytes, row by row from the top.

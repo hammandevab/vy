@@ -17,6 +17,7 @@ import {
   openWorkerPage, openWorkerPackage, runCase, physical, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
 } from './vy-webb.mjs';
+import { noWebGl } from './vy-webb-gl.mjs';
 
 const canvas = document.getElementById('page');
 const status = document.getElementById('status');
@@ -148,6 +149,7 @@ window.vyWebb = {
     // The drawing alone: no page runs, so the page imports are not called.
     const none = () => 0;
     const inst = await WebAssembly.instantiate(c, {
+      webgl: noWebGl(),
       webb: { page_in: none, page_out: none, page_size: none, page_call: () => 2 },
     });
     const x = inst.exports;
