@@ -147,6 +147,7 @@ fn view<'a>(
         needs_gpu: true,
         locked: false,
         sealed_box: false,
+        withheld: false,
         close_again: false,
         sound: Some(false),
         loading: true,

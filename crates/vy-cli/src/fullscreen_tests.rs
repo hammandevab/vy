@@ -305,6 +305,7 @@ fn spec_11_3_9_the_line_says_what_the_rows_would() {
             needs_gpu: false,
             locked: true,
             sealed_box: false,
+            withheld: false,
             close_again: false,
             sound: Some(false),
             loading: false,

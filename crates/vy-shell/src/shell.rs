@@ -388,6 +388,10 @@ struct Tab {
     msg_pending: Vec<brev::MsgPending>,
     /// A sealed page's letters, drafts and search (SPEC-K.2.13).
     sealed: Option<vy_sealed::Instance>,
+    /// The page before this one left while a box of the client's had the
+    /// keys: this one gets no key but Tab, and no text, until the user's
+    /// press or Tab (SPEC-K.4.1).
+    keys_kept: bool,
     /// The question of Brev the user is asked for this tab (SPEC-J.2.1,
     /// SPEC-J.2.3).
     msg_ask: Option<brev::MsgAsk>,
@@ -536,6 +540,7 @@ impl Tab {
             msg_state: crate::ipc::ID_OFF,
             msg_pending: Vec::new(),
             sealed: None,
+            keys_kept: false,
             msg_ask: None,
             msg_press_ms: None,
             msg_times: std::collections::VecDeque::new(),
@@ -939,6 +944,9 @@ pub struct Shell {
     /// (`msg_copy`), newest last: given to no page (beslut 40). In memory
     /// only.
     copied_letters: std::collections::VecDeque<[u8; 32]>,
+    /// When the window last held back such a letter that the user pasted
+    /// (`chrome::WITHHELD`).
+    withheld_ms: Option<i64>,
     /// When and where a click shut the account panel.
     panel_shut: Option<(i64, (f32, f32))>,
     /// The devtools panel, while open.
@@ -1062,6 +1070,7 @@ impl Shell {
             ask_seen: (None, (0.0, 0.0)),
             answering: false,
             copied_letters: std::collections::VecDeque::new(),
+            withheld_ms: None,
             panel_shut: None,
             panel: None,
             last_service: String::new(),
@@ -1691,6 +1700,10 @@ impl Shell {
                 return;
             };
             retire_process(tab, &mut self.retired, &self.reaper, grace_deadline());
+            // The box goes with the page, and the keys it had wait for the
+            // user (SPEC-K.4.1; granskning 0135, fynd 4).
+            tab.keys_kept |= brev::typing(tab);
+            tab.sealed = None;
             // The last page's load clock goes with its process (granskning 0131:2).
             tab.load_sent = None;
             tab.load_stop = None;
@@ -3106,6 +3119,7 @@ impl Shell {
             needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
             locked: self.lock.is_some(),
             sealed_box: tab.is_some_and(brev::typing),
+            withheld: self.withheld_shown(),
             close_again: self.close_again_shown(),
             sound: self.sound_shown,
             loading: tab.is_some_and(|t| t.state == State::Loading),
@@ -5822,10 +5836,12 @@ impl Shell {
         if !tab.running() {
             return;
         }
-        if tab.sealed.is_some() && self.sealed_input(vy_sealed::Input::Text(&text)) {
+        if tab.keys_kept
+            || (tab.sealed.is_some() && self.sealed_input(vy_sealed::Input::Text(&text)))
+        {
             return;
         }
-        if self.letter_withheld(self.active, &text, "paste") {
+        if self.paste_withheld(&text, "paste") {
             return;
         }
         let Some(tab) = self.tabs.get_mut(self.active) else {
@@ -6339,6 +6355,11 @@ impl Shell {
                 self.frame_dirty = true;
             }
         }
+        // And the words that a copied letter was not pasted.
+        if self.withheld_ms.is_some() && !self.withheld_shown() {
+            self.withheld_ms = None;
+            self.frame_dirty = true;
+        }
         if self.sound_live && self.now_ms() >= self.sound_check {
             // Where no output takes the mix, the clock does (SPEC-F.2.8).
             self.audio.run_to(self.now_ms());
@@ -6385,7 +6406,11 @@ impl Shell {
         // whether it still does (SPEC-F.2.8).
         let sound = self.sound_live.then_some(self.sound_check);
         let close = self.close_armed.map(|(_, at)| at + CLOSE_AGAIN_MS + 1);
-        let at = [live, save, sound, close].into_iter().flatten().min();
+        let withheld = self.withheld_ms.map(|at| at + brev::WITHHELD_MS + 1);
+        let at = [live, save, sound, close, withheld]
+            .into_iter()
+            .flatten()
+            .min();
         let at = at.map(|at| Duration::from_millis((at - self.now_ms()).max(0) as u64));
         [at, self.loads_in()].into_iter().flatten().min()
     }
@@ -6805,13 +6830,15 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
-        if self.sealed_input(vy_sealed::Input::Text(text)) {
+        let kept = self.tabs.get(self.active).is_some_and(|t| t.keys_kept);
+        if kept || self.sealed_input(vy_sealed::Input::Text(text)) {
             return;
         }
         // A letter the client copied, as an input method's own clipboard
         // gives it back, is no page's (granskning 0134, fynd 2); one
-        // character is what a key gives, and stays the user's.
-        if text.chars().nth(1).is_some() && self.letter_withheld(self.active, text, "text_input") {
+        // character as the user sees it is what a key gives, and stays
+        // the user's (granskning 0135, fynd 3).
+        if !brev::one_character(text) && self.paste_withheld(text, "text_input") {
             return;
         }
         let now = self.now_ms();

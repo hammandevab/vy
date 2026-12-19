@@ -537,6 +537,13 @@ pub const SEALED_BOX: &str = "förseglad ruta: sidan ser inte det du skriver";
 /// [`SEALED_BOX`] where the address would have too little room for it.
 pub const SEALED_BOX_SHORT: &str = "förseglad ruta";
 
+/// The marker for a few seconds after the window held back a paste, or a
+/// text of the input method, that is a letter the client copied
+/// (SPEC-K.2.11, SPEC-11.3.13).
+pub const WITHHELD: &str = "Vy klistrar inte in ett kopierat brev i en sida";
+/// [`WITHHELD`] where the address would have too little room for it.
+pub const WITHHELD_SHORT: &str = "kopierat brev klistras inte in";
+
 /// The marker after a first Ctrl+W on a tab whose page has held the mouse
 /// lock (SPEC-11.3.7): a second press closes it.
 pub const CLOSE_AGAIN: &str = "Ctrl+W igen stänger fliken";
@@ -587,6 +594,9 @@ pub struct View<'a> {
     /// What the user types goes to a box of the client's (SPEC-K.4.1):
     /// the marker [`SEALED_BOX`], after the lock's.
     pub sealed_box: bool,
+    /// A copied letter was held back from the page: the marker
+    /// [`WITHHELD`], first from the right.
+    pub withheld: bool,
     /// A first Ctrl+W waits for a second (SPEC-11.3.7): the marker
     /// [`CLOSE_AGAIN`], first from the right.
     pub close_again: bool,
@@ -971,6 +981,8 @@ pub struct Layout {
     /// The marker of a box of the client's that has the keys, while it
     /// shows (SPEC-11.3.13).
     pub sealed_box: Option<Rect>,
+    /// The marker that a copied letter was held back, while it shows.
+    pub withheld: Option<Rect>,
     /// The button at the right of the tab strip that goes to full screen
     /// and back (SPEC-11.3.9).
     pub fullscreen: Rect,
@@ -1300,6 +1312,16 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.close_again {
         fixed += pill_w(text, styles.on, CLOSE_AGAIN);
     }
+    let withheld = view.withheld.then(|| {
+        let long = pill_w(text, styles.on, WITHHELD);
+        let label = if w - 122.0 - fixed - long >= MIN_ADDRESS_ROOM {
+            WITHHELD
+        } else {
+            WITHHELD_SHORT
+        };
+        fixed += pill_w(text, styles.on, label);
+        label
+    });
     if view.locked {
         fixed += pill_w(text, styles.on, LOCKED);
     }
@@ -1413,6 +1435,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // it says this (SPEC-11.3.7).
     if view.close_again && view.ask.is_none() && view.panel.is_none() {
         mark(&mut dl, text, styles.on, ACCENT, CLOSE_AGAIN);
+    }
+    if let Some(label) = withheld {
+        layout.withheld = Some(mark(&mut dl, text, styles.on, ACCENT, label));
     }
     if view.locked {
         layout.locked = Some(mark(&mut dl, text, styles.on, ACCENT, LOCKED));
@@ -2181,6 +2206,7 @@ mod tests {
             needs_gpu: false,
             locked: false,
             sealed_box: false,
+            withheld: false,
             close_again: false,
             sound: None,
             loading: false,
