@@ -5049,6 +5049,7 @@ impl Shell {
             };
             if button == vy_abi::button::PRIMARY {
                 self.select_press(down, px, py);
+                self.letter_select(kind, (px, py));
             }
             self.send_page_event(kind, x100(px), x100(py), button, self.modifiers);
             if button == vy_abi::button::PRIMARY {
@@ -5694,6 +5695,10 @@ impl Shell {
                 // (SPEC-10.2.2; text in the page cannot be cut, so Ctrl+X
                 // copies it), else a copy gesture for the page (SPEC-8.2.4).
                 hid::C | hid::X => {
+                    // A selection in a letter is the client's (SPEC-K.4.3).
+                    if self.copy_letter_selection() {
+                        return true;
+                    }
                     let text = self.selected_text();
                     if !text.is_empty() {
                         self.config.clipboard.write(&text);
@@ -5736,6 +5741,10 @@ impl Shell {
     /// Forget the active page's selection.
     pub fn clear_selection(&mut self) {
         if let Some(tab) = self.tabs.get_mut(self.active) {
+            if tab.sealed.as_mut().is_some_and(|s| s.unselect()) {
+                brev::sealed_redraw(tab);
+                self.frame_dirty = true;
+            }
             if tab.selection != Selection::default() {
                 tab.selection.clear();
                 self.frame_dirty = true;
@@ -5806,6 +5815,9 @@ impl Shell {
     /// selection's focus to the text under it, or the nearest.
     fn select_drag(&mut self, px: f32, py: f32) {
         let held = self.buttons & vy_abi::button::mask(vy_abi::button::PRIMARY) != 0;
+        if held {
+            self.letter_select(event::POINTER_MOVE, (px, py));
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };

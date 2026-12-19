@@ -238,6 +238,16 @@ pub enum Ask<'a> {
         /// The site that asks: the page's host.
         host: &'a str,
     },
+    /// May the client send this letter on, as a sealed page asked with
+    /// `msg_forward` (SPEC-K.2.10)? Asked every time.
+    Forward {
+        /// The site that asks: the page's host.
+        host: &'a str,
+        /// Whom the letter is from: an account's name, or the user's own.
+        from: &'a str,
+        /// The account it would go to.
+        to: &'a str,
+    },
 }
 
 impl Ask<'_> {
@@ -372,6 +382,19 @@ impl Ask<'_> {
                     "Andra program kan läsa den.",
                 ]),
             ),
+            Ask::Forward { host, from, to } => (
+                who(host, &|site, short| match short {
+                    0 => format!("{site} vill skicka ett brev vidare."),
+                    1 => format!("{site}: skicka vidare?"),
+                    _ => format!("{site}: vidare?"),
+                }),
+                vec![
+                    format!("Brevet från {from} skickas till {to}. Sidan ser inte texten."),
+                    format!("Brevet från {from} till {to}."),
+                    format!("Från {from} till {to}."),
+                    format!("Till {to}."),
+                ],
+            ),
             Ask::MsgLogin { host, unconfirmed } => (
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
                 own(&[
@@ -421,7 +444,7 @@ impl Ask<'_> {
             | Ask::Unconfirmed(_)
             | Ask::Identity { .. }
             | Ask::Messaging { .. } => ("Tillåt", "Neka"),
-            Ask::Peer { .. } => ("Skicka", "Avbryt"),
+            Ask::Peer { .. } | Ask::Forward { .. } => ("Skicka", "Avbryt"),
             Ask::Copy { .. } => ("Kopiera", "Avbryt"),
             Ask::Login { .. } | Ask::MsgLogin { .. } => ("Logga in", "Nej"),
             Ask::ClearStorage(_) => ("Rensa", "Avbryt"),
@@ -2854,6 +2877,22 @@ mod tests {
         let changed = first(&asks[3]);
         assert!(changed.contains("annan nyckel än förut"), "{changed}");
         assert_eq!(asks[3].answers(), ("Skicka", "Avbryt"));
+        // SPEC-K.2.10: before a forward, whom it goes to at every width.
+        let (from, to) = ("cilla", "bosse");
+        let forward = Ask::Forward {
+            host: &host,
+            from,
+            to,
+        };
+        for width in [1280.0, 800.0, 480.0] {
+            let shown = row_shown(&mut text, &styles, &forward, width);
+            assert!(shown[0].contains(".annan.test") && shown[1].contains(to));
+        }
+        let said = first(&forward);
+        assert!(
+            said.contains("från cilla") && said.contains("till bosse"),
+            "{said}"
+        );
     }
 
     /// SPEC-9.6.1: the address field shows whose site it is whatever the

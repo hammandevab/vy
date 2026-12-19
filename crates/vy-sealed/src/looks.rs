@@ -96,6 +96,16 @@ impl Looks {
             .unwrap_or_default()
     }
 
+    /// The byte in `text`, laid out in `look` at `width`, nearest `at`
+    /// from the letter's top left: where the user presses or drags in it
+    /// (SPEC-K.4.3).
+    pub fn offset_at(&mut self, look: u8, width: i32, text: &str, at: (f32, f32)) -> usize {
+        let style = self.styles[usize::from(look)];
+        self.engine
+            .offset_at(style, width as f32, text, at)
+            .unwrap_or(0)
+    }
+
     /// The engine and the style of `look`, for the one that draws: the
     /// window's renderer lays a `LETTER` out with them (SPEC-K.3.1).
     pub fn engine(&mut self, look: u8) -> (&mut TextEngine, u16) {

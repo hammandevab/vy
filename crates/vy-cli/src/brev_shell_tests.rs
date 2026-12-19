@@ -48,6 +48,10 @@ fn sealed_wasm() -> Vec<u8> {
 /// `FOCUS`, and `x` with the bytes of a `MSG_SENT`; each event asks for a
 /// frame.
 fn boxed_wasm() -> Vec<u8> {
+    wat::parse_str(boxed_wat()).unwrap()
+}
+
+fn boxed_wat() -> String {
     let wat = sealed_wat()
         .replacen(
             r#"(memory (export "memory") 2)"#,
@@ -90,6 +94,82 @@ fn boxed_wasm() -> Vec<u8> {
         wat.contains("$gone")
             && wat.contains("i32.const 1)\n            (func (export \"vy_resize\")")
     );
+    wat
+}
+
+/// The text of the letter Cilla writes to Ada in [`letter_shown`].
+const LETTER: &str = "hemlig kod 4711";
+
+/// The page of [`boxed_wasm`] that also measures, draws and sends on a
+/// letter it holds (SPEC appendix K): `6` `msg_measure` of a handle at a
+/// width, in look 1; `7` `msg_forward` of a letter to a talk; `8` a handle
+/// and flags for the `LETTER` its frames draw at (0, 200), 320 wide; each
+/// two `i32`. It logs `z` with the `a`, `b` and `c` of a `MSG_SIZE`, and
+/// once it draws a letter, `p` with the `a` and `b` of a `POINTER_DOWN`
+/// and `k` of a `KEY_DOWN`.
+fn letter_page_wasm() -> Vec<u8> {
+    let talk = r#"(import "vy" "msg_talk" (func $talk (param i32 i32) (result i32)))"#;
+    let asked = "(local.set $r (call $talk (i32.const 8193) (local.get $n)))))";
+    let wat = boxed_wat()
+        .replacen(
+            talk,
+            &format!(
+                r#"{talk}
+            (import "vy" "msg_measure" (func $measure (param i32 f32 i32) (result i32)))
+            (import "vy" "dl_letter"
+                (func $letter (param i32 f32 f32 f32 i32 i32 i32) (result i32)))
+            (import "vy" "msg_forward" (func $forward (param i32 i32) (result i32)))"#
+            ),
+            1,
+        )
+        .replacen(
+            "(global $gone (mut i32) (i32.const 0))",
+            "(global $gone (mut i32) (i32.const 0))
+            (global $shown (mut i32) (i32.const 0))
+            (global $flags (mut i32) (i32.const 0))",
+            1,
+        )
+        .replacen(
+            asked,
+            &format!(
+                "{asked}
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 6)) (then
+                    (local.set $r (call $measure (i32.load (i32.const 8193))
+                        (f32.convert_i32_s (i32.load (i32.const 8197))) (i32.const 1)))))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 7)) (then
+                    (local.set $r (call $forward
+                        (i32.load (i32.const 8193)) (i32.load (i32.const 8197))))))
+                (if (i32.eq (i32.load8_u (i32.const 8192)) (i32.const 8)) (then
+                    (global.set $shown (i32.load (i32.const 8193)))
+                    (global.set $flags (i32.load (i32.const 8197)))
+                    (local.set $r (i32.const 0))))"
+            ),
+            1,
+        )
+        .replacen(
+            "(drop (call $dl_begin))",
+            "(drop (call $dl_begin))
+                (if (global.get $shown) (then
+                    (drop (call $letter (global.get $shown) (f32.const 0) (f32.const 200)
+                        (f32.const 320) (i32.const 1) (i32.const 0xff) (global.get $flags)))))",
+            1,
+        )
+        .replacen(
+            "(if (i32.eq (local.get 0) (i32.const 32)) (then",
+            "(if (i32.eq (local.get 0) (i32.const 23)) (then
+                    (i32.store (i32.const 1008) (local.get 3))
+                    (call $say (i32.const 122) (i32.const 1000) (i32.const 12))))
+                (if (i32.and (i32.ne (global.get $shown) (i32.const 0))
+                        (i32.eq (local.get 0) (i32.const 2))) (then
+                    (call $say (i32.const 112) (i32.const 1000) (i32.const 8))))
+                (if (i32.and (i32.ne (global.get $shown) (i32.const 0))
+                        (i32.eq (local.get 0) (i32.const 5))) (then
+                    (call $say (i32.const 107) (i32.const 1000) (i32.const 8))))
+                (if (i32.eq (local.get 0) (i32.const 32)) (then",
+            1,
+        );
+    assert!(wat.contains("call $measure") && wat.contains("call $letter"));
+    assert!(wat.contains("(i32.const 23)") && wat.contains("$flags"));
     wat::parse_str(wat).unwrap()
 }
 
@@ -1224,4 +1304,311 @@ fn spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs() {
         assert_eq!(said(&shell, tab, &mut seen), given, "by tab: {by_tab}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// [`letter_page_wasm`] connected for Ada, with a talk to Bosse (handle 1)
+/// and a letter from Cilla the page holds (handle 2), measured at 320 and
+/// drawn with `flags`; Bosse's wallet, and the letter's height.
+fn letter_shown(
+    world: &World,
+    dir: &Path,
+    flags: i32,
+) -> (Shell, u32, usize, (Wallet, Receiver<Done>), f32) {
+    let (mut shell, tab, mut seen) = sealed_page_connected(world, dir, letter_page_wasm());
+    let bosse = talk_to_bosse(&mut shell, tab, &mut seen, world, dir);
+    let (mut cilla, heard) = other(world, dir, "cilla");
+    let publish = BrevAsk::Device {
+        op: msg::OP_PUBLISH,
+        challenge: CHALLENGE.to_vec(),
+    };
+    brev(&mut cilla, &heard, 1, publish);
+    let ada = lines(&shell, tab)
+        .iter()
+        .find_map(|l| l.strip_prefix('v').map(unhex))
+        .unwrap();
+    let bundle = vy_brev::verify_publication(&ada, ORIGIN, CHALLENGE)
+        .unwrap()
+        .bundle();
+    let ask = BrevAsk::Seal {
+        to: msg::TO_BUNDLE,
+        recipient: bundle,
+        art: msg::ART_TEXT,
+        text: Zeroizing::new(LETTER.as_bytes().to_vec()),
+        approved: true,
+    };
+    let sealed = brev(&mut cilla, &heard, 2, ask);
+    give(&mut shell, 4, &sealed[32..]);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    let held = hex(&2i32.to_le_bytes());
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with('v') && l.ends_with(&held)),
+        "{lines:?}"
+    );
+    give(
+        &mut shell,
+        6,
+        &[2i32.to_le_bytes(), 320i32.to_le_bytes()].concat(),
+    );
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    let size = lines
+        .iter()
+        .find_map(|l| l.strip_prefix('z').map(unhex))
+        .expect("MSG_SIZE");
+    assert_eq!(size[4..8], [0; 4], "{lines:?}");
+    let h = i32::from_le_bytes(size[8..12].try_into().unwrap()) as f32 / 100.0;
+    give(
+        &mut shell,
+        8,
+        &[2i32.to_le_bytes(), flags.to_le_bytes()].concat(),
+    );
+    assert_eq!(said(&shell, tab, &mut seen), [returned(0)]);
+    pump(&mut shell);
+    (shell, tab, seen, bosse, h)
+}
+
+/// The pixels of the active tab where [`letter_page_wasm`] draws its
+/// letter, `h` high.
+fn letter_pixels(shell: &mut Shell, h: f32) -> Vec<u8> {
+    let page = shell.layout().page;
+    let f = shell.frame();
+    let (x, y) = (page.x as usize, (page.y + 200.0) as usize);
+    (y..y + h as usize)
+        .flat_map(|row| {
+            let at = (row * f.width as usize + x) * 4;
+            f.data[at..at + 320 * 4].to_vec()
+        })
+        .collect()
+}
+
+/// A drag with the primary button over the line of the letter of
+/// [`letter_page_wasm`], from `from` to `to` in the page.
+fn drag(shell: &mut Shell, h: f32, from: f32, to: f32) {
+    let page = shell.layout().page;
+    let y = page.y + 200.0 + h / 2.0;
+    shell.pointer_move(page.x + from, y);
+    shell.pointer_button(button::PRIMARY, true);
+    shell.pointer_move(page.x + to, y);
+    shell.pointer_button(button::PRIMARY, false);
+    pump(shell);
+}
+
+/// SPEC-K.4.3, SPEC-K.2.11, in the window: in a letter drawn with the flag
+/// the user selects by dragging with the primary button, and the client
+/// draws the selection. Ctrl+C then puts the selected text in the system's
+/// clipboard and is not given to the page, which gets its presses as ever
+/// and nothing of what is selected; and the text is one no page is given:
+/// Ctrl+V in the page gives it nothing. In a letter without the flag a drag
+/// selects nothing, and Ctrl+C is the page's.
+#[test]
+fn spec_k_4_3_a_selection_is_copied_by_the_client() {
+    use vy_abi::modifier::CTRL;
+    use vy_shell::shell::hid;
+    for flags in [0, 1] {
+        let dir = scratch(&format!("sealed-select-{flags}"));
+        let world = World::new();
+        let (mut shell, tab, mut seen, _, h) = letter_shown(&world, &dir, flags);
+        let before = letter_pixels(&mut shell, h);
+        assert!(
+            before.chunks(4).any(|p| p != &before[..4]),
+            "no letter drawn"
+        );
+        shell.set_clipboard_text("tomt");
+        drag(&mut shell, h, 1.0, 319.0);
+        let selected = letter_pixels(&mut shell, h) != before;
+        let copied = shell.key(hid::C, true, CTRL, false);
+        shell.key(hid::C, false, CTRL, false);
+        pump(&mut shell);
+        let lines = said(&shell, tab, &mut seen);
+        assert!(
+            lines[0].starts_with('p'),
+            "the press is the page's: {lines:?}"
+        );
+        let ctrl_c = two('k', hid::C, CTRL);
+        let text = hex(LETTER.as_bytes());
+        assert!(lines.iter().all(|l| !l.contains(&text)), "{lines:?}");
+        if flags == 0 {
+            assert!(!selected && !copied, "selected without the flag");
+            assert_eq!(shell.clipboard_text().as_deref(), Some("tomt"));
+            assert!(lines.contains(&ctrl_c), "{lines:?}");
+            continue;
+        }
+        assert!(selected, "the selection is not drawn");
+        assert!(copied, "Ctrl+C was the page's");
+        assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER));
+        assert!(!lines.contains(&ctrl_c), "{lines:?}");
+        // Pasted in the page, it gives the page nothing.
+        shell.key(hid::V, true, CTRL, false);
+        pump(&mut shell);
+        assert_eq!(said(&shell, tab, &mut seen), Vec::<String>::new());
+        // Escape lets the selection go, and Ctrl+C is the page's again.
+        shell.key(key::ESCAPE, true, 0, false);
+        assert_eq!(letter_pixels(&mut shell, h), before);
+        assert!(!shell.key(hid::C, true, CTRL, false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// SPEC-K.2.10, SPEC-K.2.13, in the window: `msg_forward` without an unused
+/// press is `E_GESTURE` and asks nothing. On a press the client asks in its
+/// own row, naming the site, whom the letter is from and the account it
+/// would go to, and asks every time: a no is `E_DENIED`, and a yes seals
+/// the letter's text to the talk's recipient, who opens it, while the page
+/// gets the bytes of `MSG_SENT` with a handle for the letter sent and none
+/// of the text. The same forward right after is asked about again.
+#[test]
+fn spec_k_2_10_forward_asks_in_the_clients_row_every_time() {
+    let dir = scratch("sealed-forward");
+    let world = World::new();
+    let (mut shell, tab, mut seen, (mut bosse, heard), _) = letter_shown(&world, &dir, 1);
+    let forward = [2i32.to_le_bytes(), 1i32.to_le_bytes()].concat();
+    shell.advance_clock(2 * vy_shell::shell::GESTURE_WINDOW_MS);
+    give(&mut shell, 7, &forward);
+    assert_eq!(said(&shell, tab, &mut seen), [returned(E_GESTURE)]);
+    assert_eq!(shell.question(), None);
+    let asked = |shell: &mut Shell, seen: &mut usize| {
+        press_in_page(shell);
+        give(shell, 7, &forward);
+        let lines = said(shell, tab, seen);
+        let id = lines.iter().find_map(|l| l.strip_prefix('s')).map(unhex);
+        let id = i32::from_le_bytes(id.unwrap().try_into().unwrap());
+        assert!(id > 0, "{lines:?}");
+        let question = shell.question().expect("asked");
+        for part in ["brev.example", "från cilla", "till bosse"] {
+            assert!(question.contains(part), "{question}");
+        }
+        id
+    };
+    let id = asked(&mut shell, &mut seen);
+    answer(&mut shell, false);
+    assert_eq!(
+        said_at_least(&mut shell, tab, &mut seen, 1),
+        [two('m', id, E_DENIED)]
+    );
+    let id = asked(&mut shell, &mut seen);
+    answer(&mut shell, true);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 2);
+    assert_eq!(lines[0], two('m', id, 0));
+    assert!(!lines[1].contains(&hex(LETTER.as_bytes())));
+    let sent = unhex(lines[1].strip_prefix('v').expect("MSG_SENT's bytes"));
+    assert_eq!(
+        sent[16..20],
+        3i32.to_le_bytes(),
+        "a handle for the letter sent"
+    );
+    let envelope = sent[38..].to_vec();
+    let opened = brev(&mut bosse, &heard, 2, BrevAsk::Open { envelope });
+    assert!(opened.ends_with(LETTER.as_bytes()));
+    asked(&mut shell, &mut seen);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every file under `root`.
+fn files(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .flat_map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => files(&e.path()),
+            _ => vec![e.path()],
+        })
+        .collect()
+}
+
+/// SPEC-9.5.7, SPEC-K.2.2: sealed text is kept per instance, in the
+/// window's process. A second tab of the same page, and the tab once the
+/// page is left, get nothing of the instance's letter: a list from a tab
+/// process that draws its handle anyway is drawn without it. No file that
+/// the client or the wallets wrote holds a letter's text or a draft, nor
+/// does a tab's log in devtools or anything the page was given, which is
+/// what a recording of devtools holds (it is written from what the window
+/// sends the tab process, `process::write_from_shell`). Which origins are
+/// sealed is kept beside the answers about capabilities, in their file,
+/// and a logout, which forgets every yes about who the user is, does not
+/// forget it.
+#[test]
+fn spec_9_5_7_sealed_text_is_never_on_disk() {
+    const DRAFT: &str = "utkast 0815";
+    let dir = scratch("sealed-disk");
+    let world = World::new();
+    let (mut shell, tab, _, _, h) = letter_shown(&world, &dir, 1);
+    let page = shell.layout().page;
+    click_at(&mut shell, Rect::new(page.x, page.y + 100.0, 300.0, 40.0));
+    shell.text_input(DRAFT);
+    pump(&mut shell);
+    let mut logs = [shell.tab_logs(tab), lines(&shell, tab)].concat();
+    let drawn = letter_pixels(&mut shell, h);
+    assert!(drawn.chunks(4).any(|p| p != &drawn[..4]), "no letter drawn");
+    let list = |shell: &mut Shell, tab: u32| {
+        let mut dl = vy_dl::DisplayList::new();
+        dl.begin().unwrap();
+        let letter = vy_dl::Letter {
+            x: 0.0,
+            y: 200.0,
+            w: 320.0,
+            h,
+            letter: 2,
+            look: 1,
+            color: 0xff,
+            flags: 1,
+        };
+        dl.letter(&letter).unwrap();
+        dl.end().unwrap();
+        let frame = ToShell::Frame {
+            display_list: dl.bytes().to_vec(),
+            styles: Vec::new(),
+            wants_more: false,
+            over_budget: false,
+        };
+        let generation = shell.tab_generation(tab);
+        shell.handle(Incoming::Tab(tab, generation, Inbound::Message(frame)));
+        let pixels = letter_pixels(shell, h);
+        assert!(pixels.chunks(4).all(|p| p == &pixels[..4]), "tab {tab}");
+    };
+    let sealed = r#", "capabilities": {"messaging": {"sealed": true}}"#;
+    let second = shell.open_tab_loaded(page_of("brev.example", "1.8", sealed, letter_page_wasm()));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    list(&mut shell, second);
+    logs.extend(shell.tab_logs(second));
+    shell.close_tab(second);
+    shell.navigate_tab(tab, telling_file(&dir), true);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    list(&mut shell, tab);
+
+    let mut written = files(&dir);
+    written.extend(files(shell.recordings_dir().parent().unwrap()));
+    assert!(
+        written.iter().any(|p| p.ends_with("identity")),
+        "{written:?}"
+    );
+    for secret in [LETTER, DRAFT] {
+        for path in &written {
+            let bytes = std::fs::read(path).unwrap_or_default();
+            let found = bytes.windows(secret.len()).any(|w| w == secret.as_bytes());
+            assert!(!found, "{secret:?} in {}", path.display());
+        }
+        let text = hex(secret.as_bytes());
+        assert!(
+            logs.iter()
+                .all(|l| !l.contains(secret) && !l.contains(&text)),
+            "{logs:?}"
+        );
+    }
+
+    let path = dir.join("grants.txt");
+    let mut grants = vy_shell::grants::GrantStore::open(&path);
+    grants.set(ORIGIN, "net", true);
+    grants.set_messaging(ORIGIN, Some([1; 16]));
+    grants.seal(ORIGIN);
+    grants.forget_identity_yeses();
+    let again = vy_shell::grants::GrantStore::open(&path);
+    assert!(again.is_sealed(ORIGIN), "forgotten at a logout");
+    assert_eq!(again.messaging(ORIGIN, Some(&[1; 16])), None);
+    assert_eq!(again.decision(ORIGIN, "net"), Some(true));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(&format!("{ORIGIN}\tsealed\n")), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
