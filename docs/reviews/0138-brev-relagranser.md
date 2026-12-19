@@ -147,3 +147,58 @@ byta dator.**
 ## Rekommendation
 
 Slå ihop. Rätta fynd 1 och 2 före en publik lansering, och ta fynd 3 i samma commit som fynd 1.
+
+## Efter rättningen
+
+Granskat: `bb39b72`. Fem egna prov av flytten och kanten kring taket körde jag i en kopia utanför
+repot. `vy-serve --lib` ger 79 gröna och 1 ignorerat. Arenatestet är rött av samma orsak som
+förut: modulerna är inte byggda i arbetskopian. Clippy och fmt går igenom. `modules/brev` ger 26
+gröna och 2 ignorerade, och `a_full_relay_is_said_as_such` är ett av de gröna.
+
+- **Fynd 1, rättat.** Alla köer ligger nu i `brev/queue/`, och en ersatt enhet märks med en tom fil.
+  Testet mäter filerna på disken: en enhet tar 8 192 byte, med eller utan märket, och ett kuvert
+  4 096. Det ger 83 MB för enheterna och 425 MB för kuverten, och testet håller summan under
+  520 MB. README säger 510 MB, vilket stämmer. Minnet för enheterna och hasharna är räknat till
+  44 MB, men inte uppmätt.
+- **Fynd 2, rättat.** När reläet är fullt och ett konto som redan har en enhet där registrerar en ny,
+  tas kontots egen äldsta enhet bort, först en ersatt och sist den nuvarande. Bara enheter med samma
+  kontonummer kan tas bort, och numret kommer ur det prövade certifikatet. Tas den nuvarande bort
+  försvinner också det som väntade i dess kö. Det står i README, och för provet godtar jag det, men
+  avsändaren får inte veta det. Ett nytt konto får 503, och sidan säger "Brev är fullt just nu".
+- **Fynd 3, rättat.** Testet fäller nu den som tar bort minskningen. Jag prövade det.
+
+**Flytten till den nya ordningen.** Den håller med ett undantag, A nedan.
+
+- **Två starter i rad** ger samma filer, och varje kuvert finns en gång.
+- **Avbruten halvvägs.** Jag lät ett kuvert vara flyttat och två ligga kvar i `q/`, och märket finnas
+  i båda formerna. Efter starten fanns alla tre en gång, `q/` var borta och enheten var fortfarande
+  ersatt.
+- **En flytt som misslyckas** lämnar kuvertet i `q/`. Det går inte förlorat, men syns inte förrän en
+  senare start kan flytta det. Reläet fungerar under tiden.
+- **Enhetsfilerna** rörs aldrig. En enhet som starten inte läser behåller sin `q/`.
+- **Udda namn.** I `queue/` tas en kvarlämnad `.new` bort, och annat hoppas över och ligger kvar. I
+  `q/` tas allt som inte går att läsa bort. Namnformen har varit densamma sedan reläets första
+  commit, `004539e`, så på servern kan bara kvarlämnade `.new` träffas av det.
+
+**A (rätta före nästa driftsättning).** Kan det nya märket inte skrivas, ligger filen `replaced` kvar,
+men `replaced_at` läser den inte längre. Den ersatta enheten räknas då som nuvarande igen.
+
+- Prövat: ett kuvert till den gamla enheten fick 200 i stället för 410, och kontot hade två
+  nuvarande enheter, så `keys` kan lämna ut vilken som helst av dem.
+- Det kräver en disk som vägrar en tom fil, men flytten körs på riktiga data.
+- Rättning: låt `replaced_at` falla tillbaka på den gamla filen. Det är en rad.
+
+**B (liten, kan inte hända vid nästa driftsättning).** Har reläet redan fler enheter än taket, tas ett
+kontos egna enheter bort en efter en, och sedan får kontot ändå 503.
+
+- Prövat med taket sänkt under antalet: Adas enda enhet och kuvertet i dess kö försvann, och hon fick
+  ingen ny.
+- Det kan bara hända om taket sänks eller om fler enheter ligger på disken. Pröva först om det
+  räcker, och ta bort först efter det, innan taket någonsin sänks.
+
+**Notering.** Går man tillbaka till en version före `bb39b72` syns varken kuverten i `queue/` eller
+de nya märkena. Enheter som ersatts efter driftsättningen ser då nuvarande ut. README nämner bara
+kuverten.
+
+**Rekommendation.** Slå ihop när A är rättad, eftersom nästa driftsättning kör flytten på
+www.vyber.se. B kan vänta, men ska rättas innan taket sänks.
