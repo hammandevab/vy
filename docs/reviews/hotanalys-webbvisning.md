@@ -490,14 +490,16 @@ spelas.
 
 ### W4 steg B: nätet till sajtens egna rum, och text (1, 2, 3)
 
-**Vad.** Webbvisningen beviljar `net` till en sida vars `net` bara nämner webbvisningens egen
-origin (`location.origin`), och då bara för anrop till sidans egna rum, `/_vy/room/<sida>/` och ett
-led av små bokstäver (SPEC-7.2.6). Sidan själv kör i Worker:n och når inget nät: kärnan tar sidans
+**Vad.** Webbvisningen beviljar `net` till en signerad sida vars `net` bara nämner webbvisningens
+egen origin (`location.origin`), och då bara för anrop till sidans egna rum, `/_vy/room/<sida>/` och
+ett led av högst 16 små bokstäver (SPEC-7.2.6). Sidan själv kör i Worker:n och når inget nät: kärnan tar sidans
 anrop ur klientens regler (SPEC-5.2.7, SPEC-5.2.8, SPEC-9.3.1), släpper till huvudtråden bara de
 till rummen, och huvudtråden gör dem med webbläsarens `fetch` (`pageFetch`) och ger svaret tillbaka
 genom klientens ordning. En sida som begär `ime` får det tecken en tangent ger som `TEXT_INPUT`
 (`textOf`). `identity` beviljas inte: Arena spelar som gäst. Webbvisningens läge är inte begränsat
-läge (SPEC-7.2.3), och raden säger vad sidan får: "sidan når bara sina egna rum här".
+läge (SPEC-7.2.3), och raden säger vad sidan får, rakt ut (`modeText`): "sidan når bara sina egna
+rum och får text från tangentbordet här, och sparar inget", eller bara den ena delen, eller "får
+inga behörigheter" för en sida som inte fått någon av dem (granskning 0145, fynd 3).
 
 **Vem kan missbruka.** Sidan (1): den vill nå något annat på sajten (ID-tjänsten, förvaringen,
 Brevs relä, en annan sidas rum), en annan sajt, eller samma server under ett annat namn; skicka
@@ -514,8 +516,27 @@ sida härifrån att tala med sitt rum eller tvärtom.
   sajtens sidor. Huvudtråden prövar samma sak en gång till innan den gör något (`pageFetch`).
 - **Bara egen origin.** `net` beviljas bara när varje origin i manifestet är webbvisningens egen;
   annars beviljas den inte alls, och `vy-serve` visar sidan inte i webbvisningen (`webb::fit_here`).
-  Ett anrop till en annan origin, eller till samma server under ett annat namn, får `E_ORIGIN` av
-  klientens regel innan något görs, och CSP:n (`connect-src 'self'`) stoppar ändå allt annat.
+  Servern prövar mot det namn den är inställd att ha (`own_origin`: efter namnet får bara `:` och en
+  port stå, så `https://[::1]evil.example` är ingen loopback; granskning 0145, fynd 2). Når en
+  webbläsare sajten under ett annat namn körs sidan ändå, utan `net` (SPEC-7.2.3). Ett anrop till en
+  annan origin, eller till samma server under ett annat namn, får `E_ORIGIN` av klientens regel innan
+  något görs, och CSP:n (`connect-src 'self'`) stoppar ändå allt annat.
+- **Bara en sida vars signatur håller** (granskning 0145, fynd 4, ägarens val genom granskaren).
+  `net` beviljas bara när paketets signatur stämmer under en nyckel i sajtens nyckelfil
+  (`Restriction::NotConfirmed`, `own_rooms` i kärnan). En osignerad sida, en vars signatur inte
+  stämmer, en som är signerad med en nyckel sajten inte publicerar och en som laddas utan att
+  nyckelfilen gick att hämta körs utan `net`. Klienten beviljar ingen capability alls i begränsat
+  läge; webbvisningen kan inte bekräfta nyckeln mer än så (DNS och nyckelloggen prövas inte), men
+  den ger inte heller nätet till ett paket som någon annan än nyckelns ägare har lagt på sajten.
+  `ime` ges ändå: den ger sidan bara tecknet för en tangent som den redan ser som `KEY_DOWN`.
+- **Ett namn eller en origin utan rum stoppar inget** (granskning 0145, fynd 1). Ett namn i en
+  katalog (`docs/intro`), ett som inte är ASCII eller har ett kodat `/`, och en origin som klienten
+  inte tar (webbvisningen över `http://` på ett lokalt nät) ger inga rum, och sidan körs utan `net`
+  som i W2. Kärnan vägrar ingen sida för det (`webb_site` svarar inget), och huvudtråden vägrar inget.
+- **Ett anrop som ingen svarar.** `pageFetch` ger upp ett anrop efter 30 s, svar och kropp
+  (`AbortSignal.timeout`, `FETCH_TIMEOUT_MS`), med `E_NET`: klientens tid för hela anropet
+  (`vy-proto`, `Options::new`). En server som aldrig svarar håller alltså en av sidans 64 platser
+  (SPEC-9.3.1) lika länge här som i klienten, inte för alltid.
 - **Inget följer med.** `credentials: 'omit'` (inga kakor), `referrerPolicy: 'no-referrer'`,
   `redirect: 'error'` (en omdirigering ger `E_NET`), `cache: 'no-store'` och `mode: 'same-origin'`.
   Svaret läses till klientens tak och en byte (64 MiB, `readCapped`), och kärnan svarar
@@ -564,7 +585,8 @@ sida härifrån att tala med sitt rum eller tvärtom.
 | Slumpen | `0133 fynd 1: a live page draws from the browser's CSPRNG, a headless one from the seed` (`granskning.mjs`): två levande laddningar drar olika byte, två huvudlösa samma, och utan `crypto.getRandomValues` öppnas ingen sida levande; `served.mjs`: två besök av samma sida i Chrome drar olika byte | grön |
 | En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
 | CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
-| Nätet till egna rum, och text (W4 steg B) | `spec_7_2_6_net_only_to_the_sites_own_origin` (vy-serve): `own_origin` för 17 fall (schema, värd, port, loopbacks namn, en sökväg, ett användarnamn), och på en sajt sidor med `net` till sin egen origin och med `identity` körs, en med `net` också till en annan sajt och en med brev gör det inte; `W4 stage B: a page reaches its own rooms …` (`granskning.mjs`): egna rum ges till huvudtråden och svaret till sidan, en annan sidas rum, ID-tjänsten, `..`, en fråga, en kodad bokstav och en sida på sajten får `E_DENIED` utan att göras, en annan origin och samma server under ett annat namn `E_ORIGIN`, text ett tecken i taget och inget annat, och ingen `net` eller text för en sida som också nämner en annan origin, öppnas utan webbvisningens origin eller inte begär `net`; `W4 stage B: the main thread makes only the rooms' requests …`: `pageFetch` gör bara egna rum, utan kakor, `Referer` och omdirigering, läser till taket och en byte, och `textOf`; `served.mjs` i Chrome: testsidan `rum` når sina rum hos `vy-serve` (404, den har inga), allt annat får `E_DENIED` eller `E_ORIGIN`, webbläsaren gör bara anropet till `/_vy/room/rum/join`, och tangenten 1 ger texten "1"; Arena går in i ett rum som gäst och gör bara anrop under `/_vy/room/arena/`. Varje test faller när dess prövning tas bort ur kärnan eller limmet | grön (Node och Chrome) |
+| Nätet till egna rum, och text (W4 steg B) | `spec_7_2_6_net_only_to_the_sites_own_origin` (vy-serve): `own_origin` för 28 fall (schema, värd, port, loopbacks namn, en sökväg, ett användarnamn, något annat än en port efter namnet: `https://[::1]evil.example`, `:8080x`, `:`, `:99999`, `[::1` utan slut), och på en sajt sidor med `net` till sin egen origin och med `identity` körs, en med `net` också till en annan sajt och en med brev gör det inte; `W4 stage B: a page reaches its own rooms …` (`granskning.mjs`): egna rum ges till huvudtråden och svaret till sidan, en annan sidas rum, ID-tjänsten, `..`, en fråga, en kodad bokstav och en sida på sajten får `E_DENIED` utan att göras, en annan origin och samma server under ett annat namn `E_ORIGIN`, text ett tecken i taget och inget annat, och ingen `net` eller text för en sida som också nämner en annan origin, öppnas utan webbvisningens origin eller inte begär `net`; `W4 stage B: the main thread makes only the rooms' requests …`: `pageFetch` gör bara egna rum, utan kakor, `Referer` och omdirigering, läser till taket och en byte, och `textOf`; `served.mjs` i Chrome: testsidan `rum` når sina rum hos `vy-serve` (404, den har inga), allt annat får `E_DENIED` eller `E_ORIGIN`, webbläsaren gör bara anropet till `/_vy/room/rum/join`, och tangenten 1 ger texten "1"; Arena går in i ett rum som gäst och gör bara anrop under `/_vy/room/arena/`. Varje test faller när dess prövning tas bort ur kärnan eller limmet | grön (Node och Chrome) |
+| Namn, origin och signatur (granskning 0145) | `0145 fynd 1 and 4: …` (`granskning.mjs`): en sida öppnas med `ime` och utan `net` för `docs/intro`, `k%C3%A5k`, `kåk`, `a%2fb`, `..`, inget namn, `http://192.168.1.5:8080` (också för en sida som nämner just den), `null` och en origin med sökväg; och utan `net` för en ändrad signatur, en nyckel sajten inte publicerar och ingen nyckelfil, medan samma paket med sajtens nyckelfil når sina rum; ett osignerat paket vägras, som klienten vägrar det. `0145: the row says what the page has …`: raden för de fyra fallen, och `pageFetch` ger `E_NET` när ingen svarar och när kroppen aldrig tar slut, med samma tid som klientens (läst ur `fetch.rs`). `served.mjs` i Chrome: `/webb/docs/intro` körs utan sina rum, med raden om text, och `/webb/k%C3%A5k` körs. Testet faller när kärnan beviljar `net` utan att signaturen håller och när limmet vägrar ett namn | grön (Node och Chrome) |
 | Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` till en annan sajt har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
 | 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `w3_fit_by_its_branches` (vy-serve): `net`, `identity` och `messaging` behöver VyberWeb också för en 3D-sida, ett program servern inte kan läsa likaså, och allt annat körs; `served.mjs`: Hopp 3D och Tassar ritas i Worker:n av grafikkortet med WebGL 2 under CSP:n, och Hopp 3D:s två foton är facit inom 0,3 % (snävare än gränsen 0,5 % för ett grafikkort, SPEC-11.3.3), men inte utan figuren; `W3: readPixels lands in the core's memory at any pointer ...` (`granskning.mjs`): limmet ger kärnans 76 importer och läser pixlar rätt också vid en pekare som inte är justerad | grön (Chrome med SwiftShader) |
 
@@ -600,6 +622,8 @@ sida härifrån att tala med sitt rum eller tvärtom.
   - Arena mot en riktig server på nätet och med fler spelare: testet spelar mot `vy-serve` på
     loopback, som enda spelaren, en stund.
   - Railway: att `VY_SITE_ORIGIN` (som Arena publiceras för) och `VY_HOST_NAME` (som `vy-serve`
-    prövar mot) är samma sajt, `www.vyber.se`. Annars visas Arena inte i webbvisningen.
+    prövar mot) är samma sajt, `www.vyber.se`. Annars visas Arena inte i webbvisningen. Når någon
+    sajten som `vyber.se` körs Arena där utan sina rum.
+  - Ett riktigt anrop som hänger i 30 s i Chrome: tiden är prövad i Node med en kortare tid.
   - Text med AltGr (Ctrl och Alt): den ges inte, så `@` och liknande på svenska tangentbord når
     ingen sida. Rumskoder och namn behöver dem inte.
