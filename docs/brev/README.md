@@ -183,7 +183,7 @@ samma byte.
 | `device` | fråga, publicering | – | `verify_publication`; Vy-ID-certifikatet med `vy_id::verify_cert` mot reläets egen ID-tjänst och dess nyckel lika med enhetens kontonyckel; certifikatet i sin tid, eller utgånget högst ett dygn (fynd 7); en ny enhet för kontot ersätter den gamla, vars kö står kvar åt den (steg 1, fynd 1); högst 10 000 enheter på reläet, nuvarande och ersatta tillsammans (granskning 0113, fynd 3); när de är så många får ett konto som har en enhet där ändå en ny, i stället för sin äldsta, och ett konto som inte har någon får 503 `the relay is full`, som sidan visar som "Brev är fullt just nu" (granskning 0138, fynd 2). Ett nej är 403, och två av dem säger varför med orden sidan läser (`modules/brev/src/relay.rs`, granskning 0132): `not an account of this ID service` och `the account's certificate has run out`; sidan visar då "Ditt Vy-ID fungerar inte här" |
 | `keys` | ID-tjänst, kontots nummer | ett nyckelpaket med en engångsnyckel, som då är reläets inte längre | per adress, så att ingen tömmer någons engångsnycklar fort |
 | `send` | ett kuvert | dess id i kön | `vy_brev::peek`: bara kuvert av den förseglade formen (steg 1b), och till en enhet som finns; 60 i minuten per adress (IPv6 per /64), högst 50 väntande från en adress i en kö och 1 000 i alla, 1 000 i en kö och 50 000 på reläet (fynd 3); när de 50 000 är fulla ändå fem till i varje kö och fem från varje adress, och annars 503 (granskning 0113, fynd 2); 410 till en ersatt enhet; ingen avsändare krävs, och ingen syns |
-| `fetch` | fråga, bevis, markör, och en byte med vad den ber om: 1 att reläet får vänta, 2 nästa fråga | kuvert efter markören, och sist nästa fråga när den bad om den; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel; nästa fråga räknas per enhet, högst 120 i minuten (granskning 0119) |
+| `fetch` | fråga, bevis, markör, och en byte med vad den ber om: 1 att reläet får vänta, 2 nästa fråga | kuvert efter markören, och sist nästa fråga när den bad om den; väntar en stund när inget finns, högst två i taget och en per konto och adress; en ersatt enhet får det som är kvar och sedan 410 | `verify_proof` med enhetens nyckel; nästa fråga räknas per enhet, högst 120 i minuten (granskning 0119), och gäller bara enhetens egen `fetch` och `ack`, högst två ute (granskning 0139) |
 | `ack` | fråga, bevis, kuvertens id, och 2 när den ber om nästa fråga | –, eller nästa fråga | bara egen kö; nästa fråga som för `fetch` |
 | `delete` | fråga, bevis | – | tar bort enhetens kö och nyckelpaket |
 
@@ -279,14 +279,25 @@ minuten, och varje sida bakom adressen visade "Ingen kontakt".
   för nästa fråga. Reläet lägger frågan sist i svaret, efter kuverten.
 - En `ack` över en fråga från ett svar ber om nästa på samma sätt, med en byte 2 efter kuvertens id.
   Svaret är då bara versionen och frågan.
-- Reläet gör den nya frågan i samma stund som det tar den gamla. En sida håller alltså en fråga i
-  taget, och reläet har aldrig fler frågor än förut.
+- En fråga ur ett svar är enhetens egen (granskning 0139, fynd 1). Den gäller bara enhetens egen
+  `fetch` och `ack`, inte en annan enhets och inte `device` eller `delete`. En enhet har högst två ute,
+  en för vart och ett av två fönster med samma konto, och en tredje tar den äldstas plats. Förut var
+  den en fråga som alla andra, och varje runda förnyade dess två minuter. Då höll en adress lika många
+  frågor som dess konton gick runt med, utöver dem från `nonce`: granskaren höll 480 med två konton.
+- Frågorna från `nonce` är därför lika många som förut, både per adress (120 i minuten, som gäller två
+  minuter var) och på hela reläet (10 000). En fråga ur ett svar räknas inte bland dem. Utöver dem
+  håller en adress högst två för varje enhet som går runt där, och reläet högst två för var och en av
+  sina högst 10 000 enheter. En sida håller en fråga i taget.
 - Frågorna i svaren räknas per enhet, högst 120 i minuten, inte per adress. En sida går runt högst 15
   gånger i minuten när den inte får vänta, och omkring 126 gånger när den kvitterar en kö på tusen
   kuvert, sexton åt gången. Över 120 har svaret ingen fråga, och sidan frågar `nonce` som förut.
 - En fråga från en hämtning som väntade gäller två minuter från svaret, inte från början av väntan.
 - Sidan använder en fråga från ett svar i högst en minut (`NEXT_MS`). En dold flik får inga bilder
   och kan sova längre, och då frågar sidan `nonce` i stället för att få 403.
+- Reläet har frågorna bara i minnet, så efter en omstart får en sida 403 över en fråga från ett svar.
+  Sidan frågar då `nonce` genast, en gång, och visar inte "Ingen kontakt" (granskning 0139, fynd 2).
+  Samma sak gäller när en enhets fråga har fått lämna plats åt två nyare. Ett 403 över frågan från
+  `nonce` är ett fel, som förut.
 
 En runda är alltså ett anrop i stället för två. En sida som inte får vänta gör 15 anrop i minuten i
 stället för 30, och 100 sådana sidor ger omkring 25 anrop i sekunden i stället för 50. Reläet går
@@ -309,6 +320,8 @@ i loggen, och bara två hämtningar väntar åt gången (beslut 11). Kanalen ur 
 | `review_0119_ten_pages_behind_one_address_go_round_past_the_limit` | `vy-serve` | 150 rundor från en adress på en minut, och adressen har lika många `nonce` kvar |
 | `review_0119_a_page_of_before_gets_the_answers_it_always_got`, `review_0119_a_device_gets_at_most_120_next_challenges_a_minute`, `review_0119_a_waiting_fetchs_challenge_holds_from_its_answer` | `vy-serve` | sidor från förut får samma svar; taket per enhet; frågan efter en väntan gäller från svaret |
 | `review_0119_the_relay_looks_for_old_envelopes_at_most_once_a_second` | `vy-serve` | `expire` körs högst en gång i sekunden, och genast när klockan har gått bakåt |
+| `review_0139_a_challenge_from_an_answer_is_its_devices_and_two_at_most` | `vy-serve` | två konton på en adress gör 100 frågor ur svar, och fyra gäller, två för varje; en annan enhet, `delete` och `device` kan inte ta dem |
+| `review_0139_a_relay_that_started_again_costs_no_contact` | `modules/brev` | ett 403 över en fråga ur ett svar följs genast av `nonce`, utan "Ingen kontakt", för `fetch` och `ack` |
 
 Två saker i `vy-serve` som steg 1 måste ta hänsyn till: servern har fyra arbetstrådar (`WORKERS`),
 så en hämtning som väntar på post får inte binda en tråd länge (ägarbeslut 11); och en dold flik får

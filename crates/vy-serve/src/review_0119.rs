@@ -7,6 +7,8 @@
 //! to; a page of before gets the answers it always got. And the relay
 //! looks for envelopes past their time at most once a second, not at
 //! every request. The page's half is in `modules/brev/src/tests.rs`.
+//! Since granskning 0139 (`docs/reviews/0139-brev-runda.md`, fynd 1) a
+//! challenge from an answer is its device's own, two at most.
 
 use crate::brev::{Limits, Relay, EXPIRE_EVERY_MS, NEXT, NONCE, WAIT};
 use crate::review_0113::{junk, person, relay, ORIGIN};
@@ -242,7 +244,11 @@ fn review_0119_a_device_gets_at_most_120_next_challenges_a_minute() {
     let mut bo = Page::new(&relay, "bosse", 1, now);
     let mut n = challenge(&relay, now).unwrap();
     let mut given = 0;
-    while let (200, answer) = bo.fetch(&relay, &n, WAIT | NEXT, now) {
+    // At most twice the limit (granskning 0139, fynd 3): without one the
+    // loop ends there, and the count below says so.
+    for _ in 0..2 * 120 {
+        let (status, answer) = bo.fetch(&relay, &n, WAIT | NEXT, now);
+        assert_eq!(status, 200);
         match split(&answer).1 {
             Some(next) => {
                 n = next;
@@ -284,6 +290,61 @@ fn review_0119_a_waiting_fetchs_challenge_holds_from_its_answer() {
     assert!(ids.is_empty());
     let (status, _) = bo.fetch(&relay, &next.unwrap(), NEXT, now_ms());
     assert_eq!(status, 200);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0139, fynd 1: a challenge from an answer was one like any
+/// other, and each round renewed its two minutes, so an address held as
+/// many as its accounts went round for, on top of those `nonce` gave it:
+/// the reviewer held 480 with two accounts. Now one is its device's own,
+/// good only for that device's `fetch` and `ack`, and a device holds at
+/// most two. Two accounts at one address turn 100 challenges from `nonce`
+/// into challenges from answers: four of them are good, the newest two of
+/// each. Neither is good for the other account, nor for `delete` or
+/// `device`, and trying does not take it.
+#[test]
+fn review_0139_a_challenge_from_an_answer_is_its_devices_and_two_at_most() {
+    let (relay, dir) = relay("0139-bound");
+    relay.set_limits(Limits {
+        max_waiting: 0,
+        ..Limits::default()
+    });
+    let now = a_minute_from_now();
+    let mut pages = [
+        Page::new(&relay, "ada", 1, now),
+        Page::new(&relay, "bosse", 2, now),
+    ];
+    let mut held: [Vec<[u8; NONCE]>; 2] = Default::default();
+    for _ in 0..50 {
+        for (page, held) in pages.iter_mut().zip(held.iter_mut()) {
+            let n = challenge(&relay, now).unwrap();
+            let (status, answer) = page.fetch(&relay, &n, NEXT, now);
+            assert_eq!(status, 200);
+            held.push(split(&answer).1.expect("the next challenge"));
+        }
+    }
+    let [ada, _] = &mut pages;
+    let bos = *held[1].last().unwrap();
+    assert_eq!(ada.fetch(&relay, &bos, 0, now).0, 403, "Bo's, by Ada");
+    let adas = *held[0].last().unwrap();
+    let delete = ada.proven(&adas);
+    assert_eq!(ask(&relay, "delete", &delete, now).0, 403);
+    let publication = ada
+        .mail
+        .device(&ada.id, ORIGIN, OP_PUBLISH, &adas, now / 1000)
+        .unwrap();
+    let device = [&adas[..], &publication].concat();
+    assert_eq!(ask(&relay, "device", &device, now).0, 403);
+    let good: Vec<usize> = pages
+        .iter_mut()
+        .zip(&held)
+        .map(|(page, held)| {
+            held.iter()
+                .filter(|n| page.fetch(&relay, n, 0, now).0 == 200)
+                .count()
+        })
+        .collect();
+    assert_eq!(good, [2, 2], "of 50 each");
     let _ = std::fs::remove_dir_all(dir);
 }
 
