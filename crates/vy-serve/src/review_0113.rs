@@ -2,8 +2,8 @@
 //! image turns it on at the public server (`docs/reviews/0113-brev-pa-main.md`).
 //! The relay is driven directly, with accounts whose certificates the test
 //! signs as the site's ID service would, so that fifty accounts cost no
-//! password key. Two tests show findings and are ignored until they are
-//! mended (fynd 2 and 3); two hold.
+//! password key. Two tests showed findings and were ignored until they
+//! were mended (fynd 2 and 3); all four hold.
 
 use crate::brev::{Limits, Relay, NONCE};
 use std::net::{IpAddr, Ipv6Addr};
@@ -128,9 +128,10 @@ fn review_0113_a_device_for_another_site_is_refused_here() {
 /// on the relay then gets 503 for the envelopes' 30 days. A delivery key
 /// (beslut 21) does not help, for the queues are the sender's own. The
 /// limits are the defaults divided by fifty, so the run is short; the
-/// numbers of addresses and queues it takes are the defaults'.
+/// numbers of addresses and queues it takes are the defaults'. Since the
+/// fix the relay keeps each queue `Limits::promised` envelopes past
+/// `max_total`, and each address as many: Bo's queue takes Ada's letter.
 #[test]
-#[ignore = "fynd 2"]
 fn review_0113_one_sender_cannot_fill_the_whole_relay() {
     let (relay, dir) = relay("whole");
     let d = Limits::default();
@@ -236,29 +237,72 @@ fn review_0113_an_account_keeps_three_devices_on_the_relay() {
     );
 }
 
+/// How many devices a relay that holds at most `most` keeps on its disk
+/// when accounts register until it refuses one, each account with as many
+/// devices as it may keep: what is refused is refused as full (503).
+fn devices_kept_at_a_cap(most: usize) -> usize {
+    let (relay, dir) = relay("cap");
+    relay.set_limits(Limits {
+        max_devices: most,
+        ..Limits::default()
+    });
+    let mut refused = 0;
+    for uid in 0..most as u16 + 1 {
+        let id = person(&format!("cap{uid}"), 200 + uid);
+        for _ in 0..3 {
+            let mut mail = Mailbox::new(&id);
+            match register(&relay, &id, &mut mail, ORIGIN).0 {
+                200 => {}
+                503 => refused += 1,
+                other => panic!("{other}"),
+            }
+        }
+    }
+    assert!(refused > 0, "the cap was never reached");
+    let kept = std::fs::read_dir(dir.join("brev")).unwrap().count();
+    let _ = std::fs::remove_dir_all(dir);
+    kept
+}
+
+/// What the relay's devices and hashes may take of memory at most, as
+/// docs/brev/README.md has it.
+const MEMORY: usize = 64 * 1024 * 1024;
+
 /// Fynd 3. `Limits` says the relay costs about 200 MB of the volume it
 /// shares with the ID service's accounts: 50 000 envelopes of a block
-/// each. The devices come on top, with no cap of their own: every account
-/// of the ID service (100 000 at most, ten a day from an address) may keep
-/// three on the relay, each a directory and a file on the volume, and in
-/// memory its bundle and the hashes of the last 4 096 envelopes it took
-/// (`SEEN`, 32 bytes each). What they may take together is counted here
-/// from what one account's take, and the relay's whole disk should stay
-/// within what `Limits` says.
+/// each. The devices came on top, with no cap of their own: every account
+/// of the ID service (100 000 at most, ten a day from an address) could
+/// keep three on the relay, each a directory and a file on the volume, and
+/// in memory its bundle and the hashes of the last 4 096 envelopes it took
+/// (32 bytes each). Since the fix the relay holds at most
+/// `Limits::max_devices`, current and replaced together, and refuses a
+/// registration that would make more (shown here with a cap of seven); and
+/// it remembers at most `Limits::max_seen` hashes for all of them
+/// together, each kept twice (in order and in a set). What they may take
+/// is counted from what one account's take: of the volume no more than the
+/// envelopes' 200 MB, and of memory no more than `MEMORY`. With the
+/// envelopes that come past `max_total` (fynd 2), the whole relay stays
+/// within the 500 MB docs/brev/README.md says.
+///
+/// Before the fix this test counted every account's three devices; the
+/// relay's own cap is what it counts now, since that is what binds.
 #[test]
-#[ignore = "fynd 3"]
 fn review_0113_the_relays_devices_fit_its_own_budget() {
+    assert_eq!(devices_kept_at_a_cap(7), 7);
     let (kept, len) = devices_of_one_account();
+    let limits = Limits::default();
     let accounts = vy_id::service::Limits::default().accounts;
-    let devices = accounts * kept;
+    let devices = (accounts * kept).min(limits.max_devices);
     let disk = devices * blocks(len);
-    let memory = devices * (len + 4096 * 32);
-    let budget = Limits::default().max_total * BLOCK;
+    let memory = devices * len + limits.max_seen * 2 * 32;
+    let budget = limits.max_total * BLOCK;
+    let envelopes = (limits.max_total + limits.max_devices * limits.promised) * BLOCK;
     assert!(
-        disk <= budget,
-        "{devices} devices take {} MB of the volume, beside the envelopes' {} MB, and up to {} MB of memory",
+        disk <= budget && memory <= MEMORY && envelopes + disk <= 500_000_000,
+        "{devices} devices take {} MB of the volume, beside the envelopes' {} MB (at most {} MB with those past the pool), and up to {} MB of memory",
         disk / 1_000_000,
         budget / 1_000_000,
+        envelopes / 1_000_000,
         memory / 1_000_000
     );
 }

@@ -40,6 +40,16 @@
 //! [`Limits::max_waiting`] already do, and no other `fetch` of the same
 //! account or from the same address waits.
 //!
+//! Since granskning 0113 (fynd 2 and 3) a relay that is full is not full
+//! for everybody: past [`Limits::max_total`] each device's queue still
+//! takes [`Limits::promised`] envelopes, and each address may have that
+//! many waiting in all queues, so a sender who fills the relay with
+//! envelopes to queues of its own fills no one else's. Nothing that waits
+//! is ever dropped to make room. The relay holds at most
+//! [`Limits::max_devices`] devices, current and replaced together, and
+//! remembers at most [`Limits::max_seen`] hashes of acknowledged envelopes
+//! for all of them.
+//!
 //! A new device of an account takes the place of the one it had (beslut
 //! 9), and the old one is replaced, not removed (fynd 1): its bundle is
 //! handed out no more and `send` to it is 410, which tells the sender's
@@ -50,11 +60,12 @@
 //! The queues and the keys are kept in `brev/` of the ID service's
 //! directory, one directory per device: `device` (what it published, all
 //! public), `replaced` (when it was, for a replaced one) and `q/`, a file
-//! per envelope. The address an envelope came from is kept in memory only;
-//! who sent it the relay never knows.
+//! per envelope, whose name ends in [`PROMISED`] when it came past
+//! [`Limits::max_total`]. The address an envelope came from is kept in
+//! memory only; who sent it the relay never knows.
 
 use crate::Reply;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard};
@@ -73,9 +84,9 @@ const VERSION: u8 = 1;
 pub const NONCE: usize = 32;
 /// The length of a device's proof: its id and a signature.
 const PROOF: usize = DEVICE_ID + 64;
-/// How many acknowledged envelopes' hashes a queue remembers, to refuse
-/// one that is sent again.
-const SEEN: usize = 4096;
+/// How the name of an envelope's file ends when it came past
+/// [`Limits::max_total`], so that a start counts it as before.
+const PROMISED: &str = "-p";
 /// The most challenges out at once.
 const NONCES: usize = 10_000;
 /// The most requests for a challenge or a bundle from one address in a
@@ -114,9 +125,26 @@ pub struct Limits {
     pub max_bytes: usize,
     /// Envelopes one sender's address may have waiting in all queues.
     pub max_from_one: usize,
-    /// Envelopes in all queues together: each is a file on the volume
-    /// that the ID service's accounts are on (fynd 3).
+    /// Envelopes in all queues together, besides those that came past
+    /// it ([`Limits::promised`]): each is a file on the volume that the ID
+    /// service's accounts are on (fynd 3).
     pub max_total: usize,
+    /// Envelopes past `max_total`: once the others fill it, a device's
+    /// queue still takes this many, and one address may have this many
+    /// waiting in all queues (granskning 0113, fynd 2). A sender who fills
+    /// the relay through queues of its own fills no one else's, and nothing
+    /// that waits is dropped to make room. They add at most
+    /// `max_devices × promised` envelopes.
+    pub promised: usize,
+    /// Devices on the relay, current and replaced together: a
+    /// registration that would make more is refused (granskning 0113,
+    /// fynd 3). Each is a directory and a file of a block on the volume,
+    /// and its bundle in memory, about 4 KiB with all its one-time keys.
+    pub max_devices: usize,
+    /// Hashes of acknowledged envelopes, for all devices together, that
+    /// the relay remembers to refuse one sent again: past it the oldest
+    /// goes (granskning 0113, fynd 3).
+    pub max_seen: usize,
     /// How long an envelope waits to be fetched and acknowledged, and how
     /// long a replaced device is kept.
     pub ttl_ms: u64,
@@ -133,9 +161,13 @@ pub struct Limits {
 impl Default for Limits {
     /// Beslut 7 and 11 in docs/brev/README.md: a thousand envelopes and
     /// 32 MiB a queue for 30 days, a wait of at most 20 s, two at a time;
-    /// and since granskning 0109, fifty from one address in a queue and a
+    /// since granskning 0109, fifty from one address in a queue and a
     /// thousand in all, and 50 000 on the relay: about 200 MB on a disk
-    /// with blocks of 4 KiB.
+    /// with blocks of 4 KiB; and since granskning 0113, five more for
+    /// each queue and each address once those are full, 10 000 devices
+    /// and 65 536 hashes. At the most that is 100 000 envelopes, about
+    /// 410 MB, and the devices about 80 MB of the volume and 40 MB of
+    /// memory (docs/brev/README.md).
     fn default() -> Limits {
         Limits {
             max_envelopes: 50,
@@ -143,6 +175,9 @@ impl Default for Limits {
             max_bytes: 32 * 1024 * 1024,
             max_from_one: 1000,
             max_total: 50_000,
+            promised: 5,
+            max_devices: 10_000,
+            max_seen: 65_536,
             ttl_ms: 30 * 24 * 3600 * 1000,
             wait_ms: 20_000,
             max_waiting: 2,
@@ -198,6 +233,8 @@ struct Queued {
     hash: [u8; 32],
     /// Who sent it, counted: `None` for one read from the disk at a start.
     from: Option<Option<IpAddr>>,
+    /// Whether it came past [`Limits::max_total`].
+    promised: bool,
 }
 
 /// A registered device.
@@ -207,8 +244,6 @@ struct Dev {
     published: Published,
     queue: Vec<Queued>,
     bytes: usize,
-    /// Hashes of envelopes acknowledged lately.
-    seen: VecDeque<[u8; 32]>,
     /// When another device of the account took its place, in ms.
     replaced: Option<u64>,
 }
@@ -231,6 +266,15 @@ struct State {
     queued: usize,
     /// Envelopes in all queues from each address.
     held_by: HashMap<Option<IpAddr>, usize>,
+    /// Envelopes in all queues that came past `max_total`.
+    promised: usize,
+    /// Those from each address.
+    promised_by: HashMap<Option<IpAddr>, usize>,
+    /// Hashes of envelopes acknowledged lately, of all devices, and the
+    /// order they came in: an envelope names its recipient, so its hash
+    /// is one device's.
+    seen: HashSet<[u8; 32]>,
+    seen_order: VecDeque<[u8; 32]>,
     limits: Limits,
 }
 
@@ -392,25 +436,40 @@ impl State {
         };
         let q = dev.queue.remove(i);
         dev.bytes -= q.len;
-        if dev.seen.len() == SEEN {
-            dev.seen.pop_front();
-        }
-        dev.seen.push_back(q.hash);
         if let Some(dir) = dir {
             let _ = std::fs::remove_file(queue_file(&dir, &q));
         }
         self.queued -= 1;
-        if let Some(from) = q.from {
-            self.unhold(from, 1);
-        }
+        self.unhold(&q);
+        self.remember(q.hash);
         true
     }
 
-    fn unhold(&mut self, from: Option<IpAddr>, n: usize) {
-        if let Some(held) = self.held_by.get_mut(&from) {
-            *held = held.saturating_sub(n);
-            if *held == 0 {
-                self.held_by.remove(&from);
+    /// Envelope `q` counted out: of the relay's envelopes past
+    /// `max_total`, and of its address's.
+    fn unhold(&mut self, q: &Queued) {
+        if q.promised {
+            self.promised -= 1;
+        }
+        let Some(from) = q.from else {
+            return;
+        };
+        lower(&mut self.held_by, from);
+        if q.promised {
+            lower(&mut self.promised_by, from);
+        }
+    }
+
+    /// The hash of an envelope taken out, remembered: past
+    /// [`Limits::max_seen`] the oldest is forgotten.
+    fn remember(&mut self, hash: [u8; 32]) {
+        if self.limits.max_seen == 0 || !self.seen.insert(hash) {
+            return;
+        }
+        self.seen_order.push_back(hash);
+        while self.seen_order.len() > self.limits.max_seen {
+            if let Some(old) = self.seen_order.pop_front() {
+                self.seen.remove(&old);
             }
         }
     }
@@ -422,9 +481,7 @@ impl State {
         };
         self.queued -= dev.queue.len();
         for q in &dev.queue {
-            if let Some(from) = q.from {
-                self.unhold(from, 1);
-            }
+            self.unhold(q);
         }
         if let Some(dir) = self.device_dir(id) {
             let _ = std::fs::remove_dir_all(dir);
@@ -432,10 +489,36 @@ impl State {
     }
 }
 
+/// One less from `from` in `counts`.
+fn lower(counts: &mut HashMap<Option<IpAddr>, usize>, from: Option<IpAddr>) {
+    if let Some(n) = counts.get_mut(&from) {
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            counts.remove(&from);
+        }
+    }
+}
+
 fn queue_file(device_dir: &Path, q: &Queued) -> PathBuf {
+    let promised = if q.promised { PROMISED } else { "" };
     device_dir
         .join("q")
-        .join(format!("{:016x}-{:016x}", q.id, q.expires))
+        .join(format!("{:016x}-{:016x}{promised}", q.id, q.expires))
+}
+
+/// What the name of an envelope's file says: its id, until when it waits,
+/// and whether it came past `max_total`.
+fn queue_name(name: &str) -> Option<(u64, u64, bool)> {
+    let (name, promised) = match name.strip_suffix(PROMISED) {
+        Some(name) => (name, true),
+        None => (name, false),
+    };
+    let (id, expires) = name.split_once('-')?;
+    Some((
+        u64::from_str_radix(id, 16).ok()?,
+        u64::from_str_radix(expires, 16).ok()?,
+        promised,
+    ))
 }
 
 impl Relay {
@@ -452,6 +535,10 @@ impl Relay {
                 sends: PerMinute::default(),
                 queued: 0,
                 held_by: HashMap::new(),
+                promised: 0,
+                promised_by: HashMap::new(),
+                seen: HashSet::new(),
+                seen_order: VecDeque::new(),
                 limits: Limits::default(),
             }),
             arrived: Condvar::new(),
@@ -478,6 +565,7 @@ impl Relay {
         let mut devices = HashMap::new();
         let mut next_id = 1;
         let mut queued = 0;
+        let mut promised = 0;
         if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
@@ -504,13 +592,7 @@ impl Relay {
                 if let Ok(files) = std::fs::read_dir(path.join("q")) {
                     for file in files.flatten() {
                         let fname = file.file_name();
-                        let Some((qid, expires)) = fname.to_str().and_then(|n| {
-                            let (a, b) = n.split_once('-')?;
-                            Some((
-                                u64::from_str_radix(a, 16).ok()?,
-                                u64::from_str_radix(b, 16).ok()?,
-                            ))
-                        }) else {
+                        let Some((qid, expires, past)) = fname.to_str().and_then(queue_name) else {
                             continue;
                         };
                         let Ok(envelope) = std::fs::read(file.path()) else {
@@ -522,12 +604,14 @@ impl Relay {
                         }
                         next_id = next_id.max(qid + 1);
                         bytes += envelope.len();
+                        promised += usize::from(past);
                         queue.push(Queued {
                             id: qid,
                             expires,
                             len: envelope.len(),
                             hash: sha256(&envelope),
                             from: None,
+                            promised: past,
                         });
                     }
                 }
@@ -541,7 +625,6 @@ impl Relay {
                         published: dev,
                         queue,
                         bytes,
-                        seen: VecDeque::new(),
                         replaced,
                     },
                 );
@@ -554,6 +637,10 @@ impl Relay {
         state.devices = devices;
         state.queued = queued;
         state.held_by.clear();
+        state.promised = promised;
+        state.promised_by.clear();
+        state.seen.clear();
+        state.seen_order.clear();
         state.expire(now);
         state.devices.len()
     }
@@ -723,6 +810,17 @@ impl Relay {
             return text(403, "the account's certificate has run out");
         }
         let id = published.cert.id();
+        // At most `max_devices` on the relay (granskning 0113, fynd 3): a
+        // device new to it is refused when it would make more, counted as
+        // they will be once the account keeps at most `MAX_REPLACED`
+        // replaced ones (below).
+        if !state.devices.contains_key(&id) {
+            let others = state.devices.values().filter(|d| d.uid == uid).count();
+            let after = state.devices.len() + 1 - others.saturating_sub(MAX_REPLACED);
+            if after > state.limits.max_devices {
+                return text(503, "the relay is full");
+            }
+        }
         // The account's device until now is replaced, not removed.
         let current: Vec<[u8; DEVICE_ID]> = state
             .devices
@@ -769,7 +867,6 @@ impl Relay {
                     published,
                     queue: Vec::new(),
                     bytes: 0,
-                    seen: VecDeque::new(),
                     replaced: None,
                 },
             );
@@ -786,7 +883,9 @@ impl Relay {
     /// `send`: an envelope of the form, to a device the relay has, into
     /// its queue: refused past the limits per address, per queue and for
     /// the relay, when the same envelope is there or was taken lately,
-    /// and with 410 when the device has been replaced.
+    /// and with 410 when the device has been replaced. Past `max_total`
+    /// it goes in as one of the queue's and the address's
+    /// [`Limits::promised`], or not at all.
     fn send(&self, state: &mut State, envelope: &[u8], from: Option<IpAddr>, now: u64) -> Reply {
         if !state.sends.hit(from, now, SENDS_PER_MINUTE) {
             return text(429, "too many requests");
@@ -800,15 +899,17 @@ impl Relay {
             return text(404, "not found");
         };
         let held = state.held_by.get(&from).copied().unwrap_or(0);
-        let full = state.queued >= limits.max_total;
+        let promised_by = state.promised_by.get(&from).copied().unwrap_or(0);
+        let full = state.queued.saturating_sub(state.promised) >= limits.max_total;
+        let hash = sha256(envelope);
+        let seen = state.seen.contains(&hash);
         let Some(dev) = state.devices.get_mut(&recipient) else {
             return text(404, "no such device");
         };
         if dev.replaced.is_some() {
             return gone();
         }
-        let hash = sha256(envelope);
-        if dev.queue.iter().any(|q| q.hash == hash) || dev.seen.contains(&hash) {
+        if seen || dev.queue.iter().any(|q| q.hash == hash) {
             return text(409, "sent before");
         }
         if dev.queue.len() >= limits.max_queue || dev.bytes + envelope.len() > limits.max_bytes {
@@ -818,8 +919,13 @@ impl Relay {
         if mine >= limits.max_envelopes || held >= limits.max_from_one {
             return text(429, "too many envelopes from this address");
         }
+        // Full, the relay keeps its promise to the queue and to the
+        // address, and only that (granskning 0113, fynd 2).
         if full {
-            return text(503, "the relay is full");
+            let queue_promised = dev.queue.iter().filter(|q| q.promised).count();
+            if queue_promised >= limits.promised || promised_by >= limits.promised {
+                return text(503, "the relay is full");
+            }
         }
         let q = Queued {
             id,
@@ -827,6 +933,7 @@ impl Relay {
             len: envelope.len(),
             hash,
             from: Some(from),
+            promised: full,
         };
         if write_whole(&queue_file(&dir, &q), envelope).is_err() {
             return text(503, "the envelope could not be kept");
@@ -835,6 +942,10 @@ impl Relay {
         dev.queue.push(q);
         state.queued += 1;
         *state.held_by.entry(from).or_insert(0) += 1;
+        if full {
+            state.promised += 1;
+            *state.promised_by.entry(from).or_insert(0) += 1;
+        }
         state.next_id = id + 1;
         self.arrived.notify_all();
         ok(id.to_le_bytes().to_vec())
