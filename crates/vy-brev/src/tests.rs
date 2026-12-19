@@ -1145,12 +1145,13 @@ fn the_sender_is_proven_by_its_certificate_and_its_tag() {
     assert_eq!(&open(&bo, &mut b, &later).unwrap()[..], b"senare");
 }
 
-/// Beslut 23 (SPEC-J.2.9): a letter's art is sealed with its text and
-/// comes out as it went in, text or the page's data, both ways and in a
-/// first message and a later one. A letter whose payload has another art,
-/// which only a client that is not this one could make, does not open and
-/// changes nothing: the first message leaves the one-time prekey, and the
-/// later one leaves the session where it was.
+/// Beslut 23 (SPEC-J.2.9, SPEC-K.2.16): a letter's art is sealed with its
+/// text and comes out as it went in, text or the page's data, both ways and
+/// in a first message and a later one. A letter whose payload has another
+/// art, or a forward whose first account has not the form a certificate
+/// gives one, which only a client that is not this one could make, does
+/// not open and changes nothing: the first message leaves the one-time
+/// prekey, and the later one leaves the session where it was.
 #[test]
 fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
     let ada = device("ada", 0);
