@@ -252,17 +252,19 @@ impl Shell {
     /// for [`WITHHELD_MS`] (`chrome::WITHHELD`; granskning 0135, fynd 3).
     pub(super) fn paste_withheld(&mut self, text: &str, what: &str) -> bool {
         let held = self.letter_withheld(self.active, text, what);
-        if held {
-            self.withheld_ms = Some(self.now_ms());
+        if let Some(tab) = self.tabs.get(self.active).filter(|_| held) {
+            self.withheld_ms = Some((tab.id, self.now_ms()));
             self.frame_dirty = true;
         }
         held
     }
 
-    /// Whether the client's row says that a paste was held back.
+    /// Whether the client's row says, for the tab shown, that a paste was
+    /// held back.
     pub(super) fn withheld_shown(&self) -> bool {
+        let shown = self.tabs.get(self.active).map(|t| t.id);
         self.withheld_ms
-            .is_some_and(|at| self.now_ms() - at <= WITHHELD_MS)
+            .is_some_and(|(id, at)| Some(id) == shown && self.now_ms() - at <= WITHHELD_MS)
     }
 
     /// The page of tab `id` asked something of Brev, and its runtime gave
@@ -807,6 +809,8 @@ impl Shell {
                 (event::POINTER_DOWN, Some(s)) => s.release(focus, Some(at)),
                 _ => {}
             }
+            // The user's press, also in a box, or Tab gives the keys back.
+            tab.keys_kept &= !(tab_key || kind == event::POINTER_DOWN);
             let pointer = matches!(
                 kind,
                 event::POINTER_DOWN | event::POINTER_UP | event::POINTER_MOVE
@@ -814,7 +818,6 @@ impl Shell {
             if pointer && tab.sealed.as_ref().is_some_and(|s| s.holds(focus, at)) {
                 return true;
             }
-            tab.keys_kept &= !(tab_key || kind == event::POINTER_DOWN);
             if tab.keys_kept && (kind == event::KEY_DOWN || kind == event::KEY_UP) && a != key::TAB
             {
                 return true;
@@ -968,29 +971,43 @@ const COPIED_LETTERS: usize = 4096;
 pub(super) const WITHHELD_MS: i64 = 4_000;
 
 /// Whether `text` is at most one character as the user sees it, as a key
-/// or an emoji picker gives it: one scalar value, then only marks,
-/// variation selectors, skin tones, tags and pictographs joined by ZWJ,
-/// or a flag of two regional indicators; ten at most.
+/// or an emoji picker gives it, ten scalar values at most: a character
+/// with marks after it, one variation selector right after it, a skin
+/// tone right after a picture, tags only after a black flag, pictures
+/// joined by ZWJ, or a flag of two regional indicators.
 pub(super) fn one_character(text: &str) -> bool {
-    let mut chars = text.chars();
-    let Some(first) = chars.next() else {
+    let picture = |c: char| matches!(c, '\u{2600}'..='\u{27BF}' | '\u{2B1B}'..='\u{2B55}' | '\u{1F000}'..='\u{1FAFF}');
+    let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+    let chars: Vec<char> = text.chars().take(11).collect();
+    let Some(&first) = chars.first() else {
         return true;
     };
-    let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
-    let (mut n, mut joined) = (1, false);
-    for c in chars {
-        n += 1;
-        let extends = matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}' | '\u{200D}' | '\u{20D0}'..='\u{20FF}'
-            | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{1F3FB}'..='\u{1F3FF}'
-            | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}');
-        let pictograph = matches!(c, '\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}');
-        if !(extends || (joined && pictograph) || (n == 2 && flag(first) && flag(c))) {
+    if flag(first) {
+        return chars.len() == 1 || (chars.len() == 2 && flag(chars[1]));
+    }
+    let (mut base, mut last) = (first, first);
+    for &c in &chars[1..] {
+        let ok = match c {
+            '\u{300}'..='\u{36F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}' => true,
+            '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}' => last == base,
+            '\u{1F3FB}'..='\u{1F3FF}' => last == base && picture(base),
+            '\u{E0020}'..='\u{E007F}' => base == '\u{1F3F4}',
+            '\u{200D}' => last != c && picture(base),
+            _ => last == '\u{200D}' && picture(c),
+        };
+        if !ok {
             return false;
         }
-        joined = c == '\u{200D}';
+        if last == '\u{200D}' {
+            base = c;
+        }
+        last = c;
     }
-    n <= 10
+    chars.len() <= 10
 }
 
 /// SHA-256 of a letter's text as the clipboard holds it, its line ends
@@ -1048,19 +1065,23 @@ mod tests {
         assert_eq!(code_of(&Refused::Denied), err::E_DENIED);
     }
 
-    /// Granskning 0135, fynd 3: what an input method leaves that the user
-    /// sees as one character is what a key gives, and is not held back as
-    /// a copied letter: a thumb with a skin tone, a flag, a keycap, a
-    /// family. Two characters are tried, and so is anything longer than
-    /// ten scalar values.
+    /// Granskning 0135, fynd 3, and 0140, fynd 3: what an input method
+    /// leaves that the user sees as one character is what a key gives, and
+    /// is not held back as a copied letter: a thumb with a skin tone, a
+    /// flag, a keycap, a family, a couple with a heart, the flag of
+    /// Scotland, the pirate flag. Two characters are tried, and so are
+    /// tags after a letter, runs of variation selectors, ZWJ between what
+    /// is no picture, and anything longer than ten scalar values.
     #[test]
     fn one_character_is_what_the_user_sees_as_one() {
-        let tag_flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+        let scotland = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let couple =
+            "\u{1F469}\u{1F3FD}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F48B}\u{200D}\u{1F468}\u{1F3FB}";
         let (thumb, flag) = ("\u{1F44D}\u{1F3FD}", "\u{1F1F8}\u{1F1EA}");
-        let keycap = "1\u{FE0F}\u{20E3}";
+        let (keycap, pirate) = ("1\u{FE0F}\u{20E3}", "\u{1F3F4}\u{200D}\u{2620}\u{FE0F}");
         for one in [
-            "", "a", "好", "e\u{301}", thumb, flag, keycap, family, tag_flag,
+            "", "a", "好", "e\u{301}", thumb, flag, keycap, family, couple, scotland, pirate,
         ] {
             assert!(one_character(one), "{one:?}");
         }
@@ -1074,8 +1095,57 @@ mod tests {
             "a\u{200D}b",
             "\u{1F44D}a",
             &marks,
+            "a\u{E0068}\u{E0065}\u{E006A}",
+            "a\u{FE0F}\u{FE0F}",
+            "a\u{1F3FD}",
+            "\u{2190}\u{200D}\u{2192}",
+            "\u{2801}\u{200D}\u{2802}",
+            "\u{1F44D}\u{200D}\u{200D}\u{1F44D}",
+            "\u{1F3F4}\u{200D}\u{2620}\u{E0067}",
         ] {
             assert!(!one_character(more), "{more:?}");
         }
+    }
+
+    /// SPEC-K.4.1 (granskning 0140, fynd 1 and 2): the pointer within the
+    /// box that has the keys is the client's, a move, a press and a release
+    /// alike, and outside it the page's. After a page left with the keys
+    /// the next one gets them back on a press, also one in a box of its own
+    /// that already has them (the tab process said its node has focus); a
+    /// move or a scroll gives them back to nobody.
+    #[test]
+    fn spec_k_4_1_the_pointer_in_the_box_is_the_clients() {
+        use vy_abi::event::{POINTER_DOWN, POINTER_MOVE, POINTER_UP, SCROLL};
+        let mut shell = crate::headless::headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let id = shell.open_tab(None);
+        let compose = vy_dl::Compose {
+            x: 0.0,
+            y: 100.0,
+            w: 300.0,
+            h: 40.0,
+            talk: 1,
+            node: 2,
+            look: 1,
+            color: 0xff,
+            max: 280,
+        };
+        let mut s = vy_sealed::Instance::new();
+        s.pixels(&[vy_dl::Op::Compose(compose)], Some(2));
+        let tab = shell.tab_mut(id).unwrap();
+        (tab.sealed, tab.focus, tab.keys_kept) = (Some(s), Some(2), true);
+        let kept = |shell: &Shell| shell.tab(id).is_some_and(|t| t.keys_kept);
+        for kind in [POINTER_MOVE, SCROLL] {
+            assert!(!shell.sealed_key(kind, 50_000, 50_000), "{kind}");
+            assert!(kept(&shell), "{kind} gave the keys back");
+        }
+        for kind in [POINTER_MOVE, POINTER_DOWN, POINTER_UP] {
+            assert!(
+                shell.sealed_key(kind, 1_000, 11_000),
+                "{kind} is the page's"
+            );
+        }
+        assert!(!kept(&shell), "a press in the box kept the keys");
+        assert!(shell.tab(id).is_some_and(typing), "the box let go");
+        assert!(!shell.sealed_key(POINTER_MOVE, 1_000, 15_000), "outside");
     }
 }

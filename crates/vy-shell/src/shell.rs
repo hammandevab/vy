@@ -944,9 +944,9 @@ pub struct Shell {
     /// (`msg_copy`), newest last: given to no page (beslut 40). In memory
     /// only.
     copied_letters: std::collections::VecDeque<[u8; 32]>,
-    /// When the window last held back such a letter that the user pasted
-    /// (`chrome::WITHHELD`).
-    withheld_ms: Option<i64>,
+    /// The tab where, and when, the window last held back such a letter
+    /// that the user pasted (`chrome::WITHHELD`).
+    withheld_ms: Option<(TabId, i64)>,
     /// When and where a click shut the account panel.
     panel_shut: Option<(i64, (f32, f32))>,
     /// The devtools panel, while open.
@@ -6356,7 +6356,11 @@ impl Shell {
             }
         }
         // And the words that a copied letter was not pasted.
-        if self.withheld_ms.is_some() && !self.withheld_shown() {
+        let now = self.now_ms();
+        if self
+            .withheld_ms
+            .is_some_and(|(_, at)| now - at > brev::WITHHELD_MS)
+        {
             self.withheld_ms = None;
             self.frame_dirty = true;
         }
@@ -6406,7 +6410,7 @@ impl Shell {
         // whether it still does (SPEC-F.2.8).
         let sound = self.sound_live.then_some(self.sound_check);
         let close = self.close_armed.map(|(_, at)| at + CLOSE_AGAIN_MS + 1);
-        let withheld = self.withheld_ms.map(|at| at + brev::WITHHELD_MS + 1);
+        let withheld = self.withheld_ms.map(|(_, at)| at + brev::WITHHELD_MS + 1);
         let at = [live, save, sound, close, withheld]
             .into_iter()
             .flatten()

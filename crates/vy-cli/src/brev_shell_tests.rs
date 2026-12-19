@@ -1061,8 +1061,8 @@ fn copy(shell: &mut Shell, tab: u32, letter: i32) {
 /// client's box while it has the keys is the client's. The window does not
 /// give it to the page, and does not count it as a press for the page, as
 /// the page's runtime does not: a tab process that asks for a copy after
-/// a click in the box gets no question. After a press outside the box it
-/// does.
+/// a click in the box gets no question, nor is the release a gesture to
+/// open an address out of Vy. After a press outside the box it does.
 #[test]
 fn a_press_in_the_clients_box_is_no_press_for_the_page() {
     let dir = scratch("sealed-press");
@@ -1106,6 +1106,19 @@ fn a_press_in_the_clients_box_is_no_press_for_the_page() {
     shell.advance_clock(2 * vy_shell::shell::GESTURE_WINDOW_MS);
     click_at(&mut shell, r);
     pump(&mut shell);
+    // The release is no gesture for the page's `navigate` out of Vy
+    // (granskning 0140, fynd 1).
+    let generation = shell.tab_generation(tab);
+    let url = "https://example.com/".to_string();
+    let out = ToShell::Navigate {
+        url,
+        replace: false,
+    };
+    shell.handle(Incoming::Tab(tab, generation, Inbound::Message(out)));
+    assert!(
+        shell.external_opens().is_empty(),
+        "opened after a click in the box"
+    );
     copy(&mut shell, tab, 2);
     assert_eq!(shell.question(), None, "asked after a press in the box");
     assert!(shell
@@ -1155,48 +1168,60 @@ fn telling_file(dir: &Path) -> Source {
     Source::File { path, draft: None }
 }
 
-/// SPEC-K.4.1, granskning 0135, fynd 4: the page leaves itself while the
-/// client's box has the keys, as `navigate` does without a press
-/// (SPEC-5.2.10), and what the user goes on writing must not reach the
-/// next page: it gets no key but Tab, no text and no paste until the user
-/// presses or tabs there.
+/// SPEC-K.4.1, granskning 0135, fynd 4, and 0140, fynd 1: the page leaves
+/// itself while the client's box has the keys, as `navigate` does without
+/// a press (SPEC-5.2.10). The box and its marker go at once, while the
+/// next page loads; and what the user goes on writing must not reach the
+/// next page: it gets no key but Tab, no text and no paste, also after a
+/// move or a scroll of the pointer, until the user tabs or presses there.
 #[test]
 fn spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs() {
-    let dir = scratch("sealed-left");
-    let world = World::new();
-    let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
-    talk_to_bosse(&mut shell, tab, &mut seen, &world, &dir);
-    let page = shell.layout().page;
-    click_at(&mut shell, Rect::new(page.x, page.y + 100.0, 300.0, 40.0));
-    pump(&mut shell);
-    shell.frame();
-    assert!(shell.layout().sealed_box.is_some(), "the box has the keys");
+    for by_tab in [true, false] {
+        let dir = scratch(if by_tab {
+            "sealed-left-tab"
+        } else {
+            "sealed-left-press"
+        });
+        let world = World::new();
+        let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
+        talk_to_bosse(&mut shell, tab, &mut seen, &world, &dir);
+        let page = shell.layout().page;
+        click_at(&mut shell, Rect::new(page.x, page.y + 100.0, 300.0, 40.0));
+        pump(&mut shell);
+        shell.frame();
+        assert!(shell.layout().sealed_box.is_some(), "the box has the keys");
 
-    // The page's `navigate` comes to the window as this does.
-    shell.navigate_tab(tab, telling_file(&dir), true);
-    settle(&mut shell, 1, TIMEOUT).unwrap();
-    assert_eq!(shell.tab_status(tab), "running");
-    shell.frame();
-    assert_eq!(
-        shell.layout().sealed_box,
-        None,
-        "the box went with its page"
-    );
-    let mut seen = lines(&shell, tab).len();
-    shell.text_input("hemlig kod 4711");
-    shell.key(key::ENTER, true, 0, false);
-    shell.key(key::ENTER, false, 0, false);
-    shell.set_clipboard_text("ab");
-    shell.key(0x19, true, vy_abi::modifier::CTRL, false);
-    shell.key(0x19, false, vy_abi::modifier::CTRL, false);
-    pump(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), Vec::<String>::new());
+        // The page's `navigate` comes to the window as this does.
+        shell.navigate_tab(tab, telling_file(&dir), true);
+        shell.frame();
+        assert_eq!(shell.tab_status(tab), "loading");
+        assert_eq!(shell.layout().sealed_box, None, "the box stayed");
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        assert_eq!(shell.tab_status(tab), "running");
+        let mut seen = lines(&shell, tab).len();
+        shell.text_input("hemlig kod 4711");
+        shell.key(key::ENTER, true, 0, false);
+        shell.key(key::ENTER, false, 0, false);
+        shell.set_clipboard_text("ab");
+        shell.key(0x19, true, vy_abi::modifier::CTRL, false);
+        shell.key(0x19, false, vy_abi::modifier::CTRL, false);
+        shell.pointer_move(page.x + 40.0, page.bottom() - 40.0);
+        shell.scroll(0.0, 3.0, true);
+        shell.text_input("ab");
+        pump(&mut shell);
+        assert_eq!(said(&shell, tab, &mut seen), Vec::<String>::new());
 
-    // Tab gives the next page the keys.
-    shell.key(key::TAB, true, 0, false);
-    shell.key(key::TAB, false, 0, false);
-    shell.text_input("ab");
-    pump(&mut shell);
-    assert_eq!(said(&shell, tab, &mut seen), ["G"]);
-    let _ = std::fs::remove_dir_all(&dir);
+        // Tab, or a press, gives the next page the keys.
+        if by_tab {
+            shell.key(key::TAB, true, 0, false);
+            shell.key(key::TAB, false, 0, false);
+        } else {
+            press_in_page(&mut shell);
+        }
+        shell.text_input("ab");
+        pump(&mut shell);
+        let given: &[&str] = if by_tab { &["G"] } else { &["B", "G"] };
+        assert_eq!(said(&shell, tab, &mut seen), given, "by tab: {by_tab}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
