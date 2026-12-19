@@ -349,6 +349,34 @@ export function lookDiffers(a, want, step = 16) {
   return n / (want.width * want.height);
 }
 
+/**
+ * The figure (the robot) in each frame of the facit: a box around it, in
+ * pixels (left, top, right, bottom), read off the pinned frames.
+ */
+export const FIGURE = { 'hopp.png': [606, 456, 674, 554], 'nara.png': [538, 236, 748, 588] };
+
+/**
+ * `img` as a path that lost the figure would draw it: in the figure's box
+ * of the facit frame `want`, each pixel that is not grass there (green
+ * over red by more than 30, and not below blue by more than 10) is
+ * replaced by the pixel `dx` to its left, beside the box. In Hopp's frame
+ * that is 2 646 pixels; by lookDiffers the facit without them is 0.255 %
+ * from itself, and the near frame 3.5 %.
+ */
+export function withoutFigure(img, want, [x0, y0, x1, y1], dx = x1 - x0 + 12) {
+  const out = { width: img.width, height: img.height, data: new Uint8Array(img.data) };
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * want.width + x) * 4;
+      const [r, g, b] = want.data.subarray(i, i + 3);
+      if (g > r + 30 && g >= b - 10) continue;
+      const j = (y * img.width + x - dx) * 4;
+      out.data.set(img.data.subarray(j, j + 4), (y * img.width + x) * 4);
+    }
+  }
+  return out;
+}
+
 /** Pixels that differ in any channel, as vy_render::diff_ratio counts them. */
 export function differing(a, golden) {
   let n = 0;

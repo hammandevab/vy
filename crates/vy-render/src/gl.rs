@@ -2512,63 +2512,102 @@ impl GlRaster {
                     )),
                 );
             }
-            gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-            gl.viewport(0, 0, w as i32, h as i32);
-            gl.disable(gles::DEPTH_TEST);
+            let o = self.overlay.as_ref().expect("made above").tex;
+            self.compose(gl, w, h, page_at, Some(o));
+        }
+        gl_error(gl, "present")
+    }
+
+    /// Present the page alone on the default framebuffer, `width` ×
+    /// `height`, its top-left corner at the framebuffer's and nothing over
+    /// it: [`GlRaster::present`] without a frame, for a window that is the
+    /// page and nothing else (the web view's canvas, docs/webb/W3.md).
+    pub fn present_page(
+        &mut self,
+        gl: &dyn gles::Gl,
+        width: u32,
+        height: u32,
+    ) -> Result<(), GlError> {
+        let at = PageAt {
+            x: 0,
+            y: 0,
+            clip: (0, 0, i64::from(width), i64::from(height)),
+        };
+        // SAFETY: `gl` is current (the contract of `new`).
+        unsafe { self.compose(gl, width, height, Some(at), None) };
+        gl_error(gl, "present")
+    }
+
+    /// The default framebuffer, `w` × `h`, cleared white, the page at
+    /// `page_at` cut to its clip, and `overlay` over everything with its
+    /// alpha.
+    ///
+    /// # Safety
+    /// `gl` must be current on this thread.
+    unsafe fn compose(
+        &self,
+        gl: &dyn gles::Gl,
+        w: u32,
+        h: u32,
+        page_at: Option<PageAt>,
+        overlay: Option<gles::Texture>,
+    ) {
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        gl.viewport(0, 0, w as i32, h as i32);
+        gl.disable(gles::DEPTH_TEST);
+        gl.disable(gles::SCISSOR_TEST);
+        gl.clear_color(1.0, 1.0, 1.0, 1.0);
+        gl.clear(gles::COLOR_BUFFER_BIT);
+        gl.use_program(Some(self.blit));
+        let loc = |n: &str| gl.get_uniform_location(self.blit, n);
+        gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
+        gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
+        gl.uniform_1_i32(loc("u_tex").as_ref(), 0);
+        gl.active_texture(gles::TEXTURE0);
+        gl.bind_vertex_array(Some(self.vao));
+        for loc in 0..5 {
+            gl.disable_vertex_attrib_array(loc);
+        }
+        if let (
+            Some(PageAt {
+                x: px,
+                y: py,
+                clip: (cx, cy, cw, ch),
+            }),
+            Some(page),
+        ) = (page_at, &self.page)
+        {
+            gl.disable(gles::BLEND);
+            gl.enable(gles::SCISSOR_TEST);
+            gl.scissor(
+                cx as i32,
+                h as i32 - (cy + ch) as i32,
+                cw.max(0) as i32,
+                ch.max(0) as i32,
+            );
+            gl.bind_texture(gles::TEXTURE_2D, Some(page.tex));
+            gl.uniform_4_f32(
+                loc("u_rect").as_ref(),
+                px as f32,
+                py as f32,
+                (px + i64::from(page.w)) as f32,
+                (py + i64::from(page.h)) as f32,
+            );
+            gl.uniform_2_f32(loc("u_origin").as_ref(), px as f32, py as f32);
+            gl.uniform_1_i32(loc("u_flip").as_ref(), 1);
+            gl.draw_arrays(gles::TRIANGLE_STRIP, 0, 4);
             gl.disable(gles::SCISSOR_TEST);
-            gl.clear_color(1.0, 1.0, 1.0, 1.0);
-            gl.clear(gles::COLOR_BUFFER_BIT);
-            gl.use_program(Some(self.blit));
-            let loc = |n: &str| gl.get_uniform_location(self.blit, n);
-            gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
-            gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
-            gl.uniform_1_i32(loc("u_tex").as_ref(), 0);
-            gl.active_texture(gles::TEXTURE0);
-            gl.bind_vertex_array(Some(self.vao));
-            for loc in 0..5 {
-                gl.disable_vertex_attrib_array(loc);
-            }
-            if let (
-                Some(PageAt {
-                    x: px,
-                    y: py,
-                    clip: (cx, cy, cw, ch),
-                }),
-                Some(page),
-            ) = (page_at, &self.page)
-            {
-                gl.disable(gles::BLEND);
-                gl.enable(gles::SCISSOR_TEST);
-                gl.scissor(
-                    cx as i32,
-                    h as i32 - (cy + ch) as i32,
-                    cw.max(0) as i32,
-                    ch.max(0) as i32,
-                );
-                gl.bind_texture(gles::TEXTURE_2D, Some(page.tex));
-                gl.uniform_4_f32(
-                    loc("u_rect").as_ref(),
-                    px as f32,
-                    py as f32,
-                    (px + i64::from(page.w)) as f32,
-                    (py + i64::from(page.h)) as f32,
-                );
-                gl.uniform_2_f32(loc("u_origin").as_ref(), px as f32, py as f32);
-                gl.uniform_1_i32(loc("u_flip").as_ref(), 1);
-                gl.draw_arrays(gles::TRIANGLE_STRIP, 0, 4);
-                gl.disable(gles::SCISSOR_TEST);
-            }
-            let o = self.overlay.as_ref().expect("made above");
+        }
+        if let Some(o) = overlay {
             gl.enable(gles::BLEND);
             gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
-            gl.bind_texture(gles::TEXTURE_2D, Some(o.tex));
+            gl.bind_texture(gles::TEXTURE_2D, Some(o));
             gl.uniform_4_f32(loc("u_rect").as_ref(), 0.0, 0.0, w as f32, h as f32);
             gl.uniform_2_f32(loc("u_origin").as_ref(), 0.0, 0.0);
             gl.uniform_1_i32(loc("u_flip").as_ref(), 0);
             gl.draw_arrays(gles::TRIANGLE_STRIP, 0, 4);
-            gl.bind_vertex_array(None);
         }
-        gl_error(gl, "present")
+        gl.bind_vertex_array(None);
     }
 }
 

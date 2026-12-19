@@ -263,10 +263,9 @@ struct Page {
     /// which the web view draws with WebGL 2 (W3, [`webb_scene`]).
     scene: bool,
     /// The window's GPU path on the canvas's WebGL 2 (W3,
-    /// `webb_gpu_start`), and the frame it presents over the page:
-    /// nothing, transparent.
+    /// `webb_gpu_start`).
     #[cfg(target_arch = "wasm32")]
-    gpu: Option<(vy_render::gl::GlRaster, vy_render::RgbaImage)>,
+    gpu: Option<vy_render::gl::GlRaster>,
 }
 
 /// The most events kept for a resting page; the rest of a long rest is
@@ -1001,12 +1000,7 @@ pub extern "C" fn webb_gpu_start(fills: i32) -> i32 {
         // this call, and only this thread draws with it.
         match unsafe { vy_render::gl::GlRaster::new(&webgl::WebGl, fills != 0) } {
             Ok(raster) => {
-                let none = vy_render::RgbaImage {
-                    width: 0,
-                    height: 0,
-                    data: Vec::new(),
-                };
-                p.gpu = Some((raster, none));
+                p.gpu = Some(raster);
                 0
             }
             Err(e) => {
@@ -1022,15 +1016,15 @@ pub extern "C" fn webb_gpu_start(fills: i32) -> i32 {
 /// window draws a page: `Renderer::render_gl` into the page's framebuffer
 /// (the 3D layer charged as the reference charges it, SPEC-D.4.1, and a
 /// frame the path does not draw drawn by the CPU and uploaded), then
-/// `GlRaster::present` onto the canvas, `width` × `height` physical
-/// pixels. The page's budget is told what the drawing took (SPEC-5.3.3).
+/// `GlRaster::present_page` onto the canvas, `width` × `height` physical
+/// pixels: the page and nothing over it. The page's budget is told what the drawing took (SPEC-5.3.3).
 /// 1, or -1 with why in `out`: a list the reference refuses, or GL that
 /// failed (a lost context); the glue stops the page.
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
 pub extern "C" fn webb_present_gl(width: u32, height: u32, scale: f32) -> i32 {
     with_page(|p| {
-        let Some((raster, over)) = p.gpu.as_mut() else {
+        let Some(raster) = p.gpu.as_mut() else {
             out(b"the GPU path was not started (webb_gpu_start)".to_vec());
             return -1;
         };
@@ -1048,19 +1042,7 @@ pub extern "C" fn webb_present_gl(width: u32, height: u32, scale: f32) -> i32 {
                 return -1;
             }
         };
-        if (over.width, over.height) != (width, height) {
-            *over = vy_render::RgbaImage {
-                width,
-                height,
-                data: vec![0; width as usize * height as usize * 4],
-            };
-        }
-        let at = vy_render::gl::PageAt {
-            x: 0,
-            y: 0,
-            clip: (0, 0, i64::from(width), i64::from(height)),
-        };
-        if let Err(e) = raster.present(gl, over, None, Some(at)) {
+        if let Err(e) = raster.present_page(gl, width, height) {
             out(e.to_string().into_bytes());
             return -1;
         }
@@ -1079,7 +1061,7 @@ pub extern "C" fn webb_present_gl(width: u32, height: u32, scale: f32) -> i32 {
 #[no_mangle]
 pub extern "C" fn webb_gpu_info() {
     let json = with_page(|p| {
-        let (raster, _) = p.gpu.as_ref()?;
+        let raster = p.gpu.as_ref()?;
         let s = raster.stats();
         let gpu = p.renderer.as_ref().is_some_and(|r| r.info().gpu);
         let failed = raster.layer3d_failed().map_or("null".into(), json_string);

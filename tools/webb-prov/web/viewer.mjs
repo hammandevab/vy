@@ -171,6 +171,9 @@ async function main() {
   }
   const ctx = gpu ? null : canvas.getContext('2d');
   let frames = 0;
+  /** What the drawing of the last frames took in the Worker (W3), at most DRAWS. */
+  const draws = [];
+  const DRAWS = 30;
 
   // ---- frames: one tick in flight at a time ----------------------------------
   let busy = false;
@@ -206,9 +209,14 @@ async function main() {
         }
         frames++;
         canvas.dataset.frames = String(frames);
-        // W3: what the last frame's drawing took in the Worker.
+        // W3: what the drawing takes in the Worker.
         if (r.gpu) {
-          canvas.dataset.drawMs = r.drawMs.toFixed(1);
+          // The middle of the last frames' times, which one slow frame
+          // does not move.
+          draws.push(r.drawMs);
+          if (draws.length > DRAWS) draws.shift();
+          const sorted = [...draws].sort((a, b) => a - b);
+          canvas.dataset.drawMs = sorted[sorted.length >> 1].toFixed(1);
           canvas.dataset.drawnBy = r.byGpu ? 'gpu' : 'cpu';
         }
         if (r.noLayer) {

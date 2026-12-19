@@ -255,6 +255,48 @@ fn w3_a_page_with_the_3d_layer_runs() {
     assert_eq!(gl.body, b"// vy-webb-gl.mjs\n");
 }
 
+/// Granskning 0143, fynd 5: what [`webb_fit`] decides, branch by branch. A page
+/// that asks for the network, an identity or letters needs VyberWeb, with
+/// the reason for the first of them, also when its module draws with the
+/// 3D layer; one whose module the server cannot read needs it too; every
+/// other page runs, the 3D pages among them (W3).
+#[test]
+fn w3_fit_by_its_branches() {
+    let manifest = |abi: &str, caps: &str| {
+        let json = format!(
+            r#"{{"abi": "{abi}", "name": "T", "summary": "s", "lang": "sv", "memory_max": 2,
+                "published": "2026-11-04"{caps}}}"#
+        );
+        Draft::from_json(&json)
+            .unwrap()
+            .finish(&module_importing(""), &[])
+    };
+    let none = || Ok(Vec::new());
+    let scene = || Ok(vec!["dl_scene".to_string(), "m3_model".to_string()]);
+    let net = r#", "capabilities": {"net": {"origins": ["https://vy.example"]}}"#;
+    let identity = r#", "capabilities": {"identity": {}}"#;
+    let messaging = r#", "capabilities": {"messaging": {"sealed": true}}"#;
+    let all = r#", "capabilities": {"identity": {}, "messaging": {"sealed": true},
+                  "net": {"origins": ["https://vy.example"]}}"#;
+    let needs = |f: Fit| match f {
+        Fit::NeedsVyberWeb(why) => why,
+        Fit::Runs => "runs",
+    };
+    assert!(needs(webb_fit(&manifest("1.0", net), none())).contains("nätet"));
+    assert!(needs(webb_fit(&manifest("1.1", net), scene())).contains("nätet"));
+    assert!(needs(webb_fit(&manifest("1.4", identity), none())).contains("vem du är"));
+    assert!(needs(webb_fit(&manifest("1.4", identity), scene())).contains("vem du är"));
+    assert!(needs(webb_fit(&manifest("1.8", messaging), none())).contains("brev"));
+    assert!(needs(webb_fit(&manifest("1.8", messaging), scene())).contains("brev"));
+    assert!(needs(webb_fit(&manifest("1.8", all), scene())).contains("nätet"));
+    let unread = webb_fit(&manifest("1.0", ""), Err("not wasm".into()));
+    assert!(needs(unread).contains("kan inte läsa"));
+    assert_eq!(webb_fit(&manifest("1.0", ""), none()), Fit::Runs);
+    assert_eq!(webb_fit(&manifest("1.1", ""), scene()), Fit::Runs);
+    let storage = r#", "capabilities": {"storage": {"quota_kb": 1}, "ime": {}}"#;
+    assert_eq!(webb_fit(&manifest("1.1", storage), scene()), Fit::Runs);
+}
+
 /// Granskning 0133: a package in `<dir>/webb/` is not taken: its address
 /// would be the web view's, so it would be listed and never reached.
 #[test]
