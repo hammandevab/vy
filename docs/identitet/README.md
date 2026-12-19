@@ -251,8 +251,10 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 | `delete` | kontonummer, nonce, signatur | – |
 | `check` | nonce, intyg | nivå, kontonummer och namn |
 | `webb-begin` | webbnyckel, nonce, signatur med webbnyckeln | en kod på åtta tecken (`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) som gäller fem minuter, en gång |
+| `webb-wait` | webbnyckel, koden | `0` medan koden väntar, `1` när den är godkänd; utan nonce och signatur, under en egen gräns på 600 i minuten per adress |
 | `webb-cert` | webbnyckel, nonce, signatur med webbnyckeln | `0` medan koden väntar, eller `1` och ett webbcertifikat för ett dygn |
 | `webb-end` | webbnyckel, nonce, signatur med webbnyckeln | – |
+| `webb-code` | koden, nonce, intyg med identitetens eget certifikat | hur många sekunder sedan koden gjordes (fyra byte), och `1` om den begärdes från samma adress som frågar, annars `0` |
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
 | `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
@@ -263,7 +265,11 @@ Webbcertifikaten är `VYC1` som identitetens, men från en egen utfärdare med e
 värden `webb.<värd>`, och ingen annan server känner den: de gäller bara hos tjänsten själv, i
 `check` och därmed för `/_vy/keep/`, och aldrig för att koppla, lista eller ta bort en webbläsare.
 Ett konto har högst fem kopplade webbläsare, och en koppling gäller 30 dagar från godkännandet.
-Kopplingarna sparas i `webb-pairings` bredvid kontona, och tas bort med kontot.
+En adress (en IPv4-adress, eller ett IPv6-nät på 64 bitar) har högst åtta koder som väntar. Ett
+nytt lösenord tar bort kontots alla kopplingar, och så gör det att kontot tas bort; en session
+under `/_vy/keep/` som en webbläsare öppnade slutar gälla när dess koppling tas bort. Kopplingarna
+sparas i `webb-pairings` bredvid kontona; går filen inte att skriva svarar tjänsten 500, och
+ingenting är ändrat.
 
 Signaturerna är Ed25519. Varje signerad sak börjar med en egen etikett (`vy_id::tag`), så att en
 signatur gjord för ett ändamål aldrig gäller för ett annat. Varje begäran till tjänsten har
@@ -313,13 +319,20 @@ För att besökare ska kunna logga in i webbläsaren (`/webb/<sida>`) genom att 
 VyberWeb behöver tjänsten en **egen nyckel för webbcertifikaten**. Den görs av ägaren, en gång, och
 finns bara hos Railway: inte i repot, inte i loggen och aldrig hos någon agent.
 
-1. Gör nyckeln på din egen dator, med en rad i en terminal:
+1. Gör nyckeln på din egen dator, med en rad i en terminal. Med `openssl` (macOS, Linux, Git Bash):
 
    ```sh
    openssl rand -hex 32
    ```
 
-   Det skriver 64 hextecken. Kör kommandot en gång till om du vill byta nyckel senare.
+   I Windows, i PowerShell (också Windows PowerShell 5.1, som följer med Windows), med .NET:s
+   kryptografiska slumpkälla:
+
+   ```powershell
+   $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+   ```
+
+   Båda skriver 64 hextecken. Kör kommandot en gång till om du vill byta nyckel senare.
 2. I Railway: öppna tjänsten, **Variables**, och lägg till variabeln **`VY_WEBB_ISSUER_KEY`** med de
    64 hextecknen som värde. Railway startar om tjänsten.
 3. Loggen säger vid start `id: browsers are paired from VyberWeb (vy://<värd>/koppla); their
