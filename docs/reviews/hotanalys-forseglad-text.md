@@ -72,9 +72,12 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    frågan i sökrutan finns bara i fönstrets process, där plånbokens nycklar finns. Sidan får handtag,
    höjder och kuvert. `LETTER` bär handtaget, och fönstrets process ritar texten ur sitt eget förråd;
    modulen ritar inga pixlar och ser inga (SPEC-6.1.1). Text av art 0 görs bara i klientens skrivruta
-   och genom vidarebefordran, så sidan kan inte skicka text i användarens namn; den kan skicka sin egen
-   data, art 1, som mottagarens klient aldrig ritar som ett brev och alltid lämnar till sidan (beslut
-   23). Det som är kvar: sidan vet vem som skriver, när, hur långt i block om 160 byte och hur högt,
+   och när användaren vidarebefordrar ett brev som användaren själv har skrivit. Ett brev från ett annat konto
+   vidarebefordras som art 2, med det konto det först var från, och mottagarens klient visar det med
+   raden "Vidarebefordrat från {namn}@{tjänst}" först, som sidan inte kan ta bort (SPEC-K.2.16,
+   granskning 0142, fynd 8). Sidan kan alltså inte skicka text i användarens namn som användarens egen;
+   den kan skicka sin egen data, art 1, som mottagarens klient aldrig ritar som ett brev och alltid
+   lämnar till sidan (beslut 23). En äldre klient utan art 2 öppnar inte en vidarebefordran alls. Det som är kvar: sidan vet vem som skriver, när, hur långt i block om 160 byte och hur högt,
    eftersom den håller samtalen och skickar kuverten.
    Rutan har tangenterna från det att användaren gav den fokus tills användaren flyttar fokus med
    Tab eller ett tryck utanför den, eller lämnar sidan (SPEC-K.4.1, beslut 38). En sida som slutar
@@ -142,6 +145,17 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    granskning 0135, fynd 3). Fönstret minns kontrollsumman (SHA-256) av de
    senaste 4 096 texterna det kopierat, bara i minnet, också det användaren har markerat i ett
    brev och kopierat med Ctrl+C (SPEC-K.4.3).
+   Markeringen är användarens egen och frågar inte (beslut 37), så den hålls till det användaren
+   ser (granskning 0142, fynd 2 och 3): bara ett brev med flaggan och en alfa på minst 128 går att
+   markera, och både trycket och dragets slut hålls inom den del som sidans klipp låter synas.
+   Klienten ritar markeringen över allt sidan har ritat, så en sida som täcker ett brev med en
+   egen yta täcker inte markeringen, och efter Ctrl+C står "Kopierat ur ett brev" i adressfältet
+   en stund. Efter ett tryck i ett sådant brev är Ctrl+C klientens, trycket och släppet av C, vad
+   markeringen än innehåller, så sidan lär sig inget av tangenterna om var texten slutar (fynd 4);
+   att den fick trycket i brevet vet den ändå. Ctrl+X är sidans. Det som är kvar: i ett brev på
+   flera rader under ett klipp som döljer en del av varje rad kan en markering mellan två synliga
+   punkter ta med text som är dold vid sidan av; markeringen syns, och raden säger att den
+   kopierades.
    Det som är kvar:
    - Efter ett ja ligger texten i systemets urklipp och dess historik, där andra program kan läsa
      den, och frågan säger det.
@@ -165,9 +179,14 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    - Listan glöms när Vy startas om, men urklippet finns kvar. Ett brev som ligger kvar där kan då
      klistras in i en sida (granskning 0134, fynd 4, i backloggen). SPEC-K.2.11 lovar därför bara
      det som klienten har kopierat sedan den startade (granskning 0135, fynd 2).
-5. **Vidarebefordran frågar varje gång** i klientens rad, med namnet på den brevet är från och på
-   mottagaren (SPEC-K.2.10, beslut 28). Ett nytt samtal kräver redan ett ja för ett nytt konto
-   (SPEC-K.2.7). Sidan kan alltså inte skicka ett brev någonstans utan att användaren läser vart.
+5. **Vidarebefordran frågar varje gång** i klientens rad, med det konto brevet först var från och
+   det konto det skulle gå till, vart och ett med namn och ID-tjänst, och att mottagaren får det
+   som vidarebefordrat (SPEC-K.2.10, SPEC-11.3.13, beslut 28; granskning 0142, fynd 1). Ett nytt
+   samtal kräver redan ett ja för ett nytt konto (SPEC-K.2.7). Sidan kan alltså inte skicka ett
+   brev någonstans utan att användaren läser vart, också när två konton har samma namn hos två
+   tjänster. Fönstret prövar trycket själv (fynd 7). Efter tre nej i samma instans frågar klienten
+   inte mer och svarar `E_DENIED` tills sidan laddas om, så att sidan inte kan nöta ner användaren
+   med en fråga per tryck (fynd 9).
 6. **Sökningen är användarens**: frågan skrivs i klientens sökruta, och sidan får bara `MSG_SHOW` för
    den träff användaren stegar till, med träffens höjd i brevet (SPEC-K.2.9). Sidan väljer inte vad som
    söks och kan inte fråga "finns ordet X". Det som läcker: att användaren gick till ett visst brev, och
@@ -267,11 +286,12 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 1, 14 | `spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs`, `spec_k_4_1_the_pointer_in_the_box_is_the_clients` | `vy-cli` (`brev_shell_tests.rs`), `vy-shell` | rutan och märket går redan medan nästa sida laddas; lämnas sidan medan rutan har tangenterna får nästa sida varken tangenter, text eller inklistring, inte heller efter en rörelse eller ett scroll; efter Tab eller ett tryck får den text, också efter ett tryck i en egen ruta som redan har tangenterna (granskning 0135, fynd 4, och 0140, fynd 1 och 2) |
 | 4, 13 | `spec_11_3_13_a_copied_letter_held_back_is_said_in_the_clients_row`, `one_character_is_what_the_user_sees_as_one` | `vy-cli` (`review_0135.rs`), `vy-shell` | adressfältet säger i fyra sekunder, i den flik där det hände, att ett kopierat brev inte klistras in, efter Ctrl+V och efter text ur inmatningsmetoden, och inget efter annan text; det användaren ser som ett tecken prövas inte, men taggar efter en bokstav, rader av variantväljare och ZWJ mellan annat än bilder gör det (granskning 0135, fynd 3, och 0140, fynd 3 och 5) |
 | 15 | `spec_k_2_15_a_run_without_a_user_copies_without_asking` | `vy-cli` (`review_0134.rs`) | utan användare lägger `msg_copy` på ett tryck brevets text i körningens urklipp utan fråga, och utan tryck `E_GESTURE` |
-| 5 | `spec_k_2_10_forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | utan oanvänt tryck `E_GESTURE` och ingen fråga; efter ett tryck frågar klienten i sin rad med sajten, vem brevet är från och vem det skulle gå till, varje gång, också efter ett ja för samma brev och samtal; ett nej är `E_DENIED`, och efter ett ja förseglas texten till samtalets mottagare medan sidan får ett handtag och ingen text |
-| 1, 4 | `spec_k_4_3_a_selection_is_copied_by_the_client`, `spec_k_4_3_the_user_selects_in_a_letter` | `vy-cli` (`brev_shell_tests.rs`), `vy-sealed` | användaren markerar bara i ett brev med flaggan och där sidans klipp låter det synas; klienten ritar markeringen, Ctrl+C lägger den i urklippet och ges inte till sidan, som får sina tryck som förut; den kopierade texten klistras inte in i en sida; utan flaggan är Ctrl+C sidans |
+| 5 | `spec_k_2_10_forward_asks_in_the_clients_row_every_time`, `a_forward_a_tab_process_forges_without_a_press_asks_nothing` | `vy-cli` (`brev_shell_tests.rs`) | utan oanvänt tryck `E_GESTURE` och ingen fråga, också för en begäran som flikprocessen förfalskar; efter ett tryck frågar klienten i sin rad med sajten och båda kontona med ID-tjänst, varje gång; ett nej är `E_DENIED`, och efter tre nej frågar den inte mer; ett ja förseglar brevet som art 2 med det första kontot, medan sidan får ett handtag och ingen text |
+| 1, 5 | `spec_k_2_16_a_forward_names_whom_it_was_first_from`, `brev_wallet_the_art_of_a_letter_holds_both_ways` | `vy-sealed`, `vy-id` | en vidarebefordran visas med raden om det första kontot, behåller det vidarebefordrad igen, och en sida som läser breven får den som text med samma rad |
+| 1, 4 | `spec_k_4_3_a_selection_is_copied_by_the_client`, `spec_k_4_3_the_user_selects_in_a_letter`, `a_letter_selection_tells_the_page_nothing_and_the_latest_wins` | `vy-cli` (`brev_shell_tests.rs`), `vy-sealed` | användaren markerar bara i ett brev med flaggan och en alfa på minst 128, och bara där sidans klipp låter det synas, tryck och drag; klienten ritar markeringen över en yta sidan lagt över brevet, och raden säger att den kopierades; sidan får varken trycket eller släppet av C, också när markeringen inte rymmer någon text; Ctrl+X är sidans, och Ctrl+C kopierar den markering som gjordes sist |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
 | 7 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | SPEC-K.5.1 |
 | 9 | `a_long_letter_is_laid_out_within_its_cap`, `direction_marks_stay_in_the_box` | `vy-sealed` | 32 KiB text läggs ut inom taket; riktningstecken ritar inte utanför rutan |
-| 12 | `spec_9_5_7_sealed_text_is_never_on_disk` | `vy-cli` (`brev_shell_tests.rs`) | en annan flik med samma sida och nästa sida i fliken ritar inte brevet, också när flikprocessen lägger dess handtag i listan; ingen fil, ingen logg i devtools och inget av det sidan fått, som är det en inspelning håller, har ett brevs text eller ett utkast; en förseglad origin står i filen med svaren och glöms inte vid utloggning |
+| 12 | `spec_9_5_7_sealed_text_is_never_on_disk` | `vy-cli` (`brev_shell_tests.rs`) | en annan flik med samma sida och nästa sida i fliken ritar inte brevet, också när flikprocessen lägger dess handtag i listan; ingen fil i klientens egen mapp, där den håller identiteten som ett fönster gör, ingen logg i devtools och inget av det sidan fått, som är det en inspelning håller, har ett brevs text eller ett utkast; en förseglad origin står i filen med svaren och glöms inte vid utloggning |
 | 1, 15 | `handles_are_numbered_in_order_and_die_with_the_instance` | `vy-runtime` | handtagen är deterministiska och gäller bara sin instans |
 | 1, 7, 15 | `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta, och det träd klienten lämnar |
