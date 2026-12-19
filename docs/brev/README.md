@@ -896,8 +896,10 @@ klient med den släpps förrän ägaren fryser den. Det byggda:
   skrivrutan och sökrutan, och det träd klienten lämnar. Värdsidan i `vy-runtime`, opkoderna i
   `vy-dl` och `vy-render`, `vy_sdk::sealed`, och `messaging` {sealed: true} i `vy-manifest`.
 - **Fönstret** (`vy-shell`): en förseglad origin minns för gott, klartext nekas, breven öppnas,
-  mäts och ritas i fönstrets process, samtal frågas om i klientens rad, och tangenterna går till
-  rutan. Prövat i `brev_shell_tests.rs` (SPEC-K.2.1, K.2.7).
+  mäts och ritas i fönstrets process, samtal och vidarebefordran frågas om i klientens rad, med
+  namnen på den brevet är från och den det skulle gå till, tangenterna går till rutan, och
+  användaren markerar i ett brev och kopierar med Ctrl+C utan att sidan får veta vad. Prövat i
+  `brev_shell_tests.rs` (SPEC-K.2.1, K.2.7, K.2.10, K.4.3, 9.5.7).
 - **Sviten utan användare** (SPEC-K.2.15): fallen `brev2-800x600@1-samtal` och `-skriv`, och
   testerna i `crates/vy-cli/src/sealed_tests.rs` (SPEC-K.2.13, 2.15, 3.2, 4.1, 4.2, 5.1) mot dem.
 - **Sidan** (`modules/brev`): handtag i stället för text (`sealed::hold`), breven mätta vid en
@@ -905,7 +907,7 @@ klient med den släpps förrän ägaren fryser den. Det byggda:
   samtal (`talk_in`, `talk_to`), klientens skrivruta i fältet, och kuvertet från `MSG_SENT` till
   reläet. Knappen Skicka finns inte: bara Enter i klientens ruta skickar.
 
-Kvar i fönstret: frågan för `msg_forward` med båda kontonas namn (den svarar `E_DENIED` tills dess), markering och Ctrl+C i ett brev (SPEC-K.4.3), texterna i trädet till AccessKit (SPEC-K.5.1;
+Kvar i fönstret: texterna i trädet till AccessKit (SPEC-K.5.1;
 bindningarna från `sem_letter` går ännu inte över till fönstret), att ta bort en förseglad origin
 i inställningarna, och fönstrets halva av SPEC-K.2.13, K.3.2 och K.4.1. Sidan har ingen sökruta än
 (`dl_find`).
@@ -914,7 +916,9 @@ Granskning 0116: fönstret prövar själv trycket före `msg_copy` (fynd 1), och
 kopierat ur ett brev klistras aldrig in i en sida från en förseglad origin (fynd 2). `msg_copy`
 frågar dessutom i klientens rad varje gång, och sidan får inte veta svaret (beslut 37). Fynd 3: en
 ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus, vad sidan än gör med
-rutan (beslut 38), och klientens adressfält säger när en riktig ruta har dem (beslut 39).
+rutan (beslut 38), och klientens adressfält säger när en riktig ruta har dem (beslut 39). Fynd 5: ett
+skickat utkast räknas en gång mot taket på 16 MiB, och en inklistring som inte ryms kortas till det
+som ryms utan att räkningen glider.
 
 Granskning 0134: en text som fönstret har kopierat ur ett brev ges aldrig till någon sida, vilken
 origin den än har, varken som urklippet, med Ctrl+V eller som text ur inmatningsmetoden (fynd 2 och
@@ -955,13 +959,14 @@ Läsaren ur bilaga J.3 (en andra modul för sammanfattning och förhandsvisning)
 | `a_letter_is_drawn_only_at_a_measured_width`, `a_letter_costs_the_page_by_its_box`, `two_letters_of_the_same_height_give_the_same_display_list` | `vy-runtime`, `vy-render`, `vy-cli` | sidans lista och budget beror inte på texten |
 | `sealed_compose_sends_no_key_or_text_to_the_page`, `the_compose_box_redraws_without_calling_the_page` | `vy-shell`, `vy-cli` | skrivrutan tar tangenterna och ritas om utan sidan |
 | `sealed_send_goes_only_to_the_conversations_members` | `vy-sealed` | sidan väljer inte mottagare |
-| `forward_asks_in_the_clients_row_every_time` | `vy-cli` | ja i klientens rad, varje gång (beslut 28) |
+| `spec_k_2_10_forward_asks_in_the_clients_row_every_time` | `vy-cli` | ja i klientens rad, varje gång, med båda namnen (beslut 28) |
+| `spec_k_4_3_a_selection_is_copied_by_the_client` | `vy-cli`, `vy-sealed` | markeringen ritas av klienten, och Ctrl+C ges inte till sidan |
 | `plain_open_is_refused_for_a_sealed_origin`, `a_sealed_origin_stays_sealed_after_an_update_without_sealed` | `vy-shell` | klartextformen nekas, också efter en uppdatering (beslut 24) |
 | `page_data_never_draws_as_a_letter_and_text_never_reaches_the_page` | `vy-id`, `vy-sealed` | nyttolastens art håller åt båda hållen (beslut 23); den första halvan finns redan för steg 1, `page_data_never_draws_as_a_letter` i `modules/brev` |
 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | sidan får bara den träff användaren går till |
 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | skärmläsaren får texten ur klientens träd |
 | `a_sealed_page_cannot_have_clipboard`, `copy_needs_a_press_and_never_reaches_the_page` | `vy-manifest`, `vy-runtime` | urklippet (beslut 27) |
-| `devtools_record_no_sealed_text` | `vy-shell` | ingen text i en inspelning (beslut 33) |
+| `spec_9_5_7_sealed_text_is_never_on_disk` | `vy-cli` | per instans, ingen text i en fil eller i det en inspelning håller (beslut 33) |
 | `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta; **finns**, med `sealed_tests.rs` mot dem |
 
 ### Steg 3: grupper
