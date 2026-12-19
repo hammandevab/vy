@@ -256,10 +256,12 @@ fn w3_a_page_with_the_3d_layer_runs() {
 }
 
 /// Granskning 0143, fynd 5: what [`webb_fit`] decides, branch by branch. A page
-/// that asks for the network, an identity or letters needs VyberWeb, with
-/// the reason for the first of them, also when its module draws with the
-/// 3D layer; one whose module the server cannot read needs it too; every
-/// other page runs, the 3D pages among them (W3).
+/// that asks for letters needs VyberWeb, also when its module draws with
+/// the 3D layer; one whose module the server cannot read needs it too;
+/// every other page runs, the 3D pages among them (W3). Since W4's stage B
+/// a page that asks for an identity runs as a guest, and one that asks for
+/// the network is judged by [`webb_fit_here`]
+/// ([`spec_7_2_6_net_only_to_the_sites_own_origin`]).
 #[test]
 fn w3_fit_by_its_branches() {
     let manifest = |abi: &str, caps: &str| {
@@ -282,19 +284,103 @@ fn w3_fit_by_its_branches() {
         Fit::NeedsVyberWeb(why) => why,
         Fit::Runs => "runs",
     };
-    assert!(needs(webb_fit(&manifest("1.0", net), none())).contains("nätet"));
-    assert!(needs(webb_fit(&manifest("1.1", net), scene())).contains("nätet"));
-    assert!(needs(webb_fit(&manifest("1.4", identity), none())).contains("vem du är"));
-    assert!(needs(webb_fit(&manifest("1.4", identity), scene())).contains("vem du är"));
+    assert_eq!(webb_fit(&manifest("1.0", net), none()), Fit::Runs);
+    assert_eq!(webb_fit(&manifest("1.1", net), scene()), Fit::Runs);
+    assert_eq!(webb_fit(&manifest("1.4", identity), none()), Fit::Runs);
+    assert_eq!(webb_fit(&manifest("1.4", identity), scene()), Fit::Runs);
     assert!(needs(webb_fit(&manifest("1.8", messaging), none())).contains("brev"));
     assert!(needs(webb_fit(&manifest("1.8", messaging), scene())).contains("brev"));
-    assert!(needs(webb_fit(&manifest("1.8", all), scene())).contains("nätet"));
+    assert!(needs(webb_fit(&manifest("1.8", all), scene())).contains("brev"));
     let unread = webb_fit(&manifest("1.0", ""), Err("not wasm".into()));
     assert!(needs(unread).contains("kan inte läsa"));
     assert_eq!(webb_fit(&manifest("1.0", ""), none()), Fit::Runs);
     assert_eq!(webb_fit(&manifest("1.1", ""), scene()), Fit::Runs);
     let storage = r#", "capabilities": {"storage": {"quota_kb": 1}, "ime": {}}"#;
     assert_eq!(webb_fit(&manifest("1.1", storage), scene()), Fit::Runs);
+}
+
+/// W4, stage B: the web view grants `net` only to the site's
+/// own origin, so a page whose `net` names another needs VyberWeb, and one
+/// that names only the site's own runs: `https://` and the host it is
+/// reached as, or on loopback any of loopback's names with the same port.
+/// A page that asks for an identity runs without it, and one that sends
+/// letters does not run.
+#[test]
+fn spec_7_2_6_net_only_to_the_sites_own_origin() {
+    for (origin, host, own) in [
+        ("https://vy.example", "vy.example", true),
+        ("HTTPS://VY.example", "vy.example", true),
+        ("https://vy.example:8443", "vy.example:8443", true),
+        ("http://vy.example", "vy.example", false),
+        ("https://chat.example", "vy.example", false),
+        ("https://vy.example.evil", "vy.example", false),
+        ("https://vy.example/", "vy.example", false),
+        ("https://user@vy.example", "vy.example", false),
+        ("https://vy.example:443", "vy.example:8443", false),
+        ("http://127.0.0.1:8080", "localhost:8080", true),
+        ("http://localhost:8080", "localhost:8080", true),
+        ("http://[::1]:8080", "localhost:8080", true),
+        ("https://localhost:8080", "localhost:8080", true),
+        ("http://127.0.0.1:8081", "localhost:8080", false),
+        ("http://127.0.0.1", "localhost:8080", false),
+        ("http://evil.example:8080", "localhost:8080", false),
+        ("ftp://vy.example", "vy.example", false),
+    ] {
+        assert_eq!(own_origin(origin, host), own, "{origin} on {host}");
+    }
+    // On the tests' site, reached as vy.example.
+    let (dir, _, key) = site_dir();
+    let with = |caps: &str| {
+        let path = format!(
+            "{}/../../conformance/manifests/hello.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let json = std::fs::read_to_string(path).unwrap();
+        json.replacen(
+            r#""abi": "1.0""#,
+            &format!(r#""abi": "1.8", "capabilities": {caps}"#),
+            1,
+        )
+    };
+    for (name, caps) in [
+        ("rum", r#"{"net": {"origins": ["https://vy.example"]}}"#),
+        (
+            "annan",
+            r#"{"net": {"origins": ["https://vy.example", "https://chat.example"]}}"#,
+        ),
+        ("gast", r#"{"identity": {}, "ime": {}}"#),
+        ("brev", r#"{"messaging": {"sealed": true}}"#),
+    ] {
+        let draft = Draft::from_json(&with(caps)).unwrap();
+        let package = vy_publish::build(&draft, module_importing(""), Vec::new(), &key).unwrap();
+        std::fs::write(dir.join(format!("{name}.vyp")), package.pack().unwrap()).unwrap();
+    }
+    write_viewer(&dir);
+    let site = Site::open(&config(&dir)).unwrap();
+    let viewer = |page: &str| {
+        let body = String::from_utf8(get(&site, &format!("/webb/{page}"), HTML).body).unwrap();
+        (body.contains("/webb/assets/"), body)
+    };
+    assert!(
+        viewer("rum").0,
+        "a page that reaches the site's own origin does not run"
+    );
+    assert!(
+        viewer("gast").0,
+        "a page that asks who you are does not run as a guest"
+    );
+    let (runs, body) = viewer("annan");
+    assert!(
+        !runs && body.contains("en annan sajt"),
+        "a page that reaches another site runs"
+    );
+    let (runs, body) = viewer("brev");
+    assert!(
+        !runs && body.contains("brev"),
+        "a page that sends letters runs"
+    );
+    let (_, pages) = site.web_view().unwrap();
+    assert_eq!(pages, ["docs/intro", "gast", "hello", "rum"]);
 }
 
 /// Granskning 0133: a package in `<dir>/webb/` is not taken: its address

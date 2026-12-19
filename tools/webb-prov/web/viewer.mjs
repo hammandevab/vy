@@ -20,11 +20,14 @@
 // else: there is no parameter, and the package and the key file are
 // fetched from this origin only, without following a redirect
 // (docs/reviews/hotanalys-webbvisning.md, "W2: vad sajten serverar").
-// Every page runs in restricted mode: no capability is granted.
+// Every page runs in the web view's mode (SPEC-7.2.3): no capability is
+// granted but `net` to its own rooms on this origin and `ime` (W4, stage
+// B, docs/webb/W4.md), and this thread makes its requests (pageFetch).
 
 import {
   openWorkerPackage, readCapped, physical, Stopped, OverBudget,
   MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
+  textOf, pageFetch,
 } from './vy-webb.mjs';
 
 /** The client's media type for a package (SPEC-7.2.1). */
@@ -132,9 +135,11 @@ async function main() {
   }
   say('Laddar …', 'fetching');
   let page;
-  // What the page asks of the browser (the lock, sound), once the page
-  // runs; before that there is nothing to give it.
-  let hostSaid = () => {};
+  // What the page asks of the browser (the lock, sound, its requests):
+  // what it asks before this thread is ready for it (a request in its
+  // vy_init, say) waits, and is taken when it is.
+  const early = [];
+  let hostSaid = (h) => early.push(h);
   try {
     const [core, bytes, keys] = await Promise.all([
       compileCore(),
@@ -142,11 +147,17 @@ async function main() {
       // The site's key file, or none: the core says what that means.
       fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
-    page = await openWorkerPackage(core, bytes, keys, { live: true, onHost: (h) => hostSaid(h) });
+    page = await openWorkerPackage(core, bytes, keys, {
+      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name },
+    });
   } catch (e) {
     say(`Webbvisningen kan inte öppna sidan: ${e.message.replace(/^refused: /, '')}`, 'failed');
     return;
   }
+  // What loading the page took in the Worker, for the tests (W4):
+  // the core's check and rewrite, the browser's compiling, instantiating.
+  const load = page.loadMs ?? {};
+  canvas.dataset.loadMs = ['rewrite', 'compile', 'instantiate'].map((k) => (load[k] ?? 0).toFixed(0)).join(',');
   const t0 = performance.now();
   const clock = () => performance.now() - t0;
   let size = measure();
@@ -185,16 +196,23 @@ async function main() {
   let silenceAll = () => {};
 
   try {
+    const init0 = performance.now();
     await page.init(size.w, size.h, size.scale);
+    canvas.dataset.initMs = (performance.now() - init0).toFixed(0);
   } catch (e) {
     stop(e);
     return;
   }
-  const running = 'Begränsat läge: sidan får inga behörigheter här och sparar inget.';
+  // The web view's mode (SPEC-7.2.3), and what the page has in it.
+  const running = page.package?.net
+    ? 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.'
+    : 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
   say(running, 'running');
-  // Why the client would have run it in restricted mode too, as its
-  // address field says (SPEC-7.4.3).
-  if (page.package?.reason) status.title = `Begränsat läge: ${page.package.reason}`;
+  // Why the web view cannot confirm the page's key, as VyberWeb's address
+  // field says why it restricts a page (SPEC-7.4.3).
+  if (page.package?.reason) status.title = `Webbvisningen: ${page.package.reason}`;
+  // The most bytes of an answer the page may be given (SPEC-5.2.7).
+  const fetchCap = page.package?.net ? await page.fetchCap() : 0;
   if (!gpu) {
     canvas.width = size.pw;
     canvas.height = size.ph;
@@ -205,6 +223,8 @@ async function main() {
   let rowText = running;
   /** What the drawing of the last frames took in the Worker (W3), at most DRAWS. */
   const draws = [];
+  /** What the page's last frames took in the core (W4), at most DRAWS. */
+  const frameTimes = [];
   const DRAWS = 30;
 
   // ---- frames: one tick in flight at a time ----------------------------------
@@ -241,6 +261,11 @@ async function main() {
         }
         frames++;
         canvas.dataset.frames = String(frames);
+        canvas.dataset.frameLastMs = r.frameMs.toFixed(1);
+        frameTimes.push(r.frameMs);
+        if (frameTimes.length > DRAWS) frameTimes.shift();
+        const middle = [...frameTimes].sort((a, b) => a - b);
+        canvas.dataset.frameMs = middle[middle.length >> 1].toFixed(1);
         // W3: what the drawing takes in the Worker.
         if (r.gpu) {
           // The middle of the last frames' times, which one slow frame
@@ -252,7 +277,7 @@ async function main() {
           canvas.dataset.drawnBy = r.byGpu ? 'gpu' : 'cpu';
         }
         if (r.noLayer) {
-          rowText = 'Begränsat läge. Grafikkortet här ritar inte 3D-lagret, så sidan ritas utan det. VyberWeb kan.';
+          rowText = 'Webbvisningens läge. Grafikkortet här ritar inte 3D-lagret, så sidan ritas utan det. VyberWeb kan.';
           if (!rules.held()) say(rowText, 'running');
           status.title = `3D-lagret: ${r.noLayer}`;
         }
@@ -306,6 +331,10 @@ async function main() {
       code: e.code, down, repeat: e.repeat, ms: clock(),
       shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
     }));
+    // The text the key gives, after it, for a page with `ime` (W4, stage B):
+    // one character, never a paste or a composition (textOf).
+    const text = down && pages && page.package?.ime ? textOf(e) : null;
+    if (text !== null) send(page.text(text, clock()));
   };
   canvas.addEventListener('keydown', (e) => key(e, true));
   canvas.addEventListener('keyup', (e) => key(e, false));
@@ -534,6 +563,12 @@ async function main() {
   };
   /** What the page asked of the browser, with each answer from the Worker (page.host()). */
   hostSaid = (h) => {
+    // The requests of its own rooms (W4, stage B), made here
+    // with the browser's fetch and answered as they come.
+    for (const req of h.fetches ?? []) {
+      pageFetch(req, { origin: location.origin, page: name, cap: fetchCap })
+        .then(({ status, body }) => { if (!stopped) send(page.fetched(req.id, status, body)); });
+    }
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
     if (h.sounding && !timer) timer = setInterval(pump, PUMP_MS);
@@ -548,6 +583,7 @@ async function main() {
     timer = null;
     audio.silence();
   };
+  for (const h of early.splice(0)) hostSaid(h);
   hear();
   window.addEventListener('focus', hear);
   window.addEventListener('blur', () => {

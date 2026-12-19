@@ -107,9 +107,11 @@ export const packageKeyFile = (name) => new Uint8Array(readFileSync(join(package
 
 /** Exit with a message unless the files the tests need are built. */
 export function needBuilt(modules) {
-  const missing = [coreWasm, ...modules.map(pageWasm)].filter((p) => !existsSync(p));
+  // Arena's room module beside it (W4, stage B), as build_modules.sh builds both.
+  const rooms = modules.includes('arena') ? [join(root, 'target/rooms/arena.wasm')] : [];
+  const missing = [coreWasm, ...modules.map(pageWasm), ...rooms].filter((p) => !existsSync(p));
   if (missing.length) {
-    console.error(`missing: ${missing.join(', ')}\nrun tools/webb-prov/build.sh`);
+    console.error(`missing: ${missing.join(', ')}\nrun tools/webb-prov/build.sh (and tools/build_modules.sh arena for its room)`);
     process.exit(2);
   }
 }
@@ -495,7 +497,7 @@ export const op = {
  * exports with empty bodies but `frame`'s (the body of vy_frame, which
  * returns 0 after it), a memory of `pages`, optional data at an offset,
  * and `extra` to break it on purpose (`imports` of another kind, a start
- * function, a body of vy_init, `i32` locals for vy_frame, globals).
+ * function, a body of vy_init or vy_alloc, `i32` locals for vy_frame, globals).
  */
 export function page({ imports = [], frame = [], pages = 1, data = null, extra = {} }) {
   const types = [];
@@ -517,7 +519,7 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
     ['vy_event', [I32, I32, I32, I32, I32], [I32], extra.event ?? op.i32(0)],
     ['vy_resize', [I32, I32, F32], [], []],
     ['vy_suspend', [], [I32], extra.suspend ?? op.i32(0)],
-    ['vy_alloc', [I32], [I32], op.i32(0)],
+    ['vy_alloc', [I32], [I32], extra.alloc ?? op.i32(0)],
   ];
   const funcs = exports.map(([, p, r]) => uleb(type(p, r)));
   const bodies = exports.map(([n, , , code]) => {
@@ -557,7 +559,7 @@ export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'v
  * as vy-webb.wasm), each with its gzip. The key is made for the run and kept outside the site.
  * `close()` removes both.
  */
-export function servedSite(names, extra = []) {
+export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}) {
   for (const tool of [vyPublish, vyServe]) {
     if (!existsSync(tool)) {
       console.error(`${tool} is not built: cargo build -p vy-publish -p vy-serve`);
@@ -571,9 +573,14 @@ export function servedSite(names, extra = []) {
   run('keygen', '--out', key);
   run('pubkey', '--key', key, '--out', join(dir, 'dev.key.pub'));
   for (const name of names) {
+    // A page that finds its server at an address written into it (Arena)
+    // gets the site's, as tools/publish_site.sh gives it (W4, stage B).
+    const fit = origin && readFileSync(pageWasm(name)).includes('VY-SITE-ORIGIN ') ? ['--origin', origin] : [];
     run('build', '--manifest', join(root, 'conformance/manifests', `${name}.json`), '--module', pageWasm(name),
-      '--key', key, '--out', join(dir, `${name}.vyp`));
+      ...fit, '--key', key, '--out', join(dir, `${name}.vyp`));
   }
+  // Room modules beside their pages (docs/multiplayer/README.md).
+  for (const [name, path] of Object.entries(rooms)) copyFileSync(path, join(dir, `${name}.room.wasm`));
   for (const { name, draft, wasm } of extra) {
     writeFileSync(join(work, `${name}.json`), JSON.stringify(draft));
     writeFileSync(join(work, `${name}.wasm`), wasm);
@@ -600,12 +607,12 @@ export function servedSite(names, extra = []) {
  * vy-serve on 127.0.0.1 with `site` (servedSite), on a free port: its
  * origin, what it printed when it started, and close().
  */
-export async function startServe(site) {
+export async function startServe(site, port = 0) {
   const child = spawn(vyServe, [
-    '--dir', site.dir, '--bind', '127.0.0.1', '--port', '0', '--public-key', join(site.dir, 'dev.key.pub'), '--quiet',
+    '--dir', site.dir, '--bind', '127.0.0.1', '--port', String(port), '--public-key', join(site.dir, 'dev.key.pub'), '--quiet',
   ], { stdio: ['ignore', 'ignore', 'pipe'] });
   let said = '';
-  const port = await new Promise((ok, fail) => {
+  const listening = await new Promise((ok, fail) => {
     const timer = setTimeout(() => fail(new Error(`vy-serve did not start:\n${said}`)), 30000);
     child.stderr.on('data', (d) => {
       said += d;
@@ -617,7 +624,7 @@ export async function startServe(site) {
   // The rest of what it says at the start (the web view's line among it).
   await new Promise((ok) => setTimeout(ok, 200));
   return {
-    origin: `http://127.0.0.1:${port}`,
+    origin: `http://127.0.0.1:${listening}`,
     said: () => said,
     close: () => new Promise((ok) => {
       if (child.exitCode !== null) return ok();
@@ -726,6 +733,93 @@ const SOUND = (() => {
   for (let i = 0; i < b.length / 2; i++) b.writeInt16LE((i % 20) < 10 ? SOUND_LOUD : -SOUND_LOUD, 2 * i);
   return [...b];
 })();
+
+/** A port on 127.0.0.1 that nothing listens on now, for a server a site is published for. */
+export async function freePort() {
+  const { createServer } = await import('node:net');
+  return new Promise((ok, fail) => {
+    const server = createServer();
+    server.on('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => ok(port));
+    });
+  });
+}
+
+/** The room module a page has, as tools/build_modules.sh builds it. */
+export const roomWasm = (module) => join(root, 'target/rooms', `${module}.wasm`);
+
+/**
+ * A page that asks its server for `urls` (W4, stage B): a key from 1 to
+ * 9 (USB HID 30 to 38) going down makes a POST with `fetch_begin` to the
+ * URL of that number, with no body. It shows on its canvas, from the top
+ * left, red bars 10 pixels high and 20 apart: what `fetch_begin` returned
+ * plus 100 (a request id, or 70 for E_ORIGIN, 99 for E_DENIED), the
+ * status of its last FETCH_DONE plus 100 (300 for 200, 99 for E_DENIED,
+ * 69 for E_NET), the length of that answer, the first byte of the last
+ * TEXT_INPUT and its length.
+ */
+export function netPage(urls) {
+  const enc = new TextEncoder();
+  const table = 64;
+  const data = 256;
+  const bytes = new Uint8Array(data + urls.reduce((n, u) => n + enc.encode(u).length, 0));
+  let at = data;
+  const view = new DataView(bytes.buffer);
+  urls.forEach((u, i) => {
+    const b = enc.encode(u);
+    view.setUint32(table + 8 * i, at, true);
+    view.setUint32(table + 8 * i + 4, b.length, true);
+    bytes.set(b, at);
+    at += b.length;
+  });
+  const bar = (y, offset) => [
+    ...op.f32(0), ...op.f32(y), 0x41, 0x00, 0x28, 0x02, ...uleb(offset), 0xb2, ...op.f32(10), ...op.f32(0),
+    ...op.i32(0xff0000ff | 0), ...op.call(2), ...op.drop,
+  ];
+  const store = (offset, value) => [0x41, 0x00, ...value, 0x36, 0x02, ...uleb(offset)];
+  // i = a - 30, the URL's number from 0; its (ptr, len) at table + 8i.
+  const entry = (k) => [0x41, 0x00, ...op.get(1), ...op.i32(30), 0x6b, ...op.i32(8), 0x6c, 0x6a, 0x28, 0x02, ...uleb(table + k)];
+  return page({
+    imports: [
+      ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
+      ['fetch_begin', [I32, I32, I32, I32, I32], [I32]],
+    ],
+    frame: [...op.call(0), ...op.drop, ...bar(0, 16), ...bar(20, 20), ...bar(40, 24), ...bar(60, 28), ...bar(80, 32), ...op.call(1), ...op.drop],
+    data: [0, [...bytes]],
+    extra: {
+      // Text is written at 4096 (SPEC-5.1.6).
+      alloc: op.i32(4096),
+      event: [
+        // KEY_DOWN of 1 to the number of URLs: fetch_begin(POST, url, no body).
+        ...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(30), 0x4e, 0x71,
+        ...op.get(1), ...op.i32(30 + urls.length), 0x48, 0x71, 0x04, 0x40,
+        ...store(16, [...op.i32(1), ...entry(0), ...entry(4), ...op.i32(0), ...op.i32(0), ...op.call(3), ...op.i32(100), 0x6a]),
+        0x0b,
+        // FETCH_DONE: its status plus 100 and its length.
+        ...op.get(0), ...op.i32(20), 0x46, 0x04, 0x40,
+        ...store(20, [...op.get(2), ...op.i32(100), 0x6a]), ...store(24, op.get(3)),
+        0x0b,
+        // TEXT_INPUT: its first byte and its length.
+        ...op.get(0), ...op.i32(7), 0x46, 0x04, 0x40,
+        ...store(28, [...op.get(1), 0x2d, 0x00, 0x00]), ...store(32, op.get(2)),
+        0x0b,
+        ...op.i32(1),
+      ],
+    },
+  });
+}
+
+/** The bars of netPage in RGBA rows `width` wide: [fetch_begin + 100, status + 100, length, text byte, text length]. */
+export function netBars(rgba, width) {
+  const run = (y) => {
+    let n = 0;
+    while (n < width && rgba[(y * width + n) * 4] > 200 && rgba[(y * width + n) * 4 + 1] < 50) n++;
+    return n;
+  };
+  return [5, 25, 45, 65, 85].map(run);
+}
 
 /** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended, played, last lock, last key]. */
 export function eventBars(rgba, width) {

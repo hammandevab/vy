@@ -81,7 +81,10 @@ mod webb;
 pub use brev::BREV_PREFIX;
 pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
-pub use webb::{fit as webb_fit, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES, WEBB_PREFIX};
+pub use webb::{
+    fit as webb_fit, fit_here as webb_fit_here, own_origin, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES,
+    WEBB_PREFIX,
+};
 
 /// Server settings.
 #[derive(Clone, Debug)]
@@ -582,7 +585,10 @@ impl Site {
         let pages = self
             .packages()
             .into_iter()
-            .filter(|name| self.load(name).is_some_and(|l| l.fit == Fit::Runs))
+            .filter(|name| {
+                self.load(name)
+                    .is_some_and(|l| self.fit_of(&l) == Fit::Runs)
+            })
             .collect();
         Some((viewer.version(), pages))
     }
@@ -1053,7 +1059,7 @@ impl Site {
             return (self.not_found(path, accept), Counted::None);
         };
         let address = self.vy_address(req, &page);
-        match loaded.fit {
+        match self.fit_of(&loaded) {
             Fit::Runs => (
                 viewer.page(&loaded.manifest, &name, &address),
                 Counted::Html,
@@ -1079,7 +1085,20 @@ impl Site {
     /// The address of the web view for package `name`, when the site has
     /// the viewer and the viewer runs the page.
     fn in_browser(&self, name: &str, loaded: &Loaded) -> Option<String> {
-        (self.viewer.is_some() && loaded.fit == Fit::Runs).then(|| format!("{WEBB_PREFIX}{name}"))
+        (self.viewer.is_some() && self.fit_of(loaded) == Fit::Runs)
+            .then(|| format!("{WEBB_PREFIX}{name}"))
+    }
+
+    /// Whether the web view runs a loaded page on this site: what
+    /// [`webb::fit`] found when it was read, and its `net` held to the
+    /// site's own origin, as the site is reached (W4, stage B,
+    /// [`webb::fit_here`]).
+    fn fit_of(&self, loaded: &Loaded) -> Fit {
+        webb::fit_here(
+            &loaded.manifest,
+            loaded.fit,
+            &self.host_name.lock().unwrap(),
+        )
     }
 
     fn vy_address(&self, req: &RequestInfo, path: &str) -> String {
