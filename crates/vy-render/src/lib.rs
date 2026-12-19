@@ -8,12 +8,14 @@
 #![deny(missing_docs)]
 
 pub mod bench;
-#[cfg(any(feature = "gl", test))]
+#[cfg(any(feature = "gpu", test))]
 mod fill;
-#[cfg(feature = "gl")]
+#[cfg(feature = "gpu")]
 pub mod gl;
-#[cfg(feature = "gl")]
+#[cfg(feature = "gpu")]
 mod gl3d;
+#[cfg(feature = "gpu")]
+pub mod gles;
 pub mod image;
 pub mod model;
 pub mod raster;

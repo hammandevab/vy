@@ -7,9 +7,13 @@ repository.workspace = true
 description = "Software rasterizer and text engine for Vy display lists"
 
 [features]
-# The GL pipeline (src/gl.rs) for the window, on a context the caller
-# makes; off, the crate has no GPU code. vy-shell turns it on.
-gl = ["dep:glow"]
+# The GL pipeline (src/gl.rs) over the crate's own GL interface
+# (src/gles.rs), on a context the caller makes and gives as `gles::Gl`;
+# off, the crate has no GPU code. The web view's core turns it on alone and
+# gives WebGL 2 (docs/webb/W3.md).
+gpu = []
+# The GL pipeline with `glow` as its GL, for the window: vy-shell turns it on.
+gl = ["gpu", "dep:glow"]
 
 [dependencies]
 glow = { workspace = true, optional = true }

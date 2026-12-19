@@ -705,12 +705,12 @@ pub(crate) struct ResolvedRun {
     /// Where the GL path's atlas holds these glyphs (`gl` feature): the
     /// atlas's generation and a position per glyph, so a run drawn again
     /// costs one lookup, not one per glyph.
-    #[cfg(feature = "gl")]
+    #[cfg(feature = "gpu")]
     pub(crate) atlas: std::sync::Mutex<(u64, AtlasSpots)>,
 }
 
 /// The atlas position of every glyph of a run (see `ResolvedRun::atlas`).
-#[cfg(feature = "gl")]
+#[cfg(feature = "gpu")]
 pub(crate) type AtlasSpots = std::sync::Arc<[(i32, i32)]>;
 
 /// One glyph of a [`ResolvedRun`].
@@ -893,7 +893,7 @@ pub(crate) struct SpritePlace {
 /// One axis of a sprite as a shader walks it from pixel `from`: pixel
 /// `from + k` takes index `first + (rest + k * step) / span` of the source
 /// rectangle, in integers ([`SpritePlace::walk_x`]).
-#[cfg(any(test, feature = "gl"))]
+#[cfg(any(test, feature = "gpu"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SpriteWalk {
     pub(crate) first: i64,
@@ -965,18 +965,18 @@ impl SpritePlace {
 
     /// [`SpritePlace::column`] from pixel column `from` on, as a quotient
     /// and what is left of it.
-    #[cfg(any(test, feature = "gl"))]
+    #[cfg(any(test, feature = "gpu"))]
     pub(crate) fn walk_x(&self, from: i32, sw: u32) -> SpriteWalk {
         Self::walk(16 * i64::from(from) + 8 - self.l, self.r - self.l, sw)
     }
 
     /// [`SpritePlace::row`] from pixel row `from` on.
-    #[cfg(any(test, feature = "gl"))]
+    #[cfg(any(test, feature = "gpu"))]
     pub(crate) fn walk_y(&self, from: i32, sh: u32) -> SpriteWalk {
         Self::walk(16 * i64::from(from) + 8 - self.t, self.b - self.t, sh)
     }
 
-    #[cfg(any(test, feature = "gl"))]
+    #[cfg(any(test, feature = "gpu"))]
     fn walk(offset: i64, span: i64, n: u32) -> SpriteWalk {
         let at = offset * i64::from(n);
         SpriteWalk {

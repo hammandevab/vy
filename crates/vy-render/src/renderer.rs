@@ -444,11 +444,11 @@ impl Renderer {
     /// does not draw is drawn by this renderer's CPU path and uploaded
     /// ([`FrameInfo::gpu`] says which); a GL failure is returned, and the
     /// caller leaves the GL path.
-    #[cfg(feature = "gl")]
+    #[cfg(feature = "gpu")]
     #[allow(clippy::too_many_arguments)]
     pub fn render_gl(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn crate::gles::Gl,
         target: &mut crate::gl::GlRaster,
         display_list: &[u8],
         width: u32,
@@ -484,7 +484,7 @@ impl Renderer {
             let budget = raster::raster_budget_units(width, height);
             let drawn = match crate::scene3d::layer(&ops, images) {
                 Some(layer) => {
-                    let started = std::time::Instant::now();
+                    let started = crate::gles::Stopwatch::start();
                     let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
                     charge_took = Some(started.elapsed());
                     match target.draw_layer(gl, &layer, charge.meshes, width, height, scale, images)
@@ -567,11 +567,11 @@ impl Renderer {
     /// The frame drawn on the CPU and uploaded to `target`'s page. The
     /// window draws it without a GPU, so a heavy 3D layer is left out
     /// (SPEC-11.3.4).
-    #[cfg(feature = "gl")]
+    #[cfg(feature = "gpu")]
     #[allow(clippy::too_many_arguments)]
     fn render_uploaded(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn crate::gles::Gl,
         target: &mut crate::gl::GlRaster,
         display_list: &[u8],
         width: u32,
@@ -1112,7 +1112,7 @@ impl RunCache {
             glyphs,
             bounds,
             px,
-            #[cfg(feature = "gl")]
+            #[cfg(feature = "gpu")]
             atlas: std::sync::Mutex::new((0, Arc::from(Vec::new()))),
         });
         self.glyphs += run.glyphs.len();
