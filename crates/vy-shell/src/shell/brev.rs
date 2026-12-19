@@ -41,7 +41,7 @@ pub(super) struct MsgPending {
     approved: bool,
     /// The text of a letter sent on after the user's yes, as the client
     /// shows it, and the account it was first from (SPEC-K.2.10,
-    /// granskning 0142, fynd 8), until the wallet has sealed it.
+    /// SPEC-K.2.16), until the wallet has sealed it.
     forward: Option<(Zeroizing<String>, Option<Account>)>,
 }
 

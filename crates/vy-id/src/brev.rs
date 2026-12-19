@@ -46,7 +46,7 @@ pub const ART_TEXT: u8 = vy_brev::payload::TEXT;
 /// A letter's art: the page's own data.
 pub const ART_DATA: u8 = vy_brev::payload::DATA;
 /// A letter's art: text the user's client sends on from another account
-/// (granskning 0142, fynd 8), sealed only by a client.
+/// (SPEC-K.2.16), sealed only by a client.
 pub const ART_FORWARD: u8 = vy_brev::payload::FORWARD;
 /// The most one-time prekeys a publication carries: `vy-serve` reads no
 /// body over 1 024 bytes (vendor/tiny_http/VY.md), and a publication with
@@ -194,7 +194,7 @@ struct Said {
 }
 
 /// What `msg_open` gives a page that reads the letters (bilaga J) of what
-/// [`Mailbox::open`] gave: a forward (granskning 0142, fynd 8) as text, art 0, with
+/// [`Mailbox::open`] gave: a forward (SPEC-K.2.16) as text, art 0, with
 /// the line "Vidarebefordrat från {name}@{service}" first, the account it
 /// was first from; anything else as it is. A sealed page's client keeps
 /// the art and draws the line itself (`vy_sealed`).

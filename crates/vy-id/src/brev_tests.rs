@@ -763,7 +763,7 @@ fn brev_wallet_the_art_of_a_letter_holds_both_ways() {
     // Nothing was sealed for those: the next letter opens with no gap.
     let next = seal(&mut ada, TO_SESSION, &session, ART_TEXT, b"vidare").unwrap();
     assert_eq!(bo.open(sealed(&next).2).unwrap().text, b"vidare");
-    // granskning 0142, fynd 8: a forward, which only the client seals, opens as it was
+    // SPEC-K.2.16: a forward, which only the client seals, opens as it was
     // sealed; a page that reads the letters gets it as text, with the line
     // that says whom it was first from.
     let forward = b"\x05cilla\x0bid.exempel1hej".as_slice();

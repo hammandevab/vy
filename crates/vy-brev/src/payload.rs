@@ -17,7 +17,7 @@ pub const TEXT: u8 = 0;
 /// The art of the page's own data.
 pub const DATA: u8 = 1;
 /// The art of text the user's client sends on from another account
-/// (granskning 0142, fynd 8): that account's name and ID service, each with its length
+/// (SPEC-K.2.16): that account's name and ID service, each with its length
 /// in one byte, then the text. Only a client seals it, never a page.
 pub const FORWARD: u8 = 2;
 /// The most bytes of a letter's text, after its art.
@@ -66,7 +66,7 @@ pub fn read(payload: &[u8]) -> Result<(u8, &[u8]), Error> {
 mod tests {
     use super::*;
 
-    /// Beslut 23, granskning 0142, fynd 8: the art comes first, it is one of the two a
+    /// Beslut 23, SPEC-K.2.16: the art comes first, it is one of the two a
     /// page may seal (text and its data) or a forward, which only a client
     /// seals, and the text after it is as long as a letter's may be.
     #[test]

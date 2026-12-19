@@ -1021,7 +1021,7 @@ impl HeadlessWallet {
 
     /// Seal what the compose box or a forward sends, as art 0 or a
     /// forward's art 2, and make the page's bytes of it (SPEC-K.2.8,
-    /// SPEC-K.2.10, granskning 0142, fynd 8).
+    /// SPEC-K.2.10, SPEC-K.2.16).
     fn send(
         &mut self,
         letters: &Letters<'_>,

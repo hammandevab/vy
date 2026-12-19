@@ -51,7 +51,7 @@ pub enum Typed {
     Redraw,
     /// Enter in the compose box, or a forward the user said yes to: seal
     /// `text` to the talk's recipient as [`payload`] says (SPEC-K.2.8,
-    /// granskning 0142, fynd 8), then [`Instance::sent`], or [`Instance::unsent`] for
+    /// SPEC-K.2.16), then [`Instance::sent`], or [`Instance::unsent`] for
     /// a draft and [`Instance::let_go`] for a forward. Its bytes are held
     /// in the instance's quota until then.
     Send {
@@ -83,7 +83,7 @@ pub enum Typed {
 pub type Account = (String, String);
 
 /// The art a forward of another account's letter is sealed with
-/// (granskning 0142, fynd 8); a page's `msg_seal` seals only 0 and 1.
+/// (SPEC-K.2.16); a page's `msg_seal` seals only 0 and 1.
 pub const ART_FORWARD: u8 = 2;
 
 /// The least alpha a `LETTER` is drawn with for the user to select in it
@@ -97,13 +97,13 @@ pub const MIN_SELECT_ALPHA: u32 = 0x80;
 pub const FORWARD_NOES: u8 = 3;
 
 /// The line the client puts first in a letter forwarded from `account`
-/// (granskning 0142, fynd 8).
+/// (SPEC-K.2.16).
 pub fn forward_line((name, service): &Account) -> String {
     format!("Vidarebefordrat från {name}@{service}\n")
 }
 
 /// The art and the bytes `text`, as the client shows it, is sealed with
-/// (granskning 0142, fynd 8): for a forward of a letter first from `from`, art 2, the
+/// (SPEC-K.2.16): for a forward of a letter first from `from`, art 2, the
 /// account's name and its service each with its length in one byte, then
 /// the text without the client's line; else art 0 and the text.
 pub fn payload(text: &str, from: Option<&Account>) -> (u8, Zeroizing<Vec<u8>>) {
@@ -122,7 +122,7 @@ pub fn payload(text: &str, from: Option<&Account>) -> (u8, Zeroizing<Vec<u8>>) {
 }
 
 /// The account a forward is first from and its text, from its payload
-/// after the art (granskning 0142, fynd 8): `None` for another form, or a name or a
+/// after the art (SPEC-K.2.16): `None` for another form, or a name or a
 /// service that is empty or holds `@` or a control character.
 fn forwarded(payload: &[u8]) -> Option<(Account, &[u8])> {
     let (&n, rest) = payload.split_first()?;
@@ -191,7 +191,7 @@ pub struct Instance {
     sends: BTreeMap<u64, (i32, Zeroizing<String>)>,
     /// The account a letter is from, for a forward the one it was first
     /// from, and the one a talk goes to, by handle: what the client's
-    /// question before a forward names (SPEC-K.2.10, granskning 0142, fynd 8). A
+    /// question before a forward names (SPEC-K.2.10, SPEC-K.2.16). A
     /// letter the user wrote has none.
     names: BTreeMap<i32, Account>,
     /// The letters of the last list the user may select in, each with the
@@ -299,7 +299,7 @@ impl Instance {
     /// page gets it: the same bytes up to the art, then for text the
     /// letter's handle and nothing of the text; the page's data as it is.
     /// A forward is text to the page, with the client's line first
-    /// (granskning 0142, fynd 8).
+    /// (SPEC-K.2.16).
     pub fn hold(&mut self, opened: &[u8]) -> Result<Vec<u8>, Refusal> {
         let at = art_at(opened).ok_or(Refusal::Arg)?;
         let host = usize::from(opened[17]);
@@ -395,7 +395,7 @@ impl Instance {
     /// `msg_forward` (SPEC-K.2.10), after the user's yes: the letter as
     /// the client shows it, with the client's line first when it is from
     /// another account, the account it was first from, and the talk's
-    /// recipient, for the client to seal (granskning 0142, fynd 8). Its bytes are held
+    /// recipient, for the client to seal (SPEC-K.2.16). Its bytes are held
     /// for the copy the page gets a handle for: `Quota` when they do not
     /// fit, `Arg` for a handle that is none.
     pub fn forward(&mut self, letter: i32, talk: i32) -> Result<Typed, Refusal> {
