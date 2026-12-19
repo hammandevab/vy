@@ -68,7 +68,9 @@ export async function servedViewer({ send, evaluate }) {
   }, {
     name: 'las',
     draft: {
-      ...hello, abi: '1.3', name: 'Lås och ljud', memory_max: 2,
+      // 80 wide letters, the most a name has (SPEC-8.1.1): the row's words
+      // about the lock must stay whole beside it (granskning 0144, fynd 2).
+      ...hello, abi: '1.3', name: `Lås och ljud ${'W'.repeat(67)}`, memory_max: 2,
       summary: 'W3: ber om låst mus vid en tangent och spelar ett ljud vid ett tryck, och visar den senaste händelsen som streck.',
     },
     wasm: eventPage({ lockOnKey: true, soundOnKey: true }),
@@ -297,15 +299,42 @@ export async function servedViewer({ send, evaluate }) {
     `the CSP stops another site, an inline script, eval and a foreign Worker: ${JSON.stringify(csps)}`);
 
     // ---- W3, steps 2 and 3: the mouse lock and sound ------------------------------------
+    // The page's name is 80 wide letters, the most a manifest has (SPEC-8.1.1),
+    // so that the row's words about the lock are tried against it.
     await open('/webb/las');
     const lockState = () => evaluate(`(() => {
       const c = document.getElementById('vy');
       const b = document.getElementById('vy-sound');
       return { audio: c.dataset.audio ?? null, queued: Number(c.dataset.audioFrames ?? 0),
-        peak: Number(c.dataset.audioPeak ?? -1), button: b && !b.hidden ? b.textContent : null,
-        locked: document.pointerLockElement === c, row: document.getElementById('vy-status').textContent };
+        live: Number(c.dataset.audioQueued ?? 0), peak: Number(c.dataset.audioPeak ?? -1),
+        button: b && !b.hidden ? b.textContent : null, locked: document.pointerLockElement === c,
+        row: document.getElementById('vy-status').textContent, refused: c.dataset.lockRefused ?? null,
+        raw: c.dataset.lockRaw ?? null };
     })()`);
-    const lockBars = async () => eventBars((await canvas()).px, 800);
+    /**
+     * Whether the row's words are on the screen whole (granskning 0144,
+     * fynd 2): the row is shown, its text is not cut across or down, and
+     * the text lies inside the row and the window.
+     */
+    const rowShown = () => evaluate(`(() => {
+      const s = document.getElementById('vy-status');
+      const bar = s.parentElement.getBoundingClientRect();
+      const box = s.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(s);
+      const text = range.getBoundingClientRect();
+      // The glyphs may stand a pixel over the line's box, not out of the row.
+      const across = text.left >= box.left - 0.5 && text.right <= box.right + 0.5;
+      const within = text.left >= bar.left - 0.5 && text.right <= bar.right + 0.5 && text.top >= bar.top - 0.5
+        && text.bottom <= bar.bottom + 0.5;
+      return { text: s.textContent, width: Math.round(text.width), shown: getComputedStyle(s).display !== 'none' && box.width > 0,
+        whole: s.scrollWidth <= s.clientWidth + 1 && s.scrollHeight <= s.clientHeight + 1,
+        inside: across && within && text.right <= innerWidth + 0.5 };
+    })()`);
+    const lockBars = async () => {
+      const c = await canvas();
+      return eventBars(c.px, c.w);
+    };
     const quiet = await lockState();
     check(quiet.audio === null && quiet.queued === 0 && quiet.button === null,
       `before a press: no sound output (${quiet.audio}), nothing queued, no mark`);
@@ -319,19 +348,45 @@ export async function servedViewer({ send, evaluate }) {
     check(played === 60 && heard.audio === 'running' && heard.queued > 0 && heard.peak === SOUND_LOUD / 2
       && heard.button === 'Sidan hörs: tysta',
     `a click: snd_play gave ${played - 60}; the output ${heard.audio}, ${heard.queued} frames queued, the loudest ${heard.peak} (the window's mix gives ${SOUND_LOUD / 2}); the row: "${heard.button}"`);
-    // A key: the page asks for the lock, and the browser gives it after
-    // the viewer's checks (a press within 1 s, the tab shown, the focus).
+    // The viewer's own check (granskning 0144, fynd 5): in a document
+    // without the focus it does not ask the browser, and the page gets
+    // POINTER_LOCK 0, 3, though the core let the page ask.
+    await evaluate('document.hasFocus = () => false');
+    await key('KeyA', 'a', 65, 'rawKeyDown');
+    await key('KeyA', 'a', 65, 'keyUp');
+    await sleep(400);
+    const unfocused = await lockState();
+    const unfocusedLock = (await lockBars())[6];
+    await evaluate('delete document.hasFocus');
+    check(!unfocused.locked && unfocused.refused === '3' && unfocusedLock === 4,
+      `without the focus: the canvas has the pointer ${unfocused.locked}, the page's last POINTER_LOCK a × 10 + b + 1 = ${unfocusedLock}, not 4`);
+    // A key: the page asks for the lock, and the browser gives it after the
+    // viewer's check. The page keeps its last POINTER_LOCK on its seventh
+    // bar, so the key's release can come before or after it (fynd 1).
     await key('KeyA', 'a', 65, 'rawKeyDown');
     await key('KeyA', 'a', 65, 'keyUp');
     await sleep(500);
     const locked = await lockState();
-    let [la, lkind, lb] = await lockBars();
-    check(locked.locked && locked.row === 'Musen är låst. Escape släpper den.' && lkind === 11 && la === 1,
-      `a key: the canvas has the pointer ${locked.locked}, the page got POINTER_LOCK ${la} (kind ${lkind}), the row: "${locked.row}"`);
+    let lastLock = (await lockBars())[6];
+    check(locked.locked && locked.row === 'Musen är låst. Escape släpper den.' && lastLock === 11,
+      `a key: the canvas has the pointer ${locked.locked}, the page's last POINTER_LOCK a × 10 + b + 1 = ${lastLock}, the row: "${locked.row}"`);
+    console.log(`  info   the lock's movement: ${locked.raw === '1' ? 'unadjusted (the mouse\'s own)' : locked.raw === '0' ? 'the browser\'s, with the system\'s acceleration (no unadjustedMovement here)' : 'not said'}`);
+    // The row's words about the lock are whole beside a name of 80 wide
+    // letters, at 800 pixels and at 480 (fynd 2).
+    for (const width of [800, 480]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+      await sleep(300);
+      const row = await rowShown();
+      const still = (await lockState()).locked;
+      check(still && row.shown && row.whole && row.inside && row.text === 'Musen är låst. Escape släpper den.',
+        `at ${width} pixels, locked ${still}: the row "${row.text}" is ${row.width} pixels of text, whole ${row.whole}, inside the row and the window ${row.inside}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
     // The locked mouse's movement, 3 CSS pixels to the right.
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 103, y: 100 + BAR });
     await sleep(300);
-    [la, lkind, lb] = await lockBars();
+    let [la, lkind, lb] = await lockBars();
     check(lkind === 12 && la === 300 && lb === 0, `moved 3 pixels: POINTER_DELTA a ${la} b ${lb} (kind ${lkind}), not 300 and 0`);
     // Under the lock Ctrl+L is the page's; Ctrl+M is not, and silences the
     // page as the row's button does.
@@ -340,33 +395,67 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(300);
     const ctrlL = await lockBars();
     await evaluate("document.getElementById('vy-sound').click()");
-    await sleep(300);
+    await sleep(200);
     const muted = await lockState();
+    await sleep(300);
+    const stillMuted = await lockState();
     await key('KeyM', 'm', 77, 'rawKeyDown', 2);
     await key('KeyM', 'm', 77, 'keyUp', 2);
     await sleep(300);
     const unmuted = await lockState();
     const afterM = await lockBars();
-    check(ctrlL[1] === 6 && ctrlL[0] === 15 && ctrlL[2] === 2 && afterM.join() === ctrlL.join() && muted.locked,
+    check(ctrlL[1] === 6 && ctrlL[0] === 15 && ctrlL[2] === 2 && afterM.slice(0, 3).join() === ctrlL.slice(0, 3).join() && muted.locked,
       `under the lock Ctrl+L reached the page ([${ctrlL.slice(0, 3).join(', ')}]) and Ctrl+M did not ([${afterM.slice(0, 3).join(', ')}])`);
-    // (Two or three plays sound by then, each at SOUND_LOUD / 2.)
-    check(muted.peak === 0 && muted.button === 'Tystad: slå på ljudet' && unmuted.peak > 0
-      && unmuted.button === 'Sidan hörs: tysta',
-    `the button silenced the page (the loudest ${muted.peak}, "${muted.button}"), Ctrl+M let it sound again (${unmuted.peak}, "${unmuted.button}")`);
-    // Escape lets go: the page gets POINTER_LOCK 0, 1, and neither the
-    // key nor its release.
+    // Silenced, the viewer queues nothing and stops what was queued
+    // (fynd 6); let sound again, it queues again. (Two or three plays
+    // sound by then.)
+    check(muted.button === 'Tystad: slå på ljudet' && muted.live === 0 && stillMuted.queued === muted.queued
+      && unmuted.queued > stillMuted.queued && unmuted.peak > 0 && unmuted.button === 'Sidan hörs: tysta',
+    `the button silenced the page ("${muted.button}", ${muted.live} blocks left, ${stillMuted.queued - muted.queued} frames queued in 300 ms), Ctrl+M let it sound again (${unmuted.queued - stillMuted.queued} frames, the loudest ${unmuted.peak}, "${unmuted.button}")`);
+    // Escape held for 700 ms, with repeats (fynd 3): it lets go of the lock,
+    // and neither it, its repeats nor its release reach the page (the
+    // page's last key stays Ctrl+L's release).
+    const keyBefore = afterM[7];
     await key('Escape', 'Escape', 27, 'rawKeyDown');
-    await sleep(200);
+    for (let i = 0; i < 4; i++) {
+      await sleep(150);
+      await send('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown', code: 'Escape', key: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27, autoRepeat: true,
+      });
+    }
+    await sleep(100);
     await key('Escape', 'Escape', 27, 'keyUp');
     await sleep(300);
     const free = await lockState();
-    [la, lkind, lb] = await lockBars();
-    check(!free.locked && lkind === 11 && la === 0 && lb === 1 && free.row === 'Begränsat läge: sidan får inga behörigheter här och sparar inget.',
-      `Escape: the canvas has the pointer ${free.locked}, the page's last event POINTER_LOCK ${la} ${lb} (kind ${lkind}), the row: "${free.row}"`);
+    const held7 = await lockBars();
+    check(!free.locked && held7[6] === 2 && held7[7] === keyBefore && keyBefore === 315
+      && free.row === 'Begränsat läge: sidan får inga behörigheter här och sparar inget.',
+    `Escape held 700 ms: the canvas has the pointer ${free.locked}, the page's last POINTER_LOCK ${held7[6]} (2 is 0, 1), its last key ${held7[7]} (Ctrl+L's release ${keyBefore}; Escape would be 41, 341 or 641), the row: "${free.row}"`);
+    // The next Escape is the page's: a key that is held is not held for ever.
+    await key('Escape', 'Escape', 27, 'rawKeyDown');
+    await sleep(200);
+    const nextDown = (await lockBars())[7];
+    await key('Escape', 'Escape', 27, 'keyUp');
+    await sleep(200);
+    const nextUp = (await lockBars())[7];
+    check(nextDown === 41 && nextUp === 341, `the next Escape reached the page: ${nextDown} and its release ${nextUp} (41 and 341)`);
     // The mark goes 1.5 s after the last sound ends (two seconds each).
     let gone = await lockState();
     for (const end = Date.now() + 8000; gone.button !== null && Date.now() < end; await sleep(250)) gone = await lockState();
-    check(gone.button === null && gone.peak === 0, `when the sounds have ended the mark goes: "${gone.button}", the loudest ${gone.peak}`);
+    check(gone.button === null && gone.live === 0, `when the sounds have ended the mark goes: "${gone.button}", ${gone.live} blocks queued`);
+    // Escape first (fynd 4): it is a press for the page, but not a gesture
+    // the browser starts sound in. The output starts at the next click.
+    await open('/webb/las');
+    await key('Escape', 'Escape', 27, 'rawKeyDown');
+    await key('Escape', 'Escape', 27, 'keyUp');
+    await sleep(300);
+    const afterEscape = await lockState();
+    await press('mousePressed', 'left', 100, 100);
+    await press('mouseReleased', 'left', 100, 100);
+    await sleep(600);
+    const afterClick = await lockState();
+    check(afterEscape.audio !== 'running' && afterClick.audio === 'running' && afterClick.queued > 0,
+      `Escape first: the output ${afterEscape.audio}; then a click: ${afterClick.audio}, ${afterClick.queued} frames queued`);
 
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
     const w3 = Date.now();
