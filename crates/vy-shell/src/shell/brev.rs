@@ -247,6 +247,24 @@ impl Shell {
         true
     }
 
+    /// [`Shell::letter_withheld`] for what the user pasted or their input
+    /// method left in the active tab, which the client's row then says
+    /// for [`WITHHELD_MS`] (`chrome::WITHHELD`; granskning 0135, fynd 3).
+    pub(super) fn paste_withheld(&mut self, text: &str, what: &str) -> bool {
+        let held = self.letter_withheld(self.active, text, what);
+        if held {
+            self.withheld_ms = Some(self.now_ms());
+            self.frame_dirty = true;
+        }
+        held
+    }
+
+    /// Whether the client's row says that a paste was held back.
+    pub(super) fn withheld_shown(&self) -> bool {
+        self.withheld_ms
+            .is_some_and(|at| self.now_ms() - at <= WITHHELD_MS)
+    }
+
     /// The page of tab `id` asked something of Brev, and its runtime gave
     /// the request the id `request` (SPEC-J.2.2 to SPEC-J.2.4).
     pub(super) fn msg_requested(&mut self, id: TabId, request: i32, kind: u8, bytes: Vec<u8>) {
@@ -770,19 +788,36 @@ impl Shell {
         made.map_err(|r| r.code())
     }
 
-    /// A key or a press for the active tab: the client's box takes a key
-    /// while it has the keys, all but Tab and Escape; Tab, and a press
-    /// outside the box, move the focus from it (SPEC-K.4.1). The window
-    /// goes by what it saw itself (SPEC-K.2.13).
+    /// A key or a pointer event for the active tab, true when it is not
+    /// the page's: the client's box takes a key while it has the keys, all
+    /// but Tab and Escape, and the pointer within it; Tab, and a press
+    /// outside the box, move the focus from it (SPEC-K.4.1). After a page
+    /// left while a box had the keys, the next one gets none but Tab until
+    /// the user's press or Tab. The window goes by what it saw itself
+    /// (SPEC-K.2.13); a press it takes is no press for the page
+    /// (granskning 0134, fynd 6).
     pub(super) fn sealed_key(&mut self, kind: i32, a: i32, b: i32) -> bool {
         use vy_abi::{event, key};
+        let tab_key = kind == event::KEY_DOWN && a == key::TAB;
         if let Some(tab) = self.tabs.get_mut(self.active) {
             let focus = tab.focus.map(|f| f as u32);
             let at = (a as f32 / 100.0, b as f32 / 100.0);
             match (kind, tab.sealed.as_mut()) {
-                (event::KEY_DOWN, Some(s)) if a == key::TAB => s.release(focus, None),
+                (event::KEY_DOWN, Some(s)) if tab_key => s.release(focus, None),
                 (event::POINTER_DOWN, Some(s)) => s.release(focus, Some(at)),
                 _ => {}
+            }
+            let pointer = matches!(
+                kind,
+                event::POINTER_DOWN | event::POINTER_UP | event::POINTER_MOVE
+            );
+            if pointer && tab.sealed.as_ref().is_some_and(|s| s.holds(focus, at)) {
+                return true;
+            }
+            tab.keys_kept &= !(tab_key || kind == event::POINTER_DOWN);
+            if tab.keys_kept && (kind == event::KEY_DOWN || kind == event::KEY_UP) && a != key::TAB
+            {
+                return true;
             }
         }
         if (kind != event::KEY_DOWN && kind != event::KEY_UP) || a == key::TAB || a == key::ESCAPE {
@@ -929,6 +964,35 @@ pub(super) fn typing(tab: &super::Tab) -> bool {
 /// ([`Shell::letter_withheld`]).
 const COPIED_LETTERS: usize = 4096;
 
+/// How long the client's row says that a paste was held back.
+pub(super) const WITHHELD_MS: i64 = 4_000;
+
+/// Whether `text` is at most one character as the user sees it, as a key
+/// or an emoji picker gives it: one scalar value, then only marks,
+/// variation selectors, skin tones, tags and pictographs joined by ZWJ,
+/// or a flag of two regional indicators; ten at most.
+pub(super) fn one_character(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return true;
+    };
+    let flag = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
+    let (mut n, mut joined) = (1, false);
+    for c in chars {
+        n += 1;
+        let extends = matches!(c, '\u{300}'..='\u{36F}' | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}' | '\u{200D}' | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{1F3FB}'..='\u{1F3FF}'
+            | '\u{E0020}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}');
+        let pictograph = matches!(c, '\u{2190}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}');
+        if !(extends || (joined && pictograph) || (n == 2 && flag(first) && flag(c))) {
+            return false;
+        }
+        joined = c == '\u{200D}';
+    }
+    n <= 10
+}
+
 /// SHA-256 of a letter's text as the clipboard holds it, its line ends
 /// made one (a clipboard may give `\r\n` back for `\n`).
 fn letter_hash(text: &str) -> [u8; 32] {
@@ -982,5 +1046,36 @@ mod tests {
         assert_eq!(code_of(&Refused::Expired), err::E_NET);
         assert_eq!(code_of(&Refused::Arg), err::E_ARG);
         assert_eq!(code_of(&Refused::Denied), err::E_DENIED);
+    }
+
+    /// Granskning 0135, fynd 3: what an input method leaves that the user
+    /// sees as one character is what a key gives, and is not held back as
+    /// a copied letter: a thumb with a skin tone, a flag, a keycap, a
+    /// family. Two characters are tried, and so is anything longer than
+    /// ten scalar values.
+    #[test]
+    fn one_character_is_what_the_user_sees_as_one() {
+        let tag_flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}";
+        let (thumb, flag) = ("\u{1F44D}\u{1F3FD}", "\u{1F1F8}\u{1F1EA}");
+        let keycap = "1\u{FE0F}\u{20E3}";
+        for one in [
+            "", "a", "好", "e\u{301}", thumb, flag, keycap, family, tag_flag,
+        ] {
+            assert!(one_character(one), "{one:?}");
+        }
+        let marks = format!("a{}", "\u{301}".repeat(10));
+        let flags = format!("{flag}\u{1F1F3}\u{1F1F4}");
+        for more in [
+            "ab",
+            "好的",
+            "はい",
+            &flags,
+            "a\u{200D}b",
+            "\u{1F44D}a",
+            &marks,
+        ] {
+            assert!(!one_character(more), "{more:?}");
+        }
     }
 }

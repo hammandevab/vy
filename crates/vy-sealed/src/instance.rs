@@ -136,6 +136,11 @@ fn bound(op: &Op) -> Option<(u32, [f32; 4])> {
     }
 }
 
+/// Whether `(x, y)` lies in the box `op` draws.
+fn inside(op: &Op, (x, y): (f32, f32)) -> bool {
+    bound(op).is_some_and(|(_, [bx, by, bw, bh])| x >= bx && y >= by && x < bx + bw && y < by + bh)
+}
+
 /// Where the art is in what the wallet's `msg_open` gave (SPEC-J.2.4).
 fn art_at(opened: &[u8]) -> Option<usize> {
     let host = usize::from(*opened.get(17)?);
@@ -453,15 +458,17 @@ impl Instance {
     /// Tab or Shift+Tab (`at` is `None`), or with a press at `at` in the
     /// page outside the box held, which a press inside leaves as it is.
     pub fn release(&mut self, focus: Option<u32>, at: Option<(f32, f32)>) {
-        let inside = |op: &Op, (x, y): (f32, f32)| {
-            bound(op).is_some_and(|(_, [bx, by, bw, bh])| {
-                x >= bx && y >= by && x < bx + bw && y < by + bh
-            })
-        };
         if !matches!((&self.held, at), (Some(op), Some(p)) if inside(op, p)) {
             self.held = None;
             self.left = focus;
         }
+    }
+
+    /// Whether `at` lies in the box that has the keys while node `focus`
+    /// has focus: a pointer there is the client's, not the page's
+    /// (SPEC-K.4.1).
+    pub fn holds(&self, focus: Option<u32>, at: (f32, f32)) -> bool {
+        self.typing_box(focus).is_some_and(|op| inside(&op, at))
     }
 
     /// Keep what `ticket` seals until the wallet answers it.

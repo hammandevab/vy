@@ -19,7 +19,7 @@ use vy_manifest::{Draft, SigningKey};
 use vy_shell::chrome::Rect;
 use vy_shell::headless::{headless_shell, settle};
 use vy_shell::ipc::{ToShell, MSG_DEVICE, MSG_SEAL};
-use vy_shell::page::LoadedPage;
+use vy_shell::page::{LoadedPage, Source};
 use vy_shell::process::Inbound;
 use vy_shell::shell::{Incoming, Shell, DIALOG_ARM_MS};
 
@@ -1044,5 +1044,158 @@ fn spec_k_4_1_the_keys_stay_with_the_box_the_page_stopped_drawing() {
     shell.text_input("ab");
     let lines = said_at_least(&mut shell, tab, &mut seen, 1);
     assert_eq!(lines, [returned(-999)]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A request for a copy of the letter `letter`, as a tab process sends it.
+fn copy(shell: &mut Shell, tab: u32, letter: i32) {
+    let generation = shell.tab_generation(tab);
+    let bytes = letter.to_le_bytes().to_vec();
+    let kind = vy_runtime::MsgKind::Copy.code();
+    let ask = ToShell::MsgRequest { id: 0, kind, bytes };
+    shell.handle(Incoming::Tab(tab, generation, Inbound::Message(ask)));
+    pump(shell);
+}
+
+/// Granskning 0134, fynd 6, SPEC-K.4.1, SPEC-K.2.11: a press within the
+/// client's box while it has the keys is the client's. The window does not
+/// give it to the page, and does not count it as a press for the page, as
+/// the page's runtime does not: a tab process that asks for a copy after
+/// a click in the box gets no question. After a press outside the box it
+/// does.
+#[test]
+fn a_press_in_the_clients_box_is_no_press_for_the_page() {
+    let dir = scratch("sealed-press");
+    let world = World::new();
+    let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
+    let (mut bosse, heard) = talk_to_bosse(&mut shell, tab, &mut seen, &world, &dir);
+    // Bosse writes to Ada, and her page holds the letter: handle 2.
+    let ada = lines(&shell, tab)
+        .iter()
+        .find_map(|l| l.strip_prefix('v').map(unhex))
+        .unwrap();
+    let bundle = vy_brev::verify_publication(&ada, ORIGIN, CHALLENGE)
+        .unwrap()
+        .bundle();
+    let ask = BrevAsk::Seal {
+        to: msg::TO_BUNDLE,
+        recipient: bundle,
+        art: msg::ART_TEXT,
+        text: Zeroizing::new(b"hemlig kod 4711".to_vec()),
+        approved: true,
+    };
+    let sealed = brev(&mut bosse, &heard, 2, ask);
+    give(&mut shell, 4, &sealed[32..]);
+    let lines = said_at_least(&mut shell, tab, &mut seen, 3);
+    let held = hex(&2i32.to_le_bytes());
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with('v') && l.ends_with(&held)),
+        "{lines:?}"
+    );
+
+    // The press that gives the box the focus is the page's; then, when it
+    // is long spent, a press within the box.
+    let page = shell.layout().page;
+    let r = Rect::new(page.x, page.y + 100.0, 300.0, 40.0);
+    click_at(&mut shell, r);
+    pump(&mut shell);
+    shell.frame();
+    assert!(shell.layout().sealed_box.is_some(), "the box has the keys");
+    shell.advance_clock(2 * vy_shell::shell::GESTURE_WINDOW_MS);
+    click_at(&mut shell, r);
+    pump(&mut shell);
+    copy(&mut shell, tab, 2);
+    assert_eq!(shell.question(), None, "asked after a press in the box");
+    assert!(shell
+        .tab_logs(tab)
+        .iter()
+        .any(|l| l.contains("msg_copy: refused by the main process")));
+    shell.frame();
+    assert!(
+        shell.layout().sealed_box.is_some(),
+        "the press let the box go"
+    );
+
+    press_in_page(&mut shell);
+    copy(&mut shell, tab, 2);
+    assert!(
+        shell.question().is_some(),
+        "no question after a press outside"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A page of a file that logs a letter for each press, key and text it
+/// is given: `B` a press, `E` a key down, `F` a key up, `G` a text (64 and
+/// the event's kind).
+fn telling_file(dir: &Path) -> Source {
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (if (i32.or (i32.eq (local.get 0) (i32.const 2))
+                        (i32.and (i32.ge_u (local.get 0) (i32.const 5))
+                            (i32.le_u (local.get 0) (i32.const 7)))) (then
+                    (i32.store8 (i32.const 16) (i32.add (i32.const 64) (local.get 0)))
+                    (drop (call $log (i32.const 1) (i32.const 16) (i32.const 1)))))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir).unwrap();
+    let path = dir.join("telling.wasm");
+    std::fs::write(&path, &wasm).unwrap();
+    Source::File { path, draft: None }
+}
+
+/// Granskning 0135, fynd 4: the page leaves itself while the client's box
+/// has the keys, as `navigate` does without a press (SPEC-5.2.10), and
+/// what the user goes on writing must not reach the next page: it gets no
+/// key, no text and no paste until the user presses or tabs there.
+#[test]
+fn the_page_after_one_that_left_with_the_keys_gets_none_until_the_user_presses() {
+    let dir = scratch("sealed-left");
+    let world = World::new();
+    let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
+    talk_to_bosse(&mut shell, tab, &mut seen, &world, &dir);
+    let page = shell.layout().page;
+    click_at(&mut shell, Rect::new(page.x, page.y + 100.0, 300.0, 40.0));
+    pump(&mut shell);
+    shell.frame();
+    assert!(shell.layout().sealed_box.is_some(), "the box has the keys");
+
+    // The page's `navigate` comes to the window as this does.
+    shell.navigate_tab(tab, telling_file(&dir), true);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert_eq!(shell.tab_status(tab), "running");
+    shell.frame();
+    assert_eq!(
+        shell.layout().sealed_box,
+        None,
+        "the box went with its page"
+    );
+    let mut seen = lines(&shell, tab).len();
+    shell.text_input("hemlig kod 4711");
+    shell.key(key::ENTER, true, 0, false);
+    shell.key(key::ENTER, false, 0, false);
+    shell.set_clipboard_text("ab");
+    shell.key(0x19, true, vy_abi::modifier::CTRL, false);
+    shell.key(0x19, false, vy_abi::modifier::CTRL, false);
+    pump(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), Vec::<String>::new());
+
+    // Tab gives the next page the keys.
+    shell.key(key::TAB, true, 0, false);
+    shell.key(key::TAB, false, 0, false);
+    shell.text_input("ab");
+    pump(&mut shell);
+    assert_eq!(said(&shell, tab, &mut seen), ["G"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
