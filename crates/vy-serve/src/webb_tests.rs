@@ -302,8 +302,10 @@ fn w3_fit_by_its_branches() {
 /// SPEC-7.2.6 (W4, stage B): the web view grants `net` only to the site's
 /// own origin, so a page whose `net` names another needs VyberWeb, and one
 /// that names only the site's own runs: `https://` and the host it is
-/// reached as, or on loopback any of loopback's names with the same port.
-/// A page that asks for an identity runs without it, and one that sends
+/// reached as, or on loopback any of loopback's names with the same port,
+/// and nothing but `:` and a port after the name (granskning 0145, fynd
+/// 2). The server judges by the name it is set to have (SPEC-7.2.3). A
+/// page that asks for an identity runs without it, and one that sends
 /// letters does not run.
 #[test]
 fn spec_7_2_6_net_only_to_the_sites_own_origin() {
