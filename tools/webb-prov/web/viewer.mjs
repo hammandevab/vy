@@ -7,7 +7,7 @@
 // (W3, docs/webb/W3.md) has the canvas moved to the Worker, where the core
 // draws it with WebGL 2; nothing comes back to put on it.
 //
-// The mouse lock and sound (W3, steps 2 and 3):
+// The mouse lock and sound (W3, steps 2 and 3; SPEC-7.2.4, SPEC-7.2.5):
 // the core keeps the client's rules for the page, and this thread does
 // what the window's process does. It asks the browser for its Pointer Lock
 // only after its own checks (SPEC-E.2.7), and says on the row above the
@@ -318,7 +318,7 @@ async function main() {
   };
   canvas.addEventListener('blur', letGo);
 
-  // ---- the mouse lock (W3, step 2) ----------------------------------
+  // ---- the mouse lock (W3, step 2; SPEC-7.2.4) ----------------------------------
   // The core has the client's rules for the page (SPEC-E.2.1 to E.2.6): it
   // says when the page asks for the lock or lets go (page.host()), and
   // gives the page only what answers what it knows. This thread does what
@@ -436,7 +436,7 @@ async function main() {
     });
   };
 
-  // ---- sound (W3, step 3) ----------------------------------------
+  // ---- sound (W3, step 3; SPEC-7.2.5) ----------------------------------------
   // The core mixes what the page plays with the window's mixer; this
   // thread queues the mix as AudioBuffers, LEAD_S ahead of what is heard.
   const audio = {

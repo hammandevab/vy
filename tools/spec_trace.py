@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ID = re.compile(r"SPEC-(?:\d+|[A-Z])\.\d+\.\d+")
 SCAN_DIRS = ["crates", "modules", "conformance", "tools", ".github"]
-SCAN_EXT = {".rs", ".py", ".sh", ".yml", ".yaml", ".md", ".json", ".toml"}
+# .mjs: the web view's tests in Node and Chrome (tools/webb-prov/test).
+SCAN_EXT = {".rs", ".py", ".sh", ".yml", ".yaml", ".md", ".json", ".toml", ".mjs"}
 
 
 def main() -> int:
