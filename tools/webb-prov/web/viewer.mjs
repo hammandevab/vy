@@ -21,13 +21,14 @@
 // fetched from this origin only, without following a redirect
 // (docs/reviews/hotanalys-webbvisning.md, "W2: vad sajten serverar").
 // Every page runs in the web view's mode (SPEC-7.2.3): no capability is
-// granted but `net` to its own rooms on this origin and `ime` (W4, stage
-// B, docs/webb/W4.md), and this thread makes its requests (pageFetch).
+// granted but `net` to its own rooms on this origin, to a signed page, and
+// `ime` (W4, stage B, docs/webb/W4.md), and this thread makes its requests
+// (pageFetch).
 
 import {
   openWorkerPackage, readCapped, physical, Stopped, OverBudget,
   MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
-  textOf, pageFetch,
+  textOf, pageFetch, modeText,
 } from './vy-webb.mjs';
 
 /** The client's media type for a package (SPEC-7.2.1). */
@@ -204,9 +205,7 @@ async function main() {
     return;
   }
   // The web view's mode (SPEC-7.2.3), and what the page has in it.
-  const running = page.package?.net
-    ? 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.'
-    : 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
+  const running = modeText({ net: page.package?.net, ime: page.package?.ime });
   say(running, 'running');
   // Why the web view cannot confirm the page's key, as VyberWeb's address
   // field says why it restricts a page (SPEC-7.4.3).

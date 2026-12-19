@@ -261,8 +261,11 @@ pub fn fit_here(manifest: &Manifest, fit: Fit, host: &str) -> Fit {
 /// when it is reached as `host`: `https://` and that host and port; or,
 /// for a site on loopback, `http://` or `https://` to any of loopback's
 /// names (`localhost`, `127.0.0.1`, `[::1]`) with the same port, as a page
-/// there is reached at any of them. The viewer holds the page to the one
-/// it was loaded from (`location.origin`).
+/// there is reached at any of them. A port is `:` and digits and nothing
+/// else follows the name (`https://[::1]evil.com` is no loopback;
+/// granskning 0145, fynd 2). The viewer holds the page to the one it was
+/// loaded from (`location.origin`), so a site reached under another name
+/// runs it without `net` (SPEC-7.2.3).
 pub fn own_origin(origin: &str, host: &str) -> bool {
     let origin = origin.to_ascii_lowercase();
     let host = host.to_ascii_lowercase();
@@ -271,23 +274,47 @@ pub fn own_origin(origin: &str, host: &str) -> bool {
         Some(("http", a)) => ("http", a),
         _ => return false,
     };
-    if authority.is_empty() || authority.contains(['/', '?', '#', '@']) {
-        return false;
-    }
-    let port = |h: &str, default: &str| -> String {
-        let name_end = if h.starts_with('[') {
-            h.find(']').map_or(h.len(), |i| i + 1)
-        } else {
-            h.find(':').unwrap_or(h.len())
-        };
-        h[name_end..]
-            .strip_prefix(':')
-            .map_or(default.to_string(), str::to_string)
-    };
     if crate::is_loopback_host(&host) {
-        let default = if scheme == "https" { "443" } else { "80" };
-        return crate::is_loopback_host(authority)
-            && port(authority, default) == port(&host, "443");
+        let default = if scheme == "https" { 443 } else { 80 };
+        return match (name_and_port(authority), name_and_port(&host)) {
+            (Some((name, port)), Some((_, own))) => {
+                crate::is_loopback_host(name) && port.unwrap_or(default) == own.unwrap_or(443)
+            }
+            _ => false,
+        };
     }
-    scheme == "https" && authority == host
+    scheme == "https" && name_and_port(authority).is_some() && authority == host
+}
+
+/// `authority` as a host name and its port, when it is nothing else: a
+/// name of letters, digits, `-` and `.`, or an address in `[` `]`, and
+/// after it nothing, or `:` and a port of one to five digits.
+fn name_and_port(authority: &str) -> Option<(&str, Option<u16>)> {
+    let name_end = if authority.starts_with('[') {
+        authority.find(']')? + 1
+    } else {
+        authority.find(':').unwrap_or(authority.len())
+    };
+    let (name, rest) = authority.split_at(name_end);
+    let name_ok = if let Some(inner) = name.strip_prefix('[') {
+        inner.len() > 1
+            && inner[..inner.len() - 1]
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b':' || b == b'.')
+    } else {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    };
+    let port = match rest.strip_prefix(':') {
+        None if rest.is_empty() => None,
+        Some(digits)
+            if (1..=5).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            Some(digits.parse().ok()?)
+        }
+        _ => return None,
+    };
+    name_ok.then_some((name, port))
 }

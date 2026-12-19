@@ -18,12 +18,13 @@ import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
+  FETCH_TIMEOUT_MS, modeText,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite,
+  randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
@@ -1216,6 +1217,152 @@ test('W4 stage B: the main thread makes only the rooms\' requests, without cooki
   ]) {
     assert(textOf(e) === want, `${JSON.stringify(e)}: ${JSON.stringify(textOf(e))}, not ${JSON.stringify(want)}`);
   }
+});
+
+// Granskning 0145, fynd 1 and 4: the web view's origin and the page's name
+// in its address decide whether the page reaches its rooms, never whether
+// it opens. A page in a directory, a name that is not ASCII or has an
+// escaped `/`, the web view over http:// on a local network, or an origin
+// that is none: the page opens, with `ime`, without `net`. And `net` needs
+// the signature to hold under a key in the site's key file: a badly
+// signed package, one signed with a key the site does not publish, one
+// without a key file, and an unsigned one (which the client refuses) do
+// not reach their rooms.
+test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that does not hold, runs the page without net', async () => {
+  const origin = 'http://127.0.0.1:9';
+  const lan = 'http://192.168.1.5:8080';
+  const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
+  const draft = (capabilities) => ({ ...hello, name: 'Rum', summary: '0145: når sina rum.', memory_max: 2, capabilities });
+  const site = servedSite([], [
+    { name: 'rum', draft: draft({ net: { origins: [origin] }, ime: {} }), wasm: netPage([`${origin}/_vy/room/rum/join`]) },
+    { name: 'lan', draft: draft({ net: { origins: [lan] }, ime: {} }), wasm: netPage([`${lan}/_vy/room/lan/join`]) },
+  ]);
+  const elsewhere = servedSite([], []);
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    const otherKeys = new Uint8Array(readFileSync(join(elsewhere.dir, 'dev.key.pub')));
+    const bytes = (name) => new Uint8Array(readFileSync(join(site.dir, `${name}.vyp`)));
+    let ms = 100;
+    // What the page has: `net` and `ime` as the core says, whether its
+    // request was taken (fetch_begin above 100 and handed out), and whether
+    // text reached it.
+    const tried = (p) => {
+      p.init(1024, 100, 1);
+      const shown = () => {
+        while (p.wantsFrame()) p.frame();
+        return netBars(p.render(1024, 100, 1), 1024);
+      };
+      shown();
+      p.key({ code: 'Digit1', down: true, ms: (ms += 10) });
+      p.key({ code: 'Digit1', down: false, ms: (ms += 10) });
+      const begun = shown()[0] - 100;
+      const handed = (p.host()?.fetches ?? []).length;
+      p.text('a', (ms += 10));
+      const text = shown()[3] === 97;
+      return { net: p.package.net, ime: p.package.ime, begun, handed, text, restriction: p.package.restriction };
+    };
+    const open = async (name, site, { pkg = bytes(name), keys = keyFile } = {}) =>
+      tried(await openPackage(core, pkg, keys, { live: true, site }));
+    const control = await open('rum', { origin, page: 'rum' });
+    assert(control.net && control.ime && control.begun > 0 && control.handed === 1 && control.text,
+      `the control does not reach its rooms: ${JSON.stringify(control)}`);
+    const without = (got) => got.net === false && got.ime === true && got.begun === E_DENIED && got.handed === 0 && got.text;
+    // Fynd 1: every one of these opened before stage B, and opens now.
+    for (const [name, where, why] of [
+      ['rum', { origin, page: 'docs/intro' }, 'a page in a directory'],
+      ['rum', { origin, page: 'k%C3%A5k' }, 'a name that is not ASCII, as the address has it'],
+      ['rum', { origin, page: 'kåk' }, 'a name that is not ASCII'],
+      ['rum', { origin, page: 'a%2fb' }, 'an escaped /'],
+      ['rum', { origin, page: '..' }, 'a name that is ..'],
+      ['rum', { origin, page: '' }, 'no name'],
+      ['rum', { origin: lan, page: 'rum' }, 'the web view on a local network'],
+      ['lan', { origin: lan, page: 'lan' }, 'a page that names the local network'],
+      ['rum', { origin: 'null', page: 'rum' }, 'an origin that is none'],
+      ['rum', { origin: `${origin}/`, page: 'rum' }, 'an origin with a path'],
+    ]) {
+      let got;
+      try {
+        got = await open(name, where);
+      } catch (e) {
+        assert(false, `${why} (${JSON.stringify(where)}): the page does not open: ${e.message}`);
+      }
+      assert(without(got), `${why} (${JSON.stringify(where)}): ${JSON.stringify(got)}`);
+    }
+    // Fynd 4: only a signature that holds under the site's key file.
+    const here = { origin, page: 'rum' };
+    for (const [why, options, code] of [
+      ['a bad signature', { pkg: repacked(bytes('rum'), badSignature) }, 'bad_signature'],
+      ['a key the site does not publish', { keys: otherKeys }, 'key_not_published'],
+      ['no key file', { keys: null }, 'key_file_unavailable'],
+    ]) {
+      const got = await open('rum', here, options);
+      assert(got.restriction === code && without(got), `${why}: ${JSON.stringify(got)}`);
+    }
+    const unsigned = repacked(bytes('rum'), withoutSignature);
+    let opened = null;
+    try {
+      opened = await open('rum', here, { pkg: unsigned });
+    } catch (e) {
+      assert(/sig/i.test(e.message), `the unsigned package was refused for another reason: ${e.message}`);
+    }
+    assert(opened === null || (opened.restriction === 'unsigned' && without(opened)),
+      `an unsigned package: ${JSON.stringify(opened)}`);
+    console.log(`    the unsigned package: ${opened === null ? 'refused, as the client refuses it' : 'runs without net'}`);
+  } finally {
+    site.close();
+    elsewhere.close();
+  }
+});
+
+// Granskning 0145, fynd 3: the row says what the page has, plainly; and
+// the page's requests are given up after the client's whole-request
+// timeout (vy-proto's `Options::new`), so that a server that never
+// answers does not hold one of the page's 64 requests for longer here.
+test('0145: the row says what the page has, and a request no one answers is given up as in the client', async () => {
+  for (const [has, want] of [
+    [{}, 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.'],
+    [{ ime: true }, 'Webbvisningens läge: sidan får text från tangentbordet här, och sparar inget.'],
+    [{ net: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar inget.'],
+    [{ net: true, ime: true }, 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.'],
+  ]) {
+    assert(modeText(has) === want, `${JSON.stringify(has)}: ${modeText(has)}`);
+  }
+  const fetchRs = readFileSync(join(root, 'crates/vy-proto/src/fetch.rs'), 'utf8');
+  const native = fetchRs.match(/timeout: Duration::from_secs\((\d+)\)/);
+  assert(native && Number(native[1]) * 1000 === FETCH_TIMEOUT_MS,
+    `the client gives a request ${native?.[1]} s, the web view ${FETCH_TIMEOUT_MS / 1000}`);
+  const origin = 'https://www.vyber.se';
+  const req = { id: 1, method: 1, url: `${origin}/_vy/room/arena/sync`, body: new Uint8Array([1]) };
+  const signals = [];
+  // A server that never answers, and one that answers and never ends the body.
+  const silent = (url, init) => new Promise((ok, fail) => {
+    signals.push(init.signal);
+    init.signal.addEventListener('abort', () => fail(init.signal.reason));
+  });
+  const endless = async (url, init) => {
+    signals.push(init.signal);
+    const body = new ReadableStream({
+      start(c) {
+        c.enqueue(new Uint8Array([1, 2]));
+        init.signal.addEventListener('abort', () => c.error(init.signal.reason));
+      },
+    });
+    return new Response(body, { status: 200 });
+  };
+  // Node does not wait for AbortSignal.timeout's timer (a browser has no
+  // such thing to wait for): this one keeps it running meanwhile.
+  const awake = setInterval(() => {}, 1000);
+  try {
+    for (const [fetchImpl, what] of [[silent, 'no answer'], [endless, 'a body that never ends']]) {
+      const t0 = performance.now();
+      const r = await pageFetch(req, { origin, page: 'arena', cap: 1000, fetchImpl, timeoutMs: 50 });
+      const took = performance.now() - t0;
+      assert(r.status === E_NET && r.body.length === 0 && took < 2000, `${what}: ${r.status} after ${took.toFixed(0)} ms`);
+    }
+  } finally {
+    clearInterval(awake);
+  }
+  assert(signals.every((s) => s instanceof AbortSignal), 'a request was made without a signal');
 });
 
 // Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the

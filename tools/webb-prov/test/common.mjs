@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { Readable, pipeline } from 'node:stream';
 import { createServer } from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { inflateSync, gzipSync } from 'node:zlib';
+import { inflateSync, gzipSync, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -576,12 +576,15 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
     // A page that finds its server at an address written into it (Arena)
     // gets the site's, as tools/publish_site.sh gives it (W4, stage B).
     const fit = origin && readFileSync(pageWasm(name)).includes('VY-SITE-ORIGIN ') ? ['--origin', origin] : [];
+    mkdirSync(dirname(join(dir, `${name}.vyp`)), { recursive: true });
     run('build', '--manifest', join(root, 'conformance/manifests', `${name}.json`), '--module', pageWasm(name),
       ...fit, '--key', key, '--out', join(dir, `${name}.vyp`));
   }
   // Room modules beside their pages (docs/multiplayer/README.md).
   for (const [name, path] of Object.entries(rooms)) copyFileSync(path, join(dir, `${name}.room.wasm`));
   for (const { name, draft, wasm } of extra) {
+    // A page in a directory (granskning 0145, fynd 1).
+    for (const d of [dir, work]) mkdirSync(dirname(join(d, `${name}.vyp`)), { recursive: true });
     writeFileSync(join(work, `${name}.json`), JSON.stringify(draft));
     writeFileSync(join(work, `${name}.wasm`), wasm);
     run('build', '--manifest', join(work, `${name}.json`), '--module', join(work, `${name}.wasm`),
@@ -601,6 +604,97 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
       rmSync(work, { recursive: true, force: true });
     },
   };
+}
+
+/**
+ * `vyp`, a package vy-publish built, with its manifest's canonical CBOR
+ * given to `edit` and the bytes it returns put in its place, packed again
+ * as vy-manifest's `tar_write` and `pack` pack one: packages vy-publish
+ * does not make, for the signature's part in the web view's grant
+ * (granskning 0145, fynd 4).
+ */
+export function repacked(vyp, edit) {
+  const tar = zstdDecompressSync(vyp);
+  const field = (h, from, to) => Buffer.from(h.subarray(from, to)).toString('latin1').replace(/[\0 ].*$/s, '');
+  const entries = [];
+  for (let at = 0; at + 512 <= tar.length;) {
+    const h = tar.subarray(at, at + 512);
+    if (h.every((b) => b === 0)) break;
+    const size = parseInt(field(h, 124, 136), 8);
+    entries.push([field(h, 0, 100), new Uint8Array(tar.subarray(at + 512, at + 512 + size))]);
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  if (entries[0]?.[0] !== 'manifest.cbor') throw new Error('repacked: no manifest first');
+  entries[0][1] = edit(entries[0][1]);
+  const out = [];
+  for (const [name, data] of entries) {
+    const h = new Uint8Array(512);
+    const put = (at, text) => h.set(Buffer.from(text, 'latin1'), at);
+    const octal = (at, width, value) => put(at, `${value.toString(8).padStart(width - 1, '0')}\0`);
+    put(0, name);
+    octal(100, 8, 0o644);
+    octal(108, 8, 0);
+    octal(116, 8, 0);
+    octal(124, 12, data.length);
+    octal(136, 12, 0);
+    put(148, '        ');
+    put(156, '0');
+    put(257, 'ustar\0');
+    put(263, '00');
+    octal(329, 8, 0);
+    octal(337, 8, 0);
+    put(148, `${h.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')}\0 `);
+    out.push(h, data, new Uint8Array((512 - (data.length % 512)) % 512));
+  }
+  out.push(new Uint8Array(1024));
+  return new Uint8Array(zstdCompressSync(Buffer.concat(out)));
+}
+
+/** Where `pattern` first is in `bytes`, or an error. */
+function find(bytes, pattern) {
+  for (let i = 0; i + pattern.length <= bytes.length; i++) {
+    if (pattern.every((b, j) => bytes[i + j] === b)) return i;
+  }
+  throw new Error('the manifest has no signature where vy-manifest puts it');
+}
+
+const ascii = (text) => [...Buffer.from(text, 'latin1')];
+
+/**
+ * A manifest's signature with one bit changed (`sig.bytes`, 64 bytes in
+ * the map under `sig`): it no longer holds, as vy-proto's case
+ * `bad_signature` (webb_package.rs).
+ */
+export function badSignature(cbor) {
+  const at = find(cbor, [0x65, ...ascii('bytes'), 0x58, 0x40]) + 8;
+  const out = cbor.slice();
+  out[at] ^= 0x01;
+  return out;
+}
+
+/**
+ * A manifest without its `sig`: the bytes it was signed as (vy-manifest's
+ * `signed_bytes`), as vy-proto's case `unsigned`. `sig` is a map of
+ * `bytes` (64) and `key_id` (text), in the manifest's map of under 24
+ * fields.
+ */
+export function withoutSignature(cbor) {
+  const at = find(cbor, [0x63, ...ascii('sig'), 0xa2]);
+  let end = at + 5;
+  if (find(cbor.subarray(end), [0x65, ...ascii('bytes'), 0x58, 0x40]) !== 0) throw new Error('sig: no bytes first');
+  end += 8 + 64;
+  if (find(cbor.subarray(end), [0x66, ...ascii('key_id')]) !== 0) throw new Error('sig: no key_id after the bytes');
+  end += 7;
+  const head = cbor[end];
+  if (head >= 0x60 && head < 0x78) end += 1 + head - 0x60;
+  else if (head === 0x78) end += 2 + cbor[end + 1];
+  else throw new Error('sig: a key_id over 255 bytes');
+  if (cbor[0] <= 0xa0 || cbor[0] >= 0xb8) throw new Error('the manifest is not a short map');
+  const out = new Uint8Array(cbor.length - (end - at));
+  out.set(cbor.subarray(0, at));
+  out.set(cbor.subarray(end), at);
+  out[0] -= 1;
+  return out;
 }
 
 /**
