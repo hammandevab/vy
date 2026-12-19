@@ -331,6 +331,12 @@ export async function servedViewer({ send, evaluate }) {
         whole: s.scrollWidth <= s.clientWidth + 1 && s.scrollHeight <= s.clientHeight + 1,
         inside: across && within && text.right <= innerWidth + 0.5 };
     })()`);
+    /** Whether leaving the page now is asked about first (a beforeunload that is cancelled). */
+    const asksToLeave = () => evaluate(`(() => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    })()`);
     const lockBars = async () => {
       const c = await canvas();
       return eventBars(c.px, c.w);
@@ -344,6 +350,7 @@ export async function servedViewer({ send, evaluate }) {
     await press('mouseReleased', 'left', 100, 100);
     await sleep(600);
     const heard = await lockState();
+    const leaveUnlocked = await asksToLeave();
     const played = (await lockBars())[5];
     check(played === 60 && heard.audio === 'running' && heard.queued > 0 && heard.peak === SOUND_LOUD / 2
       && heard.button === 'Sidan hörs: tysta',
@@ -367,6 +374,7 @@ export async function servedViewer({ send, evaluate }) {
     await key('KeyA', 'a', 65, 'keyUp');
     await sleep(500);
     const locked = await lockState();
+    const leaveLocked = await asksToLeave();
     let lastLock = (await lockBars())[6];
     check(locked.locked && locked.row === 'Musen är låst. Escape släpper den.' && lastLock === 11,
       `a key: the canvas has the pointer ${locked.locked}, the page's last POINTER_LOCK a × 10 + b + 1 = ${lastLock}, the row: "${locked.row}"`);
@@ -427,10 +435,15 @@ export async function servedViewer({ send, evaluate }) {
     await key('Escape', 'Escape', 27, 'keyUp');
     await sleep(300);
     const free = await lockState();
+    const leaveFree = await asksToLeave();
     const held7 = await lockBars();
     check(!free.locked && held7[6] === 2 && held7[7] === keyBefore && keyBefore === 315
       && free.row === 'Begränsat läge: sidan får inga behörigheter här och sparar inget.',
     `Escape held 700 ms: the canvas has the pointer ${free.locked}, the page's last POINTER_LOCK ${held7[6]} (2 is 0, 1), its last key ${held7[7]} (Ctrl+L's release ${keyBefore}; Escape would be 41, 341 or 641), the row: "${free.row}"`);
+    // Leaving is asked about while the mouse is locked, and only then
+    // (the second Ctrl+W of SPEC-11.3.7).
+    check(!leaveUnlocked && leaveLocked && !leaveFree,
+      `leaving is asked about first: before the lock ${leaveUnlocked}, under it ${leaveLocked}, after Escape ${leaveFree}`);
     // The next Escape is the page's: a key that is held is not held for ever.
     await key('Escape', 'Escape', 27, 'rawKeyDown');
     await sleep(200);
