@@ -418,6 +418,16 @@ async function main() {
     // A browser whose request has no promise says it here.
     if (!stopped && !byPromise) refuse(3);
   });
+  // Leaving the page while the mouse is locked, or while a Ctrl held since
+  // it was let go is down, is asked about first: the browser's question
+  // stands in for the client's second Ctrl+W (SPEC-11.3.7), so that a
+  // player who ducks with Ctrl and steps with W closes no tab. Without the
+  // lock nothing is asked.
+  window.addEventListener('beforeunload', (e) => {
+    if (stopped || !rules.underLock()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
   // The locked mouse's movement, summed while the one before it is on its
   // way: none is lost, and the core sums it until the next frame
   // (SPEC-E.2.3).
