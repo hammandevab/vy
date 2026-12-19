@@ -870,6 +870,15 @@ SPEC-K.4.1 säger att en ruta som sidan binder till noden med fokus får tangent
 att en klient utan användare kopierar utan att fråga (fynd 1 och 5). Fynd 4, att listan över
 kopierade brev glöms vid en omstart, är kvar i backloggen.
 
+Granskning 0135, fynd 3 och 4, och 0134, fynd 6: när fönstret håller tillbaka en inklistring eller
+en text från inmatningsmetoden som är ett kopierat brev står "Vy klistrar inte in ett kopierat brev
+i en sida" i adressfältet i fyra sekunder (SPEC-11.3.13), och det användaren ser som ett tecken ur
+inmatningsmetoden, som en tumme med hudfärg eller en flagga, prövas inte längre. Lämnas sidan medan
+en ruta har tangenterna, också med `navigate`, får nästa sida i fliken ingen tangent utom Tab och
+ingen text förrän användaren har tryckt i den eller tryckt Tab där (SPEC-K.4.1). Ett tryck inom
+klientens ruta ger fönstret inte till sidan och räknar det inte som sidans tryck, som körmiljön
+inte heller gör.
+
 Förslaget: ABI 1.8, bilaga K, i `docs/brev/bilaga-K-forslag.md`, med hotanalysen
 `docs/reviews/hotanalys-forseglad-text.md`. Tio importer, tre händelser och tre opkoder: sidan får ett
 handtag för varje brev och ritar det genom klienten (`msg_hold`, `msg_measure`, `dl_letter`,
