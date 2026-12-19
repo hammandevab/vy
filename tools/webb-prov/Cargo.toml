@@ -28,6 +28,10 @@ vy-runtime = { path = "../../crates/vy-runtime", default-features = false }
 vy-manifest = { path = "../../crates/vy-manifest" }
 # The client's keys, one table with vy-shell (W2, docs/webb/W2.md).
 vy-keys = { path = "../../crates/vy-keys" }
+# The window's mixer (W3, step 3, docs/webb/W3.md): what a page plays mixed
+# here as in the window, and played by the browser's Web Audio. On wasm32 it
+# needs vy-abi alone; its outputs are Windows' and Linux's.
+vy-audio = { path = "../../crates/vy-audio" }
 
 [profile.release]
 opt-level = 3

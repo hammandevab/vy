@@ -635,9 +635,12 @@ export async function startServe(site) {
  * button, a repeat) times ten. Each bar is 10 pixels high, 20 apart.
  * A fifth bar, green, is as wide as the kind of the last event before the
  * last vy_suspend, plus 100. `lockOnKey`: a key going down also asks for
- * the mouse lock.
+ * the mouse lock. `soundOnKey` (W3, step 3): vy_init makes SOUND, and a
+ * press (a key or a button going down) plays it at full strength; a sixth
+ * bar, blue, 20 pixels lower, is as wide as what the last snd_play
+ * returned, plus 60 (60 for 0, 20 for E_GESTURE), none before one.
  */
-export function eventPage({ lockOnKey = false } = {}) {
+export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
   const f32 = (v) => {
     const b = Buffer.alloc(4);
     b.writeFloatLE(v);
@@ -649,15 +652,30 @@ export function eventPage({ lockOnKey = false } = {}) {
     ...op.call(2), ...op.drop,
   ];
   const store = (local, offset) => [0x41, 0x00, ...op.get(local), 0x36, 0x02, ...uleb(offset)];
+  const imports = [
+    ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
+    ...(lockOnKey ? [['pointer_lock', [I32], [I32]]] : []),
+    ...(soundOnKey ? [['snd_sample', [I32, I32, I32], [I32]], ['snd_play', [I32, I32, I32, I32], [I32]]] : []),
+  ];
+  const fn = (n) => imports.findIndex(([name_]) => name_ === n);
   // With lockOnKey, a KEY_DOWN also asks for the mouse lock (ABI 1.2).
   const lock = lockOnKey
-    ? [...op.get(0), ...op.i32(5), 0x46, 0x04, 0x40, ...op.i32(1), ...op.call(3), ...op.drop, 0x0b]
+    ? [...op.get(0), ...op.i32(5), 0x46, 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
     : [];
+  // With soundOnKey, a KEY_DOWN or a POINTER_DOWN plays the sound whose
+  // id vy_init kept at 32 (ABI 1.3), and what snd_play returned, plus 60,
+  // is kept at 20.
+  const play = soundOnKey
+    ? [...op.get(0), ...op.i32(5), 0x46, ...op.get(0), ...op.i32(2), 0x46, 0x72, 0x04, 0x40,
+      0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x20, ...op.i32(1000), ...op.i32(1000), ...op.i32(1000),
+      ...op.call(fn('snd_play')), ...op.i32(60), 0x6a, 0x36, 0x02, 0x14, 0x0b]
+    : [];
+  const init = soundOnKey
+    ? [0x41, 0x00, ...op.i32(SOUND_AT), ...op.i32(SOUND.length), ...op.i32(SOUND_RATE),
+      ...op.call(fn('snd_sample')), 0x36, 0x02, 0x20, ...op.i32(0)]
+    : undefined;
   return page({
-    imports: [
-      ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
-      ...(lockOnKey ? [['pointer_lock', [I32], [I32]]] : []),
-    ],
+    imports,
     frame: [
       ...op.call(0), ...op.drop,
       ...bar(0, 4, 1, 0xff0000ff),
@@ -665,17 +683,36 @@ export function eventPage({ lockOnKey = false } = {}) {
       ...bar(40, 8, 10, 0x0000ffff),
       ...bar(60, 12, 10, 0xff0000ff),
       ...bar(80, 16, 1, 0x00ff00ff),
+      ...(soundOnKey ? bar(100, 20, 1, 0x0000ffff) : []),
       ...op.call(1), ...op.drop,
     ],
+    data: soundOnKey ? [SOUND_AT, SOUND] : null,
     extra: {
-      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...op.i32(1)],
+      init,
+      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...op.i32(1)],
       // vy_suspend: the kind of the last event before it, plus 100.
       suspend: [0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x00, ...op.i32(100), 0x6a, 0x36, 0x02, 0x10, ...op.i32(0)],
     },
   });
 }
 
-/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended]. */
+/**
+ * The sound of eventPage({ soundOnKey: true }): two seconds of a square
+ * wave at 400 Hz, 8 000 samples a second, ±SOUND_LOUD, as snd_sample
+ * takes it (16 bits signed, little-endian), kept at SOUND_AT. The
+ * window's mixer plays it at full strength as ±SOUND_LOUD / 2: its own
+ * loudness is half the output's full swing (SPEC-11.3.6).
+ */
+export const SOUND_RATE = 8000;
+export const SOUND_LOUD = 8000;
+const SOUND_AT = 1024;
+const SOUND = (() => {
+  const b = Buffer.alloc(2 * 2 * SOUND_RATE);
+  for (let i = 0; i < b.length / 2; i++) b.writeInt16LE((i % 20) < 10 ? SOUND_LOUD : -SOUND_LOUD, 2 * i);
+  return [...b];
+})();
+
+/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended, played]. */
 export function eventBars(rgba, width) {
   const run = (y, channel) => {
     let n = 0;
@@ -687,7 +724,7 @@ export function eventBars(rgba, width) {
     }
     return n;
   };
-  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1)];
+  return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1), run(105, 2)];
 }
 
 /**

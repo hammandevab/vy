@@ -17,6 +17,11 @@
 //!    [`JsEngine`], an engine that runs the page in JavaScript. Nothing of
 //!    the client is copied here.
 //!
+//! Since W3 (docs/webb/W3.md) a live page's mouse lock is the browser's
+//! to give, under the client's rules ([`webb_host`], [`webb_lock`],
+//! [`webb_delta`]), and what it plays is mixed here by the window's own
+//! mixer (`vy-audio`) for the browser's Web Audio ([`webb_mix`]).
+//!
 //! JavaScript talks to this module through plain exports (`webb_*`) and
 //! four imports: `webb.page_call` calls one of the page's six exports,
 //! `webb.page_size` gives the size of the page's memory, and
@@ -248,7 +253,7 @@ struct Page {
     /// What [`webb_load_package`] found: JSON for [`webb_package_info`].
     package: Option<String>,
     /// Shown in a browser (W2, [`webb_live`]): the browser's clock, and
-    /// the lock and sound answered as this host answers them.
+    /// the lock and sound taken as the web view takes them ([`settle`]).
     live: bool,
     /// Events that came while a live page rested after its forced
     /// `vy_suspend`, for [`webb_wake`] to give it in order.
@@ -266,7 +271,30 @@ struct Page {
     /// `webb_gpu_start`).
     #[cfg(target_arch = "wasm32")]
     gpu: Option<vy_render::gl::GlRaster>,
+    /// The window's mixer, for this one page (W3, step 3): what it plays,
+    /// tried again and mixed as the window mixes it (SPEC-F.2.9,
+    /// SPEC-11.3.6), for the browser to play ([`webb_mix`]).
+    mixer: vy_audio::Mixer,
+    /// What the page asked of the mouse lock that the glue has not taken
+    /// ([`webb_host`]): [`HOST_LOCK`] or [`HOST_LET_GO`].
+    asks: i32,
+    /// The Ctrl keys (USB HID 224 and 228) held down, as the page was
+    /// given them.
+    ctrl: [bool; 2],
+    /// A Ctrl key was held when the lock was let go: keys with Ctrl are
+    /// the page's until it is up (SPEC-11.3.7).
+    ctrl_from_lock: bool,
 }
+
+/// The mixer's number for the one page a core shows.
+const TAB: vy_audio::Tab = 1;
+
+/// Bits of [`webb_host`]: the page asks for the mouse lock, it let go of
+/// it (or the runtime took it back: Escape, a hidden tab), and something
+/// it plays sounds, heard or silenced.
+const HOST_LOCK: i32 = 1;
+const HOST_LET_GO: i32 = 2;
+const HOST_SOUNDING: i32 = 4;
 
 /// The most events kept for a resting page; the rest of a long rest is
 /// dropped, as a key held down repeats far fewer times than this in
@@ -443,6 +471,10 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     scene,
                     #[cfg(target_arch = "wasm32")]
                     gpu: None,
+                    mixer: vy_audio::Mixer::new(),
+                    asks: 0,
+                    ctrl: [false; 2],
+                    ctrl_from_lock: false,
                 })
             });
             out(rewritten);
@@ -560,7 +592,9 @@ pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
             }
             return 0;
         }
+        let locked = p.rt.locked();
         let delivered = p.rt.event(kind, a, b, c, d);
+        lock_moved(p, locked);
         match delivered.and_then(|redraw| Ok(settle(p)? || redraw)) {
             Ok(redraw) => i32::from(redraw),
             Err(e) => failed(e),
@@ -569,30 +603,151 @@ pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
     .unwrap_or(-1)
 }
 
-/// What a live page asked of the host since the last call, answered as
-/// the web view answers it (W2): a mouse lock is never given, the lock
-/// cannot be had in this client at all (`POINTER_LOCK` with `a = 0`,
-/// `b = UNSUPPORTED`, SPEC-E.2.2), and sound is taken and not played, as a
-/// host without a sound device does (SPEC-F.2.7). True when an answer
-/// makes the page want a frame. A headless page is left as it was: the
-/// tests drive it as `vy-cli` does.
+/// After a call that may have locked the mouse or let it go: a lock
+/// given forgets a Ctrl held from the last one, and a lock let go while a
+/// Ctrl key is held leaves keys with Ctrl the page's until it is up
+/// (SPEC-11.3.7), as the window does.
+fn lock_moved(p: &mut Page, was: bool) {
+    let now = p.rt.locked();
+    if now && !was {
+        p.ctrl_from_lock = false;
+    } else if was && !now {
+        p.ctrl_from_lock = p.ctrl.iter().any(|&held| held);
+    }
+}
+
+/// What a live page asked of the host since the last call, taken as the
+/// web view takes it (W3, steps 2 and 3). Its
+/// sounds go to the window's mixer, which tries each again as the
+/// window's process does (SPEC-F.2.9: a sound the runtime would not have
+/// passed on is not kept, a play of a page that is not heard plays
+/// nothing). What it asked of the mouse lock is left for the glue
+/// ([`webb_host`]): the browser gives the lock, after the checks of
+/// SPEC-E.2.7 on the main thread, and its answer comes back through
+/// [`webb_lock`]. A release by the page the runtime has answered already
+/// (SPEC-E.2.2). Nothing here answers the page, so it never wants a frame
+/// for it. A headless page is left as it was: the tests drive it as
+/// `vy-cli` does.
 fn settle(p: &mut Page) -> Result<bool, Error> {
     if !p.live {
         return Ok(false);
     }
-    p.rt.take_sounds();
-    let mut redraw = false;
-    // An answer can lead the page to ask again; a page that asks for
-    // ever is not answered for ever (as vy-cli's `answer_lock`).
-    for _ in 0..8 {
-        let asked = p.rt.take_lock_requests();
-        if asked.last() != Some(&true) {
-            break;
+    for sound in p.rt.take_sounds() {
+        match sound {
+            vy_runtime::Sound::Sample { id, rate, bytes } => {
+                p.mixer.add(TAB, id, rate, &bytes);
+            }
+            vy_runtime::Sound::Drop { id } => p.mixer.drop_sound(TAB, id),
+            vy_runtime::Sound::Play {
+                id,
+                left,
+                right,
+                pitch,
+            } => {
+                p.mixer.play(TAB, id, left, right, pitch);
+            }
         }
-        redraw |=
-            p.rt.event(event::POINTER_LOCK, 0, vy_abi::lock::UNSUPPORTED, 0, 0)?;
     }
-    Ok(redraw)
+    // The last of what it asked is what it wants now: a release and a new
+    // request in one call are a request (SPEC-E.2.2).
+    match p.rt.take_lock_requests().last() {
+        Some(true) => p.asks = HOST_LOCK,
+        Some(false) => p.asks = HOST_LET_GO,
+        None => {}
+    }
+    Ok(false)
+}
+
+/// What the page asked of the browser since this was last called (W3,
+/// steps 2 and 3), as bits: [`HOST_LOCK`] it asks for the mouse lock,
+/// [`HOST_LET_GO`] it let go of the lock or the runtime took it back
+/// (Escape, a hidden tab: the browser lets go too), each told once; and
+/// [`HOST_SOUNDING`] while anything it plays sounds, heard or silenced,
+/// for the glue to feed the browser's output ([`webb_mix`]) and show it
+/// (SPEC-F.2.8).
+#[no_mangle]
+pub extern "C" fn webb_host() -> i32 {
+    with_page(|p| {
+        let asks = std::mem::take(&mut p.asks);
+        let sounding = if p.mixer.sounding(TAB) {
+            HOST_SOUNDING
+        } else {
+            0
+        };
+        asks | sounding
+    })
+    .unwrap_or(0)
+}
+
+/// The browser's answer to the page's mouse lock (W3, step 2), at
+/// the browser's clock `ms`: `locked` 1 when the canvas
+/// has the pointer, or 0 with `why` as `b` of `POINTER_LOCK` (SPEC-E.2.2):
+/// 3 when the main thread's checks (SPEC-E.2.7) or the browser refused a
+/// request, 4 where the browser cannot lock the mouse at all, 1 when the
+/// user let go with Escape and 2 when the browser took it back (a hidden
+/// tab, a window without the focus). Delivered through the client's call
+/// order, which gives the page only what answers what it knows: a lock it
+/// no longer asks for, or a release of a lock it has let go of, is
+/// dropped. As [`webb_event`].
+#[no_mangle]
+pub extern "C" fn webb_lock(locked: i32, why: i32, ms: f64) -> i32 {
+    webb_set_clock(ms);
+    let (a, b) = if locked != 0 { (1, 0) } else { (0, why) };
+    webb_event(event::POINTER_LOCK, a, b, 0, 0)
+}
+
+/// The locked mouse moved by `dx`, `dy`: the browser's `movementX` and
+/// `movementY`, in CSS pixels, as SPEC-11.3.5 says a unit is to be about,
+/// with the browser's `buttons` and `modifiers` held.
+/// `POINTER_DELTA`, which the runtime sums until the next frame and gives
+/// a page only while the mouse is locked for it (SPEC-E.2.3). As
+/// [`webb_event`].
+#[no_mangle]
+pub extern "C" fn webb_delta(dx: f32, dy: f32, held: i32, modifiers: i32) -> i32 {
+    webb_event(
+        event::POINTER_DELTA,
+        x100(dx),
+        x100(dy),
+        buttons(held),
+        modifiers,
+    )
+}
+
+/// Whether the page is heard (W3, step 3): its tab shown and
+/// the document with the focus. When it is not, everything it plays falls
+/// silent and does not go on, and a play meanwhile plays nothing
+/// (SPEC-F.2.6); its answers are the same either way (SPEC-F.2.7).
+#[no_mangle]
+pub extern "C" fn webb_audible(on: i32) {
+    with_page(|p| p.mixer.set_audible((on != 0).then_some(TAB)));
+}
+
+/// The user silences the page (`on` 1) or lets it sound again (0), from
+/// the web view's own row (SPEC-F.2.8): what it plays goes on unheard.
+#[no_mangle]
+pub extern "C" fn webb_mute(on: i32) {
+    with_page(|p| p.mixer.set_muted(TAB, on != 0));
+}
+
+/// The next `frames` frames of the page's mix, at most a second of them
+/// (`vy_audio::RATE`), as the window mixes them (SPEC-11.3.6): left and
+/// right in turn, 16 bits signed, little-endian, in `out`. The frames
+/// mixed.
+#[no_mangle]
+pub extern "C" fn webb_mix(frames: u32) -> u32 {
+    let n = frames.min(vy_audio::RATE) as usize;
+    let mut pcm = vec![0i16; 2 * n];
+    with_page(|p| p.mixer.mix(&mut pcm));
+    out(pcm.iter().flat_map(|s| s.to_le_bytes()).collect());
+    n as u32
+}
+
+/// Let `frames` of the mix go by unheard, where the browser plays none of
+/// it: what plays ends on the browser's clock as if it were heard
+/// (SPEC-F.2.8).
+#[no_mangle]
+pub extern "C" fn webb_skip(frames: u32) {
+    with_page(|p| p.mixer.skip(u64::from(frames)));
 }
 
 /// The next page loaded is shown in a browser (W2). Its `random` is the
@@ -601,7 +756,7 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 /// the client keys it from the system's entropy; its clock is the
 /// browser's, set by [`webb_set_clock`] before each call into it, as the
 /// shell passes its monotonic clock (SPEC-5.2.11); and what it asks of
-/// the mouse lock and of sound is answered by [`settle`]. Without it a
+/// the mouse lock and of sound is taken by [`settle`]. Without it a
 /// page runs on the headless clock and the seeded generator, frame by
 /// frame, as `vy-cli` runs the conformance cases. 0, or -1 for a key that
 /// is not 32 bytes.
@@ -666,9 +821,14 @@ pub extern "C" fn webb_visibility(visible: i32, ms: f64) -> i32 {
         }
     }
     with_page(|p| {
+        // A hidden page is not heard (SPEC-F.2.6), whatever the glue says
+        // next; shown, the glue says when it is heard again.
+        p.mixer.set_audible(None);
+        let locked = p.rt.locked();
         let hidden =
             p.rt.suspend()
                 .and_then(|_| p.rt.event(event::VISIBILITY, 0, 0, 0, 0));
+        lock_moved(p, locked);
         match hidden.and_then(|redraw| Ok(settle(p)? || redraw)) {
             Ok(redraw) => i32::from(redraw),
             Err(e) => failed(e),
@@ -796,11 +956,24 @@ pub extern "C" fn webb_wheel(dx: f32, dy: f32, lines: i32, modifiers: i32) -> i3
 /// held. And F6, the browser's way to its address bar. In the web view
 /// the browser keeps them all (Ctrl+L and Cmd+L, F6 and F12 are the way
 /// out of the canvas), and no page is given them, as in the client.
-fn browsers_key(code: i32, modifiers: i32) -> bool {
+///
+/// With `lock` (the mouse is locked, or a Ctrl key held since it was let
+/// go) a key with Ctrl is the page's when it is the page's without
+/// (SPEC-F.3.1, SPEC-11.3.7), but Ctrl+M, which silences the
+/// page; Meta is no Ctrl, and its chords stay the browser's. The browser
+/// still keeps those it never gives a page (Ctrl+W, Ctrl+T and Ctrl+N
+/// among them): they never come here.
+fn browsers_key(code: i32, modifiers: i32, lock: bool) -> bool {
     use vy_abi::modifier;
     let alt = modifiers & modifier::ALT != 0;
-    let command = modifiers & modifier::CTRL != 0 && !alt || modifiers & modifier::META != 0;
+    let ctrl = modifiers & modifier::CTRL != 0 && !alt;
+    let meta = modifiers & modifier::META != 0;
     let named = |names: &[&str]| names.iter().any(|n| vy_keys::hid_code(n) == Some(code));
+    let command = if lock {
+        meta || ctrl && named(&["KeyM"])
+    } else {
+        ctrl || meta
+    };
     named(&["F5", "F6", "F11", "F12"])
         || command
             && named(&[
@@ -819,6 +992,9 @@ fn browsers_key(code: i32, modifiers: i32) -> bool {
             ])
         || alt && named(&["ArrowLeft", "ArrowRight"])
 }
+
+/// The left and right Ctrl keys (USB HID 224 and 228).
+const CTRL_KEYS: [i32; 2] = [224, 228];
 
 /// A key of the browser's keyboard: the `KeyboardEvent.code` at
 /// `ptr`/`len`, looked up in the client's table (`vy_keys`, the one
@@ -841,7 +1017,15 @@ pub unsafe extern "C" fn webb_key(
         return -3;
     };
     let kept = with_page(|p| {
-        if down != 0 && browsers_key(code, modifiers) {
+        // The Ctrl keys as the page is given them, for the lock's rule.
+        if let Some(i) = CTRL_KEYS.iter().position(|&k| k == code) {
+            p.ctrl[i] = down != 0;
+            if !p.ctrl.iter().any(|&held| held) {
+                p.ctrl_from_lock = false;
+            }
+        }
+        let lock = p.rt.locked() || p.ctrl_from_lock;
+        if down != 0 && browsers_key(code, modifiers, lock) {
             if !p.kept.contains(&code) {
                 p.kept.push(code);
             }

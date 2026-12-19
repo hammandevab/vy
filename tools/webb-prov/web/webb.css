@@ -43,6 +43,24 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #vy-status { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
 body[data-state="failed"] #vy-status, body[data-state="stopped"] #vy-status { color: var(--ink); }
 .exit { color: var(--muted); font-size: .85rem; flex-shrink: 0; }
+/* W3 (docs/webb/W3.md): while the mouse is locked the row says so, and
+   while the page sounds or is silenced its mark is a button that silences
+   it or lets it sound again (SPEC-E.2.5, SPEC-F.2.8). */
+body[data-lock="held"] #vy-status { color: var(--ink); font-weight: 700; }
+#vy-sound {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: .85rem;
+  color: var(--accent);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: .15rem .5rem;
+  cursor: pointer;
+}
+#vy-sound[hidden] { display: none; }
+#vy-sound[aria-pressed="true"] { color: var(--ink); }
+#vy-sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .open { color: var(--accent); font-weight: 700; text-decoration: none; }
 .open:hover { color: var(--deep); text-decoration: underline; }
 main { position: relative; min-height: 0; background: var(--stone); }

@@ -20,6 +20,12 @@
 // WebGL 2 (W3, docs/webb/W3.md): page.gpu(canvas) gives the core the
 // canvas, moved to the Worker, and the core makes every GL call through
 // vy-webb-gl.mjs.
+//
+// A live page's mouse lock and sound (W3, steps 2 and 3): page.host() says
+// what the page asked of the browser, page.lock() and page.delta() bring
+// the browser's lock and movement back, and page.mix() gives the core's
+// mix for the browser's Web Audio. Which of them the browser gives is the
+// main thread's to decide (viewer.mjs); nothing here asks the browser.
 
 import { webglImports, openGl } from './vy-webb-gl.mjs';
 
@@ -84,6 +90,9 @@ const IO_FUEL = 128;
 const IO_PAGE_LEN = 136;
 const IO_OUT_LEN = 140;
 const IO_OUT_PTR = 144;
+
+/** Samples a second of the core's mix, for each of its two channels (vy_audio::RATE). */
+export const MIX_RATE = 48000;
 
 /** The page's exports, by the number the core's engine calls them by. */
 const EXPORTS = [
@@ -182,6 +191,8 @@ async function start(core, load) {
   let trap = null;
   // The page's WebGL 2 context, once page.gpu() is given its canvas (W3).
   const gpu = { gl: null, canvas: null, toldNoLayer: false };
+  // Whether something of the page sounded when host() last said (W3).
+  let sounded = false;
   const c = await WebAssembly.instantiate(core, {
     webgl: webglImports(gpu, () => x.memory.buffer),
     webb: {
@@ -405,6 +416,65 @@ async function start(core, load) {
     visibility(shown, ms) {
       return checked('visibility', x.webb_visibility(shown ? 1 : 0, ms)) === 1;
     },
+    /**
+     * What the page asked of the browser since this was last asked (W3,
+     * steps 2 and 3): `lock` is 'ask' when it asks for the mouse lock,
+     * 'release' when it let go of the lock or the core took it back
+     * (Escape, a hidden tab), null otherwise; `sounding` is true while
+     * anything it plays sounds, heard or silenced. Null when there is
+     * nothing to say: no lock asked or let go, and nothing sounds now or
+     * did when it was last said.
+     */
+    host() {
+      const bits = x.webb_host();
+      const sounding = (bits & 4) !== 0;
+      const lock = bits & 1 ? 'ask' : bits & 2 ? 'release' : null;
+      if (lock === null && !sounding && !sounded) return null;
+      sounded = sounding;
+      return { lock, sounding };
+    },
+    /**
+     * The browser's answer to the page's mouse lock (W3, step 2): `locked`
+     * true when the canvas has the pointer, or false with `why`, b of
+     * POINTER_LOCK (SPEC-E.2.2: 1 Escape, 2 the browser took it back,
+     * 3 refused now, 4 never here), at the browser's clock `ms`. The core
+     * gives the page only what answers what it knows. True when the page
+     * wants a frame.
+     */
+    lock(locked, why, ms) {
+      return checked('lock', x.webb_lock(locked ? 1 : 0, locked ? 0 : why | 0, +ms || 0)) === 1;
+    },
+    /**
+     * The locked mouse moved (W3, step 2): `e` has dx, dy (the browser's
+     * movementX and movementY, in CSS pixels), its buttons and modifier
+     * keys, and `ms`. As pointer().
+     */
+    delta(e) {
+      if (e.ms !== undefined) x.webb_set_clock(e.ms);
+      const mods = x.webb_modifiers(+!!e.shiftKey, +!!e.ctrlKey, +!!e.altKey, +!!e.metaKey);
+      return checked('delta', x.webb_delta(+e.dx || 0, +e.dy || 0, e.buttons | 0, mods)) === 1;
+    },
+    /** Whether the page is heard: its tab shown, the document with the focus (W3, step 3). */
+    audible(on) {
+      x.webb_audible(on ? 1 : 0);
+    },
+    /** The user silences the page, or lets it sound again (SPEC-F.2.8). */
+    mute(on) {
+      x.webb_mute(on ? 1 : 0);
+    },
+    /**
+     * The next `frames` frames of the page's mix (at most MIX_RATE), as
+     * the window mixes them: an Int16Array, left and right in turn.
+     */
+    mix(frames) {
+      const n = x.webb_mix(Math.max(0, Math.min(MIX_RATE, frames | 0)));
+      const bytes = outBytes();
+      return new Int16Array(bytes.buffer, bytes.byteOffset, 2 * n);
+    },
+    /** Let `frames` of the mix go by unheard, where the browser plays none of it (SPEC-F.2.8). */
+    skip(frames) {
+      x.webb_skip(Math.max(0, frames | 0));
+    },
     /** vy_resize (SPEC-5.1.4): the window's new logical size and pixel ratio. */
     resize(width, height, scale) {
       checked('vy_resize', x.webb_resize(width, height, scale));
@@ -562,16 +632,19 @@ export async function openWorkerPage(core, wasm, options = {}) {
 /**
  * openPackage in a Worker of its own, with the clocks of openWorkerPage
  * (options.watchdogMs, options.loadWatchdogMs) and openPackage's
- * options.live.
+ * options.live. options.onHost, a function, is given what the page asked
+ * of the browser (page.host()) whenever a call's answer brings it, before
+ * the call's own promise is settled (W3).
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
-  const { live, ...clocks } = options;
+  const { live, onHost, ...clocks } = options;
+  if (onHost !== undefined && typeof onHost !== 'function') throw new Error('openWorkerPackage: onHost is a function');
   const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: live === true ? { live } : {} };
-  return startWorker(opening, clocks, 'openWorkerPackage');
+  return startWorker(opening, clocks, 'openWorkerPackage', onHost);
 }
 
 /** A Worker, given its page by `opening`, its clocks from `options`. */
-async function startWorker(opening, options, caller) {
+async function startWorker(opening, options, caller, onHost = null) {
   const clocks = { watchdogMs: WATCHDOG_MS, loadWatchdogMs: LOAD_WATCHDOG_MS };
   for (const key of Object.keys(options)) {
     if (!(key in clocks)) throw new Error(`${caller}: no option ${key}`);
@@ -599,6 +672,7 @@ async function startWorker(opening, options, caller) {
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
+    if (m.host && onHost && !dead) onHost(m.host);
     if (m.ok) w.done(m.value);
     else w.fail(m.overBudget ? new OverBudget(m.message) : new Error(m.message));
   }, (e) => stop(new Stopped(`the worker failed: ${e.message}`)));
@@ -664,6 +738,12 @@ async function startWorker(opening, options, caller) {
     tick: call('tick'),
     wake: call('wake'),
     visibility: call('visibility'),
+    lock: call('lock'),
+    delta: call('delta'),
+    audible: call('audible'),
+    mute: call('mute'),
+    mix: call('mix'),
+    skip: call('skip'),
     displayList: call('displayList'),
     styles: call('styles'),
     render: call('render'),
