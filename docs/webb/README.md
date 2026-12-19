@@ -141,7 +141,9 @@ WebGL 2 av fönstrets GPU-väg (`docs/webb/W3.md`). Planen tar inte Arena: den b
 W4 är planerat på grenen `webb-arena` (2026-12-19), efter ägarens "Ja, Arena": Arena i
 webbvisningen, med nätet bara till sajtens egna rum och Vy-ID bara på sajtens egna sidor, med en
 webbnyckel som VyberWeb kopplar och inget lösenord i webbläsaren (`docs/webb/W4.md`). Steg A, låst mus
-och ljud (W3:s steg 2 och 3), är byggt med meningarna SPEC-7.2.4 och SPEC-7.2.5.
+och ljud (W3:s steg 2 och 3), är byggt med meningarna SPEC-7.2.4 och SPEC-7.2.5, och steg B, nätet
+till sajtens egna rum och text, med SPEC-7.2.3 (webbvisningens läge) och SPEC-7.2.6: Arena spelas där
+som gäst.
 
 Varje steg är en egen PR med egna tester. Inget av det rör ABI:t eller specens frysta delar. W2
 behöver mer än en mening i specen: vad en server svarar en webbläsare, och att webbvisningen inte
