@@ -153,11 +153,33 @@ impl Store {
         sealed::MAX_TEXT_BYTES.saturating_sub(self.bytes)
     }
 
-    /// Note that a draft of `before` bytes is now `after` bytes long: one
-    /// taken to be sealed is 0, and one back in the box after `E_NET` is
-    /// its length again (granskning 0116, fynd 5).
+    /// Note that a draft of `before` bytes is now `after` bytes long
+    /// (granskning 0116, fynd 5).
     pub fn draft_len(&mut self, before: usize, after: usize) {
         self.bytes = self.bytes - before + after;
+    }
+
+    /// Hold `len` bytes for a letter the client seals and then keeps, so
+    /// that nothing fills the room meanwhile: `Quota` when they or one
+    /// more letter would pass the quota (granskning 0142, fynd 5).
+    pub fn reserve(&mut self, len: usize) -> Result<(), Refusal> {
+        if !self.room(len) {
+            return Err(Refusal::Quota);
+        }
+        self.bytes += len;
+        Ok(())
+    }
+
+    /// Give back bytes held for what was not sealed.
+    pub fn release(&mut self, len: usize) {
+        self.bytes = self.bytes.saturating_sub(len);
+    }
+
+    /// [`Store::hold`] for a text whose bytes are held already, by
+    /// [`Store::reserve`] or as a draft taken to be sealed.
+    pub fn hold_reserved(&mut self, text: Zeroizing<String>) -> Result<i32, Refusal> {
+        self.release(text.len());
+        self.hold(text)
     }
 
     /// `msg_measure` (SPEC-K.2.4): the height of letter `h` at `w` in

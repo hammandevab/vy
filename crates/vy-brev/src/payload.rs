@@ -16,6 +16,10 @@ use zeroize::Zeroizing;
 pub const TEXT: u8 = 0;
 /// The art of the page's own data.
 pub const DATA: u8 = 1;
+/// The art of text the user's client sends on from another account
+/// (granskning 0142, fynd 8): that account's name and ID service, each with its length
+/// in one byte, then the text. Only a client seals it, never a page.
+pub const FORWARD: u8 = 2;
 /// The most bytes of a letter's text, after its art.
 pub const MAX_TEXT: usize = 32 * 1024;
 
@@ -29,10 +33,15 @@ pub struct Opened {
     pub text: Zeroizing<Vec<u8>>,
 }
 
+/// Whether `art` is one of the three.
+fn known(art: u8) -> bool {
+    matches!(art, TEXT | DATA | FORWARD)
+}
+
 /// The payload of `text` of `art`: [`Error::Malformed`] for an art that
-/// is neither, [`Error::TooLarge`] for a text over [`MAX_TEXT`].
+/// is none of the three, [`Error::TooLarge`] for a text over [`MAX_TEXT`].
 pub fn write(art: u8, text: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
-    if art != TEXT && art != DATA {
+    if !known(art) {
         return Err(Error::Malformed);
     }
     if text.len() > MAX_TEXT {
@@ -45,12 +54,10 @@ pub fn write(art: u8, text: &[u8]) -> Result<Zeroizing<Vec<u8>>, Error> {
 }
 
 /// The art and the text of `payload`: [`Error::Malformed`] for none, or
-/// for an art that is neither.
+/// for an art that is none of the three.
 pub fn read(payload: &[u8]) -> Result<(u8, &[u8]), Error> {
     match payload.split_first() {
-        Some((&art, text)) if (art == TEXT || art == DATA) && text.len() <= MAX_TEXT => {
-            Ok((art, text))
-        }
+        Some((&art, text)) if known(art) && text.len() <= MAX_TEXT => Ok((art, text)),
         _ => Err(Error::Malformed),
     }
 }
@@ -59,17 +66,18 @@ pub fn read(payload: &[u8]) -> Result<(u8, &[u8]), Error> {
 mod tests {
     use super::*;
 
-    /// Beslut 23: the art comes first, it is one of two, and the text
-    /// after it is as long as a letter's may be.
+    /// Beslut 23, granskning 0142, fynd 8: the art comes first, it is one of the two a
+    /// page may seal (text and its data) or a forward, which only a client
+    /// seals, and the text after it is as long as a letter's may be.
     #[test]
     fn the_art_comes_first_and_is_one_of_two() {
-        for art in [TEXT, DATA] {
+        for art in [TEXT, DATA, FORWARD] {
             let p = write(art, b"hej").unwrap();
             assert_eq!(&p[..], [&[art][..], b"hej"].concat());
             assert_eq!(read(&p), Ok((art, &b"hej"[..])));
         }
         assert_eq!(read(&write(TEXT, b"").unwrap()), Ok((TEXT, &b""[..])));
-        for art in [2, 0x80, 0xFF] {
+        for art in [3, 0x80, 0xFF] {
             assert_eq!(write(art, b"hej").err(), Some(Error::Malformed));
             assert_eq!(read(&[art, b'h']).err(), Some(Error::Malformed));
         }

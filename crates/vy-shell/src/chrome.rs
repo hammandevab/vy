@@ -239,14 +239,15 @@ pub enum Ask<'a> {
         host: &'a str,
     },
     /// May the client send this letter on, as a sealed page asked with
-    /// `msg_forward` (SPEC-K.2.10)? Asked every time.
+    /// `msg_forward` (SPEC-K.2.10, SPEC-11.3.13)? Each account is its name
+    /// and its ID service, as in [`Ask::Peer`].
     Forward {
         /// The site that asks: the page's host.
         host: &'a str,
-        /// Whom the letter is from: an account's name, or the user's own.
-        from: &'a str,
+        /// The account the letter was first from, or the user's own.
+        from: (&'a str, &'a str),
         /// The account it would go to.
-        to: &'a str,
+        to: (&'a str, &'a str),
     },
 }
 
@@ -382,18 +383,26 @@ impl Ask<'_> {
                     "Andra program kan läsa den.",
                 ]),
             ),
-            Ask::Forward { host, from, to } => (
+            Ask::Forward {
+                host,
+                from: (f, fs),
+                to: (t, ts),
+            } => (
                 who(host, &|site, short| match short {
                     0 => format!("{site} vill skicka ett brev vidare."),
                     1 => format!("{site}: skicka vidare?"),
                     _ => format!("{site}: vidare?"),
                 }),
-                vec![
-                    format!("Brevet från {from} skickas till {to}. Sidan ser inte texten."),
-                    format!("Brevet från {from} till {to}."),
-                    format!("Från {from} till {to}."),
-                    format!("Till {to}."),
-                ],
+                [(32, 0), (24, 1), (16, 2), (12, 2)]
+                    .map(|(most, short)| {
+                        let (fs, ts) = (host_tail(fs, most), host_tail(ts, most));
+                        match short {
+                            0 => format!("{t} hos {ts} får brevet från {f} hos {fs}, vidarebefordrat av dig."),
+                            1 => format!("Till {t} hos {ts}: från {f} hos {fs}, vidarebefordrat."),
+                            _ => format!("{f} hos {fs} till {t} hos {ts}."),
+                        }
+                    })
+                    .to_vec(),
             ),
             Ask::MsgLogin { host, unconfirmed } => (
                 who(host, &|site, short| msg_asks(site, unconfirmed, short)),
@@ -566,6 +575,11 @@ pub const SEALED_BOX_SHORT: &str = "förseglad ruta";
 pub const WITHHELD: &str = "Vy klistrar inte in ett kopierat brev i en sida";
 /// [`WITHHELD`] where the address would have too little room for it.
 pub const WITHHELD_SHORT: &str = "kopierat brev klistras inte in";
+/// The marker for a few seconds after Ctrl+C put the user's selection in
+/// a letter in the clipboard (SPEC-K.4.3, SPEC-11.3.13).
+pub const COPIED: &str = "Kopierat ur ett brev";
+/// [`COPIED`] where the address would have too little room for it.
+pub const COPIED_SHORT: &str = "kopierat brev";
 
 /// The marker after a first Ctrl+W on a tab whose page has held the mouse
 /// lock (SPEC-11.3.7): a second press closes it.
@@ -617,9 +631,10 @@ pub struct View<'a> {
     /// What the user types goes to a box of the client's (SPEC-K.4.1):
     /// the marker [`SEALED_BOX`], after the lock's.
     pub sealed_box: bool,
-    /// A copied letter was held back from the page: the marker
-    /// [`WITHHELD`], first from the right.
-    pub withheld: bool,
+    /// A copied letter was held back from the page, or the user's
+    /// selection in a letter was copied: the marker [`WITHHELD`] or
+    /// [`COPIED`], long and short, first from the right.
+    pub withheld: Option<[&'static str; 2]>,
     /// A first Ctrl+W waits for a second (SPEC-11.3.7): the marker
     /// [`CLOSE_AGAIN`], first from the right.
     pub close_again: bool,
@@ -1004,8 +1019,9 @@ pub struct Layout {
     /// The marker of a box of the client's that has the keys, while it
     /// shows (SPEC-11.3.13).
     pub sealed_box: Option<Rect>,
-    /// The marker that a copied letter was held back, while it shows.
-    pub withheld: Option<Rect>,
+    /// The marker that a copied letter was held back, or one copied, while
+    /// it shows, and its words.
+    pub withheld: Option<(Rect, &'static str)>,
     /// The button at the right of the tab strip that goes to full screen
     /// and back (SPEC-11.3.9).
     pub fullscreen: Rect,
@@ -1335,12 +1351,12 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.close_again {
         fixed += pill_w(text, styles.on, CLOSE_AGAIN);
     }
-    let withheld = view.withheld.then(|| {
-        let long = pill_w(text, styles.on, WITHHELD);
+    let withheld = view.withheld.map(|[long_label, short_label]| {
+        let long = pill_w(text, styles.on, long_label);
         let label = if w - 122.0 - fixed - long >= MIN_ADDRESS_ROOM {
-            WITHHELD
+            long_label
         } else {
-            WITHHELD_SHORT
+            short_label
         };
         fixed += pill_w(text, styles.on, label);
         label
@@ -1460,7 +1476,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         mark(&mut dl, text, styles.on, ACCENT, CLOSE_AGAIN);
     }
     if let Some(label) = withheld {
-        layout.withheld = Some(mark(&mut dl, text, styles.on, ACCENT, label));
+        layout.withheld = Some((mark(&mut dl, text, styles.on, ACCENT, label), label));
     }
     if view.locked {
         layout.locked = Some(mark(&mut dl, text, styles.on, ACCENT, LOCKED));
@@ -2229,7 +2245,7 @@ mod tests {
             needs_gpu: false,
             locked: false,
             sealed_box: false,
-            withheld: false,
+            withheld: None,
             close_again: false,
             sound: None,
             loading: false,
@@ -2877,22 +2893,31 @@ mod tests {
         let changed = first(&asks[3]);
         assert!(changed.contains("annan nyckel än förut"), "{changed}");
         assert_eq!(asks[3].answers(), ("Skicka", "Avbryt"));
-        // SPEC-K.2.10: before a forward, whom it goes to at every width.
-        let (from, to) = ("cilla", "bosse");
+        // SPEC-K.2.10, SPEC-11.3.13 (granskning 0142, fynd 1): before a
+        // forward, both accounts with their ID service at every width, so
+        // that two of one name at two services are told apart.
         let forward = Ask::Forward {
             host: &host,
-            from,
-            to,
+            from: ("bosse", "id.ett.test"),
+            to: ("bosse", "id.tva.test"),
         };
         for width in [1280.0, 800.0, 480.0] {
             let shown = row_shown(&mut text, &styles, &forward, width);
-            assert!(shown[0].contains(".annan.test") && shown[1].contains(to));
+            assert!(shown[0].contains(".annan.test"), "{shown:?}");
+            assert!(
+                shown[1].contains("id.ett") && shown[1].contains("id.tva"),
+                "{shown:?}"
+            );
         }
         let said = first(&forward);
-        assert!(
-            said.contains("från cilla") && said.contains("till bosse"),
-            "{said}"
-        );
+        for part in [
+            "från bosse hos id.ett",
+            "bosse hos id.tva",
+            "vidarebefordrat av dig",
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+        assert_eq!(forward.answers(), ("Skicka", "Avbryt"));
     }
 
     /// SPEC-9.6.1: the address field shows whose site it is whatever the

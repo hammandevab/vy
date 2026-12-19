@@ -1165,7 +1165,7 @@ fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
         ada.cert(),
         b"ada",
         bo.cert(),
-        &a.seal_inner(&[2, b'x']).unwrap(),
+        &a.seal_inner(&[3, b'x']).unwrap(),
     );
     let ids = bo.one_time_ids();
     let letter = bo.unseal(&strange).unwrap();
@@ -1205,7 +1205,7 @@ fn the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere() {
     assert_eq!(b.skipped_len(), skipped, "nothing was kept");
     let next = seal(&ada, &mut a, b"och vidare");
     assert_eq!(&open(&bo, &mut b, &next).unwrap()[..], b"och vidare");
-    assert_eq!(ada.seal(&mut a, 2, b"x").err(), Some(Error::Malformed));
+    assert_eq!(ada.seal(&mut a, 3, b"x").err(), Some(Error::Malformed));
 }
 
 /// Granskning 0111, fynd 6: a Vy-ID certificate is as long as its name,

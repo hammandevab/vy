@@ -285,13 +285,14 @@ fn spec_k_2_8_enter_in_the_compose_box_seals_as_text() {
         text,
         recipient,
         approved,
+        from,
     } = i.compose_input(&c, Input::Key(vy_abi::key::ENTER, 0))
     else {
         panic!("Enter sends");
     };
     assert_eq!(
-        (talk, text.as_str(), &recipient, approved),
-        (1, "hej Ada", &to, true)
+        (talk, text.as_str(), &recipient, approved, from),
+        (1, "hej Ada", &to, true, None)
     );
     assert_eq!(i.draft(1), Some(""));
     i.unsent(1, text);
@@ -300,7 +301,7 @@ fn spec_k_2_8_enter_in_the_compose_box_seals_as_text() {
         panic!();
     };
     let sealed = [&[6u8; 16][..], &[5; 16], b"kuvert"].concat();
-    let sent = i.sent(1, text, &sealed).unwrap();
+    let sent = i.sent(1, text, None, &sealed).unwrap();
     assert_eq!(
         sent,
         [
@@ -345,14 +346,58 @@ fn sealed_send_goes_only_to_the_conversations_members() {
         };
         assert_eq!(recipient, to);
     }
-    let Some(Typed::Send {
-        recipient, text, ..
+    let Ok(Typed::Send {
+        recipient,
+        text,
+        from,
+        ..
     }) = i.forward(h, 2)
     else {
         panic!();
     };
-    assert_eq!((recipient, text.as_str()), (vec![3; 17], "vidare"));
-    assert!(i.forward(h, 9).is_none() && i.forward(1, 2).is_none());
+    assert_eq!(recipient, vec![3; 17]);
+    assert_eq!(text.as_str(), "Vidarebefordrat från bo@id.exempel\nvidare");
+    assert_eq!(from, Some(("bo".into(), "id.exempel".into())));
+    assert_eq!(i.forward(h, 9), Err(Refusal::Arg));
+    assert_eq!(i.forward(1, 2), Err(Refusal::Arg));
+}
+
+/// granskning 0142, fynd 8: a forward of another account's letter is sealed as art 2,
+/// with the account it was first from, and opens as a letter whose text
+/// has the client's line first, from that account; the page gets text
+/// (art 0) and a handle. Forwarded again it keeps the account it was
+/// first from, and a letter the user wrote is sealed as text.
+#[test]
+fn spec_k_2_16_a_forward_names_whom_it_was_first_from() {
+    let bo: Account = ("bo".into(), "id.exempel".into());
+    let (art, bytes) = payload("Vidarebefordrat från bo@id.exempel\nvidare", Some(&bo));
+    assert_eq!(art, ART_FORWARD);
+    assert_eq!(&bytes[..], b"\x02bo\x0aid.exempelvidare");
+    assert_eq!(payload("egen", None), (0, Zeroizing::new(b"egen".to_vec())));
+    let mut i = Instance::new();
+    let held = i.hold(&opened(ART_FORWARD, &bytes)).unwrap();
+    let at = held.len() - 5;
+    assert_eq!(held[at], 0, "text to the page");
+    let h = i32::from_le_bytes(held[at + 1..].try_into().unwrap());
+    let line = forward_line(&bo);
+    assert_eq!(i.store().text(h), Some(&*format!("{line}vidare")));
+    assert_eq!(
+        i.name_of(h),
+        Some(("bo", "id.exempel")),
+        "not the one it came from"
+    );
+    i.talk(vec![3; 17], [6; 16], true).unwrap();
+    let Ok(Typed::Send { text, from, .. }) = i.forward(h, 2) else {
+        panic!();
+    };
+    assert_eq!(
+        payload(&text, from.as_ref()).1,
+        bytes,
+        "kept as it was first"
+    );
+    for bad in [&b"\x00\x0aid.exempelx"[..], b"\x02b@\x01sx", b"\x09bo"] {
+        assert_eq!(i.hold(&opened(ART_FORWARD, bad)), Err(Refusal::Arg));
+    }
 }
 
 /// SPEC-K.2.9: what the user types in the search box is searched for in
@@ -557,17 +602,20 @@ fn spec_k_4_1_a_box_bound_anew_to_the_node_with_focus_takes_the_keys() {
 
 /// SPEC-K.4.3: in a `LETTER` with the flag the user selects by dragging
 /// with the primary button, from where the press was to where the pointer
-/// is, and the selection is drawn under the text as the client's marks.
-/// A letter without the flag, or the part of one a clip hides, selects
-/// nothing; a press elsewhere lets the selection go, and so does a list
-/// that no longer draws the letter. Whom a letter is from is kept for the
-/// question before a forward (SPEC-K.2.10).
+/// is, within the part of it the page's clips leave in sight, and the
+/// client draws the selection over the page's list. A letter without the
+/// flag, one drawn at under half its opacity, and the part of one a clip
+/// hides select nothing (granskning 0142, fynd 2 and 3). A selection that
+/// holds nothing stays until a press elsewhere (fynd 4); a press elsewhere
+/// lets it go, and so does a list that no longer draws the letter. Whom a
+/// letter is from, and its ID service, is kept for the question before a
+/// forward (SPEC-K.2.10).
 #[test]
 fn spec_k_4_3_the_user_selects_in_a_letter() {
     use vy_abi::event::{POINTER_DOWN, POINTER_MOVE, POINTER_UP};
     let mut i = Instance::new();
     i.hold(&opened(0, b"hemlig kod 4711")).unwrap();
-    assert_eq!(i.name_of(1), Some("bo"));
+    assert_eq!(i.name_of(1), Some(("bo", "id.exempel")));
     let size = measure(&mut i, 1, 320, 1).unwrap();
     let h = i32::from_le_bytes(size[..4].try_into().unwrap()) as f32 / 100.0;
     let letter = vy_dl::Letter {
@@ -586,9 +634,15 @@ fn spec_k_4_3_the_user_selects_in_a_letter() {
         i.pointer(POINTER_UP, (to, 205.0));
         i.selected().map(|t| t.to_string())
     };
-    let none = vy_dl::Letter { flags: 0, ..letter };
-    i.pixels(&[Op::Letter(none)], None);
-    assert_eq!(drag(&mut i, 11.0, 400.0), None, "no flag, no selection");
+    let faint = vy_dl::Letter {
+        color: 0xFF00_007F,
+        ..letter
+    };
+    for not in [vy_dl::Letter { flags: 0, ..letter }, faint] {
+        i.pixels(&[Op::Letter(not)], None);
+        assert_eq!(drag(&mut i, 11.0, 400.0), None, "{not:?}");
+        assert!(!i.selecting());
+    }
     let ops = [Op::Letter(letter)];
     i.pixels(&ops, None);
     assert_eq!(
@@ -597,33 +651,49 @@ fn spec_k_4_3_the_user_selects_in_a_letter() {
     );
     assert!(i.changed(), "the selection is drawn");
     let drawn = i.pixels(&ops, None);
-    let marks = &drawn.letters[&(1, 320, 1)].1.marks;
-    assert_eq!(marks.len(), 1);
-    assert_eq!(marks[0].0[0], 0, "from the start");
+    assert!(
+        drawn.letters[&(1, 320, 1)].1.marks.is_empty(),
+        "not under the text"
+    );
+    let over = i.highlight();
+    assert_eq!(over.len(), 1);
+    assert_eq!((over[0][0], over[0][1]), (10.0, 200.0), "from the start");
     let part = drag(&mut i, 11.0, 80.0).unwrap();
     assert!(!part.is_empty() && "hemlig kod 4711".starts_with(part.as_str()) && part.len() < 15);
     // Backwards, from its right end to its start.
     assert_eq!(drag(&mut i, 329.0, 0.0).as_deref(), Some("hemlig kod 4711"));
+    // Past the end of the line it holds nothing, and stays.
+    assert_eq!(drag(&mut i, 320.0, 329.0), None);
+    assert!(i.selecting() && i.highlight().is_empty());
     // A press outside it, or a list without it, lets it go.
-    assert!(i.pointer(POINTER_DOWN, (5.0, 5.0)));
-    assert!(i.selected().is_none());
+    i.pointer(POINTER_DOWN, (5.0, 5.0));
+    assert!(!i.selecting());
     drag(&mut i, 11.0, 400.0).unwrap();
     i.pixels(&[], None);
-    assert!(i.selected().is_none());
-    // Under a clip that hides its start, a press there is no press in it.
-    let clipped = [
-        Op::ClipPush {
-            x: 40.0,
-            y: 0.0,
-            w: 600.0,
-            h: 600.0,
-            radius: 0.0,
-        },
-        Op::Letter(letter),
-        Op::ClipPop,
-    ];
-    i.pixels(&clipped, None);
+    assert!(!i.selecting());
+    // Under a clip that hides all but x 40 to 60, a press outside it is no
+    // press in the letter, and a drag ends where the clip does.
+    let clipped = |x: f32, w: f32| {
+        [
+            Op::ClipPush {
+                x,
+                y: 0.0,
+                w,
+                h: 600.0,
+                radius: 0.0,
+            },
+            Op::Letter(letter),
+            Op::ClipPop,
+        ]
+    };
+    i.pixels(&clipped(40.0, 20.0), None);
     assert_eq!(drag(&mut i, 11.0, 400.0), None);
+    let seen = drag(&mut i, 41.0, 400.0).unwrap();
+    i.pixels(&clipped(40.0, 600.0), None);
     let rest = drag(&mut i, 41.0, 400.0).unwrap();
-    assert!("hemlig kod 4711".ends_with(rest.as_str()) && rest.len() < 15);
+    assert!(
+        rest.len() > seen.len() && rest.starts_with(seen.as_str()),
+        "{seen:?}"
+    );
+    assert!(i.highlight().iter().all(|r| r[0] >= 40.0));
 }

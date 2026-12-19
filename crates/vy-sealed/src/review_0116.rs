@@ -34,7 +34,7 @@ fn a_sent_draft_counts_once_in_the_quota() {
     };
     // What the wallet sealed: the session, the device and an envelope.
     let sealed = [vec![1; 16], vec![2; 16], vec![3; 200]].concat();
-    i.sent(talk, text, &sealed).unwrap();
+    i.sent(talk, text, None, &sealed).unwrap();
     assert_eq!(i.draft(talk), Some(""));
     assert!(
         i.may_hold(sealed::MAX_TEXT_BYTES - 1000),

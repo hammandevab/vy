@@ -5,8 +5,8 @@
 //! tests).
 
 use crate::brev::{
-    Letter, Mailbox, Peer, Refused, ART_DATA, ART_TEXT, CHANGED, KNOWN, NEW, OP_PROVE, OP_PUBLISH,
-    TO_BUNDLE, TO_SESSION,
+    as_text, Letter, Mailbox, Peer, Refused, ART_DATA, ART_FORWARD, ART_TEXT, CHANGED, KNOWN, NEW,
+    OP_PROVE, OP_PUBLISH, TO_BUNDLE, TO_SESSION,
 };
 use crate::client::Identity;
 use crate::{level, Cert};
@@ -754,7 +754,7 @@ fn brev_wallet_the_art_of_a_letter_holds_both_ways() {
         let back = seal(&mut ada, TO_SESSION, &session, art, text).unwrap();
         assert_eq!(bo.open(sealed(&back).2).unwrap().art, art);
     }
-    for art in [2, 0xFF] {
+    for art in [3, 0xFF] {
         assert_eq!(
             seal(&mut ada, TO_SESSION, &session, art, b"x"),
             Err(Refused::Arg)
@@ -763,6 +763,22 @@ fn brev_wallet_the_art_of_a_letter_holds_both_ways() {
     // Nothing was sealed for those: the next letter opens with no gap.
     let next = seal(&mut ada, TO_SESSION, &session, ART_TEXT, b"vidare").unwrap();
     assert_eq!(bo.open(sealed(&next).2).unwrap().text, b"vidare");
+    // granskning 0142, fynd 8: a forward, which only the client seals, opens as it was
+    // sealed; a page that reads the letters gets it as text, with the line
+    // that says whom it was first from.
+    let forward = b"\x05cilla\x0bid.exempel1hej".as_slice();
+    let sent = seal(&mut ada, TO_SESSION, &session, ART_FORWARD, forward).unwrap();
+    let opened = bo.mail.open(&bo.id, ORIGIN, sealed(&sent).2, NOW).unwrap();
+    assert_eq!(Opened::read(&opened).art, ART_FORWARD);
+    let read = Opened::read(&as_text(opened));
+    assert_eq!(read.art, ART_TEXT);
+    assert_eq!(
+        read.text,
+        "Vidarebefordrat från cilla@id.exempel1\nhej".as_bytes()
+    );
+    let plain = seal(&mut ada, TO_SESSION, &session, ART_TEXT, b"hej").unwrap();
+    let opened = bo.mail.open(&bo.id, ORIGIN, sealed(&plain).2, NOW).unwrap();
+    assert_eq!(as_text(opened.clone()), opened, "anything else as it is");
 }
 
 /// SPEC-J.2.4 (granskning 0111, fynd 1): an account the user has not
@@ -875,8 +891,9 @@ fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
     };
     assert!(matches!(talk(&mut ada, false), Err(Refused::Yes(p)) if p.name == "bosse"));
     let before = ada.mail.to_bytes();
-    let (device, name) = talk(&mut ada, true).unwrap();
+    let (device, name, service) = talk(&mut ada, true).unwrap();
     assert_eq!(name, "bosse", "for the question before a forward");
+    assert_eq!(service, bo.id.who().issuer);
     assert_eq!(*ada.mail.to_bytes(), *before, "nothing kept");
     let first = ada
         .mail
@@ -899,7 +916,11 @@ fn brev_wallet_a_talk_tries_the_recipient_and_seals_nothing() {
     let again = ada
         .mail
         .talk(&ada.id, ORIGIN, TO_SESSION, &session, false, NOW);
-    assert_eq!(again, Ok((device, name)), "a yes given, a session made");
+    assert_eq!(
+        again,
+        Ok((device, name, service)),
+        "a yes given, a session made"
+    );
     let unknown = ada
         .mail
         .talk(&ada.id, ORIGIN, TO_SESSION, &[9; 16], true, NOW);

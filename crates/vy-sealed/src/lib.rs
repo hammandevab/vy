@@ -22,7 +22,10 @@ mod store;
 
 pub use draft::Draft;
 pub use find::{Find, Hit};
-pub use instance::{Input, Instance, Typed};
+pub use instance::{
+    forward_line, payload, Account, Input, Instance, Typed, ART_FORWARD, FORWARD_NOES,
+    MIN_SELECT_ALPHA,
+};
 pub use looks::{look_of, width_of, Looks};
 pub use store::{Pair, Store, Talk};
 
@@ -51,5 +54,7 @@ impl Refusal {
 
 #[cfg(test)]
 mod review_0116;
+#[cfg(test)]
+mod review_0142;
 #[cfg(test)]
 mod tests;

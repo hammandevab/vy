@@ -923,9 +923,10 @@ pub struct Shell {
     /// kept across runs, else VyberWeb's own ([`DEFAULT_ID_SERVICE`]).
     /// Never a host a page names (review 0069:4).
     last_service: String,
-    /// Keys that went down while the login form was open: their
-    /// releases are nobody's, also when the form has closed since
-    /// (review 0069:12).
+    /// Keys that went down while the login form was open, or that the
+    /// client took for a selection in a letter: their releases are
+    /// nobody's, also when the form has closed since (review 0069:12,
+    /// SPEC-K.4.3).
     form_keys: Vec<i32>,
     /// What is wrong with the account that is logged in, when its
     /// service gives it no certificate (`Done::Trouble`); else empty.
@@ -945,8 +946,9 @@ pub struct Shell {
     /// only.
     copied_letters: std::collections::VecDeque<[u8; 32]>,
     /// The tab where, and when, the window last held back such a letter
-    /// that the user pasted (`chrome::WITHHELD`).
-    withheld_ms: Option<(TabId, i64)>,
+    /// that the user pasted, or copied the user's selection in a letter,
+    /// and the words the row says of it (`chrome::WITHHELD`, `COPIED`).
+    withheld_ms: Option<(TabId, i64, [&'static str; 2])>,
     /// When and where a click shut the account panel.
     panel_shut: Option<(i64, (f32, f32))>,
     /// The devtools panel, while open.
@@ -3417,6 +3419,10 @@ impl Shell {
             || tab.under_min
             || tab.display_list.is_empty()
             || !tab.selection.is_empty()
+            || tab
+                .sealed
+                .as_ref()
+                .is_some_and(vy_sealed::Instance::selecting)
             || tab.question().is_some()
         {
             return None;
@@ -3570,6 +3576,26 @@ impl Shell {
                                 );
                             }
                         }
+                    }
+                    // A selection in a letter, over everything the page
+                    // drew (SPEC-K.4.3; granskning 0142, fynd 2).
+                    for r in tab
+                        .sealed
+                        .as_mut()
+                        .map(|s| s.highlight())
+                        .unwrap_or_default()
+                    {
+                        fill_blend(
+                            &mut self.frame,
+                            page_rect_physical(
+                                page,
+                                tab.zoom,
+                                scale,
+                                Rect::new(r[0], r[1], r[2], r[3]),
+                            ),
+                            chrome::SELECTION_OVERLAY,
+                            clip,
+                        );
                     }
                     // Find matches, the current one stronger.
                     if let Some(f) = self.find.as_mut().filter(|f| !f.matches.is_empty()) {
@@ -5695,8 +5721,12 @@ impl Shell {
                 // (SPEC-10.2.2; text in the page cannot be cut, so Ctrl+X
                 // copies it), else a copy gesture for the page (SPEC-8.2.4).
                 hid::C | hid::X => {
-                    // A selection in a letter is the client's (SPEC-K.4.3).
-                    if self.copy_letter_selection() {
+                    // Ctrl+C after a press in a letter is the client's, its
+                    // release too (SPEC-K.4.3).
+                    if code == hid::C && self.copy_letter_selection() {
+                        if !self.form_keys.contains(&code) {
+                            self.form_keys.push(code);
+                        }
                         return true;
                     }
                     let text = self.selected_text();
@@ -5763,6 +5793,10 @@ impl Shell {
             return false;
         }
         tab.selection = all;
+        // The latest selection is the one Ctrl+C copies (SPEC-K.4.3).
+        if tab.sealed.as_mut().is_some_and(|s| s.unselect()) {
+            brev::sealed_redraw(tab);
+        }
         self.frame_dirty = true;
         true
     }
@@ -6371,7 +6405,7 @@ impl Shell {
         let now = self.now_ms();
         if self
             .withheld_ms
-            .is_some_and(|(_, at)| now - at > brev::WITHHELD_MS)
+            .is_some_and(|(_, at, _)| now - at > brev::WITHHELD_MS)
         {
             self.withheld_ms = None;
             self.frame_dirty = true;
@@ -6422,7 +6456,9 @@ impl Shell {
         // whether it still does (SPEC-F.2.8).
         let sound = self.sound_live.then_some(self.sound_check);
         let close = self.close_armed.map(|(_, at)| at + CLOSE_AGAIN_MS + 1);
-        let withheld = self.withheld_ms.map(|(_, at)| at + brev::WITHHELD_MS + 1);
+        let withheld = self
+            .withheld_ms
+            .map(|(_, at, _)| at + brev::WITHHELD_MS + 1);
         let at = [live, save, sound, close, withheld]
             .into_iter()
             .flatten()

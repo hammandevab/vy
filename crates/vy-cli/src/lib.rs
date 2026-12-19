@@ -898,7 +898,8 @@ impl HeadlessWallet {
                         .map_err(code),
                     MsgKind::Open => self
                         .mailbox(&letters, |m, id, origin, now| {
-                            m.open(id, origin, b, now).map(|t| t.to_vec())
+                            m.open(id, origin, b, now)
+                                .map(|t| vy_id::brev::as_text(t).to_vec())
                         })
                         .map_err(code),
                     MsgKind::Seal => {
@@ -944,7 +945,7 @@ impl HeadlessWallet {
                         let mut talk = |approved: bool| {
                             self.mailbox(&letters, |m, id, origin, now| {
                                 m.talk(id, origin, to, recipient, approved, now)
-                                    .map(|(device, _)| device)
+                                    .map(|(device, ..)| device)
                             })
                         };
                         let first = talk(false);
@@ -967,10 +968,17 @@ impl HeadlessWallet {
                         );
                         // The client's row asks every time (SPEC-K.2.10):
                         // the run's answer about a peer is the user's.
-                        match self.sealed.as_ref().and_then(|s| s.forward(letter, talk)) {
-                            Some(send) if letters.peer => self.send(&letters, send),
-                            Some(_) => Err(E_DENIED),
-                            None => Err(vy_abi::err::E_ARG),
+                        let forward = self.sealed.as_mut().map(|s| s.forward(letter, talk));
+                        match forward {
+                            Some(Ok(send)) if letters.peer => self.send(&letters, send, true),
+                            Some(Ok(vy_sealed::Typed::Send { text, .. })) => {
+                                if let Some(s) = self.sealed.as_mut() {
+                                    s.let_go(text.len());
+                                }
+                                Err(E_DENIED)
+                            }
+                            Some(Err(r)) => Err(r.code()),
+                            _ => Err(E_DENIED),
                         }
                     }
                     MsgKind::Copy | MsgKind::Drop => continue,
@@ -1011,24 +1019,32 @@ impl HeadlessWallet {
         })
     }
 
-    /// Seal what the compose box or a forward sends, as art 0, and make
-    /// the page's bytes of it (SPEC-K.2.8, SPEC-K.2.10).
-    fn send(&mut self, letters: &Letters<'_>, send: vy_sealed::Typed) -> Result<Vec<u8>, i32> {
+    /// Seal what the compose box or a forward sends, as art 0 or a
+    /// forward's art 2, and make the page's bytes of it (SPEC-K.2.8,
+    /// SPEC-K.2.10, granskning 0142, fynd 8).
+    fn send(
+        &mut self,
+        letters: &Letters<'_>,
+        send: vy_sealed::Typed,
+        forward: bool,
+    ) -> Result<Vec<u8>, i32> {
         let vy_sealed::Typed::Send {
             talk,
             text,
             recipient,
             approved,
+            from,
         } = send
         else {
             return Err(vy_abi::err::E_ARG);
         };
         let (to, peer) = talk_parts(&recipient);
+        let (art, payload) = vy_sealed::payload(&text, from.as_ref());
         let letter = vy_id::brev::Letter {
             to,
             recipient: peer,
-            art: vy_abi::msg::ART_TEXT,
-            text: text.as_bytes(),
+            art,
+            text: &payload,
             approved,
         };
         let sealed = self.mailbox(letters, |m, id, origin, now| {
@@ -1037,10 +1053,14 @@ impl HeadlessWallet {
         match sealed {
             Ok(sealed) => self
                 .sealed_mut()?
-                .sent(talk, text, &sealed)
+                .sent(talk, text, from, &sealed)
                 .map_err(|r| r.code()),
+            // A forward gives back what it held; a draft is in its box.
             Err(why) => {
-                if let Some(s) = self.sealed.as_mut() {
+                let s = self.sealed_mut()?;
+                if forward {
+                    s.let_go(text.len());
+                } else {
                     s.unsent(talk, text);
                 }
                 Err(code(why))
@@ -1087,7 +1107,7 @@ impl HeadlessWallet {
                     unreachable!()
                 };
                 let talk = *talk;
-                let bytes = self.send(&letters, send);
+                let bytes = self.send(&letters, send, false);
                 rt.msg_sent(talk, bytes.as_deref().map_err(|c| *c))?;
             }
             vy_sealed::Typed::Show { letter, y_x100 } => {
