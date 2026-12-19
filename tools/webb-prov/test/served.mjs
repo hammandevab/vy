@@ -858,6 +858,29 @@ export async function servedViewer({ send, evaluate }) {
       `VyberWeb removed the browser (${listed.body[1]} paired, ${removed.status}): the row's buttons ${s.buttons.join(', ')}`);
     // Paired again, and unpaired from the browser: Logga ut.
     s = await pair('pairing again');
+    // Granskning 0146, fynd 4 (SPEC-11.3.8): a question that comes under
+    // the pointer counts a yes only once the pointer has moved. The
+    // pointer stands where Tillåt comes; a press there without a move is
+    // no yes, and one after a move of three pixels is.
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: atOnce.x, y: atOnce.y });
+    await sleep(100);
+    await key('KeyI', 'i', 73, 'rawKeyDown');
+    await key('KeyI', 'i', 73, 'keyUp');
+    s = await waitId((x) => x.id === 'asking', 5000);
+    await sleep(900);
+    const under = await evaluate(`(() => { const b = document.querySelector('#vy-id button[data-yes]');
+      return { disabled: b?.disabled ?? null, needs: document.getElementById('vy').dataset.idNeedsMove ?? '' }; })()`);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: atOnce.x, y: atOnce.y, button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: atOnce.x, y: atOnce.y, button: 'left', buttons: 0, clickCount: 1 });
+    await sleep(300);
+    const unmoved = await idState();
+    check(s.id === 'asking' && under.disabled === true && under.needs === '1' && unmoved.id === 'asking',
+      `a question under the pointer: Tillåt ${under.disabled ? 'off' : 'on'} after 0.9 s without a move (${under.needs || 'no move needed'}), and a press there ${unmoved.id === 'asking' ? 'is no yes' : 'was a yes'}`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: atOnce.x + 3, y: atOnce.y });
+    await sleep(200);
+    await pressButton('Tillåt');
+    s = await waitId((x) => x.id !== 'asking', 5000);
+    check(s.box.includes('Inloggad som ada'), `after the pointer moved, Tillåt is a yes: the row "${s.box}"`);
     await pressButton('Logga ut');
     await sleep(500);
     s = await waitId((x) => x.buttons.join() === 'Logga in', 20000);

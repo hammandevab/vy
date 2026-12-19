@@ -17,12 +17,19 @@
 //!
 //! A code holds [`CODE_MS`] and is taken once; a pairing holds
 //! [`PAIRING_S`] from when it was approved, and each certificate
-//! [`WEBB_CERT_S`] within it; an account has at most [`PAIRINGS`].
+//! [`WEBB_CERT_S`] within it; an account has at most [`PAIRINGS`]. A new
+//! password ends every pairing of the account, and so does removing it.
+//!
+//! Before the person approves a code, `webb-code` tells VyberWeb how old
+//! the code is and whether it was asked for from the network the person
+//! is on (granskning 0146, fynd 2), for the page to say so; and the
+//! browser waits with `webb-wait`, under a limit of its own.
 
 use super::{ok, refuse, within, write_secret, Answer, Service, NONCE};
 use crate::wire::{R, W};
 use crate::{from_hex, hex, tag, Cert, Uid, VERSION};
 use ed25519_dalek::{SigningKey, VerifyingKey};
+use std::net::IpAddr;
 
 /// Where the paired browsers are kept in the service's directory.
 pub const WEBB_FILE: &str = "webb-pairings";
@@ -42,6 +49,13 @@ pub const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const CODE_LEN: usize = 8;
 /// The most wrong codes an account may give in an hour.
 pub const WRONG_CODES_HOUR: u32 = 10;
+/// The most codes that wait at once for browsers of one address (an IPv4
+/// address, or an IPv6 network of 64 bits), so that a few addresses do
+/// not take every code the service keeps.
+pub const CODES_PER_ADDRESS: usize = 8;
+/// The most `webb-wait`s an address may make in a minute: cheap ones, by
+/// a limit of their own.
+pub const WAITS_PER_ADDRESS: u32 = 600;
 
 /// What a browser is told when the site gives no web certificates.
 const NO_WEBB: &str = "this site gives no web certificates";
@@ -94,6 +108,8 @@ pub(super) struct Pending {
     key: [u8; 32],
     /// Until when it holds, in milliseconds since 1970.
     until: u64,
+    /// The address it was asked for from, as limits count it.
+    from: IpAddr,
 }
 
 impl Service {
@@ -126,6 +142,15 @@ impl Service {
     /// How many browsers are paired, with every account.
     pub fn webb_paired(&self) -> usize {
         self.pairings.len()
+    }
+
+    /// Whether the browser of web key `key` is still paired with the
+    /// living account `uid` at `now` (milliseconds since 1970): what a
+    /// server asks before it does more for a session that a web
+    /// certificate opened (granskning 0146, fynd 1).
+    pub fn webb_holds(&self, uid: &Uid, key: &[u8; 32], now: u64) -> bool {
+        let live = self.accounts.get(uid).is_some_and(|a| a.live.is_some());
+        live && self.paired(uid, key, now)
     }
 
     /// Whether the browser of web key `key` is paired with `uid` at `now`
@@ -174,23 +199,34 @@ impl Service {
         Ok(())
     }
 
-    /// Forget the pairings `gone` picks, on disk too. What could not be
-    /// written is forgotten all the same: a pairing that is gone in
-    /// memory gives no certificate, and the file is written again at the
-    /// next change.
-    pub(super) fn unpair(&mut self, gone: impl Fn(&Pairing) -> bool) {
-        let before = self.pairings.len();
+    /// Forget the pairings `gone` picks, on disk first: when the file
+    /// cannot be written they are kept, in memory as on disk, and the
+    /// error is the caller's to answer (granskning 0146, fynd 5). A
+    /// pairing that was said to be gone never comes back after a restart.
+    pub(super) fn unpair(&mut self, gone: impl Fn(&Pairing) -> bool) -> std::io::Result<()> {
+        let before = self.pairings.clone();
         self.pairings.retain(|p| !gone(p));
-        if self.pairings.len() != before {
-            let _ = self.save_pairings();
+        if self.pairings.len() == before.len() {
+            return Ok(());
         }
+        self.save_pairings().inspect_err(|_| self.pairings = before)
     }
 
-    /// Forget the pairings whose time is over.
+    /// Forget the pairings whose time is over, and the codes. A pairing
+    /// over its time that could not be written away stays in the file,
+    /// and counts for nothing: every use of a pairing asks its time.
     fn prune(&mut self, now: u64) {
         let s = now / 1000;
-        self.unpair(|p| s >= p.approved + PAIRING_S);
+        let _ = self.unpair(|p| s >= p.approved + PAIRING_S);
         self.codes.retain(|_, c| c.until > now);
+    }
+
+    /// The pairings of `uid` that hold at `now`.
+    fn held(&self, uid: &Uid, now: u64) -> usize {
+        self.pairings
+            .iter()
+            .filter(|p| &p.uid == uid && now / 1000 < p.approved + PAIRING_S)
+            .count()
     }
 
     /// A browser's web key, a nonce and the key's signature over them
@@ -227,16 +263,31 @@ impl Service {
     /// `webb-begin`: a code for a browser's web key, which the person
     /// approves in VyberWeb. One code for a key at a time; a key that is
     /// paired already gets none.
-    pub(super) fn webb_begin(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
+    pub(super) fn webb_begin(
+        &mut self,
+        body: &[u8],
+        r: R<'_>,
+        now: u64,
+        from: IpAddr,
+    ) -> Option<Answer> {
         let key = match self.by_web_key(tag::WEBB_BEGIN, body, r, now)? {
             Ok(key) => key,
             Err(no) => return Some(no),
         };
         self.prune(now);
-        if self.pairings.iter().any(|p| p.key == key) {
+        let s = now / 1000;
+        if self
+            .pairings
+            .iter()
+            .any(|p| p.key == key && s < p.approved + PAIRING_S)
+        {
             return Some(refuse(409, "this browser is paired already"));
         }
         self.codes.retain(|_, c| c.key != key);
+        // A few addresses do not take every code (granskning 0146, fynd 6).
+        if self.codes.values().filter(|c| c.from == from).count() >= CODES_PER_ADDRESS {
+            return Some(refuse(429, "too many codes wait for this address"));
+        }
         if self.codes.len() >= self.limits.remembered {
             return Some(refuse(503, "too many codes wait"));
         }
@@ -255,6 +306,7 @@ impl Service {
             Pending {
                 key,
                 until: now + CODE_MS,
+                from,
             },
         );
         let mut w = W::new();
@@ -281,7 +333,7 @@ impl Service {
         };
         let account = self.accounts.get(&p.uid).cloned();
         let Some((name, level)) = account.and_then(|a| a.live.map(|l| (a.name, l.level))) else {
-            self.unpair(|q| q.uid == p.uid);
+            let _ = self.unpair(|q| q.uid == p.uid);
             return Some(refuse(410, "this browser is not paired: begin again"));
         };
         let issuer = self.webb.as_ref().expect("checked in by_web_key");
@@ -307,11 +359,91 @@ impl Service {
             Ok(key) => key,
             Err(no) => return Some(no),
         };
+        if self.unpair(|p| p.key == key).is_err() {
+            return Some(refuse(500, "the pairing could not be removed"));
+        }
         self.codes.retain(|_, c| c.key != key);
-        self.unpair(|p| p.key == key);
         let mut w = W::new();
         w.u8(VERSION);
         Some(ok(w))
+    }
+
+    /// `webb-wait`: whether the code `code` of the browser of web key `key`
+    /// was approved: `0` while it waits, `1` when the browser is paired and
+    /// may ask for its certificate (`webb-cert`). Neither a nonce nor a
+    /// signature: the two together are the browser's alone, and the answer
+    /// gives nothing but that. Under a limit of its own (granskning 0146,
+    /// fynd 6).
+    pub(super) fn webb_wait(&mut self, mut r: R<'_>, now: u64) -> Option<Answer> {
+        let key: [u8; 32] = r.arr()?;
+        let code: [u8; CODE_LEN] = r.arr()?;
+        if !r.done() {
+            return None;
+        }
+        if self.webb.is_none() {
+            return Some(refuse(503, NO_WEBB));
+        }
+        let waiting = self
+            .codes
+            .get(&code)
+            .is_some_and(|c| c.key == key && c.until > now);
+        let s = now / 1000;
+        let paired = self
+            .pairings
+            .iter()
+            .any(|p| p.key == key && s < p.approved + PAIRING_S);
+        let mut w = W::new();
+        Some(if waiting {
+            w.u8(VERSION).u8(0);
+            ok(w)
+        } else if paired {
+            w.u8(VERSION).u8(1);
+            ok(w)
+        } else {
+            refuse(410, "no such code: begin again")
+        })
+    }
+
+    /// `webb-code`: what VyberWeb shows before the person approves a code
+    /// (granskning 0146, fynd 2): how many seconds ago it was made, and
+    /// whether it was asked for from the address this is asked from (the
+    /// same network, as limits count an address). With an assertion of the
+    /// identity, as `webb-approve`, and a wrong code counted as there.
+    pub(super) fn webb_code(&mut self, mut r: R<'_>, now: u64, from: IpAddr) -> Option<Answer> {
+        let code: [u8; CODE_LEN] = r.arr()?;
+        let nonce: [u8; NONCE] = r.arr()?;
+        if self.webb.is_none() {
+            return Some(refuse(503, NO_WEBB));
+        }
+        let cert = match self.who(&nonce, r.0, now, false) {
+            Ok(cert) => cert,
+            Err(no) => return Some(no),
+        };
+        self.prune(now);
+        if self.too_many_wrong(&cert.uid, now) {
+            return Some(refuse(429, "too many wrong codes: wait"));
+        }
+        let Some(c) = self.codes.get(&code) else {
+            let room = self.limits.remembered;
+            within(&mut self.wrong, cert.uid, now, 3_600_000, u32::MAX, room);
+            return Some(refuse(
+                404,
+                "no such code: it is wrong, or its five minutes are over",
+            ));
+        };
+        let age = (now + CODE_MS).saturating_sub(c.until) / 1000;
+        let mut w = W::new();
+        w.u8(VERSION)
+            .u32(age.min(u64::from(u32::MAX)) as u32)
+            .u8(u8::from(c.from == from));
+        Some(ok(w))
+    }
+
+    /// Whether the account `uid` has given too many wrong codes this hour.
+    fn too_many_wrong(&self, uid: &Uid, now: u64) -> bool {
+        self.wrong
+            .get(uid)
+            .is_some_and(|w| now.saturating_sub(w.since) < 3_600_000 && w.n >= WRONG_CODES_HOUR)
     }
 
     /// `webb-approve`: the person pairs the browser of a code with the
@@ -329,11 +461,7 @@ impl Service {
         };
         self.prune(now);
         let room = self.limits.remembered;
-        let known = self
-            .wrong
-            .get(&cert.uid)
-            .is_some_and(|w| now.saturating_sub(w.since) < 3_600_000 && w.n >= WRONG_CODES_HOUR);
-        if known {
+        if self.too_many_wrong(&cert.uid, now) {
             return Some(refuse(429, "too many wrong codes: wait"));
         }
         let Some(key) = self.codes.get(&code).map(|c| c.key) else {
@@ -343,7 +471,7 @@ impl Service {
                 "no such code: it is wrong, or its five minutes are over",
             ));
         };
-        if self.pairings.iter().filter(|p| p.uid == cert.uid).count() >= PAIRINGS {
+        if self.held(&cert.uid, now) >= PAIRINGS {
             return Some(refuse(
                 409,
                 "five browsers are paired with the account: remove one first",
@@ -406,7 +534,9 @@ impl Service {
         {
             return Some(refuse(404, "no such browser"));
         }
-        self.unpair(|p| p.id == id && p.uid == cert.uid);
+        if self.unpair(|p| p.id == id && p.uid == cert.uid).is_err() {
+            return Some(refuse(500, "the pairing could not be removed"));
+        }
         let mut w = W::new();
         w.u8(VERSION);
         Some(ok(w))

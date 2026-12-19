@@ -31,7 +31,7 @@ import {
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
-needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
+needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
 
@@ -1516,6 +1516,34 @@ test('W4 step C: the question needs a press, counts a yes after 0.7 s, and holds
   lock.pressed(7000);
   assert(lock.ask(7100, { supported: true, visible: true, focused: true, asking: true }) === 3, 'a lock while asking');
   assert(lock.ask(7100, { supported: true, visible: true, focused: true }) === 'ask', 'no lock after the question');
+  // Granskning 0146, fynd 4: a lock the browser gives while the row asks,
+  // for a request made before, is let go at once and refused (b = 3); one
+  // the page let go of is let go of; any other is kept.
+  assert(lock.granted({ asking: true }) === 'refuse' && !lock.held(), 'a lock given while asking was kept');
+  lock.pressed(7200);
+  lock.ask(7300, { supported: true, visible: true, focused: true });
+  lock.letGo();
+  assert(lock.granted({ asking: true }) === 'let go', 'a lock the page let go of, while asking');
+  lock.pressed(7400);
+  lock.ask(7500, { supported: true, visible: true, focused: true });
+  assert(lock.granted({ asking: false }) === 'keep' && lock.held(), 'the lock the page asked for, no question');
+  // Granskning 0146, fynd 4: a question that came under the pointer counts
+  // a yes only once the pointer has moved from there; the same place again
+  // is no move.
+  const q = idRules();
+  q.pressed(8000);
+  q.ask(8100, at);
+  q.shown(8100, { under: { x: 600, y: 20 } });
+  assert(q.needsMove() && !q.yesCounts(8100 + YES_AFTER_MS), 'a yes under a pointer that did not move');
+  q.moved(600, 20);
+  assert(!q.yesCounts(8100 + YES_AFTER_MS), 'the same place counted as a move');
+  q.moved(603, 20);
+  assert(!q.needsMove() && q.yesCounts(8100 + YES_AFTER_MS), 'no yes after the pointer moved');
+  q.answered();
+  q.pressed(9000);
+  q.ask(9100, at);
+  q.shown(9100);
+  assert(!q.needsMove() && q.yesCounts(9100 + YES_AFTER_MS), 'a question beside the pointer waits for a move');
 });
 
 // W4, step C (SPEC-7.2.7), end to end in Node: the browser's web key, made
@@ -1547,8 +1575,12 @@ test('W4 step C: a browser paired from VyberWeb is the account at its own servic
     }
     assert(record.priv.extractable === false && readOut === 'refused', `the web key: ${record.priv.extractable}, ${readOut}`);
     assert(await id.poll() === 'waiting', 'paired before it was approved');
+    // Granskning 0146, fynd 6: waiting without a nonce, by its own limit.
+    assert(await id.wait(code) === 'waiting', 'webb-wait before the approval');
+    assert(await id.wait('AAAAAAAA') === 'gone', 'webb-wait for another code');
     const approved = await approveAsVyberWeb(serve.origin, host, file, code);
     assert(approved.status === 200, `approved: ${approved.status} ${new TextDecoder().decode(approved.body)}`);
+    assert(await id.wait(code) === 'approved', 'webb-wait after the approval');
     assert(await id.poll() === 'paired', 'not paired after the approval');
     const who = await id.who();
     assert(who.name === 'ada' && who.issuer === `webb.${host}` && who.expires - who.issued === 24 * 3600,
@@ -1589,6 +1621,29 @@ test('W4 step C: a browser paired from VyberWeb is the account at its own servic
     await serve.close();
     site.close();
     rmSync(idDir, { recursive: true, force: true });
+  }
+});
+
+// Granskning 0146, fynd 6: Koppla in the web view says plainly to open it
+// in VyberWeb, at once. Published for its site as the image publishes it
+// and opened live as the web view opens it, unpaired: the core makes its
+// first two requests for nobody (E_DENIED, SPEC-7.2.6), and the page
+// draws the conformance case for that, koppla-800x600@1-webbvisning, to
+// the pixel.
+test('0146 fynd 6: Koppla in the web view says to open it in VyberWeb (SPEC-7.2.7)', async () => {
+  const site = servedSite(['koppla'], [], { origin: 'http://localhost:8080' });
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    const p = await openPackage(core, new Uint8Array(readFileSync(join(site.dir, 'koppla.vyp'))), keyFile,
+      { live: true, site: { origin: 'http://localhost:8080', page: 'koppla' } });
+    assert(p.package.net === true && p.package.id === 'off', `koppla: net ${p.package.net}, id ${p.package.id}`);
+    p.init(800, 600, 1);
+    for (let i = 0; i < 4 && p.wantsFrame(); i++) p.frame();
+    assert((p.host()?.fetches ?? []).length === 0, 'a request of koppla was handed out');
+    const diff = differing(p.render(800, 600, 1), golden('koppla-800x600@1-webbvisning'));
+    assert(diff === 0, `${diff} pixels differ from koppla-800x600@1-webbvisning`);
+  } finally {
+    site.close();
   }
 });
 

@@ -39,7 +39,8 @@ pub const SEALED: usize = 12 + 32 + 16;
 
 mod webb;
 pub use webb::{
-    CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
+    CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WAITS_PER_ADDRESS,
+    WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
 };
 
 /// Where the service's signing key is kept in its directory.
@@ -292,6 +293,10 @@ pub struct Service {
     codes: HashMap<[u8; CODE_LEN], webb::Pending>,
     /// The wrong codes each account has given lately.
     wrong: HashMap<Uid, Window>,
+    /// Each address's `webb-wait`s this minute: a limit of their own, so
+    /// that a browser waiting for its code takes nothing from what the
+    /// address may ask of the service else.
+    waited: HashMap<IpAddr, Window>,
     /// The lock on the directory, held as long as the service is.
     _lock: Option<std::fs::File>,
 }
@@ -360,6 +365,7 @@ impl Service {
             pairings: Vec::new(),
             codes: HashMap::new(),
             wrong: HashMap::new(),
+            waited: HashMap::new(),
             _lock: None,
         }
     }
@@ -623,8 +629,15 @@ impl Service {
         }
         self.born.get_or_insert(now);
         let from = counted(from.unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)));
-        let (most, room) = (self.limits.per_address_minute, self.limits.remembered);
-        if !within(&mut self.asked, from, now, 60_000, most, room) {
+        let room = self.limits.remembered;
+        // A browser that waits for its code asks often and cheaply: under a
+        // limit of its own (granskning 0146, fynd 6).
+        let (asked, most) = if verb == "webb-wait" {
+            (&mut self.waited, WAITS_PER_ADDRESS)
+        } else {
+            (&mut self.asked, self.limits.per_address_minute)
+        };
+        if !within(asked, from, now, 60_000, most, room) {
             return refuse(429, "too many requests");
         }
         let mut r = R(body);
@@ -647,7 +660,9 @@ impl Service {
             "password" => self.password(body, r, now),
             "delete" => self.delete(body, r, now),
             "check" => self.check(r, now),
-            "webb-begin" => self.webb_begin(body, r, now),
+            "webb-begin" => self.webb_begin(body, r, now, from),
+            "webb-wait" => self.webb_wait(r, now),
+            "webb-code" => self.webb_code(r, now, from),
             "webb-cert" => self.webb_cert(body, r, now),
             "webb-end" => self.webb_end(body, r, now),
             "webb-approve" => self.webb_approve(r, now),
@@ -926,6 +941,16 @@ impl Service {
         if self.changed.len() >= self.limits.remembered {
             self.changed.retain(|_, at| now.saturating_sub(*at) < wait);
         }
+        // A new password ends every browser paired with the account
+        // (granskning 0146, fynd 2): it is what a person does first who
+        // thinks somebody else is them. Before the password, so that a
+        // pairing that could not be removed leaves the password as it was.
+        if self.unpair(|p| p.uid == uid).is_err() {
+            return Some(refuse(
+                500,
+                "the browsers paired with the account could not be removed",
+            ));
+        }
         self.changed.insert(uid, now);
         let before = self.accounts.get(&uid).cloned();
         (l.kdf, l.salt, l.auth, l.sealed) = (kdf, salt, auth, sealed);
@@ -958,6 +983,11 @@ impl Service {
             Ok(found) => found,
             Err(no) => return Some(no),
         };
+        // Its browsers are nobody's either (docs/webb/W4.md, step C): first,
+        // so that an account is never removed with its pairings left.
+        if self.unpair(|p| p.uid == uid).is_err() {
+            return Some(refuse(500, "the account could not be removed"));
+        }
         self.keep(Account {
             live: None,
             ..a.clone()
@@ -966,8 +996,6 @@ impl Service {
             self.keep(Account { live: Some(l), ..a });
             return Some(refuse(500, "the account could not be removed"));
         }
-        // Its browsers are nobody's either (docs/webb/W4.md, step C).
-        self.unpair(|p| p.uid == uid);
         let mut w = W::new();
         w.u8(VERSION);
         Some(ok(w))
