@@ -13,6 +13,7 @@ const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
   'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo',
   'lock', 'delta', 'audible', 'mute', 'mix', 'skip', 'fetched', 'fetchCap', 'text',
+  'signed', 'identity', 'idGrant',
 ]);
 
 let send = null;

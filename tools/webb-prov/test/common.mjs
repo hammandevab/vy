@@ -701,10 +701,19 @@ export function withoutSignature(cbor) {
  * vy-serve on 127.0.0.1 with `site` (servedSite), on a free port: its
  * origin, what it printed when it started, and close().
  */
-export async function startServe(site, port = 0) {
+export async function startServe(site, port = 0, { idDir = null, webbKey = null, hostName = null } = {}) {
+  // W4, step C: an ID service in `idDir`, signing as `hostName`, with the
+  // web issuer's key `webbKey` (64 hex digits, made by the test) given as
+  // the operator gives it, in the environment.
+  const id = idDir ? ['--id-dir', idDir] : [];
+  const named = hostName ? ['--host-name', hostName] : [];
+  const env = { ...process.env };
+  delete env.VY_WEBB_ISSUER_KEY;
+  if (webbKey) env.VY_WEBB_ISSUER_KEY = webbKey;
   const child = spawn(vyServe, [
-    '--dir', site.dir, '--bind', '127.0.0.1', '--port', String(port), '--public-key', join(site.dir, 'dev.key.pub'), '--quiet',
-  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--dir', site.dir, '--bind', '127.0.0.1', '--port', String(port), '--public-key', join(site.dir, 'dev.key.pub'),
+    ...id, ...named, '--quiet',
+  ], { stdio: ['ignore', 'ignore', 'pipe'], env });
   let said = '';
   const listening = await new Promise((ok, fail) => {
     const timer = setTimeout(() => fail(new Error(`vy-serve did not start:\n${said}`)), 30000);
@@ -732,6 +741,33 @@ export async function startServe(site, port = 0) {
 }
 
 /**
+ * `vy-cli id <args>` (W4, step C): an account at a local ID service, made
+ * and used as a client without a window does, with the password in the
+ * environment. What it printed.
+ */
+export function vyId(args, password = 'en lång fras om älgar') {
+  if (!existsSync(vyCli)) {
+    console.error(`${vyCli} is not built: cargo build -p vy-cli`);
+    process.exit(2);
+  }
+  return execFileSync(vyCli, ['id', ...args], {
+    env: { ...process.env, VY_ID_PASSWORD: password },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).toString();
+}
+
+/** What VyberWeb's page `koppla` does for `code`: a nonce, the identity's assertion over it, webb-approve. */
+export async function approveAsVyberWeb(origin, host, file, code, verb = 'webb-approve') {
+  const nonce = new Uint8Array(await (await fetch(`${origin}/_vy/id/nonce`, { method: 'POST', body: Uint8Array.of(1) })).arrayBuffer()).slice(1, 89);
+  const hex = Buffer.from(nonce).toString('hex');
+  const assertion = Buffer.from(vyId(['assert', `vy://${host}`, hex, '--file', file]).trim(), 'hex');
+  const head = typeof code === 'string' ? new TextEncoder().encode(code) : code;
+  const body = new Uint8Array([1, ...head, ...nonce, ...assertion]);
+  const r = await fetch(`${origin}/_vy/id/${verb}`, { method: 'POST', body });
+  return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
+}
+
+/**
  * A page that shows on its canvas the last event it was given: from the
  * top left, a red bar as wide in pixels as the event's `a` (a key's HID
  * code), a green one as wide as its kind, and a blue one as wide as its
@@ -749,7 +785,7 @@ export async function startServe(site, port = 0) {
  * bar, blue, 20 pixels lower, is as wide as what the last snd_play
  * returned, plus 60 (60 for 0, 20 for E_GESTURE), none before one.
  */
-export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
+export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = false } = {}) {
   const f32 = (v) => {
     const b = Buffer.alloc(4);
     b.writeFloatLE(v);
@@ -765,11 +801,27 @@ export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
     ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
     ...(lockOnKey ? [['pointer_lock', [I32], [I32]]] : []),
     ...(soundOnKey ? [['snd_sample', [I32, I32, I32], [I32]], ['snd_play', [I32, I32, I32, I32], [I32]]] : []),
+    ...(idSign ? [['id_sign', [I32, I32], [I32]]] : []),
   ];
   const fn = (n) => imports.findIndex(([name_]) => name_ === n);
-  // With lockOnKey, a KEY_DOWN also asks for the mouse lock (ABI 1.2).
+  // With lockOnKey, a KEY_DOWN also asks for the mouse lock (ABI 1.2);
+  // with idSign, not the key I (HID 12), which asks who the user is.
+  const notI = idSign ? [...op.get(1), ...op.i32(12), 0x47, 0x71] : [];
   const lock = lockOnKey
-    ? [...op.get(0), ...op.i32(5), 0x46, 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
+    ? [...op.get(0), ...op.i32(5), 0x46, ...notI, 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
+    : [];
+  // With idSign (W4, step C): the key I asks id_sign for ID_CHALLENGE (at
+  // 160), and what it returned plus 100 is kept at 36; an ID_SIGNED's b
+  // plus 100 at 40 and its d at 44; a CAPABILITY 7's b plus 1 at 48.
+  const ask = idSign
+    ? [...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(12), 0x46, 0x71, 0x04, 0x40,
+      0x41, 0x00, ...op.i32(160), ...op.i32(ID_CHALLENGE.length), ...op.call(fn('id_sign')), ...op.i32(100), 0x6a,
+      0x36, 0x02, ...uleb(36), 0x0b,
+      ...op.get(0), ...op.i32(21), 0x46, 0x04, 0x40,
+      0x41, 0x00, ...op.get(2), ...op.i32(100), 0x6a, 0x36, 0x02, ...uleb(40),
+      0x41, 0x00, ...op.get(4), 0x36, 0x02, ...uleb(44), 0x0b,
+      ...op.get(0), ...op.i32(32), 0x46, ...op.get(1), ...op.i32(7), 0x46, 0x71, 0x04, 0x40,
+      0x41, 0x00, ...op.get(2), ...op.i32(1), 0x6a, 0x36, 0x02, ...uleb(48), 0x0b]
     : [];
   // With lockOnKey, a POINTER_LOCK is kept at 24 as a × 10 + b + 1, and
   // a KEY_DOWN or KEY_UP at 28 as a + 300 for an up + 600 for a repeat.
@@ -803,12 +855,16 @@ export function eventPage({ lockOnKey = false, soundOnKey = false } = {}) {
       ...bar(80, 16, 1, 0x00ff00ff),
       ...(soundOnKey ? bar(100, 20, 1, 0x0000ffff) : []),
       ...(lockOnKey ? [...bar(120, 24, 10, 0xff0000ff), ...bar(140, 28, 1, 0x00ff00ff)] : []),
+      ...(idSign ? [...bar(160, 36, 1, 0x0000ffff), ...bar(180, 40, 1, 0x0000ffff), ...bar(200, 44, 1, 0x0000ffff),
+        ...bar(220, 48, 1, 0x0000ffff)] : []),
       ...op.call(1), ...op.drop,
     ],
-    data: soundOnKey ? [SOUND_AT, SOUND] : null,
+    data: soundOnKey ? [SOUND_AT, SOUND] : idSign ? [160, [...ID_CHALLENGE]] : null,
     extra: {
       init,
-      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...lockSeen, ...op.i32(1)],
+      // Text is written at 4096 (SPEC-5.1.6), an assertion too.
+      ...(idSign ? { alloc: op.i32(4096) } : {}),
+      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...lockSeen, ...ask, ...op.i32(1)],
       // vy_suspend: the kind of the last event before it, plus 100.
       suspend: [0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x00, ...op.i32(100), 0x6a, 0x36, 0x02, 0x10, ...op.i32(0)],
     },
@@ -855,13 +911,19 @@ export const roomWasm = (module) => join(root, 'target/rooms', `${module}.wasm`)
  * plus 100 (a request id, or 70 for E_ORIGIN, 99 for E_DENIED), the
  * status of its last FETCH_DONE plus 100 (300 for 200, 99 for E_DENIED,
  * 69 for E_NET), the length of that answer, the first byte of the last
- * TEXT_INPUT and its length.
+ * TEXT_INPUT and its length. With `idSign` (W4, step C): the key 0
+ * (HID 39) asks `id_sign` for the 16 bytes of ID_CHALLENGE, and four more
+ * bars below: what `id_sign` returned plus 100, `b` of the last
+ * ID_SIGNED plus 100, its length (`d`), and `b` of the last CAPABILITY 7
+ * plus 1.
  */
-export function netPage(urls) {
+export const ID_CHALLENGE = new TextEncoder().encode('en fraga fran 45');
+export function netPage(urls, { idSign = false } = {}) {
   const enc = new TextEncoder();
   const table = 64;
   const data = 256;
   const bytes = new Uint8Array(data + urls.reduce((n, u) => n + enc.encode(u).length, 0));
+  bytes.set(ID_CHALLENGE, 160);
   let at = data;
   const view = new DataView(bytes.buffer);
   urls.forEach((u, i) => {
@@ -882,8 +944,10 @@ export function netPage(urls) {
     imports: [
       ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
       ['fetch_begin', [I32, I32, I32, I32, I32], [I32]],
+      ...(idSign ? [['id_sign', [I32, I32], [I32]]] : []),
     ],
-    frame: [...op.call(0), ...op.drop, ...bar(0, 16), ...bar(20, 20), ...bar(40, 24), ...bar(60, 28), ...bar(80, 32), ...op.call(1), ...op.drop],
+    frame: [...op.call(0), ...op.drop, ...bar(0, 16), ...bar(20, 20), ...bar(40, 24), ...bar(60, 28), ...bar(80, 32),
+      ...(idSign ? [...bar(100, 36), ...bar(120, 40), ...bar(140, 44), ...bar(160, 48)] : []), ...op.call(1), ...op.drop],
     data: [0, [...bytes]],
     extra: {
       // Text is written at 4096 (SPEC-5.1.6).
@@ -902,23 +966,45 @@ export function netPage(urls) {
         ...op.get(0), ...op.i32(7), 0x46, 0x04, 0x40,
         ...store(28, [...op.get(1), 0x2d, 0x00, 0x00]), ...store(32, op.get(2)),
         0x0b,
+        ...(idSign ? [
+          // KEY_DOWN of 0 (HID 39): id_sign(ID_CHALLENGE), plus 100.
+          ...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(39), 0x46, 0x71, 0x04, 0x40,
+          ...store(36, [...op.i32(160), ...op.i32(ID_CHALLENGE.length), ...op.call(4), ...op.i32(100), 0x6a]),
+          0x0b,
+          // ID_SIGNED: b plus 100, and d.
+          ...op.get(0), ...op.i32(21), 0x46, 0x04, 0x40,
+          ...store(40, [...op.get(2), ...op.i32(100), 0x6a]), ...store(44, op.get(4)),
+          0x0b,
+          // CAPABILITY 7: b plus 1.
+          ...op.get(0), ...op.i32(32), 0x46, ...op.get(1), ...op.i32(7), 0x46, 0x71, 0x04, 0x40,
+          ...store(48, [...op.get(2), ...op.i32(1), 0x6a]),
+          0x0b,
+        ] : []),
         ...op.i32(1),
       ],
     },
   });
 }
 
-/** The bars of netPage in RGBA rows `width` wide: [fetch_begin + 100, status + 100, length, text byte, text length]. */
+/**
+ * The bars of netPage in RGBA rows `width` wide: [fetch_begin + 100,
+ * status + 100, length, text byte, text length], and with `idSign`
+ * [id_sign + 100, ID_SIGNED's b + 100, its length, CAPABILITY 7's b + 1].
+ */
 export function netBars(rgba, width) {
   const run = (y) => {
     let n = 0;
     while (n < width && rgba[(y * width + n) * 4] > 200 && rgba[(y * width + n) * 4 + 1] < 50) n++;
     return n;
   };
-  return [5, 25, 45, 65, 85].map(run);
+  return [5, 25, 45, 65, 85, 105, 125, 145, 165].map(run);
 }
 
-/** The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c, suspended, played, last lock, last key]. */
+/**
+ * The bars of eventPage in RGBA rows `width` wide: [a, kind, b, c,
+ * suspended, played, last lock, last key], and with idSign [id_sign + 100,
+ * ID_SIGNED's b + 100, its length, CAPABILITY 7's b + 1].
+ */
 export function eventBars(rgba, width) {
   const run = (y, channel) => {
     let n = 0;
@@ -931,7 +1017,7 @@ export function eventBars(rgba, width) {
     return n;
   };
   return [run(5, 0), run(25, 1), Math.round(run(45, 2) / 10), Math.round(run(65, 0) / 10), run(85, 1), run(105, 2),
-    Math.round(run(125, 0) / 10), run(145, 1)];
+    Math.round(run(125, 0) / 10), run(145, 1), run(165, 2), run(185, 2), run(205, 2), run(225, 2)];
 }
 
 /**

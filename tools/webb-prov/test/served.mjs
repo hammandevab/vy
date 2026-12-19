@@ -36,11 +36,14 @@
 //   on Enter, and is played for a moment, with its load and frame times
 //   written out.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
   decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, freePort, roomWasm, netPage, netBars,
+  vyId, approveAsVyberWeb,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
@@ -113,13 +116,27 @@ export async function servedViewer({ send, evaluate }) {
     name: 'kåk',
     draft: { ...hello, name: 'Kåk', summary: '0145: ett namn som inte är ASCII.', memory_max: 2 },
     wasm: eventPage(),
+  }, {
+    // W4, step C: a page that asks who the user is on the key I, and for
+    // the mouse lock on any other key; with its own origin under `net`, as
+    // `identity` in the web view needs.
+    name: 'konto',
+    draft: {
+      ...hello, abi: '1.4', name: 'Konto', memory_max: 2, capabilities: { net: { origins: [here] }, identity: {} },
+      summary: 'W4 C: frågar vem användaren är på tangenten I, och visar svaren som streck.',
+    },
+    wasm: eventPage({ lockOnKey: true, idSign: true }),
   }], { origin: here, rooms: { arena: roomWasm('arena') } });
-  const serve = await startServe(site, port);
+  // W4, step C: the site is its own ID service, signing as the name it is
+  // reached by here, with a web issuer key made for this run only.
+  const idDir = mkdtempSync(join(tmpdir(), 'vy-webb-id-'));
+  const idHost = `127.0.0.1:${port}`;
+  const serve = await startServe(site, port, { idDir, webbKey: randomBytes(32).toString('hex'), hostName: idHost });
   const { origin } = serve;
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, kåk, las, rum, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, rum, slump, tangenter, tassar',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -699,6 +716,155 @@ export async function servedViewer({ send, evaluate }) {
     const mid = (v) => (v.length ? v[v.length >> 1] : NaN);
     console.log(`  info   Arena at 640x400 in this Chrome, WebGL 2 on SwiftShader: ${((playing.frames - playFrom) * 1000 / (Date.now() - playAt)).toFixed(1)} frames a second; in the room the page's frame took ${mid(roomFrames)} ms in the core (the middle of ${roomFrames.length}, ${roomFrames[0]} to ${roomFrames.at(-1)} ms), the drawing ${speed.drawMs} ms in the Worker; drawn by the ${speed.by}`);
     console.log(`  info   W4's part of this test took ${((Date.now() - w4) / 1000).toFixed(0)} s`);
+
+    // ---- W4, step C: paired from VyberWeb, asked in the row, kept for the account ----
+    // (docs/webb/W4.md, SPEC-7.2.7.) The site is its own ID service here,
+    // with a web issuer key this test made; "VyberWeb" is vy-cli id, an
+    // identity of that service, and approves the browser's code as the
+    // page koppla does.
+    const w4c = Date.now();
+    // Arena holds the mouse: Escape lets go of it first, or leaving the
+    // page would be asked about (beforeunload under the lock, SPEC-11.3.7).
+    const unlock = async () => {
+      if (await evaluate('document.pointerLockElement === null')) return;
+      await key('Escape', 'Escape', 27, 'rawKeyDown');
+      await key('Escape', 'Escape', 27, 'keyUp');
+      for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) {
+        if (await evaluate('document.pointerLockElement === null')) break;
+      }
+    };
+    await unlock();
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    const idState = () => evaluate(`(() => {
+      const c = document.getElementById('vy');
+      const b = document.getElementById('vy-id');
+      return { id: c?.dataset.idState ?? '', code: c?.dataset.idCode ?? '', box: b?.textContent ?? '',
+        status: document.getElementById('vy-status')?.textContent ?? '',
+        buttons: [...(b?.querySelectorAll('button') ?? [])].map((x) => x.textContent) };
+    })()`).catch(() => ({ id: '', code: '', box: '', status: '', buttons: [] }));
+    const waitId = async (f, ms = 20000) => {
+      let s = await idState();
+      for (const end = Date.now() + ms; !f(s) && Date.now() < end; await sleep(150)) s = await idState();
+      return s;
+    };
+    /** A real click on the row's button `label`: where it was and whether it was disabled, or null. */
+    const pressButton = async (label) => {
+      const r = await evaluate(`(() => {
+        const b = [...document.querySelectorAll('#vy-id button')].find((x) => x.textContent === ${JSON.stringify(label)});
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2, disabled: b.disabled };
+      })()`);
+      if (!r) return null;
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', buttons: 0, clickCount: 1 });
+      return r;
+    };
+    const webKey = () => evaluate(`new Promise((done) => {
+      const r = indexedDB.open('vy-webb');
+      r.onerror = () => done(null);
+      r.onsuccess = () => {
+        let g;
+        try { g = r.result.transaction('id').objectStore('id').get('web'); } catch { r.result.close(); done(null); return; }
+        g.onsuccess = () => {
+          const k = g.result?.priv;
+          done(k ? { type: k.type, alg: k.algorithm.name, extractable: k.extractable, cert: g.result.cert?.length ?? 0 } : null);
+          r.result.close();
+        };
+      };
+    })`);
+    const adaFile = join(idDir, 'ada.identity');
+    vyId(['register', idHost, 'ada', '--file', adaFile]);
+    const adaUid = vyId(['who', '--file', adaFile]).match(/account ([0-9a-f]{32})/)?.[1];
+    const pair = async (what) => {
+      await pressButton('Logga in');
+      const asked = await waitId((x) => x.code.length === 8);
+      check(/^[A-HJ-NP-Z2-9]{8}$/.test(asked.code) && asked.status.includes(`vy://${idHost}/koppla`),
+        `${what}: the code ${asked.code}, the row: "${asked.status}"`);
+      const yes = await approveAsVyberWeb(origin, idHost, adaFile, asked.code);
+      check(yes.status === 200, `${what}: VyberWeb approved the code (${yes.status})`);
+      // The viewer asks, gets its certificate and starts the page again, paired.
+      return waitId((x) => x.box.includes('Inloggad som ada'), 30000);
+    };
+    let k = await open('/webb/konto');
+    let s = await idState();
+    check(k.state === 'running' && s.buttons.join() === 'Logga in', `/webb/konto, not paired: ${k.state}, the row's buttons: ${s.buttons.join(', ')}`);
+    s = await pair('pairing');
+    const key0 = await webKey();
+    check(s.buttons.join() === 'Logga ut' && key0?.alg === 'Ed25519' && key0.type === 'private' && key0.extractable === false
+      && key0.cert > 0, `paired: the row says "${s.box}"; the web key in IndexedDB: ${JSON.stringify(key0)}`);
+    // The question: the mouse locked first (a click, then a key), then the
+    // key I asks who the user is. The lock is let go with b = 2 before the
+    // question stands.
+    k = await open('/webb/konto');
+    await press('mousePressed', 'left', 50, 400);
+    await press('mouseReleased', 'left', 50, 400);
+    await key('KeyA', 'a', 65, 'rawKeyDown');
+    await key('KeyA', 'a', 65, 'keyUp');
+    let held = null;
+    for (const end = Date.now() + 5000; held !== 'vy' && Date.now() < end; await sleep(100)) {
+      held = await evaluate('document.pointerLockElement?.id ?? null');
+    }
+    await key('KeyI', 'i', 73, 'rawKeyDown');
+    await key('KeyI', 'i', 73, 'keyUp');
+    s = await waitId((x) => x.id === 'asking', 5000);
+    // Tillåt at once is no yes (SPEC-11.3.8): pressed as soon as the
+    // question is there, it is not yet a button that answers.
+    const atOnce = await pressButton('Tillåt');
+    const after0 = await evaluate('document.pointerLockElement?.id ?? null');
+    let kb = eventBars((await canvas()).px, 800);
+    check(held === 'vy' && after0 === null && kb[6] === 3 && kb[8] > 100,
+      `the lock before the question: ${held}, after it ${after0}; the page's last POINTER_LOCK ${kb[6]} (3 is b = 2); id_sign ${kb[8] - 100}`);
+    check(s.id === 'asking' && s.status.includes(`${idHost} vill veta vem du är`) && s.status.includes('(ada)')
+      && s.buttons.join() === 'Tillåt,Neka', `the question: "${s.status}" [${s.buttons.join(', ')}]`);
+    const stillAsking = await idState();
+    check(atOnce?.disabled === true && stillAsking.id === 'asking',
+      `Tillåt at once: ${atOnce?.disabled ? 'disabled' : 'counted'}, the row ${stillAsking.id}`);
+    // After 0.7 s it is a yes.
+    await sleep(800);
+    await pressButton('Tillåt');
+    s = await waitId((x) => x.id !== 'asking', 5000);
+    await sleep(600);
+    kb = eventBars((await canvas()).px, 800);
+    check(s.box.includes('Inloggad som ada') && kb[11] === 2 && kb[9] === 100 && kb[10] > 150,
+      `after Tillåt: CAPABILITY 7 b = ${kb[11] - 1}, then ID_SIGNED b = ${kb[9] - 100}, ${kb[10]} bytes; the row "${s.box}"`);
+    // Arena, paired and with the yes kept: no question, and its settings
+    // kept under Ada's account, as from VyberWeb.
+    await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400 + BAR, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `${origin}/webb/arena` });
+    await sleep(100);
+    const arenaC = await until((st) => st.state === 'running' && st.frames >= 60 || st.state === 'failed' || st.state === 'stopped', 240000);
+    // Arena asks for its nonce at the start and signs at the first press after it.
+    await press('mousePressed', 'left', 5, 5);
+    await press('mouseReleased', 'left', 5, 5);
+    const keepDir = join(idDir, 'keep', 'arena');
+    let saved = [];
+    for (const end = Date.now() + 90000; saved.length === 0 && Date.now() < end; await sleep(500)) {
+      saved = existsSync(keepDir) ? readdirSync(keepDir).filter((f) => /^[0-9a-f]{32}$/.test(f)) : [];
+    }
+    const madeC = await fetched();
+    s = await idState();
+    check(arenaC.state === 'running' && saved.length === 1 && saved[0] === adaUid && statSync(join(keepDir, saved[0])).size > 0
+      && s.id !== 'asking' && madeC.includes('/_vy/id/nonce') && madeC.includes('/_vy/keep/arena/open'),
+    `Arena kept its settings under Ada's account (${saved.join(', ')}; ${adaUid}), asked nothing (${s.id || 'no question'}), and made ${[...new Set(madeC)].join(', ')}`);
+    await unlock();
+    // VyberWeb removes the browser: the next visit is a guest's, with Logga in.
+    const listed = await approveAsVyberWeb(origin, idHost, adaFile, new Uint8Array(0), 'webb-list');
+    const removed = await approveAsVyberWeb(origin, idHost, adaFile, listed.body.slice(2, 10), 'webb-remove');
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    k = await open('/webb/konto');
+    s = await idState();
+    check(listed.body[1] === 1 && removed.status === 200 && s.buttons.join() === 'Logga in' && await webKey() === null,
+      `VyberWeb removed the browser (${listed.body[1]} paired, ${removed.status}): the row's buttons ${s.buttons.join(', ')}`);
+    // Paired again, and unpaired from the browser: Logga ut.
+    s = await pair('pairing again');
+    await pressButton('Logga ut');
+    await sleep(500);
+    s = await waitId((x) => x.buttons.join() === 'Logga in', 20000);
+    const left = await approveAsVyberWeb(origin, idHost, adaFile, new Uint8Array(0), 'webb-list');
+    check(s.buttons.join() === 'Logga in' && left.body[1] === 0 && await webKey() === null,
+      `Logga ut: the row's buttons ${s.buttons.join(', ')}, ${left.body[1]} browser(s) paired at the service, the key ${await webKey() === null ? 'gone' : 'kept'}`);
+    console.log(`  info   W4 step C's part of this test took ${((Date.now() - w4c) / 1000).toFixed(0)} s`);
   } finally {
     // Leave Arena before the next part of the run: the viewer asks before
     // a locked page is left (SPEC-7.2.4), and that question would hold the
@@ -717,6 +883,7 @@ export async function servedViewer({ send, evaluate }) {
     await send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     await serve.close();
     site.close();
+    rmSync(idDir, { recursive: true, force: true });
   }
   return failed;
 }

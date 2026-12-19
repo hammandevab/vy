@@ -422,6 +422,64 @@ fn brev_wallet_trusts_only_its_own_id_service() {
     assert_eq!(ada.open(sealed(&answer).2).unwrap().status, NEW);
 }
 
+/// SPEC-7.2.7, SPEC-9.5.6: the wallet never pins a web certificate. A
+/// browser paired with Bo's account on the site of Ada's own service has
+/// a certificate of Bo's account, but by the web issuer, `webb.<host>`,
+/// with a key of its own (docs/webb/W4.md, step C): a bundle that shows
+/// it is refused, a letter made with the web key is refused, and the
+/// web key is never pinned in Bo's place; Bo's own bundle still is.
+#[test]
+fn spec_7_2_7_the_wallet_never_pins_a_web_certificate() {
+    let mut ada = Side::new("ada", 1, 11);
+    let webb_issuer = format!("webb.{SERVICE}");
+    let said = Cert {
+        level: level::PASSWORD,
+        uid: [2; 16],
+        key: [0; 32],
+        issued: NOW - 60,
+        expires: NOW + 24 * 3600,
+        name: "bosse".to_string(),
+        issuer: webb_issuer,
+    };
+    let web = Identity::told(said, [15; 32], &[44; 32]).expect("a web certificate");
+    let mut web_bo = Side {
+        mail: Mailbox::new(&web),
+        id: web,
+    };
+    let web_bundle = web_bo.bundle();
+    assert_eq!(
+        ada.seal(TO_BUNDLE, &web_bundle, b"x", true),
+        Err(Refused::Denied)
+    );
+    let ada_bundle = ada.bundle();
+    let web_device = vy_brev::Device::new(
+        &ed25519_dalek::SigningKey::from_bytes(&[15; 32]),
+        web_bo.id.cert(),
+        NOW,
+        0,
+    )
+    .unwrap();
+    let mut session = web_device.initiate(&ada_bundle).unwrap();
+    assert_eq!(
+        ada.open(
+            &web_device
+                .seal(&mut session, ART_TEXT, b"fran webben")
+                .unwrap()
+        ),
+        Err(Refused::Arg)
+    );
+    // Bo himself, of Ada's service: a new contact, not a changed key, for
+    // nothing of the web key was pinned; and pinned at a yes.
+    let mut bo = Side::new("bosse", 2, 12);
+    let bo_bundle = bo.bundle();
+    match ada.seal(TO_BUNDLE, &bo_bundle, b"till Bo", false) {
+        Err(Refused::Yes(peer)) => assert!(!peer.changed && peer.name == "bosse"),
+        other => panic!("{other:?}"),
+    }
+    let answer = ada.seal(TO_BUNDLE, &bo_bundle, b"till Bo", true).unwrap();
+    assert_eq!(bo.open(sealed(&answer).2).unwrap().status, NEW);
+}
+
 /// SPEC-J.2.7: what the wallet answers a page holds no secret of the
 /// device: not its keys, and not the identity's. The publication and the
 /// proof are public keys and signatures; a sealed answer is an envelope.

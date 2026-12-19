@@ -11,20 +11,24 @@
 // After tools/webb-prov/build.sh. The pages under test are written here,
 // byte by byte (`page` below), so that nothing else needs building.
 
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
-  FETCH_TIMEOUT_MS, modeText,
+  FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
+  YES_AFTER_MS,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
   randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
+  ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
@@ -1201,6 +1205,23 @@ test('W4 stage B: the main thread makes only the rooms\' requests, without cooki
   }
   r = await pageFetch(req(own, 9), { origin, page: 'arena', cap: 1000, fetchImpl: answer(200, 'x') });
   assert(r.status === E_DENIED, `method 9: ${r.status}`);
+  // W4, step C (SPEC-7.2.7): with identity, the ID service's nonce and the
+  // page's own keeping too, and nothing else of the service; without it,
+  // neither.
+  for (const [url, identity, made] of [
+    [`${origin}/_vy/id/nonce`, false, false], [`${origin}/_vy/keep/arena/open`, false, false],
+    [`${origin}/_vy/id/nonce`, true, true], [`${origin}/_vy/keep/arena/open`, true, true],
+    [`${origin}/_vy/keep/arena/save`, true, true], [`${origin}/_vy/keep/annan/open`, true, false],
+    [`${origin}/_vy/id/check`, true, false], [`${origin}/_vy/id/nonce/`, true, false],
+    [`${origin}/_vy/id/webb-begin`, true, false], [`${origin}/_vy/keep/arena/open?x`, true, false],
+    [`https://vyber.se/_vy/id/nonce`, true, false],
+  ]) {
+    const before = calls.length;
+    r = await pageFetch(req(url), { origin, page: 'arena', cap: 1000, identity, fetchImpl: answer(200, 'x') });
+    assert((calls.length > before) === made && (r.status === 200) === made,
+      `${url} with identity ${identity}: ${r.status}, ${calls.length > before ? 'made' : 'not made'}`);
+    calls.length = before;
+  }
   assert(calls.length === 1, `${calls.length - 1} requests made that the page may not make`);
   r = await pageFetch(req(own), { origin, page: 'arena', cap: 1000, fetchImpl: failing });
   assert(r.status === E_NET && r.body.length === 0, `no answer (a redirect): ${r.status}`);
@@ -1363,6 +1384,212 @@ test('0145: the row says what the page has, and a request no one answers is give
     clearInterval(awake);
   }
   assert(signals.every((s) => s instanceof AbortSignal), 'a request was made without a signal');
+});
+
+// W4, step C (docs/webb/W4.md, SPEC-7.2.7): `identity` only for a page
+// with its own rooms (its own origin and name, a signature that holds)
+// and only as the main thread offers it (a site that is its own ID
+// service, a paired browser); with it the page also reaches the service's
+// nonce and its own keeping, and nothing else of the service. Its request
+// for an assertion goes to the main thread with its challenge; a yes is
+// CAPABILITY 7 and then the assertion; a no is E_DENIED, and so is every
+// request after it in the visit.
+test('W4 step C: identity only with its own rooms and the main thread\'s offer, and the nonce and its keeping besides (SPEC-7.2.7)', async () => {
+  const origin = 'http://127.0.0.1:9';
+  const urls = [
+    `${origin}/_vy/room/konto/join`, `${origin}/_vy/id/nonce`, `${origin}/_vy/keep/konto/open`,
+    `${origin}/_vy/keep/annan/open`, `${origin}/_vy/id/check`, `${origin}/_vy/id/webb-begin`,
+    `${origin}/_vy/keep/konto/open?x`, `${origin}/_vy/id/nonce/`,
+  ];
+  const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
+  const draft = (capabilities) => ({ ...hello, abi: '1.4', name: 'Konto', summary: 'W4 C.', memory_max: 2, capabilities });
+  const site = servedSite([], [
+    { name: 'konto', draft: draft({ net: { origins: [origin] }, ime: {}, identity: {} }), wasm: netPage(urls, { idSign: true }) },
+    { name: 'utan', draft: draft({ net: { origins: [origin] } }), wasm: netPage(urls, { idSign: true }) },
+  ]);
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    let ms = 100;
+    const open = async (name, options, bytes = null) => {
+      const p = await openPackage(core, bytes ?? new Uint8Array(readFileSync(join(site.dir, `${name}.vyp`))), keyFile,
+        { live: true, ...options });
+      p.init(1024, 200, 1);
+      const shown = () => {
+        while (p.wantsFrame()) p.frame();
+        return netBars(p.render(1024, 200, 1), 1024);
+      };
+      const press = (n) => {
+        p.key({ code: `Digit${n}`, down: true, ms: (ms += 10) });
+        p.key({ code: `Digit${n}`, down: false, ms: (ms += 10) });
+        return shown();
+      };
+      shown();
+      return { p, shown, press };
+    };
+    const { p, shown, press } = await open('konto', { site: { origin, page: 'konto' }, id: 1 });
+    assert(p.package.id === 'ask', `offered and asked for: ${p.package.id}`);
+    // The nonce and its own keeping are handed out; nothing else of the service.
+    const handed = [];
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const bars = press(n);
+      const f = p.host()?.fetches ?? [];
+      handed.push(f.length ? f[0].url.replace(origin, '') : `${bars[1] - 100}`);
+      for (const r of f) p.fetched(r.id, 200, new Uint8Array(0));
+    }
+    assert(JSON.stringify(handed) === JSON.stringify([
+      '/_vy/room/konto/join', '/_vy/id/nonce', '/_vy/keep/konto/open', '-1', '-1', '-1', '-1', '-1',
+    ]), `handed out: ${handed.join(', ')}`);
+    // A request for an assertion: to the main thread, with its challenge and its press.
+    let bars = press(0);
+    const asked = p.host()?.ids ?? [];
+    assert(bars[5] === 101 && asked.length === 1 && asked[0].id === 1 && asked[0].pressed
+      && Buffer.from(asked[0].challenge).equals(Buffer.from(ID_CHALLENGE)), `id_sign ${bars[5] - 100}, ${JSON.stringify(asked)}`);
+    // Yes: CAPABILITY 7 first, then the assertion.
+    p.identity(2);
+    bars = shown();
+    assert(bars[8] === 2 && bars[6] === 0, `CAPABILITY 7 b = ${bars[8] - 1}, before any ID_SIGNED (${bars[6]})`);
+    p.signed(asked[0].id, 0, new Uint8Array([1, 2, 3]));
+    bars = shown();
+    assert(bars[6] === 100 && bars[7] === 3, `ID_SIGNED b = ${bars[6] - 100}, ${bars[7]} bytes`);
+    // Taken back (unpaired): CAPABILITY 7 b = 0, and the next request is E_DENIED.
+    p.identity(0);
+    bars = press(0);
+    assert(bars[8] === 1 && bars[5] === 99, `taken back: CAPABILITY b = ${bars[8] - 1}, id_sign ${bars[5] - 100}`);
+    // A no for the visit: E_DENIED, and every request after it.
+    const no = await open('konto', { site: { origin, page: 'konto' }, id: 1 });
+    no.press(0);
+    const second = no.p.host()?.ids ?? [];
+    no.p.idGrant(0);
+    no.p.signed(second[0].id, E_DENIED);
+    bars = no.shown();
+    assert(bars[6] === 99 && bars[8] === 0, `no: ID_SIGNED b = ${bars[6] - 100}, CAPABILITY ${bars[8]}`);
+    bars = no.press(0);
+    assert(bars[5] === 99, `after a no: id_sign ${bars[5] - 100}`);
+    // Nothing offered, an origin or a name without rooms, a page that does not ask, a bad signature:
+    // no identity, no nonce, no keeping.
+    const bad = repacked(new Uint8Array(readFileSync(join(site.dir, 'konto.vyp'))), badSignature);
+    for (const [name, options, want, why, bytes] of [
+      ['konto', { site: { origin, page: 'konto' } }, 'off', 'not offered (no pairing)', null],
+      ['konto', { site: { origin: 'http://192.168.1.5:8080', page: 'konto' }, id: 2 }, 'none', 'the web view on a local network', null],
+      ['konto', { site: { origin, page: 'docs/konto' }, id: 2 }, 'none', 'a page in a directory', null],
+      ['utan', { site: { origin, page: 'utan' }, id: 2 }, 'none', 'a page that does not ask for identity', null],
+      ['konto', { site: { origin, page: 'konto' }, id: 2 }, 'none', 'a bad signature', bad],
+    ]) {
+      const q = await open(name, options, bytes);
+      const b0 = q.press(0);
+      const b2 = q.press(2);
+      assert(q.p.package.id === want && b0[5] === 99 && (q.p.host()?.ids ?? []).length === 0
+        && (q.p.host()?.fetches ?? []).length === 0, `${why}: id ${q.p.package.id}, id_sign ${b0[5] - 100}, nonce ${b2[0] - 100}`);
+    }
+  } finally {
+    site.close();
+  }
+});
+
+// W4, step C (SPEC-7.2.7, SPEC-G.2.5, SPEC-11.3.8): the main thread asks the
+// user only right after a press it gave the page, once per press, with
+// the tab shown and the document focused and no other question standing;
+// a yes counts after 0.7 s without a break; and no mouse lock is given
+// while it asks.
+test('W4 step C: the question needs a press, counts a yes after 0.7 s, and holds the lock back (SPEC-7.2.7)', () => {
+  const r = idRules();
+  const at = { visible: true, focused: true };
+  assert(!r.ask(1000, at), 'asked without a press');
+  r.pressed(1000);
+  assert(!r.ask(2001, at), 'asked more than a second after the press');
+  r.pressed(3000);
+  assert(!r.ask(3100, { visible: false, focused: true }) && !r.ask(3100, { visible: true, focused: false }), 'asked hidden or without the focus');
+  assert(r.ask(3200, at), 'not asked after a press');
+  r.pressed(3300);
+  assert(!r.ask(3400, at), 'two questions at once');
+  r.shown(3400);
+  assert(!r.yesCounts(3400 + YES_AFTER_MS - 1) && r.yesCounts(3400 + YES_AFTER_MS), 'a yes before 0.7 s');
+  r.broken();
+  assert(!r.yesCounts(5000), 'a yes after a break, before the question was back');
+  r.shown(5000);
+  assert(r.yesCounts(5000 + YES_AFTER_MS), 'a yes 0.7 s after it was back');
+  r.answered();
+  assert(!r.ask(5800, at), 'the press that led to a question led to a second');
+  r.pressed(6000);
+  assert(r.ask(6100, at), 'a new press, and no question');
+  const lock = lockRules();
+  lock.pressed(7000);
+  assert(lock.ask(7100, { supported: true, visible: true, focused: true, asking: true }) === 3, 'a lock while asking');
+  assert(lock.ask(7100, { supported: true, visible: true, focused: true }) === 'ask', 'no lock after the question');
+});
+
+// W4, step C (SPEC-7.2.7), end to end in Node: the browser's web key, made
+// with WebCrypto as the web view makes it (not extractable), paired from
+// "VyberWeb" (vy-cli id, an identity of the site's own service) at a real
+// vy-serve that is an ID service with a web issuer key made here; the web
+// view's assertion is the account at the service's check, and only for
+// its own origin; renewed, it holds; ended, it is nobody's.
+test('W4 step C: a browser paired from VyberWeb is the account at its own service, and only there (SPEC-7.2.7)', async () => {
+  const site = servedSite([], []);
+  const port = await freePort();
+  const host = `127.0.0.1:${port}`;
+  const idDir = mkdtempSync(join(tmpdir(), 'vy-webb-id-'));
+  const webbKey = randomBytes(32).toString('hex');
+  const serve = await startServe(site, port, { idDir, webbKey, hostName: host });
+  try {
+    assert(!serve.said().includes(webbKey), 'vy-serve printed the web issuer key');
+    const file = join(idDir, 'ada.identity');
+    vyId(['register', host, 'ada', '--file', file]);
+    const id = webId({ origin: serve.origin, host, store: memoryStore() });
+    const { code, status } = await id.begin();
+    assert(/^[A-HJ-NP-Z2-9]{8}$/.test(code ?? ''), `the code: ${code} (${status})`);
+    const record = await id.record();
+    let readOut = 'read out';
+    try {
+      await crypto.subtle.exportKey('pkcs8', record.priv);
+    } catch {
+      readOut = 'refused';
+    }
+    assert(record.priv.extractable === false && readOut === 'refused', `the web key: ${record.priv.extractable}, ${readOut}`);
+    assert(await id.poll() === 'waiting', 'paired before it was approved');
+    const approved = await approveAsVyberWeb(serve.origin, host, file, code);
+    assert(approved.status === 200, `approved: ${approved.status} ${new TextDecoder().decode(approved.body)}`);
+    assert(await id.poll() === 'paired', 'not paired after the approval');
+    const who = await id.who();
+    assert(who.name === 'ada' && who.issuer === `webb.${host}` && who.expires - who.issued === 24 * 3600,
+      `the web certificate: ${who.name}, ${who.issuer}, ${who.expires - who.issued} s`);
+    // The service's check: the account, for its own origin.
+    const check = async (assertion, nonce) => {
+      const r = await fetch(`${serve.origin}/_vy/id/check`, { method: 'POST', body: new Uint8Array([1, ...nonce, ...assertion]) });
+      return { status: r.status, body: new Uint8Array(await r.arrayBuffer()) };
+    };
+    const nonce = async () => new Uint8Array(await (await fetch(`${serve.origin}/_vy/id/nonce`, { method: 'POST', body: Uint8Array.of(1) })).arrayBuffer()).slice(1, 89);
+    let n = await nonce();
+    const made = await id.assert(n);
+    assert(made.status === 0, `no assertion: ${made.status}`);
+    let c = await check(made.bytes, n);
+    assert(c.status === 200 && new TextDecoder().decode(c.body.subarray(19, 19 + c.body[18])) === 'ada',
+      `check: ${c.status} ${new TextDecoder().decode(c.body)}`);
+    // The same key and certificate for another site's origin: nobody here.
+    n = await nonce();
+    const rec = await id.record();
+    const elsewhere = assertionOf(rec.cert, new Uint8Array(await crypto.subtle.sign('Ed25519', rec.priv,
+      await assertionMessage('vy://spel.example', n, rec.cert))));
+    c = await check(elsewhere, n);
+    assert(c.status === 403, `another origin: ${c.status}`);
+    // Renewed: a new certificate for the same key, and it holds.
+    assert(await id.renew() === 'paired', 'not renewed');
+    // Ended: the browser forgets its key, and what it had is nobody's.
+    const kept = await id.record();
+    await id.end();
+    assert(await id.record() === null, 'the key is kept after the end');
+    n = await nonce();
+    const late = assertionOf(kept.cert, new Uint8Array(await crypto.subtle.sign('Ed25519', kept.priv,
+      await assertionMessage(`vy://${host}`, n, kept.cert))));
+    c = await check(late, n);
+    assert(c.status === 403, `after the end: ${c.status}`);
+    assert((await id.assert(n)).status === E_DENIED, 'an assertion after the end');
+    assert(certOf(kept.cert)?.name === 'ada', 'certOf');
+  } finally {
+    await serve.close();
+    site.close();
+    rmSync(idDir, { recursive: true, force: true });
+  }
 });
 
 // Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the

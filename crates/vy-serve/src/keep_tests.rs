@@ -246,3 +246,107 @@ fn a_save_of_the_most_a_page_keeps_comes_over_a_socket() {
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// SPEC-7.2.7 (docs/webb/W4.md, step C): a browser paired from VyberWeb
+/// keeps what its page keeps under the account, as VyberWeb does. The
+/// browser asks for a code with its web key; Ada approves it with her
+/// identity; the browser's web certificate opens a session for the page,
+/// and what it saves is what Ada's own client then reads. The site's
+/// `check` is the one place a web certificate holds.
+#[test]
+fn spec_7_2_7_a_paired_browser_keeps_for_the_account() {
+    let (dir, _, _) = site_dir();
+    let issuer_seed = [44u8; 32];
+    let site = Site::open(&crate::Config {
+        webb_issuer_key: Some(crate::WebbIssuerKey::from_seed(issuer_seed)),
+        ..config(&dir)
+    })
+    .unwrap();
+    site.set_host_name(HOST.into());
+    site.open_id(&dir.join("id-data")).unwrap();
+    assert_eq!(site.webb_issuer().as_deref(), Some("webb.vy.example"));
+    let origin = format!("vy://{HOST}");
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let web = vy_manifest::SigningKey::from_seed(&[3; 32]);
+    let public: [u8; 32] = vy_id::from_hex(&web.public().to_string()).unwrap();
+    let by_web_key = |tag: &[u8]| -> Vec<u8> {
+        let nonce = client::challenge(&mut Direct(&site)).unwrap();
+        let mut body = vec![1u8];
+        body.extend_from_slice(&public);
+        body.extend_from_slice(&nonce);
+        let mut host = vec![HOST.len() as u8];
+        host.extend_from_slice(HOST.as_bytes());
+        let sig = web.sign_bytes(&[tag, &host, &body].concat());
+        body.extend_from_slice(&sig);
+        body
+    };
+    let r = post(
+        &site,
+        "/_vy/id/webb-begin",
+        &by_web_key(vy_id::tag::WEBB_BEGIN),
+    );
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let code = r.body[1..].to_vec();
+    let nonce = client::challenge(&mut Direct(&site)).unwrap();
+    let yes = ada.assert(&origin, &nonce).unwrap();
+    let r = post(
+        &site,
+        "/_vy/id/webb-approve",
+        &[&[1u8][..], &code, &nonce, &yes].concat(),
+    );
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let r = post(
+        &site,
+        "/_vy/id/webb-cert",
+        &by_web_key(vy_id::tag::WEBB_CERT),
+    );
+    assert_eq!((r.status, r.body[1]), (200, 1));
+    let issuer_key: [u8; 32] = vy_id::from_hex(
+        &vy_manifest::SigningKey::from_seed(&issuer_seed)
+            .public()
+            .to_string(),
+    )
+    .unwrap();
+    let browser =
+        Identity::from_parts("webb.vy.example", issuer_key, [3; 32], r.body[2..].to_vec())
+            .expect("a web certificate of the web key");
+    // The page keeps from the browser.
+    let open = |who: &Identity| -> Reply {
+        let nonce = client::challenge(&mut Direct(&site)).unwrap();
+        let assertion = who.assert(&origin, &nonce).unwrap();
+        post(
+            &site,
+            &format!("{KEEP_PREFIX}hello/open"),
+            &[&[1u8][..], &nonce, &assertion].concat(),
+        )
+    };
+    let r = open(&browser);
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let token = r.body[1..1 + TOKEN].to_vec();
+    let r = post(
+        &site,
+        &format!("{KEEP_PREFIX}hello/save"),
+        &[&[1u8][..], &token, b"fran webben"].concat(),
+    );
+    assert_eq!(r.status, 200);
+    // And Ada's own client reads it.
+    let r = open(&ada);
+    assert_eq!(r.status, 200);
+    assert_eq!(&r.body[1 + TOKEN + 2..], b"fran webben");
+    // The browser ends its pairing: its certificate opens nothing more.
+    let r = post(&site, "/_vy/id/webb-end", &by_web_key(vy_id::tag::WEBB_END));
+    assert_eq!(r.status, 200);
+    assert_eq!(open(&browser).status, 403);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.2.7: without `VY_WEBB_ISSUER_KEY` the site that is an ID
+/// service pairs no browser, and says so.
+#[test]
+fn spec_7_2_7_no_web_issuer_key_no_pairing() {
+    let (site, dir, _) = site_with_service();
+    assert_eq!(site.webb_issuer(), None);
+    let r = post(&site, "/_vy/id/webb-begin", &[1u8; 1 + 32 + 88 + 64]);
+    assert_eq!(r.status, 503, "{}", String::from_utf8_lossy(&r.body));
+    let _ = std::fs::remove_dir_all(dir);
+}
