@@ -92,3 +92,19 @@ senare snävar in nyckeln för att spara bränsle.
 ## Rekommendation
 
 Slå ihop. Ta testet i fynd 2 i nästa commit som rör Arenas sida.
+
+## Efter rättningen
+
+Granskat: `f6cc4a7`, som bara ändrar `tests35.rs`. Sidans tester ger 366 gröna och 2 ignorerade.
+fmt och clippy för wasm32 med `-D warnings` går igenom.
+
+- **Fynd 2, rättat.** Det nya testet heter `what_is_kept_follows_the_ground_the_course_and_the_map`.
+  Det kör bilder i en sekund i alla 112 fall, så att cachen fylls. Sedan vänder det `gone`,
+  flyttar varje banas start 250 ms eller byter karta. Därefter frågar det efter de tio följande
+  bilderna och jämför med banan gången från början. Byggaren uppger 20, 17 789 och 23 840 fel
+  för de tre mutanterna.
+- Jag körde om den svagaste mutanten, utan `gone` i nyckeln, i en kopia utanför repot. Testet
+  föll med 20 fel, samma tal som byggaren uppger, och de tre andra testerna i `tests35` var gröna.
+  Kopian är borttagen.
+
+**Slutlig rekommendation.** Slå ihop. Inget fynd står öppet.
