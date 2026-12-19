@@ -441,7 +441,7 @@ export async function servedViewer({ send, evaluate }) {
       && free.row === 'Begränsat läge: sidan får inga behörigheter här och sparar inget.',
     `Escape held 700 ms: the canvas has the pointer ${free.locked}, the page's last POINTER_LOCK ${held7[6]} (2 is 0, 1), its last key ${held7[7]} (Ctrl+L's release ${keyBefore}; Escape would be 41, 341 or 641), the row: "${free.row}"`);
     // Leaving is asked about while the mouse is locked, and only then
-    // (the second Ctrl+W of SPEC-11.3.7).
+    // (SPEC-7.2.4: in place of the second Ctrl+W of SPEC-11.3.7).
     check(!leaveUnlocked && leaveLocked && !leaveFree,
       `leaving is asked about first: before the lock ${leaveUnlocked}, under it ${leaveLocked}, after Escape ${leaveFree}`);
     // The next Escape is the page's: a key that is held is not held for ever.
