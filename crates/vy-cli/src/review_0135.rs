@@ -6,6 +6,7 @@
 
 use crate::review_0116::{self as r, LETTER, V};
 use vy_abi::modifier;
+use vy_shell::chrome;
 use vy_shell::shell::Shell;
 
 /// Whether the client's row says that a copied letter was not pasted.
@@ -14,11 +15,21 @@ fn says(shell: &mut Shell) -> bool {
     shell.layout().withheld.is_some()
 }
 
-/// Ctrl+V with a letter the client copied gives the page nothing, and the
-/// row says so for four seconds; so does the same text from the input
+/// SPEC-11.3.13: Ctrl+V with a letter the client copied gives the page
+/// nothing (SPEC-K.2.11), and the address field says so for four seconds,
+/// in the words the sentence gives; so does the same text from the input
 /// method. Other text says nothing.
 #[test]
-fn a_copied_letter_held_back_is_said_in_the_clients_row() {
+fn spec_11_3_13_a_copied_letter_held_back_is_said_in_the_clients_row() {
+    let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../SPEC.md"));
+    let spec = spec.unwrap();
+    let sentence = spec
+        .lines()
+        .find(|l| l.starts_with("- **[SPEC-11.3.13]**"))
+        .unwrap();
+    for words in [chrome::WITHHELD, chrome::WITHHELD_SHORT] {
+        assert!(sentence.contains(&format!("\"{words}\"")), "{words}");
+    }
     let (mut shell, tab, dir) = r::holding_a_letter("0135-said");
     r::copied(&mut shell, tab);
     assert!(!says(&mut shell));

@@ -1155,12 +1155,13 @@ fn telling_file(dir: &Path) -> Source {
     Source::File { path, draft: None }
 }
 
-/// Granskning 0135, fynd 4: the page leaves itself while the client's box
-/// has the keys, as `navigate` does without a press (SPEC-5.2.10), and
-/// what the user goes on writing must not reach the next page: it gets no
-/// key, no text and no paste until the user presses or tabs there.
+/// SPEC-K.4.1, granskning 0135, fynd 4: the page leaves itself while the
+/// client's box has the keys, as `navigate` does without a press
+/// (SPEC-5.2.10), and what the user goes on writing must not reach the
+/// next page: it gets no key but Tab, no text and no paste until the user
+/// presses or tabs there.
 #[test]
-fn the_page_after_one_that_left_with_the_keys_gets_none_until_the_user_presses() {
+fn spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs() {
     let dir = scratch("sealed-left");
     let world = World::new();
     let (mut shell, tab, mut seen) = sealed_page_connected(&world, &dir, boxed_wasm());
