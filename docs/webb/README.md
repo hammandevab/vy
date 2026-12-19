@@ -145,7 +145,9 @@ och ljud (W3:s steg 2 och 3), är byggt med meningarna SPEC-7.2.4 och SPEC-7.2.5
 till sajtens egna rum och text, med SPEC-7.2.3 (webbvisningens läge) och SPEC-7.2.6: Arena spelas där
 som gäst. Efter granskning 0145 ges nätet bara till en sida vars signatur håller under sajtens
 nyckelfil, och en sida vars namn eller origin inte ger några rum körs utan nätet i stället för att
-vägras.
+vägras. Steg C, Vy-ID på sajtens egna sidor med en webbnyckel som VyberWeb kopplar på sidan
+`koppla`, är byggt med SPEC-7.2.7; sajten behöver ägarens nyckel `VY_WEBB_ISSUER_KEY` för det
+(`docs/identitet/README.md`).
 
 Varje steg är en egen PR med egna tester. Inget av det rör ABI:t eller specens frysta delar. W2
 behöver mer än en mening i specen: vad en server svarar en webbläsare, och att webbvisningen inte

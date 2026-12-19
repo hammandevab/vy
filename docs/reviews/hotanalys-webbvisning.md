@@ -32,8 +32,8 @@ tangentbord, mus och fokus. Den beviljar fortfarande ingen capability. Det som �
 avsnitten "W2: …" nedan. W3 (`docs/webb/W3.md`) ritar 3D-sidorna med webbläsarens WebGL 2; det står
 i avsnittet "W3: …". W4 (`docs/webb/W4.md`) tar Arena till webbvisningen i tre steg: steg A, låst
 mus och ljud (W3:s steg 2 och 3), står i avsnittet "W4 steg A: …", och steg B, `net` till sajtens
-egna rum och text från tangenterna, i "W4 steg B: …"; vad steg C (Vy-ID på sajtens egna sidor) ska
-lägga till här står i planen, (f).
+egna rum och text från tangenterna, i "W4 steg B: …", och steg C, Vy-ID på sajtens egna sidor med
+en webbnyckel som VyberWeb kopplar, i "W4 steg C: …".
 
 ## Vem kan missbruka
 
@@ -551,7 +551,90 @@ sida härifrån att tala med sitt rum eller tvärtom.
   inklistring, ingen sammansättning. Kärnan tar bara ett sådant tecken, och bara för en sida med
   `ime`. Sidan ser redan samma tangent som `KEY_DOWN`.
 - **Identitet beviljas inte.** En sida som begär `identity` får `E_DENIED`; Arenas fråga efter en
-  nonce hos ID-tjänsten görs aldrig.
+  nonce hos ID-tjänsten görs aldrig. Sedan steg C (nedan) gäller det en sajt som inte är sin egen
+  ID-tjänst, saknar nyckeln för webbutfärdaren, eller en webbläsare som inte är kopplad.
+
+### W4 steg C: Vy-ID på sajtens egna sidor, med en webbnyckel som VyberWeb kopplar (1, 2, 3)
+
+**Vad.** På en sajt som är sin egen ID-tjänst, och har en nyckel för webbutfärdaren
+(`VY_WEBB_ISSUER_KEY`), kan en webbläsare få vara användaren på sajtens egna sidor
+(SPEC-7.2.7). Webbvisningen gör en Ed25519-nyckel med WebCrypto som inte går att läsa ut
+(`extractable: false`) och sparar den i sajtens IndexedDB (`webId`, `idbStore`). Den ber
+tjänsten om en kod (`webb-begin`, signerat med webbnyckeln); användaren skriver koden i VyberWeb
+på sajtens sida `koppla` och godkänner den med `id_sign` som i dag (`webb-approve`, med ett intyg
+med identitetens eget certifikat). Webbläsaren hämtar sedan webbcertifikat (`webb-cert`): `VYC1`
+för webbnyckeln och kontot, från en egen utfärdare med en egen nyckel och värden `webb.<värd>`, ett
+dygn åt gången, högst 30 dagar från godkännandet. När en sida frågar (`id_sign`) frågar
+webbvisningen användaren i sin rad, efter att ha släppt musens lås med `b = 2`, och signerar
+`VYA1` med webbnyckeln för `vy://` och tjänstens värd. Sidan når då också `/_vy/id/nonce` och
+`/_vy/keep/<sida>/`. Användaren tar bort kopplingen i webbläsaren (Logga ut, `webb-end`) eller i
+VyberWeb (`webb-list`, `webb-remove`).
+
+**Vem kan missbruka.** Sidan (1): vill veta vem användaren är utan att fråga, få frågan besvarad med
+ett tryck som var menat för något annat, nå något mer av tjänsten än noncen och sin egen förvaring,
+eller få ett intyg som gäller någon annanstans. Sajten (2): den kan alltid ändra vad webbvisningen
+gör, och är redan tjänsten. En annan sajt eller en angripare på nätet (3): vill använda ett
+webbcertifikat, en webbnyckel eller en kod någon annanstans, lura en användare att godkänna en
+främmande webbläsares kod, eller få plånboken i VyberWeb att lita på en webbnyckel för Brev.
+
+**Hur begränsas det.**
+
+- **Inget lösenord och ingen identitetsnyckel i webbläsaren.** Inget fält tar emot ett lösenord, och
+  identitetens nyckel lämnar aldrig VyberWeb. Webbläsaren har bara sin egen nyckel.
+- **Webbnyckeln går inte att läsa ut.** WebCrypto gör den med `extractable: false`; prövat i Node
+  (`exportKey` vägras) och i Chrome (nyckeln i IndexedDB är `private`, `Ed25519`, inte
+  `extractable`). Varje skript från sajtens origin kan använda den medan en sida är öppen, men CSP:n
+  och Trusted Types släpper bara in sajtens egna filer.
+- **Webbcertifikaten gäller bara hos tjänsten själv.** De har en egen utfärdare med en egen nyckel
+  och värden `webb.<värd>`, som tjänsten inte publicerar på `/.well-known/vy-id`. En server med en
+  släppt `vy-id` hittar ingen tjänst med det namnet och vägrar intyget (`Error::Issuer`), för en
+  annan sajt och för den här, och en som listar webbnyckeln under tjänstens namn vägrar det också:
+  certifikatet säger sin egen utfärdare. Tjänsten själv godtar det bara i `check` (och därmed i
+  `/_vy/keep/`), bara för sin egen origin och bara medan kopplingen finns och kontot lever.
+- **Det webbläsaren gör kopplar aldrig en webbläsare.** `webb-approve`, `webb-list` och
+  `webb-remove` tar bara identitetens eget certifikat, aldrig ett webbcertifikat, och bara för
+  sajtens egen origin.
+- **Plånboken pinnar aldrig en webbnyckel för Brev.** Den godtar ett certifikat för en annans konto
+  bara när den ID-tjänst som användarens egen identitet kommer från har signerat det (SPEC-9.5.6);
+  webbutfärdaren har en annan nyckel och ett annat namn.
+- **Koden.** Åtta tecken ur 32 (40 bitar), fem minuter, en gång, en kod per webbnyckel. Den godkänns
+  bara i VyberWeb, efter ett tryck, med intyget, och sidan `koppla` säger vad det betyder och att
+  ingen från sajten ber om en kod. Tio fel koder i timmen per konto, och sedan väntar kontot;
+  tjänstens gräns på 120 anrop i minuten per adress gäller som förut. Högst fem kopplade webbläsare
+  per konto: den sjätte vägras tills användaren tar bort en.
+- **Tiderna.** Ett webbcertifikat gäller ett dygn och förnyas med webbnyckeln, aldrig längre än 30
+  dagar från godkännandet; sedan kopplar användaren igen. En borttagen koppling ger inga fler
+  certifikat, och ett som redan finns blir ingen i `check` med en gång.
+- **Frågan.** Bara direkt efter ett tryck som webbvisningen gav sidan, ett tryck per fråga, med
+  fliken synlig, dokumentet i fokus och ingen annan fråga framme (`idRules`, SPEC-G.2.5); musens lås
+  släpps först med `b = 2`, inget lås ges medan frågan står (`lockRules`), och ett ja räknas först
+  när frågan har stått i 0,7 s (knappen är av till dess, och klockan börjar om när fliken har varit
+  dold). Ett ja sparas i webbläsaren tills kopplingen tas bort; ett nej gäller besöket.
+- **Bara sajtens egna sidor, och bara med egna rum.** `identity` beviljas bara en sida som får `net`
+  till sina egna rum (egen origin, ett namn som är ett led, en signatur som håller under sajtens
+  nyckelfil) och bara när sajtens sida säger att den är sin egen ID-tjänst under just det namn
+  webbläsaren nådde den på (`<meta name="vy-id">` lika med `location.host`). Kärnan och huvudtråden
+  släpper båda bara `/_vy/id/nonce` och `/_vy/keep/<sida>/` och ett led utöver rummen.
+- **Utan nyckel, inget.** Utan `VY_WEBB_ISSUER_KEY` svarar tjänsten 503 på `webb-begin`,
+  `webb-cert` och `webb-approve`, sajtens sida säger inget om att den kopplar webbläsare, och
+  webbvisningen kör sidan som gäst. Nyckeln läses ur miljön, aldrig från kommandoraden, skrivs aldrig
+  ut (inte heller av `{:?}`) och får inte vara tjänstens egen.
+
+**Vad webbläsaren skyddar, och inte, jämfört med plånboken i VyberWeb:**
+
+| | VyberWeb | Webbvisningen (steg C) |
+| --- | --- | --- |
+| Nyckeln | identitetens, i klientens datakatalog, bara i fönstrets process (SPEC-G.2.5) | en egen webbnyckel i sajtens IndexedDB, som inget skript kan läsa ut, men som varje skript från sajtens origin kan använda medan en sida är öppen |
+| Lösenordet | skrivs bara i klientens egen ruta | skrivs aldrig i webbläsaren |
+| Var intyget gäller | varje sajt användaren säger ja till | bara sajtens egna sidor, hos sajtens egen tjänst |
+| Certifikatet | tjänstens, sju dagar, förnyas med identitetens nyckel | webbutfärdarens, ett dygn, förnyas med webbnyckeln, högst 30 dagar från godkännandet |
+| Frågan | i klientens rad, där varken sidan eller sajten kan rita | i webbvisningens rad: sidan kan inte rita där, men sajten bestämmer vad raden säger |
+| Brev | plånbokens nycklar, pinnade motparter | inga brev, och plånboken pinnar aldrig en webbnyckel |
+| Om sajten är oärlig eller hackad | den kan inte använda användarens nyckel någonstans | den kan använda webbnyckeln på sin egen sajt så länge kopplingen gäller, men intygen gäller inte på andra sajter; den kan redan utfärda certifikat med tjänstens nyckel |
+| Om datorn har skadlig kod | den kan läsa identitetsfilen | den kan använda webbnyckeln genom webbläsaren, inte läsa ut den |
+| Ta tillbaka | logga ut | Logga ut i webbläsaren, eller Ta bort i VyberWeb på `koppla` |
+| Glöms | när användaren loggar ut | också när webbläsaren rensar sajtens data; Safari gör det efter sju dagar utan besök |
+| Utan nyckel för webbutfärdaren | – | ingen koppling; sidan körs som gäst |
 
 ## Test som bevisar begränsningen
 
@@ -587,6 +670,7 @@ sida härifrån att tala med sitt rum eller tvärtom.
 | CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
 | Nätet till egna rum, och text (W4 steg B) | `spec_7_2_6_net_only_to_the_sites_own_origin` (vy-serve): `own_origin` för 28 fall (schema, värd, port, loopbacks namn, en sökväg, ett användarnamn, något annat än en port efter namnet: `https://[::1]evil.example`, `:8080x`, `:`, `:99999`, `[::1` utan slut), och på en sajt sidor med `net` till sin egen origin och med `identity` körs, en med `net` också till en annan sajt och en med brev gör det inte; `W4 stage B: a page reaches its own rooms …` (`granskning.mjs`): egna rum ges till huvudtråden och svaret till sidan, en annan sidas rum, ID-tjänsten, `..`, en fråga, en kodad bokstav och en sida på sajten får `E_DENIED` utan att göras, en annan origin och samma server under ett annat namn `E_ORIGIN`, text ett tecken i taget och inget annat, och ingen `net` eller text för en sida som också nämner en annan origin, öppnas utan webbvisningens origin eller inte begär `net`; `W4 stage B: the main thread makes only the rooms' requests …`: `pageFetch` gör bara egna rum, utan kakor, `Referer` och omdirigering, läser till taket och en byte, och `textOf`; `served.mjs` i Chrome: testsidan `rum` når sina rum hos `vy-serve` (404, den har inga), allt annat får `E_DENIED` eller `E_ORIGIN`, webbläsaren gör bara anropet till `/_vy/room/rum/join`, och tangenten 1 ger texten "1"; Arena går in i ett rum som gäst och gör bara anrop under `/_vy/room/arena/`. Varje test faller när dess prövning tas bort ur kärnan eller limmet | grön (Node och Chrome) |
 | Namn, origin och signatur (granskning 0145) | `0145 fynd 1 and 4: …` (`granskning.mjs`): en sida öppnas med `ime` och utan `net` för `docs/intro`, `k%C3%A5k`, `kåk`, `a%2fb`, `..`, inget namn, `http://192.168.1.5:8080` (också för en sida som nämner just den), `null` och en origin med sökväg; och utan `net` för en ändrad signatur, en nyckel sajten inte publicerar och ingen nyckelfil, medan samma paket med sajtens nyckelfil når sina rum; ett osignerat paket vägras, som klienten vägrar det. `0145: the row says what the page has …`: raden för de fyra fallen, och `pageFetch` ger `E_NET` när ingen svarar och när kroppen aldrig tar slut, med samma tid som klientens (läst ur `fetch.rs`). `served.mjs` i Chrome: `/webb/docs/intro` körs utan sina rum, med raden om text, och `/webb/k%C3%A5k` körs. Testet faller när kärnan beviljar `net` utan att signaturen håller och när limmet vägrar ett namn | grön (Node och Chrome) |
+| Vy-ID i webbläsaren (W4 steg C) | `vy-id` (`webb_tests.rs`): `spec_7_2_7_a_browser_is_paired_from_vyberweb` (kod, väntan, godkännande med identiteten, ett `VYC1` av webbutfärdaren för webbnyckeln i ett dygn, och `check` säger kontot), `..._a_web_certificate_holds_nowhere_else` (`verify_assertion` med tjänsten bland de betrodda vägrar det, för en annan sajt och för den här, också med webbnyckeln under tjänstens namn; `check` vägrar en annan origin), `..._a_web_key_pairs_nothing` (godkänna, lista och ta bort med ett webbintyg eller för en annan origin: 403), `..._codes_certificates_and_pairings_end` (fem minuter, 30 dagar och inte en sekund till, fem webbläsare, tio fel koder), `..._a_pairing_is_ended_from_either_side` (`webb-end`, `webb-remove`, ett annat kontos webbläsare, ett borttaget konto), `..._no_web_issuer_no_web_certificates` (503, och tjänstens egen nyckel godtas inte), `..._pairings_are_kept_codes_are_not` (filen bara för ägaren, kvar efter en omstart); `brev_tests.rs`: `spec_7_2_7_the_wallet_never_pins_a_web_certificate`; `vy-serve`: `spec_7_2_7_a_paired_browser_keeps_for_the_account` (det sidan sparar från webbläsaren läser Ada i VyberWeb), `spec_7_2_7_no_web_issuer_key_no_pairing`, `spec_7_2_7_the_viewer_is_told_of_pairing_only_with_a_web_issuer` (och nyckeln skrivs inte av `{:?}`); `koppla` (modulens tester och tre konformansfall): koden, intyget till `webb-approve`, listan och borttagningen; `granskning.mjs`: `W4 step C: identity only with its own rooms …` (bara med egna rum och erbjudande, `CAPABILITY` före intyget, ett nej för besöket, noncen och den egna förvaringen och inget annat), `… the question needs a press …` (`idRules`, och inget lås medan frågan står), `… a browser paired from VyberWeb is the account …` (WebCrypto-nyckeln mot en riktig `vy-serve`: inte utläsbar, intyget godtas av `check`, inte för en annan origin, och inte efter `webb-end`), och `pageFetch` med och utan `identity`; `served.mjs` i Chrome: Logga in, koden godkänd med `vy-cli id`, raden "Inloggad som ada", nyckeln i IndexedDB, låset släppt med `b = 2` före frågan, Tillåt genast räknas inte, Tillåt efter 0,7 s ger `CAPABILITY` och intyget, Arena sparar sina inställningar under kontot utan att fråga, och Ta bort i VyberWeb och Logga ut i webbläsaren | grön (Rust, Node och Chrome) |
 | Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` till en annan sajt har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
 | 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `w3_fit_by_its_branches` (vy-serve): `net`, `identity` och `messaging` behöver VyberWeb också för en 3D-sida, ett program servern inte kan läsa likaså, och allt annat körs; `served.mjs`: Hopp 3D och Tassar ritas i Worker:n av grafikkortet med WebGL 2 under CSP:n, och Hopp 3D:s två foton är facit inom 0,3 % (snävare än gränsen 0,5 % för ett grafikkort, SPEC-11.3.3), men inte utan figuren; `W3: readPixels lands in the core's memory at any pointer ...` (`granskning.mjs`): limmet ger kärnans 76 importer och läser pixlar rätt också vid en pekare som inte är justerad | grön (Chrome med SwiftShader) |
 
@@ -627,3 +711,12 @@ sida härifrån att tala med sitt rum eller tvärtom.
   - Ett riktigt anrop som hänger i 30 s i Chrome: tiden är prövad i Node med en kortare tid.
   - Text med AltGr (Ctrl och Alt): den ges inte, så `@` och liknande på svenska tangentbord når
     ingen sida. Rumskoder och namn behöver dem inte.
+- **W4 steg C:**
+  - Sidan `koppla` i en riktig VyberWeb: modulen är prövad mot SDK:ns värd och i tre konformansfall,
+    och protokollet med `vy-cli id` mot en riktig `vy-serve`, men ingen människa har godkänt en kod
+    i fönstret.
+  - Firefox, Edge och Safari: Ed25519 i WebCrypto och nycklar i IndexedDB är prövade i Chrome och
+    Node. Där Ed25519 saknas säger raden det, och sidan körs som gäst.
+  - Railway: att `VY_WEBB_ISSUER_KEY` är satt, och att sajten är ID-tjänst (en volym på `/data`).
+  - Ett webbcertifikat som förnyas efter ett dygn i en flik som står öppen: förnyelsen är prövad i
+    Node och Rust, inte efter ett dygn i Chrome.
