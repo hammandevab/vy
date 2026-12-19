@@ -897,9 +897,12 @@ klient med den släpps förrän ägaren fryser den. Det byggda:
   `vy-dl` och `vy-render`, `vy_sdk::sealed`, och `messaging` {sealed: true} i `vy-manifest`.
 - **Fönstret** (`vy-shell`): en förseglad origin minns för gott, klartext nekas, breven öppnas,
   mäts och ritas i fönstrets process, samtal och vidarebefordran frågas om i klientens rad, med
-  namnen på den brevet är från och den det skulle gå till, tangenterna går till rutan, och
-  användaren markerar i ett brev och kopierar med Ctrl+C utan att sidan får veta vad. Prövat i
-  `brev_shell_tests.rs` (SPEC-K.2.1, K.2.7, K.2.10, K.4.3, 9.5.7).
+  båda kontona och deras ID-tjänst, tangenterna går till rutan, och användaren markerar i ett brev
+  och kopierar med Ctrl+C utan att sidan får veta vad. En vidarebefordran förseglas som art 2 med
+  det konto brevet först var från, och mottagaren ser "Vidarebefordrat från {namn}@{tjänst}" först
+  i brevet (SPEC-K.2.16). Efter tre nej till en vidarebefordran frågar klienten inte mer förrän
+  sidan laddas om. Prövat i `brev_shell_tests.rs` (SPEC-K.2.1, K.2.7, K.2.10, K.2.16, K.4.3,
+  9.5.7).
 - **Sviten utan användare** (SPEC-K.2.15): fallen `brev2-800x600@1-samtal` och `-skriv`, och
   testerna i `crates/vy-cli/src/sealed_tests.rs` (SPEC-K.2.13, 2.15, 3.2, 4.1, 4.2, 5.1) mot dem.
 - **Sidan** (`modules/brev`): handtag i stället för text (`sealed::hold`), breven mätta vid en
@@ -918,7 +921,14 @@ frågar dessutom i klientens rad varje gång, och sidan får inte veta svaret (b
 ruta som användaren gav fokus har tangenterna tills användaren flyttar fokus, vad sidan än gör med
 rutan (beslut 38), och klientens adressfält säger när en riktig ruta har dem (beslut 39). Fynd 5: ett
 skickat utkast räknas en gång mot taket på 16 MiB, och en inklistring som inte ryms kortas till det
-som ryms utan att räkningen glider.
+som ryms utan att räkningen glider. Sedan granskning 0142, fynd 5, håller ett utkast som förseglas
+sina byte tills plånboken svarar, och en vidarebefordran platsen för sin kopia.
+
+Granskning 0142: frågan före en vidarebefordran visar båda kontona med ID-tjänst (fynd 1), en
+markering hålls till det användaren ser och ritas över sidan, och raden säger "Kopierat ur ett
+brev" efter Ctrl+C (fynd 2 och 3); Ctrl+C efter ett tryck i ett brev är klientens, trycket och
+släppet (fynd 4); fönstrets prövning av trycket före en vidarebefordran har ett test (fynd 7); och
+ett vidarebefordrat brev ser inte ut som användarens eget (fynd 8, SPEC-K.2.16).
 
 Granskning 0134: en text som fönstret har kopierat ur ett brev ges aldrig till någon sida, vilken
 origin den än har, varken som urklippet, med Ctrl+V eller som text ur inmatningsmetoden (fynd 2 och
