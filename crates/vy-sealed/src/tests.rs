@@ -369,23 +369,21 @@ fn sealed_send_goes_only_to_the_conversations_members() {
 /// first from, and a letter the user wrote is sealed as text.
 #[test]
 fn spec_k_2_16_a_forward_names_whom_it_was_first_from() {
-    let bo: Account = ("bo".into(), "id.exempel".into());
-    let (art, bytes) = payload("Vidarebefordrat från bo@id.exempel\nvidare", Some(&bo));
+    let cilla: Account = ("cilla".into(), "id.exempel".into());
+    let line = forward_line(&cilla);
+    let (art, bytes) = payload(&format!("{line}vidare"), Some(&cilla));
     assert_eq!(art, ART_FORWARD);
-    assert_eq!(&bytes[..], b"\x02bo\x0aid.exempelvidare");
+    assert_eq!(&bytes[..], b"\x05cilla\x0aid.exempelvidare");
     assert_eq!(payload("egen", None), (0, Zeroizing::new(b"egen".to_vec())));
     let mut i = Instance::new();
+    // From bo (the sender `opened` names), who says it was first cilla's.
     let held = i.hold(&opened(ART_FORWARD, &bytes)).unwrap();
     let at = held.len() - 5;
     assert_eq!(held[at], 0, "text to the page");
     let h = i32::from_le_bytes(held[at + 1..].try_into().unwrap());
-    let line = forward_line(&bo);
     assert_eq!(i.store().text(h), Some(&*format!("{line}vidare")));
-    assert_eq!(
-        i.name_of(h),
-        Some(("bo", "id.exempel")),
-        "not the one it came from"
-    );
+    assert_eq!(i.name_of(h), Some(("cilla", "id.exempel")));
+    assert_eq!(i.via_of(h), Some(("bo", "id.exempel")), "and who sent it");
     i.talk(vec![3; 17], [6; 16], true).unwrap();
     let Ok(Typed::Send { text, from, .. }) = i.forward(h, 2) else {
         panic!();
@@ -395,6 +393,9 @@ fn spec_k_2_16_a_forward_names_whom_it_was_first_from() {
         bytes,
         "kept as it was first"
     );
+    let plain = i.hold(&opened(0, b"hej")).unwrap();
+    let plain = i32::from_le_bytes(plain[plain.len() - 4..].try_into().unwrap());
+    assert_eq!(i.via_of(plain), None, "a letter as it was written");
     for bad in [&b"\x00\x0aid.exempelx"[..], b"\x02b@\x01sx", b"\x09bo"] {
         assert_eq!(i.hold(&opened(ART_FORWARD, bad)), Err(Refusal::Arg));
     }
@@ -696,4 +697,15 @@ fn spec_k_4_3_the_user_selects_in_a_letter() {
         "{seen:?}"
     );
     assert!(i.highlight().iter().all(|r| r[0] >= 40.0));
+    // A page that moves the letter out of its clip, or gives a clip that
+    // is no number, while the user drags ends the selection: the window
+    // never fails on it (granskning 0142, fynd A).
+    for far in [5000.0, f32::NAN] {
+        i.pixels(&clipped(40.0, 600.0), None);
+        i.pointer(POINTER_DOWN, (41.0, 205.0));
+        assert!(i.selecting());
+        i.pixels(&clipped(far, 20.0), None);
+        i.pointer(POINTER_MOVE, (400.0, 205.0));
+        assert!(!i.selecting() && i.highlight().is_empty(), "{far}");
+    }
 }

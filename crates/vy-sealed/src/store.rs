@@ -46,6 +46,9 @@ pub struct Store {
     talks: BTreeMap<i32, Talk>,
     /// The bytes of text held, drafts included.
     bytes: usize,
+    /// Places among the letters held for texts the wallet is sealing, so
+    /// that a text sent is never lost for want of one (granskning 0142).
+    slots: usize,
 }
 
 impl Store {
@@ -134,7 +137,8 @@ impl Store {
 
     /// Whether a letter of `len` bytes would be within the quota.
     pub fn room(&self, len: usize) -> bool {
-        self.letters.len() < sealed::MAX_LETTERS && self.bytes + len <= sealed::MAX_TEXT_BYTES
+        self.letters.len() + self.slots < sealed::MAX_LETTERS
+            && self.bytes + len <= sealed::MAX_TEXT_BYTES
     }
 
     /// A talk, by its handle, to change.
@@ -159,26 +163,33 @@ impl Store {
         self.bytes = self.bytes - before + after;
     }
 
-    /// Hold `len` bytes for a letter the client seals and then keeps, so
-    /// that nothing fills the room meanwhile: `Quota` when they or one
-    /// more letter would pass the quota (granskning 0142, fynd 5).
+    /// Hold `len` bytes and a place among the letters for a text the
+    /// client seals and then keeps, so that nothing fills the room
+    /// meanwhile: `Quota` when they would pass the quota (granskning 0142,
+    /// fynd 5).
     pub fn reserve(&mut self, len: usize) -> Result<(), Refusal> {
         if !self.room(len) {
             return Err(Refusal::Quota);
         }
         self.bytes += len;
+        self.slots += 1;
         Ok(())
     }
 
-    /// Give back bytes held for what was not sealed.
+    /// Give back bytes held for a draft.
     pub fn release(&mut self, len: usize) {
         self.bytes = self.bytes.saturating_sub(len);
     }
 
-    /// [`Store::hold`] for a text whose bytes are held already, by
-    /// [`Store::reserve`] or as a draft taken to be sealed.
+    /// Give back what [`Store::reserve`] held for a text not sealed.
+    pub fn free(&mut self, len: usize) {
+        self.release(len);
+        self.slots = self.slots.saturating_sub(1);
+    }
+
+    /// [`Store::hold`] for a text that [`Store::reserve`] holds room for.
     pub fn hold_reserved(&mut self, text: Zeroizing<String>) -> Result<i32, Refusal> {
-        self.release(text.len());
+        self.free(text.len());
         self.hold(text)
     }
 

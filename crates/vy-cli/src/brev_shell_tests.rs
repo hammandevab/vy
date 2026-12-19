@@ -1350,6 +1350,18 @@ fn letter_shown(
     dir: &Path,
     look: [i32; 3],
 ) -> (Shell, u32, usize, (Wallet, Receiver<Done>), f32) {
+    letter_shown_as(world, dir, look, msg::ART_TEXT, LETTER.as_bytes())
+}
+
+/// [`letter_shown`] for a letter Cilla's client seals with `art` and
+/// `text`.
+fn letter_shown_as(
+    world: &World,
+    dir: &Path,
+    look: [i32; 3],
+    art: u8,
+    text: &[u8],
+) -> (Shell, u32, usize, (Wallet, Receiver<Done>), f32) {
     let (mut shell, tab, mut seen) = sealed_page_connected(world, dir, letter_page_wasm());
     let bosse = talk_to_bosse(&mut shell, tab, &mut seen, world, dir);
     let (mut cilla, heard) = other(world, dir, "cilla");
@@ -1368,8 +1380,8 @@ fn letter_shown(
     let ask = BrevAsk::Seal {
         to: msg::TO_BUNDLE,
         recipient: bundle,
-        art: msg::ART_TEXT,
-        text: Zeroizing::new(LETTER.as_bytes().to_vec()),
+        art,
+        text: Zeroizing::new(text.to_vec()),
         approved: true,
     };
     let sealed = brev(&mut cilla, &heard, 2, ask);
@@ -1535,6 +1547,19 @@ fn a_letter_selection_tells_the_page_nothing_and_the_latest_wins() {
     let world = World::new();
     let (mut shell, tab, mut seen, _, h) = letter_shown(&world, &dir, [1, 0xFF, 0]);
     shell.set_clipboard_text("tomt");
+    // C down for the page first, then Ctrl while it repeats: the page saw
+    // the press, so it gets the release (granskning 0142, fynd C).
+    drag(&mut shell, h, 1.0, 319.0);
+    assert!(!shell.key(hid::C, true, 0, false));
+    assert!(!shell.key(hid::C, true, vy_abi::modifier::CTRL, true));
+    shell.key(hid::C, false, vy_abi::modifier::CTRL, false);
+    pump(&mut shell);
+    let lines = said(&shell, tab, &mut seen);
+    assert!(
+        lines.contains(&ctrl_key(hid::C)[1]),
+        "a key stuck: {lines:?}"
+    );
+    assert_eq!(shell.clipboard_text().as_deref(), Some("tomt"));
     // Past the end of the line: nothing is selected.
     drag(&mut shell, h, 300.0, 319.0);
     assert!(
@@ -1633,6 +1658,41 @@ fn spec_k_2_10_forward_asks_in_the_clients_row_every_time() {
     let lines = said_at_least(&mut shell, tab, &mut seen, 3);
     assert_eq!(shell.question(), None);
     assert_eq!(lines[2], two('m', forward_id(&lines), E_DENIED));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-K.2.16, SPEC-11.3.13 (granskning 0142, fynd B): the account a
+/// forward the user got was first from is only its sender's word. The
+/// question before it is forwarded again names the account that sent it
+/// too.
+#[test]
+fn a_forward_forwarded_again_names_who_sent_it() {
+    let dir = scratch("sealed-forward-again");
+    let world = World::new();
+    let first = [
+        &[4u8][..],
+        b"dora",
+        &[HOST.len() as u8],
+        HOST.as_bytes(),
+        LETTER.as_bytes(),
+    ];
+    let art = vy_id::brev::ART_FORWARD;
+    let (mut shell, _, _, _, _) = letter_shown_as(&world, &dir, [1, 0xFF, 0], art, &first.concat());
+    press_in_page(&mut shell);
+    give(
+        &mut shell,
+        7,
+        &[2i32.to_le_bytes(), 1i32.to_le_bytes()].concat(),
+    );
+    let question = shell.question().expect("asked");
+    let (first, sent) = (
+        format!("från dora hos {HOST}"),
+        format!("cilla hos {HOST} skickade"),
+    );
+    assert!(
+        question.contains(&first) && question.contains(&sent),
+        "{question}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

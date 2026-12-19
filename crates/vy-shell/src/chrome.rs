@@ -244,8 +244,11 @@ pub enum Ask<'a> {
     Forward {
         /// The site that asks: the page's host.
         host: &'a str,
-        /// The account the letter was first from, or the user's own.
+        /// The account the letter was first from, or the user's own: for
+        /// a forward the user got, what its sender says (SPEC-K.2.16).
         from: (&'a str, &'a str),
+        /// For a forward the user got, the account that sent it.
+        via: Option<(&'a str, &'a str)>,
         /// The account it would go to.
         to: (&'a str, &'a str),
     },
@@ -387,11 +390,19 @@ impl Ask<'_> {
                 host,
                 from: (f, fs),
                 to: (t, ts),
+                via,
             } => (
-                who(host, &|site, short| match short {
-                    0 => format!("{site} vill skicka ett brev vidare."),
-                    1 => format!("{site}: skicka vidare?"),
-                    _ => format!("{site}: vidare?"),
+                // For a forward the user got, who sent it beside the site:
+                // the first account is only its word.
+                who(host, &|site, short| match (via, short) {
+                    (None, 0) => format!("{site} vill skicka ett brev vidare."),
+                    (None, 1) => format!("{site}: skicka vidare?"),
+                    (None, _) => format!("{site}: vidare?"),
+                    (Some((v, vs)), 0) => {
+                        format!("{site} vill skicka vidare ett brev som {v} hos {vs} skickade.")
+                    }
+                    (Some((v, vs)), 1) => format!("{site}: vidare, skickat av {v} hos {vs}?"),
+                    (Some((v, _)), _) => format!("{site}: skickat av {v}?"),
                 }),
                 [(32, 0), (24, 1), (16, 2), (12, 2)]
                     .map(|(most, short)| {
@@ -2900,6 +2911,7 @@ mod tests {
             host: &host,
             from: ("bosse", "id.ett.test"),
             to: ("bosse", "id.tva.test"),
+            via: None,
         };
         for width in [1280.0, 800.0, 480.0] {
             let shown = row_shown(&mut text, &styles, &forward, width);
@@ -2918,6 +2930,22 @@ mod tests {
             assert!(said.contains(part), "{said}");
         }
         assert_eq!(forward.answers(), ("Skicka", "Avbryt"));
+        // A forward the user got names who sent it too, at every width
+        // (granskning 0142, fynd B): the first account is only its word.
+        let again = Ask::Forward {
+            host: &host,
+            from: ("bosse", "id.ett.test"),
+            to: ("bosse", "id.tva.test"),
+            via: Some(("cilla", "id.tre.test")),
+        };
+        for width in [1280.0, 800.0, 480.0] {
+            let shown = row_shown(&mut text, &styles, &again, width);
+            assert!(shown[0].contains("skickat av cilla") || shown[0].contains("cilla hos id.tre"));
+            assert!(
+                shown[1].contains("id.ett") && shown[1].contains("id.tva"),
+                "{shown:?}"
+            );
+        }
     }
 
     /// SPEC-9.6.1: the address field shows whose site it is whatever the

@@ -63,6 +63,8 @@ pub(super) enum MsgAsk {
         request: i32,
         from: Account,
         to: Account,
+        /// The account that sent it, for a forward the user got.
+        via: Option<Account>,
     },
 }
 
@@ -96,10 +98,11 @@ impl MsgAsk {
                 sealed,
             },
             MsgAsk::Copy { .. } => chrome::Ask::Copy { host },
-            MsgAsk::Forward { from, to, .. } => chrome::Ask::Forward {
+            MsgAsk::Forward { from, to, via, .. } => chrome::Ask::Forward {
                 host,
                 from: (&from.0, &from.1),
                 to: (&to.0, &to.1),
+                via: via.as_ref().map(|(n, s)| (n.as_str(), s.as_str())),
             },
             MsgAsk::Peer { peer, .. } => chrome::Ask::Peer {
                 host,
@@ -173,7 +176,10 @@ fn talked(bytes: &[u8]) -> Option<([u8; 16], Account)> {
 /// The two handles of what `msg_forward` passes on: the letter's and the
 /// talk's.
 fn handles(bytes: &[u8]) -> (i32, i32) {
-    let at = |i: usize| i32::from_le_bytes(bytes[i..i + 4].try_into().unwrap_or_default());
+    let at = |i: usize| {
+        let b = bytes.get(i..i + 4).and_then(|b| b.try_into().ok());
+        i32::from_le_bytes(b.unwrap_or_default())
+    };
     (at(0), at(4))
 }
 
@@ -596,9 +602,10 @@ impl Shell {
             let (letter, talk) = handles(&p.bytes);
             let to = s.name_of(talk).filter(|_| s.store().is_talk(talk))?;
             s.store().is_letter(letter).then_some(())?;
-            Some((s.name_of(letter).map(own).or(me)?, own(to)))
+            let via = s.via_of(letter).map(own);
+            Some((s.name_of(letter).map(own).or(me)?, own(to), via))
         });
-        let Some((from, to)) = names else {
+        let Some((from, to, via)) = names else {
             return self.msg_answer(id, request, Err(err::E_ARG));
         };
         if press.is_none() || !may_ask {
@@ -610,7 +617,15 @@ impl Shell {
             }
             return self.msg_answer(id, request, Err(err::E_DENIED));
         }
-        self.msg_ask(id, MsgAsk::Forward { request, from, to });
+        self.msg_ask(
+            id,
+            MsgAsk::Forward {
+                request,
+                from,
+                to,
+                via,
+            },
+        );
     }
 
     /// The user answered whether tab `id`'s site may send and receive
