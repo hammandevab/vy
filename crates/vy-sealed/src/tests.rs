@@ -212,7 +212,7 @@ fn a_hit_is_shown_at_its_line() {
 }
 
 /// What the wallet's `msg_open` gives for a letter of `art` (SPEC-J.2.4).
-fn opened(art: u8, body: &[u8]) -> Vec<u8> {
+pub(crate) fn opened(art: u8, body: &[u8]) -> Vec<u8> {
     let mut b = vec![7; 16];
     b.push(0);
     b.push(10);
