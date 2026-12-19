@@ -75,7 +75,11 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    och när användaren vidarebefordrar ett brev som användaren själv har skrivit. Ett brev från ett annat konto
    vidarebefordras som art 2, med det konto det först var från, och mottagarens klient visar det med
    raden "Vidarebefordrat från {namn}@{tjänst}" först, som sidan inte kan ta bort (SPEC-K.2.16,
-   granskning 0142, fynd 8). Sidan kan alltså inte skicka text i användarens namn som användarens egen;
+   granskning 0142, fynd 8). Det första kontot är avsändarens uppgift och inget som någon har gått i
+   god för: klienten prövar bara att det har den form ett certifikat ger, ett namn och en värd, och
+   ett brev av art 2 utan den formen öppnas inte och ändrar ingenting, så att avsändaren inte kan
+   skriva vad som helst i klientens rad (fynd B). Vidarebefordras det igen nämner frågan också det
+   konto som skickade det. Sidan kan alltså inte skicka text i användarens namn som användarens egen;
    den kan skicka sin egen data, art 1, som mottagarens klient aldrig ritar som ett brev och alltid
    lämnar till sidan (beslut 23). En äldre klient utan art 2 öppnar inte en vidarebefordran alls. Det som är kvar: sidan vet vem som skriver, när, hur långt i block om 160 byte och hur högt,
    eftersom den håller samtalen och skickar kuverten.
@@ -152,7 +156,9 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    egen yta täcker inte markeringen, och efter Ctrl+C står "Kopierat ur ett brev" i adressfältet
    en stund. Efter ett tryck i ett sådant brev är Ctrl+C klientens, trycket och släppet av C, vad
    markeringen än innehåller, så sidan lär sig inget av tangenterna om var texten slutar (fynd 4);
-   att den fick trycket i brevet vet den ändå. Ctrl+X är sidans. Det som är kvar: i ett brev på
+   att den fick trycket i brevet vet den ändå. Ctrl+X är sidans, och ett C som sidan redan har sett
+   gå ned får den också se gå upp (fynd C). Flyttar sidan brevet ur sitt klipp medan användaren
+   drar tar markeringen slut, och klipp som inte är tal gör brevet omöjligt att markera (fynd A). Det som är kvar: i ett brev på
    flera rader under ett klipp som döljer en del av varje rad kan en markering mellan två synliga
    punkter ta med text som är dold vid sidan av; markeringen syns, och raden säger att den
    kopierades.
@@ -288,7 +294,8 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 15 | `spec_k_2_15_a_run_without_a_user_copies_without_asking` | `vy-cli` (`review_0134.rs`) | utan användare lägger `msg_copy` på ett tryck brevets text i körningens urklipp utan fråga, och utan tryck `E_GESTURE` |
 | 5 | `spec_k_2_10_forward_asks_in_the_clients_row_every_time`, `a_forward_a_tab_process_forges_without_a_press_asks_nothing` | `vy-cli` (`brev_shell_tests.rs`) | utan oanvänt tryck `E_GESTURE` och ingen fråga, också för en begäran som flikprocessen förfalskar; efter ett tryck frågar klienten i sin rad med sajten och båda kontona med ID-tjänst, varje gång; ett nej är `E_DENIED`, och efter tre nej frågar den inte mer; ett ja förseglar brevet som art 2 med det första kontot, medan sidan får ett handtag och ingen text |
 | 1, 5 | `spec_k_2_16_a_forward_names_whom_it_was_first_from`, `brev_wallet_the_art_of_a_letter_holds_both_ways` | `vy-sealed`, `vy-id` | en vidarebefordran visas med raden om det första kontot, behåller det vidarebefordrad igen, och en sida som läser breven får den som text med samma rad |
-| 1, 4 | `spec_k_4_3_a_selection_is_copied_by_the_client`, `spec_k_4_3_the_user_selects_in_a_letter`, `a_letter_selection_tells_the_page_nothing_and_the_latest_wins` | `vy-cli` (`brev_shell_tests.rs`), `vy-sealed` | användaren markerar bara i ett brev med flaggan och en alfa på minst 128, och bara där sidans klipp låter det synas, tryck och drag; klienten ritar markeringen över en yta sidan lagt över brevet, och raden säger att den kopierades; sidan får varken trycket eller släppet av C, också när markeringen inte rymmer någon text; Ctrl+X är sidans, och Ctrl+C kopierar den markering som gjordes sist |
+| 1, 5 | `the_art_comes_first_and_is_one_of_two`, `the_art_of_a_letter_goes_through_and_a_strange_one_opens_nowhere`, `a_forwards_first_account_is_a_name_as_a_certificate_has`, `a_forward_forwarded_again_names_who_sent_it` | `vy-brev`, `vy-id`, `vy-cli` | ett första konto som inte är ett namn och en värd som i ett certifikat öppnas inte och ändrar ingenting; frågan före en ny vidarebefordran nämner också den som skickade brevet (granskning 0142, fynd B) |
+| 1, 4 | `spec_k_4_3_a_selection_is_copied_by_the_client`, `spec_k_4_3_the_user_selects_in_a_letter`, `a_letter_selection_tells_the_page_nothing_and_the_latest_wins` | `vy-cli` (`brev_shell_tests.rs`), `vy-sealed` | användaren markerar bara i ett brev med flaggan och en alfa på minst 128, och bara där sidans klipp låter det synas, tryck och drag; flyttar sidan brevet ur klippet under draget tar markeringen slut utan att fönstret fallerar (fynd A); ett C som sidan sett gå ned ser den gå upp (fynd C); klienten ritar markeringen över en yta sidan lagt över brevet, och raden säger att den kopierades; sidan får varken trycket eller släppet av C, också när markeringen inte rymmer någon text; Ctrl+X är sidans, och Ctrl+C kopierar den markering som gjordes sist |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
 | 7 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | SPEC-K.5.1 |
 | 9 | `a_long_letter_is_laid_out_within_its_cap`, `direction_marks_stay_in_the_box` | `vy-sealed` | 32 KiB text läggs ut inom taket; riktningstecken ritar inte utanför rutan |
