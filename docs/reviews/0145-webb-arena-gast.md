@@ -190,3 +190,42 @@ rättningen. Mina prov körde jag i en kopia under `/tmp`.
 
 **Inte prövat.** Samma som ovan. Jag har inte kört om hela arbetsytan eller grindarna för moduler,
 konformans och prestanda.
+
+### CI-steget för avbilden
+
+Granskat: `8823436` på grenen `webb-arena-gast` (PR 102), som ändrar steget "The image serves the
+web view" i `.github/workflows/ci.yml`.
+
+**Ändringen är rätt.** I CI publiceras Arena för `http://localhost:8099`, och behållaren startas med
+`VY_HOST_NAME=localhost:8099`. `fit_here` räknar då Arena som sajtens egen, och `/webb/arena` ger
+visningens sida. Det gamla villkoret, texten "Den här sidan behöver VyberWeb", kan alltså inte längre
+hålla. Det nya kräver visningens skript, med samma mönster som för Hopp, och fäller steget om texten
+står kvar.
+
+Jag kunde inte köra Docker här, eftersom ingen daemon fanns. I stället körde jag stegets kommandon
+mot `vy-serve` från grenen, med samma inställningar som behållaren: Arena publicerad för
+`http://localhost:8099`, `VY_HOST_NAME=localhost:8099` och port 8099. Kärnan var en ersättare,
+eftersom bara HTML prövas här. Utfall:
+
+- det nya villkoret håller;
+- det gamla fäller steget, som CI:s körning gjorde;
+- serverns logg räknar upp `arena, hopp` bland sidorna som webbvisningen kör.
+
+Nås samma server som `127.0.0.1:8099`, får Arena också visningens sida. Där körs den utan `net`
+(SPEC-7.2.3).
+
+**En sida som behöver VyberWeb finns kvar i avbilden.** Listan i uppdraget är den som serverns
+logg ger, och den räknar bara upp sidor som webbvisningen kör. Dockerfilen publicerar med
+`VY_SITE_AHEAD="arena brev"`. Därför lägger `publish_site.sh --list` också till `brev` och `chat`.
+Mot samma server ger `/webb/brev` och `/webb/chat` texten och inget `<script`:
+
+- `/webb/brev`: "den skickar brev, och nycklarna finns bara i VyberWeb";
+- `/webb/chat`: "den hämtar från en annan sajt på nätet än den här".
+
+**Förslag, inte blockerande.** Pröva `/webb/brev` i steget i stället för det som togs bort: texten,
+och inget `<script`. Brev stannar utanför webbläsaren vad som än händer (`docs/webb/W4.md`), så
+villkoret kommer att hålla, medan `chat` bara behöver VyberWeb så länge dess `net` pekar på en annan
+sajt. Då stämmer också stegets kommentar igen: den säger fortfarande "a page that needs VyberWeb
+with no script".
+
+**Rekommendation.** Merge. Ta `/webb/brev` med i steget när det passar.
