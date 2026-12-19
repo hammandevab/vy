@@ -21,10 +21,10 @@
 //! to give, under the client's rules ([`webb_host`], [`webb_lock`],
 //! [`webb_delta`]), and what it plays is mixed here by the window's own
 //! mixer (`vy-audio`) for the browser's Web Audio ([`webb_mix`]). Since
-//! W4's stage B (docs/webb/W4.md) a page that asks for `net` to the web
-//! view's own origin may reach its own rooms there and nothing else
-//! ([`webb_site`], [`webb_fetch_next`], [`webb_fetch_done`]), and one that
-//! asks for `ime` gets the text a key gives ([`webb_text`]).
+//! W4's stage B (docs/webb/W4.md) a signed page that asks for `net` to the
+//! web view's own origin may reach its own rooms there and nothing else
+//! ([`webb_site`], [`own_rooms`], [`webb_fetch_next`], [`webb_fetch_done`]),
+//! and one that asks for `ime` gets the text a key gives ([`webb_text`]).
 //!
 //! JavaScript talks to this module through plain exports (`webb_*`) and
 //! four imports: `webb.page_call` calls one of the page's six exports,
@@ -391,10 +391,13 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) ->
 /// core refuses what is over it (granskning 0128, fynd 1). Then the module
 /// loaded as [`webb_load`] loads one, with what the manifest says: its
 /// hash, its ABI, its `memory_max` and its resources with their image
-/// sizes, as the client's window hands them to a tab. No capability is
-/// granted: the page is in restricted mode (SPEC-7.4.3), for the reason
-/// [`webb_package_info`] gives. 0 and the module to run in `out`, or -1
-/// and why in `out`, with the client's text for a refused package.
+/// sizes, as the client's window hands them to a tab. Without
+/// [`webb_site`] before it no capability is granted, and
+/// [`webb_package_info`] says why the page is not trusted. After it the
+/// page runs in the web view's mode (SPEC-7.2.3): `ime` if it asks for it,
+/// `net` only to its own rooms and only as [`own_rooms`] says, and nothing
+/// else. 0 and the module to run in `out`, or -1 and why in `out`, with
+/// the client's text for a refused package.
 #[no_mangle]
 pub unsafe extern "C" fn webb_load_package(
     ptr: *const u8,
@@ -402,6 +405,8 @@ pub unsafe extern "C" fn webb_load_package(
     key_ptr: *const u8,
     key_len: u32,
 ) -> i32 {
+    // Taken first, so that it is for this package and no later one.
+    let site = SITE.with(|s| s.borrow_mut().take());
     let bytes = std::slice::from_raw_parts(ptr, len as usize);
     let keys = if key_len == u32::MAX {
         Err("the glue could not fetch it".to_string())
@@ -431,34 +436,28 @@ pub unsafe extern "C" fn webb_load_package(
             .collect(),
         ..Options::default()
     };
-    // The web view's mode (W4, stage B, SPEC-7.2.3, SPEC-7.2.6): `net` only
-    // when every origin the page asks for is the web view's own, and then
-    // only for its own rooms; `ime` as the client's standard policy grants
-    // it. Nothing else.
+    // The web view's mode (W4, stage B, SPEC-7.2.3, SPEC-7.2.6): `ime` as
+    // the client's standard policy grants it, `net` only to the page's own
+    // rooms, and nothing else. An origin or a name that gives no rooms
+    // grants no `net` and refuses nothing (granskning 0145, fynd 1).
+    let restriction = &opened.restriction;
     let mut options = options;
     let mut rooms = None;
     let mut ime = false;
-    if let Some((origin, page)) = SITE.with(|s| s.borrow_mut().take()) {
+    if let Some((origin, page)) = site {
         let caps = &manifest.capabilities;
-        let own = caps.net.as_ref().is_some_and(|net| {
-            !net.origins.is_empty()
-                && net
-                    .origins
-                    .iter()
-                    .all(|o| vy_runtime::origin_of(o).as_deref() == Some(origin.as_str()))
-        });
-        if own {
+        let asked = caps.net.as_ref().map_or(&[][..], |net| &net.origins[..]);
+        rooms = own_rooms(&origin, &page, asked, restriction);
+        if rooms.is_some() {
             options.capabilities.net = true;
-            options.net_origins = vec![origin.clone()];
+            options.net_origins = vec![origin];
             options.transport = Transport::External;
-            rooms = Some(format!("{origin}/_vy/room/{page}/"));
         }
         if caps.ime.is_some() {
             options.capabilities.ime = true;
             ime = true;
         }
     }
-    let restriction = &opened.restriction;
     let key_id = manifest
         .sig
         .as_ref()
@@ -489,28 +488,43 @@ pub unsafe extern "C" fn webb_load_package(
 }
 
 /// The web view's own origin (`location.origin`: the scheme, host and port
-/// it was loaded from) and the page's name in its address (`/webb/<page>`),
-/// for the next package loaded (W4, stage B, SPEC-7.2.6). A page whose
-/// `net` names this origin and no other may then reach its own rooms
-/// there, `<origin>/_vy/room/<page>/`, and nothing else; a page that asks
-/// for `ime` gets text ([`webb_text`]). Without it nothing is granted. 0,
-/// or -1 for an origin that is not one `vy_runtime::origin_of` takes
-/// (`https://`, or `http://` to loopback; no path) or a name that is not
-/// one segment of a path.
+/// it was loaded from) and the page's name in its address (`/webb/<page>`,
+/// as the address has it), for the next package loaded (W4, stage B,
+/// SPEC-7.2.6): the page runs in the web view's mode, and
+/// [`webb_load_package`] grants what [`own_rooms`] says. Whatever the two
+/// are, nothing is refused: an origin or a name that gives no rooms only
+/// means that the page runs without `net` (granskning 0145, fynd 1).
 #[no_mangle]
 pub unsafe extern "C" fn webb_site(
     origin_ptr: *const u8,
     origin_len: u32,
     page_ptr: *const u8,
     page_len: u32,
-) -> i32 {
+) {
     let text = |ptr: *const u8, len: u32| {
         std::str::from_utf8(std::slice::from_raw_parts(ptr, len as usize))
             .unwrap_or("")
             .to_string()
     };
-    let (origin, page) = (text(origin_ptr, origin_len), text(page_ptr, page_len));
-    let origin_ok = vy_runtime::origin_of(&origin).as_deref() == Some(origin.as_str());
+    let site = (text(origin_ptr, origin_len), text(page_ptr, page_len));
+    SITE.with(|s| *s.borrow_mut() = Some(site));
+}
+
+/// The page's own rooms, `<origin>/_vy/room/<page>/`, when the web view
+/// grants it `net` (SPEC-7.2.6), and `None` when it runs without: `origin`
+/// is one that `vy_runtime::origin_of` takes as it is (`https://`, or
+/// `http://` to loopback; no path), `page` is one segment of a path of
+/// letters `A`-`Z` and `a`-`z`, digits and `-`, `_` and `.` (no directory,
+/// nothing percent-encoded), every origin in `asked`, the page's `net`, is
+/// `origin`, and the signature holds under a key in the site's key file
+/// ([`package::Restriction::NotConfirmed`]; granskning 0145, fynd 4).
+fn own_rooms(
+    origin: &str,
+    page: &str,
+    asked: &[String],
+    restriction: &package::Restriction,
+) -> Option<String> {
+    let origin_ok = vy_runtime::origin_of(origin).as_deref() == Some(origin);
     let page_ok = !page.is_empty()
         && page.len() <= 255
         && page != "."
@@ -518,15 +532,16 @@ pub unsafe extern "C" fn webb_site(
         && page
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-    if !origin_ok || !page_ok {
-        return -1;
-    }
-    SITE.with(|s| *s.borrow_mut() = Some((origin, page)));
-    0
+    let own = !asked.is_empty()
+        && asked
+            .iter()
+            .all(|o| vy_runtime::origin_of(o).as_deref() == Some(origin));
+    let signed = matches!(restriction, package::Restriction::NotConfirmed { .. });
+    (origin_ok && page_ok && own && signed).then(|| format!("{origin}/_vy/room/{page}/"))
 }
 
 /// True when `url` is a request of the page's own rooms, `rooms` and one
-/// segment of lower-case letters after it (`join`, `sync`, `leave` …):
+/// segment of at most 16 lower-case letters after it (`join`, `sync` …):
 /// nothing else on the site, and nothing that a browser would read as
 /// another path (`..`, `%2e`, a query).
 fn room_path(url: &str, rooms: &str) -> bool {

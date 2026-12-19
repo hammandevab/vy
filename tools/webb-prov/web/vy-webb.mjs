@@ -152,15 +152,17 @@ function live(x, withBytes) {
 
 /**
  * The web view's own origin (location.origin) and the page's name in its
- * address, for the package loaded next (W4, stage B, SPEC-7.2.6): a page
- * whose `net` names this origin and no other may reach its own rooms
- * there, and one that asks for `ime` gets the text a key gives.
+ * address, for the package loaded next (W4, stage B, SPEC-7.2.6): the page
+ * runs in the web view's mode. A signed page whose `net` names this origin
+ * and no other may reach its own rooms there, and one that asks for `ime`
+ * gets the text a key gives. The core refuses neither: an origin or a name
+ * that gives no rooms means only that the page runs without `net`
+ * (granskning 0145, fynd 1).
  */
 function site(x, withBytes, { origin, page }) {
   const enc = new TextEncoder();
-  const status = withBytes(enc.encode(String(origin)), (op, on) =>
+  withBytes(enc.encode(String(origin)), (op, on) =>
     withBytes(enc.encode(String(page)), (pp, pn) => x.webb_site(op, on, pp, pn)));
-  if (status !== 0) throw new Error(`the core refused the site ${origin} and the page ${page}`);
 }
 
 /**
@@ -966,6 +968,20 @@ export function textOf(e) {
   return chars[0];
 }
 
+/**
+ * What the row says the page has in the web view's mode (SPEC-7.2.3), by
+ * `page.package`'s `net` and `ime`: what it was given, plainly, and that it
+ * keeps nothing (granskning 0145, fynd 3).
+ */
+export function modeText({ net = false, ime = false } = {}) {
+  const has = [
+    net && 'når bara sina egna rum',
+    ime && 'får text från tangentbordet',
+  ].filter(Boolean);
+  if (has.length === 0) return 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
+  return `Webbvisningens läge: sidan ${has.join(' och ')} här, och sparar inget.`;
+}
+
 /** Methods by `vy_abi::method`. */
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE'];
 /** E_DENIED and E_NET (SPEC bilaga A). */
@@ -973,15 +989,27 @@ export const E_DENIED = -1;
 export const E_NET = -31;
 
 /**
+ * How long a page's request may take, answer and body, before it is given
+ * up with E_NET: the client's whole-request timeout (vy-proto's
+ * `Options::new`), so that a server that never answers holds one of the
+ * page's 64 requests (SPEC-9.3.1) no longer here than there (granskning
+ * 0145).
+ */
+export const FETCH_TIMEOUT_MS = 30_000;
+
+/**
  * Make a page's request of its rooms with the browser's fetch (W4, stage
  * B, SPEC-7.2.6), from the main thread. The core gives only those; this
  * tries again that `req.url` is `origin` + `/_vy/room/<page>/` and one
- * segment of lower-case letters, and makes nothing otherwise (E_DENIED).
- * No cookies, no Referer, no redirect followed (E_NET), not from the cache,
- * and the body read to `cap` + 1 bytes. `fetchImpl` is the browser's fetch,
- * or a test's. The status and the body.
+ * segment of at most 16 lower-case letters, and makes nothing otherwise
+ * (E_DENIED). No cookies, no Referer, no redirect followed (E_NET), not
+ * from the cache, the body read to `cap` + 1 bytes, and all of it given up
+ * after `timeoutMs` (E_NET). `fetchImpl` is the browser's fetch, or a
+ * test's. The status and the body.
  */
-export async function pageFetch(req, { origin, page, cap, fetchImpl = globalThis.fetch }) {
+export async function pageFetch(req, {
+  origin, page, cap, fetchImpl = globalThis.fetch, timeoutMs = FETCH_TIMEOUT_MS,
+}) {
   const rooms = `${origin}/_vy/room/${page}/`;
   const rest = req.url.startsWith(rooms) ? req.url.slice(rooms.length) : null;
   const method = METHODS[req.method];
@@ -998,6 +1026,7 @@ export async function pageFetch(req, { origin, page, cap, fetchImpl = globalThis
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
       mode: 'same-origin',
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return { status: E_NET, body: new Uint8Array(0) };

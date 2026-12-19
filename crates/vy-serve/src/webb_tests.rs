@@ -325,6 +325,22 @@ fn spec_7_2_6_net_only_to_the_sites_own_origin() {
         ("http://127.0.0.1", "localhost:8080", false),
         ("http://evil.example:8080", "localhost:8080", false),
         ("ftp://vy.example", "vy.example", false),
+        // Nothing but `:` and a port after the name (granskning 0145, fynd 2).
+        ("https://[::1]evil.example", "localhost", false),
+        ("https://[::1]evil.example", "localhost:443", false),
+        (
+            "http://localhost.evil.example:8080",
+            "localhost:8080",
+            false,
+        ),
+        ("http://127.0.0.1:8080x", "localhost:8080", false),
+        ("http://127.0.0.1:", "localhost:8080", false),
+        ("http://127.0.0.1:99999", "localhost:8080", false),
+        ("http://[::1", "localhost:8080", false),
+        ("https://[::1]", "localhost", true),
+        ("https://[::1]:443", "localhost", true),
+        ("https://vy.example:", "vy.example:", false),
+        ("https://", "", false),
     ] {
         assert_eq!(own_origin(origin, host), own, "{origin} on {host}");
     }
