@@ -125,8 +125,9 @@ Det gör klienten inte i dag, och det är litet att bygga.
 | W2 | `vy-serve` serverar webbvisningen under `/webb/<sida>`; tangenter, mus och fokus, i begränsat läge (`docs/webb/W2.md`) | Hopp går att spela på www.vyber.se/webb/hopp i Chrome och Edge |
 | W2b | Text, `storage`, `net`, ljud | Kanban och Kalkyl går att använda |
 | W3 | 3D-lagret och låst mus | Arena går att spela i en flik i Chrome, Edge och Firefox på dator |
-| W4 | Plånboken, efter Vy-ID steg 2 och efter besked från butikerna | ett konto, flera sajter, en fråga per sajt |
+| W4 | Arena: låst mus och ljud (A), `net` till sajtens egna rum (B), Vy-ID på sajtens egna sidor (C) (`docs/webb/W4.md`) | Arena går att spela på www.vyber.se/webb/arena i Chrome och Edge, som gäst och inloggad |
 | W5 | Safari | när ägaren vill betala för Apples program |
+| – | Plånboken, efter besked från butikerna (tidigare W4) | ett konto, flera sajter, en fråga per sajt |
 
 Vid sidan av: klienten anmäler sig för `vy://` hos systemet.
 
@@ -137,6 +138,10 @@ håller syns först när grenen är på `main`.
 W3 är planerat och dess första steg byggt på grenen `webb-w3` (2026-12-19): 3D-sidorna ritas med
 WebGL 2 av fönstrets GPU-väg (`docs/webb/W3.md`). Planen tar inte Arena: den begär `net` och
 `identity`, som webbvisningen inte beviljar (SPEC-7.2.3).
+W4 är planerat på grenen `webb-arena` (2026-12-19), efter ägarens "Ja, Arena": Arena i
+webbvisningen, med nätet bara till sajtens egna rum och Vy-ID bara på sajtens egna sidor, med en
+webbnyckel som VyberWeb kopplar och inget lösenord i webbläsaren (`docs/webb/W4.md`). Steg A, låst mus
+och ljud (W3:s steg 2 och 3), är byggt med meningarna SPEC-7.2.4 och SPEC-7.2.5.
 
 Varje steg är en egen PR med egna tester. Inget av det rör ABI:t eller specens frysta delar. W2
 behöver mer än en mening i specen: vad en server svarar en webbläsare, och att webbvisningen inte
