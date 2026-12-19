@@ -41,14 +41,17 @@
 //! account or from the same address waits.
 //!
 //! A round is one request (granskning 0119, fynd 1): a `fetch` or an
-//! `ack` that asks for it ends its answer with the next challenge, made
-//! as its own is taken, so a page holds one at a time and the relay no
-//! more than before. That challenge is not counted per address, which
-//! many pages may share (an office, a school's wifi, a mobile operator's
-//! CGNAT, a VPN), but per device, [`NEXTS_PER_MINUTE`] a minute; past it
-//! an answer has none, and the page asks `nonce` as a page of before does
-//! for every round. A page of before asks for none, and gets the answers
-//! it always got. The relay looks for envelopes past their time at most
+//! `ack` that asks for it ends its answer with the next challenge. That
+//! challenge is not counted per address, which many pages may share (an
+//! office, a school's wifi, a mobile operator's CGNAT, a VPN), but per
+//! device, [`NEXTS_PER_MINUTE`] a minute; past it an answer has none, and
+//! the page asks `nonce` as a page of before does for every round. It is
+//! the device's own, good only for its `fetch` and `ack`, and a device
+//! holds at most [`GIVEN_PER_DEVICE`] (granskning 0139, fynd 1): the
+//! challenges of `nonce` are as many as before, per address and in all,
+//! and an address holds two more for each device that goes round there.
+//! A page of before asks for none, and gets the answers it always got.
+//! The relay looks for envelopes past their time at most
 //! once a second ([`EXPIRE_EVERY_MS`], granskning 0119, fynd 2), not at
 //! every request.
 //!
@@ -130,6 +133,10 @@ pub const WAIT: u8 = 1;
 /// The last byte of a `fetch`, and the byte after an `ack`'s ids: its
 /// answer ends with the next challenge (granskning 0119, fynd 1).
 pub const NEXT: u8 = 2;
+/// The most challenges given in answers that one device holds at once:
+/// one for each of two windows of the same account (granskning 0139,
+/// fynd 1).
+const GIVEN_PER_DEVICE: usize = 2;
 /// The most challenges one device gets in answers in a minute. A page the
 /// relay cannot let wait goes round every four seconds, 15 a minute, and
 /// one that acknowledges a queue of a thousand envelopes, sixteen at a
@@ -313,7 +320,11 @@ struct State {
     /// The ID service's host and key.
     issuer: Option<(String, [u8; 32])>,
     devices: HashMap<[u8; DEVICE_ID], Dev>,
+    /// Challenges from `nonce`, and until when each holds.
     nonces: HashMap<[u8; NONCE], u64>,
+    /// Challenges given in answers, each device's own, oldest first, and
+    /// until when each holds: at most [`GIVEN_PER_DEVICE`] a device.
+    given: HashMap<[u8; DEVICE_ID], Vec<([u8; NONCE], u64)>>,
     /// The account and the address of each `fetch` that waits.
     waiting: Vec<([u8; 16], Option<IpAddr>)>,
     next_id: u64,
@@ -436,6 +447,22 @@ impl State {
         self.nonces.remove(&nonce).is_some_and(|until| now < until)
     }
 
+    /// A challenge the relay gave device `id` in an answer, taken: true
+    /// when it was given and is fresh.
+    fn take_given(&mut self, id: &[u8; DEVICE_ID], nonce: &[u8], now: u64) -> bool {
+        let Some(list) = self.given.get_mut(id) else {
+            return false;
+        };
+        let Some(i) = list.iter().position(|(n, _)| n[..] == *nonce) else {
+            return false;
+        };
+        let (_, until) = list.remove(i);
+        if list.is_empty() {
+            self.given.remove(id);
+        }
+        now < until
+    }
+
     /// A new challenge, good until `until`; none when the relay has no
     /// randomness.
     fn new_nonce(&mut self, until: u64) -> Option<[u8; NONCE]> {
@@ -446,15 +473,25 @@ impl State {
     }
 
     /// The next challenge for device `id`, whose request asked for one
-    /// (`asked`) and was proven over a challenge it took: none past
-    /// [`NEXTS_PER_MINUTE`] for the device (granskning 0119, fynd 1). It is
-    /// made while the request's own is just taken, so the relay never
-    /// holds more challenges than before.
+    /// (`asked`) and was proven: none past [`NEXTS_PER_MINUTE`] for the
+    /// device (granskning 0119, fynd 1). It is the device's alone, for its
+    /// own `fetch` and `ack`, and the device has at most
+    /// [`GIVEN_PER_DEVICE`]: a new one takes the place of its oldest
+    /// (granskning 0139, fynd 1). None of them is among the challenges of
+    /// `nonce`, which are as many as before, per address and in all.
     fn next_for(&mut self, id: &[u8; DEVICE_ID], asked: bool, now: u64) -> Option<[u8; NONCE]> {
         if !asked || !self.nexts.hit(*id, now, NEXTS_PER_MINUTE) {
             return None;
         }
-        self.new_nonce(now + self.limits.nonce_ms)
+        let mut nonce = [0u8; NONCE];
+        getrandom::getrandom(&mut nonce).ok()?;
+        let list = self.given.entry(*id).or_default();
+        list.retain(|(_, until)| now < *until);
+        if list.len() >= GIVEN_PER_DEVICE {
+            list.remove(0);
+        }
+        list.push((nonce, now + self.limits.nonce_ms));
+        Some(nonce)
     }
 
     /// Envelopes past their time are dropped from every queue, and their
@@ -495,13 +532,22 @@ impl State {
         }
     }
 
-    /// The device a proof over `nonce` is from, when it holds.
-    fn proven(&mut self, nonce: &[u8], proof: &[u8], now: u64) -> Option<[u8; DEVICE_ID]> {
-        if !self.take_nonce(nonce, now) {
+    /// The device a proof over `nonce` is from, when it holds. The
+    /// challenge is one from `nonce`, or for a `fetch` or an `ack` (`own`)
+    /// one the relay gave the device the proof names in an answer; it is
+    /// taken whether the proof holds or not.
+    fn proven(
+        &mut self,
+        nonce: &[u8],
+        proof: &[u8],
+        own: bool,
+        now: u64,
+    ) -> Option<[u8; DEVICE_ID]> {
+        let id: [u8; DEVICE_ID] = proof.get(..DEVICE_ID)?.try_into().ok()?;
+        if !self.take_nonce(nonce, now) && !(own && self.take_given(&id, nonce, now)) {
             return None;
         }
         let origin = self.origin()?;
-        let id: [u8; DEVICE_ID] = proof.get(..DEVICE_ID)?.try_into().ok()?;
         let dev = self.devices.get(&id)?;
         vy_brev::verify_proof(&dev.published.cert, &origin, nonce, proof).then_some(id)
     }
@@ -582,8 +628,10 @@ impl State {
         }
     }
 
-    /// Device `id` forgotten: its keys, its queue and its directory.
+    /// Device `id` forgotten: its keys, its queue, its directory and the
+    /// challenges it was given.
     fn drop_device(&mut self, id: &[u8; DEVICE_ID]) {
+        self.given.remove(id);
         let Some(dev) = self.devices.remove(id) else {
             return;
         };
@@ -717,6 +765,7 @@ impl Relay {
                 issuer: None,
                 devices: HashMap::new(),
                 nonces: HashMap::new(),
+                given: HashMap::new(),
                 waiting: Vec::new(),
                 next_id: 1,
                 asks: PerMinute::default(),
@@ -958,7 +1007,7 @@ impl Relay {
                     Some(1) if rest[listed] == NEXT => true,
                     _ => return text(400, "malformed"),
                 };
-                let Some(id) = state.proven(nonce, proof, now) else {
+                let Some(id) = state.proven(nonce, proof, true, now) else {
                     return text(403, "refused");
                 };
                 for chunk in rest[1..listed].chunks(8) {
@@ -973,7 +1022,7 @@ impl Relay {
                     return text(400, "malformed");
                 }
                 let (nonce, proof) = body.split_at(NONCE);
-                let Some(id) = state.proven(nonce, proof, now) else {
+                let Some(id) = state.proven(nonce, proof, false, now) else {
                     return text(403, "refused");
                 };
                 state.drop_device(&id);
@@ -1205,7 +1254,7 @@ impl Relay {
             return text(400, "malformed");
         }
         let (wait, asked) = (asks & WAIT != 0, asks & NEXT != 0);
-        let Some(id) = state.proven(nonce, proof, now) else {
+        let Some(id) = state.proven(nonce, proof, true, now) else {
             return text(403, "refused");
         };
         let found = state.after(&id, cursor);
@@ -1251,7 +1300,16 @@ impl Relay {
         }
         // Its two minutes count from the answer, not from before the wait.
         let until = now + began.elapsed().as_millis() as u64 + state.limits.nonce_ms;
-        let next = next.filter(|n| state.nonces.get_mut(n).map(|held| *held = until).is_some());
+        // And it is given only if it is still the device's: two others
+        // may have taken its place while it waited.
+        let next = next.filter(|n| {
+            state
+                .given
+                .get_mut(&id)
+                .and_then(|list| list.iter_mut().find(|(g, _)| g == n))
+                .map(|(_, held)| *held = until)
+                .is_some()
+        });
         ok(fetched(found, next))
     }
 
