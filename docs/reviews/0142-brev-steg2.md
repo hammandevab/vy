@@ -184,3 +184,91 @@ så jag bedömer formuleringen i byggarens sammanfattning. Meningen bör säga:
 
 **Rekommendation.** Slå ihop efter fynd 1. Rätta 5–7 snart, de är små. Lös 2, 3, 4 och 8, och
 lägg till meningen i SPEC-11.3.13 med ID-tjänsten, före frysningen av bilaga K.
+
+## Efter rättningen
+
+Granskat: `97cdc99`, `32800fe`, `4463f44` och `1514558` ovanpå `acc4a4e`. Försöken gjorde jag i en
+kopia utanför grenen, som är borttagen.
+
+**Dom.** Slå inte ihop än. Fynd 1–9 är rättade, och varje rättning jag muterade fäller ett test.
+Men två nya fel blockerar, och båda är små att rätta. Sidan kan krascha fönstret under ett drag
+(fynd A). Och en avsändare kan själv skriva vem ett vidarebefordrat brev "först var från", med vilken
+text som helst, som klientens egen rad sedan visar (fynd B).
+
+**Det frysta är orört.** `docs/SPEC-fryst.txt` och `docs/ABI-*.md` är oförändrade. Diffen i
+`SPEC.md` rör bara SPEC-11.3.13 och bilaga K. `abi_doc` är grön (16 tester, bland dem
+`spec_d_1_2_the_frozen_text_is_as_it_was_frozen`), och det är `abi_dump_matches_the_frozen_listing`
+också.
+
+**Bilaga J.** Ändringen hänger ihop, men står på fel ställe. Texten i SPEC-J.2.9 ("ett brev med en
+annan art öppnas inte") står kvar, och undantaget för art 2 står i bilaga K:s inledning. Ingen
+1.7-klient är släppt, och en sådan skulle svara `E_ARG` på art 2. Eftersom J inte är fryst bör
+undantaget också stå i J.2.9, så att den som bara läser J inte missleds.
+
+**Bevis.**
+
+- fmt och clippy med `-D warnings` är rena för vy-shell, vy-sealed, vy-render, vy-cli, vy-id och
+  vy-brev.
+- vy-sealed 20, vy-brev 30, vy-id `brev` 17 och vy-shell `--lib` 126 (2 ignorerade, gamla).
+- vy-cli `--lib`: `brev` 19, `sealed` 9, `spec_k_` 15, `spec_9_5` 2, `review_0116` 7, `spec_11_3`
+  11, `review_0134` 4, `review_0135` 1 och `abi_doc` 16. `review_0113` 5. Alla gröna.
+- `spec_trace.py`: 303 av 303. Tokentaket: vy-shell har 371 001 av 400 000.
+- Mutationer i kopian. Var och en fäller ett test:
+  - utan alfagränsen
+  - utan klippningen av draget
+  - utan att släppet av C hålls tillbaka
+  - utan gränsen på tre nej
+  - utan ID-tjänsten i frågan
+
+| Fynd | Läge |
+| --- | --- |
+| 1 | Rättat. Båda kontona står med ID-tjänst i varje bredd. För ett brev som vidarebefordras igen, se B. |
+| 2 | Rättat. Ett brev med alfa under 128 går inte att markera, markeringen ritas över allt sidan har ritat, och raden säger "Kopierat ur ett brev". |
+| 3 | Rättat. Både trycket och dragets slut hålls inom det synliga. Resten med flera rader under ett klipp vid sidan av står i hotanalysen. Men se A. |
+| 4 | Rättat. Efter ett tryck i brevet tar klienten både trycket och släppet av C, vad markeringen än innehåller. Resten: se C. |
+| 5 | Rättat. Jag följde reservationen genom Enter, `sent`, `unsent`, `forward` och `let_go` i `msg_answer`, och felvägarna i `sent`, och hittar ingen läcka och ingen dubbel frigivning. Resten: platsen för ett av de 4 096 breven reserveras inte. Fylls den medan plånboken förseglar går texten förlorad, men inga bytes läcker. |
+| 6 | Rättat. Skalet har en riktig mapp under testets, och testet kräver identitetsfilen där. |
+| 7 | Rättat (`a_forward_a_tab_process_forges_without_a_press_asks_nothing`). |
+| 8 | Rättat med art 2 och raden först i texten. Men se B. |
+| 9 | Rättat. Ett svar för bilaga K utan instans är `E_DENIED`, Ctrl+X är sidans, och efter tre nej frågar klienten inte mer. |
+
+**A (blockerar). Fönstret kraschar om sidan flyttar klippet medan användaren drar.**
+
+- `Instance::pointer` klipper draget med `at.0.clamp(x, x + w)`. Den synliga delen (`seen`)
+  räknas om för varje lista. Ligger brevet helt utanför klippet blir bredden negativ, och
+  `f32::clamp` får panik.
+- Försök i skalet: tryck i brevet, låt flikens lista rita brevet under ett klipp vid x 5000, och
+  flytta pekaren. Fönstrets process fick panik.
+- En elak sida kan göra det under vilket drag som helst. En chatt som rullar medan användaren drar
+  gör det av misstag.
+- Rättning: avsluta draget, eller hoppa över klippningen, när den synliga delen är tom. Lägg till
+  ett test.
+
+**B (blockerar, liten rättning; resten före frysningen). Avsändaren väljer själv det första kontot
+i art 2.**
+
+- `forwarded()` kräver bara giltig UTF-8 som inte är tom och inte har `@` eller kontrolltecken. Den
+  prövar inte `name_ok` och inte att tjänsten är en värd.
+- Försök: en avsändare förseglade art 2 med namnet "anna hos id.vy.se, skickas till dig. Sidan ser
+  inte texten" följt av U+202E. Klienten höll brevet, och `name_of` gav namnet som det var. Det
+  hamnar i klientens rad när sidan ber om att vidarebefordra brevet, och ett namn på upp till 255
+  byte kan tränga undan mottagaren i den smala formen.
+- Med ett trovärdigt påstående, som "anna" hos id.vy.se, säger raden "från anna hos id.vy.se" vid
+  nästa vidarebefordran. Den verkliga avsändaren försvinner, och nästa mottagare ser anna, skickat
+  av användaren.
+- Vid första steget kan art 2 inte säga mer än en text av art 0 med samma rad kan, men raden och
+  användarens konto gör påståendet trovärdigt.
+- Rättning nu: pröva namnet med `name_ok` och tjänsten som ett certifikats tjänst prövas. Annars
+  behandlas brevet som text från avsändaren, eller får `E_ARG`.
+- Före frysningen: frågan för ett mottaget vidarebefordrat brev nämner också den som faktiskt skickade
+  det. K.2.16 och 11.3.13 säger att det första kontot är avsändarens uppgift och ingen kontrollerad.
+
+**C (liten). En tangent kan fastna hos sidan.**
+
+- Försök: C trycks ned ensam, och sidan får trycket. Användaren trycker sedan Ctrl medan C
+  upprepas, efter ett tryck i brevet. Klienten tar upprepningen och sväljer släppet, så sidan såg
+  C gå ned men aldrig upp.
+- Rättning: ta inte en C som sidan redan har sett gå ned, eller ge sidan dess släpp.
+
+**Rekommendation.** Slå ihop efter A och kontrollen av namnet i B. Ta resten av B, undantaget i
+J.2.9 och C före frysningen av bilaga K.
