@@ -5,6 +5,7 @@
 use crate::client::Client;
 use alloc::vec::Vec;
 use arena_rules::geo::Body;
+use arena_rules::maps::MAPS;
 use arena_rules::SLOTS;
 
 /// Every answer of the room in Arena's conformance cases
@@ -80,6 +81,52 @@ fn a_course_walked_on_is_the_course_walked_whole() {
     assert!(figures > 1_000, "{figures}");
 }
 
+/// What the page keeps is the course walked from its start whatever of
+/// its key changes under it (granskning 0141, fynd 2): in every case with
+/// a room, after a second of frames, what of the map is gone, the moment
+/// each course begins (250 ms later, from the same body) or the map
+/// itself. (Without each in the key 20, 17 789 and 23 840 are wrong.)
+#[test]
+fn what_is_kept_follows_the_ground_the_course_and_the_map() {
+    let changes: [fn(&mut Client); 3] = [
+        |c| c.world.gone = !c.world.gone,
+        |c| {
+            for f in c.world.fig.iter_mut() {
+                f.course.t += 250;
+            }
+        },
+        |c| c.world.map = ((usize::from(c.world.map) + 1) % MAPS.len()) as u8,
+    ];
+    for (k, change) in changes.iter().enumerate() {
+        let mut wrong = Vec::new();
+        for (name, bytes) in answers() {
+            let mut c = told(&bytes);
+            let t0 = c.world.now;
+            let present: Vec<usize> = (0..SLOTS).filter(|&i| c.world.fig[i].present).collect();
+            let moments = |f: i64| [300, 200, 100, 0].map(|back| t0 + 300 + f * 17 - back);
+            for at in (0..60).flat_map(moments) {
+                for &i in &present {
+                    c.course_body(i, at);
+                }
+            }
+            change(&mut c);
+            for at in (60..70).flat_map(moments) {
+                for &i in &present {
+                    if c.course_body(i, at) != whole(&c, i, at) {
+                        wrong.push((name, i, at));
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "change {k}: {} wrong, {:?}",
+            wrong.len(),
+            wrong.first()
+        );
+    }
+}
+
 /// The case `stadentornettrangsel`: from the town's tower with three
 /// others close by, a frame long after the last answer walked every
 /// course all the way from its start, twice over for those about the
@@ -121,7 +168,6 @@ fn a_frame_walks_each_course_on_from_the_frame_before() {
 /// of bots on every map, through their first half minute, cut anywhere.
 #[test]
 fn the_walk_is_the_same_however_it_is_cut() {
-    use arena_rules::maps::MAPS;
     use arena_rules::{mode, Setup, State};
     let mut walks = 0;
     for (k, map) in MAPS.iter().enumerate() {
