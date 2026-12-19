@@ -276,8 +276,10 @@ jobs:
           gzip -dc core.wasm.gz | cmp - core.wasm
           echo "the core: $(wc -c < core.wasm) bytes, gzipped $(wc -c < core.wasm.gz)"
           curl -fsS -o arena.html -H 'Accept: text/html' http://localhost:8099/webb/arena
-          grep -q "Den här sidan behöver VyberWeb" arena.html
-          if grep -q "<script" arena.html; then echo "::error::/webb/arena has a script"; exit 1; fi
+          # Since W4 step B Arena runs in the web view (SPEC-7.2.6): the
+          # same viewer as Hopp, not the text that it needs VyberWeb.
+          grep -q '<script type="module" src="/webb/assets/[0-9a-f]\{16\}/viewer.mjs"></script>' arena.html
+          if grep -q "Den här sidan behöver VyberWeb" arena.html; then echo "::error::/webb/arena says it needs VyberWeb"; exit 1; fi
           code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8099/webb/ingen-sida)
           [ "$code" = 404 ] || { echo "::error::/webb/ingen-sida answered $code"; exit 1; }
       # The site is an ID service (docs/identitet/README.md): it shows the
