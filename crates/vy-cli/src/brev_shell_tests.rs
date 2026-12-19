@@ -1776,3 +1776,30 @@ fn spec_9_5_7_sealed_text_is_never_on_disk() {
     assert!(text.contains(&format!("{ORIGIN}\tsealed\n")), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// SPEC-11.3.13, SPEC-K.2.16: the spec has the client's own words for the
+/// row after a letter's selection is copied, for the answers before a
+/// forward, and for the line a forward is shown with.
+#[test]
+fn the_spec_has_the_clients_words_for_a_copy_and_a_forward() {
+    use vy_shell::chrome::{COPIED, COPIED_SHORT};
+    let spec = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"))
+        .unwrap();
+    let line = |id: &str| {
+        let start = format!("- **[{id}]**");
+        spec.lines()
+            .find(|l| l.starts_with(&start))
+            .unwrap()
+            .to_string()
+    };
+    let row = line("SPEC-11.3.13");
+    for words in [COPIED, COPIED_SHORT, "att skicka och att avbryta"] {
+        assert!(
+            row.contains(&format!("\"{words}\"")) || row.contains(words),
+            "{words}"
+        );
+    }
+    let account = ("{namn}".to_string(), "{tjänst}".to_string());
+    let first = vy_sealed::forward_line(&account);
+    assert!(line("SPEC-K.2.16").contains(first.trim_end()), "{first}");
+}
