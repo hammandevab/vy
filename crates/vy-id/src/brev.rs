@@ -45,6 +45,9 @@ pub const TO_SESSION: u8 = 2;
 pub const ART_TEXT: u8 = vy_brev::payload::TEXT;
 /// A letter's art: the page's own data.
 pub const ART_DATA: u8 = vy_brev::payload::DATA;
+/// A letter's art: text the user's client sends on from another account
+/// (granskning 0142, fynd 8), sealed only by a client.
+pub const ART_FORWARD: u8 = vy_brev::payload::FORWARD;
 /// The most one-time prekeys a publication carries: `vy-serve` reads no
 /// body over 1 024 bytes (vendor/tiny_http/VY.md), and a publication with
 /// ten fits with room for a long Vy-ID certificate. The rest go with the
@@ -188,6 +191,44 @@ struct Said {
     key: [u8; 32],
     /// The certificate is in its time now.
     current: bool,
+}
+
+/// What `msg_open` gives a page that reads the letters (bilaga J) of what
+/// [`Mailbox::open`] gave: a forward (granskning 0142, fynd 8) as text, art 0, with
+/// the line "Vidarebefordrat från {name}@{service}" first, the account it
+/// was first from; anything else as it is. A sealed page's client keeps
+/// the art and draws the line itself (`vy_sealed`).
+pub fn as_text(opened: Zeroizing<Vec<u8>>) -> Zeroizing<Vec<u8>> {
+    let at = (|| {
+        let host = usize::from(*opened.get(17)?);
+        let name = usize::from(*opened.get(18 + host + 16)?);
+        Some(18 + host + 16 + 1 + name + 16)
+    })();
+    let Some(at) = at.filter(|&at| opened.len() >= at + 5 && opened[at] == ART_FORWARD) else {
+        return opened;
+    };
+    let body = &opened[at + 5..];
+    let parts = (|| {
+        let (&n, rest) = body.split_first()?;
+        let (name, rest) = rest.split_at_checked(usize::from(n))?;
+        let (&s, rest) = rest.split_first()?;
+        let (service, text) = rest.split_at_checked(usize::from(s))?;
+        Some([
+            b"Vidarebefordrat fr\xc3\xa5n ",
+            name,
+            b"@",
+            service,
+            b"\n",
+            text,
+        ])
+    })();
+    let text = Zeroizing::new(parts.map_or_else(|| body.to_vec(), |p| p.concat()));
+    let mut out = Zeroizing::new(Vec::with_capacity(at + 5 + text.len()));
+    out.extend_from_slice(&opened[..at]);
+    out.push(ART_TEXT);
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(&text);
+    out
 }
 
 /// Whom `msg_seal` and `msg_talk` would seal to at `at` (SPEC-J.2.3,
@@ -544,7 +585,9 @@ impl Mailbox {
             text,
             approved,
         } = letter;
-        if text.len() > vy_brev::payload::MAX_TEXT || (art != ART_TEXT && art != ART_DATA) {
+        if text.len() > vy_brev::payload::MAX_TEXT
+            || ![ART_TEXT, ART_DATA, ART_FORWARD].contains(&art)
+        {
             return Err(Refused::Arg);
         }
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
@@ -581,10 +624,10 @@ impl Mailbox {
 
     /// `msg_talk` (SPEC-K.2.7): whether the wallet would seal to
     /// `recipient` for the origin, as [`Mailbox::seal`] tries it, the
-    /// recipient's device and the account's name, which the client names
-    /// when it asks before a forward (SPEC-K.2.10). Nothing is sealed and
-    /// nothing changes: the talk's first letter is sealed with the yes
-    /// given here.
+    /// recipient's device, and the account's name and ID service, which the
+    /// client names when it asks before a forward (SPEC-K.2.10). Nothing is
+    /// sealed and nothing changes: the talk's first letter is sealed with
+    /// the yes given here.
     pub fn talk(
         &mut self,
         identity: &Identity,
@@ -593,10 +636,10 @@ impl Mailbox {
         recipient: &[u8],
         approved: bool,
         now: u64,
-    ) -> Result<([u8; DEVICE_ID], String), Refused> {
+    ) -> Result<([u8; DEVICE_ID], String, String), Refused> {
         let at = self.origin(identity, origin, now).ok_or(Refused::Denied)?;
         recipient_of(at, identity, to, recipient, approved, now)
-            .map(|(_, said, device)| (device, said.name))
+            .map(|(_, said, device)| (device, said.name, said.service))
     }
 
     /// `msg_open` (SPEC-J.2.4): what `envelope` says, and who it is from,

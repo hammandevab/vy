@@ -20,7 +20,7 @@ use vy_abi::{err, msg};
 use vy_id::brev::{Peer, Refused};
 use vy_id::wallet::{BrevAsk, Zeroizing};
 use vy_runtime::MsgKind;
-use vy_sealed::{Input, Typed};
+use vy_sealed::{Account, Input, Typed};
 
 /// A request of Brev that has no answer yet (SPEC-J.2.5).
 pub(super) struct MsgPending {
@@ -39,9 +39,10 @@ pub(super) struct MsgPending {
     press: Option<i64>,
     /// The user has said yes to the peer in the client's row.
     approved: bool,
-    /// The text of a letter sent on after the user's yes (SPEC-K.2.10),
-    /// until the wallet has sealed it.
-    forward: Option<Zeroizing<String>>,
+    /// The text of a letter sent on after the user's yes, as the client
+    /// shows it, and the account it was first from (SPEC-K.2.10,
+    /// granskning 0142, fynd 8), until the wallet has sealed it.
+    forward: Option<(Zeroizing<String>, Option<Account>)>,
 }
 
 /// The question of Brev a tab's page waits on (SPEC-11.3.11).
@@ -56,12 +57,12 @@ pub(super) enum MsgAsk {
     /// May the client put this letter's text in the clipboard? No request:
     /// the page learns nothing of the answer (SPEC-K.2.11).
     Copy { letter: i32 },
-    /// May the client send the letter from `from` on to `to`? Asked every
-    /// time (SPEC-K.2.10).
+    /// May the client send the letter first from `from` on to `to`?
+    /// Asked every time (SPEC-K.2.10).
     Forward {
         request: i32,
-        from: String,
-        to: String,
+        from: Account,
+        to: Account,
     },
 }
 
@@ -95,7 +96,11 @@ impl MsgAsk {
                 sealed,
             },
             MsgAsk::Copy { .. } => chrome::Ask::Copy { host },
-            MsgAsk::Forward { from, to, .. } => chrome::Ask::Forward { host, from, to },
+            MsgAsk::Forward { from, to, .. } => chrome::Ask::Forward {
+                host,
+                from: (&from.0, &from.1),
+                to: (&to.0, &to.1),
+            },
             MsgAsk::Peer { peer, .. } => chrome::Ask::Peer {
                 host,
                 name: &peer.name,
@@ -154,6 +159,15 @@ fn talk_parts(bytes: &[u8]) -> Option<(u8, &[u8])> {
     };
     let at = if to == msg::TO_BUNDLE { 2 } else { 0 };
     ok.then(|| (to, &rest[at..]))
+}
+
+/// The device and the account of the wallet's answer to `msg_talk`.
+fn talked(bytes: &[u8]) -> Option<([u8; 16], Account)> {
+    let (device, rest) = bytes.split_first_chunk::<16>()?;
+    let (&n, rest) = rest.split_first()?;
+    let (service, name) = rest.split_at_checked(usize::from(n))?;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    Some((*device, (text(name), text(service))))
 }
 
 /// The two handles of what `msg_forward` passes on: the letter's and the
@@ -272,18 +286,23 @@ impl Shell {
     pub(super) fn paste_withheld(&mut self, text: &str, what: &str) -> bool {
         let held = self.letter_withheld(self.active, text, what);
         if let Some(tab) = self.tabs.get(self.active).filter(|_| held) {
-            self.withheld_ms = Some((tab.id, self.now_ms()));
+            self.withheld_ms = Some((
+                tab.id,
+                self.now_ms(),
+                [chrome::WITHHELD, chrome::WITHHELD_SHORT],
+            ));
             self.frame_dirty = true;
         }
         held
     }
 
-    /// Whether the client's row says, for the tab shown, that a paste was
-    /// held back.
-    pub(super) fn withheld_shown(&self) -> bool {
+    /// What the client's row says, for the tab shown, of a paste held back
+    /// or a selection copied.
+    pub(super) fn withheld_shown(&self) -> Option<[&'static str; 2]> {
         let shown = self.tabs.get(self.active).map(|t| t.id);
         self.withheld_ms
-            .is_some_and(|(id, at)| Some(id) == shown && self.now_ms() - at <= WITHHELD_MS)
+            .filter(|(id, at, _)| Some(*id) == shown && self.now_ms() - at <= WITHHELD_MS)
+            .map(|w| w.2)
     }
 
     /// The page of tab `id` asked something of Brev, and its runtime gave
@@ -486,7 +505,12 @@ impl Shell {
                 }
             }
             MsgAsk::Forward { request, .. } if allow => self.msg_send(id, request),
-            MsgAsk::Forward { request, .. } => self.msg_answer(id, request, Err(err::E_DENIED)),
+            MsgAsk::Forward { request, .. } => {
+                if let Some(s) = self.tab_mut(id).and_then(|t| t.sealed.as_mut()) {
+                    s.forward_refused();
+                }
+                self.msg_answer(id, request, Err(err::E_DENIED));
+            }
             MsgAsk::Peer { request, .. } => {
                 let pending = self
                     .tab_mut(id)
@@ -512,15 +536,25 @@ impl Shell {
         }
     }
 
-    /// Ctrl+C while the user has selected in a letter of the active tab
-    /// (SPEC-K.4.3): the text goes to the clipboard and the key is not the
-    /// page's. False when there is no such selection.
+    /// Ctrl+C after the user pressed in a letter of the active tab they
+    /// may select in (SPEC-K.4.3): the key is not the page's, whatever the
+    /// selection holds, so that the page learns nothing of the text by it
+    /// (granskning 0142, fynd 4). What is selected goes to the clipboard,
+    /// and the client's row says so for a while (fynd 2). False when the
+    /// user has pressed elsewhere since.
     pub(super) fn copy_letter_selection(&mut self) -> bool {
-        let tab = self.tabs.get(self.active);
-        let Some(text) = tab.and_then(|t| t.sealed.as_ref()?.selected()) else {
+        let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        self.copied(&text);
+        let (id, s) = (tab.id, tab.sealed.as_ref());
+        if !s.is_some_and(vy_sealed::Instance::selecting) {
+            return false;
+        }
+        if let Some(text) = s.and_then(vy_sealed::Instance::selected) {
+            self.copied(&text);
+            self.withheld_ms = Some((id, self.now_ms(), [chrome::COPIED, chrome::COPIED_SHORT]));
+            self.frame_dirty = true;
+        }
         true
     }
 
@@ -536,6 +570,15 @@ impl Shell {
             sealed_redraw(tab);
             self.frame_dirty = true;
         }
+        // The latest selection is the one Ctrl+C copies.
+        if kind == vy_abi::event::POINTER_DOWN
+            && tab
+                .sealed
+                .as_ref()
+                .is_some_and(vy_sealed::Instance::selecting)
+        {
+            tab.selection.clear();
+        }
     }
 
     /// `msg_forward` (SPEC-K.2.10): the client asks in its row every time,
@@ -543,25 +586,26 @@ impl Shell {
     /// and the account the talk goes to; a yes seals the letter's text to
     /// it ([`Shell::msg_send`]).
     fn forward_ask(&mut self, id: TabId, request: i32, press: Option<i64>) {
-        let me = self.who().map(|w| w.name.clone());
+        let me = self.who().map(|w| (w.name.clone(), w.service.clone()));
+        let own = |(n, s): (&str, &str)| (n.to_string(), s.to_string());
+        let mut may_ask = false;
         let names = self.tab(id).and_then(|t| {
             let p = t.msg_pending.iter().find(|p| p.request == request)?;
             let s = t.sealed.as_ref()?;
+            may_ask = s.may_ask_forward();
             let (letter, talk) = handles(&p.bytes);
             let to = s.name_of(talk).filter(|_| s.store().is_talk(talk))?;
             s.store().is_letter(letter).then_some(())?;
-            Some((
-                s.name_of(letter).map(str::to_string).or(me)?,
-                to.to_string(),
-            ))
+            Some((s.name_of(letter).map(own).or(me)?, own(to)))
         });
         let Some((from, to)) = names else {
             return self.msg_answer(id, request, Err(err::E_ARG));
         };
-        if press.is_none() {
+        if press.is_none() || !may_ask {
             if let Some(tab) = self.tab_mut(id) {
                 tab.log(format!(
-                    "[host] msg_forward {request}: E_DENIED (the client may not ask now)"
+                    "[host] msg_forward {request}: E_DENIED (the client may not ask now, or the user has said no {} times)",
+                    vy_sealed::FORWARD_NOES
                 ));
             }
             return self.msg_answer(id, request, Err(err::E_DENIED));
@@ -759,25 +803,26 @@ impl Shell {
                     // to the talk's recipient (SPEC-K.2.10).
                     MsgKind::Forward => {
                         let (letter, talk) = handles(&p.bytes);
-                        let Typed::Send {
+                        let Ok(Typed::Send {
                             text,
                             recipient,
                             approved,
+                            from,
                             ..
-                        } = tab.sealed.as_ref()?.forward(letter, talk)?
+                        }) = tab.sealed.as_mut()?.forward(letter, talk)
                         else {
                             return None;
                         };
+                        let (art, sealed) = vy_sealed::payload(&text, from.as_ref());
+                        p.forward = Some((text, from));
                         let (to, peer) = talk_parts(&recipient)?;
-                        let ask = BrevAsk::Seal {
+                        BrevAsk::Seal {
                             to,
                             recipient: peer.to_vec(),
-                            art: msg::ART_TEXT,
-                            text: Zeroizing::new(text.as_bytes().to_vec()),
+                            art,
+                            text: sealed,
                             approved,
-                        };
-                        p.forward = Some(text);
-                        ask
+                        }
                     }
                     _ => return None,
                 },
@@ -888,22 +933,32 @@ impl Shell {
             return Err(err::E_DENIED);
         };
         let (kind, asked, approved) = (MsgKind::from_code(p.kind), p.bytes.to_vec(), p.approved);
-        let forward = p.forward.take();
-        let Some(s) = tab.sealed.as_mut() else {
-            return Ok(bytes);
+        let (forward, sealed_kind) = (p.forward.take(), p.kind > MSG_OPEN);
+        // A request of bilaga K gets an answer only through the tab's
+        // instance, so that nothing of the wallet's (an account's name) is
+        // passed on as it is (granskning 0142, fynd 9).
+        let Some(s) = tab.sealed.as_mut().filter(|_| sealed_kind) else {
+            return match kind {
+                _ if sealed_kind => Err(err::E_DENIED),
+                Some(MsgKind::Open) => Ok(vy_id::brev::as_text(Zeroizing::new(bytes)).to_vec()),
+                _ => Ok(bytes),
+            };
         };
         let made = match (kind, forward) {
             (Some(MsgKind::Hold), _) => s.hold(&Zeroizing::new(bytes)),
-            // The wallet's answer is the device and the account's name.
-            (Some(MsgKind::Talk), _) => match bytes.split_first_chunk::<16>() {
-                Some((device, name)) => s.talk(asked, *device, approved).inspect(|out| {
+            // The wallet's answer is the device, the account's ID service
+            // with its length in a byte, and its name.
+            (Some(MsgKind::Talk), _) => match talked(&bytes) {
+                Some((device, account)) => s.talk(asked, device, approved).inspect(|out| {
                     let h = i32::from_le_bytes(out[..4].try_into().unwrap_or_default());
-                    s.name_talk(h, &String::from_utf8_lossy(name));
+                    s.name_talk(h, account);
                 }),
-                None => return Err(err::E_ARG),
+                None => Err(vy_sealed::Refusal::Arg),
             },
-            (Some(MsgKind::Forward), Some(text)) => s.sent(handles(&asked).1, text, &bytes),
-            _ => return Ok(bytes),
+            (Some(MsgKind::Forward), Some((text, from))) => {
+                s.sent(handles(&asked).1, text, from, &bytes)
+            }
+            _ => Err(vy_sealed::Refusal::Arg),
         };
         made.map_err(|r| r.code())
     }
@@ -972,6 +1027,7 @@ impl Shell {
                 text,
                 recipient,
                 approved,
+                ..
             } => {
                 self.id_ticket += 1;
                 let ticket = self.id_ticket;
@@ -1020,7 +1076,7 @@ impl Shell {
                 continue;
             };
             let sent = match answer {
-                Ok(sealed) => s.sent(talk, text, sealed).map_err(|r| r.code()),
+                Ok(sealed) => s.sent(talk, text, None, sealed).map_err(|r| r.code()),
                 Err(why) => {
                     s.unsent(talk, text);
                     Err(code_of(why))
@@ -1050,7 +1106,11 @@ impl Shell {
         let Some(at) = tab.msg_pending.iter().position(|p| p.request == request) else {
             return;
         };
-        tab.msg_pending.remove(at);
+        let p = tab.msg_pending.remove(at);
+        // A forward that was not sealed gives back what it held.
+        if let (Some((text, _)), Some(s)) = (p.forward, tab.sealed.as_mut()) {
+            s.let_go(text.len());
+        }
         if tab
             .msg_ask
             .as_ref()
@@ -1181,6 +1241,32 @@ mod tests {
         assert_eq!(code_of(&Refused::Expired), err::E_NET);
         assert_eq!(code_of(&Refused::Arg), err::E_ARG);
         assert_eq!(code_of(&Refused::Denied), err::E_DENIED);
+    }
+
+    /// Granskning 0142, fynd 9: the wallet's answer to a request of
+    /// bilaga K reaches a page only through the tab's instance. Without
+    /// one it is `E_DENIED`, never the wallet's bytes, which for `msg_talk`
+    /// hold the account's name; a request of bilaga J gets them as ever.
+    #[test]
+    fn a_sealed_answer_without_an_instance_is_denied() {
+        let mut shell = crate::headless::headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+        let id = shell.open_tab(None);
+        let wallet = [&[5u8; 16][..], &[2], b"id", b"bosse"].concat();
+        for (request, kind, answer) in [
+            (7, MsgKind::Talk.code(), Err(err::E_DENIED)),
+            (8, MSG_DEVICE, Ok(wallet.clone())),
+        ] {
+            shell.tab_mut(id).unwrap().msg_pending.push(MsgPending {
+                request,
+                kind,
+                bytes: Zeroizing::new(vec![1; 17]),
+                ticket: None,
+                press: None,
+                approved: false,
+                forward: None,
+            });
+            assert_eq!(shell.sealed_answer(id, request, wallet.clone()), answer);
+        }
     }
 
     /// Granskning 0135, fynd 3, and 0140, fynd 3: what an input method

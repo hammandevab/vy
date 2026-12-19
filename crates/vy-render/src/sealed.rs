@@ -23,7 +23,8 @@ pub struct Drawn {
     pub glyphs: Arc<[(i32, i32, SwashImage)]>,
     /// Rectangles drawn before the glyphs, relative to the box's top left
     /// in physical pixels (left, top, right, bottom), and their colour:
-    /// search hits, a selection, the caret.
+    /// search hits and the caret. The user's selection is the window's,
+    /// over the page (SPEC-K.4.3).
     pub marks: Vec<([i32; 4], u32)>,
 }
 
