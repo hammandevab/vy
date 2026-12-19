@@ -272,3 +272,38 @@ i art 2.**
 
 **Rekommendation.** Slå ihop efter A och kontrollen av namnet i B. Ta resten av B, undantaget i
 J.2.9 och C före frysningen av bilaga K.
+
+### A, B och C
+
+Granskat: `7c51320`, `286936f` och `b29e62b` ovanpå `f83b222`. Mutationerna gjorde jag i en kopia
+utanför grenen, som är borttagen.
+
+**Dom.** Slå ihop. A, B och C är rättade, och platsen bland breven reserveras nu också.
+
+- **A.** Ett brev som inte syns går inte att markera, och en pågående markering slutar när brevet
+  inte längre syns. Rättningen har två lager: listan och pekaren.
+  - Tas båda bort får `spec_k_4_3_the_user_selects_in_a_letter` panik i `f32::clamp`, som förut.
+  - Tas bara listans bort håller pekarens lager.
+- **B.** Varje brev som fönstret håller kommer från plånbokens `msg_open`, och båda vägarna där
+  (`ratchet.rs`, första brevet och sessionen) går genom `payload::read`. Den kräver `name_ok` och en
+  värd med port.
+  - Flikprocessen kan bara skicka kuvert, aldrig öppnade byte. Jag hittar ingen annan väg in.
+  - Lossas kontrollen i `vy-brev` fäller dess egna test det.
+  - Frågan nämner nu också den som skickade brevet.
+- **C.** En C vars tryck sidan har sett förblir sidans, också när Ctrl kommer till medan den
+  upprepas. En C som klienten tog behåller klienten, både tryck och släpp. Ingen tangent fastnar åt
+  något håll. Mutationen fäller `a_letter_selection_tells_the_page_nothing_and_the_latest_wins`.
+- **Spec-commiten** ändrar bara SPEC-J.2.9, bilaga K:s inledning, K.2.16 och 11.3.13. J är inte
+  fryst. Testet ändras i samma commit (`vy-brev`, beslut 23).
+  - `docs/SPEC-fryst.txt` och `docs/ABI-*.md` är orörda.
+  - `abi_doc` 16 och `abi_dump_matches_the_frozen_listing` är gröna.
+
+**Fönstrets lösa kontroll** (`forwarded()` i `vy-sealed`) duger för sammanslagningen, eftersom allt
+den får redan har prövats strängt i plånboken. Före frysningen bör fönstret ändå anropa
+`vy_brev::payload::first_account`. Ett enda sätt att pröva är princip 1. Då kan inte heller en senare
+väg in, som läsaren i J.3, föra ett löst namn till klientens rad.
+
+**Bevis.** fmt och clippy med `-D warnings` är rena för de sex lådorna.
+- vy-sealed 21, vy-brev 30, vy-id `brev` 18 och vy-shell `--lib` 125 (utan reproducerbarhetstestet).
+- vy-cli `brev` 20, `spec_k_` 15, `spec_11_3` 11 och `abi_doc` 16. Alla gröna.
+- `spec_trace.py` spårar 303 av 303. Tokentaket: vy-shell har 371 731 av 400 000.
