@@ -177,3 +177,56 @@ Inget test i dess testtabell prövar huvudtrådens egen prövning (fynd 5).
 än ägaren. Var och en är några rader och behöver ett test (fynd 5). Fynd 6 kan göras samtidigt.
 Fynd 7 och 8 bör stå i W4.md innan steg B och C byggs. Ägaren bör pröva på en riktig dator: hålla
 Escape, börja med Escape, och läsa raden i ett fönster som är en halv skärm brett.
+
+## Efter rättningen
+
+Granskat: `7376834`, fyra commits (`46c1fd6`, `a8e1b39`, `4c09cec`, `7376834`) ovanpå den här sidan
+(`c1f5bb5`). Kärnan är oförändrad; rättningarna ligger i `viewer.mjs`, `vy-webb.mjs`, `webb.css`,
+testerna, en mening i specen och W4.md.
+
+- **Fynd 1, rättat.** Testsidan minns sitt senaste `POINTER_LOCK` på ett eget streck, så ordningen
+  mellan låset och tangentens släpp spelar ingen roll. `browser.mjs --served` gick grönt två gånger
+  i rad här, 45 kontroller varje gång.
+- **Fynd 2, rättat.** Medan musen är låst döljs märket, sidans namn, "F6 eller Ctrl+L" och länken,
+  och orden om låset bryts hellre på två rader än kapas. Namnet ger alltid plats först, med "…".
+  Testet mäter texten bredvid ett namn på 80 tecken: hela 255 px vid både 800 och 480 px.
+- **Fynd 3, rättat.** Escape hålls med en flagga, som i `vy-shell`. Testet håller tangenten 700 ms
+  med upprepningar, och nästa Escape når sidan. När jag i en kopia lät upprepningar och släpp gå
+  till sidan föll testet i `granskning.mjs`.
+- **Fynd 4, rättat.** Utgången görs och återupptas vid varje tryck som webbläsaren räknar som en
+  gest. Escape räknas inte; ett finger räknas när det lyfts. I Chrome: Escape först gav ingen
+  utgång, och klicket efter det startade den. Utan `resume()` föll testet i kopian.
+- **Fynd 5, rättat.** Huvudtrådens prövning är rena funktioner (`lockRules`) med test i Node. I
+  Chrome vägrar visningen med `b = 3` när `document.hasFocus` ger falskt, fast kärnan lät sidan be.
+  När jag i kopian tog bort kraven på tryck, släpp och fokus föll testet.
+- **Fynd 6, rättat.** `audioOut` på huvudtråden kastar ett block som var på väg när sidan slutade
+  höras eller tystades. Medan sidan är tystad köas ingenting, och varje prov kläms till ±16 383.
+  Testerna i Node och Chrome prövar det.
+- **Fynd 7, rättat i planen.** Steg B kallar läget "webbvisningens läge" och säger att det inte är
+  begränsat läge. SPEC-7.4.3 och den frysta SPEC-G.2.7 står orörda och gäller bara klienten.
+- **Fynd 8, rättat i planen.** Webbcertifikaten utfärdas med en egen nyckel och en egen värd,
+  `webb.<sajtens värd>`, i samma `VYC1`-format. En släppt `vy-id` har inte den värden i sin lista
+  och vägrar dem (`Error::Issuer`). Plånboken pinnar dem aldrig, eftersom utfärdaren inte är
+  användarens ID-tjänst (SPEC-9.5.6, oförändrad). Låset släpps med `b = 2` innan frågan visas. Ingen
+  fryst rad ändras.
+- **Småsakerna, gjorda.** `unadjustedMovement` används med reserv vid `NotSupportedError`; Chrome utan
+  fönster har den inte. En Ctrl från låset glöms när canvasen tappar tangentbordet, som i kärnan.
+  `beforeunload` frågar bara medan musen är låst eller en Ctrl från låset är nere.
+- **Specen (`4c09cec`).** Bara SPEC-7.2.4:s sista led har ändrats: frågan före `beforeunload` i
+  stället för det andra trycket på Ctrl+W. Det säger inte emot F.3.1 eller 11.3.7, och användaren
+  kan alltid välja att lämna sidan.
+
+**Grindar.**
+
+- fmt: rent. `spec_trace.py`: 304 av 304.
+- `cargo test -p vy-cli frozen`: 8 gröna. `SPEC.md` skiljer sig med en rad.
+- Kärnan: 6 076 334 byte. `granskning.mjs`: 34 av 34.
+- `browser.mjs --served`: 45 av 45, två gånger.
+- Inte kört:
+  - hela arbetsytans test och clippy;
+  - modulgrinden, konformansen och prestandagrinden;
+  - Firefox och Edge;
+  - att Chrome verkligen visar sin fråga vid Ctrl+W. Testet prövar bara att `beforeunload` avbryts.
+
+**Dom efter rättningen.** Slå ihop. Inget blockerar. Ägaren bör pröva på en riktig dator med mus och
+högtalare: hålla Escape, börja med Escape, Ctrl+W under låset och raden i ett halvbrett fönster.
