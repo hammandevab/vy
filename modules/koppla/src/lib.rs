@@ -10,10 +10,20 @@
 //! service then gives that browser web certificates, which hold only on
 //! this site.
 //!
+//! Before it approves, the page shows what the service says of the code
+//! (`webb-code`, granskning 0146, fynd 2): how long ago it was made, and
+//! whether it was asked for from the network the user is on now, with
+//! the warning to approve only a code the user's own browser shows.
+//!
 //! The page also lists the browsers paired with the account and removes
 //! any of them (`webb-list`, `webb-remove`), each with an assertion of
-//! its own. It says plainly what a code means, and that nobody from the
-//! site ever asks for one.
+//! its own. It says plainly what a code means, that nobody from the site
+//! ever asks for one, and that a new password removes every browser.
+//!
+//! In the web view, where the page cannot approve anything (SPEC-7.2.6
+//! lets it reach none of these), it says so at once: a first request,
+//! `GET /_vy/id/`, which the service answers 405 and the web view makes
+//! for nobody (`E_DENIED`), tells it where it runs.
 //!
 //! The site's origin is in an origin block that `vy-publish build
 //! --origin` fills in, as Arena's is.
@@ -150,6 +160,7 @@ pub fn day_of(seconds: u64) -> String {
 /// What the page asks the service for with an assertion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
+    Inspect([u8; CODE_LEN]),
     Approve([u8; CODE_LEN]),
     List,
     Remove([u8; 8]),
@@ -158,6 +169,7 @@ enum Action {
 impl Action {
     fn verb(self) -> &'static str {
         match self {
+            Action::Inspect(_) => "webb-code",
             Action::Approve(_) => "webb-approve",
             Action::List => "webb-list",
             Action::Remove(_) => "webb-remove",
@@ -167,7 +179,7 @@ impl Action {
     /// What comes between the version and the nonce.
     fn head(&self) -> &[u8] {
         match self {
-            Action::Approve(code) => code,
+            Action::Inspect(code) | Action::Approve(code) => code,
             Action::List => &[],
             Action::Remove(id) => id,
         }
@@ -204,6 +216,12 @@ enum Status {
     /// A fresh nonce is on its way: press again when it is here.
     Again,
     Waiting,
+    /// What the service said of a code before the user approves it: how
+    /// many seconds ago it was made, and whether from the same network.
+    Inspected {
+        age: u32,
+        same: bool,
+    },
     Approved,
     Listed(usize),
     Removed,
@@ -213,7 +231,22 @@ enum Status {
     Client(VyError),
     /// The site could not be reached.
     Net,
+    /// The page runs where it may not ask the site's ID service: in the
+    /// web view of a browser.
+    WebView,
 }
+
+/// "for 12 sekunder sedan", "för 3 minuter sedan".
+fn ago(age: u32) -> String {
+    match age {
+        0..=1 => String::from("nyss"),
+        2..=119 => format!("för {age} sekunder sedan"),
+        _ => format!("för {} minuter sedan", age / 60),
+    }
+}
+
+/// The warning that stands before every approval (granskning 0146, fynd 2).
+pub const WARNING: &str = "Godkänn bara en kod som din egen webbläsare visar just nu.";
 
 impl Status {
     fn words(&self) -> (&'static str, String) {
@@ -229,6 +262,14 @@ impl Status {
                 s("Sidan hämtade en ny fråga från sajten. Tryck på knappen igen."),
             ),
             Status::Waiting => ("Väntar", s("Klienten frågar dig, eller sajten svarar.")),
+            Status::Inspected { age, same: true } => (
+                "Koden är från samma nätverk",
+                format!("Den gjordes {} från samma nätverk som du är på nu. {WARNING} Tryck på Godkänn om den gör det.", ago(*age)),
+            ),
+            Status::Inspected { age, same: false } => (
+                "Koden är från ett annat nätverk",
+                format!("Den gjordes {} från ett annat nätverk än det du är på nu. {WARNING} Har någon bett dig skriva in koden, godkänn den inte.", ago(*age)),
+            ),
             Status::Approved => (
                 "Webbläsaren är kopplad",
                 s("Den är du på den här sajtens egna sidor i 30 dagar, eller tills du tar bort den här eller loggar ut i den."),
@@ -259,6 +300,10 @@ impl Status {
             ),
             Status::Client(_) => ("Inget intyg", s("Klienten kunde inte ge sidan ett intyg.")),
             Status::Net => ("Sajten svarar inte", s("Försök igen om en stund.")),
+            Status::WebView => (
+                "Öppna sidan i VyberWeb",
+                s("Här i webbläsaren kan sidan inte koppla något: koden godkänns med ditt Vy-ID, och det finns bara i VyberWeb. Öppna sidan där."),
+            ),
         }
     }
 }
@@ -306,6 +351,11 @@ pub struct Page {
     remove: Vec<Button>,
     nonce: Option<([u8; NONCE], i64)>,
     nonce_req: Option<i32>,
+    /// The first request, which tells the page where it runs.
+    probe: Option<i32>,
+    /// The code the service has told the page about, which Godkänn
+    /// approves.
+    inspected: Option<[u8; CODE_LEN]>,
     step: Option<Step>,
     status: Status,
     paired: Option<Vec<Paired>>,
@@ -313,6 +363,7 @@ pub struct Page {
 
 const TITLE: &str = "Koppla en webbläsare";
 const FIELD_LABEL: &str = "Koden från webbläsaren";
+const INSPECT: &str = "Granska koden";
 const APPROVE: &str = "Godkänn";
 const LIST: &str = "Visa kopplade";
 const REMOVE: &str = "Ta bort";
@@ -322,7 +373,7 @@ impl Page {
     fn help(&self) -> String {
         let host = host_of(&self.origin);
         format!(
-            "En webbläsare som visar sajtens sidor kan få vara du på {host}, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod; skriv den här och godkänn. Godkänn bara en kod som du själv ser i din egen webbläsare just nu: ingen från sajten ber dig om en kod."
+            "En webbläsare som visar sajtens sidor kan få vara du på {host} i 30 dagar, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod: skriv den här, granska den och godkänn. {WARNING} Ingen från sajten ber dig om en kod. Ett nytt lösenord tar bort alla kopplade webbläsare."
         )
     }
 
@@ -420,12 +471,22 @@ impl Page {
             while matches!(fetch_read(Request(request), &mut rest), Ok(n) if n > 0) {}
         }
         let body = &body[..read];
+        if self.probe == Some(request) {
+            self.probe = None;
+            // Made for nobody: the web view's answer (SPEC-7.2.6).
+            if status == VyError::Denied.code() {
+                self.status = Status::WebView;
+            }
+            return;
+        }
         if self.nonce_req == Some(request) {
             self.nonce_req = None;
             if status == 200 && body.len() > NONCE && body[0] == VERSION {
                 let mut n = [0u8; NONCE];
                 n.copy_from_slice(&body[1..1 + NONCE]);
                 self.nonce = Some((n, now_ms()));
+            } else if status == VyError::Denied.code() {
+                self.status = Status::WebView;
             } else if self.step.is_none() && self.status == Status::Idle {
                 self.status = Status::Net;
             }
@@ -439,8 +500,19 @@ impl Page {
         }
         self.step = None;
         self.status = match (status, action) {
+            (200, Action::Inspect(code)) => match body {
+                [VERSION, a, b, c, d, same] => {
+                    self.inspected = Some(code);
+                    Status::Inspected {
+                        age: u32::from_le_bytes([*a, *b, *c, *d]),
+                        same: *same == 1,
+                    }
+                }
+                _ => Status::Service(500),
+            },
             (200, Action::Approve(_)) => {
                 self.code.set_text("");
+                self.inspected = None;
                 Status::Approved
             }
             (200, Action::List) => match read_list(body) {
@@ -457,11 +529,21 @@ impl Page {
                 }
                 Status::Removed
             }
+            (s, _) if s == VyError::Denied.code() => Status::WebView,
             (s, _) if s < 0 => Status::Net,
             (s, _) => Status::Service(s),
         };
         // The next action has its nonce ready.
         self.fetch_nonce();
+    }
+
+    /// The primary button's words: Godkänn only for the code the service
+    /// has told the page about, as it is typed now.
+    fn primary(&self) -> &'static str {
+        match (code_of(self.code.text()), self.inspected) {
+            (Some(code), Some(told)) if code == told => APPROVE,
+            _ => INSPECT,
+        }
     }
 
     fn layout(&self) -> Result<Layout, VyError> {
@@ -579,12 +661,18 @@ impl App for Page {
                 .collect(),
             nonce: None,
             nonce_req: None,
+            probe: None,
+            inspected: None,
             step: None,
             status: Status::Idle,
             paired: None,
         };
-        // The first nonce, so that a press can be signed at once.
+        // The first nonce, so that a press can be signed at once; and where
+        // the page runs: the service answers this, the web view does not.
         page.fetch_nonce();
+        if let Ok(Request(req)) = fetch_begin(Method::Get, &page.url(""), &[]) {
+            page.probe = Some(req);
+        }
         Ok(page)
     }
 
@@ -600,6 +688,7 @@ impl App for Page {
         let label = self.styles.label;
         let body = self.styles.body;
         let (approve, list) = (self.approve, self.list);
+        let label_of = self.primary();
         let remove = self.remove.clone();
         let code = &mut self.code;
         f.group(Role::Main, l.card, "", |f| {
@@ -621,7 +710,7 @@ impl App for Page {
                 Label::shown(l.field_label, FIELD_LABEL),
                 "ABCD 2345",
             )?;
-            approve.draw(f, l.approve, &theme, APPROVE)?;
+            approve.draw(f, l.approve, &theme, label_of)?;
             for b in &l.blocks[l.before..l.middle] {
                 f.text(b.rect.x, b.rect.y, b.rect.w, b.style, &b.text)?;
                 f.sem.node(b.role, b.rect, &b.text)?;
@@ -656,6 +745,8 @@ impl App for Page {
                 let mut ui = Input::new(event);
                 let typed = self.code.event(&mut ui, l.field, &theme);
                 if typed.changed() {
+                    // Another code: it is granskad before it is approved.
+                    self.inspected = None;
                     // A nonce that is getting old is renewed while the user
                     // types, so that the press can be signed at once.
                     let _ = self.fresh_nonce();
@@ -664,7 +755,12 @@ impl App for Page {
                     self.approve.event(&mut ui, l.approve, &theme).activated() || typed.activated();
                 if pressed {
                     match code_of(self.code.text()) {
-                        Some(code) => self.begin(Action::Approve(code)),
+                        // Godkänn approves only the code the user was told
+                        // about; any other is granskad first.
+                        Some(code) if self.inspected == Some(code) => {
+                            self.begin(Action::Approve(code))
+                        }
+                        Some(code) => self.begin(Action::Inspect(code)),
                         None => self.status = Status::BadCode,
                     }
                     ui.set_redraw();

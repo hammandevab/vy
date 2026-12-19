@@ -124,23 +124,55 @@ fn spec_7_2_7_a_code_is_eight_letters_of_the_alphabet() {
     assert_eq!(day_of(951_782_400), "2000-02-29");
 }
 
-/// SPEC-7.2.7: the whole approval. The page has a nonce from the start;
-/// a press on Godkänn asks the client to sign it, and the assertion goes
-/// with the code to webb-approve; the service's yes is said, the field is
-/// emptied, and the next nonce is asked for.
+/// SPEC-7.2.7, granskning 0146 fynd 2: the whole approval. The page has
+/// a nonce from the start; a press on the button asks the client to sign
+/// it, and the assertion goes with the code to webb-code, whose answer is
+/// shown with the warning; then Godkänn signs a new nonce, and that
+/// assertion goes with the code to webb-approve; the service's yes is
+/// said, the field is emptied, and the next nonce is asked for.
 #[test]
 fn spec_7_2_7_a_code_is_approved_with_an_assertion() {
     let mut p = page();
-    let sent = answer(&mut p, "nonce", 200, nonce_answer(7));
+    let sent = answer(&mut p, "nonce", 200, nonce_answer(6));
     assert_eq!(sent, [VERSION]);
     type_code(&mut p, "abcd 2345");
+    assert_eq!(p.primary(), INSPECT);
     let approve = p.layout().unwrap().approve;
     click(&mut p, approve);
     assert_eq!(p.status, Status::Waiting);
-    mock::with(|h| assert_eq!(h.id_challenges, [vec![7u8; NONCE]]));
-    let assertion = b"VYA1 an assertion".to_vec();
     p.event(Event::IdSigned {
         request: 1,
+        assertion: Ok(b"VYA1 inspect"),
+    });
+    let sent = answer(&mut p, "webb-code", 200, vec![VERSION, 12, 0, 0, 0, 0]);
+    let mut want = vec![VERSION];
+    want.extend(b"ABCD2345");
+    want.extend([6u8; NONCE]);
+    want.extend(b"VYA1 inspect");
+    assert_eq!(sent, want);
+    assert_eq!(
+        p.status,
+        Status::Inspected {
+            age: 12,
+            same: false
+        }
+    );
+    let shown = texts(&p);
+    assert_eq!(shown[2], "Koden är från ett annat nätverk");
+    assert!(
+        shown[3].contains("för 12 sekunder sedan") && shown[3].contains(WARNING),
+        "{}",
+        shown[3]
+    );
+    assert_eq!(p.primary(), APPROVE);
+    answer(&mut p, "nonce", 200, nonce_answer(7));
+    mock::with(|h| h.id_waiting = false);
+    click(&mut p, approve);
+    assert_eq!(p.status, Status::Waiting);
+    mock::with(|h| assert_eq!(h.id_challenges, [vec![6u8; NONCE], vec![7u8; NONCE]]));
+    let assertion = b"VYA1 an assertion".to_vec();
+    p.event(Event::IdSigned {
+        request: 2,
         assertion: Ok(&assertion),
     });
     let mut want = vec![VERSION];
@@ -181,8 +213,9 @@ fn spec_7_2_7_every_answer_has_its_words() {
             request: 1,
             assertion: Ok(b"VYA1"),
         });
-        answer(&mut p, "webb-approve", status, b"why".to_vec());
+        answer(&mut p, "webb-code", status, b"why".to_vec());
         assert_eq!(texts(&p)[2], head, "{status}");
+        assert_eq!(p.primary(), INSPECT, "{status}: nothing to approve");
     }
     // The user says no: nothing is sent.
     let mut p = page();
@@ -288,4 +321,60 @@ fn the_page_draws_at_two_widths() {
         });
         assert_eq!(buttons, 3, "Godkänn, Visa kopplade and Ta bort");
     }
+}
+
+/// Granskning 0146, fynd 2: the same network is said as plainly as
+/// another; and a code changed after it was granskad is granskad again
+/// before Godkänn approves anything.
+#[test]
+fn review_0146_finding_2_the_code_is_granskad_before_it_is_approved() {
+    let mut p = page();
+    answer(&mut p, "nonce", 200, nonce_answer(1));
+    type_code(&mut p, "ABCD2345");
+    let approve = p.layout().unwrap().approve;
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 1,
+        assertion: Ok(b"VYA1"),
+    });
+    answer(&mut p, "webb-code", 200, vec![VERSION, 200, 0, 0, 0, 1]);
+    let shown = texts(&p);
+    assert_eq!(shown[2], "Koden är från samma nätverk");
+    assert!(
+        shown[3].contains("för 3 minuter sedan") && shown[3].contains(WARNING),
+        "{}",
+        shown[3]
+    );
+    assert_eq!(p.primary(), APPROVE);
+    // Another letter: granskad again, not approved.
+    p.event(Event::TextInput { text: "x" });
+    assert_eq!(p.primary(), INSPECT);
+    // The warning stands on the page from the start too.
+    assert!(texts(&page())[1].contains(WARNING));
+    assert!(texts(&page())[1].contains("Ett nytt lösenord tar bort alla kopplade webbläsare."));
+}
+
+/// Granskning 0146, fynd 6: in the web view the page says plainly to open
+/// it in VyberWeb, at once: its first request is made for nobody there
+/// (FETCH_DONE with E_DENIED), and the service answers it in VyberWeb.
+#[test]
+fn review_0146_finding_6_the_web_view_says_open_vyberweb() {
+    let mut p = page();
+    let probe = open()
+        .into_iter()
+        .find(|(_, url, _)| url == "http://localhost:8080/_vy/id/")
+        .expect("the first request");
+    mock::with(|h| {
+        assert!(h
+            .fetches
+            .iter()
+            .any(|f| f.id == probe.0 && f.method == Method::Get as i32))
+    });
+    answer(&mut p, "", VyError::Denied.code(), Vec::new());
+    assert_eq!(p.status, Status::WebView);
+    assert_eq!(texts(&p)[2], "Öppna sidan i VyberWeb");
+    // In VyberWeb the service answers it (405), and nothing is said.
+    let mut p = page();
+    answer(&mut p, "", 405, b"method not allowed".to_vec());
+    assert_eq!(p.status, Status::Idle);
 }

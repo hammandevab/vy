@@ -10855,9 +10855,11 @@ events = [
 ]
 
 # koppla: Koppla (modules/koppla, docs/webb/W4.md, steg C; SPEC-7.2.7) – en webbläsare kopplas
-# till kontot från VyberWeb: koden skrivs här, och sidan ber klienten om ett intyg över sajtens
-# nonce och skickar det med koden till /_vy/id/webb-approve. Svaren är inspelade; identiteten är
-# fallets egen (SPEC-G.2.8) och nycklarna finns bara här.
+# till kontot från VyberWeb: koden skrivs här och granskas (hur gammal den är, och om den begärdes
+# från samma nätverk, granskning 0146 fynd 2), och sidan ber klienten om ett intyg över sajtens
+# nonce och skickar det med koden till /_vy/id/webb-approve. Sidans första fråga, GET /_vy/id/,
+# säger var den körs: tjänsten svarar 405, och webbvisningen gör den inte (E_DENIED). Svaren är
+# inspelade; identiteten är fallets egen (SPEC-G.2.8) och nycklarna finns bara här.
 
 [[case]]
 name = "koppla-800x600@1"
@@ -10867,9 +10869,54 @@ height = 600
 scale = 1
 semantic = "koppla"
 capabilities = ["ime", "net"]
-fetch = [{url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"}]
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
+]
 events = [
   {kind = "fetch_done"},                          # sajtens nonce, så att ett tryck kan signeras genast
+  {kind = "fetch_done"},                          # tjänsten svarar: sidan körs i VyberWeb
+]
+
+[[case]]
+name = "koppla-800x600@1-webbvisning"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla-webbvisning"
+capabilities = ["ime", "net"]
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = -1},
+  {url = "http://localhost:8080/_vy/id/", status = -1},
+]
+events = [
+  {kind = "fetch_done"},                          # webbvisningen gör ingen av dem (E_DENIED, SPEC-7.2.6)
+  {kind = "fetch_done"},                          # och sidan säger: öppna den i VyberWeb
+]
+
+[[case]]
+name = "koppla-800x600@1-granskad"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla-granskad"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
+  {url = "http://localhost:8080/_vy/id/webb-code", status = 200, hex = "010c00000000"},
+  {url = "http://localhost:8080/_vy/id/webb-approve", status = 200, hex = "01"},
+]
+events = [
+  {kind = "fetch_done"},                          # nonce
+  {kind = "fetch_done"},                          # tjänsten svarar: VyberWeb
+  {kind = "pointer_down", x = 144, y = 263},      # fältet får fokus
+  {kind = "text_input", text = "abcd 2345"},
+  {kind = "pointer_down", x = 336, y = 263},      # Granska koden: intyget går till webb-code
+  {kind = "fetch_done"},                          # för 12 sekunder sedan, från ett annat nätverk
 ]
 
 [[case]]
@@ -10883,31 +10930,39 @@ capabilities = ["ime", "net"]
 identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
 fetch = [
   {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
+  {url = "http://localhost:8080/_vy/id/webb-code", status = 200, hex = "010c00000000"},
   {url = "http://localhost:8080/_vy/id/webb-approve", status = 200, hex = "01"},
 ]
 events = [
   {kind = "fetch_done"},                          # nonce
-  {kind = "pointer_down", x = 144, y = 244},      # fältet får fokus
+  {kind = "fetch_done"},                          # tjänsten svarar: VyberWeb
+  {kind = "pointer_down", x = 144, y = 263},      # fältet får fokus
   {kind = "text_input", text = "abcd 2345"},
-  {kind = "pointer_down", x = 336, y = 244},      # Godkänn: klienten frågar, användaren svarar ja, intyget går till webb-approve
+  {kind = "pointer_down", x = 336, y = 263},      # Granska koden
+  {kind = "fetch_done"},                          # vad tjänsten säger om koden
+  {kind = "fetch_done"},                          # nästa nonce
+  {kind = "pointer_down", x = 336, y = 263},      # Godkänn: intyget går till webb-approve
   {kind = "fetch_done"},                          # sajten kopplar webbläsaren
 ]
 
 [[case]]
-name = "koppla-400x700@2-lista"
+name = "koppla-400x800@2-lista"
 module = "koppla"
 width = 400
-height = 700
+height = 800
 scale = 2
 semantic = "koppla-lista"
 capabilities = ["ime", "net"]
 identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
 fetch = [
   {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
   {url = "http://localhost:8080/_vy/id/webb-list", status = 200, hex = "0102111111111111111100d2496b00000000005f716b0000000022222222222222228080486b00000000800d706b00000000"},
 ]
 events = [
   {kind = "fetch_done"},                          # nonce
-  {kind = "pointer_down", x = 124, y = 566},      # Visa kopplade: intyget går till webb-list
+  {kind = "fetch_done"},                          # tjänsten svarar: VyberWeb
+  {kind = "pointer_down", x = 124, y = 603},      # Visa kopplade: intyget går till webb-list
   {kind = "fetch_done"},                          # två webbläsare, med dag för kopplingen och slutet
 ]
