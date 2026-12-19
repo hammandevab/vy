@@ -37,7 +37,7 @@ fn publish(dir: &Path, name: &str, draft: &str, abi: &str, module: Vec<u8>, key:
     std::fs::write(dir.join(format!("{name}.vyp")), package.pack().unwrap()).unwrap();
 }
 
-/// The viewer's five files under `dir/webb/`, each saying its own name.
+/// The viewer's six files under `dir/webb/`, each saying its own name.
 fn write_viewer(dir: &Path) {
     std::fs::create_dir_all(dir.join(WEBB_DIR)).unwrap();
     for (name, _) in WEBB_FILES {
@@ -46,7 +46,8 @@ fn write_viewer(dir: &Path) {
 }
 
 /// The tests' site with the viewer, `hello` (runs), `chat` (asks for the
-/// network), `kub` (draws with the 3D layer) and `docs/intro`.
+/// network), `kub` (draws with the 3D layer, and runs since W3) and
+/// `docs/intro`.
 fn site() -> (Site, std::path::PathBuf) {
     let (dir, _, key) = site_dir();
     publish(&dir, "chat", "chat", "1.0", module_importing(""), &key);
@@ -209,25 +210,91 @@ fn w2_the_files_are_versioned_by_their_hash() {
     );
 }
 
-/// W2: a page that asks for the network or draws with the 3D layer is not
-/// run: its address says why it needs VyberWeb, where VyberWeb is
-/// downloaded, and shows the fallback, without a script.
+/// W2: a page that asks for the network is not run: its address says why
+/// it needs VyberWeb, where VyberWeb is downloaded, and shows the
+/// fallback, without a script. Since W3 a page that draws with the 3D
+/// layer runs ([`w3_a_page_with_the_3d_layer_runs`]).
 #[test]
 fn w2_pages_the_viewer_does_not_run_say_why() {
     let (site, _) = site();
-    for (page, why) in [("chat", "nätet"), ("kub", "3D-lagret")] {
-        let r = get(&site, &format!("/webb/{page}"), HTML);
-        assert_eq!(r.status, 200, "{page}");
-        assert_eq!(r.get("Content-Security-Policy"), Some(CSP_HTML));
-        let body = String::from_utf8(r.body).unwrap();
-        assert!(body.contains("Den här sidan behöver VyberWeb"), "{page}");
-        assert!(body.contains(why), "{page}: {why}");
-        assert!(body.contains(&format!("href=\"{}\"", html::DOWNLOAD)));
-        assert!(body.contains(&format!("href=\"vy://vy.example/{page}\"")));
-        assert!(!body.contains("<script") && !body.contains("/webb/assets/"));
-    }
+    let r = get(&site, "/webb/chat", HTML);
+    assert_eq!(r.status, 200);
+    assert_eq!(r.get("Content-Security-Policy"), Some(CSP_HTML));
+    let body = String::from_utf8(r.body).unwrap();
+    assert!(body.contains("Den här sidan behöver VyberWeb"));
+    assert!(body.contains("nätet"));
+    assert!(body.contains(&format!("href=\"{}\"", html::DOWNLOAD)));
+    assert!(body.contains("href=\"vy://vy.example/chat\""));
+    assert!(!body.contains("<script") && !body.contains("/webb/assets/"));
     let (_, pages) = site.web_view().unwrap();
-    assert_eq!(pages, ["docs/intro", "hello"]);
+    assert_eq!(pages, ["docs/intro", "hello", "kub"]);
+}
+
+/// W3 (docs/webb/W3.md): a page whose module imports `dl_scene` gets the
+/// viewer's page, with its script and the strict headers, as a 2D page
+/// does; the viewer draws it with WebGL 2. The GL file is served beside
+/// the others, under the same version.
+#[test]
+fn w3_a_page_with_the_3d_layer_runs() {
+    let (site, _) = site();
+    let r = get(&site, "/webb/kub", HTML);
+    assert_eq!(r.status, 200);
+    assert_eq!(r.get("Content-Security-Policy"), Some(CSP_WEBB));
+    let body = String::from_utf8(r.body).unwrap();
+    assert!(!body.contains("Den här sidan behöver VyberWeb"));
+    let v = version(&body);
+    assert!(body.contains(&format!(
+        "<script type=\"module\" src=\"/webb/assets/{v}/viewer.mjs\"></script>"
+    )));
+    let gl = get(&site, &format!("/webb/assets/{v}/vy-webb-gl.mjs"), "*/*");
+    assert_eq!(gl.status, 200);
+    assert_eq!(
+        gl.get("Content-Type"),
+        Some("text/javascript; charset=utf-8")
+    );
+    assert_eq!(gl.body, b"// vy-webb-gl.mjs\n");
+}
+
+/// Granskning 0143, fynd 5: what [`webb_fit`] decides, branch by branch. A page
+/// that asks for the network, an identity or letters needs VyberWeb, with
+/// the reason for the first of them, also when its module draws with the
+/// 3D layer; one whose module the server cannot read needs it too; every
+/// other page runs, the 3D pages among them (W3).
+#[test]
+fn w3_fit_by_its_branches() {
+    let manifest = |abi: &str, caps: &str| {
+        let json = format!(
+            r#"{{"abi": "{abi}", "name": "T", "summary": "s", "lang": "sv", "memory_max": 2,
+                "published": "2026-11-04"{caps}}}"#
+        );
+        Draft::from_json(&json)
+            .unwrap()
+            .finish(&module_importing(""), &[])
+    };
+    let none = || Ok(Vec::new());
+    let scene = || Ok(vec!["dl_scene".to_string(), "m3_model".to_string()]);
+    let net = r#", "capabilities": {"net": {"origins": ["https://vy.example"]}}"#;
+    let identity = r#", "capabilities": {"identity": {}}"#;
+    let messaging = r#", "capabilities": {"messaging": {"sealed": true}}"#;
+    let all = r#", "capabilities": {"identity": {}, "messaging": {"sealed": true},
+                  "net": {"origins": ["https://vy.example"]}}"#;
+    let needs = |f: Fit| match f {
+        Fit::NeedsVyberWeb(why) => why,
+        Fit::Runs => "runs",
+    };
+    assert!(needs(webb_fit(&manifest("1.0", net), none())).contains("nätet"));
+    assert!(needs(webb_fit(&manifest("1.1", net), scene())).contains("nätet"));
+    assert!(needs(webb_fit(&manifest("1.4", identity), none())).contains("vem du är"));
+    assert!(needs(webb_fit(&manifest("1.4", identity), scene())).contains("vem du är"));
+    assert!(needs(webb_fit(&manifest("1.8", messaging), none())).contains("brev"));
+    assert!(needs(webb_fit(&manifest("1.8", messaging), scene())).contains("brev"));
+    assert!(needs(webb_fit(&manifest("1.8", all), scene())).contains("nätet"));
+    let unread = webb_fit(&manifest("1.0", ""), Err("not wasm".into()));
+    assert!(needs(unread).contains("kan inte läsa"));
+    assert_eq!(webb_fit(&manifest("1.0", ""), none()), Fit::Runs);
+    assert_eq!(webb_fit(&manifest("1.1", ""), scene()), Fit::Runs);
+    let storage = r#", "capabilities": {"storage": {"quota_kb": 1}, "ime": {}}"#;
+    assert_eq!(webb_fit(&manifest("1.1", storage), scene()), Fit::Runs);
 }
 
 /// Granskning 0133: a package in `<dir>/webb/` is not taken: its address
@@ -256,7 +323,8 @@ fn w2_the_browser_link_only_where_the_viewer_runs_the_page() {
     let link = |page: &str| format!("<a href=\"/webb/{page}\">Öppna i webbläsaren</a>");
     assert!(front.contains(&link("hello")));
     assert!(front.contains(&link("docs/intro")));
-    assert!(!front.contains(&link("chat")) && !front.contains(&link("kub")));
+    assert!(front.contains(&link("kub")));
+    assert!(!front.contains(&link("chat")));
     let hello = String::from_utf8(get(&site, "/hello", HTML).body).unwrap();
     assert!(hello.contains(&link("hello")));
     assert!(hello.contains("href=\"vy://vy.example/hello\""));

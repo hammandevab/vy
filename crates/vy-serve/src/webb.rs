@@ -16,11 +16,14 @@ pub const WEBB_PREFIX: &str = "/webb/";
 /// The subdirectory of the site directory holding the viewer's files.
 pub const WEBB_DIR: &str = "webb";
 /// The files of the viewer, as `tools/publish_site.sh` copies them, with
-/// their types. Nothing else under `webb/` is served.
-pub const WEBB_FILES: [(&str, &str); 5] = [
+/// their types. Nothing else under `webb/` is served. `vy-webb-gl.mjs` is
+/// the core's GL on WebGL 2, for the pages that draw with the 3D layer
+/// (W3, docs/webb/W3.md).
+pub const WEBB_FILES: [(&str, &str); 6] = [
     ("viewer.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-worker.mjs", "text/javascript; charset=utf-8"),
+    ("vy-webb-gl.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.wasm", "application/wasm"),
     ("webb.css", "text/css; charset=utf-8"),
 ];
@@ -215,9 +218,9 @@ pub enum Fit {
 /// What the web view does with a page, from what the server can read of
 /// it: its manifest and the names its module imports. A page that asks
 /// for the network, an identity or letters does nothing useful without
-/// them, and one that draws with the 3D layer is drawn in software here,
-/// far slower than its frame (W3 brings WebGL); a module the server
-/// cannot read is not run either.
+/// them; a module the server cannot read is not run either. A page that
+/// draws with the 3D layer runs since W3: the viewer draws it with WebGL 2,
+/// or says that the browser has none (docs/webb/W3.md).
 pub fn fit(manifest: &Manifest, imports: Result<Vec<String>, String>) -> Fit {
     let caps = &manifest.capabilities;
     if caps.net.is_some() {
@@ -230,9 +233,6 @@ pub fn fit(manifest: &Manifest, imports: Result<Vec<String>, String>) -> Fit {
         return Fit::NeedsVyberWeb("den skickar brev, och nycklarna finns bara i VyberWeb");
     }
     match imports {
-        Ok(names) if names.iter().any(|n| n == "dl_scene") => {
-            Fit::NeedsVyberWeb("den ritar med 3D-lagret, som webbvisningen inte har än")
-        }
         Ok(_) => Fit::Runs,
         Err(_) => Fit::NeedsVyberWeb("webbvisningen kan inte läsa sidans program"),
     }

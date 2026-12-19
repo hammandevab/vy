@@ -24,10 +24,10 @@
 
 use std::collections::HashMap;
 
-use glow::HasContext;
 use vy_abi::m3;
 
 use crate::gl::GlError;
+use crate::gles;
 use crate::scene3d::{self, Layer, Sun};
 use crate::ImageCache;
 
@@ -624,8 +624,8 @@ void main() {
 
 /// A texture with a framebuffer that draws into it.
 struct Target {
-    tex: glow::Texture,
-    fbo: glow::Framebuffer,
+    tex: gles::Texture,
+    fbo: gles::Framebuffer,
     w: i32,
     h: i32,
 }
@@ -634,10 +634,10 @@ struct Target {
 /// the glow and the curve, the resolved frame and the glow's sizes, each
 /// blurred through a second texture of its size.
 struct Post {
-    down: glow::Program,
-    blur: glow::Program,
-    composite: glow::Program,
-    vao: glow::VertexArray,
+    down: gles::Program,
+    blur: gles::Program,
+    composite: gles::Program,
+    vao: gles::VertexArray,
     /// The frame and its sizes, for a window of `size`.
     size: (u32, u32),
     hdr: Option<Target>,
@@ -652,13 +652,13 @@ struct Post {
 /// before and after it is smoothed, the shafts, and the finished picture
 /// before it is sharpened.
 struct Shading {
-    depths_program: glow::Program,
-    occlusion: glow::Program,
-    smooth: glow::Program,
-    shafts: glow::Program,
-    sharpen: glow::Program,
+    depths_program: gles::Program,
+    occlusion: gles::Program,
+    smooth: gles::Program,
+    shafts: gles::Program,
+    sharpen: gles::Program,
     size: (u32, u32),
-    depths: Option<(Target, glow::Renderbuffer)>,
+    depths: Option<(Target, gles::Renderbuffer)>,
     raw: Option<Target>,
     ao: Option<Target>,
     rays: Option<Target>,
@@ -667,8 +667,8 @@ struct Shading {
 
 /// A model's buffers.
 struct GpuModel {
-    vao: glow::VertexArray,
-    buffers: [glow::Buffer; 2],
+    vao: gles::VertexArray,
+    buffers: [gles::Buffer; 2],
     count: i32,
     used: u64,
 }
@@ -676,8 +676,8 @@ struct GpuModel {
 /// The multisampled frame, of the page's size: bytes, or in linear light
 /// half floats.
 struct Msaa {
-    fbo: glow::Framebuffer,
-    buffers: [glow::Renderbuffer; 2],
+    fbo: gles::Framebuffer,
+    buffers: [gles::Renderbuffer; 2],
     w: u32,
     h: u32,
     hdr: bool,
@@ -686,17 +686,17 @@ struct Msaa {
 /// The 3D layer's programs, shadow map, frame and buffers, one per GL
 /// context; made the first time a frame has a layer.
 pub(crate) struct Gl3d {
-    program: glow::Program,
-    shadow_program: glow::Program,
-    shadow_map: glow::Texture,
-    shadow_fbo: glow::Framebuffer,
+    program: gles::Program,
+    shadow_program: gles::Program,
+    shadow_map: gles::Texture,
+    shadow_fbo: gles::Framebuffer,
     msaa: Option<Msaa>,
     /// By image cache and model id: ids are never given twice in a cache
     /// (SPEC-D.5.1), and every cache has an id of its own.
     models: HashMap<(u64, u32), GpuModel>,
     /// By image cache and resource id, with their smaller sizes, and
     /// whether it is read as sRGB (in linear light, SPEC-H.3.3).
-    images: HashMap<(u64, u16, bool), (glow::Texture, u64)>,
+    images: HashMap<(u64, u16, bool), (gles::Texture, u64)>,
     frame: u64,
     /// The `#version` and precision lines, for the programs made later.
     header: String,
@@ -704,17 +704,17 @@ pub(crate) struct Gl3d {
 }
 
 unsafe fn compile(
-    gl: &glow::Context,
+    gl: &dyn gles::Gl,
     header: &str,
     vertex: &str,
     fragment: &str,
     attributes: &[&str],
-) -> Result<glow::Program, GlError> {
+) -> Result<gles::Program, GlError> {
     let p = gl.create_program().map_err(GlError::Setup)?;
     let mut shaders = Vec::new();
     for (kind, src) in [
-        (glow::VERTEX_SHADER, vertex),
-        (glow::FRAGMENT_SHADER, fragment),
+        (gles::VERTEX_SHADER, vertex),
+        (gles::FRAGMENT_SHADER, fragment),
     ] {
         let sh = gl.create_shader(kind).map_err(GlError::Setup)?;
         gl.shader_source(sh, &format!("{header}{src}"));
@@ -805,7 +805,7 @@ impl Gl3d {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    pub(crate) unsafe fn new(gl: &glow::Context, header: &str) -> Result<Self, GlError> {
+    pub(crate) unsafe fn new(gl: &dyn gles::Gl, header: &str) -> Result<Self, GlError> {
         let program = compile(
             gl,
             header,
@@ -815,41 +815,41 @@ impl Gl3d {
         )?;
         let shadow_program = compile(gl, header, SHADOW_VERTEX, SHADOW_FRAGMENT, &["in_pos"])?;
         let shadow_map = gl.create_texture().map_err(GlError::Setup)?;
-        gl.bind_texture(glow::TEXTURE_2D, Some(shadow_map));
+        gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::DEPTH_COMPONENT32F as i32,
+            gles::DEPTH_COMPONENT32F as i32,
             SIDE,
             SIDE,
             0,
-            glow::DEPTH_COMPONENT,
-            glow::FLOAT,
-            glow::PixelUnpackData::Slice(None),
+            gles::DEPTH_COMPONENT,
+            gles::FLOAT,
+            gles::PixelUnpackData::Slice(None),
         );
         for (k, v) in [
-            (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
-            (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
-            (glow::TEXTURE_COMPARE_MODE, glow::NONE),
-            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
+            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
+            (gles::TEXTURE_COMPARE_MODE, gles::NONE),
+            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
+            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
         ] {
-            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
         }
         let shadow_fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(shadow_fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
         gl.framebuffer_texture_2d(
-            glow::FRAMEBUFFER,
-            glow::DEPTH_ATTACHMENT,
-            glow::TEXTURE_2D,
+            gles::FRAMEBUFFER,
+            gles::DEPTH_ATTACHMENT,
+            gles::TEXTURE_2D,
             Some(shadow_map),
             0,
         );
-        gl.draw_buffers(&[glow::NONE]);
-        gl.read_buffer(glow::NONE);
-        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        if status != glow::FRAMEBUFFER_COMPLETE {
+        gl.draw_buffers(&[gles::NONE]);
+        gl.read_buffer(gles::NONE);
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        if status != gles::FRAMEBUFFER_COMPLETE {
             return Err(GlError::Setup(format!(
                 "the shadow map's framebuffer 0x{status:04X}"
             )));
@@ -873,18 +873,18 @@ impl Gl3d {
     /// one is resolved into and must match, and full ones for the glow's
     /// sizes, which the exposure may take past what a half float holds
     /// (granskning 0078, fynd 3).
-    unsafe fn target(gl: &glow::Context, w: i32, h: i32, full: bool) -> Result<Target, GlError> {
+    unsafe fn target(gl: &dyn gles::Gl, w: i32, h: i32, full: bool) -> Result<Target, GlError> {
         if full {
-            Self::target_of(gl, w, h, glow::RGBA32F, glow::RGBA, glow::FLOAT)
+            Self::target_of(gl, w, h, gles::RGBA32F, gles::RGBA, gles::FLOAT)
         } else {
-            Self::target_of(gl, w, h, glow::RGBA16F, glow::RGBA, glow::HALF_FLOAT)
+            Self::target_of(gl, w, h, gles::RGBA16F, gles::RGBA, gles::HALF_FLOAT)
         }
     }
 
     /// A texture of `w` x `h` of `format` with a framebuffer into it, read
     /// a texel at a time.
     unsafe fn target_of(
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         w: i32,
         h: i32,
         format: u32,
@@ -892,9 +892,9 @@ impl Gl3d {
         kind: u32,
     ) -> Result<Target, GlError> {
         let tex = gl.create_texture().map_err(GlError::Draw)?;
-        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.bind_texture(gles::TEXTURE_2D, Some(tex));
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
             format as i32,
             w,
@@ -902,28 +902,28 @@ impl Gl3d {
             0,
             channels,
             kind,
-            glow::PixelUnpackData::Slice(None),
+            gles::PixelUnpackData::Slice(None),
         );
         for (k, v) in [
-            (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
-            (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
-            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
+            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
+            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
+            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
         ] {
-            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
         }
         let fbo = gl.create_framebuffer().map_err(GlError::Draw)?;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
-            glow::FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::TEXTURE_2D,
+            gles::FRAMEBUFFER,
+            gles::COLOR_ATTACHMENT0,
+            gles::TEXTURE_2D,
             Some(tex),
             0,
         );
-        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        if status != glow::FRAMEBUFFER_COMPLETE {
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        if status != gles::FRAMEBUFFER_COMPLETE {
             gl.delete_framebuffer(fbo);
             gl.delete_texture(tex);
             return Err(GlError::Unsupported("a framebuffer of floats"));
@@ -931,7 +931,7 @@ impl Gl3d {
         Ok(Target { tex, fbo, w, h })
     }
 
-    unsafe fn drop_target(gl: &glow::Context, t: Target) {
+    unsafe fn drop_target(gl: &dyn gles::Gl, t: Target) {
         gl.delete_framebuffer(t.fbo);
         gl.delete_texture(t.tex);
     }
@@ -939,7 +939,7 @@ impl Gl3d {
     /// The passes after the layer in linear light, with the frame and the
     /// glow's sizes for a `w` x `h` window, made the first time and when the
     /// window changes.
-    unsafe fn ensure_post(&mut self, gl: &glow::Context, w: u32, h: u32) -> Result<(), GlError> {
+    unsafe fn ensure_post(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
         if self.post.is_none() {
             let shared = |src: &str| format!("{IMAGE_ROWS}{src}");
             let header = self.header.clone();
@@ -986,7 +986,7 @@ impl Gl3d {
     /// The programs and pictures of SPEC appendix I for a `w` x `h`
     /// window, made the first time and when the window changes; after
     /// [`Gl3d::ensure_post`].
-    unsafe fn ensure_shading(&mut self, gl: &glow::Context, w: u32, h: u32) -> Result<(), GlError> {
+    unsafe fn ensure_shading(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
         let header = self.header.clone();
         let post = self.post.as_mut().expect("made before");
         if post.shade.is_none() {
@@ -1031,24 +1031,24 @@ impl Gl3d {
         // The pass's depth and normal in full floats, with a depth buffer.
         let depths = Self::target(gl, wi, hi, true)?;
         let rb = gl.create_renderbuffer().map_err(GlError::Draw)?;
-        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rb));
-        gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH_COMPONENT24, wi, hi);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(depths.fbo));
+        gl.bind_renderbuffer(gles::RENDERBUFFER, Some(rb));
+        gl.renderbuffer_storage(gles::RENDERBUFFER, gles::DEPTH_COMPONENT24, wi, hi);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(depths.fbo));
         gl.framebuffer_renderbuffer(
-            glow::FRAMEBUFFER,
-            glow::DEPTH_ATTACHMENT,
-            glow::RENDERBUFFER,
+            gles::FRAMEBUFFER,
+            gles::DEPTH_ATTACHMENT,
+            gles::RENDERBUFFER,
             Some(rb),
         );
-        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        gl.bind_renderbuffer(gles::RENDERBUFFER, None);
         sh.depths = Some((depths, rb));
-        if status != glow::FRAMEBUFFER_COMPLETE {
+        if status != gles::FRAMEBUFFER_COMPLETE {
             return Err(GlError::Unsupported("a framebuffer of floats with depth"));
         }
-        let one = |gl: &glow::Context| {
-            Self::target_of(gl, wi, hi, glow::R16F, glow::RED, glow::HALF_FLOAT)
+        let one = |gl: &dyn gles::Gl| {
+            Self::target_of(gl, wi, hi, gles::R16F, gles::RED, gles::HALF_FLOAT)
         };
         sh.raw = Some(one(gl)?);
         sh.ao = Some(one(gl)?);
@@ -1058,7 +1058,7 @@ impl Gl3d {
         Ok(())
     }
 
-    unsafe fn drop_shading_pictures(gl: &glow::Context, sh: &mut Shading) {
+    unsafe fn drop_shading_pictures(gl: &dyn gles::Gl, sh: &mut Shading) {
         if let Some((t, rb)) = sh.depths.take() {
             Self::drop_target(gl, t);
             gl.delete_renderbuffer(rb);
@@ -1083,13 +1083,13 @@ impl Gl3d {
     #[allow(clippy::too_many_arguments)]
     unsafe fn shade_passes(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         w: u32,
         h: u32,
         scale: f32,
         layer: &Layer,
         drawn: &[scene3d::Drawn],
-        buffers: &[(glow::VertexArray, i32)],
+        buffers: &[(gles::VertexArray, i32)],
         shade: &vy_dl::Shade,
     ) -> Result<(bool, bool), GlError> {
         self.ensure_post(gl, w, h)?;
@@ -1099,15 +1099,15 @@ impl Gl3d {
         let sh = post.shade.as_ref().expect("made above");
         let (depths, _) = sh.depths.as_ref().expect("made above");
         // SPEC-I.3.1: the pass, one sample at each pixel's centre.
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(depths.fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(depths.fbo));
         gl.viewport(0, 0, w as i32, h as i32);
-        gl.disable(glow::BLEND);
-        gl.enable(glow::DEPTH_TEST);
-        gl.depth_func(glow::LESS);
+        gl.disable(gles::BLEND);
+        gl.enable(gles::DEPTH_TEST);
+        gl.depth_func(gles::LESS);
         gl.depth_mask(true);
         gl.clear_color(0.0, 0.0, 0.0, 0.0);
         gl.clear_depth_f32(1.0);
-        gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
         let p = sh.depths_program;
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
@@ -1121,13 +1121,13 @@ impl Gl3d {
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
             gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
             gl.bind_vertex_array(Some(vao));
-            gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+            gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
         }
         gl.bind_vertex_array(None);
-        gl.disable(glow::DEPTH_TEST);
+        gl.disable(gles::DEPTH_TEST);
         gl.bind_vertex_array(Some(post.vao));
-        let screen = |p: glow::Program, into: &Target| {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(into.fbo));
+        let screen = |p: gles::Program, into: &Target| {
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(into.fbo));
             gl.viewport(0, 0, into.w, into.h);
             gl.use_program(Some(p));
             let at = |name: &str| gl.get_uniform_location(p, name);
@@ -1135,8 +1135,8 @@ impl Gl3d {
             gl.uniform_1_f32(at("u_scale").as_ref(), scale);
             gl.uniform_1_f32(at("u_focal").as_ref(), sc.focal);
             gl.uniform_2_f32(at("u_centre").as_ref(), sc.centre[0], sc.centre[1]);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(depths.tex));
+            gl.active_texture(gles::TEXTURE0);
+            gl.bind_texture(gles::TEXTURE_2D, Some(depths.tex));
             gl.uniform_1_i32(at("u_depths").as_ref(), 0);
         };
         let corners = shade.ao_strength > 0.0;
@@ -1151,13 +1151,13 @@ impl Gl3d {
             gl.uniform_1_f32(at("u_near").as_ref(), sc.near);
             gl.uniform_1_f32(at("u_radius").as_ref(), shade.ao_radius);
             gl.uniform_1_f32(at("u_strength").as_ref(), shade.ao_strength);
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
             let p = sh.smooth;
             screen(p, ao);
-            gl.active_texture(glow::TEXTURE1);
-            gl.bind_texture(glow::TEXTURE_2D, Some(raw.tex));
+            gl.active_texture(gles::TEXTURE1);
+            gl.bind_texture(gles::TEXTURE_2D, Some(raw.tex));
             gl.uniform_1_i32(gl.get_uniform_location(p, "u_raw").as_ref(), 1);
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
         // SPEC-I.3.7: the shafts, when the sun is in front of the eye.
         let l = scene3d::sun_in_eye(sc);
@@ -1172,11 +1172,11 @@ impl Gl3d {
                 scale * (sc.centre[0] + sc.focal * l[0] / l[2]),
                 scale * (sc.centre[1] - sc.focal * l[1] / l[2]),
             );
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
-        gl.active_texture(glow::TEXTURE0);
+        gl.active_texture(gles::TEXTURE0);
         gl.bind_vertex_array(None);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         Ok((corners, rays))
     }
 
@@ -1185,9 +1185,9 @@ impl Gl3d {
     #[allow(clippy::too_many_arguments)]
     unsafe fn finish_linear(
         &mut self,
-        gl: &glow::Context,
-        msaa: glow::Framebuffer,
-        target: glow::Framebuffer,
+        gl: &dyn gles::Gl,
+        msaa: gles::Framebuffer,
+        target: gles::Framebuffer,
         w: u32,
         h: u32,
         look: &vy_dl::Look,
@@ -1208,8 +1208,8 @@ impl Gl3d {
             _ => (hdr.tex, [0.0; 3]),
         };
         // The samples' mean: GL's resolve of the half floats.
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(msaa));
-        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(hdr.fbo));
+        gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(msaa));
+        gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(hdr.fbo));
         gl.blit_framebuffer(
             0,
             0,
@@ -1219,15 +1219,15 @@ impl Gl3d {
             0,
             w as i32,
             h as i32,
-            glow::COLOR_BUFFER_BIT,
-            glow::NEAREST,
+            gles::COLOR_BUFFER_BIT,
+            gles::NEAREST,
         );
-        gl.disable(glow::BLEND);
-        gl.disable(glow::DEPTH_TEST);
+        gl.disable(gles::BLEND);
+        gl.disable(gles::DEPTH_TEST);
         gl.bind_vertex_array(Some(post.vao));
-        gl.active_texture(glow::TEXTURE0);
-        let pass = |program: glow::Program, into: &Target| {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(into.fbo));
+        gl.active_texture(gles::TEXTURE0);
+        let pass = |program: gles::Program, into: &Target| {
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(into.fbo));
             gl.viewport(0, 0, into.w, into.h);
             gl.use_program(Some(program));
             let at = |name: &str| gl.get_uniform_location(program, name);
@@ -1245,12 +1245,12 @@ impl Gl3d {
                 gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
                 gl.uniform_1_f32(at("u_from").as_ref(), look.bloom_from);
                 gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
-                gl.active_texture(glow::TEXTURE6);
-                gl.bind_texture(glow::TEXTURE_2D, Some(rays_tex));
+                gl.active_texture(gles::TEXTURE6);
+                gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
                 gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
-                gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(src));
-                gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                gl.active_texture(gles::TEXTURE0);
+                gl.bind_texture(gles::TEXTURE_2D, Some(src));
+                gl.draw_arrays(gles::TRIANGLES, 0, 3);
                 src = down.tex;
             }
             // ... then each blurred: along the rows into its second
@@ -1264,15 +1264,15 @@ impl Gl3d {
                         step.0,
                         step.1,
                     );
-                    gl.bind_texture(glow::TEXTURE_2D, Some(from.tex));
-                    gl.draw_arrays(glow::TRIANGLES, 0, 3);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(from.tex));
+                    gl.draw_arrays(gles::TRIANGLES, 0, 3);
                 }
             }
         }
         let p = post.composite;
         // With a GRADE the finished picture is sharpened after (SPEC-I.3.8).
         let graded = grade.and_then(|_| post.shade.as_ref().and_then(|sh| sh.graded.as_ref()));
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(graded.map_or(target, |g| g.fbo)));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(graded.map_or(target, |g| g.fbo)));
         gl.viewport(0, 0, w as i32, h as i32);
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
@@ -1280,8 +1280,8 @@ impl Gl3d {
         gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
         gl.uniform_1_f32(at("u_bloom").as_ref(), look.bloom);
         gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
-        gl.active_texture(glow::TEXTURE6);
-        gl.bind_texture(glow::TEXTURE_2D, Some(rays_tex));
+        gl.active_texture(gles::TEXTURE6);
+        gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
         gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
         let g = grade.copied().unwrap_or(vy_dl::Grade {
             saturation: 1.0,
@@ -1295,42 +1295,42 @@ impl Gl3d {
         gl.uniform_1_f32(at("u_contrast").as_ref(), g.contrast);
         gl.uniform_1_f32(at("u_warmth").as_ref(), g.warmth);
         gl.uniform_1_f32(at("u_vignette").as_ref(), g.vignette);
-        gl.active_texture(glow::TEXTURE0);
-        gl.bind_texture(glow::TEXTURE_2D, Some(hdr.tex));
+        gl.active_texture(gles::TEXTURE0);
+        gl.bind_texture(gles::TEXTURE_2D, Some(hdr.tex));
         gl.uniform_1_i32(at("u_hdr").as_ref(), 0);
         for (k, [down, _]) in post.levels.iter().enumerate() {
-            gl.active_texture(glow::TEXTURE1 + k as u32);
-            gl.bind_texture(glow::TEXTURE_2D, Some(down.tex));
+            gl.active_texture(gles::TEXTURE1 + k as u32);
+            gl.bind_texture(gles::TEXTURE_2D, Some(down.tex));
             gl.uniform_1_i32(at(&format!("u_level[{k}]")).as_ref(), 1 + k as i32);
         }
-        gl.draw_arrays(glow::TRIANGLES, 0, 3);
+        gl.draw_arrays(gles::TRIANGLES, 0, 3);
         if let (Some(src), Some(sh)) = (graded, post.shade.as_ref()) {
             // SPEC-I.3.8: sharpened, held to 0-1, into the page.
             let p = sh.sharpen;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target));
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(target));
             gl.viewport(0, 0, w as i32, h as i32);
             gl.use_program(Some(p));
             let at = |name: &str| gl.get_uniform_location(p, name);
             gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
             gl.uniform_1_f32(at("u_sharpen").as_ref(), g.sharpen);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D, Some(src.tex));
+            gl.active_texture(gles::TEXTURE0);
+            gl.bind_texture(gles::TEXTURE_2D, Some(src.tex));
             gl.uniform_1_i32(at("u_src").as_ref(), 0);
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
-        gl.active_texture(glow::TEXTURE0);
+        gl.active_texture(gles::TEXTURE0);
         gl.bind_vertex_array(None);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         Ok(())
     }
 
     unsafe fn ensure_msaa(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         w: u32,
         h: u32,
         hdr: bool,
-    ) -> Result<glow::Framebuffer, GlError> {
+    ) -> Result<gles::Framebuffer, GlError> {
         if let Some(m) = self
             .msaa
             .as_ref()
@@ -1345,35 +1345,35 @@ impl Gl3d {
             }
         }
         let color = gl.create_renderbuffer().map_err(GlError::Setup)?;
-        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(color));
-        let format = if hdr { glow::RGBA16F } else { glow::RGBA8 };
-        gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, 4, format, w as i32, h as i32);
+        gl.bind_renderbuffer(gles::RENDERBUFFER, Some(color));
+        let format = if hdr { gles::RGBA16F } else { gles::RGBA8 };
+        gl.renderbuffer_storage_multisample(gles::RENDERBUFFER, 4, format, w as i32, h as i32);
         let depth = gl.create_renderbuffer().map_err(GlError::Setup)?;
-        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(depth));
+        gl.bind_renderbuffer(gles::RENDERBUFFER, Some(depth));
         gl.renderbuffer_storage_multisample(
-            glow::RENDERBUFFER,
+            gles::RENDERBUFFER,
             4,
-            glow::DEPTH_COMPONENT24,
+            gles::DEPTH_COMPONENT24,
             w as i32,
             h as i32,
         );
         let fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_renderbuffer(
-            glow::FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::RENDERBUFFER,
+            gles::FRAMEBUFFER,
+            gles::COLOR_ATTACHMENT0,
+            gles::RENDERBUFFER,
             Some(color),
         );
         gl.framebuffer_renderbuffer(
-            glow::FRAMEBUFFER,
-            glow::DEPTH_ATTACHMENT,
-            glow::RENDERBUFFER,
+            gles::FRAMEBUFFER,
+            gles::DEPTH_ATTACHMENT,
+            gles::RENDERBUFFER,
             Some(depth),
         );
-        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        gl.bind_renderbuffer(gles::RENDERBUFFER, None);
         self.msaa = Some(Msaa {
             fbo,
             buffers: [color, depth],
@@ -1381,7 +1381,7 @@ impl Gl3d {
             h,
             hdr,
         });
-        if status != glow::FRAMEBUFFER_COMPLETE {
+        if status != gles::FRAMEBUFFER_COMPLETE {
             if hdr {
                 // A context that cannot draw half floats draws the layers
                 // without a LOOK; the CPU draws those with one.
@@ -1398,11 +1398,11 @@ impl Gl3d {
     /// drawn.
     unsafe fn model(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         cache: u64,
         id: u32,
         model: &crate::Model,
-    ) -> Result<(glow::VertexArray, i32), GlError> {
+    ) -> Result<(gles::VertexArray, i32), GlError> {
         let frame = self.frame;
         if let Some(g) = self.models.get_mut(&(cache, id)) {
             g.used = frame;
@@ -1415,27 +1415,27 @@ impl Gl3d {
         let vao = gl.create_vertex_array().map_err(GlError::Draw)?;
         gl.bind_vertex_array(Some(vao));
         let vbo = gl.create_buffer().map_err(GlError::Draw)?;
-        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
         gl.buffer_data_u8_slice(
-            glow::ARRAY_BUFFER,
+            gles::ARRAY_BUFFER,
             &bytes[header..header + vertex * n],
-            glow::STATIC_DRAW,
+            gles::STATIC_DRAW,
         );
         let ibo = gl.create_buffer().map_err(GlError::Draw)?;
-        gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ibo));
+        gl.bind_buffer(gles::ELEMENT_ARRAY_BUFFER, Some(ibo));
         gl.buffer_data_u8_slice(
-            glow::ELEMENT_ARRAY_BUFFER,
+            gles::ELEMENT_ARRAY_BUFFER,
             &bytes[header + vertex * n..],
-            glow::STATIC_DRAW,
+            gles::STATIC_DRAW,
         );
         let stride = vertex as i32;
         for (i, (size, offset)) in [(3, 0), (3, 12), (2, 24)].into_iter().enumerate() {
             gl.enable_vertex_attrib_array(i as u32);
-            gl.vertex_attrib_pointer_f32(i as u32, size, glow::FLOAT, false, stride, offset);
+            gl.vertex_attrib_pointer_f32(i as u32, size, gles::FLOAT, false, stride, offset);
         }
         // The colour: three bytes over 255 (SPEC-D.5.1).
         gl.enable_vertex_attrib_array(3);
-        gl.vertex_attrib_pointer_f32(3, 3, glow::UNSIGNED_BYTE, true, stride, 32);
+        gl.vertex_attrib_pointer_f32(3, 3, gles::UNSIGNED_BYTE, true, stride, 32);
         gl.bind_vertex_array(None);
         let count = model.indices.len() as i32;
         self.models.insert(
@@ -1454,11 +1454,11 @@ impl Gl3d {
     /// makes and keeps with the image (SPEC-D.7.3).
     unsafe fn image(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         images: &ImageCache,
         id: u16,
         srgb: bool,
-    ) -> Result<glow::Texture, GlError> {
+    ) -> Result<gles::Texture, GlError> {
         let cache = images.id();
         let frame = self.frame;
         if let Some((t, used)) = self.images.get_mut(&(cache, id, srgb)) {
@@ -1469,9 +1469,9 @@ impl Gl3d {
             return Err(GlError::Unsupported("an image that is not decoded"));
         };
         let t = gl.create_texture().map_err(GlError::Draw)?;
-        gl.bind_texture(glow::TEXTURE_2D, Some(t));
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-        gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        gl.bind_texture(gles::TEXTURE_2D, Some(t));
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         // Every size RGBA, as the image itself is kept: a texture's sizes
         // share one format. A `MESH` takes the colour, a `GLASS` the alpha
         // too (SPEC-H.3.2).
@@ -1491,32 +1491,32 @@ impl Gl3d {
                 }
             };
             gl.tex_image_2d(
-                glow::TEXTURE_2D,
+                gles::TEXTURE_2D,
                 level as i32,
                 if srgb {
-                    glow::SRGB8_ALPHA8
+                    gles::SRGB8_ALPHA8
                 } else {
-                    glow::RGBA8
+                    gles::RGBA8
                 } as i32,
                 side as i32,
                 side as i32,
                 0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(data)),
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelUnpackData::Slice(Some(data)),
             );
         }
         for (k, v) in [
-            (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
-            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-            (glow::TEXTURE_WRAP_S, glow::REPEAT),
-            (glow::TEXTURE_WRAP_T, glow::REPEAT),
+            (gles::TEXTURE_MIN_FILTER, gles::LINEAR_MIPMAP_LINEAR),
+            (gles::TEXTURE_MAG_FILTER, gles::LINEAR),
+            (gles::TEXTURE_WRAP_S, gles::REPEAT),
+            (gles::TEXTURE_WRAP_T, gles::REPEAT),
         ] {
-            gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
         }
         gl.tex_parameter_i32(
-            glow::TEXTURE_2D,
-            glow::TEXTURE_MAX_LEVEL,
+            gles::TEXTURE_2D,
+            gles::TEXTURE_MAX_LEVEL,
             (mips.levels() - 1) as i32,
         );
         self.images.insert((cache, id, srgb), (t, frame));
@@ -1533,8 +1533,8 @@ impl Gl3d {
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn draw(
         &mut self,
-        gl: &glow::Context,
-        target: glow::Framebuffer,
+        gl: &dyn gles::Gl,
+        target: gles::Framebuffer,
         w: u32,
         h: u32,
         scale: f32,
@@ -1550,11 +1550,11 @@ impl Gl3d {
         let sun = Sun::new(sc);
         let light = light(&sun);
         let shadows = drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives());
-        gl.disable(glow::SCISSOR_TEST);
-        gl.disable(glow::BLEND);
-        gl.disable(glow::CULL_FACE);
-        gl.enable(glow::DEPTH_TEST);
-        gl.depth_func(glow::LESS);
+        gl.disable(gles::SCISSOR_TEST);
+        gl.disable(gles::BLEND);
+        gl.disable(gles::CULL_FACE);
+        gl.enable(gles::DEPTH_TEST);
+        gl.depth_func(gles::LESS);
         gl.depth_mask(true);
         let mut buffers = Vec::with_capacity(drawn.len());
         for d in drawn {
@@ -1562,10 +1562,10 @@ impl Gl3d {
         }
         // SPEC-D.7.5: the sun's shadow map.
         if shadows {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.shadow_fbo));
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(self.shadow_fbo));
             gl.viewport(0, 0, SIDE, SIDE);
             gl.clear_depth_f32(1.0);
-            gl.clear(glow::DEPTH_BUFFER_BIT);
+            gl.clear(gles::DEPTH_BUFFER_BIT);
             let p = self.shadow_program;
             gl.use_program(Some(p));
             gl.uniform_matrix_4_f32_slice(
@@ -1580,7 +1580,7 @@ impl Gl3d {
                 }
                 gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
                 gl.bind_vertex_array(Some(vao));
-                gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+                gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
             }
         }
         // ABI 1.6: the pass before the layer, the shadow in corners and the
@@ -1592,16 +1592,16 @@ impl Gl3d {
             }
             _ => (false, false),
         };
-        gl.enable(glow::DEPTH_TEST);
-        gl.depth_func(glow::LESS);
+        gl.enable(gles::DEPTH_TEST);
+        gl.depth_func(gles::LESS);
         gl.depth_mask(true);
         // The frame, 4 x multisampled.
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(msaa));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(msaa));
         gl.viewport(0, 0, w as i32, h as i32);
         let clear = sc.clear.map(|c| c.clamp(0.0, 1.0));
         gl.clear_color(clear[0], clear[1], clear[2], 1.0);
         gl.clear_depth_f32(1.0);
-        gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+        gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
         let p = self.program;
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
@@ -1651,8 +1651,8 @@ impl Gl3d {
             let reach: Vec<f32> = lights.iter().map(|l| l.reach).collect();
             gl.uniform_1_f32_slice(at("u_light_reach[0]").as_ref(), &reach);
         }
-        gl.active_texture(glow::TEXTURE1);
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow_map));
+        gl.active_texture(gles::TEXTURE1);
+        gl.bind_texture(gles::TEXTURE_2D, Some(self.shadow_map));
         gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
@@ -1664,10 +1664,10 @@ impl Gl3d {
             .filter(|_| corners)
             .map(|t| t.tex);
         gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
-        gl.active_texture(glow::TEXTURE2);
-        gl.bind_texture(glow::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
+        gl.active_texture(gles::TEXTURE2);
+        gl.bind_texture(gles::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
         gl.uniform_1_i32(at("u_ao").as_ref(), 2);
-        gl.active_texture(glow::TEXTURE0);
+        gl.active_texture(gles::TEXTURE0);
         let relief_at = at("u_relief");
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
@@ -1680,18 +1680,18 @@ impl Gl3d {
             // and leaves their depth.
             match d.blend {
                 None => {
-                    gl.disable(glow::BLEND);
+                    gl.disable(gles::BLEND);
                     gl.depth_mask(true);
                     gl.uniform_1_i32(blend_at.as_ref(), 0);
                     gl.uniform_1_f32(opacity_at.as_ref(), 1.0);
                 }
                 Some(b) => {
-                    gl.enable(glow::BLEND);
+                    gl.enable(gles::BLEND);
                     gl.depth_mask(false);
                     if b.additive {
-                        gl.blend_func(glow::ONE, glow::ONE);
+                        gl.blend_func(gles::ONE, gles::ONE);
                     } else {
-                        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+                        gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
                     }
                     gl.uniform_1_i32(blend_at.as_ref(), if b.additive { 2 } else { 1 });
                     gl.uniform_1_f32(opacity_at.as_ref(), b.opacity);
@@ -1713,14 +1713,14 @@ impl Gl3d {
             gl.uniform_1_f32(relief_at.as_ref(), relief);
             if d.image.is_some() {
                 let t = self.image(gl, images, mesh.image, linear)?;
-                gl.bind_texture(glow::TEXTURE_2D, Some(t));
+                gl.bind_texture(gles::TEXTURE_2D, Some(t));
             }
             gl.bind_vertex_array(Some(vao));
-            gl.draw_elements(glow::TRIANGLES, count, glow::UNSIGNED_SHORT, 0);
+            gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
         }
         gl.bind_vertex_array(None);
-        gl.disable(glow::DEPTH_TEST);
-        gl.disable(glow::BLEND);
+        gl.disable(gles::DEPTH_TEST);
+        gl.disable(gles::BLEND);
         gl.depth_mask(true);
         if let Some(look) = layer.look {
             // The shafts, the glow, the curve and the picture's colour,
@@ -1733,8 +1733,8 @@ impl Gl3d {
             return Ok(());
         }
         // The resolve, into the page.
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(msaa));
-        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target));
+        gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(msaa));
+        gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(target));
         gl.blit_framebuffer(
             0,
             0,
@@ -1744,16 +1744,16 @@ impl Gl3d {
             0,
             w as i32,
             h as i32,
-            glow::COLOR_BUFFER_BIT,
-            glow::NEAREST,
+            gles::COLOR_BUFFER_BIT,
+            gles::NEAREST,
         );
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         self.let_go(gl, cache, images);
         Ok(())
     }
 
     /// Lets go of the buffers of models no longer living in `images`.
-    unsafe fn let_go(&mut self, gl: &glow::Context, cache: u64, images: &ImageCache) {
+    unsafe fn let_go(&mut self, gl: &dyn gles::Gl, cache: u64, images: &ImageCache) {
         let gone: Vec<(u64, u32)> = self
             .models
             .keys()
@@ -1765,7 +1765,7 @@ impl Gl3d {
         }
     }
 
-    unsafe fn drop_model(&mut self, gl: &glow::Context, k: (u64, u32)) {
+    unsafe fn drop_model(&mut self, gl: &dyn gles::Gl, k: (u64, u32)) {
         if let Some(g) = self.models.remove(&k) {
             gl.delete_vertex_array(g.vao);
             for b in g.buffers {
@@ -1782,7 +1782,7 @@ impl Gl3d {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    pub(crate) unsafe fn page_drawn(&mut self, gl: &glow::Context, layer: bool) {
+    pub(crate) unsafe fn page_drawn(&mut self, gl: &dyn gles::Gl, layer: bool) {
         self.frame += 1;
         if !layer {
             if let Some(m) = self.msaa.take() {

@@ -17,7 +17,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 vy-abi = { path = "../../crates/vy-abi" }
 vy-dl = { path = "../../crates/vy-dl" }
-vy-render = { path = "../../crates/vy-render" }
+# With the window's GPU path, without glow: the core gives it WebGL 2 (W3,
+# src/webgl.rs).
+vy-render = { path = "../../crates/vy-render", features = ["gpu"] }
 # The same parser vy-runtime checks modules with (`abi_check.rs`).
 wasmparser = "=0.220.1"
 # The client's rules, check and call order, without its engine (W1).

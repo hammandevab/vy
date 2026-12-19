@@ -11,7 +11,7 @@ import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
-  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo',
 ]);
 
 let send = null;
@@ -24,7 +24,11 @@ async function handle(m) {
       page = m.op === 'open'
         ? await openPage(m.core, m.wasm, m.options)
         : await openPackage(m.core, m.bytes, m.keyFile, m.options ?? {});
-      send({ id: m.id, ok: true, value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes, package: page.package } });
+      send({
+        id: m.id,
+        ok: true,
+        value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes, package: page.package, scene: page.scene },
+      });
       return;
     }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);

@@ -3,7 +3,9 @@
 // with the HTML around it, only for the pages the web view can run; the
 // page and the core run in a Worker (vy-webb.mjs, openWorkerPackage), and
 // this thread passes the keyboard, the pointer and the window to it and
-// puts what comes back on the canvas.
+// puts what comes back on the canvas. A page that draws with the 3D layer
+// (W3, docs/webb/W3.md) has the canvas moved to the Worker, where the core
+// draws it with WebGL 2; nothing comes back to put on it.
 //
 // The page's name comes from this document's own address and nowhere
 // else: there is no parameter, and the package and the key file are
@@ -124,6 +126,22 @@ async function main() {
   const t0 = performance.now();
   const clock = () => performance.now() - t0;
   let size = measure();
+  // W3: the 3D layer is drawn by the GPU, in the Worker, or not at all.
+  const gpu = page.scene === true;
+  if (gpu) {
+    canvas.width = size.pw;
+    canvas.height = size.ph;
+    try {
+      if (typeof canvas.transferControlToOffscreen !== 'function') {
+        throw new Error('this browser cannot draw a canvas in a Worker');
+      }
+      canvas.dataset.gpu = await page.gpu(canvas.transferControlToOffscreen());
+    } catch (e) {
+      page.close();
+      say(`Sidan ritar i 3D och behöver WebGL 2, som webbläsaren inte gav här (${e.message}). Öppna den i VyberWeb.`, 'failed');
+      return;
+    }
+  }
   let stopped = false;
   const stop = (e) => {
     if (stopped) return;
@@ -147,10 +165,15 @@ async function main() {
   // Why the client would have run it in restricted mode too, as its
   // address field says (SPEC-7.4.3).
   if (page.package?.reason) status.title = `Begränsat läge: ${page.package.reason}`;
-  canvas.width = size.pw;
-  canvas.height = size.ph;
-  const ctx = canvas.getContext('2d');
+  if (!gpu) {
+    canvas.width = size.pw;
+    canvas.height = size.ph;
+  }
+  const ctx = gpu ? null : canvas.getContext('2d');
   let frames = 0;
+  /** What the drawing of the last frames took in the Worker (W3), at most DRAWS. */
+  const draws = [];
+  const DRAWS = 30;
 
   // ---- frames: one tick in flight at a time ----------------------------------
   let busy = false;
@@ -165,8 +188,11 @@ async function main() {
       if (now.w !== size.w || now.h !== size.h || now.scale !== size.scale) {
         size = now;
         await page.resize(size.w, size.h, size.scale);
-        canvas.width = size.pw;
-        canvas.height = size.ph;
+        // The Worker sizes a canvas it draws (W3).
+        if (!gpu) {
+          canvas.width = size.pw;
+          canvas.height = size.ph;
+        }
       }
       const { pw, ph } = size;
       const r = await page.tick(clock(), pw, ph, size.scale);
@@ -177,12 +203,26 @@ async function main() {
           send(page.wake(clock()));
         }, REST_MS);
       } else if (r) {
-        if (r.rect && canvas.width === pw && canvas.height === ph) {
+        if (r.rect && !gpu && canvas.width === pw && canvas.height === ph) {
           const [x, y, w, h] = r.rect;
           ctx.putImageData(new ImageData(r.pixels, w, h), x, y);
         }
         frames++;
         canvas.dataset.frames = String(frames);
+        // W3: what the drawing takes in the Worker.
+        if (r.gpu) {
+          // The middle of the last frames' times, which one slow frame
+          // does not move.
+          draws.push(r.drawMs);
+          if (draws.length > DRAWS) draws.shift();
+          const sorted = [...draws].sort((a, b) => a - b);
+          canvas.dataset.drawMs = sorted[sorted.length >> 1].toFixed(1);
+          canvas.dataset.drawnBy = r.byGpu ? 'gpu' : 'cpu';
+        }
+        if (r.noLayer) {
+          say('Begränsat läge. Grafikkortet här ritar inte 3D-lagret, så sidan ritas utan det. VyberWeb kan.', 'running');
+          status.title = `3D-lagret: ${r.noLayer}`;
+        }
       }
     } catch (e) {
       stop(e);

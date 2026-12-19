@@ -18,6 +18,7 @@ import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
 } from '../web/vy-webb.mjs';
+import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
@@ -41,6 +42,7 @@ async function bare(wasm, bytes, memoryMax = 256) {
   const seen = { in: 0, out: 0, outside: 0 };
   let x = null;
   const inst = await WebAssembly.instantiate(core, {
+    webgl: noWebGl(),
     webb: {
       page_in(ptr, len, dst) {
         seen.in += len;
@@ -325,6 +327,7 @@ test('0125 fynd 3: the hard limit is the core\'s, and an f32 import in a global 
   const glue = await import('../web/vy-webb.mjs');
   assert(!('HARD_LIMIT' in glue), 'the glue has its own HARD_LIMIT');
   const instance = await WebAssembly.instantiate(core, {
+    webgl: noWebGl(),
     webb: { page_in() {}, page_out() {}, page_size: () => 0, page_call: () => 2 },
   });
   assert(instance.exports.webb_hard_limit() === 64_000_000n, `hard limit ${instance.exports.webb_hard_limit()}`);
@@ -807,6 +810,37 @@ test('0133 fynd 3: the client\'s shortcuts and F6 reach no page, and their relea
 });
 
 // --- run ------------------------------------------------------------------------
+
+// W3 (granskning 0143): the glue's readPixels puts what WebGL read into the
+// core's memory wherever the core asks, aligned for the pixels' type or not,
+// and the imports it gives are exactly the core's 76.
+test('W3: readPixels lands in the core\'s memory at any pointer, and the webgl imports are the core\'s', async () => {
+  const { webglImports } = await import('../web/vy-webb-gl.mjs');
+  const FLOAT = 0x1406;
+  const UNSIGNED_BYTE = 0x1401;
+  const RGBA = 0x1908;
+  const memory = new ArrayBuffer(256);
+  const fake = {
+    readPixels(x, y, w, h, format, type, into) {
+      assert(into instanceof (type === FLOAT ? Float32Array : Uint8Array), `readPixels got a ${into.constructor.name}`);
+      for (let i = 0; i < into.length; i++) into[i] = i + 1.5;
+    },
+  };
+  const gl = webglImports({ gl: fake }, () => memory);
+  for (const ptr of [16, 17, 18, 19]) {
+    new Uint8Array(memory).fill(0);
+    gl.read_pixels(0, 0, 1, 1, RGBA, FLOAT, ptr, 16);
+    const got = [...new Float32Array(new Uint8Array(memory, ptr, 16).slice().buffer)];
+    assert(got.join() === '1.5,2.5,3.5,4.5', `floats at ${ptr}: ${got.join()}`);
+    assert(new Uint8Array(memory)[ptr - 1] === 0 && new Uint8Array(memory)[ptr + 16] === 0, `bytes beside ${ptr} were written`);
+  }
+  gl.read_pixels(0, 0, 1, 1, RGBA, UNSIGNED_BYTE, 33, 4);
+  assert([...new Uint8Array(memory, 33, 4)].join() === '1,2,3,4', 'bytes at 33');
+  const names = WebAssembly.Module.imports(core)
+    .filter((i) => i.module === 'webgl').map((i) => i.name).sort();
+  const given = Object.keys(gl).sort();
+  assert(names.length === 76 && names.join() === given.join(), `the core imports ${names.length}, the glue gives ${given.length}`);
+});
 
 const ignored = process.argv.includes('--ignored');
 // In CI (GitHub sets CI=true) a test that is skipped fails the run: the

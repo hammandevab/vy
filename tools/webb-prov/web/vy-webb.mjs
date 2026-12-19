@@ -15,6 +15,13 @@
 // openWorkerPage, which runs openPage in a Worker (vy-webb-worker.mjs) and
 // stops the Worker when a call does not come back in time (W1 punkt 7):
 // the tab's main thread never runs the core or the page.
+//
+// A page that draws with the 3D layer is drawn by the window's GPU path on
+// WebGL 2 (W3, docs/webb/W3.md): page.gpu(canvas) gives the core the
+// canvas, moved to the Worker, and the core makes every GL call through
+// vy-webb-gl.mjs.
+
+import { webglImports, openGl } from './vy-webb-gl.mjs';
 
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
@@ -173,7 +180,10 @@ async function start(core, load) {
   /** Fuel each export used the last time the core called it. */
   const used = new Map();
   let trap = null;
+  // The page's WebGL 2 context, once page.gpu() is given its canvas (W3).
+  const gpu = { gl: null, canvas: null, toldNoLayer: false };
   const c = await WebAssembly.instantiate(core, {
+    webgl: webglImports(gpu, () => x.memory.buffer),
     webb: {
       page_in(ptr, len, dst) {
         new Uint8Array(x.memory.buffer, dst, len).set(
@@ -298,6 +308,33 @@ async function start(core, load) {
     rewrittenBytes: rewritten.length,
     /** For a package: its name, identity, key and why it is restricted; null for a module. */
     package: packageInfo,
+    /** True when the page draws with the 3D layer: it is drawn with WebGL 2 (gpu()). */
+    scene: x.webb_scene() === 1,
+    /**
+     * Draw this page with the window's GPU path on `canvas`'s WebGL 2 (W3):
+     * an OffscreenCanvas, from then on drawn by tick() and by nothing else.
+     * The context the path was built on, or an error: no WebGL 2 here, or
+     * a path that could not be built on it.
+     */
+    gpu(canvas) {
+      if (gpu.gl) throw new Error('the page is drawn with WebGL 2 already');
+      const gl = openGl(canvas);
+      if (!gl) throw new Error('this browser gives no WebGL 2');
+      gpu.gl = gl;
+      gpu.canvas = canvas;
+      if (x.webb_gpu_start(1) !== 0) {
+        gpu.gl = null;
+        throw new Error(outText());
+      }
+      x.webb_gpu_info();
+      return JSON.parse(outText()).version;
+    },
+    /** How the last frame was drawn with WebGL 2 (webb_gpu_info), or null. */
+    gpuInfo() {
+      if (!gpu.gl) return null;
+      x.webb_gpu_info();
+      return JSON.parse(outText());
+    },
     /** vy_init (SPEC-5.1.1); the fuel it used. */
     init(width, height, scale) {
       checked('vy_init', x.webb_init(width, height, scale));
@@ -378,7 +415,8 @@ async function start(core, load) {
      * drawn at width × height physical pixels as the client's window
      * draws it (the core's webb_present: only what changed). The frame's
      * fuel, the changed rectangle `rect` ([x, y, width, height]) and its
-     * RGBA `pixels`, or rect null when nothing changed; null when the page
+     * RGBA `pixels`, or rect null when nothing changed (and `gpu` true
+     * when the frame is on the canvas already, W3); null when the page
      * wanted no frame; `{ resting: true }` while it rests after its forced
      * vy_suspend (SPEC-5.3.3), until wake().
      */
@@ -388,6 +426,29 @@ async function start(core, load) {
       if (x.webb_wants_frame() !== 1) return null;
       checked('vy_frame', x.webb_frame());
       const fuel = x.webb_frame_fuel();
+      if (gpu.gl) {
+        // W3: the canvas is drawn here, at the size the window asks for.
+        if (gpu.canvas.width !== width) gpu.canvas.width = width;
+        if (gpu.canvas.height !== height) gpu.canvas.height = height;
+        const t = performance.now();
+        if (x.webb_present_gl(width, height, scale) !== 1) throw new Error(outText());
+        // What the drawing took on this thread: the GL calls, and any
+        // wait for the GPU they make.
+        const drawMs = performance.now() - t;
+        x.webb_gpu_info();
+        const info = JSON.parse(outText());
+        // `byGpu` false: the frame was drawn by the CPU and uploaded, as
+        // the window draws one the GPU path does not.
+        const r = { fuel, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
+        // Once: a GPU that cannot draw the 3D layer (no float framebuffers,
+        // say) has the CPU draw it only when it is light, as the window
+        // does (SPEC-11.3.4), and the viewer says so.
+        if (!gpu.toldNoLayer && info.layer3d_failed) {
+          gpu.toldNoLayer = true;
+          r.noLayer = info.layer3d_failed;
+        }
+        return r;
+      }
       const drawn = x.webb_present(width, height, scale);
       if (drawn < 0) throw new Error(outText());
       if (drawn === 0) return { fuel, rect: null, pixels: null };
@@ -521,7 +582,7 @@ async function startWorker(opening, options, caller) {
       throw new Error(`${caller}: ${key} ${ms} is not in 1..${most}`);
     }
   }
-  const callMs = options.watchdogMs ?? WATCHDOG_MS;
+  let callMs = options.watchdogMs ?? WATCHDOG_MS;
   const loadMs = options.loadWatchdogMs ?? LOAD_WATCHDOG_MS;
   const worker = await spawnWorker(new URL('./vy-webb-worker.mjs', import.meta.url));
   const waiting = new Map();
@@ -541,7 +602,7 @@ async function startWorker(opening, options, caller) {
     if (m.ok) w.done(m.value);
     else w.fail(m.overBudget ? new OverBudget(m.message) : new Error(m.message));
   }, (e) => stop(new Stopped(`the worker failed: ${e.message}`)));
-  const ask = (what, message, ms) => {
+  const ask = (what, message, ms, transfer = []) => {
     if (dead) return Promise.reject(dead);
     const id = next++;
     return new Promise((done, fail) => {
@@ -557,7 +618,7 @@ async function startWorker(opening, options, caller) {
           fail(e);
         },
       });
-      worker.post({ id, ...message });
+      worker.post({ id, ...message }, transfer);
     });
   };
   let loaded;
@@ -574,6 +635,24 @@ async function startWorker(opening, options, caller) {
     loadMs: loaded.loadMs,
     rewrittenBytes: loaded.rewrittenBytes,
     package: loaded.package,
+    scene: loaded.scene,
+    /**
+     * Give the page its canvas, an OffscreenCanvas, moved to the Worker
+     * (W3): the core draws it with WebGL 2 from then on. Its clock is the
+     * load's: the path compiles its shaders and checks its fill first.
+     */
+    //
+    // From then on every call has the load's clock too. The browser holds
+    // the Worker back while its GPU has not drawn the frames before (in
+    // software, as Chrome without a graphics card draws WebGL, that is
+    // seconds), and a call waits behind it: that is not the page's time,
+    // which its fuel holds.
+    gpu: async (canvas) => {
+      const drawnWith = await ask('starting WebGL 2', { op: 'call', method: 'gpu', args: [canvas] }, loadMs, [canvas]);
+      callMs = Math.max(callMs, loadMs);
+      return drawnWith;
+    },
+    gpuInfo: call('gpuInfo'),
     init: call('init'),
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),

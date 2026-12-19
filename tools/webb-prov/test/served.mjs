@@ -15,16 +15,33 @@
 //   client gives them, Tab moves no key to the page and keeps the keyboard
 //   on the canvas;
 // - the page's CSP stops a connection to another site, an inline script,
-//   eval and a Worker from anything but the viewer's own file.
+//   eval and a Worker from anything but the viewer's own file;
+// - W3 (docs/webb/W3.md): Hopp 3D runs, its canvas drawn in the Worker
+//   with WebGL 2 by the window's GPU path, and its two photos, F and N, are
+//   the 3D layer's facit (the_3d_layer_draws_the_facit for the web view),
+//   within FACIT_LIMIT, under the limit the facit holds a GPU to; the same
+//   photo without its figure is not. Chrome draws WebGL 2 here with its
+//   own SwiftShader, in software, the same on every machine.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
+  decodePng, facit, lookDiffers, withoutFigure, FIGURE,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
 const BAR = 44;
+
+/**
+ * The share of a photo's pixels that may differ from the facit by more
+ * than 16 of 255 here (granskning 0143, fynd 2). A GPU may differ in
+ * 0.5 % (SPEC-11.3.3, koncept3d_tests.rs), but SwiftShader draws the same
+ * every time: 0.226 % and 0.215 %. The figure alone is 0.255 % of Hopp's
+ * frame by this measure, so SwiftShader's photo without it is over 0.4 %:
+ * at 0.5 % it could pass, at 0.3 % it does not, and the test shows it.
+ */
+const FACIT_LIMIT = 0.003;
 
 export async function servedViewer({ send, evaluate }) {
   let failed = 0;
@@ -33,7 +50,7 @@ export async function servedViewer({ send, evaluate }) {
     console.log(`  ${ok ? 'ok    ' : 'FAILED'} ${what}`);
   };
   const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
-  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d'], [{
+  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d', 'tassar'], [{
     name: 'tangenter',
     draft: { ...hello, name: 'Tangenter', summary: 'W2: visar den senaste händelsen som streck.', memory_max: 2 },
     wasm: eventPage(),
@@ -45,10 +62,10 @@ export async function servedViewer({ send, evaluate }) {
   const serve = await startServe(site);
   const { origin } = serve;
   try {
-    console.log(`W2, the served viewer: vy-serve at ${origin}`);
+    console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'document, hopp, slump, tangenter',
-      `vy-serve runs the web view for ${started?.[2]} (not chat: the network; not hopp3d: the 3D layer)`);
+    check(started?.[2] === 'document, hopp, hopp3d, slump, tangenter, tassar',
+      `vy-serve runs the web view for ${started?.[2]} (not chat: the network; the 3D pages since W3)`);
 
     // ---- what vy-serve answers ------------------------------------------------
     const get = (path) => fetch(`${origin}${path}`, { headers: { Accept: 'text/html' }, redirect: 'manual' });
@@ -68,7 +85,7 @@ export async function servedViewer({ send, evaluate }) {
     `the core at ${asset}vy-webb.wasm: ${core?.status}, ${core?.headers.get('cache-control')}`);
     const same = await (await get('/webb/hopp?package=chat&page=tangenter')).text();
     check(same === hoppHtml, '/webb/hopp?package=chat&page=tangenter is /webb/hopp');
-    for (const [page, why] of [['chat', 'nätet'], ['hopp3d', '3D-lagret']]) {
+    for (const [page, why] of [['chat', 'nätet']]) {
       const r = await get(`/webb/${page}`);
       const html = await r.text();
       check(r.status === 200 && html.includes('Den här sidan behöver VyberWeb') && html.includes(why)
@@ -80,7 +97,7 @@ export async function servedViewer({ send, evaluate }) {
     const front = await (await get('/')).text();
     const link = (p) => `<a href="/webb/${p}">Öppna i webbläsaren</a>`;
     check(front.includes(link('hopp')) && front.includes(link('document')) && !front.includes(link('chat'))
-      && !front.includes(link('hopp3d')), 'the front page links to the web view for the pages it runs, and only those');
+      && front.includes(link('hopp3d')), 'the front page links to the web view for the pages it runs, and only those');
 
     // ---- Hopp in Chrome -----------------------------------------------------------
     await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
@@ -264,6 +281,86 @@ export async function servedViewer({ send, evaluate }) {
     check(csps.fetch === 'TypeError' && csps.inline === 'TypeError' && csps.eval !== '2'
       && csps.worker === 'TypeError' && !csps.ranInline,
     `the CSP stops another site, an inline script, eval and a foreign Worker: ${JSON.stringify(csps)}`);
+
+    // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
+    const w3 = Date.now();
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
+    const gpuOf = () => evaluate("document.getElementById('vy').dataset.gpu ?? null");
+    /**
+     * The canvas as the screen shows it: a screenshot of its rectangle,
+     * taken without the keyboard's focus ring, which is drawn inside it
+     * (web/webb.css); the canvas has the keyboard again after.
+     */
+    const shot = async () => {
+      const r = await evaluate(`(() => { document.activeElement?.blur();
+        const b = document.getElementById('vy').getBoundingClientRect();
+        return { x: b.left, y: b.top, w: b.width, h: b.height }; })()`);
+      await sleep(500);
+      const { data } = await send('Page.captureScreenshot', {
+        format: 'png', clip: { x: r.x, y: r.y, width: r.w, height: r.h, scale: 1 },
+      });
+      await evaluate("document.getElementById('vy').focus()");
+      return decodePng(Buffer.from(data, 'base64'));
+    };
+    /**
+     * Wait until the page has drawn no frame for 6 s, at most `ms`: in
+     * software a frame of the 3D layer at 1280 x 800 can take seconds. The
+     * page is asked about all the while: headless Chrome lets a page that
+     * nothing asks for sit still.
+     */
+    const settle = async (ms = 300000) => {
+      let s = await state();
+      let last = s.frames;
+      let since = Date.now();
+      for (const end = Date.now() + ms; Date.now() < end && s.state === 'running'; await sleep(500)) {
+        s = await state();
+        if (s.frames !== last) {
+          last = s.frames;
+          since = Date.now();
+        } else if (Date.now() - since >= 6000) {
+          break;
+        }
+      }
+      return s;
+    };
+    const s3 = await open('/webb/hopp3d');
+    const drawnWith = await gpuOf();
+    check(s3.state === 'running' && typeof drawnWith === 'string' && drawnWith.startsWith('OpenGL ES 3.0'),
+      `/webb/hopp3d: ${s3.status} drawn in the Worker by the GPU path on ${drawnWith}`);
+    // F from the first frame, as the conformance case presses it: the
+    // course and the photo are built together.
+    const t3 = Date.now();
+    for (const [code, name, vk, frame] of [['KeyF', 'f', 70, 'hopp.png'], ['KeyN', 'n', 78, 'nara.png']]) {
+      await key(code, name, vk, 'rawKeyDown');
+      await key(code, name, vk, 'keyUp');
+      await sleep(300);
+      const s = await settle();
+      const want = facit(frame);
+      const img = s.state === 'running' ? await shot() : null;
+      const share = img ? lookDiffers(img, want) : 1;
+      const by = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
+      check(share <= FACIT_LIMIT && by === 'gpu',
+        `${code}: ${(share * 100).toFixed(3)} % of the pixels differ from docs/3d-lager/facit/${frame} by more than 16 of 255 (at most ${FACIT_LIMIT * 100} %), drawn by the ${by}; ${s.status}`);
+      // The limit tells the photo from the same photo without its figure.
+      const lost = img ? lookDiffers(withoutFigure(img, want, FIGURE[frame]), want) : 0;
+      check(lost > FACIT_LIMIT, `${code} without its figure: ${(lost * 100).toFixed(3)} % differ, over the limit`);
+    }
+    // How fast it runs here, for the log (no check: SwiftShader draws on
+    // the CPU, and the machines differ): the frames before the photos, and
+    // Tassar's title drawn over and over.
+    const info = await evaluate(`({ frames: Number(document.getElementById('vy').dataset.frames ?? 0),
+      drawMs: document.getElementById('vy').dataset.drawMs })`);
+    console.log(`  info   Hopp 3D: the photos took ${((Date.now() - t3) / 1000).toFixed(0)} s, ${info.frames} frames; the drawing ${info.drawMs} ms a frame in the Worker (the middle of the last 30)`);
+    const st = await open('/webb/tassar');
+    const t0t = Date.now();
+    await sleep(10000);
+    const st1 = await state();
+    const tassarBy = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
+    check(st1.state === 'running' && st1.frames > st.frames && tassarBy === 'gpu',
+      `/webb/tassar runs, ${st1.frames - st.frames} frames in 10 s, drawn by the ${tassarBy}`);
+    const tassarMs = await evaluate("document.getElementById('vy').dataset.drawMs ?? null");
+    console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
+    console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
   } finally {
     await send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     await serve.close();

@@ -33,7 +33,7 @@ const flag = (name) => {
   return v;
 };
 const runs = Number(flag('--runs') ?? 20);
-// W2 alone: the served viewer (served.mjs), without the cases before it.
+// W2 and W3 alone: the served viewer (served.mjs), without the cases before it.
 const servedOnly = argv.includes('--served');
 if (servedOnly) argv.splice(argv.indexOf('--served'), 1);
 const dump = flag('--dump');
@@ -55,27 +55,34 @@ if (!chromePath) {
   console.error('no Chrome or Chromium here ($CHROME, google-chrome, chromium): nothing run');
   process.exit(2);
 }
-needBuilt([...modules, 'arena', 'sprites', 'hopp', 'document', 'chat', 'hopp3d']);
-const list = cases(modules);
+// The served viewer alone needs only its site's pages (served.mjs).
+const servedPages = ['hopp', 'document', 'chat', 'hopp3d', 'tassar'];
+needBuilt(servedOnly ? servedPages : [...modules, 'arena', 'sprites', ...servedPages]);
+const list = servedOnly ? [] : cases(modules);
 // W1, "läsa hela paketet": the signed packages vy-proto's test wrote, and
 // the sprites case drawn from the valid one, its sheet from the package.
-const packages = packageCases();
+const packages = servedOnly ? [] : packageCases();
 const fromPackage = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
-// What is not run is said, not skipped in silence (granskning 0128): the
-// cases of these pages W0 cannot run, and of sprites all but the one
-// drawn from its package.
-console.log(`${modules.join(', ')}: ${list.length} cases; ${skippedLine(skippedCases(modules))}`);
-const notFromPackage = cases(['sprites'], ['resources']).filter((k) => k.name !== fromPackage.name)
-  .map((k) => ({ name: k.name, why: 'only sprites-800x600@1 is drawn from the package' }));
-console.log(`sprites from its package: 1 case; ${skippedLine([...skippedCases(['sprites'], ['resources']), ...notFromPackage])}`);
-const client = clientStats([...list.map((c) => c.name), fromPackage.name]);
+let client = null;
+if (!servedOnly) {
+  // What is not run is said, not skipped in silence (granskning 0128): the
+  // cases of these pages W0 cannot run, and of sprites all but the one
+  // drawn from its package.
+  console.log(`${modules.join(', ')}: ${list.length} cases; ${skippedLine(skippedCases(modules))}`);
+  const notFromPackage = cases(['sprites'], ['resources']).filter((k) => k.name !== fromPackage.name)
+    .map((k) => ({ name: k.name, why: 'only sprites-800x600@1 is drawn from the package' }));
+  console.log(`sprites from its package: 1 case; ${skippedLine([...skippedCases(['sprites'], ['resources']), ...notFromPackage])}`);
+  client = clientStats([...list.map((c) => c.name), fromPackage.name]);
+}
 
 const server = await serve(0);
 const origin = `http://127.0.0.1:${server.address().port}`;
 const profile = mkdtempSync(join(tmpdir(), 'vy-webb-chrome-'));
+// WebGL 2 for the 3D pages (W3) from Chrome's own SwiftShader, in software:
+// no GPU is used, and the picture is the same on every machine.
 const chromeArgs = [
-  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-  '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
+  '--headless=new', '--disable-gpu', '--enable-unsafe-swiftshader', '--no-first-run',
+  '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
 ];
 // Chrome's sandbox does not start as root (as in a container), nor always
 // on a CI runner (Ubuntu 24.04 restricts the namespaces it uses). The pages
@@ -198,7 +205,7 @@ try {
   // W2: the served viewer, first, on a site of its own (served.mjs).
   const servedFailed = await servedViewer({ send, evaluate });
   if (servedOnly) {
-    console.log(servedFailed ? `W2: ${servedFailed} FAILED` : 'W2: all held');
+    console.log(servedFailed ? `W2 and W3: ${servedFailed} FAILED` : 'W2 and W3: all held');
     ws.close();
     await cleanup();
     process.exit(servedFailed ? 1 : 0);
@@ -338,7 +345,7 @@ try {
   if (jsonOut) {
     writeFileSync(jsonOut, JSON.stringify({ browser: version.Browser, results, ops2000: ops, overhead, packages: said, watchdog: guard, first }, null, 2));
   }
-  console.log(`${list.length + 5 - failed} of ${list.length + 5}: the cases with the golden image on the canvas and the client's fuel, the packages, the case from its package, the watchdog, the viewer on a package, and the served viewer (W2)`);
+  console.log(`${list.length + 5 - failed} of ${list.length + 5}: the cases with the golden image on the canvas and the client's fuel, the packages, the case from its package, the watchdog, the viewer on a package, and the served viewer (W2 and W3)`);
   ws.close();
   await cleanup();
   process.exit(failed ? 1 : 0);

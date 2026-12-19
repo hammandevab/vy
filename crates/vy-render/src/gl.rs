@@ -1,6 +1,8 @@
 //! The window's GPU path (spec-fråga 66): the display list drawn with
-//! OpenGL 3.3 core or OpenGL ES 3.0 through `glow`, on a context the shell
-//! makes current (SPEC-9.1.2: only the main process has one).
+//! OpenGL 3.3 core or OpenGL ES 3.0 through the crate's GL interface
+//! ([`crate::gles`]), on a context the shell makes current (SPEC-9.1.2:
+//! only the main process has one) and gives through `glow`, or that the
+//! web view's core gives through WebGL 2 (docs/webb/W3.md).
 //!
 //! What is drawn comes from the same resolution as the CPU path
 //! ([`crate::Renderer`]): the text runs resolved to positioned glyphs, the
@@ -40,11 +42,11 @@
 //! uploaded instead.
 
 use crate::fill::{self, Edge};
+use crate::gles::{self, Stopwatch};
 use crate::image::{ImageCache, RgbaImage};
 use crate::raster::{self, Pixels};
 use crate::renderer::Resolved;
 use cosmic_text::{CacheKey, SwashContent, SwashImage};
-use glow::HasContext;
 use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, Mask, Paint, PathBuilder, Pixmap, Stroke, Transform};
 use vy_dl::{Op, PathCmd};
@@ -414,7 +416,7 @@ impl Shelves {
 
 /// The glyph atlas: an R8 texture, its CPU copy, where each bitmap is.
 struct Atlas {
-    tex: glow::Texture,
+    tex: gles::Texture,
     shadow: Vec<u8>,
     shelves: Shelves,
     at: HashMap<CacheKey, (i32, i32)>,
@@ -530,8 +532,8 @@ pub struct PageAt {
 
 /// The page's framebuffer: a texture of the canvas's size.
 struct Page {
-    fbo: glow::Framebuffer,
-    tex: glow::Texture,
+    fbo: gles::Framebuffer,
+    tex: gles::Texture,
     w: u32,
     h: u32,
 }
@@ -539,21 +541,21 @@ struct Page {
 /// The window's composited frame (chrome and overlays, the page area
 /// transparent where the page shows), as a texture.
 struct Overlay {
-    tex: glow::Texture,
+    tex: gles::Texture,
     w: u32,
     h: u32,
 }
 
 /// The GL pipeline, one per context (see the module docs).
 pub struct GlRaster {
-    program: glow::Program,
-    blit: glow::Program,
-    vao: glow::VertexArray,
-    vbo: glow::Buffer,
+    program: gles::Program,
+    blit: gles::Program,
+    vao: gles::VertexArray,
+    vbo: gles::Buffer,
     atlas: Atlas,
-    paths: glow::Texture,
-    clips: glow::Texture,
-    edges: glow::Texture,
+    paths: gles::Texture,
+    clips: gles::Texture,
+    edges: gles::Texture,
     /// Whether the shader fills polygons from their edges, and when it
     /// does not because its fill failed the check, why.
     fills: bool,
@@ -564,7 +566,7 @@ pub struct GlRaster {
     /// sprites are left to the CPU: nothing is drawn by integers nobody
     /// has checked on this context.
     sprites: Option<Result<usize, String>>,
-    images: HashMap<(u64, u16), (glow::Texture, u64)>,
+    images: HashMap<(u64, u16), (gles::Texture, u64)>,
     page: Option<Page>,
     overlay: Option<Overlay>,
     max_texture: i32,
@@ -665,16 +667,16 @@ fn quad(p: &Pixels) -> [i16; 4] {
 /// # Safety
 /// `gl` must be current on this thread.
 unsafe fn program(
-    gl: &glow::Context,
+    gl: &dyn gles::Gl,
     header: &str,
     vertex: &str,
     fragment: &str,
-) -> Result<glow::Program, GlError> {
+) -> Result<gles::Program, GlError> {
     let p = gl.create_program().map_err(GlError::Setup)?;
     let mut shaders = Vec::new();
     for (kind, src) in [
-        (glow::VERTEX_SHADER, vertex),
-        (glow::FRAGMENT_SHADER, fragment),
+        (gles::VERTEX_SHADER, vertex),
+        (gles::FRAGMENT_SHADER, fragment),
     ] {
         let sh = gl.create_shader(kind).map_err(GlError::Setup)?;
         gl.shader_source(sh, &format!("{header}{src}"));
@@ -706,16 +708,16 @@ unsafe fn program(
 ///
 /// # Safety
 /// `gl` must be current on this thread.
-unsafe fn texture(gl: &glow::Context) -> Result<glow::Texture, GlError> {
+unsafe fn texture(gl: &dyn gles::Gl) -> Result<gles::Texture, GlError> {
     let t = gl.create_texture().map_err(GlError::Setup)?;
-    gl.bind_texture(glow::TEXTURE_2D, Some(t));
+    gl.bind_texture(gles::TEXTURE_2D, Some(t));
     for (k, v) in [
-        (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
-        (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
-        (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-        (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
+        (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
+        (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
+        (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
     ] {
-        gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32);
+        gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
     }
     Ok(t)
 }
@@ -732,10 +734,10 @@ fn ints(a: i64, b: i64, c: i64, d: i64) -> Edge {
     }
 }
 
-fn gl_error(gl: &glow::Context, what: &str) -> Result<(), GlError> {
+fn gl_error(gl: &dyn gles::Gl, what: &str) -> Result<(), GlError> {
     // SAFETY: the callers hold `gl` current.
     let e = unsafe { gl.get_error() };
-    if e == glow::NO_ERROR {
+    if e == gles::NO_ERROR {
         Ok(())
     } else {
         Err(GlError::Draw(format!("{what}: GL error 0x{e:04X}")))
@@ -753,7 +755,7 @@ impl GlRaster {
     /// # Safety
     /// `gl` must be a valid context, current on the calling thread, for
     /// this and every later call with it.
-    pub unsafe fn new(gl: &glow::Context, fills: bool) -> Result<Self, GlError> {
+    pub unsafe fn new(gl: &dyn gles::Gl, fills: bool) -> Result<Self, GlError> {
         let v = gl.version();
         let ok = if v.is_embedded {
             (v.major, v.minor) >= (3, 0)
@@ -765,8 +767,8 @@ impl GlRaster {
             if v.is_embedded { "OpenGL ES" } else { "OpenGL" },
             v.major,
             v.minor,
-            gl.get_parameter_string(glow::RENDERER),
-            gl.get_parameter_string(glow::VERSION)
+            gl.get_parameter_string(gles::RENDERER),
+            gl.get_parameter_string(gles::VERSION)
         );
         if !ok {
             return Err(GlError::Setup(format!(
@@ -791,22 +793,22 @@ impl GlRaster {
         let vbo = gl.create_buffer().map_err(GlError::Setup)?;
         let atlas_tex = texture(gl)?;
         let shadow = vec![0u8; (ATLAS_SIDE * ATLAS_SIDE) as usize];
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::R8 as i32,
+            gles::R8 as i32,
             ATLAS_SIDE,
             ATLAS_SIDE,
             0,
-            glow::RED,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&shadow)),
+            gles::RED,
+            gles::UNSIGNED_BYTE,
+            gles::PixelUnpackData::Slice(Some(&shadow)),
         );
         let paths = texture(gl)?;
         let clips = texture(gl)?;
         let edges = texture(gl)?;
-        let max_texture = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
+        let max_texture = gl.get_parameter_i32(gles::MAX_TEXTURE_SIZE);
         gl_error(gl, "setup")?;
         let mut made = Self {
             program,
@@ -861,7 +863,7 @@ impl GlRaster {
     ///
     /// `skew` is added to the coverage the check expects: 0, but for a
     /// test of what a failed check leads to.
-    pub fn verify_fills(&mut self, gl: &glow::Context, skew: u8) -> Result<(), &str> {
+    pub fn verify_fills(&mut self, gl: &dyn gles::Gl, skew: u8) -> Result<(), &str> {
         let failed = match self.check_fills_against(gl, 0, skew) {
             Ok(c) if c.differing == 0 => None,
             Ok(c) => Some(format!(
@@ -877,7 +879,7 @@ impl GlRaster {
         // the first frame.
         for _ in 0..64 {
             // SAFETY: `gl` is current (the contract of `new`).
-            if unsafe { gl.get_error() } == glow::NO_ERROR {
+            if unsafe { gl.get_error() } == gles::NO_ERROR {
                 break;
             }
         }
@@ -899,7 +901,7 @@ impl GlRaster {
     ///
     /// `skew` is added to the red the check expects: 0, but for a test of
     /// what a failed check leads to.
-    pub fn verify_sprites(&mut self, gl: &glow::Context, skew: u8) -> Result<(), &str> {
+    pub fn verify_sprites(&mut self, gl: &dyn gles::Gl, skew: u8) -> Result<(), &str> {
         let found = match self.check_sprites_against(gl, 0, skew) {
             Ok(c) if c.differing == 0 => Ok(c.polygons),
             Ok(c) => Err(format!(
@@ -912,7 +914,7 @@ impl GlRaster {
         };
         for _ in 0..64 {
             // SAFETY: `gl` is current (the contract of `new`).
-            if unsafe { gl.get_error() } == glow::NO_ERROR {
+            if unsafe { gl.get_error() } == gles::NO_ERROR {
                 break;
             }
         }
@@ -955,13 +957,13 @@ impl GlRaster {
     /// same canvases.
     ///
     /// Leaves no page behind, as [`GlRaster::check_fills`].
-    pub fn check_sprites(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
+    pub fn check_sprites(&mut self, gl: &dyn gles::Gl, extra: u32) -> Result<FillCheck, GlError> {
         self.check_sprites_against(gl, extra, 0)
     }
 
     fn check_sprites_against(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         extra: u32,
         skew: u8,
     ) -> Result<FillCheck, GlError> {
@@ -986,18 +988,18 @@ impl GlRaster {
             // width × height × 4 bytes (`RgbaImage`).
             textures.push(unsafe {
                 let t = texture(gl)?;
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+                gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+                gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
                 gl.tex_image_2d(
-                    glow::TEXTURE_2D,
+                    gles::TEXTURE_2D,
                     0,
-                    glow::RGBA8 as i32,
+                    gles::RGBA8 as i32,
                     img.width as i32,
                     img.height as i32,
                     0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(&img.data)),
+                    gles::RGBA,
+                    gles::UNSIGNED_BYTE,
+                    gles::PixelUnpackData::Slice(Some(&img.data)),
                 );
                 t
             });
@@ -1344,7 +1346,7 @@ impl GlRaster {
     ///
     /// Leaves no page behind: run after a page was drawn, the window
     /// shows none until the next is.
-    pub fn check_fills(&mut self, gl: &glow::Context, extra: u32) -> Result<FillCheck, GlError> {
+    pub fn check_fills(&mut self, gl: &dyn gles::Gl, extra: u32) -> Result<FillCheck, GlError> {
         self.check_fills_against(gl, extra, 0)
     }
 
@@ -1352,7 +1354,7 @@ impl GlRaster {
     /// check expects.
     fn check_fills_against(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         extra: u32,
         skew: u8,
     ) -> Result<FillCheck, GlError> {
@@ -1588,7 +1590,7 @@ impl GlRaster {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw_layer(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         layer: &crate::scene3d::Layer,
         meshes: usize,
         w: u32,
@@ -1629,7 +1631,7 @@ impl GlRaster {
     /// a page frame for the layer's buffers too ([`Gl3d::page_drawn`]).
     ///
     /// [`Gl3d::page_drawn`]: crate::gl3d::Gl3d::page_drawn
-    pub(crate) fn end_layer(&mut self, gl: &glow::Context) {
+    pub(crate) fn end_layer(&mut self, gl: &dyn gles::Gl) {
         let layer = std::mem::replace(&mut self.over_layer, false);
         if let Some(Ok(l3)) = self.layer3d.as_mut() {
             // SAFETY: `gl` is current (the contract of `new`).
@@ -1656,7 +1658,7 @@ impl GlRaster {
 
     pub(crate) fn draw_page(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         f: &Resolved,
         glyphs: &[SwashImage],
         keys: &[CacheKey],
@@ -1675,7 +1677,7 @@ impl GlRaster {
         }
         self.frame += 1;
         self.stats = GlStats::default();
-        let started = std::time::Instant::now();
+        let started = Stopwatch::start();
         let mut built = self.build(gl, f, glyphs, keys, images)?;
         if built.is_none() {
             // The atlas filled up: start it over and try once more.
@@ -1718,7 +1720,7 @@ impl GlRaster {
     /// `gl` must be current on this thread.
     unsafe fn draw_built(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         w: u32,
         h: u32,
         built: &Built,
@@ -1730,16 +1732,16 @@ impl GlRaster {
         self.upload_paths(gl, &built.paths);
         self.upload_edges(gl, &built.edges);
         let page = self.page.as_ref().expect("made above");
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(page.fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(page.fbo));
         gl.viewport(0, 0, w as i32, h as i32);
-        gl.disable(glow::SCISSOR_TEST);
-        gl.disable(glow::DEPTH_TEST);
+        gl.disable(gles::SCISSOR_TEST);
+        gl.disable(gles::DEPTH_TEST);
         if !self.over_layer {
             gl.clear_color(1.0, 1.0, 1.0, 1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.clear(gles::COLOR_BUFFER_BIT);
         }
-        gl.enable(glow::BLEND);
-        gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+        gl.enable(gles::BLEND);
+        gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
         gl.use_program(Some(self.program));
         let loc = |n: &str| gl.get_uniform_location(self.program, n);
         gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
@@ -1750,35 +1752,35 @@ impl GlRaster {
             (2, "u_clips", self.clips),
             (4, "u_edges", self.edges),
         ] {
-            gl.active_texture(glow::TEXTURE0 + unit);
-            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.active_texture(gles::TEXTURE0 + unit);
+            gl.bind_texture(gles::TEXTURE_2D, Some(tex));
             gl.uniform_1_i32(loc(name).as_ref(), unit as i32);
         }
         gl.uniform_1_i32(loc("u_image").as_ref(), 3);
         gl.bind_vertex_array(Some(self.vao));
-        gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.vbo));
-        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &self.instances, glow::STREAM_DRAW);
+        gl.bind_buffer(gles::ARRAY_BUFFER, Some(self.vbo));
+        gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &self.instances, gles::STREAM_DRAW);
         self.stats.upload_bytes += self.instances.len();
         self.stats.instances = self.instances.len() / INSTANCE_BYTES;
         for &(start, count, image) in &built.batches {
-            gl.active_texture(glow::TEXTURE3);
-            gl.bind_texture(glow::TEXTURE_2D, image);
+            gl.active_texture(gles::TEXTURE3);
+            gl.bind_texture(gles::TEXTURE_2D, image);
             let base = (start * INSTANCE_BYTES) as i32;
             let stride = INSTANCE_BYTES as i32;
             for loc in 0..5 {
                 gl.enable_vertex_attrib_array(loc);
                 gl.vertex_attrib_divisor(loc, 1);
             }
-            gl.vertex_attrib_pointer_i32(0, 4, glow::SHORT, stride, base);
-            gl.vertex_attrib_pointer_f32(1, 4, glow::FLOAT, false, stride, base + 8);
-            gl.vertex_attrib_pointer_f32(2, 2, glow::FLOAT, false, stride, base + 24);
-            gl.vertex_attrib_pointer_f32(3, 4, glow::UNSIGNED_BYTE, true, stride, base + 32);
-            gl.vertex_attrib_pointer_i32(4, 2, glow::UNSIGNED_INT, stride, base + 36);
-            gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, count as i32);
+            gl.vertex_attrib_pointer_i32(0, 4, gles::SHORT, stride, base);
+            gl.vertex_attrib_pointer_f32(1, 4, gles::FLOAT, false, stride, base + 8);
+            gl.vertex_attrib_pointer_f32(2, 2, gles::FLOAT, false, stride, base + 24);
+            gl.vertex_attrib_pointer_f32(3, 4, gles::UNSIGNED_BYTE, true, stride, base + 32);
+            gl.vertex_attrib_pointer_i32(4, 2, gles::UNSIGNED_INT, stride, base + 36);
+            gl.draw_arrays_instanced(gles::TRIANGLE_STRIP, 0, 4, count as i32);
             self.stats.draws += 1;
         }
         gl.bind_vertex_array(None);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         Ok(())
     }
 
@@ -1788,7 +1790,7 @@ impl GlRaster {
     /// full.
     fn build(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         f: &Resolved,
         glyphs: &[SwashImage],
         keys: &[CacheKey],
@@ -1819,7 +1821,7 @@ impl GlRaster {
         let (mut fills, mut coverage_paths) = (0, 0);
         let fill_room = u64::from(cw) * u64::from(ch) * FILL_EDGES_PER_PIXEL;
         let mut fill_work = 0u64;
-        let mut current: Option<glow::Texture> = None;
+        let mut current: Option<gles::Texture> = None;
         let mut start = 0usize;
         let mut count = 0usize;
         for (i, op) in f.ops[..f.report.ops_done].iter().enumerate() {
@@ -2161,11 +2163,11 @@ impl GlRaster {
     /// The texture of decoded image `id`, uploaded on first use.
     fn image(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         images: &ImageCache,
         id: u16,
         img: &RgbaImage,
-    ) -> Result<glow::Texture, GlError> {
+    ) -> Result<gles::Texture, GlError> {
         let key = (images.id(), id);
         let frame = self.frame;
         if let Some((t, used)) = self.images.get_mut(&key) {
@@ -2179,18 +2181,18 @@ impl GlRaster {
         // width × height × 4 bytes (`RgbaImage`).
         let t = unsafe {
             let t = texture(gl)?;
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+            gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+            gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
             gl.tex_image_2d(
-                glow::TEXTURE_2D,
+                gles::TEXTURE_2D,
                 0,
-                glow::RGBA8 as i32,
+                gles::RGBA8 as i32,
                 img.width as i32,
                 img.height as i32,
                 0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&img.data)),
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelUnpackData::Slice(Some(&img.data)),
             );
             t
         };
@@ -2203,7 +2205,7 @@ impl GlRaster {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    unsafe fn ensure_page(&mut self, gl: &glow::Context, w: u32, h: u32) -> Result<(), GlError> {
+    unsafe fn ensure_page(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
         if self.page.as_ref().is_some_and(|p| (p.w, p.h) == (w, h)) {
             return Ok(());
         }
@@ -2213,28 +2215,28 @@ impl GlRaster {
         }
         let tex = texture(gl)?;
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::RGBA8 as i32,
+            gles::RGBA8 as i32,
             w as i32,
             h as i32,
             0,
-            glow::RGBA,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(None),
+            gles::RGBA,
+            gles::UNSIGNED_BYTE,
+            gles::PixelUnpackData::Slice(None),
         );
         let fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
-        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
-            glow::FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::TEXTURE_2D,
+            gles::FRAMEBUFFER,
+            gles::COLOR_ATTACHMENT0,
+            gles::TEXTURE_2D,
             Some(tex),
             0,
         );
-        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
-        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-        if status != glow::FRAMEBUFFER_COMPLETE {
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        if status != gles::FRAMEBUFFER_COMPLETE {
             return Err(GlError::Setup(format!("framebuffer 0x{status:04X}")));
         }
         self.page = Some(Page { fbo, tex, w, h });
@@ -2245,24 +2247,24 @@ impl GlRaster {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    unsafe fn upload_atlas(&mut self, gl: &glow::Context) {
+    unsafe fn upload_atlas(&mut self, gl: &dyn gles::Gl) {
         let Some(d) = self.atlas.dirty.take() else {
             return;
         };
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas.tex));
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-        gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        gl.bind_texture(gles::TEXTURE_2D, Some(self.atlas.tex));
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         let rows = &self.atlas.shadow[(d.y0 * ATLAS_SIDE) as usize..(d.y1 * ATLAS_SIDE) as usize];
         gl.tex_sub_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
             0,
             d.y0,
             ATLAS_SIDE,
             d.y1 - d.y0,
-            glow::RED,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(rows)),
+            gles::RED,
+            gles::UNSIGNED_BYTE,
+            gles::PixelUnpackData::Slice(Some(rows)),
         );
         self.stats.upload_bytes += rows.len();
     }
@@ -2271,23 +2273,23 @@ impl GlRaster {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    unsafe fn upload_clips(&mut self, gl: &glow::Context, table: &[f32]) {
+    unsafe fn upload_clips(&mut self, gl: &dyn gles::Gl, table: &[f32]) {
         let entries = table.len() / 8;
         let rows = entries.div_ceil(CLIPS_PER_ROW).max(1);
         let mut data = table.to_vec();
         data.resize(rows * CLIPS_PER_ROW * 8, 0.0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_ne_bytes()).collect();
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.clips));
+        gl.bind_texture(gles::TEXTURE_2D, Some(self.clips));
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::RGBA32F as i32,
+            gles::RGBA32F as i32,
             (CLIPS_PER_ROW * 2) as i32,
             rows as i32,
             0,
-            glow::RGBA,
-            glow::FLOAT,
-            glow::PixelUnpackData::Slice(Some(&bytes)),
+            gles::RGBA,
+            gles::FLOAT,
+            gles::PixelUnpackData::Slice(Some(&bytes)),
         );
         self.stats.upload_bytes += bytes.len();
     }
@@ -2297,7 +2299,7 @@ impl GlRaster {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    unsafe fn upload_edges(&mut self, gl: &glow::Context, edges: &[Edge]) {
+    unsafe fn upload_edges(&mut self, gl: &dyn gles::Gl, edges: &[Edge]) {
         let rows = edges.len().div_ceil(EDGES_PER_ROW).max(1);
         let mut bytes: Vec<u8> = Vec::with_capacity(rows * EDGES_PER_ROW * 16);
         for e in edges {
@@ -2306,21 +2308,21 @@ impl GlRaster {
             }
         }
         bytes.resize(rows * EDGES_PER_ROW * 16, 0);
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.edges));
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
-        gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        gl.bind_texture(gles::TEXTURE_2D, Some(self.edges));
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 4);
+        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::RGBA32I as i32,
+            gles::RGBA32I as i32,
             EDGES_PER_ROW as i32,
             rows as i32,
             0,
-            glow::RGBA_INTEGER,
-            glow::INT,
-            glow::PixelUnpackData::Slice(Some(&bytes)),
+            gles::RGBA_INTEGER,
+            gles::INT,
+            gles::PixelUnpackData::Slice(Some(&bytes)),
         );
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
         self.stats.upload_bytes += bytes.len();
     }
 
@@ -2328,7 +2330,7 @@ impl GlRaster {
     ///
     /// # Safety
     /// `gl` must be current on this thread.
-    unsafe fn upload_paths(&mut self, gl: &glow::Context, paths: &PathAtlas) {
+    unsafe fn upload_paths(&mut self, gl: &dyn gles::Gl, paths: &PathAtlas) {
         let h = paths.used.max(1);
         // The atlas holds exactly its rows; only an empty one is padded
         // to the one row a texture must have.
@@ -2336,43 +2338,43 @@ impl GlRaster {
         if data.len() != (h * paths.w) as usize {
             data.to_mut().resize((h * paths.w) as usize, 0);
         }
-        gl.bind_texture(glow::TEXTURE_2D, Some(self.paths));
-        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-        gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+        gl.bind_texture(gles::TEXTURE_2D, Some(self.paths));
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         gl.tex_image_2d(
-            glow::TEXTURE_2D,
+            gles::TEXTURE_2D,
             0,
-            glow::R8 as i32,
+            gles::R8 as i32,
             paths.w,
             h,
             0,
-            glow::RED,
-            glow::UNSIGNED_BYTE,
-            glow::PixelUnpackData::Slice(Some(&data[..])),
+            gles::RED,
+            gles::UNSIGNED_BYTE,
+            gles::PixelUnpackData::Slice(Some(&data[..])),
         );
         self.stats.upload_bytes += data.len();
     }
 
     /// The page as drawn, read back (for the equivalence tests): `None`
     /// before the first page.
-    pub fn read_page(&self, gl: &glow::Context) -> Option<RgbaImage> {
+    pub fn read_page(&self, gl: &dyn gles::Gl) -> Option<RgbaImage> {
         let page = self.page.as_ref()?;
         let (w, h) = (page.w as usize, page.h as usize);
         let mut data = vec![0u8; w * h * 4];
         // SAFETY: `gl` is current; `data` holds w × h RGBA texels.
         unsafe {
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(page.fbo));
-            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(page.fbo));
+            gl.pixel_store_i32(gles::PACK_ALIGNMENT, 1);
             gl.read_pixels(
                 0,
                 0,
                 w as i32,
                 h as i32,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelPackData::Slice(Some(&mut data)),
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelPackData::Slice(Some(&mut data)),
             );
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
+            gl.bind_framebuffer(gles::READ_FRAMEBUFFER, None);
         }
         // GL rows run bottom up; the canvas's top down.
         let mut out = vec![0u8; w * h * 4];
@@ -2392,21 +2394,21 @@ impl GlRaster {
     /// that size on, read back before they are shown (for the tests of
     /// `present`; after a swap the content is not defined). The alpha
     /// read is the framebuffer's own, 255 where it has none.
-    pub fn read_window(&self, gl: &glow::Context, width: u32, height: u32) -> RgbaImage {
+    pub fn read_window(&self, gl: &dyn gles::Gl, width: u32, height: u32) -> RgbaImage {
         let (w, h) = (width as usize, height as usize);
         let mut data = vec![0u8; w * h * 4];
         // SAFETY: `gl` is current; `data` holds w × h RGBA texels.
         unsafe {
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
-            gl.pixel_store_i32(glow::PACK_ALIGNMENT, 1);
+            gl.bind_framebuffer(gles::READ_FRAMEBUFFER, None);
+            gl.pixel_store_i32(gles::PACK_ALIGNMENT, 1);
             gl.read_pixels(
                 0,
                 0,
                 w as i32,
                 h as i32,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelPackData::Slice(Some(&mut data)),
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelPackData::Slice(Some(&mut data)),
             );
         }
         // GL rows run bottom up; the window's top down.
@@ -2424,7 +2426,7 @@ impl GlRaster {
 
     /// Put a frame drawn on the CPU into the page framebuffer (a frame
     /// the pipeline does not draw, [`GlError::Unsupported`]).
-    pub fn upload_page(&mut self, gl: &glow::Context, img: &RgbaImage) -> Result<(), GlError> {
+    pub fn upload_page(&mut self, gl: &dyn gles::Gl, img: &RgbaImage) -> Result<(), GlError> {
         // SAFETY: `gl` is current; the rows are reversed into GL order
         // and are width × 4 bytes each.
         unsafe {
@@ -2436,19 +2438,19 @@ impl GlRaster {
                 let src = (img.height as usize - 1 - y) * row;
                 flipped[y * row..(y + 1) * row].copy_from_slice(&img.data[src..src + row]);
             }
-            gl.bind_texture(glow::TEXTURE_2D, Some(page.tex));
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+            gl.bind_texture(gles::TEXTURE_2D, Some(page.tex));
+            gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+            gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
             gl.tex_sub_image_2d(
-                glow::TEXTURE_2D,
+                gles::TEXTURE_2D,
                 0,
                 0,
                 0,
                 img.width as i32,
                 img.height as i32,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&flipped)),
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelUnpackData::Slice(Some(&flipped)),
             );
         }
         gl_error(gl, "page upload")
@@ -2462,7 +2464,7 @@ impl GlRaster {
     /// size sends all of it.
     pub fn present(
         &mut self,
-        gl: &glow::Context,
+        gl: &dyn gles::Gl,
         frame: &RgbaImage,
         changed: Option<(u32, u32)>,
         page_at: Option<PageAt>,
@@ -2477,101 +2479,140 @@ impl GlRaster {
                     gl.delete_texture(o.tex);
                 }
                 let tex = texture(gl)?;
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+                gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+                gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
                 gl.tex_image_2d(
-                    glow::TEXTURE_2D,
+                    gles::TEXTURE_2D,
                     0,
-                    glow::RGBA8 as i32,
+                    gles::RGBA8 as i32,
                     w as i32,
                     h as i32,
                     0,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(&frame.data)),
+                    gles::RGBA,
+                    gles::UNSIGNED_BYTE,
+                    gles::PixelUnpackData::Slice(Some(&frame.data)),
                 );
                 self.overlay = Some(Overlay { tex, w, h });
             } else if let (Some((y0, y1)), Some(o)) = (changed, &self.overlay) {
                 let row = w as usize * 4;
-                gl.bind_texture(glow::TEXTURE_2D, Some(o.tex));
-                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-                gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+                gl.bind_texture(gles::TEXTURE_2D, Some(o.tex));
+                gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+                gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
                 gl.tex_sub_image_2d(
-                    glow::TEXTURE_2D,
+                    gles::TEXTURE_2D,
                     0,
                     0,
                     y0 as i32,
                     w as i32,
                     (y1 - y0) as i32,
-                    glow::RGBA,
-                    glow::UNSIGNED_BYTE,
-                    glow::PixelUnpackData::Slice(Some(
+                    gles::RGBA,
+                    gles::UNSIGNED_BYTE,
+                    gles::PixelUnpackData::Slice(Some(
                         &frame.data[y0 as usize * row..y1 as usize * row],
                     )),
                 );
             }
-            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
-            gl.viewport(0, 0, w as i32, h as i32);
-            gl.disable(glow::DEPTH_TEST);
-            gl.disable(glow::SCISSOR_TEST);
-            gl.clear_color(1.0, 1.0, 1.0, 1.0);
-            gl.clear(glow::COLOR_BUFFER_BIT);
-            gl.use_program(Some(self.blit));
-            let loc = |n: &str| gl.get_uniform_location(self.blit, n);
-            gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
-            gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
-            gl.uniform_1_i32(loc("u_tex").as_ref(), 0);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_vertex_array(Some(self.vao));
-            for loc in 0..5 {
-                gl.disable_vertex_attrib_array(loc);
-            }
-            if let (
-                Some(PageAt {
-                    x: px,
-                    y: py,
-                    clip: (cx, cy, cw, ch),
-                }),
-                Some(page),
-            ) = (page_at, &self.page)
-            {
-                gl.disable(glow::BLEND);
-                gl.enable(glow::SCISSOR_TEST);
-                gl.scissor(
-                    cx as i32,
-                    h as i32 - (cy + ch) as i32,
-                    cw.max(0) as i32,
-                    ch.max(0) as i32,
-                );
-                gl.bind_texture(glow::TEXTURE_2D, Some(page.tex));
-                gl.uniform_4_f32(
-                    loc("u_rect").as_ref(),
-                    px as f32,
-                    py as f32,
-                    (px + i64::from(page.w)) as f32,
-                    (py + i64::from(page.h)) as f32,
-                );
-                gl.uniform_2_f32(loc("u_origin").as_ref(), px as f32, py as f32);
-                gl.uniform_1_i32(loc("u_flip").as_ref(), 1);
-                gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
-                gl.disable(glow::SCISSOR_TEST);
-            }
-            let o = self.overlay.as_ref().expect("made above");
-            gl.enable(glow::BLEND);
-            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            gl.bind_texture(glow::TEXTURE_2D, Some(o.tex));
+            let o = self.overlay.as_ref().expect("made above").tex;
+            self.compose(gl, w, h, page_at, Some(o));
+        }
+        gl_error(gl, "present")
+    }
+
+    /// Present the page alone on the default framebuffer, `width` ×
+    /// `height`, its top-left corner at the framebuffer's and nothing over
+    /// it: [`GlRaster::present`] without a frame, for a window that is the
+    /// page and nothing else (the web view's canvas, docs/webb/W3.md).
+    pub fn present_page(
+        &mut self,
+        gl: &dyn gles::Gl,
+        width: u32,
+        height: u32,
+    ) -> Result<(), GlError> {
+        let at = PageAt {
+            x: 0,
+            y: 0,
+            clip: (0, 0, i64::from(width), i64::from(height)),
+        };
+        // SAFETY: `gl` is current (the contract of `new`).
+        unsafe { self.compose(gl, width, height, Some(at), None) };
+        gl_error(gl, "present")
+    }
+
+    /// The default framebuffer, `w` × `h`, cleared white, the page at
+    /// `page_at` cut to its clip, and `overlay` over everything with its
+    /// alpha.
+    ///
+    /// # Safety
+    /// `gl` must be current on this thread.
+    unsafe fn compose(
+        &self,
+        gl: &dyn gles::Gl,
+        w: u32,
+        h: u32,
+        page_at: Option<PageAt>,
+        overlay: Option<gles::Texture>,
+    ) {
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        gl.viewport(0, 0, w as i32, h as i32);
+        gl.disable(gles::DEPTH_TEST);
+        gl.disable(gles::SCISSOR_TEST);
+        gl.clear_color(1.0, 1.0, 1.0, 1.0);
+        gl.clear(gles::COLOR_BUFFER_BIT);
+        gl.use_program(Some(self.blit));
+        let loc = |n: &str| gl.get_uniform_location(self.blit, n);
+        gl.uniform_2_f32(loc("u_size").as_ref(), w as f32, h as f32);
+        gl.uniform_1_f32(loc("u_height").as_ref(), h as f32);
+        gl.uniform_1_i32(loc("u_tex").as_ref(), 0);
+        gl.active_texture(gles::TEXTURE0);
+        gl.bind_vertex_array(Some(self.vao));
+        for loc in 0..5 {
+            gl.disable_vertex_attrib_array(loc);
+        }
+        if let (
+            Some(PageAt {
+                x: px,
+                y: py,
+                clip: (cx, cy, cw, ch),
+            }),
+            Some(page),
+        ) = (page_at, &self.page)
+        {
+            gl.disable(gles::BLEND);
+            gl.enable(gles::SCISSOR_TEST);
+            gl.scissor(
+                cx as i32,
+                h as i32 - (cy + ch) as i32,
+                cw.max(0) as i32,
+                ch.max(0) as i32,
+            );
+            gl.bind_texture(gles::TEXTURE_2D, Some(page.tex));
+            gl.uniform_4_f32(
+                loc("u_rect").as_ref(),
+                px as f32,
+                py as f32,
+                (px + i64::from(page.w)) as f32,
+                (py + i64::from(page.h)) as f32,
+            );
+            gl.uniform_2_f32(loc("u_origin").as_ref(), px as f32, py as f32);
+            gl.uniform_1_i32(loc("u_flip").as_ref(), 1);
+            gl.draw_arrays(gles::TRIANGLE_STRIP, 0, 4);
+            gl.disable(gles::SCISSOR_TEST);
+        }
+        if let Some(o) = overlay {
+            gl.enable(gles::BLEND);
+            gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
+            gl.bind_texture(gles::TEXTURE_2D, Some(o));
             gl.uniform_4_f32(loc("u_rect").as_ref(), 0.0, 0.0, w as f32, h as f32);
             gl.uniform_2_f32(loc("u_origin").as_ref(), 0.0, 0.0);
             gl.uniform_1_i32(loc("u_flip").as_ref(), 0);
-            gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
-            gl.bind_vertex_array(None);
+            gl.draw_arrays(gles::TRIANGLE_STRIP, 0, 4);
         }
-        gl_error(gl, "present")
+        gl.bind_vertex_array(None);
     }
 }
 
 /// `(first instance, instances, image texture)` of one draw call.
-type Batch = (usize, usize, Option<glow::Texture>);
+type Batch = (usize, usize, Option<gles::Texture>);
 
 /// The coverage of the frame's paths, packed into one R8 texture.
 struct PathAtlas {
@@ -2676,6 +2717,6 @@ impl PathAtlas {
 ///
 /// # Safety
 /// `gl` must be current on this thread.
-unsafe fn program_blit(gl: &glow::Context, header: &str) -> Result<glow::Program, GlError> {
+unsafe fn program_blit(gl: &dyn gles::Gl, header: &str) -> Result<gles::Program, GlError> {
     program(gl, header, BLIT_VERTEX, BLIT_FRAGMENT)
 }
