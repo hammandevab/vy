@@ -859,8 +859,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
 
     // The web view (docs/webb/W2.md): without its core the site is
     // published without it, unless VY_SITE_WEBB=1 (the image) says it must
-    // be there; with the core, the core and the four files beside it are
-    // in <out>/webb/, the five vy-serve serves.
+    // be there; with the core, the core and the five files beside it
+    // (vy-webb-gl.mjs since W3, docs/webb/W3.md) are in <out>/webb/, the
+    // six vy-serve serves.
     assert!(!dir.join("out-plain/webb").exists());
     let webb = |out: &str, core: Option<&Path>, must: bool| {
         let mut bash = Command::new("bash");
@@ -893,6 +894,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         "viewer.mjs",
         "vy-webb.mjs",
         "vy-webb-worker.mjs",
+        "vy-webb-gl.mjs",
         "webb.css",
     ] {
         std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
@@ -947,14 +949,15 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     files.sort();
-    let five = [
+    let six = [
         "viewer.mjs",
+        "vy-webb-gl.mjs",
         "vy-webb-worker.mjs",
         "vy-webb.mjs",
         "vy-webb.wasm",
         "webb.css",
     ];
-    let mut want: Vec<String> = five
+    let mut want: Vec<String> = six
         .iter()
         .flat_map(|f| [f.to_string(), format!("{f}.gz")])
         .collect();
@@ -965,7 +968,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         b"\0asm core"
     );
     // Each gzip is its file: gzip itself says so (granskning 0133, fynd 5).
-    for f in five {
+    for f in six {
         let gz = dir.join("out-webb/webb").join(format!("{f}.gz"));
         let unzipped = Command::new("gzip").arg("-dc").arg(&gz).output().unwrap();
         assert!(unzipped.status.success(), "{f}.gz");
