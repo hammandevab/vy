@@ -1245,6 +1245,10 @@ mod tests {
             return;
         }
         assert_eq!(a.said.load(Ordering::Relaxed), SAID_NONE);
+        // The wait counts from the ask. On a loaded machine the output can
+        // take longer than the wait to fail, and then the next play may ask
+        // again; count it from now, as if the failure came at once.
+        a.tried = Some(Instant::now());
 
         // At once after: not asked for, and what plays ends by the clock.
         assert!(a.play(1, 1, 1000, 1000, 1000));
