@@ -16,13 +16,13 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
   openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
-  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES,
+  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars,
+  randomPage, randomBars, SOUND_LOUD,
 } from './common.mjs';
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp']);
@@ -701,32 +701,172 @@ test('W2: Tab by its name moves the focus as in the client, and Hopp jumps on it
   }
 });
 
-// W2: the mouse lock is no capability, and the browser's Pointer Lock does
-// not ask the user (docs/webb/W2.md): a live page that asks for it is
-// told at once that this client cannot lock the mouse (SPEC-E.2.2, a = 0,
-// b = 4). Sound is taken and not played.
-test('W2: a live page asking for the mouse lock is told the web view cannot lock it', async () => {
+// W3, step 2 (docs/webb/W3.md): the mouse lock is the
+// browser's to give, under the client's rules. The core does not answer a
+// live page's request: it tells the glue (page.host()), and gives the page
+// what the browser answers (page.lock()), only where it answers what the
+// page knows (SPEC-E.2.2). The movement is the browser's, summed into one
+// POINTER_DELTA before the frame (SPEC-E.2.3); Escape lets go and never
+// reaches the page (SPEC-E.2.4); a key with Ctrl is the page's under the
+// lock and while a Ctrl held since is down (SPEC-F.3.1, SPEC-11.3.7), but
+// Ctrl+M, which silences the page.
+test('W3: a live page\'s mouse lock is the browser\'s to give, under the client\'s rules', async () => {
+  const W = 1024;
   const p = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2, live: true });
-  p.init(256, 100, 1);
+  p.init(W, 130, 1);
   const shown = () => {
     while (p.wantsFrame()) p.frame();
-    return eventBars(p.render(256, 100, 1), 256);
+    return eventBars(p.render(W, 130, 1), W);
   };
+  const said = (what) => JSON.stringify(what);
+  let ms = 100;
+  const key = (code, down, more = {}) => p.key({ code, down, ms: (ms += 10), ...more });
   shown();
-  // The answer comes within the key's own call: the page's last event.
-  p.key({ code: 'Space', down: true });
-  const [a, kind, b] = shown();
-  assert(kind === 11 && a === 0 && b === 4, `POINTER_LOCK a ${a} b ${b} (kind ${kind}), not a 0 b 4`);
+  assert(p.host() === null, 'something was asked of the browser before a press');
+  // The press asks for the lock in its own call; the core leaves the answer to the browser.
+  key('Space', true);
+  let h = p.host();
+  assert(h?.lock === 'ask', `the request is not the browser's: ${said(h)}`);
+  assert(p.host() === null, 'a request is told more than once');
+  let [a, kind, b] = shown();
+  assert(kind === 5 && a === 0x2c, `the page's last event is not its key: kind ${kind}, a ${a}`);
+  p.lock(true, 0, (ms += 10));
+  [a, kind] = shown();
+  assert(kind === 11 && a === 1, `POINTER_LOCK a ${a} (kind ${kind}), not 1`);
+  // The browser's movementX and movementY, in CSS pixels, summed until the frame.
+  p.delta({ dx: 1.25, dy: 0.05, ms: (ms += 10) });
+  p.delta({ dx: 2, dy: 0.04, ms: (ms += 10) });
+  [a, kind, b] = shown();
+  assert(kind === 12 && a === 325 && b === 9, `POINTER_DELTA a ${a} b ${b} (kind ${kind}), not 325 and 9`);
+  // Under the lock: Ctrl+L is the page's; Ctrl+M (it silences the page),
+  // Cmd+L and F6 are the browser's.
+  const ctrl = { ctrlKey: true };
+  assert(key('KeyL', true, ctrl) !== null, 'Ctrl+L under the lock did not reach the page');
+  [a, kind, b] = shown();
+  assert(kind === 5 && a === 0x0f && b === 2, `Ctrl+L under the lock: kind ${kind}, a ${a}, b ${b}`);
+  key('KeyL', false, ctrl);
+  for (const [code, mods] of [['KeyM', ctrl], ['KeyL', { metaKey: true }], ['F6', {}]]) {
+    assert(key(code, true, mods) === null && key(code, false, mods) === null,
+      `${said(mods)} ${code} under the lock reached the page`);
+  }
+  // Escape lets go: the page gets POINTER_LOCK 0, 1 and not the key, and
+  // the browser is told to let go too.
+  key('Escape', true);
+  [a, kind, b] = shown();
+  assert(kind === 11 && a === 0 && b === 1, `Escape: kind ${kind}, a ${a}, b ${b}, not POINTER_LOCK 0 1`);
+  key('Escape', false);
+  [, kind] = shown();
+  assert(kind === 11, `the Escape's release reached the page: kind ${kind}`);
+  h = p.host();
+  assert(h?.lock === 'release', `the browser was not told to let go: ${said(h)}`);
+  // The browser's own release of the same lock comes after, and is dropped.
+  p.lock(false, 1, (ms += 10));
+  assert(shown()[1] === 11 && p.host() === null, 'a late release reached the page');
+  // Without the lock Ctrl+L is the browser's again.
+  assert(key('KeyL', true, ctrl) === null, 'Ctrl+L without the lock reached the page');
+  key('KeyL', false, ctrl);
+  // A request refused now (the main thread's checks, SPEC-E.2.7), and one
+  // where the browser has no lock at all.
+  for (const why of [3, 4]) {
+    key('Space', true);
+    key('Space', false);
+    assert(p.host()?.lock === 'ask', `no request to refuse with ${why}`);
+    p.lock(false, why, (ms += 10));
+    [a, kind, b] = shown();
+    assert(kind === 11 && a === 0 && b === why, `refused with ${why}: kind ${kind}, a ${a}, b ${b}`);
+  }
+  // SPEC-11.3.7: a Ctrl held when the browser let go of the lock (the
+  // window lost the focus, say) keeps keys with Ctrl the page's until it
+  // is up.
+  key('Space', true);
+  key('Space', false);
+  assert(p.host()?.lock === 'ask', 'no request');
+  p.lock(true, 0, (ms += 10));
+  key('ControlLeft', true, ctrl);
+  p.lock(false, 2, (ms += 10));
+  [a, kind, b] = shown();
+  assert(kind === 11 && a === 0 && b === 2, `taken back: kind ${kind}, a ${a}, b ${b}`);
+  assert(key('KeyW', true, ctrl) !== null, 'Ctrl+W with a Ctrl held from the lock did not reach the page');
+  key('KeyW', false, ctrl);
+  key('ControlLeft', false);
+  assert(key('KeyW', true, ctrl) === null, 'Ctrl+W after the Ctrl was up reached the page');
+  key('KeyW', false, ctrl);
   const info = p.info();
-  assert(info.logs.length === 0 || !info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
-  // Headless, as vy-cli runs the cases, the lock is given (SPEC-E.2.8).
-  const h = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2 });
-  h.init(256, 100, 1);
-  while (h.wantsFrame()) h.frame();
-  h.key({ code: 'Space', down: true });
-  while (h.wantsFrame()) h.frame();
-  const [, hk] = eventBars(h.render(256, 100, 1), 256);
-  assert(hk === 5, `headless, the core leaves the lock to its host: kind ${hk}`);
+  assert(!info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
+  // Headless, as vy-cli runs the cases, the core leaves the lock to its
+  // host (SPEC-E.2.8): nothing is asked of a browser.
+  const hl = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2 });
+  hl.init(256, 100, 1);
+  while (hl.wantsFrame()) hl.frame();
+  hl.key({ code: 'Space', down: true });
+  while (hl.wantsFrame()) hl.frame();
+  const [, hk] = eventBars(hl.render(256, 100, 1), 256);
+  assert(hk === 5 && hl.host() === null, `headless, the core leaves the lock to its host: kind ${hk}`);
+});
+
+// W3, step 3: what a live page plays is mixed by the window's
+// own mixer (vy-audio, SPEC-11.3.6) for the browser's Web Audio. Nothing
+// plays before a press (SPEC-F.2.5); the user's silence goes on unheard;
+// a page that is not heard falls silent and does not go on, and a play
+// meanwhile plays nothing (SPEC-F.2.6); its answers are the same either
+// way (SPEC-F.2.7); and time goes by for it where nothing is played
+// (SPEC-F.2.8).
+test('W3: a live page\'s sound is the window\'s mix, heard only while it may be', async () => {
+  const W = 1024;
+  const p = await openPage(core, eventPage({ soundOnKey: true }), { memoryMax: 2, live: true });
+  p.init(W, 130, 1);
+  const shown = () => {
+    while (p.wantsFrame()) p.frame();
+    return eventBars(p.render(W, 130, 1), W);
+  };
+  let ms = 100;
+  const press = (code) => {
+    p.key({ code, down: true, ms: (ms += 10) });
+    p.key({ code, down: false, ms: (ms += 10) });
+    return shown()[5] - 60;
+  };
+  const peak = (pcm) => pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  assert(shown()[5] === 0 && p.host() === null, 'something played before a press');
+  p.audible(true);
+  assert(press('Space') === 0, 'snd_play after a press did not return 0');
+  let h = p.host();
+  assert(h?.sounding === true, `nothing sounds after a play: ${JSON.stringify(h)}`);
+  const pcm = p.mix(4800);
+  const sides = [0, 1].map((side) => pcm.filter((_, i) => i % 2 === side));
+  assert(pcm.length === 9600 && peak(pcm) === SOUND_LOUD / 2 && sides[0].join() === sides[1].join(),
+    `the mix: ${pcm.length} samples, peak ${peak(pcm)} (the window's loudness gives ${SOUND_LOUD / 2}), sides alike ${sides[0].join() === sides[1].join()}`);
+  // Silenced by the user, it goes on unheard, and sounds again after.
+  p.mute(true);
+  assert(peak(p.mix(4800)) === 0 && p.host()?.sounding === true, 'silenced, the page was heard, or stopped');
+  p.mute(false);
+  assert(peak(p.mix(4800)) === SOUND_LOUD / 2, 'let sound again, the page was not heard');
+  // Not heard: it falls silent, and does not go on when it is heard again.
+  p.audible(false);
+  assert(p.host()?.sounding === false && p.host() === null, 'not heard, the page still sounds');
+  p.audible(true);
+  assert(peak(p.mix(4800)) === 0, 'what fell silent went on');
+  // A play while the page is not heard plays nothing, and the page is
+  // answered as when it is.
+  p.audible(false);
+  assert(press('KeyA') === 0 && p.host() === null, 'a play unheard was answered otherwise, or sounded');
+  // Where nothing plays the mix, its time goes by: a play ends when its
+  // two seconds would have (2 * SOUND_RATE samples, 2 * MIX_RATE frames of
+  // the mix, and one more for the step the mixer rounds down).
+  p.audible(true);
+  assert(press('KeyB') === 0 && p.host()?.sounding === true, 'no play');
+  p.skip(2 * MIX_RATE - 1);
+  assert(p.host()?.sounding === true, 'the play ended before its sound');
+  p.skip(2);
+  assert(p.host()?.sounding === false, 'the play did not end with its sound');
+  // A mix is at most a second, whatever is asked.
+  press('KeyC');
+  assert(p.mix(10 ** 7).length === 2 * MIX_RATE, 'a mix of more than a second');
+  // Hidden, the page is not heard, whatever the glue says next.
+  assert(p.host()?.sounding === true, 'no play before hiding');
+  p.visibility(false, (ms += 10));
+  assert(p.host()?.sounding === false, 'hidden, the page still sounds');
+  const info = p.info();
+  assert(!info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
 });
 
 // Granskning 0133, fynd 1 (SPEC-5.2.11): a live page's `random` is the

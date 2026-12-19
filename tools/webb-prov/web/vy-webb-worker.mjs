@@ -12,6 +12,7 @@ import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
   'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo',
+  'lock', 'delta', 'audible', 'mute', 'mix', 'skip',
 ]);
 
 let send = null;
@@ -34,10 +35,13 @@ async function handle(m) {
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
     if (!page) throw new Error('no page is open');
     const value = page[m.method](...m.args);
-    // Pixels and lists go back without a copy, a tick's image too.
+    // Pixels, lists and the mix go back without a copy, a tick's image too.
     const transfer = ArrayBuffer.isView(value) ? [value.buffer]
       : ArrayBuffer.isView(value?.pixels) ? [value.pixels.buffer] : [];
-    send({ id: m.id, ok: true, value }, transfer);
+    // What the page asked of the browser in the call (W3): the lock and
+    // whether it sounds, with the answer.
+    const host = page.host();
+    send(host ? { id: m.id, ok: true, value, host } : { id: m.id, ok: true, value }, transfer);
   } catch (e) {
     send({ id: m.id, ok: false, overBudget: e instanceof OverBudget, message: e.message });
   }
