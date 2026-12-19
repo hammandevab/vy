@@ -452,7 +452,7 @@ något ur det, eller få Worker:n att stå still.
 | En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
 | CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
 | Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
-| 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `served.mjs`: Hopp 3D ritas i Worker:n med WebGL 2 under CSP:n, och dess två foton är facit inom gränsen för ett grafikkort (SPEC-11.3.3) | grön (Chrome med SwiftShader) |
+| 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `w3_fit_by_its_branches` (vy-serve): `net`, `identity` och `messaging` behöver VyberWeb också för en 3D-sida, ett program servern inte kan läsa likaså, och allt annat körs; `served.mjs`: Hopp 3D och Tassar ritas i Worker:n av grafikkortet med WebGL 2 under CSP:n, och Hopp 3D:s två foton är facit inom 0,3 % (snävare än gränsen 0,5 % för ett grafikkort, SPEC-11.3.3), men inte utan figuren; `W3: readPixels lands in the core's memory at any pointer ...` (`granskning.mjs`): limmet ger kärnans 76 importer och läser pixlar rätt också vid en pekare som inte är justerad | grön (Chrome med SwiftShader) |
 
 ## Vad som inte är prövat
 
@@ -461,3 +461,14 @@ något ur det, eller få Worker:n att stå still.
 - En extern granskning av sandlådan (M4) gäller klienten, inte webbvisningen.
 - Paket som `vy-publish` inte kan göra, till exempel med en bild eller ett typsnitt som är fel
   byggt, prövas av klientens egna tester av `vy-render`, inte med webbvisningen.
+- **W3** (granskning 0143, fynd 3 och 4):
+  - Ett riktigt grafikkort. Testerna ritar WebGL 2 med Chromes SwiftShader, i mjukvara.
+  - Ramarna av flyttal som ljuset, glöden och skuggan i hörn behöver (bilaga H och I:
+    `RGBA16F`, också multisamplat, `RGBA32F` och `R16F`, med `EXT_color_buffer_float`). Hopp 3D
+    och Tassar är ABI 1.1 och ritar inget av det. Fönstrets test av samma kod är grönt, men ingen
+    sida med `LOOK` eller `dl_shade` ritas i webbvisningen. Det ska prövas innan en sådan sida
+    visas där.
+  - En förlorad WebGL-kontext. Att GL-felet stoppar sidan med skälet är resonerat, inte prövat.
+  - Raden när WebGL 2 saknas, och raden när grafikkortet inte ritar lagret.
+  - Att en 3D-sida vars anrop hänger stoppas av klockan efter 10 s.
+  - Firefox och Edge.

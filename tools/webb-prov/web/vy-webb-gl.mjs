@@ -82,21 +82,37 @@ export function webglImports(holder, memory) {
     return b.length;
   };
   const floats = (ptr, count) => new Float32Array(memory(), ptr, count);
-  /**
-   * The bytes at `ptr` as the array WebGL takes for `type`: it refuses
-   * bytes for floats. A view where they lie aligned, else a copy.
-   */
+  /** The array WebGL takes for pixels of `type`: it refuses bytes for floats. */
+  const kind = (type) => (type === FLOAT ? Float32Array
+    : type === HALF_FLOAT || type === UNSIGNED_SHORT ? Uint16Array
+      : type === SHORT ? Int16Array
+        : type === INT ? Int32Array
+          : type === UNSIGNED_INT ? Uint32Array
+            : Uint8Array);
+  /** The bytes at `ptr` as `type`'s array: a view where they lie aligned, else a copy. */
   const data = (type, ptr, len) => {
     if (ptr === 0) return null;
-    const T = type === FLOAT ? Float32Array
-      : type === HALF_FLOAT || type === UNSIGNED_SHORT ? Uint16Array
-        : type === SHORT ? Int16Array
-          : type === INT ? Int32Array
-            : type === UNSIGNED_INT ? Uint32Array
-              : Uint8Array;
+    const T = kind(type);
     const n = Math.floor(len / T.BYTES_PER_ELEMENT);
     if (ptr % T.BYTES_PER_ELEMENT === 0) return new T(memory(), ptr, n);
     return new T(new Uint8Array(memory(), ptr, n * T.BYTES_PER_ELEMENT).slice().buffer);
+  };
+  /**
+   * readPixels into the `len` bytes at `ptr`: in place where they lie
+   * aligned for `type`, else into a copy whose bytes are then put there;
+   * nothing for no bytes (`ptr` 0).
+   */
+  const readInto = (x, y, w, h, format, type, ptr, len) => {
+    if (ptr === 0) return;
+    const T = kind(type);
+    const n = Math.floor(len / T.BYTES_PER_ELEMENT);
+    if (ptr % T.BYTES_PER_ELEMENT === 0) {
+      gl().readPixels(x, y, w, h, format, type, new T(memory(), ptr, n));
+      return;
+    }
+    const into = new T(n);
+    gl().readPixels(x, y, w, h, format, type, into);
+    new Uint8Array(memory(), ptr, n * T.BYTES_PER_ELEMENT).set(new Uint8Array(into.buffer));
   };
   const location = (n) => get(n);
 
@@ -159,7 +175,7 @@ export function webglImports(holder, memory) {
     link_program: (p) => gl().linkProgram(get(p)),
     pixel_store_i32: (p, v) => gl().pixelStorei(p, v),
     read_buffer: (src) => gl().readBuffer(src),
-    read_pixels: (x, y, w, h, format, type, ptr, len) => gl().readPixels(x, y, w, h, format, type, data(type, ptr, len)),
+    read_pixels: readInto,
     renderbuffer_storage: (t, f, w, h) => gl().renderbufferStorage(t, f, w, h),
     renderbuffer_storage_multisample: (t, s, f, w, h) => gl().renderbufferStorageMultisample(t, s, f, w, h),
     scissor: (x, y, w, h) => gl().scissor(x, y, w, h),

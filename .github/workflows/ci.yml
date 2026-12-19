@@ -115,7 +115,12 @@ jobs:
           cargo build --release --locked --offline --target wasm32-unknown-unknown
       # browser.mjs also publishes a site of its own with vy-publish and serves
       # it with vy-serve, and opens the web view at /webb/<page> (W2,
-      # tools/webb-prov/test/served.mjs).
+      # tools/webb-prov/test/served.mjs). W3 (docs/webb/W3.md): Hopp 3D and
+      # Tassar, from "Build modules" above, drawn with WebGL 2 by Chrome's
+      # own SwiftShader (browser.mjs starts Chrome with --disable-gpu and
+      # --enable-unsafe-swiftshader), and Hopp 3D's photos held to the 3D
+      # layer's facit. A Chrome without WebGL 2 fails the step. The W3 part
+      # took 79 s on two shared cores (the runner has four).
       - name: Web view prototype, tests in Node and Chrome
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target

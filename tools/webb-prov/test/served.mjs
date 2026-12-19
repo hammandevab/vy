@@ -18,19 +18,30 @@
 //   eval and a Worker from anything but the viewer's own file;
 // - W3 (docs/webb/W3.md): Hopp 3D runs, its canvas drawn in the Worker
 //   with WebGL 2 by the window's GPU path, and its two photos, F and N, are
-//   the 3D layer's facit within the limit the facit holds a GPU to
-//   (the_3d_layer_draws_the_facit for the web view). Chrome draws WebGL 2
-//   here with its own SwiftShader, in software.
+//   the 3D layer's facit (the_3d_layer_draws_the_facit for the web view),
+//   within FACIT_LIMIT, under the limit the facit holds a GPU to; the same
+//   photo without its figure is not. Chrome draws WebGL 2 here with its
+//   own SwiftShader, in software, the same on every machine.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
-  decodePng, facit, lookDiffers,
+  decodePng, facit, lookDiffers, withoutFigure, FIGURE,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
 const BAR = 44;
+
+/**
+ * The share of a photo's pixels that may differ from the facit by more
+ * than 16 of 255 here (granskning 0143, fynd 2). A GPU may differ in
+ * 0.5 % (SPEC-11.3.3, koncept3d_tests.rs), but SwiftShader draws the same
+ * every time: 0.226 % and 0.215 %. The figure alone is 0.255 % of Hopp's
+ * frame by this measure, so SwiftShader's photo without it is over 0.4 %:
+ * at 0.5 % it could pass, at 0.3 % it does not, and the test shows it.
+ */
+const FACIT_LIMIT = 0.003;
 
 export async function servedViewer({ send, evaluate }) {
   let failed = 0;
@@ -272,6 +283,7 @@ export async function servedViewer({ send, evaluate }) {
     `the CSP stops another site, an inline script, eval and a foreign Worker: ${JSON.stringify(csps)}`);
 
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
+    const w3 = Date.now();
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
     const gpuOf = () => evaluate("document.getElementById('vy').dataset.gpu ?? null");
     /**
@@ -323,30 +335,32 @@ export async function servedViewer({ send, evaluate }) {
       await key(code, name, vk, 'keyUp');
       await sleep(300);
       const s = await settle();
-      const share = s.state === 'running' ? lookDiffers(await shot(), facit(frame)) : 1;
+      const want = facit(frame);
+      const img = s.state === 'running' ? await shot() : null;
+      const share = img ? lookDiffers(img, want) : 1;
       const by = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
-      check(share <= 0.005 && by === 'gpu',
-        `${code}: ${(share * 100).toFixed(3)} % of the pixels differ from docs/3d-lager/facit/${frame} by more than 16 of 255 (at most 0.5 %), drawn by the ${by}; ${s.status}`);
+      check(share <= FACIT_LIMIT && by === 'gpu',
+        `${code}: ${(share * 100).toFixed(3)} % of the pixels differ from docs/3d-lager/facit/${frame} by more than 16 of 255 (at most ${FACIT_LIMIT * 100} %), drawn by the ${by}; ${s.status}`);
+      // The limit tells the photo from the same photo without its figure.
+      const lost = img ? lookDiffers(withoutFigure(img, want, FIGURE[frame]), want) : 0;
+      check(lost > FACIT_LIMIT, `${code} without its figure: ${(lost * 100).toFixed(3)} % differ, over the limit`);
     }
     // How fast it runs here, for the log (no check: SwiftShader draws on
     // the CPU, and the machines differ): the frames before the photos, and
     // Tassar's title drawn over and over.
     const info = await evaluate(`({ frames: Number(document.getElementById('vy').dataset.frames ?? 0),
       drawMs: document.getElementById('vy').dataset.drawMs })`);
-    console.log(`  info   Hopp 3D: the photos took ${((Date.now() - t3) / 1000).toFixed(0)} s, ${info.frames} frames; the last frame's drawing took ${info.drawMs} ms in the Worker`);
+    console.log(`  info   Hopp 3D: the photos took ${((Date.now() - t3) / 1000).toFixed(0)} s, ${info.frames} frames; the drawing ${info.drawMs} ms a frame in the Worker (the middle of the last 30)`);
     const st = await open('/webb/tassar');
     const t0t = Date.now();
-    const tassar = [];
-    for (let i = 0; i < 20; i++) {
-      await sleep(500);
-      tassar.push(Number(await evaluate("document.getElementById('vy').dataset.drawMs ?? NaN")));
-    }
+    await sleep(10000);
     const st1 = await state();
     const tassarBy = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
     check(st1.state === 'running' && st1.frames > st.frames && tassarBy === 'gpu',
       `/webb/tassar runs, ${st1.frames - st.frames} frames in 10 s, drawn by the ${tassarBy}`);
-    tassar.sort((a, b) => a - b);
-    console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassar[10]} ms a frame in the Worker (the middle of 20 looks)`);
+    const tassarMs = await evaluate("document.getElementById('vy').dataset.drawMs ?? null");
+    console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
+    console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
   } finally {
     await send('Emulation.clearDeviceMetricsOverride').catch(() => {});
     await serve.close();
