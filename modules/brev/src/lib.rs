@@ -38,7 +38,10 @@
 //!   challenge from one, ends with the next challenge: a round is then
 //!   one request, which the relay counts per device and not per address,
 //!   where many pages may be (granskning 0119, fynd 1). Without one, or
-//!   with one older than `NEXT_MS`, the page asks for one first.
+//!   with one older than `NEXT_MS`, the page asks for one first. The
+//!   relay keeps its challenges in memory: a 403 over one from an answer
+//!   (the relay started again) is followed at once by a round with one
+//!   from `nonce`, not by "Ingen kontakt" (granskning 0139, fynd 2).
 //! - An empty answer that came at once (the relay had no room to wait) is
 //!   followed by a pause, longer each time; an error by a new try after a
 //!   pause, longer each time, and a button to try now. A pause is timed by
@@ -256,8 +259,9 @@ enum Net {
     /// The contact, and whether the bundle is fetched again because the
     /// relay said its device was replaced.
     Keys(usize, bool),
-    Fetch,
-    Ack,
+    /// A round, and whether over a challenge the relay gave in an answer.
+    Fetch(bool),
+    Ack(bool),
     /// The contact and the letter.
     Send(usize, usize),
 }
@@ -582,7 +586,7 @@ impl Page {
     fn post(&mut self, verb: &str, body: &[u8], purpose: Net) -> bool {
         match fetch_begin(Method::Post, &format!("{}{verb}", relay()), body) {
             Ok(req) => {
-                if purpose == Net::Fetch {
+                if let Net::Fetch(_) = purpose {
                     self.fetch_began = now_ms();
                 }
                 self.net.push((req, purpose));
@@ -674,11 +678,20 @@ impl Page {
                 true
             }
             // Another device of the account has taken over at the relay.
-            Net::Fetch if status == 410 => {
+            Net::Fetch(_) if status == 410 => {
                 self.phase = Phase::Replaced;
                 true
             }
-            Net::Fetch => match relay::queue_of(&body).filter(|_| ok) {
+            // A challenge from an answer that the relay no longer has: it
+            // started again, or gave the device two since. A fresh one at
+            // once, from `nonce`, whose own no is an error (granskning
+            // 0139, fynd 2).
+            Net::Fetch(true) | Net::Ack(true) if status == 403 => {
+                let _ = log(Level::Info, "brev: a challenge from an answer is gone");
+                self.done.append(&mut self.acking);
+                self.after_opening()
+            }
+            Net::Fetch(_) => match relay::queue_of(&body).filter(|_| ok) {
                 Some((queue, next)) => {
                     self.backoff = 0;
                     self.next = next.map(|n| (n, now_ms()));
@@ -686,7 +699,7 @@ impl Page {
                 }
                 None => self.offline(status),
             },
-            Net::Ack if ok => {
+            Net::Ack(_) if ok => {
                 self.acking.clear();
                 self.next = relay::nonce_of(&body).map(|n| (n, now_ms()));
                 self.after_opening()
@@ -715,7 +728,7 @@ impl Page {
                 self.contacts[c].letters[l].state = State::Failed("reläet tog inte emot det");
                 true
             }
-            Net::Device | Net::Ack => self.offline(status),
+            Net::Device | Net::Ack(_) => self.offline(status),
         }
     }
 
@@ -934,12 +947,12 @@ impl Page {
                 // of before refuses the byte that asks for it.
                 let body = relay::ack(&nonce, proof, &ids, given);
                 self.acking = ids;
-                self.post("ack", &body, Net::Ack)
+                self.post("ack", &body, Net::Ack(given))
             }
-            (Ask::Prove(_, nonce, _), Ok(proof)) => self.post(
+            (Ask::Prove(_, nonce, given), Ok(proof)) => self.post(
                 "fetch",
                 &relay::fetch(&nonce, proof, self.cursor, relay::WAIT | relay::NEXT),
-                Net::Fetch,
+                Net::Fetch(given),
             ),
             (Ask::Hold(id), answer) => {
                 self.opening = self.opening.saturating_sub(1);

@@ -1159,6 +1159,80 @@ fn review_0119_a_stale_challenge_from_an_answer_is_not_used() {
     assert_eq!(bytes, [&[OP_PROVE][..], &[0x33; relay::NONCE]].concat());
 }
 
+/// Granskning 0139, fynd 2: the relay keeps its challenges in memory. A
+/// page that holds one from an answer when the relay starts again gets
+/// 403 over it: the page asks `nonce` at once, once, and never shows
+/// "Ingen kontakt" for it; a 403 over that challenge is an error, as
+/// before. The same for an acknowledgement, whose ids go in the new one.
+#[test]
+fn review_0139_a_relay_that_started_again_costs_no_contact() {
+    let mut p = ready();
+    let given = [0x44; relay::NONCE];
+    mock::with(|h| h.now_ms = 100);
+    relay_says(&mut p, 200, &[&[1, 0, 0][..], &given].concat());
+    frame_at(&mut p, 3_000);
+    let (import, bytes, id) = last_ask();
+    assert_eq!(import, "msg_device");
+    assert_eq!(bytes, [&[OP_PROVE][..], &given].concat());
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[3; 80]),
+    });
+    assert_eq!(last_post().0, "fetch");
+    let posts = posted();
+    relay_says(&mut p, 403, b"refused\n");
+    assert_eq!(p.phase, Phase::Ready, "no Ingen kontakt");
+    assert_eq!(
+        (posted(), last_post().0),
+        (posts + 1, String::from("nonce"))
+    );
+    assert_eq!(round(&mut p), 0, "from where it was");
+    relay_says(&mut p, 403, b"refused\n");
+    assert!(matches!(p.phase, Phase::Offline(_)), "{:?}", p.phase);
+
+    // An acknowledgement over a challenge from an answer.
+    let mut p = ready();
+    relay_says(
+        &mut p,
+        200,
+        &[&queue(&[(77, b"envelope")])[..], &given].concat(),
+    );
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&held(4, msg::NEW, "bosse", 1)),
+    });
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    assert_eq!(
+        last_post(),
+        (
+            String::from("ack"),
+            relay::ack(&given, &[6; 80], &[77], true)
+        )
+    );
+    relay_says(&mut p, 403, b"refused\n");
+    assert_eq!(p.phase, Phase::Ready, "no Ingen kontakt");
+    assert_eq!(last_post().0, "nonce");
+    relay_says(&mut p, 200, &nonce_answer());
+    let (_, _, id) = last_ask();
+    p.event(Event::MsgDone {
+        request: id,
+        answer: Ok(&[6; 80]),
+    });
+    assert_eq!(
+        last_post(),
+        (
+            String::from("ack"),
+            relay::ack(&NONCE, &[6; 80], &[77], false)
+        ),
+        "the same envelope, over the new challenge"
+    );
+}
+
 /// Granskning 0119: 66232ac shortens the pause after an empty answer
 /// that came at once, not the one after an error. After 503 and 429 in
 /// turn the page still tries again after 2, 4, 8, 16, 32 and then 60
