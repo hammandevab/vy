@@ -114,3 +114,26 @@ många konton får därför mer av reläets tak och lås än förut. Med IPv6 va
 
 **Rekommendation.** Slå ihop. Fynd 2 och 3 är små och kan rättas i nästa commit. Fynd 1 är en
 notering. Ta ställning till en gräns per enhet före en publik lansering.
+
+## Efter rättningen
+
+Granskat: `c4b2e89`, som rättar fynd 1–3. Mina prov gjordes i en kopia utanför repot, och den är
+borttagen.
+
+- **Fynd 1 är rättat.** En fråga ur ett svar ligger nu för sig, bunden till enheten som fick den. Den
+  gäller bara den enhetens `fetch` och `ack`, inte en annan enhets och inte `device` eller `delete`.
+  Ett försök med fel enhet tar den inte. En enhet har högst två ute. Frågorna från `nonce` är lika
+  många som förut, per adress och på hela reläet, och en adress håller högst två till per enhet. Jag
+  hittade inget nytt sätt att tömma frågorna. Mutanter som släpper bindningen, taket på två eller
+  låter `delete` ta frågan fäller det nya testet.
+- **Fynd 2 är rättat.** Vid 403 över en fråga ur ett svar frågar sidan `nonce` genast och skickar
+  igen, utan "Ingen kontakt". Försöket görs bara en gång, eftersom den nya frågan kommer från `nonce`
+  och ett 403 över den är ett fel som förut. En mutant utan rättningen och en som försöker igen
+  också efter `nonce` fäller båda det nya testet.
+- **Fynd 3 är rättat.** Loopen slutar efter 240 rundor. Utan räkningen per enhet fäller testet nu i
+  stället för att hänga.
+- `vy-serve --lib`: 87 gröna och 1 ignorerat. Testet för Arena är rött bara för att
+  `target/rooms/arena.wasm` saknas i arbetskopian. Clippy och fmt går igenom. `modules/brev`: 31
+  gröna och 1 ignorerat, och fmt och clippy för wasm32 går igenom.
+
+**Dom.** Slå ihop. Inga fynd är öppna.
