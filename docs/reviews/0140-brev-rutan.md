@@ -133,3 +133,38 @@ bara läst.
 
 **Rekommendation.** Slå ihop. Komplettera testet i fynd 1 före frysningen av bilaga K, eftersom
 testet är beviset för meningen. Fynd 2–5 hör till backloggen.
+
+## Efter rättningen
+
+Granskat: `e0b15fc` (kod och tester) och `67b1758` (hotanalysen och README) ovanpå `300ae37`.
+
+- **Fynd 1: rättat.** Testet för K.4.1 körs nu både med Tab och med ett tryck. Det prövar också att
+  en rörelse och ett scroll inte ger tangenterna, och att rutan och märket är borta medan nästa sida
+  laddas. Trycktestet prövar att släppet i rutan inte öppnar en adress utanför Vy. Det nya
+  enhetstestet `spec_k_4_1_the_pointer_in_the_box_is_the_clients` prövar rörelse, tryck och släpp.
+- **Fynd 2: rättat för tryck.** Regeln släpps nu före prövningen av tryck i rutan. Den släpps
+  fortfarande bara av ett `POINTER_DOWN` eller en Tab som fönstret självt får, så sidan har ingen ny
+  väg tillbaka till tangenterna. Skärmläsarens fokus (`focus_node`) ger inte tangenterna tillbaka.
+  Det skulle kräva en ändring i K.4.1, och ägarens ombud har beslutat att låta det vara, eftersom
+  Tab redan ger tangenterna tillbaka från tangentbordet. Det godtar jag: inget läcker, och märket
+  står.
+- **Fynd 3: rättat.** Två vanliga tecken går aldrig igenom. Mellan dem måste det stå en ZWJ mellan
+  två bilder, eller så måste de vara en flagga av två regionsbokstäver. Ett vanligt brev på flera
+  tecken prövas alltså alltid. Kvar är bara text som avsändaren har gjort till ett tecken med flit:
+  bilder fogade med ZWJ som inte är en känd emoji, taggar efter en svart flagga och många accenter.
+  Sådan text känner avsändaren redan, och sidan väljer inte vad inmatningsmetoden lämnar.
+  Hotanalysen säger nu exakt vad regeln gör.
+- **Fynd 4 och 5: rättat.** Punkt 1 och 14 säger nu att skyddet gäller till användarens nästa
+  tryck, och att märket skyddar efter det. Punkt 1 säger också vad som händer när sidan binder om
+  noden. Raden om ett kopierat brev hör till fliken där det hände. README säger att raden inte syns
+  i helskärm med låst mus, och varför det är godtagbart.
+- **Mutationer** i en kopia utanför grenen. Raden per fönster fälls av "in another tab". Med bara
+  `POINTER_DOWN` tillbakahållet fälls trycktestet av "opened after a click in the box". Utan att
+  rutan går i `navigate_tab` fälls K.4.1-testet av "the box stayed". Med den gamla ordningen i
+  `sealed_key` fälls enhetstestet. Därefter byggde jag om den riktiga koden.
+- **Bevis.** `vy-shell --lib`: 125 gröna och 2 ignorerade. `vy-cli --lib`: `brev` 13, `sealed` 8
+  (3 ignorerade), `spec_k_` 13 (2 ignorerade), `review_0135` 1 och `spec_12_3_1` 2, alla gröna.
+  fmt är rent, och clippy med `-D warnings` är rent för `vy-shell` och `vy-cli`. `spec_trace.py`
+  ger 302 av 302. Tokentaket: `vy-shell` har 366 844 av 400 000.
+
+**Rekommendation.** Slå ihop. Inget från den här granskningen hindrar frysningen av bilaga K.
