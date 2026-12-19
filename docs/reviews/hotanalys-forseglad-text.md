@@ -140,8 +140,8 @@ text, också för senare versioner av sidan, tills användaren själv ändrar de
    eller en text från inmatningsmetoden står "Vy klistrar inte in ett kopierat brev i en sida" i
    adressfältet i fyra sekunder, så att användaren vet varför inget hände (SPEC-11.3.13,
    granskning 0135, fynd 3). Fönstret minns kontrollsumman (SHA-256) av de
-   senaste 4 096 texterna det kopierat, bara i minnet; markering och Ctrl+C i ett brev
-   (SPEC-K.4.3) ska lägga sin summa i samma lista när de byggs i fönstret.
+   senaste 4 096 texterna det kopierat, bara i minnet, också det användaren har markerat i ett
+   brev och kopierat med Ctrl+C (SPEC-K.4.3).
    Det som är kvar:
    - Efter ett ja ligger texten i systemets urklipp och dess historik, där andra program kan läsa
      den, och frågan säger det.
@@ -267,10 +267,11 @@ Varje mening i bilagan får dessutom sina `spec_k_*`-tester.
 | 1, 14 | `spec_k_4_1_the_next_page_gets_no_keys_until_the_user_presses_or_tabs`, `spec_k_4_1_the_pointer_in_the_box_is_the_clients` | `vy-cli` (`brev_shell_tests.rs`), `vy-shell` | rutan och märket går redan medan nästa sida laddas; lämnas sidan medan rutan har tangenterna får nästa sida varken tangenter, text eller inklistring, inte heller efter en rörelse eller ett scroll; efter Tab eller ett tryck får den text, också efter ett tryck i en egen ruta som redan har tangenterna (granskning 0135, fynd 4, och 0140, fynd 1 och 2) |
 | 4, 13 | `spec_11_3_13_a_copied_letter_held_back_is_said_in_the_clients_row`, `one_character_is_what_the_user_sees_as_one` | `vy-cli` (`review_0135.rs`), `vy-shell` | adressfältet säger i fyra sekunder, i den flik där det hände, att ett kopierat brev inte klistras in, efter Ctrl+V och efter text ur inmatningsmetoden, och inget efter annan text; det användaren ser som ett tecken prövas inte, men taggar efter en bokstav, rader av variantväljare och ZWJ mellan annat än bilder gör det (granskning 0135, fynd 3, och 0140, fynd 3 och 5) |
 | 15 | `spec_k_2_15_a_run_without_a_user_copies_without_asking` | `vy-cli` (`review_0134.rs`) | utan användare lägger `msg_copy` på ett tryck brevets text i körningens urklipp utan fråga, och utan tryck `E_GESTURE` |
-| 5 | `forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | varje vidarebefordran frågar, också till ett samtal användaren redan har |
+| 5 | `spec_k_2_10_forward_asks_in_the_clients_row_every_time` | `vy-cli` (`brev_shell_tests.rs`) | utan oanvänt tryck `E_GESTURE` och ingen fråga; efter ett tryck frågar klienten i sin rad med sajten, vem brevet är från och vem det skulle gå till, varje gång, också efter ett ja för samma brev och samtal; ett nej är `E_DENIED`, och efter ett ja förseglas texten till samtalets mottagare medan sidan får ett handtag och ingen text |
+| 1, 4 | `spec_k_4_3_a_selection_is_copied_by_the_client`, `spec_k_4_3_the_user_selects_in_a_letter` | `vy-cli` (`brev_shell_tests.rs`), `vy-sealed` | användaren markerar bara i ett brev med flaggan och där sidans klipp låter det synas; klienten ritar markeringen, Ctrl+C lägger den i urklippet och ges inte till sidan, som får sina tryck som förut; den kopierade texten klistras inte in i en sida; utan flaggan är Ctrl+C sidans |
 | 6 | `search_results_are_drawn_never_returned` | `vy-sealed`, `vy-cli` | bara `MSG_SHOW` för den träff användaren går till |
 | 7 | `the_exposed_tree_has_the_text_and_the_pages_tree_does_not` | `vy-shell`, `vy-cli` | SPEC-K.5.1 |
 | 9 | `a_long_letter_is_laid_out_within_its_cap`, `direction_marks_stay_in_the_box` | `vy-sealed` | 32 KiB text läggs ut inom taket; riktningstecken ritar inte utanför rutan |
-| 12 | `devtools_record_no_sealed_text` | `vy-shell` | en inspelning har handtag och höjder, ingen text |
+| 12 | `spec_9_5_7_sealed_text_is_never_on_disk` | `vy-cli` (`brev_shell_tests.rs`) | en annan flik med samma sida och nästa sida i fliken ritar inte brevet, också när flikprocessen lägger dess handtag i listan; ingen fil, ingen logg i devtools och inget av det sidan fått, som är det en inspelning håller, har ett brevs text eller ett utkast; en förseglad origin står i filen med svaren och glöms inte vid utloggning |
 | 1, 15 | `handles_are_numbered_in_order_and_die_with_the_instance` | `vy-runtime` | handtagen är deterministiska och gäller bara sin instans |
 | 1, 7, 15 | `brev2-800x600@1-samtal`, `brev2-800x600@1-skriv` | `conformance/` | guldbilder med förseglad text och skrivruta, och det träd klienten lämnar |
