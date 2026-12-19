@@ -1064,14 +1064,14 @@ test('granskning 0144, fynd 4 and 6: the output starts in a real gesture and hol
   assert(second.stopped && second.disconnected && out.queued() === 0, 'not heard, a queued block plays on');
 });
 
-// W4, stage B (docs/webb/W4.md): the web view grants `net` only to a page
+// W4, stage B (docs/webb/W4.md, SPEC-7.2.6): the web view grants `net` only to a page
 // whose `net` names its own origin and no other, and then the page reaches
 // its own rooms there and nothing else: another path, another page's
 // rooms, the ID service, a way out by `..`, a query or an escaped letter
 // is made by nobody, and the page gets FETCH_DONE with E_DENIED; another
 // origin, or the same server by another name, is E_ORIGIN as in the
 // client. Text reaches a page with `ime`, one character at a time.
-test('W4 stage B: a page reaches its own rooms on the web view\'s origin, and no other path or origin', async () => {
+test('W4 stage B: a page reaches its own rooms on the web view\'s origin, and no other path or origin (SPEC-7.2.6)', async () => {
   const origin = 'http://127.0.0.1:9';
   const urls = [
     `${origin}/_vy/room/rum/join`,
@@ -1170,7 +1170,7 @@ test('W4 stage B: a page reaches its own rooms on the web view\'s origin, and no
 // followed, not from the cache, and the answer read to the cap and a byte.
 // And the text a key gives (textOf): one character, without Ctrl, Alt or
 // Meta, never part of a composition.
-test('W4 stage B: the main thread makes only the rooms\' requests, without cookies, Referer or redirects', async () => {
+test('W4 stage B: the main thread makes only the rooms\' requests, without cookies, Referer or redirects (SPEC-7.2.6)', async () => {
   const origin = 'https://www.vyber.se';
   const calls = [];
   const answer = (status, body) => async (url, init) => {

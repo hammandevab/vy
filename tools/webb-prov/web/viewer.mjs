@@ -331,7 +331,7 @@ async function main() {
       code: e.code, down, repeat: e.repeat, ms: clock(),
       shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
     }));
-    // The text the key gives, after it, for a page with `ime` (W4, stage B):
+    // The text the key gives, after it, for a page with `ime` (SPEC-7.2.6):
     // one character, never a paste or a composition (textOf).
     const text = down && pages && page.package?.ime ? textOf(e) : null;
     if (text !== null) send(page.text(text, clock()));
@@ -563,7 +563,7 @@ async function main() {
   };
   /** What the page asked of the browser, with each answer from the Worker (page.host()). */
   hostSaid = (h) => {
-    // The requests of its own rooms (W4, stage B), made here
+    // The requests of its own rooms (W4, stage B, SPEC-7.2.6), made here
     // with the browser's fetch and answered as they come.
     for (const req of h.fetches ?? []) {
       pageFetch(req, { origin: location.origin, page: name, cap: fetchCap })
