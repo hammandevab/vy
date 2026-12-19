@@ -98,13 +98,28 @@ export async function servedViewer({ send, evaluate }) {
       summary: 'W4: frågar sin server efter sina rum och efter det den inte får nå, och visar svaren som streck.',
     },
     wasm: netPage(reaches),
+  }, {
+    // Granskning 0145, fynd 1: a page in a directory and a name that is
+    // not ASCII open as they did before stage B. The one in a directory
+    // asks for its rooms, and runs without them: its name is no single
+    // segment (SPEC-7.2.6).
+    name: 'docs/intro',
+    draft: {
+      ...hello, name: 'Intro', memory_max: 2, capabilities: { net: { origins: [here] }, ime: {} },
+      summary: '0145: en sida i en katalog, som ber om sina rum.',
+    },
+    wasm: netPage([`${here}/_vy/room/docs/intro/join`]),
+  }, {
+    name: 'kåk',
+    draft: { ...hello, name: 'Kåk', summary: '0145: ett namn som inte är ASCII.', memory_max: 2 },
+    wasm: eventPage(),
   }], { origin: here, rooms: { arena: roomWasm('arena') } });
   const serve = await startServe(site, port);
   const { origin } = serve;
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, document, hopp, hopp3d, las, rum, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, kåk, las, rum, slump, tangenter, tassar',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -587,7 +602,7 @@ export async function servedViewer({ send, evaluate }) {
       const c = await canvas();
       return netBars(c.px, c.w);
     };
-    check(rum.state === 'running' && rum.status === 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.',
+    check(rum.state === 'running' && rum.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.',
       `/webb/rum: ${rum.state}, the row: "${rum.status}"`);
     // Its own rooms: made, and vy-serve's answer reaches the page (a page
     // without a room module has no rooms: 404).
@@ -610,6 +625,18 @@ export async function servedViewer({ send, evaluate }) {
     nb = await pressDigit(1);
     check(nb[3] === 0x31 && nb[4] === 1, `the text of the key 1 reached the page: byte ${nb[3]}, ${nb[4]} long`);
 
+    // ---- granskning 0145, fynd 1: names that opened before stage B -------------------
+    const intro = await open('/webb/docs/intro');
+    check(intro.state === 'running'
+      && intro.status === 'Webbvisningens läge: sidan får text från tangentbordet här, och sparar inget.',
+    `/webb/docs/intro: ${intro.state}, the row: "${intro.status}"`);
+    nb = await pressDigit(1);
+    check(nb[0] === 100 - 1 && (await fetched()).length === 0,
+      `a page in a directory runs without its rooms: fetch_begin ${nb[0] - 100} (E_DENIED is -1)`);
+    const kak = await open(`/webb/${encodeURIComponent('kåk')}`);
+    check(kak.state === 'running' && kak.status === 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.',
+      `/webb/${encodeURIComponent('kåk')}: ${kak.state}, the row: "${kak.status}"`);
+
     // ---- W4, stage B: Arena as a guest -----------------------------------------------
     // 640 x 400, for Chrome draws WebGL 2 on the CPU here.
     await send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400 + BAR, deviceScaleFactor: 1, mobile: false });
@@ -620,7 +647,7 @@ export async function servedViewer({ send, evaluate }) {
     const firstMs = Date.now() - navigated;
     const timing = await evaluate(`(() => { const c = document.getElementById('vy');
       return { load: c.dataset.loadMs, init: c.dataset.initMs, gpu: c.dataset.gpu ?? null }; })()`);
-    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum här och sparar inget.'
+    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.'
       && typeof timing.gpu === 'string',
     `/webb/arena: ${first.state}, drawn on ${timing.gpu}, the row: "${first.status}"`);
     const [rewriteMs, compileMs, instantiateMs] = (timing.load ?? '0,0,0').split(',').map(Number);
