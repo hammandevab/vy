@@ -1205,9 +1205,9 @@ test('W4 stage B: the main thread makes only the rooms\' requests, without cooki
   }
   r = await pageFetch(req(own, 9), { origin, page: 'arena', cap: 1000, fetchImpl: answer(200, 'x') });
   assert(r.status === E_DENIED, `method 9: ${r.status}`);
-  // W4, step C (SPEC-7.2.7): with identity, the ID service's nonce and the
-  // page's own keeping too, and nothing else of the service; without it,
-  // neither.
+  // W4, step C (SPEC-7.2.6, SPEC-7.2.7): with identity, the ID service's
+  // nonce and the page's own keeping too, and nothing else of the service;
+  // without it, neither.
   for (const [url, identity, made] of [
     [`${origin}/_vy/id/nonce`, false, false], [`${origin}/_vy/keep/arena/open`, false, false],
     [`${origin}/_vy/id/nonce`, true, true], [`${origin}/_vy/keep/arena/open`, true, true],
