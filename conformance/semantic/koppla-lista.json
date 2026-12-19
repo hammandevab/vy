@@ -1,0 +1,18 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 352, "h": 662, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 312, "h": 70, "text": "Koppla en webbläsare"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 126, "w": 312, "h": 150, "text": "En webbläsare som visar sajtens sidor kan få vara du på localhost:8080, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod; skriv den här och godkänn. Godkänn bara en kod som du själv ser i din egen webbläsare just nu: ingen från sajten ber dig om en kod."},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 296, "w": 312, "h": 20, "text": "Koden från webbläsaren"},
+    {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 44, "y": 316, "w": 200, "h": 40, "text": ""},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 368, "w": 160, "h": 40, "text": "Godkänn"},
+    {"id": 5, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 428, "w": 312, "h": 21.25, "text": "Kopplade webbläsare"},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 455.25, "w": 312, "h": 37.5, "text": "2 av högst 5. Ta bort en som du inte känner igen."},
+    {"id": 7, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 512.75, "w": 312, "h": 21.25, "text": "Dina webbläsare här"},
+    {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 546, "w": 160, "h": 40, "text": "Visa kopplade"},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 606, "w": 200, "h": 32, "text": "Kopplad 2027-01-15, gäller till 2027-02-14"},
+    {"id": -20, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 598, "w": 100, "h": 32, "text": "Ta bort"},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 646, "w": 200, "h": 32, "text": "Kopplad 2027-01-14, gäller till 2027-02-13"},
+    {"id": -21, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 638, "w": 100, "h": 32, "text": "Ta bort"}
+  ]
+}

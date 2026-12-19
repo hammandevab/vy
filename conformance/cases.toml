@@ -10853,3 +10853,61 @@ events = [
   {kind = "fetch_done"},                          # send: det andra skickat
   {kind = "text_input", text = "Ett utkast som bara Vy ser"},
 ]
+
+# koppla: Koppla (modules/koppla, docs/webb/W4.md, steg C; SPEC-7.2.7) – en webbläsare kopplas
+# till kontot från VyberWeb: koden skrivs här, och sidan ber klienten om ett intyg över sajtens
+# nonce och skickar det med koden till /_vy/id/webb-approve. Svaren är inspelade; identiteten är
+# fallets egen (SPEC-G.2.8) och nycklarna finns bara här.
+
+[[case]]
+name = "koppla-800x600@1"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla"
+capabilities = ["ime", "net"]
+fetch = [{url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"}]
+events = [
+  {kind = "fetch_done"},                          # sajtens nonce, så att ett tryck kan signeras genast
+]
+
+[[case]]
+name = "koppla-800x600@1-kopplad"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla-kopplad"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/webb-approve", status = 200, hex = "01"},
+]
+events = [
+  {kind = "fetch_done"},                          # nonce
+  {kind = "pointer_down", x = 144, y = 244},      # fältet får fokus
+  {kind = "text_input", text = "abcd 2345"},
+  {kind = "pointer_down", x = 336, y = 244},      # Godkänn: klienten frågar, användaren svarar ja, intyget går till webb-approve
+  {kind = "fetch_done"},                          # sajten kopplar webbläsaren
+]
+
+[[case]]
+name = "koppla-400x700@2-lista"
+module = "koppla"
+width = 400
+height = 700
+scale = 2
+semantic = "koppla-lista"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/webb-list", status = 200, hex = "0102111111111111111100d2496b00000000005f716b0000000022222222222222228080486b00000000800d706b00000000"},
+]
+events = [
+  {kind = "fetch_done"},                          # nonce
+  {kind = "pointer_down", x = 124, y = 566},      # Visa kopplade: intyget går till webb-list
+  {kind = "fetch_done"},                          # två webbläsare, med dag för kopplingen och slutet
+]

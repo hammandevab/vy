@@ -23,7 +23,7 @@ domänens rot.
 - `VY_HOST_NAME=www.vyber.se` är värden i sajtens `vy://`-länkar och namnet ID-tjänsten signerar
   med.
 - `VY_SITE_ORIGIN=https://www.vyber.se` är den origin sidorna med en egen server signeras för,
-  Arena och Brev, så att de når sin server där (Dockerfile, `tools/publish_site.sh`). Variabeln
+  Arena, Brev och Koppla, så att de når sin server där (Dockerfile, `tools/publish_site.sh`). Variabeln
   läses av bygget, inte av servern: den gäller från nästa bygge. Hos Railway gav en ändrad variabel
   ett nytt bygge (så kom `VY_KEY` ut den 16 december).
 
