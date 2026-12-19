@@ -928,7 +928,12 @@ Granskning 0142: frågan före en vidarebefordran visar båda kontona med ID-tj�
 markering hålls till det användaren ser och ritas över sidan, och raden säger "Kopierat ur ett
 brev" efter Ctrl+C (fynd 2 och 3); Ctrl+C efter ett tryck i ett brev är klientens, trycket och
 släppet (fynd 4); fönstrets prövning av trycket före en vidarebefordran har ett test (fynd 7); och
-ett vidarebefordrat brev ser inte ut som användarens eget (fynd 8, SPEC-K.2.16).
+ett vidarebefordrat brev ser inte ut som användarens eget (fynd 8, SPEC-K.2.16). Efter rättningen:
+markeringen tar slut när sidan flyttar brevet ur sitt klipp under ett drag, i stället för att
+fönstret fallerar (fynd A); det första kontot i en vidarebefordran är avsändarens uppgift, prövas
+till formen som i ett certifikat och öppnas annars inte, och frågan före en ny vidarebefordran
+nämner också den som skickade brevet (fynd B); ett C som sidan sett gå ned ser den gå upp (fynd C);
+och ett brev som förseglas håller också sin plats bland de 4 096 breven.
 
 Granskning 0134: en text som fönstret har kopierat ur ett brev ges aldrig till någon sida, vilken
 origin den än har, varken som urklippet, med Ctrl+V eller som text ur inmatningsmetoden (fynd 2 och
