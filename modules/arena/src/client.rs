@@ -52,6 +52,38 @@ const PICKED: usize = 8;
 /// was picked for, with what that body became (lifted onto another) and
 /// the others.
 type Picked = (u32, i64, Body, Want, Body, Blocks);
+/// The moments of another's course the page keeps where it walked it to
+/// (`Client::course_body`): a frame asks for the moment it draws and,
+/// for those about the player's own figure, three before it
+/// ([`walk_among`]).
+const WALKED: usize = 6;
+
+/// How far the page has walked a figure's course: the map, what of it is
+/// gone and the course, which are all the walk goes by, and the bodies it
+/// was at some moments of it. A frame walks on from the latest of them at
+/// or before the moment it asks for, and not from the course's start:
+/// with no answer for a while each frame walked every figure all the way
+/// again, and a figure in another's way takes its steps a ms at a time
+/// (Arena 35: a third of a frame from the town's tower with three others
+/// close by).
+#[derive(Clone, Copy)]
+struct Walked {
+    map: u8,
+    gone: u64,
+    course: Course,
+    at: [(i64, Body); WALKED],
+    next: usize,
+}
+
+impl Walked {
+    const NONE: Walked = Walked {
+        map: u8::MAX,
+        gone: 0,
+        course: Course::EMPTY,
+        at: [(i64::MIN, Body::REST); WALKED],
+        next: 0,
+    };
+}
 
 /// How long another's figure takes to glide onto a new course.
 const GLIDE_MS: f32 = 110.0;
@@ -447,6 +479,11 @@ pub struct Client {
     /// A frame asks where the figure is several times over.
     answers: u32,
     blocks_kept: core::cell::RefCell<(usize, [Picked; PICKED])>,
+    /// Where each figure's course was walked to (`Client::course_body`).
+    walks_kept: core::cell::RefCell<Vec<Walked>>,
+    /// The ms of courses walked, for a test of what a frame walks.
+    #[cfg(test)]
+    pub walked_ms: core::cell::Cell<i64>,
 
     seq: u16,
     /// Inputs the room has not taken yet, oldest first.
@@ -689,6 +726,9 @@ impl Client {
                     Blocks::NONE,
                 ); PICKED],
             )),
+            walks_kept: core::cell::RefCell::new(Vec::new()),
+            #[cfg(test)]
+            walked_ms: core::cell::Cell::new(0),
             seq: 0,
             queue: Vec::new(),
             dir: 0,
@@ -2815,7 +2855,40 @@ impl Client {
     /// The body figure `i` is at the room's `at` by its course.
     pub(crate) fn course_body(&self, i: usize, at: i64) -> Body {
         let c = self.world.fig[i].course;
-        c.ground(&self.ground()).walk(c.b, &c.w, (at - c.t).max(0))
+        let ground = self.ground();
+        let at = at.max(c.t);
+        let (map, gone) = (self.world.map, self.gone());
+        let mut kept = self.walks_kept.borrow_mut();
+        if kept.len() <= i {
+            kept.resize(SLOTS.max(i + 1), Walked::NONE);
+        }
+        let k = &mut kept[i];
+        if k.map != map || k.gone != gone || k.course != c {
+            *k = Walked {
+                map,
+                gone,
+                course: c,
+                ..Walked::NONE
+            };
+        }
+        // The latest moment kept at or before `at`, else the course's
+        // start. (The walk a ms at a time is the same however it is cut:
+        // `Ground::walk` goes by the body alone.)
+        let (t, b) =
+            k.at.iter()
+                .filter(|e| e.0 >= c.t && e.0 <= at)
+                .max_by_key(|e| e.0)
+                .copied()
+                .unwrap_or((c.t, c.b));
+        if t == at {
+            return b;
+        }
+        #[cfg(test)]
+        self.walked_ms.set(self.walked_ms.get() + (at - t));
+        let b = c.ground(&ground).walk(b, &c.w, at - t);
+        k.at[k.next] = (at, b);
+        k.next = (k.next + 1) % WALKED;
+        b
     }
 
     /// The others in the way of the player's own figure when it is the
