@@ -350,3 +350,175 @@ fn spec_7_2_7_no_web_issuer_key_no_pairing() {
     assert_eq!(r.status, 503, "{}", String::from_utf8_lossy(&r.body));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ---- granskning 0146 (docs/reviews/0146-webb-vy-id.md) ----
+
+/// A browser's web key, as the web view has one (SPEC-7.2.7).
+struct WebKey {
+    key: vy_manifest::SigningKey,
+    public: [u8; 32],
+}
+
+impl WebKey {
+    fn new(seed: u8) -> WebKey {
+        let key = vy_manifest::SigningKey::from_seed(&[seed; 32]);
+        let public = vy_id::from_hex(&key.public().to_string()).unwrap();
+        WebKey { key, public }
+    }
+
+    /// The version, the key, a fresh nonce and the key's signature over
+    /// `tag`, the host and those.
+    fn signed(&self, site: &Site, tag: &[u8]) -> Vec<u8> {
+        let nonce = client::challenge(&mut Direct(site)).unwrap();
+        let mut body = vec![1u8];
+        body.extend_from_slice(&self.public);
+        body.extend_from_slice(&nonce);
+        let mut host = vec![HOST.len() as u8];
+        host.extend_from_slice(HOST.as_bytes());
+        body.extend_from_slice(&self.key.sign_bytes(&[tag, &host, &body].concat()));
+        body
+    }
+
+    /// Paired with `who`'s account: the browser as an identity of its web
+    /// certificate.
+    fn pair(&self, site: &Site, who: &Identity, issuer_seed: [u8; 32], seed: u8) -> Identity {
+        let r = post(
+            site,
+            "/_vy/id/webb-begin",
+            &self.signed(site, vy_id::tag::WEBB_BEGIN),
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let code = r.body[1..].to_vec();
+        let nonce = client::challenge(&mut Direct(site)).unwrap();
+        let yes = who.assert(&format!("vy://{HOST}"), &nonce).unwrap();
+        let r = post(
+            site,
+            "/_vy/id/webb-approve",
+            &[&[1u8][..], &code, &nonce, &yes].concat(),
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        let r = post(
+            site,
+            "/_vy/id/webb-cert",
+            &self.signed(site, vy_id::tag::WEBB_CERT),
+        );
+        assert_eq!((r.status, r.body[1]), (200, 1));
+        let issuer_key = vy_id::from_hex(
+            &vy_manifest::SigningKey::from_seed(&issuer_seed)
+                .public()
+                .to_string(),
+        )
+        .unwrap();
+        Identity::from_parts(
+            "webb.vy.example",
+            issuer_key,
+            [seed; 32],
+            r.body[2..].to_vec(),
+        )
+        .expect("a web certificate of the web key")
+    }
+}
+
+/// Fynd 1 (before the key is set on the site): a session a browser's web
+/// certificate opened ends when its pairing does, at its next save: after
+/// `webb-end`, after `webb-remove` from VyberWeb, after a new password
+/// and after the account is removed. A session Ada's own identity opened
+/// goes on.
+#[test]
+fn review_0146_finding_1_a_removed_pairing_ends_its_sessions() {
+    let (dir, _, _) = site_dir();
+    let issuer_seed = [44u8; 32];
+    let site = Site::open(&crate::Config {
+        webb_issuer_key: Some(crate::WebbIssuerKey::from_seed(issuer_seed)),
+        ..config(&dir)
+    })
+    .unwrap();
+    site.set_host_name(HOST.into());
+    site.open_id(&dir.join("id-data")).unwrap();
+    let origin = format!("vy://{HOST}");
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let open = |who: &Identity| -> Vec<u8> {
+        let nonce = client::challenge(&mut Direct(&site)).unwrap();
+        let assertion = who.assert(&origin, &nonce).unwrap();
+        let r = post(
+            &site,
+            &format!("{KEEP_PREFIX}hello/open"),
+            &[&[1u8][..], &nonce, &assertion].concat(),
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        r.body[1..1 + TOKEN].to_vec()
+    };
+    let save = |token: &[u8], what: &[u8]| {
+        // Saves of one session are half a second apart at least.
+        std::thread::sleep(std::time::Duration::from_millis(520));
+        post(
+            &site,
+            &format!("{KEEP_PREFIX}hello/save"),
+            &[&[1u8][..], token, what].concat(),
+        )
+        .status
+    };
+    // webb-end: the browser ends its own pairing.
+    let one = WebKey::new(3);
+    let browser = one.pair(&site, &ada, issuer_seed, 3);
+    let token = open(&browser);
+    let own = open(&ada);
+    assert_eq!(save(&token, b"fran webben"), 200);
+    let r = post(
+        &site,
+        "/_vy/id/webb-end",
+        &one.signed(&site, vy_id::tag::WEBB_END),
+    );
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        save(&token, b"efter slutet"),
+        403,
+        "the session outlived its pairing"
+    );
+    assert_eq!(save(&token, b"igen"), 403);
+    assert_eq!(
+        save(&own, b"fran vyberweb"),
+        200,
+        "Ada's own session goes on"
+    );
+    // webb-remove: VyberWeb removes it.
+    let two = WebKey::new(4);
+    let browser = two.pair(&site, &ada, issuer_seed, 4);
+    let token = open(&browser);
+    let nonce = client::challenge(&mut Direct(&site)).unwrap();
+    let yes = ada.assert(&origin, &nonce).unwrap();
+    let r = post(
+        &site,
+        "/_vy/id/webb-list",
+        &[&[1u8][..], &nonce, &yes].concat(),
+    );
+    let id = r.body[2..10].to_vec();
+    let nonce = client::challenge(&mut Direct(&site)).unwrap();
+    let yes = ada.assert(&origin, &nonce).unwrap();
+    let r = post(
+        &site,
+        "/_vy/id/webb-remove",
+        &[&[1u8][..], &id, &nonce, &yes].concat(),
+    );
+    assert_eq!(r.status, 200);
+    assert_eq!(save(&token, b"efter borttagningen"), 403);
+    // A new password ends every browser of the account.
+    let three = WebKey::new(5);
+    let browser = three.pair(&site, &ada, issuer_seed, 5);
+    let token = open(&browser);
+    client::change_password(&mut Direct(&site), &ada, "en annan lång fras om älgar").unwrap();
+    assert_eq!(save(&token, b"efter losenordet"), 403);
+    let r = post(
+        &site,
+        "/_vy/id/webb-cert",
+        &three.signed(&site, vy_id::tag::WEBB_CERT),
+    );
+    assert_eq!(r.status, 410);
+    // A removed account ends them too.
+    let four = WebKey::new(6);
+    let browser = four.pair(&site, &ada, issuer_seed, 6);
+    let token = open(&browser);
+    client::delete(&mut Direct(&site), &ada).unwrap();
+    assert_eq!(save(&token, b"efter kontot"), 403);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -4,8 +4,8 @@
 
 use crate::client::{self, Identity, Transport};
 use crate::service::{
-    Answer, Limits, Service, CODE_ALPHABET, CODE_LEN, CODE_MS, NONCE, PAIRINGS, PAIRING_S,
-    WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
+    Answer, Limits, Service, CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, NONCE, PAIRINGS,
+    PAIRING_S, WAITS_PER_ADDRESS, WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
 };
 use crate::{tag, verify_assertion, verify_cert, Cert, Error, Issuer, Kdf, VERSION};
 use ed25519_dalek::{Signer, SigningKey};
@@ -480,6 +480,252 @@ fn spec_7_2_7_pairings_are_kept_codes_are_not() {
     assert_eq!(waiting.cert(&mut s, NOW + 200_000).status, 410);
     let a = as_vyberweb(&mut s, &ada, "webb-list", &[], NOW + 200_000);
     assert_eq!(a.body[1], 1);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- granskning 0146 (docs/reviews/0146-webb-vy-id.md) ----
+
+fn addr(n: u8) -> Option<std::net::IpAddr> {
+    Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, n)))
+}
+
+impl Browser {
+    /// `webb-begin` from the address `from`.
+    fn begin_from(&self, s: &mut Service, now: u64, from: Option<std::net::IpAddr>) -> Answer {
+        let body = self.signed(s, tag::WEBB_BEGIN, now);
+        s.reply("webb-begin", &body, now, from)
+    }
+
+    /// `webb-wait` for `code`, from `from`.
+    fn wait(
+        &self,
+        s: &mut Service,
+        code: &[u8],
+        now: u64,
+        from: Option<std::net::IpAddr>,
+    ) -> Answer {
+        let mut body = vec![VERSION];
+        body.extend_from_slice(&self.public());
+        body.extend_from_slice(code);
+        s.reply("webb-wait", &body, now, from)
+    }
+}
+
+/// What VyberWeb's page asks with an assertion, from `from`.
+fn as_vyberweb_from(
+    s: &mut Service,
+    id: &Identity,
+    verb: &str,
+    head: &[u8],
+    now: u64,
+    from: Option<std::net::IpAddr>,
+) -> Answer {
+    let a = s.reply("nonce", &[VERSION], now, from);
+    let n: [u8; NONCE] = a.body[1..1 + NONCE].try_into().unwrap();
+    let mut body = vec![VERSION];
+    body.extend_from_slice(head);
+    body.extend_from_slice(&n);
+    body.extend_from_slice(&id.assert(ORIGIN, &n).unwrap());
+    s.reply(verb, &body, now, from)
+}
+
+/// Fynd 2 (the owner's decision through the reviewer): a new password
+/// ends every browser paired with the account. The browser gets no
+/// certificate, and the one it had is nobody's at `check`.
+#[test]
+fn review_0146_finding_2_a_new_password_unpairs_every_browser() {
+    let mut s = service();
+    let ada = register(&mut s, "ada");
+    let (one, two) = (Browser::new(3), Browser::new(4));
+    let first = paired(&mut s, &ada, &one, NOW);
+    paired(&mut s, &ada, &two, NOW);
+    let bo = register(&mut s, "bosse");
+    let third = Browser::new(5);
+    paired(&mut s, &bo, &third, NOW);
+    let mut t = Direct {
+        service: &mut s,
+        now: NOW + 1_000,
+    };
+    client::change_password(&mut t, &ada, "en annan lång fras om älgar").unwrap();
+    assert_eq!(one.cert(&mut s, NOW + 2_000).status, 410);
+    assert_eq!(two.cert(&mut s, NOW + 2_000).status, 410);
+    let a = check(&mut s, NOW + 3_000, |n| one.assert(&first, ORIGIN, n));
+    assert_eq!(a.status, 403);
+    // Bosse's browser is Bosse's still.
+    assert_eq!(third.cert(&mut s, NOW + 2_000).status, 200);
+    assert_eq!(s.webb_paired(), 1);
+}
+
+/// Fynd 2: before the person approves a code, `webb-code` says how many
+/// seconds ago it was made and whether it was asked for from the network
+/// the person is on now; a wrong code is counted as for an approval, and
+/// a web certificate asks nothing.
+#[test]
+fn review_0146_finding_2_the_code_says_its_age_and_network() {
+    let mut s = service();
+    let ada = register(&mut s, "ada");
+    let b = Browser::new(3);
+    let a = b.begin_from(&mut s, NOW, addr(1));
+    let code = a.body[1..].to_vec();
+    for (from, same) in [(addr(1), 1), (addr(2), 0)] {
+        let a = as_vyberweb_from(&mut s, &ada, "webb-code", &code, NOW + 12_000, from);
+        assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+        assert_eq!(a.body[..1], [VERSION]);
+        assert_eq!(u32::from_le_bytes(a.body[1..5].try_into().unwrap()), 12);
+        assert_eq!(a.body[5], same, "{from:?}");
+    }
+    // Asking changes nothing: the code is there to approve.
+    let a = as_vyberweb_from(&mut s, &ada, "webb-approve", &code, NOW + 13_000, addr(1));
+    assert_eq!(a.status, 200);
+    // A wrong code: 404, and counted.
+    let other = register(&mut s, "bosse");
+    for _ in 0..WRONG_CODES_HOUR {
+        let a = as_vyberweb_from(&mut s, &other, "webb-code", b"AAAAAAAA", NOW, addr(3));
+        assert_eq!(a.status, 404);
+    }
+    let a = as_vyberweb_from(&mut s, &other, "webb-code", b"AAAAAAAA", NOW, addr(3));
+    assert_eq!(a.status, 429);
+}
+
+/// Fynd 6: a browser waits for its code with `webb-wait`, which answers 0
+/// until the code is approved and 1 after, and is counted apart: a minute
+/// of waiting takes nothing from what the address may ask the service,
+/// and the address's other requests take nothing from the waiting.
+#[test]
+fn review_0146_finding_6_waiting_has_a_limit_of_its_own() {
+    let mut s = service();
+    let ada = register(&mut s, "ada");
+    let b = Browser::new(3);
+    let code = b.begin_from(&mut s, NOW, addr(1)).body[1..].to_vec();
+    assert_eq!(b.wait(&mut s, &code, NOW, addr(1)).body, [VERSION, 0]);
+    // A minute of waits from the address, as three browsers there would
+    // wait for five minutes at three seconds each, and more.
+    for i in 0..300 {
+        assert_eq!(
+            b.wait(&mut s, &code, NOW + i, addr(1)).status,
+            200,
+            "wait {i}"
+        );
+    }
+    let limits = Limits::default();
+    for i in 0..limits.per_address_minute - 1 {
+        let a = s.reply("nonce", &[VERSION], NOW + 400, addr(1));
+        assert_eq!(a.status, 200, "request {i}");
+    }
+    assert_eq!(s.reply("nonce", &[VERSION], NOW + 400, addr(1)).status, 429);
+    assert_eq!(b.wait(&mut s, &code, NOW + 401, addr(1)).status, 200);
+    // Approved: 1, and the certificate is the browser's to ask for.
+    let a = as_vyberweb_from(&mut s, &ada, "webb-approve", &code, NOW + 70_000, addr(2));
+    assert_eq!(a.status, 200);
+    assert_eq!(
+        b.wait(&mut s, &code, NOW + 70_001, addr(1)).body,
+        [VERSION, 1]
+    );
+    // Another key with the code, or a code that is gone: nothing.
+    assert_eq!(
+        Browser::new(9)
+            .wait(&mut s, &code, NOW + 70_002, addr(1))
+            .status,
+        410
+    );
+    assert_eq!(
+        Browser::new(9)
+            .wait(&mut s, b"AAAAAAAA", NOW + 70_002, addr(1))
+            .status,
+        410
+    );
+    // Waits have their own ceiling.
+    let w = Browser::new(10);
+    let code = w.begin_from(&mut s, NOW + 200_000, addr(4)).body[1..].to_vec();
+    let mut refused = 0;
+    for i in 0..WAITS_PER_ADDRESS + 1 {
+        if w.wait(&mut s, &code, NOW + 200_000 + u64::from(i), addr(4))
+            .status
+            == 429
+        {
+            refused += 1;
+        }
+    }
+    assert_eq!(refused, 1);
+}
+
+/// Fynd 6: one address has at most CODES_PER_ADDRESS codes waiting, so a
+/// few addresses cannot take every code the service keeps; another
+/// address still gets one.
+#[test]
+fn review_0146_finding_6_codes_per_address() {
+    let mut s = service();
+    for i in 0..CODES_PER_ADDRESS as u8 {
+        assert_eq!(
+            Browser::new(20 + i).begin_from(&mut s, NOW, addr(1)).status,
+            200
+        );
+    }
+    let a = Browser::new(40).begin_from(&mut s, NOW, addr(1));
+    assert_eq!(a.status, 429, "{}", String::from_utf8_lossy(&a.body));
+    assert_eq!(
+        Browser::new(41).begin_from(&mut s, NOW, addr(2)).status,
+        200
+    );
+    // A code that runs out makes room again.
+    assert_eq!(
+        Browser::new(40)
+            .begin_from(&mut s, NOW + CODE_MS, addr(1))
+            .status,
+        200
+    );
+}
+
+/// Fynd 5: a pairing whose removal cannot be written stays, in memory as
+/// on disk: the request fails, the browser is paired still, and after a
+/// restart nothing that was said to be gone comes back. Then the removal
+/// goes through.
+#[test]
+fn review_0146_finding_5_an_unwritten_removal_fails_and_changes_nothing() {
+    let dir = std::env::temp_dir().join(format!("vy-id-webb-0146-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let open = |dir: &std::path::Path| {
+        let (mut s, _) = Service::open(dir, HOST, limits(), counting(1)).unwrap();
+        s.set_webb_issuer(&WEBB_SEED).unwrap();
+        s
+    };
+    let mut s = open(&dir);
+    let ada = register(&mut s, "ada");
+    let b = Browser::new(3);
+    let signed = paired(&mut s, &ada, &b, NOW);
+    // The file cannot be written: what it is written through is a directory.
+    let tmp = dir.join(format!("{WEBB_FILE}.tmp"));
+    std::fs::create_dir(&tmp).unwrap();
+    assert_eq!(b.end(&mut s, NOW + 1_000).status, 500);
+    let a = as_vyberweb(&mut s, &ada, "webb-list", &[], NOW + 2_000);
+    let id = a.body[2..10].to_vec();
+    assert_eq!(
+        as_vyberweb(&mut s, &ada, "webb-remove", &id, NOW + 3_000).status,
+        500
+    );
+    let mut t = Direct {
+        service: &mut s,
+        now: NOW + 4_000,
+    };
+    assert!(client::change_password(&mut t, &ada, "en annan lång fras om älgar").is_err());
+    assert!(client::delete(&mut t, &ada).is_err());
+    assert_eq!(s.webb_paired(), 1);
+    assert_eq!(b.cert(&mut s, NOW + 5_000).status, 200);
+    let a = check(&mut s, NOW + 6_000, |n| b.assert(&signed, ORIGIN, n));
+    assert_eq!(
+        a.status, 200,
+        "the account and the browser are as they were"
+    );
+    drop(s);
+    let mut s = open(&dir);
+    assert_eq!(s.webb_paired(), 1);
+    // Writable again: removed, and gone after a restart too.
+    std::fs::remove_dir(&tmp).unwrap();
+    assert_eq!(b.end(&mut s, NOW + 7_000).status, 200);
+    drop(s);
+    let s = open(&dir);
+    assert_eq!(s.webb_paired(), 0);
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }

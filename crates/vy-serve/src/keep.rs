@@ -21,6 +21,12 @@
 //! starts again; a page whose token is refused opens a new one. The
 //! token is the session's only key: it is never logged, nor is anything
 //! of a body.
+//!
+//! A session a browser's web certificate opened (docs/webb/W4.md, step
+//! C; SPEC-7.2.7) keeps the browser's web key, and every save asks the ID
+//! service whether that browser is still paired with the account: once
+//! the pairing is gone (`webb-end`, `webb-remove`, a new password, the
+//! account removed) the session is too (granskning 0146, fynd 1).
 
 use crate::id;
 use crate::Reply;
@@ -59,6 +65,8 @@ struct Session {
     page: String,
     until: u64,
     saved: u64,
+    /// The browser's web key, when a web certificate opened it.
+    web_key: Option<[u8; 32]>,
 }
 
 struct Inner {
@@ -95,6 +103,18 @@ fn page_ok(page: &str) -> bool {
         && page
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// The web key of an assertion `check` has taken, when its certificate is
+/// a web certificate: one whose issuer is not the service itself,
+/// `service_host` (SPEC-7.2.7). An assertion is `VYA1`, the certificate's
+/// length in two bytes and the certificate (SPEC-G.2.4).
+fn web_key(assertion: &[u8], service_host: &str) -> Option<[u8; 32]> {
+    let rest = assertion.strip_prefix(b"VYA1")?;
+    let (len, rest) = rest.split_first_chunk::<2>()?;
+    let cert = rest.get(..usize::from(u16::from_le_bytes(*len)))?;
+    let (cert, _, _) = vy_id::Cert::parse(cert).ok()?;
+    (cert.issuer != service_host).then_some(cert.key)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -181,7 +201,7 @@ impl Kept {
         }
         match verb {
             "open" => self.open_session(page, &body[1..], from, id, &dir, now),
-            "save" => self.save(page, &body[1..], &dir, now),
+            "save" => self.save(page, &body[1..], id, &dir, now),
             _ => text(404, "not found"),
         }
     }
@@ -212,6 +232,9 @@ impl Kept {
         else {
             return text(500, "the service said nothing of use");
         };
+        let web_key = id
+            .issuer()
+            .and_then(|(host, _)| web_key(&body[NONCE..], &host));
         let mut token = [0u8; TOKEN];
         if getrandom::getrandom(&mut token).is_err() {
             return text(503, "no randomness");
@@ -251,6 +274,7 @@ impl Kept {
                     page: page.to_string(),
                     until: now + SESSION_MS,
                     saved: 0,
+                    web_key,
                 },
             );
         }
@@ -261,8 +285,9 @@ impl Kept {
         Reply::new(200, out, "application/octet-stream").header("Cache-Control", "no-store")
     }
 
-    /// Keep what a session's page gave, in place of what was.
-    fn save(&self, page: &str, body: &[u8], dir: &Path, now: u64) -> Reply {
+    /// Keep what a session's page gave, in place of what was. A session
+    /// of a browser that is no longer paired is ended here.
+    fn save(&self, page: &str, body: &[u8], id: &id::Hosted, dir: &Path, now: u64) -> Reply {
         let Some(token) = body
             .get(..TOKEN)
             .and_then(|t| <[u8; TOKEN]>::try_from(t).ok())
@@ -272,6 +297,17 @@ impl Kept {
         let bytes = &body[TOKEN..];
         if bytes.len() > MOST {
             return text(413, "too much to keep");
+        }
+        let opened_by = self
+            .inner()
+            .sessions
+            .get(&token)
+            .map(|s| (s.uid, s.web_key));
+        if let Some((uid, Some(key))) = opened_by {
+            if !id.webb_holds(&uid, &key, now) {
+                self.inner().sessions.remove(&token);
+                return text(403, "no such session");
+            }
         }
         let uid = {
             let mut inner = self.inner();

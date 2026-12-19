@@ -454,7 +454,16 @@ async function main() {
   document.addEventListener('pointerlockchange', () => {
     if (stopped) return;
     if (document.pointerLockElement === canvas) {
-      if (!rules.locked()) {
+      const got = rules.granted({ asking: idr.asking() });
+      if (got === 'refuse') {
+        // Given while the row asks the user something: let go at once, and
+        // the page is refused (SPEC-11.3.8).
+        document.exitPointerLock();
+        canvas.dataset.lockRefused = '3';
+        send(page.lock(false, 3, clock()));
+        return;
+      }
+      if (got !== 'keep') {
         // A lock the page no longer asks for.
         ours = true;
         document.exitPointerLock();
@@ -555,7 +564,10 @@ async function main() {
     lockRow();
     const until = Date.now() + CODE_MS;
     pairing = setInterval(async () => {
-      const state = await id.poll().catch(() => 'net');
+      // webb-wait while the code waits, by a limit of its own at the
+      // service; the certificate once it is approved.
+      let state = await id.wait(begun.code).catch(() => 'net');
+      if (state === 'approved') state = await id.poll().catch(() => 'net');
       if (state === 'paired') {
         clearInterval(pairing);
         canvas.dataset.idState = 'paired';
@@ -593,14 +605,35 @@ async function main() {
     });
   }
   let questionTimer = null;
-  /** The question stands from now: Tillåt counts after YES_AFTER_MS. */
-  const questionShown = () => {
-    idr.shown(clock());
+  /** Where the pointer last was in the document (SPEC-11.3.8). */
+  let pointerAt = null;
+  /** Tillåt is a button that answers only once a yes would count. */
+  const yesReady = () => {
     const yes = idBox.querySelector('button[data-yes]');
-    if (yes) yes.disabled = true;
+    if (yes) yes.disabled = !idr.yesCounts(clock());
+    canvas.dataset.idNeedsMove = idr.needsMove() ? '1' : '';
+  };
+  window.addEventListener('pointermove', (e) => {
+    pointerAt = { x: e.clientX, y: e.clientY };
+    if (idr.asking()) {
+      idr.moved(e.clientX, e.clientY);
+      yesReady();
+    }
+  }, { capture: true, passive: true });
+  /**
+   * The question stands from now: Tillåt counts after YES_AFTER_MS, and,
+   * when the question came under the pointer (in the row), once the
+   * pointer has moved too (SPEC-11.3.8).
+   */
+  const questionShown = () => {
+    const bar = document.querySelector('.bar')?.getBoundingClientRect();
+    const under = pointerAt && bar && pointerAt.x >= bar.left && pointerAt.x < bar.right
+      && pointerAt.y >= bar.top && pointerAt.y < bar.bottom ? { ...pointerAt } : null;
+    idr.shown(clock(), { under });
+    yesReady();
     clearTimeout(questionTimer);
     questionTimer = setTimeout(() => {
-      if (yes && document.visibilityState === 'visible') yes.disabled = false;
+      if (document.visibilityState === 'visible') yesReady();
     }, YES_AFTER_MS);
   };
   const answerId = async (r) => {

@@ -109,6 +109,14 @@ impl Hosted {
             .map(|s| s.host().to_string())
     }
 
+    /// Whether the browser of web key `key` is still paired with the
+    /// living account `uid` at `now` (milliseconds since 1970).
+    pub(crate) fn webb_holds(&self, uid: &[u8; 16], key: &[u8; 32], now: u64) -> bool {
+        self.service()
+            .as_ref()
+            .is_some_and(|s| s.webb_holds(uid, key, now))
+    }
+
     /// The key the service signs with, as hex, for the operator.
     pub(crate) fn public_key(&self) -> Option<String> {
         self.service().as_ref().map(|s| vy_id::hex(&s.public_key()))

@@ -1504,3 +1504,44 @@ fn brev_relay_names_a_vy_id_from_another_service() {
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(other);
 }
+
+/// Granskning 0146, fynd 5 (SPEC-7.2.7, SPEC-9.5.6): the relay takes no
+/// device whose Vy-ID certificate is a web certificate: one of the site's
+/// own web issuer, `webb.<host>`, for an account of the site's own
+/// service. Brev is the identity's, never a browser's.
+#[test]
+fn review_0146_brev_relay_refuses_a_web_certificate() {
+    let (dir, _, _) = site_dir();
+    let issuer_seed = [44u8; 32];
+    let site = Site::open(&crate::Config {
+        webb_issuer_key: Some(crate::WebbIssuerKey::from_seed(issuer_seed)),
+        ..config(&dir)
+    })
+    .unwrap();
+    site.open_id(&dir.join("id-data")).unwrap();
+    assert_eq!(site.webb_issuer().as_deref(), Some("webb.vy.example"));
+    let mut ada = Person::new(&site, "ada");
+    // Ada's account, by the site's web issuer, for a web key.
+    let said = vy_id::Cert {
+        level: vy_id::level::PASSWORD,
+        uid: ada.id.who().uid,
+        key: [0; 32],
+        issued: now_s() - 60,
+        expires: now_s() + 3600,
+        name: "ada".into(),
+        issuer: "webb.vy.example".into(),
+    };
+    let web = Identity::told(said, [9; 32], &issuer_seed).unwrap();
+    let mut browser = Person {
+        mail: Mailbox::new(&web),
+        id: web,
+    };
+    assert_eq!(browser.register(&site).status, 403);
+    assert_eq!(
+        keys(&site, "ada").status,
+        404,
+        "nothing was published for Ada"
+    );
+    assert_eq!(ada.register(&site).status, 200, "Ada's own device is");
+    let _ = std::fs::remove_dir_all(dir);
+}

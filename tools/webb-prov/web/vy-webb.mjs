@@ -922,15 +922,24 @@ export function lockRules() {
       s.asked = false;
     },
     /**
-     * The canvas has the pointer: true when the page asked for it and has
-     * not let go since, false when the viewer is to let go of it at once.
+     * The canvas has the pointer: 'keep' when the page asked for it and has
+     * not let go since; 'let go' when it has, and the viewer lets go of it
+     * at once; 'refuse' when the viewer asks the user something in its row
+     * (`asking`), and lets go of it at once with b = 3 for the page: no
+     * page has the mouse locked while a question stands (SPEC-11.3.8,
+     * granskning 0146, fynd 4), even one the browser gave late.
      */
-    locked() {
+    granted({ asking = false } = {}) {
       const wanted = s.asked;
       s.asked = false;
+      if (asking) return wanted ? 'refuse' : 'let go';
       s.held = true;
       s.ctrlFromLock = false;
-      return wanted;
+      return wanted ? 'keep' : 'let go';
+    },
+    /** granted() without a question: true for 'keep'. */
+    locked() {
+      return this.granted() === 'keep';
     },
     /**
      * The browser let go of the lock, with a Ctrl key down or not. `ours`
@@ -1313,6 +1322,20 @@ export function webId({
       return record ? renew(record) : 'gone';
     },
     /**
+     * Whether `code` was approved, without a nonce or a signature
+     * (`webb-wait`, which the service counts under a limit of its own,
+     * granskning 0146, fynd 6): 'waiting', 'approved' (poll() then gets
+     * the certificate), 'gone' or 'net'.
+     */
+    async wait(code) {
+      const record = await store.get();
+      if (!record) return 'gone';
+      const r = await post('webb-wait', joined(u8(ID_VERSION), record.pub, ascii(code)));
+      if (r.status === 200 && r.body[1] === 0) return 'waiting';
+      if (r.status === 200 && r.body[1] === 1) return 'approved';
+      return r.status === 410 ? 'gone' : 'net';
+    },
+    /**
      * An assertion for a page of the site (SPEC-G.2.4): over `vy://` and
      * the service's host, never anything the page says, and `challenge`;
      * with the certificate renewed first when it has less than
@@ -1361,7 +1384,7 @@ export function webId({
  * YES_AFTER_MS without a break (SPEC-11.3.8).
  */
 export function idRules() {
-  const s = { pressMs: null, used: true, asking: false, shownAt: null };
+  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null };
   return {
     /** The viewer gave the page a press at `ms`. */
     pressed(ms) {
@@ -1378,22 +1401,35 @@ export function idRules() {
     },
     /** Whether a question stands: no lock is given meanwhile (SPEC-11.3.8). */
     asking: () => s.asking,
-    /** The question is on the row from `ms`, or again after a break (a hidden tab). */
-    shown(ms) {
+    /**
+     * The question is on the row from `ms`, or again after a break (a
+     * hidden tab). `under`, the pointer's place when the question came
+     * under it: a yes then counts only once the pointer has moved from
+     * there (SPEC-11.3.8, granskning 0146, fynd 4).
+     */
+    shown(ms, { under = null } = {}) {
       s.shownAt = ms;
+      s.at = under;
     },
+    /** The pointer is at `x`, `y`: when that is not where the question came under it, it has moved. */
+    moved(x, y) {
+      if (s.at && (x !== s.at.x || y !== s.at.y)) s.at = null;
+    },
+    /** Whether a yes waits for the pointer to move. */
+    needsMove: () => s.asking && s.at !== null,
     /** The question went away for a while: its clock begins again when it is back. */
     broken() {
       s.shownAt = null;
     },
     /** Whether a yes at `ms` counts. */
     yesCounts(ms) {
-      return s.asking && s.shownAt !== null && ms - s.shownAt >= YES_AFTER_MS;
+      return s.asking && s.shownAt !== null && s.at === null && ms - s.shownAt >= YES_AFTER_MS;
     },
     /** The user answered, or the question was taken away. */
     answered() {
       s.asking = false;
       s.shownAt = null;
+      s.at = null;
     },
   };
 }
