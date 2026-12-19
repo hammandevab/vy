@@ -1,8 +1,7 @@
 //! Granskning 0113 (Brev på main, PR #68): the Windows test build's start
 //! files and the release workflow, as `docs/reviews/0113-brev-pa-main.md`
-//! asks about them. One test shows a finding and is ignored until it is
-//! mended (fynd 7); four hold, among them the one for fynd 1, mended by
-//! beslut 36.
+//! asks about them. All five hold: among them the one for fynd 1, mended
+//! by beslut 36, and the one for fynd 7, mended in the documents.
 
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -232,7 +231,6 @@ fn review_0113_brev_opens_where_messaging_can_be_granted() {
 /// one the size test and release.yml hold, in bytes; and no document of
 /// how the client is built and released gives the old cap as the rule.
 #[test]
-#[ignore = "fynd 7"]
 fn review_0113_the_size_cap_is_the_same_everywhere() {
     let spec = read("SPEC.md");
     let line = spec
