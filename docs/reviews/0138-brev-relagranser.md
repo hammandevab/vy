@@ -202,3 +202,21 @@ kuverten.
 
 **Rekommendation.** Slå ihop när A är rättad, eftersom nästa driftsättning kör flytten på
 www.vyber.se. B kan vänta, men ska rättas innan taket sänks.
+
+### A och B
+
+Granskat: `483a6ae`. `vy-serve --lib` ger 81 gröna och 1 ignorerat. Arenatestet är rött av samma
+orsak som förut. Clippy och fmt går igenom.
+
+- **A, rättat.** Reläet läser den gamla filen `replaced` tills det nya märket finns, och tar bort den
+  först efter det. En enhet som tar tillbaka sin plats tar bort båda märkena. Utan den gamla filen
+  som reserv, eller utan att den tas bort vid återtagandet, fäller
+  `brev_relay_keeps_a_device_replaced_when_its_mark_cannot_be_moved`.
+- **Flytten avbruten halvvägs** håller också med den nya ordningen. Jag lät ett kuvert vara flyttat
+  och ett ligga kvar i `q/`, och båda märkena finnas med samma tid. Efter två starter fanns båda
+  kuverten en gång, den gamla filen var borta, och den ersatta enheten fick 410.
+- **B, rättat.** Reläet prövar först om kontots egna enheter räcker för att göra plats, och tar
+  annars inte bort något och svarar 503. Utan den prövningen fäller
+  `brev_relay_drops_nothing_when_that_would_not_make_room`.
+
+**Slutlig rekommendation.** Slå ihop. Inget kvar som hindrar en driftsättning på www.vyber.se.
