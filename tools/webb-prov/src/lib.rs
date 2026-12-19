@@ -617,7 +617,7 @@ fn lock_moved(p: &mut Page, was: bool) {
 }
 
 /// What a live page asked of the host since the last call, taken as the
-/// web view takes it (W3, steps 2 and 3). Its
+/// web view takes it (W3, steps 2 and 3, SPEC-7.2.4, SPEC-7.2.5). Its
 /// sounds go to the window's mixer, which tries each again as the
 /// window's process does (SPEC-F.2.9: a sound the runtime would not have
 /// passed on is not kept, a play of a page that is not heard plays
@@ -679,8 +679,8 @@ pub extern "C" fn webb_host() -> i32 {
     .unwrap_or(0)
 }
 
-/// The browser's answer to the page's mouse lock (W3, step 2), at
-/// the browser's clock `ms`: `locked` 1 when the canvas
+/// The browser's answer to the page's mouse lock (W3, step 2,
+/// SPEC-7.2.4), at the browser's clock `ms`: `locked` 1 when the canvas
 /// has the pointer, or 0 with `why` as `b` of `POINTER_LOCK` (SPEC-E.2.2):
 /// 3 when the main thread's checks (SPEC-E.2.7) or the browser refused a
 /// request, 4 where the browser cannot lock the mouse at all, 1 when the
@@ -697,8 +697,8 @@ pub extern "C" fn webb_lock(locked: i32, why: i32, ms: f64) -> i32 {
 }
 
 /// The locked mouse moved by `dx`, `dy`: the browser's `movementX` and
-/// `movementY`, in CSS pixels, as SPEC-11.3.5 says a unit is to be about,
-/// with the browser's `buttons` and `modifiers` held.
+/// `movementY`, in CSS pixels, as SPEC-11.3.5 says a unit is to be about
+/// (SPEC-7.2.4), with the browser's `buttons` and `modifiers` held.
 /// `POINTER_DELTA`, which the runtime sums until the next frame and gives
 /// a page only while the mouse is locked for it (SPEC-E.2.3). As
 /// [`webb_event`].
@@ -713,7 +713,7 @@ pub extern "C" fn webb_delta(dx: f32, dy: f32, held: i32, modifiers: i32) -> i32
     )
 }
 
-/// Whether the page is heard (W3, step 3): its tab shown and
+/// Whether the page is heard (W3, step 3, SPEC-7.2.5): its tab shown and
 /// the document with the focus. When it is not, everything it plays falls
 /// silent and does not go on, and a play meanwhile plays nothing
 /// (SPEC-F.2.6); its answers are the same either way (SPEC-F.2.7).
@@ -959,7 +959,7 @@ pub extern "C" fn webb_wheel(dx: f32, dy: f32, lines: i32, modifiers: i32) -> i3
 ///
 /// With `lock` (the mouse is locked, or a Ctrl key held since it was let
 /// go) a key with Ctrl is the page's when it is the page's without
-/// (SPEC-F.3.1, SPEC-11.3.7), but Ctrl+M, which silences the
+/// (SPEC-F.3.1, SPEC-11.3.7, SPEC-7.2.4), but Ctrl+M, which silences the
 /// page; Meta is no Ctrl, and its chords stay the browser's. The browser
 /// still keeps those it never gives a page (Ctrl+W, Ctrl+T and Ctrl+N
 /// among them): they never come here.

@@ -22,7 +22,7 @@
 //   within FACIT_LIMIT, under the limit the facit holds a GPU to; the same
 //   photo without its figure is not. Chrome draws WebGL 2 here with its
 //   own SwiftShader, in software, the same on every machine;
-// - W3, steps 2 and 3: on a test page that asks
+// - W3, steps 2 and 3 (SPEC-7.2.4, SPEC-7.2.5): on a test page that asks
 //   for the mouse lock on a key and plays a sound on a press, no sound
 //   output before a press, then the core's mix played by Web Audio and the
 //   row's button; the browser's Pointer Lock given on the page's request,

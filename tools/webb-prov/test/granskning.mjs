@@ -701,7 +701,7 @@ test('W2: Tab by its name moves the focus as in the client, and Hopp jumps on it
   }
 });
 
-// W3, step 2 (docs/webb/W3.md): the mouse lock is the
+// W3, step 2 (SPEC-7.2.4, docs/webb/W3.md): the mouse lock is the
 // browser's to give, under the client's rules. The core does not answer a
 // live page's request: it tells the glue (page.host()), and gives the page
 // what the browser answers (page.lock()), only where it answers what the
@@ -710,7 +710,7 @@ test('W2: Tab by its name moves the focus as in the client, and Hopp jumps on it
 // reaches the page (SPEC-E.2.4); a key with Ctrl is the page's under the
 // lock and while a Ctrl held since is down (SPEC-F.3.1, SPEC-11.3.7), but
 // Ctrl+M, which silences the page.
-test('W3: a live page\'s mouse lock is the browser\'s to give, under the client\'s rules', async () => {
+test('W3: a live page\'s mouse lock is the browser\'s to give, under the client\'s rules (SPEC-7.2.4)', async () => {
   const W = 1024;
   const p = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2, live: true });
   p.init(W, 130, 1);
@@ -804,14 +804,14 @@ test('W3: a live page\'s mouse lock is the browser\'s to give, under the client\
   assert(hk === 5 && hl.host() === null, `headless, the core leaves the lock to its host: kind ${hk}`);
 });
 
-// W3, step 3: what a live page plays is mixed by the window's
+// W3, step 3 (SPEC-7.2.5): what a live page plays is mixed by the window's
 // own mixer (vy-audio, SPEC-11.3.6) for the browser's Web Audio. Nothing
 // plays before a press (SPEC-F.2.5); the user's silence goes on unheard;
 // a page that is not heard falls silent and does not go on, and a play
 // meanwhile plays nothing (SPEC-F.2.6); its answers are the same either
 // way (SPEC-F.2.7); and time goes by for it where nothing is played
 // (SPEC-F.2.8).
-test('W3: a live page\'s sound is the window\'s mix, heard only while it may be', async () => {
+test('W3: a live page\'s sound is the window\'s mix, heard only while it may be (SPEC-7.2.5)', async () => {
   const W = 1024;
   const p = await openPage(core, eventPage({ soundOnKey: true }), { memoryMax: 2, live: true });
   p.init(W, 130, 1);
