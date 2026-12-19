@@ -31,8 +31,9 @@ W2 (`docs/webb/W2.md`) låter `vy-serve` servera webbvisningen på sajten, under
 tangentbord, mus och fokus. Den beviljar fortfarande ingen capability. Det som är nytt i W2 står i
 avsnitten "W2: …" nedan. W3 (`docs/webb/W3.md`) ritar 3D-sidorna med webbläsarens WebGL 2; det står
 i avsnittet "W3: …". W4 (`docs/webb/W4.md`) tar Arena till webbvisningen i tre steg: steg A, låst
-mus och ljud (W3:s steg 2 och 3), står i avsnittet "W4 steg A: …"; vad steg B (`net` till sajtens
-egna rum) och steg C (Vy-ID på sajtens egna sidor) ska lägga till här står i planen, (f).
+mus och ljud (W3:s steg 2 och 3), står i avsnittet "W4 steg A: …", och steg B, `net` till sajtens
+egna rum och text från tangenterna, i "W4 steg B: …"; vad steg C (Vy-ID på sajtens egna sidor) ska
+lägga till här står i planen, (f).
 
 ## Vem kan missbruka
 
@@ -61,7 +62,8 @@ Därför:
 - **Webbvisningen kallas inte en Vy-klient**, och sidan säger att VyberWeb finns för den som vill ha
   mer. Flera meningar i specen kan den inte hålla (SPEC-9.1.1, 7.4.5, 7.5.1, 9.5.3, 10.2.1, F.3.1).
 - **Ingen hemlighet i webbvisningen.** Inget lösenord till Vy-ID, ingen nyckel, inga brev. Sajten
-  sätter inga kakor som något på sajten litar på, så att ett fel i limmet inte ger mer än sidan har.
+  sätter inga kakor som något på sajten litar på, så att ett fel i limmet inte ger mer än sidan har,
+  och sidans anrop till sina rum görs utan kakor (W4 steg B).
 - **Nätet:** HTTPS med HSTS, som resten av sajten. Inget mer kan göras här.
 
 Kontrollerna nedan skyddar besökaren mot **sidan** (1) och mot **andra sajter** (3), inte mot sajten
@@ -387,11 +389,13 @@ sådant webbläsaren vet om användaren.
 - En levande sidas `random` är klientens ChaCha20 med en nyckel ur webbläsarens
   `crypto.getRandomValues`, ny för varje sida (SPEC-5.2.11, granskning 0133, fynd 1). Utan den
   visas ingen sida levande.
-- Ingen text (`ime` beviljas inte). Det som kräver en fråga till användaren finns inte i W2. Låst
+- Ingen text i W2 (`ime` beviljades inte); sedan W4 steg B får en sida som begär `ime` det tecken en
+  tangent ger (avsnittet "W4 steg B"). Det som kräver en fråga till användaren finns inte i W2. Låst
   mus och ljud: avsnittet "W4 steg A" nedan (i W2 svarade `pointer_lock` att klienten inte kan
   låsa, SPEC-E.2.2, och inget ljud spelades).
-- Sidor som begär `net`, `identity` eller `messaging` startas inte; `/webb/<sida>` visar
-  textreserven och säger att sidan behöver VyberWeb.
+- Sidor som begär `net`, `identity` eller `messaging` startades inte i W2; `/webb/<sida>` visar
+  textreserven och säger att sidan behöver VyberWeb. Sedan W4 steg B gäller det bara `messaging` och
+  `net` till en annan origin än sajtens egen.
 
 ### W3: 3D-lagret med WebGL 2 (1)
 
@@ -484,6 +488,50 @@ spelas.
   (SPEC-F.2.8).
 - **CSP:n är oförändrad.** Ingen `AudioWorklet` och inga nya filer.
 
+### W4 steg B: nätet till sajtens egna rum, och text (1, 2, 3)
+
+**Vad.** Webbvisningen beviljar `net` till en sida vars `net` bara nämner webbvisningens egen
+origin (`location.origin`), och då bara för anrop till sidans egna rum, `/_vy/room/<sida>/` och ett
+led av små bokstäver (SPEC-7.2.6). Sidan själv kör i Worker:n och når inget nät: kärnan tar sidans
+anrop ur klientens regler (SPEC-5.2.7, SPEC-5.2.8, SPEC-9.3.1), släpper till huvudtråden bara de
+till rummen, och huvudtråden gör dem med webbläsarens `fetch` (`pageFetch`) och ger svaret tillbaka
+genom klientens ordning. En sida som begär `ime` får det tecken en tangent ger som `TEXT_INPUT`
+(`textOf`). `identity` beviljas inte: Arena spelar som gäst. Webbvisningens läge är inte begränsat
+läge (SPEC-7.2.3), och raden säger vad sidan får: "sidan når bara sina egna rum här".
+
+**Vem kan missbruka.** Sidan (1): den vill nå något annat på sajten (ID-tjänsten, förvaringen,
+Brevs relä, en annan sidas rum), en annan sajt, eller samma server under ett annat namn; skicka
+besökarens kakor med; följa en omdirigering bort; läsa svar större än klienten tar; belasta rummen;
+få text som användaren inte skrev där. Sajten (2), som alltid. En annan sajt (3), som vill få en
+sida härifrån att tala med sitt rum eller tvärtom.
+
+**Hur begränsas det.**
+
+- **Bara egna rum.** Kärnan släpper till huvudtråden bara ett anrop vars adress är
+  `<origin>/_vy/room/<sida>/` och ett led av `a`–`z` (`room_path`), där origin är webbvisningens
+  egen och sidan namnet i dess adress. Allt annat på sajten görs av ingen, och sidan får
+  `FETCH_DONE` med `E_DENIED`: `..`, en fråga, en kodad bokstav, en annan sidas rum, ID-tjänsten,
+  sajtens sidor. Huvudtråden prövar samma sak en gång till innan den gör något (`pageFetch`).
+- **Bara egen origin.** `net` beviljas bara när varje origin i manifestet är webbvisningens egen;
+  annars beviljas den inte alls, och `vy-serve` visar sidan inte i webbvisningen (`webb::fit_here`).
+  Ett anrop till en annan origin, eller till samma server under ett annat namn, får `E_ORIGIN` av
+  klientens regel innan något görs, och CSP:n (`connect-src 'self'`) stoppar ändå allt annat.
+- **Inget följer med.** `credentials: 'omit'` (inga kakor), `referrerPolicy: 'no-referrer'`,
+  `redirect: 'error'` (en omdirigering ger `E_NET`), `cache: 'no-store'` och `mode: 'same-origin'`.
+  Svaret läses till klientens tak och en byte (64 MiB, `readCapped`), och kärnan svarar
+  `E_TOO_LARGE` för det som är över.
+- **Klientens gränser.** 64 öppna anrop och 256 MB i minuten (SPEC-9.3.1), adressens och kroppens
+  tak (SPEC-9.3.2): det är klientens egna regler i kärnan. Rummen har sina egna gränser på servern,
+  som för VyberWeb.
+- **Rummet ser det det ser från VyberWeb**: en besökares adress och sidans anrop. Ingen kaka och
+  inget annat från webbläsaren.
+- **Text bara från tangenterna.** Ett enda tecken som inte är ett styrtecken, ur `KeyboardEvent.key`,
+  för en tangent utan Ctrl, Alt och Meta som sidan får, medan canvasen har tangentbordet: ingen
+  inklistring, ingen sammansättning. Kärnan tar bara ett sådant tecken, och bara för en sida med
+  `ime`. Sidan ser redan samma tangent som `KEY_DOWN`.
+- **Identitet beviljas inte.** En sida som begär `identity` får `E_DENIED`; Arenas fråga efter en
+  nonce hos ID-tjänsten görs aldrig.
+
 ## Test som bevisar begränsningen
 
 | Begränsning | Test | Läge |
@@ -516,7 +564,8 @@ spelas.
 | Slumpen | `0133 fynd 1: a live page draws from the browser's CSPRNG, a headless one from the seed` (`granskning.mjs`): två levande laddningar drar olika byte, två huvudlösa samma, och utan `crypto.getRandomValues` öppnas ingen sida levande; `served.mjs`: två besök av samma sida i Chrome drar olika byte | grön |
 | En dold flik | `0133 fynd 2: hidden, the page gets vy_suspend before VISIBILITY 0, on the browser's clock` (`granskning.mjs`) | grön |
 | CORP och gzip | `w2_packages_and_the_key_file_are_same_origin_resources` och `w2_the_files_go_gzipped_to_a_browser_that_takes_it` (vy-serve): CORP på paket, manifest, modul och nyckelfil; gzip efter `Accept-Encoding` (också `q=0` och `*`), `Vary`, över TCP, och en `.gz` som inte är sin fil stoppar servern; `the_site_script_publishes_what_it_lists` (vy-cli): `publish_site.sh` skriver en `.gz` per fil som `gzip -d` ger tillbaka, och vägrar en gammal kärna; CI:s jobb `server` frågar bilden | grön |
-| Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
+| Nätet till egna rum, och text (W4 steg B) | `spec_7_2_6_net_only_to_the_sites_own_origin` (vy-serve): `own_origin` för 17 fall (schema, värd, port, loopbacks namn, en sökväg, ett användarnamn), och på en sajt sidor med `net` till sin egen origin och med `identity` körs, en med `net` också till en annan sajt och en med brev gör det inte; `W4 stage B: a page reaches its own rooms …` (`granskning.mjs`): egna rum ges till huvudtråden och svaret till sidan, en annan sidas rum, ID-tjänsten, `..`, en fråga, en kodad bokstav och en sida på sajten får `E_DENIED` utan att göras, en annan origin och samma server under ett annat namn `E_ORIGIN`, text ett tecken i taget och inget annat, och ingen `net` eller text för en sida som också nämner en annan origin, öppnas utan webbvisningens origin eller inte begär `net`; `W4 stage B: the main thread makes only the rooms' requests …`: `pageFetch` gör bara egna rum, utan kakor, `Referer` och omdirigering, läser till taket och en byte, och `textOf`; `served.mjs` i Chrome: testsidan `rum` når sina rum hos `vy-serve` (404, den har inga), allt annat får `E_DENIED` eller `E_ORIGIN`, webbläsaren gör bara anropet till `/_vy/room/rum/join`, och tangenten 1 ger texten "1"; Arena går in i ett rum som gäst och gör bara anrop under `/_vy/room/arena/`. Varje test faller när dess prövning tas bort ur kärnan eller limmet | grön (Node och Chrome) |
+| Sidor som behöver VyberWeb | `w2_pages_the_viewer_does_not_run_say_why` (vy-serve) och `served.mjs`: en sida som begär `net` till en annan sajt har textreserven, skälet och länken till VyberWeb men inget skript; `w2_the_browser_link_only_where_the_viewer_runs_the_page`: länken "Öppna i webbläsaren" bara för de sidor webbvisningen kör, och ingen alls på en sajt utan den | grön |
 | 3D-lagret med WebGL 2 | `w3_a_page_with_the_3d_layer_runs` (vy-serve): en sida som importerar `dl_scene` får visningens sida med CSP:n, och `vy-webb-gl.mjs` serveras under samma version; `w3_the_constants_are_glows` och `w3_the_gpu_path_names_only_the_interface` (vy-render): gränssnittet är `glow`:s, konstant för konstant, och GPU-vägen når GL bara genom det; `w3_fit_by_its_branches` (vy-serve): `net`, `identity` och `messaging` behöver VyberWeb också för en 3D-sida, ett program servern inte kan läsa likaså, och allt annat körs; `served.mjs`: Hopp 3D och Tassar ritas i Worker:n av grafikkortet med WebGL 2 under CSP:n, och Hopp 3D:s två foton är facit inom 0,3 % (snävare än gränsen 0,5 % för ett grafikkort, SPEC-11.3.3), men inte utan figuren; `W3: readPixels lands in the core's memory at any pointer ...` (`granskning.mjs`): limmet ger kärnans 76 importer och läser pixlar rätt också vid en pekare som inte är justerad | grön (Chrome med SwiftShader) |
 
 ## Vad som inte är prövat
@@ -547,3 +596,10 @@ spelas.
   - Att Chrome visar sin fråga när Ctrl+W trycks under låset; testet prövar bara att visningen
     avbryter `beforeunload`.
   - Firefox och Edge, pekskärm, och en webbläsare utan Pointer Lock (`b = 4`) eller utan Web Audio.
+- **W4 steg B:**
+  - Arena mot en riktig server på nätet och med fler spelare: testet spelar mot `vy-serve` på
+    loopback, som enda spelaren, en stund.
+  - Railway: att `VY_SITE_ORIGIN` (som Arena publiceras för) och `VY_HOST_NAME` (som `vy-serve`
+    prövar mot) är samma sajt, `www.vyber.se`. Annars visas Arena inte i webbvisningen.
+  - Text med AltGr (Ctrl och Alt): den ges inte, så `@` och liknande på svenska tangentbord når
+    ingen sida. Rumskoder och namn behöver dem inte.
