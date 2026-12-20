@@ -129,10 +129,12 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     );
     println!("or by hand:");
     println!("  cargo build --release --target wasm32-unknown-unknown");
-    println!(
-        "  vy-cli render target/wasm32-unknown-unknown/release/{}.wasm --out preview.png --size 800x600",
+    let wasm = format!(
+        "target/wasm32-unknown-unknown/release/{}.wasm",
         lib_name(&name)
     );
+    println!("  vy-cli check-abi {wasm}");
+    println!("  vy-cli render {wasm} --out preview.png --size 800x600 --grant ime");
     println!("CLAUDE.md in the project has the whole loop.");
     Ok(ExitCode::SUCCESS)
 }
@@ -222,7 +224,8 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     let token_path = publish::token_path()?;
     if a.has("save-key") {
         eprintln!(
-            "Paste the publishing key from vy://{to}/publicera (it is not shown) and press Enter:"
+            "Paste the publishing key from {} (it is not shown) and press Enter:",
+            publish::publicera_address(&site)
         );
         let line = publish::read_secret_line()?;
         publish::save_token(&line, &site, &token_path)?;
@@ -230,7 +233,7 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let Some(token) = publish::read_token(&token_path, &site)? else {
-        bail!("{}", publish::no_token_help(to));
+        bail!("{}", publish::no_token_help(&site));
     };
     let dir = a.positional.first().map(String::as_str).unwrap_or(".");
     let project = Project::open(Path::new(dir))?;
@@ -272,7 +275,7 @@ fn cmd_unpublish(args: &[String]) -> Result<ExitCode> {
     let to = a.value("to").unwrap_or(publish::DEFAULT_SITE);
     let site = publish::site_url(to)?;
     let Some(token) = publish::read_token(&publish::token_path()?, &site)? else {
-        bail!("{}", publish::no_token_help(to));
+        bail!("{}", publish::no_token_help(&site));
     };
     publish::unpublish(&site, page, &token)?;
     println!("removed {page}");

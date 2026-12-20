@@ -172,6 +172,27 @@ fn a_site_is_https_but_on_this_computer() {
     assert_eq!(ok("http://localhost:8080"), "http://localhost:8080");
     assert_eq!(ok("http://127.0.0.1:9"), "http://127.0.0.1:9");
     assert_eq!(ok("http://[::1]:9"), "http://[::1]:9");
+    // Where a key for each is made, and what to run with it.
+    assert_eq!(
+        publish::publicera_address(&ok("www.vyber.se")),
+        "vy://www.vyber.se/publicera"
+    );
+    assert_eq!(
+        publish::publicera_address(&ok("http://127.0.0.1:9")),
+        "vy://127.0.0.1:9/publicera"
+    );
+    let help = publish::no_token_help(&ok("www.vyber.se"));
+    assert!(
+        help.contains("open vy://www.vyber.se/publicera in VyberWeb"),
+        "{help}"
+    );
+    assert!(help.contains("`vy-dev publish --save-key`"), "{help}");
+    let help = publish::no_token_help(&ok("http://127.0.0.1:9"));
+    assert!(help.contains("open vy://127.0.0.1:9/publicera"), "{help}");
+    assert!(
+        help.contains("--save-key --to http://127.0.0.1:9`"),
+        "{help}"
+    );
     for bad in [
         "http://www.vyber.se",
         "http://localhost.exempel.se",

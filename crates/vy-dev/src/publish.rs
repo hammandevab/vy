@@ -94,11 +94,23 @@ pub fn signing_key_path(explicit: Option<&Path>) -> Result<PathBuf> {
         })
 }
 
-/// What to say when there is no publishing key.
+/// The page `publicera` of the site at `site` (a URL from [`site_url`]),
+/// where its publishing keys are made: `vy://<host>/publicera`.
+pub fn publicera_address(site: &str) -> String {
+    let host = site.split_once("://").map_or(site, |(_, host)| host);
+    format!("vy://{host}/publicera")
+}
+
+/// What to say when there is no publishing key for the site at `site` (a
+/// URL from [`site_url`]).
 pub fn no_token_help(site: &str) -> String {
+    let save = match site.strip_prefix("https://") {
+        Some(DEFAULT_SITE) => String::from("vy-dev publish --save-key"),
+        _ => format!("vy-dev publish --save-key --to {site}"),
+    };
     format!(
-        "no publishing key: open vy://{site}/publicera in VyberWeb, make one there, \
-         and run `vy-dev publish --save-key` (or set {ENV_TOKEN})"
+        "no publishing key: open {} in VyberWeb, make one there, and run `{save}` (or set {ENV_TOKEN})",
+        publicera_address(site)
     )
 }
 
