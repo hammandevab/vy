@@ -11,8 +11,8 @@ SPEC-7.4.5). Planen har tre steg, och varje steg är ett eget PR som ägaren kan
 | 2 | En byggserver: tar emot källkod, bygger den i en sandlåda (bara `vy-sdk`), kontrollerar ABI:t, ritar en förhandsbild och publicerar | en sida byggd utan Rust på den egna datorn |
 | 3 | vyber.se som anpassad koppling i claude.ai (en MCP-server): Claude bygger, tittar på förhandsbilden och publicerar från en vanlig chatt | en chatt i claude.ai som publicerar en sida |
 
-Steg 1 är byggt (sist, "Byggt"). Steg 2 står i detalj efter steg 1, med det ägaren behöver besluta
-innan det byggs, och "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för
+Steg 1 är byggt (sist, "Byggt"). Steg 2 och 3 står i detalj efter steg 1, med det ägaren behöver
+besluta innan de byggs, och "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för
 den som bygger utan Vy:s källkod.
 
 ## Steg 1: frågan om origin
@@ -323,7 +323,7 @@ steg 1 ovan är grunden.
 | --- | --- | --- |
 | A | Verktygen utan att bygga Vy: `vy-dev new` pinnar `vy-sdk` på commiten `vy-dev` byggdes av, provbygget för Windows har `vy-dev.exe` och `vy-cli.exe`, och handboken säger hur man kommer igång på Windows och publicerar på vyber.se | byggt |
 | B | Steg 2, byggservern | planen nedan; väntar på ägaren |
-| C | Steg 3, kopplingen för assistenter | inte planerad än |
+| C | Steg 3, kopplingen för assistenter | planen nedan; väntar på B och på ägaren |
 
 **A, byggt.** Ett projekt som `vy-dev new` gör utan `--sdk` pinnade taggen `v<version>`, som inte
 finns förrän versionen släpps; nu pinnar det commiten som `vy-dev` byggdes av (`rev = "<hela
@@ -522,6 +522,118 @@ Det ägaren klickar, när koden finns: en ny tjänst från samma repo hos Railwa
 inställningarna; och variabeln `VY_BYGG_URL=http://vy-bygg.railway.internal:8080` på sajtens
 tjänst.
 
+## Steg 3: vyber.se som koppling för assistenter
+
+**Målet:** en chatt i claude.ai som bygger en sida, tittar på förhandsbilden och publicerar den, utan
+någonting på människans dator utom VyberWeb. Samma server ska gå att koppla till andra assistenter som
+talar MCP.
+
+### Var
+
+En MCP-server i `vy-serve`, på **`https://www.vyber.se/_vy/mcp`** (Streamable HTTP), som anropar steg
+2:s API inifrån. Planen sade förut en egen värd, `mcp.vyber.se`, så att inloggningen aldrig delar
+origin med sajten. Förslaget nu är en väg på sajten:
+
+- Hobby-planen har två anpassade domäner per tjänst, och båda används (`www.vyber.se` och
+  `*.sidor.vyber.se`). En tredje värd är en ny tjänst eller Pro-planen.
+- Det som kopplas är ingen webbsida: claude.ai:s servrar anropar vägen med en `Bearer`-token, utan
+  kakor, så ingen sida på sajten kan använda den åt någon.
+- Inloggningssidan (nedan) visar bara en kod och tar ingen inmatning; den är HTML utan skript, med
+  `frame-ancestors 'none'`, och laddar om sig själv (`<meta http-equiv="refresh">`) tills koden är
+  godkänd.
+
+Vill ägaren ändå ha `mcp.vyber.se` är det en domän och ett byte av adress, inte av koden.
+
+### Verktygen
+
+| Verktyg | Gör | Läser bara |
+| --- | --- | --- |
+| `vy_handbook` | handboken, en del i taget (hela är 150 000 tecken, claude.ai:s tak för ett svar) och innehållsförteckningen | ja |
+| `vy_new_page` | mallens filer (`src/lib.rs`, `manifest.json`) för ett namn | ja |
+| `vy_build` | bygger filerna (steg 2), väntar högst 200 s (claude.ai väntar 240 s på ett verktyg) och svarar med felen, ABI-kontrollen, storleken, budgeten och förhandsbilden som bild | nej |
+| `vy_preview` | en annan storlek, fler frames eller andra capabilities för ett byggt jobb, som bild | ja |
+| `vy_publish` | publicerar ett byggt jobb som en sida och svarar med adressen | nej |
+| `vy_pages` | kontots värd och sidor med adresser | ja |
+| `vy_unpublish` | tar bort en sida | nej |
+
+Verktyg som bara läser märks `readOnlyHint`, så att ChatGPT inte ber om bekräftelse för dem och
+claude.ai kan låta dem gå direkt. Ett jobb och en sida är alltid kontots eget.
+
+### Inloggningen
+
+OAuth 2.1 med PKCE (S256), där `vy-serve` är både MCP-servern och auktoriseringsservern:
+`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, registrering
+med Dynamic Client Registration och Client ID Metadata Document, `/_vy/mcp/authorize` och
+`/_vy/mcp/token` (formulärkodat, roterande förnyelsetokens). Ett anrop utan token får `401` med
+`WWW-Authenticate: Bearer resource_metadata="…"`.
+
+Inget lösenord till Vy-ID skrivs i en webbläsare (W4). Därför godkänns kopplingen i VyberWeb, som en
+webbläsare kopplas i W4 steg C:
+
+1. claude.ai skickar människans webbläsare till `/_vy/mcp/authorize`. Sidan visar en kod på åtta
+   tecken och "Godkänn den i VyberWeb: vy://www.vyber.se/koppla".
+2. I VyberWeb öppnar människan `koppla`, skriver koden och ser vad den godkänner: "En assistent
+   (claude.ai) får bygga och publicera sidor på ada.sidor.vyber.se tills du tar bort den." Intyget
+   (`id_sign`) säger vem; tjänsten prövar det med sin egen `check`, som för en webbläsare.
+3. Inloggningssidan ser att koden är godkänd och skickar webbläsaren tillbaka till claude.ai med en
+   kod för token-utbytet.
+
+En assistents token gäller bara verktygen ovan och bara kontots egen värd: ingen identitet, inget
+`/_vy/keep/`, ingen Brev. Högst fem per konto, och de listas och tas bort på `publicera`. Ett nytt
+lösenord tar bort dem, som kopplade webbläsare.
+
+Ett enklare alternativ är att klistra in en publiceringsnyckel på inloggningssidan. Det kräver ingen
+ändring i `koppla`, men en nyckel skrivs då i en webbläsare, och med förvaltad signering vore
+publiceringsnyckeln ensam nog för att publicera. Förslaget är koden genom `koppla`.
+
+### Vad claude.ai kräver, och andra assistenter
+
+Från Anthropics dokumentation, december 2026:
+
+- En **anpassad koppling** läggs till med serverns adress, på planerna Free (en koppling), Pro, Max,
+  Ultra, Team och Enterprise; ingen granskning av Anthropic. Servern ska nås över internet på port 443, och
+  Anthropics anrop kommer från `160.79.104.0/21`.
+- **Transport:** Streamable HTTP (den äldre HTTP+SSE går också men fasas ut).
+- **OAuth:** DCR eller CIMD, PKCE med S256, `401` med `resource_metadata` för att börja,
+  återanropet `https://claude.ai/api/mcp/auth_callback` (och en loopback-adress på valfri port för
+  Claude Code), svar från tokenvägen inom 10 s.
+- **Svar:** text och bilder; högst omkring 150 000 tecken per svar och 240 s per verktyg.
+- **ChatGPT** tar MCP-servrar med SSE eller strömmande HTTP, med OAuth (DCR eller CIMD) eller utan
+  inloggning, och ber om bekräftelse för varje verktyg som inte är märkt `readOnlyHint`.
+- **Claude Code**: `claude mcp add --transport http vyber https://www.vyber.se/_vy/mcp`. Där finns
+  också den lokala vägen: `vy-dev` och projektets `CLAUDE.md`, utan sajten.
+- En assistent utan MCP (Gemini i webbläsaren och andra) använder handboken och verktygen på den
+  egna datorn, som i dag.
+
+En plats i Anthropics katalog kräver en granskning och är ett eget beslut för ägaren; en anpassad
+koppling räcker för att pröva.
+
+### Hot, utöver steg 2:s
+
+- **En token som läcker** (hos en assistent eller i en logg): räcker för att bygga och publicera på
+  kontots värd, inget annat; tas bort på `publicera`; syns med senaste användning.
+- **Nätfiske med koden**: samma skydd som W4 steg C (koden är kortlivad, `koppla` säger vad som
+  godkänns och från vilket nätverk koden begärdes).
+- **Instruktioner i det verktygen svarar**: kompilatorns fel och handboken är text som assistenten
+  läser. Felen kommer ur människans egen kod; handboken är sajtens. Inget svar innehåller
+  någon annans text.
+- **Assistenten publicerar något människan inte ville**: `vy_publish` är inte märkt som läsande, så
+  klienten frågar; sidan går att ta bort med `vy_unpublish` eller på `publicera`.
+
+### Ordning, efter steg 2
+
+1. MCP över Streamable HTTP i `vy-serve` med `vy_handbook`, `vy_new_page` och `vy_pages` (utan
+   bygget), och OAuth med koden genom `koppla`; prövat med MCP Inspector och som anpassad koppling.
+2. `vy_build`, `vy_preview`, `vy_publish`, `vy_unpublish` ovanpå steg 2.
+3. Hotanalysen för kopplingen och handbokens del om den.
+
+### Vad ägaren beslutar
+
+1. Vägen på sajten (`/_vy/mcp`) eller en egen värd.
+2. Inloggningen: koden genom `koppla` (förslaget) eller en publiceringsnyckel på inloggningssidan.
+3. Signeringen (steg 2): steg 3 kan inte publicera utan den.
+4. Om kopplingen ska sökas in i Anthropics katalog senare.
+
 ## Öppna frågor
 
 1. Egen domän för användares sidor i stället för `sidor.vyber.se` (avsnittet om origin).
@@ -529,7 +641,7 @@ tjänst.
    en tid.
 3. Steg 2: en egen tjänst hos Railway, tillåtna crates och vilka som får bygga.
 4. Steg 2 och 3: förvaltad signeringsnyckel, VyberWeb som signerar, eller bara `vy-dev`.
-5. Steg 3: inloggningen genom `koppla` (W4 steg C).
+5. Steg 3: vägen på sajten eller en egen värd, och inloggningen genom `koppla`.
 6. SDK:t på crates.io, så att det första bygget hos en utomstående inte hämtar hela repot.
 
 ## Byggt
