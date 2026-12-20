@@ -15,7 +15,7 @@
 //!
 //! - `open`, with the version 1, a nonce of the site's ID service and an
 //!   assertion over it (SPEC-G.2.4), opens a session for the page
-//!   `koppla`: a ticket of [`TICKET`] random bytes and the account's
+//!   `publicera`: a ticket of [`TICKET`] random bytes and the account's
 //!   state. `state`, `create`, `revoke`, `restart` and `remove` take the
 //!   version and the ticket: the state again; a new publishing key, shown
 //!   this once; a key taken back by its id; the signing key forgotten and
@@ -1072,7 +1072,7 @@ impl Sidor {
             if account.key.is_some_and(|k| k != key) {
                 return text(
                     403,
-                    "the account's pages are signed with another key: use that one, or start over on vy://<site>/koppla",
+                    "the account's pages are signed with another key: use that one, or start over on vy://<site>/publicera",
                 );
             }
             if account.uploading {

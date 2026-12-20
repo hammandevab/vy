@@ -111,22 +111,22 @@ Två nycklar, med olika uppgifter:
 | | Signeringsnyckeln | Publiceringsnyckeln |
 | --- | --- | --- |
 | Vad | Ed25519, signerar manifestet (SPEC-7.4.1) | 32 slumpade byte, `vypk_<64 hex>` |
-| Görs | av `vy-dev publish` första gången, i klientens katalog (`publish.key`, inte i projektet) | av servern, på sidan `koppla` i VyberWeb |
+| Görs | av `vy-dev publish` första gången, i klientens katalog (`publish.key`, inte i projektet) | av servern, på sidan `publicera` i VyberWeb |
 | Servern har | den publika halvan, och lämnar ut den i nyckelfilen och delegeringen | bara SHA-256 av den |
 | Klienten ser | den, och pinnar den | aldrig |
-| Tas tillbaka | "Börja om" på `koppla`: nyckeln och alla sidor tas bort | "Ta bort" på `koppla`, en i taget |
+| Tas tillbaka | "Börja om" på `publicera`: nyckeln och alla sidor tas bort | "Ta bort" på `publicera`, en i taget |
 
 **Två saker krävs för att byta en sida:** publiceringsnyckeln och den registrerade
 signeringsnyckeln. Den första uppladdningen registrerar signeringsnyckeln; sedan vägrar servern
-ett paket som är signerat med en annan. Att byta signeringsnyckel kräver `koppla`, alltså Vy-ID,
+ett paket som är signerat med en annan. Att byta signeringsnyckel kräver `publicera`, alltså Vy-ID,
 inte publiceringsnyckeln. Den som kommer över en publiceringsnyckel kan därför inte lägga ut något
 eget, bara ta bort sidor, tills nyckeln tas tillbaka. Undantaget är tiden innan den första
-uppladdningen: då registrerar den första som laddar upp sin signeringsnyckel. `koppla` visar
+uppladdningen: då registrerar den första som laddar upp sin signeringsnyckel. `publicera` visar
 signeringsnyckelns id, och `vy-dev publish` skriver ut sin, så att användaren ser om de stämmer.
 
 **Så går det till:**
 
-1. Användaren öppnar `vy://www.vyber.se/koppla` i VyberWeb. Sidan ber om en fråga
+1. Användaren öppnar `vy://www.vyber.se/publicera` i VyberWeb. Sidan ber om en fråga
    (`/_vy/id/nonce`), ber klienten intyga vem användaren är (`id_sign`; klienten frågar första
    gången, i sin egen rad) och öppnar en session med intyget (`POST /_vy/sidor/open`). Servern
    prövar intyget med sin egen `check`, som `/_vy/keep/` gör.
@@ -139,8 +139,8 @@ signeringsnyckelns id, och `vy-dev publish` skriver ut sin, så att användaren 
 4. `vy-dev publish` i projektet bygger sidan, signerar med signeringsnyckeln och laddar upp. Svaret
    är adressen: `vy://ada.sidor.vyber.se/<sida>`. `vy-dev unpublish <sida>` tar bort en sida.
 
-**Sidan `koppla`** är också platsen där `docs/webb/W4.md` steg C kopplar webbläsare. I steg 1 har
-den bara publiceringen.
+**Sidan heter `publicera`.** `docs/webb/W4.md` steg C har en egen sida, `koppla`, där en webbläsare
+kopplas till ett Vy-ID; de två är skilda sidor på sajten.
 
 ## Steg 1: servern
 
@@ -248,7 +248,7 @@ Hela står i `docs/reviews/hotanalys-publicering.md`.
 - **En användare når en annans sidor**: värden väljs av kontot bakom nyckeln, aldrig av något i
   begäran; signeringsnyckeln måste stämma.
 - **En stulen publiceringsnyckel**: räcker inte för att lägga ut något utan signeringsnyckeln; tas
-  tillbaka på `koppla`; syns som "senast använd".
+  tillbaka på `publicera`; syns som "senast använd".
 - **En stulen zonnyckel eller ett intrång i servern**: nya besökare kan få en annan nyckel; de som
   besökt sidan har sin pinnad. Ingen logg för användares värdar i steg 1.
 - **Disken fylls**: gränserna ovan, och hela zonens tak.
@@ -265,7 +265,7 @@ Hela står i `docs/reviews/hotanalys-publicering.md`.
 3. `vy-serve`: zonen, nycklarna, uppladdningen och användarnas värdar, med tester end to end mot
    `vy-proto`.
 4. `vy-dev publish`, `--save-key` och `unpublish`.
-5. Sidan `koppla`.
+5. Sidan `publicera`.
 6. Hotanalysen, bilden (`VY_SIDOR_DIR`) och handboken.
 
 ## Steg 2 och 3, kort
@@ -279,7 +279,7 @@ byggd modul är främmande kod, men ett bygge kör också byggskript och makron)
 
 - **Vem signerar?** Utan egen dator finns ingen egen signeringsnyckel. Antingen håller servern en
   signeringsnyckel per konto (förvaltad, enklast, men då är det servern som går i god för
-  sidorna), eller så signerar VyberWeb på `koppla` med en nyckel som klienten håller. Det första
+  sidorna), eller så signerar VyberWeb på `publicera` med en nyckel som klienten håller. Det första
   föreslås för steg 2, med att den som vill ha sin egen nyckel använder `vy-dev publish`.
 - **Kostnad**: en byggtjänst med Rust och wasm-målet är en bild på över en gigabyte och minuter
   av CPU per bygge.
@@ -288,15 +288,15 @@ byggd modul är främmande kod, men ett bygge kör också byggskript och makron)
 `publish`, på en egen värd (förslagsvis `mcp.vyber.se`), så att dess inloggning aldrig delar
 origin med sajten eller användarnas sidor. claude.ai kopplar med OAuth. Frågan till ägaren:
 **inloggningen.** W4 har beslutat att inget lösenord till Vy-ID skrivs i en webbläsare. En väg som
-håller det: claude.ai:s inloggning visar en kod, och användaren godkänner den på `koppla` i
-VyberWeb, som en webbläsare kopplas i W4 steg C.
+håller det: claude.ai:s inloggning visar en kod, och användaren godkänner den i VyberWeb, på sidan
+`koppla` där W4 steg C kopplar en webbläsare.
 
 ## Öppna frågor
 
 1. Egen domän för användares sidor i stället för `sidor.vyber.se` (avsnittet om origin).
 2. Spärrade konton: ska filerna tas bort, och efter hur lång tid?
 3. Steg 2: förvaltad signeringsnyckel eller VyberWeb som signerar.
-4. Steg 3: inloggningen genom `koppla`.
+4. Steg 3: inloggningen genom `koppla` (W4 steg C).
 
 ## Byggt
 
@@ -316,7 +316,7 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
 - **`vy-dev`:** `vy-dev publish [<dir>] [--to <sajt>] [--key <fil>]`, `vy-dev publish --save-key`
   och `vy-dev unpublish <sida>`. Signeringsnyckeln är `publish.key` i klientens katalog, skild från
   dev-nyckeln, som `vy-dev serve` lämnar till agenten i miljön.
-- **`koppla`:** `modules/koppla`, ABI 1.4, med sajtens origin inskriven som Arenas. Fyra
+- **`publicera`:** `modules/publicera`, ABI 1.4, med sajtens origin inskriven som Arenas. Fyra
   konformansfall, två av dem en session med inspelade svar.
 - **Testerna end to end:** `crates/vy-serve/tests/sidor.rs` gör ett konto, en nyckel och en
   uppladdning över HTTP mot en `vy-serve` på loopback och hämtar sidan med `vy-proto`, betrodd

@@ -100,7 +100,7 @@ impl World {
         client::register(&mut Direct(&self.site), HOST, name, PASSWORD, now_s()).unwrap()
     }
 
-    /// Open a session on `koppla` for `who`: the ticket and the state.
+    /// Open a session on `publicera` for `who`: the ticket and the state.
     fn open(&self, who: &Identity) -> ([u8; TICKET], State) {
         let nonce = client::challenge(&mut Direct(&self.site)).unwrap();
         let assertion = who.assert(&format!("vy://{HOST}"), &nonce).unwrap();
@@ -156,7 +156,7 @@ impl World {
     }
 }
 
-/// The state `koppla` is told.
+/// The state `publicera` is told.
 #[derive(Debug)]
 struct State {
     label: String,
@@ -214,7 +214,7 @@ fn text(r: &Reply) -> String {
     String::from_utf8_lossy(&r.body).into_owned()
 }
 
-/// A user makes a publishing key on `koppla`, publishes a page signed by
+/// A user makes a publishing key on `publicera`, publishes a page signed by
 /// a key of their own, and it is served on their host: the package or
 /// the manifest and its blobs, the key, the zone's delegation of it
 /// (SPEC-7.4.9), and for a browser a page with no script that says who
@@ -366,7 +366,7 @@ fn a_users_host_reaches_nothing_of_the_site() {
 
 /// Both keys are needed: the publishing key to change what the host
 /// serves, the registered signing key for what it may serve. A key
-/// taken back is refused; starting over on `koppla` forgets the signing
+/// taken back is refused; starting over on `publicera` forgets the signing
 /// key and takes the pages.
 #[test]
 fn the_publishing_key_and_the_signing_key_are_both_needed() {

@@ -11,7 +11,7 @@
 //!   pages signed by another, so it is kept as carefully as the dev key.
 //! - the **publishing key** ([`TOKEN_FILE`], or [`ENV_TOKEN`]), which lets
 //!   this computer change what the account's host serves. It is made on
-//!   the site's page `koppla` in VyberWeb and taken back there; `vy-dev
+//!   the site's page `publicera` in VyberWeb and taken back there; `vy-dev
 //!   publish --save-key` reads it from the keyboard and keeps it readable
 //!   by the user alone. It is never printed.
 
@@ -89,7 +89,7 @@ pub fn signing_key_path(explicit: Option<&Path>) -> Result<PathBuf> {
 /// What to say when there is no publishing key.
 pub fn no_token_help(site: &str) -> String {
     format!(
-        "no publishing key: open vy://{site}/koppla in VyberWeb, make one there, \
+        "no publishing key: open vy://{site}/publicera in VyberWeb, make one there, \
          and run `vy-dev publish --save-key` (or set {ENV_TOKEN})"
     )
 }

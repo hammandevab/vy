@@ -1,11 +1,11 @@
 {
   "abi": "1.4",
-  "name": "Koppla",
+  "name": "Publicera",
   "summary": "Sajtens sida där ett Vy-ID gör och tar tillbaka publiceringsnycklar för sina egna sidor, som vy-dev publish lägger ut på en adress under kontots namn.",
   "lang": "sv",
   "memory_max": 64,
   "published": "2026-12-20",
   "capabilities": {"identity": {}, "net": {"origins": ["http://localhost:8080"]}},
-  "fallback": "# Koppla\n\nHär gör du publiceringsnycklar för dina egna sidor på sajten, och tar tillbaka dem. Sidan behöver VyberWeb: den frågar vem du är med ditt Vy-ID.",
-  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/koppla"
+  "fallback": "# Publicera\n\nHär gör du publiceringsnycklar för dina egna sidor på sajten, och tar tillbaka dem. Sidan behöver VyberWeb: den frågar vem du är med ditt Vy-ID.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/publicera"
 }
