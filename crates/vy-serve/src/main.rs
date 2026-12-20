@@ -13,7 +13,14 @@
 //! itself on Railway: the asker's address is the one the proxy in front
 //! wrote in `X-Real-IP`), `--brev-relay` (`VY_BREV_RELAY=1`: Brev's relay
 //! under `/_vy/brev/` for a site that is an ID service, docs/brev/README.md;
-//! off by default, and then 404 there). At startup it prints the DNS TXT
+//! off by default, and then 404 there), `--sidor-zone` (`VY_SIDOR_ZONE`:
+//! each account of the ID service may publish pages on a host of its own,
+//! `<name>.<zone>`, docs/bygg/README.md), `--sidor-dir` (`VY_SIDOR_DIR`,
+//! where they are kept; `sidor` beside the ID service's directory when not
+//! given, and on Railway only on a mounted volume), `VY_SIDOR_BLOCKED`
+//! (account names, separated by spaces, that may not publish and whose
+//! pages are not served) and `VY_SIDOR_MAX_MB` (what the whole zone may
+//! hold, 2048 when not given). At startup it prints the DNS TXT
 //! records a client's first visit needs (SPEC-7.4.5), which are also
 //! served at `/.well-known/vy-dns`.
 
@@ -23,7 +30,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-dir <dir>] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -44,6 +51,19 @@ fn main() -> ExitCode {
     // Brev's relay is off unless it is asked for by name (granskning
     // 0109): an ID service is no relay by itself.
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
+    let mut sidor_zone = env("VY_SIDOR_ZONE");
+    let mut sidor_dir = env("VY_SIDOR_DIR");
+    let sidor_blocked: Vec<String> = env("VY_SIDOR_BLOCKED")
+        .map(|v| v.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default();
+    let sidor_max_bytes = match env("VY_SIDOR_MAX_MB").map(|v| v.parse::<u64>()) {
+        None => None,
+        Some(Ok(mb)) => Some(mb.saturating_mul(1024 * 1024)),
+        Some(Err(_)) => {
+            eprintln!("error: VY_SIDOR_MAX_MB is not a number");
+            return usage();
+        }
+    };
     let mut quiet = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -57,6 +77,8 @@ fn main() -> ExitCode {
             "--id-dir" => id_dir = value(),
             "--behind-proxy" => behind_proxy = true,
             "--brev-relay" => brev_relay = true,
+            "--sidor-zone" => sidor_zone = value(),
+            "--sidor-dir" => sidor_dir = value(),
             "--quiet" => quiet = true,
             _ => return usage(),
         }
@@ -80,6 +102,28 @@ fn main() -> ExitCode {
             id_dir = None;
         }
     }
+    // The users' pages likewise: kept where a deploy does not take them.
+    let sidor_dir = sidor_dir.map(PathBuf::from).or_else(|| {
+        id_dir
+            .as_deref()
+            .and_then(|d| std::path::Path::new(d).parent())
+            .map(|p| p.join("sidor"))
+    });
+    if let (Some(dir), Some(zone), true) = (
+        &sidor_dir,
+        &sidor_zone,
+        env("RAILWAY_PUBLIC_DOMAIN").is_some(),
+    ) {
+        let mounted =
+            env("RAILWAY_VOLUME_MOUNT_PATH").is_some_and(|mount| dir.starts_with(mount.trim_end()));
+        if !mounted {
+            eprintln!(
+                "sidor: NO users' pages under *.{zone}: {} is not on a volume, and pages kept there would be gone at the next deploy",
+                dir.display()
+            );
+            sidor_zone = None;
+        }
+    }
     let config = Config {
         dir: PathBuf::from(dir),
         bind,
@@ -89,6 +133,10 @@ fn main() -> ExitCode {
         id_dir: id_dir.map(PathBuf::from),
         behind_proxy,
         brev_relay,
+        sidor_zone,
+        sidor_dir,
+        sidor_blocked,
+        sidor_max_bytes,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,

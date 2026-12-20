@@ -28,7 +28,9 @@ getrandom.workspace = true
 # What a client does with the ID service (tests/id.rs).
 vy-id = { workspace = true, features = ["client"] }
 vy-publish.workspace = true
-vy-proto.workspace = true
+# The client's own fetch, with names that resolve as a test says
+# (`test_net`), for the users' pages end to end (tests/sidor.rs).
+vy-proto = { workspace = true, features = ["test-net"] }
 vy-runtime.workspace = true
 wat.workspace = true
 # The rules of Arena, to read what its room module answers (room_tests.rs).
