@@ -1,8 +1,8 @@
 # Hotanalys: byggservern (bygg steg 2)
 
 Skriven av byggagenten före koden, som en del av planen i `docs/bygg/README.md` ("Steg 2:
-byggservern"), och skriven om när koden var byggd (grenen `bygg-server`), efter ägarens beslut den
-20 december 2026: en egen tjänst, och det som byggs på sajten signeras av sajten med en nyckel per
+byggservern"), skriven om när koden var byggd (grenen `bygg-server`), och rättad efter granskning
+0149 (fynd 2, 3, 5, 6, 8 och 9), efter ägarens beslut den 20 december 2026: en egen tjänst, och det som byggs på sajten signeras av sajten med en nyckel per
 konto. Steg 2 lägger ingen ABI-import till, men det är första gången en av projektets tjänster
 kompilerar källkod som någon annan än ägaren har skrivit, och första gången sajten signerar något åt
 en användare.
@@ -24,8 +24,9 @@ publicering av ett byggt jobb. Det publicerade signeras med en **förvaltad nyck
 för kontot vid dess första sida, om kontot inte redan har en egen, och håller i
 `/data/sidor/accounts/<konto>/managed.key`.
 
-**I `vy-dev`**: `build --remote` och `publish --remote`. För ett konto med egen nyckel signeras
-bygget på den egna datorn som i steg 1.
+**I `vy-dev`**: `build --remote` och `publish --remote`, som skickar projektets egna filer och
+aldrig följer en symbolisk länk. För ett konto med egen nyckel signeras bygget på den egna datorn som
+i steg 1, med den nyckel som finns där; en ny görs inte.
 
 Det nya som kommer in: källkod från vem som helst med en publiceringsnyckel, som en kompilator läser.
 Det nya som går ut: kompilatorns utdata, en modul byggd av den, en bild som modulen ritat, och sidor
@@ -51,6 +52,10 @@ signerade av sajten åt ett konto.
    kod.
 9. **Den som vill använda sajten för att bygga något annat** än Vy-sidor, som gratis datorkraft.
 10. **Den som tar sig in i `vy-serve`**: kommer nu också åt de förvaltade nycklarna.
+11. **En byggtjänst som ljuger** (tagits över, eller fel): säger "built" om en modul som inte håller
+    ABI:t, för att få sajten att signera den.
+12. **Den som får `vy-dev` att skicka annat än projektet**: en symbolisk länk i ett klonat projekt
+    till `~/.ssh` eller en annan fil hos användaren.
 
 ## Hur begränsas det
 
@@ -79,7 +84,10 @@ signerade av sajten åt ett konto.
    processer, 1 GiB och 50 000 filer i arbetskatalogen och 64 KiB utdata tillbaka; ett bygge åt
    gången i tjänsten. I `vy-serve`: kroppen prövas på nyckel, kontots tur och längd innan den läses,
    högst fyra åt gången; ett bygge åt gången per konto, 20 i timmen och 100 om dygnet, högst 16 i
-   kön, 64 jobb och 192 MiB i minnet, och spärrade konton (`VY_SIDOR_BLOCKED`) bygger inte. Railways
+   kön, 64 jobb och 192 MiB i minnet, och spärrade konton (`VY_SIDOR_BLOCKED`) bygger inte. Ett konto
+   har en tur åt gången från att nyckeln prövats tills bygget köas, så att det håller högst en av de
+   fyra platserna för kroppar, och varje tur räknas mot timmen. En nyckels senaste användning skrivs
+   högst en gång i minuten, så att frågor om ett jobb inte skriver till volymen. Railways
    tak för tjänsten (förslag 2 vCPU och 3 GB) gör att ett fel aldrig kostar mer än det.
 5. **Ett bygge ser bara sig självt.** Ett åt gången, i en ny katalog med ett slumpat namn som tas bort
    efteråt; varje process med byggets uid dödas efter varje körning; ingenting delas mellan byggen
@@ -100,7 +108,9 @@ signerade av sajten åt ett konto.
    `vy-serve` publicerar bara åt kontot som bad om bygget, och som klienten ändå kör i sin sandlåda.
    Den kan inte nå kontona, nycklarna eller volymen. Bilden byggs om från repot vid varje
    driftsättning. Tjänsten kör som root för att kunna ge byggen en egen uid; den nås bara från det
-   privata nätet, och bara `vy-serve` finns där.
+   privata nätet, och bara `vy-serve` finns där. `VY_BYGG_DEV=1`, som bygger som tjänstens egen
+   användare, vägras när Railways variabler är satta, och tjänsten bygger referenssida 0 som byggets
+   uid innan den tar emot något.
 9. **Gratis datorkraft**: bara kompilering av en crate utan beroenden, till wasm32, inom taken och
    kvoterna. Det som byggs körs aldrig utom i `vy-runtime` för en bild.
 10. **De förvaltade nycklarna** ligger bredvid kontona på volymen, 32 byte, läsbara bara för servern,
@@ -108,6 +118,15 @@ signerade av sajten åt ett konto.
     nya versioner av de kontonas sidor, också för dem som har pinnat nyckeln; för ett konto med egen
     nyckel kan den inte. Det är samma volym som redan har ID-tjänstens och zonens nycklar. "Börja om"
     på `publicera` glömmer nyckeln, och ett borttaget konto tar den med sig.
+
+11. **En byggtjänst som ljuger** får ingenting signerat som inte håller: `vy-serve` prövar själv
+    modulen innan den gör eller använder en förvaltad nyckel, med ABI-kontrollen
+    (`check_abi_bytes`, samma kod som `vy-cli check-abi`, wasmparser; ingenting körs) och versionen
+    i utkastet (SPEC-4.3.4). Kvar står punkt 8: en elak men giltig modul. Inne i `vy-bygg` skrivs
+    kontrollens dom till en fil, som läses som allt bygget lämnar, inte ur blandad utdata.
+12. **`vy-dev` följer ingen symbolisk länk**: varje led på vägen till en fil prövas med
+    `symlink_metadata`, en länk vägras med sitt namn, och en resurs vars sökväg leder ut ur
+    projektet läses aldrig.
 
 Det som inte begränsas: att en sida som byggs här gör något elakt i klienten. Det är samma sak som
 för en sida byggd på den egna datorn och publicerad i steg 1, och begränsas av klienten
@@ -149,11 +168,25 @@ tjänstens, så att ett test inte väntar i minuter.
    utan zon svarar `/_vy/bygg/` 404; ett bygge som inte höll publiceras inte; den förvaltade nyckeln
    är 0600 och är den användarens värd serverar; ett konto med egen nyckel behåller den; "Börja om"
    glömmer den förvaltade; längden prövas innan kroppen läses; och i `vy-serve`-binärens logg står
-   ingen nyckel, ingen förvaltad nyckel, ingen kropp och ingen fråga ur adressen.
+   ingen nyckel, ingen förvaltad nyckel, ingen kropp och ingen fråga ur adressen. Och
+   (`one_turn_at_a_time_and_every_turn_counts`) en andra tur för samma konto ger 429 medan ett
+   annat konto inte hålls upp, och en tur vars filer aldrig kom räknas;
+   (`a_keys_last_use_is_written_to_the_minute`) en nyckels användning skrivs en gång i minuten.
 7. **End to end** (`vy-bygg`, `tests/chain.rs`): `vy-serve` och `vy-bygg` på loopback; mallen från
    `vy-dev new` byggs, kontrolleras och ritas, och `vy-dev publish --remote` publicerar den på en lokal
    zon, signerad med sajtens nyckel för kontot; för ett konto med egen nyckel signeras samma bygge
    på den egna datorn och laddas upp.
+
+8. **En byggtjänst som ljuger** (`vy-serve`, `tests/bygg.rs`,
+   `the_site_signs_nothing_on_the_build_services_word`): en tjänst som säger "built" om en modul med
+   en okänd import, och om en utan `vy_frame`, får 422; ingen nyckel görs, ingen sida och ingen
+   nyckelfil serveras; en modul som håller signeras som förut.
+9. **Länkar i projektet** (`vy-dev`, `remote::tests::a_symbolic_link_is_refused_not_followed`): en
+   länk till en fil och till en katalog under `res/`, en under `src/`, en länkad katalog på vägen
+   till en resurs och ett länkat manifest vägras var för sig, utan att innehållet nämns.
+10. **Utvecklarens inställning hos Railway** (`the_developers_setting_is_refused_on_railway`):
+    `VY_BYGG_DEV=1` med `RAILWAY_ENVIRONMENT` satt vägras; och `vy-bygg serve` har byggt
+    referenssida 0 innan den lyssnar (`the_services_environment_is_not_the_builds`).
 
 Inte prövat här, och synligt först hos Railway: vilka av lagren kärnan där ger. Tjänsten bevisar dem
 när den startar och skriver dem i loggen (`docs/bygg/README.md`, sist).

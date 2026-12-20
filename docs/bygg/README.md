@@ -424,7 +424,9 @@ med, 1,5–2 s på två kärnor, och utan en delad målkatalog finns ingen cache
 
 Om Railways kärna inte har landlock säger tjänsten det i loggen och bygger ändå; uid:en, tomheten på
 hemligheter och seccomp bär då. Utan seccomp, eller utan uid när tjänsten inte körs med
-`VY_BYGG_DEV=1`, vägrar den att bygga och säger varför. Vilka lager Railway ger syns i loggen första
+`VY_BYGG_DEV=1`, vägrar den att bygga och säger varför. `VY_BYGG_DEV=1` är till för en utvecklares
+dator och vägras när Railways variabler är satta. När tjänsten startar bygger den referenssida 0 som
+varje sida byggs, med alla lager, och bygger inget om det inte går. Vilka lager Railway ger syns i loggen första
 gången tjänsten startar där (stegen sist i filen).
 
 ### API:t, på www.vyber.se
@@ -458,10 +460,13 @@ tråd i `vy-serve`.
   den då (32 slumpade byte i `accounts/<konto>/managed.key` bredvid kontot i `/data/sidor`, läsbar
   bara för servern), registrerar den som kontots nyckel och signerar den sidan och alla senare byggen
   med den. Ingen `publish.key` behövs.
+- Innan sajten gör eller använder en förvaltad nyckel prövar den själv modulen: ABI-kontrollen och
+  versionen i utkastet (`check_abi_bytes`, ingenting körs). Håller den inte svarar sajten 422 och
+  signerar ingenting, vad byggtjänsten än sade.
 - Ett konto vars första sida var signerad med en **egen nyckel** (`vy-dev publish`) behåller den.
   Sajten publicerar inget bygge åt det (`409`, och svaret säger hur); `vy-dev publish --remote`
   hämtar då modulen och signerar den med `publish.key` på den egna datorn och laddar upp den som i
-  steg 1.
+  steg 1. Den gör ingen ny `publish.key`: saknas den säger `vy-dev` var den ska komma ifrån.
 - Ett konto med förvaltad nyckel kan inte ladda upp en sida signerad med en annan nyckel; svaret säger
   att `vy-dev publish --remote` gäller, eller **Börja om**.
 - **Börja om** på `publicera` glömmer kontots nyckel, egen eller förvaltad (filen tas bort), som
@@ -479,7 +484,7 @@ lämnas till en assistent.
 ### Byggen för ett konto, inte för en nyckel (för steg 3)
 
 Allt i `vy-serve`s `bygg.rs` görs för ett konto (`Who`: kontonumret och namnet), vad som än visade
-vem det är: `Bygg::admit`, `Bygg::submit`, `Bygg::status`, `Bygg::file`, `Bygg::built` och
+vem det är: `Bygg::take_turn`, `Bygg::submit_turn`, `Bygg::status`, `Bygg::file`, `Bygg::built` och
 `Sidor::publish_built`. HTTP-vägen ovan gör en publiceringsnyckel till ett konto
 (`Sidor::who_by_bearer`) och anropar dem. Steg 3:s MCP-server gör sin token (godkänd med en kod på
 `koppla`) till ett konto och anropar samma funktioner, med samma kö, kvoter och regel för nyckeln.
@@ -489,7 +494,7 @@ vem det är: `Bygg::admit`, `Bygg::submit`, `Bygg::status`, `Bygg::file`, `Bygg:
 | | Gräns |
 | --- | --- |
 | Ett bygge | filerna högst 1 MiB källkod och 8 MiB resurser och data, kroppen högst 16 MiB; 120 s processor, 180 s väggklocka i tjänsten; sajten väntar högst 300 s på tjänsten |
-| Per konto | ett bygge åt gången, 20 i timmen, 100 om dygnet |
+| Per konto | ett bygge åt gången, också medan filerna skickas; 20 i timmen och 100 om dygnet, där varje försök räknas |
 | Kön | högst 16 som väntar; sedan `503` |
 | Resultat | 30 minuter, högst 64 jobb och 192 MiB i minnet |
 | Kroppen | högst fyra läses åt gången, i egna trådar, efter att nyckeln, kontots tur och längden prövats; högst 120 s, och högst 30 s tystnad |
@@ -526,6 +531,8 @@ Hela står i `docs/reviews/hotanalys-byggserver.md`.
 - **Modulen**: körs bara i `vy-runtime`, som i klienten, och publiceras bara som i steg 1.
 - **En stulen publiceringsnyckel**: räcker för att publicera för ett konto med förvaltad nyckel
   (ovan), inte för ett med egen.
+- **En byggtjänst som ljuger**: sajten prövar själv modulen mot ABI:t innan den signerar.
+- **Länkar i projektet**: `vy-dev` följer inga symboliska länkar, så inget utanför projektet skickas.
 
 ### Steg 2: byggt
 
@@ -539,10 +546,11 @@ Grenen `bygg-server`. Vad som finns, vad testerna visar och vad som bara är pla
   `server.rs` och `main.rs` (`vy-bygg serve`, `selftest`, `hello`). Utan sin funktion `service` är
   craten bara reglerna och JSON:en; så tar `vy-serve` och `vy-dev` den.
 - `Dockerfile.bygg`: verktygskedjan med wasm-målet (inte skrivbar för byggets uid), tjänsten och
-  SDK:t i `/opt/vy/sdk`; ett steg i bygget bevisar att SDK:t räcker offline. `railway.toml` anger
-  inte längre en Dockerfile, så att `vy-bygg` kan välja sin med `RAILWAY_DOCKERFILE_PATH`
-  (det som står i `railway.toml` går före en tjänsts inställningar); sajten bygger `Dockerfile`, som
-  är standard.
+  SDK:t i `/opt/vy/sdk`; ett steg i bygget bevisar att SDK:t räcker offline, och tjänsten bygger
+  referenssida 0 när den startar. `railway.toml` anger inte längre en Dockerfile: sajten bygger
+  `Dockerfile`, som är standard, och `vy-bygg` väljer sin med `RAILWAY_DOCKERFILE_PATH`. Railway läser
+  inte filen för nya tjänster och slutar läsa den den 1 januari 2027, så hälsokontrollen och
+  omstartsregeln sätts i varje tjänsts inställningar (sist i filen).
 - `crates/vy-serve`: `bygg.rs` (vägarna, kön, kvoterna, resultaten och tråden till tjänsten),
   `sidor.rs` (`who_by_bearer`, `publish_built`, de förvaltade nycklarna och ett gemensamt
   `keep` för det som publiceras), `VY_BYGG_URL` och `--bygg-url`.
@@ -566,7 +574,10 @@ Grenen `bygg-server`. Vad som finns, vad testerna visar och vad som bara är pla
 | `vy-serve` `bygg::tests` (6) | ett bygge åt gången per konto, 20 i timmen, 100 om dygnet, 16 i kön; ett jobb är kontots och glöms efter 30 minuter; av utan tjänst |
 | `vy-serve` `tests/bygg.rs` (6) | av utan tjänst eller zon; publicerat med den förvaltade nyckeln (0600, i nyckelfilen på användarens värd, signaturen håller); ett konto med egen nyckel behåller den; nyckel som saknas, är okänd, tillbakatagen eller spärrad; misslyckat bygge publiceras inte; "Börja om" glömmer nyckeln; längden prövas före kroppen; binärens logg har ingen nyckel och ingen kropp |
 | `vy-bygg` `tests/chain.rs` (7) | mallen från `vy-dev new` byggs på riktigt genom `vy-dev`, `vy-serve` och `vy-bygg` på loopback och publiceras på en lokal zon, signerad av sajten; ett konto med egen nyckel får samma bygge signerat på den egna datorn |
-| `vy-dev` `remote::tests` | projektets egna filer går, och det som inte gör det sägs |
+| `vy-dev` `remote::tests` | projektets egna filer går, och det som inte gör det sägs; en symbolisk länk under `src/` eller `res/`, på vägen till en resurs eller som manifest vägras med sitt namn; en egen nyckel läses och görs aldrig |
+| `vy-serve` `tests/bygg.rs` `the_site_signs_nothing_on_the_build_services_word` | en byggtjänst som säger "built" om en modul som inte håller ABI:t får 422: ingen nyckel görs, inget publiceras |
+| `vy-serve` `bygg::tests::one_turn_at_a_time_and_every_turn_counts`, `sidor_tests::a_keys_last_use_is_written_to_the_minute` | en tur åt gången per konto, varje försök räknas; nyckelns användning skrivs en gång i minuten |
+| `sandbox.rs` `the_developers_setting_is_refused_on_railway`, `the_services_environment_is_not_the_builds` | `VY_BYGG_DEV=1` vägras hos Railway; tjänsten bygger referenssida 0 innan den lyssnar |
 
 Inget test är markerat `#[ignore]`: ett riktigt bygge tar 1,5–2 s, och taken prövas med mindre
 värden än tjänstens.
@@ -597,6 +608,38 @@ adressen; `GET /_vy/bygg/` säger om bygget är på.
   namnrymder filtreras inte (`unshare` och `setns` gör det); tjänsten kör som root för att kunna ge
   byggen en egen uid och nås bara från det privata nätet, utan nyckel mellan `vy-serve` och
   `vy-bygg` (ägarens "inga hemligheter").
+
+### Efter granskning 0149
+
+- **Fynd 1:** testservern i `wire::tests::http_is_plain_and_to_a_host` läser hela begäran innan den
+  svarar; testet föll ungefär varannan gång och är nu grönt 40 gånger av 40.
+- **Fynd 2:** sajten signerar inget på byggtjänstens ord. Innan en förvaltad nyckel görs eller
+  används prövar `vy-serve` själv modulen: ABI-kontrollen (`check_abi_bytes`, samma kod som
+  `vy-cli check-abi`, wasmparser över modulens byte; ingenting körs) och att den inte importerar
+  något som en senare minor-version lagt till än utkastet säger (SPEC-4.3.4). Annars svarar sajten
+  422 och signerar ingenting. `vy-serve` tar `vy-runtime` utan motorn (`wasmtime`). `vy-bygg check`
+  skriver sin dom till `out/verdict.json`, som läses som allt bygget lämnar, i stället för en rad ur
+  blandad utdata. Kvar står hotanalysens punkt 8: en tjänst som tagits över kan lämna en elak men
+  giltig modul.
+- **Fynd 3:** `vy-dev --remote` följer inga symboliska länkar. Varje led på vägen till en fil prövas
+  med `symlink_metadata`, och en länk vägras med sitt namn, under `src/`, under `res/`, för
+  manifestet och för resurserna utkastet namnger; en resurs vars sökväg leder ut ur projektet läses
+  aldrig.
+- **Fynd 4:** stegen hos Railway (sist i filen) sätter hälsokontrollen och omstartsregeln i båda
+  tjänsternas inställningar, säger att ändringar väntar tills ägaren trycker **Deploy**, och vad som
+  gäller om den första driftsättningen byggde fel Dockerfile. Kommentaren i `railway.toml` är rättad.
+- **Fynd 5:** ett konto har en tur åt gången (`Bygg::take_turn`), från att nyckeln och gränserna
+  prövats tills bygget köas eller vägras, så att det håller högst en av de fyra platserna för kroppar
+  som läses; varje tur räknas mot timmen och dygnet, vad som än blir av den.
+- **Fynd 6:** en nyckels senaste användning skrivs högst en gång i minuten, och `vy-dev` frågar en
+  gång i sekunden och efter en halv minut var tredje.
+- **Fynd 7:** kvar som en känd gräns: `clone` och `clone3` med flaggor för nya namnrymder filtreras
+  inte; montering, `unshare`, `setns` och nätet är stängda.
+- **Fynd 8:** `VY_BYGG_DEV=1` vägras när Railways variabler är satta, och tjänsten bygger
+  referenssida 0 som byggets uid när den startar och skriver det i loggen; går det inte bygger den
+  inget. landlock är fortfarande valfritt; raden `landlock:` i loggen säger vad Railways kärna ger.
+- **Fynd 9:** `vy-dev publish --remote` gör ingen ny `publish.key` åt ett konto med egen nyckel:
+  saknas den säger `vy-dev` var den ska komma ifrån.
 
 ## Steg 3: vyber.se som koppling för assistenter
 
@@ -783,70 +826,100 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
 ## Steg 2 hos Railway: vad ägaren gör
 
 Byggtjänsten är en ny ruta i samma projekt som sajten. Den får ingen adress på internet och inga
-hemligheter; bara sajten når den, inne i Railway. Gör så här, i den här ordningen. Sajten måste
-redan ta emot användares sidor (`VY_SIDOR_ZONE`, steg 1:s "Vad ägaren gör"); annars bygger den
-inget, och säger det i sin logg.
+hemligheter; bara sajten når den, inne i Railway. Sajten måste redan ta emot användares sidor
+(`VY_SIDOR_ZONE`, steg 1:s "Vad ägaren gör"); annars bygger den inget, och säger det i sin logg.
+
+**Två saker att veta först.**
+
+- **Ändringar väntar tills du trycker Deploy.** Det mesta du ändrar hos Railway (variabler,
+  inställningar, en ny tjänst) läggs som väntande ändringar. Högst upp på projektets sida står då en
+  rad om att det finns ändringar. Ingenting av dem gäller förrän du trycker **Details** på den raden
+  och sedan **Deploy**; då startar de tjänster som berörs om. Bara ändringar under **Networking**
+  gäller direkt.
+- **Filen `railway.toml` i repot slutar gälla.** Railway läser den inte för nya tjänster, och från
+  den 1 januari 2027 inte alls. Sajtens hälsokontroll och omstartsregel står där i dag. Därför
+  skriver du in dem i varje tjänsts egna inställningar nedan, sajtens också.
+
+Gör så här, i den här ordningen.
 
 1. **Öppna projektet** hos Railway där sajten www.vyber.se finns.
-2. **Lägg till en ny tjänst ur samma repo:** tryck **+ Create** (på vissa skärmar **+ New**), välj
+2. **Sajtens hälsokontroll och omstartsregel, i sajtens inställningar.** Klicka på sajtens ruta (den
+   som har www.vyber.se), välj **Settings** och gå ned till **Deploy**. Fyll i samma värden som står
+   i `railway.toml` i dag:
+   - **Healthcheck Path**: `/hello`
+   - **Healthcheck Timeout**: `60`
+   - **Restart Policy**: **On Failure**, med **Max Retries** (antal försök): `3`
+3. **Lägg till en ny tjänst ur samma repo:** tryck **+ Create** (på vissa skärmar **+ New**), välj
    **GitHub Repo** och samma repo som sajten, `hammandevab/vy`. En ny ruta dyker upp bredvid
    sajtens.
-3. **Ge den namnet `vy-bygg`:** klicka på den nya rutan, välj **Settings**, och skriv `vy-bygg` som
+4. **Ge den namnet `vy-bygg`:** klicka på den nya rutan, välj **Settings**, och skriv `vy-bygg` som
    tjänstens namn högst upp. Namnet blir dess adress inne i Railway.
-4. **Ingen adress på internet:** längre ned under **Settings**, under **Networking**: tryck **inte**
+5. **Ingen adress på internet:** längre ned under **Settings**, under **Networking**: tryck **inte**
    på **Generate Domain**. Står det redan en adress under **Public Networking**, ta bort den. Under
    **Private Networking** ska det stå `vy-bygg.railway.internal`; står där något annat, ändra det
    till det.
-5. **Samma gren som sajten:** under **Settings**, **Source**: samma gren som sajtens tjänst (`main`).
-6. **Ett tak för vad den får kosta:** under **Settings**, **Deploy**, **Resource Limits** (finns
-   rutan): 2 vCPU och 3 GB minne.
-7. **Två variabler:** välj fliken **Variables** på `vy-bygg`, tryck **New Variable** och lägg in,
+6. **Samma gren som sajten:** under **Settings**, **Source**: samma gren som sajtens tjänst (`main`).
+7. **Hälsokontroll, omstartsregel och tak för `vy-bygg`:** under **Settings**, **Deploy**:
+   - **Healthcheck Path**: `/hello`
+   - **Healthcheck Timeout**: `60`
+   - **Restart Policy**: **On Failure**, med **Max Retries**: `3`
+   - **Resource Limits** (finns rutan): 2 vCPU och 3 GB minne.
+8. **Två variabler:** välj fliken **Variables** på `vy-bygg`, tryck **New Variable** och lägg in,
    en i taget:
    - `RAILWAY_DOCKERFILE_PATH` med värdet `Dockerfile.bygg`
    - `PORT` med värdet `8080`
 
-   Inga andra variabler, och ingen volym.
-8. **Vänta på det första bygget** (10–20 minuter; tryck **Deploy** om Railway frågar). Under
-   **Deployments**, **View Logs**, **Deploy Logs**, ska det stå ungefär:
+   Inga andra variabler, och ingen volym. Sätt aldrig `VY_BYGG_DEV` här: den är till för en
+   utvecklares dator, och tjänsten vägrar att bygga om den ser den hos Railway.
+9. **Driftsätt:** tryck **Details** på raden om väntande ändringar högst upp, se att ändringarna i
+   steg 2–8 står där, och tryck **Deploy**. Sajten startar om med samma bild som förut. Det första
+   bygget av `vy-bygg` tar 10–20 minuter. Under `vy-bygg`, **Deployments**, **View Logs**, **Deploy
+   Logs**, ska det sedan stå ungefär:
 
    ```
-   vy-bygg 0.8.0: builds against vy-sdk <commit>, one at a time
    vy-bygg: seccomp: on (no sockets but AF_UNIX)
    vy-bygg: landlock: on (ABI 6)
    vy-bygg: uid: on (61000:61000)
+   vy-bygg: selftest: reference page 0 built, checked and drawn in 2.1 s
+   vy-bygg 0.8.0: builds against vy-sdk <commit>, one at a time
    vy-bygg: listening on port 8080
    ```
 
-   `landlock: OFF: …` går bra: tjänsten bygger ändå, med de andra lagren. Står det
-   `vy-bygg: does NOT build: …` bygger den ingenting; skicka raden till samordnaren. Visar
-   **Build Logs** att den byggde `Dockerfile` i stället för `Dockerfile.bygg`, är variabeln i steg 7
-   fel stavad.
-9. **Säg till sajten var tjänsten finns:** klicka på sajtens ruta (den som har www.vyber.se), fliken
-   **Variables**, **New Variable**: `VY_BYGG_URL` med värdet
-   `http://vy-bygg.railway.internal:8080`. Sajten startar om av sig själv. I dess **Deploy Logs**
-   ska det stå `bygg: pages are built on the site by the build service at
-   http://vy-bygg.railway.internal:8080`. Står det `bygg: NO builds on the site: builds need users'
-   pages …` är `VY_SIDOR_ZONE` inte satt än.
+   `landlock: OFF: …` går bra: tjänsten bygger ändå, med de andra lagren. Raden `selftest` betyder
+   att tjänsten har byggt en sida på riktigt, som byggets egen användare, innan den tar emot någon.
+   Står det `vy-bygg: does NOT build: …` bygger den ingenting; skicka raden till samordnaren. Visar
+   **Build Logs** att den byggde `Dockerfile` i stället för `Dockerfile.bygg` är variabeln i steg 8
+   felstavad, eller så startade den första driftsättningen innan variabeln fanns. Rätta variabeln
+   om den är fel, och välj sedan **Redeploy** i menyn (de tre prickarna) på den senaste
+   driftsättningen under **Deployments**.
+10. **Säg till sajten var tjänsten finns:** klicka på sajtens ruta, fliken **Variables**, **New
+    Variable**: `VY_BYGG_URL` med värdet `http://vy-bygg.railway.internal:8080`. Tryck **Details**
+    och **Deploy** på raden högst upp. Sajten startar om, och i dess **Deploy Logs** ska det stå
+    `bygg: pages are built on the site by the build service at
+    http://vy-bygg.railway.internal:8080`. Står det `bygg: NO builds on the site: builds need users'
+    pages …` är `VY_SIDOR_ZONE` inte satt än.
 
 **Kontroll efteråt:**
 
 - I en terminal: `curl https://www.vyber.se/_vy/bygg/` ska inom en minut ge
   `{"on":true,"service":{"ready":true,"sdk":"<commit>"},"queue":0}`. `"ready":false` har en rad
-  `"said"` som säger varför; `404` betyder att sajten inte har `VY_BYGG_URL` (steg 9) eller inte
+  `"said"` som säger varför; `404` betyder att sajten inte har `VY_BYGG_URL` (steg 10) eller inte
   tar emot användares sidor.
 - I ett projekt, med en publiceringsnyckel sparad (`vy-dev publish --save-key`):
   `vy-dev build --remote` ska skriva `built on https://www.vyber.se in … s, against vy-sdk …`, och
-  `vy-dev publish --remote` med `published: vy://<namn>.sidor.vyber.se/<sida>`.
+  `vy-dev publish --remote` sluta med `published: vy://<namn>.sidor.vyber.se/<sida>`.
+- Under sajtens och `vy-bygg`s **Settings**, **Deploy**, står `/hello`, `60`, **On Failure** och `3`
+  kvar efter driftsättningen.
 
-**Att stänga av:** ta bort variabeln `VY_BYGG_URL` från sajten (då svarar `/_vy/bygg/` 404), och ta
-bort `vy-bygg`-rutan om den inte ska finnas kvar. Sidor som redan är publicerade ligger kvar.
+**Att stänga av:** ta bort variabeln `VY_BYGG_URL` från sajten och tryck **Details** och **Deploy**
+(då svarar `/_vy/bygg/` 404), och ta bort `vy-bygg`-rutan om den inte ska finnas kvar. Sidor som
+redan är publicerade ligger kvar.
 
 **Bra att veta:**
 
 - Varje gång något läggs på `main` byggs båda tjänsterna om; byggtjänstens bild tar längre tid än
   sajtens. Sajten fungerar under tiden, men bygger inga sidor medan `vy-bygg` startar om.
-- `railway.toml` i repot säger inte längre vilken Dockerfile som byggs: sajten bygger `Dockerfile`
-  som förut (det är standard), och `vy-bygg` `Dockerfile.bygg` genom sin variabel. Railway har sagt
-  att `railway.toml` slutar gälla senast den 1 januari 2027. Sajtens hälsokontroll (`/hello`) och
-  omstartsregel står där i dag, och bör då stå i sajtens **Settings** under **Deploy** i stället.
-  Båda tjänsterna svarar på `/hello`.
+- `railway.toml` anger inte längre vilken Dockerfile som byggs: sajten bygger `Dockerfile`, som är
+  standard, och `vy-bygg` `Dockerfile.bygg` genom sin variabel. Hälsokontrollen och omstartsregeln
+  står kvar i filen så länge Railway läser den för sajten, med samma värden som i steg 2; när den
+  inte läses längre gäller det som står i inställningarna.

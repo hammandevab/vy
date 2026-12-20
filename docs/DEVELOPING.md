@@ -180,13 +180,16 @@ vy-dev publish --remote              # byggs på sajten och publiceras
 namnger och filerna under `res/` (data som koden tar in med `include_bytes!("../res/…")`). Inte
 `Cargo.toml`: sajten bygger med `vy-sdk` och ingenting annat, med mallens inställningar. En annan
 fil under `src/` än Rust skickas inte, och ett beroende utöver `vy-sdk` finns inte där; `vy-dev`
-säger det innan något skickas. Tillbaka kommer kompilatorns utdata, ABI-kontrollen, bildrutornas
+säger det innan något skickas. En symbolisk länk skickas aldrig: `vy-dev` vägrar den och säger vilken,
+eftersom den kan leda ut ur projektet; lägg filen själv där. Tillbaka kommer kompilatorns utdata, ABI-kontrollen, bildrutornas
 kostnad (SPEC-13.4.1) och en bild av sidan (`--size 1024x768` för en annan storlek).
 
 **Vem signerar.** Ett konto har en signeringsnyckel. Var din första sida byggd på sajten signerar
 sajten den, och alla senare, med en nyckel den håller för ditt konto; då behövs ingen `publish.key`.
 Var din första sida publicerad med `vy-dev publish` och din egen `publish.key` behåller kontot den:
-`vy-dev publish --remote` hämtar då modulen och signerar den på din dator. Att byta mellan dem är
+`vy-dev publish --remote` hämtar då modulen och signerar den på din dator, med den `publish.key` som
+finns där (på en annan dator: kopiera den dit först). Sajten prövar själv modulen mot ABI:t innan
+den signerar något. Att byta mellan dem är
 **Börja om** på `publicera`, med det det kostar.
 
 **Gränser:**
