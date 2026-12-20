@@ -1412,7 +1412,8 @@ pub fn abi_1_9_listing() -> String {
     );
     let _ = writeln!(
         w,
-        "- Ingen ny capability och ingen ny event-typ: hud och leder i 3D-lagret (SPEC bilaga L)."
+        "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band i \
+         3D-lagret (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1425,6 +1426,8 @@ pub fn abi_1_9_listing() -> String {
         let group = match s.name {
             "m3_skin" => "3D-lagret, en modell med hud (SPEC-L.2.1)",
             "dl_bend" => "3D-lagret, en modell böjd av sina leder (SPEC-L.2.2)",
+            "dl_sparks" => "3D-lagret, gnistor vända mot ögat (SPEC-L.4.1)",
+            "dl_trail" => "3D-lagret, ett band vänt mot ögat (SPEC-L.4.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1452,7 +1455,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 5] = [
+    let rows: [(&str, String, &str); 9] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1490,6 +1493,49 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_LIST_JOINTS
             ),
             "SPEC-L.2.3",
+        ),
+        (
+            "`dl_sparks`: det den läser",
+            format!(
+                "{} byte ({}) och {} per gnista: {}",
+                m3::SPARKS_HEADER_BYTES,
+                m3::SPARKS_ARG_FIELDS,
+                m3::SPARK_BYTES,
+                m3::SPARK_FIELDS
+            ),
+            "SPEC-L.4.1",
+        ),
+        (
+            "`dl_trail`: det den läser",
+            format!(
+                "{} byte ({}) och {} per punkt: {}",
+                m3::TRAIL_HEADER_BYTES,
+                m3::TRAIL_ARG_FIELDS,
+                m3::TRAIL_POINT_BYTES,
+                m3::TRAIL_POINT_FIELDS
+            ),
+            "SPEC-L.4.2",
+        ),
+        (
+            "gnistor och punkter",
+            format!(
+                "1–{} gnistor i en `SPARKS`, i ett rutnät om 1–{} rutor per sida; {}–{} punkter i \
+                 en `TRAIL`",
+                m3::MAX_SPARKS,
+                m3::MAX_CELLS,
+                m3::TRAIL_POINTS.0,
+                m3::TRAIL_POINTS.1
+            ),
+            "SPEC-L.4.1, SPEC-L.4.2",
+        ),
+        (
+            "`SPARKS` och `TRAIL` i en lista",
+            format!(
+                "högst {} gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per \
+                 gnista och 2 · (count − 1) trianglar och 2 · count hörn per band",
+                m3::MAX_LIST_SPARKS
+            ),
+            "SPEC-L.4.3",
         ),
     ];
     for (name, value, rule) in rows {
@@ -1961,6 +2007,11 @@ mod tests {
             "| 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |",
             "| 0x15 | `BEND` |",
             "| `BEND` i en lista | högst 1024 med sammanlagt högst 65536 leder; var och en räknas som en `MESH` | SPEC-L.2.3 |",
+            "| 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, gnistor vända mot ögat (SPEC-L.4.1) |",
+            "| 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |",
+            "| 0x16 | `SPARKS` |",
+            "| 0x17 | `TRAIL` |",
+            "| `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor;",
         ] {
             assert!(listing.contains(row), "{row}\n{listing}");
         }
@@ -1971,7 +2022,15 @@ mod tests {
             abi_1_6_listing(),
             abi_1_8_listing(),
         ] {
-            for name in ["m3_skin", "dl_bend", "`BEND`"] {
+            for name in [
+                "m3_skin",
+                "dl_bend",
+                "`BEND`",
+                "dl_sparks",
+                "dl_trail",
+                "`SPARKS`",
+                "`TRAIL`",
+            ] {
                 assert!(!old.contains(name), "{name}");
             }
         }

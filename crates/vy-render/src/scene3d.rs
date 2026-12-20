@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade};
+use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Trail};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -55,7 +55,10 @@ pub const LINEAR_MOST: f32 = 65_504.0;
 /// a value out of range, or an op of the 3D part anywhere after it
 /// (SPEC-D.6.3, SPEC-H.2.6). In ABI 1.9 a `BEND` stands after the `RELIEF`
 /// and before the `GLASS`, counts as a `MESH`, and is held as the `MESH` it
-/// would be with its model's vertices bent (SPEC-L.2.5, SPEC-L.3.1).
+/// would be with its model's vertices bent (SPEC-L.2.5, SPEC-L.3.1); and a
+/// `SPARKS` or `TRAIL` stands among the `GLASS`, counts as a `MESH` of its
+/// triangles and vertices, and is held as the `GLASS` it would be with the
+/// model the client makes of it (SPEC-L.4.5, SPEC-L.5.3).
 pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let Some(Op::Scene(scene)) = ops.first() else {
         return None;
@@ -71,7 +74,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Grade(_) => Some(4),
         Op::Relief(_) => Some(5),
         Op::Bend(_) => Some(6),
-        Op::Glass(_) => Some(7),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(7),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -90,9 +93,22 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
+    // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
+    // SPARKS and TRAIL in range.
+    let (mut sparks, mut counts_valid) = (0usize, true);
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
+            Op::Sparks(sp) => {
+                models += 1;
+                sparks += sp.sparks.len();
+                counts_valid &= (1..=m3::MAX_SPARKS as usize).contains(&sp.sparks.len());
+            }
+            Op::Trail(t) => {
+                models += 1;
+                let (least, most) = m3::TRAIL_POINTS;
+                counts_valid &= (least as usize..=most as usize).contains(&t.points.len());
+            }
             Op::Bend(b) => {
                 models += 1;
                 bends += 1;
@@ -131,6 +147,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         || bends > m3::MAX_BENDS as usize
         || joints > m3::MAX_LIST_JOINTS as usize
         || !joints_valid
+        // SPEC-L.4.5: at most 65 536 sparks, each SPARKS of 1 to 16 384
+        // and each TRAIL of 2 to 256 points.
+        || sparks > m3::MAX_LIST_SPARKS as usize
+        || !counts_valid
     {
         return None;
     }
@@ -152,6 +172,57 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // A GLASS is drawn as a MESH that does not cast and is blended
         // (SPEC-H.3.2): its flags but `ADDITIVE` are a MESH's. A BEND is
         // drawn as its MESH, with the model's vertices bent (SPEC-L.3.1).
+        // A SPARKS or TRAIL is drawn as a GLASS of the model the client
+        // makes of it (SPEC-L.5.3), made below once the list is within its
+        // limits.
+        let made = match op {
+            Op::Sparks(sp) => Some((Made::Sparks(sp), sp.counts(), sp.values_valid())),
+            Op::Trail(t) => Some((Made::Trail(t), t.counts(), t.values_valid())),
+            _ => None,
+        };
+        if let Some((made, (t, v), valid)) = made {
+            triangles += t;
+            vertices += v;
+            let (image, tint, flags) = made.header();
+            if !valid {
+                continue;
+            }
+            let image = match image {
+                0 => None,
+                id => match images.get(id) {
+                    Ok(img)
+                        if img.width == img.height
+                            && img.width.is_power_of_two()
+                            && img.width <= m3::MAX_IMAGE_SIDE =>
+                    {
+                        Some(img)
+                    }
+                    _ => continue,
+                },
+            };
+            meshes.push(Drawn {
+                mesh: Mesh {
+                    model: 0,
+                    matrix: IDENTITY,
+                    image: image.map_or(0, |_| made.header().0),
+                    tint,
+                    gloss: 0.0,
+                    flags: m3::UNLIT as u8,
+                },
+                model: Arc::new(Model::empty()),
+                source: None,
+                joints: None,
+                made: Some(made),
+                alphas: Vec::new(),
+                image,
+                at,
+                blend: Some(Blend {
+                    opacity: 1.0,
+                    additive: i32::from(flags) & m3::ADDITIVE != 0,
+                }),
+            });
+            continue;
+        }
         let (mesh, blend, bend) = match op {
             Op::Mesh(m) => (*m, None, None),
             Op::Bend(b) => (b.mesh, None, Some(b)),
@@ -208,8 +279,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         meshes.push(Drawn {
             mesh,
             model: Arc::clone(model),
-            source: model,
+            source: Some(model),
             joints: bend.map(|b: &Bend| &b.joints[..]),
+            made: None,
+            alphas: Vec::new(),
             image,
             at,
             blend,
@@ -221,7 +294,28 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // SPEC-L.3.1: a BEND is held with its living model; the budget bends
     // its positions where it counts them (`mesh_units`), and the reference
     // the whole model where it draws it (`draw`), only in a list within
-    // the limits of SPEC-D.4.3 (granskning 0150, fynd 3).
+    // the limits of SPEC-D.4.3 (granskning 0150, fynd 3). The vertices of
+    // SPARKS and TRAIL are made here, only in such a list too
+    // (SPEC-L.5.1, SPEC-L.5.2): the budget, the reference and the GPU all
+    // draw them.
+    let (right, up) = (
+        [scene.view[0], scene.view[1], scene.view[2]],
+        [scene.view[4], scene.view[5], scene.view[6]],
+    );
+    let eye = eye_in_world(&scene.view);
+    for d in &mut meshes {
+        match d.made {
+            Some(Made::Sparks(sp)) => {
+                let (model, alphas) = sparks_model(sp, right, up);
+                (d.model, d.alphas) = (Arc::new(model), alphas);
+            }
+            Some(Made::Trail(t)) => {
+                let (model, alphas) = trail_model(t, eye);
+                (d.model, d.alphas) = (Arc::new(model), alphas);
+            }
+            None => {}
+        }
+    }
     Some(Layer {
         scene,
         meshes,
@@ -277,6 +371,103 @@ impl Layer<'_> {
     }
 }
 
+/// The op a `SPARKS` or `TRAIL` drawn is made of (SPEC-L.5.3).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Made<'a> {
+    Sparks(&'a Sparks),
+    Trail(&'a Trail),
+}
+
+impl Made<'_> {
+    /// Its image, tint and flags.
+    fn header(&self) -> (u16, [f32; 3], u8) {
+        match self {
+            Made::Sparks(sp) => (sp.image, sp.tint, sp.flags),
+            Made::Trail(t) => (t.image, t.tint, t.flags),
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The vertices this thread has made of `SPARKS` and `TRAIL`: for the
+    /// test that a list past the limits makes none (SPEC-L.4.5).
+    pub(crate) static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The matrix that leaves a point where it is.
+const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+/// The model a `SPARKS` makes, in the world, and its vertices' alpha
+/// (SPEC-L.5.1): a square facing the eye for each spark, its corners
+/// along `right` and `up`, the first two rows of the view.
+pub(crate) fn sparks_model(sp: &Sparks, right: [f32; 3], up: [f32; 3]) -> (Model, Vec<u8>) {
+    let n = sp.sparks.len();
+    let cells = f32::from(sp.cells);
+    let mut m = Model::with_capacity(4 * n, 6 * n);
+    let mut alphas = Vec::with_capacity(4 * n);
+    for (i, s) in sp.sparks.iter().enumerate() {
+        let half = s.size / 2.0;
+        let theta = std::f64::consts::TAU * f64::from(s.turn) / 65_536.0;
+        let (sin, cos) = (theta.sin() as f32, theta.cos() as f32);
+        let (col, row) = (f32::from(s.cell % sp.cells), f32::from(s.cell / sp.cells));
+        for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let (a, b) = (dx * cos - dy * sin, dx * sin + dy * cos);
+            m.positions.push(core::array::from_fn(|k| {
+                s.at[k] + half * (a * right[k] + b * up[k])
+            }));
+            m.uvs.push([
+                (col + (1.0 + dx) / 2.0) / cells,
+                (row + (1.0 - dy) / 2.0) / cells,
+            ]);
+            m.colors.push([s.rgba[0], s.rgba[1], s.rgba[2]]);
+            alphas.push(s.rgba[3]);
+        }
+        let k = (4 * i) as u16;
+        m.indices
+            .extend_from_slice(&[k, k + 1, k + 2, k, k + 2, k + 3]);
+    }
+    m.normals = vec![[0.0; 3]; m.positions.len()];
+    #[cfg(test)]
+    MADE.with(|c| c.set(c.get() + m.positions.len() as u64));
+    (m, alphas)
+}
+
+/// The model a `TRAIL` makes, in the world, and its vertices' alpha
+/// (SPEC-L.5.2): two vertices at each point, across the band from the
+/// way it runs and the way to the eye at `eye`.
+pub(crate) fn trail_model(t: &Trail, eye: [f32; 3]) -> (Model, Vec<u8>) {
+    let p = &t.points;
+    let m_ = p.len();
+    let mut m = Model::with_capacity(2 * m_, 6 * (m_ - 1));
+    let mut alphas = Vec::with_capacity(2 * m_);
+    let last = (m_ - 1) as f32;
+    for i in 0..m_ {
+        let (a, b) = (p[i.saturating_sub(1)].at, p[(i + 1).min(m_ - 1)].at);
+        let d: [f32; 3] = core::array::from_fn(|k| b[k] - a[k]);
+        let to_eye: [f32; 3] = core::array::from_fn(|k| eye[k] - p[i].at[k]);
+        let e = norm3(cross3(d, to_eye));
+        let half = p[i].width / 2.0;
+        let u = i as f32 / last;
+        for (sign, v) in [(1.0f32, 0.0f32), (-1.0, 1.0)] {
+            m.positions
+                .push(core::array::from_fn(|k| p[i].at[k] + sign * half * e[k]));
+            m.uvs.push([u, v]);
+            m.colors.push([p[i].rgba[0], p[i].rgba[1], p[i].rgba[2]]);
+            alphas.push(p[i].rgba[3]);
+        }
+    }
+    for i in 0..m_ - 1 {
+        let (a, b) = ((2 * i) as u16, (2 * i + 1) as u16);
+        let (a1, b1) = (a + 2, b + 2);
+        m.indices.extend_from_slice(&[a, b, b1, a, b1, a1]);
+    }
+    m.normals = vec![[0.0; 3]; m.positions.len()];
+    #[cfg(test)]
+    MADE.with(|c| c.set(c.get() + m.positions.len() as u64));
+    (m, alphas)
+}
+
 /// How a `GLASS` is laid over what is behind it (SPEC-H.3.2).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Blend {
@@ -284,22 +475,32 @@ pub(crate) struct Blend {
     pub(crate) additive: bool,
 }
 
-/// A `MESH`, `BEND` or `GLASS` the drawer has the model and image of
-/// (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5). A `GLASS` is held as the `MESH` it
-/// would be, with how it is blended, and a `BEND` as its `MESH` with the
-/// model's vertices bent where it is counted and drawn.
+/// A `MESH`, `BEND`, `GLASS`, `SPARKS` or `TRAIL` the drawer has the
+/// model and image of (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5, SPEC-L.4.5). A
+/// `GLASS` is held as the `MESH` it would be, with how it is blended, a
+/// `BEND` as its `MESH` with the model's vertices bent where it is counted
+/// and drawn, and a `SPARKS` or `TRAIL` as the `GLASS` it would be with the
+/// model the client makes.
 #[derive(Clone)]
 pub(crate) struct Drawn<'a> {
     pub(crate) mesh: Mesh,
-    /// The model as it is drawn: the living one, and in the reference's
-    /// drawing a `BEND`'s with its vertices bent (SPEC-L.3.1).
+    /// The model as it is drawn: the living one, in the reference's
+    /// drawing a `BEND`'s with its vertices bent (SPEC-L.3.1), and for a
+    /// `SPARKS` or `TRAIL` the one the client makes (SPEC-L.5.1,
+    /// SPEC-L.5.2), in the world.
     pub(crate) model: Arc<Model>,
     /// The living model, as the page uploaded it: the GPU's buffers are
-    /// its (`gl3d.rs`), and the reference bends it.
-    pub(crate) source: &'a Arc<Model>,
+    /// its (`gl3d.rs`), and the reference bends it. `None` for a `SPARKS`
+    /// or `TRAIL`, which has none.
+    pub(crate) source: Option<&'a Arc<Model>>,
     /// For a `BEND`, its joints' matrices: the GPU bends the living model
     /// with them itself.
     pub(crate) joints: Option<&'a [[f32; 12]]>,
+    /// For a `SPARKS` or `TRAIL`, the op it is made of.
+    pub(crate) made: Option<Made<'a>>,
+    /// For a `SPARKS` or `TRAIL`, each made vertex's alpha, a byte; empty
+    /// for the others, whose vertices have none (SPEC-L.5.3).
+    pub(crate) alphas: Vec<u8>,
     pub(crate) image: Option<&'a RgbaImage>,
     /// Its index in the list.
     at: usize,
@@ -614,7 +815,9 @@ fn mesh_units(
     let m = &d.mesh.matrix;
     // A BEND is counted where it is bent, and costs a unit a vertex more:
     // the client bends each position to count its boxes (SPEC-9.3.3,
-    // SPEC-L.3.1); its normals are not needed for that.
+    // SPEC-L.3.1); its normals are not needed for that. A SPARKS or TRAIL
+    // costs a unit a vertex more too: the client makes its vertices
+    // (SPEC-L.5.3).
     let positions: &[[f32; 3]] = match d.joints {
         Some(joints) => {
             bent_positions(&d.model, joints, &mut s.bent);
@@ -623,6 +826,9 @@ fn mesh_units(
         }
         None => &d.model.positions,
     };
+    if d.made.is_some() {
+        units += positions.len() as u64;
+    }
     s.win.clear();
     s.map.clear();
     s.world.clear();
@@ -1101,6 +1307,8 @@ struct Vtx {
     normal: [f32; 3],
     uv: [f32; 2],
     color: [f32; 3],
+    /// A made vertex's alpha, 1 for the others (SPEC-L.5.3).
+    alpha: f32,
 }
 
 fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
@@ -1114,6 +1322,7 @@ fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
             a.uv[1] + (b.uv[1] - a.uv[1]) * t,
         ],
         color: l3(a.color, b.color),
+        alpha: a.alpha + (b.alpha - a.alpha) * t,
     }
 }
 
@@ -1361,12 +1570,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let drawn: &[Drawn] = if drawn.iter().any(|d| d.joints.is_some()) {
         with_bent = drawn
             .iter()
-            .map(|d| match d.joints {
-                Some(joints) => Drawn {
-                    model: Arc::new(bent(d.source, joints)),
+            .map(|d| match (d.joints, d.source) {
+                (Some(joints), Some(source)) => Drawn {
+                    model: Arc::new(bent(source, joints)),
                     ..d.clone()
                 },
-                None => d.clone(),
+                _ => d.clone(),
             })
             .collect();
         &with_bent
@@ -1463,9 +1672,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     }),
                     uv: model.uvs[i],
                     color: model.colors[i].map(byte),
+                    alpha: d.alphas.get(i).map_or(1.0, |&a| f32::from(a) / 255.0),
                 }
             })
             .collect();
+        // SPEC-L.5.3: the made vertices' alpha, interpolated as their
+        // colour; the others have none.
+        let made_alpha = !d.alphas.is_empty();
         let side = tex.map_or(1.0, |t| t.side(0) as f32);
         // The lights that reach the mesh's box, and every light: a pixel
         // whose centre may lie outside its triangle is lit by all of them
@@ -1520,6 +1733,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                 let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
                 let color: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.color[i]));
                 let uv: [Plane; 2] = core::array::from_fn(|i| over(&|p| p.uv[i]));
+                let vertex_alpha = made_alpha.then(|| over(&|p| p.alpha));
                 let ez = over(&|p| p.eye[2]);
                 for y in y0..y1 {
                     for x in x0..x1 {
@@ -1740,7 +1954,10 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 // depth left as it is.
                                 // `c` as SPEC-D.7.6 holds it, to 0–1, or
                                 // in linear light to 0–65 504 (H.3.3).
-                                let a = b.opacity * alpha;
+                                let a = match &vertex_alpha {
+                                    Some(va) => get(va) * alpha,
+                                    None => b.opacity * alpha,
+                                };
                                 let most = if linear { LINEAR_MOST } else { 1.0 };
                                 let c = c.map(|v| v.clamp(0.0, most));
                                 let over = |k: [f32; 3]| -> [f32; 3] {
@@ -2016,6 +2233,7 @@ impl Depths {
                         }),
                         uv: [0.0; 2],
                         color: [0.0; 3],
+                        alpha: 1.0,
                     }
                 })
                 .collect();
@@ -3828,8 +4046,10 @@ mod tests {
             let d = Drawn {
                 mesh: m,
                 model: Arc::clone(model),
-                source: model,
+                source: Some(model),
                 joints: None,
+                made: None,
+                alphas: Vec::new(),
                 image: None,
                 at: 1,
                 blend: None,

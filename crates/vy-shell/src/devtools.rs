@@ -275,6 +275,27 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: format!("modell {} {} leder", b.mesh.model, b.joints.len()),
                 rect: None,
             },
+            vy_dl::Op::Sparks(sp) => OpInfo {
+                name: "SPARKS",
+                bytes: sp.bytes(),
+                detail: format!(
+                    "{} gnistor bild {}{}",
+                    sp.sparks.len(),
+                    sp.image,
+                    if i32::from(sp.flags) & vy_abi::m3::ADDITIVE != 0 {
+                        " adderande"
+                    } else {
+                        ""
+                    }
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Trail(t) => OpInfo {
+                name: "TRAIL",
+                bytes: t.bytes(),
+                detail: format!("{} punkter bild {}", t.points.len(), t.image),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

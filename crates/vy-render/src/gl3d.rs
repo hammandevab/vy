@@ -117,11 +117,12 @@ uniform bool u_linear;
 in vec3 in_pos;
 in vec3 in_norm;
 in vec2 in_uv;
-in vec3 in_col;
+in vec4 in_col;
 out vec3 v_world;
 out vec3 v_norm;
 out vec2 v_uv;
 out vec3 v_col;
+out float v_alpha;
 out float v_depth;
 void main() {
     vec3 pos = in_pos;
@@ -133,9 +134,13 @@ void main() {
     v_norm = u_normal * nor;
     v_uv = in_uv;
     // SPEC-H.3.3: in linear light a vertex's bytes are sRGB.
+    vec3 col = in_col.rgb;
     v_col = u_linear
-        ? mix(in_col / 12.92, pow((in_col + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), in_col))
-        : in_col;
+        ? mix(col / 12.92, pow((col + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), col))
+        : col;
+    // SPEC-L.5.3: a made vertex's alpha; a model's buffer has no fourth
+    // component, which GL reads as 1.
+    v_alpha = in_col.a;
     v_depth = e.z;
     gl_Position = u_proj * e;
 }
@@ -172,6 +177,9 @@ uniform float u_light_reach[16];
 // 0 a MESH, 1 a GLASS laid over, 2 a GLASS that adds its light.
 uniform int u_blend;
 uniform float u_opacity;
+// SPEC-L.5.3: a SPARKS or TRAIL, whose vertices' alpha stands for the
+// opacity.
+uniform bool u_vertex_alpha;
 // ABI 1.6 (SPEC appendix I): the shadow in corners, sharp images, soft
 // shadows and relief.
 uniform bool u_has_ao;
@@ -183,6 +191,7 @@ in vec3 v_world;
 in vec3 v_norm;
 in vec2 v_uv;
 in vec3 v_col;
+in float v_alpha;
 in float v_depth;
 out vec4 f_color;
 
@@ -278,7 +287,7 @@ void main() {
     vec3 px = dFdx(v_world);
     vec3 py = dFdy(v_world);
     vec3 base = v_col * u_tint;
-    float alpha = u_opacity;
+    float alpha = u_vertex_alpha ? v_alpha : u_opacity;
     if (u_has_tex) {
         // In linear light the texture is sRGB: decoded before it is
         // filtered (SPEC-H.3.3).
@@ -744,6 +753,26 @@ struct Shading {
     graded: Option<Target>,
 }
 
+/// How a drawn is drawn: a model's vertex array and its indices, or a
+/// stretch of the frame's made vertices (SPEC-L.5.3), drawn in order.
+#[derive(Clone, Copy)]
+struct Draw {
+    vao: gles::VertexArray,
+    count: i32,
+    /// The first made vertex; `None` for a model's indices.
+    first: Option<i32>,
+}
+
+impl Draw {
+    unsafe fn issue(&self, gl: &dyn gles::Gl) {
+        gl.bind_vertex_array(Some(self.vao));
+        match self.first {
+            None => gl.draw_elements(gles::TRIANGLES, self.count, gles::UNSIGNED_SHORT, 0),
+            Some(first) => gl.draw_arrays(gles::TRIANGLES, first, self.count),
+        }
+    }
+}
+
 /// A model's buffers: its vertices and indices, and with a skin its
 /// joints and weights (SPEC-L.2.1).
 struct GpuModel {
@@ -784,6 +813,10 @@ pub(crate) struct Gl3d {
     /// The joints of a frame's `BEND`, one after the other, made the first
     /// time a frame has one, with the rows it has room for (SPEC-L.3.1).
     joints: Option<(gles::Texture, i32)>,
+    /// The vertices the client makes of a frame's `SPARKS` and `TRAIL`, a
+    /// vertex array and its buffer, made the first time a frame has one
+    /// (SPEC-L.5.3).
+    made: Option<(gles::VertexArray, gles::Buffer)>,
 }
 
 unsafe fn compile(
@@ -955,6 +988,7 @@ impl Gl3d {
             header: header.to_string(),
             post: None,
             joints: None,
+            made: None,
         })
     }
 
@@ -1179,7 +1213,7 @@ impl Gl3d {
         scale: f32,
         layer: &Layer,
         drawn: &[scene3d::Drawn],
-        buffers: &[(gles::VertexArray, i32)],
+        buffers: &[Draw],
         rows: &[i32],
         shade: &vy_dl::Shade,
     ) -> Result<(bool, bool), GlError> {
@@ -1211,15 +1245,14 @@ impl Gl3d {
         gl.bind_texture(gles::TEXTURE_2D, self.joints.map(|(t, _)| t));
         gl.uniform_1_i32(at("u_joints").as_ref(), JOINTS_UNIT);
         gl.active_texture(gles::TEXTURE0);
-        for ((d, &(vao, count)), &row) in drawn.iter().zip(buffers).zip(rows) {
+        for ((d, draw), &row) in drawn.iter().zip(buffers).zip(rows) {
             if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
                 continue;
             }
             gl.uniform_1_i32(bend_at.as_ref(), row);
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
             gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
-            gl.bind_vertex_array(Some(vao));
-            gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
+            draw.issue(gl);
         }
         gl.bind_vertex_array(None);
         gl.disable(gles::DEPTH_TEST);
@@ -1568,6 +1601,76 @@ impl Gl3d {
         Ok((vao, count))
     }
 
+    /// The vertices of `drawn`'s `SPARKS` and `TRAIL`, as the reference
+    /// makes them (SPEC-L.5.1, SPEC-L.5.2), each triangle's three in order
+    /// in one buffer for the frame, a model's 36 bytes a vertex with its
+    /// alpha in the fourth colour byte (SPEC-L.5.3). Each made drawn is
+    /// given its stretch, and everything else `None`.
+    unsafe fn made(
+        &mut self,
+        gl: &dyn gles::Gl,
+        drawn: &[scene3d::Drawn],
+    ) -> Result<Vec<Option<Draw>>, GlError> {
+        if drawn.iter().all(|d| d.made.is_none()) {
+            return Ok(vec![None; drawn.len()]);
+        }
+        let (vao, vbo) = match self.made {
+            Some(m) => m,
+            None => {
+                let vao = gl.create_vertex_array().map_err(GlError::Draw)?;
+                let vbo = gl.create_buffer().map_err(GlError::Draw)?;
+                gl.bind_vertex_array(Some(vao));
+                gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
+                let stride = m3::VERTEX_BYTES as i32;
+                for (i, (size, offset)) in [(3, 0), (3, 12), (2, 24)].into_iter().enumerate() {
+                    gl.enable_vertex_attrib_array(i as u32);
+                    gl.vertex_attrib_pointer_f32(
+                        i as u32,
+                        size,
+                        gles::FLOAT,
+                        false,
+                        stride,
+                        offset,
+                    );
+                }
+                gl.enable_vertex_attrib_array(3);
+                gl.vertex_attrib_pointer_f32(3, 4, gles::UNSIGNED_BYTE, true, stride, 32);
+                gl.bind_vertex_array(None);
+                self.made = Some((vao, vbo));
+                (vao, vbo)
+            }
+        };
+        let mut bytes: Vec<u8> = Vec::new();
+        let mut out = Vec::with_capacity(drawn.len());
+        let mut first = 0i32;
+        for d in drawn {
+            if d.made.is_none() {
+                out.push(None);
+                continue;
+            }
+            let m = &d.model;
+            for &i in &m.indices {
+                let i = usize::from(i);
+                for v in m.positions[i].iter().chain(&m.normals[i]).chain(&m.uvs[i]) {
+                    bytes.extend_from_slice(&v.to_le_bytes());
+                }
+                bytes.extend_from_slice(&m.colors[i]);
+                bytes.push(d.alphas[i]);
+            }
+            let count = m.indices.len() as i32;
+            out.push(Some(Draw {
+                vao,
+                count,
+                first: Some(first),
+            }));
+            first += count;
+        }
+        gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
+        gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &bytes, gles::STREAM_DRAW);
+        gl.bind_buffer(gles::ARRAY_BUFFER, None);
+        Ok(out)
+    }
+
     /// The joints of `drawn`'s `BEND` in a texture of 32-bit floats, bound
     /// to [`JOINTS_UNIT`], one after the other along the rows in their order
     /// and three texels a joint, the rows of its 3 x 4 matrix (SPEC-L.3.1).
@@ -1760,9 +1863,23 @@ impl Gl3d {
         gl.enable(gles::DEPTH_TEST);
         gl.depth_func(gles::LESS);
         gl.depth_mask(true);
+        // SPEC-L.5.3: the vertices of the frame's SPARKS and TRAIL, as the
+        // reference makes them, in one buffer.
+        let made = self.made(gl, drawn)?;
         let mut buffers = Vec::with_capacity(drawn.len());
-        for d in drawn {
-            buffers.push(self.model(gl, cache, d.mesh.model, d.source)?);
+        for (d, m) in drawn.iter().zip(made) {
+            buffers.push(match (d.source, m) {
+                (Some(source), _) => {
+                    let (vao, count) = self.model(gl, cache, d.mesh.model, source)?;
+                    Draw {
+                        vao,
+                        count,
+                        first: None,
+                    }
+                }
+                (None, Some(draw)) => draw,
+                (None, None) => unreachable!("a drawn without a model is made"),
+            });
         }
         // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
         let rows = self.joints(gl, drawn)?;
@@ -1789,14 +1906,13 @@ impl Gl3d {
             let model_at = gl.get_uniform_location(p, "u_model");
             let bend_at = gl.get_uniform_location(p, "u_bend");
             bind_joints(p);
-            for ((d, &(vao, count)), &row) in drawn.iter().zip(&buffers).zip(&rows) {
+            for ((d, draw), &row) in drawn.iter().zip(&buffers).zip(&rows) {
                 if !d.casts() {
                     continue;
                 }
                 gl.uniform_1_i32(bend_at.as_ref(), row);
                 gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
-                gl.bind_vertex_array(Some(vao));
-                gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
+                draw.issue(gl);
             }
         }
         // ABI 1.6: the pass before the layer, the shadow in corners and the
@@ -1889,9 +2005,11 @@ impl Gl3d {
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
         let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
+        let vertex_alpha_at = at("u_vertex_alpha");
         let bend_at = at("u_bend");
         bind_joints(p);
-        for ((d, &(vao, count)), &row) in drawn.iter().zip(&buffers).zip(&rows) {
+        for ((d, draw), &row) in drawn.iter().zip(&buffers).zip(&rows) {
+            gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
             let mesh = d.mesh;
             gl.uniform_1_i32(bend_at.as_ref(), row);
             let flags = i32::from(mesh.flags);
@@ -1934,8 +2052,7 @@ impl Gl3d {
                 let t = self.image(gl, images, mesh.image, linear)?;
                 gl.bind_texture(gles::TEXTURE_2D, Some(t));
             }
-            gl.bind_vertex_array(Some(vao));
-            gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
+            draw.issue(gl);
         }
         gl.bind_vertex_array(None);
         gl.disable(gles::DEPTH_TEST);
@@ -2006,6 +2123,10 @@ impl Gl3d {
         if !layer {
             if let Some((t, _)) = self.joints.take() {
                 gl.delete_texture(t);
+            }
+            if let Some((vao, vbo)) = self.made.take() {
+                gl.delete_vertex_array(vao);
+                gl.delete_buffer(vbo);
             }
             if let Some(m) = self.msaa.take() {
                 gl.delete_framebuffer(m.fbo);

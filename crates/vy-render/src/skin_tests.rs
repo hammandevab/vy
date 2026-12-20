@@ -412,7 +412,8 @@ fn spec_9_3_3_a_bend_is_charged_for_where_it_is_bent() {
     // The layer keeps the living model: the GPU bends it, and the
     // reference where it draws and counts it (granskning 0150, fynd 3).
     let d = &l.meshes[1];
-    assert!(Arc::ptr_eq(d.source, images.models.get(1).unwrap()));
-    assert!(Arc::ptr_eq(&d.model, d.source));
+    let source = d.source.unwrap();
+    assert!(Arc::ptr_eq(source, images.models.get(1).unwrap()));
+    assert!(Arc::ptr_eq(&d.model, source));
     assert!(d.model.skin.is_some() && d.joints.is_some_and(|j| j.len() == 2));
 }

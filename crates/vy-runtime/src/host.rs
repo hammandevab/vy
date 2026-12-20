@@ -1672,6 +1672,147 @@ pub(crate) fn dl_bend(
     }
 }
 
+// Sparks and trails (SPEC appendix L.4).
+
+/// The image a `SPARKS` or `TRAIL` names, as `dl_glass` tries it: 0 for
+/// none, `E_RESOURCE` when it is not an image of the package that decodes
+/// (as for `dl_image`, SPEC-6.5.1), and `E_ARG` when it is not square with
+/// a side a power of two of at most 1024 (SPEC-L.4.1, SPEC-L.4.2).
+fn layer_image(host: &mut Host, image: i32, name: &str) -> Result<u16, Fault> {
+    if image == 0 {
+        return Ok(0);
+    }
+    // Decoded at first use, outside the frame budget.
+    let id = match u16::try_from(image) {
+        Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+        _ => return Err(Fault::Code(err::E_RESOURCE)),
+    };
+    host.images.ensure(id);
+    let side = match host.images.get(id) {
+        Ok(img) => (img.width == img.height).then_some(img.width),
+        Err(e) => {
+            host.host_log(format!("{name}: resource {id}: {e}"));
+            return Err(Fault::Code(e.code()));
+        }
+    };
+    if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+        return Err(Fault::Code(err::E_ARG));
+    }
+    Ok(id)
+}
+
+/// The flags of a `SPARKS` or `TRAIL` as `dl_sparks` and `dl_trail` read
+/// them: `E_ARG` for a bit but `ADDITIVE` (SPEC-L.4.1, SPEC-L.4.2).
+fn sparks_flags(flags: i32) -> Result<u8, Fault> {
+    if flags & !m3::SPARKS_KNOWN != 0 {
+        return Err(Fault::Code(err::E_ARG));
+    }
+    Ok(flags as u8)
+}
+
+pub(crate) fn dl_sparks(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, count: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut triangles = 0;
+    // Tried in the order SPEC-L.4.1 gives: the list's state, the count,
+    // the room; then the bytes, read only when the count and the room
+    // allow them (SPEC-9.3.8); then the image and the values.
+    let result = (|| {
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_sparks(wanted)?;
+        let len = m3::sparks_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "sparks", len)?;
+        let bytes = slice(host, mem, ptr, len as i32, "sparks", len)?;
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let word = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let image = layer_image(host, word(0), "dl_sparks")?;
+        let cells = u8::try_from(word(16)).unwrap_or(0);
+        let flags = sparks_flags(word(20))?;
+        let head = m3::SPARKS_HEADER_BYTES as usize;
+        let sparks = vy_dl::Sparks {
+            image,
+            tint: [f(4), f(8), f(12)],
+            cells,
+            flags,
+            sparks: bytes[head..]
+                .chunks_exact(m3::SPARK_BYTES as usize)
+                .map(|b| {
+                    let f = |at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+                    vy_dl::Spark {
+                        at: [f(0), f(4), f(8)],
+                        size: f(12),
+                        rgba: [b[16], b[17], b[18], b[19]],
+                        cell: b[20],
+                        zero: b[21],
+                        turn: u16::from_le_bytes([b[22], b[23]]),
+                    }
+                })
+                .collect(),
+        };
+        if !sparks.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.sparks(&sparks)?;
+        triangles = sparks.counts().0;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_sparks", &fault),
+    }
+}
+
+pub(crate) fn dl_trail(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, count: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut triangles = 0;
+    // Tried in the order SPEC-L.4.2 gives, as `dl_sparks`.
+    let result = (|| {
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_trail(wanted)?;
+        let len = m3::trail_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "trail", len)?;
+        let bytes = slice(host, mem, ptr, len as i32, "trail", len)?;
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let word = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let image = layer_image(host, word(0), "dl_trail")?;
+        let flags = sparks_flags(word(16))?;
+        let head = m3::TRAIL_HEADER_BYTES as usize;
+        let trail = vy_dl::Trail {
+            image,
+            tint: [f(4), f(8), f(12)],
+            flags,
+            points: bytes[head..]
+                .chunks_exact(m3::TRAIL_POINT_BYTES as usize)
+                .map(|b| {
+                    let f = |at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+                    vy_dl::TrailPoint {
+                        at: [f(0), f(4), f(8)],
+                        width: f(12),
+                        rgba: [b[16], b[17], b[18], b[19]],
+                    }
+                })
+                .collect(),
+        };
+        if !trail.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.trail(&trail)?;
+        triangles = trail.counts().0;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_trail", &fault),
+    }
+}
+
 // Light, glass and the layer in linear light (SPEC appendix H).
 
 pub(crate) fn dl_look(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {

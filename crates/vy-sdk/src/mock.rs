@@ -132,6 +132,19 @@ pub enum Op {
         /// the module wrote them.
         args: Vec<u8>,
     },
+    /// `dl_sparks` (ABI 1.9): the bytes it read, the header's 24 and 24 a
+    /// spark (SPEC-L.4.1).
+    Sparks {
+        /// Image, tint, cells, flags and the sparks as the module wrote
+        /// them.
+        args: Vec<u8>,
+    },
+    /// `dl_trail` (ABI 1.9): the bytes it read, the header's 20 and 20 a
+    /// point (SPEC-L.4.2).
+    Trail {
+        /// Image, tint, flags and the points as the module wrote them.
+        args: Vec<u8>,
+    },
     /// `dl_grade` (ABI 1.6): saturation, contrast, warmth, vignette and
     /// sharpen (SPEC-I.2.3).
     Grade([f32; 5]),
@@ -390,6 +403,22 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
     let ended = f.end();
     drawn.and(ended)
 }
+
+/// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
+/// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
+const ANY_OF_THE_LAYER: [u8; 11] = [
+    vy_abi::op::SCENE,
+    vy_abi::op::MESH,
+    vy_abi::op::LOOK,
+    vy_abi::op::LIGHT,
+    vy_abi::op::SHADE,
+    vy_abi::op::GRADE,
+    vy_abi::op::RELIEF,
+    vy_abi::op::BEND,
+    vy_abi::op::GLASS,
+    vy_abi::op::SPARKS,
+    vy_abi::op::TRAIL,
+];
 
 impl MockHost {
     /// A host with nothing recorded and no capabilities.
@@ -859,6 +888,8 @@ impl MockHost {
             Op::Grade(_) => Some(vy_abi::op::GRADE),
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
+            Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
+            Op::Trail { .. } => Some(vy_abi::op::TRAIL),
             _ => None,
         };
         matches!(layer.first(), Some(Op::Scene(_)))
@@ -932,32 +963,11 @@ impl MockHost {
     /// `dl_glass`, refusing in the order of SPEC-H.2.4, which is
     /// `dl_mesh`'s.
     pub(crate) fn dl_glass(&mut self, model: i32, b: &[u8]) -> i32 {
-        use vy_abi::op;
-        let after = [
-            op::SCENE,
-            op::MESH,
-            op::LOOK,
-            op::LIGHT,
-            op::SHADE,
-            op::GRADE,
-            op::RELIEF,
-            op::BEND,
-            op::GLASS,
-        ];
-        if !self.dl_open || !self.layer_after(&after) {
+        if !self.dl_open || !self.layer_after(&ANY_OF_THE_LAYER) {
             self.refuse("dl_glass", err::E_DL_STATE);
             return err::E_DL_STATE;
         }
-        let (mut drawn, mut tris, mut verts) = (0u32, 0u64, 0u64);
-        for o in self.list() {
-            if let Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } = o {
-                drawn += 1;
-                if let Some(m) = self.models.get(model) {
-                    tris += m.1;
-                    verts += m.2;
-                }
-            }
-        }
+        let (drawn, tris, verts, _) = self.layer_counts();
         let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
         if self.op_count >= limits::MAX_OPS_PER_FRAME
             || drawn >= m3::MAX_MESHES
@@ -1147,6 +1157,132 @@ impl MockHost {
             args: b.to_vec(),
         });
         err::OK
+    }
+
+    /// The list's `MESH`, `GLASS`, `BEND`, `SPARKS` and `TRAIL`, the
+    /// triangles and vertices SPEC-D.4.3 counts for them, and the sparks of
+    /// its `SPARKS` (SPEC-L.4.3).
+    fn layer_counts(&self) -> (u32, u64, u64, u32) {
+        let (mut drawn, mut tris, mut verts, mut sparks) = (0u32, 0u64, 0u64, 0u32);
+        for o in self.list() {
+            match o {
+                Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } => {
+                    drawn += 1;
+                    if let Some(m) = self.models.get(model) {
+                        tris += m.1;
+                        verts += m.2;
+                    }
+                }
+                Op::Sparks { args } => {
+                    let n = ((args.len() - 24) / 24) as u64;
+                    drawn += 1;
+                    tris += 2 * n;
+                    verts += 4 * n;
+                    sparks += n as u32;
+                }
+                Op::Trail { args } => {
+                    let n = ((args.len() - 20) / 20) as u64;
+                    drawn += 1;
+                    tris += 2 * (n - 1);
+                    verts += 2 * n;
+                }
+                _ => {}
+            }
+        }
+        (drawn, tris, verts, sparks)
+    }
+
+    /// `dl_sparks` (`trail` false) or `dl_trail` (true), refusing in the
+    /// order of SPEC-L.4.1 and SPEC-L.4.2.
+    fn dl_made(&mut self, b: &[u8], count: i32, trail: bool) -> i32 {
+        let name = if trail { "dl_trail" } else { "dl_sparks" };
+        if !self.dl_open || !self.layer_after(&ANY_OF_THE_LAYER) {
+            self.refuse(name, err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let range = if trail {
+            m3::TRAIL_POINTS
+        } else {
+            (1, m3::MAX_SPARKS)
+        };
+        if !(range.0 as i32..=range.1 as i32).contains(&count) {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        let n = count as u64;
+        let (drawn, tris, verts, sparks) = self.layer_counts();
+        let (t, v) = if trail {
+            (2 * (n - 1), 2 * n)
+        } else {
+            (2 * n, 4 * n)
+        };
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || tris + t > m3::MAX_TRIANGLES
+            || verts + v > m3::MAX_LIST_VERTICES
+            || (!trail && sparks as u64 + n > u64::from(m3::MAX_LIST_SPARKS))
+        {
+            self.refuse(name, err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let (head, each) = if trail {
+            (m3::TRAIL_HEADER_BYTES, m3::TRAIL_POINT_BYTES)
+        } else {
+            (m3::SPARKS_HEADER_BYTES, m3::SPARK_BYTES)
+        };
+        if b.len() != (head + each * count as u32) as usize {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let word = |at: usize| i32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let image = word(0);
+        if image != 0 {
+            if image < 0 || image > i32::from(u16::MAX) {
+                self.refuse(name, err::E_RESOURCE);
+                return err::E_RESOURCE;
+            }
+            if let Some(&(w, h)) = self.image_sizes.get(&image) {
+                if w != h || !w.is_power_of_two() || w > m3::MAX_IMAGE_SIDE {
+                    self.refuse(name, err::E_ARG);
+                    return err::E_ARG;
+                }
+            }
+        }
+        let finite = |at: usize| f(at).is_finite() && f(at).abs() <= m3::MAX_MAGNITUDE;
+        let cells = if trail { 1 } else { word(16) };
+        let flags = word(if trail { 16 } else { 20 });
+        let valid = (1..4).all(|i| (0.0..=m3::MAX_LIGHT_COLOUR).contains(&f(4 * i)))
+            && (1..=m3::MAX_CELLS as i32).contains(&cells)
+            && flags & !m3::SPARKS_KNOWN == 0
+            && (0..count as usize).all(|i| {
+                let at = head as usize + each as usize * i;
+                (0..4).all(|k| finite(at + 4 * k))
+                    && f(at + 12) >= 0.0
+                    && (trail || (i32::from(b[at + 20]) < cells * cells && b[at + 21] == 0))
+            });
+        if !valid {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        let args = b.to_vec();
+        self.ops.push(if trail {
+            Op::Trail { args }
+        } else {
+            Op::Sparks { args }
+        });
+        err::OK
+    }
+
+    /// `dl_sparks`, refusing in the order of SPEC-L.4.1.
+    pub(crate) fn dl_sparks(&mut self, b: &[u8], count: i32) -> i32 {
+        self.dl_made(b, count, false)
+    }
+
+    /// `dl_trail`, refusing in the order of SPEC-L.4.2.
+    pub(crate) fn dl_trail(&mut self, b: &[u8], count: i32) -> i32 {
+        self.dl_made(b, count, true)
     }
 
     /// The list has a `LOOK` (SPEC-I.2.1).

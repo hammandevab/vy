@@ -2022,3 +2022,5 @@ mod review_0116;
 mod sealed_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod skin_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod sparks_tests;

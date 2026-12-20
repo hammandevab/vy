@@ -7,20 +7,24 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band i 3D-lagret (SPEC bilaga L).
 
-## Importer (2)
+## Importer (4)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
 | 62 | `m3_skin(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell med hud (SPEC-L.2.1) |
 | 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |
+| 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, gnistor vända mot ögat (SPEC-L.4.1) |
+| 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |
 
 ## Opkoder
 
 | Op | Namn | Fält | Byte |
 | --- | --- | --- | --- |
 | 0x15 | `BEND` | model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32 | 74 + 48 · joints |
+| 0x16 | `SPARKS` | image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | 19 + 24 · count |
+| 0x17 | `TRAIL` | image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8 | 18 + 20 · count |
 
 ## Gränser
 
@@ -31,3 +35,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | leder i en modell och en `BEND` | 1–256; ett hörns fyra vikter summerar till 255 | SPEC-L.2.1, SPEC-L.2.2 |
 | `dl_bend`: det den läser | 72 byte och 48 per led: m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32; joints × J[12]: f32 | SPEC-L.2.2 |
 | `BEND` i en lista | högst 1024 med sammanlagt högst 65536 leder; var och en räknas som en `MESH` | SPEC-L.2.3 |
+| `dl_sparks`: det den läser | 24 byte (image: i32; tint[3]: f32; cells: i32; flags: i32; count × spark) och 24 per gnista: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | SPEC-L.4.1 |
+| `dl_trail`: det den läser | 20 byte (image: i32; tint[3]: f32; flags: i32; count × point) och 20 per punkt: x, y, z, width: f32; r, g, b, a: u8 | SPEC-L.4.2 |
+| gnistor och punkter | 1–16384 gnistor i en `SPARKS`, i ett rutnät om 1–16 rutor per sida; 2–256 punkter i en `TRAIL` | SPEC-L.4.1, SPEC-L.4.2 |
+| `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per gnista och 2 · (count − 1) trianglar och 2 · count hörn per band | SPEC-L.4.3 |

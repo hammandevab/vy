@@ -56,8 +56,8 @@ modell att ladda upp. Det enda sidan får tillbaka är statuskoder.
    storlekar och bredder inte negativa, `cells` 1–16, varje `cell` mindre än `cells · cells` och
    varje gnistas sjätte byte 0.
 2. **Den som ritar litar inte på listan** (SPEC-L.4.5). Renderaren prövar varje `SPARKS` och `TRAIL`
-   igen när den avkodar listan och när den gör lagret: antalet gnistor och punkter, ordningen i
-   listan, högst 65 536 gnistor och samma intervall som importerna. En `SPARKS` eller `TRAIL` som
+   igen när den gör lagret: antalet gnistor och punkter, ordningen i listan, högst 65 536 gnistor
+   och samma intervall som importerna. En `SPARKS` eller `TRAIL` som
    inte håller ritar ingenting; en lista som bryter mot ordningen eller gränserna får inget lager.
 3. **Arbetet är begränsat och betalt.**
    - Varje `SPARKS` och `TRAIL` räknas som en `MESH` i SPEC-D.4.3, med två trianglar och fyra hörn
@@ -108,7 +108,8 @@ modell att ladda upp. Det enda sidan får tillbaka är statuskoder.
 
 - Grafikkortets väg på ett riktigt grafikkort, och med WebGL 2 i Chrome: som för `BEND` ritar inget
   av webbvisningens prov en sida med ABI 1.9.
-- Hur lång tid det tar att göra en miljon hörn av gnistor på referensdatorn. Det mäts när delen är
-  byggd (`docs/3d-lager/studio/README.md`, "Byggt").
+- Hur lång tid det tar att göra hörnen på referensdatorn. Här, i ett release-bygge på en kärna av en
+  Xeon på 2,1 GHz, tar listans högsta 65 536 gnistor (262 144 hörn) 2,7 ms och 999 936 hörn av band
+  5,9 ms (`docs/3d-lager/studio/README.md`, "Byggt").
 - Mjuka gnistor, som tonar ut där de möter en yta (planens `mjuk`), är inte med: de kräver att
   glaset läser djupet bakom sig, som WebGL 2 inte ger i samma pass. Planen säger varför.
