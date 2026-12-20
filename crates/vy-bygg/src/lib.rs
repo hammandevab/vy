@@ -35,6 +35,12 @@ pub mod server;
 /// last half of it, when there is more.
 pub const MAX_LOG_BYTES: usize = 64 * 1024;
 
+/// The processor seconds a build's compiler may use (`RLIMIT_CPU`).
+pub const CPU_SECONDS: u64 = 120;
+/// The seconds a build may take in all, after which every process of it
+/// is killed.
+pub const WALL_SECONDS: u64 = 180;
+
 /// The version of this crate, and so of the SDK it was built with: the
 /// workspace's.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

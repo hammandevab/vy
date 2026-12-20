@@ -135,9 +135,10 @@ crates/vy-audio      ljudet: sidornas ljud blandat och skickat till systemets ut
 crates/vy-shell      fönster, flikar, adressfält (rörs ej före M3)
 crates/vy-cli        headless: render, check-abi, conformance, bench, id
 crates/vy-publish    keygen, build, inspect – utkast + modul + resurser till signerat paket
-crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum under /_vy/room/, ID-tjänst under /_vy/id/ och Brevs relä under /_vy/brev/ (av som standard; på i bilden med VY_BREV_RELAY=1, beslut 20)
+crates/vy-serve      statisk server: paket, nycklar, index, HTML-reserv, rum under /_vy/room/, ID-tjänst under /_vy/id/, Brevs relä under /_vy/brev/ (av som standard; på i bilden med VY_BREV_RELAY=1, beslut 20), användares sidor under /_vy/sidor/ och byggen under /_vy/bygg/ (VY_BYGG_URL)
 crates/vy-room       rum för sidor med flera spelare: en sidas regelmodul (wasm utan importer) körd med bränsle och minnestak
-crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio
+crates/vy-dev        new, build, serve – projektmallen och utvecklingsservern för Studio; build/publish --remote
+crates/vy-bygg       byggtjänsten (docs/bygg/README.md, steg 2): en sidas filer byggda offline i en sandlåda mot vy-sdk ensamt; Dockerfile.bygg
 crates/vy-id         Vy-ID: identiteten som en nyckel i klienten, kontona som håller den, och intygen en sidas server kontrollerar
 crates/vy-brev       Brev: kuvertet med dold avsändare, X3DH och Double Ratchet på ring och curve25519-dalek (ogranskad till publik lansering, beslut 4; docs/brev/README.md)
 crates/vy-sealed     förseglad text (bilaga K): förrådet, de fasta stilarna, skrivrutan och sökrutan i fönstrets process
