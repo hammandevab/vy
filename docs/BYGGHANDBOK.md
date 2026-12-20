@@ -113,7 +113,8 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 
 ### Förutsättningar
 
-- Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`.
+- Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`. Utan Rust
+  bygger sajten sidan åt dig (se "Bygga utan Rust").
 - `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: på Windows ur
   provbygget (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter
   `VyberWeb.exe` och har det senaste från main), och då behövs inte Vy:s källkod. Releasezippen
@@ -270,6 +271,39 @@ klientens vanliga regler, i en klient som känner zonens delegering (SPEC-7.4.9)
 ser sidan som en sida vars utgivare inte är bekräftad (SPEC-7.4.7): den går att köra, men utan
 lagring. Sajten kan stänga av ett konto som lägger ut något olagligt; dess sidor svarar då 410.
 
+### Bygga utan Rust
+
+Sajten kan bygga sidan åt dig, så att du inte behöver Rust på datorn, bara `vy-dev` och en
+publiceringsnyckel (som under "Publicera på vyber.se"). Står det att sajten inte bygger sidor är det
+inte påslaget där än.
+
+```sh
+vy-dev build --remote                # byggs på sajten; modulen och en bild hamnar i target/vy-dev/
+vy-dev publish --remote              # byggs på sajten och publiceras
+```
+
+`vy-dev` skickar projektets egna filer: varje `.rs` under `src/`, `manifest.json`, resurserna det
+namnger och filerna under `res/` (data som koden tar in med `include_bytes!("../res/…")`). Inte
+`Cargo.toml`: sajten bygger med `vy-sdk` och ingenting annat, med mallens inställningar. En annan
+fil under `src/` än Rust skickas inte, och ett beroende utöver `vy-sdk` finns inte där; `vy-dev`
+säger det innan något skickas. Tillbaka kommer kompilatorns utdata, ABI-kontrollen, bildrutornas
+kostnad (SPEC-13.4.1) och en bild av sidan (`--size 1024x768` för en annan storlek).
+
+**Vem signerar.** Ett konto har en signeringsnyckel. Var din första sida byggd på sajten signerar
+sajten den, och alla senare, med en nyckel den håller för ditt konto; då behövs ingen `publish.key`.
+Var din första sida publicerad med `vy-dev publish` och din egen `publish.key` behåller kontot den:
+`vy-dev publish --remote` hämtar då modulen och signerar den på din dator. Att byta mellan dem är
+**Börja om** på `publicera`, med det det kostar.
+
+**Gränser:**
+
+| | Gräns |
+| --- | --- |
+| Filerna | högst 64 källfiler, 1 MiB källkod och 8 MiB resurser och data |
+| Byggen | 20 i timmen och 100 om dygnet per konto, ett åt gången |
+| Ett bygge | 120 s processortid, 180 s i allt |
+| Resultatet | sparas på sajten i 30 minuter |
+
 ### Publicera på en egen värd
 
 `vy-dev build` signerar med utvecklarnyckeln och räcker på din egen dator. En sida som andra ska
@@ -311,8 +345,9 @@ det sidan lagt i sin lagring inom ett par sekunder och när fliken göms, laddas
 `vy-dev handbook --out BYGGHANDBOK.md` skriver hela bygghandboken i en fil: hur man arbetar,
 den här guiden, SDK:t, ABI-listningarna och rummen och Vy-ID. Lägg den i ett Claude-projekt, eller
 ge den till en assistent i början av en chatt, och be om sidan eller spelet. Assistenten skriver
-filerna och säger vilka kommandon du ska köra. Handboken för den senaste versionen ligger också i
-repot, i `docs/BYGGHANDBOK.md`.
+filerna och säger vilka kommandon du ska köra; utan Rust på datorn är det `vy-dev build --remote`
+och `vy-dev publish --remote` (se "Bygga utan Rust"). Handboken för den senaste versionen ligger
+också i repot, i `docs/BYGGHANDBOK.md`.
 
 ### Med Studio
 

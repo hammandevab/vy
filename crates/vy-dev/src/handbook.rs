@@ -227,7 +227,9 @@ mod tests {
     /// Part 1 tells someone with no checkout how to begin on Windows, and
     /// how to publish on vyber.se with the limits the site has: each
     /// number and reserved name is the server's own (`vy_serve::sidor`),
-    /// so the part cannot drift from it.
+    /// so the part cannot drift from it. And how to build without Rust,
+    /// with the build service's limits and the site's (`vy_bygg`,
+    /// `vy_serve::bygg`).
     #[test]
     fn part_one_starts_on_windows_and_publishes_with_the_sites_limits() {
         let text = PARTS[0].1;
@@ -301,6 +303,44 @@ mod tests {
         assert!(!vy_serve::sidor_page_name_ok("index"));
         assert_eq!(vy_serve::sidor_label("ada_l"), "ada-l");
         assert!(vyber.contains("`ada_l` publicerar på `ada-l.sidor.vyber.se`"));
+
+        // Building without Rust, with the build service's own limits and
+        // the site's (vy_bygg::files, vy_serve::bygg).
+        let remote = section("Bygga utan Rust");
+        for said in [
+            "vy-dev build --remote",
+            "vy-dev publish --remote",
+            "`res/`",
+            "`publish.key`",
+            "Börja om",
+        ] {
+            assert!(remote.contains(said), "{said}");
+        }
+        let rows = [
+            format!(
+                "| Filerna | högst {} källfiler, {} MiB källkod och {} MiB resurser och data |",
+                vy_bygg::files::MAX_SOURCES,
+                vy_bygg::files::MAX_SOURCE_BYTES >> 20,
+                vy_bygg::files::MAX_RESOURCE_BYTES >> 20
+            ),
+            format!(
+                "| Byggen | {} i timmen och {} om dygnet per konto, ett åt gången |",
+                vy_serve::BYGG_BUILDS_PER_HOUR,
+                vy_serve::BYGG_BUILDS_PER_DAY
+            ),
+            format!(
+                "| Ett bygge | {} s processortid, {} s i allt |",
+                vy_bygg::CPU_SECONDS,
+                vy_bygg::WALL_SECONDS
+            ),
+            format!(
+                "| Resultatet | sparas på sajten i {} minuter |",
+                vy_serve::BYGG_KEEP_MS / 60_000
+            ),
+        ];
+        for row in &rows {
+            assert!(remote.contains(row.as_str()), "{row}");
+        }
     }
 
     #[test]

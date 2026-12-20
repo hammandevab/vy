@@ -60,8 +60,8 @@ impl Limits {
     /// For cargo and rustc: the plan's.
     pub fn compile() -> Limits {
         Limits {
-            cpu_seconds: 120,
-            wall: Duration::from_secs(180),
+            cpu_seconds: crate::CPU_SECONDS,
+            wall: Duration::from_secs(crate::WALL_SECONDS),
             address_space: Some(3 << 30),
             data: None,
             file_size: 256 << 20,

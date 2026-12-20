@@ -11,9 +11,10 @@ SPEC-7.4.5). Planen har tre steg, och varje steg är ett eget PR som ägaren kan
 | 2 | En byggserver: tar emot källkod, bygger den i en sandlåda (bara `vy-sdk`), kontrollerar ABI:t, ritar en förhandsbild och publicerar | en sida byggd utan Rust på den egna datorn |
 | 3 | vyber.se som anpassad koppling i claude.ai (en MCP-server): Claude bygger, tittar på förhandsbilden och publicerar från en vanlig chatt | en chatt i claude.ai som publicerar en sida |
 
-Steg 1 är byggt (sist, "Byggt"). Steg 2 och 3 står i detalj efter steg 1, med det ägaren behöver
-besluta innan de byggs, och "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för
-den som bygger utan Vy:s källkod.
+Steg 1 är byggt (sist, "Byggt"). Steg 2 är byggt efter ägarens beslut ("Steg 2: byggservern" och
+"Steg 2: byggt"), och sätts på av ägaren hos Railway (sist i filen). Steg 3 står i detalj efter
+steg 2, och "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för den som bygger
+utan Vy:s källkod.
 
 ## Steg 1: frågan om origin
 
@@ -322,8 +323,8 @@ steg 1 ovan är grunden.
 | | Del | Läge |
 | --- | --- | --- |
 | A | Verktygen utan att bygga Vy: `vy-dev new` pinnar `vy-sdk` på commiten `vy-dev` byggdes av, provbygget för Windows har `vy-dev.exe` och `vy-cli.exe`, och handboken säger hur man kommer igång på Windows och publicerar på vyber.se | byggt |
-| B | Steg 2, byggservern | planen nedan; väntar på ägaren |
-| C | Steg 3, kopplingen för assistenter | planen nedan; väntar på B och på ägaren |
+| B | Steg 2, byggservern | byggt (grenen `bygg-server`); på när ägaren har gjort stegen sist i filen |
+| C | Steg 3, kopplingen för assistenter | planen nedan; inloggningen beslutad (koden genom `koppla`) |
 
 **A, byggt.** Ett projekt som `vy-dev new` gör utan `--sdk` pinnade taggen `v<version>`, som inte
 finns förrän versionen släpps; nu pinnar det commiten som `vy-dev` byggdes av (`rev = "<hela
@@ -342,20 +343,38 @@ beslut, eller ett repo bara för SDK:t.
 kontrollen, modulen och en förhandsbild ut; sedan publicering som i steg 1. Det är det steg 3 bygger
 på: en assistent i en chatt har ingen kompilator.
 
+**Läget:** byggt på grenen `bygg-server` (avsnittet "Steg 2: byggt" nedan), efter ägarens beslut den
+20 december 2026. Tjänsten är inte på förrän ägaren har gjort stegen sist i filen.
+
+### Ägarens beslut (20 december 2026)
+
+1. **En andra tjänst hos Railway**, `vy-bygg`, utan publik domän och utan hemligheter, som bara
+   `vy-serve` når över Railways privata nät (`VY_BYGG_URL=http://vy-bygg.railway.internal:8080`).
+   Ägaren skapar den själv.
+2. **Det som byggs på sajten signeras av sajten**, med en nyckel per konto som sajten håller
+   (aldrig ägarens nyckel, aldrig sajtens egen). Nycklarna ligger i `vy-serve`s datakatalog
+   (`/data` hos Railway), aldrig i `vy-bygg`, i repot eller i loggen. Ett konto som redan har
+   registrerat sin egen `publish.key` ska fortsätta fungera (regeln nedan).
+3. **Inloggningen för kopplingen i steg 3** är en kod som godkänns i VyberWeb på sidan `koppla`.
+   Steg 3 byggs inte nu, men bygget ska kunna anropas med ett konto, inte bara med en
+   publiceringsnyckel.
+4. **Inga crates** utöver `vy-sdk` och `vy-abi`, offline i bilden; **varje konto med en
+   publiceringsnyckel** får bygga; **ett bygge åt gången**; tjänsten tar bara sidans egna filer och
+   skriver `Cargo.toml` själv (inget `build.rs`, inga proc-makron, ingen `.cargo/`).
+
 ### Var den kör
 
-En **egen tjänst hos Railway**, `vy-bygg`, i samma projekt som sajten, byggd ur en egen
-`Dockerfile.bygg` i repot, **utan publik domän**: den nås bara över Railways privata nät
-(`http://vy-bygg.railway.internal:8080`), och bara från `vy-serve`. Allt användare och assistenter
-anropar finns på www.vyber.se, i `vy-serve`, som prövar nyckeln, håller kön och kvoterna och
-skickar vidare.
+En **egen tjänst hos Railway**, `vy-bygg`, i samma projekt som sajten, byggd ur `Dockerfile.bygg`,
+**utan publik domän**: den nås bara över Railways privata nät, och bara från `vy-serve`. Allt
+användare och assistenter anropar finns på www.vyber.se, i `vy-serve`, som prövar nyckeln, håller
+kön och kvoterna, signerar och publicerar.
 
 Varför inte i `vy-serve`s tjänst:
 
-- **Volymen.** `/data` har ID-tjänstens nyckel, zonens nyckel, kontona, Brevs köer och
-  webbutfärdarens nyckel i miljön. En kompilator läser filer åt den kod den kompilerar
-  (`include_bytes!`, `include_str!`, `#[path]`, `env!`), och en sida kan be den läsa vad som helst
-  processen når och lägga det i modulen eller i ett felmeddelande.
+- **Volymen.** `/data` har ID-tjänstens nyckel, zonens nyckel, kontona, de förvaltade nycklarna,
+  Brevs köer och webbutfärdarens nyckel i miljön. En kompilator läser filer åt den kod den
+  kompilerar (`include_bytes!`, `include_str!`, `#[path]`, `env!`), och en sida kan be den läsa vad
+  som helst processen når och lägga det i modulen eller i ett felmeddelande.
 - **Processorn.** Ett bygge tar en processor i några sekunder till ett par minuter. Arenas rum
   delar processor med sajten och märker det.
 - **Bilden.** Sajten är en statisk binär i en tom bild (`FROM scratch`). En byggtjänst behöver Rust
@@ -363,108 +382,119 @@ Varför inte i `vy-serve`s tjänst:
 
 **Byggtjänsten har ingen hemlighet**: ingen nyckel, ingen volym, inga variabler utom porten. Det
 ett bygge kan läsa ut är verktygskedjan, SDK:t och bilden, som alla är publika, och sina egna
-filer. Konton, nycklar, kvoter, signering och publicering finns bara i `vy-serve`.
+filer.
 
 ### Vad den tar emot
 
-Inte ett Cargo-projekt, utan sidans filer:
+Inte ett Cargo-projekt, utan sidans filer (`vy_bygg::files`), prövade innan något skrivs:
 
-- `src/**/*.rs` (högst 64 filer, sammanlagt 1 MiB), `manifest.json`, och resurserna manifestet
-  namnger (sammanlagt högst 8 MiB, paketets gräns i steg 1).
-- Ingenting annat: ingen `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/` eller `rust-toolchain`.
-  En sökväg är `a`–`z`, `0`–`9`, `_`, `-`, `.` och `/`, utan `..`, utan inledande `/`, inte
-  längre än 128 tecken; ingen länk och inget annat än vanliga filer.
-- Tjänsten skriver själv `Cargo.toml` (mallens, `crate-type = ["cdylib"]` och mallens
-  `[profile.release]`) med `vy-sdk` som sökväg till SDK:t i bilden, och `Cargo.lock`. Projektets
-  egen pin (`rev`) läses inte: SDK:t är det tjänsten byggdes med, och svaret säger vilken commit.
-- **Inga andra crates** i första versionen. En lista över tillåtna crates är ägarens beslut:
-  förslaget är ingen alls till att börja med, och sedan bara crates utan `build.rs` och utan
-  proc-makron, vendrade i bilden (`cargo vendor`), granskade och med en pinnad version.
+- `src/**/*.rs` (högst 64 filer, sammanlagt 1 MiB, UTF-8), `manifest.json` (ett utkast), resurserna
+  utkastet namnger, och **filerna under `res/`** (data som koden tar in med
+  `include_bytes!("../res/…")`, som Arena gör); resurser och data sammanlagt högst 8 MiB och 64
+  filer. `res/` står inte i planen som den såg ut förut: utan den går en sida som tar in egen data
+  inte att bygga, och den är bara data.
+- Ingenting annat: `Cargo.toml`, `Cargo.lock`, `build.rs`, `.cargo/` och `rust-toolchain` vägras
+  med namn och skäl. En sökväg är `a`–`z`, `0`–`9`, `_`, `-`, `.` och `/`, inget led tomt eller
+  med en punkt först (så inte `..` och inte dolda filer), högst 128 tecken.
+- Tjänsten skriver själv `Cargo.toml` (`vy-sdk` som sökväg till SDK:t i bilden och ingenting annat,
+  `build = false`, inga mål utom biblioteket, `crate-type = ["cdylib"]` och mallens
+  `[profile.release]`) och `Cargo.lock`. Projektets egen pin (`rev`) läses inte: SDK:t är det
+  tjänsten byggdes med, och svaret säger vilken commit.
 
 ### Sandlådan, lager för lager
 
-1. **Ingen kod körs under bygget utom verktygskedjans.** Tjänsten skriver `Cargo.toml`, så sidan
-   kan inte ha byggskript eller proc-makron, och `vy-sdk` och `vy-abi` har inga (ett test i repot
-   håller det). Det som körs är `cargo`, `rustc` och `rust-lld` ur bilden.
-2. **Ingen konfiguration utifrån.** `cargo build --release --offline --frozen --target
-   wasm32-unknown-unknown`, med `CARGO_HOME` och arbetskatalog som tjänsten gör för varje bygge,
-   under en katalog utan `.cargo/` ovanför, och med en tom miljö (bara `PATH`, `HOME`,
-   `CARGO_HOME`, `RUSTUP_HOME`, `RUSTUP_TOOLCHAIN`, `CARGO_TARGET_DIR` och `TMPDIR` i
-   arbetskatalogen): `env!` och `option_env!` når ingenting. `--remap-path-prefix` gör att inga
-   sökvägar i tjänsten syns i felen.
-3. **En användare utan rättigheter.** Bygget körs som en egen uid som bara äger arbetskatalogen,
-   med `no_new_privs`, så det når inte tjänstens egna filer eller `/proc` för tjänstens process.
-4. **Inget nät.** Ett seccomp-filter vägrar `socket` för `AF_INET`, `AF_INET6` och `AF_NETLINK`,
-   och `ptrace`, för bygget och allt det startar. Nätet behövs inte (`--offline`), så filtret gäller
-   bara om lager 1 skulle brista.
-5. **Bara de egna filerna.** Landlock (Linux 5.13 och senare) ger läsning av verktygskedjan, SDK:t
-   och arbetskatalogen och skrivning bara av arbetskatalogen. Om Railways kärna inte ger landlock
-   säger tjänsten det i loggen när den startar, och lager 3 och tjänstens tomhet på hemligheter får
-   bära. Seccomp och uid är krav: utan dem vägrar tjänsten att bygga (självprov vid start). Vilka
-   lager Railway ger vet ingen förrän tjänsten har startat där en gång.
-6. **Tak.** Per bygge: `RLIMIT_CPU` 120 s, väggklocka 180 s (hela processgruppen dödas),
-   `RLIMIT_AS` 3 GiB per process, `RLIMIT_FSIZE` 256 MiB, `RLIMIT_NPROC` 64, arbetskatalogen högst
-   1 GiB; kompilatorns utdata tillbaka högst 64 KiB. Arbetskatalogen tas bort efter varje bygge.
-7. **Ett bygge åt gången** i tjänsten. Fler samtidigt är fler repliker hos Railway, inte fler
-   trådar.
-8. **Förhandsbilden** ritas av `vy-cli render` i en egen process under samma lager: modulen körs i
-   `vy-runtime` som i klienten, med budget och minnestak, utan nät och utan lagring, efter
-   `check-abi`.
+Vad som håller nu, och hur det är prövat (`crates/vy-bygg/tests/sandbox.rs`):
 
-**Snabbt:** SDK:t är förbyggt för wasm32 i bilden, och varje bygge får en kopia av den
-målkatalogen, så bara sidans egen crate kompileras. Mallens sida byggs på några sekunder; en stor
-sida på upp till en minut.
+| Lager | Håller | Prövat |
+| --- | --- | --- |
+| 1. Ingen kod körs under bygget utom verktygskedjans | ja: tjänsten skriver `Cargo.toml`; `vy-sdk` och `vy-abi` har inga byggskript, proc-makron eller andra beroenden | filerna vägras vid dörren; en sida med `#[proc_macro]`, med `serde` och med `extern crate` byggs inte; ett test håller SDK:t utan byggskript och beroenden |
+| 2. Ingen konfiguration utifrån | ja: verktygskedjans egen `cargo` och `rustc` med sina sökvägar (ingen `rustup`), `--offline --frozen`, tomt `CARGO_HOME` per bygge, tom miljö (`PATH`, `HOME`, `CARGO_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `RUSTC` och några av cargos), ingen `.cargo/` ovanför arbetskatalogen (prövas när tjänsten startar), `--remap-path-prefix` och tjänstens sökvägar bortskrivna ur det som går tillbaka | `vy-bygg serve` startad med en hemlig variabel: `env!` bygger inte, `option_env!` ger inget, värdet står inte i modulen; inget svar nämner en sökväg i tjänsten |
+| 3. En egen uid | ja, när tjänsten är root (i bilden): uid och gid 61000 utan extra grupper, äger bara sin katalog; varje process med den uid:en dödas efter varje körning | beviset vid start: barnet har uid:en och kan inte läsa en fil som bara tjänsten får läsa (prövat som root här; i CI, som inte är root, att tjänsten vägrar utan uid) |
+| 4. `no_new_privs` | ja | (en förutsättning för seccomp-filtret, som håller) |
+| 5. seccomp | ja, krav: `socket` för annat än `AF_UNIX` ger `EPERM`, likaså `ptrace`, `process_vm_*`, `io_uring_*`, `bpf`, `perf_event_open`, `userfaultfd`, nyckelringar, namnrymder, montering, moduler, `reboot` och swap; en annan arkitekturs anrop (x32 och 32-bitars) dödar processen | sonden i sandlådan får `EPERM` för IPv4, IPv6 och netlink och för `ptrace`; utan filtret når samma sond nätet |
+| 6. landlock | där kärnan har det (ABI 1–7): läsa bara verktygskedjan, SDK:t, systemets bibliotek och `/etc/ld.so.cache`; skriva bara byggets katalog (inga länkar, inga enheter där); ingen TCP alls (ABI 4); inga signaler och abstrakta socketar ut (ABI 6). Inte `/proc`, inte `/sys`, inte resten av `/etc` | en sida med `include_str!("/etc/hostname")`, `include_bytes!("/proc/1/environ")`, `../` ovanför katalogen och `#[path = "/etc/passwd"]` byggs inte; sonden får en TCP-anslutning vägrad av landlock ensamt |
+| 7. Tak | processortid 120 s per process (SIGXCPU, som loggen förklarar), väggklocka 180 s för hela processgruppen, adressrymd 3 GiB per process för kompilatorn, 1 GiB data för kontrollen (wasmtime reserverar adressrymd den aldrig rör), filer 256 MiB, 64 processer, 1024 öppna filer, katalogen 1 GiB och 50 000 filer (tittad på var 200:e ms och efter körningen), utdata tillbaka högst 64 KiB (huvudet och svansen) | med mindre tak i testerna: en oändlig konstant stoppas av processortaket och av väggklockan; en stor `static` av filtaket och av katalogens tak; en konstant större än minnestaket vägras av kompilatorn; 1500 fel kortas till 64 KiB |
+| 8. Ett bygge åt gången | ja: ett andra samtidigt får `503`, och sajten köar | prövat |
+| 9. Förhandsbilden | `vy-bygg check` i en egen process under samma lager: ABI-kontrollen (`check-abi`), utkastet mot modulen och bildrutorna mot 8 ms (`vy-publish build`, SPEC-13.4.1, med en nyckel alla får känna, paketet publiceras aldrig) och bilden (`vy-cli render`), med modulen i `vy-runtime` som i klienten | mallen och referenssida 0 byggs, prövas och ritas |
+
+Arbetskatalogen tas bort efter varje bygge, och ingenting delas mellan byggen utom verktygskedjan och
+SDK:t, som bygget bara kan läsa. **SDK:t är inte förbyggt** (planen sade en förbyggd målkatalog som
+varje bygge får en kopia av): med `lto` och `opt-level = "s"` tar hela bygget av mallens sida, SDK:t
+med, 1,5–2 s på två kärnor, och utan en delad målkatalog finns ingen cache att förgifta.
+
+Om Railways kärna inte har landlock säger tjänsten det i loggen och bygger ändå; uid:en, tomheten på
+hemligheter och seccomp bär då. Utan seccomp, eller utan uid när tjänsten inte körs med
+`VY_BYGG_DEV=1`, vägrar den att bygga och säger varför. Vilka lager Railway ger syns i loggen första
+gången tjänsten startar där (stegen sist i filen).
 
 ### API:t, på www.vyber.se
 
-Det `vy-dev` och steg 3 anropar. JSON, eftersom en assistent ger filerna som JSON och ett format
-räcker för båda (`serde_json` finns redan i trädet genom `vy-dev`; ingen ny crate). Nyckeln är
-publiceringsnyckeln från steg 1, i `Authorization: Bearer vypk_…`, aldrig i adressen och aldrig i
-loggen.
+JSON, eftersom en assistent ger filerna som JSON och ett format räcker för båda (`serde_json` fanns
+redan i trädet). Nyckeln är publiceringsnyckeln från steg 1, i `Authorization: Bearer vypk_…`,
+aldrig i adressen och aldrig i loggen.
 
 | Väg | Med | Svar |
 | --- | --- | --- |
-| `POST /_vy/bygg/build` | `{"version": 1, "files": {"src/lib.rs": "…", "manifest.json": "…", "bilder/a.png": {"base64": "…"}}}` | `202 {"job": "<id>", "queue": n}`; `429` när kontot redan bygger eller timmens kvot är slut; `503` när kön är full |
-| `GET /_vy/bygg/job/<id>` | – | `{"state": "queued" \| "building" \| "failed" \| "built", "sdk": "<commit>", "log": "…", "abi": "ABI 1.0: OK", "size": n, "budget": "…", "module": "<sha256>"}` |
-| `GET /_vy/bygg/job/<id>/preview.png?size=800x600&frames=30&grant=ime` | – | förhandsbilden, högst 100 KB (en assistent ser den) |
+| `GET /_vy/bygg/` | – | `{"on": true, "service": {"ready": …, "sdk": …}, "queue": n}`; frågar inte tjänsten (det gör sajten var 30:e sekund) |
+| `POST /_vy/bygg/build` | `{"version": 1, "files": {"src/lib.rs": "…", "manifest.json": "…", "bilder/a.png": {"base64": "…"}}, "preview": {"size": "800x600", "frames": 30, "grant": ["ime"]}}` (`preview` får utelämnas) | `202 {"job": "<id>", "queue": n}`; `400` med skälet när filerna inte håller; `401` utan nyckel; `403` för en okänd, tillbakatagen eller spärrad; `429` när kontot redan bygger eller timmens eller dygnets kvot är slut; `503` när kön är full |
+| `GET /_vy/bygg/job/<id>` | – | `{"state": "queued" \| "building" \| "failed" \| "built", "queue": n, "sdk": "<commit>", "log": "…", "abi": "…ABI 1.0: OK", "frames": "…", "seconds": s, "size": n, "module": "<sha256>", "preview": true}` |
 | `GET /_vy/bygg/job/<id>/module.wasm` | – | modulen |
-| `POST /_vy/bygg/job/<id>/publish` | `{"page": "<sida>"}` | sidans `vy://`-adress, efter beslutet om signering nedan |
+| `GET /_vy/bygg/job/<id>/preview.png` | – | förhandsbilden |
+| `POST /_vy/bygg/job/<id>/publish` | `{"page": "<sida>"}` | sidans `vy://`-adress; `409` när kontots nyckel är dess egen eller bygget inte höll |
 
-Ett jobb tillhör kontot bakom nyckeln och ingen annan; resultatet glöms efter 30 minuter. Utan
-`VY_BYGG_URL` svarar allt under `/_vy/bygg/` 404, som steg 1 utan zonen.
+Ett jobb tillhör kontot bakom nyckeln och ingen annan (ett annat kontos nyckel får `404`); resultatet
+glöms 30 minuter efter att det är klart. Utan `VY_BYGG_URL`, eller utan användares sidor
+(`VY_SIDOR_ZONE`), svarar allt under `/_vy/bygg/` 404.
 
-`vy-dev` får `vy-dev build --remote` (bygget på sajten, modulen och bilden tillbaka, utan Rust) och
-`vy-dev publish --remote` (som `publish`, med modulen från sajten, signerad med `publish.key` på
-den egna datorn). Det behöver inget nytt beslut: signeringen är densamma som i steg 1.
+Mellan `vy-serve` och `vy-bygg` (bara på det privata nätet): `GET /hello`, `GET /health` och
+`POST /build` med samma JSON; svaret har modulen och bilden i base64. Ett bygge åt gången, i en egen
+tråd i `vy-serve`.
 
 ### Vem signerar det som byggs på sajten
 
-`vy-dev publish --remote` signerar på den egna datorn, som i steg 1. Men en assistent i en chatt
-(steg 3) har ingen dator och ingen `publish.key`. Tre vägar:
+**Regeln: ett konto har en signeringsnyckel, och dess första sida bestämmer vilken**, som i steg 1.
 
-| | Förvaltad nyckel | VyberWeb signerar | Bara `vy-dev` |
-| --- | --- | --- | --- |
-| Hur | sajten håller en signeringsnyckel per konto som valt det, i `/data/sidor`, och signerar det byggservern byggt | `publicera` ber klienten signera paketet med en nyckel i plånboken | inget publiceras från sajten; steg 3 ger modulen och bilden, och människan kör `vy-dev publish --remote` |
-| Ny ABI eller capability | nej | ja: en import och en hotanalys | nej |
-| Vem går i god för sidan | sajten, för konton som valt det | användaren | användaren |
-| Ett intrång i servern | kan signera nya versioner av de kontonas sidor, också för dem som har pinnat nyckeln | kan inte | kan inte |
-| En stulen publiceringsnyckel | räcker då för att lägga ut (i dag inte) | räcker inte | räcker inte |
+- Ett konto utan nyckel som publicerar ett bygge från sajten får en **förvaltad nyckel**: sajten gör
+  den då (32 slumpade byte i `accounts/<konto>/managed.key` bredvid kontot i `/data/sidor`, läsbar
+  bara för servern), registrerar den som kontots nyckel och signerar den sidan och alla senare byggen
+  med den. Ingen `publish.key` behövs.
+- Ett konto vars första sida var signerad med en **egen nyckel** (`vy-dev publish`) behåller den.
+  Sajten publicerar inget bygge åt det (`409`, och svaret säger hur); `vy-dev publish --remote`
+  hämtar då modulen och signerar den med `publish.key` på den egna datorn och laddar upp den som i
+  steg 1.
+- Ett konto med förvaltad nyckel kan inte ladda upp en sida signerad med en annan nyckel; svaret säger
+  att `vy-dev publish --remote` gäller, eller **Börja om**.
+- **Börja om** på `publicera` glömmer kontots nyckel, egen eller förvaltad (filen tas bort), som
+  förut, och ett borttaget konto tar den med sig. `publicera` får flaggan 4 i läget när nyckeln är
+  sajtens; att sidan visar det är inte byggt.
 
-**Förslag:** förvaltad nyckel, som ett uttryckligt val på `publicera` ("Låt sajten signera mina
-sidor"), med en egen sorts nyckel för assistenter (steg 3) i stället för publiceringsnyckeln, så att
-en publiceringsnyckel som läcker fortfarande inte räcker. Ett konto har en signeringsnyckel: att
-byta mellan egen och förvaltad kostar som "Börja om" (de som har besökt sidorna ser dem utan
-rättigheter). Det är ägarens beslut.
+Vad det kostar: för ett konto med förvaltad nyckel räcker **publiceringsnyckeln ensam för att
+publicera**, vilket den inte gör i steg 1. Den som kommer över den kan lägga ut sidor på kontots värd
+tills nyckeln tas bort på `publicera`, där den syns som "senast använd". Det gäller bara konton som
+valt det genom att publicera ett bygge först. Ett intrång i `vy-serve` kan signera nya versioner av
+de kontonas sidor, också för dem som har pinnat nyckeln; för konton med egen nyckel kan det inte.
+Steg 3 ska ha en egen sorts token för assistenter, så att en publiceringsnyckel inte behöver
+lämnas till en assistent.
+
+### Byggen för ett konto, inte för en nyckel (för steg 3)
+
+Allt i `vy-serve`s `bygg.rs` görs för ett konto (`Who`: kontonumret och namnet), vad som än visade
+vem det är: `Bygg::admit`, `Bygg::submit`, `Bygg::status`, `Bygg::file`, `Bygg::built` och
+`Sidor::publish_built`. HTTP-vägen ovan gör en publiceringsnyckel till ett konto
+(`Sidor::who_by_bearer`) och anropar dem. Steg 3:s MCP-server gör sin token (godkänd med en kod på
+`koppla`) till ett konto och anropar samma funktioner, med samma kö, kvoter och regel för nyckeln.
 
 ### Gränser, i `vy-serve`
 
 | | Gräns |
 | --- | --- |
-| Ett bygge | filerna högst 1 MiB källkod och 8 MiB resurser, 120 s processor, 180 s väggklocka |
+| Ett bygge | filerna högst 1 MiB källkod och 8 MiB resurser och data, kroppen högst 16 MiB; 120 s processor, 180 s väggklocka i tjänsten; sajten väntar högst 300 s på tjänsten |
 | Per konto | ett bygge åt gången, 20 i timmen, 100 om dygnet |
 | Kön | högst 16 som väntar; sedan `503` |
-| Resultat | 30 minuter, högst 64 i minnet |
+| Resultat | 30 minuter, högst 64 jobb och 192 MiB i minnet |
+| Kroppen | högst fyra läses åt gången, i egna trådar, efter att nyckeln, kontots tur och längden prövats; högst 120 s, och högst 30 s tystnad |
 | Spärrade konton | inga byggen (`VY_SIDOR_BLOCKED` gäller som i steg 1) |
+| Publicering | som en uppladdning i steg 1: paketets 8 MiB, 20 sidor, 32 MiB och 30 i timmen per konto |
 
 ### Vad det kostar hos Railway
 
@@ -474,7 +504,7 @@ kostar 5 USD i månaden med 5 USD användning inräknad, för alla tjänster til
 upp till 48 vCPU och 48 GB, och en bild upp till 100 GB.
 
 - **När ingen bygger:** en liten server i väntan, omkring 30–50 MB minne: 0,3–0,5 USD i månaden.
-- **Ett bygge:** mallens sida några processorsekunder, en stor sida upp till två minuter, med
+- **Ett bygge:** mallens sida omkring 2 processorsekunder, en stor sida upp till två minuter, med
   1–2 GB minne medan det pågår: från en tiondels cent till omkring sex cent.
 - **Tusen byggen i månaden**, en halv minut var: omkring 0,5 USD till. Med väntan och marginal:
   **1–3 USD i månaden** utöver sajten vid måttlig användning.
@@ -489,38 +519,84 @@ Hela står i `docs/reviews/hotanalys-byggserver.md`.
   ingen konfiguration utifrån).
 - **Kompilatorn som läser filer åt sidan**: en tjänst utan hemligheter, en uid utan rättigheter,
   landlock där det finns, en tom miljö.
-- **Nätet**: `--offline`, seccomp, och ingen publik domän för tjänsten.
+- **Nätet**: `--offline`, seccomp, landlock, och ingen publik domän för tjänsten.
 - **Att hålla eller fylla tjänsten**: taken, en åt gången, kön och kvoterna i `vy-serve`.
-- **En annans bygge**: ett åt gången, katalogen bort efteråt, jobbet bundet till kontot.
+- **En annans bygge**: ett åt gången, katalogen bort efteråt, inget delat att skriva i, jobbet
+  bundet till kontot.
 - **Modulen**: körs bara i `vy-runtime`, som i klienten, och publiceras bara som i steg 1.
+- **En stulen publiceringsnyckel**: räcker för att publicera för ett konto med förvaltad nyckel
+  (ovan), inte för ett med egen.
 
-### Ordning, när ägaren har sagt ja
+### Steg 2: byggt
 
-1. `crates/vy-bygg`: filerna till en crate, sandlådan och bygget (`cargo`, `check-abi`, `render`),
-   med tester: varje sorts fil som vägras, ett bygge som försöker läsa `/etc/hostname`, `env!`,
-   en socket, en oändlig konstant och en jättefil, och mallen som byggs.
-2. `Dockerfile.bygg` och tjänstens självprov.
-3. `vy-serve`: `/_vy/bygg/`, kön, kvoterna och resultaten, med tester end to end mot `vy-bygg` på
-   loopback.
-4. `vy-dev build --remote` och `vy-dev publish --remote`.
-5. Publicering från sajten, efter beslutet om signering.
+Grenen `bygg-server`. Vad som finns, vad testerna visar och vad som bara är planerat.
 
-### Vad ägaren beslutar och gör
+**Koden:**
 
-Beslut, innan något av det byggs:
+- `crates/vy-bygg`: tjänsten. `files.rs` (reglerna för en sidas filer, delade med `vy-serve` och
+  `vy-dev`), `wire.rs` (JSON:en, base64 och en klient för vanlig HTTP), `sandbox.rs` (lagren),
+  `builder.rs` (ett bygge), `check.rs` (`vy-bygg check`: ABI:t, utkastet, bildrutorna och bilden),
+  `server.rs` och `main.rs` (`vy-bygg serve`, `selftest`, `hello`). Utan sin funktion `service` är
+  craten bara reglerna och JSON:en; så tar `vy-serve` och `vy-dev` den.
+- `Dockerfile.bygg`: verktygskedjan med wasm-målet (inte skrivbar för byggets uid), tjänsten och
+  SDK:t i `/opt/vy/sdk`; ett steg i bygget bevisar att SDK:t räcker offline. `railway.toml` anger
+  inte längre en Dockerfile, så att `vy-bygg` kan välja sin med `RAILWAY_DOCKERFILE_PATH`
+  (det som står i `railway.toml` går före en tjänsts inställningar); sajten bygger `Dockerfile`, som
+  är standard.
+- `crates/vy-serve`: `bygg.rs` (vägarna, kön, kvoterna, resultaten och tråden till tjänsten),
+  `sidor.rs` (`who_by_bearer`, `publish_built`, de förvaltade nycklarna och ett gemensamt
+  `keep` för det som publiceras), `VY_BYGG_URL` och `--bygg-url`.
+- `crates/vy-dev`: `remote.rs`, `vy-dev build --remote` och `vy-dev publish --remote`.
 
-1. **En andra tjänst hos Railway**, `vy-bygg`, för 1–3 USD i månaden vid måttlig användning (ovan).
-   Utan den byggs inget av steg 2: allt annat än en egen tjänst bär hemligheter eller Arenas rum.
-2. **Vem signerar** det som byggs på sajten (tabellen ovan). Steg 2 med `vy-dev publish --remote`
-   behöver inget beslut; steg 3 behöver det.
-3. **Tillåtna crates** utöver `vy-sdk`: förslaget är inga.
-4. **Vilka som får bygga**: förslaget är varje konto som har en publiceringsnyckel, med kvoterna
-   ovan.
+**Testerna och vad de visar** (hotanalysens numrering):
 
-Det ägaren klickar, när koden finns: en ny tjänst från samma repo hos Railway med variabeln
-`RAILWAY_DOCKERFILE_PATH=Dockerfile.bygg`, utan att skapa en domän för den, med taket i
-inställningarna; och variabeln `VY_BYGG_URL=http://vy-bygg.railway.internal:8080` på sajtens
-tjänst.
+| Test | Visar |
+| --- | --- |
+| `vy-bygg` `files::tests` (1) | varje sorts fil som inte är en sidas vägras med namn och skäl innan något skrivs; gränserna; resurserna utkastet namnger måste finnas |
+| `vy-bygg` `tests::the_image_has_the_sdk_alone_and_no_secret` | bilden har verktygskedjan som repot pinnar, SDK:t ensamt, ingen `USER`, ingen hemlighet; SDK:t har inga byggskript, proc-makron eller andra beroenden |
+| `sandbox.rs` `each_layer_is_proven_before_anything_is_built` (3) | lagren bevisas när tjänsten startar; uid:en hålls som root, och utan root vägrar tjänsten när den kräver uid |
+| `sandbox.rs` `no_network_from_the_sandbox` (3) | inga socketar utom `AF_UNIX` och ingen `ptrace` under seccomp; ingen TCP under landlock ensamt; utan lagren når sonden nätet |
+| `sandbox.rs` `a_page_is_built_checked_and_drawn` (1, 5) | referenssida 0 byggs, håller ABI:t och utkastet och ritas; ingen sökväg i tjänsten i svaret; katalogen borta och SDK:t orört efteråt |
+| `sandbox.rs` `the_compiler_reads_nothing_for_a_page_but_its_own` (2) | `/etc/hostname`, `/proc/1/environ`, `../` ovanför katalogen och `#[path]` byggs inte |
+| `sandbox.rs` `the_services_environment_is_not_the_builds` (2) | en variabel i tjänstens miljö finns inte för bygget: inte i `env!`, inte i modulen |
+| `sandbox.rs` `nothing_of_a_page_runs_while_it_is_built` (1) | `Cargo.toml` vägras vid dörren; ett proc-makro, `serde` och en annan crate finns inte |
+| `sandbox.rs` processortaket, väggklockan, filtaket, katalogens tak, minnestaket och utdata (4) | var och en stoppar bygget och säger varför |
+| `sandbox.rs` `one_build_at_a_time` (5) | ett andra bygge samtidigt vägras |
+| `sandbox.rs` `the_service_over_http` | `/hello`, `/health`, `/build`; en tjänst som inte kan bygga säger det och bygger inget |
+| `vy-serve` `bygg::tests` (6) | ett bygge åt gången per konto, 20 i timmen, 100 om dygnet, 16 i kön; ett jobb är kontots och glöms efter 30 minuter; av utan tjänst |
+| `vy-serve` `tests/bygg.rs` (6) | av utan tjänst eller zon; publicerat med den förvaltade nyckeln (0600, i nyckelfilen på användarens värd, signaturen håller); ett konto med egen nyckel behåller den; nyckel som saknas, är okänd, tillbakatagen eller spärrad; misslyckat bygge publiceras inte; "Börja om" glömmer nyckeln; längden prövas före kroppen; binärens logg har ingen nyckel och ingen kropp |
+| `vy-bygg` `tests/chain.rs` (7) | mallen från `vy-dev new` byggs på riktigt genom `vy-dev`, `vy-serve` och `vy-bygg` på loopback och publiceras på en lokal zon, signerad av sajten; ett konto med egen nyckel får samma bygge signerat på den egna datorn |
+| `vy-dev` `remote::tests` | projektets egna filer går, och det som inte gör det sägs |
+
+Inget test är markerat `#[ignore]`: ett riktigt bygge tar 1,5–2 s, och taken prövas med mindre
+värden än tjänstens.
+
+**Beroenden:** inga nya crates i `Cargo.lock`. `vy-bygg` använder `libc` (seccomp, landlock,
+rlimits, uid), `tiny_http` (den lappade kopian), `getrandom` och `serde_json`, som alla redan finns i
+trädet, och arbetsytans egna crates (`vy-manifest`, `vy-runtime`, `vy-publish`, `vy-cli`). `vy-serve`
+och `vy-dev` tar `vy-bygg` utan dess `service` och `serde_json`, som redan fanns där genom
+`vy-manifest`. seccomp-filtret, landlock-reglerna, base64 och HTTP-klienten mot tjänsten är egen kod,
+var och en under 200 rader.
+
+**Skiljer sig från planen:** `res/` tas emot; SDK:t är inte förbyggt; kontrollen och bilden har ett
+tak för data i stället för adressrymd (wasmtime reserverar gigabyte den aldrig rör); landlock tar
+också TCP och signaler där kärnan har det; förhandsbildens storlek ges i begäran (`preview`), inte i
+adressen; `GET /_vy/bygg/` säger om bygget är på.
+
+**Bara planerat:**
+
+- En ny bild med andra mått eller capabilities utan ett nytt bygge (steg 3:s `vy_preview`); i dag
+  är det ett nytt bygge med `preview` i begäran.
+- Att `publicera` visar att kontots nyckel är sajtens (flaggan 4 finns i läget).
+- Att CI bygger bilden: `Dockerfile.bygg` läses av ett test och byggs bara hos Railway; att
+  sandlådans lager håller där syns i loggen första gången.
+- Fler repliker av `vy-bygg`: `vy-serve` skickar ett bygge åt gången.
+- Att ett konto med förvaltad nyckel laddar upp en modul det byggt själv för sajten att signera; ett
+  sådant konto bygger med `--remote`.
+- Inte gjort med flit: namnrymder och cgroups (Railways behållare); `clone` med flaggor för nya
+  namnrymder filtreras inte (`unshare` och `setns` gör det); tjänsten kör som root för att kunna ge
+  byggen en egen uid och nås bara från det privata nätet, utan nyckel mellan `vy-serve` och
+  `vy-bygg` (ägarens "inga hemligheter").
 
 ## Steg 3: vyber.se som koppling för assistenter
 
@@ -630,8 +706,9 @@ koppling räcker för att pröva.
 ### Vad ägaren beslutar
 
 1. Vägen på sajten (`/_vy/mcp`) eller en egen värd.
-2. Inloggningen: koden genom `koppla` (förslaget) eller en publiceringsnyckel på inloggningssidan.
-3. Signeringen (steg 2): steg 3 kan inte publicera utan den.
+2. Inloggningen: **beslutad** den 20 december 2026, koden genom `koppla`.
+3. Signeringen: **beslutad** (steg 2): sajten signerar med kontots förvaltade nyckel, och steg 3
+   anropar bygget för ett konto ("Byggen för ett konto, inte för en nyckel").
 4. Om kopplingen ska sökas in i Anthropics katalog senare.
 
 ## Öppna frågor
@@ -639,9 +716,11 @@ koppling räcker för att pröva.
 1. Egen domän för användares sidor i stället för `sidor.vyber.se` (avsnittet om origin).
 2. Spärrade konton: beslutat (Moderering ovan); kvar är om filerna ska tas bort av sig själva efter
    en tid.
-3. Steg 2: en egen tjänst hos Railway, tillåtna crates och vilka som får bygga.
-4. Steg 2 och 3: förvaltad signeringsnyckel, VyberWeb som signerar, eller bara `vy-dev`.
-5. Steg 3: vägen på sajten eller en egen värd, och inloggningen genom `koppla`.
+3. Steg 2: beslutat den 20 december 2026 (en egen tjänst, inga crates utöver SDK:t, varje konto
+   med en publiceringsnyckel).
+4. Steg 2 och 3: beslutat, förvaltad signeringsnyckel per konto; ett konto med egen nyckel behåller
+   den.
+5. Steg 3: vägen på sajten eller en egen värd (inloggningen genom `koppla` är beslutad).
 6. SDK:t på crates.io, så att det första bygget hos en utomstående inte hämtar hela repot.
 
 ## Byggt
@@ -700,3 +779,74 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
   upp något.
 - **Smått** (fynd 11): kvoterna prövas på huvudet, `X-Forwarded-Host` tros bara med
   `--behind-proxy`, och felet för ett sidnamn säger 64.
+
+## Steg 2 hos Railway: vad ägaren gör
+
+Byggtjänsten är en ny ruta i samma projekt som sajten. Den får ingen adress på internet och inga
+hemligheter; bara sajten når den, inne i Railway. Gör så här, i den här ordningen. Sajten måste
+redan ta emot användares sidor (`VY_SIDOR_ZONE`, steg 1:s "Vad ägaren gör"); annars bygger den
+inget, och säger det i sin logg.
+
+1. **Öppna projektet** hos Railway där sajten www.vyber.se finns.
+2. **Lägg till en ny tjänst ur samma repo:** tryck **+ Create** (på vissa skärmar **+ New**), välj
+   **GitHub Repo** och samma repo som sajten, `hammandevab/vy`. En ny ruta dyker upp bredvid
+   sajtens.
+3. **Ge den namnet `vy-bygg`:** klicka på den nya rutan, välj **Settings**, och skriv `vy-bygg` som
+   tjänstens namn högst upp. Namnet blir dess adress inne i Railway.
+4. **Ingen adress på internet:** längre ned under **Settings**, under **Networking**: tryck **inte**
+   på **Generate Domain**. Står det redan en adress under **Public Networking**, ta bort den. Under
+   **Private Networking** ska det stå `vy-bygg.railway.internal`; står där något annat, ändra det
+   till det.
+5. **Samma gren som sajten:** under **Settings**, **Source**: samma gren som sajtens tjänst (`main`).
+6. **Ett tak för vad den får kosta:** under **Settings**, **Deploy**, **Resource Limits** (finns
+   rutan): 2 vCPU och 3 GB minne.
+7. **Två variabler:** välj fliken **Variables** på `vy-bygg`, tryck **New Variable** och lägg in,
+   en i taget:
+   - `RAILWAY_DOCKERFILE_PATH` med värdet `Dockerfile.bygg`
+   - `PORT` med värdet `8080`
+
+   Inga andra variabler, och ingen volym.
+8. **Vänta på det första bygget** (10–20 minuter; tryck **Deploy** om Railway frågar). Under
+   **Deployments**, **View Logs**, **Deploy Logs**, ska det stå ungefär:
+
+   ```
+   vy-bygg 0.8.0: builds against vy-sdk <commit>, one at a time
+   vy-bygg: seccomp: on (no sockets but AF_UNIX)
+   vy-bygg: landlock: on (ABI 6)
+   vy-bygg: uid: on (61000:61000)
+   vy-bygg: listening on port 8080
+   ```
+
+   `landlock: OFF: …` går bra: tjänsten bygger ändå, med de andra lagren. Står det
+   `vy-bygg: does NOT build: …` bygger den ingenting; skicka raden till samordnaren. Visar
+   **Build Logs** att den byggde `Dockerfile` i stället för `Dockerfile.bygg`, är variabeln i steg 7
+   fel stavad.
+9. **Säg till sajten var tjänsten finns:** klicka på sajtens ruta (den som har www.vyber.se), fliken
+   **Variables**, **New Variable**: `VY_BYGG_URL` med värdet
+   `http://vy-bygg.railway.internal:8080`. Sajten startar om av sig själv. I dess **Deploy Logs**
+   ska det stå `bygg: pages are built on the site by the build service at
+   http://vy-bygg.railway.internal:8080`. Står det `bygg: NO builds on the site: builds need users'
+   pages …` är `VY_SIDOR_ZONE` inte satt än.
+
+**Kontroll efteråt:**
+
+- I en terminal: `curl https://www.vyber.se/_vy/bygg/` ska inom en minut ge
+  `{"on":true,"service":{"ready":true,"sdk":"<commit>"},"queue":0}`. `"ready":false` har en rad
+  `"said"` som säger varför; `404` betyder att sajten inte har `VY_BYGG_URL` (steg 9) eller inte
+  tar emot användares sidor.
+- I ett projekt, med en publiceringsnyckel sparad (`vy-dev publish --save-key`):
+  `vy-dev build --remote` ska skriva `built on https://www.vyber.se in … s, against vy-sdk …`, och
+  `vy-dev publish --remote` med `published: vy://<namn>.sidor.vyber.se/<sida>`.
+
+**Att stänga av:** ta bort variabeln `VY_BYGG_URL` från sajten (då svarar `/_vy/bygg/` 404), och ta
+bort `vy-bygg`-rutan om den inte ska finnas kvar. Sidor som redan är publicerade ligger kvar.
+
+**Bra att veta:**
+
+- Varje gång något läggs på `main` byggs båda tjänsterna om; byggtjänstens bild tar längre tid än
+  sajtens. Sajten fungerar under tiden, men bygger inga sidor medan `vy-bygg` startar om.
+- `railway.toml` i repot säger inte längre vilken Dockerfile som byggs: sajten bygger `Dockerfile`
+  som förut (det är standard), och `vy-bygg` `Dockerfile.bygg` genom sin variabel. Railway har sagt
+  att `railway.toml` slutar gälla senast den 1 januari 2027. Sajtens hälsokontroll (`/hello`) och
+  omstartsregel står där i dag, och bör då stå i sajtens **Settings** under **Deploy** i stället.
+  Båda tjänsterna svarar på `/hello`.
