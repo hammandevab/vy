@@ -227,6 +227,10 @@ enum Asked {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Step {
+    /// Asking the site whether it takes users' pages at all.
+    Checking(i32),
+    /// It does not (yet): nothing to ask here (granskning 0147, fynd 7).
+    Off,
     /// Nothing asked yet, or asked again after `note`.
     Idle,
     /// Asking the site for a nonce.
@@ -305,7 +309,7 @@ impl Page {
             restart: Button::secondary(ID_RESTART),
             tokens: Vec::new(),
             pages: Vec::new(),
-            step: Step::Idle,
+            step: Step::Off,
             state: None,
             fresh: None,
             confirm: false,
@@ -313,10 +317,23 @@ impl Page {
         })
     }
 
+    /// Ask the site whether it takes users' pages, before anything else.
+    fn check(&mut self) {
+        let url = format!("{}{SIDOR}on", origin());
+        if let Ok(r) = fetch_begin(Method::Post, &url, &[1]) {
+            self.step = Step::Checking(r.0);
+        }
+    }
+
     /// The words under the title for the step the page is at.
     fn status(&self) -> (&'static str, String) {
         let s = |t: &str| String::from(t);
         match &self.step {
+            Step::Checking(_) => ("Ett ögonblick", s("Sidan frågar sajten.")),
+            Step::Off => (
+                "Inte påslaget än",
+                s("Sajten tar inte emot användares sidor än. När den gör det kan du göra publiceringsnycklar här."),
+            ),
             Step::Idle => (
                 "Vem är du?",
                 s("Tryck på knappen, så frågar sidan klienten vem du är."),
@@ -469,7 +486,7 @@ impl Page {
         )?;
         let signing = match state.key {
             Some(k) => format!(
-                "Dina sidor signeras med nyckeln {}. vy-dev publish skriver ut sin: de ska stämma.",
+                "Dina sidor signeras med nyckeln {}. vy-dev publish skriver ut sin: de ska stämma. Spara den, publish.key, och en kopia av den: förlorar du den måste du börja om.",
                 &hex(&k)[..16]
             ),
             None => String::from("Ingen än: den första uppladdningen registrerar den."),
@@ -615,7 +632,7 @@ impl Page {
             },
         });
         y += BUTTON_H + GAP;
-        let t = String::from("Börja om tar bort alla dina sidor och glömmer signeringsnyckeln, så att en ny kan registreras.");
+        let t = String::from("Börja om tar bort alla dina sidor, tar tillbaka alla publiceringsnycklar och glömmer signeringsnyckeln. Den som har besökt dina sidor har den gamla nyckeln sparad och ser dem sedan utan rättigheter, för alltid. Spara publish.key och en kopia, så behöver du aldrig börja om.");
         text(&mut items, &mut y, s.help, Role::Text, t, GAP, w, None)?;
         if !self.note.is_empty() {
             text(
@@ -730,6 +747,13 @@ impl Page {
     /// An answer to request `request`, read whole.
     fn answered(&mut self, request: i32, status: i32, body: &[u8]) {
         match self.step.clone() {
+            Step::Checking(r) if r == request => {
+                self.step = if status == 200 && body.first() == Some(&1) {
+                    Step::Idle
+                } else {
+                    Step::Off
+                };
+            }
             Step::Nonce(r) if r == request => match (status, body.get(1..1 + NONCE)) {
                 (200, Some(n)) if body[0] == 1 => {
                     let mut nonce = [0u8; NONCE];
@@ -776,7 +800,7 @@ impl Page {
                             self.fresh = Some(text);
                         }
                         if asked == Asked::Restart {
-                            self.note = String::from("Allt är borttaget. Nästa uppladdning registrerar en signeringsnyckel.");
+                            self.note = String::from("Allt är borttaget, också publiceringsnycklarna. Gör en ny nyckel: nästa uppladdning registrerar en signeringsnyckel.");
                         }
                         self.state = Some(state);
                     }
@@ -847,7 +871,9 @@ impl Page {
 
 impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
-        Page::new(window)
+        let mut page = Page::new(window)?;
+        page.check();
+        Ok(page)
     }
 
     fn frame(&mut self, f: &mut Frame, _dt_ms: i32) -> Result<(), VyError> {
