@@ -291,3 +291,46 @@ Koordinatorn har avgjort punkterna för ägarens räkning den 20 december 2026; 
    Senare gör ägaren eller en konstnär riktiga figurer i Blender genom `vy-dev import`. Hur det
    ser ut med figurer som en människa har gjort är inte prövat (samma osäkerhet som
    `docs/3d-lager/README.md` har).
+
+## Byggt
+
+Steg 1 på grenen `grafik-studio`. Det som skiljer sig från planen, och det som mättes.
+
+- **Vägen in** (`crates/vy-dev/src/gltf.rs`, `vy-dev import`): som planen. Tillgångens format heter
+  `VYT1` och filen `.vyt`, inte `VYA1`: de fyra byten var redan ett intyg ur Vy-ID (SPEC-G.2.4).
+  Verktyget läser tillbaka det det skriver med sidans egen läsare (`vy_sdk::asset`), så `vy-dev`
+  beror på `vy-sdk`. `vy_sdk::asset` har också `Asset::upload`, `meshes` och `bends`, som lägger en
+  tillgångs stela delar som `MESH` och de med hud som `BEND`.
+- **Bilaga L** står i `SPEC.md` (L.1–L.3) med statusraden "ABI 1.9 under arbete (bilaga L)", och
+  därtill en mening i SPEC-9.3.3, SPEC-9.3.4 och SPEC-11.3.3. Hotanalysen är
+  `docs/reviews/hotanalys-hud-och-leder.md`, listningen `docs/ABI-1.9.md`.
+- **Referensen** böjer hörnen på processorn (`scene3d::bent`) och ritar en `BEND` som sin `MESH`.
+  **Grafikkortet** böjer i sina tre hörnprogram, med lederna i en `RGBA32F`-textur. Inga nya
+  GL-anrop: webbvisningen får samma väg genom `gles.rs`. Mätt i `vy-shell`s GL-test under Xvfb med
+  Mesa llvmpipe: fyra fall (tre böjda armar i vanligt och i linjärt ljus, en led som speglar, 24
+  `BEND` av samma modell) skiljer högst 0,004 % av pixlarna mer än 16 från referensen; gränsen är
+  0,5 % (SPEC-11.3.3).
+- **Budgeten** räknar de böjda trianglarnas rutor och en enhet per hörn, så referensen böjer
+  hörnen också när grafikkortet ritar. Det tar 33 ms för en miljon hörn på fyra leder var (16
+  modeller om 65 536 hörn, release, en kärna av en Xeon på 2,1 GHz i den här miljön); en miljon är
+  vad en lista får ha (SPEC-D.4.3), och en lista över gränsen böjs inte alls
+  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`). Däckets två figurer om drygt 1 000 hörn
+  var tar under 0,1 ms.
+- **Däcket** (`modules/dacket`, `docs/EXEMPEL.md`): figurerna, elden, gnistorna och bågen efter
+  svärdet som `GLASS`, punktljus, relief, mjuka skuggor, strålar, skugga i vrår och bildens färg.
+  Två fall, `dacket-1280x800@1` och `dacket-800x600@1-small`. Mätt i konformansen: den dyraste
+  framen (havet byggs) tar 61 % av en frames bränsle, den sista framen i det stora fallet 15 %;
+  lagret tar 69 % av rasteriseringens budget i 1280 × 800 och 39 % i 800 × 600. Webbvisningens
+  kärna kör sidan ur ett signerat paket i Node, med klientens bränsle i den dyraste och den sista
+  framen enhet för enhet, och ritar båda fallens bilder med referensen med högst 0,001 %
+  avvikande pixlar (ett engångsprov, inte en del av sviten: sidan ligger inte på sajten). Det som
+  gjorde scenen dyr var långa smala trianglar (repen, nu i åtta bitar) och stora platta ytor som
+  kastade skugga över hela skuggkartan (däcket, nu utan skugga).
+
+**Inte prövat:** grafikkortets väg på ett riktigt grafikkort, och `BEND` med WebGL 2 i Chrome
+(webbvisningens grafikkortsväg): koden är `gl3d.rs` genom `gles.rs`, som för resten av lagret, men
+inget test ritar en `BEND` där. Det kräver att webbvisningens prov får en sida med ABI 1.9.
+
+**Kvar till steg 2:** partiklar och band (L.3 ovan). Gnistorna i Däcket är i dag en `GLASS`
+var, ett åttahörnigt plan vänt mot ögat, och svärdets båge trianglar; i steg 2 blir de `SPARKS` och
+`TRAIL`.
