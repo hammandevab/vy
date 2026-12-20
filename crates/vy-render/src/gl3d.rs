@@ -17,6 +17,11 @@
 //!   the facit's shaders have them (`tools/koncept3d/shaders`), with the
 //!   offset and margin of the reference.
 //!
+//! - A `BEND` (ABI 1.9) is bent in the vertex programs, the shadow map's
+//!   and the pass before the layer's too: its joints' matrices are a row of
+//!   a texture of 32-bit floats, three texels a joint, and its model's
+//!   buffers have its joints and weights (SPEC-L.3.1).
+//!
 //! What the GPU does not draw as the reference does (the edges of a
 //! triangle, a sample's colour rounded before the resolve, depth in 24 or
 //! 32 bits) is within SPEC-11.3.3's tolerance; `vy-shell`'s GL tests hold
@@ -38,6 +43,61 @@ const SIDE: i32 = m3::SHADOW_MAP_SIDE as i32;
 /// or without (granskning 0037, fynd 2).
 const TTL_FRAMES: u64 = 600;
 
+/// The attributes of every program that draws a model, in the order of
+/// the locations its buffers have.
+const ATTRIBUTES: [&str; 6] = [
+    "in_pos",
+    "in_norm",
+    "in_uv",
+    "in_col",
+    "in_joints",
+    "in_weights",
+];
+
+/// SPEC-L.3.1: a vertex bent by its joints, in each program that draws a
+/// model. `u_bend` is the row of the joints' texture, or -1 for a model
+/// that is not bent. The joints are bytes as floats, the weights bytes
+/// over 255; `B` is the sum of the weighted matrices, the position
+/// `B · (p, 1)` and the normal `B`'s cofactor matrix times `n`, negated
+/// when its determinant is negative.
+const BEND: &str = r#"
+uniform int u_bend;
+uniform highp sampler2D u_joints;
+in vec4 in_joints;
+in vec4 in_weights;
+void bend(inout vec3 p, inout vec3 n) {
+    if (u_bend < 0) {
+        return;
+    }
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        float w = in_weights[i];
+        if (w == 0.0) {
+            continue;
+        }
+        int x = 3 * int(in_joints[i] + 0.5);
+        r0 += w * texelFetch(u_joints, ivec2(x, u_bend), 0);
+        r1 += w * texelFetch(u_joints, ivec2(x + 1, u_bend), 0);
+        r2 += w * texelFetch(u_joints, ivec2(x + 2, u_bend), 0);
+    }
+    vec4 q = vec4(p, 1.0);
+    p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
+    vec3 c0 = vec3(r0.x, r1.x, r2.x);
+    vec3 c1 = vec3(r0.y, r1.y, r2.y);
+    vec3 c2 = vec3(r0.z, r1.z, r2.z);
+    vec3 m = n.x * cross(c1, c2) + n.y * cross(c2, c0) + n.z * cross(c0, c1);
+    n = dot(c0, cross(c1, c2)) < 0.0 ? -m : m;
+}
+"#;
+
+/// Texels a row of the joints' texture has: three for each of 256 joints
+/// (SPEC-L.2.1).
+const JOINT_TEXELS: i32 = 3 * m3::MAX_JOINTS as i32;
+/// The texture unit the joints' texture is read from.
+const JOINTS_UNIT: i32 = 3;
+
 const VERTEX: &str = r#"
 uniform mat4 u_model;
 uniform mat3 u_normal;
@@ -54,10 +114,13 @@ out vec2 v_uv;
 out vec3 v_col;
 out float v_depth;
 void main() {
-    vec4 wp = u_model * vec4(in_pos, 1.0);
+    vec3 pos = in_pos;
+    vec3 nor = in_norm;
+    bend(pos, nor);
+    vec4 wp = u_model * vec4(pos, 1.0);
     vec4 e = u_view * wp;
     v_world = wp.xyz;
-    v_norm = u_normal * in_norm;
+    v_norm = u_normal * nor;
     v_uv = in_uv;
     // SPEC-H.3.3: in linear light a vertex's bytes are sRGB.
     v_col = u_linear
@@ -300,7 +363,10 @@ uniform mat4 u_model;
 uniform mat4 u_light;
 in vec3 in_pos;
 void main() {
-    gl_Position = u_light * u_model * vec4(in_pos, 1.0);
+    vec3 pos = in_pos;
+    vec3 nor = vec3(0.0);
+    bend(pos, nor);
+    gl_Position = u_light * u_model * vec4(pos, 1.0);
 }
 "#;
 
@@ -320,9 +386,12 @@ in vec3 in_norm;
 out vec3 v_norm;
 out vec3 v_eye;
 void main() {
-    vec4 wp = u_model * vec4(in_pos, 1.0);
+    vec3 pos = in_pos;
+    vec3 nor = in_norm;
+    bend(pos, nor);
+    vec4 wp = u_model * vec4(pos, 1.0);
     vec4 e = u_view * wp;
-    v_norm = u_normal * in_norm;
+    v_norm = u_normal * nor;
     v_eye = e.xyz;
     gl_Position = u_proj * e;
 }
@@ -665,10 +734,11 @@ struct Shading {
     graded: Option<Target>,
 }
 
-/// A model's buffers.
+/// A model's buffers: its vertices and indices, and with a skin its
+/// joints and weights (SPEC-L.2.1).
 struct GpuModel {
     vao: gles::VertexArray,
-    buffers: [gles::Buffer; 2],
+    buffers: Vec<gles::Buffer>,
     count: i32,
     used: u64,
 }
@@ -701,6 +771,9 @@ pub(crate) struct Gl3d {
     /// The `#version` and precision lines, for the programs made later.
     header: String,
     post: Option<Post>,
+    /// The joints of a frame's `BEND`, a row each, made the first time a
+    /// frame has one, with the rows it has room for (SPEC-L.3.1).
+    joints: Option<(gles::Texture, i32)>,
 }
 
 unsafe fn compile(
@@ -809,11 +882,17 @@ impl Gl3d {
         let program = compile(
             gl,
             header,
-            VERTEX,
+            &format!("{BEND}{VERTEX}"),
             FRAGMENT,
-            &["in_pos", "in_norm", "in_uv", "in_col"],
+            &ATTRIBUTES,
         )?;
-        let shadow_program = compile(gl, header, SHADOW_VERTEX, SHADOW_FRAGMENT, &["in_pos"])?;
+        let shadow_program = compile(
+            gl,
+            header,
+            &format!("{BEND}{SHADOW_VERTEX}"),
+            SHADOW_FRAGMENT,
+            &ATTRIBUTES,
+        )?;
         let shadow_map = gl.create_texture().map_err(GlError::Setup)?;
         gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
         gl.tex_image_2d(
@@ -865,6 +944,7 @@ impl Gl3d {
             frame: 0,
             header: header.to_string(),
             post: None,
+            joints: None,
         })
     }
 
@@ -994,9 +1074,9 @@ impl Gl3d {
             let depths_program = compile(
                 gl,
                 &header,
-                DEPTHS_VERTEX,
+                &format!("{BEND}{DEPTHS_VERTEX}"),
                 DEPTHS_FRAGMENT,
-                &["in_pos", "in_norm"],
+                &ATTRIBUTES,
             )?;
             let occlusion = compile(gl, &header, POST_VERTEX, &shared(OCCLUSION), &[])?;
             let smooth = compile(gl, &header, POST_VERTEX, &shared(SMOOTH), &[])?;
@@ -1090,6 +1170,7 @@ impl Gl3d {
         layer: &Layer,
         drawn: &[scene3d::Drawn],
         buffers: &[(gles::VertexArray, i32)],
+        rows: &[i32],
         shade: &vy_dl::Shade,
     ) -> Result<(bool, bool), GlError> {
         self.ensure_post(gl, w, h)?;
@@ -1114,10 +1195,17 @@ impl Gl3d {
         gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&sc.view));
         gl.uniform_matrix_4_f32_slice(at("u_proj").as_ref(), false, &projection(sc, w, h, scale));
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
-        for (d, &(vao, count)) in drawn.iter().zip(buffers) {
+        // SPEC-L.3.1: a BEND bent here too.
+        let bend_at = at("u_bend");
+        gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
+        gl.bind_texture(gles::TEXTURE_2D, self.joints.map(|(t, _)| t));
+        gl.uniform_1_i32(at("u_joints").as_ref(), JOINTS_UNIT);
+        gl.active_texture(gles::TEXTURE0);
+        for ((d, &(vao, count)), &row) in drawn.iter().zip(buffers).zip(rows) {
             if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
                 continue;
             }
+            gl.uniform_1_i32(bend_at.as_ref(), row);
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
             gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
             gl.bind_vertex_array(Some(vao));
@@ -1408,7 +1496,9 @@ impl Gl3d {
             g.used = frame;
             return Ok((g.vao, g.count));
         }
-        let bytes = model.to_bytes();
+        // A model with a skin too: its joints and weights go in a buffer
+        // of their own below.
+        let bytes = model.plain_bytes();
         let n = model.positions.len();
         let header = m3::MODEL_HEADER_BYTES as usize;
         let vertex = m3::VERTEX_BYTES as usize;
@@ -1436,18 +1526,120 @@ impl Gl3d {
         // The colour: three bytes over 255 (SPEC-D.5.1).
         gl.enable_vertex_attrib_array(3);
         gl.vertex_attrib_pointer_f32(3, 3, gles::UNSIGNED_BYTE, true, stride, 32);
+        let mut buffers = vec![vbo, ibo];
+        // A skin's joints as floats and weights over 255 (SPEC-L.2.1).
+        if let Some(skin) = &model.skin {
+            let bytes: Vec<u8> = skin
+                .of
+                .iter()
+                .zip(&skin.weights)
+                .flat_map(|(a, b)| a.iter().chain(b).copied())
+                .collect();
+            let sbo = gl.create_buffer().map_err(GlError::Draw)?;
+            gl.bind_buffer(gles::ARRAY_BUFFER, Some(sbo));
+            gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &bytes, gles::STATIC_DRAW);
+            gl.enable_vertex_attrib_array(4);
+            gl.vertex_attrib_pointer_f32(4, 4, gles::UNSIGNED_BYTE, false, 8, 0);
+            gl.enable_vertex_attrib_array(5);
+            gl.vertex_attrib_pointer_f32(5, 4, gles::UNSIGNED_BYTE, true, 8, 4);
+            buffers.push(sbo);
+        }
         gl.bind_vertex_array(None);
         let count = model.indices.len() as i32;
         self.models.insert(
             (cache, id),
             GpuModel {
                 vao,
-                buffers: [vbo, ibo],
+                buffers,
                 count,
                 used: frame,
             },
         );
         Ok((vao, count))
+    }
+
+    /// The joints of `drawn`'s `BEND` in a texture of 32-bit floats, bound
+    /// to [`JOINTS_UNIT`], a row each in their order and three texels a
+    /// joint, the rows of its 3 x 4 matrix (SPEC-L.3.1). Each `BEND` is
+    /// given its row, and everything else -1. The texture is made the first
+    /// time, with a row of zeros when the frame has no `BEND`: the programs
+    /// sample it, and no other texture may stand in, since the shadow map
+    /// would be read where it is drawn (WebGL refuses such a loop).
+    unsafe fn joints(
+        &mut self,
+        gl: &dyn gles::Gl,
+        drawn: &[scene3d::Drawn],
+    ) -> Result<Vec<i32>, GlError> {
+        let mut rows = Vec::with_capacity(drawn.len());
+        let mut data: Vec<f32> = Vec::new();
+        for d in drawn {
+            match d.joints {
+                Some(joints) => {
+                    rows.push((data.len() / (4 * JOINT_TEXELS as usize)) as i32);
+                    let start = data.len();
+                    data.extend(joints.iter().flatten());
+                    data.resize(start + 4 * JOINT_TEXELS as usize, 0.0);
+                }
+                None => rows.push(-1),
+            }
+        }
+        let height = (data.len() / (4 * JOINT_TEXELS as usize)) as i32;
+        if height == 0 && self.joints.is_some() {
+            return Ok(rows);
+        }
+        if height == 0 {
+            data.resize(4 * JOINT_TEXELS as usize, 0.0);
+        }
+        let height = height.max(1);
+        let room = self.joints.map_or(0, |(_, r)| r);
+        let tex = match self.joints {
+            Some((t, _)) => t,
+            None => gl.create_texture().map_err(GlError::Draw)?,
+        };
+        gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
+        gl.bind_texture(gles::TEXTURE_2D, Some(tex));
+        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 4);
+        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
+        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        if height > room {
+            // Room for twice the rows, at most the 1 024 a list has
+            // (SPEC-L.2.3).
+            let rows_made = (2 * height).clamp(1, m3::MAX_BENDS as i32);
+            gl.tex_image_2d(
+                gles::TEXTURE_2D,
+                0,
+                gles::RGBA32F as i32,
+                JOINT_TEXELS,
+                rows_made,
+                0,
+                gles::RGBA,
+                gles::FLOAT,
+                gles::PixelUnpackData::Slice(None),
+            );
+            for (k, v) in [
+                (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
+                (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
+                (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
+                (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
+            }
+            gl.tex_parameter_i32(gles::TEXTURE_2D, gles::TEXTURE_MAX_LEVEL, 0);
+            self.joints = Some((tex, rows_made));
+        }
+        gl.tex_sub_image_2d(
+            gles::TEXTURE_2D,
+            0,
+            0,
+            0,
+            JOINT_TEXELS,
+            height,
+            gles::RGBA,
+            gles::FLOAT,
+            gles::PixelUnpackData::Slice(Some(&bytes)),
+        );
+        gl.active_texture(gles::TEXTURE0);
+        Ok(rows)
     }
 
     /// The texture of resource `id`, with the smaller sizes the reference
@@ -1558,8 +1750,17 @@ impl Gl3d {
         gl.depth_mask(true);
         let mut buffers = Vec::with_capacity(drawn.len());
         for d in drawn {
-            buffers.push(self.model(gl, cache, d.mesh.model, d.model)?);
+            buffers.push(self.model(gl, cache, d.mesh.model, d.source)?);
         }
+        // SPEC-L.3.1: the joints of the frame's BEND, a row each.
+        let rows = self.joints(gl, drawn)?;
+        let joints_tex = self.joints.map(|(t, _)| t);
+        let bind_joints = |p: gles::Program| {
+            gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
+            gl.bind_texture(gles::TEXTURE_2D, joints_tex);
+            gl.uniform_1_i32(gl.get_uniform_location(p, "u_joints").as_ref(), JOINTS_UNIT);
+            gl.active_texture(gles::TEXTURE0);
+        };
         // SPEC-D.7.5: the sun's shadow map.
         if shadows {
             gl.bind_framebuffer(gles::FRAMEBUFFER, Some(self.shadow_fbo));
@@ -1574,10 +1775,13 @@ impl Gl3d {
                 &light,
             );
             let model_at = gl.get_uniform_location(p, "u_model");
-            for (d, &(vao, count)) in drawn.iter().zip(&buffers) {
+            let bend_at = gl.get_uniform_location(p, "u_bend");
+            bind_joints(p);
+            for ((d, &(vao, count)), &row) in drawn.iter().zip(&buffers).zip(&rows) {
                 if !d.casts() {
                     continue;
                 }
+                gl.uniform_1_i32(bend_at.as_ref(), row);
                 gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
                 gl.bind_vertex_array(Some(vao));
                 gl.draw_elements(gles::TRIANGLES, count, gles::UNSIGNED_SHORT, 0);
@@ -1588,7 +1792,7 @@ impl Gl3d {
         let shade = layer.shade.filter(|_| linear);
         let (corners, rays) = match shade {
             Some(sh) if layer.needs_depths() => {
-                self.shade_passes(gl, w, h, scale, layer, drawn, &buffers, &sh)?
+                self.shade_passes(gl, w, h, scale, layer, drawn, &buffers, &rows, &sh)?
             }
             _ => (false, false),
         };
@@ -1673,8 +1877,11 @@ impl Gl3d {
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
         let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
-        for (d, &(vao, count)) in drawn.iter().zip(&buffers) {
+        let bend_at = at("u_bend");
+        bind_joints(p);
+        for ((d, &(vao, count)), &row) in drawn.iter().zip(&buffers).zip(&rows) {
             let mesh = d.mesh;
+            gl.uniform_1_i32(bend_at.as_ref(), row);
             let flags = i32::from(mesh.flags);
             // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,
             // and leaves their depth.
@@ -1785,6 +1992,9 @@ impl Gl3d {
     pub(crate) unsafe fn page_drawn(&mut self, gl: &dyn gles::Gl, layer: bool) {
         self.frame += 1;
         if !layer {
+            if let Some((t, _)) = self.joints.take() {
+                gl.delete_texture(t);
+            }
             if let Some(m) = self.msaa.take() {
                 gl.delete_framebuffer(m.fbo);
                 for b in m.buffers {

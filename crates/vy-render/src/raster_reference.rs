@@ -1216,7 +1216,8 @@ pub fn render(
             | Op::Glass(_)
             | Op::Shade(_)
             | Op::Grade(_)
-            | Op::Relief(_) => Ok(()),
+            | Op::Relief(_)
+            | Op::Bend(_) => Ok(()),
             // The M3 rasterizer predates sealed text (SPEC appendix K).
             Op::Letter(_) | Op::Compose(_) | Op::Find(_) => Ok(()),
         };

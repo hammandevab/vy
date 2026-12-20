@@ -93,8 +93,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_6.len()
             + vy_abi::IMPORTS_1_7.len()
             + vy_abi::IMPORTS_1_8.len()
+            + vy_abi::IMPORTS_1_9.len()
     );
-    assert_eq!(linked, 61);
+    assert_eq!(linked, 63);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3114,10 +3115,11 @@ fn spec_8_2_1_capabilities_from_names() {
     }
 }
 
-/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1, SPEC-I.1.1, SPEC-J.1.1:
-/// a client tells every page what it is. `vy_init` gets `abi_minor` 8 and
-/// `abi_version()` returns 108 in a 1.8 client, whatever minor version the
-/// page's manifest declares: the client's own, not the page's (SPEC-K.1.1).
+/// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1, SPEC-I.1.1, SPEC-J.1.1,
+/// SPEC-K.1.1: a client tells every page what it is. `vy_init` gets
+/// `abi_minor` 9 and `abi_version()` returns 109 in a 1.9 client, whatever
+/// minor version the page's manifest declares: the client's own, not the
+/// page's (SPEC-L.1.1).
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3132,7 +3134,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3, 4, 5, 6, 7, 8] {
+    for declared in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3142,17 +3144,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            8,
+            9,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            108,
+            109,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (8, 108));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (9, 109));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4569,11 +4571,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     assert!(load(&sprite, 6).is_ok() && load(&image, 6).is_ok());
     assert!(load(&sprite, 7).is_ok() && load(&image, 7).is_ok());
     assert!(load(&sprite, 8).is_ok() && load(&image, 8).is_ok());
+    assert!(load(&sprite, 9).is_ok() && load(&image, 9).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 9) {
+        match load(bytes, 10) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.9; this client has 1.8 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.10; this client has 1.9 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -4832,6 +4835,7 @@ fn model_bytes(tris: usize) -> Vec<u8> {
             .flat_map(|t| [0, t as u16 + 1, t as u16 + 2])
             .collect(),
         len: 0,
+        skin: None,
     };
     model.len = (8 + 36 * n + 6 * tris) as u64;
     model.to_bytes()
@@ -5187,6 +5191,7 @@ fn spec_d_4_3_dl_mesh_counts_the_lists_vertices() {
         colors: vec![[0x6E, 0xD3, 0xA8]; n],
         indices: vec![0, 1, 2],
         len: 0,
+        skin: None,
     };
     model.len = (8 + 36 * n + 6) as u64;
     let bytes = model.to_bytes();

@@ -145,6 +145,9 @@ pub enum Op {
     Grade(Grade),
     /// An image's height in its alpha, since ABI 1.6 (SPEC-I.2.5).
     Relief(Relief),
+    /// A model with a skin drawn bent by its joints, since ABI 1.9
+    /// (SPEC-L.2.4).
+    Bend(Bend),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -574,6 +577,35 @@ impl Relief {
     }
 }
 
+/// The fields of `BEND` (SPEC-L.2.4): the `MESH` it would be and its
+/// joints' matrices.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bend {
+    /// The model, matrix, image, tint, gloss and flags, as a `MESH` has
+    /// them (SPEC-D.6.2).
+    pub mesh: Mesh,
+    /// One 3 x 4 matrix a joint, row by row, from the model's vertices as
+    /// they stand to where the joint has them.
+    pub joints: Vec<[f32; 12]>,
+}
+
+impl Bend {
+    /// True when the values are as SPEC-L.2.2 requires: the `MESH`'s as
+    /// SPEC-D.5.4 does, 1 to 256 joints, and every number in them finite
+    /// with a magnitude of at most 2^20. Whether the model is there, has a
+    /// skin and has as many joints is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        self.mesh.values_valid()
+            && (1..=vy_abi::m3::MAX_JOINTS as usize).contains(&self.joints.len())
+            && self.joints.iter().flatten().all(|&v| within(v))
+    }
+
+    /// Its bytes on the wire, with the opcode (SPEC-L.2.4).
+    pub fn bytes(&self) -> usize {
+        vy_abi::m3::bend_bytes(self.joints.len() as u32) as usize
+    }
+}
+
 /// Bytes of a `SHADE` op on the wire (SPEC-I.2.5).
 pub const SHADE_BYTES: usize = 15;
 /// Bytes of a `GRADE` op on the wire (SPEC-I.2.5).
@@ -611,6 +643,9 @@ pub struct DisplayList {
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
+    /// `BEND` in the list, and their joints together (SPEC-L.2.3).
+    bends: u32,
+    joints: u32,
 }
 
 impl DisplayList {
@@ -643,6 +678,8 @@ impl DisplayList {
         self.reliefs.clear();
         self.compose = false;
         self.find = false;
+        self.bends = 0;
+        self.joints = 0;
         Ok(())
     }
 
@@ -797,12 +834,78 @@ impl DisplayList {
             op::SHADE,
             op::GRADE,
             op::RELIEF,
+            op::BEND,
             op::GLASS,
         ];
         if !self.open || !self.in_layer(&after) {
             return Err(err::E_DL_STATE);
         }
         self.room_for_model(GLASS_BYTES, triangles, vertices)
+    }
+
+    /// `dl_bend` may write a `BEND` of `joints` joints for a model of
+    /// `triangles` triangles and `vertices` vertices, as SPEC-L.2.2 tries
+    /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
+    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF` or a `BEND`
+    /// (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
+    /// one more `MESH` and their triangles and vertices, fewer than 1 024
+    /// `BEND` and room for the joints among 65 536.
+    pub fn may_bend(&self, joints: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::BEND,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !(1..=vy_abi::m3::MAX_JOINTS).contains(&joints) {
+            return Err(err::E_ARG);
+        }
+        if self.bends >= vy_abi::m3::MAX_BENDS
+            || self.joints.saturating_add(joints) > vy_abi::m3::MAX_LIST_JOINTS
+        {
+            return Err(err::E_DL_FULL);
+        }
+        self.room_for_model(vy_abi::m3::bend_bytes(joints) as usize, triangles, vertices)
+    }
+
+    /// `BEND` (SPEC-L.2.4) for a model of `triangles` triangles and
+    /// `vertices` vertices, after [`DisplayList::may_bend`] and the
+    /// caller's checks.
+    pub fn bend(&mut self, bend: &Bend, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let joints = u32::try_from(bend.joints.len()).unwrap_or(u32::MAX);
+        self.may_bend(joints, triangles, vertices)?;
+        let mesh = &bend.mesh;
+        self.buf.push(op::BEND);
+        self.u32(mesh.model);
+        for v in mesh.matrix {
+            self.f(v);
+        }
+        self.u16(mesh.image);
+        for v in mesh.tint {
+            self.f(v);
+        }
+        self.f(mesh.gloss);
+        self.buf.push(mesh.flags);
+        self.u16(joints as u16);
+        for j in &bend.joints {
+            for v in j {
+                self.f(*v);
+            }
+        }
+        self.layered(op::BEND);
+        self.meshes += 1;
+        self.triangles += triangles;
+        self.vertices += vertices;
+        self.bends += 1;
+        self.joints += joints;
+        Ok(())
     }
 
     /// `LOOK` (SPEC-H.2.5), after [`DisplayList::may_look`] and the
@@ -1421,6 +1524,31 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 image: c.u16()?,
                 depth: c.f32()?,
             })),
+            op::BEND => {
+                let model = c.u32()?;
+                let mut matrix = [0.0; 12];
+                for x in &mut matrix {
+                    *x = c.f32()?;
+                }
+                let mesh = Mesh {
+                    model,
+                    matrix,
+                    image: c.u16()?,
+                    tint: [c.f32()?, c.f32()?, c.f32()?],
+                    gloss: c.f32()?,
+                    flags: c.u8()?,
+                };
+                let n = c.u16()? as usize;
+                let mut joints = Vec::with_capacity(n.min(vy_abi::m3::MAX_JOINTS as usize));
+                for _ in 0..n {
+                    let mut j = [0.0; 12];
+                    for x in &mut j {
+                        *x = c.f32()?;
+                    }
+                    joints.push(j);
+                }
+                out.push(Op::Bend(Bend { mesh, joints }));
+            }
             op::GLASS => {
                 let model = c.u32()?;
                 let mut matrix = [0.0; 12];
@@ -2556,5 +2684,176 @@ mod tests {
             Some(("FIND", FIND_BYTES, 10, [0.0, 0.0, 200.0, 30.0]))
         );
         assert_eq!(Op::ClipPop.sealed_box(), None);
+    }
+
+    fn bend(model: u32, joints: usize) -> Bend {
+        Bend {
+            mesh: mesh(model),
+            joints: (0..joints)
+                .map(|j| {
+                    let t = j as f32 * 0.25;
+                    [1.0, 0.0, 0.0, t, 0.0, 1.0, 0.0, -t, 0.0, 0.0, 1.0, 0.5]
+                })
+                .collect(),
+        }
+    }
+
+    /// SPEC-L.2.4: `BEND` on the wire: its code, the `MESH`'s fields,
+    /// the number of joints and their matrices, little-endian, 74 + 48
+    /// bytes a joint with the opcode; it decodes to what was written.
+    #[test]
+    fn spec_l_2_4_bend_on_the_wire() {
+        for joints in [1, 3, 256] {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            let at = dl.bytes().len();
+            let b = bend(9, joints);
+            dl.bend(&b, 2, 4).unwrap();
+            let written = &dl.bytes()[at..];
+            assert_eq!(written.len(), 74 + 48 * joints);
+            assert_eq!(written.len(), b.bytes());
+            assert_eq!(written[0], op::BEND);
+            assert_eq!(&written[1..5], &9u32.to_le_bytes());
+            assert_eq!(&written[72..74], &(joints as u16).to_le_bytes());
+            let last = f32::from_le_bytes(written[written.len() - 4..].try_into().unwrap());
+            assert_eq!(last, 0.5);
+            dl.end().unwrap();
+            let ops = decode(dl.bytes()).unwrap();
+            assert_eq!(ops[1], Op::Bend(b));
+        }
+    }
+
+    /// SPEC-L.2.2: a `BEND`'s values: the `MESH`'s, 1 to 256 joints, and
+    /// every number of a joint finite and at most 2^20.
+    #[test]
+    fn spec_l_2_2_bend_values_are_checked() {
+        assert!(bend(1, 1).values_valid());
+        assert!(bend(1, 256).values_valid());
+        assert!(!bend(1, 0).values_valid());
+        assert!(!bend(1, 257).values_valid());
+        for bad in [f32::NAN, f32::INFINITY, 2.0e6] {
+            let mut b = bend(1, 2);
+            b.joints[1][7] = bad;
+            assert!(!b.values_valid(), "{bad}");
+        }
+        let mut b = bend(1, 2);
+        b.mesh.gloss = 2.0;
+        assert!(!b.values_valid());
+    }
+
+    /// SPEC-L.2.3: a `BEND` comes after the `SCENE`, its `MESH`, `LOOK`,
+    /// `LIGHT`, `SHADE`, `GRADE` and `RELIEF` and before its `GLASS`; after
+    /// a `BEND` none of those may come but a `GLASS`; and a count of joints
+    /// outside 1–256 is `E_ARG`. A refused call writes nothing.
+    #[test]
+    fn spec_l_2_3_bend_stands_after_relief_and_before_glass() {
+        let mut dl = DisplayList::new();
+        assert_eq!(dl.bend(&bend(1, 2), 1, 3), Err(err::E_DL_STATE));
+        let mut dl = open();
+        assert_eq!(dl.bend(&bend(1, 2), 1, 3), Err(err::E_DL_STATE));
+        // After each op of the 3D part but GLASS.
+        for k in 0..8 {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            match k {
+                0 => {}
+                1 => dl.mesh(&mesh(1), 1, 3).unwrap(),
+                2 => dl.look(&look()).unwrap(),
+                3 => dl.light(&light()).unwrap(),
+                4 => {
+                    dl.look(&look()).unwrap();
+                    dl.shade(&shade()).unwrap();
+                }
+                5 => {
+                    dl.look(&look()).unwrap();
+                    dl.grade(&grade()).unwrap();
+                }
+                6 => {
+                    dl.look(&look()).unwrap();
+                    dl.relief(&Relief {
+                        image: 3,
+                        depth: 0.01,
+                    })
+                    .unwrap();
+                }
+                _ => dl.bend(&bend(2, 1), 1, 3).unwrap(),
+            }
+            dl.bend(&bend(1, 2), 1, 3).unwrap();
+        }
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.look(&look()).unwrap();
+        dl.bend(&bend(1, 2), 1, 3).unwrap();
+        let before = (dl.bytes().len(), dl.op_count());
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+        assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+        assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+        assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+        assert_eq!(
+            dl.relief(&Relief {
+                image: 3,
+                depth: 0.01
+            }),
+            Err(err::E_DL_STATE)
+        );
+        assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        // Joints outside 1-256: E_ARG, after the state and before the room.
+        assert_eq!(dl.bend(&bend(1, 0), 1, 3), Err(err::E_ARG));
+        assert_eq!(dl.bend(&bend(1, 257), 1, 3), Err(err::E_ARG));
+        assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        dl.glass(&glass(1), 1, 3).unwrap();
+        assert_eq!(dl.bend(&bend(1, 2), 1, 3), Err(err::E_DL_STATE));
+        // After a 2D op the 3D part has ended.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        assert_eq!(dl.bend(&bend(1, 2), 1, 3), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.2.3: at most 1 024 `BEND` and 65 536 joints in them a list,
+    /// and each `BEND` counts as a `MESH` against SPEC-D.4.3.
+    #[test]
+    fn spec_l_2_3_a_list_holds_1024_bend_and_65536_joints() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_BENDS {
+            dl.bend(&bend(1, 1), 1, 3).unwrap();
+        }
+        let before = dl.bytes().len();
+        assert_eq!(dl.bend(&bend(1, 1), 1, 3), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before);
+        // 256 BEND of 256 joints are 65 536 joints.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..256 {
+            dl.bend(&bend(1, 256), 1, 3).unwrap();
+        }
+        assert_eq!(dl.bend(&bend(1, 1), 1, 3), Err(err::E_DL_FULL));
+        assert_eq!(dl.may_bend(1, 1, 3), Err(err::E_DL_FULL));
+        // MESH and BEND together: 4 096.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_MESHES - 1 {
+            dl.mesh(&mesh(1), 1, 3).unwrap();
+        }
+        dl.bend(&bend(1, 1), 1, 3).unwrap();
+        assert_eq!(dl.bend(&bend(1, 1), 1, 3), Err(err::E_DL_FULL));
+        assert_eq!(dl.glass(&glass(1), 1, 3), Err(err::E_DL_FULL));
+        // Triangles and vertices together.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 999_990, 3).unwrap();
+        dl.bend(&bend(2, 1), 10, 3).unwrap();
+        assert_eq!(dl.bend(&bend(3, 1), 1, 3), Err(err::E_DL_FULL));
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.bend(&bend(1, 1), 1, 999_999).unwrap();
+        assert_eq!(dl.bend(&bend(2, 1), 1, 2), Err(err::E_DL_FULL));
+        // A new list starts over.
+        dl.end().unwrap();
+        dl.begin().unwrap();
+        dl.scene(&hopp_scene()).unwrap();
+        assert_eq!(dl.may_bend(256, 1, 3), Ok(()));
     }
 }

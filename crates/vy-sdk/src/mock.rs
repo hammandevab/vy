@@ -123,6 +123,15 @@ pub enum Op {
     },
     /// `dl_shade` (ABI 1.6): the 20 bytes it read (SPEC-I.2.2).
     Shade([u8; 20]),
+    /// `dl_bend` (ABI 1.9): the model's id and the bytes it read, the 72
+    /// of `dl_mesh` and 48 a joint (SPEC-L.2.2).
+    Bend {
+        /// The model's id.
+        model: i32,
+        /// Matrix, image, tint, gloss, flags and the joints' matrices as
+        /// the module wrote them.
+        args: Vec<u8>,
+    },
     /// `dl_grade` (ABI 1.6): saturation, contrast, warmth, vignette and
     /// sharpen (SPEC-I.2.3).
     Grade([f32; 5]),
@@ -332,6 +341,9 @@ pub struct MockHost {
     /// The id the last model was given; the next gets one more, and
     /// after 2^31 − 1 there is none (SPEC-D.5.1).
     pub last_model: i32,
+    /// The living models that have a skin, with their joints
+    /// (SPEC-L.2.1).
+    pub skins: BTreeMap<i32, u32>,
     dl_open: bool,
     op_count: u32,
     clip_depth: u32,
@@ -718,6 +730,7 @@ impl MockHost {
 
     /// `m3_drop` (SPEC-D.5.2).
     pub(crate) fn m3_drop(&mut self, model: i32) -> i32 {
+        self.skins.remove(&model);
         if self.models.remove(&model).is_some() {
             err::OK
         } else {
@@ -845,6 +858,7 @@ impl MockHost {
             Op::Shade(_) => Some(vy_abi::op::SHADE),
             Op::Grade(_) => Some(vy_abi::op::GRADE),
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
+            Op::Bend { .. } => Some(vy_abi::op::BEND),
             _ => None,
         };
         matches!(layer.first(), Some(Op::Scene(_)))
@@ -927,6 +941,7 @@ impl MockHost {
             op::SHADE,
             op::GRADE,
             op::RELIEF,
+            op::BEND,
             op::GLASS,
         ];
         if !self.dl_open || !self.layer_after(&after) {
@@ -935,7 +950,7 @@ impl MockHost {
         }
         let (mut drawn, mut tris, mut verts) = (0u32, 0u64, 0u64);
         for o in self.list() {
-            if let Op::Mesh { model, .. } | Op::Glass { model, .. } = o {
+            if let Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } = o {
                 drawn += 1;
                 if let Some(m) = self.models.get(model) {
                     tris += m.1;
@@ -985,6 +1000,152 @@ impl MockHost {
         args.copy_from_slice(b);
         self.op_count += 1;
         self.ops.push(Op::Glass { model, args });
+        err::OK
+    }
+
+    /// `m3_skin`, refusing in the order of SPEC-L.2.1: the length, the
+    /// model and its skin, then the quota.
+    pub(crate) fn m3_skin(&mut self, b: &[u8], len: i32) -> i32 {
+        let head = m3::SKIN_HEADER_BYTES as i64;
+        if i64::from(len) < head
+            || i64::from(len) > m3::MAX_SKIN_BYTES as i64
+            || b.len() != len as usize
+        {
+            self.refuse("m3_skin", err::E_ARG);
+            return err::E_ARG;
+        }
+        let word =
+            |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize;
+        let (n, k, j) = (word(0), word(4), word(8));
+        let shaped = (1..=m3::MAX_VERTICES as usize).contains(&n)
+            && k.is_multiple_of(3)
+            && (3..=m3::MAX_INDICES as usize).contains(&k)
+            && b.len() == 12 + 44 * n + 2 * k
+            && (1..=m3::MAX_JOINTS as usize).contains(&j);
+        let values = shaped
+            && (0..n).all(|i| {
+                let at = 12 + 44 * i;
+                let finite = (0..8).all(|x| {
+                    let v = f32::from_le_bytes([
+                        b[at + 4 * x],
+                        b[at + 4 * x + 1],
+                        b[at + 4 * x + 2],
+                        b[at + 4 * x + 3],
+                    ]);
+                    v.is_finite() && v.abs() <= m3::MAX_MAGNITUDE
+                });
+                let sum: u32 = b[at + 40..at + 44].iter().map(|&w| u32::from(w)).sum();
+                finite
+                    && b[at + 35] == 0
+                    && b[at + 36..at + 40].iter().all(|&a| usize::from(a) < j)
+                    && sum == m3::WEIGHT_SUM
+            })
+            && (0..k).all(|i| {
+                let at = 12 + 44 * n + 2 * i;
+                usize::from(u16::from_le_bytes([b[at], b[at + 1]])) < n
+            });
+        if !values {
+            self.refuse("m3_skin", err::E_ARG);
+            return err::E_ARG;
+        }
+        let bytes: u64 = self.models.values().map(|m| m.0).sum();
+        if self.models.len() as u32 >= m3::MAX_MODELS
+            || bytes + b.len() as u64 > m3::MAX_MODELS_BYTES
+            || self.last_model == i32::MAX
+        {
+            self.refuse("m3_skin", err::E_QUOTA);
+            return err::E_QUOTA;
+        }
+        self.last_model += 1;
+        self.models
+            .insert(self.last_model, (b.len() as u64, (k / 3) as u64, n as u64));
+        self.skins.insert(self.last_model, j as u32);
+        self.last_model
+    }
+
+    /// `dl_bend`, refusing in the order of SPEC-L.2.2.
+    pub(crate) fn dl_bend(&mut self, model: i32, b: &[u8], joints: i32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::BEND,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_bend", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if !(1..=m3::MAX_JOINTS as i32).contains(&joints) {
+            self.refuse("dl_bend", err::E_ARG);
+            return err::E_ARG;
+        }
+        let (mut drawn, mut tris, mut verts, mut bends, mut held) = (0u32, 0u64, 0u64, 0u32, 0u32);
+        for o in self.list() {
+            if let Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } = o {
+                drawn += 1;
+                if let Some(m) = self.models.get(model) {
+                    tris += m.1;
+                    verts += m.2;
+                }
+            }
+            if let Op::Bend { args, .. } = o {
+                bends += 1;
+                held += ((args.len() - 72) / 48) as u32;
+            }
+        }
+        let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || tris + this.1 > m3::MAX_TRIANGLES
+            || verts + this.2 > m3::MAX_LIST_VERTICES
+            || bends >= m3::MAX_BENDS
+            || held + joints as u32 > m3::MAX_LIST_JOINTS
+        {
+            self.refuse("dl_bend", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::bend_arg_bytes(joints as u32) as usize
+            || self.skins.get(&model) != Some(&(joints as u32))
+        {
+            self.refuse("dl_bend", err::E_ARG);
+            return err::E_ARG;
+        }
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let (image, flags) = (word(12), word(17));
+        if image != 0 {
+            if image < 0 || image > i32::from(u16::MAX) {
+                self.refuse("dl_bend", err::E_RESOURCE);
+                return err::E_RESOURCE;
+            }
+            if let Some(&(w, h)) = self.image_sizes.get(&image) {
+                if w != h || !w.is_power_of_two() || w > m3::MAX_IMAGE_SIDE {
+                    self.refuse("dl_bend", err::E_ARG);
+                    return err::E_ARG;
+                }
+            }
+        }
+        let finite = |i: usize| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE;
+        let valid = (0..12).all(finite)
+            && (13..16).all(|i| (0.0..=m3::MAX_COLOUR).contains(&f(i)))
+            && (0.0..=1.0).contains(&f(16))
+            && (0..=m3::KNOWN).contains(&flags)
+            && (18..b.len() / 4).all(finite);
+        if !valid {
+            self.refuse("dl_bend", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Bend {
+            model,
+            args: b.to_vec(),
+        });
         err::OK
     }
 

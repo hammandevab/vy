@@ -705,6 +705,22 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "m3_skin",
+        |mut c: Caller<'_, Wasm>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::m3_skin(host, mem, ptr, len))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_bend",
+        |mut c: Caller<'_, Wasm>, model: i32, ptr: i32, joints: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| {
+                host::dl_bend(host, mem, model, ptr, joints)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "snd_sample",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32, rate: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| {

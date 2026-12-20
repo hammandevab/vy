@@ -404,7 +404,7 @@ mod tests {
     /// import, both versions and what to write; under 1.1 it builds; a
     /// module of 1.0 imports builds under either; and a draft that
     /// declares a minor version this tool does not have fails too. The
-    /// same for each later minor version, sealed text of 1.8 the last.
+    /// same for each later minor version, skin and joints of 1.9 the last.
     #[test]
     fn spec_4_3_4_the_dev_build_holds_the_module_to_its_draft() {
         use vy_manifest::AbiVersion;
@@ -414,7 +414,7 @@ mod tests {
         };
         let v = |minor| AbiVersion { major: 1, minor };
         let own = AbiVersion::CURRENT;
-        assert_eq!(own, v(8), "ABI 1.8 is what this test was written for");
+        assert_eq!(own, v(9), "ABI 1.9 is what this test was written for");
         let sprite = ["dl_begin", "dl_sprite", "dl_end"];
         let plain = ["dl_begin", "dl_image", "dl_end"];
 
@@ -484,6 +484,14 @@ mod tests {
             "{why}"
         );
         assert_eq!(held_to_draft(report(&sealed), v(8)), Ok(()));
+        // And skin and joints of 1.9 under a draft that says 1.8.
+        let bend = ["dl_begin", "m3_skin", "dl_bend", "dl_end"];
+        let why = held_to_draft(report(&bend), v(8)).unwrap_err();
+        assert!(
+            why.starts_with("import vy::m3_skin is ABI 1.9 but the manifest declares 1.8"),
+            "{why}"
+        );
+        assert_eq!(held_to_draft(report(&bend), v(9)), Ok(()));
         // A problem the ABI check already had is not this check's.
         let mut broken = report(&plain);
         broken
@@ -493,7 +501,7 @@ mod tests {
 
         let newer = held_to_draft(report(&plain), v(own.minor + 1)).unwrap_err();
         assert!(
-            newer.contains("\"abi\": \"1.9\"") && newer.contains("this vy-dev has ABI 1.8"),
+            newer.contains("\"abi\": \"1.10\"") && newer.contains("this vy-dev has ABI 1.9"),
             "{newer}"
         );
         assert!(newer.contains("SPEC-4.3.3"), "{newer}");
