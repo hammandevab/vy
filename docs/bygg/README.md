@@ -367,9 +367,10 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
   uppladdning över HTTP mot en `vy-serve` på loopback och hämtar sidan med `vy-proto`, betrodd
   genom zonen och obekräftad utan den; `crates/vy-dev/tests/publish.rs` laddar upp och tar bort
   med `vy-dev`s egen kod.
-- **Inte med:** handboken (`docs/BYGGHANDBOK.md`) säger inget om att publicera förrän ägaren har
-  satt på det på vyber.se; en nyckellogg för användarnas värdar; om Simply tar `*` som namn på en
-  CNAME-post är inte prövat.
+- **Inte med:** en nyckellogg för användarnas värdar; om Simply tar `*` som namn på en CNAME-post
+  är inte prövat. Handboken (`docs/BYGGHANDBOK.md`) sade inget om att publicera förrän grenen
+  `bygg-kedjan`; där har del 1 "Publicera på vyber.se", och `publicera` säger "Inte påslaget än"
+  tills ägaren har satt på zonen.
 
 ### Efter granskning 0147
 

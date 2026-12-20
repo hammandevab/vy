@@ -224,6 +224,85 @@ mod tests {
         assert!(files >= 10, "{files}");
     }
 
+    /// Part 1 tells someone with no checkout how to begin on Windows, and
+    /// how to publish on vyber.se with the limits the site has: each
+    /// number and reserved name is the server's own (`vy_serve::sidor`),
+    /// so the part cannot drift from it.
+    #[test]
+    fn part_one_starts_on_windows_and_publishes_with_the_sites_limits() {
+        let text = PARTS[0].1;
+        let section = |heading: &str| {
+            let (_, rest) = text
+                .split_once(&format!("\n## {heading}\n"))
+                .unwrap_or_else(|| panic!("no section {heading}"));
+            rest.split("\n## ").next().unwrap()
+        };
+        let start = section("Kom igång på Windows");
+        for said in [
+            "rustup target add wasm32-unknown-unknown",
+            "VyberWeb-Windows-provbygge.zip",
+            "vy-dev new min-sida",
+            "vy-cli check-abi",
+            "vy-cli render",
+            "vy-dev handbook --out",
+        ] {
+            assert!(start.contains(said), "{said}");
+        }
+        assert!(!start.contains("--sdk") && !start.contains("git clone"));
+
+        let vyber = section("Publicera på vyber.se");
+        for said in [
+            "vy://www.vyber.se/publicera",
+            "vy-dev publish --save-key",
+            "VY_PUBLISH_KEY",
+            "vy-dev unpublish <sida>",
+            "publish.key",
+            "Börja om",
+            "Inte påslaget än",
+            ".sidor.vyber.se/<sida>",
+        ] {
+            assert!(vyber.contains(said), "{said}");
+        }
+        let mib = |b: u64| b >> 20;
+        let rows = [
+            format!(
+                "| Ett paket | {} MiB |",
+                mib(vy_serve::SIDOR_MAX_PACKAGE as u64)
+            ),
+            format!("| Sidor per konto | {} |", vy_serve::SIDOR_MAX_PAGES),
+            format!(
+                "| Paket per konto, sammanlagt | {} MiB |",
+                mib(vy_serve::SIDOR_MAX_ACCOUNT_BYTES)
+            ),
+            format!(
+                "| Uppladdningar | {} i timmen per konto, en åt gången |",
+                vy_serve::SIDOR_UPLOADS_PER_HOUR
+            ),
+        ];
+        for row in &rows {
+            assert!(vyber.contains(row.as_str()), "{row}");
+        }
+        assert_eq!(vy_serve::SIDOR_MAX_TOKENS, 5);
+        assert!(vyber.contains("| Publiceringsnycklar | fem per konto |"));
+        let names = vyber
+            .lines()
+            .find(|l| l.starts_with("| Kontots namn |"))
+            .expect("the row of names");
+        for name in vy_serve::SIDOR_RESERVED {
+            assert!(names.contains(&format!("`{name}`")), "{name}");
+        }
+        let page = vyber
+            .lines()
+            .find(|l| l.starts_with("| En sidas namn |"))
+            .expect("the row of a page's name");
+        assert!(page.contains("1–64 tecken") && page.contains("`index`"));
+        assert!(vy_serve::sidor_page_name_ok(&"a".repeat(64)));
+        assert!(!vy_serve::sidor_page_name_ok(&"a".repeat(65)));
+        assert!(!vy_serve::sidor_page_name_ok("index"));
+        assert_eq!(vy_serve::sidor_label("ada_l"), "ada-l");
+        assert!(vyber.contains("`ada_l` publicerar på `ada-l.sidor.vyber.se`"));
+    }
+
     #[test]
     fn the_handbook_in_docs_is_made_from_its_parts() {
         let kept = include_str!("../../../docs/BYGGHANDBOK.md");

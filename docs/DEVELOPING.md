@@ -8,11 +8,58 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 ## Förutsättningar
 
 - Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`.
-- `vy-dev`, `vy-cli` och klienten `vy-shell` ur releasezippen, i samma katalog (där ligger också
-  `studio.vyp`). Ur en checkout: `cargo build --release -p vy-dev -p vy-cli` och
-  `tools/build_studio.sh` (skriver `target/studio.vyp`, där `vy-dev` letar).
+- `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: ur releasezippen
+  (`vy-<version>-<mål>.zip`, där klienten heter `vy-shell`), eller på Windows ur provbygget
+  (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter `VyberWeb.exe`
+  och har det senaste från main). Vy:s källkod behövs inte. Ur en checkout går det också:
+  `cargo build --release -p vy-dev -p vy-cli` och `tools/build_studio.sh` (skriver
+  `target/studio.vyp`, där `vy-dev` letar). En sådan `vy-dev` vet inte vilken commit den byggdes
+  av: ge `vy-dev new` en `--sdk <checkout>`, eller bygg verktygen med `tools/build_release.sh`, som
+  säger det.
 - För Studio: Claude Code installerat och inloggat, så att `claude` finns på `PATH` (kör `claude`
   en gång i en terminal och logga in).
+
+## Kom igång på Windows
+
+Det här görs en gång:
+
+1. **Rust:** hämta `rustup-init.exe` från https://rustup.rs och kör den. Frågar den efter Visual
+   Studio Build Tools med C++, svara ja och installera dem.
+2. **Verktygen:** ladda ner `VyberWeb-Windows-provbygge.zip` från projektets release-sida
+   (förhandsversionen `provbygge`) och packa upp den, till exempel på skrivbordet. I mappen
+   `VyberWeb` ligger klienten `VyberWeb.exe` och verktygen `vy-dev.exe` och `vy-cli.exe`.
+3. Öppna **PowerShell**, gå till mappen (`cd` och ett mellanslag, dra mappen till fönstret, Enter)
+   och kör:
+
+   ```powershell
+   rustup target add wasm32-unknown-unknown
+   [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$PWD", "User")
+   ```
+
+   Den andra raden lägger mappen i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än står.
+   Stäng PowerShell och öppna det igen.
+
+Sedan, för varje sida:
+
+```powershell
+cd $HOME
+vy-dev new min-sida
+cd min-sida
+cargo build --release --target wasm32-unknown-unknown
+vy-cli check-abi target\wasm32-unknown-unknown\release\min_sida.wasm
+vy-cli render target\wasm32-unknown-unknown\release\min_sida.wasm --out preview.png --size 800x600 --grant ime
+vy-dev serve
+```
+
+Det första bygget hämtar SDK:t från GitHub (Vy:s repo, omkring 800 MB, en gång; sedan har cargo
+det). Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
+`vy-dev serve` bygger om varje gång en fil sparas; sidan öppnas i `VyberWeb.exe` på
+`vy://localhost:8080/min-sida`. Med en assistent i en chatt: `vy-dev handbook --out
+BYGGHANDBOK.md` och ge den filen till assistenten (avsnittet nedan). Ett nytt provbygge får du
+genom att ladda ner zip-filen igen; packar du upp den någon annanstans, gör steg 3 där.
+
+På macOS och Linux är stegen desamma, med verktygen ur releasezippen och `export
+PATH="<katalogen>:$PATH"` i skalets startfil.
 
 ## För hand
 
@@ -35,16 +82,73 @@ innan bilden tas, för en sida som laddar upp en värld över flera frames eller
 skriven för, ur en release eller ett provbygge. Det första bygget hämtar repot från GitHub, en gång;
 sedan har cargo det. Med `--sdk` blir det en sökväg till `crates/vy-sdk` i en checkout i stället. En
 `vy-dev` som inte vet sin commit (byggd med bara `cargo build`) pinnar taggen för sin version och
-varnar: taggen finns bara för en släppt version. Titta på `preview.png`, ändra `src/lib.rs`, börja
-om.
-Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
+varnar: taggen finns bara för en släppt version.
+
+Titta på `preview.png`, ändra `src/lib.rs`, börja om. Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
 människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i
 [`docs/SDK.md`](SDK.md).
 
-## Publicera
+## Publicera på vyber.se
+
+`vy-dev publish` lägger ut sidan på vyber.se under ditt Vy-ID, utan egen server och utan egen DNS.
+Adressen blir `vy://<namn>.sidor.vyber.se/<sida>`: `<namn>` är ditt Vy-ID-kontos namn med `_`
+utbytt mot `-` (kontot `ada_l` publicerar på `ada-l.sidor.vyber.se`), och `<sida>` är projektets
+namn, det `vy-dev new` gav det. Varje konto har en egen värd, och därmed en egen origin: ingen
+annans sida, och inte sajtens egna, når din sidas lagring, och tvärtom.
+
+1. Öppna `vy://www.vyber.se/publicera` i klienten och tryck **Visa mina nycklar**. Klienten frågar,
+   i sin egen rad, om sidan får veta vem du är; logga in med ditt Vy-ID och svara Tillåt. Står det
+   **Inte påslaget än** tar sajten inte emot användares sidor ännu.
+2. Tryck **Ny publiceringsnyckel**. Nyckeln (`vypk_` och 64 hextecken) visas bara den gången: tryck
+   Ctrl+C.
+3. I en terminal: `vy-dev publish --save-key`, och klistra in nyckeln. Den syns inte medan du
+   klistrar, och sparas i klientens datakatalog (`publish.token`, läsbar bara för dig) med sajten
+   den är till för; `vy-dev` skickar den aldrig till någon annan sajt. I stället för filen går
+   miljövariabeln `VY_PUBLISH_KEY` (för en annan sajt än vyber.se med `VY_PUBLISH_SITE`).
+4. I projektet: `vy-dev publish`. Den bygger sidan som `vy-dev build`, signerar den, laddar upp den
+   och skriver adressen. Samma kommando byter ut sidan nästa gång. `vy-dev unpublish <sida>` tar
+   bort en sida.
+
+En assistent behöver aldrig se publiceringsnyckeln: den står i filen eller i miljön, inte i
+projektet. `--to <sajt>` publicerar på en annan sajt som tar emot användares sidor, som en egen
+`vy-serve` (`--to http://127.0.0.1:8080` på den egna datorn).
+
+**Två nycklar.** Publiceringsnyckeln låter datorn ändra vad din värd serverar, och tas tillbaka med
+**Ta bort** på `publicera`. Signeringsnyckeln (`publish.key` i klientens datakatalog:
+`%APPDATA%\vy\` på Windows, `~/Library/Application Support/vy/` på macOS, `~/.config/vy/` på
+Linux) signerar sidorna, och `vy-dev publish` gör den första gången. Den första uppladdningen
+registrerar den hos sajten, som sedan bara tar emot sidor signerade med den: den som kommer över
+en publiceringsnyckel kan ta bort sidor men inte lägga ut något eget. `vy-dev publish` skriver ut
+signeringsnyckelns id, och `publicera` visar den registrerade; de ska stämma.
+
+**Spara `publish.key`, och en kopia av den någon annanstans.** Klienten pinnar nyckeln vid första
+besöket (SPEC-7.4.4) och glömmer den aldrig. Försvinner den kan du bara trycka **Börja om** på
+`publicera`, som tar bort alla dina sidor, tar tillbaka alla publiceringsnycklar och glömmer
+signeringsnyckeln. Sedan ser **alla som har besökt dina sidor förut dem utan rättigheter, för
+alltid**; bara nya besökare får dem som förut. Gör en ny publiceringsnyckel efteråt.
+
+**Gränser:**
+
+| | Gräns |
+| --- | --- |
+| Ett paket | 8 MiB |
+| Sidor per konto | 20 |
+| Paket per konto, sammanlagt | 32 MiB |
+| Uppladdningar | 30 i timmen per konto, en åt gången |
+| Publiceringsnycklar | fem per konto |
+| En sidas namn | `a`–`z`, `0`–`9`, `-` och `_`, 1–64 tecken, börjar med bokstav eller siffra, inte `index` |
+| Kontots namn | inte `www`, `id`, `api`, `mail`, `vy`, `vyber`, `sidor`, `admin`, `static`, `cdn` eller `webb`, och inget som ger en värd som börjar med `xn--`, har `--` på plats 3–4 eller slutar med `-` |
+
+**Vad en sida där får.** Den har ingen egen server: inga rum för flera spelare, ingen ID-tjänst
+och inget att nå med `net`. Den får lagring och de andra capabilities manifestet ber om, enligt
+klientens vanliga regler, i en klient som känner zonens delegering (SPEC-7.4.9). En äldre klient
+ser sidan som en sida vars utgivare inte är bekräftad (SPEC-7.4.7): den går att köra, men utan
+lagring. Sajten kan stänga av ett konto som lägger ut något olagligt; dess sidor svarar då 410.
+
+## Publicera på en egen värd
 
 `vy-dev build` signerar med utvecklarnyckeln och räcker på din egen dator. En sida som andra ska
-öppna signeras med en nyckel du själv förvarar och serveras av `vy-serve`:
+öppna från din egen server signeras med en nyckel du själv förvarar och serveras av `vy-serve`:
 
 ```sh
 vy-publish keygen --out min.key          # skriver också min.key.pub; förvara min.key som ett lösenord
@@ -61,7 +165,8 @@ första besöket. På en riktig värd ska nyckeln dessutom stå i DNS, som TXT-p
 `_vy.<värd>` med värdet `v=vy1; k=<innehållet i min.key.pub>` (SPEC-7.4.5); utan den körs sidan i
 begränsat läge, utan capabilities. Det enda undantaget: saknas posten helt får en sida som bara
 begär `net` till sin egen server fråga användaren om det (SPEC-7.4.7), som på ett delat värdnamn
-där ingen post går att lägga.
+där ingen post går att lägga. En egen värd är vägen för en sida med rum för flera spelare eller en
+egen server.
 
 ## Pröva inmatning och sparat tillstånd
 
@@ -127,6 +232,19 @@ följer med. Utvecklarnyckeln skapas första gången `vy-dev build` eller `vy-de
   `tools/build_studio.sh`, eller ange `--studio <fil>`. API:t svarar ändå.
 - **Studio säger 403** – sidan är öppnad från en tidigare körning; nyckeln byts vid varje start.
   Ladda om `vy://localhost:8081/`.
+- **`vy-dev publish` säger "publishes no users' pages (404)"** – sajten tar inte emot användares
+  sidor (än); `publicera` säger då "Inte påslaget än".
+- **"the publishing key is not known here" (403)** – nyckeln är borttagen eller gjord på en annan
+  sajt: gör en ny på `publicera` och spara den med `vy-dev publish --save-key`.
+- **"the account's pages are signed with another key" (403)** – `publish.key` är inte den som
+  registrerades. Lägg tillbaka kopian; finns ingen, se "Börja om" under "Publicera på vyber.se".
+- **"too many uploads this hour" (429), "at most 20 pages" (409), "at most 32 MiB" (413)** –
+  gränserna under "Publicera på vyber.se"; `vy-dev unpublish <sida>` frigör plats.
+- **Det första bygget står still på "Updating git repository"** – cargo hämtar Vy:s repo för
+  SDK:t, en gång. Vänta; nästa projekt med samma `vy-dev` bygger utan att hämta.
+- **"failed to find commit" eller "revision … not found" när SDK:t hämtas** – `vy-dev` byggdes av en
+  commit som inte finns på GitHub (ett eget bygge av en gren som inte är pushad). Gör projektet med
+  `--sdk <checkout>` i stället, eller använd verktygen ur en release eller provbygget.
 - **Sidan körs i begränsat läge** – klienten har pinnat en annan nyckel för `localhost:8080`
   (SPEC-7.4.2), t.ex. efter en ny `dev.key`. Använd samma nyckel (`--key`) eller låt klienten glömma
   origin.
