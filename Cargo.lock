@@ -3384,6 +3384,7 @@ dependencies = [
  "vy-proto",
  "vy-publish",
  "vy-runtime",
+ "vy-sdk",
  "vy-serve",
  "wat",
  "windows-sys 0.61.2",
