@@ -153,6 +153,10 @@ Brev - person 1.cmd           öppnar Brev från servern som person 1, med en eg
 Brev - person 2.cmd           plånbok i brev-person-1\ och brev-person-2\, och
                               loggen i vy-logg-brev-1.txt och vy-logg-brev-2.txt
 vy-serve.exe, arena-sajt\     den lilla servern och det den serverar
+vy-dev.exe, vy-cli.exe        verktygen för att bygga egna sidor (längst ned:
+                              "Bygg en egen sida")
+vy-publish.exe, studio.vyp    signerar paket för en egen server, och Studio,
+                              som vy-dev serve visar
 vy-id-konton\                 kontona du skapar med Prova Vy-ID.cmd (kommer till
                               när servern startas)
 
@@ -331,3 +335,63 @@ Logga ut när du har provat klart. Kontot finns bara i mappen vy-id-konton
 här bredvid, och den lilla servern måste vara igång för att du ska kunna
 logga in. Om något inte fungerar, skicka filen vy-logg-intyg.txt till mig.
 
+Bygg en egen sida
+-----------------
+I mappen finns verktygen för att bygga egna Vy-sidor och spel, ensam eller
+med en AI-assistent som Claude, ChatGPT eller Gemini. Du behöver inte Vy:s
+källkod, bara Rust. En sida är ett litet Rust-program som byggs till
+WebAssembly och ritar sig själv i VyberWeb.
+
+Det här gör du en gång:
+1. Hämta rustup-init.exe från https://rustup.rs och kör den. Frågar den
+   efter Visual Studio Build Tools med C++: svara ja och installera dem.
+2. Öppna PowerShell och kör:
+     rustup target add wasm32-unknown-unknown
+3. Lägg mappen VyberWeb i PATH, så att vy-dev och vy-cli fungerar var du
+   än står. Skriv cd och ett mellanslag i PowerShell, dra mappen VyberWeb
+   till fönstret och tryck Enter. Kör sedan:
+     [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$PWD", "User")
+   Stäng PowerShell och öppna det igen. Flyttar du mappen eller packar upp
+   ett nytt provbygge någon annanstans: gör steg 3 igen där.
+
+Sedan, för varje sida:
+1. Gör ett projekt:
+     cd $HOME
+     vy-dev new min-sida
+     cd min-sida
+2. Bygg sidan, kontrollera den och rita en bild av den:
+     cargo build --release --target wasm32-unknown-unknown
+     vy-cli check-abi target\wasm32-unknown-unknown\release\min_sida.wasm
+     vy-cli render target\wasm32-unknown-unknown\release\min_sida.wasm --out preview.png --size 800x600 --grant ime
+   Första gången hämtar cargo SDK:t från GitHub, omkring 800 MB, och det
+   tar en stund. Sedan har datorn det. Modulen heter som projektet, med _
+   i stället för - (min_sida.wasm). Öppna preview.png och titta.
+3. Se sidan i VyberWeb medan du bygger: kör
+     vy-dev serve
+   i projektets mapp och öppna vy://localhost:8080/min-sida i VyberWeb.
+   vy-dev bygger om varje gång du sparar en fil.
+
+Med en AI-assistent: kör
+     vy-dev handbook --out BYGGHANDBOK.md
+och ge filen BYGGHANDBOK.md till assistenten: lägg den i ett projekt hos
+assistenten, eller klistra in den först i chatten. Be sedan om det du vill
+bygga. Assistenten skriver filerna, du kör kommandona och visar den
+preview.png och felen. Handboken säger allt, också hur ett helt spel byggs.
+
+Publicera på vyber.se
+---------------------
+När andra ska kunna öppna sidan:
+1. Öppna vy://www.vyber.se/publicera i VyberWeb och tryck "Visa mina
+   nycklar". VyberWeb frågar vem du är: logga in med ditt Vy-ID. Tryck
+   sedan "Ny publiceringsnyckel" och Ctrl+C. Står det "Inte påslaget än"
+   tar vyber.se inte emot sidor ännu.
+2. Kör vy-dev publish --save-key och klistra in nyckeln. Den syns inte
+   medan du klistrar, och den sparas på din dator.
+3. Kör vy-dev publish i projektets mapp. Den bygger sidan, lägger ut den
+   och skriver adressen, till exempel vy://ada.sidor.vyber.se/min-sida.
+   Den adressen ger du till andra.
+
+Första gången gör vy-dev publish en signeringsnyckel, publish.key i mappen
+%APPDATA%\vy. Spara en kopia av den någon annanstans. Försvinner den måste
+du trycka "Börja om" på sidan publicera, och då ser alla som har besökt
+dina sidor dem utan rättigheter. Mer står i handboken, del 1.
