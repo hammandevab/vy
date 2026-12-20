@@ -583,12 +583,20 @@ fn the_services_environment_is_not_the_builds() {
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let mut log = Vec::new();
     let port = loop {
         let line = lines.next().expect("the service says its port").unwrap();
+        log.push(line.clone());
         if let Some(p) = line.strip_prefix("vy-bygg: listening on port ") {
             break p.to_string();
         }
     };
+    // It built reference page 0 before it took a request.
+    assert!(
+        log.iter()
+            .any(|l| l.starts_with("vy-bygg: selftest: reference page 0 built, checked and drawn")),
+        "{log:?}"
+    );
     let base = format!("http://127.0.0.1:{port}");
     let build = |r: &Request| {
         let (status, body) = vy_bygg::wire::http(
@@ -621,5 +629,28 @@ fn the_services_environment_is_not_the_builds() {
     assert!(!module.windows(secret.len()).any(|w| w == secret.as_bytes()));
     let _ = child.kill();
     let _ = child.wait();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0149, fynd 8: `VY_BYGG_DEV=1`, which builds as the service's
+/// own user, is refused where Railway's variables are set: there builds
+/// always have a uid of their own.
+#[test]
+fn the_developers_setting_is_refused_on_railway() {
+    let dir = work("railway");
+    let out = Command::new(env!("CARGO_BIN_EXE_vy-bygg"))
+        .arg("selftest")
+        .env("VY_BYGG_DEV", "1")
+        .env("RAILWAY_ENVIRONMENT", "production")
+        .env("VY_BYGG_SDK", sdk())
+        .env("VY_BYGG_WORK", &dir)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("VY_BYGG_DEV=1 is for a developer's computer, and this is Railway (RAILWAY_ENVIRONMENT is set)"),
+        "{said}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
