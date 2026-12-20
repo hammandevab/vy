@@ -119,7 +119,11 @@ fn respond(request: tiny_http::Request, status: u16, body: serde_json::Value) {
 
 fn respond_bytes(mut request: tiny_http::Request, status: u16, body: Vec<u8>) {
     request.end_connection();
-    let mut response = tiny_http::Response::from_data(body).with_status_code(status);
+    // Whole, with its length: never in chunks, which the site's client
+    // does not take (`wire::http`).
+    let mut response = tiny_http::Response::from_data(body)
+        .with_status_code(status)
+        .with_chunked_threshold(usize::MAX);
     if let Ok(h) = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]) {
         response = response.with_header(h);
     }

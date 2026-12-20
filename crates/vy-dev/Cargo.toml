@@ -26,6 +26,11 @@ getrandom.workspace = true
 # client and TLS the tree already has for vy-proto (rustls with ring and
 # Mozilla's roots); no crate is added to Cargo.lock.
 ureq.workspace = true
+# `vy-dev build --remote` and `publish --remote` (docs/bygg/README.md, steg
+# 2): a page's files by the build service's own rules and as its JSON, so
+# that what the service would refuse is said before anything is sent.
+# Without the service itself; a workspace crate.
+vy-bygg.workspace = true
 
 # `vy-dev publish --save-key`: the console's echo off while the key is
 # pasted (Win32 `SetConsoleMode`); the crate and version vy-proto and

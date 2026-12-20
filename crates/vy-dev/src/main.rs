@@ -12,8 +12,9 @@ fn usage() -> ExitCode {
         "usage:\n  \
          vy-dev new <dir> [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
+         vy-dev build [<dir>] --remote [--to <site>] [--size WxH]   (built by the site: no Rust here)\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
-         vy-dev publish [<dir>] [--to <site>] [--key <publish.key>]\n  \
+         vy-dev publish [<dir>] [--remote] [--to <site>] [--key <publish.key>]\n  \
          vy-dev publish --save-key\n  \
          vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev handbook [--out <file.md>]"
@@ -140,9 +141,20 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
 }
 
 fn cmd_build(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["key", "out"], &[])?;
+    let a = Args::parse(args, &["key", "out", "to", "size"], &["remote"])?;
     let dir = a.positional.first().map(String::as_str).unwrap_or(".");
     let project = Project::open(Path::new(dir))?;
+    if a.has("remote") {
+        if a.value("key").is_some() || a.value("out").is_some() {
+            bail!(
+                "--remote takes no --key or --out: the module and its picture go to target/vy-dev/"
+            );
+        }
+        return cmd_build_remote(&a, &project);
+    }
+    if a.value("to").is_some() || a.value("size").is_some() {
+        bail!("--to and --size are for --remote");
+    }
     let key_path = paths::key_path(a.value("key").map(Path::new))?;
     let (key, created) = paths::load_or_create_key(&key_path)?;
     if created {
@@ -159,6 +171,70 @@ fn cmd_build(args: &[String]) -> Result<ExitCode> {
     } else {
         Ok(ExitCode::FAILURE)
     }
+}
+
+/// The site and the publishing key for it, from `--to`.
+fn site_and_token(a: &Args) -> Result<(String, [u8; vy_serve::SIDOR_TOKEN])> {
+    use vy_dev::publish;
+    let site = publish::site_url(a.value("to").unwrap_or(publish::DEFAULT_SITE))?;
+    let Some(token) = publish::read_token(&publish::token_path()?, &site)? else {
+        bail!("{}", publish::no_token_help(&site));
+    };
+    Ok((site, token))
+}
+
+/// Build `project` on the site: what it said, and the job.
+fn build_remote(
+    a: &Args,
+    project: &Project,
+    site: &str,
+    token: &[u8; vy_serve::SIDOR_TOKEN],
+) -> Result<vy_dev::remote::Remote> {
+    let mut preview = vy_bygg::wire::Preview::default();
+    if let Some(size) = a.value("size") {
+        let (w, h) = size
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+            .ok_or_else(|| anyhow!("--size is WxH, as 800x600"))?;
+        preview.width = w;
+        preview.height = h;
+    }
+    let remote = vy_dev::remote::build(site, token, project, preview, &mut |line| {
+        eprintln!("{line}")
+    })?;
+    let say = |k: &str| remote.state[k].as_str().unwrap_or_default().to_string();
+    for k in ["log", "abi", "frames"] {
+        let text = say(k);
+        if !text.trim().is_empty() {
+            println!("{}", text.trim_end());
+        }
+    }
+    println!(
+        "{} on {site} in {:.1} s, against vy-sdk {}",
+        if remote.ok { "built" } else { "FAILED" },
+        remote.state["seconds"].as_f64().unwrap_or(0.0),
+        say("sdk")
+    );
+    Ok(remote)
+}
+
+fn cmd_build_remote(a: &Args, project: &Project) -> Result<ExitCode> {
+    let (site, token) = site_and_token(a)?;
+    let remote = build_remote(a, project, &site, &token)?;
+    let (wasm, png) = vy_dev::remote::outputs(project);
+    if let Some(module) = &remote.module {
+        vy_dev::build::write_atomically(&wasm, module)?;
+        println!("module: {}", wasm.display());
+    }
+    if let Some(picture) = &remote.preview {
+        vy_dev::build::write_atomically(&png, picture)?;
+        println!("picture: {}", png.display());
+    }
+    Ok(if remote.ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 fn cmd_serve(args: &[String]) -> Result<ExitCode> {
@@ -218,7 +294,7 @@ fn cmd_serve(args: &[String]) -> Result<ExitCode> {
 /// `--save-key`, keep the publishing key read from standard input.
 fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     use vy_dev::publish;
-    let a = Args::parse(args, &["to", "key"], &["save-key"])?;
+    let a = Args::parse(args, &["to", "key"], &["save-key", "remote"])?;
     let to = a.value("to").unwrap_or(publish::DEFAULT_SITE);
     let site = publish::site_url(to)?;
     let token_path = publish::token_path()?;
@@ -238,6 +314,39 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     let dir = a.positional.first().map(String::as_str).unwrap_or(".");
     let project = Project::open(Path::new(dir))?;
     let key_path = publish::signing_key_path(a.value("key").map(Path::new))?;
+    if a.has("remote") {
+        let remote = build_remote(&a, &project, &site, &token)?;
+        if !remote.ok {
+            return Ok(ExitCode::FAILURE);
+        }
+        let key = || -> Result<vy_manifest::SigningKey> {
+            let (key, created) = paths::load_or_create_key(&key_path)?;
+            if created {
+                eprintln!(
+                    "new signing key for publishing: {} ({})",
+                    key_path.display(),
+                    publish::KEEP_THE_KEY
+                );
+            }
+            Ok(key)
+        };
+        match vy_dev::remote::publish(&site, &token, &project, &remote, &key)? {
+            vy_dev::remote::Published::BySite(address) => {
+                println!("signed by {site}, with the key it keeps for your account");
+                println!("published: {address}");
+            }
+            vy_dev::remote::Published::Here(address) => {
+                println!(
+                    "signing key: {} in {}: {}",
+                    key()?.public().key_id(),
+                    key_path.display(),
+                    publish::KEEP_THE_KEY
+                );
+                println!("published: {address}");
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let (key, created) = paths::load_or_create_key(&key_path)?;
     if created {
         eprintln!(

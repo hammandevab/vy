@@ -43,3 +43,11 @@ vy-cli = { path = "../vy-cli", optional = true }
 # tree already has (vy-serve, getrandom, wasmtime).
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
+
+[dev-dependencies]
+# The whole chain on loopback (tests/chain.rs): vy-dev sends a page's files
+# to vy-serve, which has this service build it and publishes it; an account
+# made as a client makes it. Workspace crates.
+vy-serve.workspace = true
+vy-dev = { path = "../vy-dev" }
+vy-id = { workspace = true, features = ["client"] }

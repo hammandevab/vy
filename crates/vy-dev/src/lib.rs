@@ -19,6 +19,9 @@
 //! - [`publish`] (`vy-dev publish`, `vy-dev unpublish`): the page on a
 //!   site's users' pages, `vy://<name>.<zone>/<page>`, without a server of
 //!   one's own (`docs/bygg/README.md`).
+//! - [`remote`] (`vy-dev build --remote`, `vy-dev publish --remote`): the
+//!   page built by the site's build service, with no Rust on this
+//!   computer (`docs/bygg/README.md`, steg 2).
 //! - [`handbook`] (`vy-dev handbook`): the build handbook, one Markdown
 //!   file for a person or an assistant who builds a page or a game.
 //!
@@ -33,6 +36,7 @@ pub mod log;
 pub mod paths;
 pub mod project;
 pub mod publish;
+pub mod remote;
 pub mod scaffold;
 pub mod serve;
 
