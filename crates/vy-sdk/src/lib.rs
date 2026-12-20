@@ -24,6 +24,7 @@ extern crate std;
 pub mod api;
 pub mod app;
 pub mod arena;
+pub mod asset;
 pub mod error;
 pub mod event;
 pub mod frame;

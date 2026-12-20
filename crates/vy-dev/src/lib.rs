@@ -22,6 +22,8 @@
 //! - [`remote`] (`vy-dev build --remote`, `vy-dev publish --remote`): the
 //!   page built by the site's build service, with no Rust on this
 //!   computer (`docs/bygg/README.md`, steg 2).
+//! - [`gltf`] (`vy-dev import`): a glTF 2.0 file from Blender or another
+//!   3D program into an asset that `vy_sdk::asset` reads, and its images.
 //! - [`handbook`] (`vy-dev handbook`): the build handbook, one Markdown
 //!   file for a person or an assistant who builds a page or a game.
 //!
@@ -31,6 +33,7 @@
 pub mod agent;
 pub mod build;
 pub mod dev;
+pub mod gltf;
 pub mod handbook;
 pub mod log;
 pub mod paths;
