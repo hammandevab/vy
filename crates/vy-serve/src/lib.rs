@@ -1592,18 +1592,16 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy
                 finish(request, busy());
                 return;
             };
-            // Without a handle (HTTPS in the library) the head is read
-            // without a limit; vy-serve listens on plain HTTP.
-            let _ = request.set_read_timeout(Some(site.sidor.head_timeout()));
-            let mut head = [0u8; sidor::UPLOAD_HEAD];
-            if request.as_reader().read_exact(&mut head).is_err() {
-                finish(
-                    request,
-                    sidor_text(408, "the head of the upload did not come in time"),
-                );
-                return;
+            match read_head(&mut request, site.sidor.head_timeout()) {
+                Some(head) => head,
+                None => {
+                    finish(
+                        request,
+                        sidor_text(408, "the head of the upload did not come in time"),
+                    );
+                    return;
+                }
             }
-            head
         };
         let begun = match site.sidor.upload_begin(&page, length, &head, now) {
             Ok(b) => b,
@@ -1623,6 +1621,33 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy
         let reply = site.sidor.upload_finish(begun, request.as_reader(), now);
         finish(request, reply);
     });
+}
+
+/// The head of an upload's body, all of it within `limit` from now: before
+/// each read the connection may wait only what is left of it, so that a
+/// client that sends a byte now and then is cut off on time too
+/// (granskning 0147, fynd 4). `None` when it does not come whole in time.
+/// Without a handle to the connection (HTTPS in the library) the reads
+/// have no limit; vy-serve listens on plain HTTP.
+fn read_head(
+    request: &mut tiny_http::Request,
+    limit: std::time::Duration,
+) -> Option<[u8; sidor::UPLOAD_HEAD]> {
+    let deadline = std::time::Instant::now() + limit;
+    let mut head = [0u8; sidor::UPLOAD_HEAD];
+    let mut filled = 0;
+    while filled < head.len() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        let _ = request.set_read_timeout(Some(left));
+        match request.as_reader().read(&mut head[filled..]) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => filled += n,
+        }
+    }
+    Some(head)
 }
 
 /// The host a request asked for: `Host`, or behind a proxy that writes it
