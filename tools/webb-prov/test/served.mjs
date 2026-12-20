@@ -700,11 +700,10 @@ export async function servedViewer({ send, evaluate }) {
     console.log(`  info   Arena at 640x400 in this Chrome, WebGL 2 on SwiftShader: ${((playing.frames - playFrom) * 1000 / (Date.now() - playAt)).toFixed(1)} frames a second; in the room the page's frame took ${mid(roomFrames)} ms in the core (the middle of ${roomFrames.length}, ${roomFrames[0]} to ${roomFrames.at(-1)} ms), the drawing ${speed.drawMs} ms in the Worker; drawn by the ${speed.by}`);
     console.log(`  info   W4's part of this test took ${((Date.now() - w4) / 1000).toFixed(0)} s`);
   } finally {
-    // Leave Arena before vy-serve is stopped: the page goes on syncing with
-    // its room, which keeps the server from ending, and the viewer asks
-    // before a locked page is left (SPEC-7.2.4). So the lock is let go
-    // first, a dialog that comes anyway is answered, and the tab goes to
-    // a blank page.
+    // Leave Arena before the next part of the run: the viewer asks before
+    // a locked page is left (SPEC-7.2.4), and that question would hold the
+    // next Page.navigate. So the lock is let go first, a dialog that comes
+    // anyway is answered, and the tab goes to a blank page.
     await evaluate('document.exitPointerLock && document.exitPointerLock()').catch(() => {});
     await send('Page.enable').catch(() => {});
     const answer = setInterval(() => {

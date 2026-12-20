@@ -720,8 +720,8 @@ export async function startServe(site, port = 0) {
   return {
     origin: `http://127.0.0.1:${listening}`,
     said: () => said,
-    // SIGTERM, and SIGKILL if it has not ended in 5 s: a page that is
-    // still connected to one of its rooms must not hold the test.
+    // SIGTERM, and SIGKILL if it has not ended in 5 s, so that a server
+    // that does not end can never hold the test.
     close: () => new Promise((ok) => {
       if (child.exitCode !== null || child.signalCode !== null) return ok();
       const kill = setTimeout(() => child.kill('SIGKILL'), 5000);
