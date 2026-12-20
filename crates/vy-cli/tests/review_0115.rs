@@ -299,13 +299,13 @@ fn fitted() -> Vec<String> {
 
 /// Fynd 3. The note's line on `VY_SITE_ORIGIN` names the pages that have
 /// a server of their own (Arena, Brev and, since docs/bygg/README.md,
-/// Koppla: Tassar has none, and asks for no capability), and says that
+/// Publicera: Tassar has none, and asks for no capability), and says that
 /// the variable is the build's: the
 /// Dockerfile takes it as an argument of the build, so it holds from the
 /// next build, not from a restart.
 #[test]
 fn review_0115_the_note_says_which_pages_the_origin_is_for() {
-    assert_eq!(fitted(), ["arena", "brev", "koppla"]);
+    assert_eq!(fitted(), ["arena", "brev", "publicera"]);
     let note = read("docs/notes/vyber-se.md");
     let (_, line) = note.split_once("`VY_SITE_ORIGIN=").unwrap();
     let line = line.split("\n- ").next().unwrap();

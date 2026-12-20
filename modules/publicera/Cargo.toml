@@ -1,10 +1,10 @@
 [package]
-name = "koppla"
+name = "publicera"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "VyberWeb page koppla: an account's publishing keys for its users' pages (docs/bygg/README.md)"
+description = "VyberWeb page publicera: an account's publishing keys for its users' pages (docs/bygg/README.md)"
 
 [lib]
 crate-type = ["cdylib"]

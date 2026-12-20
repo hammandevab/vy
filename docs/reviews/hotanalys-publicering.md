@@ -21,7 +21,7 @@ och är gröna.
 zonen en etikett upp, när `_vy.<zon>` har en post `v=vy1; d=<zonens nyckel>` och värden serverar
 `/.well-known/vy-delegation` med en rad som zonens nyckel har signerat för just den värden.
 
-**En ny sida**, `koppla` (`modules/koppla`), på sajten: där görs och tas publiceringsnycklarna
+**En ny sida**, `publicera` (`modules/publicera`), på sajten: där görs och tas publiceringsnycklarna
 tillbaka. **I `vy-dev`**: `publish`, `publish --save-key` och `unpublish`.
 
 Det nya som kommer in i servern: paket på upp till 8 MiB från vem som helst som har en
@@ -61,10 +61,10 @@ de sidorna, och en delegering som får nya klienter att lita på en användares 
    frågar klienten användaren; där finns ändå bara det som är öppet för vem som helst på nätet.
 2. **Två nycklar.** Den första uppladdningen registrerar signeringsnyckeln, och sedan vägrar
    servern varje paket som inte är signerat med den. En publiceringsnyckel ensam kan alltså bara
-   ta bort sidor. Att byta signeringsnyckel kräver "Börja om" på `koppla`, alltså användarens
-   Vy-ID. Undantaget är tiden innan den första uppladdningen; `koppla` visar signeringsnyckelns id
+   ta bort sidor. Att byta signeringsnyckel kräver "Börja om" på `publicera`, alltså användarens
+   Vy-ID. Undantaget är tiden innan den första uppladdningen; `publicera` visar signeringsnyckelns id
    och `vy-dev publish` skriver ut sin, så att de går att jämföra. En nyckel tas tillbaka på
-   `koppla`, där också "senast använd" står. Nyckeln skrivs aldrig ut av `vy-dev`, sparas läsbar
+   `publicera`, där också "senast använd" står. Nyckeln skrivs aldrig ut av `vy-dev`, sparas läsbar
    bara för användaren och har formen `vypk_<64 hex>`, så att en som hamnat fel går att känna igen.
 3. **Värden väljs av kontot bakom nyckeln**, aldrig av något i begäran: uppladdningen går till
    sajtens värd, och servern lägger paketet under kontots nummer. En publiceringsnyckel är 32
@@ -123,7 +123,7 @@ de sidorna, och en delegering som får nya klienter att lita på en användares 
 | 7, 8 | `a_user_publishes_on_a_host_of_their_own` (HTML utan skript, med CSP och vem som publicerat); `the_site_blocks_an_account_and_reserves_names` |
 | 9 | `vy-dev`: `the_publishing_key_is_kept_for_the_user_alone` (läsbar bara för användaren, och det som inte är en nyckel sparas inte) |
 | 10 | `tests/sidor.rs`: `without_the_zones_record_the_page_is_unconfirmed` |
-| `koppla` | `modules/koppla/src/tests.rs`: sidan frågar bara sin egen origin, nyckeln visas en gång och kopieras under kopieringsgesten, en session som gått ut börjar om |
+| `publicera` | `modules/publicera/src/tests.rs`: sidan frågar bara sin egen origin, nyckeln visas en gång och kopieras under kopieringsgesten, en session som gått ut börjar om |
 
 ## Öppet
 

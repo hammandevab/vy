@@ -1,6 +1,6 @@
 //! `vy-dev publish` and `unpublish` against a local `vy-serve` that is an
 //! ID service with users' pages (`docs/bygg/README.md`): an account and a
-//! publishing key made as the page `koppla` makes them, then the upload
+//! publishing key made as the page `publicera` makes them, then the upload
 //! and the removal over HTTP as the command sends them.
 
 use std::path::PathBuf;

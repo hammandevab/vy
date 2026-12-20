@@ -1,7 +1,7 @@
 //! The users' pages end to end (`docs/bygg/README.md`, SPEC-7.4.9): a real
 //! server on loopback known as `www.vyber.test`, with users' pages under
 //! `sidor.vyber.test`; an account made, a publishing key made on the
-//! page `koppla`'s interface, a page uploaded, all over HTTP; and the page
+//! page `publicera`'s interface, a page uploaded, all over HTTP; and the page
 //! fetched by the client's own `vy-proto`, whose names resolve to a
 //! public address while every connection goes to the server, with DNS as
 //! a test says.

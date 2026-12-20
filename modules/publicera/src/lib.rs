@@ -1,4 +1,4 @@
-//! Koppla: the site's page where an account makes and takes back the
+//! Publicera: the site's page where an account makes and takes back the
 //! publishing keys for its own pages (`docs/bygg/README.md`, steg 1).
 //!
 //! Each account of the site's ID service may publish pages on a host of

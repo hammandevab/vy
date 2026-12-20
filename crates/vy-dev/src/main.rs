@@ -214,7 +214,7 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     let site = publish::site_url(to)?;
     let token_path = publish::token_path()?;
     if a.has("save-key") {
-        eprintln!("Paste the publishing key from vy://{to}/koppla and press Enter:");
+        eprintln!("Paste the publishing key from vy://{to}/publicera and press Enter:");
         let mut line = String::new();
         std::io::stdin().read_line(&mut line)?;
         publish::save_token(&line, &token_path)?;

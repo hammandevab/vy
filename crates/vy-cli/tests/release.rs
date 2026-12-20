@@ -363,8 +363,8 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     fourth.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
-    // Koppla, the site's page for publishing keys (docs/bygg/README.md).
-    assert_eq!(fourth, ["intyg", "koppla"]);
+    // Publicera, the site's page for publishing keys (docs/bygg/README.md).
+    assert_eq!(fourth, ["intyg", "publicera"]);
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
@@ -607,7 +607,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
 /// the script itself, run in a directory of its own against stand-ins for
 /// `vy-publish` and `vy-cli` that write down what they are asked for.
 /// It builds the twenty-seven, Tassar's preview at frame 24, Hopp 3D's at
-/// 1000, Arena's at 6 and every other at the first. Arena and Koppla, the
+/// 1000, Arena's at 6 and every other at the first. Arena and Publicera, the
 /// pages with a server of their own, are fitted to the site's origin, and
 /// Arena gets its room module beside its package; no other page does
 /// either. A draft for an ABI no released
@@ -656,7 +656,7 @@ fn the_site_script_publishes_what_it_lists() {
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
     // A page with a server of its own and no room module.
     std::fs::write(
-        dir.join("target/wasm/koppla.wasm"),
+        dir.join("target/wasm/publicera.wasm"),
         b"\0asm..VY-SITE-ORIGIN http://localhost:8080   ..",
     )
     .unwrap();
@@ -813,7 +813,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         origins(&log),
         [
             ("arena".to_string(), "http://localhost:8080".to_string()),
-            ("koppla".to_string(), "http://localhost:8080".to_string())
+            ("publicera".to_string(), "http://localhost:8080".to_string())
         ]
     );
     assert_eq!(room_modules("out-plain"), ["arena.room.wasm"]);
@@ -835,7 +835,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         origins(&log),
         [
             ("arena".to_string(), "https://vy.example".to_string()),
-            ("koppla".to_string(), "https://vy.example".to_string())
+            ("publicera".to_string(), "https://vy.example".to_string())
         ]
     );
     assert_eq!(room_modules("out-ahead"), ["arena.room.wasm"]);
