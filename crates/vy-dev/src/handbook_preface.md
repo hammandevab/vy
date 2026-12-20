@@ -35,6 +35,15 @@ Arbeta i små steg som var och en går att bygga och se:
 Har människan inte verktygen än: del 1, "Kom igång på Windows" (eller "Förutsättningar" för
 macOS och Linux). Vy:s källkod behövs inte, och `vy-dev new` behöver ingen `--sdk`.
 
+**Genom kopplingen på vyber.se.** Är du kopplad till vyber.se, med verktygen `vy_handbook`,
+`vy_new_page`, `vy_build`, `vy_preview`, `vy_publish`, `vy_pages` och `vy_unpublish`, behöver
+människan inget av det ovan utom VyberWeb, och du kör stegen själv: `vy_new_page` ger mallens
+filer, `vy_build` bygger dem på sajten och svarar med kompilatorns fel, ABI-kontrollen, budgeten
+och en bild av sidan, och `vy_publish` publicerar ett bygge på människans egen adress. Titta på
+bilden innan du publicerar. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
+render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
+assistent genom vyber.se".
+
 **Reglerna som inte går att runda:**
 
 - Determinism. Samma modul, samma inmatning och samma fönster ska ge samma bild, byte för byte.

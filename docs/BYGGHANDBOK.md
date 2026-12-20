@@ -35,6 +35,15 @@ Arbeta i små steg som var och en går att bygga och se:
 Har människan inte verktygen än: del 1, "Kom igång på Windows" (eller "Förutsättningar" för
 macOS och Linux). Vy:s källkod behövs inte, och `vy-dev new` behöver ingen `--sdk`.
 
+**Genom kopplingen på vyber.se.** Är du kopplad till vyber.se, med verktygen `vy_handbook`,
+`vy_new_page`, `vy_build`, `vy_preview`, `vy_publish`, `vy_pages` och `vy_unpublish`, behöver
+människan inget av det ovan utom VyberWeb, och du kör stegen själv: `vy_new_page` ger mallens
+filer, `vy_build` bygger dem på sajten och svarar med kompilatorns fel, ABI-kontrollen, budgeten
+och en bild av sidan, och `vy_publish` publicerar ett bygge på människans egen adress. Titta på
+bilden innan du publicerar. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
+render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
+assistent genom vyber.se".
+
 **Reglerna som inte går att runda:**
 
 - Determinism. Samma modul, samma inmatning och samma fönster ska ge samma bild, byte för byte.
@@ -343,9 +352,78 @@ bild och ett semantiskt träd att jämföra med. Hur filen ser ut och var den sk
 det finns ännu inget sätt att ge den riktiga klienten inmatning utan fönster. I fönstret sparas
 det sidan lagt i sin lagring inom ett par sekunder och när fliken göms, laddas om eller stängs.
 
+### Bygg med en assistent genom vyber.se
+
+Med vyber.se som koppling i claude.ai, ChatGPT eller Claude Code bygger assistenten sidan själv:
+den skriver filerna, bygger dem på sajten, tittar på en bild av sidan och publicerar den på din
+adress, `vy://<namn>.sidor.vyber.se/<sida>`. På din dator behövs bara VyberWeb, där du godkänner
+kopplingen en gång. Kopplingens adress är:
+
+```
+https://www.vyber.se/_vy/mcp
+```
+
+Svarar adressen 404 tar sajten inte emot användares sidor, eller bygger dem inte, än.
+
+**Lägg till kopplingen.**
+
+- **claude.ai**, och Claude Desktop och mobilen med samma konto: **Customize > Connectors**, **Add
+  custom connector**, skriv adressen ovan som serverns adress, låt OAuth-fälten under **Advanced
+  settings** vara tomma och tryck **Add**. Tryck sedan **Connect**. Free-planen har plats för en
+  egen koppling. På Team och Enterprise lägger en ägare till den under **Organization settings >
+  Connectors**, **Add**, **Custom**, och var och en trycker **Connect** under **Customize >
+  Connectors**. I en chatt slås kopplingen på och av under **+**, **Connectors**.
+- **Claude Code**: `claude mcp add --transport http vyber https://www.vyber.se/_vy/mcp`, sedan `/mcp`
+  i Claude Code, välj `vyber` och logga in.
+- **ChatGPT**: slå på utvecklarläget (Developer mode) och lägg till en egen MCP-server med adressen
+  ovan och OAuth som inloggning. Menyernas namn ändras ofta; OpenAI:s guide om Developer mode
+  säger var de står nu. ChatGPT frågar före varje verktyg som ändrar något.
+
+**Godkänn den i VyberWeb.** När assistenten kopplas öppnas en sida på vyber.se i webbläsaren, med en
+kod på åtta tecken. Öppna `vy://www.vyber.se/koppla` i VyberWeb, skriv koden och tryck **Granska
+koden**. Sidan säger då exakt vad du godkänner: "En assistent (claude.ai) får bygga och publicera
+sidor på ada.sidor.vyber.se tills du tar bort den", och om koden begärdes från samma nätverk som du
+är på. Tryck **Godkänn**; klienten frågar i sin egen rad om sidan får veta vem du är. Sidan i
+webbläsaren går vidare av sig själv, och assistenten är kopplad. Du skriver aldrig ett lösenord
+eller en nyckel i webbläsaren. Godkänn bara en kod som du själv just fick av assistenten: ingen från
+vyber.se ber dig om en.
+
+**Verktygen.**
+
+| Verktyg | Gör | Ändrar något |
+| --- | --- | --- |
+| `vy_handbook` | handboken, en del i taget | nej |
+| `vy_new_page` | mallens filer, `src/lib.rs` och `manifest.json` | nej |
+| `vy_build` | bygger filerna på sajten och väntar på bygget: kompilatorns utdata, ABI-kontrollen, utkastet och bildrutorna mot 8 ms, och en bild av sidan | nej, men ett bygge räknas |
+| `vy_preview` | ett bygge igen: väntar på det, eller ritar det i en annan storlek | nej |
+| `vy_publish` | publicerar ett bygge som en sida på din adress | ja |
+| `vy_pages` | din adress och dina sidor | nej |
+| `vy_unpublish` | tar bort en sida | ja |
+
+**Vad assistenten får.** En egen token, som gäller en timme och förnyas av assistenten, och bara
+verktygen ovan för ditt eget konto: dina byggen och sidorna på din adress. Den når inte ditt Vy-ID,
+inte det sajtens sidor sparar åt dig och inte Brev, och inget annat på sajten tar emot den. Sajten
+sparar bara SHA-256 av den. Ett konto har högst fem assistenter. `vy://www.vyber.se/publicera`
+listar dem, med när var och en kopplades och användes senast, och tar bort en; ett nytt lösenord
+och **Börja om** tar bort alla.
+
+**Vem signerar.** Det assistenten publicerar signerar sajten med nyckeln den håller för ditt konto,
+som under "Bygga utan Rust". Har ditt konto en egen `publish.key` publicerar assistenten inget åt
+det, och säger det: då publicerar du med `vy-dev publish --remote`, eller börjar om på `publicera`.
+
+**Gränser:**
+
+| | Gräns |
+| --- | --- |
+| Assistenter | fem per konto |
+| Koden | gäller i tio minuter |
+| Ett verktyg | väntar på ett bygge i högst 200 s; claude.ai väntar 240 s |
+| Byggen och sidor | som under "Bygga utan Rust" och "Publicera på vyber.se" |
+
 ### Med en assistent i en chatt
 
-`vy-dev handbook --out BYGGHANDBOK.md` skriver hela bygghandboken i en fil: hur man arbetar,
+Med kopplingen ovan läser assistenten handboken själv (`vy_handbook`). Utan den skriver
+`vy-dev handbook --out BYGGHANDBOK.md` hela bygghandboken i en fil: hur man arbetar,
 den här guiden, SDK:t, ABI-listningarna och rummen och Vy-ID. Lägg den i ett Claude-projekt, eller
 ge den till en assistent i början av en chatt, och be om sidan eller spelet. Assistenten skriver
 filerna och säger vilka kommandon du ska köra; utan Rust på datorn är det `vy-dev build --remote`
@@ -2210,6 +2288,10 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 
 De sex sista hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
 till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
+På en sajt med kopplingen för assistenter (`docs/bygg/README.md`, steg 3) svarar `vy-serve` själv
+`webb-code` och `webb-approve` för en kod som en assistents inloggningssida visar: `webb-code` med
+`1` och värden som assistentens token går till och värden kontot publicerar på efter det vanliga
+svaret, och `webb-approve` med `1`. En annan kod går till tjänsten som förut.
 Webbcertifikaten är `VYC1` som identitetens, men från en egen utfärdare med en egen nyckel och
 värden `webb.<värd>`, och ingen annan server känner den: de gäller bara hos tjänsten själv, i
 `check` och därmed för `/_vy/keep/`, och aldrig för att koppla, lista eller ta bort en webbläsare.
