@@ -4,9 +4,12 @@
 # ytterligare konfiguration. Sätt VY_HOST_NAME för en egen domän.
 # Den publika sajten ligger på www.vyber.se (docs/notes/vyber-se.md): hos
 # Railway är VY_HOST_NAME=www.vyber.se och VY_SITE_ORIGIN=https://www.vyber.se.
+# Tjänsterna i projektet byggs ur samma repo: vy-serve ur Dockerfile, som är standard när ingen
+# sökväg anges, och byggtjänsten vy-bygg ur Dockerfile.bygg, som dess variabel
+# RAILWAY_DOCKERFILE_PATH säger (docs/bygg/README.md, steg 2). Stod sökvägen här gällde den för
+# båda: det som står i den här filen går före tjänstens inställningar. Båda svarar på /hello.
 [build]
 builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile"
 
 [deploy]
 healthcheckPath = "/hello"
