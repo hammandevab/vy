@@ -188,6 +188,7 @@ pub fn restriction_reason(r: &Restriction) -> &'static str {
         Restriction::NotInLog { .. } => "nyckeln saknas i nyckelloggen",
         Restriction::LogRewritten => "nyckelloggen har skrivits om",
         Restriction::LogWithdrawn => "nyckelloggen har tagits bort",
+        Restriction::DelegationFailed { .. } => "zonens delegering håller inte",
     }
 }
 
@@ -1322,6 +1323,10 @@ mod tests {
             Restriction::NotInLog { key_id: id() },
             Restriction::LogRewritten,
             Restriction::LogWithdrawn,
+            Restriction::DelegationFailed {
+                name: "_vy.sidor.exempel.se".into(),
+                why: "ingen nyckel".into(),
+            },
         ];
         let reasons: std::collections::BTreeSet<&str> =
             all.iter().map(restriction_reason).collect();

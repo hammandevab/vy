@@ -41,6 +41,10 @@ pub struct ClientConnection {
 
     // true if the connection goes through SSL
     secure: bool,
+
+    // Vy (vendor/tiny_http/VY.md, 9): a second handle of a plain
+    // connection, for `Request::set_read_timeout`.
+    timeout_handle: Option<Arc<crate::connection::Connection>>,
 }
 
 /// Error that can happen when reading a request.
@@ -61,6 +65,8 @@ impl ClientConnection {
     ) -> ClientConnection {
         let remote_addr = read_socket.peer_addr();
         let secure = read_socket.secure();
+        // Vy (VY.md, 9): for `Request::set_read_timeout`.
+        let timeout_handle = read_socket.timeout_handle().map(Arc::new);
 
         let mut source = SequentialReaderBuilder::new(BufReader::with_capacity(1024, read_socket));
         let first_header = source.next().unwrap();
@@ -73,6 +79,7 @@ impl ClientConnection {
             no_more_requests: false,
             ended: Arc::new(AtomicBool::new(false)),
             secure,
+            timeout_handle,
         }
     }
 
@@ -173,7 +180,9 @@ impl ClientConnection {
         })?;
 
         // return the request
-        Ok(request.with_connection_ended(Arc::clone(&self.ended)))
+        Ok(request
+            .with_connection_ended(Arc::clone(&self.ended))
+            .with_timeout_handle(self.timeout_handle.clone()))
     }
 }
 

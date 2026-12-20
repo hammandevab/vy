@@ -360,12 +360,14 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         }
     }
     second.sort();
+    fourth.sort();
     assert_eq!(first.len(), 20, "{first:?}");
     assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
     fourth.sort();
     // Koppla (docs/webb/W4.md, step C) pairs a browser with the account
-    // from a released client: id_sign of ABI 1.4 is all it needs.
-    assert_eq!(fourth, ["intyg", "koppla"]);
+    // from a released client: id_sign of ABI 1.4 is all it needs. Publicera,
+    // the site's page for publishing keys (docs/bygg/README.md), too.
+    assert_eq!(fourth, ["intyg", "koppla", "publicera"]);
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
@@ -607,10 +609,11 @@ fn a_site_holds_the_pages_a_released_client_opens() {
 /// What `tools/publish_site.sh --list` prints is what a run publishes:
 /// the script itself, run in a directory of its own against stand-ins for
 /// `vy-publish` and `vy-cli` that write down what they are asked for.
-/// It builds the twenty-five, Tassar's preview at frame 24, Hopp 3D's at
-/// 1000, Arena's at 6 and every other at the first. Arena, the page with
-/// a server of its own, is fitted to the site's origin and gets its room
-/// module beside its package; no other page does. A draft for an ABI no released
+/// It builds the twenty-seven, Tassar's preview at frame 24, Hopp 3D's at
+/// 1000, Arena's at 6 and every other at the first. Arena and Publicera, the
+/// pages with a server of their own, are fitted to the site's origin, and
+/// Arena gets its room module beside its package; no other page does
+/// either. A draft for an ABI no released
 /// client has (here one made up for 1.6) is left out unless it is named,
 /// and a wrong name stops the script before a tool is called (granskning
 /// 0044:1).
@@ -654,6 +657,12 @@ fn the_site_script_publishes_what_it_lists() {
     )
     .unwrap();
     std::fs::write(dir.join("target/rooms/arena.wasm"), b"the rules").unwrap();
+    // A page with a server of its own and no room module.
+    std::fs::write(
+        dir.join("target/wasm/publicera.wasm"),
+        b"\0asm..VY-SITE-ORIGIN http://localhost:8080   ..",
+    )
+    .unwrap();
     // Left behind by a page that has no room module any more.
     std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
     // Arena, ahead of its release on the public server, is published here
@@ -795,18 +804,21 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(None, "out-plain");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
-    // Koppla too (docs/webb/W4.md, step C) since W4.
-    assert_eq!(packages.len(), 27);
+    // Koppla (docs/webb/W4.md, step C) and Publicera (docs/bygg/README.md) too.
+    assert_eq!(packages.len(), 28);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 27, "a preview of each");
+    assert_eq!(shots.len(), 28, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
     // With nothing said, a site is for the server `vy-serve` starts here.
     assert_eq!(
         origins(&log),
-        [("arena".to_string(), "http://localhost:8080".to_string())]
+        [
+            ("arena".to_string(), "http://localhost:8080".to_string()),
+            ("publicera".to_string(), "http://localhost:8080".to_string())
+        ]
     );
     assert_eq!(room_modules("out-plain"), ["arena.room.wasm"]);
     assert_eq!(
@@ -817,15 +829,18 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 28);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 29);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 28, "a preview of each");
+    assert_eq!(shots.len(), 29, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
     assert_eq!(
         origins(&log),
-        [("arena".to_string(), "https://vy.example".to_string())]
+        [
+            ("arena".to_string(), "https://vy.example".to_string()),
+            ("publicera".to_string(), "https://vy.example".to_string())
+        ]
     );
     assert_eq!(room_modules("out-ahead"), ["arena.room.wasm"]);
 

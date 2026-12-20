@@ -106,6 +106,9 @@ COPY --from=build /srv /srv
 # ägarens, satt hos Railway som variabeln VY_WEBB_ISSUER_KEY (openssl rand -hex 32).
 # Servern läser den när den startar; den är ingen del av bygget eller bilden.
 # Utan den kopplas inga webbläsare, och webbvisningen kör sidorna som gäst.
+# Användares sidor (docs/bygg/README.md) är av tills ägaren sätter VY_SIDOR_ZONE hos Railway
+# (sidor.vyber.se), när DNS-posterna finns: sidorna, publiceringsnycklarna och zonens nyckel
+# ligger då i /data/sidor bredvid kontona, och bara på en monterad volym.
 ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id VY_BREV_RELAY=1
 EXPOSE 8080
 ENTRYPOINT ["/vy-serve"]

@@ -77,10 +77,19 @@ mod brev;
 mod id;
 mod keep;
 mod rooms;
+mod sidor;
 mod webb;
 pub use brev::BREV_PREFIX;
 pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
+pub use sidor::{
+    label_of as sidor_label, page_name_ok as sidor_page_name_ok, parse_token_text, token_text,
+    DEFAULT_MAX_BYTES as SIDOR_DEFAULT_MAX_BYTES, MAX_ACCOUNT_BYTES as SIDOR_MAX_ACCOUNT_BYTES,
+    MAX_PACKAGE as SIDOR_MAX_PACKAGE, MAX_PAGES as SIDOR_MAX_PAGES, MAX_TOKENS as SIDOR_MAX_TOKENS,
+    RESERVED as SIDOR_RESERVED, SIDOR_PREFIX, TOKEN as SIDOR_TOKEN, TOKEN_TEXT_PREFIX,
+    UPLOAD_HEAD as SIDOR_UPLOAD_HEAD, UPLOAD_PREFIX as SIDOR_UPLOAD_PREFIX,
+    VERSION as SIDOR_VERSION,
+};
 pub use webb::{
     fit as webb_fit, fit_here as webb_fit_here, own_origin, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES,
     WEBB_PREFIX,
@@ -112,6 +121,20 @@ pub struct Config {
     /// there whatever the site is (granskning 0109): `vy-serve` turns it
     /// on with `VY_BREV_RELAY=1` or `--brev-relay`.
     pub brev_relay: bool,
+    /// The zone under which each account of the site's ID service may
+    /// publish pages on a host of its own (`docs/bygg/README.md`):
+    /// `<name>.<zone>`. Off without it, and on a site that is no ID
+    /// service.
+    pub sidor_zone: Option<String>,
+    /// Where the users' pages, publishing keys and the zone's key are
+    /// kept; `sidor` beside the ID service's directory when not given.
+    pub sidor_dir: Option<PathBuf>,
+    /// Account names that may not publish and whose pages are not served.
+    pub sidor_blocked: Vec<String>,
+    /// Account names whose pages and keys the owner removes at start.
+    pub sidor_removed: Vec<String>,
+    /// The most bytes of packages the whole zone holds.
+    pub sidor_max_bytes: Option<u64>,
     /// The key of the web issuer, for a site that is an ID service: with
     /// it the site pairs browsers from VyberWeb and gives them web
     /// certificates (docs/webb/W4.md, step C; SPEC-7.2.7). `vy-serve`
@@ -157,6 +180,11 @@ impl Config {
             id_dir: None,
             behind_proxy: false,
             brev_relay: false,
+            sidor_zone: None,
+            sidor_dir: None,
+            sidor_blocked: Vec::new(),
+            sidor_removed: Vec::new(),
+            sidor_max_bytes: None,
             webb_issuer_key: None,
         }
     }
@@ -404,6 +432,8 @@ pub struct Site {
     webb_issuer_key: Option<WebbIssuerKey>,
     /// The web view's files, when the site has them (`<dir>/webb/`).
     viewer: Option<webb::Viewer>,
+    /// The users' pages under a zone, when the site has one.
+    sidor: sidor::Sidor,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -496,6 +526,7 @@ impl Site {
             brev_relay: config.brev_relay,
             webb_issuer_key: config.webb_issuer_key.clone(),
             viewer,
+            sidor: sidor::Sidor::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -526,6 +557,34 @@ impl Site {
             self.relay.open(dir, &host, key, now);
         }
         Ok(opened)
+    }
+
+    /// Let each account of the site's ID service publish under `zone`,
+    /// kept in `dir` (`docs/bygg/README.md`): how many accounts have
+    /// published. Refused for a site that is no ID service: who may
+    /// publish is who the service says.
+    pub fn open_sidor(
+        &self,
+        dir: &Path,
+        zone: &str,
+        blocked: &[String],
+        removed: &[String],
+        max_bytes: u64,
+    ) -> Result<usize, Error> {
+        if self.id.issuer().is_none() {
+            return Err(Error::Io(
+                "users' pages need the site to be an ID service".into(),
+            ));
+        }
+        self.sidor
+            .open(dir, zone, blocked, removed, max_bytes)
+            .map_err(Error::Io)
+    }
+
+    /// The zone of the users' pages and the TXT record its owner
+    /// publishes for the delegation (SPEC-7.4.9), once they are on.
+    pub fn sidor_dns(&self) -> Option<(String, String)> {
+        Some((self.sidor.zone()?.to_string(), self.sidor.dns_line()?))
     }
 
     /// The key the ID service signs with, as hex, when the site is one.
@@ -710,6 +769,12 @@ impl Site {
             out.push_str(&line);
             out.push('\n');
         }
+        if let Some((zone, line)) = self.sidor_dns() {
+            out.push_str(&format!(
+                "; The users' pages under *.{zone}: a CNAME *.{zone} to this server, and the\n\
+                 ; zone's delegation of their keys (SPEC-7.4.9):\n{line}\n"
+            ));
+        }
         out
     }
 
@@ -821,6 +886,23 @@ impl Site {
 
     fn route(&self, req: &RequestInfo, gzip: bool) -> (Reply, Counted) {
         let path = req.url.split('?').next().unwrap_or("/");
+        // A host in the users' zone is answered there and nowhere else:
+        // nothing of the site's is reachable on a user's origin.
+        if let Some(host) = self.sidor.zone_host(req.host.as_deref()) {
+            return self.sidor.serve_host(
+                host,
+                &req.method,
+                path,
+                req.accept.as_deref().unwrap_or(""),
+                req.if_none_match.as_deref(),
+            );
+        }
+        if let Some(rest) = path.strip_prefix(sidor::SIDOR_PREFIX) {
+            let reply = self
+                .sidor
+                .reply(&req.method, rest, &req.body, req.from, &self.id);
+            return (reply, Counted::Id);
+        }
         if let Some(rest) = path.strip_prefix(ROOM_PREFIX) {
             let has_page = |name: &str| {
                 package_name(&format!("/{name}"))
@@ -849,6 +931,7 @@ impl Site {
                 {
                     self.kept.forget(uid);
                     self.relay.forget(uid);
+                    self.sidor.forget(uid);
                 }
             }
             return (reply, Counted::Id);
@@ -1301,6 +1384,36 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             Err(e) => eprintln!("id: NOT an ID service: {e}"),
         }
     }
+    if let Some(zone) = &config.sidor_zone {
+        // Beside the ID service's directory when not given: on Railway
+        // /data/sidor, on the volume.
+        let dir = config.sidor_dir.clone().or_else(|| {
+            config
+                .id_dir
+                .as_ref()
+                .and_then(|d| d.parent())
+                .map(|p| p.join("sidor"))
+        });
+        let max = config.sidor_max_bytes.unwrap_or(sidor::DEFAULT_MAX_BYTES);
+        let opened = dir.map(|d| {
+            let o = site.open_sidor(&d, zone, &config.sidor_blocked, &config.sidor_removed, max);
+            (o, d)
+        });
+        match opened {
+            Some((Ok(accounts), dir)) if log => {
+                eprintln!(
+                    "sidor: users' pages under *.{zone}, kept in {}: {accounts} account(s)",
+                    dir.display()
+                );
+                if let Some((_, line)) = site.sidor_dns() {
+                    eprintln!("sidor: the zone's TXT record (SPEC-7.4.9): {line}");
+                }
+            }
+            Some((Ok(_), _)) => {}
+            Some((Err(e), _)) => eprintln!("sidor: NO users' pages: {e}"),
+            None => eprintln!("sidor: NO users' pages: no directory to keep them in"),
+        }
+    }
     let behind_proxy = config.behind_proxy;
     let server = Arc::new(server);
     let workers = (0..WORKERS)
@@ -1326,7 +1439,15 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
 /// thread, before it hands a request to a worker.
 const READ_AHEAD: usize = 1024;
 
-fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_proxy: bool) {
+fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    // An upload of a user's page (`sidor.rs`) has a body of megabytes: it
+    // is read apart, on a thread of its own, after its key is tried.
+    if request.method() == &tiny_http::Method::Post
+        && request.url().starts_with(sidor::UPLOAD_PREFIX)
+    {
+        upload(site, request, log, behind_proxy);
+        return;
+    }
     // Only a request for a room or to the ID service has a body anyone
     // reads, and a worker never waits for one: it takes a body that is
     // already in memory and refuses every other without reading it. Such
@@ -1341,7 +1462,8 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     let to_id = request.method() == &tiny_http::Method::Post
         && (request.url().starts_with(vy_id::PREFIX)
             || request.url().starts_with(KEEP_PREFIX)
-            || request.url().starts_with(BREV_PREFIX));
+            || request.url().starts_with(BREV_PREFIX)
+            || request.url().starts_with(sidor::SIDOR_PREFIX));
     let most = if to_id {
         vy_id::MAX_BODY
     } else {
@@ -1385,31 +1507,18 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
     // The proxy's word on who asks is the one `X-Real-IP` there is. A
     // request with two has one that somebody else wrote, before the
     // proxy's or after it: neither is believed, and the asker shares the
-    // limit of those without an address.
-    let real_ip = {
-        let mut said = request
-            .headers()
-            .iter()
-            .filter(|h| h.field.equiv("X-Real-IP"));
-        match (said.next(), said.next()) {
-            (Some(one), None) => one.value.as_str().trim().parse().ok(),
-            _ => None,
-        }
-    };
+    // limit of those without an address (`asker`).
+    let from = asker(&request, behind_proxy);
     let info = RequestInfo {
         method: request.method().as_str().to_string(),
         url: request.url().to_string(),
         accept: header("Accept"),
         if_none_match: header("If-None-Match"),
-        host: header("X-Forwarded-Host").or_else(|| header("Host")),
+        host: asked_host(&request, behind_proxy),
         body,
         // Behind a proxy the connection is the proxy's: the asker's
         // address is the one the proxy wrote (`Config::behind_proxy`).
-        from: if behind_proxy {
-            real_ip
-        } else {
-            request.remote_addr().map(|a| a.ip())
-        },
+        from,
     };
     let reply = match unread {
         Some(status) => site.refuse_unread(status),
@@ -1426,6 +1535,11 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
             reply.body.len()
         );
     }
+    respond(request, reply);
+}
+
+/// Send `reply` as the answer to `request`.
+fn respond(mut request: tiny_http::Request, reply: Reply) {
     // A reply that ends its connection (Brev's relay): tiny_http takes
     // no `Connection` header from a handler, and is told instead.
     if reply
@@ -1442,6 +1556,183 @@ fn serve_one(site: &Site, mut request: tiny_http::Request, log: bool, behind_pro
         }
     }
     let _ = request.respond(response);
+}
+
+/// `POST /_vy/sidor/upload/<page>`: refused unread when it cannot be one
+/// (on a user's host, no stated length, too long, a connection handed
+/// over, too many heads on their way, from its address or in all); else
+/// read and answered on a thread of its own, so that a slow upload never
+/// holds one of the [`WORKERS`]. The head of the body (the version and the
+/// two keys) must come within [`sidor::HEAD_TIMEOUT_MS`] and is tried
+/// before one of the [`sidor::UPLOADS_AT_ONCE`] is taken and the package
+/// is read: a connection without a key holds no upload's place
+/// (granskning 0147, fynd 4).
+fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    let header = |name: &'static str| -> Option<String> {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.to_string())
+    };
+    let host = asked_host(&request, behind_proxy);
+    let from = asker(&request, behind_proxy);
+    let upgrade = header("Connection").is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"));
+    // Nowhere on a user's host, and not at all without users' pages.
+    let refused = if site.sidor.zone().is_none() || site.sidor.zone_host(host.as_deref()).is_some()
+    {
+        Some(sidor_text(404, "not found"))
+    } else if upgrade {
+        Some(sidor_text(400, "an upload is no upgrade"))
+    } else {
+        match request.body_length() {
+            None => Some(sidor_text(411, "an upload states its length")),
+            Some(n) if n > sidor::MAX_UPLOAD_BODY => Some(sidor_text(
+                413,
+                &format!("a package is at most {} MiB", sidor::MAX_PACKAGE >> 20),
+            )),
+            Some(n) if n < sidor::UPLOAD_HEAD => Some(sidor_text(400, "malformed")),
+            Some(_) => None,
+        }
+    };
+    let url = request.url().to_string();
+    let finish = move |mut request: tiny_http::Request, reply: Reply| {
+        if log {
+            eprintln!("POST {url} {} {}", reply.status, reply.body.len());
+        }
+        // What is left unread is never read: the connection ends here.
+        request.end_connection();
+        respond(request, reply);
+    };
+    if let Some(reply) = refused {
+        finish(request, reply);
+        return;
+    }
+    let busy = || sidor_text(503, "too many uploads at once: try again shortly");
+    // Tried here, so that a full server spawns nothing, and taken on the
+    // thread that reads, which holds it until the head has come.
+    if site.sidor.head_begins(from).is_none() {
+        finish(request, busy());
+        return;
+    }
+    let site = Arc::clone(site);
+    std::thread::spawn(move || {
+        let mut request = request;
+        let page = request
+            .url()
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .strip_prefix(sidor::UPLOAD_PREFIX)
+            .unwrap_or("")
+            .to_string();
+        let length = request.body_length().unwrap_or(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let head = {
+            let Some(_head) = site.sidor.head_begins(from) else {
+                finish(request, busy());
+                return;
+            };
+            match read_head(&mut request, site.sidor.head_timeout()) {
+                Some(head) => head,
+                None => {
+                    finish(
+                        request,
+                        sidor_text(408, "the head of the upload did not come in time"),
+                    );
+                    return;
+                }
+            }
+        };
+        let begun = match site.sidor.upload_begin(&page, length, &head, now) {
+            Ok(b) => b,
+            Err(no) => {
+                finish(request, no);
+                return;
+            }
+        };
+        let Some(_slot) = site.sidor.upload_begins() else {
+            drop(begun);
+            finish(request, busy());
+            return;
+        };
+        let _ = request.set_read_timeout(Some(std::time::Duration::from_millis(
+            sidor::BODY_READ_TIMEOUT_MS,
+        )));
+        let reply = site.sidor.upload_finish(begun, request.as_reader(), now);
+        finish(request, reply);
+    });
+}
+
+/// The head of an upload's body, all of it within `limit` from now: before
+/// each read the connection may wait only what is left of it, so that a
+/// client that sends a byte now and then is cut off on time too
+/// (granskning 0147, fynd 4). `None` when it does not come whole in time.
+/// Without a handle to the connection (HTTPS in the library) the reads
+/// have no limit; vy-serve listens on plain HTTP.
+fn read_head(
+    request: &mut tiny_http::Request,
+    limit: std::time::Duration,
+) -> Option<[u8; sidor::UPLOAD_HEAD]> {
+    let deadline = std::time::Instant::now() + limit;
+    let mut head = [0u8; sidor::UPLOAD_HEAD];
+    let mut filled = 0;
+    while filled < head.len() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        let _ = request.set_read_timeout(Some(left));
+        match request.as_reader().read(&mut head[filled..]) {
+            Ok(0) | Err(_) => return None,
+            Ok(n) => filled += n,
+        }
+    }
+    Some(head)
+}
+
+/// The host a request asked for: `Host`, or behind a proxy that writes it
+/// the proxy's `X-Forwarded-Host` (granskning 0147, fynd 11).
+fn asked_host(request: &tiny_http::Request, behind_proxy: bool) -> Option<String> {
+    let header = |name: &'static str| -> Option<String> {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.to_string())
+    };
+    if behind_proxy {
+        header("X-Forwarded-Host").or_else(|| header("Host"))
+    } else {
+        header("Host")
+    }
+}
+
+/// The asker's address: behind a proxy the one `X-Real-IP` the proxy
+/// wrote (two of them, and neither is believed), else the connection's.
+fn asker(request: &tiny_http::Request, behind_proxy: bool) -> Option<std::net::IpAddr> {
+    if !behind_proxy {
+        return request.remote_addr().map(|a| a.ip());
+    }
+    let mut said = request
+        .headers()
+        .iter()
+        .filter(|h| h.field.equiv("X-Real-IP"));
+    match (said.next(), said.next()) {
+        (Some(one), None) => one.value.as_str().trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn sidor_text(status: u16, body: &str) -> Reply {
+    Reply::new(
+        status,
+        format!("{body}\n").into_bytes(),
+        "text/plain; charset=utf-8",
+    )
+    .header("Cache-Control", "no-store")
 }
 
 #[cfg(test)]
@@ -1462,6 +1753,8 @@ mod review_0118;
 mod review_0119;
 #[cfg(test)]
 mod room_tests;
+#[cfg(test)]
+mod sidor_tests;
 #[cfg(test)]
 mod webb_tests;
 
