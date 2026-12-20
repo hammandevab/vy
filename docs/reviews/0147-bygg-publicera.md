@@ -199,3 +199,58 @@ som en webbläsare kan visa som Unicode. Låt inte namn med `__` på plats 3–4
 
 **Rekommendation.** Merge efter fynd 1. Sätt på `VY_SIDOR_ZONE` först när fynd 2–5 är rättade och
 ägaren har beslutat om fynd 6.
+
+## Efter rättningen
+
+Granskat: `7a75f35`, fem commits ovanpå `ff04dac` (`5117b17`, `73079df`, `07c3999`, `f82b279`,
+`7a75f35`). Fynd 6 har ägarens ombud beslutat så som det står.
+
+**Dom.** Slå ihop. Ägaren får sätta på `VY_SIDOR_ZONE` när hans steg i DNS är gjorda och
+kontrollerna i planen ger rätt svar. Det som är kvar gäller bara uppladdningarnas tillgänglighet
+och bör rättas snart, men det stoppar inte påslaget: ett huvud har tio sekunder per läsning, inte
+tio sekunder totalt (fynd 4).
+
+| Fynd | Läge |
+| --- | --- |
+| 1 | **Rättat.** SPEC-7.4.2 och 7.6.3 nämner delegeringen. 7.4.9 säger "en post som börjar med `v=vy1; d=` men ingen sådan post som går att läsa", som koden gör. Ändringen ligger i ett eget `spec:`-commit med sina tester. |
+| 2 | **Rättat.** `restart` tar bort alla publiceringsnycklar under samma lås som glömmer signeringsnyckeln. Innan en uppladdning skriver något och registrerar en nyckel prövar den, under samma lås, att publiceringsnyckeln fortfarande gäller. En "Börja om" hamnar alltså antingen före den prövningen, och då vägras uppladdningen, eller efter skrivningen, och då tas den bort. Ett nytt test trycker "Börja om" mitt i en kropp. Tar jag bort prövningen faller testet. |
+| 3 | **Rättat.** `publicera`, `vy-dev publish` och planen säger att den som har besökt sidorna ser dem utan rättigheter för alltid, och att man ska spara en kopia av `publish.key`. |
+| 4 | **Delvis.** En anslutning utan nyckel tar inte längre någon av de fyra platserna, och högst 16 huvuden får vara på väg, två från en adress. Men tiden gäller varje läsning för sig: en klient som skickade en byte var tredje sekund hade efter 30 s fått 10 av 65 byte igenom och fortfarande inget svar. Tolv sekunders paus gav 408. Med åtta adresser, eller billiga IPv6-adresser, går alla 16 platser att hålla i minuter. Det stoppar bara uppladdningar. Rättning: en tidsgräns för hela huvudet, och IPv6 räknat per /64. |
+| 5 | **Rättat.** Stegen står i rätt ordning, med citattecknen, volymen, CAA och kontrollerna efteråt. Servern frågar volymen (`statvfs`) och lämnar 512 MiB fritt, och testet faller om prövningen tas bort. Om Simply tar `*` är det första ägaren prövar. |
+| 6 | **Beslutat och byggt.** Ett spärrat konto får 403 för allt utom `state`, och värden svarar 410. Ett spärrat konto som tar bort sig självt ligger kvar dolt tills ägaren använder `VY_SIDOR_REMOVE` eller häver spärren. |
+| 7 | **Rättat.** `publicera` frågar `/_vy/sidor/on` innan den frågar vem användaren är, och säger "Inte påslaget än". Sidan finns kvar på sajten. |
+| 8 | **Rättat.** Nyckeln sparas med sin sajt, och `VY_PUBLISH_KEY` gäller den sajt som `VY_PUBLISH_SITE` säger. Nyckeln visas inte medan den klistras in. Windowskoden har jag typkontrollerat och kört clippy på mot `windows-sys` 0.61.2 för `x86_64-pc-windows-gnu`, i en egen liten låda; den är inte körd. Avbryts `vy-dev` med Ctrl+C medan nyckeln klistras in, står ekot kvar avslaget i en Unix-terminal. |
+| 9 | **Rättat.** Namn med `--` på plats 3–4 och namn som slutar med `-` kan inte publicera. |
+| 10 | **Rättat.** Varje sida har en `.idx`-fil. En blob som inte finns, och listan på `/`, packar inte upp något. |
+| 11 | **Rättat.** Kontrollerna före läsningen har ett test. Kvoterna prövas mot längden i huvudet. `X-Forwarded-Host` läses bara med `--behind-proxy`, och det har Railway. Planens text om `Bearer` och felets "40" är rättade. |
+
+**`tiny_http`.** Ändringen är liten: fyra filer, och punkt 9 i `VY.md` beskriver den. Den gör
+ingenting förrän en hanterare anropar `set_read_timeout`, och det gör bara `vy-serve` för
+uppladdningar. Varje anslutning håller ett handtag till (`try_clone`), alltså tre i stället för två.
+Anslutningen stängs ändå med `shutdown`, så det extra handtaget håller den inte öppen. Tidsgränsen
+sitter kvar på anslutningen, men uppladdningens svar avslutar anslutningen (`end_connection`),
+så ingen senare begäran läses under den. Ett fel från `try_clone` ger en uppladdning utan
+tidsgräns, som förut. Ombudets öppna punkt, att tysta anslutningar får andra att vänta i
+bibliotekets trådpool, såg jag inte: på loopback svarade sajten genast med två och med sex tysta
+uppladdningar öppna.
+
+**Bevis.**
+
+- `cargo fmt --all --check` och clippy för `vy-proto`, `vy-manifest`, `vy-serve` och `vy-dev`: rent.
+- Tester: `vy-manifest`, `vy-proto` och `vy-dev` gröna. `vy-serve`: 103 av 104 i biblioteket, och
+  `sidor`, `id` och `end_to_end` gröna. `vy-cli --test release --test review_0115`: 19 av 19.
+  `publicera`: fmt och 9 tester.
+- Felet i `vy-serve` är `arena_is_played_over_a_socket`. Det kommer av att `target/rooms/arena.wasm`
+  i arbetskatalogen är gammal: med en nybyggd regelmodul i en kopia var testet grönt. Arenas källa
+  är inte ändrad på grenen.
+- `spec_trace.py`: 306 av 306. `cargo test -p vy-cli frozen`: 8 gröna, plus
+  `abi_dump_matches_the_frozen_listing`.
+- Mutationer i kopian: prövningen av publiceringsnyckeln vid slutet, och prövningen av fritt
+  utrymme. Båda fäller ett test.
+- Prov mot en `vy-serve` på loopback: ett huvud som kommer droppvis, och tysta uppladdningar bredvid
+  vanliga `GET`.
+- Inte kört: konformansen med `publicera`s nya guldbilder, modulgrinden, `tiny_http`s egna tester
+  och Windows.
+
+**Rekommendation.** Merge. Ägaren får sätta på `VY_SIDOR_ZONE` efter sina steg i DNS. Rätta
+tidsgränsen för hela huvudet (fynd 4) i nästa PR.
