@@ -2411,3 +2411,7 @@ fn brev_a_letter_goes_on_a_connection_of_its_own() {
         "the page's other requests share one connection, as before: {seen:?}"
     );
 }
+
+/// A zone that vouches for the keys of the hosts below it.
+#[path = "delegation_tests.rs"]
+mod delegation;
