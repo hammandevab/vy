@@ -208,7 +208,7 @@ därför texturen.
 Ett verktyg i `vy-dev`, inte i klienten (princip 3):
 
 ```
-vy-dev import figur.glb res/        # skriver res/figur.vya och res/figur-0.png …
+vy-dev import figur.glb res/        # skriver res/figur.vyt och res/figur-0.png …
 ```
 
 - **Läser** `.glb` och `.gltf` med buffertar bredvid eller som `data:`-adresser: nät med trianglar,
@@ -216,7 +216,7 @@ vy-dev import figur.glb res/        # skriver res/figur.vya och res/figur-0.png 
   (`baseColorFactor`, `baseColorTexture`, `roughnessFactor`, `KHR_materials_unlit`); noderna med
   TRS eller matris; hudar med `inverseBindMatrices`; animationer med `translation`, `rotation` och
   `scale`, `STEP` och `LINEAR`.
-- **Skriver** en tillgångsfil (`VYA1`, beskriven i `vy_sdk::asset`) och bilderna som PNG. Ett nät
+- **Skriver** en tillgångsfil (`VYT1`, beskriven i `vy_sdk::asset`) och bilderna som PNG. Ett nät
   över 65 536 hörn delas. Färger görs om från linjära till sRGB-byte, vikter till fyra byte som
   summerar till 255.
 - **Vägrar med ett skäl** det som inte går: annat än trianglar, glesa accessorer, morph targets,
