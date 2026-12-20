@@ -34,6 +34,8 @@ pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]
 mod skin_tests;
+#[cfg(test)]
+mod sparks_backlog;
 pub mod text;
 
 pub use cosmic_text::SwashImage;
