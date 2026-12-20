@@ -271,6 +271,59 @@ impl Mesh {
     }
 }
 
+/// `m3_skin`: uploads a model with a skin, laid out as SPEC-L.2.1 says
+/// (`n`, `k`, `j`, vertices of 44 bytes with four joints and four weights
+/// summing to 255, and the indices), and returns its id, from the same
+/// count as [`upload`]. A [`Frame::bend`](crate::frame::Frame::bend) draws
+/// it bent; a [`Mesh`] draws it at rest. `Arg` for what is not one,
+/// `Quota` as for [`upload`]. ABI 1.9.
+pub fn upload_skin(bytes: &[u8]) -> Result<ModelId, VyError> {
+    if bytes.len() > m3::MAX_SKIN_BYTES as usize {
+        return Err(VyError::Arg);
+    }
+    // SAFETY: `bytes` is valid for its length.
+    let id = unsafe { raw::m3_skin(bytes.as_ptr(), bytes.len() as i32) };
+    check(id)?;
+    Ok(ModelId(id as u32))
+}
+
+/// The bytes `m3_skin` reads (SPEC-L.2.1) from a model's (SPEC-D.5.1) and,
+/// per vertex, four joints and four weights; `None` when they do not
+/// fit together.
+pub fn skin_bytes(model: &[u8], skin: &[u8], joints: u32) -> Option<Vec<u8>> {
+    let word = |at: usize| Some(u32::from_le_bytes(model.get(at..at + 4)?.try_into().ok()?));
+    let (n, k) = (word(0)? as usize, word(4)? as usize);
+    if model.len() != 8 + 36 * n + 2 * k || skin.len() != 8 * n {
+        return None;
+    }
+    let mut out = alloc::vec![0u8; 12 + 44 * n + 2 * k];
+    out[..8].copy_from_slice(&model[..8]);
+    out[8..12].copy_from_slice(&joints.to_le_bytes());
+    for i in 0..n {
+        let at = 12 + 44 * i;
+        out[at..at + 36].copy_from_slice(&model[8 + 36 * i..8 + 36 * (i + 1)]);
+        out[at + 36..at + 44].copy_from_slice(&skin[8 * i..8 * (i + 1)]);
+    }
+    out[12 + 44 * n..].copy_from_slice(&model[8 + 36 * n..]);
+    Some(out)
+}
+
+/// `dl_bend` with `mesh`'s bytes and the joints' matrices (SPEC-L.2.2).
+pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<(), VyError> {
+    if joints.is_empty() || joints.len() > m3::MAX_JOINTS as usize {
+        return Err(VyError::Arg);
+    }
+    let mut b = Vec::with_capacity(m3::bend_arg_bytes(joints.len() as u32) as usize);
+    b.extend_from_slice(&mesh.bytes());
+    for j in joints {
+        for v in j {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    // SAFETY: `b` holds the 72 + 48 · joints bytes `dl_bend` reads.
+    check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)
+}
+
 /// `dl_scene` with `scene`'s bytes (SPEC-D.5.3).
 pub(crate) fn scene(scene: &Scene) -> Result<(), VyError> {
     let b = scene.bytes();

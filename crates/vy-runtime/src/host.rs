@@ -1569,6 +1569,109 @@ pub(crate) fn dl_mesh(host: &mut Host, mem: &mut dyn PageMemory, model: i32, ptr
     }
 }
 
+// Skin and joints (SPEC appendix L).
+
+pub(crate) fn m3_skin(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, len: i32) -> i32 {
+    // Tried in the order SPEC-L.2.1 gives, which is m3_model's: the length
+    // before any copy, then the bytes, then the quota.
+    let result = (|| {
+        span(mem, ptr, len, "skin", m3::MAX_SKIN_BYTES)?;
+        if len < m3::SKIN_HEADER_BYTES as i32 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(host, mem, ptr, len, "skin", m3::MAX_SKIN_BYTES)?;
+        host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_MODEL_BYTE));
+        let model = vy_render::Model::parse_skin(&bytes)?;
+        Ok(host.images.models.add(model)?)
+    })();
+    match result {
+        Ok(id) => id as i32,
+        Err(fault) => host.refuse("m3_skin", &fault),
+    }
+}
+
+pub(crate) fn dl_bend(
+    host: &mut Host,
+    mem: &mut dyn PageMemory,
+    model: i32,
+    ptr: i32,
+    joints: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut triangles = 0;
+    // Tried in the order SPEC-L.2.2 gives: the list's state, the number of
+    // joints, the room; then what the ids and lengths alone refuse, before
+    // the bytes are read (SPEC-9.3.8); then the image and the values.
+    let result = (|| {
+        let living = u32::try_from(model)
+            .ok()
+            .and_then(|id| host.images.models.get(id));
+        triangles = living.map_or(0, |m| m.triangles());
+        let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let skin_joints = living.and_then(|m| m.skin.as_ref()).map(|s| s.joints);
+        let wanted = u32::try_from(joints).unwrap_or(0);
+        host.dl.may_bend(wanted, triangles, vertices)?;
+        let len = m3::bend_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "bend", len)?;
+        if skin_joints != Some(wanted) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(host, mem, ptr, len as i32, "bend", len)?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (image, flags) = (word(12), word(17));
+        let image = match image {
+            0 => 0,
+            id => {
+                // As `dl_image` (SPEC-6.5.1): decoded at first
+                // use, outside the frame budget.
+                let id = match u16::try_from(id) {
+                    Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                    _ => return Err(Fault::Code(err::E_RESOURCE)),
+                };
+                host.images.ensure(id);
+                let side = match host.images.get(id) {
+                    Ok(img) => (img.width == img.height).then_some(img.width),
+                    Err(e) => {
+                        host.host_log(format!("dl_bend: resource {id}: {e}"));
+                        return Err(Fault::Code(e.code()));
+                    }
+                };
+                if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+                    return Err(Fault::Code(err::E_ARG));
+                }
+                id
+            }
+        };
+        let bend = vy_dl::Bend {
+            mesh: vy_dl::Mesh {
+                model: model as u32,
+                matrix: core::array::from_fn(f),
+                image,
+                tint: [f(13), f(14), f(15)],
+                gloss: f(16),
+                flags: u8::try_from(flags).unwrap_or(u8::MAX),
+            },
+            joints: (0..wanted as usize)
+                .map(|j| core::array::from_fn(|i| f(18 + 12 * j + i)))
+                .collect(),
+        };
+        if !(0..=m3::KNOWN).contains(&flags) || !bend.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.bend(&bend, triangles, vertices)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_bend", &fault),
+    }
+}
+
 // Light, glass and the layer in linear light (SPEC appendix H).
 
 pub(crate) fn dl_look(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {

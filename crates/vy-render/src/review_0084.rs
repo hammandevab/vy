@@ -57,6 +57,7 @@ fn quad(corners: [[f32; 3]; 4], n: [f32; 3]) -> Model {
         colors: vec![[255; 3]; 4],
         indices: vec![0, 1, 2, 0, 2, 3],
         len: 8 + 4 * 36 + 12,
+        skin: None,
     }
 }
 
@@ -637,6 +638,7 @@ fn floor_ops(shade: Option<Shade>, relief: bool) -> (Vec<Op>, ImageCache) {
         colors: vec![[255; 3]; 4],
         indices: vec![0, 1, 2, 0, 2, 3],
         len: 8 + 4 * 36 + 12,
+        skin: None,
     };
     let post = quad(
         [

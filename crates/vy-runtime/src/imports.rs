@@ -22,7 +22,7 @@ pub struct Import {
     pub call: fn(&mut Host, &mut dyn PageMemory, &[u64]) -> u64,
 }
 
-/// Every import of ABI 1.0 to 1.8, in the order the client links them.
+/// Every import of ABI 1.0 to 1.9, in the order the client links them.
 pub fn imports() -> &'static [Import] {
     &IMPORTS
 }
@@ -32,7 +32,7 @@ pub fn import(name: &str) -> Option<(usize, &'static Import)> {
     IMPORTS.iter().enumerate().find(|(_, i)| i.name == name)
 }
 
-static IMPORTS: [Import; 61] = [
+static IMPORTS: [Import; 63] = [
     Import {
         name: "abi_version",
         call: |_, _, _| host::abi_version() as u32 as u64,
@@ -404,6 +404,24 @@ static IMPORTS: [Import; 61] = [
     Import {
         name: "msg_drop",
         call: |host, _, a| sealed::msg_drop(host, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "m3_skin",
+        call: |host, mem, a| {
+            host::m3_skin(host, mem, a[0] as u32 as i32, a[1] as u32 as i32) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_bend",
+        call: |host, mem, a| {
+            host::dl_bend(
+                host,
+                mem,
+                a[0] as u32 as i32,
+                a[1] as u32 as i32,
+                a[2] as u32 as i32,
+            ) as u32 as u64
+        },
     },
     Import {
         name: "snd_sample",

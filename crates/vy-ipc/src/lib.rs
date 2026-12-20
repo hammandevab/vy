@@ -1222,16 +1222,18 @@ impl ToTab {
     }
 }
 
-/// A model a tab sent, tried as `m3_model` tries it (SPEC-D.5.1) and held
-/// to the tab's quota (SPEC-D.4.4): a tab that is not what it should be
-/// cannot make the main process hold, or draw, what the tab could not.
-/// `Err` says why it was refused; nothing is kept then.
+/// A model a tab sent, tried as `m3_model` tries it (SPEC-D.5.1), or with a
+/// skin as `m3_skin` does (SPEC-L.2.1), and held to the tab's quota
+/// (SPEC-D.4.4): a tab that is not what it should be cannot make the main
+/// process hold, or draw, what the tab could not. `Err` says why it was
+/// refused; nothing is kept then.
 pub fn accept_model(
     models: &mut vy_render::Models,
     id: u32,
     bytes: &[u8],
 ) -> Result<(), &'static str> {
-    let model = vy_render::Model::parse(bytes).map_err(|_| "not a model (SPEC-D.5.1)")?;
+    let model =
+        vy_render::Model::read(bytes).map_err(|_| "not a model (SPEC-D.5.1, SPEC-L.2.1)")?;
     models
         .insert(id, std::sync::Arc::new(model))
         .map_err(|_| "not a new id, or past the quota (SPEC-D.4.4)")
@@ -1636,7 +1638,8 @@ impl ToShell {
             S_MODEL => Self::Model {
                 id: r.u32()?,
                 bytes: r
-                    .bytes_max(vy_abi::m3::MAX_MODEL_BYTES as usize, "model")?
+                    // A model with a skin is the larger (SPEC-L.2.1).
+                    .bytes_max(vy_abi::m3::MAX_SKIN_BYTES as usize, "model")?
                     .to_vec(),
             },
             S_MODEL_DROP => Self::ModelDrop { id: r.u32()? },
@@ -2284,9 +2287,11 @@ mod tests {
                 "image side",
             ),
             (
+                // The larger of a model and a model with a skin
+                // (SPEC-L.2.1).
                 ToShell::Model {
                     id: 1,
-                    bytes: vec![0; vy_abi::m3::MAX_MODEL_BYTES as usize + 1],
+                    bytes: vec![0; vy_abi::m3::MAX_SKIN_BYTES as usize + 1],
                 },
                 "model",
             ),
@@ -2424,5 +2429,38 @@ mod tests {
         // Let go of one, and there is room again.
         assert!(models.drop_model(5));
         assert!(accept_model(&mut models, past + 1, &model(2)).is_ok());
+    }
+
+    /// SPEC-L.2.5, `docs/reviews/hotanalys-hud-och-leder.md` (limit 2): a
+    /// model with a skin a tab sends is tried as `m3_skin` tries it; a
+    /// joint past the model's, or weights that do not sum to 255, are not a
+    /// model, and it is never living in the main process.
+    #[test]
+    fn a_forged_skinned_model_is_refused_by_the_main_process() {
+        let mut models = vy_render::Models::default();
+        let model = |joint: u8, weight: u8| {
+            let mut b = Vec::new();
+            for v in [3u32, 3, 2] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            for p in [[0.0f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+                for v in p.iter().chain(&[0.0, 0.0, -1.0, 0.0, 0.0]) {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&[0x6E, 0xD3, 0xA8, 0, joint, 0, 0, 0, weight, 0, 0, 0]);
+            }
+            for i in [0u16, 1, 2] {
+                b.extend_from_slice(&i.to_le_bytes());
+            }
+            b
+        };
+        assert!(accept_model(&mut models, 1, &model(2, 255)).is_err());
+        assert!(accept_model(&mut models, 1, &model(1, 254)).is_err());
+        assert!(models.get(1).is_none());
+        assert!(accept_model(&mut models, 1, &model(1, 255)).is_ok());
+        let living = models.get(1).unwrap();
+        assert_eq!(living.skin.as_ref().map(|s| s.joints), Some(2));
+        // What the tab sends is what it took: the same bytes back.
+        assert_eq!(living.to_bytes(), model(1, 255));
     }
 }

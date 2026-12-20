@@ -1,7 +1,9 @@
 //! The 3D layer's models (SPEC-D.5.1): the format `m3_model` reads, its
 //! checks, and the models an instance holds (SPEC-D.4.4). The runtime
-//! checks what a page uploads with [`Model::parse`]; the main process
-//! checks what a tab sends it with the same function (SPEC-D.6.3).
+//! checks what a page uploads with [`Model::parse`], and a model with a
+//! skin (ABI 1.9, SPEC-L.2.1) with [`Model::parse_skin`]; the main process
+//! checks what a tab sends it with [`Model::read`], which is one or the
+//! other (SPEC-D.6.3, SPEC-L.2.5).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -23,6 +25,20 @@ pub struct Model {
     pub indices: Vec<u16>,
     /// The `len` it was read from, which SPEC-D.4.4 counts.
     pub len: u64,
+    /// Its skin, for a model `m3_skin` made (SPEC-L.2.1).
+    pub skin: Option<Skin>,
+}
+
+/// A model's skin (SPEC-L.2.1): how many joints it has, and for each
+/// vertex four joints and four weights that sum to 255.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skin {
+    /// The model's joints, 1–256: a `BEND` gives as many matrices.
+    pub joints: u32,
+    /// Per vertex: joints `a0..a3`, each below `joints`.
+    pub of: Vec<[u8; 4]>,
+    /// Per vertex: weights `b0..b3`, summing to 255.
+    pub weights: Vec<[u8; 4]>,
 }
 
 fn within(v: f32) -> bool {
@@ -57,6 +73,7 @@ impl Model {
             colors: Vec::with_capacity(n),
             indices: Vec::with_capacity(k),
             len: len as u64,
+            skin: None,
         };
         for i in 0..n {
             let at = header + i * vertex;
@@ -81,17 +98,98 @@ impl Model {
         Ok(model)
     }
 
+    /// Reads and checks a model with a skin as SPEC-L.2.1 says, after the
+    /// caller has checked that `bytes` is within the largest `len`: the
+    /// header `n, k, j`, vertices of 44 bytes (a model's 36, four joints,
+    /// four weights) and the indices. `E_ARG` for anything that is not one.
+    pub fn parse_skin(bytes: &[u8]) -> Result<Self, i32> {
+        let len = bytes.len();
+        let header = m3::SKIN_HEADER_BYTES as usize;
+        if len < header || len > m3::MAX_SKIN_BYTES as usize {
+            return Err(err::E_ARG);
+        }
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        let (n, k, j) = (word(0), word(4), word(8));
+        let vertex = m3::SKIN_VERTEX_BYTES as usize;
+        let plain = m3::VERTEX_BYTES as usize;
+        if !(1..=m3::MAX_VERTICES as usize).contains(&n)
+            || !k.is_multiple_of(3)
+            || !(3..=m3::MAX_INDICES as usize).contains(&k)
+            || len != header + vertex * n + 2 * k
+            || !(1..=m3::MAX_JOINTS as usize).contains(&j)
+        {
+            return Err(err::E_ARG);
+        }
+        // The model's own bytes, as m3_model would read them, checked by
+        // the same function, then the joints and weights.
+        let mut flat = Vec::with_capacity(8 + plain * n + 2 * k);
+        flat.extend_from_slice(&bytes[..8]);
+        for i in 0..n {
+            let at = header + i * vertex;
+            flat.extend_from_slice(&bytes[at..at + plain]);
+        }
+        flat.extend_from_slice(&bytes[header + vertex * n..]);
+        let mut model = Model::parse(&flat)?;
+        let mut skin = Skin {
+            joints: j as u32,
+            of: Vec::with_capacity(n),
+            weights: Vec::with_capacity(n),
+        };
+        for i in 0..n {
+            let at = header + i * vertex + plain;
+            let a: [u8; 4] = bytes[at..at + 4].try_into().unwrap();
+            let b: [u8; 4] = bytes[at + 4..at + 8].try_into().unwrap();
+            let sum: u32 = b.iter().map(|&w| u32::from(w)).sum();
+            if a.iter().any(|&x| usize::from(x) >= j) || sum != m3::WEIGHT_SUM {
+                return Err(err::E_ARG);
+            }
+            skin.of.push(a);
+            skin.weights.push(b);
+        }
+        model.len = len as u64;
+        model.skin = Some(skin);
+        Ok(model)
+    }
+
+    /// A model as the main process reads what a tab sends it: as
+    /// `m3_model` reads one, or as `m3_skin` reads one with a skin. The
+    /// two cannot be the same bytes: for the same `n` and `k` their
+    /// lengths differ.
+    pub fn read(bytes: &[u8]) -> Result<Self, i32> {
+        if bytes.len() >= 8 {
+            let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as u64;
+            let (n, k) = (word(0), word(4));
+            if bytes.len() as u64 == 12 + 44 * n + 2 * k {
+                return Self::parse_skin(bytes);
+            }
+        }
+        Self::parse(bytes)
+    }
+
     /// Its triangles, as SPEC-D.4.3 and SPEC-9.3.4 count them.
     pub fn triangles(&self) -> u64 {
         self.indices.len() as u64 / 3
     }
 
-    /// The model in the format `m3_model` reads: what [`Model::parse`]
-    /// takes back.
+    /// The model in the format `m3_model` reads, or with a skin the one
+    /// `m3_skin` reads: what [`Model::read`] takes back.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.write(self.skin.as_ref())
+    }
+
+    /// The model without its skin, in the format `m3_model` reads: its
+    /// vertices as they stand, which is what the GPU's buffers hold.
+    pub fn plain_bytes(&self) -> Vec<u8> {
+        self.write(None)
+    }
+
+    fn write(&self, skin: Option<&Skin>) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.len as usize);
         out.extend_from_slice(&(self.positions.len() as u32).to_le_bytes());
         out.extend_from_slice(&(self.indices.len() as u32).to_le_bytes());
+        if let Some(skin) = skin {
+            out.extend_from_slice(&skin.joints.to_le_bytes());
+        }
         for i in 0..self.positions.len() {
             for v in self.positions[i]
                 .iter()
@@ -102,6 +200,10 @@ impl Model {
             }
             out.extend_from_slice(&self.colors[i]);
             out.push(0);
+            if let Some(skin) = skin {
+                out.extend_from_slice(&skin.of[i]);
+                out.extend_from_slice(&skin.weights[i]);
+            }
         }
         for i in &self.indices {
             out.extend_from_slice(&i.to_le_bytes());
@@ -204,6 +306,7 @@ mod tests {
             colors: vec![[0x6E, 0xD3, 0xA8]; 3],
             indices: vec![0, 1, 2],
             len: 8 + 3 * 36 + 6,
+            skin: None,
         }
     }
 
@@ -322,5 +425,79 @@ mod tests {
             "the main process took an id no instance is given"
         );
         assert!(main.insert(m3::LAST_MODEL_ID, Arc::new(triangle())).is_ok());
+    }
+
+    /// A triangle with a skin of two joints: the first vertex on joint 0,
+    /// the second on joint 1, the third half and half.
+    pub(crate) fn skinned() -> Model {
+        let mut m = triangle();
+        m.skin = Some(Skin {
+            joints: 2,
+            of: vec![[0, 0, 0, 0], [1, 0, 0, 0], [0, 1, 0, 0]],
+            weights: vec![[255, 0, 0, 0], [255, 0, 0, 0], [128, 127, 0, 0]],
+        });
+        m.len = 12 + 3 * 44 + 6;
+        m
+    }
+
+    /// SPEC-L.2.1: a model with a skin reads back what was written, and
+    /// what is not one is `E_ARG`, one rule at a time: the model's own
+    /// rules (SPEC-D.5.1), the length, the joints 1–256, a joint of a
+    /// vertex below them, and weights that sum to 255. The main process
+    /// reads either kind with `read`, and the bytes of one are never the
+    /// other.
+    #[test]
+    fn spec_l_2_1_m3_skin_refuses_what_is_not_a_skinned_model() {
+        let bytes = skinned().to_bytes();
+        assert_eq!(bytes.len(), 12 + 3 * 44 + 6);
+        assert_eq!(Model::parse_skin(&bytes), Ok(skinned()));
+        assert_eq!(Model::read(&bytes), Ok(skinned()));
+        assert_eq!(Model::read(&triangle().to_bytes()), Ok(triangle()));
+        assert_eq!(Model::parse(&bytes), Err(err::E_ARG));
+        assert_eq!(Model::parse_skin(&triangle().to_bytes()), Err(err::E_ARG));
+        let set_u32 =
+            |b: &mut Vec<u8>, at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        type Break = Box<dyn Fn(&mut Vec<u8>)>;
+        let vertex = |i: usize| 12 + 44 * i;
+        let broken: Vec<Break> = vec![
+            Box::new(|b| b.truncate(11)),
+            Box::new(|b| b.push(0)),
+            Box::new(move |b| set_u32(b, 0, 0)),
+            Box::new(move |b| set_u32(b, 4, 4)),
+            Box::new(move |b| set_u32(b, 8, 0)),
+            Box::new(move |b| set_u32(b, 8, 257)),
+            // An index past the vertices, a position not finite, a fourth
+            // colour byte that is not 0: the model's own rules.
+            Box::new(|b| {
+                let at = b.len() - 2;
+                b[at] = 3;
+            }),
+            Box::new(move |b| b[vertex(1)..vertex(1) + 4].copy_from_slice(&f32::NAN.to_le_bytes())),
+            Box::new(move |b| b[vertex(0) + 35] = 1),
+            // A joint of the model's two or more.
+            Box::new(move |b| b[vertex(1) + 36] = 2),
+            Box::new(move |b| b[vertex(2) + 39] = 200),
+            // Weights summing to 254 and to 256.
+            Box::new(move |b| b[vertex(2) + 41] = 126),
+            Box::new(move |b| b[vertex(0) + 41] = 1),
+        ];
+        for (i, br) in broken.iter().enumerate() {
+            let mut b = bytes.clone();
+            br(&mut b);
+            assert_eq!(Model::parse_skin(&b), Err(err::E_ARG), "rule {i}");
+            assert!(Model::read(&b).is_err(), "rule {i}");
+        }
+        // A joint with no weight is still a joint of the model's.
+        let mut b = bytes.clone();
+        b[vertex(0) + 37] = 1;
+        assert!(Model::parse_skin(&b).is_ok());
+        assert_eq!(
+            Model::parse_skin(&vec![0; m3::MAX_SKIN_BYTES as usize + 1]),
+            Err(err::E_ARG)
+        );
+        // The skin's bytes count in the instance's quota (SPEC-D.4.4).
+        let mut models = Models::default();
+        models.add(skinned()).unwrap();
+        assert_eq!(models.bytes(), 12 + 3 * 44 + 6);
     }
 }
