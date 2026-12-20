@@ -32,6 +32,8 @@ mod review_0081;
 mod review_0084;
 pub mod scene3d;
 pub mod sealed;
+#[cfg(test)]
+mod skin_backlog;
 pub mod text;
 
 pub use cosmic_text::SwashImage;
