@@ -58,6 +58,17 @@ fn now_s() -> u64 {
         .as_secs()
 }
 
+/// A connection to the server on `port` that gives up after 30 s of
+/// silence either way: a test that waits for an answer that never comes
+/// fails instead of hanging (granskning av PR 106: on Windows one did).
+fn connect(port: u16) -> std::net::TcpStream {
+    let s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let limit = Some(std::time::Duration::from_secs(30));
+    s.set_read_timeout(limit).unwrap();
+    s.set_write_timeout(limit).unwrap();
+    s
+}
+
 /// The tests' world: a site that is an ID service with users' pages
 /// under [`ZONE`], its directory, and a package to sign.
 struct World {
@@ -696,7 +707,7 @@ fn an_upload_over_a_socket() {
     let body = [&[1u8][..], token, &user.public().to_bytes(), &packed].concat();
 
     let send = |host: &str, url: &str, head: &str, body: &[u8]| -> (u16, String) {
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut s = connect(port);
         let req = format!("POST {url} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{head}\r\n");
         s.write_all(req.as_bytes()).unwrap();
         let _ = s.write_all(body);
@@ -727,7 +738,7 @@ fn an_upload_over_a_socket() {
     wrong[1] ^= 1;
     assert_eq!(send(HOST, &url, &length, &wrong).0, 403);
 
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut s = connect(port);
     let req = format!(
         "GET /spel HTTP/1.1\r\nHost: ada.{ZONE}\r\nAccept: {MEDIA_PACKAGE}\r\nConnection: close\r\n\r\n"
     );
@@ -1003,7 +1014,7 @@ fn the_site_says_whether_it_takes_users_pages() {
 
 /// One request to `port`, answered whole: its status, and the bytes.
 fn ask_socket(port: u16, request: &str, body: &[u8]) -> (u16, Vec<u8>) {
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut s = connect(port);
     s.write_all(request.as_bytes()).unwrap();
     let _ = s.write_all(body);
     let mut out = Vec::new();
@@ -1060,7 +1071,7 @@ fn quiet_connections_hold_no_upload() {
     // behind threads that are about to wait for a quiet body.
     let quiet = |ip: &str| {
         std::thread::sleep(std::time::Duration::from_millis(60));
-        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut s = connect(port);
         let req = format!(
             "POST {UPLOAD_PREFIX}x HTTP/1.1\r\nHost: {HOST}\r\nX-Real-IP: {ip}\r\nContent-Length: 5000\r\n\r\n"
         );
@@ -1096,9 +1107,11 @@ fn quiet_connections_hold_no_upload() {
         started.elapsed().as_millis() < 500,
         "it did not wait for them"
     );
-    // The quiet ones: 408 when their head did not come.
+    // The quiet ones: 408 when their head did not come. Nothing comes on
+    // them, so only the server's own limit on the read ends them (0 here:
+    // the client's 30 s ran out first).
     for q in quiet_ones {
-        assert_eq!(answer(q), 408);
+        assert_eq!(answer(q), 408, "the server did not cut off a quiet head");
     }
     // Behind a proxy `X-Forwarded-Host` names the host asked for.
     let get = format!(
@@ -1144,27 +1157,56 @@ fn a_head_that_trickles_is_cut_off_on_time() {
         server.site().sidor.head_timeout(),
         std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS)
     );
-    let mut s = std::net::TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+    let mut s = connect(server.port());
     let req = format!(
         "POST {UPLOAD_PREFIX}spel HTTP/1.1\r\nHost: {HOST}\r\nContent-Length: 5000\r\n\r\n"
     );
     s.write_all(req.as_bytes()).unwrap();
     let started = std::time::Instant::now();
     let mut writer = s.try_clone().unwrap();
+    writer
+        .set_write_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stopped = std::sync::Arc::clone(&stop);
     let trickle = std::thread::spawn(move || {
         for _ in 0..sidor::UPLOAD_HEAD {
             if writer.write_all(&[1]).is_err() {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_secs(3));
+            for _ in 0..30 {
+                if stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
         }
     });
-    s.set_read_timeout(Some(std::time::Duration::from_secs(30)))
-        .unwrap();
-    let mut out = String::new();
-    let _ = s.read_to_string(&mut out);
+    // Cut off: the 408, or, where the system resets a connection that is
+    // closed with a byte unread (Windows may then drop the answer), the
+    // reset; never the client's own 30 s.
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 512];
+    let cut = loop {
+        match s.read(&mut chunk) {
+            Ok(0) => break true,
+            Ok(n) => out.extend_from_slice(&chunk[..n]),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                break true
+            }
+            Err(_) => break false,
+        }
+    };
     let took = started.elapsed();
-    assert!(out.starts_with("HTTP/1.1 408"), "{out}");
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let out = String::from_utf8_lossy(&out);
+    assert!(cut, "not cut off after {took:?}: {out}");
+    assert!(out.is_empty() || out.starts_with("HTTP/1.1 408"), "{out}");
     assert!(
         took >= std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS - 500)
             && took < std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS + 3_000),

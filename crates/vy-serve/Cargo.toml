@@ -26,9 +26,14 @@ getrandom.workspace = true
 
 # `statvfs` for the free room on the users' pages' volume (sidor.rs): the
 # libc crate the tree already has (getrandom, wasmtime, vy-runtime), no new
-# crate. Elsewhere the room is not asked.
+# crate.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# The same on Windows, `GetDiskFreeSpaceExW`: the windows-sys the tree
+# already has (vy-proto, vy-dev, vy-shell), one more feature gate.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 # What a client does with the ID service (tests/id.rs).

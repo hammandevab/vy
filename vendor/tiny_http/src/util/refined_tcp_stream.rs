@@ -2,12 +2,16 @@ use std::io::Result as IoResult;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr};
 
+use std::sync::Arc;
+
 use crate::connection::Connection;
 #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
 use crate::ssl::SslStream;
 
 pub(crate) enum Stream {
-    Http(Connection),
+    // Vy (VY.md, 9): shared, so that a request can set the read timeout of
+    // the very handle its body is read through.
+    Http(Arc<Connection>),
     #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
     Https(SslStream),
 }
@@ -15,7 +19,7 @@ pub(crate) enum Stream {
 impl Clone for Stream {
     fn clone(&self) -> Self {
         match self {
-            Stream::Http(tcp_stream) => Stream::Http(tcp_stream.try_clone().unwrap()),
+            Stream::Http(tcp_stream) => Stream::Http(Arc::new(tcp_stream.try_clone().unwrap())),
             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
             Stream::Https(ssl_stream) => Stream::Https(ssl_stream.clone()),
         }
@@ -24,7 +28,7 @@ impl Clone for Stream {
 
 impl From<Connection> for Stream {
     fn from(tcp_stream: Connection) -> Self {
-        Stream::Http(tcp_stream)
+        Stream::Http(Arc::new(tcp_stream))
     }
 }
 
@@ -57,7 +61,10 @@ impl Stream {
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> IoResult<usize> {
         match self {
-            Stream::Http(tcp_stream) => tcp_stream.read(buf),
+            Stream::Http(tcp_stream) => {
+                let mut c: &Connection = tcp_stream;
+                c.read(buf)
+            }
             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
             Stream::Https(ssl_stream) => ssl_stream.read(buf),
         }
@@ -67,7 +74,10 @@ impl Read for Stream {
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> IoResult<usize> {
         match self {
-            Stream::Http(tcp_stream) => tcp_stream.write(buf),
+            Stream::Http(tcp_stream) => {
+                let mut c: &Connection = tcp_stream;
+                c.write(buf)
+            }
             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
             Stream::Https(ssl_stream) => ssl_stream.write(buf),
         }
@@ -75,7 +85,10 @@ impl Write for Stream {
 
     fn flush(&mut self) -> IoResult<()> {
         match self {
-            Stream::Http(tcp_stream) => tcp_stream.flush(),
+            Stream::Http(tcp_stream) => {
+                let mut c: &Connection = tcp_stream;
+                c.flush()
+            }
             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
             Stream::Https(ssl_stream) => ssl_stream.flush(),
         }
@@ -122,12 +135,14 @@ impl RefinedTcpStream {
         self.stream.peer_addr()
     }
 
-    /// Vy (vendor/tiny_http/VY.md, 9): a second handle of a plain
+    /// Vy (vendor/tiny_http/VY.md, 9): this half's own handle of a plain
     /// connection, through which a request can bound how long a read of
-    /// it waits. `None` for an HTTPS one.
-    pub(crate) fn timeout_handle(&self) -> Option<Connection> {
+    /// it waits. The same handle, not a duplicate: a timeout set through a
+    /// duplicate did not reach the reads on Windows in CI. `None` for an
+    /// HTTPS one.
+    pub(crate) fn timeout_handle(&self) -> Option<Arc<Connection>> {
         match &self.stream {
-            Stream::Http(c) => c.try_clone().ok(),
+            Stream::Http(c) => Some(Arc::clone(c)),
             #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
             Stream::Https(_) => None,
         }
