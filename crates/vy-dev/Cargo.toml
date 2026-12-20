@@ -18,6 +18,9 @@ vy-serve.workspace = true
 vy-runtime.workspace = true
 tiny_http.workspace = true
 serde_json.workspace = true
+# `vy-dev import` reads back the asset it writes with the reader a page
+# uses (`vy_sdk::asset`); vy-sdk depends only on vy-abi.
+vy-sdk.workspace = true
 anyhow.workspace = true
 # 16 bytes of OS entropy for the dev API's per-run token (the version ring and
 # vy-publish already use).

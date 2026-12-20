@@ -16,7 +16,8 @@ fn usage() -> ExitCode {
          vy-dev publish [<dir>] [--to <site>] [--key <publish.key>]\n  \
          vy-dev publish --save-key\n  \
          vy-dev unpublish <page> [--to <site>]\n  \
-         vy-dev handbook [--out <file.md>]"
+         vy-dev handbook [--out <file.md>]\n  \
+         vy-dev import <file.glb|file.gltf> <out-dir>"
     );
     ExitCode::from(2)
 }
@@ -30,6 +31,7 @@ fn main() -> ExitCode {
         Some("publish") => cmd_publish(&args[1..]),
         Some("unpublish") => cmd_unpublish(&args[1..]),
         Some("handbook") => cmd_handbook(&args[1..]),
+        Some("import") => cmd_import(&args[1..]),
         _ => return usage(),
     };
     match result {
@@ -127,6 +129,43 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
         lib_name(&name)
     );
     println!("CLAUDE.md in the project has the whole loop.");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `vy-dev import`: a glTF 2.0 file into an asset and its images
+/// (`vy_dev::gltf`), and the manifest's lines for the images.
+fn cmd_import(args: &[String]) -> Result<ExitCode> {
+    let a = Args::parse(args, &[], &[])?;
+    let [file, out] = a.positional.as_slice() else {
+        return Ok(usage());
+    };
+    let (file, out) = (Path::new(file), Path::new(out));
+    let got = vy_dev::gltf::import_file(file, out)?;
+    let s = got.summary;
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    println!(
+        "wrote {}: {} parts, {} vertices, {} triangles, {} nodes, {} skins with {} joints, {} clips",
+        out.join(format!("{stem}.vya")).display(),
+        s.parts,
+        s.vertices,
+        s.triangles,
+        s.nodes,
+        s.skins,
+        s.joints,
+        s.clips
+    );
+    for note in &got.notes {
+        println!("note: {note}");
+    }
+    if !got.images.is_empty() {
+        println!("images, as resources in the manifest draft (paths relative to the draft):");
+        for (name, _, side) in &got.images {
+            println!(
+                "  {{\"path\": \"{}\", \"mime\": \"image/png\", \"w\": {side}, \"h\": {side}}}",
+                out.join(name).display()
+            );
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
