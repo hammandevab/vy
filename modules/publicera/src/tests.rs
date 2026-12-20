@@ -14,7 +14,7 @@ fn page() -> Page {
         h.caps.net = true;
         h.caps.identity = true;
     });
-    Page::init(
+    let mut p = Page::init(
         Window {
             width: 800.0,
             height: 600.0,
@@ -22,7 +22,12 @@ fn page() -> Page {
         },
         4,
     )
-    .unwrap()
+    .unwrap();
+    let (_, url, _) = last_fetch();
+    assert_eq!(url, "http://localhost:8080/_vy/sidor/on");
+    answer(&mut p, 200, [&[1u8, 13][..], b"sidor.vy.test"].concat());
+    assert_eq!(p.step, Step::Idle);
+    p
 }
 
 /// The state as `sidor.rs` writes it.
@@ -339,4 +344,49 @@ fn dates_and_the_origin_block() {
     assert_eq!(parse_origin(&block), "https://www.vyber.se");
     block[15] = b'f';
     assert_eq!(parse_origin(&block), DEFAULT_ORIGIN);
+}
+
+/// Granskning 0147, fynd 7: while the site takes no users' pages, the page
+/// says so and has nothing to press.
+#[test]
+fn a_site_without_users_pages_says_so_first() {
+    mock::reset();
+    mock::with(|h| {
+        h.caps.net = true;
+        h.caps.identity = true;
+    });
+    let mut p = Page::init(
+        Window {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+        },
+        4,
+    )
+    .unwrap();
+    answer(&mut p, 404, b"not found\n".to_vec());
+    assert_eq!(p.step, Step::Off);
+    assert!(texts(&mut p).contains(&String::from("Inte påslaget än")));
+    let buttons = p
+        .layout()
+        .unwrap()
+        .iter()
+        .filter(|i| matches!(i, Item::Button { .. }))
+        .count();
+    assert_eq!(buttons, 0);
+    mock::with(|h| assert!(h.id_challenges.is_empty()));
+}
+
+/// Granskning 0147, fynd 3: "Börja om" says what it does to the keys and
+/// to those who have visited the pages.
+#[test]
+fn starting_over_says_what_it_costs() {
+    let mut p = opened(state(true, &[[1; 8]], &["spel"], 0));
+    let shown = texts(&mut p).join(" ");
+    assert!(
+        shown.contains("tar tillbaka alla publiceringsnycklar"),
+        "{shown}"
+    );
+    assert!(shown.contains("utan rättigheter, för alltid"), "{shown}");
+    assert!(shown.contains("en kopia"), "{shown}");
 }
