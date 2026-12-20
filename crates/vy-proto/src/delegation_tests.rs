@@ -48,8 +48,8 @@ fn zone_record(zone: &SigningKey) -> Result<Vec<String>, DnsError> {
     ])
 }
 
-/// SPEC-7.4.9, SPEC-7.4.5, SPEC-7.4.4: a host with no record whose zone
-/// delegates: the key that stands both
+/// SPEC-7.4.9, SPEC-7.4.2, SPEC-7.4.5, SPEC-7.4.4, SPEC-7.6.3: a host with
+/// no record whose zone delegates, and no key log: the key that stands both
 /// in the host's key file and in a delegation the zone signed for the
 /// host is pinned, as one in DNS is, and the page is trusted; the next
 /// visit asks DNS nothing.
@@ -293,4 +293,62 @@ fn spec_7_4_9_a_zone_vouches_one_level_down_only() {
         ]
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.4.9: a `d=` record that does not read beside one that does is
+/// passed over, as among the TXT records at `_vy.<host>`; only a zone
+/// whose every such record fails to read restricts the page.
+#[test]
+fn spec_7_4_9_a_record_that_does_not_read_beside_one_that_does_is_passed_over() {
+    let (zone, publisher) = (key(7), key(0));
+    let site = site(&publisher, Some(line(&zone, HOST, &publisher)));
+    let server = serve(&site);
+    let dns = FakeResolver::default();
+    dns.set(
+        &vy_manifest::dns_txt_name(ZONE),
+        Ok(vec![
+            format!("v=vy1; d={}", "AB".repeat(32)),
+            vy_manifest::dns_txt_delegation_record(&zone.public()),
+        ]),
+    );
+    let (f, dir) = remote_fetcher("delegation-beside", &server, &dns);
+    let page = f.fetch(&address()).unwrap();
+    assert!(page.trusted(), "{:?}", page.restriction());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// SPEC-7.6.3, SPEC-7.6.2, SPEC-7.4.9: a delegated host that serves a key
+/// log is held to it as any other origin: a key the log does not list is
+/// not pinned, and one it lists is pinned with the log's head.
+#[test]
+fn spec_7_6_3_a_delegated_host_with_a_log_is_held_to_it() {
+    let (zone, publisher) = (key(7), key(0));
+    for (listed, trusted) in [(key(9), false), (key(0), true)] {
+        let site = site(&publisher, Some(line(&zone, HOST, &publisher)));
+        let mut log = vy_manifest::KeyLog::default();
+        log.append(HOST, listed.public(), "2026-12-20");
+        site.lock().unwrap().other.insert(
+            WELL_KNOWN_LOG_PATH.to_string(),
+            ("text/plain".into(), log.text().into_bytes()),
+        );
+        let server = serve(&site);
+        let dns = FakeResolver::default();
+        dns.set(&vy_manifest::dns_txt_name(ZONE), zone_record(&zone));
+        let (f, dir) = remote_fetcher("delegation-log", &server, &dns);
+        let a = address();
+        let page = f.fetch(&a).unwrap();
+        assert_eq!(page.trusted(), trusted, "{:?}", page.restriction());
+        if trusted {
+            assert_eq!(f.keys().log_head(&a.origin()), Some((1, log.head())));
+        } else {
+            assert_eq!(
+                page.restriction(),
+                Some(&Restriction::NotInLog {
+                    key_id: publisher.public().key_id()
+                })
+            );
+            assert!(!f.keys().has_pins(&a.origin()));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
