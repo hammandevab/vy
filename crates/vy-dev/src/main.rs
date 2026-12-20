@@ -319,17 +319,8 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
         if !remote.ok {
             return Ok(ExitCode::FAILURE);
         }
-        let key = || -> Result<vy_manifest::SigningKey> {
-            let (key, created) = paths::load_or_create_key(&key_path)?;
-            if created {
-                eprintln!(
-                    "new signing key for publishing: {} ({})",
-                    key_path.display(),
-                    publish::KEEP_THE_KEY
-                );
-            }
-            Ok(key)
-        };
+        // The account's own key, never a new one (granskning 0149, fynd 9).
+        let key = || vy_dev::remote::own_key(&key_path);
         match vy_dev::remote::publish(&site, &token, &project, &remote, &key)? {
             vy_dev::remote::Published::BySite(address) => {
                 println!("signed by {site}, with the key it keeps for your account");
