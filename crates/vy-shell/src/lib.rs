@@ -1923,13 +1923,15 @@ mod tests {
                 "skärmen: 59,9 Hz".to_string(),
             ]
         );
-        // The version, and the commit where the build names one.
+        // The version, and the first twelve characters of the commit
+        // where the build names one (its whole id, tools/repro_env.sh).
         let client = format!("klient: VyberWeb {}", vy_runtime::CLIENT_VERSION);
         assert!(
             lines[7] == client || lines[7].starts_with(&format!("{client} (")),
             "{}",
             lines[7]
         );
+        assert!(lines[7].chars().count() <= 60, "{}", lines[7]);
         assert_eq!(
             lines[8..],
             [

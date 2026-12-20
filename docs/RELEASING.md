@@ -54,11 +54,11 @@ umask, klocka eller tidszon.
   utom under MSVC, där `build_release.sh` i stället länkar med `/Brepro` (MSVC:s länkare skriver
   annars tiden i PE-huvudet).
 - `SOURCE_DATE_EPOCH`: commitens tid, om den inte redan är satt.
-- `VY_BUILD_COMMIT`: de tolv första tecknen i commitens id, om den inte redan är satt. Klienten
-  läser den när den kompileras och visar den bredvid sin version i devtools ("Bildtid"). Samma
-  commit ger samma värde i varje git-arbetskopia. Utanför en git-arbetskopia (ett källarkiv) blir
-  den tom, och klienten blir då inte samma byte som releasen: sätt den själv ur `commit` i
-  `BUILD.md`.
+- `VY_BUILD_COMMIT`: commitens hela id, om den inte redan är satt. Klienten läser den när den
+  kompileras och visar de tolv första tecknen bredvid sin version i devtools ("Bildtid"), och
+  `vy-dev new` pinnar `vy-sdk` i ett nytt projekt på den (`rev`). Samma commit ger samma värde i
+  varje git-arbetskopia. Utanför en git-arbetskopia (ett källarkiv) blir den tom, och klienten och
+  `vy-dev` blir då inte samma byte som releasen: sätt den själv ur `commit` i `BUILD.md`.
 - `MSYS2_ENV_CONV_EXCL`: `CARGO_ENCODED_RUSTFLAGS` och `CFLAGS`, efter det som redan stod där. Git
   Bash på Windows skriver annars om det som ser ut som en POSIX-sökväg i miljön till ett nativt
   program: `/Brepro` och ommappningens mål `/vy`, `/cargo` och `/target` skulle bli sökvägar under
@@ -127,10 +127,13 @@ commit det är. Den är märkt som förhandsversion och aldrig som den senaste, 
    med versionen, utan `dry_run`). Jobbet `version` stoppar releasen om taggen och arbetsytans
    version inte är samma.
 
-Varför versionen måste stämma: `vy-dev new` skriver `vy-sdk = { git =
-"https://github.com/hammandevab/vy", tag = "v<vy-devs version>" }` i ett nytt projekt (utan
-`--sdk`), så att projektet bygger mot SDK:n i den release vars `vy-dev` skapade det och inte mot
-main. Versionen är arbetsytans, och taggen måste därför finnas med den versionen.
+Vad `vy-dev new` pinnar: `vy-sdk = { git = "https://github.com/hammandevab/vy", rev =
+"<commit>" }` i ett nytt projekt (utan `--sdk`), där commiten är den `vy-dev` byggdes av
+(`VY_BUILD_COMMIT`), så att projektet bygger mot SDK:n i det bygge vars `vy-dev` skapade det, en
+release eller ett provbygge, och inte mot main. Jobbet `smoke` prövar det sist i varje körning.
+Varför versionen ändå måste stämma: en `vy-dev` som inte vet sin commit (`cargo install --git …
+--tag v<version>`) pinnar i stället `tag = "v<vy-devs version>"`. Versionen är arbetsytans, och
+taggen måste därför finnas med den versionen.
 
 ## Storlek (SPEC-12.3.1)
 

@@ -17,11 +17,76 @@ pub const SDK_README: &str = include_str!("../../vy-sdk/README.md");
 /// The git repository the SDK comes from without `--sdk`.
 pub const SDK_GIT: &str = "https://github.com/hammandevab/vy";
 
-/// The release tag of that repository a project made without `--sdk` pins:
-/// the version of this `vy-dev`, which is the workspace version, which
-/// release.yml requires to be the release's tag. A project then builds
-/// against the SDK of the release whose `vy-dev` made it, not against main.
+/// The release tag of this `vy-dev`'s version: the workspace version, which
+/// release.yml requires to be the release's tag. It exists only once that
+/// version is released, so a project pins it only when this `vy-dev` does
+/// not know the commit it was built from ([`SdkPin::Tag`]).
 pub const SDK_TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+
+/// The commit this `vy-dev` was built from, when its build said so:
+/// `VY_BUILD_COMMIT`, the commit's whole id, which `tools/repro_env.sh`
+/// sets for every release (`tools/build_release.sh`) and `windows-prov.yml`
+/// sets for the Windows test build. A plain `cargo build` leaves it out.
+pub const BUILD_COMMIT: Option<&str> = option_env!("VY_BUILD_COMMIT");
+
+/// What a project made without `--sdk` depends on: the SDK of the `vy-dev`
+/// that made it, so that the template and the SDK it is written against
+/// are one, released or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SdkPin {
+    /// `rev = "<commit>"`: the commit this `vy-dev` was built from, which
+    /// is there as soon as it is on GitHub, released or not, and never
+    /// moves.
+    Commit(String),
+    /// `tag = "v<version>"`: when this `vy-dev` does not know its commit
+    /// (`cargo install --git … --tag`, or a plain `cargo build`). The tag is
+    /// there only for a released version.
+    Tag,
+}
+
+impl SdkPin {
+    /// The pin of a build whose `VY_BUILD_COMMIT` was `commit`: that commit
+    /// when it is a whole id (40 lowercase hex digits, as `git rev-parse
+    /// HEAD` gives it, and as cargo fetches it without asking for every
+    /// branch), else the tag.
+    pub fn of(commit: Option<&str>) -> SdkPin {
+        match commit {
+            Some(c)
+                if c.len() == 40 && c.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) =>
+            {
+                SdkPin::Commit(c.to_string())
+            }
+            _ => SdkPin::Tag,
+        }
+    }
+
+    /// The pin of this `vy-dev`.
+    pub fn this_build() -> SdkPin {
+        SdkPin::of(BUILD_COMMIT)
+    }
+
+    /// The line in the project's `Cargo.toml`.
+    pub fn dependency(&self) -> String {
+        match self {
+            SdkPin::Commit(c) => format!("vy-sdk = {{ git = \"{SDK_GIT}\", rev = \"{c}\" }}"),
+            SdkPin::Tag => format!("vy-sdk = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"),
+        }
+    }
+
+    /// What `vy-dev new` says of it.
+    pub fn describe(&self) -> String {
+        match self {
+            SdkPin::Commit(c) => format!(
+                "vy-sdk: {SDK_GIT} at commit {}, the one this vy-dev was built from; the first build fetches it (once, then cargo keeps it)",
+                &c[..12]
+            ),
+            SdkPin::Tag => format!(
+                "vy-sdk: {SDK_GIT} at tag {SDK_TAG}. This vy-dev does not know the commit it was built from (VY_BUILD_COMMIT), and the tag exists only if version {} is released: built from a checkout, make the project with --sdk <checkout>",
+                env!("CARGO_PKG_VERSION")
+            ),
+        }
+    }
+}
 
 /// File name of the manifest draft in a project.
 pub const MANIFEST_FILE: &str = "manifest.json";
@@ -195,7 +260,7 @@ impl Scaffold {
                 }
                 format!("vy-sdk = {{ path = \"{path}\" }}")
             }
-            None => format!("vy-sdk = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"),
+            None => SdkPin::this_build().dependency(),
         };
         let name = self.name.as_str();
         let lib = lib_name(name);
@@ -206,6 +271,7 @@ impl Scaffold {
                 "Cargo.toml",
                 CARGO_TOML
                     .replace("{name}", name)
+                    .replace("{version}", env!("CARGO_PKG_VERSION"))
                     .replace("{sdk_dep}", &sdk_dep),
             ),
             ("src/lib.rs", LIB_RS.replace("{name}", name)),
@@ -251,6 +317,7 @@ description = "A Vy page"
 crate-type = ["cdylib"]
 
 [dependencies]
+# The SDK as `vy-dev new` pinned it (vy-dev {version}).
 {sdk_dep}
 
 # The wasm32 release profile of the reference pages: small, no unwinding.
@@ -766,12 +833,8 @@ mod tests {
         assert_eq!(today().len(), 10);
     }
 
-    /// The scaffold writes the five files with the name filled in, refuses
-    /// a non-empty directory, a checkout without the SDK and a bad name,
-    /// and the `CLAUDE.md` carries the loop, the API summary and the SDK
-    /// README.
-    /// A project without `--sdk` pins the SDK to the release tag of this
-    /// `vy-dev`: `v` and the version in `[workspace.package]` of the root
+    /// The tag a project pins when this `vy-dev` does not know its commit
+    /// is `v` and the version in `[workspace.package]` of the root
     /// `Cargo.toml`, which release.yml requires the tag to be.
     #[test]
     fn sdk_tag_is_the_release_version() {
@@ -787,7 +850,47 @@ mod tests {
             .and_then(|v| v.strip_suffix('"'))
             .expect("version in [workspace.package]");
         assert_eq!(SDK_TAG, format!("v{version}"));
-        let dir = std::env::temp_dir().join(format!("vy-dev-sdk-tag-{}", std::process::id()));
+        assert_eq!(
+            SdkPin::Tag.dependency(),
+            format!(
+                "vy-sdk = {{ git = \"https://github.com/hammandevab/vy\", tag = \"v{version}\" }}"
+            )
+        );
+    }
+
+    /// A project without `--sdk` pins the SDK to the commit this `vy-dev`
+    /// was built from (`VY_BUILD_COMMIT`), which is on GitHub whether or
+    /// not its version is released; only a `vy-dev` that does not know
+    /// its commit pins the release tag. A commit is a whole id: anything
+    /// else (a short id, a tag, a branch, nothing) gives the tag.
+    #[test]
+    fn sdk_is_pinned_to_the_commit_vy_dev_was_built_from() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let pin = SdkPin::of(Some(commit));
+        assert_eq!(pin, SdkPin::Commit(commit.to_string()));
+        assert_eq!(
+            pin.dependency(),
+            format!(
+                "vy-sdk = {{ git = \"https://github.com/hammandevab/vy\", rev = \"{commit}\" }}"
+            )
+        );
+        assert!(pin.describe().contains("0123456789ab"));
+        for not in [
+            None,
+            Some(""),
+            Some("0123456789ab"),
+            Some("v0.7.0"),
+            Some("main"),
+            Some("0123456789ABCDEF0123456789ABCDEF01234567"),
+            Some("0123456789abcdef0123456789abcdef012345678"),
+        ] {
+            assert_eq!(SdkPin::of(not), SdkPin::Tag, "{not:?}");
+        }
+        assert!(SdkPin::Tag.describe().contains("--sdk"));
+        assert_eq!(SdkPin::this_build(), SdkPin::of(BUILD_COMMIT));
+
+        // What `create` writes is this build's pin.
+        let dir = std::env::temp_dir().join(format!("vy-dev-sdk-pin-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Scaffold {
             dir: dir.join("sida"),
@@ -797,13 +900,26 @@ mod tests {
         .create()
         .unwrap();
         let cargo = std::fs::read_to_string(dir.join("sida/Cargo.toml")).unwrap();
-        let line = format!(
-            "vy-sdk = {{ git = \"https://github.com/hammandevab/vy\", tag = \"v{version}\" }}"
-        );
+        let line = SdkPin::this_build().dependency();
         assert!(cargo.lines().any(|l| l == line), "{line} in {cargo}");
+        assert!(cargo.contains(concat!("(vy-dev ", env!("CARGO_PKG_VERSION"), ")")));
         let _ = std::fs::remove_dir_all(&dir);
+
+        // Every build that ships a `vy-dev` says its commit, whole: the
+        // release (tools/build_release.sh sources tools/repro_env.sh) and
+        // the Windows test build.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+        let repro = read("tools/repro_env.sh");
+        assert!(repro.contains("VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null || true)"));
+        assert!(repro.contains("export VY_BUILD_COMMIT"));
+        assert!(read("tools/build_release.sh").contains(". tools/repro_env.sh"));
     }
 
+    /// The scaffold writes the five files with the name filled in, refuses
+    /// a non-empty directory, a checkout without the SDK and a bad name,
+    /// and the `CLAUDE.md` carries the loop, the API summary and the SDK
+    /// README.
     #[test]
     fn writes_a_project() {
         let dir = std::env::temp_dir().join(format!("vy-dev-scaffold-{}", std::process::id()));
@@ -843,9 +959,7 @@ mod tests {
         };
         git.create().unwrap();
         let cargo = std::fs::read_to_string(dir.join("annan/Cargo.toml")).unwrap();
-        assert!(cargo.contains(&format!(
-            "vy-sdk = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"
-        )));
+        assert!(cargo.contains(&SdkPin::this_build().dependency()));
         let bad = Scaffold {
             dir: dir.join("x"),
             name: "x".into(),
