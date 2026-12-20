@@ -5,7 +5,8 @@
 //! The module runs only in `vy-runtime`, with its budget and memory cap,
 //! as in the client, and this process has nothing to give it.
 //!
-//! The last line of standard output is the verdict, as JSON.
+//! The verdict is written, as JSON, to `verdict.json` in the out directory
+//! (`builder::VERDICT`): never mixed with what the check prints.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -40,9 +41,13 @@ pub fn main(args: &[String]) -> ExitCode {
     let mut verdict = serde_json::json!({
         "abi_ok": false, "abi": "", "draft_ok": false, "frames": "",
     });
-    let say = |v: &serde_json::Value| {
-        println!("{v}");
-        ExitCode::SUCCESS
+    let verdict_file = Path::new(out).join("verdict.json");
+    let say = |v: &serde_json::Value| match std::fs::write(&verdict_file, v.to_string()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("the verdict could not be written: {e}");
+            ExitCode::FAILURE
+        }
     };
     let module = match std::fs::read(module_path) {
         Ok(m) => m,

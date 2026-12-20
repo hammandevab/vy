@@ -106,7 +106,10 @@ pub struct Builder {
     busy: Mutex<()>,
 }
 
-/// What `vy-bygg check` says on its last line of standard output.
+/// The file in `out/` where `vy-bygg check` writes its verdict, as JSON.
+pub const VERDICT: &str = "verdict.json";
+
+/// What `vy-bygg check` wrote in [`VERDICT`].
 #[derive(Debug, Default)]
 struct Checked {
     abi_ok: bool,
@@ -330,13 +333,15 @@ impl Builder {
             .env_clear()
             .env("HOME", job.join("home"))
             .env("TMPDIR", job.join("tmp"));
+        // Nothing the compiler left can stand for the check's verdict.
+        let _ = std::fs::remove_file(job.join("out").join(VERDICT));
         let run = self.sandbox.run(check, job, &self.config.check)?;
         self.sandbox.kill_all();
-        let checked = run
-            .output
-            .lines()
-            .rev()
-            .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        // The verdict is a file of its own in `out/`, read as every output
+        // is, never a line picked out of what the check printed.
+        let checked = read_output(job, &job.join("out").join(VERDICT), 64 * 1024)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             .map(|v| Checked {
                 abi_ok: v["abi_ok"] == true,
                 abi: v["abi"].as_str().unwrap_or_default().to_string(),

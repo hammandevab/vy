@@ -29,6 +29,12 @@ getrandom.workspace = true
 # of the answers, the crate the tree already has through vy-manifest.
 vy-bygg.workspace = true
 serde_json.workspace = true
+# The ABI check (`check_abi_bytes`, wasmparser over the module's bytes) the
+# site runs itself before it signs a build with an account's key: it does
+# not sign on the build service's word (granskning 0149, fynd 2). Without
+# its `wasmtime` feature: nothing of a page is run here. A workspace crate;
+# it brings vy-render and vy-dl, which the tree has.
+vy-runtime = { path = "../vy-runtime", default-features = false }
 
 # `statvfs` for the free room on the users' pages' volume (sidor.rs): the
 # libc crate the tree already has (getrandom, wasmtime, vy-runtime), no new
