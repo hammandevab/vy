@@ -279,6 +279,44 @@ fn spec_l_2_5_the_drawer_does_not_trust_a_bend() {
     assert_eq!(drawn(many(1, 257)), None);
 }
 
+/// SPEC-D.4.3, SPEC-L.3.1: a `BEND` counts as a `MESH` toward the list's
+/// million vertices, and a list past them bends nothing: 1 024 `BEND` of a
+/// model of 65 536 vertices on four joints would be 67 million to bend,
+/// seconds here, and are refused at once.
+#[test]
+fn spec_l_3_1_a_list_past_the_vertices_bends_nothing() {
+    let n = m3::MAX_VERTICES as usize;
+    let big = Model {
+        positions: (0..n).map(|i| [i as f32 * 1e-4, 0.0, 5.0]).collect(),
+        normals: vec![[0.0, 0.0, -1.0]; n],
+        uvs: vec![[0.0, 0.0]; n],
+        colors: vec![[200, 200, 200]; n],
+        indices: vec![0, 1, 2],
+        len: (12 + 44 * n + 2 * 3) as u64,
+        skin: Some(Skin {
+            joints: 4,
+            of: vec![[0, 1, 2, 3]; n],
+            weights: vec![[64, 64, 64, 63]; n],
+        }),
+    };
+    let images = cache(vec![big]);
+    let bends = |count: usize| {
+        let mut ops = vec![Op::Scene(scene())];
+        ops.extend((0..count).map(|_| Op::Bend(bend(1, vec![elbow(); 4]))));
+        ops
+    };
+    let fifteen = bends(15);
+    let within = layer(&fifteen, &images).expect("983 040 vertices");
+    assert_eq!(within.meshes.len(), 15);
+    let p = within.meshes[0].model.positions[1];
+    assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] + 0.4999).abs() < 1e-5 && (p[2] - 5.0).abs() < 1e-5);
+    assert!(layer(&bends(16), &images).is_none(), "1 048 576 vertices");
+    let at = std::time::Instant::now();
+    assert!(layer(&bends(1024), &images).is_none());
+    let took = at.elapsed();
+    assert!(took.as_secs_f64() < 1.0, "refused in {took:?}");
+}
+
 /// SPEC-L.2.6, SPEC-9.3.3: a `BEND` is charged as the `MESH` of its bent
 /// model, a unit a vertex more, after the list's `MESH` and before its
 /// `GLASS`; one stretched over the window pays for the window, and one
