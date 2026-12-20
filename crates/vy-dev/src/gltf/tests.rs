@@ -269,7 +269,7 @@ fn import_file_writes_the_asset_and_its_images() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("arm.glb"), arm(&png(4, 4))).unwrap();
     let got = import_file(&dir.join("arm.glb"), &out).unwrap();
-    assert_eq!(std::fs::read(out.join("arm.vya")).unwrap(), got.asset);
+    assert_eq!(std::fs::read(out.join("arm.vyt")).unwrap(), got.asset);
     assert_eq!(std::fs::read(out.join("arm-0.png")).unwrap(), png(4, 4));
     // The same as a .gltf with its buffer in a file beside it.
     let glb = arm(&png(4, 4));
