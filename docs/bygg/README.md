@@ -114,7 +114,7 @@ Två nycklar, med olika uppgifter:
 | Görs | av `vy-dev publish` första gången, i klientens katalog (`publish.key`, inte i projektet) | av servern, på sidan `publicera` i VyberWeb |
 | Servern har | den publika halvan, och lämnar ut den i nyckelfilen och delegeringen | bara SHA-256 av den |
 | Klienten ser | den, och pinnar den | aldrig |
-| Tas tillbaka | "Börja om" på `publicera`: nyckeln och alla sidor tas bort | "Ta bort" på `publicera`, en i taget |
+| Tas tillbaka | "Börja om" på `publicera`: nyckeln, alla sidor och alla publiceringsnycklar tas bort | "Ta bort" på `publicera`, en i taget; alla vid "Börja om" |
 
 **Två saker krävs för att byta en sida:** publiceringsnyckeln och den registrerade
 signeringsnyckeln. Den första uppladdningen registrerar signeringsnyckeln; sedan vägrar servern
@@ -123,19 +123,32 @@ inte publiceringsnyckeln. Den som kommer över en publiceringsnyckel kan därfö
 eget, bara ta bort sidor, tills nyckeln tas tillbaka. Undantaget är tiden innan den första
 uppladdningen: då registrerar den första som laddar upp sin signeringsnyckel. `publicera` visar
 signeringsnyckelns id, och `vy-dev publish` skriver ut sin, så att användaren ser om de stämmer.
+"Börja om" tar tillbaka varje publiceringsnyckel, så att en som har läckt (skälet att börja om)
+aldrig hinner registrera en egen signeringsnyckel; en ny nyckel görs efteråt på `publicera`.
+
+**Signeringsnyckeln går inte att byta utan kostnad.** Klienten pinnar den vid första besöket
+(SPEC-7.4.4) och glömmer aldrig en pinne; en ny nyckel godtas bara genom ett manifest som är
+signerat med den gamla (`next_key_id`). Efter "Börja om", eller om `publish.key` försvinner, ser
+därför **varje den som har besökt sidorna förut dem utan rättigheter, för alltid**; bara nya
+besökare får dem som förut. `publish.key` ska sparas, och en kopia av den ska finnas någon
+annanstans. Det säger `publicera` vid "Börja om", och `vy-dev publish` varje gång den publicerar.
 
 **Så går det till:**
 
-1. Användaren öppnar `vy://www.vyber.se/publicera` i VyberWeb. Sidan ber om en fråga
+1. Användaren öppnar `vy://www.vyber.se/publicera` i VyberWeb. Sidan frågar först sajten om den tar
+   emot användares sidor (`POST /_vy/sidor/on`); gör den inte det står "Inte påslaget än" och
+   ingenting annat. Sidan publiceras på www.vyber.se vid nästa driftsättning, också innan zonen är
+   på. Annars ber sidan om en fråga
    (`/_vy/id/nonce`), ber klienten intyga vem användaren är (`id_sign`; klienten frågar första
    gången, i sin egen rad) och öppnar en session med intyget (`POST /_vy/sidor/open`). Servern
    prövar intyget med sin egen `check`, som `/_vy/keep/` gör.
 2. Sidan visar värden (`ada.sidor.vyber.se`), signeringsnyckelns id om en är registrerad, sidorna
    och publiceringsnycklarna (när de gjordes och användes senast). "Ny publiceringsnyckel" ger en
    nyckel som visas en gång; Ctrl+C kopierar den (SPEC-8.2.4, ingen capability).
-3. I terminalen: `vy-dev publish --save-key` läser nyckeln från tangentbordet och sparar den i
-   klientens katalog (`publish.token`, läsbar bara för användaren), eller `VY_PUBLISH_KEY` i
-   miljön. Claude behöver aldrig se den.
+3. I terminalen: `vy-dev publish --save-key [--to <sajt>]` läser nyckeln från tangentbordet utan att
+   visa den och sparar den i klientens katalog (`publish.token`, läsbar bara för användaren), med
+   den sajt den är för; eller `VY_PUBLISH_KEY` i miljön, för sajten i `VY_PUBLISH_SITE`. `vy-dev`
+   skickar nyckeln bara till sin sajt: en annan `--to` vägras. Claude behöver aldrig se den.
 4. `vy-dev publish` i projektet bygger sidan, signerar med signeringsnyckeln och laddar upp. Svaret
    är adressen: `vy://ada.sidor.vyber.se/<sida>`. `vy-dev unpublish <sida>` tar bort en sida.
 
@@ -156,9 +169,13 @@ sätter katalogen till `/data/sidor` på volymen; zonen sätter ägaren när DNS
 | `/_vy/sidor/state` | biljetten | läget |
 | `/_vy/sidor/create` | biljetten | en ny publiceringsnyckel, en gång, och läget |
 | `/_vy/sidor/revoke` | biljetten och nyckelns id (8 byte) | läget |
-| `/_vy/sidor/restart` | biljetten | signeringsnyckeln glömd och sidorna borttagna; läget |
-| `/_vy/sidor/upload/<sida>` | `Authorization: Bearer vypk_…`; signeringsnyckeln (32 byte) och paketet | sidans `vy://`-adress |
-| `/_vy/sidor/unpublish/<sida>` | `Authorization: Bearer vypk_…` | – |
+| `/_vy/sidor/restart` | biljetten | signeringsnyckeln glömd, alla publiceringsnycklar tillbakatagna och sidorna borttagna; läget |
+| `/_vy/sidor/remove` | biljetten och sidans namn | läget |
+| `/_vy/sidor/on` | – | zonen, eller 404 när sajten inte tar emot användares sidor |
+| `/_vy/sidor/upload/<sida>` | i kroppen efter versionen: publiceringsnyckeln (32 byte), signeringsnyckeln (32 byte) och paketet | sidans `vy://`-adress |
+| `/_vy/sidor/unpublish/<sida>` | i kroppen efter versionen: publiceringsnyckeln (32 byte) | – |
+
+Ett spärrat konto får bara `state`: allt annat svarar 403.
 
 Läget är värden, signeringsnyckelns id, publiceringsnycklarna (id, gjord, senast använd) och
 sidorna (namn, storlek, när). Kroppar och nycklar skrivs aldrig i loggen.
@@ -174,15 +191,16 @@ sidorna (namn, storlek, när). Kroppar och nycklar skrivs aldrig i loggen.
 | `/` | en lista med användarens sidor, för en webbläsare |
 | allt annat | 404 |
 
-En värd under zonen som ingen har publicerat på, eller en spärrad, svarar 404 på allt.
+En värd under zonen som ingen har publicerat på svarar 404 på allt, och en spärrad 410.
 
 **På disken** (`/data/sidor`):
 
 ```
 zone.key                       zonens nyckel, 32 byte, läsbar bara för servern, görs första gången
-accounts/<kontonummer>/account namn och signeringsnyckel
+accounts/<kontonummer>/account namn, signeringsnyckel, och "deleted" för ett spärrat konto som tagits bort
 accounts/<kontonummer>/tokens  en rad per publiceringsnyckel: SHA-256, gjord, senast använd
 accounts/<kontonummer>/pages/<sida>.vyp
+accounts/<kontonummer>/pages/<sida>.idx  sidans namn, sammanfattning och blobbarnas hashar
 ```
 
 **Gränser** i steg 1, alla i koden som konstanter:
@@ -193,19 +211,25 @@ accounts/<kontonummer>/pages/<sida>.vyp
 | Sidor per konto | 20 |
 | Byte per konto | 32 MiB |
 | Hela zonen | 2 GiB (`VY_SIDOR_MAX_MB`): sedan vägras nya uppladdningar |
+| Volymen | en uppladdning som skulle lämna mindre än 512 MiB fritt vägras (507) |
 | Uppladdningar | 30 i timmen per konto, en åt gången per konto, fyra åt gången på servern |
+| Uppladdningar vars huvud inte har kommit | 16 åt gången, två från en adress; huvudet ska komma inom 10 s |
 | Publiceringsnycklar | fem per konto |
 | Biljetter | tio minuter, högst fyra per konto |
 | En sidas namn | `a`–`z`, `0`–`9`, `-` och `_`, 1–64 tecken, börjar med bokstav eller siffra; inte `index` (varje namn `vy-dev new` ger ett projekt) |
 
-Uppladdningens kropp läses inte av serverns fyra arbetstrådar: nyckeln prövas först, sedan läses
-kroppen i en egen tråd, som får ta högst 120 s, prövat mellan bitarna. Servern prövar att paketet
-går att packa upp (`Package::unpack`, hashar och storlekar) och att manifestet är signerat med
-nyckeln. Den kör ingenting av det: att modulen håller ABI:t prövar klienten, och i steg 2
-byggservern.
+Uppladdningens kropp läses inte av serverns fyra arbetstrådar. Huvudet (versionen och de två
+nycklarna, 65 byte) ska komma inom 10 sekunder och prövas först: publiceringsnyckeln,
+signeringsnyckeln, kontots tur och timme, och om ett paket av den längden får plats hos kontot, i
+zonen och på volymen. Först då tas en av de fyra platserna, och resten läses i en egen tråd, som
+får ta högst 120 s och vänta högst 30 s på data. Servern prövar att paketet går att packa upp
+(`Package::unpack`, hashar och storlekar), att manifestet är signerat med nyckeln och att
+publiceringsnyckeln fortfarande gäller. Den kör ingenting av det: att modulen håller ABI:t prövar
+klienten, och i steg 2 byggservern.
 
 **Ett borttaget konto** (ID-tjänstens `delete`) tar med sig sina sidor och nycklar; namnet förblir
-upptaget, så värden går aldrig till någon annan.
+upptaget, så värden går aldrig till någon annan. Ett spärrat konto som tas bort behåller sina
+sidor, dolda (410), tills ägaren tar bort dem (nedan).
 
 ### Rum
 
@@ -215,27 +239,47 @@ når i steg 1 bara sin egen värd, och där finns ingen.
 
 ### Moderering
 
-`VY_SIDOR_BLOCKED` (namn åtskilda med blanksteg), satt hos Railway, spärrar konton: deras värd
-svarar 404 på allt, och de kan inte ladda upp eller göra nycklar. Filerna ligger kvar på volymen,
-så att en spärr går att häva och ett innehåll går att visa för den som frågar. Att ta bort dem
-helt är ett beslut för ägaren (öppen fråga nedan). En ändrad variabel ger en ny driftsättning hos
-Railway, så en spärr gäller inom några minuter.
+Ägarens beslut (genom samordnaren, 20 december 2026):
+
+- `VY_SIDOR_BLOCKED` (kontonamn eller värdnamn, åtskilda med blanksteg), satt hos Railway, spärrar
+  konton: deras värd svarar **410** på allt, och de kan varken ladda upp, ta bort sidor, göra eller
+  ta tillbaka nycklar eller börja om, varken på `publicera` eller med `vy-dev`.
+- Filerna ligger kvar på volymen, så att en spärr går att häva och ett innehåll går att visa för den
+  som frågar. Tar ett spärrat konto bort sig självt ligger sidorna kvar, dolda (410), också efter
+  en omstart.
+- `VY_SIDOR_REMOVE` (samma form) tar bort kontons sidor och nycklar när servern startar. Ett
+  spärrat konto som har tagits bort försvinner då helt, och likaså när spärren hävs.
+- En ändrad variabel ger en ny driftsättning hos Railway, så det gäller inom några minuter.
 
 ### Vad ägaren gör
 
-Hos **Simply**, där vyber.se ligger:
+I den här ordningen; posterna hos Simply får man av Railway, och zonens TXT-post av servern.
 
-1. En CNAME-post `*.sidor` mot samma Railway-mål som `www`.
-2. De poster Railway visar när domänen läggs till: en CNAME `_acme-challenge.sidor` (för
-   certifikatet) och en TXT för att visa att domänen är ägarens.
-3. En TXT-post `_vy.sidor` med `v=vy1; d=<zonens nyckel>`. Servern skriver raden i sin logg när den
-   startar med en zon, och på `https://www.vyber.se/.well-known/vy-dns`.
+1. **Railway:** lägg till den anpassade domänen `*.sidor.vyber.se` på tjänsten. Railway visar tre
+   poster: en CNAME för `*.sidor`, en CNAME för `_acme-challenge.sidor` (mot
+   `authorize.railwaydns.net`, för certifikatet) och en TXT som visar att domänen är ägarens.
+   Hobby-planen har två anpassade domäner per tjänst: `www.vyber.se` och den här.
+2. **Simply:** lägg in de tre posterna som Railway visar dem. Har vyber.se en CAA-post måste den
+   tillåta Let's Encrypt (`0 issue "letsencrypt.org"`); utan CAA-post behövs ingen.
+3. **Railway:** se hur stor volymen på `/data` är (Hobby: 5 GB som standard). ID-tjänstens konton
+   och Brevs köer ligger där också. Sätt `VY_SIDOR_MAX_MB` så att användarnas sidor och 512 MiB
+   till får plats bredvid dem, till exempel 2048 på 5 GB. Sätt sedan
+   `VY_SIDOR_ZONE=sidor.vyber.se`. Servern startar om och skriver i loggen raden
+   `sidor: the zone's TXT record (SPEC-7.4.9): _vy.sidor.vyber.se. IN TXT "v=vy1; d=…"`; samma rad
+   står på `https://www.vyber.se/.well-known/vy-dns`.
+4. **Simply:** lägg in en TXT-post med namnet `_vy.sidor` och värdet `v=vy1; d=<64 hextecken>`,
+   **utan citattecknen** från raden. Med citattecknen går posten inte att läsa, och då körs varje
+   användares sida i begränsat läge utan fråga, vilket är värre än ingen post alls.
 
-Hos **Railway**:
+**Kontroll efteråt:**
 
-1. Lägg till den anpassade domänen `*.sidor.vyber.se` på tjänsten. Hobby-planen har två anpassade
-   domäner per tjänst: `www.vyber.se` och den här.
-2. Sätt `VY_SIDOR_ZONE=sidor.vyber.se`. Volymen på `/data` finns redan.
+- `dig +short TXT _vy.sidor.vyber.se` ger `"v=vy1; d=…"` (dig visar själv citattecken runt värdet);
+- `dig +short x.sidor.vyber.se` ger Railways mål, och `dig +short TXT _vy.x.sidor.vyber.se` ingen
+  TXT-post;
+- `curl -sI https://x.sidor.vyber.se/` ger `404` från `vy-serve` med ett giltigt certifikat. Railway
+  säger att ett certifikat för en jokerdomän kan ta upp till 72 timmar;
+- `https://www.vyber.se/publicera` visas för en webbläsare, och i VyberWeb säger sidan inte längre
+  "Inte påslaget än".
 
 Vet ingen om Simply godtar `*` som namn på en CNAME-post, prövas det först; annars får zonen
 flyttas till en DNS-tjänst som gör det.
@@ -294,7 +338,8 @@ håller det: claude.ai:s inloggning visar en kod, och användaren godkänner den
 ## Öppna frågor
 
 1. Egen domän för användares sidor i stället för `sidor.vyber.se` (avsnittet om origin).
-2. Spärrade konton: ska filerna tas bort, och efter hur lång tid?
+2. Spärrade konton: beslutat (Moderering ovan); kvar är om filerna ska tas bort av sig själva efter
+   en tid.
 3. Steg 2: förvaltad signeringsnyckel eller VyberWeb som signerar.
 4. Steg 3: inloggningen genom `koppla` (W4 steg C).
 
@@ -325,3 +370,31 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
 - **Inte med:** handboken (`docs/BYGGHANDBOK.md`) säger inget om att publicera förrän ägaren har
   satt på det på vyber.se; en nyckellogg för användarnas värdar; om Simply tar `*` som namn på en
   CNAME-post är inte prövat.
+
+### Efter granskning 0147
+
+- **Specen** (fynd 1): SPEC-7.4.2 och SPEC-7.6.3 nämner delegeringen, och SPEC-7.4.9 säger om en
+  `d=`-post som inte går att läsa det koden gör.
+- **"Börja om"** (fynd 2 och 3) tar tillbaka alla publiceringsnycklar, och en uppladdning som var på
+  väg publicerar ingenting. `publicera`, `vy-dev publish` och planen säger vad en ny
+  signeringsnyckel kostar de tidigare besökarna, och att `publish.key` ska sparas med en kopia.
+- **Uppladdningens huvud** (fynd 4) ska komma inom 10 s och prövas innan en av de fyra platserna
+  tas. `tiny_http` har fått `Request::set_read_timeout` (`vendor/tiny_http/VY.md`, punkt 9).
+  Prövat med tysta anslutningar: sex sådana håller ingen plats, en sjunde från samma adress vägras
+  genast, och de tysta får 408. Biblioteket tar en ny anslutning i en ny tråd bara när ingen tråd
+  är ledig, och en skur av anslutningar kan köas bakom trådar som strax väntar på en tyst kropp;
+  med tidsgränsen frigörs de inom 10 s.
+- **Ägarens steg** (fynd 5) står i rätt ordning, utan citattecken, med kontroller efteråt; servern
+  lämnar 512 MiB fritt på volymen.
+- **Spärren** (fynd 6) som ägaren beslutat: 410, ingenting går att ändra, och ett spärrat konto som
+  tas bort ligger kvar dolt tills `VY_SIDOR_REMOVE` eller tills spärren hävs.
+- **`publicera`** (fynd 7) frågar först om sajten tar emot användares sidor.
+- **`vy-dev`** (fynd 8) skickar publiceringsnyckeln bara till den sajt den sparades för, och visar
+  den inte medan den klistras in (`stty` på Unix, konsolens läge i Windows; Windows-vägen är inte
+  byggd i den här miljön).
+- **Namn** (fynd 9) som skulle ge en värd som börjar med `xn--`, har `--` på plats 3–4 eller slutar
+  med `-` kan inte publicera.
+- **Index** (fynd 10): `<sida>.idx` bredvid paketet; listan och en blob som inte finns packar inte
+  upp något.
+- **Smått** (fynd 11): kvoterna prövas på huvudet, `X-Forwarded-Host` tros bara med
+  `--behind-proxy`, och felet för ett sidnamn säger 64.
