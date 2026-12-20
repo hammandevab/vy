@@ -606,12 +606,30 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            // The whole request, head and body, however many reads it
+            // takes: the client writes them apart.
+            let mut got = Vec::new();
             let mut buf = [0u8; 1024];
-            let n = s.read(&mut buf).unwrap();
-            let asked = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let whole = |got: &[u8]| {
+                let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
+                    return false;
+                };
+                let head = String::from_utf8_lossy(&got[..end]).to_ascii_lowercase();
+                let length: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .map_or(0, |v| v.trim().parse().unwrap());
+                got.len() >= end + 4 + length
+            };
+            while !whole(&got) {
+                let n = s.read(&mut buf).unwrap();
+                assert!(n > 0, "the client closed before its request was whole");
+                got.extend_from_slice(&buf[..n]);
+            }
             s.write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 5\r\n\r\nhello")
                 .unwrap();
-            asked
+            String::from_utf8_lossy(&got).into_owned()
         });
         let (status, body) = http(
             "POST",
