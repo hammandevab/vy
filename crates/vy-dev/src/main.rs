@@ -214,14 +214,15 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     let site = publish::site_url(to)?;
     let token_path = publish::token_path()?;
     if a.has("save-key") {
-        eprintln!("Paste the publishing key from vy://{to}/publicera and press Enter:");
-        let mut line = String::new();
-        std::io::stdin().read_line(&mut line)?;
-        publish::save_token(&line, &token_path)?;
-        println!("kept in {}", token_path.display());
+        eprintln!(
+            "Paste the publishing key from vy://{to}/publicera (it is not shown) and press Enter:"
+        );
+        let line = publish::read_secret_line()?;
+        publish::save_token(&line, &site, &token_path)?;
+        println!("kept in {}, for {site}", token_path.display());
         return Ok(ExitCode::SUCCESS);
     }
-    let Some(token) = publish::read_token(&token_path)? else {
+    let Some(token) = publish::read_token(&token_path, &site)? else {
         bail!("{}", publish::no_token_help(to));
     };
     let dir = a.positional.first().map(String::as_str).unwrap_or(".");
@@ -230,8 +231,9 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     let (key, created) = paths::load_or_create_key(&key_path)?;
     if created {
         eprintln!(
-            "new signing key for publishing: {} (keep it: the site takes pages signed by it alone)",
-            key_path.display()
+            "new signing key for publishing: {} ({})",
+            key_path.display(),
+            publish::KEEP_THE_KEY
         );
     }
     let out = project
@@ -243,7 +245,12 @@ fn cmd_publish(args: &[String]) -> Result<ExitCode> {
     }
     let package = std::fs::read(&out).with_context(|| format!("reading {}", out.display()))?;
     let address = publish::upload(&site, &project.name, &token, &key, &package)?;
-    println!("signing key: {}", key.public().key_id());
+    println!(
+        "signing key: {} in {}: {}",
+        key.public().key_id(),
+        key_path.display(),
+        publish::KEEP_THE_KEY
+    );
     println!("published: {address}");
     Ok(ExitCode::SUCCESS)
 }
@@ -257,7 +264,7 @@ fn cmd_unpublish(args: &[String]) -> Result<ExitCode> {
     };
     let to = a.value("to").unwrap_or(publish::DEFAULT_SITE);
     let site = publish::site_url(to)?;
-    let Some(token) = publish::read_token(&publish::token_path()?)? else {
+    let Some(token) = publish::read_token(&publish::token_path()?, &site)? else {
         bail!("{}", publish::no_token_help(to));
     };
     publish::unpublish(&site, page, &token)?;

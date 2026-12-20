@@ -27,6 +27,12 @@ getrandom.workspace = true
 # Mozilla's roots); no crate is added to Cargo.lock.
 ureq.workspace = true
 
+# `vy-dev publish --save-key`: the console's echo off while the key is
+# pasted (Win32 `SetConsoleMode`); the crate and version vy-proto and
+# vy-shell already use there, one more feature gate. On Unix `stty` does it.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # Event kinds and method names when the Studio test drives the module.
 vy-abi.workspace = true
