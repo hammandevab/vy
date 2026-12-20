@@ -22,6 +22,16 @@ anyhow.workspace = true
 # 16 bytes of OS entropy for the dev API's per-run token (the version ring and
 # vy-publish already use).
 getrandom.workspace = true
+# `vy-dev publish`: one POST of the package to the site over HTTPS. The
+# client and TLS the tree already has for vy-proto (rustls with ring and
+# Mozilla's roots); no crate is added to Cargo.lock.
+ureq.workspace = true
+
+# `vy-dev publish --save-key`: the console's echo off while the key is
+# pasted (Win32 `SetConsoleMode`); the crate and version vy-proto and
+# vy-shell already use there, one more feature gate. On Unix `stty` does it.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
 # Event kinds and method names when the Studio test drives the module.
@@ -29,3 +39,7 @@ vy-abi.workspace = true
 # The client's own request path (`Fetcher::request`, `transport_allowed`) in the
 # origin-boundary tests.
 vy-proto.workspace = true
+# `vy-dev publish` against a local vy-serve that is an ID service
+# (tests/publish.rs): an account made as a client makes it, and a module.
+vy-id = { workspace = true, features = ["client"] }
+wat.workspace = true

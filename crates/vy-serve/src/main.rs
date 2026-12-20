@@ -13,7 +13,17 @@
 //! itself on Railway: the asker's address is the one the proxy in front
 //! wrote in `X-Real-IP`), `--brev-relay` (`VY_BREV_RELAY=1`: Brev's relay
 //! under `/_vy/brev/` for a site that is an ID service, docs/brev/README.md;
-//! off by default, and then 404 there), and `VY_WEBB_ISSUER_KEY` (only in
+//! off by default, and then 404 there), `--sidor-zone` (`VY_SIDOR_ZONE`:
+//! each account of the ID service may publish pages on a host of its own,
+//! `<name>.<zone>`, docs/bygg/README.md), `--sidor-dir` (`VY_SIDOR_DIR`,
+//! where they are kept; `sidor` beside the ID service's directory when not
+//! given, and on Railway only on a mounted volume), `VY_SIDOR_BLOCKED`
+//! (account names, separated by spaces, that may not publish and whose
+//! pages are not served), `VY_SIDOR_REMOVE` (account names whose pages and
+//! keys are removed at start; a deleted account the site blocked goes
+//! whole), `VY_SIDOR_MAX_MB` (what the whole zone may hold, 2048 when
+//! not given; set it to fit the volume beside the accounts and Brev's
+//! queues) and `VY_WEBB_ISSUER_KEY` (only in
 //! the environment: the web issuer's key as 64 hex digits, which the
 //! operator makes with `openssl rand -hex 32`; with it a site that is an
 //! ID service pairs browsers from VyberWeb, docs/webb/W4.md step C, and
@@ -27,7 +37,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-dir <dir>] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -48,6 +58,23 @@ fn main() -> ExitCode {
     // Brev's relay is off unless it is asked for by name (granskning
     // 0109): an ID service is no relay by itself.
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
+    let mut sidor_zone = env("VY_SIDOR_ZONE");
+    let mut sidor_dir = env("VY_SIDOR_DIR");
+    let names = |var: &str| -> Vec<String> {
+        env(var)
+            .map(|v| v.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+    let sidor_blocked = names("VY_SIDOR_BLOCKED");
+    let sidor_removed = names("VY_SIDOR_REMOVE");
+    let sidor_max_bytes = match env("VY_SIDOR_MAX_MB").map(|v| v.parse::<u64>()) {
+        None => None,
+        Some(Ok(mb)) => Some(mb.saturating_mul(1024 * 1024)),
+        Some(Err(_)) => {
+            eprintln!("error: VY_SIDOR_MAX_MB is not a number");
+            return usage();
+        }
+    };
     // The web issuer's key (SPEC-7.2.7): the environment's, never a flag,
     // which every process on the machine could read, and never said: a
     // value that is no key is named by its variable only.
@@ -76,6 +103,8 @@ fn main() -> ExitCode {
             "--id-dir" => id_dir = value(),
             "--behind-proxy" => behind_proxy = true,
             "--brev-relay" => brev_relay = true,
+            "--sidor-zone" => sidor_zone = value(),
+            "--sidor-dir" => sidor_dir = value(),
             "--quiet" => quiet = true,
             _ => return usage(),
         }
@@ -99,6 +128,28 @@ fn main() -> ExitCode {
             id_dir = None;
         }
     }
+    // The users' pages likewise: kept where a deploy does not take them.
+    let sidor_dir = sidor_dir.map(PathBuf::from).or_else(|| {
+        id_dir
+            .as_deref()
+            .and_then(|d| std::path::Path::new(d).parent())
+            .map(|p| p.join("sidor"))
+    });
+    if let (Some(dir), Some(zone), true) = (
+        &sidor_dir,
+        &sidor_zone,
+        env("RAILWAY_PUBLIC_DOMAIN").is_some(),
+    ) {
+        let mounted =
+            env("RAILWAY_VOLUME_MOUNT_PATH").is_some_and(|mount| dir.starts_with(mount.trim_end()));
+        if !mounted {
+            eprintln!(
+                "sidor: NO users' pages under *.{zone}: {} is not on a volume, and pages kept there would be gone at the next deploy",
+                dir.display()
+            );
+            sidor_zone = None;
+        }
+    }
     let config = Config {
         dir: PathBuf::from(dir),
         bind,
@@ -109,6 +160,11 @@ fn main() -> ExitCode {
         behind_proxy,
         brev_relay,
         webb_issuer_key,
+        sidor_zone,
+        sidor_dir,
+        sidor_blocked,
+        sidor_removed,
+        sidor_max_bytes,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
