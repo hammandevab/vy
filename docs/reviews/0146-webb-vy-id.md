@@ -235,3 +235,89 @@ avsnittet och tabellen. Den behöver två tillägg, se fynd 1 och 2.
   finns på plats.
 
 Fynd 3–5 kan tas i nästa PR. Fynd 6 behöver inget nu.
+
+## Efter rättningen
+
+Granskat: `ab56dd0`, fyra commits (`c24b6d9`, `101d905`, `ba04d26`, `ab56dd0`) ovanpå `adebe64`.
+Jag skrev inte rättningen. Mutationerna körde jag i en kopia under `/tmp`, som är borttagen.
+
+**Dom.** `VY_WEBB_ISSUER_KEY` får sättas på www.vyber.se, sedan ägaren eller ombudet har bekräftat
+stycket "Det som blir kvar" i hotanalysen. Där står "Ägaren har genom granskaren valt att det räcker
+så", men jag har inte fått eller förmedlat något sådant beslut. Rätta orden till vem som beslutade,
+eller låt ägaren skriva under. Ingen ändring i koden behövs före nyckeln.
+
+| Fynd | Läge |
+| --- | --- |
+| 1. Sessioner efter en borttagen koppling | **Rättat.** Sessionen minns webbnyckeln, och varje `save` frågar `webb_holds`. Efter `webb-end`, `webb-remove`, ett nytt lösenord eller ett borttaget konto blir svaret 403, och Adas egen session går vidare. Utan kontrollen faller testet (mutation). |
+| 2. Nätfiske | **Rättat så långt det går, och risken står i hotanalysen.** `koppla` visar "Granska koden" före "Godkänn", med kodens ålder, samma eller ett annat nätverk och varningen. En kod som ändras efter granskningen granskas igen. Ett nytt lösenord tar bort alla kopplingar (mutation fälld). Det som blir kvar väntar på ägarens bekräftelse, se Dom. |
+| 3. Nej och kopplad | **Rättat i specen.** SPEC-7.2.7 säger att ett nej gäller besöket, och att en sida kan se om webbläsaren är kopplad. |
+| 4. SPEC-11.3.8 | **Rättat.** Kom frågan i raden räknas ett ja först när pekaren har flyttats. Prövat i Chrome: utan rörelse är Tillåt av efter 0,9 s. Ett lås som webbläsaren ger medan frågan står släpps, och sidan får `b = 3`. |
+| 5. Reläet och skrivfel | **Rättat.** Ett test visar att reläet vägrar ett webbcertifikat (403). Kan `unpair` inte skriva filen svarar tjänsten 500, och kopplingen finns kvar i minnet och på disken. |
+| 6. Bra att veta | **Rättat.** `koppla` i webbvisningen säger "Öppna sidan i VyberWeb". Väntan går genom `webb-wait`, under en egen gräns på 600 i minuten. Högst åtta väntande koder per adress. |
+
+**Det du bad mig pröva.**
+
+- **`webb-code` lämnar inget ut av värde.**
+  - Den kräver kontots eget intyg och en nonce, och ett webbcertifikat duger inte.
+  - En fel kod räknas mot samma tio i timmen som `webb-approve`. Utan den räkningen faller testet
+    (mutation). Att pröva koder går alltså inte fortare än förut.
+  - Svaret är kodens ålder och en enda bit: om koden begärdes från samma adress som den som frågar.
+    Adressen själv skickas aldrig.
+  - Vid nätfiske är det angriparens webbläsare som gjorde koden. Biten går därför till offret, inte
+    till angriparen.
+- **Gränsen på 600 för `webb-wait` ger ingen väg att gissa koder.**
+  - Svaret 0 kräver att koden hör till just den webbnyckel som frågar. Utan den nyckeln svarar
+    tjänsten 410 för varje kod.
+  - Med en nyckel ger den bara om nyckeln är kopplad.
+  - Gränsen gäller bara `webb-wait`. Godkännande och granskning ligger kvar under gränsen per konto.
+- **Lösenordsbytet är tillräckligt atomärt.**
+  - Hela tjänsten ligger bakom ett lås.
+  - Kopplingarna tas bort först, på disk och sedan i minnet. Går det inte svarar tjänsten 500, och
+    ingenting är ändrat.
+  - Misslyckas sedan skrivningen av lösenordet, eller stannar processen mellan de två skrivningarna,
+    finns det gamla lösenordet kvar men inga kopplingar. Felet hamnar alltså på den säkra sidan.
+    Samma ordning gäller när ett konto tas bort.
+- **De frysta delarna** är orörda: 8 av 8 gröna. `spec_trace.py`: 307 av 307.
+
+**Bevis.**
+
+- `cargo fmt --all --check` ger ingen diff. Clippy för `vy-id` och `vy-serve` med `-D warnings` ger
+  inga varningar.
+- `cargo test -p vy-id`: 96 av 96 gröna. `cargo test -p vy-serve --lib`: 96 gröna, ett ignorerat
+  sedan tidigare.
+- Kärnan och `koppla` byggda. `granskning.mjs`: 42 av 42 gröna. `browser.mjs --served` i Chrome 153:
+  74 kontroller, ingen föll.
+- Fyra mutationer. Tre fälldes:
+  - ett nytt lösenord som inte tar bort kopplingarna;
+  - `webb-code` som inte räknar fel koder;
+  - `save` utan `webb_holds`.
+
+  En överlevde, se nästa punkt.
+
+**Nytt, litet (rätta i nästa PR).**
+
+- **Inget test håller `webb-wait` till webbnyckeln.** Jag tog bort kravet att koden hör till
+  nyckeln (`c.key == key`) och alla tester var fortfarande gröna. Koden är rätt i dag. Men det är
+  just den raden som gör att 600 i minuten inte kan användas för att pröva koder utan konto. Lägg
+  till ett test där en annan nyckel frågar efter en kod som väntar, och väntar 410.
+- **Samma nätverk är adressen som tjänsten räknar.** Det betyder tre saker:
+  - Utan `X-Real-IP` bakom proxyn delar alla en adress, och alla får "samma nätverk". På Railway
+    sätts huvudet.
+  - En angripare hos samma operatör med delad IPv4-adress får också "samma nätverk".
+  - IPv4 i den ena och IPv6 i den andra ger "ett annat nätverk" hemma.
+
+  Varningen står i båda fallen, så det är godtagbart.
+- **Kvar sedan tidigare, utanför den här PR:en.** En session som VyberWebs egen identitet öppnade
+  gäller fortfarande i 12 timmar efter att kontot har tagits bort.
+
+**Inte prövat.**
+
+- Konformansen med de fem nya och ändrade guldbilderna för `koppla`.
+- Modulgrinden, hela `cargo test --workspace` och prestandagrinden.
+- `koppla` i ett riktigt VyberWeb-fönster.
+- Railway med nyckeln satt.
+- PowerShell-raden i README. Den är bara läst: .NET:s `RandomNumberGenerator` och 64 hextecken,
+  vilket är rätt.
+
+**Rekommendation.** Driftsätt med nyckeln när ägaren har bekräftat den kvarvarande risken.
+Testet för `webb-wait` och orden om vem som beslutade kan tas i nästa PR.
