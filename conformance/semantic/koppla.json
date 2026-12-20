@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 640, "h": 263.25, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 600, "h": 35, "text": "Publicera på sajten"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 89, "w": 600, "h": 56.25, "text": "Här gör du publiceringsnycklar för dina egna sidor. Med en nyckel kan vy-dev publish lägga ut sidor på en adress som är din, under ditt Vy-ID, utan egen server. Sidan frågar först vem du är; klienten frågar dig i sin egen rad."},
+    {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 163.25, "w": 230, "h": 40, "text": "Visa mina nycklar"},
+    {"id": 4, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 221.25, "w": 600, "h": 21.25, "text": "Vem är du?"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 248.5, "w": 600, "h": 18.75, "text": "Tryck på knappen, så frågar sidan klienten vem du är."}
+  ]
+}
