@@ -341,14 +341,15 @@ impl Built {
 }
 
 /// `method` of `path` at `base` (`http://<host>[:<port>]`, nothing after
-/// it), with `body`: the status and the body of the answer, which may be at
-/// most `most` bytes, all of it within `timeout`. Plain HTTP only: the site
+/// it), with `headers` and `body`: the status and the body of the answer,
+/// which may be at most `most` bytes, all of it within `timeout`. Plain HTTP only: the site
 /// reaches the build service over the private network, which is its own
 /// encryption. One request a connection.
 pub fn http(
     method: &str,
     base: &str,
     path: &str,
+    headers: &[(&str, &str)],
     body: &[u8],
     most: usize,
     timeout: Duration,
@@ -398,10 +399,17 @@ pub fn http(
     stream
         .set_write_timeout(Some(left()))
         .map_err(|e| e.to_string())?;
-    let head = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         body.len()
     );
+    for (name, value) in headers {
+        if name.contains(['\r', '\n', ':']) || value.contains(['\r', '\n']) {
+            return Err(format!("{name}: not a header"));
+        }
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str("\r\n");
     stream
         .write_all(head.as_bytes())
         .and_then(|()| stream.write_all(body))
@@ -587,7 +595,7 @@ mod tests {
             "x:80",
         ] {
             assert!(
-                http("GET", bad, "/", b"", 10, Duration::from_secs(1))
+                http("GET", bad, "/", &[], b"", 10, Duration::from_secs(1))
                     .unwrap_err()
                     .contains("is not http://"),
                 "{bad}"
@@ -609,6 +617,7 @@ mod tests {
             "POST",
             &format!("http://127.0.0.1:{port}"),
             "/build",
+            &[("Authorization", "Bearer x")],
             b"{}",
             100,
             Duration::from_secs(5),
@@ -618,5 +627,6 @@ mod tests {
         let asked = server.join().unwrap();
         assert!(asked.starts_with("POST /build HTTP/1.1\r\n"), "{asked}");
         assert!(asked.contains("Content-Length: 2\r\n") && asked.ends_with("{}"));
+        assert!(asked.contains("\r\nAuthorization: Bearer x\r\n"));
     }
 }

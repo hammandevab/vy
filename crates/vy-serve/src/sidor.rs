@@ -30,6 +30,14 @@
 //! pages signed by the signing key the account registered with its first
 //! upload. Changing that key takes `restart`, and so the account's Vy-ID.
 //!
+//! An account has one signing key, its own or the site's. A page built on
+//! the site (`bygg.rs`) is published signed by a key the site keeps for
+//! the account ([`MANAGED_KEY_FILE`], made with the first such page when
+//! the account has no key yet); an account whose first page was its own
+//! keeps its own key, and a page built on the site is signed with it on
+//! the user's computer (`vy-dev publish --remote`). The first page
+//! decides, as it does for an own key, and `restart` forgets either.
+//!
 //! Nothing of a body, a key or a ticket is ever logged.
 
 use crate::{
@@ -111,6 +119,16 @@ pub const RESERVED: [&str; 11] = [
 const CACHE_BYTES: usize = 256 * 1024 * 1024;
 /// The file of the zone's key in the directory.
 pub const ZONE_KEY_FILE: &str = "zone.key";
+/// The file, in an account's directory, of the signing key the site
+/// keeps for the account when its pages are built and published on the
+/// site: 32 bytes, readable by the server alone.
+pub const MANAGED_KEY_FILE: &str = "managed.key";
+/// What the site says to an account whose key is its own when a page
+/// built on the site is to be published.
+pub const OWN_KEY: &str = "this account signs its pages with a key of its own (publish.key): publish the build with `vy-dev publish --remote`, which signs it on your computer";
+/// What the site says to an account whose key is the site's when a page
+/// signed elsewhere is uploaded.
+pub const SITES_KEY: &str = "the site signs this account's pages (they were built and published on the site): publish with `vy-dev publish --remote`, or start over on vy://<site>/publicera to sign with a key of your own";
 
 /// The host a user publishes on: the account's name with `_` as `-` (a
 /// name has `_` and no `-`, a host name `-` and no `_`, so the two are
@@ -260,10 +278,12 @@ pub(crate) struct Sidor {
     head_timeout_ms: std::sync::atomic::AtomicU64,
 }
 
-/// The account a session or a publishing key stands for, at a moment.
-struct Who {
-    uid: [u8; 16],
-    name: String,
+/// The account a session or a publishing key stands for, at a moment;
+/// what builds on the site are done for (`bygg.rs`), whatever proved who
+/// it is.
+pub(crate) struct Who {
+    pub(crate) uid: [u8; 16],
+    pub(crate) name: String,
 }
 
 impl Sidor {
@@ -356,6 +376,7 @@ impl Sidor {
             }
             if named(&removed) {
                 let _ = std::fs::remove_dir_all(entry.path().join("pages"));
+                let _ = std::fs::remove_file(entry.path().join(MANAGED_KEY_FILE));
                 account.key = None;
                 account.tokens.clear();
                 account.bytes = 0;
@@ -443,6 +464,7 @@ impl Sidor {
             account.key = None;
             account.deleted = true;
             let _ = write_account(&dir, &uid, account);
+            forget_managed(&dir, &uid);
             for h in gone {
                 inner.by_token.remove(&h);
             }
@@ -891,7 +913,8 @@ impl Sidor {
     /// The version, `before`, and the account's state:
     ///
     /// - the host's label and the zone, each with its length in one byte;
-    /// - a byte of flags: 1 the account is blocked, 2 its name is reserved;
+    /// - a byte of flags: 1 the account is blocked, 2 its name is reserved,
+    ///   4 its signing key is the site's ([`MANAGED_KEY_FILE`]);
     /// - 0, or 1 and the registered signing key (32 bytes);
     /// - the number of publishing keys, and for each its id (the first 8
     ///   bytes of its SHA-256), when it was made and last used (seconds,
@@ -918,8 +941,14 @@ impl Sidor {
         if !may_publish(&who.name) {
             flags |= 2;
         }
-        out.push(flags);
         let account = inner.accounts.get(&who.uid);
+        if account
+            .and_then(|a| a.key)
+            .is_some_and(|k| is_managed(&inner.dir, &who.uid, &k))
+        {
+            flags |= 4;
+        }
+        out.push(flags);
         match account.and_then(|a| a.key) {
             Some(k) => {
                 out.push(1);
@@ -1054,6 +1083,7 @@ impl Sidor {
                     inner.by_token.remove(&h);
                 }
             }
+            forget_managed(&dir, &who.uid);
             pages_dir(&dir, &who.uid)
         };
         for name in self.page_names(&pages) {
@@ -1127,6 +1157,194 @@ impl Sidor {
             }
             let _ = write_account(&dir, uid, account);
         }
+    }
+
+    /// The account whose publishing key `authorization` gives
+    /// (`Bearer vypk_…`), marked used at `now`: what a build on the site
+    /// is done for (`bygg.rs`).
+    pub(crate) fn who_by_bearer(
+        &self,
+        authorization: Option<&str>,
+        now: u64,
+    ) -> Result<Who, Reply> {
+        let asked = || {
+            text(
+                401,
+                "a publishing key is needed: Authorization: Bearer vypk_… (made on vy://<site>/publicera)",
+            )
+            .header("WWW-Authenticate", "Bearer")
+        };
+        let token = authorization
+            .and_then(|a| a.trim().strip_prefix("Bearer "))
+            .and_then(parse_token_text)
+            .ok_or_else(asked)?;
+        let who = self.by_token(&token)?;
+        self.mark_used(&who.uid, &token, now);
+        Ok(who)
+    }
+
+    /// Publish a page built on the site as `page` of `who`: the draft, the
+    /// module and the resources made into a package signed with the
+    /// account's managed key ([`MANAGED_KEY_FILE`]), made now when the
+    /// account has no key; refused ([`OWN_KEY`]) for an account whose key
+    /// is its own. The account's turn, hour and room as for an upload.
+    pub(crate) fn publish_built(
+        &self,
+        who: &Who,
+        page: &str,
+        files: &vy_bygg::files::Files,
+        module: Vec<u8>,
+        now: u64,
+    ) -> Reply {
+        if !page_name_ok(page) {
+            return text(
+                400,
+                "a page's name is a-z, 0-9, - and _, at most 64, starts with a letter or a digit, and is not index",
+            );
+        }
+        let key = {
+            let mut guard = self.inner();
+            let Some(inner) = guard.as_mut() else {
+                return text(404, "not found");
+            };
+            if let Some(no) = Self::refused(inner, &who.name) {
+                return no;
+            }
+            let dir = inner.dir.clone();
+            let Some(account) = inner.accounts.get_mut(&who.uid) else {
+                return text(403, "the publishing key is not known here");
+            };
+            if account.uploading {
+                return text(429, "an upload of this account is under way");
+            }
+            while account
+                .uploads
+                .front()
+                .is_some_and(|&t| t + 3_600_000 <= now)
+            {
+                account.uploads.pop_front();
+            }
+            if account.uploads.len() >= UPLOADS_PER_HOUR {
+                return text(429, "too many uploads this hour");
+            }
+            let managed = read_managed(&dir, &who.uid);
+            let key = match (account.key, managed) {
+                (Some(k), Some(m)) if m.public() == k => m,
+                (Some(_), _) => return text(409, OWN_KEY),
+                // Made for a page that was not published after all.
+                (None, Some(m)) => m,
+                (None, None) => match make_managed(&dir, &who.uid) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        eprintln!("sidor: no managed key for an account: {e}");
+                        return text(500, "the site could not make a key for the account");
+                    }
+                },
+            };
+            account.uploads.push_back(now);
+            account.uploading = true;
+            key
+        };
+        let _turn = Uploading {
+            sidor: self,
+            uid: who.uid,
+        };
+        let draft = files.draft();
+        let resources = files.resource_inputs();
+        let mut manifest = draft.finish(&module, &resources);
+        manifest.sign(&key);
+        let package = Package {
+            manifest,
+            module,
+            resources: resources.into_iter().map(|r| r.bytes).collect(),
+        };
+        if let Some(problem) = package.validate().first() {
+            return text(400, &format!("the package does not hold: {problem}"));
+        }
+        let bytes = match package.pack() {
+            Ok(b) => b,
+            Err(e) => return text(400, &format!("the package could not be made: {e}")),
+        };
+        if bytes.len() > MAX_PACKAGE {
+            return text(
+                413,
+                &format!("a package is at most {} MiB", MAX_PACKAGE >> 20),
+            );
+        }
+        let index = page_index(&package);
+        self.keep(who, key.public(), true, page, &bytes, &index, None, now)
+    }
+
+    /// Keep `bytes`, a package that holds and is signed by `key`, as page
+    /// `page` of `who`, registering `key` when the account has none: when
+    /// the publishing key `token` still is one, it still fits, and `key`
+    /// is the account's (for a managed key, the one the site still keeps).
+    #[allow(clippy::too_many_arguments)]
+    fn keep(
+        &self,
+        who: &Who,
+        key: PublicKey,
+        managed: bool,
+        page: &str,
+        bytes: &[u8],
+        index: &PageIndex,
+        token: Option<&[u8; TOKEN]>,
+        now: u64,
+    ) -> Reply {
+        let mut guard = self.inner();
+        let Some(inner) = guard.as_mut() else {
+            return text(404, "not found");
+        };
+        // Taken back while the package was on its way ("Börja om" takes
+        // them all): it registers nothing and publishes nothing.
+        if let Some(token) = token {
+            if inner.by_token.get(&hash_of(token)) != Some(&who.uid) {
+                return text(403, "the publishing key was taken back");
+            }
+        }
+        if let Some(no) = self.room_for(inner, &who.uid, page, bytes.len() as u64) {
+            return no;
+        }
+        let dir = inner.dir.clone();
+        let zone_bytes = inner.bytes;
+        let Some(account) = inner.accounts.get_mut(&who.uid) else {
+            return text(403, "the publishing key is not known here");
+        };
+        if let Some(k) = account.key.filter(|k| *k != key) {
+            if is_managed(&dir, &who.uid, &k) {
+                return text(403, SITES_KEY);
+            }
+            return text(403, "the account's pages are signed with another key");
+        }
+        // Started over meanwhile: the key the page is signed with is gone.
+        if managed && !is_managed(&dir, &who.uid, &key) {
+            return text(409, "the account started over meanwhile: publish again");
+        }
+        let pages = pages_dir(&dir, &who.uid);
+        let path = pages.join(format!("{page}.vyp"));
+        let old = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let new = bytes.len() as u64;
+        let tmp = pages.join(format!(".{page}.tmp"));
+        let written = std::fs::create_dir_all(&pages)
+            .and_then(|()| std::fs::write(&tmp, bytes))
+            .and_then(|()| std::fs::rename(&tmp, &path))
+            .and_then(|()| write_index(&pages, page, index));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return text(500, "could not keep the page");
+        }
+        account.bytes = account.bytes - old.min(account.bytes) + new;
+        if account.key.is_none() {
+            account.key = Some(key);
+            let _ = write_account(&dir, &who.uid, account);
+        }
+        inner.bytes = zone_bytes - old.min(zone_bytes) + new;
+        drop(guard);
+        if let Some(token) = token {
+            self.mark_used(&who.uid, token, now);
+        }
+        let zone = self.zone().unwrap_or_default();
+        text(200, &format!("vy://{}.{zone}/{page}", label_of(&who.name)))
     }
 
     /// `unpublish/<page>`: the version is read, `body` is the key.
@@ -1254,7 +1472,10 @@ impl Sidor {
         let Some(account) = inner.accounts.get_mut(&who.uid) else {
             return Err(text(403, "the publishing key is not known here"));
         };
-        if account.key.is_some_and(|k| k != key) {
+        if let Some(k) = account.key.filter(|k| *k != key) {
+            if is_managed(&inner.dir, &who.uid, &k) {
+                return Err(text(403, SITES_KEY));
+            }
             return Err(text(
                 403,
                 "the account's pages are signed with another key: use that one, or start over on vy://<site>/publicera",
@@ -1358,49 +1579,7 @@ impl Sidor {
             return text(403, "the manifest is not signed by the signing key sent");
         }
         let index = page_index(&package);
-        let mut guard = self.inner();
-        let Some(inner) = guard.as_mut() else {
-            return text(404, "not found");
-        };
-        // Taken back while the package was on its way ("Börja om" takes
-        // them all): it registers nothing and publishes nothing.
-        if inner.by_token.get(&hash_of(&token)) != Some(&who.uid) {
-            return text(403, "the publishing key was taken back");
-        }
-        if let Some(no) = self.room_for(inner, &who.uid, &page, bytes.len() as u64) {
-            return no;
-        }
-        let dir = inner.dir.clone();
-        let zone_bytes = inner.bytes;
-        let Some(account) = inner.accounts.get_mut(&who.uid) else {
-            return text(403, "the publishing key is not known here");
-        };
-        if account.key.is_some_and(|k| k != key) {
-            return text(403, "the account's pages are signed with another key");
-        }
-        let pages = pages_dir(&dir, &who.uid);
-        let path = pages.join(format!("{page}.vyp"));
-        let old = std::fs::metadata(&path).map_or(0, |m| m.len());
-        let new = bytes.len() as u64;
-        let tmp = pages.join(format!(".{page}.tmp"));
-        let written = std::fs::create_dir_all(&pages)
-            .and_then(|()| std::fs::write(&tmp, &bytes))
-            .and_then(|()| std::fs::rename(&tmp, &path))
-            .and_then(|()| write_index(&pages, &page, &index));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-            return text(500, "could not keep the page");
-        }
-        account.bytes = account.bytes - old.min(account.bytes) + new;
-        if account.key.is_none() {
-            account.key = Some(key);
-            let _ = write_account(&dir, &who.uid, account);
-        }
-        inner.bytes = zone_bytes - old.min(zone_bytes) + new;
-        drop(guard);
-        self.mark_used(&who.uid, &token, now);
-        let zone = self.zone().unwrap_or_default();
-        text(200, &format!("vy://{}.{zone}/{page}", label_of(&who.name)))
+        self.keep(&who, key, false, &page, &bytes, &index, Some(&token), now)
     }
 }
 
@@ -1595,6 +1774,45 @@ fn account_dir(dir: &Path, uid: &[u8; 16]) -> PathBuf {
 
 fn pages_dir(dir: &Path, uid: &[u8; 16]) -> PathBuf {
     account_dir(dir, uid).join("pages")
+}
+
+/// The signing key the site keeps for account `uid`, when it keeps one.
+fn read_managed(dir: &Path, uid: &[u8; 16]) -> Option<SigningKey> {
+    let bytes = std::fs::read(account_dir(dir, uid).join(MANAGED_KEY_FILE)).ok()?;
+    let seed = <[u8; 32]>::try_from(bytes.as_slice()).ok()?;
+    Some(SigningKey::from_seed(&seed))
+}
+
+/// Whether `key` is the signing key the site keeps for account `uid`.
+fn is_managed(dir: &Path, uid: &[u8; 16], key: &PublicKey) -> bool {
+    read_managed(dir, uid).is_some_and(|m| m.public() == *key)
+}
+
+/// Make the signing key the site keeps for account `uid`: 32 random bytes,
+/// readable by the server alone, never written anywhere else.
+fn make_managed(dir: &Path, uid: &[u8; 16]) -> Result<SigningKey, String> {
+    let mut seed = [0u8; 32];
+    getrandom::getrandom(&mut seed).map_err(|e| format!("no randomness: {e}"))?;
+    let account = account_dir(dir, uid);
+    std::fs::create_dir_all(&account).map_err(|e| e.to_string())?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let path = account.join(MANAGED_KEY_FILE);
+    let mut file = options.open(&path).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut file, &seed)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| e.to_string())?;
+    Ok(SigningKey::from_seed(&seed))
+}
+
+/// Forget the signing key the site keeps for account `uid`.
+fn forget_managed(dir: &Path, uid: &[u8; 16]) {
+    let _ = std::fs::remove_file(account_dir(dir, uid).join(MANAGED_KEY_FILE));
 }
 
 /// The zone's key in `dir`, made the first time (readable by the server

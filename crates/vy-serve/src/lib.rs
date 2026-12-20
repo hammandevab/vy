@@ -74,12 +74,17 @@ pub const PACKAGE_EXTENSION: &str = "vyp";
 pub const WORKERS: usize = 4;
 
 mod brev;
+mod bygg;
 mod id;
 mod keep;
 mod rooms;
 mod sidor;
 mod webb;
 pub use brev::BREV_PREFIX;
+pub use bygg::{
+    BUILDS_PER_DAY as BYGG_BUILDS_PER_DAY, BUILDS_PER_HOUR as BYGG_BUILDS_PER_HOUR, BYGG_PREFIX,
+    KEEP_MS as BYGG_KEEP_MS, QUEUE as BYGG_QUEUE,
+};
 pub use keep::KEEP_PREFIX;
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
 pub use sidor::{
@@ -135,6 +140,11 @@ pub struct Config {
     pub sidor_removed: Vec<String>,
     /// The most bytes of packages the whole zone holds.
     pub sidor_max_bytes: Option<u64>,
+    /// The build service (`vy-bygg`, `http://<host>[:<port>]` on a private
+    /// network): with it, and with users' pages, an account builds pages
+    /// on the site under `/_vy/bygg/` (`docs/bygg/README.md`, steg 2). Off
+    /// without it: 404 there.
+    pub bygg_url: Option<String>,
     /// The key of the web issuer, for a site that is an ID service: with
     /// it the site pairs browsers from VyberWeb and gives them web
     /// certificates (docs/webb/W4.md, step C; SPEC-7.2.7). `vy-serve`
@@ -185,6 +195,7 @@ impl Config {
             sidor_blocked: Vec::new(),
             sidor_removed: Vec::new(),
             sidor_max_bytes: None,
+            bygg_url: None,
             webb_issuer_key: None,
         }
     }
@@ -434,6 +445,8 @@ pub struct Site {
     viewer: Option<webb::Viewer>,
     /// The users' pages under a zone, when the site has one.
     sidor: sidor::Sidor,
+    /// Builds on the site, when it has a build service and users' pages.
+    bygg: bygg::Bygg,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -527,6 +540,7 @@ impl Site {
             webb_issuer_key: config.webb_issuer_key.clone(),
             viewer,
             sidor: sidor::Sidor::new(),
+            bygg: bygg::Bygg::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -579,6 +593,109 @@ impl Site {
         self.sidor
             .open(dir, zone, blocked, removed, max_bytes)
             .map_err(Error::Io)
+    }
+
+    /// Let the site's accounts build pages on the site with the build
+    /// service at `url` (`http://<host>[:<port>]`, `docs/bygg/README.md`,
+    /// steg 2). Refused for a site without users' pages: a build is
+    /// published there, and its account is theirs.
+    pub fn open_bygg(&self, url: &str) -> Result<(), Error> {
+        if self.sidor.zone().is_none() {
+            return Err(Error::Io(
+                "builds need users' pages (a zone, VY_SIDOR_ZONE, and an ID service)".into(),
+            ));
+        }
+        self.bygg.open(url).map_err(Error::Io)
+    }
+
+    /// Answer `/_vy/bygg/<rest>` (`bygg.rs`): `authorization` is the
+    /// request's `Authorization`, `body` its body, read already.
+    pub fn bygg_reply(
+        &self,
+        method: &str,
+        rest: &str,
+        authorization: Option<&str>,
+        body: &[u8],
+    ) -> Reply {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let reply = self.bygg_reply_at(method, rest, authorization, body, now);
+        if method == "HEAD" {
+            Reply {
+                body: Vec::new(),
+                ..reply
+            }
+        } else {
+            reply
+        }
+    }
+
+    fn bygg_reply_at(
+        &self,
+        method: &str,
+        rest: &str,
+        authorization: Option<&str>,
+        body: &[u8],
+        now: u64,
+    ) -> Reply {
+        if !self.bygg.on() {
+            return sidor_text(404, "not found");
+        }
+        let rest = rest.split('?').next().unwrap_or("");
+        let get = matches!(method, "GET" | "HEAD");
+        if rest.is_empty() {
+            return if get {
+                self.bygg.about()
+            } else {
+                sidor_text(405, "method not allowed").header("Allow", "GET, HEAD")
+            };
+        }
+        let who = match self.sidor.who_by_bearer(authorization, now) {
+            Ok(w) => w,
+            Err(no) => return no,
+        };
+        if rest == "build" {
+            if method != "POST" {
+                return sidor_text(405, "method not allowed").header("Allow", "POST");
+            }
+            if let Err(no) = self.bygg.admit(&who, body.len(), now) {
+                return no;
+            }
+            return match vy_bygg::wire::Request::from_json(body) {
+                Ok(r) => self.bygg.submit(&who, r, now),
+                Err(why) => sidor_text(400, &why),
+            };
+        }
+        let Some(job) = rest.strip_prefix("job/") else {
+            return sidor_text(404, "not found");
+        };
+        let (id, what) = match job.split_once('/') {
+            Some((id, what)) => (id, Some(what)),
+            None => (job, None),
+        };
+        match (get, method, what) {
+            (true, _, None) => self.bygg.status(&who, id, now),
+            (true, _, Some(f @ ("module.wasm" | "preview.png"))) => {
+                self.bygg.file(&who, id, f, now)
+            }
+            (_, "POST", Some("publish")) => {
+                let page = serde_json::from_slice::<serde_json::Value>(body)
+                    .ok()
+                    .and_then(|v| v["page"].as_str().map(str::to_string));
+                let Some(page) = page else {
+                    return sidor_text(400, "the body is {\"page\": \"<name>\"}");
+                };
+                match self.bygg.built(&who, id, now) {
+                    Ok((request, module)) => {
+                        self.sidor
+                            .publish_built(&who, &page, &request.files, module, now)
+                    }
+                    Err(no) => no,
+                }
+            }
+            _ => sidor_text(404, "not found"),
+        }
     }
 
     /// The zone of the users' pages and the TXT record its owner
@@ -1414,6 +1531,15 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             None => eprintln!("sidor: NO users' pages: no directory to keep them in"),
         }
     }
+    if let Some(url) = &config.bygg_url {
+        match site.open_bygg(url) {
+            Ok(()) if log => {
+                eprintln!("bygg: pages are built on the site by the build service at {url}")
+            }
+            Ok(()) => {}
+            Err(e) => eprintln!("bygg: NO builds on the site: {e}"),
+        }
+    }
     let behind_proxy = config.behind_proxy;
     let server = Arc::new(server);
     let workers = (0..WORKERS)
@@ -1440,6 +1566,17 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
 const READ_AHEAD: usize = 1024;
 
 fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    // A build on the site (`bygg.rs`) takes `Authorization`, and its files
+    // are megabytes, read apart; on a user's host it is nothing.
+    if request.url().starts_with(bygg::BYGG_PREFIX)
+        && site
+            .sidor
+            .zone_host(asked_host(&request, behind_proxy).as_deref())
+            .is_none()
+    {
+        bygg_request(site, request, log);
+        return;
+    }
     // An upload of a user's page (`sidor.rs`) has a body of megabytes: it
     // is read apart, on a thread of its own, after its key is tried.
     if request.method() == &tiny_http::Method::Post
@@ -1664,6 +1801,134 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy
         let reply = site.sidor.upload_finish(begun, request.as_reader(), now);
         finish(request, reply);
     });
+}
+
+/// `/_vy/bygg/…` (`bygg.rs`). A build's files are read on a thread of its
+/// own, once the publishing key and the account's turn are tried, so that
+/// a slow sender never holds one of the [`WORKERS`]; every other request
+/// has a body only when the library read it ahead. Nothing of
+/// `Authorization` or a body is logged.
+fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
+    use std::io::Read;
+    let header = |request: &tiny_http::Request, name: &'static str| -> Option<String> {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.to_string())
+    };
+    let method = request.method().as_str().to_string();
+    let path = request.url().split('?').next().unwrap_or("").to_string();
+    let rest = path
+        .strip_prefix(bygg::BYGG_PREFIX)
+        .unwrap_or("")
+        .to_string();
+    let authorization = header(&request, "Authorization");
+    let upgrade =
+        header(&request, "Connection").is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"));
+    let finish = {
+        let (method, path) = (method.clone(), path.clone());
+        move |mut request: tiny_http::Request, reply: Reply| {
+            if log {
+                eprintln!("{method} {path} {} {}", reply.status, reply.body.len());
+            }
+            if request.last_on_connection() {
+                request.end_connection();
+            }
+            respond(request, reply);
+        }
+    };
+    if !site.bygg.on() {
+        return finish(request, sidor_text(404, "not found"));
+    }
+    if method == "POST" && rest == "build" {
+        let length = match request.body_length() {
+            _ if upgrade => return finish(request, sidor_text(400, "a build is no upgrade")),
+            None => return finish(request, sidor_text(411, "a build states its length")),
+            Some(n) if n > vy_bygg::wire::MAX_REQUEST_BYTES => {
+                return finish(
+                    request,
+                    sidor_text(
+                        413,
+                        &format!(
+                            "a build's files are at most {} MiB",
+                            vy_bygg::wire::MAX_REQUEST_BYTES >> 20
+                        ),
+                    ),
+                )
+            }
+            Some(n) => n,
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        // The key and the account's turn, before a byte of the files.
+        let who = match site.sidor.who_by_bearer(authorization.as_deref(), now) {
+            Ok(w) => w,
+            Err(no) => return finish(request, no),
+        };
+        if let Err(no) = site.bygg.admit(&who, length, now) {
+            return finish(request, no);
+        }
+        let busy = || {
+            sidor_text(
+                503,
+                "too many builds are being sent at once: try again shortly",
+            )
+        };
+        if site.bygg.reader_begins().is_none() {
+            return finish(request, busy());
+        }
+        let site = Arc::clone(site);
+        std::thread::spawn(move || {
+            let Some(_reader) = site.bygg.reader_begins() else {
+                return finish(request, busy());
+            };
+            let started = std::time::Instant::now();
+            let _ = request.set_read_timeout(Some(std::time::Duration::from_millis(
+                bygg::BODY_READ_TIMEOUT_MS,
+            )));
+            let mut body = Vec::with_capacity(length.min(1 << 20));
+            let mut chunk = vec![0u8; 64 * 1024];
+            while body.len() < length {
+                if started.elapsed().as_millis() as u64 > bygg::BODY_DEADLINE_MS {
+                    return finish(
+                        request,
+                        sidor_text(408, "the files took too long to arrive"),
+                    );
+                }
+                let want = (length - body.len()).min(chunk.len());
+                match request.as_reader().read(&mut chunk[..want]) {
+                    Ok(0) | Err(_) => {
+                        return finish(request, sidor_text(400, "the body was cut short"))
+                    }
+                    Ok(n) => body.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let reply = site.bygg_reply("POST", "build", authorization.as_deref(), &body);
+            finish(request, reply);
+        });
+        return;
+    }
+    // Every other body is small, and was read ahead or is refused unread.
+    let mut body = Vec::new();
+    if method == "POST" {
+        if request.last_on_connection() {
+            let status = match request.body_length() {
+                _ if upgrade => 400,
+                None => 411,
+                Some(n) if n > READ_AHEAD => 413,
+                Some(_) => 417,
+            };
+            return finish(request, site.refuse_unread(status));
+        }
+        let _ = request
+            .as_reader()
+            .take(READ_AHEAD as u64 + 1)
+            .read_to_end(&mut body);
+    }
+    let reply = site.bygg_reply(&method, &rest, authorization.as_deref(), &body);
+    finish(request, reply);
 }
 
 /// The head of an upload's body, all of it within `limit` from now: before

@@ -23,7 +23,10 @@
 //! keys are removed at start; a deleted account the site blocked goes
 //! whole), `VY_SIDOR_MAX_MB` (what the whole zone may hold, 2048 when
 //! not given; set it to fit the volume beside the accounts and Brev's
-//! queues) and `VY_WEBB_ISSUER_KEY` (only in
+//! queues), `--bygg-url` (`VY_BYGG_URL`: the build service, `vy-bygg`, as
+//! `http://<host>:<port>` on a private network; with it and users' pages,
+//! accounts build pages on the site under `/_vy/bygg/`,
+//! docs/bygg/README.md, steg 2) and `VY_WEBB_ISSUER_KEY` (only in
 //! the environment: the web issuer's key as 64 hex digits, which the
 //! operator makes with `openssl rand -hex 32`; with it a site that is an
 //! ID service pairs browsers from VyberWeb, docs/webb/W4.md step C, and
@@ -37,7 +40,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-dir <dir>] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-dir <dir>] [--bygg-url http://<host>:<port>] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -59,6 +62,7 @@ fn main() -> ExitCode {
     // 0109): an ID service is no relay by itself.
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
     let mut sidor_zone = env("VY_SIDOR_ZONE");
+    let mut bygg_url = env("VY_BYGG_URL");
     let mut sidor_dir = env("VY_SIDOR_DIR");
     let names = |var: &str| -> Vec<String> {
         env(var)
@@ -105,6 +109,7 @@ fn main() -> ExitCode {
             "--brev-relay" => brev_relay = true,
             "--sidor-zone" => sidor_zone = value(),
             "--sidor-dir" => sidor_dir = value(),
+            "--bygg-url" => bygg_url = value(),
             "--quiet" => quiet = true,
             _ => return usage(),
         }
@@ -165,6 +170,7 @@ fn main() -> ExitCode {
         sidor_blocked,
         sidor_removed,
         sidor_max_bytes,
+        bygg_url,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
