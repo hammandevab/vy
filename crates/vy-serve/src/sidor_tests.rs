@@ -1123,3 +1123,55 @@ fn quiet_connections_hold_no_upload() {
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Granskning 0147, fynd 4, efter rättningen: the head's ten seconds are a
+/// deadline for all of it, not for each read. A client that sends one byte
+/// every three seconds (each read well within the limit) is cut off when
+/// the ten seconds are up, not after the 65 bytes' three minutes.
+#[test]
+fn a_head_that_trickles_is_cut_off_on_time() {
+    let (dir, _, _) = site_dir();
+    let server = start(
+        crate::Config {
+            id_dir: Some(dir.join("id-data")),
+            sidor_zone: Some(ZONE.into()),
+            ..config(&dir)
+        },
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        server.site().sidor.head_timeout(),
+        std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS)
+    );
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+    let req = format!(
+        "POST {UPLOAD_PREFIX}spel HTTP/1.1\r\nHost: {HOST}\r\nContent-Length: 5000\r\n\r\n"
+    );
+    s.write_all(req.as_bytes()).unwrap();
+    let started = std::time::Instant::now();
+    let mut writer = s.try_clone().unwrap();
+    let trickle = std::thread::spawn(move || {
+        for _ in 0..sidor::UPLOAD_HEAD {
+            if writer.write_all(&[1]).is_err() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
+    s.set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    let took = started.elapsed();
+    assert!(out.starts_with("HTTP/1.1 408"), "{out}");
+    assert!(
+        took >= std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS - 500)
+            && took < std::time::Duration::from_millis(sidor::HEAD_TIMEOUT_MS + 3_000),
+        "cut off after {took:?}"
+    );
+    drop(s);
+    let _ = trickle.join();
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
