@@ -660,12 +660,9 @@ impl Site {
             if method != "POST" {
                 return sidor_text(405, "method not allowed").header("Allow", "POST");
             }
-            if let Err(no) = self.bygg.admit(&who, body.len(), now) {
-                return no;
-            }
-            return match vy_bygg::wire::Request::from_json(body) {
-                Ok(r) => self.bygg.submit(&who, r, now),
-                Err(why) => sidor_text(400, &why),
+            return match self.bygg.take_turn(&who, body.len(), now) {
+                Ok(turn) => self.bygg_submit(turn, body),
+                Err(no) => no,
             };
         }
         let Some(job) = rest.strip_prefix("job/") else {
@@ -696,6 +693,14 @@ impl Site {
                 }
             }
             _ => sidor_text(404, "not found"),
+        }
+    }
+
+    /// Queue the build `body` with the account's `turn`, or say why not.
+    fn bygg_submit(&self, turn: bygg::Turn, body: &[u8]) -> Reply {
+        match vy_bygg::wire::Request::from_json(body) {
+            Ok(r) => self.bygg.submit_turn(turn, r),
+            Err(why) => sidor_text(400, &why),
         }
     }
 
@@ -1868,9 +1873,11 @@ fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
             Ok(w) => w,
             Err(no) => return finish(request, no),
         };
-        if let Err(no) = site.bygg.admit(&who, length, now) {
-            return finish(request, no);
-        }
+        // The account's one turn, held until its build is queued or refused.
+        let turn = match site.bygg.take_turn(&who, length, now) {
+            Ok(t) => t,
+            Err(no) => return finish(request, no),
+        };
         let busy = || {
             sidor_text(
                 503,
@@ -1906,7 +1913,7 @@ fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
                     Ok(n) => body.extend_from_slice(&chunk[..n]),
                 }
             }
-            let reply = site.bygg_reply("POST", "build", authorization.as_deref(), &body);
+            let reply = site.bygg_submit(turn, &body);
             finish(request, reply);
         });
         return;
