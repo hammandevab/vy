@@ -8,8 +8,8 @@ sig gäller `SPEC.md`.
 studio likt de konceptbilder jag skickade".
 
 **Konceptbilden** är ägarens egen: tre rutor ur samma scen, 400 × 75 punkter
-(`konceptbild-1.png`, utanför repot). Den ligger inte i repot; att lägga den där som mål är hans
-beslut (punkt 1 under "Det ägaren avgör"). Det som syns:
+(`konceptbild-1.png`, utanför repot). Den ligger inte i repot, som är publikt (punkt 1 under "Det
+ägaren avgör"); målet står här i ord. Det som syns:
 
 - **Platsen:** en hamn i låg kvällssol. En lång brygga av plankor med fogar, tunnor och lådor, rep
   och lyktor på stolpar. Hus med markiser till vänster, en fyr, en flygande segelskuta och fler
@@ -275,16 +275,19 @@ granskningssida.
 
 ## Det ägaren avgör
 
-1. **Konceptbilden i repot.** Får den ligga som mål i `docs/3d-lager/studio/`, och ska Däcket få
-   ett facit som hans 3D-facit (`docs/3d-lager/facit/`), låst när han har sett det?
-2. **Ordningen.** Steg 1 är skelettet; partiklarna kan komma först om han hellre ser effekterna.
-3. **ABI 1.9.** Att bilaga L öppnas under arbete (steg 1 gör det, som I, J och K), och när den
-   fryses: med alla steg, eller tidigare med resten i en bilaga M.
-4. **Talen** i L.2: 256 leder, fyra vikter per hörn, 1 024 `BEND` och 65 536 leder per lista.
-5. **Tillgångar i modulen.** Steg 1 lägger figurerna i modulen (`include_bytes!`): de räknas i
-   modulens 8 MB (SPEC-4.1.4) och i vad en träff i kompileringens cache kostar (SPEC-13.1.4).
-   Alternativet är en import som läser en resurs med rådata ur paketet (SPEC-4.1.5 tillåter dem),
-   en egen liten utökning.
-6. **Vem som gör figurerna.** Däckets figurer är en agents, räknade i ett skript. Hur det ser ut med
-   figurer som en människa har gjort i Blender är inte prövat (samma osäkerhet som
+Koordinatorn har avgjort punkterna för ägarens räkning den 20 december 2026; ägaren kan ändra dem.
+
+1. **Konceptbilden ligger inte i repot**: repot är publikt och bilden är hans. Målet står i ord
+   överst på den här sidan. Däcket får guldbilder som varje sida, men inget låst facit som
+   3D-lagrets förrän ägaren har sett det och sagt ja.
+2. **Ordningen:** skelettet först, partiklarna sedan.
+3. **ABI 1.9:** bilaga L öppnas under arbete i steg 1:s `spec:`-commit, som I, J och K. När den
+   fryses, med alla steg eller tidigare med resten i en bilaga M, avgör ägaren senare.
+4. **Talen** i L.2 gäller: 256 leder, fyra vikter per hörn, 1 024 `BEND` och 65 536 leder per lista.
+5. **Tillgångar i modulen** med `include_bytes!` tills vidare: de räknas i modulens 8 MB
+   (SPEC-4.1.4) och i vad en träff i kompileringens cache kostar (SPEC-13.1.4). Ingen import för
+   resurser med rådata (princip 3); frågan tas upp igen när paket behöver strömmas.
+6. **Figurerna** i Däcket gör vi, i kod eller som små glTF-filer som ett skript i repot skriver.
+   Senare gör ägaren eller en konstnär riktiga figurer i Blender genom `vy-dev import`. Hur det
+   ser ut med figurer som en människa har gjort är inte prövat (samma osäkerhet som
    `docs/3d-lager/README.md` har).
