@@ -90,8 +90,8 @@ const TICKETS: usize = 10_000;
 const TICKETS_PER_ACCOUNT: usize = 4;
 /// The length of a nonce of the ID service (`vy_id::service`).
 const NONCE: usize = 88;
-/// The longest page name.
-pub const MAX_PAGE_NAME: usize = 40;
+/// The longest page name: a project's (`vy-dev new`).
+pub const MAX_PAGE_NAME: usize = 64;
 /// Names that cannot publish: the site's own, and what looks like it.
 pub const RESERVED: [&str; 11] = [
     "www", "id", "api", "mail", "vy", "vyber", "sidor", "admin", "static", "cdn", "webb",
@@ -108,16 +108,20 @@ pub fn label_of(name: &str) -> String {
     name.replace('_', "-")
 }
 
-/// Whether `name` is a page's name: `a`–`z`, `0`–`9` and `-`, 1 to
-/// [`MAX_PAGE_NAME`] of them, not starting with `-`, and not `index`.
+/// Whether `name` is a page's name: `a`–`z`, `0`–`9`, `-` and `_`, 1 to
+/// [`MAX_PAGE_NAME`] of them, starting with a letter or a digit, and not
+/// `index`. Every name `vy-dev new` gives a project is one.
 pub fn page_name_ok(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_PAGE_NAME
-        && !name.starts_with('-')
+        && name
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         && name != "index"
         && name
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 /// The text form of a publishing key.
