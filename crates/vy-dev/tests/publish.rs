@@ -194,12 +194,22 @@ fn the_publishing_key_is_kept_for_the_user_alone() {
     let token = [5u8; SIDOR_TOKEN];
     let text = vy_serve::token_text(&token);
     assert!(text.starts_with("vypk_"));
-    assert!(publish::save_token("vypk_00", &file).is_err());
+    let site = "https://www.vyber.se";
+    assert!(publish::save_token("vypk_00", site, &file).is_err());
     assert!(!file.exists());
-    publish::save_token(&format!("  {text}\n"), &file).unwrap();
+    publish::save_token(&format!("  {text}\n"), site, &file).unwrap();
     if std::env::var(publish::ENV_TOKEN).is_err() {
-        assert_eq!(publish::read_token(&file).unwrap(), Some(token));
-        assert_eq!(publish::read_token(&dir.join("none")).unwrap(), None);
+        assert_eq!(publish::read_token(&file, site).unwrap(), Some(token));
+        assert_eq!(publish::read_token(&dir.join("none"), site).unwrap(), None);
+        // For its own site alone (granskning 0147, fynd 8).
+        let e = publish::read_token(&file, "https://elsewhere.example").unwrap_err();
+        assert!(
+            e.to_string().contains("not https://elsewhere.example"),
+            "{e}"
+        );
+        // A file that does not say which site is not used.
+        std::fs::write(dir.join("bare"), format!("{text}\n")).unwrap();
+        assert!(publish::read_token(&dir.join("bare"), site).is_err());
     }
     #[cfg(unix)]
     {
@@ -208,6 +218,6 @@ fn the_publishing_key_is_kept_for_the_user_alone() {
         assert_eq!(mode & 0o777, 0o600);
     }
     // Saved again over the first.
-    publish::save_token(&vy_serve::token_text(&[6; SIDOR_TOKEN]), &file).unwrap();
+    publish::save_token(&vy_serve::token_text(&[6; SIDOR_TOKEN]), site, &file).unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }

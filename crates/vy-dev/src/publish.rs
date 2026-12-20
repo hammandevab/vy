@@ -6,14 +6,18 @@
 //! never in the project:
 //!
 //! - the **signing key** ([`SIGNING_KEY_FILE`]), which signs the page's
-//!   manifest (SPEC-7.4.1) and which clients pin; made by the first
-//!   publish. The site registers it with the first upload and refuses
-//!   pages signed by another, so it is kept as carefully as the dev key.
+//!   manifest (SPEC-7.4.1) and which clients pin (SPEC-7.4.4); made by the
+//!   first publish. The site registers it with the first upload and
+//!   refuses pages signed by another. Lost, or replaced after "Börja om"
+//!   on `publicera`, it leaves everyone who visited the pages before
+//!   seeing them without permissions for good: a client never forgets a
+//!   pinned key. Keep it, and a copy of it ([`KEEP_THE_KEY`]).
 //! - the **publishing key** ([`TOKEN_FILE`], or [`ENV_TOKEN`]), which lets
 //!   this computer change what the account's host serves. It is made on
 //!   the site's page `publicera` in VyberWeb and taken back there; `vy-dev
-//!   publish --save-key` reads it from the keyboard and keeps it readable
-//!   by the user alone. It is never printed.
+//!   publish --save-key` reads it from the keyboard without showing it and
+//!   keeps it, with the site it is for, readable by the user alone. It is
+//!   sent to that site and no other, and never printed.
 
 use crate::paths;
 use anyhow::{anyhow, bail, Context, Result};
@@ -32,6 +36,10 @@ pub const TOKEN_FILE: &str = "publish.token";
 pub const SIGNING_KEY_FILE: &str = "publish.key";
 /// How long an upload may take, all of it.
 pub const TIMEOUT: Duration = Duration::from_secs(300);
+/// The site [`ENV_TOKEN`] is for, when it is not [`DEFAULT_SITE`].
+pub const ENV_TOKEN_SITE: &str = "VY_PUBLISH_SITE";
+/// What `vy-dev publish` says of the signing key (granskning 0147, fynd 3).
+pub const KEEP_THE_KEY: &str = "keep it, and a copy of it somewhere safe: the site takes pages signed by it alone, and if it is lost or replaced, everyone who has visited your pages sees them without permissions for good";
 
 /// The URL of the site `to` names: a host (`www.vyber.se`), which is
 /// reached over HTTPS, or a whole `https://` origin; `http://` only to a
@@ -94,27 +102,53 @@ pub fn no_token_help(site: &str) -> String {
     )
 }
 
-/// The publishing key: [`ENV_TOKEN`] when it is set, else the file.
-pub fn read_token(file: &Path) -> Result<Option<[u8; SIDOR_TOKEN]>> {
-    let text = match std::env::var(ENV_TOKEN)
+/// The publishing key for the site at `site` (a URL from [`site_url`]):
+/// [`ENV_TOKEN`] when it is set, for the site [`ENV_TOKEN_SITE`] names (or
+/// [`DEFAULT_SITE`]); else the file, for the site it was saved for. A key
+/// is never handed to another site than its own (granskning 0147, fynd 8).
+pub fn read_token(file: &Path, site: &str) -> Result<Option<[u8; SIDOR_TOKEN]>> {
+    if let Some(text) = std::env::var(ENV_TOKEN)
         .ok()
         .filter(|v| !v.trim().is_empty())
     {
-        Some(v) => v,
-        None => match std::fs::read_to_string(file) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
-        },
+        let own =
+            site_url(&std::env::var(ENV_TOKEN_SITE).unwrap_or_else(|_| DEFAULT_SITE.to_string()))?;
+        if own != site {
+            bail!("{ENV_TOKEN} is for {own} ({ENV_TOKEN_SITE}), not {site}");
+        }
+        return parse_token_text(&text)
+            .map(Some)
+            .ok_or_else(|| anyhow!("the publishing key is not one: vypk_ and 64 hex digits"));
+    }
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
     };
-    parse_token_text(&text)
-        .map(Some)
-        .ok_or_else(|| anyhow!("the publishing key is not one: vypk_ and 64 hex digits"))
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let token = lines
+        .next()
+        .and_then(parse_token_text)
+        .ok_or_else(|| anyhow!("{} holds no publishing key", file.display()))?;
+    let saved = lines.find_map(|l| l.strip_prefix("site ")).ok_or_else(|| {
+        anyhow!(
+            "{} does not say which site its key is for: save it again with --save-key",
+            file.display()
+        )
+    })?;
+    if saved != site {
+        bail!(
+            "the publishing key in {} is for {saved}, not {site}: make one for {site} and save it with --save-key --to",
+            file.display()
+        );
+    }
+    Ok(Some(token))
 }
 
-/// Keep the publishing key `text` in `file`, readable by the user alone
-/// where the system has such a thing. Refused when it is not one.
-pub fn save_token(text: &str, file: &Path) -> Result<()> {
+/// Keep the publishing key `text` for the site at `site` in `file`,
+/// readable by the user alone where the system has such a thing. Refused
+/// when it is not one.
+pub fn save_token(text: &str, site: &str, file: &Path) -> Result<()> {
     let token = parse_token_text(text)
         .ok_or_else(|| anyhow!("that is not a publishing key: vypk_ and 64 hex digits"))?;
     if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -132,12 +166,10 @@ pub fn save_token(text: &str, file: &Path) -> Result<()> {
     let mut f = options
         .open(&tmp)
         .with_context(|| format!("writing {}", tmp.display()))?;
-    std::io::Write::write_all(
-        &mut f,
-        format!("{}\n", vy_serve::token_text(&token)).as_bytes(),
-    )
-    .and_then(|()| f.sync_all())
-    .with_context(|| format!("writing {}", tmp.display()))?;
+    let saved = format!("{}\nsite {site}\n", vy_serve::token_text(&token));
+    std::io::Write::write_all(&mut f, saved.as_bytes())
+        .and_then(|()| f.sync_all())
+        .with_context(|| format!("writing {}", tmp.display()))?;
     drop(f);
     std::fs::rename(&tmp, file).with_context(|| format!("writing {}", file.display()))
 }
@@ -209,5 +241,87 @@ pub fn unpublish(site: &str, page: &str, token: &[u8; SIDOR_TOKEN]) -> Result<()
     match status {
         200 => Ok(()),
         _ => bail!("{site} said {status}: {text}"),
+    }
+}
+
+/// One line from standard input, not shown as it is typed or pasted when
+/// standard input is a terminal (granskning 0147, fynd 8).
+pub fn read_secret_line() -> std::io::Result<String> {
+    use std::io::IsTerminal;
+    let stdin = std::io::stdin();
+    let shown = stdin.is_terminal();
+    let hidden = shown.then(Hidden::begin);
+    let mut line = String::new();
+    let read = stdin.read_line(&mut line);
+    drop(hidden);
+    if shown {
+        eprintln!();
+    }
+    read.map(|_| line)
+}
+
+/// The terminal's echo, off while this lives.
+#[cfg(unix)]
+struct Hidden;
+
+#[cfg(unix)]
+impl Hidden {
+    fn begin() -> Hidden {
+        let _ = std::process::Command::new("stty").arg("-echo").status();
+        Hidden
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("stty").arg("echo").status();
+    }
+}
+
+/// The console's echo, off while this lives.
+#[cfg(windows)]
+struct Hidden(Option<u32>);
+
+#[cfg(windows)]
+impl Hidden {
+    fn begin() -> Hidden {
+        use windows_sys::Win32::System::Console::{
+            GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
+        };
+        // SAFETY: the standard input's handle, and a mode the call that
+        // reads it writes.
+        unsafe {
+            let input = GetStdHandle(STD_INPUT_HANDLE);
+            let mut mode = 0u32;
+            if GetConsoleMode(input, &mut mode) == 0 {
+                return Hidden(None);
+            }
+            SetConsoleMode(input, mode & !ENABLE_ECHO_INPUT);
+            Hidden(Some(mode))
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Hidden {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::{GetStdHandle, SetConsoleMode, STD_INPUT_HANDLE};
+        if let Some(mode) = self.0 {
+            // SAFETY: the standard input's handle and the mode it had.
+            unsafe {
+                SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), mode);
+            }
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+struct Hidden;
+
+#[cfg(not(any(unix, windows)))]
+impl Hidden {
+    fn begin() -> Hidden {
+        Hidden
     }
 }
