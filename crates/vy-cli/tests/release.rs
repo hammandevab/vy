@@ -351,7 +351,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             fourth.push(name);
         } else {
             assert!(
-                ["1.6", "1.7", "1.8"]
+                ["1.6", "1.7", "1.8", "1.9"]
                     .iter()
                     .any(|v| draft.contains(&format!("\"abi\": \"{v}\""))),
                 "{name}"
@@ -388,12 +388,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             path.display()
         );
     }
-    // The client has ABI 1.8; 1.6, 1.7 and 1.8 are under work (SPEC
-    // appendix I, J and K): no client with them is released, and a page
-    // for one joins the site with the release that freezes it.
+    // The client has ABI 1.9; 1.6 to 1.9 are under work (SPEC appendix I
+    // to L): no client with them is released, and a page for one joins the
+    // site with the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 8),
+        (1, 9),
         "a client with a newer ABI: its pages join the site with its release"
     );
     assert!(

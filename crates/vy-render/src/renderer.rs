@@ -1258,6 +1258,7 @@ mod tests {
                 Op::Shade(sh) => dl.shade(sh).unwrap(),
                 Op::Grade(gr) => dl.grade(gr).unwrap(),
                 Op::Relief(r) => dl.relief(r).unwrap(),
+                Op::Bend(b) => dl.bend(b, 1, 3).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1305,6 +1306,7 @@ mod tests {
                 | Op::Shade(_)
                 | Op::Grade(_)
                 | Op::Relief(_)
+                | Op::Bend(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1331,6 +1333,7 @@ mod tests {
                 | Op::Shade(_)
                 | Op::Grade(_)
                 | Op::Relief(_)
+                | Op::Bend(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

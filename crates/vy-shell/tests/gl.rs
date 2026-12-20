@@ -23,11 +23,15 @@
 //! `VY_GL_REQUIRED` is set, as in CI's Mesa step.
 
 #[cfg(not(target_os = "macos"))]
+#[path = "gl/hud.rs"]
+mod hud;
+#[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use super::hud;
     use super::motor2;
     use std::path::{Path, PathBuf};
     use vy_abi::{button, event as kind, font, weight};
@@ -1447,6 +1451,7 @@ mod imp {
                 colors: vec![[200, 120, 60]; 4],
                 indices: vec![0, 1, 2, 0, 2, 3],
                 len: 8 + 4 * 36 + 12,
+                skin: None,
             })
             .unwrap();
         let scene = vy_dl::Scene {
@@ -1595,6 +1600,7 @@ mod imp {
             colors: vec![rgb; 4],
             indices: vec![0, 1, 2, 0, 2, 3],
             len: 8 + 4 * 36 + 12,
+            skin: None,
         };
         let floor = quad(
             [
@@ -1857,6 +1863,19 @@ mod imp {
         let (lines, over) = motor2::run(ctx, cases)?;
         failures.extend(over.into_iter().map(|o| format!("motor 2 {o}")));
         Ok(format!("motor 2: {}", lines.join("; ")))
+    }
+
+    /// SPEC-11.3.3 for ABI 1.9 (SPEC appendix L): the GPU bends a `BEND`
+    /// in its vertex programs, the shadow map's and the pass before the
+    /// layer's too, within the tolerance of the reference, which bends on
+    /// the CPU, in the cases of `gl/hud.rs`.
+    fn gl_draws_a_bend_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, hud::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("bend {o}")));
+        Ok(format!("bend: {}", lines.join("; ")))
     }
 
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
@@ -2719,6 +2738,7 @@ mod imp {
             ctx,
             &mut failures,
         )?);
+        lines.push(gl_draws_a_bend_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

@@ -2020,6 +2020,7 @@ impl<'a> Canvas<'a> {
                     | Op::Shade(_)
                     | Op::Grade(_)
                     | Op::Relief(_)
+                    | Op::Bend(_)
             ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
@@ -2122,7 +2123,8 @@ impl<'a> Canvas<'a> {
                 | Op::Glass(_)
                 | Op::Shade(_)
                 | Op::Grade(_)
-                | Op::Relief(_) => Ok(()),
+                | Op::Relief(_)
+                | Op::Bend(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

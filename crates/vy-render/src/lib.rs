@@ -33,12 +33,12 @@ mod review_0084;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]
-mod skin_backlog;
+mod skin_tests;
 pub mod text;
 
 pub use cosmic_text::SwashImage;
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};
-pub use model::{Model, Models};
+pub use model::{Model, Models, Skin};
 pub use raster::{
     raster_budget_units, render, render_limited, LayerFate, RasterReport, RenderError, Rendered,
     MASK_WEIGHT, OP_UNITS, PIPELINE_WEIGHT, RASTER_BUDGET_OVERDRAWS, RASTER_BUDGET_UNITS,
