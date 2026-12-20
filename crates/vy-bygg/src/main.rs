@@ -5,7 +5,9 @@
 //!                      (/opt/vy/sdk), VY_BYGG_WORK (/work), VY_BYGG_UID (61000, the
 //!                      uid and gid builds run as), VY_BYGG_SYSROOT (the toolchain;
 //!                      else `rustc --print sysroot`), VY_BYGG_DEV=1 (build as this
-//!                      process's user, on a developer's computer)
+//!                      process's user, on a developer's computer; refused on
+//!                      Railway). It builds reference page 0 when it starts, and
+//!                      builds nothing if that fails
 //! vy-bygg selftest     build reference page 0 once, as the service would, and say
 //!                      what came of it and of each layer of the sandbox
 //! vy-bygg hello <dir>  write reference page 0 in <dir> as the service writes a page's
@@ -79,6 +81,35 @@ mod linux {
         std::env::var(name).ok().filter(|v| !v.is_empty())
     }
 
+    /// Variables Railway sets in every deployment.
+    const RAILWAY: [&str; 6] = [
+        "RAILWAY_ENVIRONMENT",
+        "RAILWAY_ENVIRONMENT_NAME",
+        "RAILWAY_ENVIRONMENT_ID",
+        "RAILWAY_PROJECT_ID",
+        "RAILWAY_SERVICE_ID",
+        "RAILWAY_PRIVATE_DOMAIN",
+    ];
+
+    /// The builder, once it has built reference page 0 as every page is
+    /// built, as the uid builds have: what the log says of each layer is
+    /// then proven by a whole build too.
+    fn proven(b: Builder) -> Result<Builder, String> {
+        let built = b.build(&vy_bygg::hello()).map_err(|_| "busy at start")?;
+        if built.ok && built.preview.is_some() {
+            eprintln!(
+                "vy-bygg: selftest: reference page 0 built, checked and drawn in {:.1} s",
+                built.seconds
+            );
+            Ok(b)
+        } else {
+            Err(format!(
+                "the selftest did not build reference page 0:\n{}{}\n{}",
+                built.log, built.abi, built.frames
+            ))
+        }
+    }
+
     /// The builder the environment describes, or why there is none.
     fn builder() -> Result<Builder, String> {
         let toolchain = Toolchain::find(env("VY_BYGG_SYSROOT").map(PathBuf::from))?;
@@ -91,6 +122,14 @@ mod linux {
             None => 61000,
         };
         let dev = env("VY_BYGG_DEV").is_some_and(|v| v == "1");
+        // On Railway builds run as a uid of their own, always: a setting
+        // made by mistake must not let them run as root (granskning 0149,
+        // fynd 8).
+        if let Some(var) = RAILWAY.iter().find(|v| env(v).is_some()).filter(|_| dev) {
+            return Err(format!(
+                "VY_BYGG_DEV=1 is for a developer's computer, and this is Railway ({var} is set): remove the variable"
+            ));
+        }
         let helper = std::env::current_exe().map_err(|e| format!("this executable: {e}"))?;
         Builder::new(Config {
             toolchain,
@@ -118,17 +157,18 @@ mod linux {
         };
         let bind = env("VY_BYGG_BIND").unwrap_or_else(|| "::".into());
         let builder = builder();
-        match &builder {
-            Ok(b) => {
-                eprintln!(
-                    "vy-bygg {}: builds against vy-sdk {}, one at a time",
-                    vy_bygg::VERSION,
-                    vy_bygg::sdk_name()
-                );
-                for line in b.layers().describe().lines() {
-                    eprintln!("vy-bygg: {line}");
-                }
+        if let Ok(b) = &builder {
+            for line in b.layers().describe().lines() {
+                eprintln!("vy-bygg: {line}");
             }
+        }
+        let builder = builder.and_then(proven);
+        match &builder {
+            Ok(_) => eprintln!(
+                "vy-bygg {}: builds against vy-sdk {}, one at a time",
+                vy_bygg::VERSION,
+                vy_bygg::sdk_name()
+            ),
             Err(why) => eprintln!("vy-bygg: does NOT build: {why}"),
         }
         let handle = match vy_bygg::server::start(&bind, port, builder, true) {
