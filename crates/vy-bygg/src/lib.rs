@@ -17,11 +17,12 @@
 //! reaches the service, over a private network.
 //!
 //! Without the `service` feature the crate is what the site and `vy-dev`
-//! share with it: the rules for a page's files ([`files`]) and what goes on
-//! the wire ([`wire`]).
+//! share with it: the rules for a page's files ([`files`]), the template of
+//! a new page ([`template`]) and what goes on the wire ([`wire`]).
 #![deny(missing_docs)]
 
 pub mod files;
+pub mod template;
 pub mod wire;
 
 #[cfg(all(feature = "service", target_os = "linux"))]
