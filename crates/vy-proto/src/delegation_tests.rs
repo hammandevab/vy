@@ -1,7 +1,7 @@
-//! A zone that vouches for the keys of the hosts one level below it
-//! (`docs/bygg/README.md`): a host under a wildcard has no TXT record of
-//! its own, and its zone names a key at `_vy.<zone>` with which it signs
-//! the host's keys.
+//! SPEC-7.4.9: a zone that vouches for the keys of the hosts one level
+//! below it (`docs/bygg/README.md`). A host under a wildcard has no TXT
+//! record of its own, and its zone names a key at `_vy.<zone>` with which
+//! it signs the host's keys.
 
 use super::*;
 
@@ -48,12 +48,13 @@ fn zone_record(zone: &SigningKey) -> Result<Vec<String>, DnsError> {
     ])
 }
 
-/// A host with no record whose zone delegates: the key that stands both
+/// SPEC-7.4.9, SPEC-7.4.5, SPEC-7.4.4: a host with no record whose zone
+/// delegates: the key that stands both
 /// in the host's key file and in a delegation the zone signed for the
 /// host is pinned, as one in DNS is, and the page is trusted; the next
 /// visit asks DNS nothing.
 #[test]
-fn a_zone_vouches_for_a_host_without_a_record() {
+fn spec_7_4_9_a_zone_vouches_for_a_host_without_a_record() {
     let (zone, publisher) = (key(7), key(0));
     let site = site(
         &publisher,
@@ -104,10 +105,11 @@ fn a_zone_vouches_for_a_host_without_a_record() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A zone with no `d=` record delegates nothing: the host is one DNS says
-/// nothing about, and may ask about its own server as before.
+/// SPEC-7.4.9, SPEC-7.4.7: a zone with no `d=` record delegates nothing:
+/// the host is one DNS says nothing about, and may ask about its own
+/// server as before.
 #[test]
-fn a_zone_that_says_nothing_leaves_the_host_unconfirmed() {
+fn spec_7_4_9_a_zone_that_says_nothing_leaves_the_host_unconfirmed() {
     let publisher = key(0);
     let site = site(&publisher, None);
     let server = serve(&site);
@@ -133,10 +135,11 @@ fn a_zone_that_says_nothing_leaves_the_host_unconfirmed() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A zone that delegates and does not hold for the host is no silence:
+/// SPEC-7.4.9: a zone that delegates and does not hold for the host is no
+/// silence:
 /// restricted, with no question and nothing pinned, whatever is wrong.
 #[test]
-fn a_delegation_that_does_not_hold_restricts_without_a_question() {
+fn spec_7_4_9_a_delegation_that_does_not_hold_restricts_without_a_question() {
     let (zone, publisher) = (key(7), key(0));
     let cases: [Case; 6] = [
         ("no file", None, zone_record(&zone)),
@@ -198,10 +201,11 @@ fn a_delegation_that_does_not_hold_restricts_without_a_question() {
     }
 }
 
-/// A lookup of the zone that fails is a lookup that fails: `net` alone
-/// may be asked for, as when the host's own lookup fails.
+/// SPEC-7.4.9, SPEC-7.4.8: a lookup of the zone that fails is a lookup
+/// that fails: `net` alone may be asked for, as when the host's own lookup
+/// fails.
 #[test]
-fn a_failed_lookup_of_the_zone_asks_about_net_alone() {
+fn spec_7_4_9_a_failed_lookup_of_the_zone_asks_about_net_alone() {
     let (zone, publisher) = (key(7), key(0));
     let site = site(&publisher, Some(line(&zone, HOST, &publisher)));
     let server = serve(&site);
@@ -231,11 +235,12 @@ fn a_failed_lookup_of_the_zone_asks_about_net_alone() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A host with a record of its own is decided by it alone: the zone is
+/// SPEC-7.4.9, SPEC-7.4.5: a host with a record of its own is decided by
+/// it alone: the zone is
 /// never asked, and its delegation counts for nothing, also when the
 /// record disagrees with the key file.
 #[test]
-fn a_host_with_its_own_record_never_asks_the_zone() {
+fn spec_7_4_9_a_host_with_its_own_record_never_asks_the_zone() {
     let (zone, publisher) = (key(7), key(0));
     let site = site(&publisher, Some(line(&zone, HOST, &publisher)));
     let server = serve(&site);
@@ -259,11 +264,11 @@ fn a_host_with_its_own_record_never_asks_the_zone() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A zone vouches one level down and no further: a host two labels below
+/// SPEC-7.4.9: a zone vouches one level down and no further: a host two labels below
 /// the zone looks up the name one label up from itself, which delegates
 /// nothing, and is one DNS says nothing about.
 #[test]
-fn a_zone_vouches_one_level_down_only() {
+fn spec_7_4_9_a_zone_vouches_one_level_down_only() {
     let (zone, publisher) = (key(7), key(0));
     let deeper = format!("x.{HOST}");
     let site = site(&publisher, Some(line(&zone, &deeper, &publisher)));
