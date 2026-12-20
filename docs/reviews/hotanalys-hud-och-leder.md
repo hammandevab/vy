@@ -61,8 +61,9 @@ får tillbaka är statuskoder och modellens id.
    textur.
 3. **Arbetet är begränsat och betalt.**
    - Varje `BEND` räknas som en `MESH` i SPEC-D.4.3: högst 1 000 000 hörn och trianglar i listan
-     för `MESH`, `BEND` och `GLASS` tillsammans. Böjningen är alltså högst en miljon hörn per bild,
-     och varje hörn kostar en enhet av rasteriseringens budget (SPEC-9.3.3).
+     för `MESH`, `BEND` och `GLASS` tillsammans. Böjningen är alltså högst en miljon hörn per bild:
+     klienten böjer först när listan har prövats mot gränsen, och en lista över den böjs inte alls.
+     Varje hörn kostar en enhet av rasteriseringens budget (SPEC-9.3.3).
    - Rutorna som budgeten räknar är de böjda trianglarnas, inte viloläget: en modell som sträcks
      över fönstret betalar för fönstret. Därför böjer klienten lägena på processorn också när
      grafikkortet ritar.
@@ -97,6 +98,7 @@ och prövar varje accessor mot sin buffert innan det läser.
 | 1, 3. Ordningen i 3D-delen och gränserna 1 024 och 65 536 | `spec_l_2_3_bend_stands_after_relief_and_before_glass`, `spec_l_2_3_a_list_holds_1024_bend_and_65536_joints` (vy-dl) |
 | 2. Huvudprocessen prövar modellen med hud | `a_forged_skinned_model_is_refused_by_the_main_process` (vy-ipc) |
 | 2. Renderaren prövar varje `BEND` | `spec_l_2_5_the_drawer_does_not_trust_a_bend` (vy-render) |
+| 3. En lista över en miljon hörn böjs inte | `spec_l_3_1_a_list_past_the_vertices_bends_nothing` (vy-render) |
 | 3. Budgeten räknar de böjda rutorna och hörnen | `spec_9_3_3_a_bend_is_charged_for_where_it_is_bent` (vy-render) |
 | 3. Debiteringen | `spec_9_3_4_what_skin_and_bend_are_charged` (vy-runtime) |
 | 4, 5. Reglerna, och grafikkortet inom gränsen | `spec_l_3_1_a_bend_is_its_mesh_with_the_vertices_bent` (vy-render), `gl_draws_a_bend_as_the_reference_does` (vy-shell, Xvfb) |
@@ -104,7 +106,9 @@ och prövar varje accessor mot sin buffert innan det läser.
 
 ## Vad som inte är prövat
 
-- Grafikkortets väg på ett riktigt grafikkort. Den är prövad med Mesa llvmpipe under Xvfb och med
-  SwiftShader i webbvisningen, som resten av lagret.
-- Hur böjningen på processorn för budgeten tar tid på referensdatorn med en miljon hörn. Den är
-  linjär i hörnen och mätt här (`docs/3d-lager/studio/README.md`, "Byggt").
+- Grafikkortets väg på ett riktigt grafikkort. Den är prövad med Mesa llvmpipe under Xvfb. Med
+  WebGL 2 i Chrome (SwiftShader) är den inte prövad: inget av webbvisningens prov ritar en `BEND`.
+- Hur böjningen på processorn för budgeten tar tid på referensdatorn. Den är linjär i hörnen och
+  bara gjord i en lista inom SPEC-D.4.3:s miljon hörn
+  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`); i den här miljön tar en miljon hörn på
+  fyra leder 33 ms (`docs/3d-lager/studio/README.md`, "Byggt").
