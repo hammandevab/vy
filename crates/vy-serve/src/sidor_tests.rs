@@ -1217,3 +1217,33 @@ fn a_head_that_trickles_is_cut_off_on_time() {
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Granskning 0149, fynd 6: a publishing key's last use is written to the
+/// minute, so that a build asked after many times a minute does not write
+/// the account's files each time.
+#[test]
+fn a_keys_last_use_is_written_to_the_minute() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let ada = w.register("ada");
+    let (ticket, _) = w.open(&ada);
+    let token = w.create(&ticket);
+    let file = w
+        .dir
+        .join("sidor/accounts")
+        .join(vy_manifest::hex(&ada.who().uid))
+        .join("tokens");
+    let auth = format!("Bearer {}", sidor::token_text(&token));
+    // The start of a minute, in milliseconds.
+    let t0 = 30_000_000 * 60_000u64;
+    let used = |at: u64| {
+        assert!(w.site.sidor.who_by_bearer(Some(&auth), at).is_ok());
+        std::fs::read_to_string(&file).unwrap()
+    };
+    let first = used(t0);
+    assert!(first.ends_with(&format!(" {}\n", t0 / 1000)), "{first}");
+    assert_eq!(used(t0 + 1_000), first);
+    assert_eq!(used(t0 + 59_999), first);
+    let next = used(t0 + 60_000);
+    assert!(next.ends_with(&format!(" {}\n", t0 / 1000 + 60)), "{next}");
+    w.done();
+}

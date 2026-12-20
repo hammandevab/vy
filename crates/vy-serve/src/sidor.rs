@@ -1143,20 +1143,29 @@ impl Sidor {
         })
     }
 
-    /// Mark the publishing key `token` of `uid` used at `now`.
-    fn mark_used(&self, uid: &[u8; 16], token: &[u8], now: u64) {
+    /// Mark the publishing key `token` of `uid` used at `now`: written
+    /// when the minute it was last used is another.
+    pub(crate) fn mark_used(&self, uid: &[u8; 16], token: &[u8], now: u64) {
         let hash = hash_of(token);
         let mut guard = self.inner();
         let Some(inner) = guard.as_mut() else {
             return;
         };
         let dir = inner.dir.clone();
-        if let Some(account) = inner.accounts.get_mut(uid) {
-            if let Some(t) = account.tokens.iter_mut().find(|t| t.hash == hash) {
-                t.used = now / 1000;
-            }
-            let _ = write_account(&dir, uid, account);
+        let Some(account) = inner.accounts.get_mut(uid) else {
+            return;
+        };
+        let Some(t) = account.tokens.iter_mut().find(|t| t.hash == hash) else {
+            return;
+        };
+        // To the minute: a build is asked after many times a minute, and
+        // each would write the account's files (granskning 0149, fynd 6).
+        let seconds = now / 1000;
+        if t.used / 60 == seconds / 60 {
+            return;
         }
+        t.used = seconds;
+        let _ = write_account(&dir, uid, account);
     }
 
     /// The account whose publishing key `authorization` gives

@@ -252,7 +252,13 @@ pub fn wait(
         if started.elapsed() > WAIT {
             bail!("the build was not done in {} s", WAIT.as_secs());
         }
-        std::thread::sleep(Duration::from_millis(500));
+        // Once a second, then every third once a build has taken half a
+        // minute: each question is a request to the site.
+        std::thread::sleep(if started.elapsed() < Duration::from_secs(30) {
+            Duration::from_secs(1)
+        } else {
+            Duration::from_secs(3)
+        });
     }
 }
 

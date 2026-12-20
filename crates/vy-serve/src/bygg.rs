@@ -18,8 +18,8 @@
 //!
 //! Everything here is done for an account ([`Who`]), whatever proved who it
 //! is: a publishing key today, and the assistant's token of steg 3
-//! tomorrow, which calls [`Bygg::submit`], [`Bygg::status`] and the rest
-//! with the account its token stands for. A job is its account's and no
+//! tomorrow, which calls [`Bygg::take_turn`], [`Bygg::submit_turn`],
+//! [`Bygg::status`] and the rest with the account its token stands for. A job is its account's and no
 //! one else's: another account is told there is none.
 //!
 //! Nothing of a body or a key is logged.
@@ -27,7 +27,7 @@
 use crate::sidor::Who;
 use crate::Reply;
 use serde_json::json;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -123,8 +123,10 @@ impl Job {
 struct Inner {
     jobs: HashMap<[u8; 16], Job>,
     queue: VecDeque<[u8; 16]>,
-    /// When each account's builds were queued, for the limits.
+    /// When each account's builds were tried, for the limits.
     started: HashMap<[u8; 16], VecDeque<u64>>,
+    /// The accounts whose files are on their way ([`Turn`]).
+    sending: HashSet<[u8; 16]>,
     /// What the service said when it was last asked.
     health: Option<Result<String, String>>,
 }
@@ -175,6 +177,20 @@ impl Shared {
 pub(crate) struct Bygg {
     shared: OnceLock<Arc<Shared>>,
     readers: AtomicUsize,
+}
+
+/// An account's turn to send a build's files ([`Bygg::take_turn`]): held
+/// until the build is queued or refused, and given back when it is
+/// dropped.
+pub(crate) struct Turn {
+    shared: Arc<Shared>,
+    uid: [u8; 16],
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.shared.inner().sending.remove(&self.uid);
+    }
 }
 
 /// One of the builds whose files are read at once
@@ -268,19 +284,34 @@ impl Bygg {
         )
     }
 
-    /// Whether `who` may queue a build of about `length` bytes at `now`: one
-    /// at a time per account, [`BUILDS_PER_HOUR`] and [`BUILDS_PER_DAY`],
-    /// room in the queue and in memory. Tried before the files are read.
-    pub(crate) fn admit(&self, who: &Who, length: usize, now: u64) -> Result<(), Reply> {
+    /// `who`'s turn to send a build of about `length` bytes at `now`, tried
+    /// before the files are read: one build at a time per account, queued,
+    /// building or with its files on the way, so that one account holds at
+    /// most one of the [`READERS_AT_ONCE`] (granskning 0149, fynd 5);
+    /// [`BUILDS_PER_HOUR`] and [`BUILDS_PER_DAY`], each turn counted as a
+    /// build whatever becomes of it; room in the queue and in memory.
+    pub(crate) fn take_turn(&self, who: &Who, length: usize, now: u64) -> Result<Turn, Reply> {
         let Some(s) = self.shared.get() else {
             return Err(text(404, "not found"));
         };
         let mut inner = s.inner();
-        Self::admit_in(&mut inner, who, length, now)
+        Self::admit_in(&mut inner, who, length, now)?;
+        inner.sending.insert(who.uid);
+        inner.started.entry(who.uid).or_default().push_back(now);
+        Ok(Turn {
+            shared: Arc::clone(s),
+            uid: who.uid,
+        })
     }
 
     fn admit_in(inner: &mut Inner, who: &Who, length: usize, now: u64) -> Result<(), Reply> {
         inner.prune(now);
+        if inner.sending.contains(&who.uid) {
+            return Err(text(
+                429,
+                "the files of a build of this account are on their way: wait for them",
+            ));
+        }
         if inner.jobs.values().any(|j| j.owner == who.uid && !j.done()) {
             return Err(text(
                 429,
@@ -301,6 +332,11 @@ impl Bygg {
                 &format!("an account builds at most {BUILDS_PER_DAY} times a day"),
             ));
         }
+        Self::room_in(inner, length)
+    }
+
+    /// Room in the queue and in memory for files of `length` bytes.
+    fn room_in(inner: &mut Inner, length: usize) -> Result<(), Reply> {
         if inner.queue.len() >= QUEUE {
             return Err(text(503, "the build queue is full: try again shortly"));
         }
@@ -315,9 +351,9 @@ impl Bygg {
         Ok(())
     }
 
-    /// Queue `request` for `who`: `202` with the job and how many wait
-    /// before it.
-    pub(crate) fn submit(&self, who: &Who, request: Request, now: u64) -> Reply {
+    /// Queue `request` with the account's `turn`: `202` with the job and
+    /// how many wait before it. The turn ends here, whatever the answer.
+    pub(crate) fn submit_turn(&self, turn: Turn, request: Request) -> Reply {
         let Some(s) = self.shared.get() else {
             return text(404, "not found");
         };
@@ -325,26 +361,40 @@ impl Bygg {
         if getrandom::getrandom(&mut id).is_err() {
             return text(503, "no randomness");
         }
-        let mut inner = s.inner();
-        if let Err(no) = Self::admit_in(&mut inner, who, request.files.size(), now) {
-            return no;
-        }
-        let ahead = inner.queue.len();
-        inner.jobs.insert(
-            id,
-            Job {
-                owner: who.uid,
-                finished: None,
-                state: State::Queued,
-                request: Arc::new(request),
-                built: None,
-            },
-        );
-        inner.queue.push_back(id);
-        inner.started.entry(who.uid).or_default().push_back(now);
-        drop(inner);
+        let reply = {
+            let mut inner = s.inner();
+            match Self::room_in(&mut inner, request.files.size()) {
+                Err(no) => no,
+                Ok(()) => {
+                    let ahead = inner.queue.len();
+                    inner.jobs.insert(
+                        id,
+                        Job {
+                            owner: turn.uid,
+                            finished: None,
+                            state: State::Queued,
+                            request: Arc::new(request),
+                            built: None,
+                        },
+                    );
+                    inner.queue.push_back(id);
+                    json_reply(202, json!({"job": hex_id(&id), "queue": ahead}))
+                }
+            }
+        };
+        // Taken after the lock above is let go: ending the turn takes it.
+        drop(turn);
         s.wake.notify_all();
-        json_reply(202, json!({"job": hex_id(&id), "queue": ahead}))
+        reply
+    }
+
+    /// Queue `request` for `who` at `now`: a turn taken and used at once.
+    #[cfg(test)]
+    pub(crate) fn submit(&self, who: &Who, request: Request, now: u64) -> Reply {
+        match self.take_turn(who, request.files.size(), now) {
+            Ok(turn) => self.submit_turn(turn, request),
+            Err(no) => no,
+        }
     }
 
     /// The job `id` of `who`, in `f`; 404 for another's or none.
@@ -629,6 +679,29 @@ mod tests {
         let full = b.submit(&who(200), request(), t0);
         assert_eq!(status(&full), 503);
         assert!(String::from_utf8_lossy(&full.body).contains("queue is full"));
+    }
+
+    /// Granskning 0149, fynd 5: an account has one turn to send files at a
+    /// time, so it holds at most one of the readers; a turn is counted as
+    /// a build whatever becomes of it.
+    #[test]
+    fn one_turn_at_a_time_and_every_turn_counts() {
+        let b = quiet();
+        let t0 = 1_000_000_000u64;
+        let one = who(1);
+        let turn = b.take_turn(&one, 1000, t0).unwrap();
+        let again = b.take_turn(&one, 1000, t0).err().unwrap();
+        assert_eq!(status(&again), 429);
+        assert!(String::from_utf8_lossy(&again.body).contains("on their way"));
+        // Another account is not held up by it.
+        drop(b.take_turn(&who(2), 1000, t0).unwrap());
+        // Files that never came: the turn ends, and it counted.
+        drop(turn);
+        for _ in 1..BUILDS_PER_HOUR {
+            drop(b.take_turn(&one, 1000, t0).unwrap());
+        }
+        let r = b.take_turn(&one, 1000, t0).err().unwrap();
+        assert!(String::from_utf8_lossy(&r.body).contains("20 times an hour"));
     }
 
     /// The threat analysis, test 6: a job is its account's: another
