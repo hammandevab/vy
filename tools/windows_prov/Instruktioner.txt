@@ -350,9 +350,12 @@ Det här gör du en gång:
 3. Lägg mappen VyberWeb i PATH, så att vy-dev och vy-cli fungerar var du
    än står. Skriv cd och ett mellanslag i PowerShell, dra mappen VyberWeb
    till fönstret och tryck Enter. Kör sedan:
-     [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$PWD", "User")
-   Stäng PowerShell och öppna det igen. Flyttar du mappen eller packar upp
-   ett nytt provbygge någon annanstans: gör steg 3 igen där.
+     [Environment]::SetEnvironmentVariable("Path", "$PWD;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+   Stäng PowerShell och öppna det igen.
+   Ett nytt provbygge: packa upp det över den gamla mappen och svara
+   Ersätt på alla filer. Flyttar du mappen eller packar upp ett nytt
+   provbygge någon annanstans: gör steg 3 igen i den nya mappen (raden
+   lägger den först, så att dess vy-dev används och inte den gamlas).
 
 Sedan, för varje sida:
 1. Gör ett projekt:
@@ -368,7 +371,8 @@ Sedan, för varje sida:
    i stället för - (min_sida.wasm). Öppna preview.png och titta.
 3. Se sidan i VyberWeb medan du bygger: kör
      vy-dev serve
-   i projektets mapp och öppna vy://localhost:8080/min-sida i VyberWeb.
+   i projektets mapp, starta VyberWeb.exe och skriv
+   vy://localhost:8080/min-sida i adressfältet.
    vy-dev bygger om varje gång du sparar en fil.
 
 Med en AI-assistent: kör

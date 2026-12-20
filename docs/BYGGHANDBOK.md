@@ -51,8 +51,8 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
-repots `modules/`, på taggen för den version av Vy ni bygger för (på `main` kan en sida kräva en
-ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
+repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
 vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
@@ -83,8 +83,9 @@ server, signeras med en egen nyckel och serveras av `vy-serve` på en egen värd
 `<namn>.room.wasm`, som ovan.
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
-`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på taggen
-för deras version, i stället för att gissa vad den säger. `docs/SDK.md` är del 2.
+`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på den
+commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på, i stället för att gissa vad den
+säger. `docs/SDK.md` är del 2.
 
 ## Delarna
 
@@ -113,11 +114,12 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 ### Förutsättningar
 
 - Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`.
-- `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: ur releasezippen
-  (`vy-<version>-<mål>.zip`, där klienten heter `vy-shell`), eller på Windows ur provbygget
-  (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter `VyberWeb.exe`
-  och har det senaste från main). Vy:s källkod behövs inte. Ur en checkout går det också:
-  `cargo build --release -p vy-dev -p vy-cli` och `tools/build_studio.sh` (skriver
+- `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: på Windows ur
+  provbygget (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter
+  `VyberWeb.exe` och har det senaste från main), och då behövs inte Vy:s källkod. Releasezippen
+  (`vy-<version>-<mål>.zip`, där klienten heter `vy-shell`) har dem också, men den senaste är äldre
+  än `vy-dev publish` och `vy-dev handbook` (se "Kom igång på macOS och Linux"). Ur en checkout
+  går det också: `cargo build --release -p vy-dev -p vy-cli` och `tools/build_studio.sh` (skriver
   `target/studio.vyp`, där `vy-dev` letar). En sådan `vy-dev` vet inte vilken commit den byggdes
   av: ge `vy-dev new` en `--sdk <checkout>`, eller bygg verktygen med `tools/build_release.sh`, som
   säger det.
@@ -130,18 +132,20 @@ Det här görs en gång:
 
 1. **Rust:** hämta `rustup-init.exe` från https://rustup.rs och kör den. Frågar den efter Visual
    Studio Build Tools med C++, svara ja och installera dem.
-2. **Verktygen:** ladda ner `VyberWeb-Windows-provbygge.zip` från projektets release-sida
-   (förhandsversionen `provbygge`) och packa upp den, till exempel på skrivbordet. I mappen
+2. **Verktygen:** ladda ner `VyberWeb-Windows-provbygge.zip` från
+   https://github.com/hammandevab/vy/releases/tag/provbygge och packa upp den, till exempel på
+   skrivbordet. I mappen
    `VyberWeb` ligger klienten `VyberWeb.exe` och verktygen `vy-dev.exe` och `vy-cli.exe`.
 3. Öppna **PowerShell**, gå till mappen (`cd` och ett mellanslag, dra mappen till fönstret, Enter)
    och kör:
 
    ```powershell
    rustup target add wasm32-unknown-unknown
-   [Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$PWD", "User")
+   [Environment]::SetEnvironmentVariable("Path", "$PWD;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
    ```
 
-   Den andra raden lägger mappen i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än står.
+   Den andra raden lägger mappen först i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än
+   står.
    Stäng PowerShell och öppna det igen.
 
 Sedan, för varje sida:
@@ -158,13 +162,29 @@ vy-dev serve
 
 Det första bygget hämtar SDK:t från GitHub (Vy:s repo, omkring 800 MB, en gång; sedan har cargo
 det). Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
-`vy-dev serve` bygger om varje gång en fil sparas; sidan öppnas i `VyberWeb.exe` på
-`vy://localhost:8080/min-sida`. Med en assistent i en chatt: `vy-dev handbook --out
-BYGGHANDBOK.md` och ge den filen till assistenten (avsnittet nedan). Ett nytt provbygge får du
-genom att ladda ner zip-filen igen; packar du upp den någon annanstans, gör steg 3 där.
+`vy-dev serve` bygger om varje gång en fil sparas: starta `VyberWeb.exe` och skriv
+`vy://localhost:8080/min-sida` i adressfältet. Med en assistent i en chatt: `vy-dev handbook --out
+BYGGHANDBOK.md` och ge den filen till assistenten (avsnittet nedan).
 
-På macOS och Linux är stegen desamma, med verktygen ur releasezippen och `export
-PATH="<katalogen>:$PATH"` i skalets startfil.
+Ett nytt provbygge får du genom att ladda ner zip-filen igen. Packa upp den över den gamla mappen
+och svara Ersätt på alla filer. Packar du upp den någon annanstans, gör steg 3 i den nya mappen:
+raden lägger den först i `PATH`, så att dess `vy-dev` vinner över den gamlas. Annars pinnar `vy-dev
+new` den gamla commiten.
+
+### Kom igång på macOS och Linux
+
+Här finns inget provbygge, och den senaste releasen är äldre än `vy-dev publish` och `vy-dev
+handbook`. Till nästa release bygger du verktygen ur en checkout av repot (Rust och Git
+behövs; `tools/build_release.sh` säger `vy-dev` vilken commit den är byggd av):
+
+```sh
+git clone https://github.com/hammandevab/vy && cd vy
+tools/build_release.sh "$(rustc -vV | sed -n 's/^host: //p')" ~/vy-verktyg
+```
+
+Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil och kör `rustup target add
+wasm32-unknown-unknown`. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
+`VyberWeb.exe`.
 
 ### För hand
 
@@ -343,8 +363,8 @@ följer med. Utvecklarnyckeln skapas första gången `vy-dev build` eller `vy-de
   sajt: gör en ny på `publicera` och spara den med `vy-dev publish --save-key`.
 - **"the account's pages are signed with another key" (403)** – `publish.key` är inte den som
   registrerades. Lägg tillbaka kopian; finns ingen, se "Börja om" under "Publicera på vyber.se".
-- **"too many uploads this hour" (429), "at most 20 pages" (409), "at most 32 MiB" (413)** –
-  gränserna under "Publicera på vyber.se"; `vy-dev unpublish <sida>` frigör plats.
+- **"too many uploads this hour" (429), "at most … pages" (409), "at most … MiB" (413)** –
+  gränserna i tabellen under "Publicera på vyber.se"; `vy-dev unpublish <sida>` frigör plats.
 - **Det första bygget står still på "Updating git repository"** – cargo hämtar Vy:s repo för
   SDK:t, en gång. Vänta; nästa projekt med samma `vy-dev` bygger utan att hämta.
 - **"failed to find commit" eller "revision … not found" när SDK:t hämtas** – `vy-dev` byggdes av en
