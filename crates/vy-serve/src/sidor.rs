@@ -77,8 +77,19 @@ pub const MAX_ACCOUNT_BYTES: u64 = 32 * 1024 * 1024;
 pub const DEFAULT_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// The most uploads of an account in an hour.
 pub const UPLOADS_PER_HOUR: usize = 30;
-/// The most uploads the server reads at once.
+/// The most uploads the server reads at once, once their keys are tried.
 pub const UPLOADS_AT_ONCE: usize = 4;
+/// The most uploads whose head (the version and the two keys) has not
+/// arrived yet, in all and from one address.
+pub const HEADS_AT_ONCE: usize = 16;
+pub const HEADS_PER_ADDRESS: usize = 2;
+/// How long the head of an upload may take to arrive.
+pub const HEAD_TIMEOUT_MS: u64 = 10_000;
+/// How long a read of the rest may wait for data.
+pub const BODY_READ_TIMEOUT_MS: u64 = 30_000;
+/// The room an upload leaves free on the volume, which the ID service and
+/// Brev's relay share.
+pub const MIN_FREE_BYTES: u64 = 512 * 1024 * 1024;
 /// How long an upload's body may take to arrive.
 pub const UPLOAD_DEADLINE_MS: u64 = 120_000;
 /// The most publishing keys of an account.
@@ -106,6 +117,17 @@ pub const ZONE_KEY_FILE: &str = "zone.key";
 /// one to one).
 pub fn label_of(name: &str) -> String {
     name.replace('_', "-")
+}
+
+/// Whether the account `name` may publish: its host's label is none of
+/// [`RESERVED`], and is a host name a browser shows as it is. A label
+/// with `--` as its third and fourth characters is reserved (RFC 5891:
+/// `xn--` is an internationalized name, shown as other letters), and one
+/// ending with `-` is no host name: `xn__a`, `ab__c` and `ada_` cannot
+/// publish (granskning 0147, fynd 9).
+pub fn may_publish(name: &str) -> bool {
+    let label = label_of(name);
+    !RESERVED.contains(&label.as_str()) && label.get(2..4) != Some("--") && !label.ends_with('-')
 }
 
 /// Whether `name` is a page's name: `a`–`z`, `0`–`9`, `-` and `_`, 1 to
@@ -172,6 +194,9 @@ struct Account {
     /// When its last uploads began, for the hourly limit (not kept).
     uploads: VecDeque<u64>,
     uploading: bool,
+    /// The ID service deleted the account while the site had it blocked:
+    /// its pages are kept, hidden, until the owner removes them.
+    deleted: bool,
 }
 
 struct Ticket {
@@ -190,6 +215,8 @@ struct Inner {
     blocked: HashSet<String>,
     max_bytes: u64,
     bytes: u64,
+    /// What an upload leaves free on the volume.
+    min_free: u64,
 }
 
 /// A user's package as it is served.
@@ -227,6 +254,10 @@ pub(crate) struct Sidor {
     inner: Mutex<Option<Inner>>,
     cache: Mutex<Cache>,
     in_flight: AtomicUsize,
+    /// Uploads whose head is on its way, in all and by address.
+    pub(crate) heads: Mutex<HashMap<Option<IpAddr>, usize>>,
+    /// [`HEAD_TIMEOUT_MS`], shorter in tests.
+    head_timeout_ms: std::sync::atomic::AtomicU64,
 }
 
 /// The account a session or a publishing key stands for, at a moment.
@@ -242,6 +273,8 @@ impl Sidor {
             inner: Mutex::new(None),
             cache: Mutex::new(Cache::default()),
             in_flight: AtomicUsize::new(0),
+            heads: Mutex::new(HashMap::new()),
+            head_timeout_ms: std::sync::atomic::AtomicU64::new(HEAD_TIMEOUT_MS),
         }
     }
 
@@ -257,13 +290,15 @@ impl Sidor {
 
     /// Publish users' pages under `zone`, keeping them in `dir`: the
     /// accounts that have published, or why not. `blocked` are account
-    /// names that may not publish and are not served; `max_bytes` what
-    /// the whole zone may hold.
+    /// names (or their hosts' labels) that may not publish and are not
+    /// served; `removed` those whose pages and keys the owner removes now;
+    /// `max_bytes` what the whole zone may hold.
     pub(crate) fn open(
         &self,
         dir: &Path,
         zone: &str,
         blocked: &[String],
+        removed: &[String],
         max_bytes: u64,
     ) -> Result<usize, String> {
         let zone = zone.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -290,7 +325,9 @@ impl Sidor {
             blocked: blocked.iter().map(|n| n.trim().to_string()).collect(),
             max_bytes,
             bytes: 0,
+            min_free: MIN_FREE_BYTES,
         };
+        let removed: HashSet<String> = removed.iter().map(|n| n.trim().to_string()).collect();
         let entries =
             std::fs::read_dir(&accounts_dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         for entry in entries.flatten() {
@@ -301,13 +338,30 @@ impl Sidor {
             else {
                 continue;
             };
-            let Some(account) = read_account(&entry.path()) else {
+            let Some(mut account) = read_account(&entry.path()) else {
                 eprintln!(
                     "sidor: {} could not be read and is left out",
                     entry.path().display()
                 );
                 continue;
             };
+            let label = label_of(&account.name);
+            let named = |set: &HashSet<String>| set.contains(&account.name) || set.contains(&label);
+            // A deleted account is kept only while the site blocks it, and
+            // the owner removes what an account has by naming it.
+            if account.deleted && (!named(&inner.blocked) || named(&removed)) {
+                let _ = std::fs::remove_dir_all(entry.path());
+                eprintln!("sidor: the deleted account {} is removed", account.name);
+                continue;
+            }
+            if named(&removed) {
+                let _ = std::fs::remove_dir_all(entry.path().join("pages"));
+                account.key = None;
+                account.tokens.clear();
+                account.bytes = 0;
+                let _ = write_account(dir, &uid, &account);
+                eprintln!("sidor: the pages and keys of {} are removed", account.name);
+            }
             inner.bytes += account.bytes;
             inner.by_label.insert(label_of(&account.name), uid);
             for t in &account.tokens {
@@ -366,12 +420,34 @@ impl Sidor {
     /// Forget account `uid`: its pages, keys and sessions, as the ID
     /// service has deleted it. Its name stays taken there, so its host
     /// never goes to anybody else.
+    ///
+    /// An account the site has blocked keeps its pages, hidden (410), and
+    /// loses its keys: they stay until the owner removes them
+    /// (`VY_SIDOR_REMOVE`) or lifts the block.
     pub(crate) fn forget(&self, uid: [u8; 16]) {
         let mut guard = self.inner();
         let Some(inner) = guard.as_mut() else {
             return;
         };
         inner.tickets.retain(|_, t| t.uid != uid);
+        let blocked = inner
+            .accounts
+            .get(&uid)
+            .is_some_and(|a| inner.is_blocked(&a.name));
+        if blocked {
+            let dir = inner.dir.clone();
+            let Some(account) = inner.accounts.get_mut(&uid) else {
+                return;
+            };
+            let gone: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
+            account.key = None;
+            account.deleted = true;
+            let _ = write_account(&dir, &uid, account);
+            for h in gone {
+                inner.by_token.remove(&h);
+            }
+            return;
+        }
         if let Some(account) = inner.accounts.remove(&uid) {
             inner.by_label.remove(&label_of(&account.name));
             for t in &account.tokens {
@@ -464,13 +540,22 @@ impl Sidor {
             let Some(hash) = vy_manifest::from_hex::<32>(hex).map(Hash) else {
                 return (text(400, "bad request"), Counted::None);
             };
-            let found = self.page_names(&pages).into_iter().find_map(|p| {
-                let l = self.load(&pages.join(format!("{p}.vyp")))?;
-                l.blobs
-                    .iter()
-                    .find(|(h, _, _)| *h == hash)
-                    .map(|(_, m, b)| (m.clone(), Arc::clone(b)))
-            });
+            // The page that has it, by the pages' indexes; only that
+            // one is unpacked.
+            let found = self
+                .page_names(&pages)
+                .into_iter()
+                .find(|p| {
+                    self.index_of(&pages, p)
+                        .is_some_and(|i| i.blobs.contains(&hash))
+                })
+                .and_then(|p| {
+                    let l = self.load(&pages.join(format!("{p}.vyp")))?;
+                    l.blobs
+                        .iter()
+                        .find(|(h, _, _)| *h == hash)
+                        .map(|(_, m, b)| (m.clone(), Arc::clone(b)))
+                });
             let Some((mime, bytes)) = found else {
                 return not_found();
             };
@@ -491,12 +576,12 @@ impl Sidor {
             if wants_vy {
                 return not_found();
             }
-            let loaded: Vec<(String, Arc<Loaded>)> = self
+            let listed: Vec<(String, PageIndex)> = self
                 .page_names(&pages)
                 .into_iter()
-                .filter_map(|p| self.load(&pages.join(format!("{p}.vyp"))).map(|l| (p, l)))
+                .filter_map(|p| self.index_of(&pages, &p).map(|i| (p, i)))
                 .collect();
-            return html_reply(index_html(&host, &name, &loaded));
+            return html_reply(index_html(&host, &name, &listed));
         }
         let Some(page) = path.strip_prefix('/').filter(|p| page_name_ok(p)) else {
             return not_found();
@@ -532,6 +617,18 @@ impl Sidor {
                 .header("Vary", "Accept"),
             kind,
         )
+    }
+
+    /// The index of `page` in `pages`; made from the package, once, for a
+    /// page that has none.
+    fn index_of(&self, pages: &Path, page: &str) -> Option<PageIndex> {
+        if let Some(i) = read_index(pages, page) {
+            return Some(i);
+        }
+        let bytes = std::fs::read(pages.join(format!("{page}.vyp"))).ok()?;
+        let index = page_index(&Package::unpack(&bytes).ok()?);
+        let _ = write_index(pages, page, &index);
+        Some(index)
     }
 
     /// The names of the pages in `pages`, in order.
@@ -659,6 +756,15 @@ impl Sidor {
         if rest == "open" {
             return self.open_session(body, from, id, now);
         }
+        // Whether the site takes users' pages, and under which zone: what
+        // `publicera` asks before it asks who the user is.
+        if rest == "on" {
+            let zone = self.zone().unwrap_or_default();
+            let mut out = vec![VERSION, zone.len() as u8];
+            out.extend_from_slice(zone.as_bytes());
+            return Reply::new(200, out, "application/octet-stream")
+                .header("Cache-Control", "no-store");
+        }
         let Some(ticket) = body
             .get(..TICKET)
             .and_then(|t| <[u8; TICKET]>::try_from(t).ok())
@@ -679,6 +785,17 @@ impl Sidor {
                 name: t.name.clone(),
             }
         };
+        // A blocked account changes nothing here: what it published is
+        // kept as it is until the owner decides (`VY_SIDOR_REMOVE`).
+        if rest != "state" {
+            let guard = self.inner();
+            if guard.as_ref().is_some_and(|i| i.is_blocked(&who.name)) {
+                return text(
+                    403,
+                    "the site has blocked this account: it can change nothing",
+                );
+            }
+        }
         match rest {
             "state" => self.state_reply(&who, &[]),
             "create" => self.create(&who, now),
@@ -798,7 +915,7 @@ impl Sidor {
         if inner.is_blocked(&who.name) {
             flags |= 1;
         }
-        if RESERVED.contains(&label.as_str()) {
+        if !may_publish(&who.name) {
             flags |= 2;
         }
         out.push(flags);
@@ -841,7 +958,7 @@ impl Sidor {
         if inner.is_blocked(name) {
             return Some(text(403, "the site does not let this account publish"));
         }
-        if RESERVED.contains(&label_of(name).as_str()) {
+        if !may_publish(name) {
             return Some(text(403, "this name cannot publish"));
         }
         None
@@ -869,6 +986,7 @@ impl Sidor {
                 bytes: 0,
                 uploads: VecDeque::new(),
                 uploading: false,
+                deleted: false,
             });
             if account.tokens.len() >= MAX_TOKENS {
                 return text(
@@ -916,8 +1034,11 @@ impl Sidor {
         self.state_reply(who, &[])
     }
 
-    /// Forget the signing key and remove every page: the next upload
-    /// registers a key again.
+    /// Forget the signing key, take back every publishing key and remove
+    /// every page: the next upload, with a publishing key made after this,
+    /// registers a signing key again. Every key is taken back, so that one
+    /// that was stolen (the reason to start over) never registers its
+    /// own (granskning 0147, fynd 2).
     fn restart(&self, who: &Who) -> Reply {
         let pages = {
             let mut guard = self.inner();
@@ -927,7 +1048,11 @@ impl Sidor {
             let dir = inner.dir.clone();
             if let Some(account) = inner.accounts.get_mut(&who.uid) {
                 account.key = None;
+                let gone: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
                 let _ = write_account(&dir, &who.uid, account);
+                for h in gone {
+                    inner.by_token.remove(&h);
+                }
             }
             pages_dir(&dir, &who.uid)
         };
@@ -951,6 +1076,7 @@ impl Sidor {
             if std::fs::remove_file(&path).is_err() {
                 return false;
             }
+            let _ = std::fs::remove_file(pages_dir(&inner.dir, uid).join(format!("{name}.idx")));
             inner.bytes = inner.bytes.saturating_sub(meta.len());
             if let Some(a) = inner.accounts.get_mut(uid) {
                 a.bytes = a.bytes.saturating_sub(meta.len());
@@ -1030,96 +1156,192 @@ impl Sidor {
         (self.in_flight.fetch_add(1, Ordering::SeqCst) < UPLOADS_AT_ONCE).then_some(slot)
     }
 
-    /// `upload/<page>`: read the head of the body from `body`, try the
-    /// key, then the rest, and publish the package. `length` is the
-    /// body's stated length, which the caller has held to
-    /// [`MAX_UPLOAD_BODY`].
-    pub(crate) fn upload(&self, page: &str, length: usize, body: &mut dyn Read, now: u64) -> Reply {
-        if self.inner().is_none() {
-            return text(404, "not found");
+    /// The upload's head may be read for a request from `from`: one of
+    /// [`HEADS_AT_ONCE`] in all and [`HEADS_PER_ADDRESS`] from one
+    /// address, held until it is dropped. A connection that sends no head
+    /// holds no more than this, and never one of the [`UPLOADS_AT_ONCE`]
+    /// (granskning 0147, fynd 4).
+    pub(crate) fn head_begins(&self, from: Option<IpAddr>) -> Option<HeadSlot<'_>> {
+        let mut heads = self.heads.lock().unwrap_or_else(|e| e.into_inner());
+        let all: usize = heads.values().sum();
+        let mine = heads.entry(from).or_insert(0);
+        if all >= HEADS_AT_ONCE || *mine >= HEADS_PER_ADDRESS {
+            return None;
         }
-        if !page_name_ok(page) {
-            return text(
-                400,
-                "a page's name is a-z, 0-9 and -, at most 40, and not index",
-            );
-        }
-        if !(UPLOAD_HEAD..=MAX_UPLOAD_BODY).contains(&length) {
-            return text(400, "malformed");
-        }
-        let mut head = [0u8; UPLOAD_HEAD];
-        if body.read_exact(&mut head).is_err() || head[0] != VERSION {
-            return text(400, "malformed");
-        }
-        let token = &head[1..1 + TOKEN];
-        let Ok(key) = PublicKey::from_bytes(&head[1 + TOKEN..].try_into().unwrap_or([0; 32]))
-        else {
-            return text(400, "the signing key is not a key");
-        };
-        let who = match self.by_token(token) {
-            Ok(who) => who,
-            Err(no) => return no,
-        };
-        // Its turn: one at a time per account, and so many an hour.
-        {
-            let mut guard = self.inner();
-            let Some(inner) = guard.as_mut() else {
-                return text(404, "not found");
-            };
-            let Some(account) = inner.accounts.get_mut(&who.uid) else {
-                return text(403, "the publishing key is not known here");
-            };
-            if account.key.is_some_and(|k| k != key) {
-                return text(
-                    403,
-                    "the account's pages are signed with another key: use that one, or start over on vy://<site>/publicera",
-                );
-            }
-            if account.uploading {
-                return text(429, "an upload of this account is under way");
-            }
-            while account
-                .uploads
-                .front()
-                .is_some_and(|&t| t + 3_600_000 <= now)
-            {
-                account.uploads.pop_front();
-            }
-            if account.uploads.len() >= UPLOADS_PER_HOUR {
-                return text(429, "too many uploads this hour");
-            }
-            account.uploads.push_back(now);
-            account.uploading = true;
-        }
-        let reply = {
-            let _turn = Uploading {
-                sidor: self,
-                uid: who.uid,
-            };
-            self.upload_rest(&who, page, &key, length - UPLOAD_HEAD, body)
-        };
-        if reply.status == 200 {
-            self.mark_used(&who.uid, token, now);
-        }
-        reply
+        *mine += 1;
+        Some(HeadSlot { sidor: self, from })
     }
 
-    fn upload_rest(
+    /// How long the head of an upload may take ([`HEAD_TIMEOUT_MS`]).
+    pub(crate) fn head_timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.head_timeout_ms.load(Ordering::Relaxed))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_head_timeout_ms(&self, ms: u64) {
+        self.head_timeout_ms.store(ms, Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cache_is_empty(&self) -> bool {
+        self.cache().entries.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_min_free(&self, bytes: u64) {
+        if let Some(i) = self.inner().as_mut() {
+            i.min_free = bytes;
+        }
+    }
+
+    /// `upload/<page>` whole, for the tests: the head from `body`, then
+    /// the rest.
+    /// `length` is the body's stated length, which the caller has held to
+    /// [`MAX_UPLOAD_BODY`]. `serve_one` takes the steps apart, with a
+    /// time limit for the head and one of the [`UPLOADS_AT_ONCE`] between
+    /// them.
+    #[cfg(test)]
+    pub(crate) fn upload(&self, page: &str, length: usize, body: &mut dyn Read, now: u64) -> Reply {
+        let mut head = [0u8; UPLOAD_HEAD];
+        if length < UPLOAD_HEAD || body.read_exact(&mut head).is_err() {
+            return text(400, "malformed");
+        }
+        match self.upload_begin(page, length, &head, now) {
+            Ok(begun) => self.upload_finish(begun, body, now),
+            Err(no) => no,
+        }
+    }
+
+    /// Try what an upload's head says before any of its package is read:
+    /// the page's name, the length, the publishing key, the signing key,
+    /// the account's turn and hour, and whether a package of this length
+    /// fits the account, the zone and the volume. The account's turn is
+    /// held by what is returned.
+    pub(crate) fn upload_begin(
         &self,
-        who: &Who,
         page: &str,
-        key: &PublicKey,
         length: usize,
-        body: &mut dyn Read,
-    ) -> Reply {
+        head: &[u8; UPLOAD_HEAD],
+        now: u64,
+    ) -> Result<Begun<'_>, Reply> {
+        if self.inner().is_none() {
+            return Err(text(404, "not found"));
+        }
+        if !page_name_ok(page) {
+            return Err(text(
+                400,
+                "a page's name is a-z, 0-9, - and _, at most 64, starts with a letter or a digit, and is not index",
+            ));
+        }
+        if !(UPLOAD_HEAD..=MAX_UPLOAD_BODY).contains(&length) || head[0] != VERSION {
+            return Err(text(400, "malformed"));
+        }
+        let mut token = [0u8; TOKEN];
+        token.copy_from_slice(&head[1..1 + TOKEN]);
+        let Ok(key) = PublicKey::from_bytes(&head[1 + TOKEN..].try_into().unwrap_or([0; 32]))
+        else {
+            return Err(text(400, "the signing key is not a key"));
+        };
+        let who = self.by_token(&token)?;
+        let size = (length - UPLOAD_HEAD) as u64;
+        let mut guard = self.inner();
+        let Some(inner) = guard.as_mut() else {
+            return Err(text(404, "not found"));
+        };
+        if let Some(no) = self.room_for(inner, &who.uid, page, size) {
+            return Err(no);
+        }
+        let Some(account) = inner.accounts.get_mut(&who.uid) else {
+            return Err(text(403, "the publishing key is not known here"));
+        };
+        if account.key.is_some_and(|k| k != key) {
+            return Err(text(
+                403,
+                "the account's pages are signed with another key: use that one, or start over on vy://<site>/publicera",
+            ));
+        }
+        if account.uploading {
+            return Err(text(429, "an upload of this account is under way"));
+        }
+        while account
+            .uploads
+            .front()
+            .is_some_and(|&t| t + 3_600_000 <= now)
+        {
+            account.uploads.pop_front();
+        }
+        if account.uploads.len() >= UPLOADS_PER_HOUR {
+            return Err(text(429, "too many uploads this hour"));
+        }
+        account.uploads.push_back(now);
+        account.uploading = true;
+        drop(guard);
+        Ok(Begun {
+            _turn: Uploading {
+                sidor: self,
+                uid: who.uid,
+            },
+            who,
+            key,
+            token,
+            page: page.to_string(),
+            size: length - UPLOAD_HEAD,
+        })
+    }
+
+    /// Why a package of `size` bytes as page `page` of account `uid` does
+    /// not fit: the account's pages and bytes, the zone, the volume.
+    fn room_for(&self, inner: &Inner, uid: &[u8; 16], page: &str, size: u64) -> Option<Reply> {
+        let pages = pages_dir(&inner.dir, uid);
+        let old = std::fs::metadata(pages.join(format!("{page}.vyp"))).map_or(0, |m| m.len());
+        let account = inner.accounts.get(uid)?.bytes;
+        if old == 0 && self.page_names(&pages).len() >= MAX_PAGES {
+            return Some(text(
+                409,
+                &format!("an account has at most {MAX_PAGES} pages"),
+            ));
+        }
+        if account - old.min(account) + size > MAX_ACCOUNT_BYTES {
+            return Some(text(
+                413,
+                &format!(
+                    "an account has at most {} MiB of pages",
+                    MAX_ACCOUNT_BYTES >> 20
+                ),
+            ));
+        }
+        if inner.bytes - old.min(inner.bytes) + size > inner.max_bytes {
+            return Some(text(507, "the site has no room for more pages now"));
+        }
+        // What the volume has left, which the ID service and Brev's relay
+        // share (granskning 0147, fynd 5). Where the system does not say,
+        // the zone's own limit is all.
+        if free_bytes(&inner.dir).is_some_and(|free| free < size.saturating_add(inner.min_free)) {
+            return Some(text(507, "the site has no room for more pages now"));
+        }
+        None
+    }
+
+    /// Read the rest of an upload that [`Sidor::upload_begin`] let in, and
+    /// publish the package: it must unpack, hold and be signed with the
+    /// key, the publishing key must still be one, and it must still fit.
+    pub(crate) fn upload_finish(&self, begun: Begun<'_>, body: &mut dyn Read, now: u64) -> Reply {
+        let Begun {
+            _turn,
+            who,
+            key,
+            token,
+            page,
+            size,
+        } = begun;
         let started = Instant::now();
-        let mut bytes = Vec::with_capacity(length.min(1 << 20));
+        let mut bytes = Vec::with_capacity(size.min(1 << 20));
         let mut chunk = vec![0u8; 64 * 1024];
-        while bytes.len() < length {
+        while bytes.len() < size {
             if started.elapsed().as_millis() as u64 > UPLOAD_DEADLINE_MS {
                 return text(408, "the package took too long to arrive");
             }
-            let want = (length - bytes.len()).min(chunk.len());
+            let want = (size - bytes.len()).min(chunk.len());
             match body.read(&mut chunk[..want]) {
                 Ok(0) | Err(_) => return text(400, "the body was cut short"),
                 Ok(n) => bytes.extend_from_slice(&chunk[..n]),
@@ -1132,59 +1354,165 @@ impl Sidor {
         if let Some(problem) = package.validate().first() {
             return text(400, &format!("the package does not hold: {problem}"));
         }
-        if package.manifest.verify(key).is_none() {
+        if package.manifest.verify(&key).is_none() {
             return text(403, "the manifest is not signed by the signing key sent");
         }
+        let index = page_index(&package);
         let mut guard = self.inner();
         let Some(inner) = guard.as_mut() else {
             return text(404, "not found");
         };
+        // Taken back while the package was on its way ("Börja om" takes
+        // them all): it registers nothing and publishes nothing.
+        if inner.by_token.get(&hash_of(&token)) != Some(&who.uid) {
+            return text(403, "the publishing key was taken back");
+        }
+        if let Some(no) = self.room_for(inner, &who.uid, &page, bytes.len() as u64) {
+            return no;
+        }
         let dir = inner.dir.clone();
-        let (zone_bytes, max_bytes) = (inner.bytes, inner.max_bytes);
+        let zone_bytes = inner.bytes;
         let Some(account) = inner.accounts.get_mut(&who.uid) else {
             return text(403, "the publishing key is not known here");
         };
-        if account.key.is_some_and(|k| k != *key) {
+        if account.key.is_some_and(|k| k != key) {
             return text(403, "the account's pages are signed with another key");
         }
         let pages = pages_dir(&dir, &who.uid);
         let path = pages.join(format!("{page}.vyp"));
         let old = std::fs::metadata(&path).map_or(0, |m| m.len());
         let new = bytes.len() as u64;
-        let count = self.page_names(&pages).len();
-        if old == 0 && count >= MAX_PAGES {
-            return text(409, &format!("an account has at most {MAX_PAGES} pages"));
-        }
-        if account.bytes - old.min(account.bytes) + new > MAX_ACCOUNT_BYTES {
-            return text(
-                413,
-                &format!(
-                    "an account has at most {} MiB of pages",
-                    MAX_ACCOUNT_BYTES >> 20
-                ),
-            );
-        }
-        if zone_bytes - old.min(zone_bytes) + new > max_bytes {
-            return text(507, "the site has no room for more pages now");
-        }
         let tmp = pages.join(format!(".{page}.tmp"));
         let written = std::fs::create_dir_all(&pages)
             .and_then(|()| std::fs::write(&tmp, &bytes))
-            .and_then(|()| std::fs::rename(&tmp, &path));
+            .and_then(|()| std::fs::rename(&tmp, &path))
+            .and_then(|()| write_index(&pages, &page, &index));
         if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
             return text(500, "could not keep the page");
         }
         account.bytes = account.bytes - old.min(account.bytes) + new;
         if account.key.is_none() {
-            account.key = Some(*key);
+            account.key = Some(key);
             let _ = write_account(&dir, &who.uid, account);
         }
         inner.bytes = zone_bytes - old.min(zone_bytes) + new;
         drop(guard);
+        self.mark_used(&who.uid, &token, now);
         let zone = self.zone().unwrap_or_default();
         text(200, &format!("vy://{}.{zone}/{page}", label_of(&who.name)))
     }
+}
+
+/// An upload whose head held ([`Sidor::upload_begin`]): its account's turn
+/// is held until it is finished or dropped.
+pub(crate) struct Begun<'a> {
+    _turn: Uploading<'a>,
+    who: Who,
+    key: PublicKey,
+    token: [u8; TOKEN],
+    page: String,
+    size: usize,
+}
+
+/// One of the uploads whose head may be read at once, given back when it
+/// is dropped ([`Sidor::head_begins`]).
+pub(crate) struct HeadSlot<'a> {
+    sidor: &'a Sidor,
+    from: Option<IpAddr>,
+}
+
+impl Drop for HeadSlot<'_> {
+    fn drop(&mut self) {
+        let mut heads = self.sidor.heads.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = heads.get_mut(&self.from) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                heads.remove(&self.from);
+            }
+        }
+    }
+}
+
+/// The room left on the file system that holds `dir`, where the system
+/// says.
+#[cfg(unix)]
+fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is a NUL-terminated string and `stat` room for one
+    // `statvfs`, which the call fills when it returns 0.
+    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: filled, as the call returned 0.
+    let stat = unsafe { stat.assume_init() };
+    #[allow(clippy::unnecessary_cast)]
+    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+#[cfg(not(unix))]
+fn free_bytes(_dir: &Path) -> Option<u64> {
+    None
+}
+
+/// What the index of a page says: its name and summary, and the hashes of
+/// its module and resources. Kept beside the package (`<page>.idx`) so that
+/// a list of the pages or a blob that is not there costs no unpacking
+/// (granskning 0147, fynd 10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct PageIndex {
+    name: String,
+    summary: String,
+    blobs: Vec<Hash>,
+}
+
+fn page_index(package: &Package) -> PageIndex {
+    let mut blobs = vec![package.manifest.module.hash];
+    blobs.extend(package.manifest.resources.iter().map(|r| r.hash));
+    PageIndex {
+        name: package.manifest.name.clone(),
+        summary: package.manifest.summary.clone(),
+        blobs,
+    }
+}
+
+/// Write the index of `page` in `pages`: a line `name`, `summary` (each as
+/// hex of its UTF-8) and one `blob` per hash.
+fn write_index(pages: &Path, page: &str, index: &PageIndex) -> std::io::Result<()> {
+    let mut text = format!(
+        "name {}\nsummary {}\n",
+        vy_manifest::hex(index.name.as_bytes()),
+        vy_manifest::hex(index.summary.as_bytes())
+    );
+    for b in &index.blobs {
+        text.push_str(&format!("blob {}\n", b.hex()));
+    }
+    let tmp = pages.join(format!(".{page}.idx.tmp"));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, pages.join(format!("{page}.idx")))
+}
+
+fn read_index(pages: &Path, page: &str) -> Option<PageIndex> {
+    let text = std::fs::read_to_string(pages.join(format!("{page}.idx"))).ok()?;
+    let from_hex = |h: &str| -> Option<String> {
+        let bytes: Option<Vec<u8>> = (0..h.len())
+            .step_by(2)
+            .map(|i| h.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok()))
+            .collect();
+        String::from_utf8(bytes?).ok()
+    };
+    let mut index = PageIndex::default();
+    for line in text.lines() {
+        match line.split_once(' ')? {
+            ("name", h) => index.name = from_hex(h)?,
+            ("summary", h) => index.summary = from_hex(h)?,
+            ("blob", h) => index.blobs.push(Hash(vy_manifest::from_hex::<32>(h)?)),
+            _ => return None,
+        }
+    }
+    Some(index)
 }
 
 impl Inner {
@@ -1287,10 +1615,12 @@ fn read_account(dir: &Path) -> Option<Account> {
     let text = std::fs::read_to_string(dir.join("account")).ok()?;
     let mut name = None;
     let mut key = None;
+    let mut deleted = false;
     for line in text.lines() {
         match line.split_once(' ') {
             Some(("name", n)) if vy_id::name_ok(n) => name = Some(n.to_string()),
             Some(("key", k)) => key = Some(k.parse::<PublicKey>().ok()?),
+            None if line == "deleted" => deleted = true,
             _ => {}
         }
     }
@@ -1325,6 +1655,7 @@ fn read_account(dir: &Path) -> Option<Account> {
         bytes,
         uploads: VecDeque::new(),
         uploading: false,
+        deleted,
     })
 }
 
@@ -1335,6 +1666,9 @@ fn write_account(dir: &Path, uid: &[u8; 16], account: &Account) -> std::io::Resu
     let mut text = format!("name {}\n", account.name);
     if let Some(k) = account.key {
         text.push_str(&format!("key {k}\n"));
+    }
+    if account.deleted {
+        text.push_str("deleted\n");
     }
     let tmp = dir.join("account.tmp");
     std::fs::write(&tmp, text)?;
@@ -1402,17 +1736,17 @@ fn page_html(host: &str, name: &str, page: &str, loaded: &Loaded) -> String {
     user_document(&m.lang, &m.name, host, name, &body)
 }
 
-fn index_html(host: &str, name: &str, pages: &[(String, Arc<Loaded>)]) -> String {
+fn index_html(host: &str, name: &str, pages: &[(String, PageIndex)]) -> String {
     let mut body = format!("<main>\n<h1>Sidor av {}</h1>\n", html::escape(name));
     if pages.is_empty() {
         body.push_str("<p>Här finns inga sidor än.</p>\n");
     } else {
         body.push_str("<ul>\n");
-        for (page, l) in pages {
+        for (page, i) in pages {
             body.push_str(&format!(
                 "<li><a href=\"/{p}\">{}</a>: {}</li>\n",
-                html::escape(&l.manifest.name),
-                html::escape(&l.manifest.summary),
+                html::escape(&i.name),
+                html::escape(&i.summary),
                 p = html::escape(page),
             ));
         }

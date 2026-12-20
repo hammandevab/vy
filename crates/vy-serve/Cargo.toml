@@ -24,6 +24,12 @@ tiny_http.workspace = true
 # vy-shell, ring).
 getrandom.workspace = true
 
+# `statvfs` for the free room on the users' pages' volume (sidor.rs): the
+# libc crate the tree already has (getrandom, wasmtime, vy-runtime), no new
+# crate. Elsewhere the room is not asked.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # What a client does with the ID service (tests/id.rs).
 vy-id = { workspace = true, features = ["client"] }

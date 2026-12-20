@@ -85,6 +85,10 @@ pub struct Request {
     // Vy (vendor/tiny_http/VY.md): set by `end_connection`, and read by
     // the connection before it hands over the next request.
     connection_ended: Option<Arc<AtomicBool>>,
+
+    // Vy (vendor/tiny_http/VY.md, 9): the connection, for
+    // `set_read_timeout`; `None` for HTTPS and in tests.
+    timeout_handle: Option<Arc<crate::connection::Connection>>,
 }
 
 struct NotifyOnDrop<R> {
@@ -272,6 +276,7 @@ where
         notify_when_responded: None,
         last_on_connection,
         connection_ended: None,
+        timeout_handle: None,
     })
 }
 
@@ -299,6 +304,30 @@ impl Request {
     pub(crate) fn with_connection_ended(mut self, ended: Arc<AtomicBool>) -> Self {
         self.connection_ended = Some(ended);
         self
+    }
+
+    /// Vy: the connection's handle for [`Request::set_read_timeout`].
+    pub(crate) fn with_timeout_handle(
+        mut self,
+        handle: Option<Arc<crate::connection::Connection>>,
+    ) -> Self {
+        self.timeout_handle = handle;
+        self
+    }
+
+    /// Vy (vendor/tiny_http/VY.md, 9): how long a read of this request's
+    /// body may wait for data before it fails (`WouldBlock` or `TimedOut`,
+    /// by the system); `None` for ever, as before. It is the connection's
+    /// setting, and it holds for what is read of the connection after the
+    /// request too. An error for an HTTPS connection, which has no handle.
+    pub fn set_read_timeout(&self, timeout: Option<std::time::Duration>) -> io::Result<()> {
+        match &self.timeout_handle {
+            Some(c) => c.set_read_timeout(timeout),
+            None => Err(IoError::new(
+                std::io::ErrorKind::Unsupported,
+                "no handle to the connection",
+            )),
+        }
     }
 
     /// Returns true if the request was made through HTTPS.

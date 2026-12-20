@@ -73,13 +73,18 @@ impl World {
         site.set_host_name(HOST.into());
         site.open_id(&dir.join("id-data")).unwrap();
         let blocked: Vec<String> = blocked.iter().map(|b| b.to_string()).collect();
-        site.open_sidor(&dir.join("sidor"), ZONE, &blocked, max_bytes)
+        site.open_sidor(&dir.join("sidor"), ZONE, &blocked, &[], max_bytes)
             .unwrap();
         World { site, dir, package }
     }
 
     /// The same directories under a server started anew, with `blocked`.
     fn reopen(self, blocked: &[&str]) -> World {
+        self.reopen_with(blocked, &[])
+    }
+
+    /// The same, with `removed` too (`VY_SIDOR_REMOVE`).
+    fn reopen_with(self, blocked: &[&str], removed: &[&str]) -> World {
         let World { site, dir, package } = self;
         // The ID service holds its directory while it runs.
         drop(site);
@@ -87,8 +92,15 @@ impl World {
         site.set_host_name(HOST.into());
         site.open_id(&dir.join("id-data")).unwrap();
         let blocked: Vec<String> = blocked.iter().map(|b| b.to_string()).collect();
-        site.open_sidor(&dir.join("sidor"), ZONE, &blocked, sidor::DEFAULT_MAX_BYTES)
-            .unwrap();
+        let removed: Vec<String> = removed.iter().map(|b| b.to_string()).collect();
+        site.open_sidor(
+            &dir.join("sidor"),
+            ZONE,
+            &blocked,
+            &removed,
+            sidor::DEFAULT_MAX_BYTES,
+        )
+        .unwrap();
         World { site, dir, package }
     }
 
@@ -723,6 +735,391 @@ fn an_upload_over_a_socket() {
     let mut out = Vec::new();
     s.read_to_end(&mut out).unwrap();
     assert!(out.ends_with(&packed), "the package as it was sent");
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A body that hands out its head and then calls `hook` once before the
+/// rest, or panics if `head_only` and more than the head is asked for.
+struct Body<'a> {
+    bytes: Cursor<Vec<u8>>,
+    hook: Option<Box<dyn FnOnce() + 'a>>,
+    head_only: bool,
+}
+
+impl<'a> Body<'a> {
+    fn new(bytes: Vec<u8>) -> Body<'a> {
+        Body {
+            bytes: Cursor::new(bytes),
+            hook: None,
+            head_only: false,
+        }
+    }
+}
+
+impl Read for Body<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let at = self.bytes.position() as usize;
+        if at >= sidor::UPLOAD_HEAD {
+            assert!(!self.head_only, "read past the head");
+            if let Some(hook) = self.hook.take() {
+                hook();
+            }
+            return self.bytes.read(buf);
+        }
+        // Never past the head in one read: the head is tried first.
+        let n = buf.len().min(sidor::UPLOAD_HEAD - at);
+        self.bytes.read(&mut buf[..n])
+    }
+}
+
+/// Granskning 0147, fynd 2: "Börja om" takes back every publishing key, so
+/// that an old one (the stolen one, the reason to start over) never
+/// registers a signing key of its own; and an upload already on its way
+/// when it is pressed publishes nothing.
+#[test]
+fn starting_over_takes_back_every_publishing_key() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let ada = w.register("ada");
+    let (ticket, _) = w.open(&ada);
+    let stolen = w.create(&ticket);
+    let own = w.create(&ticket);
+    let user = SigningKey::from_seed(&[42; 32]);
+    let thief = SigningKey::from_seed(&[66; 32]);
+    assert_eq!(w.upload("spel", &own, &user).status, 200);
+    let r = w.verb("restart", &ticket, &[]);
+    assert_eq!(r.status, 200);
+    assert!(State::read(&r.body[1..]).tokens.is_empty());
+    for token in [&stolen, &own] {
+        let r = w.upload("spel", token, &thief);
+        assert_eq!(r.status, 403, "{}", text(&r));
+    }
+    // A new key registers the user's signing key again.
+    let fresh = w.create(&ticket);
+    assert_eq!(w.upload("spel", &fresh, &user).status, 200);
+
+    // On its way when the account starts over: refused at the end.
+    let late = w.create(&ticket);
+    let packed = w.packed(&user);
+    let whole = [&[1u8][..], &late, &user.public().to_bytes(), &packed].concat();
+    let length = whole.len();
+    let mut body = Body::new(whole);
+    body.hook = Some(Box::new(|| {
+        assert_eq!(w.verb("restart", &ticket, &[]).status, 200);
+    }));
+    let r = w
+        .site
+        .sidor
+        .upload("spel", length, &mut body, now_s() * 1000);
+    assert_eq!(r.status, 403, "{}", text(&r));
+    assert!(text(&r).contains("taken back"), "{}", text(&r));
+    drop(body);
+    let (_, state) = w.open(&ada);
+    assert_eq!((state.key, state.pages.len()), (None, 0));
+    w.done();
+}
+
+/// Granskning 0147, fynd 11: what the head says is tried before any of
+/// the package is read: another signing key than the registered one, a
+/// page more than an account may have, a package that does not fit the
+/// zone, and one that does not fit the volume (fynd 5).
+#[test]
+fn the_head_is_tried_before_the_package_is_read() {
+    let w = World::new(&[], 1024 * 1024);
+    let ada = w.register("ada");
+    let (ticket, _) = w.open(&ada);
+    let token = w.create(&ticket);
+    let user = SigningKey::from_seed(&[42; 32]);
+    let other = SigningKey::from_seed(&[43; 32]);
+    assert_eq!(w.upload("s0", &token, &user).status, 200);
+    let head_only = |page: &str, key: &SigningKey, size: usize| -> Reply {
+        let mut bytes = [&[1u8][..], &token, &key.public().to_bytes()].concat();
+        bytes.resize(sidor::UPLOAD_HEAD + size, 0);
+        let mut body = Body::new(bytes);
+        body.head_only = true;
+        let len = sidor::UPLOAD_HEAD + size;
+        w.site.sidor.upload(page, len, &mut body, now_s() * 1000)
+    };
+    let r = head_only("s1", &other, 100);
+    assert_eq!(r.status, 403, "{}", text(&r));
+    // The zone holds a MiB.
+    let r = head_only("s1", &user, 2 * 1024 * 1024);
+    assert_eq!(r.status, 507, "{}", text(&r));
+    // The volume: what an upload must leave free is more than there is.
+    w.site.sidor.set_min_free(u64::MAX);
+    let r = head_only("s1", &user, 100);
+    assert_eq!(r.status, 507, "{}", text(&r));
+    assert_eq!(w.upload("s1", &token, &user).status, 507);
+    w.site.sidor.set_min_free(0);
+    let packed = w.packed(&user);
+    for i in 1..MAX_PAGES {
+        let r = w.upload_at(&format!("s{i}"), &token, &user.public(), &packed, 0);
+        assert_eq!(r.status, 200, "{i}: {}", text(&r));
+    }
+    let r = head_only("one-more", &user, 100);
+    assert_eq!(r.status, 409, "{}", text(&r));
+    // A page's name that is not one says what one is.
+    let r = head_only("Spel", &user, 100);
+    assert!(text(&r).contains("at most 64"), "{}", text(&r));
+    w.done();
+}
+
+/// Granskning 0147, fynd 6: a blocked account changes nothing on
+/// `publicera`; deleted while blocked, its pages stay, hidden (410), until
+/// the owner removes them (`VY_SIDOR_REMOVE`) or lifts the block.
+#[test]
+fn a_blocked_account_keeps_its_pages_hidden_until_the_owner_decides() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let ada = w.register("ada");
+    let bo = w.register("bosse");
+    let (ticket, _) = w.open(&ada);
+    let token = w.create(&ticket);
+    let user = SigningKey::from_seed(&[42; 32]);
+    assert_eq!(w.upload("spel", &token, &user).status, 200);
+    let (ticket_bo, _) = w.open(&bo);
+    let token_bo = w.create(&ticket_bo);
+    assert_eq!(w.upload("spel", &token_bo, &user).status, 200);
+    let w = w.reopen(&["ada", "bosse"]);
+    let (ticket, state) = w.open(&ada);
+    assert_eq!(state.tokens.len(), 1);
+    for (verb, args) in [
+        ("create", &[][..]),
+        ("revoke", &state.tokens[0][..]),
+        ("restart", &[][..]),
+        ("remove", &b"spel"[..]),
+    ] {
+        let r = w.verb(verb, &ticket, args);
+        assert_eq!(r.status, 403, "{verb}: {}", text(&r));
+    }
+    let r = post(
+        &w.site,
+        &format!("{SIDOR_PREFIX}unpublish/spel"),
+        &[&[1u8][..], &token].concat(),
+    );
+    assert_eq!(r.status, 403);
+    // Deleted while blocked: still hidden, here and after a restart.
+    client::delete(&mut Direct(&w.site), &ada).unwrap();
+    client::delete(&mut Direct(&w.site), &bo).unwrap();
+    let ada_host = format!("ada.{ZONE}");
+    let bo_host = format!("bosse.{ZONE}");
+    assert_eq!(
+        get_at(&w.site, &ada_host, "/spel", MEDIA_PACKAGE).status,
+        410
+    );
+    let w = w.reopen(&["ada", "bosse"]);
+    assert_eq!(
+        get_at(&w.site, &ada_host, "/spel", MEDIA_PACKAGE).status,
+        410
+    );
+    // The owner removes Bosse's; Ada's goes when the block is lifted.
+    let w = w.reopen_with(&["ada", "bosse"], &["bosse"]);
+    assert_eq!(
+        get_at(&w.site, &bo_host, "/spel", MEDIA_PACKAGE).status,
+        404
+    );
+    assert_eq!(
+        get_at(&w.site, &ada_host, "/spel", MEDIA_PACKAGE).status,
+        410
+    );
+    let w = w.reopen(&[]);
+    assert_eq!(
+        get_at(&w.site, &ada_host, "/spel", MEDIA_PACKAGE).status,
+        404
+    );
+    assert!(!w
+        .dir
+        .join("sidor/accounts")
+        .join(vy_id::hex(&ada.who().uid))
+        .exists());
+    w.done();
+}
+
+/// Granskning 0147, fynd 9: a name whose host would begin as an
+/// internationalized one (`xn--`), have `--` as its third and fourth
+/// characters, or end with `-` cannot publish.
+#[test]
+fn a_name_that_would_be_no_plain_host_cannot_publish() {
+    assert!(sidor::may_publish("ada_l"));
+    for name in ["xn__ab", "ab__cd", "ada_", "www", "webb"] {
+        assert!(!sidor::may_publish(name), "{name}");
+    }
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let odd = w.register("xn__nxa");
+    let (ticket, state) = w.open(&odd);
+    assert_eq!(state.flags, 2);
+    assert_eq!(w.verb("create", &ticket, &[]).status, 403);
+    w.done();
+}
+
+/// Granskning 0147, fynd 10: a blob that is not there, and the list of a
+/// user's pages, are answered from the pages' indexes: no package is
+/// unpacked for them.
+#[test]
+fn a_missing_blob_and_the_list_unpack_nothing() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let ada = w.register("ada");
+    let (ticket, _) = w.open(&ada);
+    let token = w.create(&ticket);
+    let user = SigningKey::from_seed(&[42; 32]);
+    assert_eq!(w.upload("spel", &token, &user).status, 200);
+    assert_eq!(w.upload("hopp", &token, &user).status, 200);
+    let host = format!("ada.{ZONE}");
+    let missing = format!("/_vy/{}", "ab".repeat(32));
+    assert_eq!(get_at(&w.site, &host, &missing, "*/*").status, 404);
+    let r = get_at(&w.site, &host, "/", "text/html");
+    assert!(text(&r).contains("href=\"/hopp\""), "{}", text(&r));
+    assert!(
+        w.site.sidor.cache_is_empty(),
+        "a package was unpacked for a list or a blob that is not there"
+    );
+    // A blob that is there unpacks the page that has it.
+    let module = Package::unpack(&w.packed(&user))
+        .unwrap()
+        .manifest
+        .module
+        .hash;
+    let r = get_at(&w.site, &host, &format!("/_vy/{}", module.hex()), "*/*");
+    assert_eq!(r.status, 200);
+    w.done();
+}
+
+/// Granskning 0147, fynd 7: whether the site takes users' pages, which
+/// `publicera` asks first.
+#[test]
+fn the_site_says_whether_it_takes_users_pages() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let r = post(&w.site, &format!("{SIDOR_PREFIX}on"), &[1]);
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        r.body,
+        [&[1u8, ZONE.len() as u8][..], ZONE.as_bytes()].concat()
+    );
+    w.done();
+    let (dir, _, _) = site_dir();
+    let off = Site::open(&config(&dir)).unwrap();
+    assert_eq!(post(&off, &format!("{SIDOR_PREFIX}on"), &[1]).status, 404);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One request to `port`, answered whole: its status, and the bytes.
+fn ask_socket(port: u16, request: &str, body: &[u8]) -> (u16, Vec<u8>) {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(request.as_bytes()).unwrap();
+    let _ = s.write_all(body);
+    let mut out = Vec::new();
+    let _ = s.read_to_end(&mut out);
+    let status = String::from_utf8_lossy(&out[..out.len().min(16)])
+        .split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    (status, out)
+}
+
+/// Granskning 0147, fynd 4: connections that send no head hold none of the
+/// uploads' places: a real upload goes through beside them, a third from
+/// one address is refused at once, and each is answered 408 when its head
+/// does not come in time. Fynd 11: `X-Forwarded-Host` is believed only
+/// behind a proxy.
+#[test]
+fn quiet_connections_hold_no_upload() {
+    let (dir, package, _) = site_dir();
+    let server = start(
+        crate::Config {
+            id_dir: Some(dir.join("id-data")),
+            sidor_zone: Some(ZONE.into()),
+            behind_proxy: true,
+            ..config(&dir)
+        },
+        false,
+    )
+    .unwrap();
+    let port = server.port();
+    let site = server.site();
+    site.sidor.set_head_timeout_ms(800);
+    let ada = client::register(&mut Direct(site), HOST, "ada", PASSWORD, now_s()).unwrap();
+    let nonce = client::challenge(&mut Direct(site)).unwrap();
+    let assertion = ada.assert(&format!("vy://{HOST}"), &nonce).unwrap();
+    let opened = post(
+        site,
+        &format!("{SIDOR_PREFIX}open"),
+        &[&[1u8][..], &nonce, &assertion].concat(),
+    );
+    let ticket = &opened.body[1..1 + TICKET];
+    let created = post(
+        site,
+        &format!("{SIDOR_PREFIX}create"),
+        &[&[1u8][..], ticket].concat(),
+    );
+    let token = &created.body[1..1 + TOKEN];
+    let user = SigningKey::from_seed(&[42; 32]);
+    let packed = big_package(&package, &user);
+    let body = [&[1u8][..], token, &user.public().to_bytes(), &packed].concat();
+    // One at a time: tiny_http's pool takes a new connection on a new
+    // thread only when it sees none idle, and a burst can be queued
+    // behind threads that are about to wait for a quiet body.
+    let quiet = |ip: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let req = format!(
+            "POST {UPLOAD_PREFIX}x HTTP/1.1\r\nHost: {HOST}\r\nX-Real-IP: {ip}\r\nContent-Length: 5000\r\n\r\n"
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        s
+    };
+    let answer = |mut s: std::net::TcpStream| -> u16 {
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out.split(' ')
+            .nth(1)
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(0)
+    };
+    let mut quiet_ones: Vec<std::net::TcpStream> =
+        (1..=4).map(|i| quiet(&format!("10.0.0.{i}"))).collect();
+    quiet_ones.push(quiet("10.0.0.5"));
+    quiet_ones.push(quiet("10.0.0.5"));
+    std::thread::sleep(std::time::Duration::from_millis(150));
+    let held: usize = site.sidor.heads.lock().unwrap().values().sum();
+    assert_eq!(held, 6, "six heads on their way");
+    // A third from one address: refused at once.
+    assert_eq!(answer(quiet("10.0.0.5")), 503);
+    // A real upload, beside six quiet ones that have not timed out.
+    let started = std::time::Instant::now();
+    let req = format!(
+        "POST {UPLOAD_PREFIX}spel HTTP/1.1\r\nHost: {HOST}\r\nX-Real-IP: 10.0.0.9\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let (status, out) = ask_socket(port, &req, &body);
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&out));
+    assert!(
+        started.elapsed().as_millis() < 500,
+        "it did not wait for them"
+    );
+    // The quiet ones: 408 when their head did not come.
+    for q in quiet_ones {
+        assert_eq!(answer(q), 408);
+    }
+    // Behind a proxy `X-Forwarded-Host` names the host asked for.
+    let get = format!(
+        "GET /spel HTTP/1.1\r\nHost: {HOST}\r\nX-Forwarded-Host: ada.{ZONE}\r\nAccept: {MEDIA_PACKAGE}\r\nConnection: close\r\n\r\n"
+    );
+    let (status, out) = ask_socket(port, &get, &[]);
+    assert!(status == 200 && out.ends_with(&packed));
+    server.stop();
+
+    // Not behind one: the header is nobody's word, and `Host` decides.
+    let server = start(
+        crate::Config {
+            id_dir: Some(dir.join("id-data")),
+            sidor_zone: Some(ZONE.into()),
+            ..config(&dir)
+        },
+        false,
+    )
+    .unwrap();
+    let (status, _) = ask_socket(server.port(), &get, &[]);
+    assert_eq!(status, 404);
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }

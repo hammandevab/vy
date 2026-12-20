@@ -121,6 +121,17 @@ impl RefinedTcpStream {
     pub(crate) fn peer_addr(&mut self) -> IoResult<Option<SocketAddr>> {
         self.stream.peer_addr()
     }
+
+    /// Vy (vendor/tiny_http/VY.md, 9): a second handle of a plain
+    /// connection, through which a request can bound how long a read of
+    /// it waits. `None` for an HTTPS one.
+    pub(crate) fn timeout_handle(&self) -> Option<Connection> {
+        match &self.stream {
+            Stream::Http(c) => c.try_clone().ok(),
+            #[cfg(any(feature = "ssl-openssl", feature = "ssl-rustls"))]
+            Stream::Https(_) => None,
+        }
+    }
 }
 
 impl Drop for RefinedTcpStream {
