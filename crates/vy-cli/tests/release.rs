@@ -1153,3 +1153,80 @@ fn the_windows_test_build_is_published_as_a_pre_release_with_no_key() {
     assert!(publish.contains("--prerelease --latest=false"));
     assert!(!publish.contains("release create v"), "no tag of a release");
 }
+
+/// The Windows test build carries the tools of someone who builds pages,
+/// so that nobody needs Vy's source to build one: `vy-dev.exe` and
+/// `vy-cli.exe` beside VyberWeb.exe (with `vy-publish.exe` and Studio).
+/// They are built in a cargo call without the client, as
+/// tools/build_release.sh builds them (features unify within a call, and
+/// vy-cli's vy-shell has no window), and they know the commit they are
+/// built from, which `vy-dev new` pins a project's vy-sdk to. A step does
+/// what someone outside does: a new project, pinned to the build's
+/// commit, built against vy-sdk from GitHub, checked and drawn, before
+/// the folder is saved. `Instruktioner.txt` says how, in its own part.
+#[test]
+fn the_windows_test_build_ships_the_tools_to_build_a_page() {
+    let text = code(&workflow("windows-prov.yml"));
+    let build = job(&text, "prov");
+    let steps = steps(build);
+    let compile = steps
+        .iter()
+        .find(|s| s.contains("cargo build --release --locked -p vy-shell"))
+        .expect("the build");
+    assert!(compile.contains("VY_BUILD_COMMIT: ${{ github.sha }}"));
+    let tools = compile
+        .lines()
+        .find(|l| l.contains("-p vy-dev"))
+        .expect("vy-dev is built");
+    assert!(tools.contains("-p vy-cli"), "{tools}");
+    assert!(!tools.contains("vy-shell"), "{tools}: a call of its own");
+    assert!(compile.contains("for exe in vy-shell vy-dev vy-cli; do"));
+    assert!(build.contains(
+        "cp target/release/vy-dev.exe target/release/vy-cli.exe target/release/vy-publish.exe stage/"
+    ));
+    assert!(build.contains("tools/build_studio.sh stage/studio.vyp"));
+
+    let tried = steps
+        .iter()
+        .position(|s| s.contains("stage/vy-dev.exe new \"$project\""))
+        .expect("a step makes a new project with the folder's vy-dev.exe");
+    let step = steps[tried];
+    let pinned = step.find("rev = \\\"$GITHUB_SHA\\\"").expect("pinned");
+    let built = step
+        .find("stage/vy-dev.exe build \"$project\"")
+        .expect("built");
+    let checked = step.find("stage/vy-cli.exe check-abi").expect("checked");
+    let drawn = step.find("stage/vy-cli.exe render").expect("drawn");
+    assert!(pinned < built && built < checked && checked < drawn);
+    assert!(!step.contains("--sdk"), "the pin is what is tried");
+    let saved = steps
+        .iter()
+        .position(|s| s.contains("path: stage/"))
+        .expect("the folder is saved");
+    let searched = steps
+        .iter()
+        .position(|s| s.contains("find stage -name '*.key'"))
+        .expect("and searched for keys");
+    assert!(tried < searched && searched < saved);
+
+    let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap();
+    let howto = read("tools/windows_prov/Instruktioner.txt");
+    let (_, own) = howto
+        .split_once("Bygg en egen sida\r\n-----------------")
+        .expect("a part on building a page");
+    for said in [
+        "rustup target add wasm32-unknown-unknown",
+        "vy-dev new min-sida",
+        "cargo build --release --target wasm32-unknown-unknown",
+        "vy-cli check-abi target\\wasm32-unknown-unknown\\release\\min_sida.wasm",
+        "vy-cli render target\\wasm32-unknown-unknown\\release\\min_sida.wasm",
+        "vy-dev serve",
+        "vy-dev handbook --out BYGGHANDBOK.md",
+        "vy://www.vyber.se/publicera",
+        "vy-dev publish --save-key",
+        "publish.key",
+    ] {
+        assert!(own.contains(said), "{said}");
+    }
+    assert!(!own.contains("--sdk") && !own.contains("git clone"));
+}

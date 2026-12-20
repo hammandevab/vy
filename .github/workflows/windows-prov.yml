@@ -20,6 +20,14 @@
 # och två Vy-ID på samma dator, med var sin VY_DATA_DIR. Ingen av dem körs
 # här, eftersom de kräver nät.
 #
+# Mappen har också verktygen för den som bygger egna sidor, så att ingen
+# behöver Vy:s källkod för att bygga: vy-dev.exe (new, build, serve,
+# publish, handbook), vy-cli.exe (check-abi, render), vy-publish.exe och
+# studio.vyp, som vy-dev serve letar efter bredvid sig. vy-dev.exe vet
+# commiten den byggdes av (VY_BUILD_COMMIT) och pinnar vy-sdk i ett nytt
+# projekt på den (docs/DEVELOPING.md). Ett steg gör det en utomstående gör:
+# ett nytt projekt, byggt mot SDK:t från GitHub, kontrollerat och ritat.
+#
 # Det är till för att pröva GL-vägen på en riktig dator med ett riktigt
 # grafikkort, vilket ingen maskin i CI har: självprovet för sprites
 # (vy_render::gl, SPEC-D.3.2) körs när fönstret öppnas och loggraden säger hur
@@ -82,15 +90,23 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: Build the client and the publisher, the C runtime linked in
+      # The tools in one call and the client in another, as
+      # tools/build_release.sh builds them: features unify within a call,
+      # and vy-cli's vy-shell has no window. The commit is the one vy-dev
+      # pins a new project's vy-sdk to; the client names it in devtools.
+      - name: Build the client, the publisher and the builder's tools, the C runtime linked in
         env:
           RUSTFLAGS: -C target-feature=+crt-static
+          VY_BUILD_COMMIT: ${{ github.sha }}
         run: |
-          cargo build --release --locked -p vy-shell -p vy-publish -p vy-serve
-          if grep -qai 'vcruntime140' target/release/vy-shell.exe; then
-            echo "::error::vy-shell.exe still names VCRUNTIME140.dll"
-            exit 1
-          fi
+          cargo build --release --locked -p vy-cli -p vy-dev -p vy-publish -p vy-serve
+          cargo build --release --locked -p vy-shell
+          for exe in vy-shell vy-dev vy-cli; do
+            if grep -qai 'vcruntime140' "target/release/$exe.exe"; then
+              echo "::error::$exe.exe still names VCRUNTIME140.dll"
+              exit 1
+            fi
+          done
       - name: Build the modules
         run: tools/build_modules.sh
       # The pages as packages, so that their pictures go with them. Signed
@@ -134,6 +150,10 @@ jobs:
           # December 2026); the crate and the release still call it vy-shell.
           cp target/release/vy-shell.exe stage/VyberWeb.exe
           cp target/release/vy-serve.exe stage/
+          # For building pages: the tools, and Studio beside vy-dev.exe
+          # (signed with a throwaway key that the script removes).
+          cp target/release/vy-dev.exe target/release/vy-cli.exe target/release/vy-publish.exe stage/
+          VY_PUBLISH=target/release/vy-publish.exe tools/build_studio.sh stage/studio.vyp
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
             "tools/windows_prov/Spela Tassar via servern.cmd" \
@@ -364,6 +384,30 @@ jobs:
             }
           }
           Write-Output 'the six logs give the six verdicts'
+      # What someone outside does with the folder (docs/DEVELOPING.md, "Kom
+      # igång på Windows"): vy-dev.exe makes a project in an empty
+      # directory, pinned to this build's commit, and builds it, cargo
+      # fetching vy-sdk from GitHub at that commit (it is there: this is a
+      # build of a pushed commit); vy-cli.exe checks the module and draws
+      # it. The developer key vy-dev makes goes to the user's directory,
+      # not the folder.
+      - name: A new page with the folder's vy-dev.exe and vy-cli.exe
+        run: |
+          project="$RUNNER_TEMP/min-sida"
+          stage/vy-dev.exe new "$project"
+          if ! grep -q "rev = \"$GITHUB_SHA\"" "$project/Cargo.toml"; then
+            cat "$project/Cargo.toml"
+            echo "::error::the new project does not pin vy-sdk to commit $GITHUB_SHA"
+            exit 1
+          fi
+          stage/vy-dev.exe build "$project"
+          wasm="$project/target/wasm32-unknown-unknown/release/min_sida.wasm"
+          stage/vy-cli.exe check-abi "$wasm"
+          stage/vy-cli.exe render "$wasm" --out min-sida.png --size 800x600 --grant ime
+          [ -s min-sida.png ] || { echo "::error::vy-cli.exe drew no min-sida.png"; exit 1; }
+          stage/vy-dev.exe handbook > handbook.md
+          grep -q "^# Bygghandbok för Vy" handbook.md || { echo "::error::vy-dev.exe gave no handbook"; exit 1; }
+          echo "::notice title=windows-prov::a new page made by vy-dev.exe, built against vy-sdk at $GITHUB_SHA, checked and drawn by vy-cli.exe"
       # The servers the steps above started were ID services, with a key
       # and a directory of accounts made on this machine. None of it goes
       # with the folder: the owner's server makes its own.
@@ -392,6 +436,7 @@ jobs:
             arena-fonster-1.png
             arena-fonster-2.png
             intyg-fonster.png
+            min-sida.png
           retention-days: 14
 
   # Mappen från main, publikt: förhandsversionen `provbygge`, gjord en gång,
@@ -455,6 +500,12 @@ jobs:
           4. Frågar VyberWeb om sidan får kontakta sin egen server: svara Tillåt.
           5. Spela nu i startmenyn tar dig till ett öppet rum. Vill ni vara i samma rum: välj Eget rum,
              skriv en kod och ge den till de andra.
+
+          **Så bygger du en egen sida**
+
+          I mappen finns också vy-dev.exe och vy-cli.exe, verktygen för att bygga egna Vy-sidor och spel,
+          med eller utan en AI-assistent. Du behöver Rust men inte Vy:s källkod; avsnittet "Bygg en egen sida"
+          i Instruktioner.txt säger hur.
 
           Mer om vad som finns i mappen står i Instruktioner.txt.
           EOF
