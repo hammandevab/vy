@@ -51,8 +51,8 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
-repots `modules/`, på taggen för den version av Vy ni bygger för (på `main` kan en sida kräva en
-ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
+repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
 vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
@@ -83,5 +83,6 @@ server, signeras med en egen nyckel och serveras av `vy-serve` på en egen värd
 `<namn>.room.wasm`, som ovan.
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
-`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på taggen
-för deras version, i stället för att gissa vad den säger. `docs/SDK.md` är del 2.
+`SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på den
+commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på, i stället för att gissa vad den
+säger. `docs/SDK.md` är del 2.
