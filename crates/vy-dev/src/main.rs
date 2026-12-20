@@ -13,6 +13,9 @@ fn usage() -> ExitCode {
          vy-dev new <dir> [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
+         vy-dev publish [<dir>] [--to <site>] [--key <publish.key>]\n  \
+         vy-dev publish --save-key\n  \
+         vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev handbook [--out <file.md>]"
     );
     ExitCode::from(2)
@@ -24,6 +27,8 @@ fn main() -> ExitCode {
         Some("new") => cmd_new(&args[1..]),
         Some("build") => cmd_build(&args[1..]),
         Some("serve") => cmd_serve(&args[1..]),
+        Some("publish") => cmd_publish(&args[1..]),
+        Some("unpublish") => cmd_unpublish(&args[1..]),
         Some("handbook") => cmd_handbook(&args[1..]),
         _ => return usage(),
     };
@@ -197,6 +202,67 @@ fn cmd_serve(args: &[String]) -> Result<ExitCode> {
     loop {
         std::thread::park();
     }
+}
+
+/// `vy-dev publish`: build the project, sign it with the publishing
+/// signing key, and upload it to the site's users' pages; or, with
+/// `--save-key`, keep the publishing key read from standard input.
+fn cmd_publish(args: &[String]) -> Result<ExitCode> {
+    use vy_dev::publish;
+    let a = Args::parse(args, &["to", "key"], &["save-key"])?;
+    let to = a.value("to").unwrap_or(publish::DEFAULT_SITE);
+    let site = publish::site_url(to)?;
+    let token_path = publish::token_path()?;
+    if a.has("save-key") {
+        eprintln!("Paste the publishing key from vy://{to}/koppla and press Enter:");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        publish::save_token(&line, &token_path)?;
+        println!("kept in {}", token_path.display());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let Some(token) = publish::read_token(&token_path)? else {
+        bail!("{}", publish::no_token_help(to));
+    };
+    let dir = a.positional.first().map(String::as_str).unwrap_or(".");
+    let project = Project::open(Path::new(dir))?;
+    let key_path = publish::signing_key_path(a.value("key").map(Path::new))?;
+    let (key, created) = paths::load_or_create_key(&key_path)?;
+    if created {
+        eprintln!(
+            "new signing key for publishing: {} (keep it: the site takes pages signed by it alone)",
+            key_path.display()
+        );
+    }
+    let out = project
+        .scratch_dir()
+        .join(format!("{}.publish.vyp", project.name));
+    let outcome = build_project(&project, &key, &out, &mut |line| println!("{line}"));
+    if !outcome.ok() {
+        return Ok(ExitCode::FAILURE);
+    }
+    let package = std::fs::read(&out).with_context(|| format!("reading {}", out.display()))?;
+    let address = publish::upload(&site, &project.name, &token, &key, &package)?;
+    println!("signing key: {}", key.public().key_id());
+    println!("published: {address}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `vy-dev unpublish <page>`: remove a page from the site's users' pages.
+fn cmd_unpublish(args: &[String]) -> Result<ExitCode> {
+    use vy_dev::publish;
+    let a = Args::parse(args, &["to"], &[])?;
+    let Some(page) = a.positional.first() else {
+        return Ok(usage());
+    };
+    let to = a.value("to").unwrap_or(publish::DEFAULT_SITE);
+    let site = publish::site_url(to)?;
+    let Some(token) = publish::read_token(&publish::token_path()?)? else {
+        bail!("{}", publish::no_token_help(to));
+    };
+    publish::unpublish(&site, page, &token)?;
+    println!("removed {page}");
+    Ok(ExitCode::SUCCESS)
 }
 
 /// `vy-dev handbook`: the build handbook to standard out, or to a file.

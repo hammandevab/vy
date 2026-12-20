@@ -196,7 +196,7 @@ accounts/<kontonummer>/pages/<sida>.vyp
 | Uppladdningar | 30 i timmen per konto, en åt gången per konto, fyra åt gången på servern |
 | Publiceringsnycklar | fem per konto |
 | Biljetter | tio minuter, högst fyra per konto |
-| En sidas namn | `a`–`z`, `0`–`9` och `-`, 1–40 tecken, börjar med bokstav eller siffra; inte `index` |
+| En sidas namn | `a`–`z`, `0`–`9`, `-` och `_`, 1–64 tecken, börjar med bokstav eller siffra; inte `index` (varje namn `vy-dev new` ger ett projekt) |
 
 Uppladdningens kropp läses inte av serverns fyra arbetstrådar: nyckeln prövas först, sedan läses
 kroppen i en egen tråd, med en deadline mellan bitarna. Servern prövar att paketet går att packa

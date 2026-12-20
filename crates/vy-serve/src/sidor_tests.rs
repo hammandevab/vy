@@ -458,7 +458,16 @@ fn an_account_is_held_to_its_limits() {
     let (ticket, _) = w.open(&ada);
     let token = w.create(&ticket);
     let user = SigningKey::from_seed(&[42; 32]);
-    for bad in ["", "Spel", "-spel", "index", "a/b", "..", &"x".repeat(41)] {
+    for bad in [
+        "",
+        "Spel",
+        "-spel",
+        "_spel",
+        "index",
+        "a/b",
+        "..",
+        &"x".repeat(65),
+    ] {
         assert_eq!(w.upload(bad, &token, &user).status, 400, "{bad:?}");
     }
     let packed = w.packed(&user);

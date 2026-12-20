@@ -3377,12 +3377,15 @@ dependencies = [
  "getrandom 0.2.17",
  "serde_json",
  "tiny_http",
+ "ureq",
  "vy-abi",
+ "vy-id",
  "vy-manifest",
  "vy-proto",
  "vy-publish",
  "vy-runtime",
  "vy-serve",
+ "wat",
 ]
 
 [[package]]

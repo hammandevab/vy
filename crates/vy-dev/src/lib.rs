@@ -16,6 +16,9 @@
 //!   the mission from Studio and turns its `stream-json` output into the
 //!   log Studio shows. No Anthropic API client: the CLI is the connection.
 //!
+//! - [`publish`] (`vy-dev publish`, `vy-dev unpublish`): the page on a
+//!   site's users' pages, `vy://<name>.<zone>/<page>`, without a server of
+//!   one's own (`docs/bygg/README.md`).
 //! - [`handbook`] (`vy-dev handbook`): the build handbook, one Markdown
 //!   file for a person or an assistant who builds a page or a game.
 //!
@@ -29,6 +32,7 @@ pub mod handbook;
 pub mod log;
 pub mod paths;
 pub mod project;
+pub mod publish;
 pub mod scaffold;
 pub mod serve;
 

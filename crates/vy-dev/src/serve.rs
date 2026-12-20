@@ -203,6 +203,10 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         id_dir: None,
         behind_proxy: false,
         brev_relay: false,
+        sidor_zone: None,
+        sidor_dir: None,
+        sidor_blocked: Vec::new(),
+        sidor_max_bytes: None,
     }
 }
 
