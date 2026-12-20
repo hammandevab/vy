@@ -102,6 +102,9 @@ COPY --from=build /srv /srv
 # Brevs relä (/_vy/brev/) är på i bilden: kuverten ligger bredvid kontona i
 # /data/id, och utan en monterad volym svarar reläet 404 som ID-tjänsten
 # (docs/brev/README.md, beslut 20). vy-serve har det av utan variabeln.
+# Användares sidor (docs/bygg/README.md) är av tills ägaren sätter VY_SIDOR_ZONE hos Railway
+# (sidor.vyber.se), när DNS-posterna finns: sidorna, publiceringsnycklarna och zonens nyckel
+# ligger då i /data/sidor bredvid kontona, och bara på en monterad volym.
 ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id VY_BREV_RELAY=1
 EXPOSE 8080
 ENTRYPOINT ["/vy-serve"]

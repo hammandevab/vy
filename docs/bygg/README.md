@@ -199,9 +199,10 @@ accounts/<kontonummer>/pages/<sida>.vyp
 | En sidas namn | `a`–`z`, `0`–`9`, `-` och `_`, 1–64 tecken, börjar med bokstav eller siffra; inte `index` (varje namn `vy-dev new` ger ett projekt) |
 
 Uppladdningens kropp läses inte av serverns fyra arbetstrådar: nyckeln prövas först, sedan läses
-kroppen i en egen tråd, med en deadline mellan bitarna. Servern prövar att paketet går att packa
-upp (`Package::unpack`, hashar och storlekar) och att manifestet är signerat med nyckeln. Den kör
-ingenting av det: att modulen håller ABI:t prövar klienten, och i steg 2 byggservern.
+kroppen i en egen tråd, som får ta högst 120 s, prövat mellan bitarna. Servern prövar att paketet
+går att packa upp (`Package::unpack`, hashar och storlekar) och att manifestet är signerat med
+nyckeln. Den kör ingenting av det: att modulen håller ABI:t prövar klienten, och i steg 2
+byggservern.
 
 **Ett borttaget konto** (ID-tjänstens `delete`) tar med sig sina sidor och nycklar; namnet förblir
 upptaget, så värden går aldrig till någon annan.
@@ -296,3 +297,31 @@ VyberWeb, som en webbläsare kopplas i W4 steg C.
 2. Spärrade konton: ska filerna tas bort, och efter hur lång tid?
 3. Steg 2: förvaltad signeringsnyckel eller VyberWeb som signerar.
 4. Steg 3: inloggningen genom `koppla`.
+
+## Byggt
+
+Steg 1 är byggt som planen säger, med det här som skiljer sig eller som planen inte sade.
+
+- **Klienten:** SPEC-7.4.9 och SPEC-7.4.5 (`spec:`-commit), formatet i `vy-manifest`
+  (`delegation.rs`) och beslutet i `vy-proto` (`fetch.rs`, `delegated`). En zon som delegerar men
+  inte håller ger `Restriction::DelegationFailed`, som `vy-shell` visar som "zonens delegering
+  håller inte". Regeln når användarna med nästa släppta klient; till dess ser en släppt klient en
+  användares sida som obekräftad (SPEC-7.4.7): den går att köra, men utan lagring.
+- **Servern:** `crates/vy-serve/src/sidor.rs`. Katalogen är `sidor` bredvid ID-tjänstens när
+  `VY_SIDOR_DIR` inte sägs, alltså `/data/sidor` i bilden, och på Railway bara på en volym. En
+  användares värd ger hela paketet när klienten tar det (sajtens egna sidor ger manifestet), så
+  att en sida kostar en begäran; manifestet och blobbarna finns för en klient som bara tar
+  manifestet. Upp till 256 MiB av användarnas paket hålls i minnet, de senast använda.
+- **Sidnamn** får också `_` och 64 tecken, som varje namn `vy-dev new` ger ett projekt.
+- **`vy-dev`:** `vy-dev publish [<dir>] [--to <sajt>] [--key <fil>]`, `vy-dev publish --save-key`
+  och `vy-dev unpublish <sida>`. Signeringsnyckeln är `publish.key` i klientens katalog, skild från
+  dev-nyckeln, som `vy-dev serve` lämnar till agenten i miljön.
+- **`koppla`:** `modules/koppla`, ABI 1.4, med sajtens origin inskriven som Arenas. Fyra
+  konformansfall, två av dem en session med inspelade svar.
+- **Testerna end to end:** `crates/vy-serve/tests/sidor.rs` gör ett konto, en nyckel och en
+  uppladdning över HTTP mot en `vy-serve` på loopback och hämtar sidan med `vy-proto`, betrodd
+  genom zonen och obekräftad utan den; `crates/vy-dev/tests/publish.rs` laddar upp och tar bort
+  med `vy-dev`s egen kod.
+- **Inte med:** handboken (`docs/BYGGHANDBOK.md`) säger inget om att publicera förrän ägaren har
+  satt på det på vyber.se; en nyckellogg för användarnas värdar; om Simply tar `*` som namn på en
+  CNAME-post är inte prövat.
