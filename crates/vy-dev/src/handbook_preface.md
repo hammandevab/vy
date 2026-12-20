@@ -28,6 +28,12 @@ Arbeta i små steg som var och en går att bygga och se:
 6. `cargo test` kör sidans tester nativt, mot SDK:ts mock (del 2, avsnitt 10).
 7. `vy-dev build` gör ett signerat paket, och `vy-dev serve` visar sidan i klienten medan ni
    bygger.
+8. `vy-dev publish` lägger ut sidan på vyber.se under människans Vy-ID (del 1, "Publicera på
+   vyber.se"). Publiceringsnyckeln sparar människan själv med `vy-dev publish --save-key`: be
+   aldrig om den, och skriv den aldrig i en fil i projektet.
+
+Har människan inte verktygen än: del 1, "Kom igång på Windows" (eller "Förutsättningar" för
+macOS och Linux). Vy:s källkod behövs inte, och `vy-dev new` behöver ingen `--sdk`.
 
 **Reglerna som inte går att runda:**
 
@@ -69,9 +75,12 @@ här går det i stället:
 3. Lägg regelmodulen bredvid paketet som `sajt/<namn>.room.wasm`, och starta
    `vy-serve --dir sajt --port 8080`. Servern säger vilka sidor den har rum för när den startar.
 
-**Publicera.** En sida som andra ska öppna signeras med en egen nyckel och serveras av
-`vy-serve` på en värd. Nyckeln läggs i DNS (del 1, "Publicera"). Ett spel med rum lägger
-regelmodulen bredvid paketet som `<namn>.room.wasm`, som ovan.
+**Publicera.** Det enkla sättet är vyber.se: `vy-dev publish` ger sidan adressen
+`vy://<namn>.sidor.vyber.se/<sida>`, utan egen server (del 1, "Publicera på vyber.se"). Där finns
+inga rum och ingen egen server för sidan. Ett spel med rum, eller en sida som behöver en egen
+server, signeras med en egen nyckel och serveras av `vy-serve` på en egen värd, med nyckeln i DNS
+(del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
+`<namn>.room.wasm`, som ovan.
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
 `SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på taggen
