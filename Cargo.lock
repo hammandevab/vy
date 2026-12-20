@@ -3536,6 +3536,7 @@ version = "0.8.0"
 dependencies = [
  "arena-rules",
  "getrandom 0.2.17",
+ "libc",
  "tiny_http",
  "vy-brev",
  "vy-id",

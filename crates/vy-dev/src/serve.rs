@@ -206,6 +206,7 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         sidor_zone: None,
         sidor_dir: None,
         sidor_blocked: Vec::new(),
+        sidor_removed: Vec::new(),
         sidor_max_bytes: None,
     }
 }

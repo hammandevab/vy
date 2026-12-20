@@ -19,8 +19,11 @@
 //! where they are kept; `sidor` beside the ID service's directory when not
 //! given, and on Railway only on a mounted volume), `VY_SIDOR_BLOCKED`
 //! (account names, separated by spaces, that may not publish and whose
-//! pages are not served) and `VY_SIDOR_MAX_MB` (what the whole zone may
-//! hold, 2048 when not given). At startup it prints the DNS TXT
+//! pages are not served), `VY_SIDOR_REMOVE` (account names whose pages and
+//! keys are removed at start; a deleted account the site blocked goes
+//! whole) and `VY_SIDOR_MAX_MB` (what the whole zone may hold, 2048 when
+//! not given; set it to fit the volume beside the accounts and Brev's
+//! queues). At startup it prints the DNS TXT
 //! records a client's first visit needs (SPEC-7.4.5), which are also
 //! served at `/.well-known/vy-dns`.
 
@@ -53,9 +56,13 @@ fn main() -> ExitCode {
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
     let mut sidor_zone = env("VY_SIDOR_ZONE");
     let mut sidor_dir = env("VY_SIDOR_DIR");
-    let sidor_blocked: Vec<String> = env("VY_SIDOR_BLOCKED")
-        .map(|v| v.split_whitespace().map(str::to_string).collect())
-        .unwrap_or_default();
+    let names = |var: &str| -> Vec<String> {
+        env(var)
+            .map(|v| v.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+    let sidor_blocked = names("VY_SIDOR_BLOCKED");
+    let sidor_removed = names("VY_SIDOR_REMOVE");
     let sidor_max_bytes = match env("VY_SIDOR_MAX_MB").map(|v| v.parse::<u64>()) {
         None => None,
         Some(Ok(mb)) => Some(mb.saturating_mul(1024 * 1024)),
@@ -136,6 +143,7 @@ fn main() -> ExitCode {
         sidor_zone,
         sidor_dir,
         sidor_blocked,
+        sidor_removed,
         sidor_max_bytes,
     };
     let handle = match start(config.clone(), !quiet) {
