@@ -650,6 +650,31 @@ fn review_0146_finding_6_waiting_has_a_limit_of_its_own() {
     assert_eq!(refused, 1);
 }
 
+/// Fynd 6, after the review of the fixes: `webb-wait` answers for the web
+/// key the code was made for and no other. Another key with the same code
+/// learns nothing, neither while the code waits nor after it is approved,
+/// and its asking changes nothing for the browser whose code it is.
+#[test]
+fn review_0146_webb_wait_is_held_to_the_web_key() {
+    let mut s = service();
+    let ada = register(&mut s, "ada");
+    let b = Browser::new(3);
+    let other = Browser::new(4);
+    let code = b.begin_from(&mut s, NOW, addr(1)).body[1..].to_vec();
+    let a = other.wait(&mut s, &code, NOW + 1, addr(1));
+    assert_eq!(a.status, 410, "another key is told the code waits");
+    assert_ne!(a.body, [VERSION, 0]);
+    assert_eq!(b.wait(&mut s, &code, NOW + 2, addr(1)).body, [VERSION, 0]);
+    let a = as_vyberweb_from(&mut s, &ada, "webb-approve", &code, NOW + 3, addr(2));
+    assert_eq!(a.status, 200);
+    let a = other.wait(&mut s, &code, NOW + 4, addr(1));
+    assert_eq!(a.status, 410, "another key is told the code is approved");
+    assert_eq!(b.wait(&mut s, &code, NOW + 5, addr(1)).body, [VERSION, 1]);
+    // The other key is paired with nothing: it gets no certificate.
+    assert_eq!(other.cert(&mut s, NOW + 6).status, 410);
+    assert_eq!(b.cert(&mut s, NOW + 7).status, 200);
+}
+
 /// Fynd 6: one address has at most CODES_PER_ADDRESS codes waiting, so a
 /// few addresses cannot take every code the service keeps; another
 /// address still gets one.

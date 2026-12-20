@@ -645,9 +645,10 @@ inställningar och tangenter), och allt som senare tar sajtens `check`. Den når
 inte identitetens nyckel, inte Brev, inte andra sajter och inte VyberWeb, och den kan inte koppla,
 lista eller ta bort webbläsare. Det tar slut när användaren tar bort webbläsaren på `koppla`, byter
 lösenord eller tar bort kontot, och senast efter 30 dagar. `koppla` visar före Godkänn hur gammal
-koden är och om den begärdes från ett annat nätverk, med varningen. Ägaren har genom granskaren
-valt att det räcker så: det som blir kvar är att en användare godkänner en kod från ett annat
-nätverk trots varningen.
+koden är och om den begärdes från ett annat nätverk, med varningen. Att det räcker så har
+koordinatorn beslutat, som företräder ägaren: det som blir kvar är att en användare godkänner en
+kod från ett annat nätverk trots varningen. Ägaren får veta det med raka ord innan nyckeln sätts
+på sajten.
 
 **Vad webbläsaren skyddar, och inte, jämfört med plånboken i VyberWeb:**
 
