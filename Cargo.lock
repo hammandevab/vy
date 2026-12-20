@@ -3354,9 +3354,12 @@ dependencies = [
  "serde_json",
  "tiny_http",
  "vy-cli",
+ "vy-dev",
+ "vy-id",
  "vy-manifest",
  "vy-publish",
  "vy-runtime",
+ "vy-serve",
 ]
 
 [[package]]
@@ -3393,6 +3396,7 @@ dependencies = [
  "tiny_http",
  "ureq",
  "vy-abi",
+ "vy-bygg",
  "vy-id",
  "vy-manifest",
  "vy-proto",
