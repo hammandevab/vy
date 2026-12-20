@@ -19,9 +19,10 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use ureq::config::Config;
 use vy_manifest::{
-    dns_txt_name, parse_dns_txt, parse_key_file, Grant, Hash, KeyLog, Manifest, Package,
-    PackageError, Problem, PublicKey, Trust, MAX_LOG_BYTES, MAX_MANIFEST_BYTES, MEDIA_MANIFEST,
-    MEDIA_PACKAGE,
+    delegated_keys, delegation_zone, dns_txt_name, parse_dns_txt, parse_dns_txt_delegation,
+    parse_key_file, Grant, Hash, KeyLog, Manifest, Package, PackageError, Problem, PublicKey,
+    Trust, MAX_DELEGATION_FILE_BYTES, MAX_LOG_BYTES, MAX_MANIFEST_BYTES, MEDIA_MANIFEST,
+    MEDIA_PACKAGE, WELL_KNOWN_DELEGATION_PATH,
 };
 
 /// The `Accept` header of every page request (SPEC-7.1.1).
@@ -268,6 +269,15 @@ pub enum Restriction {
     LogRewritten,
     /// The origin served a key log once and now serves none (SPEC-7.6.3).
     LogWithdrawn,
+    /// A first visit to a host without a record of its own, whose zone
+    /// delegates (a `v=vy1; d=` record at `_vy.<zone>`) and does not
+    /// vouch for a key the host serves (SPEC-7.4.9).
+    DelegationFailed {
+        /// The zone's name looked up.
+        name: String,
+        /// What does not hold.
+        why: String,
+    },
 }
 
 impl fmt::Display for Restriction {
@@ -314,6 +324,9 @@ impl fmt::Display for Restriction {
                 f,
                 "the origin served a key log before and now serves none (SPEC-7.6.3)"
             ),
+            Self::DelegationFailed { name, why } => {
+                write!(f, "the zone at {name} delegates the host's keys, and {why}")
+            }
         }
     }
 }
@@ -1223,28 +1236,32 @@ impl Fetcher {
                     .map_err(|e| Restriction::KeyFileUnavailable(e.to_string()))?;
                 let agreed = match self.confirmed_in_dns(address, published.clone()) {
                     Ok(agreed) => agreed,
-                    // No record at all: the origin's owner has said
-                    // nothing in DNS (SPEC-7.4.7); or a lookup that
-                    // failed: what the owner said is not known, and only
-                    // `net` may be asked for (SPEC-7.4.8). Nothing is
-                    // pinned. When that is not all that keeps the page
-                    // from trust, the graver reason is the one shown.
-                    Err(
-                        why @ (Restriction::DnsNoRecord { .. } | Restriction::DnsFailed { .. }),
-                    ) => {
-                        let lookup_failed = matches!(why, Restriction::DnsFailed { .. });
-                        return Err(
-                            match self.unconfirmed(address, reach, manifest, published, requests) {
-                                Ok(unconfirmed) => Untrusted {
-                                    why,
-                                    unconfirmed: Some(Unconfirmed {
-                                        lookup_failed,
-                                        ..unconfirmed
-                                    }),
-                                },
-                                Err(graver) => graver.into(),
-                            },
-                        );
+                    // No record for the host: the zone above it may vouch
+                    // for its keys instead (SPEC-7.4.9). When it does not
+                    // delegate, the origin's owner has said nothing in DNS
+                    // (SPEC-7.4.7); a lookup of the zone that failed is a
+                    // lookup that failed (SPEC-7.4.8); a zone that
+                    // delegates and does not hold is no silence.
+                    Err(why @ Restriction::DnsNoRecord { .. }) => {
+                        match self.delegated(address, reach, &published, requests) {
+                            Ok(Some(agreed)) => agreed,
+                            Ok(None) => {
+                                return Err(self.unconfirmed_or_graver(
+                                    why, address, reach, manifest, published, requests,
+                                ))
+                            }
+                            Err(failed @ Restriction::DnsFailed { .. }) => {
+                                return Err(self.unconfirmed_or_graver(
+                                    failed, address, reach, manifest, published, requests,
+                                ))
+                            }
+                            Err(graver) => return Err(graver.into()),
+                        }
+                    }
+                    Err(why @ Restriction::DnsFailed { .. }) => {
+                        return Err(self.unconfirmed_or_graver(
+                            why, address, reach, manifest, published, requests,
+                        ))
                     }
                     Err(why) => return Err(why.into()),
                 };
@@ -1311,6 +1328,125 @@ impl Fetcher {
             let _ = lock(&self.keys).announce_successor(&origin, next);
         }
         Ok(trust)
+    }
+
+    /// A first visit that DNS alone keeps from trust: no record at all,
+    /// so the origin's owner has said nothing in DNS (SPEC-7.4.7), or a
+    /// lookup that failed, so what the owner said is not known and only
+    /// `net` may be asked for (SPEC-7.4.8). Nothing is pinned. When that
+    /// is not all that keeps the page from trust, the graver reason is the
+    /// one shown.
+    fn unconfirmed_or_graver(
+        &self,
+        why: Restriction,
+        address: &Address,
+        reach: Reach,
+        manifest: &Manifest,
+        published: Vec<PublicKey>,
+        requests: &mut u32,
+    ) -> Untrusted {
+        let lookup_failed = matches!(why, Restriction::DnsFailed { .. });
+        match self.unconfirmed(address, reach, manifest, published, requests) {
+            Ok(unconfirmed) => Untrusted {
+                why,
+                unconfirmed: Some(Unconfirmed {
+                    lookup_failed,
+                    ..unconfirmed
+                }),
+            },
+            Err(graver) => graver.into(),
+        }
+    }
+
+    /// For a first visit to a host without a record of its own: the keys
+    /// its zone, the name one label up, vouches for (SPEC-7.4.9,
+    /// `vy_manifest::delegated_keys`). `None` when the host is in no zone
+    /// or the zone delegates nothing: no `v=vy1; d=` record at
+    /// `_vy.<zone>`. The keys that stand both in the host's
+    /// `/.well-known/vy-key` (`published`) and in a delegation that holds,
+    /// when there are any; a zone that delegates and does not hold for
+    /// the host is a restriction of its own, and a lookup of the zone that
+    /// fails is a failed lookup.
+    fn delegated(
+        &self,
+        address: &Address,
+        reach: Reach,
+        published: &[PublicKey],
+        requests: &mut u32,
+    ) -> Result<Option<Vec<PublicKey>>, Restriction> {
+        let host = address.host();
+        let Some(zone) = delegation_zone(host) else {
+            return Ok(None);
+        };
+        let name = dns_txt_name(zone);
+        let records = self
+            .resolver
+            .txt(&name)
+            .map_err(|error| Restriction::DnsFailed {
+                name: name.clone(),
+                error,
+            })?;
+        let zone_keys: Vec<PublicKey> = records
+            .iter()
+            .filter_map(|r| parse_dns_txt_delegation(r))
+            .collect();
+        if zone_keys.is_empty() {
+            // A record that means to delegate and does not read is the
+            // zone's owner saying something, not silence.
+            if records.iter().any(|r| looks_like_delegation(r)) {
+                return Err(Restriction::DelegationFailed {
+                    name,
+                    why: "the zone's v=vy1; d= record does not read".into(),
+                });
+            }
+            return Ok(None);
+        }
+        let failed = |why: String| Restriction::DelegationFailed {
+            name: name.clone(),
+            why,
+        };
+        let text = self
+            .fetch_delegation(address, reach, requests)
+            .map_err(|e| failed(format!("{WELL_KNOWN_DELEGATION_PATH}: {e}")))?;
+        let vouched = delegated_keys(&text, host, &zone_keys);
+        let agreed: Vec<PublicKey> = published
+            .iter()
+            .filter(|k| vouched.contains(k))
+            .copied()
+            .collect();
+        if agreed.is_empty() {
+            return Err(failed(format!(
+                "no key stands both in {WELL_KNOWN_KEY_PATH} and in a delegation the zone signed for {host}"
+            )));
+        }
+        Ok(Some(agreed))
+    }
+
+    /// `GET /.well-known/vy-delegation`: its text for a 200, the reason
+    /// otherwise.
+    fn fetch_delegation(
+        &self,
+        address: &Address,
+        reach: Reach,
+        requests: &mut u32,
+    ) -> Result<String, String> {
+        let base = address.fetch_url();
+        let url =
+            resolve(&base, WELL_KNOWN_DELEGATION_PATH).ok_or_else(|| format!("bad base {base}"))?;
+        let resp = self
+            .get(
+                &url,
+                "text/plain",
+                &|_| MAX_DELEGATION_FILE_BYTES,
+                None,
+                reach,
+                requests,
+            )
+            .map_err(|e| e.to_string())?;
+        match resp.status {
+            200 => Ok(String::from_utf8_lossy(&resp.body).into_owned()),
+            status => Err(format!("status {status}")),
+        }
     }
 
     /// The keys a first visit may pin (SPEC-7.4.2, SPEC-7.4.5): those of
@@ -1487,13 +1623,23 @@ impl Fetcher {
 /// quotes of a zone file, a key in capitals, or `v = vy1` is a record
 /// that does not read, not a missing one (SPEC-7.4.7).
 fn looks_like_vy_record(text: &str) -> bool {
+    bare_start(text, 5).eq_ignore_ascii_case("v=vy1")
+}
+
+/// Whether a TXT record at `_vy.<zone>` means to name the zone's key, read
+/// or not: as [`looks_like_vy_record`], it starts with `v=vy1;d=`.
+fn looks_like_delegation(text: &str) -> bool {
+    bare_start(text, 8).eq_ignore_ascii_case("v=vy1;d=")
+}
+
+/// The first `n` characters of a TXT record without whitespace, quotes of
+/// any kind and a byte order mark.
+fn bare_start(text: &str, n: usize) -> String {
     const QUOTES: [char; 7] = [
         '"', '\'', '\u{201c}', '\u{201d}', '\u{2018}', '\u{2019}', '\u{feff}',
     ];
-    let bare: String = text
-        .chars()
+    text.chars()
         .filter(|c| !c.is_whitespace() && !QUOTES.contains(c))
-        .take(5)
-        .collect();
-    bare.eq_ignore_ascii_case("v=vy1")
+        .take(n)
+        .collect()
 }

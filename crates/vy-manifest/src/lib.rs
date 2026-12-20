@@ -6,6 +6,7 @@
 #![deny(missing_docs)]
 
 mod cbor;
+mod delegation;
 mod draft;
 mod log;
 mod manifest;
@@ -14,6 +15,12 @@ mod policy;
 mod sign;
 mod validate;
 
+pub use delegation::{
+    delegated_keys, delegation_line, delegation_zone, dns_txt_delegation_record,
+    dns_txt_delegation_zone_line, parse_dns_txt_delegation, DELEGATION_TAG,
+    DNS_TXT_DELEGATION_PREFIX, MAX_DELEGATION_FILE_BYTES, MAX_DELEGATION_HOST,
+    WELL_KNOWN_DELEGATION_PATH,
+};
 pub use draft::{mime_for_path, Draft, DraftResource, ResourceInput};
 pub use log::{KeyLog, LogEntry, LOG_GENESIS, MAX_LOG_BYTES, MAX_LOG_HOST_BYTES};
 pub use manifest::{
