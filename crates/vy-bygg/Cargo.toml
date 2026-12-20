@@ -1,0 +1,45 @@
+[package]
+name = "vy-bygg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The build service: a page's own files in, built for wasm32 in a sandbox against vy-sdk alone, checked and drawn (docs/bygg/README.md, steg 2)"
+
+# The service itself (the sandbox, the HTTP server, the check and the
+# picture) is the `service` feature, on by default. vy-serve and vy-dev
+# take the crate without it: the rules for a page's files, the JSON on the
+# wire and a client for plain HTTP, none of which brings a crate the tree
+# does not have.
+[[bin]]
+name = "vy-bygg"
+path = "src/main.rs"
+required-features = ["service"]
+
+[features]
+default = ["service"]
+service = ["dep:tiny_http", "dep:libc", "dep:getrandom", "dep:vy-runtime", "dep:vy-publish", "dep:vy-cli"]
+
+[dependencies]
+# The manifest draft: which resources a page's files must have.
+vy-manifest.workspace = true
+# The request and the answer are JSON, as an assistant gives the files;
+# already in the tree through vy-manifest.
+serde_json.workspace = true
+# The service's HTTP server, as vy-serve's (the patched copy in vendor/).
+tiny_http = { workspace = true, optional = true }
+# A name for each build's directory; the crate the tree already has.
+getrandom = { workspace = true, optional = true }
+# The check and the picture run in a child of the service, in the sandbox:
+# the ABI check (`vy-cli check-abi`), the draft against the module and its
+# frames (`vy-publish build`) and the picture (`vy-cli render`), the code
+# the client and the tools run. Workspace crates; no crate is added to
+# Cargo.lock.
+vy-runtime = { workspace = true, optional = true }
+vy-publish = { workspace = true, optional = true }
+vy-cli = { path = "../vy-cli", optional = true }
+
+# seccomp, landlock, rlimits and the build's own uid: the libc crate the
+# tree already has (vy-serve, getrandom, wasmtime).
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
