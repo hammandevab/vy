@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use vy_bygg::wire::{Built, Request};
 use vy_id::client::{self, Transport};
@@ -46,6 +46,8 @@ struct Fake {
     port: u16,
     ok: Arc<AtomicBool>,
     builds: Arc<AtomicUsize>,
+    /// The module it answers with.
+    module: Arc<Mutex<Vec<u8>>>,
 }
 
 fn fake() -> Fake {
@@ -53,7 +55,8 @@ fn fake() -> Fake {
     let port = server.server_addr().to_ip().unwrap().port();
     let ok = Arc::new(AtomicBool::new(true));
     let builds = Arc::new(AtomicUsize::new(0));
-    let (o, b) = (Arc::clone(&ok), Arc::clone(&builds));
+    let module = Arc::new(Mutex::new(wat::parse_str(MODULE_WAT).unwrap()));
+    let (o, b, m) = (Arc::clone(&ok), Arc::clone(&builds), Arc::clone(&module));
     std::thread::spawn(move || {
         for mut request in server.incoming_requests() {
             let answer = match (request.method().as_str(), request.url()) {
@@ -70,7 +73,7 @@ fn fake() -> Fake {
                         abi: "ABI 1.0: OK".into(),
                         frames: "frames: 2 run headless".into(),
                         seconds: 0.1,
-                        module: Some(wat::parse_str(MODULE_WAT).unwrap()),
+                        module: Some(m.lock().unwrap().clone()),
                         preview: Some(PICTURE.to_vec()),
                     }
                     .to_json()
@@ -80,7 +83,12 @@ fn fake() -> Fake {
             let _ = request.respond(tiny_http::Response::from_data(answer));
         }
     });
-    Fake { port, ok, builds }
+    Fake {
+        port,
+        ok,
+        builds,
+        module,
+    }
 }
 
 /// The site, with builds by `fake` unless `bygg` is `None`.
@@ -788,5 +796,67 @@ fn nothing_of_a_key_or_a_body_is_logged() {
     }
     let seed = std::fs::read(managed_key_file(&dir, &ada.who().uid)).unwrap();
     assert!(!all.contains(&vy_manifest::hex(&seed)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The site signs nothing on the build service's word (granskning 0149,
+/// fynd 2): a service that says "built" of a module that does not hold
+/// the ABI gets nothing signed and nothing published, and no key is made
+/// for the account.
+#[test]
+fn the_site_signs_nothing_on_the_build_services_word() {
+    let f = fake();
+    let (server, dir) = site("word", Some(&f), &[]);
+    let (token, _, uid) = account(&server, "ada");
+    for (wat, said) in [
+        (
+            MODULE_WAT.replace(
+                "(memory (export \"memory\") 2)",
+                "(import \"vy\" \"evil\" (func)) (memory (export \"memory\") 2)",
+            ),
+            "vy::evil",
+        ),
+        (
+            MODULE_WAT.replace(
+                "(func (export \"vy_frame\") (param i32) (result i32) i32.const 0)",
+                "",
+            ),
+            "vy_frame",
+        ),
+    ] {
+        *f.module.lock().unwrap() = wat::parse_str(&wat).unwrap();
+        let (job, state) = build(&server, &token);
+        assert_eq!(state["state"], "built", "the service says so");
+        let (status, answer) = call(
+            &server,
+            "POST",
+            &format!("/_vy/bygg/job/{job}/publish"),
+            Some(&token),
+            br#"{"page": "hej"}"#,
+        );
+        let answer = String::from_utf8_lossy(&answer);
+        assert_eq!(status, 422, "{answer}");
+        assert!(answer.contains("does not hold the ABI"), "{answer}");
+        assert!(answer.contains(said), "{answer}");
+        assert!(!managed_key_file(&dir, &uid).exists());
+        assert_eq!(user_get(&server, "ada", "/hej", MEDIA_PACKAGE).status, 404);
+        assert_eq!(
+            user_get(&server, "ada", "/.well-known/vy-key", "*/*").status,
+            404
+        );
+    }
+    // A module that holds is signed as before.
+    *f.module.lock().unwrap() = wat::parse_str(MODULE_WAT).unwrap();
+    let (job, _) = build(&server, &token);
+    let (status, _) = call(
+        &server,
+        "POST",
+        &format!("/_vy/bygg/job/{job}/publish"),
+        Some(&token),
+        br#"{"page": "hej"}"#,
+    );
+    assert_eq!(status, 200);
+    assert!(managed_key_file(&dir, &uid).exists());
+    server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }

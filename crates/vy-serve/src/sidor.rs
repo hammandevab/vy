@@ -1202,6 +1202,13 @@ impl Sidor {
                 "a page's name is a-z, 0-9, - and _, at most 64, starts with a letter or a digit, and is not index",
             );
         }
+        // The site signs nothing on the build service's word (granskning
+        // 0149, fynd 2): the module holds the ABI and the version its draft
+        // declares, by the site's own check, before a key is made or used.
+        let draft = files.draft();
+        if let Some(why) = abi_refused(&module, &draft) {
+            return text(422, &why);
+        }
         let key = {
             let mut guard = self.inner();
             let Some(inner) = guard.as_mut() else {
@@ -1249,7 +1256,6 @@ impl Sidor {
             sidor: self,
             uid: who.uid,
         };
-        let draft = files.draft();
         let resources = files.resource_inputs();
         let mut manifest = draft.finish(&module, &resources);
         manifest.sign(&key);
@@ -1774,6 +1780,26 @@ fn account_dir(dir: &Path, uid: &[u8; 16]) -> PathBuf {
 
 fn pages_dir(dir: &Path, uid: &[u8; 16]) -> PathBuf {
     account_dir(dir, uid).join("pages")
+}
+
+/// Why `module` cannot be signed for `draft`, when it cannot: not
+/// WebAssembly, against the ABI (`vy-cli check-abi`, SPEC §4.2 and §5), or
+/// importing what a later minor version added than the draft declares
+/// (SPEC-4.3.4). The module is parsed, never run.
+fn abi_refused(module: &[u8], draft: &vy_manifest::Draft) -> Option<String> {
+    let mut report = match vy_runtime::check_abi_bytes(module) {
+        Ok(r) => r,
+        Err(e) => return Some(format!("the build's module is not WebAssembly: {e}")),
+    };
+    if draft.abi.major == vy_manifest::AbiVersion::CURRENT.major {
+        report.newer_than(draft.abi.minor);
+    }
+    (!report.ok()).then(|| {
+        format!(
+            "the build's module does not hold the ABI, and the site signs nothing that does not: {}",
+            report.problems.join("; ")
+        )
+    })
 }
 
 /// The signing key the site keeps for account `uid`, when it keeps one.
