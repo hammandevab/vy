@@ -382,9 +382,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // Arena needs ABI 1.6, which no released client has: it is on the
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
-    // Brev needs ABI 1.8, under work too (SPEC appendix J and K).
+    // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
+    // Däcket ABI 1.9 (SPEC appendix L).
     ahead.sort();
-    assert_eq!(ahead, ["arena", "brev"]);
+    assert_eq!(ahead, ["arena", "brev", "dacket"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md).

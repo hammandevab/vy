@@ -471,3 +471,30 @@ fn import_takes_matrices_apart_and_rounds_weights_to_255() {
     assert_eq!(srgb_byte(0.5), 188);
     assert_eq!(srgb_byte(1.0), 255);
 }
+
+/// Däcket's figures (`modules/dacket`) are exactly what `vy-dev import`
+/// makes of their glTF files: the page carries no asset its pipeline does
+/// not make again (`docs/3d-lager/studio/README.md`).
+#[test]
+fn dackets_figures_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/dacket/res");
+    for name in ["kampe", "magiker"] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert(&glb, name, &none).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(
+            made.asset == kept,
+            "{name}.vyt is not what vy-dev import makes of {name}.glb"
+        );
+        assert!(
+            made.images.is_empty() && made.notes.is_empty(),
+            "{:?}",
+            made.notes
+        );
+        let a = Asset::parse(&kept).unwrap();
+        assert_eq!(a.skins[0].joints.len(), 17);
+        assert!(a
+            .clip(if name == "kampe" { "Hugg" } else { "Kast" })
+            .is_some());
+    }
+}

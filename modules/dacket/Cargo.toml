@@ -1,0 +1,31 @@
+[package]
+name = "dacket"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Däcket, a ship's deck at sunset with two figures that bend on their skeletons (ABI 1.9), the reference scene for the 3D layer's studio graphics"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+# sin, cos and the square root in f32 without std, the same on every
+# machine: the page turns its figures, its sparks and its camera with them.
+libm = "=0.2.16"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+[profile.test]
+opt-level = 2
+
+[workspace]

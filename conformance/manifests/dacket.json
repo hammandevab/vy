@@ -1,0 +1,16 @@
+{
+  "abi": "1.9",
+  "name": "Däcket",
+  "summary": "Referensscen för 3D-lagrets studiografik (docs/3d-lager/studio/README.md): ett skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss. Figurerna har skelett och rörelser, gjorda som en konstnärs i glTF 2.0 och hämtade med vy-dev import, och böjs av klienten (ABI 1.9). Eldklotet, gnistorna och svärdets båge är glas som lägger till sitt ljus, med punktljus. Sidan begär ingenting.",
+  "lang": "sv",
+  "memory_max": 128,
+  "published": "2026-12-20",
+  "resources": [
+    {"path": "../../modules/dacket/res/plankor.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/dacket/res/segel.png", "mime": "image/png", "w": 128, "h": 128},
+    {"path": "../../modules/dacket/res/tra.png", "mime": "image/png", "w": 128, "h": 128},
+    {"path": "../../modules/dacket/res/sten.png", "mime": "image/png", "w": 128, "h": 128}
+  ],
+  "fallback": "# Däcket\n\nEtt skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss: referensscenen för 3D-lagrets studiografik. Sidan kräver en Vy-klient med ABI 1.9, som böjer figurer efter deras skelett; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/dacket"
+}
