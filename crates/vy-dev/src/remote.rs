@@ -385,6 +385,20 @@ pub fn publish(
     }
 }
 
+/// The account's own signing key at `path`, for a build whose account
+/// signs its pages itself: read, never made. A new key would sign a page
+/// the site refuses, and stay behind on this computer as one that is no
+/// key of the account's (granskning 0149, fynd 9).
+pub fn own_key(path: &Path) -> Result<SigningKey> {
+    if !path.is_file() {
+        bail!(
+            "this account signs its pages with a key of its own, and there is none at {}: copy publish.key there from the computer that published the account's first page (or name it with --key), or start over on publicera to let the site sign",
+            path.display()
+        );
+    }
+    vy_publish::read_key(path).map_err(|e| anyhow!("{e}"))
+}
+
 /// Where `build --remote` keeps what came back: `<name>.wasm` and
 /// `<name>.png` in the project's scratch directory.
 pub fn outputs(project: &Project) -> (PathBuf, PathBuf) {
@@ -467,6 +481,23 @@ mod tests {
         .unwrap();
         let e = files(&project).unwrap_err().to_string();
         assert!(e.contains("names a resource"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Granskning 0149, fynd 9: for an account with a key of its own the
+    /// key is read, never made.
+    #[test]
+    fn an_own_key_is_read_never_made() {
+        let dir = std::env::temp_dir().join(format!("vy-dev-own-key-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("publish.key");
+        let e = own_key(&path).unwrap_err().to_string();
+        assert!(e.contains("a key of its own, and there is none at"), "{e}");
+        assert!(!path.exists(), "no key is made");
+        let key = SigningKey::from_seed(&[3; 32]);
+        vy_publish::write_key(&path, &key).unwrap();
+        assert_eq!(own_key(&path).unwrap().public(), key.public());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
