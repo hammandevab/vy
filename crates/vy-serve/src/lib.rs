@@ -1669,9 +1669,9 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy
 /// The head of an upload's body, all of it within `limit` from now: before
 /// each read the connection may wait only what is left of it, so that a
 /// client that sends a byte now and then is cut off on time too
-/// (granskning 0147, fynd 4). `None` when it does not come whole in time.
-/// Without a handle to the connection (HTTPS in the library) the reads
-/// have no limit; vy-serve listens on plain HTTP.
+/// (granskning 0147, fynd 4). `None` when it does not come whole in time,
+/// or when the limit cannot be set (HTTPS in the library, which vy-serve
+/// does not use).
 fn read_head(
     request: &mut tiny_http::Request,
     limit: std::time::Duration,
@@ -1684,7 +1684,8 @@ fn read_head(
         if left.is_zero() {
             return None;
         }
-        let _ = request.set_read_timeout(Some(left));
+        // A limit that cannot be set is no limit: refused, not waited for.
+        request.set_read_timeout(Some(left)).ok()?;
         match request.as_reader().read(&mut head[filled..]) {
             Ok(0) | Err(_) => return None,
             Ok(n) => filled += n,

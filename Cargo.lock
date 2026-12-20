@@ -3547,6 +3547,7 @@ dependencies = [
  "vy-room",
  "vy-runtime",
  "wat",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -66,7 +66,7 @@ impl ClientConnection {
         let remote_addr = read_socket.peer_addr();
         let secure = read_socket.secure();
         // Vy (VY.md, 9): for `Request::set_read_timeout`.
-        let timeout_handle = read_socket.timeout_handle().map(Arc::new);
+        let timeout_handle = read_socket.timeout_handle();
 
         let mut source = SequentialReaderBuilder::new(BufReader::with_capacity(1024, read_socket));
         let first_header = source.next().unwrap();

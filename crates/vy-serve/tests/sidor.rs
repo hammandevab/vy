@@ -46,6 +46,10 @@ fn now() -> u64 {
 /// body.
 fn send(port: u16, host: &str, method: &str, path: &str, body: &[u8]) -> (u16, Vec<u8>) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    // A test fails rather than hangs when no answer comes.
+    let limit = Some(std::time::Duration::from_secs(30));
+    stream.set_read_timeout(limit).unwrap();
+    stream.set_write_timeout(limit).unwrap();
     let mut head = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n");
     if method == "POST" {
         head.push_str(&format!("Content-Length: {}\r\n", body.len()));

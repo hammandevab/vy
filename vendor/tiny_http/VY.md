@@ -90,9 +90,13 @@ När `vy-serve` har ett eget HTTP-lager (kanalen i ABI 1.2 kräver anslutningar 
 tidsgränser som `tiny_http` inte har), eller när en version av `tiny_http` utan felen finns.
 9. `src/request.rs`, `src/client.rs`, `src/connection.rs` och `src/util/refined_tcp_stream.rs`:
    `Request::set_read_timeout`. Biblioteket har ingen tidsgräns för en läsning, så en hanterare
-   som läser en kropp väntade förut så länge klienten teg. Anslutningen behåller nu ett andra
-   handtag till sin socket (`try_clone`), och en begäran kan genom det sätta hur länge en läsning
-   får vänta på data; läsningen ger då ett fel. Inställningen är anslutningens och gäller också det
-   som läses av den efter begäran. En HTTPS-anslutning har inget sådant handtag, och anropet ger
-   ett fel. `vy-serve` sätter den för uppladdningar av användares sidor, vars huvud ska komma inom
-   tio sekunder (granskning 0147, fynd 4).
+   som läser en kropp väntade förut så länge klienten teg. Anslutningens läsande halva delar nu
+   sitt handtag till socketen (`Arc<Connection>`, som läses och skrivs genom `&Connection`), och
+   en begäran kan genom det sätta hur länge en läsning får vänta på data; läsningen ger då ett
+   fel. Det är läsningens eget handtag och inte en kopia (`try_clone`): en gräns satt genom en
+   kopia nådde på Windows i CI inte läsningen, och ett test där ingenting kom hängde (PR 106),
+   fast Microsoft skriver att alla handtag till en socket delar dess inställningar. Med läsningens
+   eget handtag finns ingen sådan fråga. Inställningen är anslutningens och gäller också det som
+   läses av den efter begäran. En HTTPS-anslutning har inget sådant handtag, och anropet ger ett fel.
+   `vy-serve` sätter den för uppladdningar av användares sidor, vars huvud ska komma inom tio
+   sekunder (granskning 0147, fynd 4).
