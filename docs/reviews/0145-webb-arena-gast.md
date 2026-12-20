@@ -229,3 +229,43 @@ sajt. Då stämmer också stegets kommentar igen: den säger fortfarande "a page
 with no script".
 
 **Rekommendation.** Merge. Ta `/webb/brev` med i steget när det passar.
+
+### Provet som hängde i CI
+
+Granskat: `9c046ae` (`git diff 3778567 9c046ae`), städningen i `served.mjs` och `close()` i
+`common.mjs`.
+
+**Städningen är riktig, men förklaringen i kommentarerna stämmer inte.**
+
+- **`vy-serve` slutar på SIGTERM också medan en spelare synkar.** Jag startade den som `startServe`
+  gör, med Arenas rumsmodul. En klient gick med i ett rum och gjorde `sync` var 30:e ms (22 anrop).
+  Efter SIGTERM tog det 5 ms innan processen slutade. Processen fångar inte SIGTERM och varken
+  ignorerar eller blockerar den (`/proc/<pid>/status`). Den ignorerar bara SIGPIPE och fångar
+  wasmtimes signaler för fällor. Det finns alltså inget fel i servern som städningen döljer.
+- **Det som hängde var nästa navigering.** CI kör `browser.mjs --runs 3`, inte `--served`. Där gör
+  `browser.mjs` `Page.navigate` i samma flik direkt efter den serverade delen. Arena hade då musen
+  låst, så visningen frågade innan sidan lämnades (`beforeunload`, SPEC-7.2.4). Frågan stoppade
+  navigeringen, och `send` har ingen tidsgräns. Därför gick `--served` igenom lokalt medan CI
+  hängde.
+- **Rättningen tar bort den orsaken.** Den släpper låset, svarar på frågan och går till
+  `about:blank`, och det är ett riktigt sätt att lämna en låst sida. Frågan är visningens avsikt
+  och inget fel. `close()` väntade dessutom för evigt på en process som redan hade dödats av en
+  signal, och den nya kontrollen av `signalCode` är en verklig rättning. SIGKILL efter 5 s skadar
+  inte.
+
+**Förslag, inte blockerande.**
+
+- Rätta de två kommentarerna: det är frågan innan sidan lämnas som håller provet, inte rummet som
+  håller servern.
+- Ge `send` i `browser.mjs` en tidsgräns, eller steget i CI en `timeout-minutes`. Då faller nästa
+  hängning på minuter i stället för 50.
+
+**Vid sidan av, inte den här PR:en.** I avbilden är `vy-serve` process 1 (`ENTRYPOINT`, utan
+`--init`) och har ingen hanterare för SIGTERM. Därför ignoreras SIGTERM, med eller utan rum. En
+omstart på Railway väntar då ut sin frist innan SIGKILL. CI påverkas inte, eftersom steget stoppar
+med `docker rm -f`.
+
+**Inte prövat.** Jag körde inte `browser.mjs --runs 3` före och efter rättningen. Orsaken ovan har
+jag läst ut ur koden, inte sett hända.
+
+**Rekommendation.** Merge.
