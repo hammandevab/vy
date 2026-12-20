@@ -30,16 +30,15 @@ pub const WAIT: Duration = Duration::from_secs(600);
 
 /// A page's files as the build service takes them, from `project`, and
 /// what was left out and why (a file under `src/` that is not Rust).
+/// Nothing is read through a symbolic link: a link may lead out of the
+/// project, to whatever the user has (granskning 0149, fynd 3), and is
+/// refused with its name.
 pub fn files(project: &Project) -> Result<(Files, Vec<String>)> {
     let mut taken = Vec::new();
     let mut left = Vec::new();
-    let manifest = project.manifest_path();
-    taken.push((
-        MANIFEST.to_string(),
-        std::fs::read(&manifest).with_context(|| format!("reading {}", manifest.display()))?,
-    ));
+    taken.push((MANIFEST.to_string(), read(&project.dir, MANIFEST)?));
     let mut found = Vec::new();
-    walk(&project.dir, &project.dir.join("src"), &mut found)?;
+    walk(&project.dir, "src", &mut found)?;
     for rel in found {
         if is_source(&rel) {
             taken.push((rel.clone(), read(&project.dir, &rel)?));
@@ -50,9 +49,14 @@ pub fn files(project: &Project) -> Result<(Files, Vec<String>)> {
         }
     }
     let mut data = Vec::new();
-    walk(&project.dir, &project.dir.join(DATA_DIR), &mut data)?;
+    walk(&project.dir, DATA_DIR.trim_end_matches('/'), &mut data)?;
     let draft = project.draft()?;
     for r in &draft.resources {
+        // Its form first: a path that leads out of the project is never
+        // read.
+        if let Some(why) = vy_bygg::files::path_refused(&r.path) {
+            bail!("{MANIFEST} names a resource: {why}");
+        }
         if !data.contains(&r.path) {
             data.push(r.path.clone());
         }
@@ -64,35 +68,69 @@ pub fn files(project: &Project) -> Result<(Files, Vec<String>)> {
     Ok((files, left))
 }
 
+fn link_refused(rel: &str) -> anyhow::Error {
+    anyhow!(
+        "{rel} is a symbolic link: --remote sends the project's own files and never follows a link, which may lead out of the project; put the file itself there"
+    )
+}
+
+/// The bytes of `rel` (a path with `/`) in `dir`: a plain file, with no
+/// symbolic link on the way to it.
 fn read(dir: &Path, rel: &str) -> Result<Vec<u8>> {
-    let path = dir.join(rel);
+    let mut path = dir.to_path_buf();
+    let mut so_far = String::new();
+    for part in rel.split('/') {
+        path.push(part);
+        if !so_far.is_empty() {
+            so_far.push('/');
+        }
+        so_far.push_str(part);
+        let meta = std::fs::symlink_metadata(&path)
+            .with_context(|| format!("reading {}", dir.join(rel).display()))?;
+        if meta.file_type().is_symlink() {
+            return Err(link_refused(&so_far));
+        }
+    }
+    if !std::fs::symlink_metadata(&path)?.is_file() {
+        bail!("{rel} is not a file");
+    }
     std::fs::read(&path).with_context(|| format!("reading {}", path.display()))
 }
 
-/// Every file under `dir`, as a path from `root` with `/`, without hidden
-/// entries (editors' swap files).
-fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<()> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Ok(());
-    };
-    let mut entries: Vec<_> = entries.flatten().collect();
+/// Every file under `rel` in `root`, as a path from `root` with `/`,
+/// without hidden entries (editors' swap files); a symbolic link is
+/// refused, not followed.
+fn walk(root: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
+    let dir = root.join(rel);
+    match std::fs::symlink_metadata(&dir) {
+        Err(_) => return Ok(()),
+        Ok(m) if m.file_type().is_symlink() => return Err(link_refused(rel)),
+        Ok(m) if !m.is_dir() => bail!("{rel} is not a directory"),
+        Ok(_) => {}
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(&dir)
+        .with_context(|| format!("reading {}", dir.display()))?
+        .flatten()
+        .collect();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let name = e.file_name();
-        let name = name.to_string_lossy();
+        let Some(name) = name.to_str() else {
+            bail!("{}: not a name the build service takes", e.path().display());
+        };
         if name.starts_with('.') {
             continue;
         }
-        let path = e.path();
-        if path.is_dir() {
-            walk(root, &path, out)?;
+        let child = format!("{rel}/{name}");
+        let meta = std::fs::symlink_metadata(e.path())
+            .with_context(|| format!("reading {}", e.path().display()))?;
+        if meta.file_type().is_symlink() {
+            return Err(link_refused(&child));
+        }
+        if meta.is_dir() {
+            walk(root, &child, out)?;
         } else {
-            let rel = path
-                .strip_prefix(root)
-                .ok()
-                .and_then(|p| p.to_str())
-                .ok_or_else(|| anyhow!("{}: not a name the build service takes", path.display()))?;
-            out.push(rel.replace('\\', "/"));
+            out.push(child);
         }
     }
     Ok(())
@@ -412,6 +450,86 @@ mod tests {
         .unwrap();
         let e = files(&project).unwrap_err().to_string();
         assert!(e.contains("bilder/a.png"), "{e}");
+        // A resource the draft names above the project is never read.
+        std::fs::write(
+            dir.join("manifest.json"),
+            draft.replace(
+                "\"published\"",
+                "\"resources\": [{\"path\": \"../hemlig.txt\"}], \"published\"",
+            ),
+        )
+        .unwrap();
+        let e = files(&project).unwrap_err().to_string();
+        assert!(e.contains("names a resource"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Granskning 0149, fynd 3: a symbolic link is never followed, to a
+    /// file or to a directory, under `res/`, under `src/`, as a resource
+    /// the draft names or on the way to one; each is refused with its name
+    /// before anything is sent.
+    #[cfg(unix)]
+    #[test]
+    fn a_symbolic_link_is_refused_not_followed() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("vy-dev-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let outside = base.join("utanfor");
+        std::fs::create_dir_all(outside.join(".ssh")).unwrap();
+        std::fs::write(outside.join("hemlig.txt"), b"hemligt").unwrap();
+        std::fs::write(outside.join(".ssh/id_ed25519"), b"nyckel").unwrap();
+        let dir = base.join("min-sida");
+        crate::scaffold::Scaffold {
+            dir: dir.clone(),
+            name: "min-sida".into(),
+            sdk: None,
+        }
+        .create()
+        .unwrap();
+        let project = Project::open(&dir).unwrap();
+        let draft = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        let refused = |said: &str| {
+            let e = files(&project).unwrap_err().to_string();
+            assert!(e.contains(&format!("{said} is a symbolic link")), "{e}");
+            assert!(!e.contains("hemligt") && !e.contains("nyckel"));
+        };
+        std::fs::create_dir_all(dir.join("res")).unwrap();
+
+        symlink(outside.join("hemlig.txt"), dir.join("res/data.txt")).unwrap();
+        refused("res/data.txt");
+        std::fs::remove_file(dir.join("res/data.txt")).unwrap();
+
+        symlink(outside.join(".ssh"), dir.join("res/hem")).unwrap();
+        refused("res/hem");
+        std::fs::remove_file(dir.join("res/hem")).unwrap();
+
+        symlink(outside.join("hemlig.txt"), dir.join("src/annan.rs")).unwrap();
+        refused("src/annan.rs");
+        std::fs::remove_file(dir.join("src/annan.rs")).unwrap();
+
+        // A resource the draft names, through a linked directory.
+        symlink(&outside, dir.join("bilder")).unwrap();
+        std::fs::write(
+            dir.join("manifest.json"),
+            draft.replace(
+                "\"published\"",
+                "\"resources\": [{\"path\": \"bilder/hemlig.txt\"}], \"published\"",
+            ),
+        )
+        .unwrap();
+        refused("bilder");
+        std::fs::remove_file(dir.join("bilder")).unwrap();
+
+        // The manifest itself.
+        std::fs::remove_file(dir.join("manifest.json")).unwrap();
+        std::fs::write(outside.join("manifest.json"), &draft).unwrap();
+        symlink(outside.join("manifest.json"), dir.join("manifest.json")).unwrap();
+        refused("manifest.json");
+        std::fs::remove_file(dir.join("manifest.json")).unwrap();
+        std::fs::write(dir.join("manifest.json"), &draft).unwrap();
+
+        // Without links, the same project goes.
+        assert!(files(&project).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
