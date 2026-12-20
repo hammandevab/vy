@@ -2025,7 +2025,9 @@ impl GlRaster {
                         | Op::Shade(_)
                         | Op::Grade(_)
                         | Op::Relief(_)
-                        | Op::Bend(_) => {}
+                        | Op::Bend(_)
+                        | Op::Sparks(_)
+                        | Op::Trail(_) => {}
                         // Sealed text is drawn on the CPU and uploaded:
                         // its glyphs are the window's own (SPEC-K.3.1).
                         Op::Letter(_) | Op::Compose(_) | Op::Find(_) => {

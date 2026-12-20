@@ -324,6 +324,135 @@ pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<
     check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)
 }
 
+/// A spark (SPEC-L.4.1): a square facing the eye, `size` on a side, at
+/// `at` (SPEC-L.5.1). Where the sparks are and how they move is the page's
+/// to work out, each frame; with randomness from a seed of its own if it
+/// wants any, so that a frame is the same list every time. ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spark {
+    /// Its middle in the world.
+    pub at: [f32; 3],
+    /// The side of its square, in the world's units, 0 or more.
+    pub size: f32,
+    /// Its colour, as a vertex's, and its alpha: how much it covers, or
+    /// with `additive` how much of its light it adds.
+    pub rgba: [u8; 4],
+    /// Its cell of the image, counted along the rows of [`Sparks::cells`]
+    /// cells a side.
+    pub cell: u8,
+    /// How far it is turned, in 65 536ths of a turn anticlockwise as the
+    /// eye sees it.
+    pub turn: u16,
+}
+
+/// How a frame's sparks are drawn (SPEC-L.4.1): an image cut into
+/// `cells` x `cells` cells, a tint, and whether their light is added.
+/// ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sparks {
+    /// An image of the package, as for a [`Glass`]; its alpha is read too.
+    /// `None`: each spark a square of its colour.
+    pub image: Option<ResourceId>,
+    /// Multiplies the colour, 0–64 a channel: brighter than white glows.
+    pub tint: [f32; 3],
+    /// The image's cells along a side, 1–16.
+    pub cells: u8,
+    /// Their light is added to what is behind them, as fire's.
+    pub additive: bool,
+}
+
+impl Sparks {
+    /// Squares of their colour, adding their light.
+    pub fn glowing(tint: [f32; 3]) -> Self {
+        Self {
+            image: None,
+            tint,
+            cells: 1,
+            additive: true,
+        }
+    }
+}
+
+/// A point of a trail (SPEC-L.4.2). ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailPoint {
+    /// Where it is in the world.
+    pub at: [f32; 3],
+    /// How wide the band is there, in the world's units, 0 or more.
+    pub width: f32,
+    /// Its colour, as a vertex's, and its alpha.
+    pub rgba: [u8; 4],
+}
+
+/// How a trail is drawn (SPEC-L.4.2): an image along it, `u` from its
+/// first point to its last and `v` across, a tint, and whether its light
+/// is added. ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trail {
+    /// An image of the package, as for a [`Glass`]; `None` for none.
+    pub image: Option<ResourceId>,
+    /// Multiplies the colour, 0–64 a channel.
+    pub tint: [f32; 3],
+    /// Its light is added to what is behind it.
+    pub additive: bool,
+}
+
+fn flags(additive: bool) -> i32 {
+    if additive {
+        m3::ADDITIVE
+    } else {
+        0
+    }
+}
+
+/// `dl_sparks` with `look`'s header and `sparks` (SPEC-L.4.1).
+pub(crate) fn sparks(look: &Sparks, sparks: &[Spark]) -> Result<(), VyError> {
+    if sparks.is_empty() || sparks.len() > m3::MAX_SPARKS as usize {
+        return Err(VyError::Arg);
+    }
+    let mut b = Vec::with_capacity(m3::sparks_arg_bytes(sparks.len() as u32) as usize);
+    b.extend_from_slice(&look.image.map_or(0, |r| i32::from(r.0)).to_le_bytes());
+    for v in look.tint {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&i32::from(look.cells).to_le_bytes());
+    b.extend_from_slice(&flags(look.additive).to_le_bytes());
+    for s in sparks {
+        for v in s.at {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&s.size.to_le_bytes());
+        b.extend_from_slice(&s.rgba);
+        b.extend_from_slice(&[s.cell, 0]);
+        b.extend_from_slice(&s.turn.to_le_bytes());
+    }
+    // SAFETY: `b` holds the 24 + 24 · count bytes `dl_sparks` reads.
+    check(unsafe { raw::dl_sparks(b.as_ptr(), sparks.len() as i32) }).map(drop)
+}
+
+/// `dl_trail` with `look`'s header and `points` (SPEC-L.4.2).
+pub(crate) fn trail(look: &Trail, points: &[TrailPoint]) -> Result<(), VyError> {
+    let (least, most) = m3::TRAIL_POINTS;
+    if !(least as usize..=most as usize).contains(&points.len()) {
+        return Err(VyError::Arg);
+    }
+    let mut b = Vec::with_capacity(m3::trail_arg_bytes(points.len() as u32) as usize);
+    b.extend_from_slice(&look.image.map_or(0, |r| i32::from(r.0)).to_le_bytes());
+    for v in look.tint {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&flags(look.additive).to_le_bytes());
+    for p in points {
+        for v in p.at {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&p.width.to_le_bytes());
+        b.extend_from_slice(&p.rgba);
+    }
+    // SAFETY: `b` holds the 20 + 20 · count bytes `dl_trail` reads.
+    check(unsafe { raw::dl_trail(b.as_ptr(), points.len() as i32) }).map(drop)
+}
+
 /// `dl_scene` with `scene`'s bytes (SPEC-D.5.3).
 pub(crate) fn scene(scene: &Scene) -> Result<(), VyError> {
     let b = scene.bytes();

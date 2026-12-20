@@ -166,6 +166,26 @@ impl Model {
         Self::parse(bytes)
     }
 
+    /// A model of nothing, for a `SPARKS` or `TRAIL` before the client
+    /// makes its vertices (SPEC-L.5.3).
+    pub(crate) fn empty() -> Self {
+        Self::with_capacity(0, 0)
+    }
+
+    /// An empty model with room for `vertices` and `indices`, which the
+    /// client fills: it was not read, so its `len` is 0.
+    pub(crate) fn with_capacity(vertices: usize, indices: usize) -> Self {
+        Self {
+            positions: Vec::with_capacity(vertices),
+            normals: Vec::new(),
+            uvs: Vec::with_capacity(vertices),
+            colors: Vec::with_capacity(vertices),
+            indices: Vec::with_capacity(indices),
+            len: 0,
+            skin: None,
+        }
+    }
+
     /// Its triangles, as SPEC-D.4.3 and SPEC-9.3.4 count them.
     pub fn triangles(&self) -> u64 {
         self.indices.len() as u64 / 3

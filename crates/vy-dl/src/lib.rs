@@ -148,6 +148,10 @@ pub enum Op {
     /// A model with a skin drawn bent by its joints, since ABI 1.9
     /// (SPEC-L.2.4).
     Bend(Bend),
+    /// Squares facing the eye drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    Sparks(Sparks),
+    /// A band facing the eye drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    Trail(Trail),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -606,6 +610,146 @@ impl Bend {
     }
 }
 
+/// A spark of a `SPARKS` (SPEC-L.4.1): a square facing the eye
+/// (SPEC-L.5.1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spark {
+    /// Its middle in the world.
+    pub at: [f32; 3],
+    /// The side of its square, in the world's units.
+    pub size: f32,
+    /// Its colour and alpha, a byte each; the colour as a vertex's.
+    pub rgba: [u8; 4],
+    /// Its cell of the image, counted along the rows.
+    pub cell: u8,
+    /// The byte after the cell, 0 (SPEC-L.4.1): kept so that whoever
+    /// draws can check it.
+    pub zero: u8,
+    /// How far it is turned, in 65 536ths of a turn.
+    pub turn: u16,
+}
+
+/// The fields of `SPARKS` (SPEC-L.4.4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sparks {
+    /// The image's resource id; 0 for none.
+    pub image: u16,
+    /// Multiplies the colour, per channel, 0–64.
+    pub tint: [f32; 3],
+    /// The image's cells along a side, 1–16.
+    pub cells: u8,
+    /// `vy_abi::m3::ADDITIVE` or 0.
+    pub flags: u8,
+    /// 1 to 16 384, in the order they are drawn.
+    pub sparks: Vec<Spark>,
+}
+
+impl Sparks {
+    /// True when the values are as SPEC-L.4.1 requires; whether the image
+    /// exists is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let cells = u32::from(self.cells);
+        (1..=vy_abi::m3::MAX_SPARKS as usize).contains(&self.sparks.len())
+            && colour(self.tint, vy_abi::m3::MAX_LIGHT_COLOUR)
+            && (1..=vy_abi::m3::MAX_CELLS).contains(&cells)
+            && i32::from(self.flags) & !vy_abi::m3::SPARKS_KNOWN == 0
+            && self.sparks.iter().all(|s| {
+                s.at.iter().all(|&v| within(v))
+                    && within(s.size)
+                    && s.size >= 0.0
+                    && u32::from(s.cell) < cells * cells
+                    && s.zero == 0
+            })
+    }
+
+    /// Its bytes on the wire, with the opcode (SPEC-L.4.4).
+    pub fn bytes(&self) -> usize {
+        19 + vy_abi::m3::SPARK_BYTES as usize * self.sparks.len()
+    }
+
+    /// The triangles and vertices SPEC-D.4.3 counts for it (SPEC-L.4.3).
+    pub fn counts(&self) -> (u64, u64) {
+        sparks_counts(self.sparks.len() as u64)
+    }
+}
+
+/// The triangles and vertices of `count` sparks (SPEC-L.4.3): two and
+/// four each.
+pub const fn sparks_counts(count: u64) -> (u64, u64) {
+    (2 * count, 4 * count)
+}
+
+/// The triangles and vertices of a trail of `count` points (SPEC-L.4.3):
+/// two triangles between each two points, two vertices at each.
+pub const fn trail_counts(count: u64) -> (u64, u64) {
+    (2 * count.saturating_sub(1), 2 * count)
+}
+
+/// A point of a `TRAIL` (SPEC-L.4.2).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailPoint {
+    /// Where it is in the world.
+    pub at: [f32; 3],
+    /// How wide the band is there, in the world's units.
+    pub width: f32,
+    /// Its colour and alpha, a byte each; the colour as a vertex's.
+    pub rgba: [u8; 4],
+}
+
+/// The fields of `TRAIL` (SPEC-L.4.4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trail {
+    /// The image's resource id; 0 for none.
+    pub image: u16,
+    /// Multiplies the colour, per channel, 0–64.
+    pub tint: [f32; 3],
+    /// `vy_abi::m3::ADDITIVE` or 0.
+    pub flags: u8,
+    /// 2 to 256, from where the image's `u` is 0 to where it is 1.
+    pub points: Vec<TrailPoint>,
+}
+
+impl Trail {
+    /// True when the values are as SPEC-L.4.2 requires; whether the image
+    /// exists is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let (least, most) = vy_abi::m3::TRAIL_POINTS;
+        (least as usize..=most as usize).contains(&self.points.len())
+            && colour(self.tint, vy_abi::m3::MAX_LIGHT_COLOUR)
+            && i32::from(self.flags) & !vy_abi::m3::SPARKS_KNOWN == 0
+            && self
+                .points
+                .iter()
+                .all(|p| p.at.iter().all(|&v| within(v)) && within(p.width) && p.width >= 0.0)
+    }
+
+    /// Its bytes on the wire, with the opcode (SPEC-L.4.4).
+    pub fn bytes(&self) -> usize {
+        18 + vy_abi::m3::TRAIL_POINT_BYTES as usize * self.points.len()
+    }
+
+    /// The triangles and vertices SPEC-D.4.3 counts for it (SPEC-L.4.3).
+    pub fn counts(&self) -> (u64, u64) {
+        trail_counts(self.points.len() as u64)
+    }
+}
+
+/// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
+/// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
+const AFTER_ANY_OF_THE_LAYER: [u8; 11] = [
+    op::SCENE,
+    op::MESH,
+    op::LOOK,
+    op::LIGHT,
+    op::SHADE,
+    op::GRADE,
+    op::RELIEF,
+    op::BEND,
+    op::GLASS,
+    op::SPARKS,
+    op::TRAIL,
+];
+
 /// Bytes of a `SHADE` op on the wire (SPEC-I.2.5).
 pub const SHADE_BYTES: usize = 15;
 /// Bytes of a `GRADE` op on the wire (SPEC-I.2.5).
@@ -646,6 +790,8 @@ pub struct DisplayList {
     /// `BEND` in the list, and their joints together (SPEC-L.2.3).
     bends: u32,
     joints: u32,
+    /// The sparks of the list's `SPARKS` together (SPEC-L.4.3).
+    sparks: u32,
 }
 
 impl DisplayList {
@@ -680,6 +826,7 @@ impl DisplayList {
         self.find = false;
         self.bends = 0;
         self.joints = 0;
+        self.sparks = 0;
         Ok(())
     }
 
@@ -826,21 +973,108 @@ impl DisplayList {
     /// is any of its 3D part's (SPEC-H.2.1), then it has room for the op,
     /// and for one more `MESH` or `GLASS` and their triangles and vertices.
     pub fn may_glass(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
-        let after = [
-            op::SCENE,
-            op::MESH,
-            op::LOOK,
-            op::LIGHT,
-            op::SHADE,
-            op::GRADE,
-            op::RELIEF,
-            op::BEND,
-            op::GLASS,
-        ];
-        if !self.open || !self.in_layer(&after) {
+        if !self.open || !self.in_layer(&AFTER_ANY_OF_THE_LAYER) {
             return Err(err::E_DL_STATE);
         }
         self.room_for_model(GLASS_BYTES, triangles, vertices)
+    }
+
+    /// `dl_sparks` may write a `SPARKS` of `count` sparks, as SPEC-L.4.1
+    /// tries it: the list's last op is any of its 3D part's (SPEC-L.4.3),
+    /// then `count` is 1–16 384, then it has room for the op, one more
+    /// `MESH` with two triangles and four vertices a spark, and the sparks
+    /// among 65 536.
+    pub fn may_sparks(&self, count: u32) -> Result<(), i32> {
+        if !self.open || !self.in_layer(&AFTER_ANY_OF_THE_LAYER) {
+            return Err(err::E_DL_STATE);
+        }
+        if !(1..=vy_abi::m3::MAX_SPARKS).contains(&count) {
+            return Err(err::E_ARG);
+        }
+        if self.sparks.saturating_add(count) > vy_abi::m3::MAX_LIST_SPARKS {
+            return Err(err::E_DL_FULL);
+        }
+        let (triangles, vertices) = sparks_counts(u64::from(count));
+        self.room_for_model(
+            vy_abi::m3::sparks_bytes(count) as usize,
+            triangles,
+            vertices,
+        )
+    }
+
+    /// `SPARKS` (SPEC-L.4.4), after [`DisplayList::may_sparks`] and the
+    /// caller's check of the values.
+    pub fn sparks(&mut self, sparks: &Sparks) -> Result<(), i32> {
+        let count = u32::try_from(sparks.sparks.len()).unwrap_or(u32::MAX);
+        self.may_sparks(count)?;
+        self.buf.push(op::SPARKS);
+        self.u16(sparks.image);
+        for v in sparks.tint {
+            self.f(v);
+        }
+        self.buf.push(sparks.cells);
+        self.buf.push(sparks.flags);
+        self.u16(count as u16);
+        for s in &sparks.sparks {
+            for v in s.at {
+                self.f(v);
+            }
+            self.f(s.size);
+            self.buf.extend_from_slice(&s.rgba);
+            self.buf.push(s.cell);
+            self.buf.push(s.zero);
+            self.u16(s.turn);
+        }
+        let (triangles, vertices) = sparks.counts();
+        self.layered(op::SPARKS);
+        self.meshes += 1;
+        self.triangles += triangles;
+        self.vertices += vertices;
+        self.sparks += count;
+        Ok(())
+    }
+
+    /// `dl_trail` may write a `TRAIL` of `count` points, as SPEC-L.4.2
+    /// tries it: the list's last op is any of its 3D part's (SPEC-L.4.3),
+    /// then `count` is 2–256, then it has room for the op and one more
+    /// `MESH` with its triangles and vertices.
+    pub fn may_trail(&self, count: u32) -> Result<(), i32> {
+        if !self.open || !self.in_layer(&AFTER_ANY_OF_THE_LAYER) {
+            return Err(err::E_DL_STATE);
+        }
+        let (least, most) = vy_abi::m3::TRAIL_POINTS;
+        if !(least..=most).contains(&count) {
+            return Err(err::E_ARG);
+        }
+        let (triangles, vertices) = trail_counts(u64::from(count));
+        self.room_for_model(vy_abi::m3::trail_bytes(count) as usize, triangles, vertices)
+    }
+
+    /// `TRAIL` (SPEC-L.4.4), after [`DisplayList::may_trail`] and the
+    /// caller's check of the values.
+    pub fn trail(&mut self, trail: &Trail) -> Result<(), i32> {
+        let count = u32::try_from(trail.points.len()).unwrap_or(u32::MAX);
+        self.may_trail(count)?;
+        self.buf.push(op::TRAIL);
+        self.u16(trail.image);
+        for v in trail.tint {
+            self.f(v);
+        }
+        self.buf.push(trail.flags);
+        self.u16(count as u16);
+        for p in &trail.points {
+            for v in p.at {
+                self.f(v);
+            }
+            self.f(p.width);
+            self.buf.extend_from_slice(&p.rgba);
+        }
+        let (triangles, vertices) = trail.counts();
+        self.layered(op::TRAIL);
+        self.meshes += 1;
+        self.triangles += triangles;
+        self.vertices += vertices;
+        Ok(())
     }
 
     /// `dl_bend` may write a `BEND` of `joints` joints for a model of
@@ -1548,6 +1782,51 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                     joints.push(j);
                 }
                 out.push(Op::Bend(Bend { mesh, joints }));
+            }
+            op::SPARKS => {
+                let image = c.u16()?;
+                let tint = [c.f32()?, c.f32()?, c.f32()?];
+                let (cells, flags) = (c.u8()?, c.u8()?);
+                let n = c.u16()? as usize;
+                let mut sparks = Vec::with_capacity(n.min(vy_abi::m3::MAX_SPARKS as usize));
+                for _ in 0..n {
+                    sparks.push(Spark {
+                        at: [c.f32()?, c.f32()?, c.f32()?],
+                        size: c.f32()?,
+                        rgba: [c.u8()?, c.u8()?, c.u8()?, c.u8()?],
+                        cell: c.u8()?,
+                        zero: c.u8()?,
+                        turn: c.u16()?,
+                    });
+                }
+                out.push(Op::Sparks(Sparks {
+                    image,
+                    tint,
+                    cells,
+                    flags,
+                    sparks,
+                }));
+            }
+            op::TRAIL => {
+                let image = c.u16()?;
+                let tint = [c.f32()?, c.f32()?, c.f32()?];
+                let flags = c.u8()?;
+                let n = c.u16()? as usize;
+                let most = vy_abi::m3::TRAIL_POINTS.1 as usize;
+                let mut points = Vec::with_capacity(n.min(most));
+                for _ in 0..n {
+                    points.push(TrailPoint {
+                        at: [c.f32()?, c.f32()?, c.f32()?],
+                        width: c.f32()?,
+                        rgba: [c.u8()?, c.u8()?, c.u8()?, c.u8()?],
+                    });
+                }
+                out.push(Op::Trail(Trail {
+                    image,
+                    tint,
+                    flags,
+                    points,
+                }));
             }
             op::GLASS => {
                 let model = c.u32()?;
@@ -2855,5 +3134,261 @@ mod tests {
         dl.begin().unwrap();
         dl.scene(&hopp_scene()).unwrap();
         assert_eq!(dl.may_bend(256, 1, 3), Ok(()));
+    }
+
+    fn sparks(count: usize) -> Sparks {
+        Sparks {
+            image: 0,
+            tint: [2.0, 1.0, 0.5],
+            cells: 2,
+            flags: vy_abi::m3::ADDITIVE as u8,
+            sparks: (0..count)
+                .map(|i| Spark {
+                    at: [i as f32, 1.0, 5.0],
+                    size: 0.25,
+                    rgba: [255, 200, 100, 128],
+                    cell: (i % 4) as u8,
+                    zero: 0,
+                    turn: 16_384,
+                })
+                .collect(),
+        }
+    }
+
+    fn trail(count: usize) -> Trail {
+        Trail {
+            image: 0,
+            tint: [1.0; 3],
+            flags: 0,
+            points: (0..count)
+                .map(|i| TrailPoint {
+                    at: [i as f32 * 0.1, 1.0, 5.0],
+                    width: 0.2,
+                    rgba: [200, 220, 255, (255 - i.min(255)) as u8],
+                })
+                .collect(),
+        }
+    }
+
+    /// SPEC-L.4.4: `SPARKS` and `TRAIL` on the wire: their codes, the
+    /// header and each spark or point, little-endian, 19 + 24 a spark and
+    /// 18 + 20 a point with the opcode; they decode to what was written.
+    #[test]
+    fn spec_l_4_4_sparks_and_trail_on_the_wire() {
+        for count in [1, 3, 16_384] {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            let at = dl.bytes().len();
+            let s = sparks(count);
+            dl.sparks(&s).unwrap();
+            let written = &dl.bytes()[at..];
+            assert_eq!(written.len(), 19 + 24 * count);
+            assert_eq!(written.len(), s.bytes());
+            assert_eq!(written[0], op::SPARKS);
+            assert_eq!(&written[1..3], &0u16.to_le_bytes());
+            assert_eq!(&written[3..7], &2.0f32.to_le_bytes());
+            assert_eq!((written[15], written[16]), (2, 2));
+            assert_eq!(&written[17..19], &(count as u16).to_le_bytes());
+            // The first spark: x, y, z, size, the six bytes and the turn.
+            assert_eq!(&written[19..23], &0.0f32.to_le_bytes());
+            assert_eq!(&written[31..35], &0.25f32.to_le_bytes());
+            assert_eq!(&written[35..41], &[255, 200, 100, 128, 0, 0]);
+            assert_eq!(&written[41..43], &16_384u16.to_le_bytes());
+            dl.end().unwrap();
+            assert_eq!(decode(dl.bytes()).unwrap()[1], Op::Sparks(s));
+        }
+        for count in [2, 256] {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            let at = dl.bytes().len();
+            let t = trail(count);
+            dl.trail(&t).unwrap();
+            let written = &dl.bytes()[at..];
+            assert_eq!(written.len(), 18 + 20 * count);
+            assert_eq!(written.len(), t.bytes());
+            assert_eq!(written[0], op::TRAIL);
+            assert_eq!(written[15], 0);
+            assert_eq!(&written[16..18], &(count as u16).to_le_bytes());
+            assert_eq!(&written[18 + 12..18 + 16], &0.2f32.to_le_bytes());
+            assert_eq!(&written[18 + 16..18 + 20], &[200, 220, 255, 255]);
+            dl.end().unwrap();
+            assert_eq!(decode(dl.bytes()).unwrap()[1], Op::Trail(t));
+        }
+    }
+
+    /// SPEC-L.4.1, SPEC-L.4.2: the values of a `SPARKS` and a `TRAIL`.
+    #[test]
+    fn spec_l_4_1_sparks_and_trail_values_are_checked() {
+        assert!(sparks(1).values_valid());
+        assert!(sparks(16_384).values_valid());
+        assert!(!sparks(0).values_valid());
+        assert!(!sparks(16_385).values_valid());
+        let broken: [fn(&mut Sparks); 10] = [
+            |s| s.tint[1] = 65.0,
+            |s| s.tint[0] = -0.5,
+            |s| s.cells = 0,
+            |s| s.cells = 17,
+            |s| s.flags = 1,
+            |s| s.sparks[0].at[2] = f32::NAN,
+            |s| s.sparks[0].size = -0.25,
+            |s| s.sparks[0].size = 2.0e6,
+            |s| s.sparks[3].cell = 4,
+            |s| s.sparks[0].zero = 1,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut s = sparks(4);
+            f(&mut s);
+            assert!(!s.values_valid(), "{i}");
+        }
+        let mut s = sparks(4);
+        s.cells = 16;
+        s.sparks[0].cell = 255;
+        assert!(s.values_valid());
+        assert!(trail(2).values_valid());
+        assert!(trail(256).values_valid());
+        assert!(!trail(1).values_valid());
+        assert!(!trail(257).values_valid());
+        let broken: [fn(&mut Trail); 5] = [
+            |t| t.tint[2] = 64.5,
+            |t| t.flags = 4,
+            |t| t.points[1].at[0] = f32::INFINITY,
+            |t| t.points[1].width = -1.0,
+            |t| t.points[0].width = f32::NAN,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut t = trail(3);
+            f(&mut t);
+            assert!(!t.values_valid(), "{i}");
+        }
+    }
+
+    /// SPEC-L.4.3: `SPARKS` and `TRAIL` may follow any op of the 3D part
+    /// and stand in any order with its `GLASS`; after them none of the
+    /// rest of the part may come; a count outside 1–16 384 or 2–256 is
+    /// `E_ARG` after the state and before the room. A refused call writes
+    /// nothing.
+    #[test]
+    fn spec_l_4_3_sparks_and_trail_stand_among_the_glass() {
+        let mut dl = DisplayList::new();
+        assert_eq!(dl.sparks(&sparks(1)), Err(err::E_DL_STATE));
+        let mut dl = open();
+        assert_eq!(dl.trail(&trail(2)), Err(err::E_DL_STATE));
+        for k in 0..11 {
+            for which in 0..2 {
+                let mut dl = open();
+                dl.scene(&hopp_scene()).unwrap();
+                match k {
+                    0 => {}
+                    1 => dl.mesh(&mesh(1), 1, 3).unwrap(),
+                    2 => dl.look(&look()).unwrap(),
+                    3 => dl.light(&light()).unwrap(),
+                    4 => {
+                        dl.look(&look()).unwrap();
+                        dl.shade(&shade()).unwrap();
+                    }
+                    5 => {
+                        dl.look(&look()).unwrap();
+                        dl.grade(&grade()).unwrap();
+                    }
+                    6 => {
+                        dl.look(&look()).unwrap();
+                        dl.relief(&Relief {
+                            image: 3,
+                            depth: 0.01,
+                        })
+                        .unwrap();
+                    }
+                    7 => dl.bend(&bend(2, 1), 1, 3).unwrap(),
+                    8 => dl.glass(&glass(1), 1, 3).unwrap(),
+                    9 => dl.sparks(&sparks(2)).unwrap(),
+                    _ => dl.trail(&trail(2)).unwrap(),
+                }
+                if which == 0 {
+                    dl.sparks(&sparks(3)).unwrap();
+                } else {
+                    dl.trail(&trail(3)).unwrap();
+                }
+                // A GLASS after either.
+                dl.glass(&glass(1), 1, 3).unwrap();
+            }
+        }
+        for which in 0..2 {
+            let mut dl = open();
+            dl.scene(&hopp_scene()).unwrap();
+            dl.look(&look()).unwrap();
+            if which == 0 {
+                dl.sparks(&sparks(1)).unwrap();
+            } else {
+                dl.trail(&trail(2)).unwrap();
+            }
+            let before = (dl.bytes().len(), dl.op_count());
+            assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+            assert_eq!(dl.look(&look()), Err(err::E_DL_STATE));
+            assert_eq!(dl.light(&light()), Err(err::E_DL_STATE));
+            assert_eq!(dl.shade(&shade()), Err(err::E_DL_STATE));
+            assert_eq!(dl.grade(&grade()), Err(err::E_DL_STATE));
+            assert_eq!(
+                dl.relief(&Relief {
+                    image: 3,
+                    depth: 0.01
+                }),
+                Err(err::E_DL_STATE)
+            );
+            assert_eq!(dl.bend(&bend(1, 2), 1, 3), Err(err::E_DL_STATE));
+            assert_eq!(dl.sparks(&sparks(0)), Err(err::E_ARG));
+            assert_eq!(dl.sparks(&sparks(16_385)), Err(err::E_ARG));
+            assert_eq!(dl.trail(&trail(1)), Err(err::E_ARG));
+            assert_eq!(dl.trail(&trail(257)), Err(err::E_ARG));
+            assert_eq!((dl.bytes().len(), dl.op_count()), before);
+        }
+        // After a 2D op the 3D part has ended.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0).unwrap();
+        assert_eq!(dl.sparks(&sparks(1)), Err(err::E_DL_STATE));
+        assert_eq!(dl.trail(&trail(2)), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.4.3: at most 65 536 sparks a list; each `SPARKS` and `TRAIL`
+    /// counts as a `MESH` against SPEC-D.4.3, with two triangles and four
+    /// vertices a spark and 2 · (count − 1) triangles and 2 · count
+    /// vertices a trail.
+    #[test]
+    fn spec_l_4_3_a_list_holds_65536_sparks_and_counts_them_as_meshes() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..4 {
+            dl.sparks(&sparks(16_384)).unwrap();
+        }
+        let before = dl.bytes().len();
+        assert_eq!(dl.sparks(&sparks(1)), Err(err::E_DL_FULL));
+        assert_eq!(dl.may_sparks(1), Err(err::E_DL_FULL));
+        assert_eq!(dl.bytes().len(), before);
+        // A trail still fits: it has no sparks.
+        dl.trail(&trail(2)).unwrap();
+        // The vertices: 999 996 of a MESH leave room for one spark of four.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 999_996).unwrap();
+        assert_eq!(dl.may_sparks(2), Err(err::E_DL_FULL));
+        dl.sparks(&sparks(1)).unwrap();
+        assert_eq!(dl.may_trail(2), Err(err::E_DL_FULL));
+        // The triangles: 999 998 leave room for a trail of two points.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 999_998, 3).unwrap();
+        assert_eq!(dl.may_trail(3), Err(err::E_DL_FULL));
+        dl.trail(&trail(2)).unwrap();
+        // MESH, GLASS, SPARKS and TRAIL together: 4 096.
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        for _ in 0..vy_abi::m3::MAX_MESHES - 2 {
+            dl.mesh(&mesh(1), 1, 3).unwrap();
+        }
+        dl.sparks(&sparks(1)).unwrap();
+        dl.trail(&trail(2)).unwrap();
+        assert_eq!(dl.glass(&glass(1), 1, 3), Err(err::E_DL_FULL));
+        assert_eq!(dl.may_sparks(1), Err(err::E_DL_FULL));
+        assert_eq!(dl.may_trail(2), Err(err::E_DL_FULL));
     }
 }

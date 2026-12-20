@@ -23,6 +23,9 @@
 //! `VY_GL_REQUIRED` is set, as in CI's Mesa step.
 
 #[cfg(not(target_os = "macos"))]
+#[path = "gl/gnistor.rs"]
+mod gnistor;
+#[cfg(not(target_os = "macos"))]
 #[path = "gl/hud.rs"]
 mod hud;
 #[cfg(not(target_os = "macos"))]
@@ -31,6 +34,7 @@ mod motor2;
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use super::gnistor;
     use super::hud;
     use super::motor2;
     use std::path::{Path, PathBuf};
@@ -1878,6 +1882,18 @@ mod imp {
         Ok(format!("bend: {}", lines.join("; ")))
     }
 
+    /// SPEC-L.5.3, SPEC-11.3.3: the GPU draws a `SPARKS` and a `TRAIL` from
+    /// the vertices the client makes, laid over and adding, in plain and
+    /// in linear light, as the reference does (`gnistor.rs`).
+    fn gl_draws_sparks_and_a_trail_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, gnistor::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("sparks {o}")));
+        Ok(format!("sparks: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2739,6 +2755,10 @@ mod imp {
             &mut failures,
         )?);
         lines.push(gl_draws_a_bend_as_the_reference_does(ctx, &mut failures)?);
+        lines.push(gl_draws_sparks_and_a_trail_as_the_reference_does(
+            ctx,
+            &mut failures,
+        )?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

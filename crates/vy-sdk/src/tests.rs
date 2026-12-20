@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 63] = [
+    const BOUND: [&str; 65] = [
         "abi_version",
         "log",
         "request_frame",
@@ -87,6 +87,8 @@ fn spec_5_2_all_imports_bound() {
         "msg_drop",
         "m3_skin",
         "dl_bend",
+        "dl_sparks",
+        "dl_trail",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -2957,4 +2959,118 @@ fn spec_l_2_2_the_sdk_uploads_a_skin_and_lays_a_bend() {
         &0.5f32.to_le_bytes(),
         "joint 1's x"
     );
+}
+
+/// SPEC-L.4.1 to SPEC-L.4.4: the SDK lays sparks and a trail with the
+/// bytes the host reads, among the glass and in any order with it; the
+/// mock refuses a count out of range, a cell outside the grid and a mesh
+/// after them.
+#[test]
+fn spec_l_4_1_the_sdk_lays_sparks_and_a_trail() {
+    use crate::m3::{self, Glass, Mesh, Model, Scene, Spark, Sparks, Trail, TrailPoint};
+    crate::mock::reset();
+    let mut model = Model::new();
+    for p in [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]] {
+        model
+            .vertex(p, [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+            .unwrap();
+    }
+    model.triangle(0, 1, 2);
+    let rigid = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let spark = |i: u8| Spark {
+        at: [f32::from(i) * 0.1, 0.0, 5.0],
+        size: 0.1,
+        rgba: [255, 160, 60, 200],
+        cell: i % 4,
+        turn: 1000 * u16::from(i),
+    };
+    let look = Sparks {
+        cells: 2,
+        ..Sparks::glowing([3.0, 1.2, 0.3])
+    };
+    let points: Vec<TrailPoint> = (0..5)
+        .map(|i| TrailPoint {
+            at: [i as f32 * 0.2, 1.0, 5.0],
+            width: 0.1,
+            rgba: [200, 220, 255, 255 - 50 * i as u8],
+        })
+        .collect();
+    let band = Trail {
+        image: None,
+        tint: [1.3, 1.7, 2.4],
+        additive: true,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    let three: Vec<Spark> = (0..3).map(spark).collect();
+    f.sparks(&look, &three).unwrap();
+    f.glass(rigid, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    f.trail(&band, &points).unwrap();
+    f.sparks(&look, &three[..1]).unwrap();
+    assert_eq!(f.sparks(&look, &[]), Err(VyError::Arg));
+    assert_eq!(f.trail(&band, &points[..1]), Err(VyError::Arg));
+    let mut off = three.clone();
+    off[1].cell = 4;
+    assert_eq!(f.sparks(&look, &off), Err(VyError::Arg), "cell 4 of 2 x 2");
+    let too_bright = Sparks {
+        tint: [65.0, 1.0, 1.0],
+        ..look
+    };
+    assert_eq!(f.sparks(&too_bright, &three), Err(VyError::Arg));
+    assert_eq!(
+        f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState)
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let laid: Vec<_> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Sparks { args } => Some(("sparks", args.len())),
+            Op::Trail { args } => Some(("trail", args.len())),
+            Op::Glass { .. } => Some(("glass", 76)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        laid,
+        [
+            ("sparks", 24 + 3 * 24),
+            ("glass", 76),
+            ("trail", 20 + 5 * 20),
+            ("sparks", 24 + 24)
+        ]
+    );
+    let Some(Op::Sparks { args }) = ops.iter().find(|o| matches!(o, Op::Sparks { .. })) else {
+        unreachable!()
+    };
+    // The header: image 0, the tint, two cells, ADDITIVE.
+    assert_eq!(&args[0..4], &0i32.to_le_bytes());
+    assert_eq!(&args[4..8], &3.0f32.to_le_bytes());
+    assert_eq!(&args[16..24], &[2, 0, 0, 0, 2, 0, 0, 0]);
+    // Spark 2: x 0.2, its bytes, cell 2 and the zero, turn 2000.
+    let at = 24 + 2 * 24;
+    assert_eq!(&args[at..at + 4], &0.2f32.to_le_bytes());
+    assert_eq!(&args[at + 16..at + 22], &[255, 160, 60, 200, 2, 0]);
+    assert_eq!(&args[at + 22..at + 24], &2000u16.to_le_bytes());
 }

@@ -54,6 +54,8 @@ mod ffi {
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
+        pub fn dl_sparks(ptr: *const u8, count: i32) -> i32;
+        pub fn dl_trail(ptr: *const u8, count: i32) -> i32;
         pub fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32;
         pub fn text_measure(style_id: i32, max_w: f32, ptr: *const u8, len: i32) -> i64;
         pub fn text_caret(style_id: i32, ptr: *const u8, len: i32, byte_offset: i32) -> i64;
@@ -264,6 +266,16 @@ mod ffi {
         let len = vy_abi::m3::bend_arg_bytes(joints.clamp(0, 256) as u32) as i32;
         let b = bytes(ptr, len);
         with(|m| m.dl_bend(model, b, joints))
+    }
+    pub unsafe fn dl_sparks(ptr: *const u8, count: i32) -> i32 {
+        let n = count.clamp(0, vy_abi::m3::MAX_SPARKS as i32) as u32;
+        let b = bytes(ptr, vy_abi::m3::sparks_arg_bytes(n) as i32);
+        with(|m| m.dl_sparks(b, count))
+    }
+    pub unsafe fn dl_trail(ptr: *const u8, count: i32) -> i32 {
+        let n = count.clamp(0, vy_abi::m3::TRAIL_POINTS.1 as i32) as u32;
+        let b = bytes(ptr, vy_abi::m3::trail_arg_bytes(n) as i32);
+        with(|m| m.dl_trail(b, count))
     }
     pub unsafe fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32 {
         with(|m| m.text_style(font_resource_id, size_px, weight, color))

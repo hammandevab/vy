@@ -412,6 +412,37 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_sparks`: 1 to 16 384 squares facing the eye, drawn as glass in
+    /// their order with `look`'s image, tint and blending, each with its
+    /// colour's alpha (SPEC-L.4.1, SPEC-L.5.1, SPEC-L.5.3). Among the
+    /// glass, in any order with it (SPEC-L.4.3); at most 65 536 a frame.
+    /// ABI 1.9.
+    pub fn sparks(
+        &mut self,
+        look: &crate::m3::Sparks,
+        sparks: &[crate::m3::Spark],
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::sparks(look, sparks)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_trail`: a band facing the eye through 2 to 256 points, drawn as
+    /// glass with `look`'s image along it (SPEC-L.4.2, SPEC-L.5.2,
+    /// SPEC-L.5.3), for the trace of a sword or a spell. Among the glass
+    /// (SPEC-L.4.3). ABI 1.9.
+    pub fn trail(
+        &mut self,
+        look: &crate::m3::Trail,
+        points: &[crate::m3::TrailPoint],
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::trail(look, points)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_path`: fill (`stroke_w == 0`) or stroke a path.
     pub fn path(&mut self, path: &Path, color: Color, stroke_w: f32) -> Result<(), VyError> {
         self.slot()?;

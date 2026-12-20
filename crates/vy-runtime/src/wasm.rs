@@ -721,6 +721,20 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_sparks",
+        |mut c: Caller<'_, Wasm>, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_sparks(host, mem, ptr, count))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_trail",
+        |mut c: Caller<'_, Wasm>, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_trail(host, mem, ptr, count))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "snd_sample",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32, rate: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| {

@@ -690,6 +690,55 @@ pub mod m3 {
     pub const fn bend_bytes(joints: u32) -> u32 {
         74 + JOINT_BYTES * joints
     }
+
+    /// Bytes of what `dl_sparks` reads before its sparks: `image: i32`,
+    /// `tint[3]: f32`, `cells: i32`, `flags: i32` (SPEC-L.4.1).
+    pub const SPARKS_HEADER_BYTES: u32 = 24;
+    /// Bytes of a spark in `dl_sparks` and `SPARKS` (SPEC-L.4.1).
+    pub const SPARK_BYTES: u32 = 24;
+    /// The fields of a spark, in order (SPEC-L.4.1).
+    pub const SPARK_FIELDS: &str = "x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16";
+    /// Most sparks of a `SPARKS` (SPEC-L.4.1).
+    pub const MAX_SPARKS: u32 = 16_384;
+    /// Most sparks of a list's `SPARKS` together (SPEC-L.4.3).
+    pub const MAX_LIST_SPARKS: u32 = 65_536;
+    /// Most cells along a side of a `SPARKS`'s image (SPEC-L.4.1).
+    pub const MAX_CELLS: u32 = 16;
+    /// The flags a `SPARKS` or `TRAIL` may have: `ADDITIVE`, as a `GLASS`
+    /// (SPEC-L.4.4).
+    pub const SPARKS_KNOWN: i32 = ADDITIVE;
+    /// What `dl_sparks` reads at `ptr`, little-endian (SPEC-L.4.1).
+    pub const SPARKS_ARG_FIELDS: &str =
+        "image: i32; tint[3]: f32; cells: i32; flags: i32; count × spark";
+    /// Bytes `dl_sparks` reads for `count` sparks (SPEC-L.4.1).
+    pub const fn sparks_arg_bytes(count: u32) -> u32 {
+        SPARKS_HEADER_BYTES + SPARK_BYTES * count
+    }
+    /// Bytes of a `SPARKS` of `count` sparks, its opcode with them
+    /// (SPEC-L.4.4).
+    pub const fn sparks_bytes(count: u32) -> u32 {
+        19 + SPARK_BYTES * count
+    }
+    /// Bytes of what `dl_trail` reads before its points: `image: i32`,
+    /// `tint[3]: f32`, `flags: i32` (SPEC-L.4.2).
+    pub const TRAIL_HEADER_BYTES: u32 = 20;
+    /// Bytes of a point in `dl_trail` and `TRAIL` (SPEC-L.4.2).
+    pub const TRAIL_POINT_BYTES: u32 = 20;
+    /// The fields of a point of a trail, in order (SPEC-L.4.2).
+    pub const TRAIL_POINT_FIELDS: &str = "x, y, z, width: f32; r, g, b, a: u8";
+    /// Least and most points of a `TRAIL` (SPEC-L.4.2).
+    pub const TRAIL_POINTS: (u32, u32) = (2, 256);
+    /// What `dl_trail` reads at `ptr`, little-endian (SPEC-L.4.2).
+    pub const TRAIL_ARG_FIELDS: &str = "image: i32; tint[3]: f32; flags: i32; count × point";
+    /// Bytes `dl_trail` reads for `count` points (SPEC-L.4.2).
+    pub const fn trail_arg_bytes(count: u32) -> u32 {
+        TRAIL_HEADER_BYTES + TRAIL_POINT_BYTES * count
+    }
+    /// Bytes of a `TRAIL` of `count` points, its opcode with them
+    /// (SPEC-L.4.4).
+    pub const fn trail_bytes(count: u32) -> u32 {
+        18 + TRAIL_POINT_BYTES * count
+    }
 }
 
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
@@ -1016,6 +1065,10 @@ pub mod op {
     /// model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8;
     /// joints: u16; joint[joints][12]: f32 (SPEC-L.2.4).
     pub const BEND: u8 = 0x15;
+    /// Squares facing the eye, drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    pub const SPARKS: u8 = 0x16;
+    /// A band facing the eye, drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    pub const TRAIL: u8 = 0x17;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1173,13 +1226,27 @@ pub mod op {
         },
     ];
 
-    /// The opcode ABI 1.9 adds (SPEC-L.2.4).
-    pub const ADDED_1_9: [Desc; 1] = [Desc {
-        code: BEND,
-        name: "BEND",
-        fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32",
-        bytes: "74 + 48 · joints",
-    }];
+    /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4).
+    pub const ADDED_1_9: [Desc; 3] = [
+        Desc {
+            code: BEND,
+            name: "BEND",
+            fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32",
+            bytes: "74 + 48 · joints",
+        },
+        Desc {
+            code: SPARKS,
+            name: "SPARKS",
+            fields: "image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16",
+            bytes: "19 + 24 · count",
+        },
+        Desc {
+            code: TRAIL,
+            name: "TRAIL",
+            fields: "image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8",
+            bytes: "18 + 20 · count",
+        },
+    ];
 }
 
 /// Hard limits enforced by the host (SPEC-6.1.4, SPEC-6.1.6, SPEC-9.3.1).
@@ -1846,7 +1913,7 @@ pub mod msg {
 }
 
 /// The imports ABI 1.9 adds, numbered on from the 61 of 1.8: imports 62
-/// and 63 (SPEC-L.2.1, SPEC-L.2.2).
+/// to 65 (SPEC-L.2.1, SPEC-L.2.2, SPEC-L.4.1, SPEC-L.4.2).
 pub const IMPORTS_1_9: &[Sig] = &[
     Sig {
         name: "m3_skin",
@@ -1859,6 +1926,18 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32, I32],
         result: Some(I32),
         args: "model: i32, ptr: i32, joints: i32",
+    },
+    Sig {
+        name: "dl_sparks",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_trail",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, count: i32",
     },
 ];
 
@@ -3200,13 +3279,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 and 63 and the opcode 0x15,
-    /// which no earlier version has and none reserves; no event kind or
-    /// capability is added.
+    /// signatures, and 1.9 adds imports 62 to 65 and the opcodes 0x15 to
+    /// 0x17, which no earlier version has and none reserves; no event kind
+    /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 63);
+        assert_eq!(imports().count(), 65);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3228,8 +3307,13 @@ mod tests {
             .chain(op::RESERVED)
             .chain([op::END])
             .collect();
-        assert_eq!(op::ADDED_1_9.map(|o| (o.code, o.name)), [(0x15, "BEND")]);
-        assert!(!earlier.contains(&op::BEND));
+        assert_eq!(
+            op::ADDED_1_9.map(|o| (o.code, o.name)),
+            [(0x15, "BEND"), (0x16, "SPARKS"), (0x17, "TRAIL")]
+        );
+        for code in [op::BEND, op::SPARKS, op::TRAIL] {
+            assert!(!earlier.contains(&code));
+        }
         assert_eq!(event::name_any(26), None);
         assert_eq!(cap::name_any(9), None);
     }
@@ -3240,7 +3324,7 @@ mod tests {
     /// and 48 a joint, and a `BEND` 74 and 48 a joint with its opcode.
     #[test]
     fn spec_l_2_1_skin_and_bend_signatures() {
-        let got: std::vec::Vec<_> = IMPORTS_1_9
+        let got: std::vec::Vec<_> = IMPORTS_1_9[..2]
             .iter()
             .map(|s| (s.name, s.params, s.result, s.args))
             .collect();
@@ -3275,5 +3359,67 @@ mod tests {
         }
         assert_eq!(m3::bend_bytes(256), 12_362);
         assert_eq!(op::ADDED_1_9[0].bytes, "74 + 48 · joints");
+    }
+
+    /// SPEC-L.4.1, SPEC-L.4.2, SPEC-L.4.4: `dl_sparks` and `dl_trail`, and
+    /// the sizes: what `dl_sparks` reads 24 and 24 a spark, a `SPARKS` 19
+    /// and 24 a spark with its opcode; what `dl_trail` reads 20 and 20 a
+    /// point, a `TRAIL` 18 and 20 a point; the limits, and `ADDITIVE` the
+    /// only flag, as a `GLASS` has it.
+    #[test]
+    fn spec_l_4_1_sparks_and_trail_signatures() {
+        let got: std::vec::Vec<_> = IMPORTS_1_9[2..]
+            .iter()
+            .map(|s| (s.name, s.params, s.result, s.args))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "dl_sparks",
+                    &[I32, I32][..],
+                    Some(I32),
+                    "ptr: i32, count: i32"
+                ),
+                (
+                    "dl_trail",
+                    &[I32, I32][..],
+                    Some(I32),
+                    "ptr: i32, count: i32"
+                ),
+            ]
+        );
+        // image: i32, tint[3]: f32, cells: i32, flags: i32.
+        assert_eq!(m3::SPARKS_HEADER_BYTES, 4 + 12 + 4 + 4);
+        // x, y, z, size: f32; six bytes; turn: u16.
+        assert_eq!(m3::SPARK_BYTES, 16 + 6 + 2);
+        assert_eq!(m3::sparks_arg_bytes(3), 24 + 72);
+        // The opcode, image, tint, cells, flags and count.
+        let head = 1 + 2 + 12 + 1 + 1 + 2;
+        for n in [1, 2, 16_384] {
+            assert_eq!(m3::sparks_bytes(n), head + 24 * n);
+        }
+        // image: i32, tint[3]: f32, flags: i32; x, y, z, width: f32; four bytes.
+        assert_eq!(
+            (m3::TRAIL_HEADER_BYTES, m3::TRAIL_POINT_BYTES),
+            (4 + 12 + 4, 16 + 4)
+        );
+        assert_eq!(m3::trail_arg_bytes(2), 60);
+        // The opcode, image, tint, flags and count.
+        let head = 1 + 2 + 12 + 1 + 2;
+        for n in [2, 256] {
+            assert_eq!(m3::trail_bytes(n), head + 20 * n);
+        }
+        assert_eq!(
+            (m3::MAX_SPARKS, m3::MAX_LIST_SPARKS, m3::MAX_CELLS),
+            (16_384, 65_536, 16)
+        );
+        assert_eq!(m3::TRAIL_POINTS, (2, 256));
+        assert_eq!(m3::SPARKS_KNOWN, m3::ADDITIVE);
+        assert_eq!(m3::ADDITIVE, 2);
+        assert_eq!(op::ADDED_1_9[1].bytes, "19 + 24 · count");
+        assert_eq!(op::ADDED_1_9[2].bytes, "18 + 20 · count");
+        assert!(op::ADDED_1_9[1].fields.ends_with(m3::SPARK_FIELDS));
+        assert!(op::ADDED_1_9[2].fields.ends_with(m3::TRAIL_POINT_FIELDS));
     }
 }
