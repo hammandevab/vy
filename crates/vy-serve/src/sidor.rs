@@ -418,7 +418,7 @@ impl Sidor {
                 return not_found();
             };
             let (pages, account) = account;
-            if inner.blocked.contains(&account.name) {
+            if inner.is_blocked(&account.name) {
                 return (
                     text(410, "the site has taken these pages down"),
                     Counted::None,
@@ -795,7 +795,7 @@ impl Sidor {
         out.push(zone.len() as u8);
         out.extend_from_slice(zone.as_bytes());
         let mut flags = 0u8;
-        if inner.blocked.contains(&who.name) {
+        if inner.is_blocked(&who.name) {
             flags |= 1;
         }
         if RESERVED.contains(&label.as_str()) {
@@ -838,7 +838,7 @@ impl Sidor {
 
     /// Why an account may not publish, when it may not.
     fn refused(inner: &Inner, name: &str) -> Option<Reply> {
-        if inner.blocked.contains(name) {
+        if inner.is_blocked(name) {
             return Some(text(403, "the site does not let this account publish"));
         }
         if RESERVED.contains(&label_of(name).as_str()) {
@@ -1023,19 +1023,11 @@ impl Sidor {
         }
     }
 
-    /// Whether another upload may be read now; if so it is counted until
-    /// [`Sidor::upload_done`].
-    pub(crate) fn upload_begins(&self) -> bool {
-        if self.in_flight.fetch_add(1, Ordering::SeqCst) >= UPLOADS_AT_ONCE {
-            self.in_flight.fetch_sub(1, Ordering::SeqCst);
-            return false;
-        }
-        true
-    }
-
-    /// An upload counted by [`Sidor::upload_begins`] is over.
-    pub(crate) fn upload_done(&self) {
-        self.in_flight.fetch_sub(1, Ordering::SeqCst);
+    /// One of the uploads the server reads at once, held until it is
+    /// dropped; `None` when there are [`UPLOADS_AT_ONCE`] already.
+    pub(crate) fn upload_begins(&self) -> Option<InFlight<'_>> {
+        let slot = InFlight(self);
+        (self.in_flight.fetch_add(1, Ordering::SeqCst) < UPLOADS_AT_ONCE).then_some(slot)
     }
 
     /// `upload/<page>`: read the head of the body from `body`, try the
@@ -1099,14 +1091,13 @@ impl Sidor {
             account.uploads.push_back(now);
             account.uploading = true;
         }
-        let reply = self.upload_rest(&who, page, &key, length - UPLOAD_HEAD, body);
-        if let Some(a) = self
-            .inner()
-            .as_mut()
-            .and_then(|i| i.accounts.get_mut(&who.uid))
-        {
-            a.uploading = false;
-        }
+        let reply = {
+            let _turn = Uploading {
+                sidor: self,
+                uid: who.uid,
+            };
+            self.upload_rest(&who, page, &key, length - UPLOAD_HEAD, body)
+        };
         if reply.status == 200 {
             self.mark_used(&who.uid, token, now);
         }
@@ -1193,6 +1184,44 @@ impl Sidor {
         drop(guard);
         let zone = self.zone().unwrap_or_default();
         text(200, &format!("vy://{}.{zone}/{page}", label_of(&who.name)))
+    }
+}
+
+impl Inner {
+    /// Whether the site has blocked the account `name`, named in
+    /// `VY_SIDOR_BLOCKED` by its name or by its host's label.
+    fn is_blocked(&self, name: &str) -> bool {
+        self.blocked.contains(name) || self.blocked.contains(&label_of(name))
+    }
+}
+
+/// An upload of the account under way: the account may begin another
+/// when it is dropped, whatever became of this one.
+struct Uploading<'a> {
+    sidor: &'a Sidor,
+    uid: [u8; 16],
+}
+
+impl Drop for Uploading<'_> {
+    fn drop(&mut self) {
+        if let Some(a) = self
+            .sidor
+            .inner()
+            .as_mut()
+            .and_then(|i| i.accounts.get_mut(&self.uid))
+        {
+            a.uploading = false;
+        }
+    }
+}
+
+/// One of the uploads the server reads at once ([`Sidor::upload_begins`]),
+/// given back when it is dropped.
+pub(crate) struct InFlight<'a>(&'a Sidor);
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
