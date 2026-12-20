@@ -207,10 +207,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         };
         meshes.push(Drawn {
             mesh,
-            model: match bend {
-                Some(b) => Arc::new(bent(model, &b.joints)),
-                None => Arc::clone(model),
-            },
+            // Bent below, once the list is within its limits.
+            model: Arc::clone(model),
             source: model,
             joints: bend.map(|b: &Bend| &b.joints[..]),
             image,
@@ -220,6 +218,13 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     }
     if triangles > m3::MAX_TRIANGLES || vertices > m3::MAX_LIST_VERTICES {
         return None;
+    }
+    // SPEC-L.3.1, SPEC-D.4.3: a BEND's vertices are bent only in a list
+    // within the limits, so that no list bends more than a million.
+    for d in &mut meshes {
+        if let Some(joints) = d.joints {
+            d.model = Arc::new(bent(d.source, joints));
+        }
     }
     Some(Layer {
         scene,
@@ -293,8 +298,7 @@ pub(crate) struct Drawn<'a> {
     /// (SPEC-L.3.1), which the reference draws and the budget counts.
     pub(crate) model: Arc<Model>,
     /// The living model, as the page uploaded it: the GPU's buffers are
-    /// its (`gl3d.rs`).
-    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    /// its (`gl3d.rs`), and the reference bends it.
     pub(crate) source: &'a Arc<Model>,
     /// For a `BEND`, its joints' matrices: the GPU bends the living model
     /// with them itself.
