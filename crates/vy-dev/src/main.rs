@@ -3,7 +3,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use vy_dev::scaffold::{derive_name, lib_name, Scaffold};
+use vy_dev::scaffold::{derive_name, lib_name, Scaffold, SdkPin};
 use vy_dev::serve::{DEFAULT_PORT, DEFAULT_STUDIO_PORT};
 use vy_dev::{build_project, paths, Project, ServeConfig};
 
@@ -113,6 +113,13 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     };
     for f in scaffold.create()? {
         println!("wrote {}", f.display());
+    }
+    if scaffold.sdk.is_none() {
+        let pin = SdkPin::this_build();
+        match pin {
+            SdkPin::Commit(_) => println!("{}", pin.describe()),
+            SdkPin::Tag => eprintln!("warning: {}", pin.describe()),
+        }
     }
     println!();
     println!("Next:");

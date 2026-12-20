@@ -44,8 +44,8 @@ use vy_runtime::{Capabilities, Link, RandomSource, SemNode};
 pub const FRAME_MS: i64 = 16;
 /// The commit this client was built from, when the build says
 /// (`VY_BUILD_COMMIT`, set by `tools/repro_env.sh`): devtools' "Bildtid"
-/// pane names it beside the version, since a release and a build of a
-/// later commit carry the same version.
+/// pane names its first twelve characters beside the version, since a
+/// release and a build of a later commit carry the same version.
 const BUILD_COMMIT: Option<&str> = option_env!("VY_BUILD_COMMIT");
 /// Font scale steps (Ctrl+Plus/Minus).
 const ZOOM_STEPS: [f32; 9] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
@@ -3294,9 +3294,11 @@ impl Shell {
             lines.push(format!("skärmen: {},{} Hz", tenths / 10, tenths % 10));
         }
         lines.push(match BUILD_COMMIT {
-            Some(commit) if !commit.is_empty() => {
-                format!("klient: VyberWeb {} ({commit})", vy_runtime::CLIENT_VERSION)
-            }
+            Some(commit) if !commit.is_empty() => format!(
+                "klient: VyberWeb {} ({})",
+                vy_runtime::CLIENT_VERSION,
+                commit.get(..12).unwrap_or(commit)
+            ),
             _ => format!("klient: VyberWeb {}", vy_runtime::CLIENT_VERSION),
         });
         if let Some(path) = &self.raster_line {

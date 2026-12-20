@@ -165,12 +165,14 @@ fn spec_12_3_1_a_release_can_be_rehearsed() {
 }
 
 /// SPEC-9.7.1 (granskning 0012:3): `vy-dev new` pins a new project's SDK
-/// to the tag of the release that `vy-dev` came with, which does not
-/// exist until the release does; the test of that pin tests a string.
-/// The last job of the workflow does what someone outside does with the
-/// released `vy-dev`: a new project in an empty directory, built. After
-/// a release, without `--sdk`, so it fails when the tag cannot be fetched
-/// or the page does not build; in a dry run, on the checkout.
+/// to the commit that `vy-dev` was built from (`VY_BUILD_COMMIT`, which
+/// tools/build_release.sh sets through tools/repro_env.sh), which nothing
+/// shows can be fetched until it is on GitHub. The last job of the
+/// workflow does what someone outside does with the released `vy-dev`: a
+/// new project in an empty directory, without `--sdk`, built. It fails
+/// when the commit cannot be fetched or the page does not build, after a
+/// release and in a dry run alike, for the commit of a dry run is on
+/// GitHub too.
 #[test]
 fn spec_9_7_1_a_release_ends_with_a_new_project_built() {
     let release = workflow("release.yml");
@@ -183,28 +185,37 @@ fn spec_9_7_1_a_release_ends_with_a_new_project_built() {
     assert!(smoke.contains(
         "if: ${{ !cancelled() && needs.sums.result == 'success' && (inputs.dry_run || needs.release.result == 'success') }}"
     ));
-    assert!(smoke.contains("DRY_RUN: ${{ inputs.dry_run }}"));
     // The released binary, not one built here.
     assert!(smoke.contains("name: vy-x86_64-unknown-linux-gnu"));
     assert!(!smoke.contains("cargo build") && !smoke.contains("cargo run"));
     let steps = steps(smoke);
     let run = steps.last().unwrap();
-    let (rehearsal, rest) = run
-        .split_once("if [ \"$DRY_RUN\" = true ]; then\n")
-        .and_then(|(_, after)| after.split_once("else\n"))
-        .expect("a branch for the dry run");
-    let (released, after) = rest.split_once("\n          fi\n").unwrap();
-    assert!(rehearsal.contains("\"$vy_dev\" new \"$project\" --sdk \"$GITHUB_WORKSPACE\""));
-    assert!(released.contains("\"$vy_dev\" new \"$project\"\n"));
-    assert!(!released.contains("--sdk"), "the tag is what is tried");
-    assert!(
-        released.contains("tag = \\\"$TAG\\\""),
-        "and it is this release's"
-    );
-    assert!(after.contains("\"$vy_dev\" build \"$project\""));
-    // The pin the released `vy-dev` writes is the workspace's version,
-    // which the first job requires the tag to be.
+    assert!(!run.contains("--sdk"), "the pin is what is tried");
+    assert!(!run.contains("DRY_RUN"), "the same in a dry run");
+    let new = run
+        .find("\"$vy_dev\" new \"$project\"\n")
+        .expect("a new project");
+    let pinned = run
+        .find("rev = \\\"$GITHUB_SHA\\\"")
+        .expect("pinned to this run's commit");
+    let built = run
+        .find("\"$vy_dev\" build \"$project\"")
+        .expect("and built");
+    assert!(new < pinned && pinned < built);
+    // The release's `vy-dev` knows its commit: the binaries are built by
+    // tools/build_release.sh, which sources tools/repro_env.sh, which sets
+    // the commit's whole id; and that is what `vy-dev new` pins.
+    let binaries = job(&text, "binaries");
+    assert!(binaries.contains("tools/build_release.sh \"$TARGET\" stage"));
+    let build = std::fs::read_to_string(root().join("tools/build_release.sh")).unwrap();
+    assert!(build.contains(". tools/repro_env.sh"));
+    let repro = std::fs::read_to_string(root().join("tools/repro_env.sh")).unwrap();
+    assert!(repro.contains("VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null || true)"));
     let scaffold = std::fs::read_to_string(root().join("crates/vy-dev/src/scaffold.rs")).unwrap();
+    assert!(scaffold.contains("option_env!(\"VY_BUILD_COMMIT\")"));
+    assert!(scaffold.contains("rev = \\\"{c}\\\""));
+    // A `vy-dev` without its commit pins the tag of its version, which the
+    // first job requires the tag to be.
     assert!(scaffold.contains("tag = \\\"{SDK_TAG}\\\""));
     assert!(job(&text, "version").contains("[workspace.package] version in Cargo.toml"));
 }

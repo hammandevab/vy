@@ -17,7 +17,7 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 ## För hand
 
 ```sh
-vy-dev new min-sida                  # vy-sdk ur git på releasens tagg; --sdk <vy-checkout> tar den från disk
+vy-dev new min-sida                  # vy-sdk ur git på commiten vy-dev byggdes av; --sdk <vy-checkout> tar den från disk
 cd min-sida
 cargo build --release --target wasm32-unknown-unknown
 vy-cli check-abi target/wasm32-unknown-unknown/release/min_sida.wasm
@@ -30,9 +30,13 @@ vy-dev build                         # utkastet mot modulen och ett signerat pak
 manifestets ordning; utan dem svarar värden `E_RESOURCE`. `--frames <antal>` kör så många frames
 innan bilden tas, för en sida som laddar upp en värld över flera frames eller rör sig.
 
-`vy-dev new` pinnar `vy-sdk` på taggen för sin egen version (`tag = "v0.3.0"` för vy-dev 0.3.0),
-så att projektet bygger mot samma SDK som releasen det kom ur; med `--sdk` blir det en sökväg till
-`crates/vy-sdk` i en checkout i stället. Titta på `preview.png`, ändra `src/lib.rs`, börja om.
+`vy-dev new` pinnar `vy-sdk` på den commit i Vy:s repo som `vy-dev` själv byggdes av (`rev =
+"<commit>"`, och `vy-dev new` skriver ut den), så att projektet bygger mot samma SDK som mallen är
+skriven för, ur en release eller ett provbygge. Det första bygget hämtar repot från GitHub, en gång;
+sedan har cargo det. Med `--sdk` blir det en sökväg till `crates/vy-sdk` i en checkout i stället. En
+`vy-dev` som inte vet sin commit (byggd med bara `cargo build`) pinnar taggen för sin version och
+varnar: taggen finns bara för en släppt version. Titta på `preview.png`, ändra `src/lib.rs`, börja
+om.
 Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
 människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i
 [`docs/SDK.md`](SDK.md).

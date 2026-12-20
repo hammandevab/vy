@@ -20,9 +20,9 @@
 # jobbet `release` hoppas över: ingen tagg och ingen release skapas.
 #
 # Sist kör jobbet `smoke` releasens egen `vy-dev` som en utomstående gör: `vy-dev new` i en tom
-# katalog och `vy-dev build`. Projektet pinnar SDK:t på taggen, så körningen faller om taggen
-# inte går att hämta eller sidan inte bygger. I en repetition finns ingen tagg; då pekas
-# projektet på arbetskopian med `--sdk`.
+# katalog och `vy-dev build`. Projektet pinnar SDK:t på commiten som `vy-dev` byggdes av
+# (`VY_BUILD_COMMIT`, tools/repro_env.sh), så körningen faller om commiten inte går att hämta
+# från GitHub eller sidan inte bygger, i en repetition som i en release.
 #
 # Bygget är reproducerbart (SPEC-9.7.1): samma commit på samma klass av maskin ger samma
 # binärer, oavsett katalog, användare och tid (tools/repro_env.sh), och zip-filerna skrivs
@@ -77,9 +77,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # The tag is the workspace version (every crate's, vy-sdk's included):
-      # `vy-dev new` pins new projects to tag v<its own version>, so a release
-      # whose tag is not that version would pin projects to a tag without
-      # that SDK (docs/RELEASING.md).
+      # a `vy-dev` that does not know its commit pins new projects to tag
+      # v<its own version>, so a release whose tag is not that version would
+      # leave such a project without its SDK (docs/RELEASING.md).
       - id: v
         env:
           INPUT_VERSION: ${{ inputs.version }}
@@ -506,19 +506,17 @@ jobs:
           fail_on_unmatched_files: true
 
   # The release as someone outside gets it (granskning 0012:3): a project
-  # that the released `vy-dev new` writes pins the SDK to this release's
-  # tag, so nothing shows that it can be fetched and built until the tag
-  # exists. After the release, without `--sdk`: the run fails when the
-  # tag cannot be fetched or the page does not build. In a dry run there
-  # is no tag, and the project is pointed at the checkout instead.
+  # that the released `vy-dev new` writes pins the SDK to the commit that
+  # `vy-dev` was built from, this run's, which tools/build_release.sh
+  # embeds. Without `--sdk`, after the release and in a dry run alike: the
+  # run fails when the commit cannot be fetched from GitHub or the page
+  # does not build.
   smoke:
     needs: [version, sums, release]
     if: ${{ !cancelled() && needs.sums.result == 'success' && (inputs.dry_run || needs.release.result == 'success') }}
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ needs.version.outputs.tag }}
       VERSION: ${{ needs.version.outputs.version }}
-      DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
@@ -534,14 +532,10 @@ jobs:
           unzip -q "dist/vy-$VERSION-x86_64-unknown-linux-gnu.zip" -d "$RUNNER_TEMP/vy"
           vy_dev=$RUNNER_TEMP/vy/vy-dev
           project=$RUNNER_TEMP/smoke
-          if [ "$DRY_RUN" = true ]; then
-            "$vy_dev" new "$project" --sdk "$GITHUB_WORKSPACE"
-          else
-            "$vy_dev" new "$project"
-            if ! grep -q "tag = \"$TAG\"" "$project/Cargo.toml"; then
-              echo "::error::the new project does not pin vy-sdk to $TAG"
-              cat "$project/Cargo.toml"
-              exit 1
-            fi
+          "$vy_dev" new "$project"
+          if ! grep -q "rev = \"$GITHUB_SHA\"" "$project/Cargo.toml"; then
+            echo "::error::the new project does not pin vy-sdk to commit $GITHUB_SHA"
+            cat "$project/Cargo.toml"
+            exit 1
           fi
           "$vy_dev" build "$project"

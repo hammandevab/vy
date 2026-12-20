@@ -16,10 +16,13 @@
 #   SOURCE_DATE_EPOCH
 #            the commit's time unless already set: the timestamp of every zip entry
 #   VY_BUILD_COMMIT
-#            the first twelve characters of the commit's id unless already set: vy-shell
-#            reads it when it is compiled and names it beside its version in devtools
-#            ("Bildtid"). Empty outside a git checkout: the client then names its version
-#            alone, and is not the same bytes as a build that knew its commit.
+#            the commit's whole id unless already set. vy-shell reads it when it is compiled
+#            and names its first twelve characters beside its version in devtools
+#            ("Bildtid"); vy-dev pins a new project's vy-sdk to it (`rev`), so that the
+#            project builds against the SDK of the vy-dev that made it, released or not.
+#            Empty outside a git checkout: the client then names its version alone, vy-dev
+#            pins the release tag, and neither is the same bytes as a build that knew its
+#            commit.
 #   MSYS2_ENV_CONV_EXCL
 #            Git Bash on Windows rewrites what looks like a POSIX path in the environment
 #            of a native program: `=/vy`, `=/cargo`, `=/target` and the `/Brepro` that
@@ -79,10 +82,11 @@ if [ -z "${SOURCE_DATE_EPOCH:-}" ]; then
 fi
 export SOURCE_DATE_EPOCH
 
-# The commit the client is built from, for the line "klient:" in devtools' "Bildtid". Cut
-# from the full id and not asked for with --short, whose length depends on what else the
-# repository holds: the same commit gives the same value in any checkout of it.
+# The commit the tools are built from: vy-shell's line "klient:" in devtools' "Bildtid", and
+# the pin of vy-sdk in a project vy-dev makes. The whole id, not --short, whose length
+# depends on what else the repository holds: the same commit gives the same value in any
+# checkout of it, and cargo fetches a whole id without asking for every branch.
 if [ -z "${VY_BUILD_COMMIT:-}" ]; then
-  VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null | cut -c1-12 || true)
+  VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null || true)
 fi
 export VY_BUILD_COMMIT

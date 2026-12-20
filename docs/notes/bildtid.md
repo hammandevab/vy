@@ -68,7 +68,8 @@ raster: OpenGL 4.6 (…), the fast software path for what it
 - **fönstret**, **skärmen**, **klient** och **raster** säger fönstrets storlek i fysiska
   pixlar, skärmens takt (när fönstersystemet säger den), klientens version och commit, och
   vilken väg som ritar. Commiten kommer ur `VY_BUILD_COMMIT`, som `tools/repro_env.sh` sätter
-  ur `git rev-parse`; ett bygge med bara `cargo build` visar versionen ensam. Samma commit ger
+  ur `git rev-parse` (hela id:t sedan grenen `bygg-kedjan`; raden visar de tolv första tecknen);
+  ett bygge med bara `cargo build` visar versionen ensam. Samma commit ger
   samma värde, så releasen är lika reproducerbar som förut (SPEC-9.7.1).
 
 Ingen rad är längre än 60 tecken: panelen visar 65 och bryter inte rader (0025:2). Ritvägens
