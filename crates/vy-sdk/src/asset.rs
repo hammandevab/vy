@@ -12,10 +12,10 @@
 //! asset, clip and time give the same matrices on every machine (SPEC §2,
 //! principle 5).
 //!
-//! The file, little-endian (`VYA1`):
+//! The file, little-endian (`VYT1`):
 //!
 //! ```text
-//! "VYA1", u16 images, u16 nodes, u16 skins, u16 parts, u16 clips
+//! "VYT1", u16 images, u16 nodes, u16 skins, u16 parts, u16 clips
 //! per image: u16 length, the PNG's file name in UTF-8
 //! per node (parents before children): u16 parent (0xFFFF: none),
 //!     u16 length, its name in UTF-8, t[3], r[4] (x, y, z, w), s[3]: f32
@@ -35,7 +35,7 @@
 use alloc::vec::Vec;
 
 /// The four bytes an asset starts with.
-pub const MAGIC: &[u8; 4] = b"VYA1";
+pub const MAGIC: &[u8; 4] = b"VYT1";
 /// "None" for a node's parent, a part's skin or a part's image.
 pub const NONE: u16 = 0xFFFF;
 /// Most joints a skin has: one byte names a joint in a vertex.
@@ -393,7 +393,7 @@ impl<'a> Asset<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, AssetError> {
         let mut r = Reader { b: bytes, at: 0 };
         if r.take(4)? != MAGIC {
-            return Err(AssetError("not an asset (VYA1)"));
+            return Err(AssetError("not an asset (VYT1)"));
         }
         let (images, nodes, skins, parts, clips) =
             (r.u16()?, r.u16()?, r.u16()?, r.u16()?, r.u16()?);

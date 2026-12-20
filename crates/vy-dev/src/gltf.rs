@@ -41,7 +41,7 @@ const MAX_IMAGE_SIDE: u32 = 1024;
 /// What an import made.
 #[derive(Clone, Debug, Default)]
 pub struct Imported {
-    /// The asset, `VYA1` (`vy_sdk::asset`).
+    /// The asset, `VYT1` (`vy_sdk::asset`).
     pub asset: Vec<u8>,
     /// The images: file name, PNG bytes and side in pixels.
     pub images: Vec<(String, Vec<u8>, u32)>,
@@ -70,7 +70,7 @@ pub struct Summary {
     pub clips: usize,
 }
 
-/// Imports `path` into `out_dir`: `<stem>.vya` and `<stem>-<i>.png`. Files
+/// Imports `path` into `out_dir`: `<stem>.vyt` and `<stem>-<i>.png`. Files
 /// a `.gltf` names are read beside it.
 pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -90,7 +90,7 @@ pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
     };
     let imported = convert(&bytes, &stem, &load)?;
     std::fs::create_dir_all(out_dir)?;
-    std::fs::write(out_dir.join(format!("{stem}.vya")), &imported.asset)?;
+    std::fs::write(out_dir.join(format!("{stem}.vyt")), &imported.asset)?;
     for (name, png, _) in &imported.images {
         std::fs::write(out_dir.join(name), png)?;
     }

@@ -145,7 +145,7 @@ fn cmd_import(args: &[String]) -> Result<ExitCode> {
     let stem = file.file_stem().unwrap_or_default().to_string_lossy();
     println!(
         "wrote {}: {} parts, {} vertices, {} triangles, {} nodes, {} skins with {} joints, {} clips",
-        out.join(format!("{stem}.vya")).display(),
+        out.join(format!("{stem}.vyt")).display(),
         s.parts,
         s.vertices,
         s.triangles,
