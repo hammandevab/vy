@@ -1,0 +1,111 @@
+//! Däcket's own tests: the page builds its world and its figures, lays a
+//! list the client takes (the mock refuses what the client would), bends
+//! both figures every frame, throws its fire on time, and draws the same
+//! frame for the same time.
+
+use super::*;
+use fight::Fire;
+use vy_sdk::mock::{self, Op};
+
+fn page(width: f32, height: f32) -> Page {
+    mock::reset();
+    Page::init(
+        Window {
+            width,
+            height,
+            scale: 1.0,
+        },
+        9,
+    )
+    .unwrap()
+}
+
+fn frame(p: &mut Page) -> std::vec::Vec<Op> {
+    mock::with(|h| h.ops.clear());
+    mock::run_frame(p, 16).unwrap();
+    mock::with(|h| {
+        assert!(h.refusals.is_empty(), "{:?}", h.refusals);
+        h.ops.clone()
+    })
+}
+
+/// The world in four frames and a figure in each of the next two; from
+/// the seventh each frame is a scene with its meshes, look, lights, shade,
+/// grade and reliefs, the two bodies bent, the glass, and the bars on
+/// top, in the order the layer takes them (SPEC-D.4.2, SPEC-L.2.3).
+#[test]
+fn the_page_lays_its_scene_in_order() {
+    let mut p = page(1280.0, 800.0);
+    for _ in 0..6 {
+        let ops = frame(&mut p);
+        assert!(!ops.iter().any(|o| matches!(o, Op::Scene(_))));
+    }
+    let ops = frame(&mut p);
+    let at = |pred: &dyn Fn(&Op) -> bool| ops.iter().position(pred);
+    let scene = at(&|o| matches!(o, Op::Scene(_))).unwrap();
+    let look = at(&|o| matches!(o, Op::Look(_))).unwrap();
+    let bend = at(&|o| matches!(o, Op::Bend { .. })).unwrap();
+    let glass = at(&|o| matches!(o, Op::Glass { .. })).unwrap();
+    let begin = ops.iter().position(|o| matches!(o, Op::Begin)).unwrap();
+    assert_eq!(scene, begin + 1, "the scene first");
+    assert!(look < bend && bend < glass);
+    let bends = ops.iter().filter(|o| matches!(o, Op::Bend { .. })).count();
+    // The swordsman's cloth and metal, the mage's cloth and metal.
+    assert_eq!(bends, 4);
+    // 17 joints in each.
+    for o in &ops {
+        if let Op::Bend { args, .. } = o {
+            assert_eq!(args.len(), 72 + 48 * 17);
+        }
+    }
+    let meshes = ops.iter().filter(|o| matches!(o, Op::Mesh { .. })).count();
+    assert!(meshes > 30, "{meshes}");
+    let rects = ops.iter().filter(|o| matches!(o, Op::Rect { .. })).count();
+    assert!(rects >= 5, "the bars");
+}
+
+/// The fire leaves the mage's hands when its clip lets go, flies for
+/// three quarters of a second and bursts where the swordsman stands; and
+/// the same time gives the same list, byte for byte.
+#[test]
+fn the_fire_flies_on_time_and_every_run_is_the_same() {
+    let mut p = page(800.0, 600.0);
+    for _ in 0..6 {
+        frame(&mut p);
+    }
+    let fight = p.fight.as_ref().unwrap();
+    assert!(fight.fires(0.5).is_empty());
+    match fight.fires(0.9 + 0.3)[..] {
+        [Fire::Flying { n: 0, u, .. }] => assert!((u - 0.4).abs() < 1e-4, "{u}"),
+        ref other => panic!("{other:?}"),
+    }
+    match fight.fires(0.9 + 0.75 + 0.1)[..] {
+        [Fire::Burst { n: 0, age, .. }] => assert!((age - 0.1).abs() < 1e-4),
+        ref other => panic!("{other:?}"),
+    }
+    // The second throw, while the first has burst.
+    let later = fight.fires(0.9 + 1.6 + 0.05);
+    assert_eq!(later.len(), 1, "{later:?}");
+    let a = {
+        let mut q = page(800.0, 600.0);
+        (0..40).map(|_| frame(&mut q)).last().unwrap()
+    };
+    let b = {
+        let mut q = page(800.0, 600.0);
+        (0..40).map(|_| frame(&mut q)).last().unwrap()
+    };
+    assert_eq!(a, b);
+}
+
+/// Through two whole throws every frame is taken: the sparks, the arcs
+/// and the bursts never lay what the client refuses, and the lights stay
+/// at most 16.
+#[test]
+fn every_frame_of_two_throws_is_taken() {
+    let mut p = page(1280.0, 800.0);
+    for _ in 0..(6 + 3200 / 16) {
+        let ops = frame(&mut p);
+        let lights = ops.iter().filter(|o| matches!(o, Op::Light(_))).count();
+        assert!(lights <= 16);
+    }
+}

@@ -1,8 +1,8 @@
 # Exempelsidor
 
-Tolv större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Tretton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar och Arena har också `libm`, och
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`, och
 Arena sina regler i en egen crate), har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
@@ -20,6 +20,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
+| Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1469,3 +1470,28 @@ granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt n�
 bottarnas nivåer är lagom för en människa: balansen mellan anfall och försvar är mätt mellan
 bottar, inte mellan människor. Sidans tester kör den mot reglerna genom ett låtsasnät, och
 konformansfallen visar stillbilder; ägaren har spelat versionen före, med ljud, i ett provbygge.
+
+## Däcket (`dacket`)
+
+Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett skeppsdäck vid
+en kaj i solnedgång, där en svärdsman och en magiker slåss. Sidan kräver ABI 1.9 (SPEC bilaga L,
+under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika servern.
+
+- **Figurerna** har skelett om 17 leder och klipp ("Hugg", "Kast", "Vila"). De är gjorda som en
+  konstnärs vore, i glTF 2.0, av ett skript i sidans katalog (`res/figurer.py`), och hämtade med
+  `vy-dev import` till `res/kampe.vyt` och `res/magiker.vyt`, som sidan tar med `include_bytes!`.
+  Sidan räknar posen ur klippet vid bildens tid (`vy_sdk::asset`) och klienten böjer figurerna
+  (`BEND`). Testet `dackets_figures_are_what_the_import_makes` i `vy-dev` håller filerna till det
+  importen gör av `.glb`-filerna.
+- **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen,
+  tunnorna, lådorna och lyktorna; havet; kajen, husen, fyren och ett skepp i diset; himlen.
+  Bilderna (`plankor.png`, `segel.png`, `tra.png`, `sten.png`, med höjd i alfa för `RELIEF`)
+  ritas av `res/bilder.py`.
+- **Elden** är glas som lägger till sitt ljus: eldklotet, gnistorna efter det och där det slår ned,
+  det blå i magikerns händer och bågen efter svärdet, med punktljus.
+- **Tiden** är framens egen, 16 ms i taget från den sjunde framen, så samma frame är samma bild.
+  Sidan tar ingen input.
+
+Fallen: `dacket-1280x800@1` (hugget mitt i slaget, eldklotet på väg) och
+`dacket-800x600@1-small` (elden har slagit ned).
+

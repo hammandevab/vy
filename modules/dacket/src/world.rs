@@ -1,0 +1,686 @@
+//! What stands still: the ship's deck, its sides, the mast, the sail and
+//! the ropes, barrels, crates and lanterns, the sea, the quay and the town
+//! on the left, a lighthouse and a ship in the haze, the sky and the sun.
+//! Built once, in the page's first frame, and laid every frame with a
+//! matrix each.
+//!
+//! The ship lies along z: its deck from z = −10 to 18 and x = −4 to 4,
+//! its top at y = 0.3. The sun is low ahead, a little to the right.
+
+use alloc::vec::Vec;
+use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId};
+use vy_sdk::prelude::*;
+
+use crate::geo::*;
+use crate::{PLANKOR, SEGEL, STEN, TRA};
+
+/// The deck's top.
+pub(crate) const DECK: f32 = 0.3;
+/// Towards the sun, from the scene: low ahead and to the right.
+pub(crate) const SUN: V3 = [0.32, 0.16, 1.0];
+
+/// What the world draws, built once.
+pub(crate) struct World {
+    /// Models drawn as they are, with their matrix and material.
+    meshes: Vec<(ModelId, Mesh)>,
+    /// The sky's dome, moved with the eye; built last.
+    sky: Option<ModelId>,
+    /// A square, for the sun's disc.
+    square: Option<ModelId>,
+    /// A ball, for the lanterns' glow.
+    ball: Option<ModelId>,
+    /// Where the lanterns hang.
+    lanterns: Vec<V3>,
+}
+
+fn mesh(matrix: M34, image: Option<ResourceId>, gloss: f32) -> Mesh {
+    let mut m = Mesh::new(matrix);
+    m.image = image;
+    m.gloss = gloss;
+    m
+}
+
+/// A mesh that takes shadows and casts none: what is large and flat or
+/// far, whose shadow falls on nothing that shows. A shadow costs the
+/// texels of its triangles' boxes in the sun's map (SPEC-9.3.3), and the
+/// deck's two would cost two million.
+fn ground(matrix: M34, image: Option<ResourceId>, gloss: f32) -> Mesh {
+    let mut m = mesh(matrix, image, gloss);
+    m.casts = false;
+    m
+}
+
+fn upload(m: &Model) -> Result<ModelId, VyError> {
+    m3::upload(&m.to_bytes())
+}
+
+/// A rope or a spar from `a` to `b` of radius `r`: the unit cylinder
+/// (radius 1, from y = 0 to 1) put there.
+fn between(a: V3, b: V3, r: f32) -> M34 {
+    let d = sub(b, a);
+    let side = if d[1].abs() > 0.9 * length(d) {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let x = scale(unit(cross(d, side)), r);
+    let z = scale(unit(cross(x, d)), r);
+    columns(x, d, z, a)
+}
+
+impl World {
+    /// Nothing built yet: [`World::step`] builds it a part a frame.
+    pub(crate) fn new() -> Self {
+        World {
+            meshes: Vec::new(),
+            sky: None,
+            ball: None,
+            lanterns: Vec::new(),
+            square: None,
+        }
+    }
+
+    /// Builds part `k` of the world: the ship, the sea, the town, the
+    /// sky. Each is a frame's work at most (SPEC-5.3.3); true when the
+    /// world is whole.
+    pub(crate) fn step(&mut self, k: u32) -> Result<bool, VyError> {
+        match k {
+            0 => self.ship()?,
+            1 => self.sea()?,
+            2 => self.town()?,
+            _ => self.sky()?,
+        }
+        Ok(self.sky.is_some())
+    }
+
+    fn ship(&mut self) -> Result<(), VyError> {
+        let meshes = &mut self.meshes;
+        // The deck: planks a quarter of a metre wide along z.
+        let mut deck = Model::new();
+        cuboid(
+            &mut deck,
+            [-4.0, 0.0, -10.0],
+            [4.0, DECK, 18.0],
+            [255; 3],
+            1.0,
+        );
+        // A raised deck at the bow, with its step.
+        cuboid(
+            &mut deck,
+            [-4.0, DECK, 14.0],
+            [4.0, DECK + 0.6, 18.0],
+            [235; 3],
+            1.0,
+        );
+        let id = upload(&deck)?;
+        meshes.push((id, ground(IDENTITY, Some(PLANKOR), 0.25)));
+
+        // The ship's sides, their rail and the bow's wall, of planks too,
+        // darker, and the hull below the deck.
+        let mut sides = Model::new();
+        let mut hull = Model::new();
+        for s in [-1.0f32, 1.0] {
+            let (x0, x1) = if s < 0.0 { (-4.35, -4.0) } else { (4.0, 4.35) };
+            cuboid(
+                &mut sides,
+                [x0, DECK, -10.0],
+                [x1, DECK + 0.85, 18.0],
+                [190, 150, 120],
+                1.0,
+            );
+            cuboid(
+                &mut sides,
+                [x0 - 0.08, DECK + 0.85, -10.0],
+                [x1 + 0.08, DECK + 0.97, 18.0],
+                [150, 110, 80],
+                1.0,
+            );
+            cuboid(
+                &mut hull,
+                [x0, -2.6, -10.0],
+                [x1, DECK, 18.0],
+                [150, 112, 84],
+                1.0,
+            );
+        }
+        cuboid(
+            &mut sides,
+            [-4.35, DECK + 0.6, 17.7],
+            [4.35, DECK + 1.6, 18.05],
+            [180, 140, 110],
+            1.0,
+        );
+        let id = upload(&sides)?;
+        meshes.push((id, mesh(IDENTITY, Some(TRA), 0.2)));
+        let id = upload(&hull)?;
+        meshes.push((id, ground(IDENTITY, Some(TRA), 0.2)));
+
+        // The mast, its yards and the bowsprit.
+        let mut rig = Model::new();
+        lathe(
+            &mut rig,
+            [0.0, DECK, 9.0],
+            &[
+                (0.0, 0.26, [170, 125, 85]),
+                (15.0, 0.17, [160, 118, 80]),
+                (15.6, 0.12, [140, 100, 70]),
+            ],
+            12,
+            0.25,
+        );
+        lathe(
+            &mut rig,
+            [0.0, DECK + 15.6, 9.0],
+            &[(0.0, 0.18, [60, 50, 40]), (0.3, 0.18, [60, 50, 40])],
+            10,
+            1.0,
+        );
+        let rig_id = upload(&rig)?;
+        meshes.push((rig_id, mesh(IDENTITY, Some(TRA), 0.15)));
+        let mut spar = Model::new();
+        lathe(
+            &mut spar,
+            [0.0; 3],
+            &[(0.0, 1.0, [150, 110, 76]), (1.0, 1.0, [150, 110, 76])],
+            8,
+            1.0,
+        );
+        let spar_id = upload(&spar)?;
+        for (y, half) in [(8.6f32, 5.4f32), (3.9, 5.8)] {
+            let m = between([-half, DECK + y, 9.25], [half, DECK + y, 9.25], 0.11);
+            meshes.push((spar_id, mesh(m, Some(TRA), 0.1)));
+        }
+        let bowsprit = between([0.0, DECK + 1.3, 17.5], [0.0, DECK + 3.8, 25.0], 0.16);
+        meshes.push((spar_id, mesh(bowsprit, Some(TRA), 0.1)));
+
+        // The sail: canvas hung from the upper yard to the lower, bellied
+        // forward by the wind from behind.
+        let mut sail = Model::new();
+        grid(&mut sail, 18, 12, |u, v| {
+            let x = -5.0 + 10.0 * u;
+            let y = DECK + 8.45 - 4.4 * v;
+            let belly = 1.1 * sin(PI * u) * sin(PI * (0.15 + 0.85 * v));
+            let z = 9.45 + belly;
+            // The normal of the bellied surface, towards the bow.
+            let dzdu = 1.1 * PI * cos(PI * u) * sin(PI * (0.15 + 0.85 * v)) / 10.0;
+            let dzdv = 1.1 * 0.85 * PI * sin(PI * u) * cos(PI * (0.15 + 0.85 * v)) / -4.4;
+            let n = unit([-dzdu, -dzdv, 1.0]);
+            ([x, y, z], n, [u * 2.0, v * 1.5], [245, 236, 214])
+        });
+        let id = upload(&sail)?;
+        let mut m = mesh(IDENTITY, Some(SEGEL), 0.05);
+        m.casts = true;
+        meshes.push((id, m));
+
+        // Ropes from the mast's top and the yards to the rails, each in
+        // eight pieces: a long thin triangle across the window costs the
+        // box round it (SPEC-9.3.3), and eight short ones an eighth of
+        // that. Their shadows are too thin to see.
+        let mut rope = Model::new();
+        lathe(
+            &mut rope,
+            [0.0; 3],
+            &[(0.0, 1.0, [70, 58, 44]), (1.0, 1.0, [70, 58, 44])],
+            6,
+            1.0,
+        );
+        let rope_id = upload(&rope)?;
+        let top = [0.0, DECK + 15.4, 9.0];
+        let mut ropes = Vec::new();
+        for s in [-1.0f32, 1.0] {
+            for z in [4.0f32, 6.0, 12.5, 14.5] {
+                ropes.push((top, [s * 4.2, DECK + 0.95, z], 0.022));
+            }
+            ropes.push((
+                [s * 5.3, DECK + 8.6, 9.25],
+                [s * 4.2, DECK + 0.95, 7.5],
+                0.02,
+            ));
+        }
+        ropes.push((top, [0.0, DECK + 3.8, 25.0], 0.025));
+        for (a, b, r) in ropes {
+            for k in 0..8 {
+                let m = between(
+                    lerp(a, b, k as f32 / 8.0),
+                    lerp(a, b, (k + 1) as f32 / 8.0),
+                    r,
+                );
+                meshes.push((rope_id, ground(m, None, 0.0)));
+            }
+        }
+
+        // Barrels with hoops, and crates.
+        let mut barrel = Model::new();
+        let wood = [196, 150, 108];
+        let hoop = [60, 54, 50];
+        lathe(
+            &mut barrel,
+            [0.0; 3],
+            &[
+                (0.0, 0.29, hoop),
+                (0.06, 0.3, hoop),
+                (0.07, 0.31, wood),
+                (0.3, 0.35, wood),
+                (0.31, 0.355, hoop),
+                (0.37, 0.36, hoop),
+                (0.38, 0.36, wood),
+                (0.62, 0.355, wood),
+                (0.63, 0.355, hoop),
+                (0.69, 0.35, hoop),
+                (0.7, 0.34, wood),
+                (0.93, 0.31, wood),
+                (0.94, 0.3, hoop),
+                (1.0, 0.29, hoop),
+            ],
+            16,
+            1.0,
+        );
+        let barrel_id = upload(&barrel)?;
+        for (x, z, y, a) in [
+            (3.45f32, 11.0f32, 0.0f32, 0.3f32),
+            (2.75, 11.3, 0.0, 1.1),
+            (3.4, 11.75, 0.0, 2.0),
+            (3.1, 11.4, 1.0, 0.7),
+            (-3.4, -1.5, 0.0, 0.4),
+            (-3.35, -0.75, 0.0, 1.9),
+            (-2.65, 5.0, 0.0, 2.6),
+        ] {
+            let m = place([x, DECK + y, z], a);
+            meshes.push((barrel_id, mesh(m, Some(TRA), 0.2)));
+        }
+        let mut crate_m = Model::new();
+        cuboid(
+            &mut crate_m,
+            [-0.35, 0.0, -0.35],
+            [0.35, 0.7, 0.35],
+            [200, 160, 112],
+            1.4,
+        );
+        cuboid(
+            &mut crate_m,
+            [-0.37, 0.05, -0.37],
+            [0.37, 0.12, 0.37],
+            [120, 90, 60],
+            1.4,
+        );
+        cuboid(
+            &mut crate_m,
+            [-0.37, 0.58, -0.37],
+            [0.37, 0.65, 0.37],
+            [120, 90, 60],
+            1.4,
+        );
+        let crate_id = upload(&crate_m)?;
+        for (x, z, y, a) in [
+            (-3.3f32, 7.0f32, 0.0f32, 0.2f32),
+            (-2.55, 7.25, 0.0, -0.3),
+            (-3.15, 7.15, 0.7, 0.5),
+            (3.3, 2.2, 0.0, 0.8),
+            (2.9, 15.2, 0.6, 0.1),
+        ] {
+            let m = place([x, DECK + y, z], a);
+            meshes.push((crate_id, mesh(m, Some(TRA), 0.1)));
+        }
+
+        // Lanterns on posts at the rails: a post, an arm, the lantern's
+        // frame; its glow and light are laid every frame.
+        let mut post = Model::new();
+        cuboid(
+            &mut post,
+            [-0.06, 0.0, -0.06],
+            [0.06, 2.1, 0.06],
+            [80, 60, 44],
+            2.0,
+        );
+        cuboid(
+            &mut post,
+            [-0.04, 1.95, -0.04],
+            [0.45, 2.03, 0.04],
+            [80, 60, 44],
+            2.0,
+        );
+        cuboid(
+            &mut post,
+            [0.32, 1.62, -0.1],
+            [0.52, 1.66, 0.1],
+            [40, 36, 34],
+            2.0,
+        );
+        cuboid(
+            &mut post,
+            [0.32, 1.88, -0.1],
+            [0.52, 1.92, 0.1],
+            [40, 36, 34],
+            2.0,
+        );
+        let post_id = upload(&post)?;
+        let mut lanterns = Vec::new();
+        for (x, z, a) in [
+            (-4.15f32, 3.0f32, 0.0f32),
+            (4.15, 13.5, PI),
+            (-4.15, 15.0, 0.0),
+        ] {
+            let m = place([x, DECK + 0.9, z], a);
+            meshes.push((post_id, mesh(m, Some(TRA), 0.2)));
+            lanterns.push(apply(&m, [0.42, 1.77, 0.0]));
+        }
+
+        self.lanterns = lanterns;
+        Ok(())
+    }
+
+    fn sea(&mut self) -> Result<(), VyError> {
+        let meshes = &mut self.meshes;
+        // The sea: a wide grid of slow swells round the ship, glossy so
+        // that it carries the sky and the sun.
+        // Its cells grow with the distance from the ship, so that each is
+        // about as large in the window; under the hull there are none.
+        let mut sea = Model::new();
+        let spread = |s: f32| {
+            let c = 2.0 * s - 1.0;
+            320.0 * c * c.abs()
+        };
+        grid(&mut sea, 44, 44, |u, v| {
+            let (x, z) = (spread(u), 4.0 + spread(v));
+            let k = (0.17, 0.11);
+            let h = 0.25 * sin(k.0 * x + 0.3 * z) + 0.18 * sin(k.1 * z - 0.2 * x);
+            let dx = 0.25 * k.0 * cos(k.0 * x + 0.3 * z) - 0.18 * 0.2 * cos(k.1 * z - 0.2 * x);
+            let dz = 0.25 * 0.3 * cos(k.0 * x + 0.3 * z) + 0.18 * k.1 * cos(k.1 * z - 0.2 * x);
+            let deep = (sqrt(x * x + z * z) / 300.0).min(1.0);
+            let rgb = [
+                (34.0 + 10.0 * deep) as u8,
+                (78.0 - 18.0 * deep) as u8,
+                (92.0 - 10.0 * deep) as u8,
+            ];
+            ([x, -1.2 + h, z], unit([-dx, 1.0, -dz]), [u, v], rgb)
+        });
+        // The triangles wholly under the hull go.
+        let mut kept = Vec::new();
+        for t in sea.indices.chunks_exact(3) {
+            let under = t.iter().all(|&i| {
+                let p = sea.positions[usize::from(i)];
+                p[0].abs() < 4.2 && (-9.8..17.8).contains(&p[2])
+            });
+            if !under {
+                kept.extend_from_slice(t);
+            }
+        }
+        sea.indices = kept;
+        let id = upload(&sea)?;
+        meshes.push((id, ground(IDENTITY, None, 0.85)));
+
+        Ok(())
+    }
+
+    fn town(&mut self) -> Result<(), VyError> {
+        let meshes = &mut self.meshes;
+        // The quay on the left, its houses and a lighthouse, and a ship
+        // at anchor in the haze on the right.
+        let mut town = Model::new();
+        cuboid(
+            &mut town,
+            [-60.0, -3.0, -40.0],
+            [-9.5, 1.4, 140.0],
+            [200, 190, 172],
+            0.5,
+        );
+        let mut roofs = Model::new();
+        let mut lit = Model::new();
+        for i in 0..9 {
+            let z = -12.0 + 15.0 * i as f32 + 3.0 * chance(i, 1, 3);
+            let w = 7.0 + 3.0 * chance(i, 2, 3);
+            let h = 6.0 + 6.0 * chance(i, 3, 3);
+            let x0 = -24.0 - 4.0 * chance(i, 4, 3);
+            let plaster = [
+                [222u8, 196, 160],
+                [200, 170, 140],
+                [226, 214, 190],
+                [190, 150, 120],
+            ][(i % 4) as usize];
+            cuboid(
+                &mut town,
+                [x0, 1.4, z],
+                [x0 + 9.0, 1.4 + h, z + w],
+                plaster,
+                0.35,
+            );
+            // A gable roof along z.
+            let (y0, y1) = (1.4 + h, 1.4 + h + 3.0);
+            let mid = x0 + 4.5;
+            let roof = [150, 66 + (i * 7 % 30) as u8, 50];
+            for (a, b, n) in [
+                (
+                    [x0 - 0.4, y0, z - 0.4],
+                    [mid, y1, z - 0.4],
+                    [-0.55, 0.83, 0.0],
+                ),
+                (
+                    [mid, y1, z - 0.4],
+                    [x0 + 9.4, y0, z - 0.4],
+                    [0.55, 0.83, 0.0],
+                ),
+            ] {
+                let a2 = add(a, [0.0, 0.0, w + 0.8]);
+                let b2 = add(b, [0.0, 0.0, w + 0.8]);
+                let v = [a, b, b2, a2].map(|p| roofs.vertex(p, n, [0.0, 0.0], roof).unwrap_or(0));
+                roofs.triangle(v[0], v[1], v[2]);
+                roofs.triangle(v[0], v[2], v[3]);
+            }
+            // An awning of striped cloth over the door, on the quay's
+            // side, sloping down from the wall.
+            let stripe = if i % 2 == 0 {
+                [196, 64, 54]
+            } else {
+                [54, 118, 156]
+            };
+            let n = unit([0.45, 1.0, 0.0]);
+            for k in 0..6 {
+                let (za, zb) = (
+                    z + 1.0 + (w - 2.0) * k as f32 / 6.0,
+                    z + 1.0 + (w - 2.0) * (k + 1) as f32 / 6.0,
+                );
+                let rgb = if k % 2 == 0 { stripe } else { [236, 226, 206] };
+                let quad = [
+                    [x0 + 9.0, 4.7, za],
+                    [x0 + 11.2, 3.7, za],
+                    [x0 + 11.2, 3.7, zb],
+                    [x0 + 9.0, 4.7, zb],
+                ];
+                let v = quad.map(|p| roofs.vertex(p, n, [0.0, 0.0], rgb).unwrap_or(0));
+                roofs.triangle(v[0], v[1], v[2]);
+                roofs.triangle(v[0], v[2], v[3]);
+            }
+            // Lit windows.
+            for k in 0..3 {
+                let wz = z + 1.2 + (w - 2.4) * k as f32 / 2.0;
+                cuboid(
+                    &mut lit,
+                    [x0 + 9.0, 5.5, wz - 0.4],
+                    [x0 + 9.08, 6.6, wz + 0.4],
+                    [255, 196, 120],
+                    1.0,
+                );
+            }
+        }
+        // The lighthouse, far ahead on the left.
+        lathe(
+            &mut town,
+            [-34.0, 0.0, 120.0],
+            &[
+                (0.0, 3.4, [220, 214, 200]),
+                (8.0, 2.8, [220, 214, 200]),
+                (8.01, 2.8, [180, 60, 52]),
+                (12.0, 2.5, [180, 60, 52]),
+                (12.01, 2.5, [220, 214, 200]),
+                (20.0, 2.1, [220, 214, 200]),
+            ],
+            18,
+            0.2,
+        );
+        lathe(
+            &mut roofs,
+            [-34.0, 20.0, 120.0],
+            &[
+                (0.0, 2.6, [60, 60, 64]),
+                (0.4, 2.6, [60, 60, 64]),
+                (3.6, 2.2, [60, 60, 64]),
+                (4.6, 0.6, [60, 60, 64]),
+            ],
+            14,
+            1.0,
+        );
+        lathe(
+            &mut lit,
+            [-34.0, 20.4, 120.0],
+            &[(0.0, 1.9, [255, 220, 150]), (3.0, 1.7, [255, 220, 150])],
+            14,
+            1.0,
+        );
+        // The other ship: a hull, two masts and their sails.
+        cuboid(
+            &mut roofs,
+            [40.0, -1.2, 80.0],
+            [47.0, 2.4, 108.0],
+            [70, 50, 38],
+            1.0,
+        );
+        for z in [88.0f32, 99.0] {
+            cuboid(
+                &mut roofs,
+                [43.3, 2.4, z],
+                [43.7, 20.0, z + 0.4],
+                [90, 70, 52],
+                1.0,
+            );
+            cuboid(
+                &mut roofs,
+                [39.0, 9.0, z + 0.6],
+                [48.0, 17.0, z + 0.7],
+                [226, 214, 190],
+                1.0,
+            );
+        }
+        let town_id = upload(&town)?;
+        meshes.push((town_id, ground(IDENTITY, Some(STEN), 0.1)));
+        let roofs_id = upload(&roofs)?;
+        meshes.push((roofs_id, ground(IDENTITY, None, 0.2)));
+        let lit_id = upload(&lit)?;
+        let mut m = mesh(IDENTITY, None, 0.0);
+        m.unlit = true;
+        m.casts = false;
+        m.tint = [2.0, 1.7, 1.2];
+        meshes.push((lit_id, m));
+
+        Ok(())
+    }
+
+    fn sky(&mut self) -> Result<(), VyError> {
+        // The sky: a dome coloured by height and by how near the sun.
+        let mut sky = Model::new();
+        let sun = unit(SUN);
+        grid(&mut sky, 48, 20, |u, v| {
+            let el = -0.08 + 1.65 * v;
+            let az = TAU * u;
+            let d = [cos(el) * sin(az), sin(el), cos(el) * cos(az)];
+            let toward = dot(d, sun).max(0.0);
+            let up = d[1].max(0.0);
+            let glow = toward * toward * toward;
+            let mix = |low: f32, high: f32, sunward: f32| {
+                let c = low + (high - low) * sqrt(up) + sunward * glow * (1.0 - up);
+                (c.clamp(0.0, 255.0)) as u8
+            };
+            let rgb = [
+                mix(240.0, 70.0, 20.0),
+                mix(150.0, 96.0, 50.0),
+                mix(118.0, 170.0, -60.0),
+            ];
+            (scale(d, 500.0), scale(d, -1.0), [u, v], rgb)
+        });
+        let sky = upload(&sky)?;
+        let mut square_m = Model::new();
+        square(&mut square_m, [255; 3]);
+        let square = upload(&square_m)?;
+        let mut ball_m = Model::new();
+        crate::geo::ball(&mut ball_m, 8, 12, [255; 3]);
+        let ball = upload(&ball_m)?;
+        self.sky = Some(sky);
+        self.square = Some(square);
+        self.ball = Some(ball);
+        Ok(())
+    }
+
+    /// Its meshes, the sky's dome about the eye at `eye` with them.
+    pub(crate) fn meshes(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        let mut sky = Mesh::new(columns(
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            eye,
+        ));
+        sky.unlit = true;
+        sky.casts = false;
+        sky.receives = false;
+        sky.tint = [1.0, 0.95, 0.9];
+        if let Some(id) = self.sky {
+            f.mesh(id, &sky)?;
+        }
+        for (id, m) in &self.meshes {
+            f.mesh(*id, m)?;
+        }
+        Ok(())
+    }
+
+    /// The lanterns' light, flickering a little with time `t`.
+    pub(crate) fn lights(&self, t: f32) -> Vec<Light> {
+        self.lanterns
+            .iter()
+            .enumerate()
+            .map(|(i, &at)| {
+                let flicker = 1.0 + 0.08 * sin(9.0 * t + 2.0 * i as f32) * sin(5.3 * t + i as f32);
+                Light {
+                    at,
+                    color: scale([4.0, 2.4, 0.9], flicker),
+                    reach: 5.0,
+                }
+            })
+            .collect()
+    }
+
+    /// The sun's disc far along `SUN`, facing the eye's `right` and `up`,
+    /// and the lanterns' glow.
+    pub(crate) fn glass(&self, f: &mut Frame, eye: V3, right: V3, up: V3) -> Result<(), VyError> {
+        let at = add(eye, scale(unit(SUN), 470.0));
+        for (size, tint, opacity) in [
+            (60.0f32, [3.0f32, 1.6, 0.6], 0.35f32),
+            (18.0, [40.0, 26.0, 12.0], 1.0),
+        ] {
+            let m = columns(
+                scale(right, size),
+                scale(up, size),
+                scale(unit(SUN), -1.0),
+                at,
+            );
+            let mut g = Glass::new(m, opacity);
+            g.additive = true;
+            g.tint = tint;
+            if let Some(id) = self.square {
+                f.glass(id, &g)?;
+            }
+        }
+        for &at in &self.lanterns {
+            let m = columns([0.09, 0.0, 0.0], [0.0, 0.11, 0.0], [0.0, 0.0, 0.09], at);
+            let mut g = Glass::new(m, 1.0);
+            g.additive = true;
+            g.tint = [12.0, 7.0, 2.5];
+            if let Some(id) = self.ball {
+                f.glass(id, &g)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The ball, for the fight's fire.
+    pub(crate) fn ball(&self) -> Option<ModelId> {
+        self.ball
+    }
+}
