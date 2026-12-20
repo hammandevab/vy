@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Grade, Light, Look, Mesh, Op, Relief, Scene, Shade};
+use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -53,7 +53,9 @@ pub const LINEAR_MOST: f32 = 65_504.0;
 /// not valid, or a 3D part out of order, or more `MESH` and `GLASS`,
 /// triangles, vertices or `LIGHT` than allowed, or a `LOOK` or `LIGHT` with
 /// a value out of range, or an op of the 3D part anywhere after it
-/// (SPEC-D.6.3, SPEC-H.2.6).
+/// (SPEC-D.6.3, SPEC-H.2.6). In ABI 1.9 a `BEND` stands after the `RELIEF`
+/// and before the `GLASS`, counts as a `MESH`, and is held as the `MESH` it
+/// would be with its model's vertices bent (SPEC-L.2.5, SPEC-L.3.1).
 pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let Some(Op::Scene(scene)) = ops.first() else {
         return None;
@@ -68,7 +70,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Shade(_) => Some(3),
         Op::Grade(_) => Some(4),
         Op::Relief(_) => Some(5),
-        Op::Glass(_) => Some(6),
+        Op::Bend(_) => Some(6),
+        Op::Glass(_) => Some(7),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -86,9 +89,16 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
+    let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
+            Op::Bend(b) => {
+                models += 1;
+                bends += 1;
+                joints += b.joints.len();
+                joints_valid &= (1..=m3::MAX_JOINTS as usize).contains(&b.joints.len());
+            }
             Op::Look(l) => look = Some(*l),
             Op::Light(l) => lights.push(*l),
             Op::Shade(sh) => shade = Some(*sh),
@@ -116,6 +126,11 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         || twice
         || shade.is_some_and(|sh: Shade| !sh.values_valid())
         || grade.is_some_and(|g: Grade| !g.values_valid())
+        // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
+        // each of 1 to 256.
+        || bends > m3::MAX_BENDS as usize
+        || joints > m3::MAX_LIST_JOINTS as usize
+        || !joints_valid
     {
         return None;
     }
@@ -135,9 +150,11 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut triangles, mut vertices) = (0u64, 0u64);
     for (at, op) in ops.iter().enumerate().take(count + 1).skip(1) {
         // A GLASS is drawn as a MESH that does not cast and is blended
-        // (SPEC-H.3.2): its flags but `ADDITIVE` are a MESH's.
-        let (mesh, blend) = match op {
-            Op::Mesh(m) => (*m, None),
+        // (SPEC-H.3.2): its flags but `ADDITIVE` are a MESH's. A BEND is
+        // drawn as its MESH, with the model's vertices bent (SPEC-L.3.1).
+        let (mesh, blend, bend) = match op {
+            Op::Mesh(m) => (*m, None, None),
+            Op::Bend(b) => (b.mesh, None, Some(b)),
             Op::Glass(g) => (
                 Mesh {
                     model: g.model,
@@ -151,6 +168,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                     opacity: g.opacity,
                     additive: i32::from(g.flags) & m3::ADDITIVE != 0,
                 }),
+                None,
             ),
             _ => continue,
         };
@@ -161,6 +179,14 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         vertices += model.positions.len() as u64;
         let valid = match op {
             Op::Glass(g) => g.values_valid(),
+            // SPEC-L.2.5: the model has a skin of as many joints.
+            Op::Bend(b) => {
+                b.values_valid()
+                    && model
+                        .skin
+                        .as_ref()
+                        .is_some_and(|s| s.joints as usize == b.joints.len())
+            }
             _ => mesh.values_valid(),
         };
         if !valid {
@@ -181,7 +207,12 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         };
         meshes.push(Drawn {
             mesh,
-            model,
+            model: match bend {
+                Some(b) => Arc::new(bent(model, &b.joints)),
+                None => Arc::clone(model),
+            },
+            source: model,
+            joints: bend.map(|b: &Bend| &b.joints[..]),
             image,
             at,
             blend,
@@ -252,12 +283,22 @@ pub(crate) struct Blend {
     pub(crate) additive: bool,
 }
 
-/// A `MESH` or `GLASS` the drawer has the model and image of (SPEC-D.6.3,
-/// SPEC-H.2.6). A `GLASS` is held as the `MESH` it would be, with how it is
-/// blended.
+/// A `MESH`, `BEND` or `GLASS` the drawer has the model and image of
+/// (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5). A `GLASS` is held as the `MESH` it
+/// would be, with how it is blended, and a `BEND` as its `MESH` with the
+/// model's vertices bent.
 pub(crate) struct Drawn<'a> {
     pub(crate) mesh: Mesh,
-    pub(crate) model: &'a Arc<Model>,
+    /// The model as it is drawn: for a `BEND` its vertices bent
+    /// (SPEC-L.3.1), which the reference draws and the budget counts.
+    pub(crate) model: Arc<Model>,
+    /// The living model, as the page uploaded it: the GPU's buffers are
+    /// its (`gl3d.rs`).
+    #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+    pub(crate) source: &'a Arc<Model>,
+    /// For a `BEND`, its joints' matrices: the GPU bends the living model
+    /// with them itself.
+    pub(crate) joints: Option<&'a [[f32; 12]]>,
     pub(crate) image: Option<&'a RgbaImage>,
     /// Its index in the list.
     at: usize,
@@ -567,6 +608,11 @@ fn mesh_units(
     let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && !lights.is_empty();
     let casts = d.casts();
     let (positions, m) = (&d.model.positions, &d.mesh.matrix);
+    // A BEND costs a unit a vertex more: the client bends each to count its
+    // boxes (SPEC-9.3.3, SPEC-L.3.1).
+    if d.joints.is_some() {
+        units += positions.len() as u64;
+    }
     s.win.clear();
     s.map.clear();
     s.world.clear();
@@ -889,6 +935,43 @@ pub(crate) fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
     core::array::from_fn(|r| core::array::from_fn(|c| (sign * cof(r, c)) as f32))
 }
 
+/// `model` with its vertices bent by `joints` (SPEC-L.3.1): each vertex's
+/// matrix `B` is the sum of its joints' matrices times their weights over
+/// 255, its position `B · (p, 1)` and its normal `B`'s normal matrix
+/// ([`normal_matrix`]) times `n`. The image coordinates, colours and
+/// triangles are the model's. The model has a skin whose every joint is
+/// below `joints.len()` ([`layer`] has checked).
+pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
+    let skin = model.skin.as_ref().expect("a BEND's model has a skin");
+    let mut out = Model {
+        positions: Vec::with_capacity(model.positions.len()),
+        normals: Vec::with_capacity(model.normals.len()),
+        uvs: model.uvs.clone(),
+        colors: model.colors.clone(),
+        indices: model.indices.clone(),
+        len: model.len,
+        skin: None,
+    };
+    for (i, (&p, &n)) in model.positions.iter().zip(&model.normals).enumerate() {
+        let mut b = [0.0f32; 12];
+        for (&a, &w) in skin.of[i].iter().zip(&skin.weights[i]) {
+            if w == 0 {
+                continue;
+            }
+            let (w, j) = (f32::from(w) / 255.0, &joints[usize::from(a)]);
+            for (bk, jk) in b.iter_mut().zip(j) {
+                *bk += w * jk;
+            }
+        }
+        out.positions.push(apply(&b, p));
+        let nm = normal_matrix(&b);
+        out.normals.push(core::array::from_fn(|r| {
+            nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
+        }));
+    }
+    out
+}
+
 /// The eye in the world: -R^T t of the view matrix `v` (SPEC-D.7.4).
 pub(crate) fn eye_in_world(v: &[f32; 12]) -> [f32; 3] {
     let r = |i: usize, j: usize| f64::from(v[4 * i + j]);
@@ -1075,7 +1158,7 @@ impl ShadowMap {
             depth: vec![1.0; SHADOW * SHADOW],
         };
         for d in meshes.iter().filter(|d| d.casts()) {
-            let (mesh, model) = (d.mesh, d.model);
+            let (mesh, model) = (d.mesh, &d.model);
             let light: Vec<[f32; 3]> = model
                 .positions
                 .iter()
@@ -1280,7 +1363,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let margin = SHADOW_MARGIN;
     let linear = look.is_some();
     for d in drawn {
-        let (mesh, model) = (d.mesh, d.model);
+        let (mesh, model) = (d.mesh, &d.model);
         // The image's smaller sizes, made the first time it is drawn and
         // kept with it (SPEC-D.7.3).
         let tex: Option<Texels<'_>> = d.image.and(layer.images.mips(mesh.image));
@@ -1854,7 +1937,7 @@ impl Depths {
             if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
                 continue;
             }
-            let (mesh, model) = (d.mesh, d.model);
+            let (mesh, model) = (d.mesh, &d.model);
             let nm = normal_matrix(&mesh.matrix);
             let verts: Vec<Vtx> = (0..model.positions.len())
                 .map(|i| {
@@ -2338,6 +2421,7 @@ mod tests {
             colors: vec![rgb; 4],
             indices: vec![0, 1, 2, 0, 2, 3],
             len: 8 + 4 * 36 + 12,
+            skin: None,
         }
     }
 
@@ -2794,6 +2878,7 @@ mod tests {
             normals: vec![[0.0, 0.0, -1.0]; n],
             colors: vec![[255; 3]; n],
             len: (8 + 36 * n + 2 * indices.len()) as u64,
+            skin: None,
             positions,
             uvs,
             indices,
@@ -3677,7 +3762,9 @@ mod tests {
         let written = |model: &Arc<Model>| {
             let d = Drawn {
                 mesh: m,
-                model,
+                model: Arc::clone(model),
+                source: model,
+                joints: None,
                 image: None,
                 at: 1,
                 blend: None,
@@ -4584,6 +4671,7 @@ mod tests {
                 colors: vec![[255; 3]; 6],
                 indices: vec![0, 1, 2, 3, 5, 4],
                 len: 8 + 6 * 36 + 12,
+                skin: None,
             })
             .unwrap();
         let with = |lights: &[Light]| {

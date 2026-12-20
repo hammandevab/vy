@@ -51,6 +51,7 @@ fn quad(corners: [[f32; 3]; 4]) -> Model {
         colors: vec![[255; 3]; 4],
         indices: vec![0, 1, 2, 0, 2, 3],
         len: 8 + 4 * 36 + 12,
+        skin: None,
     }
 }
 
@@ -63,6 +64,7 @@ fn many(times: usize) -> Model {
         colors: vec![[255; 3]; 3],
         indices: (0..times).flat_map(|_| [0u16, 1, 2]).collect(),
         len: (8 + 3 * 36 + 6 * times) as u64,
+        skin: None,
     }
 }
 

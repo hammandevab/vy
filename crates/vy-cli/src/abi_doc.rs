@@ -1384,6 +1384,120 @@ pub fn abi_1_8_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.9 adds lives.
+pub const PATH_1_9: &str = "docs/ABI-1.9.md";
+
+/// The human-readable listing of what ABI 1.9 adds, byte for byte what
+/// `docs/ABI-1.9.md` holds (SPEC-L.1.1). ABI 1.9 is under work (SPEC
+/// appendix L): the file is generated anew when the tables change, and
+/// pinned to its bytes when the appendix is frozen (SPEC-L.1.2).
+pub fn abi_1_9_listing() -> String {
+    use vy_abi::m3;
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.9 – tillägg till 1.8");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.9`; testet \\\n\
+         `spec_l_1_2_bilaga_l_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \\\n\
+         avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.8.md` gäller \\\n\
+         oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC bilaga L). \\\n\
+         Normativ text står i `SPEC.md` bilaga L; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9)."
+    );
+    let _ = writeln!(
+        w,
+        "- Ingen ny capability och ingen ny event-typ: hud och leder i 3D-lagret (SPEC bilaga L)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.8 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 9).count();
+    for (i, s) in vy_abi::IMPORTS_1_9.iter().enumerate() {
+        let group = match s.name {
+            "m3_skin" => "3D-lagret, en modell med hud (SPEC-L.2.1)",
+            "dl_bend" => "3D-lagret, en modell böjd av sina leder (SPEC-L.2.2)",
+            other => unreachable!("an import of 1.9 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Opkoder");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Op | Namn | Fält | Byte |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    for o in vy_abi::op::ADDED_1_9 {
+        let _ = writeln!(
+            w,
+            "| 0x{:02X} | `{}` | {} | {} |",
+            o.code, o.name, o.fields, o.bytes
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let rows: [(&str, String, &str); 5] = [
+        (
+            "`m3_skin`: ett hörn",
+            format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
+            "SPEC-L.2.1",
+        ),
+        (
+            "`m3_skin`: `len`",
+            format!("{}–{} byte", m3::SKIN_HEADER_BYTES, m3::MAX_SKIN_BYTES),
+            "SPEC-L.2.1",
+        ),
+        (
+            "leder i en modell och en `BEND`",
+            format!(
+                "1–{}; ett hörns fyra vikter summerar till {}",
+                m3::MAX_JOINTS,
+                m3::WEIGHT_SUM
+            ),
+            "SPEC-L.2.1, SPEC-L.2.2",
+        ),
+        (
+            "`dl_bend`: det den läser",
+            format!(
+                "{} byte och {} per led: {}",
+                m3::MESH_ARG_BYTES,
+                m3::JOINT_BYTES,
+                m3::BEND_ARG_FIELDS
+            ),
+            "SPEC-L.2.2",
+        ),
+        (
+            "`BEND` i en lista",
+            format!(
+                "högst {} med sammanlagt högst {} leder; var och en räknas som en `MESH`",
+                m3::MAX_BENDS,
+                m3::MAX_LIST_JOINTS
+            ),
+            "SPEC-L.2.3",
+        ),
+    ];
+    for (name, value, rule) in rows {
+        let _ = writeln!(w, "| {name} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -1831,6 +1945,49 @@ mod tests {
         let spec = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"))
             .unwrap();
         assert!(spec.contains("ABI 1.8 under arbete (bilaga K)"));
+    }
+
+    /// SPEC-L.1.1, SPEC-L.1.2: the committed listing of what ABI 1.9
+    /// adds is exactly what `vy-abi` generates (`cargo run -p vy-cli --
+    /// abi-dump 1.9` prints it), and nothing of it is in a listing of an
+    /// earlier version. ABI 1.9 is under work: the listing is pinned to its
+    /// bytes, as 1.5's is, in the commit that freezes bilaga L.
+    #[test]
+    fn spec_l_1_2_bilaga_l_is_frozen_with_its_first_release() {
+        let listing = abi_1_9_listing();
+        assert!(listing.contains("`abi_version()` returnerar 109"));
+        for row in [
+            "| 62 | `m3_skin(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell med hud (SPEC-L.2.1) |",
+            "| 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |",
+            "| 0x15 | `BEND` |",
+            "| `BEND` i en lista | högst 1024 med sammanlagt högst 65536 leder; var och en räknas som en `MESH` | SPEC-L.2.3 |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [
+            abi_listing(),
+            abi_1_1_listing(),
+            abi_1_5_listing(),
+            abi_1_6_listing(),
+            abi_1_8_listing(),
+        ] {
+            for name in ["m3_skin", "dl_bend", "`BEND`"] {
+                assert!(!old.contains(name), "{name}");
+            }
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_9);
+        let committed =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            committed == listing,
+            "{PATH_1_9} differs from what vy-abi generates: run `cargo run -p vy-cli -- \
+             abi-dump 1.9 > {PATH_1_9}` (ABI 1.9 is under work, SPEC-L.1.2)"
+        );
+        let spec = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"))
+            .unwrap();
+        assert!(spec.contains("ABI 1.9 under arbete (bilaga L)"));
     }
 
     /// SPEC-H.1.2: ABI 1.5 is frozen. The committed listing is the one it

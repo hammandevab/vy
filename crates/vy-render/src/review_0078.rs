@@ -21,6 +21,7 @@ fn quad(corners: [[f32; 3]; 4], rgb: [u8; 3]) -> Model {
         colors: vec![rgb; 4],
         indices: vec![0, 1, 2, 0, 2, 3],
         len: 8 + 4 * 36 + 12,
+        skin: None,
     }
 }
 

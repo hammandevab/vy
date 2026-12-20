@@ -34,6 +34,10 @@
 
 use alloc::vec::Vec;
 
+use crate::error::VyError;
+use crate::frame::Frame;
+use crate::m3::{self, Mesh, ModelId};
+
 /// The four bytes an asset starts with.
 pub const MAGIC: &[u8; 4] = b"VYT1";
 /// "None" for a node's parent, a part's skin or a part's image.
@@ -176,6 +180,19 @@ pub struct Part<'a> {
 }
 
 impl Part<'_> {
+    /// Uploads it: with a skin as a model with a skin (`m3_skin`, ABI 1.9,
+    /// SPEC-L.2.1) of `joints` joints, its skin's, without as a model
+    /// (`m3_model`, SPEC-D.5.1).
+    pub fn upload(&self, joints: usize) -> Result<ModelId, VyError> {
+        match self.skin_bytes {
+            Some(skin) => {
+                let bytes = m3::skin_bytes(self.model, skin, joints as u32).ok_or(VyError::Arg)?;
+                m3::upload_skin(&bytes)
+            }
+            None => m3::upload(self.model),
+        }
+    }
+
     /// Its vertices.
     pub fn vertices(&self) -> usize {
         u32::from_le_bytes(self.model[..4].try_into().unwrap()) as usize
@@ -567,6 +584,57 @@ impl<'a> Asset<'a> {
             });
         }
         out
+    }
+
+    /// Uploads every part, in order: their ids, for [`Asset::meshes`] and
+    /// [`Asset::bends`].
+    pub fn upload(&self) -> Result<Vec<ModelId>, VyError> {
+        self.parts
+            .iter()
+            .map(|p| p.upload(p.skin.map_or(0, |s| self.skins[s as usize].joints.len())))
+            .collect()
+    }
+
+    /// Draws the parts without a skin, each at its node in `world`
+    /// ([`Asset::world`]) placed by `at` (the asset's space to the
+    /// world's), with the [`Mesh`] `mesh` gives it with that matrix. A
+    /// frame lays its meshes first (SPEC-D.4.2).
+    pub fn meshes(
+        &self,
+        f: &mut Frame,
+        ids: &[ModelId],
+        at: &M34,
+        world: &[M34],
+        mesh: impl Fn(usize, &Part<'_>, M34) -> Mesh,
+    ) -> Result<(), VyError> {
+        for (i, (part, &id)) in self.parts.iter().zip(ids).enumerate() {
+            if part.skin.is_none() {
+                let m = mul(at, &world[part.node as usize]);
+                f.mesh(id, &mesh(i, part, m))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Draws the parts with a skin bent by their joints for the nodes at
+    /// `world`, placed by `at`, with the [`Mesh`] `mesh` gives each with
+    /// that matrix (SPEC-L.3.1). A frame lays its bends after its meshes,
+    /// look, lights, shade, grade and reliefs (SPEC-L.2.3). ABI 1.9.
+    pub fn bends(
+        &self,
+        f: &mut Frame,
+        ids: &[ModelId],
+        at: &M34,
+        world: &[M34],
+        mesh: impl Fn(usize, &Part<'_>, M34) -> Mesh,
+    ) -> Result<(), VyError> {
+        for (i, (part, &id)) in self.parts.iter().zip(ids).enumerate() {
+            if let Some(skin) = part.skin {
+                let joints = self.joints(skin as usize, world);
+                f.bend(id, &mesh(i, part, *at), &joints)?;
+            }
+        }
+        Ok(())
     }
 
     /// Skin `skin`'s joint matrices for the nodes placed at `world`

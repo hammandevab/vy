@@ -80,6 +80,7 @@ fn quad(c: [[f32; 3]; 4], n: [f32; 3], uv: [[f32; 2]; 4], rgb: [u8; 3]) -> Model
         colors: vec![rgb; 4],
         indices: vec![0, 1, 2, 0, 2, 3],
         len: 8 + 4 * 36 + 12,
+        skin: None,
     }
 }
 
@@ -158,6 +159,7 @@ fn street(
             colors: vec![[200, 160, 110]; 12],
             indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11],
             len: 8 + 12 * 36 + 36,
+            skin: None,
         },
         // 5: the box at the eye: its front, top and left side.
         Model {
@@ -183,6 +185,7 @@ fn street(
             colors: vec![[60, 60, 64]; 12],
             indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11],
             len: 8 + 12 * 36 + 36,
+            skin: None,
         },
     ];
     for m in models {

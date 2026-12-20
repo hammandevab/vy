@@ -20,10 +20,10 @@ fn style() -> StyleId {
 /// SPEC-5.2.1..5.2.13, SPEC-D.2.1, SPEC-H.2.2, SPEC-2.1.3: the SDK binds
 /// every import of namespace `vy` exactly once, the 32 of 1.0, the five of
 /// 1.1 (`dl_sprite` and the 3D layer's, SPEC-D.5.1–D.5.4) and those of 1.2
-/// to 1.5, and binds nothing the ABI does not have.
+/// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 61] = [
+    const BOUND: [&str; 63] = [
         "abi_version",
         "log",
         "request_frame",
@@ -85,6 +85,8 @@ fn spec_5_2_all_imports_bound() {
         "msg_forward",
         "msg_copy",
         "msg_drop",
+        "m3_skin",
+        "dl_bend",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -101,6 +103,8 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(i32) -> i32 = crate::raw::m3_drop;
     let _: unsafe fn(*const u8) -> i32 = crate::raw::dl_scene;
     let _: unsafe fn(i32, *const u8) -> i32 = crate::raw::dl_mesh;
+    let _: unsafe fn(*const u8, i32) -> i32 = crate::raw::m3_skin;
+    let _: unsafe fn(i32, *const u8, i32) -> i32 = crate::raw::dl_bend;
     let _: unsafe fn(i32) -> i32 = crate::raw::pointer_lock;
     let _: unsafe fn(*const u8, i32, i32) -> i32 = crate::raw::snd_sample;
     let _: unsafe fn(i32) -> i32 = crate::raw::snd_drop;
@@ -2841,5 +2845,116 @@ fn spec_k_2_sealed_requests_and_answers() {
             talk: 3,
             answer: Err(VyError::Net)
         }
+    );
+}
+
+/// SPEC-L.2.1 to SPEC-L.2.4: the SDK uploads a model with a skin as the
+/// host reads it, from a model's bytes and eight a vertex, and lays a bend
+/// with its joints after the meshes, the look and the lights and before
+/// the glass; the mock refuses one of other joints, and a mesh after it.
+#[test]
+fn spec_l_2_2_the_sdk_uploads_a_skin_and_lays_a_bend() {
+    use crate::m3::{self, Glass, Look, Mesh, Model, Scene};
+    crate::mock::reset();
+    let mut model = Model::new();
+    for p in [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]] {
+        model
+            .vertex(p, [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+            .unwrap();
+    }
+    model.triangle(0, 1, 2);
+    let plain = model.to_bytes();
+    let skin = [
+        0u8, 0, 0, 0, 255, 0, 0, 0, 1, 0, 0, 0, 255, 0, 0, 0, 0, 1, 0, 0, 128, 127, 0, 0,
+    ];
+    let bytes = m3::skin_bytes(&plain, &skin, 2).unwrap();
+    assert_eq!(bytes.len(), 12 + 3 * 44 + 6);
+    assert_eq!(&bytes[8..12], &2u32.to_le_bytes());
+    assert_eq!(&bytes[12 + 36..12 + 44], &skin[..8]);
+    assert!(m3::skin_bytes(&plain, &skin[..16], 2).is_none());
+    let rigid = m3::upload(&plain).unwrap();
+    let id = m3::upload_skin(&bytes).unwrap();
+    assert_eq!(id.get(), rigid.get() + 1, "ids from the same count");
+    // A joint past the model's two, weights that do not sum to 255.
+    let mut bad = bytes.clone();
+    bad[12 + 44 + 36] = 2;
+    assert_eq!(m3::upload_skin(&bad), Err(VyError::Arg));
+    bad[12 + 44 + 36] = 1;
+    bad[12 + 44 + 40] = 254;
+    assert_eq!(m3::upload_skin(&bad), Err(VyError::Arg));
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let joints = [
+        Mesh::IDENTITY,
+        [1.0, 0.0, 0.0, 0.5, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+    ];
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.4,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    assert_eq!(
+        f.bend(id, &Mesh::new(Mesh::IDENTITY), &joints[..1]),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.bend(id, &Mesh::new(Mesh::IDENTITY), &[]),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.bend(rigid, &Mesh::new(Mesh::IDENTITY), &joints),
+        Err(VyError::Arg),
+        "no skin"
+    );
+    f.bend(id, &Mesh::new(Mesh::IDENTITY), &joints).unwrap();
+    assert_eq!(
+        f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState)
+    );
+    f.bend(id, &Mesh::new(Mesh::IDENTITY), &joints).unwrap();
+    f.glass(rigid, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    assert_eq!(
+        f.bend(id, &Mesh::new(Mesh::IDENTITY), &joints),
+        Err(VyError::DlState)
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let bends: Vec<_> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Bend { model, args } => Some((*model, args.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bends, [(id.get() as i32, 72 + 2 * 48); 2]);
+    let Some(Op::Bend { args, .. }) = ops.iter().find(|o| matches!(o, Op::Bend { .. })) else {
+        unreachable!()
+    };
+    assert_eq!(
+        &args[72 + 48 + 12..72 + 48 + 16],
+        &0.5f32.to_le_bytes(),
+        "joint 1's x"
     );
 }

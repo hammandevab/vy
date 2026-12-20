@@ -269,6 +269,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                     rect: Some(Rect::new(x, y, w, h)),
                 }
             }
+            vy_dl::Op::Bend(b) => OpInfo {
+                name: "BEND",
+                bytes: b.bytes(),
+                detail: format!("modell {} {} leder", b.mesh.model, b.joints.len()),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

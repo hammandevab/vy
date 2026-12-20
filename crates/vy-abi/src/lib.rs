@@ -9,7 +9,7 @@
 pub const ABI_MAJOR: u32 = 1;
 /// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
 /// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 8;
+pub const ABI_MINOR: u32 = 9;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -650,6 +650,46 @@ pub mod m3 {
     pub const AO_TURNS: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
     /// Steps the sun's shafts take towards the sun (SPEC-I.3.7).
     pub const SHAFT_STEPS: u32 = 32;
+
+    /// Bytes of a skinned model's header: `n`, `k`, `j: u32`
+    /// (SPEC-L.2.1).
+    pub const SKIN_HEADER_BYTES: u32 = 12;
+    /// Bytes of a skinned model's vertex: a model's 36 (SPEC-D.5.1), four
+    /// joints and four weights (`u8`) (SPEC-L.2.1).
+    pub const SKIN_VERTEX_BYTES: u32 = 44;
+    /// The fields of a vertex of a skinned model, in order (SPEC-L.2.1).
+    pub const SKIN_VERTEX_FIELDS: &str =
+        "x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8; a0, a1, a2, a3: u8; b0, b1, b2, b3: u8";
+    /// Largest `len` of `m3_skin`: a call over it copies nothing
+    /// (SPEC-L.2.1).
+    pub const MAX_SKIN_BYTES: u32 =
+        SKIN_HEADER_BYTES + SKIN_VERTEX_BYTES * MAX_VERTICES + 2 * MAX_INDICES;
+    /// Most joints of a skinned model, and of a `BEND` (SPEC-L.2.1,
+    /// SPEC-L.2.2): a vertex names its joints with a byte.
+    pub const MAX_JOINTS: u32 = 256;
+    /// What a vertex's four weights sum to (SPEC-L.2.1): a weight `b` is
+    /// `b / 255`.
+    pub const WEIGHT_SUM: u32 = 255;
+    /// Bytes of a joint matrix in `dl_bend` and `BEND`: 3 x 4 `f32`
+    /// (SPEC-L.2.2, SPEC-L.2.4).
+    pub const JOINT_BYTES: u32 = 48;
+    /// Most `BEND` in a list (SPEC-L.2.3).
+    pub const MAX_BENDS: u32 = 1024;
+    /// Most joints of a list's `BEND` together (SPEC-L.2.3).
+    pub const MAX_LIST_JOINTS: u32 = 65_536;
+    /// What `dl_bend` reads at `ptr`, little-endian (SPEC-L.2.2): what
+    /// `dl_mesh` reads, then `joints` joint matrices.
+    pub const BEND_ARG_FIELDS: &str =
+        "m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32; joints × J[12]: f32";
+    /// Bytes `dl_bend` reads for `joints` joints (SPEC-L.2.2).
+    pub const fn bend_arg_bytes(joints: u32) -> u32 {
+        MESH_ARG_BYTES + JOINT_BYTES * joints
+    }
+    /// Bytes of a `BEND` with `joints` joints, its opcode with them
+    /// (SPEC-L.2.4).
+    pub const fn bend_bytes(joints: u32) -> u32 {
+        74 + JOINT_BYTES * joints
+    }
 }
 
 /// Capability ids as delivered in `KIND_CAPABILITY` events (SPEC-A.4.1,
@@ -972,6 +1012,10 @@ pub mod op {
     /// The client's search box, since ABI 1.8: x, y, w, h: f32; node: u32;
     /// look: u8; color: u32 (SPEC-K.3.3).
     pub const FIND: u8 = 0x14;
+    /// A model with a skin drawn bent by its joints, since ABI 1.9:
+    /// model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8;
+    /// joints: u16; joint[joints][12]: f32 (SPEC-L.2.4).
+    pub const BEND: u8 = 0x15;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1128,6 +1172,14 @@ pub mod op {
             bytes: "26",
         },
     ];
+
+    /// The opcode ABI 1.9 adds (SPEC-L.2.4).
+    pub const ADDED_1_9: [Desc; 1] = [Desc {
+        code: BEND,
+        name: "BEND",
+        fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32",
+        bytes: "74 + 48 · joints",
+    }];
 }
 
 /// Hard limits enforced by the host (SPEC-6.1.4, SPEC-6.1.6, SPEC-9.3.1).
@@ -1793,6 +1845,23 @@ pub mod msg {
     pub const MAX_REQUESTS_PER_MINUTE: i32 = 600;
 }
 
+/// The imports ABI 1.9 adds, numbered on from the 61 of 1.8: imports 62
+/// and 63 (SPEC-L.2.1, SPEC-L.2.2).
+pub const IMPORTS_1_9: &[Sig] = &[
+    Sig {
+        name: "m3_skin",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, len: i32",
+    },
+    Sig {
+        name: "dl_bend",
+        params: &[I32, I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32, joints: i32",
+    },
+];
+
 /// The limits of identity (SPEC appendix G.2).
 pub mod id {
     /// The most bytes of a server's challenge (SPEC-G.2.2).
@@ -1817,6 +1886,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_6.iter().map(|s| (s, 6)))
         .chain(IMPORTS_1_7.iter().map(|s| (s, 7)))
         .chain(IMPORTS_1_8.iter().map(|s| (s, 8)))
+        .chain(IMPORTS_1_9.iter().map(|s| (s, 9)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2853,14 +2923,14 @@ mod tests {
         assert_eq!((cap::MAX, cap::NAMES.len()), (6, 6));
     }
 
-    /// SPEC-K.1.1: a 1.8 client answers 108 and minor 8, and only appends:
-    /// the 51 imports of 1.0 to 1.7 keep their numbers, minor versions and
-    /// signatures, and 1.8 adds imports 52 to 61; no name is there twice.
+    /// SPEC-K.1.1: ABI 1.8 only appends: the 51 imports of 1.0 to 1.7
+    /// keep their numbers, minor versions and signatures, and 1.8 adds
+    /// imports 52 to 61; no name is there twice. That a 1.9 client answers
+    /// 109 is `spec_l_1_1_abi_1_9_only_adds`.
     #[test]
     fn spec_k_1_1_a_1_8_client_returns_108() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 8, 108));
-        assert_eq!(imports().count(), 61);
-        for (i, (sig, minor)) in imports().enumerate().skip(51) {
+        assert!(imports().count() >= 61);
+        for (i, (sig, minor)) in imports().enumerate().skip(51).take(10) {
             assert_eq!((*sig, minor), (IMPORTS_1_8[i - 51], 8), "import {}", i + 1);
         }
         for (i, (a, _)) in imports().enumerate() {
@@ -3126,5 +3196,84 @@ mod tests {
         assert_eq!(event::name(21), None);
         assert_eq!((id::MAX_CHALLENGE, id::MAX_REQUESTS_PER_MINUTE), (1024, 30));
         assert_eq!(&id::ASSERTION_MAGIC, b"VYA1");
+    }
+
+    /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
+    /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
+    /// signatures, and 1.9 adds imports 62 and 63 and the opcode 0x15,
+    /// which no earlier version has and none reserves; no event kind or
+    /// capability is added.
+    #[test]
+    fn spec_l_1_1_abi_1_9_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
+        assert_eq!(imports().count(), 63);
+        for (i, (sig, minor)) in imports().enumerate().skip(61) {
+            assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
+            assert_eq!(import_since(sig.name), Some(9));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+        let earlier: std::vec::Vec<u8> = op::ALL
+            .iter()
+            .chain(&op::ADDED_1_1)
+            .chain(&op::ADDED_1_5)
+            .chain(&op::ADDED_1_6)
+            .chain(&op::ADDED_1_8)
+            .map(|o| o.code)
+            .chain(op::RESERVED)
+            .chain([op::END])
+            .collect();
+        assert_eq!(op::ADDED_1_9.map(|o| (o.code, o.name)), [(0x15, "BEND")]);
+        assert!(!earlier.contains(&op::BEND));
+        assert_eq!(event::name_any(26), None);
+        assert_eq!(cap::name_any(9), None);
+    }
+
+    /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,
+    /// and the sizes: a skinned model's header 12 bytes and vertex 44 (a
+    /// model's 36, four joints and four weights), what `dl_bend` reads 72
+    /// and 48 a joint, and a `BEND` 74 and 48 a joint with its opcode.
+    #[test]
+    fn spec_l_2_1_skin_and_bend_signatures() {
+        let got: std::vec::Vec<_> = IMPORTS_1_9
+            .iter()
+            .map(|s| (s.name, s.params, s.result, s.args))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("m3_skin", &[I32, I32][..], Some(I32), "ptr: i32, len: i32"),
+                (
+                    "dl_bend",
+                    &[I32, I32, I32][..],
+                    Some(I32),
+                    "model: i32, ptr: i32, joints: i32"
+                ),
+            ]
+        );
+        assert_eq!(
+            (m3::SKIN_HEADER_BYTES, m3::SKIN_VERTEX_BYTES),
+            (12, m3::VERTEX_BYTES + 8)
+        );
+        assert!(m3::SKIN_VERTEX_FIELDS.starts_with(m3::VERTEX_FIELDS));
+        assert_eq!(m3::MAX_SKIN_BYTES, 12 + 44 * 65_536 + 6_000_000);
+        assert_eq!(
+            (m3::MAX_JOINTS, m3::WEIGHT_SUM, m3::JOINT_BYTES),
+            (256, 255, 48)
+        );
+        assert_eq!((m3::MAX_BENDS, m3::MAX_LIST_JOINTS), (1024, 65_536));
+        assert_eq!(m3::bend_arg_bytes(1), m3::MESH_ARG_BYTES + 48);
+        // The opcode, model, matrix, image, tint, gloss, flags and joints.
+        let head = 1 + 4 + 48 + 2 + 12 + 4 + 1 + 2;
+        for j in [1, 2, 256] {
+            assert_eq!(m3::bend_bytes(j), head + 48 * j);
+        }
+        assert_eq!(m3::bend_bytes(256), 12_362);
+        assert_eq!(op::ADDED_1_9[0].bytes, "74 + 48 · joints");
     }
 }
