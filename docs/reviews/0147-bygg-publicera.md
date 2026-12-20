@@ -254,3 +254,39 @@ uppladdningar öppna.
 
 **Rekommendation.** Merge. Ägaren får sätta på `VY_SIDOR_ZONE` efter sina steg i DNS. Rätta
 tidsgränsen för hela huvudet (fynd 4) i nästa PR.
+
+### Windows (0975fce)
+
+**Dom.** Godkänt. Ändringen är liten och säker på både Unix och Windows.
+
+- **`tiny_http`:** den läsande halvan har nu sitt handtag som `Arc<Connection>` och läser och
+  skriver genom `&Connection`, med standardbibliotekets `Read` och `Write` för `&TcpStream` och
+  `&UnixStream`. Det tillkommer ingen `unsafe`. En begäran sätter tidsgränsen på just det handtag
+  som läsningen går genom. `try_clone` för tidsgränsen är borta, så en anslutning har åter två
+  handtag i stället för tre. Anslutningen stängs med `shutdown` som förut, och ett handtag som en
+  begäran fortfarande håller kan inte hålla den öppen. Skrivhalvan är orörd.
+- **`vy-serve`:** `read_head` svarar 408 när tidsgränsen inte går att sätta, i stället för att
+  vänta utan gräns. Det rättar också det jag lämnade kvar i fynd 4: före varje läsning får
+  anslutningen bara vänta den tid som är kvar av huvudets tio sekunder, och trickeltestet håller
+  tiden mellan 9,5 och 13 s. IPv6 räknas fortfarande per hel adress, inte per /64.
+- **`windows-sys`:** bara en ny feature, `Win32_Storage_FileSystem`, på den version 0.61.2 som
+  trädet redan har. `Cargo.lock` får ingen ny version. `GetDiskFreeSpaceExW` får en
+  NUL-avslutad bred sträng och skriver bara det första värdet, det utrymme processen får använda,
+  där en kvot räknas med.
+- **Testerna:** varje socket har en gräns på 30 s, så ett test faller i stället för att hänga.
+  Trickeltestet godtar också en återställd anslutning, som Windows kan ge. Det kräver fortfarande
+  att servern skär av anslutningen i tid.
+
+**Bevis.**
+
+- `cargo check -p tiny_http --target x86_64-pc-windows-gnu`: rent.
+- `free_bytes` för Windows, kopierad till en egen liten låda: `cargo clippy --target
+  x86_64-pc-windows-gnu -D warnings` med `windows-sys` 0.61.2: rent.
+- På Linux:
+  - fmt och clippy för `vy-serve` och `vy-dev`: rent;
+  - `vy-serve`: 110 av 110 i biblioteket och `sidor`, `id` och `end_to_end` gröna, med Arena
+    överhoppat som förut, eftersom regelmodulen i arbetskatalogen är gammal;
+  - `vy-dev`: grönt;
+  - `cargo test -p vy-cli frozen`: grönt;
+  - `spec_trace.py`: 308 av 308.
+- Inte kört: något på Windows. Det kör CI.
