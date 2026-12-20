@@ -1563,7 +1563,9 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool) {
         finish(request, reply);
         return;
     }
-    if !site.sidor.upload_begins() {
+    // Tried here, so that a full server spawns nothing, and taken on the
+    // thread that reads, which holds it until the answer is sent.
+    if site.sidor.upload_begins().is_none() {
         finish(
             request,
             sidor_text(503, "too many uploads at once: try again shortly"),
@@ -1572,6 +1574,13 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool) {
     }
     let site = Arc::clone(site);
     std::thread::spawn(move || {
+        let Some(_slot) = site.sidor.upload_begins() else {
+            finish(
+                request,
+                sidor_text(503, "too many uploads at once: try again shortly"),
+            );
+            return;
+        };
         let mut request = request;
         let page = request
             .url()
@@ -1586,7 +1595,6 @@ fn upload(site: &Arc<Site>, request: tiny_http::Request, log: bool) {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
         let reply = site.sidor.upload(&page, length, request.as_reader(), now);
-        site.sidor.upload_done();
         finish(request, reply);
     });
 }
