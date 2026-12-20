@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+# vy-bygg: byggtjänsten (docs/bygg/README.md, steg 2), en egen tjänst hos Railway utan
+# publik domän, som bara vy-serve når över det privata nätet.
+#
+#   docker build -f Dockerfile.bygg -t vy-bygg .
+#   docker run -p 8080:8080 vy-bygg          # GET /health säger vilka lager sandlådan har
+#
+# Bilden har ingen hemlighet: ingen nyckel, ingen volym, inga variabler utom porten.
+# Det ett bygge kan läsa ut är verktygskedjan, SDK:t och bilden, som alla är publika.
+#
+# Tjänsten kör som root, bara för att ge varje bygge en egen uid (61000) utan rättigheter;
+# bygget körs aldrig som root. Den bevisar varje lager av sandlådan när den startar
+# (seccomp krävs, landlock där kärnan har det) och skriver dem i loggen.
+
+FROM rust:1.97-slim-bookworm AS build
+WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install 1.97.0 --profile minimal \
+    && rustup target add --toolchain 1.97.0 wasm32-unknown-unknown
+COPY . .
+ENV CARGO_NET_RETRY=10 CARGO_BUILD_JOBS=4
+# Commiten tjänsten byggs av är SDK:ts, och tjänsten säger den i varje svar.
+# Railway ger den som byggargument.
+ARG RAILWAY_GIT_COMMIT_SHA=
+RUN VY_BUILD_COMMIT="$RAILWAY_GIT_COMMIT_SHA" cargo build --release --locked -p vy-bygg
+# SDK:t som byggen ser det: arbetsytans Cargo.toml, vy-abi och vy-sdk, inget annat. Ingen av
+# dem har byggskript, proc-makron eller andra beroenden (vy-bygg:s test
+# `the_image_has_the_sdk_alone_and_no_secret`).
+RUN mkdir -p /opt/vy/sdk/crates \
+    && cp Cargo.toml /opt/vy/sdk/ \
+    && cp -r crates/vy-abi crates/vy-sdk /opt/vy/sdk/crates/ \
+    && rm -rf /opt/vy/sdk/crates/vy-sdk/tests
+
+FROM rust:1.97-slim-bookworm
+# Verktygskedjan och wasm-målet. Rust-bilden gör sina kataloger skrivbara för alla; en
+# bygges uid ska bara kunna läsa dem.
+RUN rustup toolchain install 1.97.0 --profile minimal \
+    && rustup target add --toolchain 1.97.0 wasm32-unknown-unknown \
+    && rustup default 1.97.0 \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
+    && chmod -R go-w /usr/local/rustup /usr/local/cargo
+COPY --from=build /src/target/release/vy-bygg /usr/local/bin/vy-bygg
+COPY --from=build /opt/vy/sdk /opt/vy/sdk
+# Beviset att SDK:t räcker offline: referenssida 0 byggd med bara det som finns i bilden,
+# ett tomt CARGO_HOME, --offline --frozen. (Sandlådan bevisas när tjänsten startar.)
+RUN set -eu; \
+    t=$(mktemp -d); \
+    VY_BYGG_SDK=/opt/vy/sdk vy-bygg hello "$t/page"; \
+    cd "$t/page"; \
+    CARGO_HOME="$t/home" CARGO_TARGET_DIR="$t/target" \
+      cargo build --release --offline --frozen --target wasm32-unknown-unknown; \
+    test -s "$t/target/wasm32-unknown-unknown/release/page.wasm"; \
+    cd /; rm -rf "$t"; \
+    mkdir -m 0755 /work
+ENV VY_BYGG_SDK=/opt/vy/sdk VY_BYGG_WORK=/work VY_BYGG_UID=61000 PORT=8080 RUSTUP_TOOLCHAIN=1.97.0
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/vy-bygg"]
+CMD ["serve"]
