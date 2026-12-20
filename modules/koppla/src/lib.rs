@@ -15,6 +15,17 @@
 //! whether it was asked for from the network the user is on now, with
 //! the warning to approve only a code the user's own browser shows.
 //!
+//! The same code field approves an assistant (`docs/bygg/README.md`,
+//! steg 3): a chat in claude.ai, ChatGPT or Claude Code that is to build
+//! and publish the account's pages through the site's connector. Its
+//! browser shows a code of the same eight letters, and the site answers
+//! `webb-code` for it with more: a byte 1, the host the assistant's tokens
+//! go to and the host the account publishes on. The page then says
+//! exactly what Godkänn approves, "En assistent (claude.ai) får bygga och
+//! publicera sidor på ada.sidor.vyber.se tills du tar bort den", and
+//! `webb-approve` answers `[1, 1]`. The assistants are listed and removed
+//! on the page `publicera`.
+//!
 //! The page also lists the browsers paired with the account and removes
 //! any of them (`webb-list`, `webb-remove`), each with an assertion of
 //! its own. It says plainly what a code means, that nobody from the site
@@ -207,6 +218,41 @@ pub struct Paired {
     pub ends: u64,
 }
 
+/// An assistant's code as the site tells of it: the host its tokens go
+/// to, and the host the account publishes on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Assistant {
+    client: String,
+    host: String,
+}
+
+/// `webb-code`'s answer for an assistant's code: the version, how many
+/// seconds ago it was made, whether from the same network, a byte 1, and
+/// the two hosts, each with its length in one byte first.
+fn read_assistant(body: &[u8]) -> Option<(u32, bool, Assistant)> {
+    let (head, rest) = body.split_first_chunk::<7>()?;
+    if head[0] != VERSION || head[6] != 1 {
+        return None;
+    }
+    let age = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
+    let (&n, rest) = rest.split_first()?;
+    let client = core::str::from_utf8(rest.get(..usize::from(n))?).ok()?;
+    let rest = &rest[usize::from(n)..];
+    let (&m, rest) = rest.split_first()?;
+    let host = core::str::from_utf8(rest.get(..usize::from(m))?).ok()?;
+    if rest.len() != usize::from(m) || client.is_empty() || host.is_empty() {
+        return None;
+    }
+    Some((
+        age,
+        head[5] == 1,
+        Assistant {
+            client: String::from(client),
+            host: String::from(host),
+        },
+    ))
+}
+
 /// What the page has to say under its buttons.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Status {
@@ -223,6 +269,16 @@ enum Status {
         same: bool,
     },
     Approved,
+    /// What the site said of an assistant's code: what Godkänn approves.
+    InspectedAssistant {
+        age: u32,
+        same: bool,
+        assistant: Assistant,
+    },
+    /// The assistant is the account's.
+    AssistantApproved(Assistant),
+    /// The site said no to approving an assistant, with its status.
+    AssistantRefused(i32),
     Listed(usize),
     Removed,
     /// The service said no, with its status.
@@ -274,6 +330,41 @@ impl Status {
                 "Webbläsaren är kopplad",
                 s("Den är du på den här sajtens egna sidor i 30 dagar, eller tills du tar bort den här eller loggar ut i den."),
             ),
+            Status::InspectedAssistant { age, same, assistant } => (
+                "En assistent vill kopplas till ditt konto",
+                format!(
+                    "En assistent ({}) får bygga och publicera sidor på {} tills du tar bort den. Koden gjordes {} {}. Godkänn bara en kod som du själv just fick av assistenten.{} Tryck på Godkänn om det är du som kopplar den.",
+                    assistant.client,
+                    assistant.host,
+                    ago(*age),
+                    if *same {
+                        "från samma nätverk som du är på nu"
+                    } else {
+                        "från ett annat nätverk än det du är på nu"
+                    },
+                    if *same { "" } else { " Har någon bett dig skriva in koden, godkänn den inte." },
+                ),
+            ),
+            Status::AssistantApproved(a) => (
+                "Assistenten är kopplad",
+                format!(
+                    "{} kan bygga och publicera sidor på {} tills du tar bort den på sidan publicera. Gå tillbaka till webbläsaren där koden stod: den går vidare av sig själv.",
+                    a.client, a.host
+                ),
+            ),
+            Status::AssistantRefused(404) => (
+                "Koden gäller inte längre",
+                s("Den godkändes inte inom tio minuter. Be assistenten börja om."),
+            ),
+            Status::AssistantRefused(409) => (
+                "Fem assistenter är kopplade",
+                s("Ta bort en av dem på sidan publicera först."),
+            ),
+            Status::AssistantRefused(403) => (
+                "Ingen assistent kan kopplas",
+                s("Sajten låter inte ditt konto publicera sidor."),
+            ),
+            Status::AssistantRefused(_) => ("Sajten sa nej", s("Den godtog inte frågan. Försök igen.")),
             Status::Listed(0) => ("Inga webbläsare", s("Ingen webbläsare är kopplad till ditt konto här.")),
             Status::Listed(n) => ("Kopplade webbläsare", format!("{n} av högst {PAIRINGS}. Ta bort en som du inte känner igen.")),
             Status::Removed => ("Borttagen", s("Webbläsaren är inte längre du här. Den får logga in igen med en ny kod.")),
@@ -356,6 +447,8 @@ pub struct Page {
     /// The code the service has told the page about, which Godkänn
     /// approves.
     inspected: Option<[u8; CODE_LEN]>,
+    /// What it approves, when the code is an assistant's.
+    assistant: Option<Assistant>,
     step: Option<Step>,
     status: Status,
     paired: Option<Vec<Paired>>,
@@ -457,7 +550,9 @@ impl Page {
     }
 
     fn answered(&mut self, request: i32, status: i32) {
-        let mut body = [0u8; 1 + 1 + PAIRINGS * 24 + 64];
+        // A list of five browsers, or an assistant's code with its two
+        // hosts, whichever is longer.
+        let mut body = [0u8; 1 + 1 + PAIRINGS * 24 + 600];
         let mut read = 0;
         while read < body.len() {
             match fetch_read(Request(request), &mut body[read..]) {
@@ -503,17 +598,36 @@ impl Page {
             (200, Action::Inspect(code)) => match body {
                 [VERSION, a, b, c, d, same] => {
                     self.inspected = Some(code);
+                    self.assistant = None;
                     Status::Inspected {
                         age: u32::from_le_bytes([*a, *b, *c, *d]),
                         same: *same == 1,
                     }
                 }
-                _ => Status::Service(500),
+                _ => match read_assistant(body) {
+                    Some((age, same, assistant)) => {
+                        self.inspected = Some(code);
+                        self.assistant = Some(assistant.clone());
+                        Status::InspectedAssistant {
+                            age,
+                            same,
+                            assistant,
+                        }
+                    }
+                    None => Status::Service(500),
+                },
             },
             (200, Action::Approve(_)) => {
                 self.code.set_text("");
                 self.inspected = None;
-                Status::Approved
+                match (self.assistant.take(), body) {
+                    (Some(a), [VERSION, 1]) => Status::AssistantApproved(a),
+                    (Some(_), _) => Status::AssistantRefused(500),
+                    (None, _) => Status::Approved,
+                }
+            }
+            (s, Action::Approve(_)) if s > 0 && self.assistant.is_some() => {
+                Status::AssistantRefused(s)
             }
             (200, Action::List) => match read_list(body) {
                 Some(list) => {
@@ -663,6 +777,7 @@ impl App for Page {
             nonce_req: None,
             probe: None,
             inspected: None,
+            assistant: None,
             step: None,
             status: Status::Idle,
             paired: None,
@@ -747,6 +862,7 @@ impl App for Page {
                 if typed.changed() {
                     // Another code: it is granskad before it is approved.
                     self.inspected = None;
+                    self.assistant = None;
                     // A nonce that is getting old is renewed while the user
                     // types, so that the press can be signed at once.
                     let _ = self.fresh_nonce();

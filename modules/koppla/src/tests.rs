@@ -378,3 +378,92 @@ fn review_0146_finding_6_the_web_view_says_open_vyberweb() {
     answer(&mut p, "", 405, b"method not allowed".to_vec());
     assert_eq!(p.status, Status::Idle);
 }
+
+/// docs/bygg/README.md, steg 3: an assistant's code. The site's answer to
+/// webb-code says who gets it and where it may publish, and the page says
+/// exactly that before Godkänn; webb-approve's `[1, 1]` says it is the
+/// account's, and where to remove it.
+#[test]
+fn an_assistants_code_says_what_is_approved() {
+    let said = |age: u8, same: u8| {
+        let mut b = vec![VERSION, age, 0, 0, 0, same, 1, 9];
+        b.extend(b"claude.ai");
+        b.push(18);
+        b.extend(b"ada.sidor.vyber.se");
+        b
+    };
+    // A host's length is what follows it, no more and no less.
+    let mut p = page();
+    answer(&mut p, "nonce", 200, nonce_answer(6));
+    type_code(&mut p, "WXYZ 2345");
+    let approve = p.layout().unwrap().approve;
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 1,
+        assertion: Ok(b"VYA1"),
+    });
+    let mut wrong = said(40, 1);
+    wrong.push(b'x');
+    answer(&mut p, "webb-code", 200, wrong);
+    assert_eq!(p.status, Status::Service(500));
+
+    let mut p = page();
+    answer(&mut p, "nonce", 200, nonce_answer(6));
+    type_code(&mut p, "WXYZ 2345");
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 1,
+        assertion: Ok(b"VYA1 inspect"),
+    });
+    answer(&mut p, "webb-code", 200, said(40, 1));
+    let shown = texts(&p);
+    assert_eq!(shown[2], "En assistent vill kopplas till ditt konto");
+    assert!(
+        shown[3].starts_with(
+            "En assistent (claude.ai) får bygga och publicera sidor på ada.sidor.vyber.se tills du tar bort den."
+        ),
+        "{}",
+        shown[3]
+    );
+    assert!(shown[3].contains("för 40 sekunder sedan från samma nätverk"));
+    assert_eq!(p.primary(), APPROVE);
+    answer(&mut p, "nonce", 200, nonce_answer(7));
+    mock::with(|h| h.id_waiting = false);
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 2,
+        assertion: Ok(b"VYA1 approve"),
+    });
+    let sent = answer(&mut p, "webb-approve", 200, vec![VERSION, 1]);
+    let mut want = vec![VERSION];
+    want.extend(b"WXYZ2345");
+    want.extend([7u8; NONCE]);
+    want.extend(b"VYA1 approve");
+    assert_eq!(sent, want);
+    let shown = texts(&p);
+    assert_eq!(shown[2], "Assistenten är kopplad");
+    assert!(shown[3].contains("på sidan publicera"), "{}", shown[3]);
+    assert_eq!(p.code.text(), "");
+
+    // Five already: said, and Godkänn stays for when one is removed.
+    let mut p = page();
+    answer(&mut p, "nonce", 200, nonce_answer(6));
+    type_code(&mut p, "WXYZ 2345");
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 1,
+        assertion: Ok(b"VYA1"),
+    });
+    answer(&mut p, "webb-code", 200, said(0, 0));
+    assert!(texts(&p)[3].contains("Har någon bett dig"));
+    answer(&mut p, "nonce", 200, nonce_answer(7));
+    mock::with(|h| h.id_waiting = false);
+    click(&mut p, approve);
+    p.event(Event::IdSigned {
+        request: 2,
+        assertion: Ok(b"VYA1"),
+    });
+    answer(&mut p, "webb-approve", 409, b"five".to_vec());
+    assert_eq!(texts(&p)[2], "Fem assistenter är kopplade");
+    assert_eq!(p.primary(), APPROVE);
+}

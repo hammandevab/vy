@@ -32,6 +32,17 @@ fn page() -> Page {
 
 /// The state as `sidor.rs` writes it.
 fn state(key: bool, tokens: &[[u8; 8]], pages: &[&str], flags: u8) -> Vec<u8> {
+    state_with(key, tokens, pages, flags, &[])
+}
+
+/// The same, with assistants: their ids and the hosts their tokens go to.
+fn state_with(
+    key: bool,
+    tokens: &[[u8; 8]],
+    pages: &[&str],
+    flags: u8,
+    assistants: &[([u8; 8], &str)],
+) -> Vec<u8> {
     let mut out = Vec::new();
     for s in ["ada", "sidor.vy.test"] {
         out.push(s.len() as u8);
@@ -56,6 +67,14 @@ fn state(key: bool, tokens: &[[u8; 8]], pages: &[&str], flags: u8) -> Vec<u8> {
         out.extend_from_slice(p.as_bytes());
         out.extend_from_slice(&2048u32.to_le_bytes());
         out.extend_from_slice(&1_797_724_800u64.to_le_bytes());
+    }
+    out.push(assistants.len() as u8);
+    for (id, client) in assistants {
+        out.extend_from_slice(id);
+        out.extend_from_slice(&1_797_724_800u64.to_le_bytes());
+        out.extend_from_slice(&0u64.to_le_bytes());
+        out.push(client.len() as u8);
+        out.extend_from_slice(client.as_bytes());
     }
     out
 }
@@ -389,4 +408,46 @@ fn starting_over_says_what_it_costs() {
     );
     assert!(shown.contains("utan rättigheter, för alltid"), "{shown}");
     assert!(shown.contains("en kopia"), "{shown}");
+}
+
+/// docs/bygg/README.md, steg 3: the account's assistants are listed with
+/// who gets their tokens, and one is removed by its id; none, and the
+/// page is as it was. A key the site keeps for the account is said to be
+/// so.
+#[test]
+fn the_assistants_are_listed_and_removed() {
+    let mut p = opened(state(true, &[], &[], 0));
+    let shown = texts(&mut p);
+    assert!(!shown.iter().any(|t| t == "Assistenter"));
+    assert!(shown.iter().any(|t| t.contains("publish.key")));
+    let mut p = opened(state_with(
+        true,
+        &[],
+        &["spel"],
+        4,
+        &[([5; 8], "claude.ai"), ([6; 8], "localhost")],
+    ));
+    let shown = texts(&mut p);
+    assert!(shown.iter().any(|t| t == "Assistenter"));
+    assert!(shown
+        .iter()
+        .any(|t| t == "claude.ai · kopplad 2026-12-20 · aldrig använd"));
+    assert!(shown.iter().any(|t| t.contains("som sajten håller åt dig")));
+    assert!(!shown.iter().any(|t| t.contains("Spara den, publish.key")));
+    press(&mut p, ID_ASSISTANT - 1);
+    let (_, url, body) = last_fetch();
+    assert_eq!(url, "http://localhost:8080/_vy/sidor/disconnect");
+    assert_eq!(&body[1 + 32..], &[6; 8]);
+    answer(
+        &mut p,
+        200,
+        [
+            &[1u8][..],
+            &state_with(true, &[], &["spel"], 4, &[([5; 8], "claude.ai")]),
+        ]
+        .concat(),
+    );
+    assert_eq!(p.state.as_ref().unwrap().assistants.len(), 1);
+    let s = state_with(false, &[], &[], 0, &[([5; 8], "claude.ai")]);
+    assert_eq!(read_state(&s[..s.len() - 1]), None);
 }
