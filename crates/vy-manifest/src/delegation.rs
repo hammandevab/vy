@@ -1,5 +1,5 @@
 //! A zone vouching for the keys of the hosts one level below it
-//! (`docs/bygg/README.md`): the zone's key in a TXT record at
+//! (SPEC-7.4.9, `docs/bygg/README.md`): the zone's key in a TXT record at
 //! `_vy.<zone>` of the form `v=vy1; d=<64 hex digits>`, and, served by
 //! each host at [`WELL_KNOWN_DELEGATION_PATH`], one line per key the zone
 //! vouches for: the hex of [`DELEGATION_TAG`], the host's name with its
@@ -110,7 +110,9 @@ pub fn delegated_keys(text: &str, host: &str, zone_keys: &[PublicKey]) -> Vec<Pu
 
 /// The key one line vouches for, when it holds for `host`.
 fn verify_line(line: &str, host: &str, zone_keys: &[PublicKey]) -> Option<PublicKey> {
-    if !line.len().is_multiple_of(2) || !line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+    if !line.len().is_multiple_of(2)
+        || !line.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
         return None;
     }
     let bytes: Vec<u8> = (0..line.len())
@@ -145,8 +147,9 @@ mod tests {
         SigningKey::from_seed(&[seed; 32])
     }
 
+    /// SPEC-7.4.9: the line's form, and what it holds for.
     #[test]
-    fn a_delegation_holds_for_its_host_and_zone_key_only() {
+    fn spec_7_4_9_a_delegation_holds_for_its_host_and_zone_key_only() {
         let zone = key(1);
         let user = key(2).public();
         let line = delegation_line(&zone, "ada.sidor.example", &user).unwrap();
@@ -196,8 +199,9 @@ mod tests {
         );
     }
 
+    /// SPEC-7.4.9: `v=vy1; d=<64 lower-case hex digits>`.
     #[test]
-    fn the_zone_record_has_one_form() {
+    fn spec_7_4_9_the_zone_record_has_one_form() {
         let zone = key(1).public();
         let record = dns_txt_delegation_record(&zone);
         assert_eq!(record, format!("v=vy1; d={zone}"));
@@ -215,8 +219,9 @@ mod tests {
         );
     }
 
+    /// SPEC-7.4.9: the zone is the name one label up, of two labels or more.
     #[test]
-    fn a_zone_is_one_label_up_and_has_two() {
+    fn spec_7_4_9_a_zone_is_one_label_up_and_has_two() {
         assert_eq!(
             delegation_zone("ada.sidor.vyber.se"),
             Some("sidor.vyber.se")

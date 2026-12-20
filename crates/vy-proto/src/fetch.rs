@@ -271,7 +271,7 @@ pub enum Restriction {
     LogWithdrawn,
     /// A first visit to a host without a record of its own, whose zone
     /// delegates (a `v=vy1; d=` record at `_vy.<zone>`) and does not
-    /// vouch for a key the host serves.
+    /// vouch for a key the host serves (SPEC-7.4.9).
     DelegationFailed {
         /// The zone's name looked up.
         name: String,
@@ -1237,7 +1237,7 @@ impl Fetcher {
                 let agreed = match self.confirmed_in_dns(address, published.clone()) {
                     Ok(agreed) => agreed,
                     // No record for the host: the zone above it may vouch
-                    // for its keys instead (`delegated`). When it does not
+                    // for its keys instead (SPEC-7.4.9). When it does not
                     // delegate, the origin's owner has said nothing in DNS
                     // (SPEC-7.4.7); a lookup of the zone that failed is a
                     // lookup that failed (SPEC-7.4.8); a zone that
@@ -1359,7 +1359,7 @@ impl Fetcher {
     }
 
     /// For a first visit to a host without a record of its own: the keys
-    /// its zone, the name one label up, vouches for (`docs/bygg/README.md`,
+    /// its zone, the name one label up, vouches for (SPEC-7.4.9,
     /// `vy_manifest::delegated_keys`). `None` when the host is in no zone
     /// or the zone delegates nothing: no `v=vy1; d=` record at
     /// `_vy.<zone>`. The keys that stand both in the host's
