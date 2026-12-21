@@ -340,6 +340,38 @@ Steg 1 på grenen `grafik-studio`. Det som skiljer sig från planen, och det som
 lagret, och granskningen såg hörnprogrammen kompilera och länka där, men inget test ritar en `BEND`
 där (fynd 6). Det kräver att webbvisningens prov får en sida med ABI 1.9.
 
-**Kvar till steg 2:** partiklar och band (L.3 ovan). Gnistorna i Däcket är i dag en `GLASS`
-var, ett åttahörnigt plan vänt mot ögat, och svärdets båge trianglar; i steg 2 blir de `SPARKS` och
-`TRAIL`.
+### Steg 2: gnistor och band
+
+Byggt på grenen `grafik-gnistor`, ovanpå steg 1 och rättningarna efter granskning 0150.
+
+- **Bilaga L.4 och L.5** står i `SPEC.md`: `dl_sparks` (import 64) och `dl_trail` (65), opkoderna
+  `SPARKS` (0x16) och `TRAIL` (0x17), och reglerna för hur klienten gör kvadraterna och banden
+  vända mot ögat och ritar dem som glas med hörnens alfa. Hotanalysen är
+  `docs/reviews/hotanalys-gnistor-och-band.md`. Det som skiljer sig från förslaget i L.3 ovan:
+  - **Inga mjuka gnistor.** `mjuk` kräver att glaset läser djupet bakom sig i samma pass, och
+    WebGL 2 ger inte det utan en kopia av djupet. Det kan komma till i 1.9 innan bilagan fryses,
+    som en flagga i samma opkod.
+  - **`SPARKS` och `TRAIL` står bland `GLASS`**, i vilken ordning som helst med det, som den frysta
+    H.2.1 redan tillåter för `dl_glass` efter varje opkod i 3D-delen. Sidan sorterar det som är
+    genomskinligt.
+  - **Klienten har ingen slump.** Varje gnista står i listan; sidan tar sina ur ett frö och
+    framens tid (princip 5). En utsändare i SDK:t kan komma senare; Däcket har sin egen.
+  - **Grafikkortet ritar hörnen som klienten gör**, en buffert för bilden med `draw_arrays`, inte
+    instanser: hörnen behövs ändå på processorn för budgeten, och referensen och grafikkortet får
+    då samma.
+- **Mätt.** vy-shells GL-test under Xvfb med Mesa llvmpipe: fyra fall (gnistor som lägger till
+  sitt ljus, gnistor som läggs över i linjärt ljus med rutor och vridning, ett band som tonar ut
+  bland glas, 64 `SPARKS` om 256 gnistor), högst 0,008 % av pixlarna mer än 16 från referensen
+  (gränsen 0,5 %). Att göra hörnen tar i release på en kärna här 2,7 ms för en listas högsta 65 536
+  gnistor och 5,9 ms för en miljon hörn av band.
+- **Däcket** har gnistor efter eldklotet och där det slår ned, rök, eldens strimma, svärdets båge i
+  två band och lyktornas sken som `SPARKS` och `TRAIL`, med bilderna `gnista.png` (fyra rutor) och
+  `band.png`. Den dyraste framen tar 61 % av bränslet som förut, den sista framen i det stora fallet
+  26 %, och lagret 69 % och 39 % av rasteriseringens budget. Webbvisningens kärna kör sidan ur ett
+  signerat paket i Node med samma bränsle och ritar båda fallen med högst 0,001 % avvikande
+  pixlar (ett engångsprov).
+
+**Inte prövat i steg 2:** samma som för `BEND`: ett riktigt grafikkort, och `SPARKS` och `TRAIL`
+med WebGL 2 i Chrome.
+
+**Kvar till steg 3:** material (L.4 i förslaget ovan).
