@@ -60,7 +60,7 @@ const ATTRIBUTES: [&str; 6] = [
 /// not bent. The joints are bytes as floats, the weights bytes
 /// over 255; `B` is the sum of the weighted matrices, the position
 /// `B · (p, 1)` and the normal `B`'s cofactor matrix times `n`, negated
-/// when its determinant is negative.
+/// when its determinant is negative and divided by its length.
 const BEND: &str = r#"
 const int JOINT_TEXELS = 768;
 uniform int u_bend;
@@ -90,7 +90,11 @@ void bend(inout vec3 p, inout vec3 n) {
     vec3 c1 = vec3(r0.y, r1.y, r2.y);
     vec3 c2 = vec3(r0.z, r1.z, r2.z);
     vec3 m = n.x * cross(c1, c2) + n.y * cross(c2, c0) + n.z * cross(c0, c1);
-    n = dot(c0, cross(c1, c2)) < 0.0 ? -m : m;
+    m = dot(c0, cross(c1, c2)) < 0.0 ? -m : m;
+    // Divided by its length, first by its largest magnitude so that no
+    // square overflows; 0 stays 0 (granskning 0150, fynd 5).
+    float big = max(max(abs(m.x), abs(m.y)), abs(m.z));
+    n = big > 0.0 ? normalize(m / big) : vec3(0.0);
 }
 "#;
 
