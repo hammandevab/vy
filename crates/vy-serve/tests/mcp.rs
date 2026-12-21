@@ -1282,6 +1282,9 @@ fn nothing_of_a_token_or_a_code_is_logged() {
     std::fs::create_dir_all(&pages).unwrap();
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vy-serve"))
         .env_clear()
+        // Windows sockets need SystemRoot; without it the server cannot
+        // bind (as in tests/bygg.rs).
+        .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
         .env("VY_DIR", &pages)
         .env("VY_ID_DIR", dir.join("id"))
         .env("VY_SIDOR_ZONE", ZONE)
