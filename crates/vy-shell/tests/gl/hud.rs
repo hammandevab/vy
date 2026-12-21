@@ -3,7 +3,8 @@
 //! SPEC-11.3.3's tolerance of the reference, which bends on the CPU
 //! (`scene3d::bent`). The cases: a tube of rings round a bent spine, as an
 //! arm or a leg, in plain light and in linear light with the shadow in
-//! corners; with a mirroring joint; and with many `BEND` of one model.
+//! corners; with a mirroring joint; with many `BEND` of one model; and
+//! with the largest numbers the rules allow (granskning 0150, fynd 5).
 //! Drawn by `motor2::run`.
 
 use vy_dl::{Bend, DisplayList, Look, Mesh, Scene, Shade};
@@ -200,6 +201,93 @@ fn arms(
     (dl.bytes().to_vec(), images)
 }
 
+/// Granskning 0150, fynd 5: the largest numbers the rules allow. A quad
+/// of half a unit made of positions of 2^-40, on one joint of 2^20 times
+/// the identity, under a `MESH` matrix of 2^20, 2^20 and 2^-20 along its
+/// axes: where it lands is ordinary, but its normals of 2^20 bent by the
+/// joint are about 2^60, and after the matrix's cofactors about 2^100,
+/// whose square no `f32` holds unless the bent normal is divided by its
+/// length first (SPEC-L.3.1).
+fn extreme() -> (Vec<u8>, ImageCache) {
+    let tiny = 1.0 / 1_099_511_627_776.0;
+    let big = 1_048_576.0f32;
+    let mut images = ImageCache::empty(0);
+    images.models.add(floor()).unwrap();
+    let positions = vec![
+        [-0.5 * tiny, -0.5 * tiny, 0.0],
+        [0.5 * tiny, -0.5 * tiny, 0.0],
+        [0.5 * tiny, 0.5 * tiny, 0.0],
+        [-0.5 * tiny, 0.5 * tiny, 0.0],
+    ];
+    let normals = vec![
+        [0.3 * big, 0.2 * big, -big],
+        [-0.3 * big, 0.2 * big, -big],
+        [-0.3 * big, -0.2 * big, -big],
+        [0.3 * big, -0.2 * big, -big],
+    ];
+    images
+        .models
+        .add(Model {
+            positions,
+            normals,
+            uvs: vec![[0.0, 0.0]; 4],
+            colors: vec![[200, 180, 150]; 4],
+            indices: vec![0, 1, 2, 0, 2, 3],
+            len: 12 + 4 * 44 + 12,
+            skin: Some(Skin {
+                joints: 1,
+                of: vec![[0; 4]; 4],
+                weights: vec![[255, 0, 0, 0]; 4],
+            }),
+        })
+        .unwrap();
+    let mut dl = DisplayList::new();
+    dl.begin().unwrap();
+    dl.scene(&scene([0.5, 0.8, -0.4])).unwrap();
+    dl.mesh(&mesh(1, IDENTITY), 2, 4).unwrap();
+    for (x, mirror) in [(-0.7f32, 1.0f32), (0.7, -1.0)] {
+        let joint = [
+            big * mirror,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            big,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            big,
+            0.0,
+        ];
+        let matrix = [
+            big,
+            0.0,
+            0.0,
+            x,
+            0.0,
+            big,
+            0.0,
+            1.0,
+            0.0,
+            0.0,
+            1.0 / big,
+            0.0,
+        ];
+        dl.bend(
+            &Bend {
+                mesh: mesh(2, matrix),
+                joints: vec![joint],
+            },
+            2,
+            4,
+        )
+        .unwrap();
+    }
+    dl.end().unwrap();
+    (dl.bytes().to_vec(), images)
+}
+
 /// The cases of ABI 1.9.
 pub(crate) fn cases() -> Vec<Case> {
     let (a, ia) = arms(3, |i| bent_arm(20.0 + 15.0 * i as f32), false);
@@ -216,10 +304,12 @@ pub(crate) fn cases() -> Vec<Case> {
     };
     let (c, ic) = arms(2, mirror, true);
     let (d, id) = arms(24, |i| bent_arm(4.0 * i as f32 - 40.0), false);
+    let (e, ie) = extreme();
     vec![
         ("three arms bent in plain light", a, ia),
         ("three arms bent the other way in linear light", b, ib),
         ("an arm whose last joint mirrors", c, ic),
         ("24 BEND of one model", d, id),
+        ("the largest numbers in a joint and a matrix", e, ie),
     ]
 }
