@@ -310,12 +310,20 @@ Steg 1 på grenen `grafik-studio`. Det som skiljer sig från planen, och det som
   Mesa llvmpipe: fyra fall (tre böjda armar i vanligt och i linjärt ljus, en led som speglar, 24
   `BEND` av samma modell) skiljer högst 0,004 % av pixlarna mer än 16 från referensen; gränsen är
   0,5 % (SPEC-11.3.3).
-- **Budgeten** räknar de böjda trianglarnas rutor och en enhet per hörn, så referensen böjer
-  hörnen också när grafikkortet ritar. Det tar 33 ms för en miljon hörn på fyra leder var (16
-  modeller om 65 536 hörn, release, en kärna av en Xeon på 2,1 GHz i den här miljön); en miljon är
-  vad en lista får ha (SPEC-D.4.3), och en lista över gränsen böjs inte alls
-  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`). Däckets två figurer om drygt 1 000 hörn
-  var tar under 0,1 ms.
+- **Budgeten** räknar de böjda trianglarnas rutor och en enhet per hörn, så klienten böjer
+  lägena på processorn också när grafikkortet ritar; normalerna och resten av modellen böjer bara
+  referensen, när den ritar (granskning 0150, fynd 3). En miljon är vad en lista får ha
+  (SPEC-D.4.3), och en lista över gränsen böjs inte alls
+  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`). Mätt i den här miljön (en kärna av en
+  Xeon på 2,1 GHz) med 15 `BEND` om 65 536 hörn på fyra leder i 1280 × 800: lagret och budgeten
+  tar 35,7 ms i release och i felsökningsbygget, mot 58,2 och 55,0 ms när lagret böjde hela
+  modellen. Däckets två figurer om drygt 1 000 hörn var tar under 0,1 ms.
+- **Granskning 0150** (`docs/reviews/0150-hud-och-leder.md`) är rättad: `vy-dev import` avkodar en
+  adress innan den prövas och läser bara filer i modellens mapp (fynd 1), och reserverar inget
+  förrän storlekarna är prövade mot bufferten, med tak för en accessor och för tillgången (fynd
+  2); ledmatriserna ligger tätt i sin textur, högst 3 MiB (fynd 4); och en böjd normal delas med
+  sin längd i hörnet, som SPEC-L.3.1 nu säger, med ett fall i GL-testet med de största tal
+  reglerna tillåter (fynd 5).
 - **Däcket** (`modules/dacket`, `docs/EXEMPEL.md`): figurerna, elden, gnistorna och bågen efter
   svärdet som `GLASS`, punktljus, relief, mjuka skuggor, strålar, skugga i vrår och bildens färg.
   Två fall, `dacket-1280x800@1` och `dacket-800x600@1-small`. Mätt i konformansen: den dyraste
@@ -327,9 +335,10 @@ Steg 1 på grenen `grafik-studio`. Det som skiljer sig från planen, och det som
   gjorde scenen dyr var långa smala trianglar (repen, nu i åtta bitar) och stora platta ytor som
   kastade skugga över hela skuggkartan (däcket, nu utan skugga).
 
-**Inte prövat:** grafikkortets väg på ett riktigt grafikkort, och `BEND` med WebGL 2 i Chrome
-(webbvisningens grafikkortsväg): koden är `gl3d.rs` genom `gles.rs`, som för resten av lagret, men
-inget test ritar en `BEND` där. Det kräver att webbvisningens prov får en sida med ABI 1.9.
+**Inte prövat:** grafikkortets väg på ett riktigt grafikkort, och att WebGL 2 i Chrome ritar en
+`BEND` (webbvisningens grafikkortsväg): koden är `gl3d.rs` genom `gles.rs`, som för resten av
+lagret, och granskningen såg hörnprogrammen kompilera och länka där, men inget test ritar en `BEND`
+där (fynd 6). Det kräver att webbvisningens prov får en sida med ABI 1.9.
 
 **Kvar till steg 2:** partiklar och band (L.3 ovan). Gnistorna i Däcket är i dag en `GLASS`
 var, ett åttahörnigt plan vänt mot ögat, och svärdets båge trianglar; i steg 2 blir de `SPARKS` och
