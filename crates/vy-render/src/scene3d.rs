@@ -43,6 +43,10 @@ pub const INK_UNITS_PER_PIXEL: u64 = 1;
 /// A polygon of a lit `MESH` costs this part of its box more when the
 /// layer has the pass before it (SPEC-9.3.3, SPEC-I.3.1): a sixteenth.
 pub const DEPTHS_SHARE: u64 = 16;
+/// In a layer with a `LOOK`, which a window draws only on a graphics card
+/// (SPEC-11.3.4), a model's polygons cost this part of what their boxes
+/// add up to (SPEC-9.3.3): an eighth.
+pub const LOOK_BOX_SHARE: u64 = 8;
 
 /// The most a sample's colour is in linear light, the largest half float
 /// (SPEC-H.3.3): what the GPU's frame holds.
@@ -632,10 +636,17 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
     let lights = &layer.lights[..];
     let pre = layer.needs_depths();
+    let share = if layer.look.is_some() {
+        LOOK_BOX_SHARE
+    } else {
+        1
+    };
+    let count =
+        |d: &Drawn, s: &mut Scratch| mesh_units(d, sc, &sun, scale, w, h, lights, pre, s, share);
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
-            *u = mesh_units(d, sc, &sun, scale, w, h, lights, pre, &mut scratch);
+            *u = count(d, &mut scratch);
         }
     } else {
         // Chunks of about the same number of triangles each.
@@ -656,11 +667,11 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
                 let (part, after) = rest.split_at_mut(pair[1] - pair[0]);
                 rest = after;
                 let chunk = &meshes[pair[0]..pair[1]];
-                let sun = &sun;
+                let count = &count;
                 s.spawn(move || {
                     let mut scratch = Scratch::default();
                     for (u, d) in part.iter_mut().zip(chunk) {
-                        *u = mesh_units(d, sc, sun, scale, w, h, lights, pre, &mut scratch);
+                        *u = count(d, &mut scratch);
                     }
                 });
             }
@@ -836,6 +847,7 @@ fn mesh_units(
     lights: &[Light],
     depths: bool,
     s: &mut Scratch,
+    share: u64,
 ) -> u64 {
     let mut units = OP_UNITS;
     // With the pass before the layer a polygon of a lit MESH costs a
@@ -894,6 +906,9 @@ fn mesh_units(
     } else {
         0
     };
+    // The polygons' boxes, in the window and in the shadow map, counted
+    // apart: with a LOOK they cost a share of their sum.
+    let mut boxes: u64 = 0;
     for t in d.model.indices.chunks_exact(3) {
         let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
         let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
@@ -907,7 +922,7 @@ fn mesh_units(
             let pass = if pre { u / DEPTHS_SHARE } else { 0 };
             (u.saturating_mul(4 + u64::from(k)) / 4).saturating_add(pass)
         };
-        units = units.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+        boxes = boxes.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
             boxes_units(pa, pb, pc)
         } else {
             tri_units(
@@ -921,7 +936,7 @@ fn mesh_units(
         }));
         if casts {
             let (pa, pb, pc) = (s.map[a], s.map[b], s.map[c]);
-            units = units.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+            boxes = boxes.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
                 boxes_units(pa, pb, pc)
             } else {
                 tri_units(
@@ -935,7 +950,7 @@ fn mesh_units(
             });
         }
     }
-    units
+    units.saturating_add(boxes / share)
 }
 
 /// An image's smaller sizes (SPEC-D.7.3), RGBA, each side a power of two
@@ -3383,6 +3398,47 @@ mod tests {
         );
     }
 
+    /// SPEC-9.3.3: in a list with a `LOOK`, which a window draws only on a
+    /// graphics card, a model's polygons cost an eighth of what their
+    /// boxes add up to, in the window and in the shadow map; its op and
+    /// the `LOOK`'s units a pixel cost as they do without.
+    #[test]
+    fn spec_9_3_3_with_a_look_a_models_boxes_cost_an_eighth() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255; 3])).unwrap();
+        let charged = |flags: i32, look: bool| {
+            let bytes = list_of(&scene(), &[mesh(1, flags)], |dl| {
+                if look {
+                    dl.look(&Look {
+                        exposure: 1.0,
+                        bloom: 0.0,
+                        bloom_from: 1.0,
+                        haze: 1.0,
+                    })
+                    .unwrap();
+                }
+            });
+            let ops = vy_dl::decode(&bytes).unwrap();
+            charge(&layer(&ops, &images).unwrap(), 32, 32, 1.0, u64::MAX).units
+        };
+        let look = OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
+        // Two boxes of the whole 32 x 32 window.
+        let window = 2 * 32 * 32;
+        assert_eq!(charged(m3::UNLIT, false), 2 * OP_UNITS + window);
+        assert_eq!(
+            charged(m3::UNLIT, true),
+            2 * OP_UNITS + look + window / LOOK_BOX_SHARE
+        );
+        // Casting, the boxes in the shadow map are in the sum too: the
+        // eighth is of the sum, not of each box.
+        let map = 2 * 1845 * 1845;
+        assert_eq!(charged(m3::CASTS, false), 2 * OP_UNITS + window + map);
+        assert_eq!(
+            charged(m3::CASTS, true),
+            2 * OP_UNITS + look + (window + map) / LOOK_BOX_SHARE
+        );
+    }
+
     /// SPEC-9.3.3, SPEC-D.7.1: a triangle that reaches behind `near` is
     /// charged the box round the polygon clipping leaves of it (review
     /// 0035, finding 3): here the corners (37.3, 16), (48, 16), (16, -16)
@@ -5034,7 +5090,8 @@ mod tests {
         dl.end().unwrap();
         let ops = vy_dl::decode(dl.bytes()).unwrap();
         let lay = layer(&ops, &images).unwrap();
-        let each = OP_UNITS + 2 * 32 * 32;
+        // With the LOOK each costs an eighth of its boxes (SPEC-9.3.3).
+        let each = OP_UNITS + 2 * 32 * 32 / LOOK_BOX_SHARE;
         let head = OP_UNITS + OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
         let all = charge(&lay, 32, 32, 1.0, u64::MAX);
         assert_eq!(
@@ -5817,8 +5874,9 @@ mod tests {
             cost(0, vec![Op::Shade(shade_of(0.0, 2, 8, 0.0))]),
             plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px
         );
-        // With the pass: both triangles' boxes are the whole window.
-        let pass = 2 * px / DEPTHS_SHARE;
+        // With the pass: both triangles' boxes are the whole window, and
+        // with the LOOK the mesh's polygons cost an eighth (SPEC-9.3.3).
+        let pass = 2 * px / DEPTHS_SHARE / LOOK_BOX_SHARE;
         assert_eq!(
             cost(0, vec![Op::Shade(shade_of(0.5, 0, 1, 0.0))]),
             plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px + pass
