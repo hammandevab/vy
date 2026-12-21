@@ -451,5 +451,15 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   där striden är och mjukt bakom. Den dyraste framen tar 63 % av bränslet, och det stora fallets
   lager 18 % av rasteriseringens budget.
 
-**Kvar:** kantljus på figurerna i motljus, vatten och höjddimma (steg 4) och många av samma
-(steg 5).
+### Kantljus
+
+- **Bilaga L.10 och L.11** står i `SPEC.md`: `dl_rim` (import 68) och opkoden `RIM` (0x1A, 11
+  byte): en bild, en styrka och en bredd. Ytor med bilden får en kant i solens färg där de vänder
+  sig bort från ögat och solen står bakom dem. Den ges per bild, inte för hela lagret, så att
+  däcket, som också ses snett långt bort, inte lyser. Hotanalysen är
+  `docs/reviews/hotanalys-kantljus.md`. vy-shells GL-test har tre fall (`tests/gl/kantljus.rs`),
+  högst 0,002 % av pixlarna mer än 16 från referensen.
+- **Däckets fem figurer** har kantljus. Den dyraste framen tar 63 % av bränslet.
+
+**Kvar:** vatten och höjddimma (steg 4), många av samma (steg 5), och glans, metall, sken och hål
+per texel (`MATTER`).

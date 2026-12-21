@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Focus, Grade, Look, Scene, Shade, Toon};
+use vy_sdk::m3::{Focus, Grade, Look, Rim, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -88,9 +88,9 @@ const MANA: Color = Color::rgb(0x3E, 0x7C, 0xD8);
 const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 
 const TITLE: &str = "Däcket";
-const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner, sedd snett bakifrån över svärdsmannens axel; kajen och himlen bakom är mjuka som genom en lins. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
+const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner, sedd snett bakifrån över svärdsmannens axel; kajen och himlen bakom är mjuka som genom en lins, och figurerna har en ljus kant i motljuset. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
 const SUB: &str =
-    "3D-lagret: tecknat, med figurer som böjs av sina skelett, gnistor, band och skärpedjup (ABI 1.9)";
+    "3D-lagret: tecknat, med figurer som böjs av sina skelett, gnistor, band, skärpedjup och kantljus (ABI 1.9)";
 
 struct Page {
     window: Window,
@@ -186,6 +186,21 @@ impl Page {
             blur: 1.0,
             size: 3,
         })?;
+        // The figures outlined by the low sun behind them (ABI 1.9,
+        // SPEC-L.10); the deck and the things are not.
+        for image in [
+            KAMPE_BILD,
+            MAGIKER_BILD,
+            KAPTEN_BILD,
+            MATROS_BILD,
+            PIRAT_BILD,
+        ] {
+            f.rim(&Rim {
+                image,
+                strength: 1.4,
+                width: 0.3,
+            })?;
+        }
         fight.bends(f, t)?;
         // The eye's right and up, for what faces it.
         let v = scene.view;

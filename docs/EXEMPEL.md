@@ -1486,6 +1486,9 @@ servern.
   ritas som genom en lins (`FOCUS`, SPEC bilaga L.8): skarpt där striden är, fem meter bort och
   tre och en halv meter åt varje håll, och sedan mjukare över fjorton meter, så att kajen, husen
   och himlen blir en bakgrund. Det skarpa smetas inte ut över det mjuka bakom det.
+- **Kantljuset.** Solen står lågt bakom det ögat ser, och figurernas bilder har en `RIM` (SPEC
+  bilaga L.10): en ljus kant i solens färg där en figur vänder sig bort från ögat. Däcket och
+  sakerna har ingen, så att däcket långt bort inte lyser.
 - **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",
   "Ropa", "Dra", "Anfall"). De är gjorda med AI-modeller för bild och för bild till 3D och ligger
   som glTF 2.0 i sidans katalog (`res/*.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till
