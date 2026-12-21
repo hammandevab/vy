@@ -95,7 +95,9 @@ avkodar en fils adress innan det prövar den, och läser bara filer i glTF-filen
 den: varje del av sökvägen ett vanligt namn (inga `..`, ingen rot eller enhet), inga `\`, `:` eller
 NUL, och filen, länkar följda, i mappen (granskning 0150, fynd 1). Det prövar varje accessors och
 bilds slut mot sin buffert med kontrollerad aritmetik innan det reserverar något, en accessor får
-hålla högst 2^24 tal och tillgången med sina bilder högst 64 MiB (fynd 2).
+hålla högst 2^24 tal och tillgången med sina bilder högst 64 MiB (fynd 2). Klippens nycklar räknas
+mot de 64 MiB innan varje kanal läses, så att en liten fil med många kanaler på samma accessor inte
+får verktyget att hålla mer än en tillgång kan vara (granskning 0150, efter rättningarna).
 
 ## Test som bevisar begränsningen
 

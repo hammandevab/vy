@@ -275,6 +275,29 @@ struct Doc<'a> {
 }
 
 impl Doc<'_> {
+    /// How many numbers accessor `i` holds, read from its count and type
+    /// without reading it.
+    fn values(&self, i: usize) -> Result<usize> {
+        let a = get(self.json, "accessors")
+            .get(i)
+            .ok_or_else(|| anyhow!("no accessor {i}"))?;
+        let count = num(a, "count").ok_or_else(|| anyhow!("accessor {i} has no count"))?;
+        let width = match a.get("type").and_then(Value::as_str) {
+            Some("SCALAR") => 1,
+            Some("VEC2") => 2,
+            Some("VEC3") => 3,
+            Some("VEC4") => 4,
+            Some("MAT4") => 16,
+            t => bail!("accessor {i} is of type {t:?}"),
+        };
+        count
+            .checked_mul(width)
+            .filter(|&v| v <= MAX_ACCESSOR_VALUES)
+            .ok_or_else(|| {
+                anyhow!("accessor {i} holds {count} of {width}: more than {MAX_ACCESSOR_VALUES} numbers")
+            })
+    }
+
     fn accessor(&self, i: usize) -> Result<Acc> {
         let a = get(self.json, "accessors")
             .get(i)
@@ -300,12 +323,7 @@ impl Doc<'_> {
         };
         let normalized = a.get("normalized").and_then(Value::as_bool) == Some(true);
         // Bounded before anything is reserved (granskning 0150, fynd 2).
-        let values = count
-            .checked_mul(width)
-            .filter(|&v| v <= MAX_ACCESSOR_VALUES)
-            .ok_or_else(|| {
-                anyhow!("accessor {i} holds {count} of {width}: more than {MAX_ACCESSOR_VALUES} numbers")
-            })?;
+        let values = self.values(i)?;
         let Some(view) = num(a, "bufferView") else {
             // No data: zeros (glTF 2.0, 3.6.2.1).
             return Ok(Acc {
@@ -1109,8 +1127,12 @@ pub fn convert(
     }
     summary.parts = parts;
 
-    // Clips.
+    // Clips. What the clips will hold is counted before each channel is
+    // read, so that a small file cannot make the importer keep more than
+    // an asset can be (granskning 0150, fynd 2). The count is the
+    // channel's accessors as they stand, an upper bound on what is kept.
     let mut clips = 0usize;
+    let mut kept = w.0.len();
     for (ai, anim) in get(&json, "animations").iter().enumerate() {
         let samplers = get(anim, "samplers");
         let mut channels = Vec::new();
@@ -1137,8 +1159,23 @@ pub fn convert(
                 .get("interpolation")
                 .and_then(Value::as_str)
                 .unwrap_or("LINEAR");
-            let times = doc.accessor(num(s, "input").unwrap_or(usize::MAX))?;
-            let values = doc.accessor(num(s, "output").unwrap_or(usize::MAX))?;
+            let (input, output) = (
+                num(s, "input").unwrap_or(usize::MAX),
+                num(s, "output").unwrap_or(usize::MAX),
+            );
+            kept = doc
+                .values(input)?
+                .checked_add(doc.values(output)?)
+                .and_then(|v| v.checked_mul(4))
+                .and_then(|b| b.checked_add(kept))
+                .unwrap_or(usize::MAX);
+            if kept > MAX_ASSET_BYTES {
+                bail!(
+                    "animation {ai} channel {ci}: the asset would be more than {MAX_ASSET_BYTES} bytes, which no page can hold"
+                );
+            }
+            let times = doc.accessor(input)?;
+            let values = doc.accessor(output)?;
             let width = if path == 1 { 4 } else { 3 };
             if times.width != 1 || values.width != width {
                 bail!("animation {ai} channel {ci}: keys of the wrong shape");
