@@ -19,8 +19,8 @@ Så gjordes de:
 2. Ett 3D-nät med skelett och ett klipp ur bilden, gjort med en AI-modell för bild till 3D
    (Meshy, genom Higgsfield).
 3. Bilden i filen sparad som PNG i 1024 x 1024, svärdet lagt som en nod under handen, klippet
-   omdöpt till `Hugg` respektive `Kast`, och det filen inte använder taget bort (tangenterna och
-   den ursprungliga bilden).
+   omdöpt till `Hugg` respektive `Kast`, och det filen inte använder taget bort
+   (tangentvektorerna och den ursprungliga bilden).
 4. `cargo run -p vy-dev -- import modules/dacket/res/svardsman.glb modules/dacket/res` och
    detsamma för `magiker.glb`. Testet `dackets_figures_are_what_the_import_makes` i vy-dev prövar
    att `.vyt` och bilderna är just vad importen gör av filerna.
