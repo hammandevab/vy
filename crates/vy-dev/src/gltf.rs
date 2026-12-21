@@ -24,7 +24,7 @@
 //! accessors, base64 and the PNG header – is here.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
@@ -80,12 +80,12 @@ pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow!("{} has no file name", path.display()))?
         .to_string();
-    let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
     let load = move |uri: &str| -> Result<Vec<u8>> {
-        if uri.contains("..") || uri.starts_with('/') || uri.contains(':') {
-            bail!("the file names {uri:?}: only files beside it are read");
-        }
-        let p = dir.join(percent_decode(uri)?);
+        let p = beside(&dir, uri)?;
         std::fs::read(&p).with_context(|| format!("reading {}", p.display()))
     };
     let imported = convert(&bytes, &stem, &load)?;
@@ -95,6 +95,34 @@ pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
         std::fs::write(out_dir.join(name), png)?;
     }
     Ok(imported)
+}
+
+/// The file in `dir` that `uri` names, a relative address as glTF has
+/// them: decoded first, then refused unless every part of it is a plain
+/// name (no `..`, `.`, root or drive), it has no `\\`, `:` or NUL, and the
+/// file it leads to, links followed, lies in `dir` (granskning 0150, fynd
+/// 1).
+fn beside(dir: &Path, uri: &str) -> Result<PathBuf> {
+    let name = percent_decode(uri)?;
+    let refused = || anyhow!("the file names {uri:?}: only files beside it are read");
+    if name.is_empty() || name.contains(['\\', ':', '\0']) {
+        return Err(refused());
+    }
+    let rel = Path::new(&name);
+    if !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(refused());
+    }
+    let base = dir
+        .canonicalize()
+        .with_context(|| format!("reading {}", dir.display()))?;
+    let full = base
+        .join(rel)
+        .canonicalize()
+        .with_context(|| format!("reading {}", base.join(rel).display()))?;
+    if !full.starts_with(&base) {
+        return Err(refused());
+    }
+    Ok(full)
 }
 
 fn percent_decode(s: &str) -> Result<String> {
