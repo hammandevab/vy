@@ -794,6 +794,11 @@ planerat.
 | `POST /_vy/mcp/token` | formulär: `authorization_code` med `code_verifier`, eller `refresh_token`; svaret har `access_token` (`vyat_…`, en timme), `refresh_token` (`vyrt_…`) och `expires_in`; fel är `invalid_grant` |
 | `POST /_vy/sidor/disconnect` | biljetten och assistentens id (8 byte): läget, som har assistenterna sist |
 
+**Bygget.** `vy_build` och `vy_preview` tar kontots tur som `/_vy/bygg/build` gör
+(`Bygg::take_turn` och `Bygg::queue_turn`, granskning 0149 fynd 5): ett bygge åt gången, och varje
+försök räknas mot timmen och dygnet. `vy_publish` publicerar genom `Sidor::publish_built`, som
+prövar modulen mot ABI:t och utkastets version innan den signeras (granskning 0149 fynd 2).
+
 **Protokollet.** En klient som börjar med `initialize` talar 2025-11-25, 2025-06-18 eller 2025-03-26
 (den äldre klientens val när det är en av dem, annars 2025-11-25), utan `Mcp-Session-Id`. En klient
 som har sin version i varje begärans `_meta` talar 2026-07-28: `server/discover`, `resultType`,
