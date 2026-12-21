@@ -521,7 +521,13 @@ fn import_reads_only_files_in_its_own_folder() {
         .to_str()
         .unwrap()
         .chars()
-        .map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() })
+        .map(|c| {
+            if c == '/' {
+                "%2F".to_string()
+            } else {
+                c.to_string()
+            }
+        })
         .collect();
     let mut import = |uri: &str| {
         doc["buffers"][0]["uri"] = json!(uri);
@@ -546,7 +552,10 @@ fn import_reads_only_files_in_its_own_folder() {
         "",
     ] {
         let e = import(uri).expect_err(uri);
-        assert!(format!("{e:#}").contains("only files beside it"), "{uri}: {e:#}");
+        assert!(
+            format!("{e:#}").contains("only files beside it"),
+            "{uri}: {e:#}"
+        );
     }
     // A link in the folder to the file outside it.
     #[cfg(unix)]
@@ -558,4 +567,76 @@ fn import_reads_only_files_in_its_own_folder() {
     let got = import("sub/arm%20data.bin").unwrap();
     assert_eq!(got.summary.parts, 1);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Granskning 0150, fynd 2: files of a few hundred bytes that ask for
+/// billions of numbers, or name ranges past their buffers, are refused
+/// before anything is reserved, and nothing overflows.
+#[test]
+fn import_refuses_hostile_sizes_before_it_reserves() {
+    let doc = |accessor: Value, extra: &dyn Fn(&mut Value)| {
+        let mut d = json!({
+            "asset": {"version": "2.0"},
+            "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "accessors": [accessor],
+            "buffers": [{"byteLength": 16, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAA=="}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 16}],
+        });
+        extra(&mut d);
+        serde_json::to_vec(&d).unwrap()
+    };
+    let refused = |bytes: Vec<u8>, says: &str| {
+        assert!(bytes.len() < 1000);
+        let e = convert(&bytes, "x", &none).expect_err(says);
+        assert!(format!("{e:#}").contains(says), "{says}: {e:#}");
+    };
+    let none_view = |count: u64| json!({"componentType": 5126, "type": "VEC3", "count": count});
+    // 3 · 10^8, 2^40 and 6.1 · 10^18 vertices without a view: no reservation.
+    for count in [300_000_000u64, 1 << 40, 6_100_000_000_000_000_000] {
+        refused(doc(none_view(count), &|_| {}), "more than 16777216 numbers");
+    }
+    // Within the cap but past the view's 16 bytes.
+    refused(
+        doc(
+            json!({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 5_000_000}),
+            &|_| {},
+        ),
+        "reads past its buffer view",
+    );
+    // A stride of 0 would let any count read the same 12 bytes.
+    refused(
+        doc(
+            json!({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 5_000_000}),
+            &|d| d["bufferViews"][0]["byteStride"] = json!(0),
+        ),
+        "byteStride of 0",
+    );
+    // A view whose end does not fit in a number.
+    refused(
+        doc(
+            json!({"bufferView": 0, "componentType": 5126, "type": "VEC3", "count": 1}),
+            &|d| d["bufferViews"][0]["byteOffset"] = json!(u64::MAX),
+        ),
+        "lies outside its buffer",
+    );
+    // An image's view likewise.
+    refused(
+        doc(none_view(3), &|d| {
+            d["bufferViews"][0]["byteOffset"] = json!(u64::MAX - 4);
+            d["images"] = json!([{"bufferView": 0, "mimeType": "image/png"}]);
+            d["textures"] = json!([{"source": 0}]);
+            d["materials"] = json!([{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]);
+        }),
+        "image 0 lies outside its buffer",
+    );
+    // A GLB whose chunk says it is 4 GiB long.
+    let mut glb = glb(&json!({"asset": {"version": "2.0"}}), &[0; 8]);
+    let at = glb.len() - 16;
+    glb[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let e = convert(&glb, "x", &none).unwrap_err();
+    assert!(format!("{e:#}").contains("past the file's end"), "{e:#}");
+    // The whole asset: no more than a page can hold.
+    assert!(too_large(64 << 20).is_ok());
+    assert!(too_large((64 << 20) + 1).is_err());
 }
