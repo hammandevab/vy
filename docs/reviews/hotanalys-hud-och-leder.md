@@ -75,7 +75,11 @@ får tillbaka är statuskoder och modellens id.
    - Modeller med hud räknas i instansens 64 MiB med hela sitt `len`.
 4. **Inga tal som en drivrutin inte tål.** Ledmatriserna är ändliga och högst 2^20; ett hörns
    böjda läge är då högst omkring 2^42, och efter `MESH`-matrisen och ögat fortfarande ändligt i
-   `f32`. En blandning utan invers ger normalen 0, som förblir 0 när den normeras (SPEC-D.7.4).
+   `f32`. Den böjda normalen kan bli omkring 2^62 och efter `MESH`-matrisens kofaktorer omkring
+   2^105, vars kvadrat flödar över (granskning 0150, fynd 5). Därför normeras den i hörnet, efter
+   böjningen och före `MESH`-matrisen (SPEC-L.3.1): delad med sitt största belopp och sedan med sin
+   längd, så att inget tal i räkningen blir större än 1, och 0 när den är 0. Efter `MESH`-matrisen
+   är den då högst omkring 2^41. En blandning utan invers ger normalen 0, som förblir 0.
    Grafikkortet läser matriserna med `texelFetch` ur en textur av `RGBA32F` utan filtrering, med
    index som alltid ligger i texturen.
 5. **Samma bild inom gränsen.** Reglerna är skrivna i reella tal (SPEC-L.3.1), referensen ritar
