@@ -308,8 +308,14 @@ fn spec_l_3_1_a_list_past_the_vertices_bends_nothing() {
     let fifteen = bends(15);
     let within = layer(&fifteen, &images).expect("983 040 vertices");
     assert_eq!(within.meshes.len(), 15);
-    let p = within.meshes[0].model.positions[1];
+    // Bent where it is counted: a unit a vertex, and the boxes of the
+    // bent positions (SPEC-9.3.3).
+    let mut bent = Vec::new();
+    crate::scene3d::bent_positions(&within.meshes[0].model, &[elbow(); 4], &mut bent);
+    let p = bent[1];
     assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] + 0.4999).abs() < 1e-5 && (p[2] - 5.0).abs() < 1e-5);
+    let c = charge(&within, 32, 32, 1.0, u64::MAX);
+    assert!(c.units > 15 * n as u64, "{}", c.units);
     assert!(layer(&bends(16), &images).is_none(), "1 048 576 vertices");
     let at = std::time::Instant::now();
     assert!(layer(&bends(1024), &images).is_none());
@@ -367,9 +373,10 @@ fn spec_9_3_3_a_bend_is_charged_for_where_it_is_bent() {
     let just_mesh = cost(vec![Op::Scene(scene()), Op::Mesh(mesh(2))]);
     let c = charge(&l, 32, 32, 1.0, just_mesh);
     assert_eq!((c.meshes, c.cut, c.units), (1, Some(2), just_mesh));
-    // The layer keeps the living model for the GPU and the bent one for
-    // the reference.
+    // The layer keeps the living model: the GPU bends it, and the
+    // reference where it draws and counts it (granskning 0150, fynd 3).
     let d = &l.meshes[1];
     assert!(Arc::ptr_eq(d.source, images.models.get(1).unwrap()));
-    assert!(d.model.skin.is_none() && d.joints.is_some_and(|j| j.len() == 2));
+    assert!(Arc::ptr_eq(&d.model, d.source));
+    assert!(d.model.skin.is_some() && d.joints.is_some_and(|j| j.len() == 2));
 }
