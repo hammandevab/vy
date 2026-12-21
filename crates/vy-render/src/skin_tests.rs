@@ -134,7 +134,8 @@ fn picture(bytes: &[u8], images: &ImageCache) -> Vec<u8> {
 
 /// SPEC-L.3.1: each vertex's matrix is its joints' weighted over 255, its
 /// position that matrix times it, its normal the matrix's cofactors
-/// times it, turned over where the matrix mirrors; and a `BEND` is drawn
+/// times it, turned over where the matrix mirrors and divided by its
+/// length, however long; and a `BEND` is drawn
 /// exactly as the `MESH` of a model whose vertices are bent so, the
 /// shadow map and the pass before the layer included.
 #[test]
@@ -170,6 +171,41 @@ fn spec_l_3_1_a_bend_is_its_mesh_with_the_vertices_bent() {
         flipped.normals[0]
     );
     assert_eq!(flipped.positions[0], [1.5, -0.5, 5.0]);
+    // A joint of 2^20 times a normal of 2^20: 2^60 before it is divided,
+    // and its length's square past what an f32 holds; divided, 1
+    // (granskning 0150, fynd 5). A blend that flattens everything: 0.
+    let mut long = arm();
+    long.normals = vec![[0.6 * 1_048_576.0, 0.0, -0.8 * 1_048_576.0]; 8];
+    let huge = [
+        1_048_576.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1_048_576.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1_048_576.0,
+        0.0,
+    ];
+    let unit = bent(&long, &[huge, huge]);
+    assert!(
+        close(unit.normals[0], [0.6, 0.0, -0.8]),
+        "{:?}",
+        unit.normals[0]
+    );
+    let flat = [0.0; 12];
+    assert_eq!(bent(&long, &[flat, flat]).normals[0], [0.0; 3]);
+    assert_eq!(
+        crate::scene3d::unit_bounded([f32::INFINITY, 0.0, 0.0]),
+        [0.0; 3]
+    );
+    assert_eq!(
+        crate::scene3d::unit_bounded([0.0, -3.0e38, 0.0]),
+        [0.0, -1.0, 0.0]
+    );
     // The texture coordinates, colours and triangles are the model's.
     assert_eq!(
         (b.uvs.clone(), b.colors.clone(), b.indices.clone()),

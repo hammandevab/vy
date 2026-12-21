@@ -945,12 +945,6 @@ pub(crate) fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
     core::array::from_fn(|r| core::array::from_fn(|c| (sign * cof(r, c)) as f32))
 }
 
-/// `model` with its vertices bent by `joints` (SPEC-L.3.1): each vertex's
-/// matrix `B` is the sum of its joints' matrices times their weights over
-/// 255, its position `B · (p, 1)` and its normal `B`'s normal matrix
-/// ([`normal_matrix`]) times `n`. The image coordinates, colours and
-/// triangles are the model's. The model has a skin whose every joint is
-/// below `joints.len()` ([`layer`] has checked).
 /// Vertex `i`'s matrix `B`, its joints' weighted (SPEC-L.3.1).
 fn blended(skin: &crate::model::Skin, i: usize, joints: &[[f32; 12]]) -> [f32; 12] {
     let mut b = [0.0f32; 12];
@@ -981,6 +975,13 @@ pub(crate) fn bent_positions(model: &Model, joints: &[[f32; 12]], out: &mut Vec<
     );
 }
 
+/// `model` with its vertices bent by `joints` (SPEC-L.3.1): each vertex's
+/// matrix `B` is the sum of its joints' matrices times their weights over
+/// 255, its position `B · (p, 1)` and its normal `B`'s normal matrix
+/// ([`normal_matrix`]) times `n`, divided by its length ([`unit_bounded`]).
+/// The image coordinates, colours and triangles are the model's. The model
+/// has a skin whose every joint is below `joints.len()` ([`layer`] has
+/// checked).
 pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
     let skin = model.skin.as_ref().expect("a BEND's model has a skin");
     let mut out = Model {
@@ -996,11 +997,26 @@ pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
         let b = blended(skin, i, joints);
         out.positions.push(apply(&b, p));
         let nm = normal_matrix(&b);
-        out.normals.push(core::array::from_fn(|r| {
+        out.normals.push(unit_bounded(core::array::from_fn(|r| {
             nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
-        }));
+        })));
     }
     out
+}
+
+/// `v` divided by its length, 0 when that is 0 (SPEC-L.3.1, SPEC-D.7.4):
+/// first by its largest magnitude, so that no square in the length can
+/// overflow however large `v` is (granskning 0150, fynd 5). A `v` that is
+/// not finite, which the limits of SPEC-L.2.2 do not let a bent normal
+/// be, is 0 too.
+pub(crate) fn unit_bounded(v: [f32; 3]) -> [f32; 3] {
+    let big = v[0].abs().max(v[1].abs()).max(v[2].abs());
+    if !(big > 0.0 && big.is_finite()) {
+        return [0.0; 3];
+    }
+    let w = v.map(|x| x / big);
+    let l = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+    w.map(|x| x / l)
 }
 
 /// The eye in the world: -R^T t of the view matrix `v` (SPEC-D.7.4).
