@@ -90,7 +90,7 @@ fn ball(color: [u8; 3]) -> Model {
     model(positions, normals, indices, color)
 }
 
-fn images() -> ImageCache {
+pub(crate) fn images() -> ImageCache {
     let mut images = ImageCache::from_bytes(Vec::new());
     for m in [
         quad(
@@ -121,7 +121,7 @@ fn images() -> ImageCache {
     images
 }
 
-fn scene() -> Scene {
+pub(crate) fn scene() -> Scene {
     // The eye at (0, 1.5, -5) looking at (0, 0.8, 0), as hud.rs has it.
     Scene {
         view: [
@@ -146,7 +146,7 @@ fn scene() -> Scene {
     }
 }
 
-fn mesh(model: u32, matrix: [f32; 12], gloss: f32) -> Mesh {
+pub(crate) fn mesh(model: u32, matrix: [f32; 12], gloss: f32) -> Mesh {
     Mesh {
         model,
         matrix,
@@ -209,7 +209,7 @@ fn list(toon: Toon, bloom: f32, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8> 
     dl.bytes().to_vec()
 }
 
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+pub(crate) const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The cases of TOON.
 pub(crate) fn cases() -> Vec<Case> {

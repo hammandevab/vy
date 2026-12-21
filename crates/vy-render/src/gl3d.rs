@@ -817,6 +817,109 @@ void main() {
 }
 "#;
 
+/// SPEC-L.9.1 and SPEC-L.9.2: what the passes of a FOCUS share: the pixel
+/// before the glow (the exposure, the shafts and the lines, as DOWN and
+/// COMPOSITE make it), how soft a pixel is, and four channels read as
+/// `at` reads three.
+const FOCUS_COMMON: &str = r#"
+uniform sampler2D u_src;
+uniform sampler2D u_shafts;
+uniform vec3 u_shaft;
+uniform float u_exposure;
+uniform sampler2D u_ink;
+uniform bool u_inked;
+uniform vec3 u_ink_rgb;
+uniform vec4 u_focus;
+uniform float u_far;
+vec3 lit(ivec2 q) {
+    vec3 c = frame(u_src, q) * u_exposure + u_shaft * at(u_shafts, q).r;
+    if (u_inked && at(u_ink, q).r > 0.5) {
+        c = u_ink_rgb;
+    }
+    return c;
+}
+float soft(ivec2 q) {
+    float z = surface(q).w;
+    float d = z > 0.0 ? z : u_far;
+    return u_focus.w * clamp((abs(d - u_focus.x) - u_focus.y) / u_focus.z, 0.0, 1.0);
+}
+vec4 at4(sampler2D t, ivec2 p) {
+    ivec2 size = textureSize(t, 0);
+    p = clamp(p, ivec2(0), size - 1);
+    return texelFetch(t, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+"#;
+
+/// SPEC-L.9.2: the first size of the soft part, from the pixels: each
+/// point the mean of four, of the colour times how soft and of how soft,
+/// an index outside replaced by the last.
+const FOCUS_FIRST: &str = r#"
+uniform ivec2 u_size;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    ivec2 last = textureSize(u_src, 0) - 1;
+    vec4 sum = vec4(0.0);
+    for (int dy = 0; dy <= 1; dy++) {
+        for (int dx = 0; dx <= 1; dx++) {
+            ivec2 q = min(2 * p + ivec2(dx, dy), last);
+            float t = soft(q);
+            sum += vec4(lit(q) * t, t);
+        }
+    }
+    f_color = sum / 4.0;
+}
+"#;
+
+/// SPEC-L.9.2: a size of the soft part from the one before it.
+const FOCUS_DOWN: &str = r#"
+uniform sampler2D u_level;
+uniform ivec2 u_size;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    f_color = (at4(u_level, 2 * p) + at4(u_level, 2 * p + ivec2(1, 0))
+        + at4(u_level, 2 * p + ivec2(0, 1)) + at4(u_level, 2 * p + ivec2(1, 1))) / 4.0;
+}
+"#;
+
+/// SPEC-L.9.2: the last size blurred with (1, 4, 6, 4, 1) / 16 along the
+/// rows or the columns, all four channels.
+const FOCUS_BLUR: &str = r#"
+uniform sampler2D u_level;
+uniform ivec2 u_size;
+uniform ivec2 u_step;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    f_color = (at4(u_level, p - 2 * u_step) + at4(u_level, p + 2 * u_step)) * (1.0 / 16.0)
+        + (at4(u_level, p - u_step) + at4(u_level, p + u_step)) * (4.0 / 16.0)
+        + at4(u_level, p) * (6.0 / 16.0);
+}
+"#;
+
+/// SPEC-L.9.3: the pixel moved by how soft it is towards the soft part,
+/// read bilinearly, where its weight is over 0.
+const FOCUS_APPLY: &str = r#"
+uniform sampler2D u_level;
+uniform ivec2 u_size;
+uniform float u_div;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    ivec2 size = textureSize(u_level, 0);
+    vec2 q = clamp((vec2(p) + 0.5) / u_div - 0.5, vec2(0.0), vec2(size - 1));
+    ivec2 i = ivec2(floor(q));
+    vec2 a = q - vec2(i);
+    vec4 top = mix(at4(u_level, i), at4(u_level, i + ivec2(1, 0)), a.x);
+    vec4 bottom = mix(at4(u_level, i + ivec2(0, 1)), at4(u_level, i + ivec2(1, 1)), a.x);
+    vec4 r = mix(top, bottom, a.y);
+    vec3 c = lit(p);
+    float t = soft(p);
+    f_color = vec4(r.w > 0.0 ? c + t * (r.rgb / r.w - c) : c, 1.0);
+}
+"#;
+
 /// A texture with a framebuffer that draws into it.
 struct Target {
     tex: gles::Texture,
@@ -856,6 +959,11 @@ struct Shading {
     /// (SPEC-L.7.3).
     edges: gles::Program,
     widen: gles::Program,
+    /// ABI 1.9: the passes of a FOCUS's soft part (SPEC-L.9.2, SPEC-L.9.3).
+    focus_first: gles::Program,
+    focus_down: gles::Program,
+    focus_blur: gles::Program,
+    focus_apply: gles::Program,
     size: (u32, u32),
     depths: Option<(Target, gles::Renderbuffer)>,
     raw: Option<Target>,
@@ -865,6 +973,10 @@ struct Shading {
     /// The lines: the edges, then widened along the rows into the second
     /// and along the columns back into the first.
     ink: Option<[Target; 2]>,
+    /// A FOCUS's sizes of the soft part, each with a second texture to blur
+    /// through, and the pixels moved towards it, in full floats.
+    soft: Vec<[Target; 2]>,
+    focused: Option<Target>,
 }
 
 /// How a drawn is drawn: a model's vertex array and its indices, or a
@@ -1254,6 +1366,11 @@ impl Gl3d {
                 &format!("{IMAGE_ROWS}{SHARPEN}"),
                 &[],
             )?;
+            let focused = |src: &str| format!("{IMAGE_ROWS}{SURFACE}{FOCUS_COMMON}{src}");
+            let focus_first = compile(gl, &header, POST_VERTEX, &focused(FOCUS_FIRST), &[])?;
+            let focus_down = compile(gl, &header, POST_VERTEX, &focused(FOCUS_DOWN), &[])?;
+            let focus_blur = compile(gl, &header, POST_VERTEX, &focused(FOCUS_BLUR), &[])?;
+            let focus_apply = compile(gl, &header, POST_VERTEX, &focused(FOCUS_APPLY), &[])?;
             post.shade = Some(Shading {
                 depths_program,
                 occlusion,
@@ -1262,6 +1379,10 @@ impl Gl3d {
                 sharpen,
                 edges,
                 widen,
+                focus_first,
+                focus_down,
+                focus_blur,
+                focus_apply,
                 size: (0, 0),
                 depths: None,
                 raw: None,
@@ -1269,6 +1390,8 @@ impl Gl3d {
                 rays: None,
                 graded: None,
                 ink: None,
+                soft: Vec::new(),
+                focused: None,
             });
         }
         let sh = post.shade.as_mut().expect("made above");
@@ -1304,6 +1427,16 @@ impl Gl3d {
         sh.rays = Some(one(gl)?);
         sh.ink = Some([one(gl)?, one(gl)?]);
         sh.graded = Some(Self::target(gl, wi, hi, false)?);
+        let (mut lw, mut lh) = (wi, hi);
+        for _ in 0..m3::FOCUS_SIZES.1 {
+            lw = (lw + 1) / 2;
+            lh = (lh + 1) / 2;
+            sh.soft.push([
+                Self::target(gl, lw, lh, true)?,
+                Self::target(gl, lw, lh, true)?,
+            ]);
+        }
+        sh.focused = Some(Self::target(gl, wi, hi, true)?);
         sh.size = (w, h);
         Ok(())
     }
@@ -1317,11 +1450,16 @@ impl Gl3d {
             .ink
             .take()
             .map_or([None, None], |[a, b]| [Some(a), Some(b)]);
+        for [a, b] in sh.soft.drain(..) {
+            Self::drop_target(gl, a);
+            Self::drop_target(gl, b);
+        }
         for t in [
             sh.raw.take(),
             sh.ao.take(),
             sh.rays.take(),
             sh.graded.take(),
+            sh.focused.take(),
             first,
             second,
         ]
@@ -1488,6 +1626,7 @@ impl Gl3d {
         shafts: Option<[f32; 3]>,
         grade: Option<&vy_dl::Grade>,
         ink: Option<[f32; 3]>,
+        focus: Option<(vy_dl::Focus, f32)>,
     ) -> Result<(), GlError> {
         self.ensure_post(gl, w, h)?;
         if grade.is_some() {
@@ -1509,12 +1648,12 @@ impl Gl3d {
             (Some(rgb), Some([first, _])) => (first.tex, Some(rgb)),
             _ => (hdr.tex, None),
         };
-        let bind_ink = |p: gles::Program| {
+        let bind_ink = |p: gles::Program, on: bool| {
             let at = |name: &str| gl.get_uniform_location(p, name);
             gl.active_texture(gles::TEXTURE0 + INK_UNIT);
             gl.bind_texture(gles::TEXTURE_2D, Some(ink_tex));
             gl.uniform_1_i32(at("u_ink").as_ref(), INK_UNIT as i32);
-            gl.uniform_1_i32(at("u_inked").as_ref(), i32::from(ink_rgb.is_some()));
+            gl.uniform_1_i32(at("u_inked").as_ref(), i32::from(on && ink_rgb.is_some()));
             let c = ink_rgb.unwrap_or([0.0; 3]);
             gl.uniform_3_f32(at("u_ink_rgb").as_ref(), c[0], c[1], c[2]);
             gl.active_texture(gles::TEXTURE0);
@@ -1546,21 +1685,81 @@ impl Gl3d {
             gl.uniform_2_i32(at("u_size").as_ref(), into.w, into.h);
             gl.uniform_1_i32(at("u_src").as_ref(), 0);
         };
+        // ABI 1.9: a FOCUS's soft part, and the pixels moved towards it
+        // with the shafts and the lines in them (SPEC-L.9.2, SPEC-L.9.3);
+        // the glow and the curve read those as they are (SPEC-L.9.4).
+        let shading = post.shade.as_ref();
+        let focused = match (focus, shading) {
+            (Some((f, far)), Some(sh)) if f.blur > 0.0 && sh.focused.is_some() => {
+                let depths = &sh.depths.as_ref().expect("made with the shading").0;
+                let into_focused = sh.focused.as_ref().expect("checked above");
+                let n = usize::from(f.size).clamp(1, sh.soft.len());
+                let setup = |p: gles::Program, into: &Target, level: Option<gles::Texture>| {
+                    pass(p, into);
+                    let at = |name: &str| gl.get_uniform_location(p, name);
+                    gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
+                    gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
+                    gl.uniform_4_f32(at("u_focus").as_ref(), f.distance, f.sharp, f.range, f.blur);
+                    gl.uniform_1_f32(at("u_far").as_ref(), far);
+                    gl.active_texture(gles::TEXTURE0 + 5);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(depths.tex));
+                    gl.uniform_1_i32(at("u_depths").as_ref(), 5);
+                    gl.active_texture(gles::TEXTURE6);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
+                    gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+                    gl.active_texture(gles::TEXTURE1);
+                    gl.bind_texture(gles::TEXTURE_2D, level);
+                    gl.uniform_1_i32(at("u_level").as_ref(), 1);
+                    bind_ink(p, true);
+                    gl.active_texture(gles::TEXTURE0);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(hdr.tex));
+                };
+                // The sizes, each half the one before ...
+                setup(sh.focus_first, &sh.soft[0][0], None);
+                gl.draw_arrays(gles::TRIANGLES, 0, 3);
+                for k in 1..n {
+                    setup(sh.focus_down, &sh.soft[k][0], Some(sh.soft[k - 1][0].tex));
+                    gl.draw_arrays(gles::TRIANGLES, 0, 3);
+                }
+                // ... the last blurred along the rows into its second
+                // texture and along the columns back ...
+                let [down, across] = &sh.soft[n - 1];
+                for (from, into, step) in [(down, across, (1, 0)), (across, down, (0, 1))] {
+                    setup(sh.focus_blur, into, Some(from.tex));
+                    let at = |name: &str| gl.get_uniform_location(sh.focus_blur, name);
+                    gl.uniform_2_i32(at("u_step").as_ref(), step.0, step.1);
+                    gl.draw_arrays(gles::TRIANGLES, 0, 3);
+                }
+                // ... and read bilinearly at each pixel.
+                setup(sh.focus_apply, into_focused, Some(down.tex));
+                let at = |name: &str| gl.get_uniform_location(sh.focus_apply, name);
+                gl.uniform_1_f32(at("u_div").as_ref(), (1u32 << n) as f32);
+                gl.draw_arrays(gles::TRIANGLES, 0, 3);
+                Some(into_focused.tex)
+            }
+            _ => None,
+        };
+        // What the glow and the curve read: the frame times the exposure
+        // with the shafts and the lines, or the moved pixels as they are.
+        let (from, exposure, shaft, lines) = match focused {
+            Some(tex) => (tex, 1.0, [0.0; 3], false),
+            None => (hdr.tex, look.exposure, shaft, true),
+        };
         if look.bloom > 0.0 {
             // The sizes, each half the one before (SPEC-H.3.4) ...
-            let mut src = hdr.tex;
+            let mut src = from;
             for (k, [down, _]) in post.levels.iter().enumerate() {
                 let p = post.down;
                 pass(p, down);
                 let at = |name: &str| gl.get_uniform_location(p, name);
                 gl.uniform_1_i32(at("u_first").as_ref(), i32::from(k == 0));
-                gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
+                gl.uniform_1_f32(at("u_exposure").as_ref(), exposure);
                 gl.uniform_1_f32(at("u_from").as_ref(), look.bloom_from);
                 gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
                 gl.active_texture(gles::TEXTURE6);
                 gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
                 gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
-                bind_ink(p);
+                bind_ink(p, lines);
                 gl.active_texture(gles::TEXTURE0);
                 gl.bind_texture(gles::TEXTURE_2D, Some(src));
                 gl.draw_arrays(gles::TRIANGLES, 0, 3);
@@ -1590,13 +1789,13 @@ impl Gl3d {
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
         gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
-        gl.uniform_1_f32(at("u_exposure").as_ref(), look.exposure);
+        gl.uniform_1_f32(at("u_exposure").as_ref(), exposure);
         gl.uniform_1_f32(at("u_bloom").as_ref(), look.bloom);
         gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
         gl.active_texture(gles::TEXTURE6);
         gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
         gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
-        bind_ink(p);
+        bind_ink(p, lines);
         let g = grade.copied().unwrap_or(vy_dl::Grade {
             saturation: 1.0,
             contrast: 1.0,
@@ -1610,7 +1809,7 @@ impl Gl3d {
         gl.uniform_1_f32(at("u_warmth").as_ref(), g.warmth);
         gl.uniform_1_f32(at("u_vignette").as_ref(), g.vignette);
         gl.active_texture(gles::TEXTURE0);
-        gl.bind_texture(gles::TEXTURE_2D, Some(hdr.tex));
+        gl.bind_texture(gles::TEXTURE_2D, Some(from));
         gl.uniform_1_i32(at("u_hdr").as_ref(), 0);
         for (k, [down, _]) in post.levels.iter().enumerate() {
             gl.active_texture(gles::TEXTURE1 + k as u32);
@@ -2277,6 +2476,9 @@ impl Gl3d {
                 .filter(|_| rays)
                 .map(|sh| sc.sun.map(|c| look.exposure * sh.shafts * c));
             let ink = layer.toon.filter(|_| lines).map(|t| t.ink_rgb);
+            // ABI 1.9: the soft part of a FOCUS, from the same pass
+            // (SPEC-L.9).
+            let focus = layer.focus.filter(|_| layer.focuses()).map(|f| (f, sc.far));
             self.finish_linear(
                 gl,
                 msaa,
@@ -2287,6 +2489,7 @@ impl Gl3d {
                 shafts,
                 layer.grade.as_ref(),
                 ink,
+                focus,
             )?;
             self.let_go(gl, cache, images);
             return Ok(());
