@@ -37,6 +37,8 @@ mod skin_tests;
 #[cfg(test)]
 mod sparks_tests;
 pub mod text;
+#[cfg(test)]
+mod toon_backlog;
 
 pub use cosmic_text::SwashImage;
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};
