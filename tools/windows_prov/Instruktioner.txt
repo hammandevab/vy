@@ -119,6 +119,19 @@ Med vänster Ctrl fungerar kortkommandona som vanligt.
 Spelet behöver grafikkortet, som Hopp 3D. Om du bara ser raden överst och
 texten nederst men ingen värld, skicka filen vy-logg-tassar.txt till mig.
 
+Däcket
+------
+Dubbelklicka på "Visa Dacket.cmd". Det är referensscenen för grafiken: ett
+tecknat skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker
+slåss. Figurerna har skelett och rör sig, eldklotet sprutar gnistor och
+svärdet lämnar en båge efter sig. Allt ritas i ritstil, med toner och
+tuschlinjer. Det är ingen lek, bara en scen att titta på; den tar ingen
+tangent.
+
+Däcket kräver ABI 1.9 och grafikkortet. Det svarta fönstret säger efteråt
+vem som ritade, som för Hopp 3D. Skicka gärna raden som börjar med
+"3D layer on the GPU", eller filen vy-logg-dacket.txt om något ser fel ut.
+
 Tassar från servern
 -------------------
 Dubbelklicka på "Spela Tassar via servern.cmd". Då hämtas spelet från
@@ -138,12 +151,14 @@ sprites.vyp                   referenssidan sprites, som ett paket
 hoppsprite.vyp                Hopp med sprites, som ett paket
 hopp3d.vyp                    Hopp 3D, som ett paket
 tassar.vyp                    Tassar, som ett paket
+dacket.vyp                    Däcket, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
 Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
 Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
                               vy-logg-tassar-servern.txt
+Visa Dacket.cmd               öppnar Däcket och sparar loggen i vy-logg-dacket.txt
 Spela Arena.cmd               startar en liten server och öppnar Arena mot den
 Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt

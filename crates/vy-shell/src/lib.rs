@@ -94,6 +94,18 @@ mod tests {
                 ][..],
             ),
             (
+                "Visa Dacket.cmd",
+                5,
+                &[
+                    "GL failed",
+                    "GL cannot draw the 3D layer",
+                    "3D layer drawn by the GPU",
+                    "3D layer left out",
+                    "3D layer drawn by the CPU",
+                    "3D layer on the GPU:",
+                ][..],
+            ),
+            (
                 "Spela Hopp 3D.cmd",
                 5,
                 &[
