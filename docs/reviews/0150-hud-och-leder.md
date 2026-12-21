@@ -158,3 +158,67 @@ med koden utom i fynd 1, 4 och 5.
 - `tools/test_modules.sh` för andra moduler än Däcket, som grenen inte ändrar.
 
 **Rekommendation.** Merge efter fynd 1 och 2.
+
+## Efter rättningarna
+
+Granskat: `3f6ef4d`, sju commits ovanpå `27473c9`. Jag har läst varje diff, kört de nya testerna och
+prövat mina egna fientliga filer och värden igen.
+
+**Frysta delar.** Inga frysta delar är ändrade:
+
+- Inget av commitsen rör `docs/SPEC-fryst.txt`, `docs/ABI-1.*.md`, `docs/3d-lager/facit/`,
+  `modules/hopp` eller `.github/`.
+- `spec:`-commitet `9e0a178` ändrar bara SPEC-L.3.1, som hör till bilaga L och är under arbete,
+  och hotanalysen. Inget annat commit rör `SPEC.md`.
+- `abi_doc` (17 tester, där den frysta texten ingår) och `koncept3d` (3 tester, där facit ingår) är
+  gröna.
+
+**Grindar.** Alla grindar jag körde är gröna:
+
+- `cargo fmt --all --check`, och workspacens clippy med `-D warnings`.
+- `spec_trace.py`: 317 av 317.
+- Tester: `vy-render` 150, de två `gl3d`-testerna med `--features gpu`, och `vy-dev --lib` 39.
+- GL-testet med `VY_GL_REQUIRED=1` under Xvfb: alla fem `BEND`-fall ligger på högst 0,004 %.
+- Däcket:
+  - modulen är fortfarande 207 394 byte, och `check-abi` säger OK;
+  - fmt, de 3 nativa testerna och wasm32-clippy är rena;
+  - båda konformansfallen ger 0,000 % diff, och den dyraste framen tar 61 % av bränslet.
+
+1. **Fynd 1: rättat.** Adressen avkodas nu innan den prövas, och varje del ska vara ett vanligt namn.
+   Den färdiga sökvägen ska dessutom ligga i mappen.
+   - Jag prövade 13 adresser. Tolv vägrades: `%2E%2E/`, `%2e%2e%2f`, `%2F…`, `sub/%2E%2E/%2E%2E/`,
+     `\\värd\share`, `%5C%5C…`, `C%3A%5C`, en länk ut ur mappen, `%00` och `./`.
+   - `inside.bin` lästes som det ska.
+2. **Fynd 2: delvis rättat.**
+   - Det som är rättat: mina tre filer ger nu rena fel. En accessor får hålla högst 2^24 tal, och
+     aritmetiken är kontrollerad.
+   - Det som är kvar: en animations kanaler hålls i minnet innan taket på 64 MiB prövas. En fil om
+     3 KB med 40 kanaler på samma accessor utan buffertvy når 964 MB i minnet och 3,6 GB adressrymd
+     innan felet kommer. Under en gräns om 3 GB avbryts den med "memory allocation failed".
+   - Minnet växer med ungefär 24 MB per kanal. Några hundra kanaler skulle alltså räcka för att
+     fylla en dator med 8 GB; det har jag räknat ut, inte kört.
+   - Rätta så här: räkna varje kanals byte mot taket innan den sparas.
+3. **Fynd 3: rättat.**
+   - `layer` böjer inte längre. Budgeten böjer bara lägena, och referensen böjer hela modellen först
+     när den ritar.
+   - Jag mätte i ett felsökningsbygge under samma körning. 15 `BEND` om 65 536 hörn tar 28 ms för
+     `layer` och `charge` tillsammans, mot 13,5 ms för samma lista som `MESH`. Budgetens enheter är
+     desamma som förut.
+   - Mätningen på referensdatorn hör till M3.
+4. **Fynd 4: rättat.**
+   - Lederna ligger nu tätt efter varandra, i en textur om högst 768 × 256 punkter, alltså 3 MiB.
+   - Testet `spec_l_3_1_the_joints_lie_packed_in_their_texture` är grönt, och hotanalysen säger 3 MiB.
+5. **Fynd 5: rättat.**
+   - SPEC-L.3.1 säger nu att den böjda normalen normeras i hörnet. Referensen och hörnprogrammet
+     delar den först med sitt största belopp, så att ingen kvadrat flödar över.
+   - Ett nytt GL-fall prövar de största tal reglerna tillåter: 0,000 % av pixlarna är mer än 16 från
+     referensen, och den värsta skillnaden är 20.
+   - Mina 32 extrema kombinationer gav ingen panik och samma byte två gånger.
+   - Däckets guldbilder ändrades i kodcommitet `3238505` (0,106 % och 0,274 % av pixlarna). Det är
+     tillåtet, eftersom Däcket inte har något låst facit. Planen säger dock att guldbilder byts i ett
+     eget `golden:`-commit.
+6. **Fynd 6: kvar som dokumenterad lucka.** Hotanalysen nämner nu provet där programmen kompilerar
+   under WebGL 2. Att webbvisningen ritar en `BEND` är fortfarande inte prövat.
+
+**Ny dom.** Slå ihop när resten av fynd 2 är rättad: en animations kanaler ska räknas mot taket
+innan de hålls i minnet. Det är några rader i `gltf.rs`. Allt annat håller.
