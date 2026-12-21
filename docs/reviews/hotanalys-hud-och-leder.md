@@ -67,7 +67,9 @@ får tillbaka är statuskoder och modellens id.
    - Rutorna som budgeten räknar är de böjda trianglarnas, inte viloläget: en modell som sträcks
      över fönstret betalar för fönstret. Därför böjer klienten lägena på processorn också när
      grafikkortet ritar.
-   - Ledmatriserna är högst 65 536 i en lista, 3 MB, i en textur om högst 768 × 1 024 punkter.
+   - Ledmatriserna är högst 65 536 i en lista, 3 MiB. De ligger tätt efter varandra i en textur om
+     högst 768 × 256 punkter, så 1 024 `BEND` med en led var tar en rad och inte 1 024 (granskning
+     0150, fynd 4).
    - `dl_bend` debiteras per byte av sin opkod och per triangel, som `dl_mesh`; `m3_skin` per
      byte, som `m3_model` (SPEC-9.3.4).
    - Modeller med hud räknas i instansens 64 MiB med hela sitt `len`.
