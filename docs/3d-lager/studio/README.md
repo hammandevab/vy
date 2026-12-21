@@ -417,7 +417,7 @@ Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
   Sidan laddar upp figurernas åtta delar en per frame och ritar lagret med `TOON`: två toner, en
   violett skuggsida och tuschlinjer 1,4 pixlar breda. Däcket har ingen glans, som i ritstilen
   vore en hård ljus skiva. Den dyraste framen tar 61 % av bränslet, och det stora fallets sista
-  frame 28 % av bränslet och 18 % av rasteriseringens budget, det lilla 9 % (93 % och 51 % före
+  frame 33 % av bränslet och 18 % av rasteriseringens budget, det lilla 9 % (93 % och 51 % före
   måttet nedan).
 - **Budgeten för ett lager med `LOOK`** (SPEC-9.3.3). Ett sådant lager ritas i ett fönster bara av
   ett grafikkort (SPEC-11.3.4), men måttet räknade det som mjukvaran arbetar: hela rutan kring
