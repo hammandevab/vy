@@ -82,7 +82,7 @@ modell att ladda upp. Det enda sidan får tillbaka är statuskoder.
    (SPEC-L.5.1, SPEC-L.5.2): samma lista ger samma hörn. Hörnen görs av samma kod på processorn för
    referensen och för grafikkortet, och bilden hålls till referensen med SPEC-11.3.3:s gräns i
    `vy-shell`s GL-test. Determinismen för listan själv (SPEC §2, princip 5) är sidans: Däcket tar
-   sina gnistor ur ett frö och tiden i bilder, och dess test ritar samma bild två gånger.
+   sina gnistor ur ett frö och tiden i bilder, och dess test ger samma lista två gånger.
 6. **Inget går tillbaka till sidan** utom statuskoden. Hur lång tid hörnen tar ser sidan bara som
    sin egen budget.
 7. **Versionen.** En modul som importerar `dl_sparks` eller `dl_trail` men säger en lägre ABI än 1.9
@@ -101,7 +101,7 @@ modell att ladda upp. Det enda sidan får tillbaka är statuskoder.
 | 3. Budgeten räknar rutorna och hörnen | `spec_l_4_6_sparks_and_a_trail_are_charged_as_glass` (vy-render) |
 | 3. Debiteringen | `spec_9_3_4_what_sparks_and_trail_are_charged` (vy-runtime) |
 | 4, 5. Reglerna, och grafikkortet inom gränsen | `spec_l_5_1_a_spark_is_a_square_facing_the_eye`, `spec_l_5_2_a_trail_is_a_band_facing_the_eye`, `spec_l_5_3_sparks_and_a_trail_are_drawn_as_glass` (vy-render), `gl_draws_sparks_and_a_trail_as_the_reference_does` (vy-shell, Xvfb) |
-| 5. Däckets gnistor ur ett frö | `the_same_frame_twice_is_the_same_list` (modules/dacket) |
+| 5. Däckets gnistor ur ett frö, samma lista varje gång | `the_fire_flies_on_time_and_every_run_is_the_same`, `the_fire_and_the_sword_are_sparks_and_trails` (modules/dacket) |
 | 7. Versionen | `spec_l_1_1_a_1_8_module_may_not_import_dl_sparks` (vy-runtime) |
 
 ## Vad som inte är prövat

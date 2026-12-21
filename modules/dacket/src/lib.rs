@@ -11,6 +11,10 @@
 //!   soft shadows and shafts, the shadow in corners, linear light with a
 //!   glow, point lights and glass that adds its light for the fire, the
 //!   lanterns and the sun (SPEC bilaga D, H and I).
+//! - Sparks, smoke, the fire's streak, the sword's arc and the lanterns'
+//!   halos are `SPARKS` and `TRAIL`: the page says where each is, the
+//!   client makes the squares and bands facing the eye (ABI 1.9, SPEC
+//!   bilaga L.4).
 //! - Over it, a bar of life and a bar of mana, as a game would have.
 //!
 //! It asks for nothing: no capability, no input. The time is the frames'
@@ -39,6 +43,10 @@ pub(crate) const PLANKOR: ResourceId = ResourceId(1);
 pub(crate) const SEGEL: ResourceId = ResourceId(2);
 pub(crate) const TRA: ResourceId = ResourceId(3);
 pub(crate) const STEN: ResourceId = ResourceId(4);
+/// Four cells for sparks and smoke, and a band for trails (SPEC-L.4.1,
+/// SPEC-L.4.2).
+pub(crate) const GNISTA: ResourceId = ResourceId(5);
+pub(crate) const BAND: ResourceId = ResourceId(6);
 
 /// Where the eye is and what it looks at: behind the swordsman and above
 /// him, towards the mage and the sun.
@@ -53,7 +61,7 @@ const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 
 const TITLE: &str = "Däcket";
 const ALT: &str = "Ett skeppsdäck vid en kaj i solnedgång. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus och en fyr i diset.";
-const SUB: &str = "3D-lagret, steg 1: figurer som böjs av sina skelett (ABI 1.9)";
+const SUB: &str = "3D-lagret, steg 2: figurer som böjs av sina skelett, gnistor och band (ABI 1.9)";
 
 struct Page {
     window: Window,
@@ -136,7 +144,7 @@ impl Page {
         let v = scene.view;
         let (right, up) = ([v[0], v[1], v[2]], [v[4], v[5], v[6]]);
         world.glass(f, EYE, right, up)?;
-        fight.glass(f, t, (right, up))?;
+        fight.glass(f, t)?;
         Ok(())
     }
 

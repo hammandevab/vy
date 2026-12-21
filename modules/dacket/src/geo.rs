@@ -275,13 +275,3 @@ pub(crate) fn square(m: &mut Model, rgb: [u8; 3]) {
     m.triangle(v[0], v[1], v[2]);
     m.triangle(v[0], v[2], v[3]);
 }
-
-/// The triangle (0, 0, 0), (1, 0, 0), (0, 1, 0): with [`columns`] it is
-/// any triangle.
-pub(crate) fn corner(m: &mut Model, rgb: [u8; 3]) {
-    let n = [0.0, 0.0, -1.0];
-    let a = m.vertex([0.0, 0.0, 0.0], n, [0.0, 0.0], rgb).unwrap_or(0);
-    let b = m.vertex([1.0, 0.0, 0.0], n, [1.0, 0.0], rgb).unwrap_or(0);
-    let c = m.vertex([0.0, 1.0, 0.0], n, [0.0, 1.0], rgb).unwrap_or(0);
-    m.triangle(a, b, c);
-}
