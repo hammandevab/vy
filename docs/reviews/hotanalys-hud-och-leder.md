@@ -91,8 +91,11 @@ får tillbaka är statuskoder och modellens id.
    vägras före laddning (SPEC-4.3.4).
 
 Verktyget `vy-dev import`, som gör tillgångarna, kör på utvecklarens dator och inte i klienten. Det
-läser bara filer bredvid glTF-filen (inga `..`, inga absoluta sökvägar, inga adresser med schema)
-och prövar varje accessor mot sin buffert innan det läser.
+avkodar en fils adress innan det prövar den, och läser bara filer i glTF-filens mapp eller under
+den: varje del av sökvägen ett vanligt namn (inga `..`, ingen rot eller enhet), inga `\`, `:` eller
+NUL, och filen, länkar följda, i mappen (granskning 0150, fynd 1). Det prövar varje accessors och
+bilds slut mot sin buffert med kontrollerad aritmetik innan det reserverar något, en accessor får
+hålla högst 2^24 tal och tillgången med sina bilder högst 64 MiB (fynd 2).
 
 ## Test som bevisar begränsningen
 
@@ -113,8 +116,11 @@ och prövar varje accessor mot sin buffert innan det läser.
 ## Vad som inte är prövat
 
 - Grafikkortets väg på ett riktigt grafikkort. Den är prövad med Mesa llvmpipe under Xvfb. Med
-  WebGL 2 i Chrome (SwiftShader) är den inte prövad: inget av webbvisningens prov ritar en `BEND`.
-- Hur böjningen på processorn för budgeten tar tid på referensdatorn. Den är linjär i hörnen och
-  bara gjord i en lista inom SPEC-D.4.3:s miljon hörn
-  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`); i den här miljön tar en miljon hörn på
-  fyra leder 33 ms (`docs/3d-lager/studio/README.md`, "Byggt").
+  WebGL 2 i Chrome (SwiftShader) kompilerar och länkar de tre hörnprogrammen (granskning 0150),
+  men inget av webbvisningens prov ritar en `BEND`.
+- Hur böjningen på processorn för budgeten tar tid på referensdatorn. Budgeten böjer bara lägena,
+  där den räknar rutorna, och referensen hela modellen bara när den ritar (granskning 0150, fynd
+  3); det är linjärt i hörnen och bara gjort i en lista inom SPEC-D.4.3:s miljon hörn
+  (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`). I den här miljön tar lagret och budgeten
+  för 15 `BEND` om 65 536 hörn på fyra leder i 1280 × 800 35,7 ms, mot 58,2 ms när lagret böjde
+  allt (`docs/3d-lager/studio/README.md`, "Byggt").
