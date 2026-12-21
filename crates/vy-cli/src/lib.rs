@@ -2394,11 +2394,13 @@ mod tests {
         }
         // No page leaves this test without anyone noticing: the ones over
         // the line are named here (granskning 0046, U2). Arena went over
-        // it with its menus, grenades and zone game (251 KB).
+        // it with its menus, grenades and zone game (251 KB), and Däcket,
+        // the 3D layer's reference scene, with its figures, sparks and
+        // bands (about 205 KB, ABI 1.9).
         not_held.sort();
         assert_eq!(
             not_held,
-            ["arena", "hopp3d"],
+            ["arena", "dacket", "hopp3d"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(
