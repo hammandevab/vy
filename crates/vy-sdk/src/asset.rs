@@ -587,12 +587,26 @@ impl<'a> Asset<'a> {
     }
 
     /// Uploads every part, in order: their ids, for [`Asset::meshes`] and
-    /// [`Asset::bends`].
+    /// [`Asset::bends`]. A large asset is better uploaded a part a frame
+    /// with [`Asset::upload_next`], since every byte uploaded counts against
+    /// the frame's budget (SPEC-9.3.4).
     pub fn upload(&self) -> Result<Vec<ModelId>, VyError> {
         self.parts
             .iter()
             .map(|p| p.upload(p.skin.map_or(0, |s| self.skins[s as usize].joints.len())))
             .collect()
+    }
+
+    /// Uploads the next part not in `ids` and adds its id; true while parts
+    /// are left. Called once a frame until it is false, it uploads a large
+    /// asset within each frame's budget: `vy-dev import` makes parts of at
+    /// most 8 192 vertices, about half a megabyte.
+    pub fn upload_next(&self, ids: &mut Vec<ModelId>) -> Result<bool, VyError> {
+        let Some(p) = self.parts.get(ids.len()) else {
+            return Ok(false);
+        };
+        ids.push(p.upload(p.skin.map_or(0, |s| self.skins[s as usize].joints.len()))?);
+        Ok(ids.len() < self.parts.len())
     }
 
     /// Draws the parts without a skin, each at its node in `world`
@@ -689,6 +703,51 @@ mod tests {
             .all(|(a, b)| (a - b).abs() < 1e-6));
         assert_eq!(mul(&IDENTITY, &m), m);
         assert_eq!(mul(&m, &IDENTITY), m);
+    }
+
+    /// `upload_next` uploads one part a call, in order, and says when the
+    /// last is up; `upload` and it give the same ids for the same parts.
+    #[test]
+    fn upload_next_uploads_one_part_a_call() {
+        let mut b = vec![];
+        b.extend_from_slice(MAGIC);
+        for c in [0u16, 1, 0, 3, 0] {
+            b.extend_from_slice(&c.to_le_bytes());
+        }
+        b.extend_from_slice(&NONE.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.push(b'n');
+        for v in [0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for _ in 0..3 {
+            for v in [0u16, NONE, NONE] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            for v in [1.0f32, 1.0, 1.0, 0.5] {
+                b.extend_from_slice(&v.to_le_bytes());
+            }
+            b.push(0);
+            b.extend_from_slice(&3u32.to_le_bytes());
+            b.extend_from_slice(&3u32.to_le_bytes());
+            b.extend_from_slice(&[0; 3 * 36]);
+            for i in [0u16, 1, 2] {
+                b.extend_from_slice(&i.to_le_bytes());
+            }
+        }
+        let a = Asset::parse(&b).unwrap();
+        crate::mock::reset();
+        let mut ids = Vec::new();
+        assert!(a.upload_next(&mut ids).unwrap());
+        assert_eq!(ids.len(), 1);
+        assert!(a.upload_next(&mut ids).unwrap());
+        assert!(!a.upload_next(&mut ids).unwrap());
+        assert_eq!(ids.len(), 3);
+        assert!(!a.upload_next(&mut ids).unwrap());
+        assert_eq!(ids.len(), 3);
+        crate::mock::reset();
+        let all = a.upload().unwrap();
+        assert_eq!(all, ids);
     }
 
     /// The smallest asset, one node and one triangle, reads; and every

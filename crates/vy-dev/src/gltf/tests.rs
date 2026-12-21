@@ -365,8 +365,8 @@ fn import_refuses_what_it_does_not_read_and_says_why() {
     assert!(e.contains("257 joints"), "{e}");
 }
 
-/// A part of 70 000 vertices is cut into models of at most 65 536, all
-/// its triangles kept; and a `.gltf` with its buffer in a `data:` address
+/// A part of 70 000 vertices is cut into parts of at most 8 192, which a
+/// page uploads one a frame, all its triangles kept; and a `.gltf` with its buffer in a `data:` address
 /// and no normals gets each triangle flat.
 #[test]
 fn import_cuts_large_parts_and_reads_data_addresses() {
@@ -385,12 +385,14 @@ fn import_cuts_large_parts_and_reads_data_addresses() {
         "meshes": [{ "primitives": [{ "attributes": { "POSITION": p, "NORMAL": nn }, "indices": i }] }]
     }));
     let out = convert(&file, "big", &none).unwrap();
-    assert_eq!(out.summary.parts, 2);
+    // A strip: the first part takes 8 190 triangles on 8 192 vertices, and
+    // each part after it starts its vertices anew: 69 998 triangles in 9.
+    assert_eq!(out.summary.parts, 9);
     assert_eq!(out.summary.triangles, (n - 2) as usize);
     let a = Asset::parse(&out.asset).unwrap();
-    assert!(a.parts.iter().all(|p| p.vertices() <= 65_536));
-    assert_eq!(a.parts[0].vertices(), 65_536);
-    assert!(out.notes.iter().any(|n| n.contains("cut into 2 parts")));
+    assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
+    assert_eq!(a.parts[0].vertices(), 8_192);
+    assert!(out.notes.iter().any(|n| n.contains("cut into 9 parts")));
 
     // A triangle in a data: address, without normals or a material.
     let mut b = Bin::default();

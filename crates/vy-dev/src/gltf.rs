@@ -17,8 +17,9 @@
 //! morph targets, a second set of joints (`JOINTS_1`), a skin of more than
 //! 256 joints, images that are not PNG or not square with a side that is a
 //! power of two of at most 1024 (SPEC-D.5.4), and any extension the file
-//! requires. A part of more than 65 536 vertices is cut into parts that
-//! fit a model (SPEC-D.5.1).
+//! requires. A part of more than 8 192 vertices is cut into parts of at
+//! most that, so that a page can upload a large model one part a frame
+//! within the frame's budget; a model may hold 65 536 (SPEC-D.5.1).
 //!
 //! The JSON is read with `serde_json`; the rest – the GLB container, the
 //! accessors, base64 and the PNG header – is here.
@@ -31,8 +32,15 @@ use serde_json::Value;
 
 /// Most vertices of a model (SPEC-D.5.1).
 const MAX_VERTICES: usize = 65_536;
+const _: () = assert!(PART_VERTICES <= MAX_VERTICES);
 /// Most indices of a model (SPEC-D.5.1).
 const MAX_INDICES: usize = 3_000_000;
+/// Most vertices of a part the importer makes: a part of this size is at
+/// most about half a megabyte, which a page uploads with `m3_skin` or
+/// `m3_model` well inside one frame's budget (SPEC-9.3.4, 4 units of fuel
+/// a byte against 8 000 000), so a page can upload a large model one part
+/// a frame ([`vy_sdk::asset::Asset::upload_next`]).
+const PART_VERTICES: usize = 8_192;
 /// Most joints of a skin: a vertex names its joints with a byte.
 const MAX_JOINTS: usize = 256;
 /// The largest side of an image a `MESH` reads (SPEC-D.5.4).
@@ -474,10 +482,11 @@ impl Prim {
         }
     }
 
-    /// Cut into parts of at most 65 536 vertices and 3 000 000 indices,
-    /// triangles in their order.
+    /// Cut into parts of at most 8 192 vertices ([`PART_VERTICES`], well
+    /// under the 65 536 of a model) and 3 000 000 indices, triangles in
+    /// their order.
     fn split(self) -> Vec<Prim> {
-        if self.positions.len() <= MAX_VERTICES && self.indices.len() <= MAX_INDICES {
+        if self.positions.len() <= PART_VERTICES && self.indices.len() <= MAX_INDICES {
             return vec![self];
         }
         let mut out = Vec::new();
@@ -485,7 +494,7 @@ impl Prim {
         let mut map: HashMap<u32, u32> = HashMap::new();
         for t in self.indices.chunks_exact(3) {
             let new = t.iter().filter(|v| !map.contains_key(v)).count();
-            if cur.positions.len() + new > MAX_VERTICES || cur.indices.len() + 3 > MAX_INDICES {
+            if cur.positions.len() + new > PART_VERTICES || cur.indices.len() + 3 > MAX_INDICES {
                 out.push(std::mem::take(&mut cur));
                 map.clear();
             }
