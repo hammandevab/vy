@@ -498,3 +498,64 @@ fn dackets_figures_are_what_the_import_makes() {
             .is_some());
     }
 }
+
+/// Granskning 0150, fynd 1: a file's addresses are decoded before they are
+/// checked, and none leads out of its folder: not `..` written plainly or
+/// %-encoded, not an absolute path, a drive, a `\` or a share, not a NUL,
+/// and not a link inside the folder to a file outside it. A file in a
+/// folder below it is read.
+#[test]
+fn import_reads_only_files_in_its_own_folder() {
+    let dir = std::env::temp_dir().join(format!("vy-gltf-out-{}", std::process::id()));
+    let model = dir.join("model");
+    let out = dir.join("res");
+    std::fs::create_dir_all(model.join("sub")).unwrap();
+    let glb = arm(&png(4, 4));
+    let (mut doc, bin) = container(&glb).unwrap();
+    let bin = bin.unwrap();
+    // The secret is the buffer itself, so that reading it would succeed.
+    std::fs::write(dir.join("secret.bin"), &bin).unwrap();
+    std::fs::write(model.join("sub").join("arm data.bin"), &bin).unwrap();
+    let secret = dir.join("secret.bin").canonicalize().unwrap();
+    let encoded: String = secret
+        .to_str()
+        .unwrap()
+        .chars()
+        .map(|c| if c == '/' { "%2F".to_string() } else { c.to_string() })
+        .collect();
+    let mut import = |uri: &str| {
+        doc["buffers"][0]["uri"] = json!(uri);
+        std::fs::write(model.join("m.gltf"), serde_json::to_vec(&doc).unwrap()).unwrap();
+        import_file(&model.join("m.gltf"), &out)
+    };
+    for uri in [
+        "../secret.bin",
+        "%2E%2E/secret.bin",
+        "%2e%2e%2fsecret.bin",
+        "sub/../../secret.bin",
+        "sub/%2E%2E/%2E%2E/secret.bin",
+        "./sub/arm%20data.bin",
+        encoded.as_str(),
+        secret.to_str().unwrap(),
+        "C:/secret.bin",
+        "C%3A%2Fsecret.bin",
+        r"\\host\share\secret.bin",
+        "%5C%5Chost%5Cshare%5Csecret.bin",
+        r"sub\..\..\secret.bin",
+        "secret.bin%00",
+        "",
+    ] {
+        let e = import(uri).expect_err(uri);
+        assert!(format!("{e:#}").contains("only files beside it"), "{uri}: {e:#}");
+    }
+    // A link in the folder to the file outside it.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&secret, model.join("link.bin")).unwrap();
+        let e = import("link.bin").expect_err("a link out");
+        assert!(format!("{e:#}").contains("only files beside it"), "{e:#}");
+    }
+    let got = import("sub/arm%20data.bin").unwrap();
+    assert_eq!(got.summary.parts, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
