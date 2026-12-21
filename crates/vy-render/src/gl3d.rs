@@ -107,6 +107,9 @@ const JOINT_TEXELS: i32 = 3 * m3::MAX_JOINTS as i32;
 const JOINT_ROWS: i32 = 3 * m3::MAX_LIST_JOINTS as i32 / JOINT_TEXELS;
 /// The texture unit the joints' texture is read from.
 const JOINTS_UNIT: i32 = 3;
+/// SPEC-L.7.4: the unit a TOON's lines are read from when the picture is
+/// finished (the glow's sizes take 1 to 5 and the shafts 6).
+const INK_UNIT: u32 = 7;
 
 const VERTEX: &str = r#"
 uniform mat4 u_model;
@@ -187,6 +190,12 @@ uniform sampler2D u_ao;
 uniform int u_sharp;
 uniform int u_soft;
 uniform float u_relief;
+// ABI 1.9 (SPEC-L.7.1, SPEC-L.7.2): the layer drawn as a drawing; tones
+// only for what is not glass.
+uniform int u_bands;
+uniform float u_toon_soft;
+uniform vec3 u_toon_shadow;
+uniform float u_toon_flat;
 in vec3 v_world;
 in vec3 v_norm;
 in vec2 v_uv;
@@ -194,6 +203,20 @@ in vec3 v_col;
 in float v_alpha;
 in float v_depth;
 out vec4 f_color;
+
+// SPEC-L.7.1: light x in 0-1 in u_bands tones, and the gloss all or none.
+float toned(float x) {
+    float k = float(u_bands);
+    float hh = u_toon_soft * k;
+    float u = k * clamp(x, 0.0, 1.0) + 0.5;
+    float j = floor(u);
+    float f = u - j;
+    float w = hh > 0.0 ? clamp((f - 1.0 + hh) / hh, 0.0, 1.0) : 0.0;
+    return min(1.0, (j + w) / k);
+}
+float hard(float shine) {
+    return shine >= 0.5 ? 1.0 : 0.0;
+}
 
 // SPEC-D.7.5: the share of the 3 x 3 texels round the point, moved along
 // its normal, that are not nearer the sun than it less the margin; outside
@@ -323,11 +346,18 @@ void main() {
         // SPEC-I.3.3: the shadow in corners darkens a MESH's light from the
         // sky and the ground, and its sky in what shines.
         float corner = (u_has_ao && u_blend == 0) ? texelFetch(u_ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
-        vec3 ambient = (u_sky * (0.5 + 0.5 * n.y) + u_ground * (0.5 - 0.5 * n.y)) * corner;
-        c = base * (ambient + u_sun * max(nl, 0.0) * sh);
+        bool drawing = u_blend == 0;
+        bool tone = drawing && u_bands > 0;
+        float flat_ = drawing ? u_toon_flat : 0.0;
+        vec3 ambient = (u_sky * (0.5 + 0.5 * (1.0 - flat_) * n.y)
+            + u_ground * (0.5 - 0.5 * (1.0 - flat_) * n.y)) * corner;
+        float sunlit = tone ? toned(max(nl, 0.0) * sh) : max(nl, 0.0) * sh;
+        vec3 shade_side = tone ? u_toon_shadow + (1.0 - u_toon_shadow) * sunlit : vec3(1.0);
+        c = base * (ambient * shade_side + u_sun * sunlit);
         float exponent = 8.0 + 120.0 * u_gloss;
         if (nl > 0.0) {
-            c += u_sun * (u_gloss * pow(max(dot(n, h), 0.0), exponent) * sh);
+            float shine = pow(max(dot(n, h), 0.0), exponent);
+            c += u_sun * (u_gloss * (tone ? hard(shine) : shine) * sh);
         }
         // SPEC-H.3.1: the point lights.
         for (int i = 0; i < u_lights; i++) {
@@ -341,8 +371,12 @@ void main() {
                 float nli = dot(n, li);
                 if (nli > 0.0) {
                     vec3 hi = normalize(li + v);
-                    c += u_light_color[i] * w
-                        * (base * nli + u_gloss * pow(max(dot(n, hi), 0.0), exponent));
+                    float shine = pow(max(dot(n, hi), 0.0), exponent);
+                    if (tone) {
+                        nli = toned(nli);
+                        shine = hard(shine);
+                    }
+                    c += u_light_color[i] * w * (base * nli + u_gloss * shine);
                 }
             }
         }
@@ -439,6 +473,65 @@ uniform sampler2D u_depths;
 vec4 surface(ivec2 p) {
     ivec2 size = textureSize(u_depths, 0);
     return texelFetch(u_depths, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+"#;
+
+/// SPEC-L.7.3: the edges of the pass before the layer, 1 on an edge and
+/// 0 elsewhere. A neighbour outside the window is not looked at.
+const EDGES: &str = r#"
+uniform ivec2 u_size;
+uniform float u_edge;
+uniform bool u_creases;
+uniform float u_cos;
+out vec4 f_color;
+vec3 unit(vec3 n) {
+    return length(n) > 0.0 ? normalize(n) : vec3(0.0);
+}
+void main() {
+    ivec2 p = here(u_size);
+    vec4 d = surface(p);
+    float on = 0.0;
+    if (d.w > 0.0) {
+        vec3 n = unit(d.xyz);
+        ivec2 next[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+        for (int i = 0; i < 4; i++) {
+            ivec2 q = p + next[i];
+            if (q.x < 0 || q.y < 0 || q.x >= u_size.x || q.y >= u_size.y) {
+                continue;
+            }
+            vec4 e = surface(q);
+            bool jump = e.w <= 0.0 || e.w > d.w * (1.0 + u_edge);
+            bool fold = u_creases && abs(e.w - d.w) <= d.w * u_edge
+                && dot(n, unit(e.xyz)) < u_cos;
+            if (jump || fold) {
+                on = 1.0;
+            }
+        }
+    }
+    f_color = vec4(on, 0.0, 0.0, 1.0);
+}
+"#;
+
+/// SPEC-L.7.3: the edges widened along the rows or the columns: a pixel
+/// is on when one from `u_b` before it to `u_a` after it is.
+const WIDEN: &str = r#"
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+uniform ivec2 u_step;
+uniform int u_a;
+uniform int u_b;
+out vec4 f_color;
+void main() {
+    ivec2 p = here(u_size);
+    float on = 0.0;
+    for (int k = -u_b; k <= u_a; k++) {
+        ivec2 q = p + k * u_step;
+        if (q.x < 0 || q.y < 0 || q.x >= u_size.x || q.y >= u_size.y) {
+            continue;
+        }
+        on = max(on, at(u_src, q).r);
+    }
+    f_color = vec4(on, 0.0, 0.0, 1.0);
 }
 "#;
 
@@ -620,6 +713,10 @@ uniform ivec2 u_size;
 uniform bool u_first;
 uniform float u_exposure;
 uniform float u_from;
+// SPEC-L.7.4: the lines, ink in the picture's light.
+uniform sampler2D u_ink;
+uniform bool u_inked;
+uniform vec3 u_ink_rgb;
 out vec4 f_color;
 void main() {
     ivec2 p = here(u_size);
@@ -631,6 +728,9 @@ void main() {
                 ivec2 q = 2 * p + ivec2(dx, dy);
                 // SPEC-I.3.7: the shafts are in the pixel before the glow.
                 vec3 lit = frame(u_src, q) * u_exposure + u_shaft * at(u_shafts, q).r;
+                if (u_inked && at(u_ink, q).r > 0.5) {
+                    lit = u_ink_rgb;
+                }
                 v = max(lit - u_from, 0.0);
             } else {
                 v = at(u_src, 2 * p + ivec2(dx, dy));
@@ -673,6 +773,10 @@ uniform float u_saturation;
 uniform float u_contrast;
 uniform float u_warmth;
 uniform float u_vignette;
+// SPEC-L.7.4: the lines, ink in the picture's light.
+uniform sampler2D u_ink;
+uniform bool u_inked;
+uniform vec3 u_ink_rgb;
 out vec4 f_color;
 vec3 level(sampler2D t, ivec2 p, float scale) {
     ivec2 size = textureSize(t, 0);
@@ -686,6 +790,9 @@ vec3 level(sampler2D t, ivec2 p, float scale) {
 void main() {
     ivec2 p = here(u_size);
     vec3 q = frame(u_hdr, p) * u_exposure + u_shaft * at(u_shafts, p).r;
+    if (u_inked && at(u_ink, p).r > 0.5) {
+        q = u_ink_rgb;
+    }
     if (u_bloom > 0.0) {
         vec3 g = level(u_level[0], p, 2.0) + level(u_level[1], p, 4.0)
             + level(u_level[2], p, 8.0) + level(u_level[3], p, 16.0)
@@ -745,12 +852,19 @@ struct Shading {
     smooth: gles::Program,
     shafts: gles::Program,
     sharpen: gles::Program,
+    /// ABI 1.9: the edges of a TOON's lines and their widening
+    /// (SPEC-L.7.3).
+    edges: gles::Program,
+    widen: gles::Program,
     size: (u32, u32),
     depths: Option<(Target, gles::Renderbuffer)>,
     raw: Option<Target>,
     ao: Option<Target>,
     rays: Option<Target>,
     graded: Option<Target>,
+    /// The lines: the edges, then widened along the rows into the second
+    /// and along the columns back into the first.
+    ink: Option<[Target; 2]>,
 }
 
 /// How a drawn is drawn: a model's vertex array and its indices, or a
@@ -1125,6 +1239,14 @@ impl Gl3d {
             let occlusion = compile(gl, &header, POST_VERTEX, &shared(OCCLUSION), &[])?;
             let smooth = compile(gl, &header, POST_VERTEX, &shared(SMOOTH), &[])?;
             let shafts = compile(gl, &header, POST_VERTEX, &shared(SHAFTS), &[])?;
+            let edges = compile(gl, &header, POST_VERTEX, &shared(EDGES), &[])?;
+            let widen = compile(
+                gl,
+                &header,
+                POST_VERTEX,
+                &format!("{IMAGE_ROWS}{WIDEN}"),
+                &[],
+            )?;
             let sharpen = compile(
                 gl,
                 &header,
@@ -1138,12 +1260,15 @@ impl Gl3d {
                 smooth,
                 shafts,
                 sharpen,
+                edges,
+                widen,
                 size: (0, 0),
                 depths: None,
                 raw: None,
                 ao: None,
                 rays: None,
                 graded: None,
+                ink: None,
             });
         }
         let sh = post.shade.as_mut().expect("made above");
@@ -1177,6 +1302,7 @@ impl Gl3d {
         sh.raw = Some(one(gl)?);
         sh.ao = Some(one(gl)?);
         sh.rays = Some(one(gl)?);
+        sh.ink = Some([one(gl)?, one(gl)?]);
         sh.graded = Some(Self::target(gl, wi, hi, false)?);
         sh.size = (w, h);
         Ok(())
@@ -1187,11 +1313,17 @@ impl Gl3d {
             Self::drop_target(gl, t);
             gl.delete_renderbuffer(rb);
         }
+        let [first, second] = sh
+            .ink
+            .take()
+            .map_or([None, None], |[a, b]| [Some(a), Some(b)]);
         for t in [
             sh.raw.take(),
             sh.ao.take(),
             sh.rays.take(),
             sh.graded.take(),
+            first,
+            second,
         ]
         .into_iter()
         .flatten()
@@ -1202,8 +1334,9 @@ impl Gl3d {
     }
 
     /// SPEC-I.3.1 to SPEC-I.3.3 and SPEC-I.3.7: the pass before the layer,
-    /// then the shadow in corners and the shafts it gives. Whether each was
-    /// made: (corners, shafts).
+    /// then the shadow in corners and the shafts it gives, and in ABI 1.9 a
+    /// TOON's lines (SPEC-L.7.3). Whether each was made: (corners, shafts,
+    /// lines).
     #[allow(clippy::too_many_arguments)]
     unsafe fn shade_passes(
         &mut self,
@@ -1216,7 +1349,8 @@ impl Gl3d {
         buffers: &[Draw],
         rows: &[i32],
         shade: &vy_dl::Shade,
-    ) -> Result<(bool, bool), GlError> {
+        toon: Option<&vy_dl::Toon>,
+    ) -> Result<(bool, bool, bool), GlError> {
         self.ensure_post(gl, w, h)?;
         self.ensure_shading(gl, w, h)?;
         let sc = layer.scene;
@@ -1305,10 +1439,39 @@ impl Gl3d {
             );
             gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
+        // SPEC-L.7.3: the edges, widened to W pixels along the rows and
+        // then the columns.
+        let toon = toon.filter(|t| t.ink > 0.0);
+        if let Some(t) = toon {
+            let [first, second] = sh.ink.as_ref().expect("made");
+            let p = sh.edges;
+            screen(p, first);
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_1_f32(at("u_edge").as_ref(), t.edge);
+            gl.uniform_1_i32(at("u_creases").as_ref(), i32::from(t.crease > 0.0));
+            gl.uniform_1_f32(at("u_cos").as_ref(), t.crease.to_radians().cos());
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
+            let width = ((t.ink * scale + 0.5).floor() as i32).max(1);
+            let p = sh.widen;
+            for (from, into, step) in [(first, second, (1, 0)), (second, first, (0, 1))] {
+                gl.bind_framebuffer(gles::FRAMEBUFFER, Some(into.fbo));
+                gl.viewport(0, 0, into.w, into.h);
+                gl.use_program(Some(p));
+                let at = |name: &str| gl.get_uniform_location(p, name);
+                gl.uniform_2_i32(at("u_size").as_ref(), into.w, into.h);
+                gl.uniform_2_i32(at("u_step").as_ref(), step.0, step.1);
+                gl.uniform_1_i32(at("u_a").as_ref(), (width - 1) / 2);
+                gl.uniform_1_i32(at("u_b").as_ref(), width / 2);
+                gl.active_texture(gles::TEXTURE0);
+                gl.bind_texture(gles::TEXTURE_2D, Some(from.tex));
+                gl.uniform_1_i32(at("u_src").as_ref(), 0);
+                gl.draw_arrays(gles::TRIANGLES, 0, 3);
+            }
+        }
         gl.active_texture(gles::TEXTURE0);
         gl.bind_vertex_array(None);
         gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-        Ok((corners, rays))
+        Ok((corners, rays, toon.is_some()))
     }
 
     /// SPEC-H.3.3 to SPEC-H.3.5: the multisampled frame in linear light
@@ -1324,6 +1487,7 @@ impl Gl3d {
         look: &vy_dl::Look,
         shafts: Option<[f32; 3]>,
         grade: Option<&vy_dl::Grade>,
+        ink: Option<[f32; 3]>,
     ) -> Result<(), GlError> {
         self.ensure_post(gl, w, h)?;
         if grade.is_some() {
@@ -1337,6 +1501,23 @@ impl Gl3d {
         let (rays_tex, shaft) = match (shafts, rays) {
             (Some(k), Some(r)) => (r.tex, k),
             _ => (hdr.tex, [0.0; 3]),
+        };
+        // SPEC-L.7.4: the lines' picture and their ink, or the frame and
+        // none.
+        let lines = post.shade.as_ref().and_then(|sh| sh.ink.as_ref());
+        let (ink_tex, ink_rgb) = match (ink, lines) {
+            (Some(rgb), Some([first, _])) => (first.tex, Some(rgb)),
+            _ => (hdr.tex, None),
+        };
+        let bind_ink = |p: gles::Program| {
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.active_texture(gles::TEXTURE0 + INK_UNIT);
+            gl.bind_texture(gles::TEXTURE_2D, Some(ink_tex));
+            gl.uniform_1_i32(at("u_ink").as_ref(), INK_UNIT as i32);
+            gl.uniform_1_i32(at("u_inked").as_ref(), i32::from(ink_rgb.is_some()));
+            let c = ink_rgb.unwrap_or([0.0; 3]);
+            gl.uniform_3_f32(at("u_ink_rgb").as_ref(), c[0], c[1], c[2]);
+            gl.active_texture(gles::TEXTURE0);
         };
         // The samples' mean: GL's resolve of the half floats.
         gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(msaa));
@@ -1379,6 +1560,7 @@ impl Gl3d {
                 gl.active_texture(gles::TEXTURE6);
                 gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
                 gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+                bind_ink(p);
                 gl.active_texture(gles::TEXTURE0);
                 gl.bind_texture(gles::TEXTURE_2D, Some(src));
                 gl.draw_arrays(gles::TRIANGLES, 0, 3);
@@ -1414,6 +1596,7 @@ impl Gl3d {
         gl.active_texture(gles::TEXTURE6);
         gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
         gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+        bind_ink(p);
         let g = grade.copied().unwrap_or(vy_dl::Grade {
             saturation: 1.0,
             contrast: 1.0,
@@ -1917,12 +2100,32 @@ impl Gl3d {
         }
         // ABI 1.6: the pass before the layer, the shadow in corners and the
         // shafts (SPEC-I.3.1 to SPEC-I.3.3, SPEC-I.3.7).
+        // In ABI 1.9 a TOON with lines draws the pass too (SPEC-L.7.3).
         let shade = layer.shade.filter(|_| linear);
-        let (corners, rays) = match shade {
-            Some(sh) if layer.needs_depths() => {
-                self.shade_passes(gl, w, h, scale, layer, drawn, &buffers, &rows, &sh)?
-            }
-            _ => (false, false),
+        let (corners, rays, lines) = if linear && layer.needs_depths() {
+            let none = vy_dl::Shade {
+                ao_radius: 0.0,
+                ao_strength: 0.0,
+                soft: 0,
+                sharp: 1,
+                shafts: 0.0,
+            };
+            let sh = shade.unwrap_or(none);
+            let toon = layer.toon.filter(|_| layer.inks());
+            self.shade_passes(
+                gl,
+                w,
+                h,
+                scale,
+                layer,
+                drawn,
+                &buffers,
+                &rows,
+                &sh,
+                toon.as_ref(),
+            )?
+        } else {
+            (false, false, false)
         };
         gl.enable(gles::DEPTH_TEST);
         gl.depth_func(gles::LESS);
@@ -1951,6 +2154,15 @@ impl Gl3d {
         f1("u_fog_start", sc.fog_start);
         f1("u_fog_full", sc.fog_full);
         f1("u_fog_most", sc.fog_most);
+        // ABI 1.9: the tones of a TOON (SPEC-L.7.1, SPEC-L.7.2).
+        let toon = layer.toon.filter(|_| linear);
+        gl.uniform_1_i32(
+            at("u_bands").as_ref(),
+            toon.map_or(0, |t| i32::from(t.bands)),
+        );
+        f1("u_toon_soft", toon.map_or(0.0, |t| t.soft));
+        v3("u_toon_shadow", toon.map_or([1.0; 3], |t| t.shadow));
+        f1("u_toon_flat", toon.map_or(0.0, |t| t.flat));
         // SPEC-I.3.4: soft shadows move the point further along the normal.
         let soft = shade.map_or(0, |sh| i32::from(sh.soft));
         f1(
@@ -2064,7 +2276,18 @@ impl Gl3d {
             let shafts = shade
                 .filter(|_| rays)
                 .map(|sh| sc.sun.map(|c| look.exposure * sh.shafts * c));
-            self.finish_linear(gl, msaa, target, w, h, &look, shafts, layer.grade.as_ref())?;
+            let ink = layer.toon.filter(|_| lines).map(|t| t.ink_rgb);
+            self.finish_linear(
+                gl,
+                msaa,
+                target,
+                w,
+                h,
+                &look,
+                shafts,
+                layer.grade.as_ref(),
+                ink,
+            )?;
             self.let_go(gl, cache, images);
             return Ok(());
         }

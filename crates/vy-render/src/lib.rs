@@ -38,8 +38,6 @@ mod skin_tests;
 mod sparks_tests;
 pub mod text;
 #[cfg(test)]
-mod toon_backlog;
-#[cfg(test)]
 mod toon_tests;
 
 pub use cosmic_text::SwashImage;

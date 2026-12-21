@@ -31,12 +31,16 @@ mod hud;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
+#[cfg(not(target_os = "macos"))]
+#[path = "gl/ritstil.rs"]
+mod ritstil;
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
     use super::gnistor;
     use super::hud;
     use super::motor2;
+    use super::ritstil;
     use std::path::{Path, PathBuf};
     use vy_abi::{button, event as kind, font, weight};
     use vy_dl::{DisplayList, Fit, PathCmd};
@@ -1894,6 +1898,18 @@ mod imp {
         Ok(format!("sparks: {}", lines.join("; ")))
     }
 
+    /// SPEC-L.7.1 to SPEC-L.7.4, SPEC-11.3.3: the GPU draws a `TOON`, its
+    /// tones, shadow side, hard gloss and lines, as the reference does
+    /// (`ritstil.rs`).
+    fn gl_draws_a_toon_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, ritstil::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("toon {o}")));
+        Ok(format!("toon: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2759,6 +2775,7 @@ mod imp {
             ctx,
             &mut failures,
         )?);
+        lines.push(gl_draws_a_toon_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
