@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Grade, Look, Scene, Shade, Toon};
+use vy_sdk::m3::{Focus, Grade, Look, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -76,10 +76,10 @@ pub(crate) const KANON_BILD: ResourceId = ResourceId(21);
 pub(crate) const BAT_BILD: ResourceId = ResourceId(22);
 pub(crate) const FYR_BILD: ResourceId = ResourceId(23);
 
-/// Where the eye is and what it looks at: behind the swordsman and above
-/// him, down at the deck, towards the mage and the sun.
-pub(crate) const EYE: V3 = [2.6, 4.6, -1.2];
-pub(crate) const TARGET: V3 = [-0.4, 0.9, 5.0];
+/// Where the eye is and what it looks at: low behind the swordsman, over
+/// his shoulder, along the deck towards the mage, the bow and the sun.
+pub(crate) const EYE: V3 = [1.7, 2.3, -0.9];
+pub(crate) const TARGET: V3 = [-0.6, 1.5, 9.0];
 
 const INK: Color = Color::rgb(0xF4, 0xE9, 0xD8);
 const SHADOW: Color = Color::rgba(0x10, 0x0C, 0x12, 0xB0);
@@ -88,9 +88,9 @@ const MANA: Color = Color::rgb(0x3E, 0x7C, 0xD8);
 const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 
 const TITLE: &str = "Däcket";
-const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
+const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner, sedd snett bakifrån över svärdsmannens axel; kajen och himlen bakom är mjuka som genom en lins. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
 const SUB: &str =
-    "3D-lagret, steg 3: tecknat, med figurer som böjs av sina skelett, gnistor och band (ABI 1.9)";
+    "3D-lagret: tecknat, med figurer som böjs av sina skelett, gnistor, band och skärpedjup (ABI 1.9)";
 
 struct Page {
     window: Window,
@@ -125,7 +125,7 @@ impl Page {
             fog: [0.86, 0.56, 0.42],
             fog_start: 30.0,
             fog_full: 650.0,
-            fog_most: 0.5,
+            fog_most: 0.35,
             shadow_centre: [0.0, 1.0, 4.0],
             shadow_radius: 15.0,
             shadow_reach: 40.0,
@@ -146,7 +146,7 @@ impl Page {
             exposure: 1.0,
             bloom: 0.32,
             bloom_from: 1.1,
-            haze: 1.6,
+            haze: 0.9,
         })?;
         for light in fight.lights(t).into_iter().chain(world.lights(t)).take(16) {
             f.light(&light)?;
@@ -176,6 +176,15 @@ impl Page {
             ink_rgb: [0.035, 0.025, 0.03],
             edge: 0.015,
             crease: 55.0,
+        })?;
+        // As through a lens: sharp where the fight is, the quay and the
+        // sky behind soft (ABI 1.9, SPEC-L.8).
+        f.focus(&Focus {
+            distance: 5.0,
+            sharp: 3.5,
+            range: 14.0,
+            blur: 1.0,
+            size: 3,
         })?;
         fight.bends(f, t)?;
         // The eye's right and up, for what faces it.

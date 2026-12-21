@@ -70,7 +70,8 @@ som sidan ställer med ett skelett (`modules/arena/src/rig.rs`). Gnistor och sp�
 | HUD | 2D-delen ovanpå lagret | Inget | Finns | – |
 
 Det som inte är med: speglingar av hela scenen i allt (ray tracing), global belysning som
-räknas varje bild, skärpedjup och rörelseoskärpa, och egna grafikprogram från sidan (princip 6).
+räknas varje bild, rörelseoskärpa, och egna grafikprogram från sidan (princip 6). Skärpedjup var
+först inte med; det kom till efter steg 3 (`FOCUS`, bilaga L.8 och L.9), se "Byggt".
 En sida som vill ha förbakat ljus lägger det i hörnens färg, som i dag.
 
 ## Bilaga L: ABI 1.9, förslaget
@@ -434,4 +435,21 @@ Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
   framen tar 63 % av bränslet, och det stora fallets lager 20 % av rasteriseringens budget med
   måttet ovan.
 
-**Kvar:** figurerna större i bilden, vatten (steg 4) och många av samma (steg 5).
+### Skärpedjup
+
+Ägaren bad den 21 december att fokus ska ligga på motorn. Konceptbilden ses lågt bakom en figur,
+och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-lagret inte.
+
+- **Bilaga L.8 och L.9** står i `SPEC.md`: `dl_focus` (import 67) och opkoden `FOCUS` (0x19, 18
+  byte): ett avstånd som är skarpt, hur långt det skarpa når, hur långt det tar innan det mjuka
+  är fullt, hur mjukt det blir och hur brett (en storlek i glödens pyramid, 1–4). Avståndet tas ur
+  förpasset, och det mjuka vägs med hur mjuk varje pixel är, så att en skarp figur inte smetas ut
+  som en gloria över en mjuk bakgrund. Hotanalysen är `docs/reviews/hotanalys-skarpedjup.md`.
+  Referensen och grafikkortet ritar den; vy-shells GL-test har fyra fall (`tests/gl/skarpedjup.rs`),
+  alla med 0,000 % av pixlarna mer än 16 från referensen under Mesa llvmpipe.
+- **Däcket ses som konceptbilden:** ögat lågt bakom svärdsmannen, längs däcket mot solen, skarpt
+  där striden är och mjukt bakom. Den dyraste framen tar 63 % av bränslet, och det stora fallets
+  lager 18 % av rasteriseringens budget.
+
+**Kvar:** kantljus på figurerna i motljus, vatten och höjddimma (steg 4) och många av samma
+(steg 5).

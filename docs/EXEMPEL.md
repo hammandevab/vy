@@ -1482,6 +1482,10 @@ servern.
 - **Ritstilen.** Lagret ritas som en teckning (`TOON`, SPEC bilaga L.6): två toner av solens ljus,
   en violett skuggsida, himlens ljus till största delen platt och tuschlinjer där djupet hoppar
   eller ytan viker sig.
+- **Skärpedjupet.** Ögat står lågt bakom svärdsmannen och ser längs däcket mot solen, och lagret
+  ritas som genom en lins (`FOCUS`, SPEC bilaga L.8): skarpt där striden är, fem meter bort och
+  tre och en halv meter åt varje håll, och sedan mjukare över fjorton meter, så att kajen, husen
+  och himlen blir en bakgrund. Det skarpa smetas inte ut över det mjuka bakom det.
 - **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",
   "Ropa", "Dra", "Anfall"). De är gjorda med AI-modeller för bild och för bild till 3D och ligger
   som glTF 2.0 i sidans katalog (`res/*.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till
