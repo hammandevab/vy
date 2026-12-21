@@ -433,14 +433,14 @@ impl Fight {
         // The sword's arc through the strike: where its tip and the middle
         // of its blade were over the last moments, two bands that fade
         // behind it.
-        // The blade is posed once a step, for both bands: eight steps of
-        // the clip, each the skeleton once.
+        // The blade is posed once a step, for both bands: sixteen steps
+        // over the last third of a second, each the skeleton once.
         let s = t % SWING;
         if (0.5..0.98).contains(&s) {
-            let steps = 8;
+            let steps = 16;
             let blade: Vec<Option<[V3; 2]>> = (0..steps)
                 .map(|j| {
-                    let c = s - j as f32 * 0.04;
+                    let c = s - j as f32 * 0.02;
                     (c >= 0.45).then(|| self.kampe.points("svärd", [HILT, TIP], c))
                 })
                 .collect();
