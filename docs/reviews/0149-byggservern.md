@@ -152,3 +152,43 @@ nyckeln utan att skapa en, och säg vad som saknas.
 - En sandlåda utan landlock, eftersom kärnan här har ABI 7. Inte heller `clone` med namnrymder, som
   kräver kod som körs under bygget.
 - Hela kedjan över https. `tests/chain.rs` kör den över loopback.
+
+## Efter rättningarna
+
+Granskat: `4c1fb5d`, sju commits ovanpå `69c43e1` (`b4d5aa8`..`4c1fb5d`). Jag har läst diffen och kört
+`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `spec_trace.py`
+(308 av 308) och `cargo test --no-fail-fast -p vy-bygg -p vy-serve -p vy-dev`, och genererat handboken
+på nytt. Allt är grönt, och handboken ger ingen diff. Två körningar föll i början, på `vy-dev`s
+ABI-test och på doc-testen, därför att andra arbetskopior hade lagt sina byggen i samma målkatalog.
+De var gröna när jag körde om dem. Inget fryst är ändrat och `Cargo.lock` är orörd.
+
+**Dom.** Merge. Varje fynd som skulle rättas är rättat. Två nya iakttagelser är små och blockerar
+inte (10 och 11).
+
+| Fynd | Efter rättningen |
+| --- | --- |
+| 1 | **Rättat.** Testservern läser hela begäran. Jag körde testet 40 gånger från en kopierad binär och det var grönt alla 40. |
+| 2 | **Rättat.** `publish_built` kör `check_abi_bytes` och prövar utkastets minor-version innan en nyckel görs eller används, och svarar annars 422. Domen kommer från `out/verdict.json`, läst utan att följa länkar. Det nya testet `the_site_signs_nothing_on_the_build_services_word` är grönt. Jag prövade också för hand som uid 61000 att domfilen fungerar. Punkt 8 i hotanalysen står kvar. |
+| 3 | **Rättat.** Varje led prövas med `symlink_metadata`. Med den nya binären vägrades en länkad fil och en länkad katalog under `res/` med sina namn, och sajten fick ingen anslutning alls. |
+| 4 | **Rättat.** Stegen sätter hälsokontrollen och omstartsregeln i båda tjänsternas inställningar och förklarar **Details** och **Deploy**. Railways dokumentation säger samma sak: ändringar väntar, utom de under Networking. Stegen tar också upp **Redeploy**, och att `VY_BYGG_DEV` aldrig sätts. Den förväntade loggen stämmer med koden. Stegen är kompletta för en ägare som inte är tekniker. |
+| 5 | **Rättat.** Ett konto har bara en tur åt gången (`take_turn`), också medan filerna skickas, och varje tur räknas. Se 11. |
+| 6 | **Rättat.** Nyckelns senaste användning skrivs högst en gång i minuten, och `vy-dev` frågar en gång i sekunden, efter 30 s var tredje sekund. |
+| 7 | **Kvar, dokumenterat.** Godtagbart, eftersom montering, `unshare`, `setns` och nätet är stängda. |
+| 8 | **Rättat.** `VY_BYGG_DEV=1` vägras när Railways variabler finns. Tjänsten bygger referenssida 0 innan den lyssnar. Som root här blev loggen `selftest: … built, checked and drawn in 2.4 s`, före `listening`. landlock är fortfarande valfritt, och loggen visar om det finns. |
+| 9 | **Rättat.** `own_key` läser nyckeln och gör aldrig en ny. Testet är grönt. |
+
+**10 (låg, ny). `vy-runtime` utan wasmtime drar in renderaren i sajten.** `cargo tree -p vy-serve -e
+normal` visar 43 nya crates efter rättningen: `vy-render`, `vy-dl`, `cosmic-text`, `fontdb`,
+`tiny-skia`, `png`, `swash`, `memmap2` och `sys-locale`; `vy-render` har dessutom inbäddade typsnitt. wasmtime och
+cranelift finns i trädet, men de fanns redan före rättningen genom `vy-room`, för Arenas rum. Ingen ny
+crate når nätet och ingen är en `-sys`-crate. Den nya koden körs bara om den anropas, och
+`check_abi_bytes` anropar ingen av den. Men den gör sajtens binär större bara för att läsa en moduls
+importer. Förslag, senare: flytta `check_abi_bytes` till en crate som bara har `wasmparser`, till
+exempel `vy-manifest`, som redan har den.
+
+**11 (låg, ny). En 503 kostar ett bygge.** Turen räknas mot timmen innan sajten vet om det finns en
+ledig plats för kroppen. Ett konto som får "too many builds are being sent at once" har därför förlorat
+ett av sina 20 byggen den timmen. Förslag: ta platsen före turen, eller ge tillbaka turen vid 503.
+
+**Inte prövat, utöver det som står ovan.** Sajtens musl-bygge med `vy-runtime`. Målet finns inte
+här, men de nya cratesen har inga byggskript och inga `-sys`-beroenden.
