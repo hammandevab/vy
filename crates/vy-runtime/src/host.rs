@@ -2130,6 +2130,48 @@ pub(crate) fn dl_focus(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     }
 }
 
+pub(crate) fn dl_rim(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.10.2 gives: the list and its room, the
+    // bytes and image 0, the image a resource of the package, then a
+    // second RIM for it and the values.
+    let result = (|| {
+        host.dl.may_rim()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::RIM_ARG_BYTES as i32,
+            "rim",
+            m3::RIM_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let image = i32::from_le_bytes(word(0));
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let id = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let rim = vy_dl::Rim {
+            image: id,
+            strength: f32::from_le_bytes(word(1)),
+            width: f32::from_le_bytes(word(2)),
+        };
+        if host.dl.has_rim(id) || !rim.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.rim(&rim)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_rim", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

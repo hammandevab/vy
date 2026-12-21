@@ -658,6 +658,18 @@ pub mod m3 {
     /// Least and largest `size` of a `FOCUS`: the size of the glow's
     /// pyramid the soft part is made at (SPEC-L.8.2, SPEC-L.9.2).
     pub const FOCUS_SIZES: (i32, i32) = (1, 4);
+    /// Bytes `dl_rim` reads: `image: i32`, `strength`, `width: f32`
+    /// (SPEC-L.10.2).
+    pub const RIM_ARG_BYTES: u32 = 12;
+    /// What `dl_rim` reads at `ptr`, little-endian (SPEC-L.10.2).
+    pub const RIM_ARG_FIELDS: &str = "image: i32; strength, width: f32";
+    /// Bytes of a `RIM` with its opcode (SPEC-L.10.3).
+    pub const RIM_BYTES: u32 = 11;
+    /// `strength` and `width` of a `RIM`: least and largest of each
+    /// (SPEC-L.10.2).
+    pub const RIM_RANGES: [(f32, f32); 2] = [(0.0, 16.0), (0.01, 1.0)];
+    /// Most `RIM` in a list (SPEC-L.10.1).
+    pub const MAX_RIMS: u32 = 64;
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1115,6 +1127,10 @@ pub mod op {
     /// behind it, since ABI 1.9: distance, sharp, range, blur: f32; size: u8
     /// (SPEC-L.8.3).
     pub const FOCUS: u8 = 0x19;
+    /// A light edge where the surfaces of an image turn away from the eye
+    /// with the sun behind them, since ABI 1.9: image: u16; strength,
+    /// width: f32 (SPEC-L.10.3).
+    pub const RIM: u8 = 0x1A;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1273,7 +1289,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 5] = [
+    pub const ADDED_1_9: [Desc; 6] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1303,6 +1319,12 @@ pub mod op {
             name: "FOCUS",
             fields: "distance, sharp, range, blur: f32; size: u8",
             bytes: "18",
+        },
+        Desc {
+            code: RIM,
+            name: "RIM",
+            fields: "image: u16; strength, width: f32",
+            bytes: "11",
         },
     ];
 }
@@ -2005,6 +2027,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
     },
     Sig {
         name: "dl_focus",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_rim",
         params: &[I32],
         result: Some(I32),
         args: "ptr: i32",
@@ -3349,13 +3377,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 67 and the opcodes 0x15 to
-    /// 0x19, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 68 and the opcodes 0x15 to
+    /// 0x1A, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 67);
+        assert_eq!(imports().count(), 68);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3384,10 +3412,18 @@ mod tests {
                 (0x16, "SPARKS"),
                 (0x17, "TRAIL"),
                 (0x18, "TOON"),
-                (0x19, "FOCUS")
+                (0x19, "FOCUS"),
+                (0x1A, "RIM")
             ]
         );
-        for code in [op::BEND, op::SPARKS, op::TRAIL, op::TOON, op::FOCUS] {
+        for code in [
+            op::BEND,
+            op::SPARKS,
+            op::TRAIL,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ] {
             assert!(!earlier.contains(&code));
         }
         assert_eq!(event::name_any(26), None);
@@ -3447,6 +3483,24 @@ mod tests {
         assert_eq!(m3::FOCUS_SIZES, (1, 4));
         assert_eq!(op::FOCUS, 0x19);
         assert_eq!(op::ADDED_1_9[4].bytes, "18");
+    }
+
+    /// SPEC-L.10.2, SPEC-L.10.3: `dl_rim` reads 12 bytes (`image` and two
+    /// `f32`), a `RIM` is 11 with its opcode (`image` two bytes), and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_10_2_rim_signature_and_sizes() {
+        let s = &IMPORTS_1_9[6];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_rim", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::RIM_ARG_BYTES, 4 + 2 * 4);
+        assert_eq!(m3::RIM_BYTES, 1 + 2 + 2 * 4);
+        assert_eq!(m3::RIM_RANGES, [(0.0, 16.0), (0.01, 1.0)]);
+        assert_eq!(m3::MAX_RIMS, 64);
+        assert_eq!(op::RIM, 0x1A);
+        assert_eq!(op::ADDED_1_9[5].bytes, "11");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

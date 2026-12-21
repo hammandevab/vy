@@ -28,6 +28,8 @@ mod gnistor;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/hud.rs"]
 mod hud;
+#[path = "gl/kantljus.rs"]
+mod kantljus;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
@@ -41,6 +43,7 @@ mod skarpedjup;
 mod imp {
     use super::gnistor;
     use super::hud;
+    use super::kantljus;
     use super::motor2;
     use super::ritstil;
     use super::skarpedjup;
@@ -1925,6 +1928,18 @@ mod imp {
         Ok(format!("focus: {}", lines.join("; ")))
     }
 
+    /// SPEC-L.11.1, SPEC-11.3.3: the GPU draws a `RIM`, the edge in the
+    /// backlight on the image's surfaces only, as the reference does
+    /// (`kantljus.rs`).
+    fn gl_draws_a_rim_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, kantljus::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("rim {o}")));
+        Ok(format!("rim: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2792,6 +2807,7 @@ mod imp {
         )?);
         lines.push(gl_draws_a_toon_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_a_focus_as_the_reference_does(ctx, &mut failures)?);
+        lines.push(gl_draws_a_rim_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Rim(r) => OpInfo {
+                name: "RIM",
+                bytes: vy_dl::RIM_BYTES,
+                detail: format!("bild {}, styrka {:.2}, bredd {:.2}", r.image, r.strength, r.width),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

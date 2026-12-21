@@ -7,9 +7,9 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil och skärpedjup i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup och kantljus i 3D-lagret (SPEC bilaga L).
 
-## Importer (6)
+## Importer (7)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -19,6 +19,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |
 | 66 | `dl_toon(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret ritat tecknat, i toner med tuschlinjer (SPEC-L.6.2) |
 | 67 | `dl_focus(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret skarpt på ett avstånd och mjukt framför och bakom (SPEC-L.8.2) |
+| 68 | `dl_rim(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, kantljus i motljus på en bilds ytor (SPEC-L.10.2) |
 
 ## Opkoder
 
@@ -29,6 +30,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x17 | `TRAIL` | image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8 | 18 + 20 · count |
 | 0x18 | `TOON` | bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32 | 46 |
 | 0x19 | `FOCUS` | distance, sharp, range, blur: f32; size: u8 | 18 |
+| 0x1A | `RIM` | image: u16; strength, width: f32 | 11 |
 
 ## Gränser
 
@@ -45,3 +47,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per gnista och 2 · (count − 1) trianglar och 2 · count hörn per band | SPEC-L.4.3 |
 | `dl_toon`: det den läser | 48 byte: bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32; `bands` 0–4; högst en `TOON` i en lista, efter dess `LOOK` | SPEC-L.6.1, SPEC-L.6.2 |
 | `dl_focus`: det den läser | 20 byte: distance, sharp, range, blur: f32; size: i32; `size` 1–4; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON` | SPEC-L.8.1, SPEC-L.8.2 |
+| `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |

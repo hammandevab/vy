@@ -92,7 +92,15 @@ fn ball(color: [u8; 3]) -> Model {
 
 pub(crate) fn images() -> ImageCache {
     let mut images = ImageCache::from_bytes(Vec::new());
-    for m in [
+    for m in models() {
+        images.models.add(m).unwrap();
+    }
+    images
+}
+
+/// The floor, the wall, a box and a ball, in the order of their ids.
+pub(crate) fn models() -> [Model; 4] {
+    [
         quad(
             [
                 [-6.0, 0.0, -6.0],
@@ -115,10 +123,7 @@ pub(crate) fn images() -> ImageCache {
         ),
         cube([190, 110, 80]),
         ball([110, 150, 210]),
-    ] {
-        images.models.add(m).unwrap();
-    }
-    images
+    ]
 }
 
 pub(crate) fn scene() -> Scene {

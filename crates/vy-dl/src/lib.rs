@@ -157,6 +157,9 @@ pub enum Op {
     /// The layer sharp at a distance and soft before and behind it, since
     /// ABI 1.9 (SPEC-L.8.3).
     Focus(Focus),
+    /// A light edge on the surfaces of an image in the sun's backlight,
+    /// since ABI 1.9 (SPEC-L.10.3).
+    Rim(Rim),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -807,9 +810,31 @@ impl Focus {
     }
 }
 
+/// The fields of `RIM` (SPEC-L.10.3): a light edge on the surfaces of
+/// `image` where they turn away from the eye with the sun behind them
+/// (SPEC-L.11).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rim {
+    /// The image whose surfaces have the edge; not 0.
+    pub image: u16,
+    /// 0–16: how bright the edge is, times the sun.
+    pub strength: f32,
+    /// 0.01–1: how far in from the edge it reaches, in `n·v`.
+    pub width: f32,
+}
+
+impl Rim {
+    /// True when the values are as SPEC-L.10.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let r = vy_abi::m3::RIM_RANGES;
+        let within = |v: f32, (least, most): (f32, f32)| (least..=most).contains(&v);
+        self.image != 0 && within(self.strength, r[0]) && within(self.width, r[1])
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 13] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 14] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -819,6 +844,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 13] = [
     op::RELIEF,
     op::TOON,
     op::FOCUS,
+    op::RIM,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -835,6 +861,8 @@ pub const RELIEF_BYTES: usize = 7;
 pub const TOON_BYTES: usize = vy_abi::m3::TOON_BYTES as usize;
 /// Bytes of a `FOCUS` op on the wire (SPEC-L.8.3).
 pub const FOCUS_BYTES: usize = vy_abi::m3::FOCUS_BYTES as usize;
+/// Bytes of a `RIM` op on the wire (SPEC-L.10.3).
+pub const RIM_BYTES: usize = vy_abi::m3::RIM_BYTES as usize;
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
@@ -863,6 +891,8 @@ pub struct DisplayList {
     look: bool,
     /// The images of the list's `RELIEF`, in order (SPEC-I.2.1).
     reliefs: Vec<u16>,
+    /// The images of the list's `RIM`, in order (SPEC-L.10.1).
+    rims: Vec<u16>,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -901,6 +931,7 @@ impl DisplayList {
         self.lights = 0;
         self.look = false;
         self.reliefs.clear();
+        self.rims.clear();
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1160,7 +1191,7 @@ impl DisplayList {
     /// `triangles` triangles and `vertices` vertices, as SPEC-L.2.2 tries
     /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
     /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON`, its
-    /// `FOCUS` or a `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
+    /// `FOCUS`, a `RIM` or a `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
     /// one more `MESH` and their triangles and vertices, fewer than 1 024
     /// `BEND` and room for the joints among 65 536.
     pub fn may_bend(&self, joints: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
@@ -1174,6 +1205,7 @@ impl DisplayList {
             op::RELIEF,
             op::TOON,
             op::FOCUS,
+            op::RIM,
             op::BEND,
         ];
         if !self.open || !self.in_layer(&after) {
@@ -1347,6 +1379,54 @@ impl DisplayList {
         }
         self.buf.push(focus.size);
         self.layered(op::FOCUS);
+        Ok(())
+    }
+
+    /// `dl_rim` may write a `RIM`, as SPEC-L.10.2 tries it: the list has a
+    /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
+    /// `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS` or a `RIM`
+    /// (SPEC-L.10.1), then it has room and fewer than 64 `RIM`. Whether the
+    /// image is there and has one already is the caller's to check, after
+    /// this ([`DisplayList::has_rim`]).
+    pub fn may_rim(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(RIM_BYTES) || self.rims.len() as u32 >= vy_abi::m3::MAX_RIMS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `RIM` for image `image` (SPEC-L.10.2).
+    pub fn has_rim(&self, image: u16) -> bool {
+        self.rims.contains(&image)
+    }
+
+    /// `RIM` (SPEC-L.10.3), after [`DisplayList::may_rim`] and the caller's
+    /// check of the image and the values; a second for an image is
+    /// `E_ARG`.
+    pub fn rim(&mut self, rim: &Rim) -> Result<(), i32> {
+        self.may_rim()?;
+        if self.has_rim(rim.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::RIM);
+        self.u16(rim.image);
+        self.f(rim.strength);
+        self.f(rim.width);
+        self.layered(op::RIM);
+        self.rims.push(rim.image);
         Ok(())
     }
 
@@ -1920,6 +2000,11 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 ink_rgb: [c.f32()?, c.f32()?, c.f32()?],
                 edge: c.f32()?,
                 crease: c.f32()?,
+            })),
+            op::RIM => out.push(Op::Rim(Rim {
+                image: c.u16()?,
+                strength: c.f32()?,
+                width: c.f32()?,
             })),
             op::FOCUS => out.push(Op::Focus(Focus {
                 distance: c.f32()?,
@@ -3067,6 +3152,84 @@ mod tests {
             let mut x = focus();
             f(&mut x);
             assert!(!x.values_valid(), "{i}");
+        }
+    }
+
+    fn rim(image: u16) -> Rim {
+        Rim {
+            image,
+            strength: 2.5,
+            width: 0.35,
+        }
+    }
+
+    /// SPEC-L.10.1: a `RIM` stands after the `LOOK`, its `LIGHT`,
+    /// `SHADE`, `GRADE`, `RELIEF`, `TOON` and `FOCUS`, up to 64 and one an
+    /// image, and needs the `LOOK`; nothing of the layer before it may come
+    /// after it, while a `BEND`, a `GLASS` and sparks may.
+    #[test]
+    fn spec_l_10_1_rim_stands_after_the_focus_and_before_the_bends() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.rim(&rim(4)), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.toon(&toon()).unwrap();
+        dl.focus(&focus()).unwrap();
+        dl.rim(&rim(4)).unwrap();
+        dl.rim(&rim(5)).unwrap();
+        assert_eq!(dl.rim(&rim(4)), Err(err::E_ARG), "a second for image 4");
+        assert_eq!(dl.may_focus(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_toon(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_relief(), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_rim(), Err(err::E_DL_STATE), "after a BEND");
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        // Up to 64.
+        let mut dl = looked();
+        for image in 1..=64 {
+            dl.rim(&rim(image)).unwrap();
+        }
+        assert_eq!(dl.rim(&rim(65)), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+        // Not without an open list.
+        let mut dl = looked();
+        dl.end().unwrap();
+        assert_eq!(dl.may_rim(), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.10.3: `RIM` on the wire: 0x1A, `image` two bytes and two
+    /// `f32`, little-endian, 11 bytes with the opcode; it decodes to what
+    /// was written. SPEC-L.10.2: its values are checked.
+    #[test]
+    fn spec_l_10_3_rim_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.rim(&rim(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, RIM_BYTES + 1);
+        assert_eq!(RIM_BYTES, 11);
+        assert_eq!(b[at], 0x1A);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 7], &2.5f32.to_le_bytes());
+        assert_eq!(&b[at + 7..at + 11], &0.35f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Rim(rim(7))]);
+        assert!(rim(7).values_valid());
+        let broken: [fn(&mut Rim); 6] = [
+            |r| r.image = 0,
+            |r| r.strength = -0.1,
+            |r| r.strength = 16.5,
+            |r| r.width = 0.0,
+            |r| r.width = 1.5,
+            |r| r.width = f32::NAN,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut r = rim(7);
+            f(&mut r);
+            assert!(!r.values_valid(), "{i}");
         }
     }
 

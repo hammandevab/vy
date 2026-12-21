@@ -1413,7 +1413,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(
         w,
         "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, \
-         ritstil och skärpedjup i 3D-lagret (SPEC bilaga L)."
+         ritstil, skärpedjup och kantljus i 3D-lagret (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1432,6 +1432,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_focus" => {
                 "3D-lagret skarpt på ett avstånd och mjukt framför och bakom (SPEC-L.8.2)"
             }
+            "dl_rim" => "3D-lagret, kantljus i motljus på en bilds ytor (SPEC-L.10.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1459,7 +1460,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 11] = [
+    let rows: [(&str, String, &str); 12] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1561,6 +1562,16 @@ pub fn abi_1_9_listing() -> String {
                 m3::FOCUS_SIZES.1
             ),
             "SPEC-L.8.1, SPEC-L.8.2",
+        ),
+        (
+            "`dl_rim`: det den läser",
+            format!(
+                "{} byte: {}; högst {} `RIM` i en lista, en för varje bild, efter dess `LOOK`",
+                m3::RIM_ARG_BYTES,
+                m3::RIM_ARG_FIELDS,
+                m3::MAX_RIMS
+            ),
+            "SPEC-L.10.1, SPEC-L.10.2",
         ),
     ];
     for (name, value, rule) in rows {

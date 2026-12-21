@@ -14,7 +14,9 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Toon, Trail};
+use vy_dl::{
+    Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Rim, Scene, Shade, Sparks, Toon, Trail,
+};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -85,8 +87,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Relief(_) => Some(5),
         Op::Toon(_) => Some(6),
         Op::Focus(_) => Some(7),
-        Op::Bend(_) => Some(8),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(9),
+        Op::Rim(_) => Some(8),
+        Op::Bend(_) => Some(9),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(10),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -108,6 +111,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
     let mut toon: Option<Toon> = None;
     let mut focus: Option<Focus> = None;
+    let mut rims: Vec<Rim> = Vec::new();
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -138,6 +142,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Relief(r) => reliefs.push(*r),
             Op::Toon(t) => toon = Some(*t),
             Op::Focus(f) => focus = Some(*f),
+            Op::Rim(r) => rims.push(*r),
             _ => {}
         }
     }
@@ -167,6 +172,15 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // range.
         || (look.is_none() && focus.is_some())
         || focus.is_some_and(|f: Focus| !f.values_valid())
+        // SPEC-L.10.1, SPEC-L.10.4: RIM need a LOOK, at most 64 and one an
+        // image, and values in range.
+        || (look.is_none() && !rims.is_empty())
+        || rims.len() > m3::MAX_RIMS as usize
+        || rims
+            .iter()
+            .enumerate()
+            .any(|(i, a)| rims[i + 1..].iter().any(|b| a.image == b.image))
+        || rims.iter().any(|r| !r.values_valid())
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -353,6 +367,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         relief_ops,
         toon,
         focus,
+        rims,
     })
 }
 
@@ -381,6 +396,9 @@ pub struct Layer<'a> {
     pub(crate) toon: Option<Toon>,
     /// The layer sharp at a distance, in ABI 1.9 (SPEC-L.9).
     pub(crate) focus: Option<Focus>,
+    /// The images with a light edge in the sun's backlight, in ABI 1.9
+    /// (SPEC-L.11).
+    pub(crate) rims: Vec<Rim>,
 }
 
 impl Layer<'_> {
@@ -394,6 +412,14 @@ impl Layer<'_> {
             .iter()
             .find(|r| r.image == image)
             .map(|r| r.depth)
+    }
+
+    /// The `RIM` of image `image`, if it has one (SPEC-L.11.1).
+    pub(crate) fn rim_of(&self, image: u16) -> Option<Rim> {
+        if image == 0 {
+            return None;
+        }
+        self.rims.iter().find(|r| r.image == image).copied()
     }
 
     /// The pass before the layer is drawn (SPEC-I.3.1).
@@ -722,6 +748,8 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
             used = used.saturating_add(INK_UNITS_PER_PIXEL * (w * h) as u64);
         }
     }
+    // And its RIM, an op each (SPEC-9.3.3, SPEC-L.10.5).
+    used = used.saturating_add(OP_UNITS * layer.rims.len() as u64);
     // And its FOCUS, with a unit a pixel for the soft part (SPEC-9.3.3,
     // SPEC-L.8.5); the pass is counted with the meshes, as for a TOON.
     if layer.focus.is_some() {
@@ -1741,6 +1769,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         } else {
             layer.relief_of(mesh.image).filter(|_| tex.is_some())
         };
+        // ABI 1.9: and an edge in the backlight (SPEC-L.11.1), not on glass,
+        // and not for an image that is not there (SPEC-L.10.4).
+        let rim = if unlit || d.blend.is_some() {
+            None
+        } else {
+            layer.rim_of(mesh.image).filter(|_| tex.is_some())
+        };
         let nm = normal_matrix(&mesh.matrix);
         // A vertex's colour as a number: its bytes, or in linear light
         // the light they say in sRGB (SPEC-H.3.3).
@@ -2008,6 +2043,16 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         exponent,
                                         tone.as_ref(),
                                     );
+                                }
+                            }
+                            // ABI 1.9: the edge in the sun's backlight
+                            // of a MESH whose image has a RIM (SPEC-L.11.1).
+                            if let Some(rim) = rim {
+                                let r = ((rim.width - dot3(n, vdir).max(0.0)) / rim.width)
+                                    .clamp(0.0, 1.0);
+                                let back = (-dot3(vdir, l)).max(0.0);
+                                for (ci, sun) in c.iter_mut().zip(sc.sun) {
+                                    *ci += rim.strength * sun * r * r * back;
                                 }
                             }
                             // The sky in what shines (SPEC-H.3.3).

@@ -418,6 +418,18 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_rim`: the lit meshes with the image get a light edge in the
+    /// sun's colour where they turn away from the eye with the sun behind
+    /// them (SPEC-L.10.2, SPEC-L.11), after the focus and before the bent
+    /// models and the glass (SPEC-L.10.1); one an image, at most 64 a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn rim(&mut self, rim: &crate::m3::Rim) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::rim(rim)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After

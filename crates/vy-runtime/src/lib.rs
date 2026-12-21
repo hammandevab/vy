@@ -2021,6 +2021,8 @@ mod review_0093;
 #[cfg(all(test, feature = "wasmtime"))]
 mod review_0116;
 #[cfg(all(test, feature = "wasmtime"))]
+mod rim_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod sealed_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod skin_tests;

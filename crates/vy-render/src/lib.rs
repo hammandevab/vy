@@ -32,6 +32,8 @@ mod review_0080;
 mod review_0081;
 #[cfg(test)]
 mod review_0084;
+#[cfg(test)]
+mod rim_tests;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]

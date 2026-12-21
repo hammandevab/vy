@@ -766,6 +766,32 @@ impl Focus {
     }
 }
 
+/// A light edge on the lit meshes with an image, where they turn away from
+/// the eye with the sun behind them (SPEC-L.10, SPEC-L.11), ABI 1.9: the
+/// backlight that outlines a figure against a low sun. It is given by
+/// image, so that a page gives it to its figures and not to the ground,
+/// which is also seen at a slant far off. It needs a [`Look`]. One an
+/// image, at most 64 a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rim {
+    /// The image whose meshes have the edge.
+    pub image: ResourceId,
+    /// 0–16: how bright the edge is, times the sun.
+    pub strength: f32,
+    /// 0.01–1: how far in from the outline it reaches, as `n·v`.
+    pub width: f32,
+}
+
+impl Rim {
+    fn bytes(&self) -> [u8; m3::RIM_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::RIM_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&i32::from(self.image.0).to_le_bytes());
+        out[4..8].copy_from_slice(&self.strength.to_le_bytes());
+        out[8..].copy_from_slice(&self.width.to_le_bytes());
+        out
+    }
+}
+
 /// An image of the package with a height in its alpha (SPEC-I.2.4,
 /// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
 /// normals that follow it, so that joints, cracks and grain catch and lose
@@ -813,6 +839,13 @@ pub(crate) fn focus(focus: &Focus) -> Result<(), VyError> {
     let b = focus.bytes();
     // SAFETY: `b` holds the 20 bytes `dl_focus` reads.
     check(unsafe { raw::dl_focus(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_rim` with `rim`'s bytes (SPEC-L.10.2).
+pub(crate) fn rim(rim: &Rim) -> Result<(), VyError> {
+    let b = rim.bytes();
+    // SAFETY: `b` holds the 12 bytes `dl_rim` reads.
+    check(unsafe { raw::dl_rim(b.as_ptr()) }).map(drop)
 }
 
 /// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).

@@ -190,6 +190,9 @@ uniform sampler2D u_ao;
 uniform int u_sharp;
 uniform int u_soft;
 uniform float u_relief;
+// SPEC-L.11.1: a RIM's strength (0 for none) and width.
+uniform float u_rim;
+uniform float u_rim_width;
 // ABI 1.9 (SPEC-L.7.1, SPEC-L.7.2): the layer drawn as a drawing; tones
 // only for what is not glass.
 uniform int u_bands;
@@ -379,6 +382,11 @@ void main() {
                     c += u_light_color[i] * w * (base * nli + u_gloss * shine);
                 }
             }
+        }
+        // SPEC-L.11.1: the edge in the sun's backlight.
+        if (u_rim > 0.0) {
+            float r = clamp((u_rim_width - max(dot(n, v), 0.0)) / u_rim_width, 0.0, 1.0);
+            c += u_sun * (u_rim * r * r * max(-dot(v, u_sun_dir), 0.0));
         }
         // SPEC-H.3.3: the sky in what shines.
         if (u_linear) {
@@ -2412,6 +2420,7 @@ impl Gl3d {
         gl.uniform_1_i32(at("u_ao").as_ref(), 2);
         gl.active_texture(gles::TEXTURE0);
         let relief_at = at("u_relief");
+        let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
@@ -2459,6 +2468,12 @@ impl Gl3d {
                 0.0
             };
             gl.uniform_1_f32(relief_at.as_ref(), relief);
+            // SPEC-L.11.1: a lit MESH whose image has a RIM.
+            let rim = layer
+                .rim_of(mesh.image)
+                .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
+            gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
+            gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
             if d.image.is_some() {
                 let t = self.image(gl, images, mesh.image, linear)?;
                 gl.bind_texture(gles::TEXTURE_2D, Some(t));

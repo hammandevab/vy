@@ -154,6 +154,16 @@ pub enum Op {
     /// `dl_focus` (ABI 1.9): `distance`, `sharp`, `range`, `blur` and
     /// `size`, in order (SPEC-L.8.2).
     Focus([f32; 4], u8),
+    /// `dl_rim` (ABI 1.9): the image, `strength` and `width`
+    /// (SPEC-L.10.2).
+    Rim {
+        /// The image's resource id.
+        image: i32,
+        /// How bright the edge is.
+        strength: f32,
+        /// How far in it reaches.
+        width: f32,
+    },
     /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
     Relief {
         /// The image's resource id.
@@ -412,7 +422,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 13] = [
+const ANY_OF_THE_LAYER: [u8; 14] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -422,6 +432,7 @@ const ANY_OF_THE_LAYER: [u8; 13] = [
     vy_abi::op::RELIEF,
     vy_abi::op::TOON,
     vy_abi::op::FOCUS,
+    vy_abi::op::RIM,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -897,6 +908,7 @@ impl MockHost {
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
             Op::Toon(..) => Some(vy_abi::op::TOON),
             Op::Focus(..) => Some(vy_abi::op::FOCUS),
+            Op::Rim { .. } => Some(vy_abi::op::RIM),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1096,6 +1108,7 @@ impl MockHost {
             op::RELIEF,
             op::TOON,
             op::FOCUS,
+            op::RIM,
             op::BEND,
         ];
         if !self.dl_open || !self.layer_after(&after) {
@@ -1443,6 +1456,67 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Focus(v, size as u8));
+        err::OK
+    }
+
+    /// `dl_rim`, refusing in the order of SPEC-L.10.2.
+    pub(crate) fn dl_rim(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_rim", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let rims: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Rim { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || rims.len() as u32 >= m3::MAX_RIMS {
+            self.refuse("dl_rim", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::RIM_ARG_BYTES as usize {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        let image = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let strength = f32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let width = f32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        if image == 0 {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_rim", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let r = m3::RIM_RANGES;
+        if rims.contains(&image)
+            || !(r[0].0..=r[0].1).contains(&strength)
+            || !(r[1].0..=r[1].1).contains(&width)
+        {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Rim {
+            image,
+            strength,
+            width,
+        });
         err::OK
     }
 
