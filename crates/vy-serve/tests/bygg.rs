@@ -651,8 +651,13 @@ fn nothing_of_a_key_or_a_body_is_logged() {
     let dir = temp_dir("log");
     let pages = dir.join("site");
     std::fs::create_dir_all(&pages).unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_vy-serve"))
-        .env_clear()
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_vy-serve"));
+    command.env_clear();
+    // Windows sockets need SystemRoot; without it the server cannot bind.
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    let mut child = command
         .env("VY_DIR", &pages)
         .env("VY_ID_DIR", dir.join("id"))
         .env("VY_SIDOR_ZONE", ZONE)

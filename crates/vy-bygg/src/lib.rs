@@ -95,7 +95,9 @@ strip = true
 
 [workspace]
 "#,
-        sdk.join("crates").join("vy-sdk").display()
+        // Forward slashes on every platform: a backslash would be an
+        // escape in the TOML string, and cargo takes `/` on Windows too.
+        format!("{}/crates/vy-sdk", sdk.display()).replace('\\', "/")
     )
 }
 
