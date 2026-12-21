@@ -62,6 +62,39 @@ fn the_page_lays_its_scene_in_order() {
     assert!(meshes > 30, "{meshes}");
     let rects = ops.iter().filter(|o| matches!(o, Op::Rect { .. })).count();
     assert!(rects >= 5, "the bars");
+    // The lanterns' halos are sparks, among the glass (SPEC-L.4.3).
+    let sparks = at(&|o| matches!(o, Op::Sparks { .. })).unwrap();
+    assert!(bend < sparks);
+}
+
+/// SPEC-L.4.1, SPEC-L.4.2: through a throw and a strike the fire's sparks,
+/// its smoke, its streak and the sword's arc are `SPARKS` and `TRAIL`, the
+/// sparks within one op's 16 384 and the trails' points within 256.
+#[test]
+fn the_fire_and_the_sword_are_sparks_and_trails() {
+    let mut p = page(800.0, 600.0);
+    let (mut most_sparks, mut trails, mut smoke) = (0usize, 0usize, false);
+    for _ in 0..(6 + 1700 / 16) {
+        let ops = frame(&mut p);
+        for o in &ops {
+            match o {
+                Op::Sparks { args } => {
+                    let n = (args.len() - 24) / 24;
+                    most_sparks = most_sparks.max(n);
+                    // Not adding its light: the smoke.
+                    smoke |= args[20] == 0;
+                }
+                Op::Trail { args } => {
+                    trails += 1;
+                    assert!((2..=256).contains(&((args.len() - 20) / 20)));
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(most_sparks >= 100, "{most_sparks}");
+    assert!(trails > 20, "{trails}");
+    assert!(smoke);
 }
 
 /// The fire leaves the mage's hands when its clip lets go, flies for

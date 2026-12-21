@@ -11049,9 +11049,9 @@ fetch = [{url = "http://localhost:8080/_vy/sidor/on", status = 404, body = "not 
 events = [{kind = "fetch_done"}]                  # sajten tar inte emot användares sidor än
 
 # dacket: referensscenen Däcket (modules/dacket, docs/3d-lager/studio/README.md) – ett skeppsdäck vid en kaj
-# i solnedgång, ritat genom 3D-lagret med figurer som böjs av sina skelett (ABI 1.9, SPEC bilaga L). Sidan
-# bygger världen i första framen och figurerna i den andra, och räknar sin tid från den tredje, 16 ms en
-# frame. Svärdsmannens hugg tar 1,4 s, magikerns kast 1,6 s; elden släpps 0,9 s in i kastet och flyger 0,75 s.
+# i solnedgång, ritat genom 3D-lagret med figurer som böjs av sina skelett och med gnistor, rök och band
+# som klienten gör (ABI 1.9, SPEC bilaga L). Sidan bygger världen under fyra frames och figurerna en i
+# varje av de två nästa, och räknar sin tid från den sjunde, 16 ms en frame. Svärdsmannens hugg tar 1,4 s, magikerns kast 1,6 s; elden släpps 0,9 s in i kastet och flyger 0,75 s.
 
 [[case]]
 name = "dacket-1280x800@1"                          # 6,22 s: hugget mitt i slaget med bågen efter svärdet, eldklotet två tredjedelar på väg med gnistor
@@ -11066,6 +11066,8 @@ resources = [
   {path = "modules/dacket/res/segel.png", w = 128, h = 128},
   {path = "modules/dacket/res/tra.png", w = 128, h = 128},
   {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
 ]
 
 [[case]]
@@ -11081,4 +11083,6 @@ resources = [
   {path = "modules/dacket/res/segel.png", w = 128, h = 128},
   {path = "modules/dacket/res/tra.png", w = 128, h = 128},
   {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
 ]

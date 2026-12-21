@@ -1485,10 +1485,13 @@ under arbete), och ingen sådan klient är släppt än; den ligger inte på den 
   importen gör av `.glb`-filerna.
 - **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen,
   tunnorna, lådorna och lyktorna; havet; kajen, husen, fyren och ett skepp i diset; himlen.
-  Bilderna (`plankor.png`, `segel.png`, `tra.png`, `sten.png`, med höjd i alfa för `RELIEF`)
-  ritas av `res/bilder.py`.
-- **Elden** är glas som lägger till sitt ljus: eldklotet, gnistorna efter det och där det slår ned,
-  det blå i magikerns händer och bågen efter svärdet, med punktljus.
+  Bilderna (`plankor.png`, `segel.png`, `tra.png`, `sten.png`, med höjd i alfa för `RELIEF`, och
+  `gnista.png` och `band.png` för gnistor och band) ritas av `res/bilder.py`.
+- **Elden** är glas som lägger till sitt ljus, eldklotet och det blå i magikerns händer, med
+  punktljus. Gnistorna efter klotet och där det slår ned, röken, klotets strimma, bågen efter
+  svärdet och lyktornas sken är `SPARKS` och `TRAIL` (ABI 1.9, SPEC bilaga L.4): sidan säger var
+  varje gnista och punkt är, ur ett frö och framens tid, och klienten gör kvadraterna och banden
+  vända mot ögat.
 - **Tiden** är framens egen, 16 ms i taget från den sjunde framen, så samma frame är samma bild.
   Sidan tar ingen input.
 

@@ -8,11 +8,11 @@
 //! its top at y = 0.3. The sun is low ahead, a little to the right.
 
 use alloc::vec::Vec;
-use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId};
+use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
-use crate::{PLANKOR, SEGEL, STEN, TRA};
+use crate::{GNISTA, PLANKOR, SEGEL, STEN, TRA};
 
 /// The deck's top.
 pub(crate) const DECK: f32 = 0.3;
@@ -675,6 +675,29 @@ impl World {
             if let Some(id) = self.ball {
                 f.glass(id, &g)?;
             }
+        }
+        // A halo round each lantern, in the air about it (SPEC-L.5.1).
+        let halos: Vec<Spark> = self
+            .lanterns
+            .iter()
+            .map(|&at| Spark {
+                at,
+                size: 0.9,
+                rgba: [255, 255, 255, 150],
+                cell: 0,
+                turn: 0,
+            })
+            .collect();
+        if !halos.is_empty() {
+            f.sparks(
+                &Sparks {
+                    image: Some(GNISTA),
+                    tint: [3.0, 1.7, 0.55],
+                    cells: 2,
+                    additive: true,
+                },
+                &halos,
+            )?;
         }
         Ok(())
     }

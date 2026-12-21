@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Däckets bilder: plankor, segelduk, trä och sten, med höjd i alfa.
+"""Däckets bilder: plankor, segelduk, trä och sten, med höjd i alfa, och
+gnistor och ett band för eld och svärd.
 
     python3 modules/dacket/res/bilder.py
 
-skriver plankor.png, segel.png, tra.png och sten.png bredvid sig. Varje
-bild är kvadratisk med en sida som är en 2-potens (SPEC-D.5.4), färgen i
-sRGB, och alfa är ytans höjd för RELIEF (SPEC-I.3.6): fogarna mellan
-plankorna och stenarna ligger lägst, ådringen och väven ger lite. Allt är
-räknat här, med ett eget brus; inget är hämtat utifrån.
+skriver plankor.png, segel.png, tra.png, sten.png, gnista.png och
+band.png bredvid sig. Varje bild är kvadratisk med en sida som är en
+2-potens (SPEC-D.5.4), färgen i sRGB. I de fyra första är alfa ytans höjd
+för RELIEF (SPEC-I.3.6): fogarna mellan plankorna och stenarna ligger
+lägst, ådringen och väven ger lite. I gnista.png, fyra rutor för SPARKS
+(SPEC-L.4.1), och band.png, för TRAIL (SPEC-L.4.2), är alfa hur mycket
+som täcks eller läggs till. Allt är räknat här, med ett eget brus; inget
+är hämtat utifrån.
 """
 
 import math
@@ -157,8 +161,55 @@ def stone():
     png(HERE / "sten.png", side, pixel)
 
 
+def sparks():
+    """Four cells of 32 x 32: a soft glow, a glint with four rays, a hot
+    dot with a halo, and a puff of smoke."""
+    side, cell = 64, 32
+
+    def pixel(x, y):
+        c = (y // cell) * 2 + x // cell
+        u = (x % cell + 0.5) / cell * 2 - 1
+        v = (y % cell + 0.5) / cell * 2 - 1
+        d = min(1.0, math.hypot(u, v))
+        if c == 0:
+            a = (1 - d) ** 2
+            warm = 1 - 0.25 * d
+            return 255, 255 * warm, 235 * warm, 255 * a
+        if c == 1:
+            rays = max(math.exp(-abs(u) * 14) * (1 - abs(v)), math.exp(-abs(v) * 14) * (1 - abs(u)))
+            core = max(0.0, 1 - d * 2.5) ** 2
+            a = min(1.0, rays + core) * (1 - d) ** 0.5
+            return 255, 250, 240, 255 * a
+        if c == 2:
+            core = max(0.0, 1 - d * 1.8) ** 1.5
+            halo = 0.35 * (1 - d) ** 3
+            return 255, 245, 220, 255 * min(1.0, core + halo)
+        n = fbm(x / 6.0, y / 6.0, 51, 11)
+        a = max(0.0, 1 - d * (1.15 - 0.4 * n)) ** 1.5 * (0.55 + 0.45 * n)
+        g = 150 + 60 * n
+        return g, g * 0.97, g * 0.94, 255 * min(1.0, a)
+
+    png(HERE / "gnista.png", side, pixel)
+
+
+def band():
+    """Across a band, `v` from 0 to 1: bright in the middle, gone at the
+    edges; the same along it."""
+    side = 32
+
+    def pixel(x, y):
+        v = (y + 0.5) / side * 2 - 1
+        a = max(0.0, 1 - abs(v) ** 1.6)
+        core = max(0.0, 1 - abs(v) * 3)
+        return 255, 255, 255 * (0.85 + 0.15 * core), 255 * a
+
+    png(HERE / "band.png", side, pixel)
+
+
 if __name__ == "__main__":
     planks()
     canvas()
     wood()
     stone()
+    sparks()
+    band()
