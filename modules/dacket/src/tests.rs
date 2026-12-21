@@ -29,19 +29,30 @@ fn frame(p: &mut Page) -> std::vec::Vec<Op> {
     })
 }
 
-/// The world in four frames, a figure read in each of the next two and
-/// their eight parts uploaded in the next eight; from the fifteenth each frame
-/// is a scene with its meshes, look, lights, shade, grade and the drawn
-/// style, the two bodies bent, the glass, and the bars on top, in the
-/// order the layer takes them (SPEC-D.4.2, SPEC-L.2.3, SPEC-L.6.1).
+/// Frames until the first with a scene: how many came before it, and its
+/// list.
+fn until_scene(p: &mut Page) -> (usize, std::vec::Vec<Op>) {
+    for before in 0..100 {
+        let ops = frame(p);
+        if ops.iter().any(|o| matches!(o, Op::Scene(_))) {
+            return (before, ops);
+        }
+    }
+    panic!("no scene in 100 frames");
+}
+
+/// The world in five frames, a figure read in each of the next five, and
+/// every part of the figures and the things uploaded one a frame; from
+/// then each frame is a scene with its meshes, look, lights, shade, grade
+/// and the drawn style, the five bodies bent, the glass, and the bars on
+/// top, in the order the layer takes them (SPEC-D.4.2, SPEC-L.2.3,
+/// SPEC-L.6.1).
 #[test]
 fn the_page_lays_its_scene_in_order() {
     let mut p = page(1280.0, 800.0);
-    for _ in 0..14 {
-        let ops = frame(&mut p);
-        assert!(!ops.iter().any(|o| matches!(o, Op::Scene(_))));
-    }
-    let ops = frame(&mut p);
+    let (before, ops) = until_scene(&mut p);
+    // Five for the world, five for the figures, then the parts.
+    assert!((10 + 16..60).contains(&before), "{before}");
     let at = |pred: &dyn Fn(&Op) -> bool| ops.iter().position(pred);
     let scene = at(&|o| matches!(o, Op::Scene(_))).unwrap();
     let look = at(&|o| matches!(o, Op::Look(_))).unwrap();
@@ -52,9 +63,10 @@ fn the_page_lays_its_scene_in_order() {
     assert_eq!(scene, begin + 1, "the scene first");
     assert!(look < toon && toon < bend && bend < glass);
     let bends = ops.iter().filter(|o| matches!(o, Op::Bend { .. })).count();
-    // The swordsman's body in two parts, the mage's in three; the sword's
-    // three parts are meshes.
-    assert_eq!(bends, 5);
+    // The swordsman's body in two parts, the mage's in three, the
+    // captain's, the sailor's and the pirate's in two each; the swords'
+    // parts are meshes.
+    assert_eq!(bends, 11);
     // 24 joints in each.
     for o in &ops {
         if let Op::Bend { args, .. } = o {
@@ -77,7 +89,8 @@ fn the_page_lays_its_scene_in_order() {
 fn the_fire_and_the_sword_are_sparks_and_trails() {
     let mut p = page(800.0, 600.0);
     let (mut most_sparks, mut trails, mut smoke) = (0usize, 0usize, false);
-    for _ in 0..(14 + 2000 / 16) {
+    until_scene(&mut p);
+    for _ in 0..(2000 / 16) {
         let ops = frame(&mut p);
         for o in &ops {
             match o {
@@ -106,9 +119,7 @@ fn the_fire_and_the_sword_are_sparks_and_trails() {
 #[test]
 fn the_fire_flies_on_time_and_every_run_is_the_same() {
     let mut p = page(800.0, 600.0);
-    for _ in 0..14 {
-        frame(&mut p);
-    }
+    until_scene(&mut p);
     let fight = p.fight.as_ref().unwrap();
     assert!(fight.fires(0.5).is_empty());
     match fight.fires(0.9 + 0.3)[..] {
@@ -139,7 +150,8 @@ fn the_fire_flies_on_time_and_every_run_is_the_same() {
 #[test]
 fn every_frame_of_two_throws_is_taken() {
     let mut p = page(1280.0, 800.0);
-    for _ in 0..(14 + 5400 / 16) {
+    until_scene(&mut p);
+    for _ in 0..(5400 / 16) {
         let ops = frame(&mut p);
         let lights = ops.iter().filter(|o| matches!(o, Op::Light(_))).count();
         assert!(lights <= 16);

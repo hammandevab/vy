@@ -32,6 +32,7 @@ extern crate alloc;
 
 mod fight;
 mod geo;
+mod ting;
 mod world;
 
 #[cfg(test)]
@@ -57,6 +58,23 @@ pub(crate) const KAMPE_BILD: ResourceId = ResourceId(7);
 pub(crate) const MAGIKER_BILD: ResourceId = ResourceId(8);
 /// The quay's cobbles.
 pub(crate) const KAJ: ResourceId = ResourceId(9);
+/// The captain's, the sailor's and the pirate's images.
+pub(crate) const KAPTEN_BILD: ResourceId = ResourceId(10);
+pub(crate) const MATROS_BILD: ResourceId = ResourceId(11);
+pub(crate) const PIRAT_BILD: ResourceId = ResourceId(12);
+/// The painted sky, and two house fronts.
+pub(crate) const HIMMEL: ResourceId = ResourceId(13);
+pub(crate) const FASAD_KORSVIRKE: ResourceId = ResourceId(14);
+pub(crate) const FASAD_TRA: ResourceId = ResourceId(15);
+/// The things' images (`ting.rs`).
+pub(crate) const TUNNA_BILD: ResourceId = ResourceId(16);
+pub(crate) const LADA_BILD: ResourceId = ResourceId(17);
+pub(crate) const LYKTA_BILD: ResourceId = ResourceId(18);
+pub(crate) const REP_BILD: ResourceId = ResourceId(19);
+pub(crate) const RODER_BILD: ResourceId = ResourceId(20);
+pub(crate) const KANON_BILD: ResourceId = ResourceId(21);
+pub(crate) const BAT_BILD: ResourceId = ResourceId(22);
+pub(crate) const FYR_BILD: ResourceId = ResourceId(23);
 
 /// Where the eye is and what it looks at: behind the swordsman and above
 /// him, down at the deck, towards the mage and the sun.
@@ -70,7 +88,7 @@ const MANA: Color = Color::rgb(0x3E, 0x7C, 0xD8);
 const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 
 const TITLE: &str = "Däcket";
-const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus av tegel och en fyr i diset.";
+const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
 const SUB: &str =
     "3D-lagret, steg 3: tecknat, med figurer som böjs av sina skelett, gnistor och band (ABI 1.9)";
 
@@ -83,8 +101,8 @@ struct Page {
     built: u32,
     /// The world is whole.
     whole: bool,
-    /// The swordsman, read a frame before the mage.
-    kampe: Option<fight::Figure>,
+    /// The figures read so far, one a frame (`fight::FIGURES`).
+    figures: alloc::vec::Vec<fight::Figure>,
     fight: Option<Fight>,
     /// Milliseconds since the scene was ready.
     ms: u32,
@@ -203,7 +221,7 @@ impl App for Page {
             world: World::new(),
             built: 0,
             whole: false,
-            kampe: None,
+            figures: alloc::vec::Vec::new(),
             fight: None,
             ms: 0,
         })
@@ -211,20 +229,24 @@ impl App for Page {
 
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         request_frame();
-        // The world a part a frame (the ship, the sea, the town, the sky),
-        // then a figure read in each of the next two, then their parts
-        // uploaded one a frame, each frame within its budget (SPEC-5.3.3);
-        // then the scene, its time from then.
+        // The world a part a frame (the ship, the sea, the town, the sky,
+        // the things read), then a figure read a frame, then the figures'
+        // parts and the things' parts uploaded one a frame, each frame
+        // within its budget (SPEC-5.3.3); then the scene, its time from
+        // then.
         if !self.whole {
             self.whole = self.world.step(self.built)?;
             self.built += 1;
-        } else if self.fight.is_none() && self.kampe.is_none() {
-            self.kampe = Some(fight::Figure::kampe()?);
+        } else if self.fight.is_none() && self.figures.len() + 1 < fight::FIGURES {
+            self.figures.push(fight::Figure::read(self.figures.len())?);
         } else if self.fight.is_none() {
             let ball = self.world.ball().ok_or(VyError::Arg)?;
-            let kampe = self.kampe.take().ok_or(VyError::Arg)?;
-            self.fight = Some(Fight::build(ball, kampe, fight::Figure::magiker()?)?);
-        } else if self.fight.as_mut().map_or(Ok(false), Fight::upload_step)? {
+            let mut figures = core::mem::take(&mut self.figures);
+            figures.push(fight::Figure::read(figures.len())?);
+            self.fight = Some(Fight::build(ball, figures)?);
+        } else if self.fight.as_mut().map_or(Ok(false), Fight::upload_step)?
+            || self.world.upload_step()?
+        {
             // A part uploaded: the scene waits for the rest.
         } else {
             self.ms = self.ms.saturating_add(dt_ms.clamp(0, 50) as u32);

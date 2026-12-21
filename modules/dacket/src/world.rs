@@ -1,8 +1,9 @@
 //! What stands still: the ship's deck, its sides, the mast, the sail and
-//! the ropes, barrels, crates and lanterns, the sea, the quay and the town
-//! on the left, a lighthouse and a ship in the haze, the sky and the sun.
-//! Built once, in the page's first frame, and laid every frame with a
-//! matrix each.
+//! the ropes, the lanterns' posts, the sea, the quay and the town on the
+//! left, a ship in the haze, the painted sky and the sun, and the things
+//! of `ting.rs` (barrels, crates, lanterns, rope, the wheel, cannons, a
+//! fishing boat and the lighthouse). Built a part a frame, and laid every
+//! frame with a matrix each.
 //!
 //! The ship lies along z: its deck from z = −10 to 18 and x = −4 to 4,
 //! its top at y = 0.3. The sun is low ahead, a little to the right.
@@ -12,7 +13,8 @@ use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
-use crate::{GNISTA, KAJ, PLANKOR, SEGEL, STEN, TRA};
+use crate::ting::{self, Ting};
+use crate::{FASAD_KORSVIRKE, FASAD_TRA, GNISTA, HIMMEL, KAJ, PLANKOR, SEGEL, STEN, TRA};
 
 /// The deck's top.
 pub(crate) const DECK: f32 = 0.3;
@@ -31,6 +33,11 @@ pub(crate) struct World {
     ball: Option<ModelId>,
     /// Where the lanterns hang.
     lanterns: Vec<V3>,
+    /// The things, read; their meshes go into `meshes` once every part is
+    /// uploaded.
+    things: Vec<Ting>,
+    /// The things' meshes are in `meshes`.
+    settled: bool,
 }
 
 fn mesh(matrix: M34, image: Option<ResourceId>, gloss: f32) -> Mesh {
@@ -77,20 +84,42 @@ impl World {
             ball: None,
             lanterns: Vec::new(),
             square: None,
+            things: Vec::new(),
+            settled: false,
         }
     }
 
     /// Builds part `k` of the world: the ship, the sea, the town, the
-    /// sky. Each is a frame's work at most (SPEC-5.3.3); true when the
-    /// world is whole.
+    /// sky, and the things read. Each is a frame's work at most
+    /// (SPEC-5.3.3); true when the world is built.
     pub(crate) fn step(&mut self, k: u32) -> Result<bool, VyError> {
         match k {
             0 => self.ship()?,
             1 => self.sea()?,
             2 => self.town()?,
-            _ => self.sky()?,
+            3 => self.sky()?,
+            _ => self.things = ting::all()?,
         }
-        Ok(self.sky.is_some())
+        Ok(!self.things.is_empty())
+    }
+
+    /// Uploads a part of the first thing not yet whole, a part a frame;
+    /// when all are, lays their meshes with the world's once. True when a
+    /// part was uploaded.
+    pub(crate) fn upload_step(&mut self) -> Result<bool, VyError> {
+        for t in &mut self.things {
+            if !t.ready() {
+                t.upload_next()?;
+                return Ok(true);
+            }
+        }
+        if !self.settled {
+            for t in &self.things {
+                self.meshes.extend(t.meshes());
+            }
+            self.settled = true;
+        }
+        Ok(false)
     }
 
     fn ship(&mut self) -> Result<(), VyError> {
@@ -251,81 +280,8 @@ impl World {
             }
         }
 
-        // Barrels with hoops, and crates.
-        let mut barrel = Model::new();
-        let wood = [196, 150, 108];
-        let hoop = [60, 54, 50];
-        lathe(
-            &mut barrel,
-            [0.0; 3],
-            &[
-                (0.0, 0.29, hoop),
-                (0.06, 0.3, hoop),
-                (0.07, 0.31, wood),
-                (0.3, 0.35, wood),
-                (0.31, 0.355, hoop),
-                (0.37, 0.36, hoop),
-                (0.38, 0.36, wood),
-                (0.62, 0.355, wood),
-                (0.63, 0.355, hoop),
-                (0.69, 0.35, hoop),
-                (0.7, 0.34, wood),
-                (0.93, 0.31, wood),
-                (0.94, 0.3, hoop),
-                (1.0, 0.29, hoop),
-            ],
-            16,
-            1.0,
-        );
-        let barrel_id = upload(&barrel)?;
-        for (x, z, y, a) in [
-            (3.45f32, 11.0f32, 0.0f32, 0.3f32),
-            (2.75, 11.3, 0.0, 1.1),
-            (3.4, 11.75, 0.0, 2.0),
-            (3.1, 11.4, 1.0, 0.7),
-            (-3.4, -1.5, 0.0, 0.4),
-            (-3.35, -0.75, 0.0, 1.9),
-            (-2.65, 5.0, 0.0, 2.6),
-        ] {
-            let m = place([x, DECK + y, z], a);
-            meshes.push((barrel_id, mesh(m, Some(TRA), 0.2)));
-        }
-        let mut crate_m = Model::new();
-        cuboid(
-            &mut crate_m,
-            [-0.35, 0.0, -0.35],
-            [0.35, 0.7, 0.35],
-            [200, 160, 112],
-            1.4,
-        );
-        cuboid(
-            &mut crate_m,
-            [-0.37, 0.05, -0.37],
-            [0.37, 0.12, 0.37],
-            [120, 90, 60],
-            1.4,
-        );
-        cuboid(
-            &mut crate_m,
-            [-0.37, 0.58, -0.37],
-            [0.37, 0.65, 0.37],
-            [120, 90, 60],
-            1.4,
-        );
-        let crate_id = upload(&crate_m)?;
-        for (x, z, y, a) in [
-            (-3.3f32, 7.0f32, 0.0f32, 0.2f32),
-            (-2.55, 7.25, 0.0, -0.3),
-            (-3.15, 7.15, 0.7, 0.5),
-            (3.3, 2.2, 0.0, 0.8),
-            (2.9, 15.2, 0.6, 0.1),
-        ] {
-            let m = place([x, DECK + y, z], a);
-            meshes.push((crate_id, mesh(m, Some(TRA), 0.1)));
-        }
-
-        // Lanterns on posts at the rails: a post, an arm, the lantern's
-        // frame; its glow and light are laid every frame.
+        // Posts at the rails with an arm, each with a lantern under it
+        // (`ting.rs`); its glow and light are laid every frame.
         let mut post = Model::new();
         cuboid(
             &mut post,
@@ -341,30 +297,12 @@ impl World {
             [80, 60, 44],
             2.0,
         );
-        cuboid(
-            &mut post,
-            [0.32, 1.62, -0.1],
-            [0.52, 1.66, 0.1],
-            [40, 36, 34],
-            2.0,
-        );
-        cuboid(
-            &mut post,
-            [0.32, 1.88, -0.1],
-            [0.52, 1.92, 0.1],
-            [40, 36, 34],
-            2.0,
-        );
         let post_id = upload(&post)?;
         let mut lanterns = Vec::new();
-        for (x, z, a) in [
-            (-4.15f32, 3.0f32, 0.0f32),
-            (4.15, 13.5, PI),
-            (-4.15, 15.0, 0.0),
-        ] {
+        for (x, z, a) in ting::POSTS {
             let m = place([x, DECK + 0.9, z], a);
             meshes.push((post_id, mesh(m, Some(TRA), 0.2)));
-            lanterns.push(apply(&m, [0.42, 1.77, 0.0]));
+            lanterns.push(apply(&m, ting::LANTERN_MIDDLE));
         }
 
         self.lanterns = lanterns;
@@ -418,37 +356,59 @@ impl World {
         let meshes = &mut self.meshes;
         // The quay on the left, of cobbles, its houses and a lighthouse,
         // and a ship at anchor in the haze on the right.
+        // Its wall of stone, and cobbles on top.
         let mut quay = Model::new();
         cuboid(
             &mut quay,
             [-60.0, -3.0, -40.0],
-            [-9.5, 1.4, 140.0],
+            [-9.5, 1.38, 140.0],
             [200, 190, 172],
             0.25,
         );
         let quay_id = upload(&quay)?;
-        meshes.push((quay_id, ground(IDENTITY, Some(KAJ), 0.1)));
-        let mut town = Model::new();
+        meshes.push((quay_id, ground(IDENTITY, Some(STEN), 0.0)));
+        let mut cobbles = Model::new();
+        cuboid(
+            &mut cobbles,
+            [-60.0, 1.38, -40.0],
+            [-9.5, 1.4, 140.0],
+            [200, 190, 172],
+            0.25,
+        );
+        let cobbles_id = upload(&cobbles)?;
+        meshes.push((cobbles_id, ground(IDENTITY, Some(KAJ), 0.0)));
+        // The houses: painted fronts, timber-framed ones of two floors and
+        // rows of narrow wooden ones of four, each with a gable roof.
+        let mut framed = Model::new();
+        let mut wooden = Model::new();
         let mut roofs = Model::new();
-        let mut lit = Model::new();
         for i in 0..9 {
             let z = -12.0 + 15.0 * i as f32 + 3.0 * chance(i, 1, 3);
             let w = 7.0 + 3.0 * chance(i, 2, 3);
-            let h = 6.0 + 6.0 * chance(i, 3, 3);
             let x0 = -24.0 - 4.0 * chance(i, 4, 3);
-            let plaster = [
-                [222u8, 196, 160],
-                [200, 170, 140],
-                [226, 214, 190],
-                [190, 150, 120],
-            ][(i % 4) as usize];
-            cuboid(
-                &mut town,
-                [x0, 1.4, z],
-                [x0 + 9.0, 1.4 + h, z + w],
-                plaster,
-                0.35,
-            );
+            let h = if i % 2 == 0 {
+                6.0 + 1.5 * chance(i, 3, 3)
+            } else {
+                10.0 + 2.0 * chance(i, 3, 3)
+            };
+            let shade = [255, 255 - (i * 5 % 20) as u8, 250 - (i * 7 % 24) as u8];
+            if i % 2 == 0 {
+                front(
+                    &mut framed,
+                    [x0, 1.4, z],
+                    [x0 + 9.0, 1.4 + h, z + w],
+                    0.96,
+                    shade,
+                );
+            } else {
+                front(
+                    &mut wooden,
+                    [x0, 1.4, z],
+                    [x0 + 9.0, 1.4 + h, z + w],
+                    0.32,
+                    shade,
+                );
+            }
             // A gable roof along z.
             let (y0, y1) = (1.4 + h, 1.4 + h + 3.0);
             let mid = x0 + 4.5;
@@ -471,76 +431,7 @@ impl World {
                 roofs.triangle(v[0], v[1], v[2]);
                 roofs.triangle(v[0], v[2], v[3]);
             }
-            // An awning of striped cloth over the door, on the quay's
-            // side, sloping down from the wall.
-            let stripe = if i % 2 == 0 {
-                [196, 64, 54]
-            } else {
-                [54, 118, 156]
-            };
-            let n = unit([0.45, 1.0, 0.0]);
-            for k in 0..6 {
-                let (za, zb) = (
-                    z + 1.0 + (w - 2.0) * k as f32 / 6.0,
-                    z + 1.0 + (w - 2.0) * (k + 1) as f32 / 6.0,
-                );
-                let rgb = if k % 2 == 0 { stripe } else { [236, 226, 206] };
-                let quad = [
-                    [x0 + 9.0, 4.7, za],
-                    [x0 + 11.2, 3.7, za],
-                    [x0 + 11.2, 3.7, zb],
-                    [x0 + 9.0, 4.7, zb],
-                ];
-                let v = quad.map(|p| roofs.vertex(p, n, [0.0, 0.0], rgb).unwrap_or(0));
-                roofs.triangle(v[0], v[1], v[2]);
-                roofs.triangle(v[0], v[2], v[3]);
-            }
-            // Lit windows.
-            for k in 0..3 {
-                let wz = z + 1.2 + (w - 2.4) * k as f32 / 2.0;
-                cuboid(
-                    &mut lit,
-                    [x0 + 9.0, 5.5, wz - 0.4],
-                    [x0 + 9.08, 6.6, wz + 0.4],
-                    [255, 196, 120],
-                    1.0,
-                );
-            }
         }
-        // The lighthouse, far ahead on the left.
-        lathe(
-            &mut town,
-            [-34.0, 0.0, 120.0],
-            &[
-                (0.0, 3.4, [220, 214, 200]),
-                (8.0, 2.8, [220, 214, 200]),
-                (8.01, 2.8, [180, 60, 52]),
-                (12.0, 2.5, [180, 60, 52]),
-                (12.01, 2.5, [220, 214, 200]),
-                (20.0, 2.1, [220, 214, 200]),
-            ],
-            18,
-            0.2,
-        );
-        lathe(
-            &mut roofs,
-            [-34.0, 20.0, 120.0],
-            &[
-                (0.0, 2.6, [60, 60, 64]),
-                (0.4, 2.6, [60, 60, 64]),
-                (3.6, 2.2, [60, 60, 64]),
-                (4.6, 0.6, [60, 60, 64]),
-            ],
-            14,
-            1.0,
-        );
-        lathe(
-            &mut lit,
-            [-34.0, 20.4, 120.0],
-            &[(0.0, 1.9, [255, 220, 150]), (3.0, 1.7, [255, 220, 150])],
-            14,
-            1.0,
-        );
         // The other ship: a hull, two masts and their sails.
         cuboid(
             &mut roofs,
@@ -565,41 +456,31 @@ impl World {
                 1.0,
             );
         }
-        let town_id = upload(&town)?;
-        meshes.push((town_id, ground(IDENTITY, Some(STEN), 0.1)));
+        for (model, image) in [(&framed, FASAD_KORSVIRKE), (&wooden, FASAD_TRA)] {
+            let id = upload(model)?;
+            meshes.push((id, ground(IDENTITY, Some(image), 0.0)));
+        }
         let roofs_id = upload(&roofs)?;
         meshes.push((roofs_id, ground(IDENTITY, None, 0.2)));
-        let lit_id = upload(&lit)?;
-        let mut m = mesh(IDENTITY, None, 0.0);
-        m.unlit = true;
-        m.casts = false;
-        m.tint = [2.0, 1.7, 1.2];
-        meshes.push((lit_id, m));
 
         Ok(())
     }
 
     fn sky(&mut self) -> Result<(), VyError> {
-        // The sky: a dome coloured by height and by how near the sun.
+        // The sky: a dome with the painted sky round it, its glow at the
+        // bottom of the picture towards the sun, its stars at the top. The
+        // picture goes once round, its two edges meeting behind the eye.
         let mut sky = Model::new();
-        let sun = unit(SUN);
+        let sun_az = libm::atan2f(SUN[0], SUN[2]);
         grid(&mut sky, 48, 20, |u, v| {
             let el = -0.08 + 1.65 * v;
-            let az = TAU * u;
+            let az = sun_az - PI + TAU * u;
             let d = [cos(el) * sin(az), sin(el), cos(el) * cos(az)];
-            let toward = dot(d, sun).max(0.0);
-            let up = d[1].max(0.0);
-            let glow = toward * toward * toward;
-            let mix = |low: f32, high: f32, sunward: f32| {
-                let c = low + (high - low) * sqrt(up) + sunward * glow * (1.0 - up);
-                (c.clamp(0.0, 255.0)) as u8
-            };
-            let rgb = [
-                mix(240.0, 70.0, 20.0),
-                mix(150.0, 96.0, 50.0),
-                mix(118.0, 170.0, -60.0),
-            ];
-            (scale(d, 500.0), scale(d, -1.0), [u, v], rgb)
+            // From the horizon (the picture's bottom) to straight up (its
+            // top), the lower sky given more of the picture.
+            let up = ((el + 0.08) / 1.65).clamp(0.0, 1.0);
+            let row = 1.0 - sqrt(up);
+            (scale(d, 500.0), scale(d, -1.0), [u, row], [255; 3])
         });
         let sky = upload(&sky)?;
         let mut square_m = Model::new();
@@ -625,7 +506,8 @@ impl World {
         sky.unlit = true;
         sky.casts = false;
         sky.receives = false;
-        sky.tint = [1.0, 0.95, 0.9];
+        sky.image = Some(HIMMEL);
+        sky.tint = [1.1, 1.05, 1.0];
         if let Some(id) = self.sky {
             f.mesh(id, &sky)?;
         }

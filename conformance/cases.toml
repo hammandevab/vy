@@ -7118,7 +7118,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 129
+frames = 149
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
@@ -11059,7 +11059,7 @@ module = "dacket"
 width = 1280
 height = 800
 scale = 1
-frames = 438
+frames = 458
 semantic = "dacket"
 resources = [
   {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
@@ -11071,6 +11071,20 @@ resources = [
   {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
   {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
   {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kapten-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/matros-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/pirat-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
 ]
 
 [[case]]
@@ -11079,7 +11093,7 @@ module = "dacket"
 width = 800
 height = 600
 scale = 1
-frames = 129
+frames = 149
 semantic = "dacket-small"
 resources = [
   {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
@@ -11091,4 +11105,18 @@ resources = [
   {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
   {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
   {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kapten-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/matros-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/pirat-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
 ]

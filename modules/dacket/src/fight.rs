@@ -20,10 +20,17 @@ use vy_sdk::prelude::*;
 
 use crate::geo::*;
 use crate::world::DECK;
-use crate::{BAND, GNISTA, KAMPE_BILD, MAGIKER_BILD};
+use crate::{BAND, GNISTA, KAMPE_BILD, KAPTEN_BILD, MAGIKER_BILD, MATROS_BILD, PIRAT_BILD};
 
 static KAMPE: &[u8] = include_bytes!("../res/svardsman.vyt");
 static MAGIKER: &[u8] = include_bytes!("../res/magiker.vyt");
+static KAPTEN: &[u8] = include_bytes!("../res/kapten.vyt");
+static MATROS: &[u8] = include_bytes!("../res/matros.vyt");
+static PIRAT: &[u8] = include_bytes!("../res/pirat.vyt");
+
+/// How many figures there are: the two who fight, and the captain, the
+/// sailor and the pirate round them.
+pub(crate) const FIGURES: usize = 5;
 
 /// The swordsman's swing and the mage's throw, in seconds: their clips'
 /// lengths.
@@ -52,6 +59,27 @@ impl Figure {
     /// The swordsman near the eye, facing the mast.
     pub(crate) fn kampe() -> Result<Self, VyError> {
         Figure::new(KAMPE, "Hugg", place([0.6, DECK, 3.2], -0.35), KAMPE_BILD)
+    }
+
+    /// Figure `k` of [`FIGURES`], in the order they are read: the
+    /// swordsman, the mage, the captain, the sailor, the pirate.
+    pub(crate) fn read(k: usize) -> Result<Self, VyError> {
+        match k {
+            0 => Figure::kampe(),
+            1 => Figure::magiker(),
+            // The captain behind the wheel on the raised deck at the bow,
+            // calling his orders towards the eye.
+            2 => Figure::new(
+                KAPTEN,
+                "Ropa",
+                place([0.0, DECK + 0.6, 16.3], PI),
+                KAPTEN_BILD,
+            ),
+            // The sailor hauling on a rope by the mast.
+            3 => Figure::new(MATROS, "Dra", place([1.3, DECK, 9.7], -2.0), MATROS_BILD),
+            // The pirate come over the starboard rail, at the swordsman.
+            _ => Figure::new(PIRAT, "Anfall", place([2.5, DECK, 4.7], -2.21), PIRAT_BILD),
+        }
     }
 
     /// The mage by the mast, facing him.
@@ -120,10 +148,12 @@ impl Figure {
     }
 }
 
-/// The fight: the two figures, and the shapes its fire is made of.
+/// The fight: the two figures, the others round them with the length of
+/// each one's clip, and the shapes its fire is made of.
 pub(crate) struct Fight {
     pub(crate) kampe: Figure,
     pub(crate) magiker: Figure,
+    others: Vec<(Figure, f32)>,
     ball: ModelId,
 }
 
@@ -144,18 +174,42 @@ fn arc(from: V3, to: V3, u: f32) -> V3 {
 impl Fight {
     /// The fight of the two figures, with the shapes its fire is made of;
     /// `ball` is the world's.
-    pub(crate) fn build(ball: ModelId, kampe: Figure, magiker: Figure) -> Result<Self, VyError> {
+    pub(crate) fn build(ball: ModelId, mut figures: Vec<Figure>) -> Result<Self, VyError> {
+        if figures.len() != FIGURES {
+            return Err(VyError::Arg);
+        }
+        let others = figures
+            .split_off(2)
+            .into_iter()
+            .map(|f| {
+                let period = f.asset.clips[f.clip].duration.max(0.1);
+                (f, period)
+            })
+            .collect();
+        let magiker = figures.pop().ok_or(VyError::Arg)?;
+        let kampe = figures.pop().ok_or(VyError::Arg)?;
         Ok(Fight {
             kampe,
             magiker,
+            others,
             ball,
         })
+    }
+
+    /// Every figure with the length of its clip.
+    fn each(&self) -> impl Iterator<Item = (&Figure, f32)> {
+        [(&self.kampe, SWING), (&self.magiker, THROW)]
+            .into_iter()
+            .chain(self.others.iter().map(|(f, p)| (f, *p)))
     }
 
     /// Uploads a part of the first figure not yet whole, the swordsman's
     /// first; false when both are.
     pub(crate) fn upload_step(&mut self) -> Result<bool, VyError> {
-        for fig in [&mut self.kampe, &mut self.magiker] {
+        for fig in [&mut self.kampe, &mut self.magiker]
+            .into_iter()
+            .chain(self.others.iter_mut().map(|(f, _)| f))
+        {
             if !fig.ready() {
                 fig.upload_next()?;
                 return Ok(true);
@@ -167,7 +221,7 @@ impl Fight {
     /// The rigid parts, the sword in the swordsman's hand: laid with the
     /// meshes (SPEC-D.4.2).
     pub(crate) fn meshes(&self, f: &mut Frame, t: f32) -> Result<(), VyError> {
-        for (fig, period) in [(&self.kampe, SWING), (&self.magiker, THROW)] {
+        for (fig, period) in self.each() {
             let world = fig.world(t % period);
             fig.asset
                 .meshes(f, &fig.ids, &fig.at, &world, |_, part, m| {
@@ -180,7 +234,7 @@ impl Fight {
     /// The skinned bodies, bent by their skeletons at time `t`: laid after
     /// the reliefs and before the glass (SPEC-L.2.3).
     pub(crate) fn bends(&self, f: &mut Frame, t: f32) -> Result<(), VyError> {
-        for (fig, period) in [(&self.kampe, SWING), (&self.magiker, THROW)] {
+        for (fig, period) in self.each() {
             let world = fig.world(t % period);
             fig.asset
                 .bends(f, &fig.ids, &fig.at, &world, |_, part, m| {

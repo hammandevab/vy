@@ -2396,7 +2396,7 @@ mod tests {
         // the line are named here (granskning 0046, U2). Arena went over
         // it with its menus, grenades and zone game (251 KB), and Däcket,
         // the 3D layer's reference scene, with its drawn figures, which it
-        // carries in its module (about 1.8 MB, ABI 1.9).
+        // carries in its module (about 5.9 MB, ABI 1.9).
         not_held.sort();
         assert_eq!(
             not_held,

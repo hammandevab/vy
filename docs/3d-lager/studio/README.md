@@ -427,5 +427,11 @@ Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
   64 enheter, enheterna per hörn och per pixel räknas som förut. Arenas fall med `LOOK` går från
   omkring 70 % till 16 %; Hopp 3D, utan `LOOK`, räknas som förut. Ägaren bad om förslaget.
 
-**Kvar:** husen och himlen målade som resten, figurerna större i bilden, och fler figurer (ägaren
-ser priset först).
+- **Fler figurer och mer miljö** (ägaren sade ja till priset den 21 december): kaptenen vid rodret,
+  matrosen vid masten och piraten som anfaller, med skelett och klipp; tunnor, lådor, lyktor,
+  rephögar, roder, kanoner, en fiskebåt och fyren som tecknade modeller (`modules/dacket/src/ting.rs`);
+  en målad himmel och målade husfasader. Allt i `modules/dacket/res/FIGURER.md`. Den dyraste
+  framen tar 63 % av bränslet, och det stora fallets lager 20 % av rasteriseringens budget med
+  måttet ovan.
+
+**Kvar:** figurerna större i bilden, vatten (steg 4) och många av samma (steg 5).

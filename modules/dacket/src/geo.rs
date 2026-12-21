@@ -168,6 +168,43 @@ pub(crate) fn cuboid(m: &mut Model, lo: V3, hi: V3, rgb: [u8; 3], tex: f32) {
     }
 }
 
+/// A house's four walls from `lo` to `hi`, without top or bottom (the
+/// roof covers it), each with a painted front once from the ground to the
+/// eaves and as many times across as keeps it near `aspect` (its width
+/// over its height): a row of house fronts.
+pub(crate) fn front(m: &mut Model, lo: V3, hi: V3, aspect: f32, rgb: [u8; 3]) {
+    let [x0, y0, z0] = lo;
+    let [x1, y1, z1] = hi;
+    let walls: [(V3, [V3; 4]); 4] = [
+        (
+            [1.0, 0.0, 0.0],
+            [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0]],
+        ),
+        (
+            [0.0, 0.0, 1.0],
+            [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+        ),
+    ];
+    for (n, quad) in walls {
+        let width = length(sub(quad[3], quad[0]));
+        let height = length(sub(quad[1], quad[0]));
+        let times = libm::roundf(width / (height * aspect)).max(1.0);
+        // The image's top row at the eaves, its bottom at the ground.
+        let uv = [[0.0, 1.0], [0.0, 0.0], [times, 0.0], [times, 1.0]];
+        let v: [u16; 4] = core::array::from_fn(|i| m.vertex(quad[i], n, uv[i], rgb).unwrap_or(0));
+        m.triangle(v[0], v[1], v[2]);
+        m.triangle(v[0], v[2], v[3]);
+    }
+}
+
 /// A body of revolution about y: `rings` of (height, radius, colour),
 /// from the bottom up, with `around` sides; its image goes once round and
 /// `tex` times a metre up. The ends are closed.
