@@ -141,14 +141,38 @@ efter `RELIEF`, och det som blandas står bland `GLASS`.
   bandet. Grafikkortet ritar partiklarna som instanser av en kvadrat (`draw_arrays_instanced`,
   som redan finns).
 
-### L.4 Material (steg 3)
+### L.4 Ritstil (steg 3)
 
-- **`dl_matter(ptr)`**, en per bild som `RELIEF`: en andra bild (rött glans, grönt metall, blått
-  sken), skenets färg (0–64, linjärt), kantljus (0–4) och flaggan `cutout`. Med `cutout` är en
-  punkt vars alfa är under ½ ett hål: i bilden, i skuggkartan och i förpasset. Metall färgar
-  speglingen med basens färg och tar bort det diffusa. Sken läggs till efter ljuset och före
-  dimman, så att det glöder med `LOOK`.
-- **Budget:** per byte av opkoden; en `MESH` med material kostar som utan.
+Ägarens beslut den 21 december: världen ska se **tecknad** ut, som rutor ur en handritad film,
+inte realistisk och inte som en animerad 3D-film. Provet med AI-gjorda figurer visade att stilen
+sitter i två saker: figurer och texturer målade med platta färger (innehåll, inte klient), och
+ett ljus som faller i toner med tuschlinjer runt formerna (klienten). Steg 3 är det senare; det
+ersätter materialen (glans, metall, sken), som passar en realistisk stil och väntar.
+
+- **`dl_toon(ptr)`**, högst en per lista, efter `SCENE` och före varje `MESH`: ett huvud om
+  32 byte med
+  - `bands` 0–4: hur många toner solens ljus faller i (0: av, ljuset som i D.7.4), och `soft`
+    0–0,25, hur bred övergången mellan två toner är räknat i `n·l`;
+  - `shadow` (rgb, 0–2, linjärt): färgen skuggsidan får i stället för grått, multiplicerad med
+    himlens och markens ljus;
+  - `flat` 0–1: hur mycket himlens och markens ljus jämnas ut över en kropp (1: samma ljus
+    upp och ned, som en målad yta);
+  - `ink` 0–4 pixlar (i fönstrets skala), `ink_rgb` (linjärt), `edge_depth` 0,001–1 och
+    `edge_angle` 0–180°: en linje där djupet hoppar mer än `edge_depth` av djupet, eller där
+    normalen vänder mer än `edge_angle` mellan två grannar; bara `MESH` och `BEND` som inte är
+    `olysta`, inte glas, gnistor eller band;
+  - `rim` 0–2: ett smalt kantljus i solens färg där ytan vänder sig bort från ögat.
+- **Ordning:** tonerna räknas i ljuset per punkt (D.7.4 och H.3.1, solen och punktljusen),
+  linjen på pixlarna efter glaset och före glöden och kurvan (H.3.3–H.3.5), så att en linje
+  inte glöder.
+- **Budget:** per byte av opkoden, och linjen en enhet per pixel i fönstret, som `SHADE`
+  (SPEC-9.3.3). Lagret med `dl_toon` kräver `LOOK`, som H.3.3, och därmed ett grafikkort i ett
+  fönster (SPEC-11.3.4).
+- **Kontrolleras** av referensen och GL-vägen mot varandra som BEND (högst 0,5 % av pixlarna
+  mer än 16 ifrån), ett fall i sviten där Däcket ritas tecknat, och tester för varje gräns.
+- **Innehållet** (inte klienten): Däckets figurer, däck, hus, kaj, segel och himmel målade med
+  platta färger, gjorda med AI och hämtade med `vy-dev import` (figurerna) och som bilder
+  (texturerna). Ägaren har sagt ja till att figurerna ligger i repot.
 
 ### L.5 Vatten och luft (steg 4)
 
