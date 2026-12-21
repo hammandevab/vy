@@ -217,14 +217,17 @@ vy-dev import figur.glb res/        # skriver res/figur.vyt och res/figur-0.png 
   TRS eller matris; hudar med `inverseBindMatrices`; animationer med `translation`, `rotation` och
   `scale`, `STEP` och `LINEAR`.
 - **Skriver** en tillgångsfil (`VYT1`, beskriven i `vy_sdk::asset`) och bilderna som PNG. Ett nät
-  över 65 536 hörn delas. Färger görs om från linjära till sRGB-byte, vikter till fyra byte som
-  summerar till 255.
+  över 8 192 hörn delas i delar om högst så många, omkring en halv megabyte var, så att en sida kan
+  ladda upp en stor modell en del per frame med `Asset::upload_next` inom framens budget
+  (SPEC-9.3.4: 4 enheter bränsle per byte mot 8 000 000); en modell får ha 65 536. Provet med
+  AI-gjorda figurer om 20 000 trianglar visade att en hel figur i en frame spräcker budgeten.
+  Färger görs om från linjära till sRGB-byte, vikter till fyra byte som summerar till 255.
 - **Vägrar med ett skäl** det som inte går: annat än trianglar, glesa accessorer, morph targets,
   fler än fyra leder per hörn (`JOINTS_1`), fler än 256 leder, bilder som inte är PNG eller inte
   kvadratiska med en sida som är en 2-potens högst 1024, och tillägg i `extensionsRequired`.
 - **Sidan** tar filen med `include_bytes!` (som Arena tar `figurer.vyf`) och bilderna som
   resurser i manifestet. `vy_sdk::asset` laddar upp delarna (`m3_model` eller, med ABI 1.9,
-  `m3_skin`), räknar en pose ur en animation vid en tid (leder i världen gånger sina inversa
+  `m3_skin`; alla på en gång med `upload`, eller en per frame med `upload_next`), räknar en pose ur en animation vid en tid (leder i världen gånger sina inversa
   bindningar, rotationer med normerad linjär blandning) och ritar med `BEND` och `MESH`.
 - **Varför för hand:** JSON läses med `serde_json`, som `vy-dev` redan har; resten (GLB-behållaren,
   accessorerna, base64, PNG-huvudet) är omkring 600 rader. Lådan `gltf` drar in `image`,
