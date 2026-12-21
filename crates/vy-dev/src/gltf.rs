@@ -37,6 +37,18 @@ const MAX_INDICES: usize = 3_000_000;
 const MAX_JOINTS: usize = 256;
 /// The largest side of an image a `MESH` reads (SPEC-D.5.4).
 const MAX_IMAGE_SIDE: u32 = 1024;
+/// The most values an accessor may hold, `count` times its width: a part
+/// of a million vertices, an index list of 3 000 000 and a clip of a
+/// million keys all fit, and a file of a few hundred bytes cannot make the
+/// importer reserve more than 2^24 numbers of each kind (granskning 0150,
+/// fynd 2).
+const MAX_ACCESSOR_VALUES: usize = 1 << 24;
+/// The most bytes of an asset: what an instance holds of models at most
+/// (SPEC-D.4.4), so a larger one could not be uploaded.
+const MAX_ASSET_BYTES: usize = 64 << 20;
+/// The most bytes of an image's PNG: a 1024 x 1024 one stored without
+/// compression is about 4 MiB.
+const MAX_PNG_BYTES: usize = 16 << 20;
 
 /// What an import made.
 #[derive(Clone, Debug, Default)]
@@ -125,6 +137,15 @@ fn beside(dir: &Path, uri: &str) -> Result<PathBuf> {
     Ok(full)
 }
 
+/// An error when an asset, or its images together, would be `bytes` and
+/// that is more than an instance can hold (granskning 0150, fynd 2).
+fn too_large(bytes: usize) -> Result<()> {
+    if bytes > MAX_ASSET_BYTES {
+        bail!("the asset would be more than {MAX_ASSET_BYTES} bytes, which no page can hold");
+    }
+    Ok(())
+}
+
 fn percent_decode(s: &str) -> Result<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -188,8 +209,9 @@ fn container(bytes: &[u8]) -> Result<(Value, Option<Vec<u8>>)> {
         let (mut at, mut json, mut bin) = (12usize, None, None);
         while at + 8 <= total {
             let (len, kind) = (word(at)? as usize, word(at + 4)?);
-            let data = bytes
-                .get(at + 8..at + 8 + len)
+            let data = (at + 8)
+                .checked_add(len)
+                .and_then(|end| bytes.get(at + 8..end))
                 .ok_or_else(|| anyhow!("a GLB chunk past the file's end"))?;
             match kind {
                 0x4E4F_534A if json.is_none() => {
@@ -198,7 +220,9 @@ fn container(bytes: &[u8]) -> Result<(Value, Option<Vec<u8>>)> {
                 0x004E_4942 if bin.is_none() => bin = Some(data.to_vec()),
                 _ => {}
             }
-            at += 8 + len.div_ceil(4) * 4;
+            at = at
+                .checked_add(8 + len.div_ceil(4) * 4)
+                .ok_or_else(|| anyhow!("a GLB chunk past the file's end"))?;
         }
         let json = json.ok_or_else(|| anyhow!("a GLB without JSON"))?;
         Ok((json, bin))
@@ -275,17 +299,21 @@ impl Doc<'_> {
             _ => bail!("accessor {i} has component type {kind}"),
         };
         let normalized = a.get("normalized").and_then(Value::as_bool) == Some(true);
-        let mut acc = Acc {
-            count,
-            width,
-            floats: Vec::with_capacity(count * width),
-            ints: Vec::with_capacity(count * width),
-        };
+        // Bounded before anything is reserved (granskning 0150, fynd 2).
+        let values = count
+            .checked_mul(width)
+            .filter(|&v| v <= MAX_ACCESSOR_VALUES)
+            .ok_or_else(|| {
+                anyhow!("accessor {i} holds {count} of {width}: more than {MAX_ACCESSOR_VALUES} numbers")
+            })?;
         let Some(view) = num(a, "bufferView") else {
             // No data: zeros (glTF 2.0, 3.6.2.1).
-            acc.floats.resize(count * width, 0.0);
-            acc.ints.resize(count * width, 0);
-            return Ok(acc);
+            return Ok(Acc {
+                count,
+                width,
+                floats: vec![0.0; values],
+                ints: vec![0; values],
+            });
         };
         let v = get(self.json, "bufferViews")
             .get(view)
@@ -298,20 +326,36 @@ impl Doc<'_> {
             num(v, "byteOffset").unwrap_or(0),
             num(v, "byteLength").unwrap_or(0),
         );
-        let data = buffer
-            .get(vo..vo.saturating_add(vl))
+        let data = vo
+            .checked_add(vl)
+            .and_then(|end| buffer.get(vo..end))
             .ok_or_else(|| anyhow!("buffer view {view} lies outside its buffer"))?;
+        // glTF 2.0, 3.6.2.4: a stride is at least an element and at most
+        // 252 bytes; without one the elements lie packed.
         let stride = num(v, "byteStride").unwrap_or(size * width);
+        if stride < size * width || stride > 252 {
+            bail!("buffer view {view} has a byteStride of {stride}");
+        }
         let start = num(a, "byteOffset").unwrap_or(0);
         if count > 0 {
-            let end = start
-                .checked_add(stride.saturating_mul(count - 1))
+            let end = stride
+                .checked_mul(count - 1)
+                .and_then(|e| e.checked_add(start))
                 .and_then(|e| e.checked_add(size * width))
                 .unwrap_or(usize::MAX);
             if end > data.len() {
                 bail!("accessor {i} reads past its buffer view");
             }
         }
+        // The accessor lies in its view, each element at least its size:
+        // what it reserves is at most eight bytes for each byte of the
+        // view.
+        let mut acc = Acc {
+            count,
+            width,
+            floats: Vec::with_capacity(values),
+            ints: Vec::with_capacity(values),
+        };
         for e in 0..count {
             for c in 0..width {
                 let at = start + e * stride + c * size;
@@ -728,7 +772,8 @@ pub fn convert(
                                 num(v, "byteOffset").unwrap_or(0),
                                 num(v, "byteLength").unwrap_or(0),
                             );
-                            b.get(o..o + l)
+                            o.checked_add(l)
+                                .and_then(|end| b.get(o..end))
                                 .ok_or_else(|| anyhow!("image {src} lies outside its buffer"))?
                                 .to_vec()
                         }
@@ -741,6 +786,13 @@ pub fn convert(
                         (None, Some(uri)) => load(uri)?,
                         _ => bail!("image {src} has no data"),
                     };
+                    if png.len() > MAX_PNG_BYTES {
+                        bail!(
+                            "image {src} is {} bytes: at most {MAX_PNG_BYTES}",
+                            png.len()
+                        );
+                    }
+                    too_large(images.iter().map(|i| i.1.len()).sum::<usize>() + png.len())?;
                     let side = png_side(&png).with_context(|| format!("image {src}"))?;
                     let i = images.len();
                     images.push((format!("{stem}-{i}.png"), png, side));
@@ -1051,6 +1103,7 @@ pub fn convert(
                 parts += 1;
                 summary.vertices += vn;
                 summary.triangles += k / 3;
+                too_large(w.0.len())?;
             }
         }
     }
@@ -1138,6 +1191,7 @@ pub fn convert(
             for v in vals {
                 w.f32(v);
             }
+            too_large(w.0.len())?;
         }
         clips += 1;
     }
