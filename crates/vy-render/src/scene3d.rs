@@ -207,7 +207,6 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         };
         meshes.push(Drawn {
             mesh,
-            // Bent below, once the list is within its limits.
             model: Arc::clone(model),
             source: model,
             joints: bend.map(|b: &Bend| &b.joints[..]),
@@ -219,13 +218,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     if triangles > m3::MAX_TRIANGLES || vertices > m3::MAX_LIST_VERTICES {
         return None;
     }
-    // SPEC-L.3.1, SPEC-D.4.3: a BEND's vertices are bent only in a list
-    // within the limits, so that no list bends more than a million.
-    for d in &mut meshes {
-        if let Some(joints) = d.joints {
-            d.model = Arc::new(bent(d.source, joints));
-        }
-    }
+    // SPEC-L.3.1: a BEND is held with its living model; the budget bends
+    // its positions where it counts them (`mesh_units`), and the reference
+    // the whole model where it draws it (`draw`), only in a list within
+    // the limits of SPEC-D.4.3 (granskning 0150, fynd 3).
     Some(Layer {
         scene,
         meshes,
@@ -291,11 +287,12 @@ pub(crate) struct Blend {
 /// A `MESH`, `BEND` or `GLASS` the drawer has the model and image of
 /// (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5). A `GLASS` is held as the `MESH` it
 /// would be, with how it is blended, and a `BEND` as its `MESH` with the
-/// model's vertices bent.
+/// model's vertices bent where it is counted and drawn.
+#[derive(Clone)]
 pub(crate) struct Drawn<'a> {
     pub(crate) mesh: Mesh,
-    /// The model as it is drawn: for a `BEND` its vertices bent
-    /// (SPEC-L.3.1), which the reference draws and the budget counts.
+    /// The model as it is drawn: the living one, and in the reference's
+    /// drawing a `BEND`'s with its vertices bent (SPEC-L.3.1).
     pub(crate) model: Arc<Model>,
     /// The living model, as the page uploaded it: the GPU's buffers are
     /// its (`gl3d.rs`), and the reference bends it.
@@ -487,6 +484,9 @@ struct Scratch {
     map: Vec<[u32; 4]>,
     /// Where each vertex is in the world, for the lights (SPEC-9.3.3).
     world: Vec<[f32; 3]>,
+    /// A `BEND`'s positions bent, which its boxes are counted from
+    /// (SPEC-9.3.3, SPEC-L.3.1).
+    bent: Vec<[f32; 3]>,
 }
 
 /// Which of `lights` reach the triangle with corners `tri` in the world,
@@ -611,12 +611,18 @@ fn mesh_units(
     // lights that reach the triangle it is of (SPEC-9.3.3).
     let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && !lights.is_empty();
     let casts = d.casts();
-    let (positions, m) = (&d.model.positions, &d.mesh.matrix);
-    // A BEND costs a unit a vertex more: the client bends each to count its
-    // boxes (SPEC-9.3.3, SPEC-L.3.1).
-    if d.joints.is_some() {
-        units += positions.len() as u64;
-    }
+    let m = &d.mesh.matrix;
+    // A BEND is counted where it is bent, and costs a unit a vertex more:
+    // the client bends each position to count its boxes (SPEC-9.3.3,
+    // SPEC-L.3.1); its normals are not needed for that.
+    let positions: &[[f32; 3]] = match d.joints {
+        Some(joints) => {
+            bent_positions(&d.model, joints, &mut s.bent);
+            units += s.bent.len() as u64;
+            &s.bent
+        }
+        None => &d.model.positions,
+    };
     s.win.clear();
     s.map.clear();
     s.world.clear();
@@ -945,6 +951,36 @@ pub(crate) fn normal_matrix(m: &[f32; 12]) -> [[f32; 3]; 3] {
 /// ([`normal_matrix`]) times `n`. The image coordinates, colours and
 /// triangles are the model's. The model has a skin whose every joint is
 /// below `joints.len()` ([`layer`] has checked).
+/// Vertex `i`'s matrix `B`, its joints' weighted (SPEC-L.3.1).
+fn blended(skin: &crate::model::Skin, i: usize, joints: &[[f32; 12]]) -> [f32; 12] {
+    let mut b = [0.0f32; 12];
+    for (&a, &w) in skin.of[i].iter().zip(&skin.weights[i]) {
+        if w == 0 {
+            continue;
+        }
+        let (w, j) = (f32::from(w) / 255.0, &joints[usize::from(a)]);
+        for (bk, jk) in b.iter_mut().zip(j) {
+            *bk += w * jk;
+        }
+    }
+    b
+}
+
+/// The positions of `model` bent by `joints` into `out` (SPEC-L.3.1): what
+/// the budget counts a `BEND`'s boxes from, without its normals and the
+/// rest of its model.
+pub(crate) fn bent_positions(model: &Model, joints: &[[f32; 12]], out: &mut Vec<[f32; 3]>) {
+    let skin = model.skin.as_ref().expect("a BEND's model has a skin");
+    out.clear();
+    out.extend(
+        model
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| apply(&blended(skin, i, joints), p)),
+    );
+}
+
 pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
     let skin = model.skin.as_ref().expect("a BEND's model has a skin");
     let mut out = Model {
@@ -957,16 +993,7 @@ pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
         skin: None,
     };
     for (i, (&p, &n)) in model.positions.iter().zip(&model.normals).enumerate() {
-        let mut b = [0.0f32; 12];
-        for (&a, &w) in skin.of[i].iter().zip(&skin.weights[i]) {
-            if w == 0 {
-                continue;
-            }
-            let (w, j) = (f32::from(w) / 255.0, &joints[usize::from(a)]);
-            for (bk, jk) in b.iter_mut().zip(j) {
-                *bk += w * jk;
-            }
-        }
+        let b = blended(skin, i, joints);
         out.positions.push(apply(&b, p));
         let nm = normal_matrix(&b);
         out.normals.push(core::array::from_fn(|r| {
@@ -1312,6 +1339,24 @@ pub fn left_out(layer: &Layer, w: u32, h: u32) -> Vec<u8> {
 pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8> {
     let look = layer.look;
     let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
+    // SPEC-L.3.1: the reference draws a BEND as its MESH with the model's
+    // vertices bent, bent here where it draws them; the GPU bends its own.
+    let with_bent: Vec<Drawn>;
+    let drawn: &[Drawn] = if drawn.iter().any(|d| d.joints.is_some()) {
+        with_bent = drawn
+            .iter()
+            .map(|d| match d.joints {
+                Some(joints) => Drawn {
+                    model: Arc::new(bent(d.source, joints)),
+                    ..d.clone()
+                },
+                None => d.clone(),
+            })
+            .collect();
+        &with_bent
+    } else {
+        drawn
+    };
     if drawn.is_empty() && look.is_none() {
         return left_out(layer, w, h);
     }
