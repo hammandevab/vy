@@ -2044,6 +2044,50 @@ pub(crate) fn dl_grade(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     }
 }
 
+pub(crate) fn dl_toon(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.6.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_toon()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::TOON_ARG_BYTES as i32,
+            "toon",
+            m3::TOON_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let f = |i: usize| f32::from_le_bytes(word(i));
+        let bands = i32::from_le_bytes(word(0));
+        let bands = u8::try_from(bands)
+            .ok()
+            .filter(|&b| i32::from(b) <= m3::MAX_BANDS)
+            .ok_or(Fault::Code(err::E_ARG))?;
+        let toon = vy_dl::Toon {
+            bands,
+            soft: f(1),
+            shadow: [f(2), f(3), f(4)],
+            flat: f(5),
+            ink: f(6),
+            ink_rgb: [f(7), f(8), f(9)],
+            edge: f(10),
+            crease: f(11),
+        };
+        if !toon.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.toon(&toon)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_toon", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

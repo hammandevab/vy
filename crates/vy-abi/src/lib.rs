@@ -620,6 +620,27 @@ pub mod m3 {
     pub const GRADE_ARG_BYTES: u32 = 20;
     /// Bytes `dl_relief` reads: `image: i32`, `depth: f32` (SPEC-I.2.4).
     pub const RELIEF_ARG_BYTES: u32 = 8;
+    /// Bytes `dl_toon` reads: `bands: i32`, then eleven `f32` (SPEC-L.6.2).
+    pub const TOON_ARG_BYTES: u32 = 48;
+    /// What `dl_toon` reads at `ptr`, little-endian (SPEC-L.6.2).
+    pub const TOON_ARG_FIELDS: &str =
+        "bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32";
+    /// Bytes of a `TOON` with its opcode (SPEC-L.6.3).
+    pub const TOON_BYTES: u32 = 46;
+    /// Most tones of a `TOON` (SPEC-L.6.2); 0 leaves the light as it is.
+    pub const MAX_BANDS: i32 = 4;
+    /// `soft`, a `shadow` channel, `flat`, `ink`, an `ink_rgb` channel,
+    /// `edge` and `crease` of a `TOON`: least and largest of each
+    /// (SPEC-L.6.2).
+    pub const TOON_RANGES: [(f32, f32); 7] = [
+        (0.0, 0.25),
+        (0.0, 2.0),
+        (0.0, 1.0),
+        (0.0, 4.0),
+        (0.0, 1.0),
+        (0.001, 1.0),
+        (0.0, 180.0),
+    ];
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1069,6 +1090,10 @@ pub mod op {
     pub const SPARKS: u8 = 0x16;
     /// A band facing the eye, drawn as glass, since ABI 1.9 (SPEC-L.4.4).
     pub const TRAIL: u8 = 0x17;
+    /// The layer drawn as a drawing, since ABI 1.9: bands: u8; soft: f32;
+    /// shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32
+    /// (SPEC-L.6.3).
+    pub const TOON: u8 = 0x18;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1226,8 +1251,8 @@ pub mod op {
         },
     ];
 
-    /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4).
-    pub const ADDED_1_9: [Desc; 3] = [
+    /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
+    pub const ADDED_1_9: [Desc; 4] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1245,6 +1270,12 @@ pub mod op {
             name: "TRAIL",
             fields: "image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8",
             bytes: "18 + 20 · count",
+        },
+        Desc {
+            code: TOON,
+            name: "TOON",
+            fields: "bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32",
+            bytes: "46",
         },
     ];
 }
@@ -1938,6 +1969,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32],
         result: Some(I32),
         args: "ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_toon",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
     },
 ];
 
@@ -3279,13 +3316,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 65 and the opcodes 0x15 to
-    /// 0x17, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 66 and the opcodes 0x15 to
+    /// 0x18, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 65);
+        assert_eq!(imports().count(), 66);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3309,13 +3346,47 @@ mod tests {
             .collect();
         assert_eq!(
             op::ADDED_1_9.map(|o| (o.code, o.name)),
-            [(0x15, "BEND"), (0x16, "SPARKS"), (0x17, "TRAIL")]
+            [
+                (0x15, "BEND"),
+                (0x16, "SPARKS"),
+                (0x17, "TRAIL"),
+                (0x18, "TOON")
+            ]
         );
-        for code in [op::BEND, op::SPARKS, op::TRAIL] {
+        for code in [op::BEND, op::SPARKS, op::TRAIL, op::TOON] {
             assert!(!earlier.contains(&code));
         }
         assert_eq!(event::name_any(26), None);
         assert_eq!(cap::name_any(9), None);
+    }
+
+    /// SPEC-L.6.2, SPEC-L.6.3: `dl_toon` reads 48 bytes (`bands` and
+    /// eleven `f32`), a `TOON` is 46 with its opcode (`bands` a byte), and
+    /// the limits are the spec's.
+    #[test]
+    fn spec_l_6_2_toon_signature_and_sizes() {
+        let s = &IMPORTS_1_9[4];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_toon", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::TOON_ARG_BYTES, 4 + 11 * 4);
+        assert_eq!(m3::TOON_BYTES, 1 + 1 + 11 * 4);
+        assert_eq!(m3::MAX_BANDS, 4);
+        assert_eq!(
+            m3::TOON_RANGES,
+            [
+                (0.0, 0.25),
+                (0.0, 2.0),
+                (0.0, 1.0),
+                (0.0, 4.0),
+                (0.0, 1.0),
+                (0.001, 1.0),
+                (0.0, 180.0)
+            ]
+        );
+        assert_eq!(op::TOON, 0x18);
+        assert_eq!(op::ADDED_1_9[3].bytes, "46");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,
@@ -3368,7 +3439,7 @@ mod tests {
     /// only flag, as a `GLASS` has it.
     #[test]
     fn spec_l_4_1_sparks_and_trail_signatures() {
-        let got: std::vec::Vec<_> = IMPORTS_1_9[2..]
+        let got: std::vec::Vec<_> = IMPORTS_1_9[2..4]
             .iter()
             .map(|s| (s.name, s.params, s.result, s.args))
             .collect();

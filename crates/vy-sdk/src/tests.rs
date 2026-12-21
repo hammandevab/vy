@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 65] = [
+    const BOUND: [&str; 66] = [
         "abi_version",
         "log",
         "request_frame",
@@ -89,6 +89,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_bend",
         "dl_sparks",
         "dl_trail",
+        "dl_toon",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3073,4 +3074,86 @@ fn spec_l_4_1_the_sdk_lays_sparks_and_a_trail() {
     assert_eq!(&args[at..at + 4], &0.2f32.to_le_bytes());
     assert_eq!(&args[at + 16..at + 22], &[255, 160, 60, 200, 2, 0]);
     assert_eq!(&args[at + 22..at + 24], &2000u16.to_le_bytes());
+}
+
+/// SPEC-L.6.1, SPEC-L.6.2: the SDK writes a toon as the host reads it,
+/// `bands` as an `i32` and eleven numbers, and the mock holds a page to
+/// its place: it needs a look, comes after the reliefs and before the
+/// glass, one a frame; a value out of range is `Arg`.
+#[test]
+fn spec_l_6_1_the_sdk_lays_a_toon_after_the_look() {
+    use crate::m3::{self, Glass, Look, Mesh, Model, Scene, Toon};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let toon = Toon {
+        bands: 2,
+        soft: 0.05,
+        shadow: [0.6, 0.5, 0.8],
+        flat: 0.5,
+        ink: 1.5,
+        ink_rgb: [0.02; 3],
+        edge: 0.02,
+        crease: 45.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.toon(&toon), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    let mut bad = toon;
+    bad.bands = 5;
+    assert_eq!(f.toon(&bad), Err(VyError::Arg));
+    let mut bad = toon;
+    bad.edge = 0.0;
+    assert_eq!(f.toon(&bad), Err(VyError::Arg));
+    f.toon(&toon).unwrap();
+    assert_eq!(f.toon(&toon), Err(VyError::DlState), "a second toon");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Toon(..))).unwrap();
+    assert_eq!(
+        ops[at],
+        Op::Toon(
+            2,
+            [0.05, 0.6, 0.5, 0.8, 0.5, 1.5, 0.02, 0.02, 0.02, 0.02, 45.0]
+        )
+    );
 }

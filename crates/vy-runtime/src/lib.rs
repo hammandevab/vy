@@ -2024,3 +2024,5 @@ mod sealed_tests;
 mod skin_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod sparks_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod toon_tests;

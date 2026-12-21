@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Trail};
+use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Toon, Trail};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -37,6 +37,9 @@ pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
 /// Units a `SHADE` costs per pixel of the window besides its op, for the
 /// shadow in corners, its smoothing and the shafts (SPEC-9.3.3, ABI 1.6).
 pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `TOON` with lines costs per pixel of the window besides its op
+/// (SPEC-9.3.3, ABI 1.9).
+pub const INK_UNITS_PER_PIXEL: u64 = 1;
 /// A polygon of a lit `MESH` costs this part of its box more when the
 /// layer has the pass before it (SPEC-9.3.3, SPEC-I.3.1): a sixteenth.
 pub const DEPTHS_SHARE: u64 = 16;
@@ -73,8 +76,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Shade(_) => Some(3),
         Op::Grade(_) => Some(4),
         Op::Relief(_) => Some(5),
-        Op::Bend(_) => Some(6),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(7),
+        Op::Toon(_) => Some(6),
+        Op::Bend(_) => Some(7),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(8),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -88,10 +92,12 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                 [Op::Look(_), Op::Look(_)]
                     | [Op::Shade(_), Op::Shade(_)]
                     | [Op::Grade(_), Op::Grade(_)]
+                    | [Op::Toon(_), Op::Toon(_)]
             )
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
+    let mut toon: Option<Toon> = None;
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -120,6 +126,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Shade(sh) => shade = Some(*sh),
             Op::Grade(g) => grade = Some(*g),
             Op::Relief(r) => reliefs.push(*r),
+            Op::Toon(t) => toon = Some(*t),
             _ => {}
         }
     }
@@ -142,6 +149,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         || twice
         || shade.is_some_and(|sh: Shade| !sh.values_valid())
         || grade.is_some_and(|g: Grade| !g.values_valid())
+        // SPEC-L.6.1, SPEC-L.6.4: a TOON needs a LOOK, and values in range.
+        || (look.is_none() && toon.is_some())
+        || toon.is_some_and(|t: Toon| !t.values_valid())
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -326,6 +336,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         grade,
         reliefs,
         relief_ops,
+        toon,
     })
 }
 
@@ -350,6 +361,8 @@ pub struct Layer<'a> {
     /// The list's `RELIEF`, those that hold and those that do not, for
     /// what they cost (SPEC-9.3.3).
     relief_ops: usize,
+    /// The layer drawn as a drawing, in ABI 1.9 (SPEC-L.7).
+    pub(crate) toon: Option<Toon>,
 }
 
 impl Layer<'_> {
@@ -367,7 +380,18 @@ impl Layer<'_> {
 
     /// The pass before the layer is drawn (SPEC-I.3.1).
     pub(crate) fn needs_depths(&self) -> bool {
-        self.shade.is_some_and(|sh| sh.needs_depths())
+        self.shade.is_some_and(|sh| sh.needs_depths()) || self.inks()
+    }
+
+    /// The layer has a `TOON` with lines, which draw the pass before it
+    /// (SPEC-L.7.3).
+    pub(crate) fn inks(&self) -> bool {
+        self.look.is_some() && self.toon.is_some_and(|t| t.ink > 0.0)
+    }
+
+    /// The `TOON` whose tones apply, with one or more (SPEC-L.7.1).
+    pub(crate) fn tones(&self) -> Option<Toon> {
+        self.toon.filter(|t| t.bands > 0 && self.look.is_some())
     }
 }
 
@@ -658,6 +682,15 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         used = used.saturating_add(OP_UNITS);
     }
     used = used.saturating_add(OP_UNITS * layer.relief_ops as u64);
+    // And in ABI 1.9 its TOON, with a unit a pixel for the lines
+    // (SPEC-9.3.3, SPEC-L.6.5); the pass before the layer they need is
+    // counted with the meshes, as for a SHADE.
+    if layer.toon.is_some() {
+        used = used.saturating_add(OP_UNITS);
+        if layer.inks() {
+            used = used.saturating_add(INK_UNITS_PER_PIXEL * (w * h) as u64);
+        }
+    }
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
         if used.saturating_add(u) > budget {
             return Charge {
@@ -1626,6 +1659,16 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         (Some(sh), Some(dp)) if sh.shafts > 0.0 => shafts(dp, sc, w, h, scale),
         _ => None,
     };
+    // ABI 1.9: the lines of a TOON, from the same pass (SPEC-L.7.3).
+    let inked = match (layer.toon.filter(|_| layer.inks()), &depths) {
+        (Some(t), Some(dp)) => Some(ink_lines(dp, &t, w, h, scale)),
+        _ => None,
+    };
+    let tones = layer.tones();
+    let flat = layer
+        .toon
+        .filter(|_| look.is_some())
+        .map_or(0.0, |t| t.flat);
     drop(depths);
     let soft = shade.map_or(0, |sh| i64::from(sh.soft));
     let sharp = shade.map_or(1, |sh| sh.sharp);
@@ -1863,17 +1906,36 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 (Some(a), None) => a[y * w + x],
                                 _ => 1.0,
                             };
-                            let up = (0.5 + 0.5 * n[1]) * corner;
-                            let down = (0.5 - 0.5 * n[1]) * corner;
+                            // ABI 1.9: a TOON flattens the light from the
+                            // sky, and with tones gives the sun's light in
+                            // steps and the shadow side its colour (SPEC-L.7.1,
+                            // SPEC-L.7.2); glass is drawn as before.
+                            let drawing = d.blend.is_none();
+                            let tone = tones.filter(|_| drawing);
+                            let f = if drawing { flat } else { 0.0 };
+                            let up = (0.5 + 0.5 * (1.0 - f) * n[1]) * corner;
+                            let down = (0.5 - 0.5 * (1.0 - f) * n[1]) * corner;
+                            let sunlit = match tone {
+                                Some(t) => toned(nl.max(0.0) * s, &t),
+                                None => nl.max(0.0) * s,
+                            };
                             let mut c: [f32; 3] = core::array::from_fn(|i| {
+                                let shadow = match tone {
+                                    Some(t) => t.shadow[i] + (1.0 - t.shadow[i]) * sunlit,
+                                    None => 1.0,
+                                };
                                 base_rgb[i]
-                                    * (sc.sky[i] * up
-                                        + sc.ground[i] * down
-                                        + sc.sun[i] * nl.max(0.0) * s)
+                                    * ((sc.sky[i] * up + sc.ground[i] * down) * shadow
+                                        + sc.sun[i] * sunlit)
                             });
                             let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss;
                             if nl > 0.0 {
-                                let spec = mesh.gloss * dot3(n, hv).max(0.0).powf(exponent) * s;
+                                let shine = dot3(n, hv).max(0.0).powf(exponent);
+                                let shine = match tone {
+                                    Some(_) => hard(shine),
+                                    None => shine,
+                                };
+                                let spec = mesh.gloss * shine * s;
                                 for (ci, sun) in c.iter_mut().zip(sc.sun) {
                                     *ci += sun * spec;
                                 }
@@ -1888,7 +1950,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             for (k, li) in layer.lights.iter().enumerate() {
                                 if here & (1 << k) != 0 {
                                     lit_by(
-                                        &mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent,
+                                        &mut c,
+                                        li,
+                                        pos,
+                                        n,
+                                        vdir,
+                                        base_rgb,
+                                        mesh.gloss,
+                                        exponent,
+                                        tone.as_ref(),
                                     );
                                 }
                             }
@@ -2015,6 +2085,16 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     })
                 })
                 .collect();
+            // ABI 1.9: a pixel on a line is ink, before the glow
+            // (SPEC-L.7.4).
+            let pixels = match (&inked, layer.toon) {
+                (Some(on), Some(t)) => pixels
+                    .into_iter()
+                    .zip(on)
+                    .map(|(p, &line)| if line { t.ink_rgb } else { p })
+                    .collect(),
+                _ => pixels,
+            };
             let glow = (lk.bloom > 0.0).then(|| bloom(&pixels, w, h, lk.bloom_from));
             let q = |px: usize| -> [f32; 3] {
                 core::array::from_fn(|c| match &glow {
@@ -2063,6 +2143,7 @@ fn lit_by(
     base: [f32; 3],
     gloss: f32,
     exponent: f32,
+    tone: Option<&Toon>,
 ) {
     let to = [li.at[0] - pos[0], li.at[1] - pos[1], li.at[2] - pos[2]];
     let d = dot3(to, to).sqrt();
@@ -2077,10 +2158,105 @@ fn lit_by(
         return;
     }
     let h = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
-    let spec = gloss * dot3(n, h).max(0.0).powf(exponent);
+    let shine = dot3(n, h).max(0.0).powf(exponent);
+    // ABI 1.9: a light's light in tones and its gloss hard (SPEC-L.7.1).
+    let (nl, shine) = match tone {
+        Some(t) => (toned(nl, t), hard(shine)),
+        None => (nl, shine),
+    };
+    let spec = gloss * shine;
     for i in 0..3 {
         c[i] += li.color[i] * weight * (base[i] * nl + spec);
     }
+}
+
+/// `T(x)` of SPEC-L.7.1: light `x` in 0–1 in `bands` tones, each step
+/// `soft · bands` wide in `u`.
+pub(crate) fn toned(x: f32, t: &Toon) -> f32 {
+    let k = f32::from(t.bands);
+    let h = t.soft * k;
+    let u = k * x.clamp(0.0, 1.0) + 0.5;
+    let j = u.floor();
+    let f = u - j;
+    let w = if h > 0.0 {
+        ((f - 1.0 + h) / h).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((j + w) / k).min(1.0)
+}
+
+/// The gloss of a drawing: all where it is at least a half, else none
+/// (SPEC-L.7.1).
+pub(crate) fn hard(shine: f32) -> f32 {
+    if shine >= 0.5 {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// The pixels on a line (SPEC-L.7.3): the edges of the pass before the
+/// layer, where the depth jumps or the surface folds, widened to `W`
+/// pixels, in two passes, rows then columns.
+pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -> Vec<bool> {
+    let cos = if t.crease > 0.0 {
+        Some(t.crease.to_radians().cos())
+    } else {
+        None
+    };
+    let mut edge = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let p = y * w + x;
+            let z = dp.z[p];
+            if !z.is_finite() {
+                continue;
+            }
+            let np = norm3(dp.n[p]);
+            let mut neighbours = [None; 4];
+            if x > 0 {
+                neighbours[0] = Some(p - 1);
+            }
+            if x + 1 < w {
+                neighbours[1] = Some(p + 1);
+            }
+            if y > 0 {
+                neighbours[2] = Some(p - w);
+            }
+            if y + 1 < h {
+                neighbours[3] = Some(p + w);
+            }
+            edge[p] = neighbours.into_iter().flatten().any(|q| {
+                let zq = dp.z[q];
+                !zq.is_finite()
+                    || zq > z * (1.0 + t.edge)
+                    || cos.is_some_and(|c| {
+                        (zq - z).abs() <= z * t.edge && dot3(np, norm3(dp.n[q])) < c
+                    })
+            });
+        }
+    }
+    let width = ((t.ink * scale + 0.5).floor() as usize).max(1);
+    let (a, b) = ((width - 1) / 2, width / 2);
+    // Rows: (x, y) when an edge (x', y) has x − b ≤ x' ≤ x + a.
+    let mut rows = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let from = x.saturating_sub(b);
+            let to = (x + a).min(w - 1);
+            rows[y * w + x] = (from..=to).any(|xx| edge[y * w + xx]);
+        }
+    }
+    let mut out = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let from = y.saturating_sub(b);
+            let to = (y + a).min(h - 1);
+            out[y * w + x] = (from..=to).any(|yy| rows[yy * w + x]);
+        }
+    }
+    out
 }
 
 /// The glow of `pixels` (SPEC-H.3.4): the light above `from`, made five
@@ -4445,6 +4621,7 @@ mod tests {
             [1.0; 3],
             1.0,
             128.0,
+            None,
         );
         assert_eq!(c, [0.0; 3]);
         for k in 0..2000 {
@@ -4464,6 +4641,7 @@ mod tests {
                 [1.0; 3],
                 0.0,
                 8.0,
+                None,
             );
             assert!(c[0] <= 1.0 && c[0] >= 0.0, "{d}: {c:?}");
             if d >= 5.0 {

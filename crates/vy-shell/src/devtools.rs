@@ -296,6 +296,15 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: format!("{} punkter bild {}", t.points.len(), t.image),
                 rect: None,
             },
+            vy_dl::Op::Toon(t) => OpInfo {
+                name: "TOON",
+                bytes: vy_dl::TOON_BYTES,
+                detail: format!(
+                    "{} toner, linjer {:.1} px, kant {:.3}",
+                    t.bands, t.ink, t.edge
+                ),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

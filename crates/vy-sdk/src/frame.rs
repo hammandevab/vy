@@ -395,6 +395,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_toon`: the layer drawn as a drawing, in tones with ink lines
+    /// (SPEC-L.6.2, SPEC-L.7), after the reliefs and before the bent
+    /// models and the glass (SPEC-L.6.1); at most one, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn toon(&mut self, toon: &crate::m3::Toon) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::toon(toon)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After

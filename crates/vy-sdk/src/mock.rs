@@ -148,6 +148,9 @@ pub enum Op {
     /// `dl_grade` (ABI 1.6): saturation, contrast, warmth, vignette and
     /// sharpen (SPEC-I.2.3).
     Grade([f32; 5]),
+    /// `dl_toon` (ABI 1.9): `bands` and the eleven numbers after it, in
+    /// order (SPEC-L.6.2).
+    Toon(u8, [f32; 11]),
     /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
     Relief {
         /// The image's resource id.
@@ -406,7 +409,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 11] = [
+const ANY_OF_THE_LAYER: [u8; 12] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -414,6 +417,7 @@ const ANY_OF_THE_LAYER: [u8; 11] = [
     vy_abi::op::SHADE,
     vy_abi::op::GRADE,
     vy_abi::op::RELIEF,
+    vy_abi::op::TOON,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -887,6 +891,7 @@ impl MockHost {
             Op::Shade(_) => Some(vy_abi::op::SHADE),
             Op::Grade(_) => Some(vy_abi::op::GRADE),
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
+            Op::Toon(..) => Some(vy_abi::op::TOON),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1084,6 +1089,7 @@ impl MockHost {
             op::SHADE,
             op::GRADE,
             op::RELIEF,
+            op::TOON,
             op::BEND,
         ];
         if !self.dl_open || !self.layer_after(&after) {
@@ -1350,6 +1356,46 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Grade(v));
+        err::OK
+    }
+
+    /// `dl_toon`, refusing in the order of SPEC-L.6.2.
+    pub(crate) fn dl_toon(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [op::LOOK, op::LIGHT, op::SHADE, op::GRADE, op::RELIEF];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_toon", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_toon", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::TOON_ARG_BYTES as usize {
+            self.refuse("dl_toon", err::E_ARG);
+            return err::E_ARG;
+        }
+        let bands = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let v: [f32; 11] = core::array::from_fn(|i| {
+            let at = 4 + 4 * i;
+            f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+        });
+        let r = m3::TOON_RANGES;
+        let within = |x: f32, (least, most): (f32, f32)| (least..=most).contains(&x);
+        let valid = (0..=m3::MAX_BANDS).contains(&bands)
+            && within(v[0], r[0])
+            && v[1..4].iter().all(|&c| within(c, r[1]))
+            && within(v[4], r[2])
+            && within(v[5], r[3])
+            && v[6..9].iter().all(|&c| within(c, r[4]))
+            && within(v[9], r[5])
+            && within(v[10], r[6]);
+        if !valid {
+            self.refuse("dl_toon", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Toon(bands as u8, v));
         err::OK
     }
 

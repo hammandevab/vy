@@ -1261,6 +1261,7 @@ mod tests {
                 Op::Bend(b) => dl.bend(b, 1, 3).unwrap(),
                 Op::Sparks(s) => dl.sparks(s).unwrap(),
                 Op::Trail(t) => dl.trail(t).unwrap(),
+                Op::Toon(t) => dl.toon(t).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1311,6 +1312,7 @@ mod tests {
                 | Op::Bend(_)
                 | Op::Sparks(_)
                 | Op::Trail(_)
+                | Op::Toon(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1340,6 +1342,7 @@ mod tests {
                 | Op::Bend(_)
                 | Op::Sparks(_)
                 | Op::Trail(_)
+                | Op::Toon(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
