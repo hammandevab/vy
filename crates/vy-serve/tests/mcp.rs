@@ -1470,7 +1470,9 @@ fn a_body_that_never_comes_holds_no_worker() {
             "POST",
             MCP_REGISTER_PATH,
             &[],
-            serde_json::json!({"redirect_uris": [CALLBACK]}).to_string().as_bytes(),
+            serde_json::json!({"redirect_uris": [CALLBACK]})
+                .to_string()
+                .as_bytes(),
         );
         assert_eq!(a.status, 201, "{}", a.text());
     }
