@@ -55,12 +55,14 @@ const ATTRIBUTES: [&str; 6] = [
 ];
 
 /// SPEC-L.3.1: a vertex bent by its joints, in each program that draws a
-/// model. `u_bend` is the row of the joints' texture, or -1 for a model
-/// that is not bent. The joints are bytes as floats, the weights bytes
+/// model. `u_bend` is the texel of the joints' texture where the model's
+/// first joint starts, counted along its rows, or -1 for a model that is
+/// not bent. The joints are bytes as floats, the weights bytes
 /// over 255; `B` is the sum of the weighted matrices, the position
 /// `B · (p, 1)` and the normal `B`'s cofactor matrix times `n`, negated
 /// when its determinant is negative.
 const BEND: &str = r#"
+const int JOINT_TEXELS = 768;
 uniform int u_bend;
 uniform highp sampler2D u_joints;
 in vec4 in_joints;
@@ -77,10 +79,10 @@ void bend(inout vec3 p, inout vec3 n) {
         if (w == 0.0) {
             continue;
         }
-        int x = 3 * int(in_joints[i] + 0.5);
-        r0 += w * texelFetch(u_joints, ivec2(x, u_bend), 0);
-        r1 += w * texelFetch(u_joints, ivec2(x + 1, u_bend), 0);
-        r2 += w * texelFetch(u_joints, ivec2(x + 2, u_bend), 0);
+        int x = u_bend + 3 * int(in_joints[i] + 0.5);
+        r0 += w * texelFetch(u_joints, ivec2(x % JOINT_TEXELS, x / JOINT_TEXELS), 0);
+        r1 += w * texelFetch(u_joints, ivec2((x + 1) % JOINT_TEXELS, (x + 1) / JOINT_TEXELS), 0);
+        r2 += w * texelFetch(u_joints, ivec2((x + 2) % JOINT_TEXELS, (x + 2) / JOINT_TEXELS), 0);
     }
     vec4 q = vec4(p, 1.0);
     p = vec3(dot(r0, q), dot(r1, q), dot(r2, q));
@@ -93,8 +95,12 @@ void bend(inout vec3 p, inout vec3 n) {
 "#;
 
 /// Texels a row of the joints' texture has: three for each of 256 joints
-/// (SPEC-L.2.1).
+/// (SPEC-L.2.1). The joints of a frame's `BEND` lie one after the other
+/// along the rows, so the texture has at most the 256 rows that the 65 536
+/// joints of a list fill (SPEC-L.2.3), 3 MiB (granskning 0150, fynd 4).
 const JOINT_TEXELS: i32 = 3 * m3::MAX_JOINTS as i32;
+/// The most rows of the joints' texture.
+const JOINT_ROWS: i32 = 3 * m3::MAX_LIST_JOINTS as i32 / JOINT_TEXELS;
 /// The texture unit the joints' texture is read from.
 const JOINTS_UNIT: i32 = 3;
 
@@ -771,8 +777,8 @@ pub(crate) struct Gl3d {
     /// The `#version` and precision lines, for the programs made later.
     header: String,
     post: Option<Post>,
-    /// The joints of a frame's `BEND`, a row each, made the first time a
-    /// frame has one, with the rows it has room for (SPEC-L.3.1).
+    /// The joints of a frame's `BEND`, one after the other, made the first
+    /// time a frame has one, with the rows it has room for (SPEC-L.3.1).
     joints: Option<(gles::Texture, i32)>,
 }
 
@@ -1559,10 +1565,11 @@ impl Gl3d {
     }
 
     /// The joints of `drawn`'s `BEND` in a texture of 32-bit floats, bound
-    /// to [`JOINTS_UNIT`], a row each in their order and three texels a
-    /// joint, the rows of its 3 x 4 matrix (SPEC-L.3.1). Each `BEND` is
-    /// given its row, and everything else -1. The texture is made the first
-    /// time, with a row of zeros when the frame has no `BEND`: the programs
+    /// to [`JOINTS_UNIT`], one after the other along the rows in their order
+    /// and three texels a joint, the rows of its 3 x 4 matrix (SPEC-L.3.1).
+    /// Each `BEND` is given the texel its first joint starts at, and
+    /// everything else -1. The texture is made the first time, with a row
+    /// of zeros when the frame has no `BEND`: the programs
     /// sample it, and no other texture may stand in, since the shadow map
     /// would be read where it is drawn (WebGL refuses such a loop).
     unsafe fn joints(
@@ -1575,15 +1582,16 @@ impl Gl3d {
         for d in drawn {
             match d.joints {
                 Some(joints) => {
-                    rows.push((data.len() / (4 * JOINT_TEXELS as usize)) as i32);
-                    let start = data.len();
+                    // Its first texel, four floats each.
+                    rows.push((data.len() / 4) as i32);
                     data.extend(joints.iter().flatten());
-                    data.resize(start + 4 * JOINT_TEXELS as usize, 0.0);
                 }
                 None => rows.push(-1),
             }
         }
-        let height = (data.len() / (4 * JOINT_TEXELS as usize)) as i32;
+        let row = 4 * JOINT_TEXELS as usize;
+        let height = data.len().div_ceil(row) as i32;
+        data.resize(height as usize * row, 0.0);
         if height == 0 && self.joints.is_some() {
             return Ok(rows);
         }
@@ -1602,9 +1610,9 @@ impl Gl3d {
         gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
         if height > room {
-            // Room for twice the rows, at most the 1 024 a list has
-            // (SPEC-L.2.3).
-            let rows_made = (2 * height).clamp(1, m3::MAX_BENDS as i32);
+            // Room for twice the rows, at most the 256 the joints of a list
+            // fill (SPEC-L.2.3).
+            let rows_made = (2 * height).clamp(1, JOINT_ROWS);
             gl.tex_image_2d(
                 gles::TEXTURE_2D,
                 0,
@@ -1752,7 +1760,7 @@ impl Gl3d {
         for d in drawn {
             buffers.push(self.model(gl, cache, d.mesh.model, d.source)?);
         }
-        // SPEC-L.3.1: the joints of the frame's BEND, a row each.
+        // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
         let rows = self.joints(gl, drawn)?;
         let joints_tex = self.joints.map(|(t, _)| t);
         let bind_joints = |p: gles::Program| {
@@ -2075,5 +2083,19 @@ mod tests {
         let texels = (m3::SHADOW_TAPS * m3::SHADOW_TAPS) as f32;
         assert!(FRAGMENT.contains(&format!("return lit / {texels:.1};")));
         assert_eq!(SIDE, 2048);
+    }
+
+    /// Granskning 0150, fynd 4: the programs read the joints' texture
+    /// with the width it is made with, and the 65 536 joints of a list
+    /// fill at most its 256 rows of 768 texels, 3 MiB.
+    #[test]
+    fn spec_l_3_1_the_joints_lie_packed_in_their_texture() {
+        assert!(BEND.contains(&format!("const int JOINT_TEXELS = {JOINT_TEXELS};")));
+        assert_eq!((JOINT_TEXELS, JOINT_ROWS), (768, 256));
+        assert_eq!(
+            JOINT_TEXELS as u32 * JOINT_ROWS as u32,
+            3 * m3::MAX_LIST_JOINTS
+        );
+        assert_eq!(JOINT_TEXELS as usize * JOINT_ROWS as usize * 16, 3 << 20);
     }
 }
