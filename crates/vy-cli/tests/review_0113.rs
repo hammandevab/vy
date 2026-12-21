@@ -94,6 +94,13 @@ fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
             "ABI 1.8 under arbete (bilaga K)",
             "ABI 1.8 fryst sedan v0.9.0 (SPEC-K.1.2 gäller)",
             1,
+        )
+        // And ABI 1.9 (bilaga L, the 3D layer's studio graphics), under
+        // work too: frozen with the others for this case.
+        .replacen(
+            "ABI 1.9 under arbete (bilaga L)",
+            "ABI 1.9 fryst sedan v0.9.0 (SPEC-L.1.2 gäller)",
+            1,
         );
     assert!(!both_frozen.contains("under arbete"), "every one frozen");
 
