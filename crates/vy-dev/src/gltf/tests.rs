@@ -636,6 +636,33 @@ fn import_refuses_hostile_sizes_before_it_reserves() {
     glb[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     let e = convert(&glb, "x", &none).unwrap_err();
     assert!(format!("{e:#}").contains("past the file's end"), "{e:#}");
+    // Many channels on one accessor without a view: each would keep 16 MB
+    // of keys, so the clips are refused at the fifth channel, before it
+    // is read, and not after all of them are held (granskning 0150, fynd 2).
+    for channels in [40usize, 400] {
+        let n = 1_000_000u64;
+        let bytes = doc(none_view(3), &|d| {
+            d["accessors"] = json!([
+                {"componentType": 5126, "type": "VEC3", "count": 3},
+                {"componentType": 5126, "type": "SCALAR", "count": n},
+                {"componentType": 5126, "type": "VEC3", "count": n},
+            ]);
+            d["scenes"] = json!([{"nodes": [0]}]);
+            d["scene"] = json!(0);
+            let channel = json!({"sampler": 0, "target": {"node": 0, "path": "translation"}});
+            d["animations"] = json!([{
+                "samplers": [{"input": 1, "output": 2}],
+                "channels": vec![channel; channels],
+            }]);
+        });
+        assert!(bytes.len() < 1000 + 80 * channels);
+        let e = convert(&bytes, "x", &none).expect_err("many channels");
+        let said = format!("{e:#}");
+        assert!(
+            said.contains("animation 0 channel 4: the asset would be more than"),
+            "{channels} channels: {said}"
+        );
+    }
     // The whole asset: no more than a page can hold.
     assert!(too_large(64 << 20).is_ok());
     assert!(too_large((64 << 20) + 1).is_err());
