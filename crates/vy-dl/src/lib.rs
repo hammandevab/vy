@@ -152,6 +152,8 @@ pub enum Op {
     Sparks(Sparks),
     /// A band facing the eye drawn as glass, since ABI 1.9 (SPEC-L.4.4).
     Trail(Trail),
+    /// The layer drawn as a drawing, since ABI 1.9 (SPEC-L.6.3).
+    Toon(Toon),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -734,9 +736,47 @@ impl Trail {
     }
 }
 
+/// The fields of `TOON` (SPEC-L.6.3): the layer drawn as a drawing
+/// (SPEC-L.7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Toon {
+    /// 0–4 tones the sun's and the lights' light falls in; 0 as it is.
+    pub bands: u8,
+    /// 0–0.25: how wide the step between two tones is, in `n·l`.
+    pub soft: f32,
+    /// 0–2 a channel, linear: what the shadow side's sky light is times.
+    pub shadow: [f32; 3],
+    /// 0–1: how much the light from the sky is the same up and down.
+    pub flat: f32,
+    /// 0–4 logical pixels: how wide the lines are; 0 none.
+    pub ink: f32,
+    /// 0–1 a channel, linear: the lines' colour.
+    pub ink_rgb: [f32; 3],
+    /// 0.001–1: a depth jump that makes an edge, as a part of the depth.
+    pub edge: f32,
+    /// 0–180 degrees: a turn of the normal that makes an edge; 0 none.
+    pub crease: f32,
+}
+
+impl Toon {
+    /// True when the values are as SPEC-L.6.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let r = vy_abi::m3::TOON_RANGES;
+        let within = |v: f32, (least, most): (f32, f32)| (least..=most).contains(&v);
+        i32::from(self.bands) <= vy_abi::m3::MAX_BANDS
+            && within(self.soft, r[0])
+            && self.shadow.iter().all(|&c| within(c, r[1]))
+            && within(self.flat, r[2])
+            && within(self.ink, r[3])
+            && self.ink_rgb.iter().all(|&c| within(c, r[4]))
+            && within(self.edge, r[5])
+            && within(self.crease, r[6])
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 11] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 12] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -744,6 +784,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 11] = [
     op::SHADE,
     op::GRADE,
     op::RELIEF,
+    op::TOON,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -756,6 +797,8 @@ pub const SHADE_BYTES: usize = 15;
 pub const GRADE_BYTES: usize = 21;
 /// Bytes of a `RELIEF` op on the wire (SPEC-I.2.5).
 pub const RELIEF_BYTES: usize = 7;
+/// Bytes of a `TOON` op on the wire (SPEC-L.6.3).
+pub const TOON_BYTES: usize = vy_abi::m3::TOON_BYTES as usize;
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
@@ -1080,8 +1123,8 @@ impl DisplayList {
     /// `dl_bend` may write a `BEND` of `joints` joints for a model of
     /// `triangles` triangles and `vertices` vertices, as SPEC-L.2.2 tries
     /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
-    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF` or a `BEND`
-    /// (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
+    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON` or a
+    /// `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
     /// one more `MESH` and their triangles and vertices, fewer than 1 024
     /// `BEND` and room for the joints among 65 536.
     pub fn may_bend(&self, joints: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
@@ -1093,6 +1136,7 @@ impl DisplayList {
             op::SHADE,
             op::GRADE,
             op::RELIEF,
+            op::TOON,
             op::BEND,
         ];
         if !self.open || !self.in_layer(&after) {
@@ -1194,6 +1238,42 @@ impl DisplayList {
         if !self.has_room(RELIEF_BYTES) || self.reliefs.len() as u32 >= vy_abi::m3::MAX_RELIEFS {
             return Err(err::E_DL_FULL);
         }
+        Ok(())
+    }
+
+    /// `dl_toon` may write a `TOON`, as SPEC-L.6.2 tries it: the list has
+    /// a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
+    /// `GRADE` or a `RELIEF` (SPEC-L.6.1), so it has no `TOON` yet, then it
+    /// has room. The values are the caller's to check, after this.
+    pub fn may_toon(&self) -> Result<(), i32> {
+        let after = [op::LOOK, op::LIGHT, op::SHADE, op::GRADE, op::RELIEF];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(TOON_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `TOON` (SPEC-L.6.3), after [`DisplayList::may_toon`] and the
+    /// caller's check of the values.
+    pub fn toon(&mut self, toon: &Toon) -> Result<(), i32> {
+        self.may_toon()?;
+        self.buf.push(op::TOON);
+        self.buf.push(toon.bands);
+        self.f(toon.soft);
+        for v in toon.shadow {
+            self.f(v);
+        }
+        self.f(toon.flat);
+        self.f(toon.ink);
+        for v in toon.ink_rgb {
+            self.f(v);
+        }
+        self.f(toon.edge);
+        self.f(toon.crease);
+        self.layered(op::TOON);
         Ok(())
     }
 
@@ -1757,6 +1837,16 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::RELIEF => out.push(Op::Relief(Relief {
                 image: c.u16()?,
                 depth: c.f32()?,
+            })),
+            op::TOON => out.push(Op::Toon(Toon {
+                bands: c.u8()?,
+                soft: c.f32()?,
+                shadow: [c.f32()?, c.f32()?, c.f32()?],
+                flat: c.f32()?,
+                ink: c.f32()?,
+                ink_rgb: [c.f32()?, c.f32()?, c.f32()?],
+                edge: c.f32()?,
+                crease: c.f32()?,
             })),
             op::BEND => {
                 let model = c.u32()?;
@@ -2721,6 +2811,93 @@ mod tests {
         dl.mesh(&mesh(1), 1, 3).unwrap();
         dl.look(&look()).unwrap();
         dl
+    }
+
+    fn toon() -> Toon {
+        Toon {
+            bands: 2,
+            soft: 0.05,
+            shadow: [0.55, 0.5, 0.8],
+            flat: 0.6,
+            ink: 1.5,
+            ink_rgb: [0.02, 0.015, 0.03],
+            edge: 0.02,
+            crease: 50.0,
+        }
+    }
+
+    /// SPEC-L.6.1: a `TOON` stands after the `LOOK`, its `LIGHT`, `SHADE`,
+    /// `GRADE` and `RELIEF`, at most one, and needs the `LOOK`; nothing of
+    /// the layer before it may come after it, while a `BEND`, a `GLASS`
+    /// and sparks may (SPEC-L.2.3, SPEC-L.4.3).
+    #[test]
+    fn spec_l_6_1_toon_stands_after_the_look_and_before_the_bends() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.toon(&toon()), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.shade(&shade()).unwrap();
+        dl.grade(&grade()).unwrap();
+        dl.relief(&relief(4)).unwrap();
+        dl.toon(&toon()).unwrap();
+        assert_eq!(dl.toon(&toon()), Err(err::E_DL_STATE), "a second TOON");
+        assert_eq!(dl.may_shade(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_grade(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_relief(), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        // Right after the LOOK, as the only op after it.
+        let mut dl = looked();
+        dl.toon(&toon()).unwrap();
+        dl.end().unwrap();
+        // Not without an open list.
+        let mut dl = looked();
+        dl.end().unwrap();
+        assert_eq!(dl.may_toon(), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.6.3: `TOON` on the wire: 0x18, `bands` a byte, then eleven
+    /// `f32` little-endian, 46 bytes with the opcode; it decodes to what
+    /// was written. SPEC-L.6.2: its values are checked.
+    #[test]
+    fn spec_l_6_3_toon_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.toon(&toon()).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, TOON_BYTES + 1);
+        assert_eq!(TOON_BYTES, 46);
+        assert_eq!((b[at], b[at + 1]), (0x18, 2));
+        assert_eq!(&b[at + 2..at + 6], &0.05f32.to_le_bytes());
+        assert_eq!(&b[at + 6..at + 10], &0.55f32.to_le_bytes());
+        assert_eq!(&b[at + 18..at + 22], &0.6f32.to_le_bytes());
+        assert_eq!(&b[at + 22..at + 26], &1.5f32.to_le_bytes());
+        assert_eq!(&b[at + 38..at + 42], &0.02f32.to_le_bytes());
+        assert_eq!(&b[at + 42..at + 46], &50.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Toon(toon())]);
+        assert!(toon().values_valid());
+        let broken: [fn(&mut Toon); 11] = [
+            |t| t.bands = 5,
+            |t| t.soft = 0.26,
+            |t| t.soft = f32::NAN,
+            |t| t.shadow[1] = 2.1,
+            |t| t.flat = -0.1,
+            |t| t.ink = 4.5,
+            |t| t.ink_rgb[2] = 1.5,
+            |t| t.edge = 0.0,
+            |t| t.edge = f32::INFINITY,
+            |t| t.crease = 181.0,
+            |t| t.crease = -1.0,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut t = toon();
+            f(&mut t);
+            assert!(!t.values_valid(), "{i}");
+        }
     }
 
     /// SPEC-I.2.5: `SHADE`, `GRADE` and `RELIEF` on the wire: their codes,

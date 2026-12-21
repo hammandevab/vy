@@ -7,9 +7,9 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band och ritstil i 3D-lagret (SPEC bilaga L).
 
-## Importer (4)
+## Importer (5)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |
 | 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, gnistor vända mot ögat (SPEC-L.4.1) |
 | 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |
+| 66 | `dl_toon(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret ritat tecknat, i toner med tuschlinjer (SPEC-L.6.2) |
 
 ## Opkoder
 
@@ -25,6 +26,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x15 | `BEND` | model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32 | 74 + 48 · joints |
 | 0x16 | `SPARKS` | image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | 19 + 24 · count |
 | 0x17 | `TRAIL` | image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8 | 18 + 20 · count |
+| 0x18 | `TOON` | bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32 | 46 |
 
 ## Gränser
 
@@ -39,3 +41,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_trail`: det den läser | 20 byte (image: i32; tint[3]: f32; flags: i32; count × point) och 20 per punkt: x, y, z, width: f32; r, g, b, a: u8 | SPEC-L.4.2 |
 | gnistor och punkter | 1–16384 gnistor i en `SPARKS`, i ett rutnät om 1–16 rutor per sida; 2–256 punkter i en `TRAIL` | SPEC-L.4.1, SPEC-L.4.2 |
 | `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per gnista och 2 · (count − 1) trianglar och 2 · count hörn per band | SPEC-L.4.3 |
+| `dl_toon`: det den läser | 48 byte: bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32; `bands` 0–4; högst en `TOON` i en lista, efter dess `LOOK` | SPEC-L.6.1, SPEC-L.6.2 |

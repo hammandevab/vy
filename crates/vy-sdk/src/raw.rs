@@ -51,6 +51,7 @@ mod ffi {
         pub fn dl_glass(model: i32, ptr: *const u8) -> i32;
         pub fn dl_shade(ptr: *const u8) -> i32;
         pub fn dl_grade(ptr: *const u8) -> i32;
+        pub fn dl_toon(ptr: *const u8) -> i32;
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
@@ -253,6 +254,10 @@ mod ffi {
     pub unsafe fn dl_grade(ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::GRADE_ARG_BYTES as i32);
         with(|m| m.dl_grade(b))
+    }
+    pub unsafe fn dl_toon(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::TOON_ARG_BYTES as i32);
+        with(|m| m.dl_toon(b))
     }
     pub unsafe fn dl_relief(ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::RELIEF_ARG_BYTES as i32);

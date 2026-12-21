@@ -1,0 +1,296 @@
+//! The reference's part of the drawn layer (SPEC appendix L.6 and L.7):
+//! the tones, the shadow side, the ink lines and their width, what a
+//! `TOON` costs, and that the one who draws does not trust it.
+
+use vy_dl::{DisplayList, Look, Mesh, Op, Scene, Shade, Toon};
+
+use crate::raster::OP_UNITS;
+use crate::scene3d::{charge, hard, layer, toned};
+use crate::{ImageCache, Model, TextEngine};
+
+const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+fn scene() -> Scene {
+    Scene {
+        view: IDENTITY,
+        focal: 32.0,
+        centre: [16.0, 16.0],
+        near: 0.5,
+        far: 100.0,
+        sun_dir: [0.3, 0.4, -1.0],
+        sun: [0.8, 0.8, 0.8],
+        sky: [0.3, 0.3, 0.35],
+        ground: [0.2, 0.15, 0.1],
+        fog: [0.0, 0.0, 1.0],
+        fog_start: 50.0,
+        fog_full: 60.0,
+        fog_most: 0.0,
+        shadow_centre: [0.0, 0.0, 5.0],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.6, 0.7, 0.9],
+    }
+}
+
+fn look() -> Look {
+    Look {
+        exposure: 1.0,
+        bloom: 0.0,
+        bloom_from: 1.0,
+        haze: 0.0,
+    }
+}
+
+fn toon(bands: u8, ink: f32) -> Toon {
+    Toon {
+        bands,
+        soft: 0.0,
+        shadow: [0.5, 0.4, 0.8],
+        flat: 0.0,
+        ink,
+        ink_rgb: [0.0; 3],
+        edge: 0.02,
+        crease: 0.0,
+    }
+}
+
+/// A square facing the eye at depth 8, from pixel 8 to 24 across and down
+/// in a 32 x 32 window.
+fn square() -> Model {
+    let positions = vec![
+        [-2.0, -2.0, 8.0],
+        [2.0, -2.0, 8.0],
+        [2.0, 2.0, 8.0],
+        [-2.0, 2.0, 8.0],
+    ];
+    Model {
+        normals: vec![[0.0, 0.0, -1.0]; 4],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[200, 160, 120]; 4],
+        len: 8 + 36 * 4 + 2 * 6,
+        skin: None,
+        positions,
+        indices: vec![0, 1, 2, 0, 2, 3],
+    }
+}
+
+fn mesh() -> Mesh {
+    Mesh {
+        model: 1,
+        matrix: IDENTITY,
+        image: 0,
+        tint: [1.0; 3],
+        gloss: 0.0,
+        flags: 0,
+    }
+}
+
+fn cache() -> ImageCache {
+    let mut images = ImageCache::empty(0);
+    images.models.add(square()).unwrap();
+    images
+}
+
+fn list(toon: Option<Toon>, shade: Option<Shade>) -> Vec<u8> {
+    let mut dl = DisplayList::new();
+    dl.begin().unwrap();
+    dl.scene(&scene()).unwrap();
+    dl.mesh(&mesh(), 2, 4).unwrap();
+    dl.look(&look()).unwrap();
+    if let Some(sh) = shade {
+        dl.shade(&sh).unwrap();
+    }
+    if let Some(t) = toon {
+        dl.toon(&t).unwrap();
+    }
+    dl.end().unwrap();
+    dl.bytes().to_vec()
+}
+
+fn picture(bytes: &[u8]) -> Vec<u8> {
+    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
+        .unwrap()
+        .image
+        .data
+}
+
+fn pixel(p: &[u8], x: usize, y: usize) -> [u8; 3] {
+    let at = 4 * (y * 32 + x);
+    [p[at], p[at + 1], p[at + 2]]
+}
+
+/// SPEC-L.7.1: `T` gives `k` tones, the step at the half way between two,
+/// softened over `soft · k` in `u`; the gloss is all or none.
+#[test]
+fn spec_l_7_1_the_light_falls_in_tones() {
+    let t = |bands, soft| Toon {
+        soft,
+        ..toon(bands, 0.0)
+    };
+    for (x, want) in [(0.0, 0.0), (0.49, 0.0), (0.5, 1.0), (0.9, 1.0), (1.0, 1.0)] {
+        assert_eq!(toned(x, &t(1, 0.0)), want, "one tone at {x}");
+    }
+    for (x, want) in [(0.24, 0.0), (0.26, 0.5), (0.74, 0.5), (0.76, 1.0)] {
+        assert_eq!(toned(x, &t(2, 0.0)), want, "two tones at {x}");
+    }
+    // Soft: one tone over 0.1 in u, which ends at the step.
+    assert!((toned(0.45, &t(1, 0.1)) - 0.5).abs() < 1e-6);
+    assert_eq!(toned(0.39, &t(1, 0.1)), 0.0);
+    assert_eq!(toned(0.5, &t(1, 0.1)), 1.0);
+    for bands in 1..=4 {
+        for i in 0..=100 {
+            let x = i as f32 / 100.0;
+            let y = toned(x, &t(bands, 0.25));
+            assert!((0.0..=1.0).contains(&y), "{bands} {x} {y}");
+        }
+    }
+    assert_eq!((hard(0.49), hard(0.5), hard(1.0)), (0.0, 1.0, 1.0));
+    // In the picture: one tone lights the square fully, where n·l is 0.89.
+    let plain = picture(&list(None, None));
+    let toned_up = picture(&list(Some(toon(1, 0.0)), None));
+    let (a, b) = (pixel(&plain, 16, 16), pixel(&toned_up, 16, 16));
+    assert!(b.iter().zip(&a).all(|(b, a)| b >= a), "{a:?} {b:?}");
+    assert_ne!(a, b);
+}
+
+/// SPEC-L.7.2: with tones the sky's light on the shadow side takes the
+/// shadow's colour: a square facing away from the sun is darker in red
+/// than in blue with a bluish shadow.
+#[test]
+fn spec_l_7_2_the_shadow_side_has_its_colour() {
+    let mut sc = scene();
+    sc.sun_dir = [0.0, 0.0, 1.0];
+    let bytes = |t: Option<Toon>| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&sc).unwrap();
+        dl.mesh(&mesh(), 2, 4).unwrap();
+        dl.look(&look()).unwrap();
+        if let Some(t) = t {
+            dl.toon(&t).unwrap();
+        }
+        dl.end().unwrap();
+        dl.bytes().to_vec()
+    };
+    let plain = picture(&bytes(None));
+    let shaded = picture(&bytes(Some(toon(2, 0.0))));
+    let (a, b) = (pixel(&plain, 16, 16), pixel(&shaded, 16, 16));
+    // Shadow 0.5, 0.4, 0.8: every channel darker, blue the least.
+    assert!(b[0] < a[0] && b[1] < a[1] && b[2] <= a[2], "{a:?} {b:?}");
+    let drop = |c: usize| f32::from(a[c]) - f32::from(b[c]);
+    assert!(drop(2) < drop(0), "{a:?} {b:?}");
+}
+
+/// SPEC-L.7.3, SPEC-L.7.4: a line where the square ends against nothing,
+/// in the ink's colour, `W` pixels wide; none inside it, and none
+/// without ink.
+#[test]
+fn spec_l_7_3_lines_where_a_shape_ends() {
+    let none = picture(&list(Some(toon(0, 0.0)), None));
+    let thin = picture(&list(Some(toon(0, 1.0)), None));
+    let wide = picture(&list(Some(toon(0, 3.0)), None));
+    // The square's left edge is column 8: its neighbour 7 has no surface.
+    assert_ne!(pixel(&none, 8, 16), [0, 0, 0]);
+    assert_eq!(pixel(&thin, 8, 16), [0, 0, 0]);
+    assert_ne!(pixel(&thin, 7, 16), [0, 0, 0], "one pixel wide");
+    assert_ne!(pixel(&thin, 9, 16), [0, 0, 0], "one pixel wide");
+    assert_ne!(pixel(&thin, 16, 16), [0, 0, 0], "no line inside");
+    // Three wide: from one before the edge to one after it.
+    for x in 7..=9 {
+        assert_eq!(pixel(&wide, x, 16), [0, 0, 0], "column {x}");
+    }
+    assert_ne!(pixel(&wide, 6, 16), [0, 0, 0]);
+    assert_ne!(pixel(&wide, 10, 16), [0, 0, 0]);
+    // The right edge, column 23, and the rows 8 and 23 likewise.
+    assert_eq!(pixel(&thin, 23, 16), [0, 0, 0]);
+    assert_eq!(pixel(&thin, 16, 8), [0, 0, 0]);
+    assert_eq!(pixel(&thin, 16, 23), [0, 0, 0]);
+    // Only the square is drawn as a drawing: the sky around it is not.
+    assert_eq!(pixel(&thin, 2, 2), pixel(&none, 2, 2));
+}
+
+/// SPEC-L.6.4: the one who draws does not trust the list: a `TOON`
+/// without a `LOOK`, two of them, one out of place or with a value out of
+/// range, and there is no layer.
+#[test]
+fn spec_l_6_4_the_drawer_does_not_trust_a_toon() {
+    let images = cache();
+    let sc = scene();
+    let ok = [
+        Op::Scene(sc),
+        Op::Mesh(mesh()),
+        Op::Look(look()),
+        Op::Toon(toon(2, 1.0)),
+    ];
+    assert!(layer(&ok, &images).is_some());
+    let no_look = [Op::Scene(sc), Op::Mesh(mesh()), Op::Toon(toon(2, 1.0))];
+    assert!(layer(&no_look, &images).is_none());
+    let twice = [
+        Op::Scene(sc),
+        Op::Mesh(mesh()),
+        Op::Look(look()),
+        Op::Toon(toon(2, 1.0)),
+        Op::Toon(toon(2, 1.0)),
+    ];
+    assert!(layer(&twice, &images).is_none());
+    let before_look = [
+        Op::Scene(sc),
+        Op::Mesh(mesh()),
+        Op::Toon(toon(2, 1.0)),
+        Op::Look(look()),
+    ];
+    assert!(layer(&before_look, &images).is_none());
+    for broken in [
+        Toon {
+            bands: 5,
+            ..toon(2, 1.0)
+        },
+        Toon {
+            edge: 0.0,
+            ..toon(2, 1.0)
+        },
+        Toon {
+            ink: f32::NAN,
+            ..toon(2, 1.0)
+        },
+    ] {
+        let ops = [
+            Op::Scene(sc),
+            Op::Mesh(mesh()),
+            Op::Look(look()),
+            Op::Toon(broken),
+        ];
+        assert!(layer(&ops, &images).is_none(), "{broken:?}");
+    }
+}
+
+/// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op; with lines a unit a pixel
+/// more and the pass before the layer, as a `SHADE` that has the pass.
+#[test]
+fn spec_l_6_5_what_a_toon_costs() {
+    let images = cache();
+    let units = |bytes: &[u8]| {
+        let ops = vy_dl::decode(bytes).unwrap();
+        let l = layer(&ops, &images).unwrap();
+        charge(&l, 32, 32, 1.0, u64::MAX).units
+    };
+    let plain = units(&list(None, None));
+    assert_eq!(units(&list(Some(toon(2, 0.0)), None)), plain + OP_UNITS);
+    let shade = Shade {
+        ao_radius: 0.5,
+        ao_strength: 0.5,
+        soft: 0,
+        sharp: 1,
+        shafts: 0.0,
+    };
+    // A SHADE with its pass costs what a TOON with lines does.
+    assert_eq!(
+        units(&list(Some(toon(2, 1.0)), None)),
+        units(&list(None, Some(shade)))
+    );
+    // Both: the pass once, each op and each a unit a pixel.
+    assert_eq!(
+        units(&list(Some(toon(2, 1.0)), Some(shade))),
+        units(&list(None, Some(shade))) + OP_UNITS + 32 * 32
+    );
+}

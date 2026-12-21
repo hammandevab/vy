@@ -681,6 +681,55 @@ impl Grade {
     }
 }
 
+/// The layer drawn as a drawing (SPEC-L.6.2, SPEC-L.7), ABI 1.9: the
+/// sun's and the lights' light in a few tones, the shadow side in its own
+/// colour, the sky's light the same over a body, and ink lines where a
+/// shape ends against what is behind it or a surface folds. It needs a
+/// [`Look`], and stands after the reliefs and before the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Toon {
+    /// 0–4 tones; 0 leaves the light as it is.
+    pub bands: u8,
+    /// 0–0.25: how soft the step between two tones is.
+    pub soft: f32,
+    /// 0–2 a channel, linear: the shadow side's colour.
+    pub shadow: [f32; 3],
+    /// 0–1: how much the sky's light is the same up and down a body.
+    pub flat: f32,
+    /// 0–4 logical pixels: the lines' width; 0 draws none.
+    pub ink: f32,
+    /// 0–1 a channel, linear: the lines' colour.
+    pub ink_rgb: [f32; 3],
+    /// 0.001–1: a jump in depth, as a part of the depth, that makes a line.
+    pub edge: f32,
+    /// 0–180 degrees: a fold of the surface that makes a line; 0 none.
+    pub crease: f32,
+}
+
+impl Toon {
+    fn bytes(&self) -> [u8; m3::TOON_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::TOON_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&i32::from(self.bands).to_le_bytes());
+        let v = [
+            self.soft,
+            self.shadow[0],
+            self.shadow[1],
+            self.shadow[2],
+            self.flat,
+            self.ink,
+            self.ink_rgb[0],
+            self.ink_rgb[1],
+            self.ink_rgb[2],
+            self.edge,
+            self.crease,
+        ];
+        for (d, v) in out[4..].chunks_exact_mut(4).zip(v) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
 /// An image of the package with a height in its alpha (SPEC-I.2.4,
 /// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
 /// normals that follow it, so that joints, cracks and grain catch and lose
@@ -714,6 +763,13 @@ pub(crate) fn grade(grade: &Grade) -> Result<(), VyError> {
     let b = grade.bytes();
     // SAFETY: `b` holds the 20 bytes `dl_grade` reads.
     check(unsafe { raw::dl_grade(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_toon` with `toon`'s bytes (SPEC-L.6.2).
+pub(crate) fn toon(toon: &Toon) -> Result<(), VyError> {
+    let b = toon.bytes();
+    // SAFETY: `b` holds the 48 bytes `dl_toon` reads.
+    check(unsafe { raw::dl_toon(b.as_ptr()) }).map(drop)
 }
 
 /// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).

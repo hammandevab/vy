@@ -1412,8 +1412,8 @@ pub fn abi_1_9_listing() -> String {
     );
     let _ = writeln!(
         w,
-        "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band i \
-         3D-lagret (SPEC bilaga L)."
+        "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band \
+         och ritstil i 3D-lagret (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1428,6 +1428,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_bend" => "3D-lagret, en modell böjd av sina leder (SPEC-L.2.2)",
             "dl_sparks" => "3D-lagret, gnistor vända mot ögat (SPEC-L.4.1)",
             "dl_trail" => "3D-lagret, ett band vänt mot ögat (SPEC-L.4.2)",
+            "dl_toon" => "3D-lagret ritat tecknat, i toner med tuschlinjer (SPEC-L.6.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1455,7 +1456,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 9] = [
+    let rows: [(&str, String, &str); 10] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1536,6 +1537,16 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_LIST_SPARKS
             ),
             "SPEC-L.4.3",
+        ),
+        (
+            "`dl_toon`: det den läser",
+            format!(
+                "{} byte: {}; `bands` 0–{}; högst en `TOON` i en lista, efter dess `LOOK`",
+                m3::TOON_ARG_BYTES,
+                m3::TOON_ARG_FIELDS,
+                m3::MAX_BANDS
+            ),
+            "SPEC-L.6.1, SPEC-L.6.2",
         ),
     ];
     for (name, value, rule) in rows {
