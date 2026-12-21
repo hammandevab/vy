@@ -2088,6 +2088,48 @@ pub(crate) fn dl_toon(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i3
     }
 }
 
+pub(crate) fn dl_focus(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.8.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_focus()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::FOCUS_ARG_BYTES as i32,
+            "focus",
+            m3::FOCUS_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let f = |i: usize| f32::from_le_bytes(word(i));
+        let (least, most) = m3::FOCUS_SIZES;
+        let size = i32::from_le_bytes(word(4));
+        let size = u8::try_from(size)
+            .ok()
+            .filter(|&n| (least..=most).contains(&i32::from(n)))
+            .ok_or(Fault::Code(err::E_ARG))?;
+        let focus = vy_dl::Focus {
+            distance: f(0),
+            sharp: f(1),
+            range: f(2),
+            blur: f(3),
+            size,
+        };
+        if !focus.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.focus(&focus)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_focus", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

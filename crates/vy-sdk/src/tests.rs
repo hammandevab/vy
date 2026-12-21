@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 66] = [
+    const BOUND: [&str; 67] = [
         "abi_version",
         "log",
         "request_frame",
@@ -90,6 +90,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_sparks",
         "dl_trail",
         "dl_toon",
+        "dl_focus",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3156,4 +3157,89 @@ fn spec_l_6_1_the_sdk_lays_a_toon_after_the_look() {
             [0.05, 0.6, 0.5, 0.8, 0.5, 1.5, 0.02, 0.02, 0.02, 0.02, 45.0]
         )
     );
+}
+
+/// SPEC-L.8.1, SPEC-L.8.2: the SDK writes a focus as the host reads it,
+/// four numbers and `size` as an `i32`, and the mock holds a page to its
+/// place: it needs a look, comes after the toon and before the glass, one
+/// a frame, and no toon after it; a value out of range is `Arg`.
+#[test]
+fn spec_l_8_1_the_sdk_lays_a_focus_after_the_toon() {
+    use crate::m3::{self, Focus, Glass, Look, Mesh, Model, Scene, Toon};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let toon = Toon {
+        bands: 2,
+        soft: 0.05,
+        shadow: [0.6, 0.5, 0.8],
+        flat: 0.5,
+        ink: 1.5,
+        ink_rgb: [0.02; 3],
+        edge: 0.02,
+        crease: 45.0,
+    };
+    let focus = Focus {
+        distance: 6.5,
+        sharp: 1.5,
+        range: 20.0,
+        blur: 0.9,
+        size: 3,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.focus(&focus), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    f.toon(&toon).unwrap();
+    let mut bad = focus;
+    bad.size = 5;
+    assert_eq!(f.focus(&bad), Err(VyError::Arg));
+    let mut bad = focus;
+    bad.range = 0.0;
+    assert_eq!(f.focus(&bad), Err(VyError::Arg));
+    f.focus(&focus).unwrap();
+    assert_eq!(f.focus(&focus), Err(VyError::DlState), "a second focus");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Focus(..))).unwrap();
+    assert!(matches!(ops[at - 1], Op::Toon(..)));
+    assert_eq!(ops[at], Op::Focus([6.5, 1.5, 20.0, 0.9], 3));
 }

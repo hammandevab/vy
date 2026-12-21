@@ -10,6 +10,8 @@
 pub mod bench;
 #[cfg(any(feature = "gpu", test))]
 mod fill;
+#[cfg(test)]
+mod focus_tests;
 #[cfg(feature = "gpu")]
 pub mod gl;
 #[cfg(feature = "gpu")]

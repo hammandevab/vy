@@ -305,6 +305,15 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Focus(f) => OpInfo {
+                name: "FOCUS",
+                bytes: vy_dl::FOCUS_BYTES,
+                detail: format!(
+                    "skarpt på {:.1}, mjukt {:.2}, storlek {}",
+                    f.distance, f.blur, f.size
+                ),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,

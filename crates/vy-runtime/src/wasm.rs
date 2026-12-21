@@ -742,6 +742,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_focus",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_focus(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "snd_sample",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32, rate: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| {

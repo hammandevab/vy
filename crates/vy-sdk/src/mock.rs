@@ -151,6 +151,9 @@ pub enum Op {
     /// `dl_toon` (ABI 1.9): `bands` and the eleven numbers after it, in
     /// order (SPEC-L.6.2).
     Toon(u8, [f32; 11]),
+    /// `dl_focus` (ABI 1.9): `distance`, `sharp`, `range`, `blur` and
+    /// `size`, in order (SPEC-L.8.2).
+    Focus([f32; 4], u8),
     /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
     Relief {
         /// The image's resource id.
@@ -409,7 +412,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 12] = [
+const ANY_OF_THE_LAYER: [u8; 13] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -418,6 +421,7 @@ const ANY_OF_THE_LAYER: [u8; 12] = [
     vy_abi::op::GRADE,
     vy_abi::op::RELIEF,
     vy_abi::op::TOON,
+    vy_abi::op::FOCUS,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -892,6 +896,7 @@ impl MockHost {
             Op::Grade(_) => Some(vy_abi::op::GRADE),
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
             Op::Toon(..) => Some(vy_abi::op::TOON),
+            Op::Focus(..) => Some(vy_abi::op::FOCUS),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1090,6 +1095,7 @@ impl MockHost {
             op::GRADE,
             op::RELIEF,
             op::TOON,
+            op::FOCUS,
             op::BEND,
         ];
         if !self.dl_open || !self.layer_after(&after) {
@@ -1396,6 +1402,47 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Toon(bands as u8, v));
+        err::OK
+    }
+
+    /// `dl_focus`, refusing in the order of SPEC-L.8.2.
+    pub(crate) fn dl_focus(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_focus", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_focus", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::FOCUS_ARG_BYTES as usize {
+            self.refuse("dl_focus", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 4] = core::array::from_fn(|i| {
+            let at = 4 * i;
+            f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+        });
+        let size = i32::from_le_bytes([b[16], b[17], b[18], b[19]]);
+        let r = m3::FOCUS_RANGES;
+        let (least, most) = m3::FOCUS_SIZES;
+        let valid = (least..=most).contains(&size)
+            && v.iter().zip(r).all(|(&x, (lo, hi))| (lo..=hi).contains(&x));
+        if !valid {
+            self.refuse("dl_focus", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Focus(v, size as u8));
         err::OK
     }
 

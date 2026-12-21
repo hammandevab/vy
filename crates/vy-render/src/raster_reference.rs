@@ -1220,7 +1220,8 @@ pub fn render(
             | Op::Bend(_)
             | Op::Sparks(_)
             | Op::Trail(_)
-            | Op::Toon(_) => Ok(()),
+            | Op::Toon(_)
+            | Op::Focus(_) => Ok(()),
             // The M3 rasterizer predates sealed text (SPEC appendix K).
             Op::Letter(_) | Op::Compose(_) | Op::Find(_) => Ok(()),
         };

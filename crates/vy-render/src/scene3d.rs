@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Toon, Trail};
+use vy_dl::{Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade, Sparks, Toon, Trail};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -40,6 +40,9 @@ pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
 /// Units a `TOON` with lines costs per pixel of the window besides its op
 /// (SPEC-9.3.3, ABI 1.9).
 pub const INK_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `FOCUS` with `blur` over 0 costs per pixel of the window
+/// besides its op, for its soft part (SPEC-9.3.3, ABI 1.9).
+pub const FOCUS_UNITS_PER_PIXEL: u64 = 1;
 /// A polygon of a lit `MESH` costs this part of its box more when the
 /// layer has the pass before it (SPEC-9.3.3, SPEC-I.3.1): a sixteenth.
 pub const DEPTHS_SHARE: u64 = 16;
@@ -81,8 +84,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Grade(_) => Some(4),
         Op::Relief(_) => Some(5),
         Op::Toon(_) => Some(6),
-        Op::Bend(_) => Some(7),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(8),
+        Op::Focus(_) => Some(7),
+        Op::Bend(_) => Some(8),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(9),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -97,11 +101,13 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                     | [Op::Shade(_), Op::Shade(_)]
                     | [Op::Grade(_), Op::Grade(_)]
                     | [Op::Toon(_), Op::Toon(_)]
+                    | [Op::Focus(_), Op::Focus(_)]
             )
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
     let mut toon: Option<Toon> = None;
+    let mut focus: Option<Focus> = None;
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -131,6 +137,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Grade(g) => grade = Some(*g),
             Op::Relief(r) => reliefs.push(*r),
             Op::Toon(t) => toon = Some(*t),
+            Op::Focus(f) => focus = Some(*f),
             _ => {}
         }
     }
@@ -156,6 +163,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.6.1, SPEC-L.6.4: a TOON needs a LOOK, and values in range.
         || (look.is_none() && toon.is_some())
         || toon.is_some_and(|t: Toon| !t.values_valid())
+        // SPEC-L.8.1, SPEC-L.8.4: a FOCUS needs a LOOK, and values in
+        // range.
+        || (look.is_none() && focus.is_some())
+        || focus.is_some_and(|f: Focus| !f.values_valid())
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -341,6 +352,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         reliefs,
         relief_ops,
         toon,
+        focus,
     })
 }
 
@@ -367,6 +379,8 @@ pub struct Layer<'a> {
     relief_ops: usize,
     /// The layer drawn as a drawing, in ABI 1.9 (SPEC-L.7).
     pub(crate) toon: Option<Toon>,
+    /// The layer sharp at a distance, in ABI 1.9 (SPEC-L.9).
+    pub(crate) focus: Option<Focus>,
 }
 
 impl Layer<'_> {
@@ -384,7 +398,13 @@ impl Layer<'_> {
 
     /// The pass before the layer is drawn (SPEC-I.3.1).
     pub(crate) fn needs_depths(&self) -> bool {
-        self.shade.is_some_and(|sh| sh.needs_depths()) || self.inks()
+        self.shade.is_some_and(|sh| sh.needs_depths()) || self.inks() || self.focuses()
+    }
+
+    /// The layer has a `FOCUS` with `blur` over 0, which draws the pass
+    /// before it (SPEC-L.9.1).
+    pub(crate) fn focuses(&self) -> bool {
+        self.look.is_some() && self.focus.is_some_and(|f| f.blur > 0.0)
     }
 
     /// The layer has a `TOON` with lines, which draw the pass before it
@@ -700,6 +720,14 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         used = used.saturating_add(OP_UNITS);
         if layer.inks() {
             used = used.saturating_add(INK_UNITS_PER_PIXEL * (w * h) as u64);
+        }
+    }
+    // And its FOCUS, with a unit a pixel for the soft part (SPEC-9.3.3,
+    // SPEC-L.8.5); the pass is counted with the meshes, as for a TOON.
+    if layer.focus.is_some() {
+        used = used.saturating_add(OP_UNITS);
+        if layer.focuses() {
+            used = used.saturating_add(FOCUS_UNITS_PER_PIXEL * (w * h) as u64);
         }
     }
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
@@ -1679,6 +1707,11 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         (Some(t), Some(dp)) => Some(ink_lines(dp, &t, w, h, scale)),
         _ => None,
     };
+    // ABI 1.9: how soft each pixel is, from the same pass (SPEC-L.9.1).
+    let blurred = match (layer.focus.filter(|_| layer.focuses()), &depths) {
+        (Some(f), Some(dp)) => Some((softness(dp, &f, sc.far), f.size)),
+        _ => None,
+    };
     let tones = layer.tones();
     let flat = layer
         .toon
@@ -2110,6 +2143,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     .collect(),
                 _ => pixels,
             };
+            // And the soft part of a FOCUS, before the glow, which is
+            // made of it (SPEC-L.9.2 to SPEC-L.9.4).
+            let pixels = match &blurred {
+                Some((t, size)) => focused(&pixels, t, *size, w, h),
+                None => pixels,
+            };
             let glow = (lk.bloom > 0.0).then(|| bloom(&pixels, w, h, lk.bloom_from));
             let q = |px: usize| -> [f32; 3] {
                 core::array::from_fn(|c| match &glow {
@@ -2332,13 +2371,13 @@ pub(crate) fn bloom(pixels: &[[f32; 3]], w: usize, h: usize, from: f32) -> Vec<[
 /// One size of the glow blurred with (1, 4, 6, 4, 1) / 16 along its rows
 /// and then its columns, an index outside replaced by the nearest
 /// (SPEC-H.3.4).
-fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
+fn blur<const N: usize>(img: &[[f32; N]], w: usize, h: usize) -> Vec<[f32; N]> {
     let taps = m3::BLOOM_TAPS.map(|t| t as f32 / 16.0);
-    let pass = |src: &[[f32; 3]], along_x: bool| -> Vec<[f32; 3]> {
+    let pass = |src: &[[f32; N]], along_x: bool| -> Vec<[f32; N]> {
         (0..w * h)
             .map(|i| {
                 let (x, y) = ((i % w) as i64, (i / w) as i64);
-                let mut o = [0.0f32; 3];
+                let mut o = [0.0f32; N];
                 for (k, t) in taps.iter().enumerate() {
                     let off = k as i64 - 2;
                     let (xx, yy) = if along_x {
@@ -2347,7 +2386,7 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
                         (x, (y + off).clamp(0, h as i64 - 1))
                     };
                     let p = src[(yy as usize) * w + xx as usize];
-                    for c in 0..3 {
+                    for c in 0..N {
                         o[c] += p[c] * t;
                     }
                 }
@@ -2357,6 +2396,82 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
     };
     let rows = pass(img, true);
     pass(&rows, false)
+}
+
+/// SPEC-L.9.1: how soft each pixel is, `blur · clamp((|d − distance| −
+/// sharp) / range, 0, 1)`, with `d` the pass's depth where the pixel has
+/// a surface and the scene's `far` where it has none.
+pub(crate) fn softness(dp: &Depths, f: &Focus, far: f32) -> Vec<f32> {
+    dp.z.iter()
+        .map(|&z| {
+            let d = if z.is_finite() { z } else { far };
+            f.blur * (((d - f.distance).abs() - f.sharp) / f.range).clamp(0.0, 1.0)
+        })
+        .collect()
+}
+
+/// SPEC-L.9.2, SPEC-L.9.3: the pixels made soft by `t`: each pixel's
+/// colour times `t` and `t` itself halved `size` times as the glow's sizes
+/// are, the last blurred as they are, read bilinearly, and the pixel moved
+/// by `t` towards the colour over the weight, where the weight is over 0.
+pub(crate) fn focused(
+    pixels: &[[f32; 3]],
+    t: &[f32],
+    size: u8,
+    w: usize,
+    h: usize,
+) -> Vec<[f32; 3]> {
+    let mut level: Vec<[f32; 4]> = pixels
+        .iter()
+        .zip(t)
+        .map(|(p, &t)| [t * p[0], t * p[1], t * p[2], t])
+        .collect();
+    let (mut lw, mut lh) = (w, h);
+    for _ in 0..size {
+        let (nw, nh) = (lw.div_ceil(2), lh.div_ceil(2));
+        let at = |x: usize, y: usize| level[y.min(lh - 1) * lw + x.min(lw - 1)];
+        level = (0..nw * nh)
+            .map(|i| {
+                let (x, y) = (i % nw, i / nw);
+                let (a, b, c, d) = (
+                    at(2 * x, 2 * y),
+                    at(2 * x + 1, 2 * y),
+                    at(2 * x, 2 * y + 1),
+                    at(2 * x + 1, 2 * y + 1),
+                );
+                core::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) / 4.0)
+            })
+            .collect();
+        lw = nw;
+        lh = nh;
+    }
+    let level = blur(&level, lw, lh);
+    let scale = (1u32 << size) as f32;
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let fy = ((y as f32 + 0.5) / scale - 0.5).clamp(0.0, (lh - 1) as f32);
+        let y0 = fy.floor() as usize;
+        let (y1, ay) = ((y0 + 1).min(lh - 1), fy - y0 as f32);
+        for x in 0..w {
+            let fx = ((x as f32 + 0.5) / scale - 0.5).clamp(0.0, (lw - 1) as f32);
+            let x0 = fx.floor() as usize;
+            let (x1, ax) = ((x0 + 1).min(lw - 1), fx - x0 as f32);
+            let p = |xx: usize, yy: usize| level[yy * lw + xx];
+            let (a, b, c, d) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
+            let read: [f32; 4] = core::array::from_fn(|i| {
+                let top = a[i] + (b[i] - a[i]) * ax;
+                let bottom = c[i] + (d[i] - c[i]) * ax;
+                top + (bottom - top) * ay
+            });
+            let (px, k) = (pixels[y * w + x], t[y * w + x]);
+            out.push(if read[3] > 0.0 {
+                core::array::from_fn(|i| px[i] + k * (read[i] / read[3] - px[i]))
+            } else {
+                px
+            });
+        }
+    }
+    out
 }
 
 // ---- ABI 1.6 (SPEC appendix I) ----

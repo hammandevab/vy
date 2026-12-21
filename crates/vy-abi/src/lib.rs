@@ -641,6 +641,23 @@ pub mod m3 {
         (0.001, 1.0),
         (0.0, 180.0),
     ];
+    /// Bytes `dl_focus` reads: four `f32`, then `size: i32` (SPEC-L.8.2).
+    pub const FOCUS_ARG_BYTES: u32 = 20;
+    /// What `dl_focus` reads at `ptr`, little-endian (SPEC-L.8.2).
+    pub const FOCUS_ARG_FIELDS: &str = "distance, sharp, range, blur: f32; size: i32";
+    /// Bytes of a `FOCUS` with its opcode (SPEC-L.8.3).
+    pub const FOCUS_BYTES: u32 = 18;
+    /// `distance`, `sharp`, `range` and `blur` of a `FOCUS`: least and
+    /// largest of each (SPEC-L.8.2).
+    pub const FOCUS_RANGES: [(f32, f32); 4] = [
+        (0.0, 1_000_000.0),
+        (0.0, 1_000_000.0),
+        (0.001, 1_000_000.0),
+        (0.0, 1.0),
+    ];
+    /// Least and largest `size` of a `FOCUS`: the size of the glow's
+    /// pyramid the soft part is made at (SPEC-L.8.2, SPEC-L.9.2).
+    pub const FOCUS_SIZES: (i32, i32) = (1, 4);
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1094,6 +1111,10 @@ pub mod op {
     /// shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32
     /// (SPEC-L.6.3).
     pub const TOON: u8 = 0x18;
+    /// The layer sharp at a distance from the eye and soft before and
+    /// behind it, since ABI 1.9: distance, sharp, range, blur: f32; size: u8
+    /// (SPEC-L.8.3).
+    pub const FOCUS: u8 = 0x19;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1252,7 +1273,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 4] = [
+    pub const ADDED_1_9: [Desc; 5] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1276,6 +1297,12 @@ pub mod op {
             name: "TOON",
             fields: "bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32",
             bytes: "46",
+        },
+        Desc {
+            code: FOCUS,
+            name: "FOCUS",
+            fields: "distance, sharp, range, blur: f32; size: u8",
+            bytes: "18",
         },
     ];
 }
@@ -1972,6 +1999,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
     },
     Sig {
         name: "dl_toon",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_focus",
         params: &[I32],
         result: Some(I32),
         args: "ptr: i32",
@@ -3316,13 +3349,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 66 and the opcodes 0x15 to
-    /// 0x18, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 67 and the opcodes 0x15 to
+    /// 0x19, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 66);
+        assert_eq!(imports().count(), 67);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3350,10 +3383,11 @@ mod tests {
                 (0x15, "BEND"),
                 (0x16, "SPARKS"),
                 (0x17, "TRAIL"),
-                (0x18, "TOON")
+                (0x18, "TOON"),
+                (0x19, "FOCUS")
             ]
         );
-        for code in [op::BEND, op::SPARKS, op::TRAIL, op::TOON] {
+        for code in [op::BEND, op::SPARKS, op::TRAIL, op::TOON, op::FOCUS] {
             assert!(!earlier.contains(&code));
         }
         assert_eq!(event::name_any(26), None);
@@ -3387,6 +3421,32 @@ mod tests {
         );
         assert_eq!(op::TOON, 0x18);
         assert_eq!(op::ADDED_1_9[3].bytes, "46");
+    }
+
+    /// SPEC-L.8.2, SPEC-L.8.3: `dl_focus` reads 20 bytes (four `f32` and
+    /// `size`), a `FOCUS` is 18 with its opcode (`size` a byte), and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_8_2_focus_signature_and_sizes() {
+        let s = &IMPORTS_1_9[5];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_focus", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::FOCUS_ARG_BYTES, 4 * 4 + 4);
+        assert_eq!(m3::FOCUS_BYTES, 1 + 4 * 4 + 1);
+        assert_eq!(
+            m3::FOCUS_RANGES,
+            [
+                (0.0, 1_000_000.0),
+                (0.0, 1_000_000.0),
+                (0.001, 1_000_000.0),
+                (0.0, 1.0)
+            ]
+        );
+        assert_eq!(m3::FOCUS_SIZES, (1, 4));
+        assert_eq!(op::FOCUS, 0x19);
+        assert_eq!(op::ADDED_1_9[4].bytes, "18");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

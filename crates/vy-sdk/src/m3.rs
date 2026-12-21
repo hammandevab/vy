@@ -730,6 +730,42 @@ impl Toon {
     }
 }
 
+/// The layer as through a camera's lens (SPEC-L.8, SPEC-L.9), ABI 1.9:
+/// sharp at `distance` from the eye, as far as `sharp` before and behind
+/// it, then softer over `range` until it is `blur` soft. What is far
+/// behind becomes a background and what is close a blur over it. Where
+/// the sky is, the distance is the scene's `far`. It needs a [`Look`], and
+/// stands after the drawing style and before the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Focus {
+    /// 0–1 000 000: the depth from the eye, in the world's units, that is
+    /// sharp.
+    pub distance: f32,
+    /// 0–1 000 000: how far before and behind `distance` it stays sharp.
+    pub sharp: f32,
+    /// 0.001–1 000 000: how far past that it takes to be as soft as it gets.
+    pub range: f32,
+    /// 0–1: how soft it gets; 0 draws the layer as without.
+    pub blur: f32,
+    /// 1–4: how wide the soft part spreads, about `2^size` pixels.
+    pub size: u8,
+}
+
+impl Focus {
+    fn bytes(&self) -> [u8; m3::FOCUS_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::FOCUS_ARG_BYTES as usize];
+        for (d, v) in
+            out[..16]
+                .chunks_exact_mut(4)
+                .zip([self.distance, self.sharp, self.range, self.blur])
+        {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out[16..].copy_from_slice(&i32::from(self.size).to_le_bytes());
+        out
+    }
+}
+
 /// An image of the package with a height in its alpha (SPEC-I.2.4,
 /// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
 /// normals that follow it, so that joints, cracks and grain catch and lose
@@ -770,6 +806,13 @@ pub(crate) fn toon(toon: &Toon) -> Result<(), VyError> {
     let b = toon.bytes();
     // SAFETY: `b` holds the 48 bytes `dl_toon` reads.
     check(unsafe { raw::dl_toon(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_focus` with `focus`'s bytes (SPEC-L.8.2).
+pub(crate) fn focus(focus: &Focus) -> Result<(), VyError> {
+    let b = focus.bytes();
+    // SAFETY: `b` holds the 20 bytes `dl_focus` reads.
+    check(unsafe { raw::dl_focus(b.as_ptr()) }).map(drop)
 }
 
 /// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).

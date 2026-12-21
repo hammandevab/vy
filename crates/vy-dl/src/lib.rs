@@ -154,6 +154,9 @@ pub enum Op {
     Trail(Trail),
     /// The layer drawn as a drawing, since ABI 1.9 (SPEC-L.6.3).
     Toon(Toon),
+    /// The layer sharp at a distance and soft before and behind it, since
+    /// ABI 1.9 (SPEC-L.8.3).
+    Focus(Focus),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -774,9 +777,39 @@ impl Toon {
     }
 }
 
+/// The fields of `FOCUS` (SPEC-L.8.3): the layer sharp at `distance`
+/// from the eye and soft before and behind it (SPEC-L.9).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Focus {
+    /// 0–1 000 000: the depth from the eye that is sharp.
+    pub distance: f32,
+    /// 0–1 000 000: how far before and behind `distance` it stays sharp.
+    pub sharp: f32,
+    /// 0.001–1 000 000: how far past that it takes to be as soft as it gets.
+    pub range: f32,
+    /// 0–1: how soft it gets; 0 none.
+    pub blur: f32,
+    /// 1–4: the size of the glow's pyramid the soft part is made at.
+    pub size: u8,
+}
+
+impl Focus {
+    /// True when the values are as SPEC-L.8.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let r = vy_abi::m3::FOCUS_RANGES;
+        let within = |v: f32, (least, most): (f32, f32)| (least..=most).contains(&v);
+        let (least, most) = vy_abi::m3::FOCUS_SIZES;
+        within(self.distance, r[0])
+            && within(self.sharp, r[1])
+            && within(self.range, r[2])
+            && within(self.blur, r[3])
+            && (least..=most).contains(&i32::from(self.size))
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 12] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 13] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -785,6 +818,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 12] = [
     op::GRADE,
     op::RELIEF,
     op::TOON,
+    op::FOCUS,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -799,6 +833,8 @@ pub const GRADE_BYTES: usize = 21;
 pub const RELIEF_BYTES: usize = 7;
 /// Bytes of a `TOON` op on the wire (SPEC-L.6.3).
 pub const TOON_BYTES: usize = vy_abi::m3::TOON_BYTES as usize;
+/// Bytes of a `FOCUS` op on the wire (SPEC-L.8.3).
+pub const FOCUS_BYTES: usize = vy_abi::m3::FOCUS_BYTES as usize;
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
@@ -1123,8 +1159,8 @@ impl DisplayList {
     /// `dl_bend` may write a `BEND` of `joints` joints for a model of
     /// `triangles` triangles and `vertices` vertices, as SPEC-L.2.2 tries
     /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
-    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON` or a
-    /// `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
+    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON`, its
+    /// `FOCUS` or a `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
     /// one more `MESH` and their triangles and vertices, fewer than 1 024
     /// `BEND` and room for the joints among 65 536.
     pub fn may_bend(&self, joints: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
@@ -1137,6 +1173,7 @@ impl DisplayList {
             op::GRADE,
             op::RELIEF,
             op::TOON,
+            op::FOCUS,
             op::BEND,
         ];
         if !self.open || !self.in_layer(&after) {
@@ -1274,6 +1311,42 @@ impl DisplayList {
         self.f(toon.edge);
         self.f(toon.crease);
         self.layered(op::TOON);
+        Ok(())
+    }
+
+    /// `dl_focus` may write a `FOCUS`, as SPEC-L.8.2 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`,
+    /// the `GRADE`, a `RELIEF` or the `TOON` (SPEC-L.8.1), so it has no
+    /// `FOCUS` yet, then it has room. The values are the caller's to check,
+    /// after this.
+    pub fn may_focus(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(FOCUS_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `FOCUS` (SPEC-L.8.3), after [`DisplayList::may_focus`] and the
+    /// caller's check of the values.
+    pub fn focus(&mut self, focus: &Focus) -> Result<(), i32> {
+        self.may_focus()?;
+        self.buf.push(op::FOCUS);
+        for v in [focus.distance, focus.sharp, focus.range, focus.blur] {
+            self.f(v);
+        }
+        self.buf.push(focus.size);
+        self.layered(op::FOCUS);
         Ok(())
     }
 
@@ -1847,6 +1920,13 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 ink_rgb: [c.f32()?, c.f32()?, c.f32()?],
                 edge: c.f32()?,
                 crease: c.f32()?,
+            })),
+            op::FOCUS => out.push(Op::Focus(Focus {
+                distance: c.f32()?,
+                sharp: c.f32()?,
+                range: c.f32()?,
+                blur: c.f32()?,
+                size: c.u8()?,
             })),
             op::BEND => {
                 let model = c.u32()?;
@@ -2897,6 +2977,96 @@ mod tests {
             let mut t = toon();
             f(&mut t);
             assert!(!t.values_valid(), "{i}");
+        }
+    }
+
+    fn focus() -> Focus {
+        Focus {
+            distance: 6.5,
+            sharp: 1.5,
+            range: 20.0,
+            blur: 0.9,
+            size: 3,
+        }
+    }
+
+    /// SPEC-L.8.1: a `FOCUS` stands after the `LOOK`, its `LIGHT`,
+    /// `SHADE`, `GRADE`, `RELIEF` and `TOON`, at most one, and needs the
+    /// `LOOK`; nothing of the layer before it may come after it, while a
+    /// `BEND`, a `GLASS` and sparks may (SPEC-L.2.3, SPEC-L.4.3).
+    #[test]
+    fn spec_l_8_1_focus_stands_after_the_toon_and_before_the_bends() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.focus(&focus()), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.shade(&shade()).unwrap();
+        dl.grade(&grade()).unwrap();
+        dl.relief(&relief(4)).unwrap();
+        dl.toon(&toon()).unwrap();
+        dl.focus(&focus()).unwrap();
+        assert_eq!(dl.focus(&focus()), Err(err::E_DL_STATE), "a second FOCUS");
+        assert_eq!(dl.may_toon(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_shade(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_grade(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_relief(), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_focus(), Err(err::E_DL_STATE), "after a BEND");
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        // Right after the LOOK, and a GLASS right after it.
+        let mut dl = looked();
+        dl.focus(&focus()).unwrap();
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        // A TOON may not follow it.
+        let mut dl = looked();
+        dl.focus(&focus()).unwrap();
+        assert_eq!(dl.toon(&toon()), Err(err::E_DL_STATE));
+        // Not without an open list.
+        let mut dl = looked();
+        dl.end().unwrap();
+        assert_eq!(dl.may_focus(), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.8.3: `FOCUS` on the wire: 0x19, four `f32` little-endian and
+    /// `size` a byte, 18 bytes with the opcode; it decodes to what was
+    /// written. SPEC-L.8.2: its values are checked.
+    #[test]
+    fn spec_l_8_3_focus_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.focus(&focus()).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, FOCUS_BYTES + 1);
+        assert_eq!(FOCUS_BYTES, 18);
+        assert_eq!(b[at], 0x19);
+        assert_eq!(&b[at + 1..at + 5], &6.5f32.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 9], &1.5f32.to_le_bytes());
+        assert_eq!(&b[at + 9..at + 13], &20.0f32.to_le_bytes());
+        assert_eq!(&b[at + 13..at + 17], &0.9f32.to_le_bytes());
+        assert_eq!(b[at + 17], 3);
+        assert_eq!(decode(b).unwrap()[3..], [Op::Focus(focus())]);
+        assert!(focus().values_valid());
+        let broken: [fn(&mut Focus); 10] = [
+            |f| f.distance = -0.1,
+            |f| f.distance = f32::NAN,
+            |f| f.sharp = 1_000_001.0,
+            |f| f.range = 0.0,
+            |f| f.range = f32::INFINITY,
+            |f| f.blur = 1.01,
+            |f| f.blur = -0.01,
+            |f| f.size = 0,
+            |f| f.size = 5,
+            |f| f.sharp = f32::NEG_INFINITY,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut x = focus();
+            f(&mut x);
+            assert!(!x.values_valid(), "{i}");
         }
     }
 
