@@ -7118,7 +7118,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 128
+frames = 129
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
@@ -11054,20 +11054,23 @@ events = [{kind = "fetch_done"}]                  # sajten tar inte emot använd
 # varje av de två nästa, och räknar sin tid från den sjunde, 16 ms en frame. Svärdsmannens hugg tar 1,4 s, magikerns kast 1,6 s; elden släpps 0,9 s in i kastet och flyger 0,75 s.
 
 [[case]]
-name = "dacket-1280x800@1"                          # 6,22 s: hugget mitt i slaget med bågen efter svärdet, eldklotet två tredjedelar på väg med gnistor
+name = "dacket-1280x800@1"                          # 6,8 s: hugget mitt i slaget med bågen efter svärdet, eldklotet två tredjedelar på väg med gnistor
 module = "dacket"
 width = 1280
 height = 800
 scale = 1
-frames = 394
+frames = 438
 semantic = "dacket"
 resources = [
-  {path = "modules/dacket/res/plankor.png", w = 256, h = 256},
-  {path = "modules/dacket/res/segel.png", w = 128, h = 128},
-  {path = "modules/dacket/res/tra.png", w = 128, h = 128},
-  {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/segel.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
   {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
   {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
 ]
 
 [[case]]
@@ -11076,13 +11079,16 @@ module = "dacket"
 width = 800
 height = 600
 scale = 1
-frames = 121
+frames = 129
 semantic = "dacket-small"
 resources = [
-  {path = "modules/dacket/res/plankor.png", w = 256, h = 256},
-  {path = "modules/dacket/res/segel.png", w = 128, h = 128},
-  {path = "modules/dacket/res/tra.png", w = 128, h = 128},
-  {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/segel.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
   {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
   {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
 ]

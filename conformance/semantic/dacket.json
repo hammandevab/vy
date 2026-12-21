@@ -1,8 +1,8 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
-    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "Ett skeppsdäck vid en kaj i solnedgång. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus och en fyr i diset."},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus av tegel och en fyr i diset."},
     {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 24, "y": 18, "w": 101.19, "h": 32.5, "text": "Däcket"},
-    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 24, "y": 52.5, "w": 500.45, "h": 16.25, "text": "3D-lagret, steg 2: figurer som böjs av sina skelett, gnistor och band (ABI 1.9)"}
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 24, "y": 52.5, "w": 590.83, "h": 16.25, "text": "3D-lagret, steg 3: tecknat, med figurer som böjs av sina skelett, gnistor och band (ABI 1.9)"}
   ]
 }

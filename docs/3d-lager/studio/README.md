@@ -401,4 +401,23 @@ Byggt på grenen `grafik-gnistor`, ovanpå steg 1 och rättningarna efter gransk
 **Inte prövat i steg 2:** samma som för `BEND`: ett riktigt grafikkort, och `SPARKS` och `TRAIL`
 med WebGL 2 i Chrome.
 
-**Kvar till steg 3:** material (L.4 i förslaget ovan).
+**Kvar till steg 3:** material (L.4 i förslaget ovan); ägaren valde ritstilen i stället.
+
+### Steg 3: ritstilen
+
+Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
+
+- **Bilaga L.6 och L.7** står i `SPEC.md`: `dl_toon` (import 66) och opkoden `TOON` (0x18, 46
+  byte), med toner, skuggsidans färg, himlens ljus gjort platt och linjer från förpasset.
+  Hotanalysen är `docs/reviews/hotanalys-ritstil.md`. Referensen och grafikkortet ritar den; vy-shells
+  GL-test har fyra fall för den (`tests/gl/ritstil.rs`), alla med 0,000 % av pixlarna mer än 16
+  från referensen under Mesa llvmpipe.
+- **Däcket är tecknat.** Figurerna är gjorda med AI-modeller i tecknad stil, med skelett om 24
+  leder och ett klipp var, och ytornas bilder är målade i samma stil (`modules/dacket/res/FIGURER.md`).
+  Sidan laddar upp figurernas åtta delar en per frame och ritar lagret med `TOON`: två toner, en
+  violett skuggsida och tuschlinjer 1,4 pixlar breda. Däcket har ingen glans, som i ritstilen
+  vore en hård ljus skiva. Den dyraste framen tar 61 % av bränslet, och det stora fallets sista
+  frame 28 % av bränslet och 93 % av rasteriseringens budget, det lilla 51 %.
+
+**Kvar:** husen och himlen målade som resten, figurerna större i bilden, och fler figurer (ägaren
+ser priset först).
