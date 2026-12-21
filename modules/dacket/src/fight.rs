@@ -1,8 +1,9 @@
 //! The two who fight on the deck: a swordsman near the eye and a mage at
-//! the mast, figures made in a 3D program's way (`res/figurer.py`, glTF
-//! 2.0) and brought in by `vy-dev import` (`res/*.vyt`). Their skeletons
-//! are posed here, in the page, from their clips at the frame's time, and
-//! the client bends them (`BEND`, ABI 1.9, SPEC bilaga L).
+//! the mast, drawn figures with skeletons and clips as glTF 2.0
+//! (`res/FIGURER.md`), brought in by `vy-dev import` (`res/*.vyt`, their
+//! images `res/*-0.png`). Their skeletons are posed here, in the page, from
+//! their clips at the frame's time, and the client bends them (`BEND`, ABI
+//! 1.9, SPEC bilaga L). A figure is uploaded a part a frame.
 //!
 //! The mage throws a fireball every cycle of its clip; sparks trail it and
 //! burst where it lands, with smoke; the sword leaves a pale arc through
@@ -19,14 +20,15 @@ use vy_sdk::prelude::*;
 
 use crate::geo::*;
 use crate::world::DECK;
-use crate::{BAND, GNISTA};
+use crate::{BAND, GNISTA, KAMPE_BILD, MAGIKER_BILD};
 
-static KAMPE: &[u8] = include_bytes!("../res/kampe.vyt");
+static KAMPE: &[u8] = include_bytes!("../res/svardsman.vyt");
 static MAGIKER: &[u8] = include_bytes!("../res/magiker.vyt");
 
-/// The swordsman's swing and the mage's throw, in seconds.
-pub(crate) const SWING: f32 = 1.4;
-pub(crate) const THROW: f32 = 1.6;
+/// The swordsman's swing and the mage's throw, in seconds: their clips'
+/// lengths.
+pub(crate) const SWING: f32 = 1.533_333_3;
+pub(crate) const THROW: f32 = 2.7;
 /// When in its clip the mage lets the fire go, and how long it flies.
 const RELEASE: f32 = 0.9;
 const FLIGHT: f32 = 0.75;
@@ -36,36 +38,53 @@ const BURST: f32 = 0.6;
 const HILT: V3 = [0.0, -0.05, 0.1];
 const TIP: V3 = [0.0, -0.05, 0.86];
 
-/// One figure: its asset, its uploaded parts, its clip and where it
-/// stands.
+/// One figure: its asset, its parts uploaded so far, its clip, where it
+/// stands and its image.
 pub(crate) struct Figure {
     asset: Asset<'static>,
     ids: Vec<ModelId>,
     clip: usize,
     at: M34,
+    image: ResourceId,
 }
 
 impl Figure {
     /// The swordsman near the eye, facing the mast.
     pub(crate) fn kampe() -> Result<Self, VyError> {
-        Figure::new(KAMPE, "Hugg", place([0.9, DECK, 1.2], -0.2))
+        Figure::new(KAMPE, "Hugg", place([0.6, DECK, 3.2], -0.35), KAMPE_BILD)
     }
 
     /// The mage by the mast, facing him.
     pub(crate) fn magiker() -> Result<Self, VyError> {
-        Figure::new(MAGIKER, "Kast", place([-1.5, DECK, 5.4], PI + 0.45))
+        Figure::new(
+            MAGIKER,
+            "Kast",
+            place([-1.6, DECK, 6.2], PI + 0.45),
+            MAGIKER_BILD,
+        )
     }
 
-    fn new(bytes: &'static [u8], clip: &str, at: M34) -> Result<Self, VyError> {
+    fn new(bytes: &'static [u8], clip: &str, at: M34, image: ResourceId) -> Result<Self, VyError> {
         let asset = Asset::parse(bytes).map_err(|_| VyError::Arg)?;
-        let ids = asset.upload()?;
         let clip = asset.clip(clip).ok_or(VyError::Arg)?;
         Ok(Figure {
             asset,
-            ids,
+            ids: Vec::new(),
             clip,
             at,
+            image,
         })
+    }
+
+    /// Every part is uploaded.
+    pub(crate) fn ready(&self) -> bool {
+        self.ids.len() == self.asset.parts.len()
+    }
+
+    /// Uploads the next part, if there is one: one a frame keeps each
+    /// frame within its budget (SPEC-5.3.3).
+    pub(crate) fn upload_next(&mut self) -> Result<(), VyError> {
+        self.asset.upload_next(&mut self.ids).map(|_| ())
     }
 
     /// Every node in the asset's space at clip time `t`.
@@ -77,16 +96,26 @@ impl Figure {
 
     /// A point in node `name`'s space, in the world, at clip time `t`.
     fn point(&self, name: &str, p: V3, t: f32) -> V3 {
-        let world = self.world(t);
-        let node = self.asset.node(name).unwrap_or(0);
-        apply(&mul(&self.at, &world[node]), p)
+        self.points(name, [p], t)[0]
     }
 
-    fn material(part: &vy_sdk::asset::Part<'_>, m: M34) -> Mesh {
+    /// Points in node `name`'s space, in the world, at clip time `t`: the
+    /// skeleton posed once for all of them.
+    fn points<const N: usize>(&self, name: &str, ps: [V3; N], t: f32) -> [V3; N] {
+        let world = self.world(t);
+        let node = self.asset.node(name).unwrap_or(0);
+        let m = mul(&self.at, &world[node]);
+        ps.map(|p| apply(&m, p))
+    }
+
+    fn material(&self, part: &vy_sdk::asset::Part<'_>, m: M34) -> Mesh {
         let mut mesh = Mesh::new(m);
         mesh.tint = part.tint;
         mesh.gloss = part.gloss;
         mesh.unlit = part.unlit;
+        if part.image.is_some() {
+            mesh.image = Some(self.image);
+        }
         mesh
     }
 }
@@ -123,6 +152,18 @@ impl Fight {
         })
     }
 
+    /// Uploads a part of the first figure not yet whole, the swordsman's
+    /// first; false when both are.
+    pub(crate) fn upload_step(&mut self) -> Result<bool, VyError> {
+        for fig in [&mut self.kampe, &mut self.magiker] {
+            if !fig.ready() {
+                fig.upload_next()?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The rigid parts, the sword in the swordsman's hand: laid with the
     /// meshes (SPEC-D.4.2).
     pub(crate) fn meshes(&self, f: &mut Frame, t: f32) -> Result<(), VyError> {
@@ -130,7 +171,7 @@ impl Fight {
             let world = fig.world(t % period);
             fig.asset
                 .meshes(f, &fig.ids, &fig.at, &world, |_, part, m| {
-                    Figure::material(part, m)
+                    fig.material(part, m)
                 })?;
         }
         Ok(())
@@ -143,7 +184,7 @@ impl Fight {
             let world = fig.world(t % period);
             fig.asset
                 .bends(f, &fig.ids, &fig.at, &world, |_, part, m| {
-                    Figure::material(part, m)
+                    fig.material(part, m)
                 })?;
         }
         Ok(())
@@ -164,8 +205,8 @@ impl Fight {
                 continue;
             }
             let from = lerp(
-                self.magiker.point("hand.L", [0.0, -0.07, 0.0], RELEASE),
-                self.magiker.point("hand.R", [0.0, -0.07, 0.0], RELEASE),
+                self.magiker.point("LeftHand", [0.0, -0.07, 0.0], RELEASE),
+                self.magiker.point("RightHand", [0.0, -0.07, 0.0], RELEASE),
                 0.5,
             );
             let to = apply(&self.kampe.at, [0.0, 1.25, 0.05]);
@@ -223,8 +264,8 @@ impl Fight {
 
     fn hands(&self, c: f32) -> V3 {
         lerp(
-            self.magiker.point("hand.L", [0.0, -0.07, 0.0], c),
-            self.magiker.point("hand.R", [0.0, -0.07, 0.0], c),
+            self.magiker.point("LeftHand", [0.0, -0.07, 0.0], c),
+            self.magiker.point("RightHand", [0.0, -0.07, 0.0], c),
             0.5,
         )
     }
@@ -392,24 +433,27 @@ impl Fight {
         // The sword's arc through the strike: where its tip and the middle
         // of its blade were over the last moments, two bands that fade
         // behind it.
+        // The blade is posed once a step, for both bands: eight steps of
+        // the clip, each the skeleton once.
         let s = t % SWING;
         if (0.5..0.98).contains(&s) {
-            let steps = 20;
+            let steps = 8;
+            let blade: Vec<Option<[V3; 2]>> = (0..steps)
+                .map(|j| {
+                    let c = s - j as f32 * 0.04;
+                    (c >= 0.45).then(|| self.kampe.points("svärd", [HILT, TIP], c))
+                })
+                .collect();
             for (along, width, tint, alpha) in [
                 (1.0f32, 0.07f32, [2.0f32, 2.4, 3.2], 255.0f32),
                 (0.6, 0.42, [0.9, 1.2, 1.8], 110.0),
             ] {
                 let mut points = Vec::with_capacity(steps);
                 for j in (0..steps).rev() {
-                    let c = s - j as f32 * 0.016;
-                    if c < 0.45 {
+                    let Some([hilt, tip]) = blade[j] else {
                         continue;
-                    }
-                    let p = lerp(
-                        self.kampe.point("svärd", HILT, c),
-                        self.kampe.point("svärd", TIP, c),
-                        along,
-                    );
+                    };
+                    let p = lerp(hilt, tip, along);
                     let new = 1.0 - j as f32 / steps as f32;
                     points.push(TrailPoint {
                         at: p,

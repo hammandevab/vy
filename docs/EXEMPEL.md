@@ -1473,27 +1473,32 @@ konformansfallen visar stillbilder; ägaren har spelat versionen före, med ljud
 
 ## Däcket (`dacket`)
 
-Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett skeppsdäck vid
-en kaj i solnedgång, där en svärdsman och en magiker slåss. Sidan kräver ABI 1.9 (SPEC bilaga L,
-under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika servern.
+Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett tecknat
+skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss. Sidan kräver ABI 1.9
+(SPEC bilaga L, under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika
+servern.
 
-- **Figurerna** har skelett om 17 leder och klipp ("Hugg", "Kast", "Vila"). De är gjorda som en
-  konstnärs vore, i glTF 2.0, av ett skript i sidans katalog (`res/figurer.py`), och hämtade med
-  `vy-dev import` till `res/kampe.vyt` och `res/magiker.vyt`, som sidan tar med `include_bytes!`.
-  Sidan räknar posen ur klippet vid bildens tid (`vy_sdk::asset`) och klienten böjer figurerna
-  (`BEND`). Testet `dackets_figures_are_what_the_import_makes` i `vy-dev` håller filerna till det
-  importen gör av `.glb`-filerna.
+- **Ritstilen.** Lagret ritas som en teckning (`TOON`, SPEC bilaga L.6): två toner av solens ljus,
+  en violett skuggsida, himlens ljus till största delen platt och tuschlinjer där djupet hoppar
+  eller ytan viker sig.
+- **Figurerna** är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast"). De är
+  gjorda med AI-modeller för bild och för bild till 3D och ligger som glTF 2.0 i sidans katalog
+  (`res/svardsman.glb`, `res/magiker.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till
+  `res/*.vyt` och de målade bilderna `res/*-0.png`. Sidan tar tillgångarna med `include_bytes!`,
+  laddar upp en del per frame, räknar posen ur klippet vid bildens tid (`vy_sdk::asset`), och
+  klienten böjer figurerna (`BEND`). Testet `dackets_figures_are_what_the_import_makes` i `vy-dev`
+  håller filerna till det importen gör av `.glb`-filerna.
 - **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen,
-  tunnorna, lådorna och lyktorna; havet; kajen, husen, fyren och ett skepp i diset; himlen.
-  Bilderna (`plankor.png`, `segel.png`, `tra.png`, `sten.png`, med höjd i alfa för `RELIEF`, och
-  `gnista.png` och `band.png` för gnistor och band) ritas av `res/bilder.py`.
+  tunnorna, lådorna och lyktorna; havet; kajen, husen, fyren och ett skepp i diset; himlen. Ytornas
+  bilder (`plankor.png`, `tra.png`, `segel.png`, `sten.png` och `kaj.png`) är målade i samma stil
+  som figurerna; `gnista.png` och `band.png` för gnistor och band ritas av `res/bilder.py`.
 - **Elden** är glas som lägger till sitt ljus, eldklotet och det blå i magikerns händer, med
   punktljus. Gnistorna efter klotet och där det slår ned, röken, klotets strimma, bågen efter
   svärdet och lyktornas sken är `SPARKS` och `TRAIL` (ABI 1.9, SPEC bilaga L.4): sidan säger var
   varje gnista och punkt är, ur ett frö och framens tid, och klienten gör kvadraterna och banden
   vända mot ögat.
-- **Tiden** är framens egen, 16 ms i taget från den sjunde framen, så samma frame är samma bild.
-  Sidan tar ingen input.
+- **Tiden** är framens egen, 16 ms i taget från den femtonde framen, så samma frame är samma
+  bild. Sidan tar ingen input.
 
 Fallen: `dacket-1280x800@1` (hugget mitt i slaget, eldklotet på väg) och
 `dacket-800x600@1-small` (elden har slagit ned).

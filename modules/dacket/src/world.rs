@@ -12,7 +12,7 @@ use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
-use crate::{GNISTA, PLANKOR, SEGEL, STEN, TRA};
+use crate::{GNISTA, KAJ, PLANKOR, SEGEL, STEN, TRA};
 
 /// The deck's top.
 pub(crate) const DECK: f32 = 0.3;
@@ -95,14 +95,14 @@ impl World {
 
     fn ship(&mut self) -> Result<(), VyError> {
         let meshes = &mut self.meshes;
-        // The deck: planks a quarter of a metre wide along z.
+        // The deck: the painted planks, the image over two metres.
         let mut deck = Model::new();
         cuboid(
             &mut deck,
             [-4.0, 0.0, -10.0],
             [4.0, DECK, 18.0],
             [255; 3],
-            1.0,
+            0.5,
         );
         // A raised deck at the bow, with its step.
         cuboid(
@@ -110,10 +110,12 @@ impl World {
             [-4.0, DECK, 14.0],
             [4.0, DECK + 0.6, 18.0],
             [235; 3],
-            1.0,
+            0.5,
         );
+        // No gloss: drawn, the sun's gloss on the planks would be a hard
+        // pale disc (SPEC-L.7.1).
         let id = upload(&deck)?;
-        meshes.push((id, ground(IDENTITY, Some(PLANKOR), 0.25)));
+        meshes.push((id, ground(IDENTITY, Some(PLANKOR), 0.0)));
 
         // The ship's sides, their rail and the bow's wall, of planks too,
         // darker, and the hull below the deck.
@@ -414,16 +416,19 @@ impl World {
 
     fn town(&mut self) -> Result<(), VyError> {
         let meshes = &mut self.meshes;
-        // The quay on the left, its houses and a lighthouse, and a ship
-        // at anchor in the haze on the right.
-        let mut town = Model::new();
+        // The quay on the left, of cobbles, its houses and a lighthouse,
+        // and a ship at anchor in the haze on the right.
+        let mut quay = Model::new();
         cuboid(
-            &mut town,
+            &mut quay,
             [-60.0, -3.0, -40.0],
             [-9.5, 1.4, 140.0],
             [200, 190, 172],
-            0.5,
+            0.25,
         );
+        let quay_id = upload(&quay)?;
+        meshes.push((quay_id, ground(IDENTITY, Some(KAJ), 0.1)));
+        let mut town = Model::new();
         let mut roofs = Model::new();
         let mut lit = Model::new();
         for i in 0..9 {

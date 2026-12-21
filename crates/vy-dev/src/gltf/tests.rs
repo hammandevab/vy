@@ -475,12 +475,12 @@ fn import_takes_matrices_apart_and_rounds_weights_to_255() {
 }
 
 /// Däcket's figures (`modules/dacket`) are exactly what `vy-dev import`
-/// makes of their glTF files: the page carries no asset its pipeline does
-/// not make again (`docs/3d-lager/studio/README.md`).
+/// makes of their glTF files, assets and images alike: the page carries no
+/// asset its pipeline does not make again (`modules/dacket/res/FIGURER.md`).
 #[test]
 fn dackets_figures_are_what_the_import_makes() {
     let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/dacket/res");
-    for name in ["kampe", "magiker"] {
+    for (name, clip) in [("svardsman", "Hugg"), ("magiker", "Kast")] {
         let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
         let made = convert(&glb, name, &none).unwrap();
         let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
@@ -489,15 +489,21 @@ fn dackets_figures_are_what_the_import_makes() {
             "{name}.vyt is not what vy-dev import makes of {name}.glb"
         );
         assert!(
-            made.images.is_empty() && made.notes.is_empty(),
+            made.notes.iter().all(|n| n.contains("cut into")),
             "{:?}",
             made.notes
         );
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        assert_eq!(made.images[0].0, format!("{name}-0.png"));
+        let image = std::fs::read(res.join(format!("{name}-0.png"))).unwrap();
+        assert!(
+            made.images[0].1 == image,
+            "{name}-0.png is not the image vy-dev import writes of {name}.glb"
+        );
         let a = Asset::parse(&kept).unwrap();
-        assert_eq!(a.skins[0].joints.len(), 17);
-        assert!(a
-            .clip(if name == "kampe" { "Hugg" } else { "Kast" })
-            .is_some());
+        assert_eq!(a.skins[0].joints.len(), 24);
+        assert!(a.clip(clip).is_some());
+        assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
     }
 }
 

@@ -4,13 +4,18 @@
 //! look more like what a studio makes, and its conformance cases show how
 //! far.
 //!
-//! - The figures are made as an artist's would be, in glTF 2.0 with a
-//!   skeleton and clips (`res/figurer.py`), brought in with `vy-dev
+//! - The figures are drawn, and come as an artist's would, in glTF 2.0
+//!   with a skeleton and clips (`res/FIGURER.md`), brought in with `vy-dev
 //!   import`, posed here and bent by the client (`BEND`, ABI 1.9).
-//! - The rest is the 3D layer as it stands: planks with relief, the sun's
-//!   soft shadows and shafts, the shadow in corners, linear light with a
-//!   glow, point lights and glass that adds its light for the fire, the
-//!   lanterns and the sun (SPEC bilaga D, H and I).
+//! - The deck, the hull, the sail, the quay and the houses are painted
+//!   images (`res/bilder.py`).
+//! - The layer is drawn as a drawing (`TOON`, ABI 1.9, SPEC bilaga L.6):
+//!   two tones of light, a violet shadow side, the sky's light made flat
+//!   and lines of ink where the depth jumps or the surface folds.
+//! - Under it, the 3D layer as it stands: the sun's soft shadows and
+//!   shafts, the shadow in corners, linear light with a glow, point lights
+//!   and glass that adds its light for the fire, the lanterns and the sun
+//!   (SPEC bilaga D, H and I).
 //! - Sparks, smoke, the fire's streak, the sword's arc and the lanterns'
 //!   halos are `SPARKS` and `TRAIL`: the page says where each is, the
 //!   client makes the squares and bands facing the eye (ABI 1.9, SPEC
@@ -34,7 +39,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Grade, Look, Relief, Scene, Shade};
+use vy_sdk::m3::{Grade, Look, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -47,11 +52,16 @@ pub(crate) const STEN: ResourceId = ResourceId(4);
 /// SPEC-L.4.2).
 pub(crate) const GNISTA: ResourceId = ResourceId(5);
 pub(crate) const BAND: ResourceId = ResourceId(6);
+/// The figures' painted images, as `vy-dev import` wrote them.
+pub(crate) const KAMPE_BILD: ResourceId = ResourceId(7);
+pub(crate) const MAGIKER_BILD: ResourceId = ResourceId(8);
+/// The quay's cobbles.
+pub(crate) const KAJ: ResourceId = ResourceId(9);
 
 /// Where the eye is and what it looks at: behind the swordsman and above
-/// him, towards the mage and the sun.
-pub(crate) const EYE: V3 = [1.9, 2.75, -2.9];
-pub(crate) const TARGET: V3 = [-0.4, 1.45, 5.0];
+/// him, down at the deck, towards the mage and the sun.
+pub(crate) const EYE: V3 = [2.6, 4.6, -1.2];
+pub(crate) const TARGET: V3 = [-0.4, 0.9, 5.0];
 
 const INK: Color = Color::rgb(0xF4, 0xE9, 0xD8);
 const SHADOW: Color = Color::rgba(0x10, 0x0C, 0x12, 0xB0);
@@ -60,8 +70,9 @@ const MANA: Color = Color::rgb(0x3E, 0x7C, 0xD8);
 const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 
 const TITLE: &str = "Däcket";
-const ALT: &str = "Ett skeppsdäck vid en kaj i solnedgång. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus och en fyr i diset.";
-const SUB: &str = "3D-lagret, steg 2: figurer som böjs av sina skelett, gnistor och band (ABI 1.9)";
+const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter. Segel, rep, tunnor, lådor och lyktor; hus av tegel och en fyr i diset.";
+const SUB: &str =
+    "3D-lagret, steg 3: tecknat, med figurer som böjs av sina skelett, gnistor och band (ABI 1.9)";
 
 struct Page {
     window: Window,
@@ -72,8 +83,8 @@ struct Page {
     built: u32,
     /// The world is whole.
     whole: bool,
-    /// The figures as they are uploaded, one a frame.
-    figures: alloc::vec::Vec<fight::Figure>,
+    /// The swordsman, read a frame before the mage.
+    kampe: Option<fight::Figure>,
     fight: Option<Fight>,
     /// Milliseconds since the scene was ready.
     ms: u32,
@@ -90,9 +101,9 @@ impl Page {
             near: 0.2,
             far: 900.0,
             sun_dir: world::SUN,
-            sun: [1.7, 1.2, 0.72],
-            sky: [0.34, 0.34, 0.46],
-            ground: [0.32, 0.22, 0.16],
+            sun: [1.6, 1.42, 1.15],
+            sky: [0.5, 0.46, 0.58],
+            ground: [0.42, 0.3, 0.22],
             fog: [0.86, 0.56, 0.42],
             fog_start: 30.0,
             fog_full: 650.0,
@@ -114,7 +125,7 @@ impl Page {
         world.meshes(f, EYE)?;
         fight.meshes(f, t)?;
         f.look(&Look {
-            exposure: 1.05,
+            exposure: 1.0,
             bloom: 0.32,
             bloom_from: 1.1,
             haze: 1.6,
@@ -130,15 +141,24 @@ impl Page {
             shafts: 0.55,
         })?;
         f.grade(&Grade {
-            saturation: 1.15,
+            saturation: 0.98,
             contrast: 1.06,
-            warmth: 0.3,
+            warmth: 0.06,
             vignette: 0.32,
             sharpen: 0.3,
         })?;
-        for (image, depth) in [(PLANKOR, 0.008), (TRA, 0.006), (STEN, 0.02), (SEGEL, 0.003)] {
-            f.relief(&Relief { image, depth })?;
-        }
+        // Drawn: two tones, a violet shadow side, the sky's light half
+        // flat, and lines of ink (ABI 1.9, SPEC-L.6).
+        f.toon(&Toon {
+            bands: 2,
+            soft: 0.04,
+            shadow: [0.62, 0.55, 0.85],
+            flat: 0.7,
+            ink: 1.4,
+            ink_rgb: [0.035, 0.025, 0.03],
+            edge: 0.015,
+            crease: 55.0,
+        })?;
         fight.bends(f, t)?;
         // The eye's right and up, for what faces it.
         let v = scene.view;
@@ -183,7 +203,7 @@ impl App for Page {
             world: World::new(),
             built: 0,
             whole: false,
-            figures: alloc::vec::Vec::new(),
+            kampe: None,
             fight: None,
             ms: 0,
         })
@@ -192,18 +212,20 @@ impl App for Page {
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         request_frame();
         // The world a part a frame (the ship, the sea, the town, the sky),
-        // then a figure in each of the next two, each within a frame's
-        // budget (SPEC-5.3.3); the scene from the seventh, its time from
-        // then.
+        // then a figure read in each of the next two, then their parts
+        // uploaded one a frame, each frame within its budget (SPEC-5.3.3);
+        // then the scene, its time from then.
         if !self.whole {
             self.whole = self.world.step(self.built)?;
             self.built += 1;
-        } else if self.fight.is_none() && self.figures.is_empty() {
-            self.figures.push(fight::Figure::kampe()?);
+        } else if self.fight.is_none() && self.kampe.is_none() {
+            self.kampe = Some(fight::Figure::kampe()?);
         } else if self.fight.is_none() {
             let ball = self.world.ball().ok_or(VyError::Arg)?;
-            let kampe = self.figures.remove(0);
+            let kampe = self.kampe.take().ok_or(VyError::Arg)?;
             self.fight = Some(Fight::build(ball, kampe, fight::Figure::magiker()?)?);
+        } else if self.fight.as_mut().map_or(Ok(false), Fight::upload_step)? {
+            // A part uploaded: the scene waits for the rest.
         } else {
             self.ms = self.ms.saturating_add(dt_ms.clamp(0, 50) as u32);
             self.layer(f, self.ms as f32 / 1000.0)?;
