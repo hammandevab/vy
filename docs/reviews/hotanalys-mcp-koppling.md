@@ -142,7 +142,10 @@ Alla gröna i `cargo test`; inget är markerat `#[ignore]`.
 5. **Annat konto**: en annan assistent får "no such job" för `vy_preview` och `vy_publish`.
 6. **Fylla eller hålla**: `calls_at_once` (fyra per konto), `requests_from_one_network_are_few`,
    `a_long_token_request_is_read_apart` (en lång tokenbegäran läses i egen tråd; en för lång får
-   413 olast), `an_unclaimed_assistant_is_forgotten` (ett godkännande som aldrig byts mot tokens
+   413 olast), `a_body_that_never_comes_holds_no_worker` (kroppar som aldrig kommer, till
+   tokenvägen, registreringen och `/_vy/mcp`, av varje slag, håller ingen arbetstråd; testet fällde
+   en första version som läste en kort kropp som väntade på `Expect: 100-continue` i arbetstråden),
+   `an_unclaimed_assistant_is_forgotten` (ett godkännande som aldrig byts mot tokens
    räknas inte efter en kvart).
 7. **Instruktioner i svaren** (`tools::tests::the_tools_and_their_hints`): vilka verktyg som bara
    läser; `the_handbook_comes_in_parts_that_fit`: varje del under gränsen för ett svar.

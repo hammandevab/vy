@@ -810,6 +810,7 @@ kroppen (`-32020`); en version sajten inte talar får `-32022` med de den talar.
 | `tokens_are_kept_hashed_and_hold_across_a_restart` (2, 10) | bara SHA-256 på disken; tokens håller efter en omstart |
 | `a_loopback_client_is_called_back_on_any_port` | Claude Codes adress utan port registrerad, anropad på en annan port, visad som `localhost` |
 | `a_long_token_request_is_read_apart` (6) | ett långt klient-id läses i egen tråd; en för lång kropp får 413 olast |
+| `a_body_that_never_comes_holds_no_worker` (6) | kroppar som deklarerats och aldrig skickas, till tokenvägen, registreringen och `/_vy/mcp`, håller ingen av serverns arbetstrådar |
 | `nothing_of_a_token_or_a_code_is_logged` (11) | binärens logg |
 | `the_connector_is_off_without_builds` | 404 på varje väg utan byggen |
 | `vy-serve` `mcp_tests.rs` (1, 2, 6) | tiderna: koden tio minuter, auktoriseringskoden två, åtkomsttoken en timme, den ersatta förnyelsetoken en minut, ett godkännande utan tokens en kvart; åtta koder per nätverk; fyra anrop per konto; protokollets kanter |

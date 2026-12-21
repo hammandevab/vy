@@ -1436,3 +1436,46 @@ fn a_long_token_request_is_read_apart() {
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Bodies that were declared and never sent hold none of the server's
+/// workers: a token request's, a registration's and a call's, of every
+/// kind a body can be held back by, all left open; the server answers
+/// the next requests at once.
+#[test]
+fn a_body_that_never_comes_holds_no_worker() {
+    let (bygg, _) = fake();
+    let (server, dir) = site("held", Some(bygg), &[]);
+    let port = server.port();
+    let mut held = Vec::new();
+    for path in [MCP_TOKEN_PATH, MCP_REGISTER_PATH, MCP_PATH] {
+        for head in [
+            "Content-Length: 4000\r\n",
+            "Content-Length: 300\r\n",
+            "Content-Length: 300\r\nExpect: 100-continue\r\n",
+            "Transfer-Encoding: chunked\r\n",
+            "Connection: upgrade\r\nContent-Length: 300\r\n",
+        ] {
+            for _ in 0..6 {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                write!(s, "POST {path} HTTP/1.1\r\nHost: x\r\n{head}\r\n").unwrap();
+                held.push(s);
+            }
+        }
+    }
+    let begun = std::time::Instant::now();
+    for _ in 0..8 {
+        assert_eq!(http(port, "GET", MCP_AS_PATH, &[], b"").status, 200);
+        let a = http(
+            port,
+            "POST",
+            MCP_REGISTER_PATH,
+            &[],
+            serde_json::json!({"redirect_uris": [CALLBACK]}).to_string().as_bytes(),
+        );
+        assert_eq!(a.status, 201, "{}", a.text());
+    }
+    assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
+    drop(held);
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}

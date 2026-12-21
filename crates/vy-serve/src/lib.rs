@@ -2026,20 +2026,23 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
     let from = asker(&request, behind_proxy);
     let upgrade =
         header(&request, "Connection").is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"));
+    // `unread`: a body was sent and not read, and never will be; the
+    // connection ends with the answer.
     let finish = {
         let (method, path) = (method.clone(), path.clone());
-        move |mut request: tiny_http::Request, reply: Reply| {
+        move |mut request: tiny_http::Request, reply: Reply, unread: bool| {
             if log {
                 eprintln!("{method} {path} {} {}", reply.status, reply.body.len());
             }
-            if request.last_on_connection() {
+            if unread || request.last_on_connection() {
                 request.end_connection();
             }
             respond(request, reply);
         }
     };
+    let posted = method == "POST";
     if !site.mcp_on() {
-        return finish(request, sidor_text(404, "not found"));
+        return finish(request, sidor_text(404, "not found"), posted);
     }
     let length = request.body_length();
     let most = if path == mcp::MCP_PATH && method == "POST" {
@@ -2049,12 +2052,13 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
     };
     let length = if method == "POST" {
         match length {
-            _ if upgrade => return finish(request, sidor_text(400, "no upgrade here")),
-            None => return finish(request, sidor_text(411, "a body states its length")),
+            _ if upgrade => return finish(request, sidor_text(400, "no upgrade here"), true),
+            None => return finish(request, sidor_text(411, "a body states its length"), true),
             Some(n) if n > most => {
                 return finish(
                     request,
                     sidor_text(413, &format!("a body here is at most {most} bytes")),
+                    true,
                 )
             }
             Some(n) => n,
@@ -2082,8 +2086,10 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
         Ok(body)
     };
     if path != mcp::MCP_PATH || method != "POST" {
-        if length <= READ_AHEAD {
-            // In memory already: no worker waits for it.
+        // In memory already, which a body the library did not read whole
+        // is not (it is then the last on its connection): no worker waits
+        // for it.
+        if length == 0 || (length <= READ_AHEAD && !request.last_on_connection()) {
             let mut request = request;
             let mut body = Vec::new();
             let _ = request
@@ -2091,7 +2097,7 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
                 .take(READ_AHEAD as u64 + 1)
                 .read_to_end(&mut body);
             let reply = site.mcp_reply(&method, &url, &body, from);
-            return finish(request, reply);
+            return finish(request, reply, false);
         }
         let busy = || {
             sidor_text(
@@ -2100,19 +2106,19 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
             )
         };
         if site.mcp.reader_begins().is_none() {
-            return finish(request, busy());
+            return finish(request, busy(), true);
         }
         let site = Arc::clone(site);
         std::thread::spawn(move || {
             let Some(_reader) = site.mcp.reader_begins() else {
-                return finish(request, busy());
+                return finish(request, busy(), true);
             };
             let mut request = request;
-            let reply = match read(&mut request, length) {
-                Ok(body) => site.mcp_reply(&method, &url, &body, from),
-                Err(no) => no,
+            let (reply, unread) = match read(&mut request, length) {
+                Ok(body) => (site.mcp_reply(&method, &url, &body, from), false),
+                Err(no) => (no, true),
             };
-            finish(request, reply);
+            finish(request, reply, unread);
         });
         return;
     }
@@ -2129,28 +2135,28 @@ fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_
     // Who, and the account's turn, before a byte of the body.
     let who = match site.mcp_who(&headers, now) {
         Ok(w) => w,
-        Err(no) => return finish(request, no),
+        Err(no) => return finish(request, no, true),
     };
     if let Err(no) = site.mcp_call_begins(&who) {
-        return finish(request, no);
+        return finish(request, no, true);
     }
     let site = Arc::clone(site);
     std::thread::spawn(move || {
         let _call = match site.mcp_call_begins(&who) {
             Ok(c) => c,
-            Err(no) => return finish(request, no),
+            Err(no) => return finish(request, no, true),
         };
         let mut request = request;
-        let reply = match read(&mut request, length) {
+        let (reply, unread) = match read(&mut request, length) {
             Ok(body) => {
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis() as u64);
-                site.rpc(&who, &headers, &body, now)
+                (site.rpc(&who, &headers, &body, now), false)
             }
-            Err(no) => no,
+            Err(no) => (no, true),
         };
-        finish(request, reply);
+        finish(request, reply, unread);
     });
 }
 
