@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Air, Cut, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Toon};
+use vy_sdk::m3::{Air, Cut, Far, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -230,6 +230,15 @@ impl Page {
         f.mirror(&Mirror {
             height: world::SEA_LEVEL,
             ripple: 6.0,
+        })?;
+        // The quay, the houses and the whole ship have shadows from a
+        // second, larger map; the scene's is sharp round the deck
+        // (SPEC-L.24).
+        let (centre, radius, reach) = world::FAR_SHADOWS;
+        f.far(&Far {
+            centre,
+            radius,
+            reach,
         })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).

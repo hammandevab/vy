@@ -45,6 +45,11 @@ pub(crate) struct World {
     settled: bool,
 }
 
+/// The second shadow map's middle, radius and reach: the quay, its houses
+/// and the ship from bow to stern, beyond the first map round the deck
+/// (SPEC-L.24).
+pub(crate) const FAR_SHADOWS: ([f32; 3], f32, f32) = ([-12.0, 1.0, 40.0], 60.0, 150.0);
+
 /// The sea's middle, under the swells (`World::sea`): the plane it
 /// mirrors in (SPEC-L.22).
 pub(crate) const SEA_LEVEL: f32 = -1.2;
@@ -489,12 +494,15 @@ impl World {
                 1.0,
             );
         }
+        // The houses cast their shadows on the quay and on each other,
+        // from the second shadow map (`FAR`, SPEC-L.24): the first reaches
+        // the deck alone.
         for (model, image) in [(&framed, FASAD_KORSVIRKE), (&wooden, FASAD_TRA)] {
             let id = upload(model)?;
-            meshes.push((id, ground(IDENTITY, Some(image), 0.0)));
+            meshes.push((id, mesh(IDENTITY, Some(image), 0.0)));
         }
         let roofs_id = upload(&roofs)?;
-        meshes.push((roofs_id, ground(IDENTITY, None, 0.2)));
+        meshes.push((roofs_id, mesh(IDENTITY, None, 0.2)));
 
         Ok(())
     }

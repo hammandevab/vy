@@ -527,4 +527,14 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   referensen.
 - **Däckets hav** speglar skeppet, båten, kajen och staden; i sidans vy syns det mest till höger.
 
+### Skugga långt bort
+
+- **Bilaga L.24 och L.25** står i `SPEC.md`: `dl_far` (import 75) och opkoden `FAR` (0x21, 21 byte):
+  en andra skuggkarta med egen mitt, radie och räckvidd, som ger skuggan där den första inte når.
+  Det är två kaskader, valda av sidan, i stället för de automatiska som glappet ovan nämnde; de
+  frysta reglerna för den första kartan (SPEC-D.7.5) står kvar. Hotanalysen är
+  `docs/reviews/hotanalys-skugga-langt-bort.md`. vy-shells GL-test har två fall
+  (`crates/vy-3dfall/src/fjarran.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets hus** kastar nu skugga, ur den andra kartan; den första är kvar kring däcket.
+
 **Kvar:** instanser i ett anrop på grafikkortet.
