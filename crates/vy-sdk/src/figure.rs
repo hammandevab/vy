@@ -328,9 +328,15 @@ impl<'a> Things<'a> {
     /// [`Frame::scene`]: for a page of ABI 1.1, which every client since
     /// 0.4.0 shows. A list has at most 4 096 meshes (SPEC-D.4.3).
     pub fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
+        self.meshes_at(f, &IDENTITY)
+    }
+
+    /// [`Things::meshes`] with every place moved by `at`: one thing that
+    /// moves whole, a boat or a cart, or a group that keeps together.
+    pub fn meshes_at(&self, f: &mut Frame, at: &M34) -> Result<(), VyError> {
         for part in &self.laid {
             for one in &part.instances {
-                let mut mesh = Mesh::new(one.matrix);
+                let mut mesh = Mesh::new(mul(at, &one.matrix));
                 mesh.image = part.image;
                 mesh.tint = one.tint;
                 mesh.gloss = self.gloss;

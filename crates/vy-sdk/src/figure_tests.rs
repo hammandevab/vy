@@ -330,12 +330,21 @@ fn things_are_sent_once_a_part() {
     let mut f = Frame::begin();
     f.scene(&scene()).unwrap();
     arches.meshes(&mut f).unwrap();
+    // And all of them moved as one.
+    let moved = space::place([0.0, 7.0, 0.0], 0.0);
+    arches.meshes_at(&mut f, &moved).unwrap();
     f.end().unwrap();
-    let meshes = crate::mock::with(|h| {
+    let high: Vec<f32> = crate::mock::with(|h| {
         h.ops
             .iter()
-            .filter(|o| matches!(o, Op::Mesh { .. }))
-            .count()
+            .filter_map(|o| match o {
+                Op::Mesh { args, .. } => Some(f32::from_le_bytes(args[28..32].try_into().unwrap())),
+                _ => None,
+            })
+            .collect()
     });
-    assert_eq!(meshes, 5);
+    assert_eq!(high.len(), 10);
+    for k in 0..5 {
+        assert!((high[5 + k] - high[k] - 7.0).abs() < 1e-4);
+    }
 }
