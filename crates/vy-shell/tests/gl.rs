@@ -1104,6 +1104,12 @@ mod imp {
             (5, Some((true, J))),
             (47, None),
         ];
+        // Ängen on the way to its first heart, through the grass.
+        let runs: Script = &[
+            (110, Some((true, ENTER))),
+            (5, Some((true, W))),
+            (145, None),
+        ];
         // Hamnen with half its crowd up, in a strike (the case
         // `hamnen-800x600@1-small`).
         let crowd: Vec<(u32, Option<(bool, i32)>)> = [
@@ -1118,6 +1124,7 @@ mod imp {
         let mut lines = Vec::new();
         for (page, scripts) in [
             ("hamnen", vec![("in the crowd", crowd)]),
+            ("angen", vec![("running", runs.to_vec())]),
             ("dacket", vec![("in a strike", vec![(458, None)])]),
             (
                 "djupet",

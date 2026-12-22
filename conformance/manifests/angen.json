@@ -1,0 +1,22 @@
+{
+  "abi": "1.9",
+  "name": "Ängen",
+  "summary": "En äng att rädda: en svärdsman och hans björn mot tre taggrötter som gjort blommorna runt sig vissna. Skuggor reser sig och vaktar dem, taggar kommer upp där marken blir röd, och björnen slåss själv och rusar när man kallar. Där en rot är borta blommar ängen igen. Ritad genom 3D-lagrets studiografik (ABI 1.9): tiotusentals strån och blommor i vinden, molnens skuggor över kullarna, skog och ett gammalt träd i diset. Spelas med tangentbordet eller tangentbordet och musens knappar. Sidan begär ingenting.",
+  "lang": "sv",
+  "memory_max": 128,
+  "published": "2026-12-22",
+  "resources": [
+    {"path": "../../modules/dacket/res/gnista.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/dacket/res/band.png", "mime": "image/png", "w": 32, "h": 32},
+    {"path": "../../modules/dacket/res/svardsman-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/dacket/res/moln.png", "mime": "image/png", "w": 128, "h": 128},
+    {"path": "../../modules/hamnen/res/skugga-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/angen/res/himmel.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/angen/res/mark.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/angen/res/stra.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/angen/res/trad-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/angen/res/bjorn-0.png", "mime": "image/png", "w": 1024, "h": 1024}
+  ],
+  "fallback": "# Ängen\n\nEn svärdsman och hans björn mot tre taggrötter som gjort en blomsteräng vissen. Gå med WASD eller pilarna, slå med J eller vänster musknapp, rulla undan med mellanslag eller höger musknapp och kalla på björnen med E när mätaren är full. Sidan kräver en Vy-klient med ABI 1.9; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/angen"
+}

@@ -660,6 +660,31 @@ fn hamnens_figures_are_what_the_import_makes() {
     }
 }
 
+/// Ängen's bear and its trees are what `vy-dev import --triangles` makes of
+/// their files (`modules/angen/res/FIGURER.md`): the bear with its joints
+/// and clips, and the far wood's tree as few triangles as its seams allow.
+#[test]
+fn angens_figures_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/angen/res");
+    let bear: &[&str] = &["Rusar", "Vakt", "Spring", "Hugg"];
+    for (file, name, asked, has, clips) in [
+        ("bjorn", "bjorn", 7_000, 7_000, bear),
+        ("trad", "trad", 2_400, 2_400, &[]),
+        ("trad", "trad-langt", 900, 1_184, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{file}.glb"))).unwrap();
+        let made = convert_to(&glb, file, &none, Some(asked)).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(made.asset == kept, "{name}.vyt");
+        assert_eq!(made.summary.triangles, has, "{name}");
+        let image = std::fs::read(res.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{file}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
+    }
+}
+
 /// Granskning 0150, fynd 1: a file's addresses are decoded before they are
 /// checked, and none leads out of its folder: not `..` written plainly or
 /// %-encoded, not an absolute path, a drive, a `\` or a share, not a NUL,

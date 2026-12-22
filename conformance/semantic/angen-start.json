@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "En tecknad scen på en blomsteräng i morgonljus: en svärdsman med röd mantel och en stor brun björn med mossa på axlarna springer genom högt gräs fullt av prästkragar, vallmo och lupiner. Framför dem reser sig ett hjärta av mörka taggar som gjort ängen omkring sig vissen, med skuggvarelser runt om. Bortom dem ligger skogsklädda kullar, ett jättelikt gammalt träd och berg i dis."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 338.94, "y": 305, "w": 122.12, "h": 42.5, "text": "Ängen"},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 357.5, "w": 512, "h": 16.25, "text": "WASD eller pilarna: gå"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 381.5, "w": 512, "h": 16.25, "text": "J eller vänster musknapp: slå, om och om igen"},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 405.5, "w": 512, "h": 16.25, "text": "Mellanslag eller höger musknapp: rulla undan"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 429.5, "w": 512, "h": 16.25, "text": "E: björnen, när mätaren är full"},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 147.07, "y": 461.5, "w": 505.86, "h": 32.5, "text": "Hugg ned de tre taggrötterna, så blommar ängen igen. Rött på marken: flytta dig."},
+    {"id": -1, "parent_id": 1, "role": 4, "role_name": "button", "x": 310.235, "y": 510, "w": 179.53, "h": 42, "text": "Börja (Enter)"}
+  ]
+}

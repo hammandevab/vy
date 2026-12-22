@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Femton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Sexton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`,
 och Arena sina regler i en egen crate), har sitt manifestutkast i
@@ -23,6 +23,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
 | Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
 | Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
+| Ängen | `angen` | inga | 2,3 MB, varav figurerna och träden 2,1 MB, och tio bilder, fyra av dem Däckets och en Hamnens |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1573,8 +1574,8 @@ sådan klient är släppt än; den ligger inte på den publika servern.
 
 Fallen: `djupet-1280x800@1` (valen sprutar vatten på krabban), `djupet-800x600@1-start` (före striden)
 och `djupet-800x600@1-small` (krabban varnar för sin rusning). GL-testet i `vy-shell`
-(`draws_the_studio_pages`) ritar Däcket, Djupet och Hamnen med grafikkortets väg och håller dem till
-referensen.
+(`draws_the_studio_pages`) ritar Däcket, Djupet, Hamnen och Ängen med grafikkortets väg och håller dem
+till referensen.
 
 ## Hamnen (`hamnen`)
 
@@ -1601,4 +1602,31 @@ arbete) och ligger inte på den publika servern.
 
 Fallen: `hamnen-1280x800@1` (ljuset når skuggorna runt honom), `hamnen-800x600@1-start` (före striden)
 och `hamnen-800x600@1-small` (bågen tar tre på en gång).
+
+## Ängen (`angen`)
+
+En vid värld att röra sig i, i samma studiografik: svärdsmannen och hans björn på en blomsteräng i
+morgonljus, mot tre taggrötter som gjort ängen runt sig vissen. Sidan kräver ABI 1.9 (SPEC bilaga L,
+under arbete) och ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går dit ögat ser, J eller vänster musknapp slår, mellanslag eller
+  höger musknapp rullar undan, E får björnen att rusa när mätaren är full och Enter börjar.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. En rot i taget är målet. Den vaknar
+  när han kommer nära: skuggor reser sig runt den, en till tre får slå på samma gång, och den skjuter
+  upp taggar där marken blivit röd, en av dem där han står. En rot tål ett drygt tiotal hugg. När den faller går
+  dess skuggor med den och han får liv tillbaka. Testerna spelar striden, som i Hamnen.
+- **Björnen** går bredvid honom på vägen till målet, slår själv det som kommer för nära och rusar rakt
+  igenom när han kallar, mot roten om den är nära. Hans rörelser är svärdsmannens och skuggans, flyttade
+  till björnens skelett, och en egen (`res/FIGURER.md`).
+- **Gräset** (`src/world.rs`) är fyra slags tuvor på 1,8 m, var och en omkring hundra strån med eller
+  utan blommor, ritade med `MANY` bara där ögat ser och ut till 38 m. De svajar (`WIND`) och har inga
+  tuschlinjer av sin egen (SPEC-L.17.2). Var tuva har sin höjd, sin färg och sitt slags blommor efter
+  sin plats, så att fälten hänger ihop.
+- **Det vissna.** `Fight::withered` säger hur vissen ängen är på en plats: tuvorna blir låga och bruna
+  utan blommor. När en rot är borta går en våg ut från den, och gräset reser sig och blommar bakom den.
+- **Runt om** står skogen i två avstånd ur samma fil, den bortre så grov som dess sömmar tillåter, ett
+  gammalt träd i fjärran, kullar, molnens skuggor (`CLOUDS`) och en målad dal med berg.
+
+Fallen: `angen-1280x800@1` (den första roten går sönder), `angen-800x600@1-start` (före striden) och
+`angen-800x600@1-small` (de springer mot roten genom blommorna).
 

@@ -11462,3 +11462,104 @@ events = [
   {kind = "key_up", code = 7, after_frames = 18},
   {kind = "key_down", code = 13, after_frames = 0},
 ]
+
+# angen: Ängen (modules/angen) – en svärdsman och hans björn mot tre taggrötter på en blomsteräng, ritad
+# genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L): gräs och blommor i vinden utan egna linjer
+# (SPEC-L.17.2), skog, kullar och molnens skuggor. Sidan bygger ängen, läser och laddar upp sina figurer
+# och räknar sina ljud under omkring 100 frames; Enter (kod 40) börjar, W (26) och A (4) går dit ögat ser
+# och J (13) slår. Reglerna är sidans egna (src/sim.rs) och samma tangenter ger samma strid.
+
+[[case]]
+name = "angen-1280x800@1"                           # den första roten går sönder och ängen börjar blomma ut från den
+module = "angen"
+width = 1280
+height = 800
+scale = 1
+frames = 710
+semantic = "angen"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 110},
+  {kind = "key_down", code = 26, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 185},
+  {kind = "key_up", code = 26, after_frames = 15},
+  {kind = "key_down", code = 13, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 4, after_frames = 10},
+  {kind = "key_down", code = 13, after_frames = 10},
+  {kind = "key_up", code = 4, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+]
+
+[[case]]
+name = "angen-800x600@1-start"                      # före striden: de två i gräset, tangenterna och knappen
+module = "angen"
+width = 800
+height = 600
+scale = 1
+frames = 110
+semantic = "angen-start"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+]
+
+[[case]]
+name = "angen-800x600@1-small"                      # de springer mot roten genom blommorna; de första skuggorna reser sig
+module = "angen"
+width = 800
+height = 600
+scale = 1
+frames = 260
+semantic = "angen-small"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 110},
+  {kind = "key_down", code = 26, after_frames = 5},
+]
