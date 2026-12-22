@@ -40,7 +40,9 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Air, Cut, Far, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Toon};
+use vy_sdk::m3::{
+    Air, Cut, Far, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Sheer, Toon,
+};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -88,6 +90,9 @@ pub(crate) const TARGET: V3 = [-0.6, 1.5, 9.0];
 
 const INK: Color = Color::rgb(0xF4, 0xE9, 0xD8);
 const SHADOW: Color = Color::rgba(0x10, 0x0C, 0x12, 0xB0);
+/// Behind the title and the line under it: the sail is bright where the
+/// sun comes through.
+const VEIL: Color = Color::rgba(0x10, 0x0C, 0x12, 0x60);
 const LIFE: Color = Color::rgb(0xC8, 0x3A, 0x2E);
 const MANA: Color = Color::rgb(0x3E, 0x7C, 0xD8);
 const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
@@ -240,6 +245,13 @@ impl Page {
             radius,
             reach,
         })?;
+        // The sun stands ahead, behind the sail: the canvas glows warm
+        // where it comes through, darker where the mast and the yards
+        // shade it (SPEC-L.26).
+        f.sheer(&Sheer {
+            image: SEGEL,
+            amount: 1.8,
+        })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).
         world.many(f)?;
@@ -259,6 +271,17 @@ impl Page {
         let page = Rect::new(0.0, 0.0, w, h);
         f.group(Role::Main, page, "", |f| {
             f.sem.node(Role::Image, page, ALT)?;
+            let (top, under) = (
+                text_measure(self.title, w - 48.0, TITLE)?,
+                text_measure(self.small, w - 48.0, SUB)?,
+            );
+            let plate = Rect::new(
+                14.0,
+                10.0,
+                top.w.max(under.w) + 20.0,
+                8.0 + top.h + 2.0 + under.h + 8.0,
+            );
+            f.rect(plate, 8.0, VEIL)?;
             let size = f.text(24.0, 18.0, w - 48.0, self.title, TITLE)?;
             f.sem
                 .node(Role::Heading, Rect::new(24.0, 18.0, size.w, size.h), TITLE)?;

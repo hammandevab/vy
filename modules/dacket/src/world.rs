@@ -248,10 +248,11 @@ impl World {
             let y = DECK + 8.45 - 4.4 * v;
             let belly = 1.1 * sin(PI * u) * sin(PI * (0.15 + 0.85 * v));
             let z = 9.45 + belly;
-            // The normal of the bellied surface, towards the bow.
+            // The normal of the bellied surface, towards the stern and the
+            // eye: the sun ahead comes through the canvas (SPEC-L.26).
             let dzdu = 1.1 * PI * cos(PI * u) * sin(PI * (0.15 + 0.85 * v)) / 10.0;
             let dzdv = 1.1 * 0.85 * PI * sin(PI * u) * cos(PI * (0.15 + 0.85 * v)) / -4.4;
-            let n = unit([-dzdu, -dzdv, 1.0]);
+            let n = unit([dzdu, dzdv, -1.0]);
             ([x, y, z], n, [u * 2.0, v * 1.5], [245, 236, 214])
         });
         let id = upload(&sail)?;

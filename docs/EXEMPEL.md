@@ -1499,6 +1499,9 @@ servern.
   gjord ur lyktans egen bild, säger var: dess ljusa varma rutor.
 - **Skuggor långt bort**: husen och kajen får sina skuggor ur en andra, större skuggkarta (`FAR`,
   SPEC bilaga L.24), medan scenens egen ger skarpa skuggor kring däcket.
+- **Seglet** står mellan ögat och solen, och solen lyser genom duken (`SHEER`, SPEC bilaga L.26):
+  dess normal pekar mot ögat, så att det är baksidan som får solen, varm och ljus. Titeln har en
+  mörk, genomskinlig platta under sig, så att den syns mot det ljusa seglet.
 - **Havet speglar** skeppet, båten, kajen och staden (`MIRROR`, SPEC bilaga L.22): lagret ritas en
   gång till sett genom havets plan, och vattnet läser den bilden flyttad lite av sina vågor.
 - **Vanten** är ett nät av rep från relingen upp mot masten, en platta på var sida med bilden
