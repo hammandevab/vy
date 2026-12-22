@@ -1113,7 +1113,7 @@ efter en `MANY` (SPEC-L.2.3, SPEC-L.14.1): en lista utan den ritas som förut.
 
 En ytas bild säger dess färg; en andra bild kan säga var den glänser och var den lyser av sig
 själv: blankt stål i ett läderbälte, en lykta vars rutor lyser, runor som glöder i en sten. `MATTER`
-ger en bild en sådan andra bild, en karta, för varje `MESH`, `BEND` och instans som har bilden.
+ger en bild en sådan andra bild, en karta, som också kan säga var ytan är av metall, för varje `MESH`, `BEND` och instans som har bilden.
 `MATTER` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.17 ändras utom att `BEND`,
 `MANY` och `WATER` får stå efter en `MATTER` (SPEC-L.2.3, SPEC-L.16.1, SPEC-L.14.1): en lista
 utan den ritas som förut.
@@ -1137,4 +1137,5 @@ utan den ritas som förut.
 Reglerna lägger till D.7, H.3, I.3 och L.7 och gäller som dem (SPEC-D.7.7): de är skrivna i reella
 tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
 
-- **[SPEC-L.19.1]** I en punkt av en `MESH` eller `BEND` som inte är `olyst` och vars bild har en `MATTER` som gäller läses kartan i punktens bildkoordinater som bilden läses (SPEC-D.7.3 och SPEC-H.3.3, trilinjärt och i linjärt ljus, med sin egen sida), till `(k_r, k_g, k_b)`. Glansen `gloss` i SPEC-D.7.4, SPEC-H.3.1, SPEC-H.3.3 och SPEC-L.7.1 är där `gloss · k_r`, och till färgen läggs före dimman `glow · k_b · B` per kanal, där `B` är punktens färg från bilden, hörnet och `tint` (SPEC-D.7.3), så att det som lyser har sin egen färg. `k_g` används inte i 1.9.
+- **[SPEC-L.19.1]** I en punkt av en `MESH` eller `BEND` som inte är `olyst` och vars bild har en `MATTER` som gäller läses kartan i punktens bildkoordinater som bilden läses (SPEC-D.7.3 och SPEC-H.3.3, trilinjärt och i linjärt ljus, med sin egen sida), till `(k_r, k_g, k_b)`. Glansen `gloss` i SPEC-D.7.4, SPEC-H.3.1, SPEC-H.3.3 och SPEC-L.7.1 är där `gloss · k_r`, och till färgen läggs före dimman `glow · k_b · B` per kanal, där `B` är punktens färg från bilden, hörnet och `tint` (SPEC-D.7.3), så att det som lyser har sin egen färg.
+- **[SPEC-L.19.2]** Metall: med `m = k_g` i samma punkt multipliceras `B` med `1 − m` i solens, himlens och markens ljus i SPEC-D.7.4 och SPEC-L.7.2 och i varje ljus i SPEC-H.3.1, och glansens termer, solens i SPEC-D.7.4, ljusens i SPEC-H.3.1 och himlens i SPEC-H.3.3, multipliceras per kanal med `1 − m + m · B`: metall har ingen egen ljus färg av solen och himlen, och dess glans har dess färg. Skenet i SPEC-L.19.1 räknas med `B` som det står.
