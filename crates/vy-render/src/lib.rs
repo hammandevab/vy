@@ -34,6 +34,7 @@ mod matter_tests;
 #[cfg(test)]
 mod mirror_tests;
 pub mod model;
+pub mod picture;
 pub mod raster;
 #[cfg(test)]
 mod raster_reference;

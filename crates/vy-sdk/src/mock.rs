@@ -265,6 +265,23 @@ pub enum Op {
         /// Bit 0 mirrors horizontally, bit 1 vertically.
         flags: i32,
     },
+    /// `dl_picture` (ABI 1.9).
+    Picture {
+        /// Left of the destination.
+        x: f32,
+        /// Top of the destination.
+        y: f32,
+        /// Width of the destination.
+        w: f32,
+        /// Height of the destination.
+        h: f32,
+        /// Resource id.
+        resource_id: i32,
+        /// Source rectangle: left, top, width, height in the image's pixels.
+        src: [i32; 4],
+        /// `0xRRGGBBAA`.
+        tint: u32,
+    },
 }
 
 /// One `sem_node` call as the mock recorded it.
@@ -800,14 +817,7 @@ impl MockHost {
             self.refuse("dl_sprite", err::E_RESOURCE);
             return err::E_RESOURCE;
         }
-        let side = i64::from(limits::MAX_IMAGE_SIDE_PX);
-        let (iw, ih) = self
-            .image_sizes
-            .get(&resource_id)
-            .map_or((side, side), |&(w, h)| (i64::from(w), i64::from(h)));
-        let [sx, sy, sw, sh] = src.map(i64::from);
-        let within = sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
-        if !within || flags & !sprite::KNOWN != 0 {
+        if !self.within(resource_id, src) || flags & !sprite::KNOWN != 0 {
             self.refuse("dl_sprite", err::E_ARG);
             return err::E_ARG;
         }
@@ -822,6 +832,54 @@ impl MockHost {
             flags,
         });
         err::OK
+    }
+
+    /// `dl_picture`, refusing in the order of SPEC-L.34.2.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dl_picture(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        src: [i32; 4],
+        tint: i32,
+    ) -> i32 {
+        if let Err(c) = self.gate("dl_picture") {
+            return c;
+        }
+        if resource_id <= 0 || resource_id > i32::from(u16::MAX) {
+            self.refuse("dl_picture", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        if !self.within(resource_id, src) {
+            self.refuse("dl_picture", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Picture {
+            x,
+            y,
+            w,
+            h,
+            resource_id,
+            src,
+            tint: tint as u32,
+        });
+        err::OK
+    }
+
+    /// The rectangle lies within the image, as far as the test has said
+    /// how large that is.
+    fn within(&self, resource_id: i32, src: [i32; 4]) -> bool {
+        let side = i64::from(limits::MAX_IMAGE_SIDE_PX);
+        let (iw, ih) = self
+            .image_sizes
+            .get(&resource_id)
+            .map_or((side, side), |&(w, h)| (i64::from(w), i64::from(h)));
+        let [sx, sy, sw, sh] = src.map(i64::from);
+        sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih
     }
 
     /// The ops of the open list since its `dl_begin`.

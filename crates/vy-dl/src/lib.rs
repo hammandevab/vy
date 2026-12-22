@@ -128,6 +128,25 @@ pub enum Op {
         /// Bit 0 mirrors horizontally, bit 1 vertically (SPEC-D.3.3).
         flags: u8,
     },
+    /// Part of an image resource, filtered and tinted, since ABI 1.9
+    /// (SPEC-L.34.3). The fields are what the list holds, as a sprite's.
+    Picture {
+        /// Left of the destination.
+        x: f32,
+        /// Top of the destination.
+        y: f32,
+        /// Width of the destination.
+        w: f32,
+        /// Height of the destination.
+        h: f32,
+        /// Resource index.
+        resource_id: u16,
+        /// The source rectangle in the image's own pixels: left, top,
+        /// width, height.
+        src: [u16; 4],
+        /// `0xRRGGBBAA`, laid over every pixel (SPEC-L.35.4).
+        tint: u32,
+    },
     /// The 3D layer's scene, since ABI 1.1 (SPEC-D.6.1).
     Scene(Scene),
     /// A model drawn in the 3D layer, since ABI 1.1 (SPEC-D.6.2).
@@ -2542,6 +2561,34 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `PICTURE` (SPEC-L.34.3): the source rectangle `src` of
+    /// `resource_id` over the destination, filtered, under `tint`. Written
+    /// as given, as [`DisplayList::sprite`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn picture(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: u16,
+        src: [u16; 4],
+        tint: u32,
+    ) -> Result<(), i32> {
+        self.gate(PICTURE_BYTES)?;
+        self.buf.push(op::PICTURE);
+        for v in [x, y, w, h] {
+            self.f(v);
+        }
+        self.u16(resource_id);
+        for v in src {
+            self.u16(v);
+        }
+        self.u32(tint);
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `PATH`. `QuadTo` occupies two commands on the wire (SPEC-C.1.2).
     pub fn path(&mut self, color: u32, stroke_w: f32, cmds: &[PathCmd]) -> Result<(), i32> {
         let wire_count: usize = cmds
@@ -2745,6 +2792,8 @@ pub const MAX_LIST_BYTES: usize = 32 << 20;
 
 /// Bytes of a `SPRITE` op on the wire (SPEC-D.3.1).
 pub const SPRITE_BYTES: usize = 28;
+/// Bytes of a `PICTURE` op on the wire (SPEC-L.34.3).
+pub const PICTURE_BYTES: usize = 31;
 
 /// Decode a sequence of 9-byte path commands (SPEC-C.1.2): the payload of a
 /// `PATH` op and also the buffer a module hands to `dl_path`.
@@ -3073,6 +3122,15 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 src: [c.u16()?, c.u16()?, c.u16()?, c.u16()?],
                 flags: c.u8()?,
             }),
+            op::PICTURE => out.push(Op::Picture {
+                x: c.f32()?,
+                y: c.f32()?,
+                w: c.f32()?,
+                h: c.f32()?,
+                resource_id: c.u16()?,
+                src: [c.u16()?, c.u16()?, c.u16()?, c.u16()?],
+                tint: c.u32()?,
+            }),
             op::PATH => {
                 let color = c.u32()?;
                 let stroke_w = c.f32()?;
@@ -3356,12 +3414,15 @@ mod tests {
         // One clip pushed, so that a pop has one to pop.
         dl.clip_push(0.0, 0.0, 1.0, 1.0, 0.0).unwrap();
         type Write = fn(&mut DisplayList) -> Result<(), i32>;
-        let kinds: [(usize, Write); 7] = [
+        let kinds: [(usize, Write); 8] = [
             (25, |d| d.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0)),
             (17 + 3, |d| d.text(0.0, 0.0, 1.0, 1, b"hej")),
             (20, |d| d.image(0.0, 0.0, 1.0, 1.0, 1, Fit::Cover)),
             (SPRITE_BYTES, |d| {
                 d.sprite(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0)
+            }),
+            (PICTURE_BYTES, |d| {
+                d.picture(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0)
             }),
             (21, |d| d.clip_push(0.0, 0.0, 1.0, 1.0, 0.0)),
             (1, |d| d.clip_pop()),
@@ -3429,6 +3490,71 @@ mod tests {
         assert_eq!(decode(dl.bytes()), Err(DecodeError::MissingEnd));
         assert_eq!(decode(&dl.bytes()[..10]), Err(DecodeError::Truncated));
         assert_eq!(decode(&[0x42, 0xFF]), Err(DecodeError::UnknownOp(0, 0x42)));
+    }
+
+    /// SPEC-L.34.3: PICTURE is opcode 0x25, 31 bytes with its fields in
+    /// order, little-endian, and round-trips through the decoder, whatever
+    /// the fields hold; cut short it is refused. SPEC-L.34.1: it is no op
+    /// of the 3D part, which is over once one is written.
+    #[test]
+    fn spec_l_34_3_picture_on_the_wire() {
+        let mut dl = open();
+        dl.picture(
+            1.5,
+            -2.0,
+            64.0,
+            32.0,
+            0x0102,
+            [3, 4, 0x2000, 0x1FFF],
+            0x1122_3344,
+        )
+        .unwrap();
+        assert_eq!(dl.op_count(), 1);
+        let bytes = dl.bytes().to_vec();
+        assert_eq!(bytes.len(), 31);
+        let mut want = vec![0x25];
+        for v in [1.5f32, -2.0, 64.0, 32.0] {
+            want.extend_from_slice(&v.to_le_bytes());
+        }
+        want.extend_from_slice(&[0x02, 0x01]);
+        for v in [3u16, 4, 0x2000, 0x1FFF] {
+            want.extend_from_slice(&v.to_le_bytes());
+        }
+        want.extend_from_slice(&[0x44, 0x33, 0x22, 0x11]);
+        assert_eq!(bytes, want);
+        dl.end().unwrap();
+        let picture = Op::Picture {
+            x: 1.5,
+            y: -2.0,
+            w: 64.0,
+            h: 32.0,
+            resource_id: 0x0102,
+            src: [3, 4, 0x2000, 0x1FFF],
+            tint: 0x1122_3344,
+        };
+        assert_eq!(decode(dl.bytes()), Ok(vec![picture]));
+        let mut wild = vec![0x25];
+        wild.extend_from_slice(&[0xFF; 30]);
+        wild.push(vy_abi::op::END);
+        assert!(matches!(
+            decode(&wild).as_deref(),
+            Ok([Op::Picture {
+                resource_id: 0xFFFF,
+                tint: 0xFFFF_FFFF,
+                ..
+            }])
+        ));
+        for cut in 1..31 {
+            assert_eq!(
+                decode(&want[..cut]),
+                Err(DecodeError::Truncated),
+                "{cut} bytes"
+            );
+        }
+
+        let mut dl = open();
+        dl.picture(0.0, 0.0, 1.0, 1.0, 1, [0, 0, 1, 1], 0).unwrap();
+        assert_eq!(dl.may_scene(), Err(err::E_DL_STATE));
     }
 
     /// SPEC-D.3.1: SPRITE is opcode 0x09, 28 bytes with its fields in

@@ -30,8 +30,8 @@
 mod imp {
     use std::path::{Path, PathBuf};
     use vy_3dfall::listor::{
-        picture, polygon_list, random_list, script, spanning_hexagons, spanning_list, sprite_list,
-        sprite_sheet, stroke_list, Gen,
+        picture, picture_list, polygon_list, random_list, script, spanning_hexagons, spanning_list,
+        sprite_list, sprite_sheet, stroke_list, Gen,
     };
     use vy_3dfall::ljus::{light_and_glass, walls};
     use vy_3dfall::motor2;
@@ -1963,6 +1963,38 @@ mod imp {
                     .unwrap_or_default()
             ));
         }
+        // Pictures (SPEC-L.35): filtered on the CPU and laid one texel to a
+        // pixel, tinted in the shader's integers. Without translucent
+        // pixels under them they are the reference's bytes; what is laid
+        // over what is within the tolerance, as for sprites. A list drawn a
+        // second time uploads nothing.
+        let mut pictures = Class::default();
+        for case in 0..100 {
+            let (w, h) = [(320u32, 200u32), (257, 129), (480, 300), (350, 220)][case % 4];
+            let scale = [1.0f32, 1.5, 2.0, 1.25, 1.75][(case / 4) % 5];
+            let list = picture_list(&mut g, w as f32 / scale, h as f32 / scale);
+            let mut r = Renderer::new(RasterPath::Fast);
+            let sheet = if case % 2 == 0 { &opaque } else { &soft };
+            let (d, gpu, stats) = compare(ctx, &mut r, &list, w, h, scale, &mut t, sheet)?;
+            let what = format!("case {case} {w}x{h}@{scale}");
+            check("pictures", &d, &what);
+            if !gpu {
+                fill_failures.push(format!("pictures {what}: not on GL"));
+            }
+            pictures.add(d, what.clone(), gpu, stats);
+            if case % 10 == 0 {
+                let mut r = Renderer::new(RasterPath::Fast);
+                let (_, _, again) = compare(ctx, &mut r, &list, w, h, scale, &mut t, sheet)?;
+                let own = stats.upload_bytes - again.upload_bytes;
+                if own == 0 || own % 4 != 0 {
+                    fill_failures.push(format!(
+                        "pictures {what}: {} bytes handed over, {} the second time",
+                        stats.upload_bytes, again.upload_bytes
+                    ));
+                }
+            }
+        }
+        lines.push(pictures.line("pictures"));
         // Sprites the list lies about (SPEC-D.3.4): a source rectangle off
         // the sheet or empty, flags that mean nothing, an image that is
         // not there. Nothing is drawn for them and no instance is made of

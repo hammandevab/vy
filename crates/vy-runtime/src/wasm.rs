@@ -412,6 +412,26 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_picture",
+        |mut c: Caller<'_, Wasm>,
+         x: f32,
+         y: f32,
+         w: f32,
+         h: f32,
+         resource_id: i32,
+         sx: i32,
+         sy: i32,
+         sw: i32,
+         sh: i32,
+         tint: i32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                host::dl_picture(host, x, y, w, h, resource_id, sx, sy, sw, sh, tint)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "m3_model",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::m3_model(host, mem, ptr, len))

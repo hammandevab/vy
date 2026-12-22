@@ -95,7 +95,7 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_8.len()
             + vy_abi::IMPORTS_1_9.len()
     );
-    assert_eq!(linked, 79);
+    assert_eq!(linked, 80);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -4460,13 +4460,19 @@ fn spec_5_3_3_an_aborted_call_is_recognised_by_its_text() {
 /// and returns the status. `dt_ms` 0 calls it inside a list of its own,
 /// 1 outside any list, and 2 in a list that already holds 65 536 opcodes.
 fn sprite_module() -> Vec<u8> {
+    part_module("dl_sprite")
+}
+
+/// [`sprite_module`] for either import that draws a part of an image:
+/// `dl_picture` takes what `dl_sprite` does, its tint where the flags are.
+fn part_module(import: &str) -> Vec<u8> {
     wasm(&format!(
         r#"(module
             (import "vy" "dl_begin" (func $dl_begin (result i32)))
             (import "vy" "dl_end" (func $dl_end (result i32)))
             (import "vy" "dl_clip_push" (func $dl_clip_push (param f32 f32 f32 f32 f32) (result i32)))
             (import "vy" "dl_clip_pop" (func $dl_clip_pop (result i32)))
-            (import "vy" "dl_sprite" (func $dl_sprite
+            (import "vy" "{import}" (func $dl_sprite
                 (param f32 f32 f32 f32 i32 i32 i32 i32 i32 i32) (result i32)))
             (memory (export "memory") 1)
             (global $id (mut i32) (i32.const 1))
@@ -4679,6 +4685,88 @@ fn spec_d_2_1_dl_sprite_appends_a_sprite() {
         [255; 4],
         "left of the destination"
     );
+}
+
+/// SPEC-L.34.1, SPEC-L.34.2: `dl_picture` appends one PICTURE to the open
+/// list with the fields it was given, whatever the tint, needs no
+/// capability and charges the frame for the opcode's bytes alone. It
+/// answers `E_DL_STATE`, `E_DL_FULL`, `E_RESOURCE` and `E_ARG` in that
+/// order, whatever else is wrong with the call, and a refused call leaves
+/// the list as it was. A module that declares 1.8 may not import it
+/// (SPEC-4.3.4).
+#[test]
+fn spec_l_34_2_dl_picture_appends_or_refuses() {
+    let bytes = part_module("dl_picture");
+    assert_eq!(check_abi_bytes(&bytes).unwrap().abi_minor_needed(), 9);
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), sprite_options()).unwrap();
+    rt.init(40, 30, 1.0).unwrap();
+    assert_eq!(rt.image_cache().decodes(), 0, "nothing decoded before use");
+    let all = [0, 0, 13, 11];
+    for (src, tint) in [(all, -1), ([2, 3, 4, 5], 0), ([12, 10, 1, 1], 0x1122_3344)] {
+        let (status, dl) = sprite_call(&mut rt, 0, 1, src, tint);
+        assert_eq!(status, err::OK);
+        assert_eq!(dl.len(), vy_dl::PICTURE_BYTES + 1, "one PICTURE and END");
+        assert_eq!(
+            vy_dl::decode(&dl).unwrap(),
+            [vy_dl::Op::Picture {
+                x: 1.5,
+                y: 2.0,
+                w: 30.0,
+                h: 20.0,
+                resource_id: 1,
+                src: src.map(|v| v as u16),
+                tint: tint as u32,
+            }]
+        );
+        assert_eq!(rt.image_cache().decodes(), 1);
+        assert_eq!(
+            rt.last_frame().host_fuel,
+            (vy_dl::PICTURE_BYTES as u64 + 1) * FUEL_PER_DRAW_BYTE,
+        );
+    }
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+
+    let (max, min) = (i32::MAX, i32::MIN);
+    for (dt, id, src, want) in [
+        (0, 1, [0, 0, 14, 11], err::E_ARG),
+        (0, 1, [0, 0, 13, 12], err::E_ARG),
+        (0, 1, [13, 0, 1, 1], err::E_ARG),
+        (0, 1, [-1, 0, 1, 1], err::E_ARG),
+        (0, 1, [0, 0, 0, 1], err::E_ARG),
+        (0, 1, [0, 0, 1, min], err::E_ARG),
+        (0, 1, [max, max, max, max], err::E_ARG),
+        (0, 1, [0x1_0000, 0, 1, 1], err::E_ARG),
+        (0, 0, all, err::E_RESOURCE),
+        (0, 2, all, err::E_RESOURCE),
+        (0, 3, [0, 0, 99, 99], err::E_RESOURCE),
+        (0, 4, all, err::E_RESOURCE),
+        (0, 0x1_0001, all, err::E_RESOURCE),
+        (0, -1, all, err::E_RESOURCE),
+        (2, 99, [9, 9, 99, 99], err::E_DL_FULL),
+        (1, 99, [9, 9, 99, 99], err::E_DL_STATE),
+    ] {
+        let (status, dl) = sprite_call(&mut rt, dt, id, src, -1);
+        assert_eq!(status, want, "resource {id}, {src:?}, dt {dt}");
+        assert!(
+            !vy_dl::decode(&dl)
+                .unwrap()
+                .iter()
+                .any(|op| matches!(op, vy_dl::Op::Picture { .. })),
+            "{src:?}"
+        );
+    }
+    assert!(host_logs(&rt).iter().any(|l| l.contains("dl_picture")));
+    let options = Options {
+        abi_minor: 8,
+        ..sprite_options()
+    };
+    match Runtime::load(&bytes, &sha256(&bytes), options).map(|_| ()) {
+        Err(Error::Abi(report)) => assert_eq!(
+            report.problems,
+            ["import vy::dl_picture is ABI 1.9 but the manifest declares 1.8 (SPEC-4.3.4)"]
+        ),
+        other => panic!("a 1.8 module importing dl_picture: {other:?}"),
+    }
 }
 
 /// SPEC-D.2.2: `dl_sprite` answers `E_DL_STATE`, `E_DL_FULL`, `E_RESOURCE`

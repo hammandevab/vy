@@ -356,13 +356,17 @@ pub struct ImageCache {
     /// The page's sealed text as the window's process drew it (SPEC
     /// appendix K): never set from what a page gives.
     pub sealed: crate::sealed::Sealed,
+    /// The images' parts as `PICTURE` draws them, filtered to the sizes
+    /// they are drawn at (SPEC-L.35), outside [`MAX_IMAGE_CACHE_BYTES`]:
+    /// at most [`crate::picture::MAX_PICTURE_BYTES`] and one canvas.
+    pub(crate) pictures: crate::picture::Pictures,
 }
 
 /// The source of [`ImageCache::generation`]: unique across every cache
 /// of the process.
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-fn next_generation() -> u64 {
+pub(crate) fn next_generation() -> u64 {
     GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -380,6 +384,7 @@ impl ImageCache {
             id: next_generation(),
             models: crate::Models::default(),
             sealed: crate::sealed::Sealed::default(),
+            pictures: crate::picture::Pictures::default(),
         }
     }
 
@@ -404,6 +409,7 @@ impl ImageCache {
             models: crate::Models::default(),
             mips: (0..count).map(|_| std::sync::OnceLock::new()).collect(),
             sealed: crate::sealed::Sealed::default(),
+            pictures: crate::picture::Pictures::default(),
         }
     }
 

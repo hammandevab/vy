@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 79] = [
+    const BOUND: [&str; 80] = [
         "abi_version",
         "log",
         "request_frame",
@@ -103,6 +103,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_wind",
         "dl_clouds",
         "res_read",
+        "dl_picture",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -133,6 +134,7 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
     let _: SpriteFn = crate::raw::dl_sprite;
+    let _: SpriteFn = crate::raw::dl_picture;
     let _: unsafe fn(i32, f32, *const u8, i32) -> i64 = crate::raw::text_measure;
     type SemNodeFn = unsafe fn(i32, i32, i32, f32, f32, f32, f32, *const u8, i32) -> i32;
     let _: SemNodeFn = crate::raw::sem_node;
@@ -1596,6 +1598,64 @@ fn spec_5_2_4_text_centred() {
             ]
         );
     });
+}
+
+/// SPEC-L.34.1, SPEC-L.34.2: `Frame::picture` passes the destination, the
+/// resource, the source rectangle and the tint through as `dl_picture`'s
+/// arguments; the host's refusals come back as errors, in its order, and
+/// add nothing to the frame.
+#[test]
+fn spec_l_34_1_picture_binding() {
+    mock::reset();
+    mock::with(|h| {
+        h.image_sizes.insert(3, (64, 48));
+    });
+    let r = Rect::new(10.5, 20.0, 32.0, 24.0);
+    let whole = Source {
+        x: 0,
+        y: 0,
+        w: 64,
+        h: 48,
+    };
+    let mut f = Frame::begin();
+    f.picture(r, ResourceId(3), whole, Color(0xFFFF_FF80))
+        .unwrap();
+    assert_eq!(
+        f.picture(r, ResourceId(3), Source { w: 65, ..whole }, Color(1)),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.picture(r, ResourceId(0), Source { w: 0, ..whole }, Color(1)),
+        Err(VyError::Resource)
+    );
+    assert_eq!(f.end(), Ok(1));
+    mock::with(|h| {
+        assert_eq!(
+            h.frame_ops(),
+            [Op::Picture {
+                x: 10.5,
+                y: 20.0,
+                w: 32.0,
+                h: 24.0,
+                resource_id: 3,
+                src: [0, 0, 64, 48],
+                tint: 0xFFFF_FF80,
+            }]
+        );
+        assert_eq!(h.refusals, ["dl_picture: E_ARG"]);
+        h.refusals.clear();
+    });
+    // SAFETY: no pointers.
+    let raw = |id: i32, src: [i32; 4]| unsafe {
+        crate::raw::dl_picture(0.0, 0.0, 1.0, 1.0, id, src[0], src[1], src[2], src[3], -1)
+    };
+    assert_eq!(raw(3, [0, 0, 1, 1]), err::E_DL_STATE, "outside a frame");
+    // SAFETY: no pointers.
+    unsafe { crate::raw::dl_begin() };
+    assert_eq!(raw(0, [0, 0, 0, 0]), err::E_RESOURCE);
+    assert_eq!(raw(0x1_0000, [0, 0, 1, 1]), err::E_RESOURCE);
+    assert_eq!(raw(3, [-1, 0, 1, 1]), err::E_ARG);
+    assert_eq!(raw(3, [i32::MAX; 4]), err::E_ARG);
 }
 
 /// SPEC-D.2.1, SPEC-D.2.2, SPEC-D.3.3: `Frame::sprite` passes the

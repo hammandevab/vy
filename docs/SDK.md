@@ -593,6 +593,32 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
+### Målade bilder i alla storlekar (ABI 1.9, under arbete)
+
+`Frame::image` och `Frame::sprite` tar en källpixel för varje pixel på skärmen. Det är rätt för
+pixelkonst, men en målad ikon blir taggig när den krymps. `Frame::picture` filtrerar i stället, och
+lägger en färg över:
+
+```rust
+const IKONER: ResourceId = ResourceId(2);
+
+// Ikonen i kolumn 1, rad 0 av ett ark med 256 pixlar per ruta, i 64 logiska pixlar.
+let ruta = Source::cell(1, 0, 256, 256);
+f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0xFFFF_FFFF))?;
+// Samma ikon medan den vilar: mörkare och halvt genomskinlig.
+f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0x7070_7880))?;
+```
+
+- **Färgen** multipliceras med bildens: vitt är bilden som den är, vitt med lägre alfa tonar den, och
+  grått gör den mörkare. Bilden behöver bara finnas en gång i paketet.
+- **Storlek:** lägg in bilden i den största storlek den ritas i. Krymps den till mindre än en
+  fjärdedel hoppar filtret över pixlar, och då är en mindre kopia bättre.
+- **Ark:** bara det som ligger i källrektangeln blandas in, så ikoner får ligga kant i kant.
+- **Lägen:** bilden hamnar på hela pixlar. En bild som glider långsamt flyttar sig en pixel i taget.
+- **Budget:** en bild kostar rasterbudget för sin yta som en `IMAGE`, gånger hur mycket den krymps,
+  högst fyra. Den räknas om när dess storlek ändras; en bild som växer varje frame är dyrare för
+  klienten än en som står still.
+
 ### Handkontroll (ABI 1.9, under arbete)
 
 Kontrollen kommer som en händelse, `Event::Pad(pad)`, med hela sitt läge: knapparna, båda spakarna

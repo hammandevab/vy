@@ -1376,6 +1376,42 @@ pub(crate) fn dl_image(
     code
 }
 
+/// Resource `resource_id` as an image with the rectangle `(sx, sy, sw, sh)`
+/// within it, for `dl_sprite` (SPEC-D.2.2) and `dl_picture` (SPEC-L.34.2):
+/// `E_RESOURCE` for what is no image, then `E_ARG` for a rectangle that is
+/// not.
+fn part_of_image(
+    host: &mut Host,
+    call: &str,
+    resource_id: i32,
+    rect: [i32; 4],
+) -> Result<(u16, [u16; 4]), Fault> {
+    // As `dl_image`: index 0 is the module itself
+    // (SPEC-4.5.1), and the image is decoded at its first
+    // use, outside the frame budget (SPEC-6.5.1).
+    let id = match u16::try_from(resource_id) {
+        Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
+        _ => return Err(Fault::Code(err::E_RESOURCE)),
+    };
+    host.images.ensure(id);
+    let (iw, ih) = match host.images.get(id) {
+        Ok(img) => (i64::from(img.width), i64::from(img.height)),
+        Err(e) => {
+            host.host_log(format!("{call}: resource {id}: {e}"));
+            return Err(Fault::Code(e.code()));
+        }
+    };
+    // In 64 bits no sum of two `i32` wraps. A rectangle
+    // within the image fits `u16`: no side is over 8192.
+    let [sx, sy, sw, sh] = rect.map(i64::from);
+    if sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih {
+        Ok((id, rect.map(|v| v as u16)))
+    } else {
+        Err(Fault::Code(err::E_ARG))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dl_sprite(
     host: &mut Host,
     x: f32,
@@ -1402,35 +1438,51 @@ pub(crate) fn dl_sprite(
         if !host.dl.has_room(vy_dl::SPRITE_BYTES) {
             return Err(Fault::Code(err::E_DL_FULL));
         }
-        // As `dl_image`: index 0 is the module itself
-        // (SPEC-4.5.1), and the image is decoded at its first
-        // use, outside the frame budget (SPEC-6.5.1).
-        let id = match u16::try_from(resource_id) {
-            Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
-            _ => return Err(Fault::Code(err::E_RESOURCE)),
-        };
-        host.images.ensure(id);
-        let (iw, ih) = match host.images.get(id) {
-            Ok(img) => (i64::from(img.width), i64::from(img.height)),
-            Err(e) => {
-                host.host_log(format!("dl_sprite: resource {id}: {e}"));
-                return Err(Fault::Code(e.code()));
-            }
-        };
-        // In 64 bits no sum of two `i32` wraps. A rectangle
-        // within the image fits `u16`: no side is over 8192.
-        let (sx, sy, sw, sh) = (i64::from(sx), i64::from(sy), i64::from(sw), i64::from(sh));
-        let within = sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
-        if !within || flags & !sprite::KNOWN != 0 {
+        let (id, src) = part_of_image(host, "dl_sprite", resource_id, [sx, sy, sw, sh])?;
+        if flags & !sprite::KNOWN != 0 {
             return Err(Fault::Code(err::E_ARG));
         }
-        let src = [sx as u16, sy as u16, sw as u16, sh as u16];
         host.dl.sprite(x, y, w, h, id, src, flags as u8)?;
         Ok(())
     })();
     let code = match result {
         Ok(()) => err::OK,
         Err(fault) => host.refuse("dl_sprite", &fault),
+    };
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    code
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dl_picture(
+    host: &mut Host,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    resource_id: i32,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    tint: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.34.2 gives.
+    let result = (|| {
+        if !host.dl.is_open() {
+            return Err(Fault::Code(err::E_DL_STATE));
+        }
+        if !host.dl.has_room(vy_dl::PICTURE_BYTES) {
+            return Err(Fault::Code(err::E_DL_FULL));
+        }
+        let (id, src) = part_of_image(host, "dl_picture", resource_id, [sx, sy, sw, sh])?;
+        host.dl.picture(x, y, w, h, id, src, tint as u32)?;
+        Ok(())
+    })();
+    let code = match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_picture", &fault),
     };
     host.charge_draw(host.dl.bytes().len().saturating_sub(before));
     code

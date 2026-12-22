@@ -44,6 +44,7 @@
 use crate::fill::{self, Edge};
 use crate::gles::{self, Stopwatch};
 use crate::image::{ImageCache, RgbaImage};
+use crate::picture::PicturePlace;
 use crate::raster::{self, Pixels};
 use crate::renderer::Resolved;
 use cosmic_text::{CacheKey, SwashContent, SwashImage};
@@ -127,6 +128,11 @@ const NO_BITMAP: (i32, i32) = (-1, -1);
 const CLIPS_PER_ROW: usize = 1024;
 /// Frames an image texture survives unused.
 const IMAGE_TTL_FRAMES: u64 = 240;
+/// The most bytes and the most textures of filtered pictures that stay on
+/// the card after a frame that did not draw them: as much as the CPU keeps
+/// ([`crate::picture::MAX_PICTURE_BYTES`]). What one frame draws is bounded
+/// by its raster budget, four canvases of pictures.
+const PICTURE_TEXTURE_BYTES: usize = crate::picture::MAX_PICTURE_BYTES;
 
 const KIND_RECT: i32 = 0;
 const KIND_RRECT: i32 = 1;
@@ -141,6 +147,11 @@ const KIND_FILL: i32 = 5;
 /// rectangle's corner in the image; `extra.x` is the flags. No float
 /// chooses a texel (SPEC-D.3.2).
 const KIND_SPRITE: i32 = 6;
+/// Part of an image as the CPU filtered it (SPEC-L.35): the texture holds
+/// the finished, premultiplied pixels, one for each of the quad's;
+/// `shape.xy` is the canvas pixel its first texel lies on and the colour
+/// is the tint.
+const KIND_PICTURE: i32 = 7;
 /// The largest span, in sixteenths of a pixel, of a sprite the shader
 /// draws: with it the numerator of its quotient, a rest below the span
 /// and at most 16 384 steps of at most 16 × 8192, stays within the 32
@@ -339,6 +350,12 @@ void main() {
         }
         ivec4 t = ivec4(texelFetch(u_image, from.zw + ivec2(sx, sy), 0) * 255.0 + 0.5);
         o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
+    } else if (kind == 7) {
+        // SPEC-L.35.4 in the CPU's integers.
+        ivec4 t = ivec4(texelFetch(u_image, px - ivec2(v_shape.xy), 0) * 255.0 + 0.5);
+        ivec4 c8 = ivec4(c * 255.0 + 0.5);
+        ivec3 k = (c8.rgb * c8.a + 127) / 255;
+        o = vec4(vec3((t.rgb * k + 127) / 255), float((t.a * c8.a + 127) / 255)) / 255.0;
     } else {
         o = pm * (float(fill(px, int(v_shape.x), int(v_shape.y))) / 255.0);
     }
@@ -567,6 +584,9 @@ pub struct GlRaster {
     /// has checked on this context.
     sprites: Option<Result<usize, String>>,
     images: HashMap<(u64, u16), (gles::Texture, u64)>,
+    /// The textures of filtered pictures ([`crate::picture::Filtered::id`]),
+    /// their bytes and the frame each was last drawn in.
+    pictures: HashMap<u64, (gles::Texture, usize, u64)>,
     page: Option<Page>,
     overlay: Option<Overlay>,
     max_texture: i32,
@@ -830,6 +850,7 @@ impl GlRaster {
             fills_failed: None,
             sprites: None,
             images: HashMap::new(),
+            pictures: HashMap::new(),
             page: None,
             overlay: None,
             max_texture,
@@ -1710,7 +1731,36 @@ impl GlRaster {
             unsafe { gl.delete_texture(t) };
             self.images.remove(&k);
         }
+        self.let_pictures_go(gl);
         Ok(())
+    }
+
+    /// Delete the textures of pictures this frame did not draw, those
+    /// drawn longest ago first, until what stays is within its bounds.
+    fn let_pictures_go(&mut self, gl: &dyn gles::Gl) {
+        let mut bytes: usize = self.pictures.values().map(|p| p.1).sum();
+        let mut count = self.pictures.len();
+        let over =
+            |bytes, count| bytes > PICTURE_TEXTURE_BYTES || count > crate::picture::MAX_PICTURES;
+        let frame = self.frame;
+        let mut unused: Vec<(u64, u64)> = self
+            .pictures
+            .iter()
+            .filter(|(_, p)| p.2 != frame)
+            .map(|(id, p)| (p.2, *id))
+            .collect();
+        unused.sort_unstable();
+        for (used, id) in unused {
+            if frame - used <= IMAGE_TTL_FRAMES && !over(bytes, count) {
+                break;
+            }
+            if let Some((t, size, _)) = self.pictures.remove(&id) {
+                // SAFETY: `gl` is current (the contract of `new`).
+                unsafe { gl.delete_texture(t) };
+                bytes -= size;
+                count -= 1;
+            }
+        }
     }
 
     /// Draw what was built (the instances in `self.instances`) into the
@@ -2015,6 +2065,45 @@ impl GlRaster {
                                 },
                             );
                         }
+                        Op::Picture {
+                            x,
+                            y,
+                            w,
+                            h,
+                            resource_id,
+                            src,
+                            tint,
+                        } => {
+                            // As for a sprite: one that is not drawn left no
+                            // footprint, and is looked at again all the same
+                            // (SPEC-L.34.4).
+                            let Ok(img) = images.get(*resource_id) else {
+                                continue;
+                            };
+                            if raster::Source::part(img, *src, 0).is_none() {
+                                continue;
+                            }
+                            let Some(p) = PicturePlace::new(*x, *y, *w, *h, s, cw, ch) else {
+                                continue;
+                            };
+                            let Some(q) = p.on.intersect(&fp) else {
+                                continue;
+                            };
+                            let picture = images.pictures.get(*resource_id, img, *src, &p);
+                            image_tex = Some(self.picture(gl, &picture)?);
+                            let (ox, oy) = p.origin();
+                            push(
+                                &mut self.instances,
+                                &Inst {
+                                    quad: quad(&q),
+                                    shape: [ox as f32, oy as f32, 0.0, 0.0],
+                                    extra: [0.0; 2],
+                                    color: *tint,
+                                    kind: KIND_PICTURE,
+                                    clip,
+                                },
+                            );
+                        }
                         // The 3D layer, drawn under the list
                         // (SPEC-D.4.1): never a footprint, so never here.
                         Op::Scene(_)
@@ -2214,6 +2303,46 @@ impl GlRaster {
         };
         self.stats.upload_bytes += img.data.len();
         self.images.insert(key, (t, frame));
+        Ok(t)
+    }
+
+    /// The texture of a filtered picture, uploaded the first time.
+    fn picture(
+        &mut self,
+        gl: &dyn gles::Gl,
+        picture: &crate::picture::Filtered,
+    ) -> Result<gles::Texture, GlError> {
+        let frame = self.frame;
+        if let Some((t, _, used)) = self.pictures.get_mut(&picture.id) {
+            *used = frame;
+            return Ok(*t);
+        }
+        let (w, h) = (picture.w as i32, picture.h as i32);
+        if w > self.max_texture || h > self.max_texture {
+            return Err(GlError::Unsupported("a picture larger than the textures"));
+        }
+        // SAFETY: `gl` is current (the contract of `new`); the data is
+        // width × height × 4 bytes (`Filtered`).
+        let t = unsafe {
+            let t = texture(gl)?;
+            gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
+            gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
+            gl.tex_image_2d(
+                gles::TEXTURE_2D,
+                0,
+                gles::RGBA8 as i32,
+                w,
+                h,
+                0,
+                gles::RGBA,
+                gles::UNSIGNED_BYTE,
+                gles::PixelUnpackData::Slice(Some(&picture.data)),
+            );
+            t
+        };
+        self.stats.upload_bytes += picture.data.len();
+        self.pictures
+            .insert(picture.id, (t, picture.data.len(), frame));
         Ok(t)
     }
 

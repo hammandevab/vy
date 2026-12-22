@@ -1445,6 +1445,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_wind" => "3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2)",
             "dl_clouds" => "3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2)",
             "res_read" => "paketets egna rådatafiler (SPEC-L.32.1)",
+            "dl_picture" => "display list, en del av en bild filtrerad och färgad (SPEC-L.34.1)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1499,7 +1500,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 23] = [
+    let rows: [(&str, String, &str); 24] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1721,6 +1722,13 @@ pub fn abi_1_9_listing() -> String {
              `max` 0; bara rådata, `application/octet-stream`"
                 .to_string(),
             "SPEC-L.32.1, SPEC-L.32.2",
+        ),
+        (
+            "`dl_picture`: det den tar",
+            "det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst \
+             4 källpixlar från målpixelns mitt"
+                .to_string(),
+            "SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4",
         ),
     ];
     for (name, value, rule) in rows {

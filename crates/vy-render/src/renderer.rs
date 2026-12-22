@@ -972,6 +972,34 @@ fn op_eq(a: &Op, b: &Op) -> bool {
                 && src == s2
                 && flags == f2
         }
+        (
+            Op::Picture {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src,
+                tint,
+            },
+            Op::Picture {
+                x: x2,
+                y: y2,
+                w: w2,
+                h: h2,
+                resource_id: r2,
+                src: s2,
+                tint: t2,
+            },
+        ) => {
+            f(x, x2)
+                && f(y, y2)
+                && f(w, w2)
+                && f(h, h2)
+                && resource_id == r2
+                && src == s2
+                && tint == t2
+        }
         _ => false,
     }
 }
@@ -1250,6 +1278,17 @@ mod tests {
                 } => dl
                     .sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
                     .unwrap(),
+                Op::Picture {
+                    x,
+                    y,
+                    w,
+                    h,
+                    resource_id,
+                    src,
+                    tint,
+                } => dl
+                    .picture(*x, *y, *w, *h, *resource_id, *src, *tint)
+                    .unwrap(),
                 Op::Scene(sc) => dl.scene(sc).unwrap(),
                 Op::Mesh(m) => dl.mesh(m, 1, 3).unwrap(),
                 Op::Look(l) => dl.look(l).unwrap(),
@@ -1292,6 +1331,19 @@ mod tests {
         match g.below(8) {
             0 | 1 if i < n => match &mut ops[i] {
                 Op::Rect { color, .. } | Op::Path { color, .. } => *color = g.color(),
+                // The same pixels in another colour, or the next column of
+                // the picture: one of the two at a time, as below.
+                Op::Picture { tint, src, .. } => {
+                    if g.below(2) == 0 {
+                        *tint = g.color();
+                    } else {
+                        src[0] = if src[0] + src[2] < 9 {
+                            src[0] + 1
+                        } else {
+                            src[0].saturating_sub(1)
+                        };
+                    }
+                }
                 Op::Text { text, .. } => text.extend_from_slice(b" 42"),
                 Op::Image { x, .. } | Op::ClipPush { x, .. } => *x += 1.5,
                 Op::Sprite { flags, src, .. } => {
@@ -1345,7 +1397,8 @@ mod tests {
                 Op::Rect { x, y, .. }
                 | Op::Text { x, y, .. }
                 | Op::Image { x, y, .. }
-                | Op::Sprite { x, y, .. } => {
+                | Op::Sprite { x, y, .. }
+                | Op::Picture { x, y, .. } => {
                     *x += g.coord(20.0) - 10.0;
                     *y += 0.5;
                 }

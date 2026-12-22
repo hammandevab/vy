@@ -302,6 +302,47 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_picture`: draw the rectangle `src` of image `id` over `r`,
+    /// filtered: smooth at any size, where [`Frame::sprite`] and
+    /// [`Frame::image`] take one pixel for each and turn a painted picture
+    /// jagged (SPEC-L.35). `tint` is laid over every pixel: white is the
+    /// picture as it is, white with half the alpha is the picture half
+    /// faded in, a grey one a picture that rests. A rectangle that reaches
+    /// outside the image is `Arg` and nothing is drawn (SPEC-L.34.2).
+    ///
+    /// The picture lands on whole pixels, so one that glides moves a pixel
+    /// at a time. Ship it at the largest size it is drawn at: shrunk to
+    /// less than a quarter of its own, it leaves pixels out. ABI 1.9.
+    pub fn picture(
+        &mut self,
+        r: Rect,
+        id: ResourceId,
+        src: Source,
+        tint: Color,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        if id.0 == 0 {
+            return Err(VyError::Resource);
+        }
+        // SAFETY: no pointers.
+        check(unsafe {
+            raw::dl_picture(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                i32::from(id.0),
+                i32::from(src.x),
+                i32::from(src.y),
+                i32::from(src.w),
+                i32::from(src.h),
+                tint.as_i32(),
+            )
+        })?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_scene`: the 3D layer's scene (SPEC-D.5.3), first in the list:
     /// after any other op it is `DlState` (SPEC-D.4.2). ABI 1.1.
     pub fn scene(&mut self, scene: &crate::m3::Scene) -> Result<(), VyError> {

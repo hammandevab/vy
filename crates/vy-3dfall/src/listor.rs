@@ -354,6 +354,59 @@ pub fn sprite_list(g: &mut Gen, w: f32, h: f32, plain: bool) -> Vec<u8> {
     dl.bytes().to_vec()
 }
 
+/// A list of `PICTURE`s (SPEC-L.34) from a 64 by 48 sheet, image 1, over a
+/// page of `w` by `h`: in their own size, enlarged, shrunk, tinted, off the
+/// edges and larger than the page, between clips and rectangles.
+pub fn picture_list(g: &mut Gen, w: f32, h: f32) -> Vec<u8> {
+    let mut dl = DisplayList::new();
+    dl.begin().unwrap();
+    dl.rect(0.0, 0.0, w, h, 0.0, 0x24_30_48_FF).unwrap();
+    let mut depth = 0;
+    for _ in 0..28 {
+        match g.below(8) {
+            0 if depth < 3 => {
+                let (x, y) = (g.coord(w), g.coord(h));
+                let radius = [0.0, 0.0, 9.0][g.below(3) as usize];
+                dl.clip_push(x, y, g.length(w), g.length(h), radius)
+                    .unwrap();
+                depth += 1;
+            }
+            1 if depth > 0 => {
+                dl.clip_pop().unwrap();
+                depth -= 1;
+            }
+            2 => {
+                let (x, y) = (g.coord(w), g.coord(h));
+                dl.rect(x, y, g.length(w), g.length(h), 0.0, g.color())
+                    .unwrap();
+            }
+            _ => {
+                let (sx, sy) = (g.below(64) as u16, g.below(48) as u16);
+                let sw = 1 + g.below(64 - u64::from(sx)) as u16;
+                let sh = 1 + g.below(48 - u64::from(sy)) as u16;
+                let (x, y) = (g.coord(w), g.coord(h));
+                let (dw, dh) = match g.below(5) {
+                    0 => (f32::from(sw), f32::from(sh)),
+                    1 => (f32::from(sw) / 2.5, f32::from(sh) / 2.5),
+                    2 => (g.length(w * 1.4), g.length(h * 1.4)),
+                    _ => (g.length(w / 2.0), g.length(h / 2.0)),
+                };
+                let tint = match g.below(3) {
+                    0 => g.color(),
+                    1 => 0xFFFF_FF00 | g.below(256) as u32,
+                    _ => u32::MAX,
+                };
+                dl.picture(x, y, dw, dh, 1, [sx, sy, sw, sh], tint).unwrap();
+            }
+        }
+    }
+    for _ in 0..depth {
+        dl.clip_pop().unwrap();
+    }
+    dl.end().unwrap();
+    dl.bytes().to_vec()
+}
+
 /// The user's script of vy-cli's page test (`raster_tests.rs`).
 pub fn script(w: f32, h: f32) -> Vec<(i32, i32, i32, i32, i32)> {
     let at = |fx: f32, fy: f32| ((w * fx * 100.0) as i32, (h * fy * 100.0) as i32);

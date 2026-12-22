@@ -37,6 +37,7 @@
 //!   the tests that compare the two byte for byte.
 
 use crate::image::{ImageCache, RgbaImage};
+use crate::picture::{PicturePlace, Tint};
 use crate::text::TextEngine;
 use cosmic_text::{SwashContent, SwashImage};
 use tiny_skia::{
@@ -1600,6 +1601,76 @@ impl Canvas<'_> {
         )
     }
 
+    /// `PICTURE`: the source rectangle over the destination, filtered
+    /// (SPEC-L.35). One that cannot be drawn draws nothing, fetches no
+    /// pixel and leaves no footprint (SPEC-L.34.4).
+    #[allow(clippy::too_many_arguments)]
+    fn picture(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: u16,
+        src: [u16; 4],
+        tint: u32,
+    ) -> Result<(), Exhausted> {
+        let images = self.images;
+        let Ok(img) = images.get(resource_id) else {
+            return Ok(());
+        };
+        if Source::part(img, src, 0).is_none() {
+            return Ok(());
+        }
+        let (cw, ch) = (self.pixmap.width(), self.pixmap.height());
+        let Some(p) = PicturePlace::new(x, y, w, h, self.scale, cw, ch) else {
+            return Ok(());
+        };
+        let Some(visible) = self.clip.bounds().and_then(|b| p.on.intersect(&b)) else {
+            return Ok(());
+        };
+        self.footprint = Some(visible);
+        // What is kept from the frame before does not change what this one
+        // costs (SPEC-L.35.5).
+        self.budget
+            .charge(p.charged(src).saturating_mul(PIPELINE_WEIGHT))?;
+        let (region, masked) = match self.through(None, true)? {
+            Through::Canvas => (Some(p.on), false),
+            Through::Pixels(b) => (p.on.intersect(&b), false),
+            Through::Mask => (Some(p.on), true),
+        };
+        let Some(region) = region.and_then(|r| r.intersect(&self.region)) else {
+            return Ok(());
+        };
+        if !self.draw {
+            return Ok(());
+        }
+        let mask = if masked {
+            self.clip.top_mask().map(Mask::data)
+        } else {
+            None
+        };
+        let filtered = images.pictures.get(resource_id, img, src, &p);
+        let (ox, oy) = p.origin();
+        let tint = (tint != u32::MAX).then(|| Tint::new(tint));
+        let data = self.pixmap.data_mut();
+        let n = (region.x1 - region.x0) as usize;
+        for py in region.y0..region.y1 {
+            let from = (py - oy) as usize * filtered.w as usize + (region.x0 - ox) as usize;
+            let at = py as usize * cw as usize + region.x0 as usize;
+            let row = filtered.data[from * 4..][..n * 4].chunks_exact(4);
+            let under = data[at * 4..][..n * 4].chunks_exact_mut(4);
+            for (i, (q, d)) in row.zip(under).enumerate() {
+                let q = match &tint {
+                    Some(t) => t.over(q),
+                    None => [q[0], q[1], q[2], q[3]],
+                };
+                over_highp(d, q, mask.map_or(255, |m| m[at + i]));
+            }
+        }
+        Ok(())
+    }
+
     /// Lay `src` over the pixels `all` of the canvas, composited as
     /// `draw_pixmap` composites a sampled pixmap: pixel column `px` takes
     /// column `column(px)` of `src` and pixel row `py` its row `row(py)`,
@@ -2096,6 +2167,17 @@ impl<'a> Canvas<'a> {
                 } if sane(&[*x, *y, *w, *h]) => {
                     self.sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
                 }
+                Op::Picture {
+                    x,
+                    y,
+                    w,
+                    h,
+                    resource_id,
+                    src,
+                    tint,
+                } if sane(&[*x, *y, *w, *h]) => {
+                    self.picture(*x, *y, *w, *h, *resource_id, *src, *tint)
+                }
                 Op::Path {
                     color,
                     stroke_w,
@@ -2126,6 +2208,7 @@ impl<'a> Canvas<'a> {
                 | Op::Image { .. }
                 | Op::Path { .. }
                 | Op::Sprite { .. }
+                | Op::Picture { .. }
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => Ok(()),

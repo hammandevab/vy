@@ -1382,6 +1382,9 @@ pub mod op {
     /// The clouds' shadow, an image over the sun's light, since ABI 1.9:
     /// image: u16; scale, x, z, strength: f32 (SPEC-L.30.3).
     pub const CLOUDS: u8 = 0x24;
+    /// Part of an image, filtered and tinted, since ABI 1.9: x, y, w, h:
+    /// f32; resource_id, sx, sy, sw, sh: u16; tint: u32 (SPEC-L.34.3).
+    pub const PICTURE: u8 = 0x25;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1540,7 +1543,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 16] = [
+    pub const ADDED_1_9: [Desc; 17] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1636,6 +1639,12 @@ pub mod op {
             name: "CLOUDS",
             fields: "image: u16; scale: f32; x: f32; z: f32; strength: f32",
             bytes: "19",
+        },
+        Desc {
+            code: PICTURE,
+            name: "PICTURE",
+            fields: "x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32",
+            bytes: "31",
         },
     ];
 }
@@ -2413,6 +2422,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32, I32, I32],
         result: Some(I32),
         args: "id: i32, at: i32, dst_ptr: i32, max: i32",
+    },
+    Sig {
+        name: "dl_picture",
+        params: &[F32, F32, F32, F32, I32, I32, I32, I32, I32, I32],
+        result: Some(I32),
+        args: "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32",
     },
 ];
 
@@ -3787,13 +3802,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 78 and the opcodes 0x15 to
-    /// 0x24, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 80 and the opcodes 0x15 to
+    /// 0x25, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 79);
+        assert_eq!(imports().count(), 80);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3833,7 +3848,8 @@ mod tests {
                 (0x21, "FAR"),
                 (0x22, "SHEER"),
                 (0x23, "WIND"),
-                (0x24, "CLOUDS")
+                (0x24, "CLOUDS"),
+                (0x25, "PICTURE")
             ]
         );
         for code in [
@@ -3853,6 +3869,7 @@ mod tests {
             op::SHEER,
             op::WIND,
             op::CLOUDS,
+            op::PICTURE,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -4165,7 +4182,32 @@ mod tests {
             )
         );
         assert_eq!(imports().position(|(s, _)| s.name == "res_read"), Some(78));
-        assert_eq!(imports().count(), 79);
+    }
+
+    /// SPEC-L.34.1, SPEC-L.34.3: `dl_picture` takes what `dl_sprite` does
+    /// with a colour in place of the flags, is the eightieth import, and
+    /// its op is 31 bytes.
+    #[test]
+    fn spec_l_34_1_dl_picture_signature() {
+        let s = &IMPORTS_1_9[18];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_picture",
+                IMPORTS_1_1[0].params,
+                Some(I32),
+                "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32"
+            )
+        );
+        assert_eq!(IMPORTS_1_1[0].name, "dl_sprite");
+        assert_eq!(
+            imports().position(|(s, _)| s.name == "dl_picture"),
+            Some(79)
+        );
+        assert_eq!(imports().count(), 80);
+        let d = op::ADDED_1_9[16];
+        assert_eq!((d.code, d.name, d.bytes), (op::PICTURE, "PICTURE", "31"));
+        assert_eq!(1 + 4 * 4 + 5 * 2 + 4, 31);
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

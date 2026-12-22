@@ -9,7 +9,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
 - Ingen ny capability: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret, paketets egna filer och handkontrollen (SPEC bilaga L).
 
-## Importer (18)
+## Importer (19)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 77 | `dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32` | `(i32, f32, f32, f32) -> i32` | 3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2) |
 | 78 | `dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32` | `(i32, f32, f32, f32, f32) -> i32` | 3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2) |
 | 79 | `res_read(id: i32, at: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | paketets egna rådatafiler (SPEC-L.32.1) |
+| 80 | `dl_picture(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | display list, en del av en bild filtrerad och färgad (SPEC-L.34.1) |
 
 ## Event-typer
 
@@ -79,6 +80,7 @@ En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägr
 | 0x22 | `SHEER` | image: u16; amount: f32 | 7 |
 | 0x23 | `WIND` | image: u16; x: f32; z: f32; phase: f32 | 15 |
 | 0x24 | `CLOUDS` | image: u16; scale: f32; x: f32; z: f32; strength: f32 | 19 |
+| 0x25 | `PICTURE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32 | 31 |
 
 ## Gränser
 
@@ -107,3 +109,4 @@ En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägr
 | `dl_wind`: det den tar | bildens nummer, `x` och `z` −1–1 och `phase` 0–6.2831855, inget minne; högst 64 `WIND` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.28.1, SPEC-L.28.2 |
 | `dl_clouds`: det den tar | bildens nummer, `scale` 0.0000009536743–1048576, `x`, `z` och `strength` 0–1, inget minne; högst en `CLOUDS` i en lista, utan krav på `LOOK` | SPEC-L.30.1, SPEC-L.30.2 |
 | `res_read`: det den ger | högst `max` byte ur resursen `id` från byte `at`, eller hur mycket som är kvar med `max` 0; bara rådata, `application/octet-stream` | SPEC-L.32.1, SPEC-L.32.2 |
+| `dl_picture`: det den tar | det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst 4 källpixlar från målpixelns mitt | SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4 |

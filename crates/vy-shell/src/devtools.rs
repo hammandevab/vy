@@ -450,6 +450,22 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: String::new(),
                 rect: None,
             },
+            vy_dl::Op::Picture {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src: [sx, sy, sw, sh],
+                tint,
+            } => OpInfo {
+                name: "PICTURE",
+                bytes: vy_dl::PICTURE_BYTES,
+                detail: format!(
+                    "{x:.0},{y:.0} {w:.0}×{h:.0} resurs {resource_id} källa {sx},{sy} {sw}×{sh} #{tint:08x}"
+                ),
+                rect: Some(Rect::new(x, y, w, h)),
+            },
             vy_dl::Op::Sprite {
                 x,
                 y,

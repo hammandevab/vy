@@ -39,6 +39,18 @@ mod ffi {
             sh: i32,
             flags: i32,
         ) -> i32;
+        pub fn dl_picture(
+            x: f32,
+            y: f32,
+            w: f32,
+            h: f32,
+            resource_id: i32,
+            sx: i32,
+            sy: i32,
+            sw: i32,
+            sh: i32,
+            tint: i32,
+        ) -> i32;
         pub fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32;
         pub fn dl_clip_push(x: f32, y: f32, w: f32, h: f32, radius: f32) -> i32;
         pub fn dl_clip_pop() -> i32;
@@ -222,6 +234,21 @@ mod ffi {
         flags: i32,
     ) -> i32 {
         with(|m| m.dl_sprite(x, y, w, h, resource_id, [sx, sy, sw, sh], flags))
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dl_picture(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        tint: i32,
+    ) -> i32 {
+        with(|m| m.dl_picture(x, y, w, h, resource_id, [sx, sy, sw, sh], tint))
     }
     pub unsafe fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32 {
         let b = bytes(ptr, len);
