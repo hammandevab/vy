@@ -6,8 +6,9 @@
 use alloc::vec::Vec;
 use vy_sdk::snd::{self, SoundId};
 
-use crate::geo::{chance, sin, TAU};
 use crate::sim::{Fight, What};
+use vy_sdk::math::{cos, exp, floor, pow, sin};
+use vy_sdk::space::{chance, TAU};
 
 const RATE: f32 = 16_000.0;
 
@@ -42,7 +43,7 @@ const ALL: [S; 11] = [
 ];
 
 fn fall(t: f32, rate: f32) -> f32 {
-    libm::expf(-rate * t)
+    exp(-rate * t)
 }
 
 /// Noise, -1 to 1, by its sample's number.
@@ -150,7 +151,7 @@ impl Making {
                     0.7 * sin(TAU * p) * fall(t, 11.0) + 0.7 * low * fall(t, 20.0)
                 }
                 S::Bubble => {
-                    let step = libm::floorf(u * 4.0);
+                    let step = floor(u * 4.0);
                     let hz = [523.0, 659.0, 784.0, 1047.0][(step as usize).min(3)];
                     0.5 * sin(TAU * hz * t) * fall(t - 0.25 * step * long, 9.0)
                 }
@@ -198,7 +199,7 @@ pub(crate) struct Sounds {
 
 /// `2^(n/12)`: `n` half tones up.
 fn tones(n: i8) -> f32 {
-    libm::exp2f(f32::from(n) / 12.0)
+    pow(2.0, f32::from(n) / 12.0)
 }
 
 impl Sounds {
@@ -248,7 +249,7 @@ impl Sounds {
 
     /// What has happened since the last frame, heard from where the eye is.
     pub(crate) fn fight(&mut self, fight: &Fight) {
-        let (s, c) = (sin(fight.eye), crate::geo::cos(fight.eye));
+        let (s, c) = (sin(fight.eye), cos(fight.eye));
         for h in &fight.happened {
             if h.n <= self.heard {
                 continue;

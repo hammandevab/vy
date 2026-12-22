@@ -2,11 +2,16 @@
 //! sea, with the light broken by the waves far above.
 
 use alloc::vec::Vec;
+use vy_sdk::figure::Things;
 use vy_sdk::m3::{self, Glass, Instance, Light, Many, Mesh, Model, ModelId, Spark, Sparks};
+use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::prelude::*;
+use vy_sdk::shapes::{ball, cuboid, grid, lathe, ring, square};
+use vy_sdk::space::{
+    add, chance, columns, cross, length, lerp, scale, sub, unit, IDENTITY, PI, TAU, V3,
+};
 
-use crate::geo::*;
-use crate::ting::{self, Ting, LANTERNS};
+use crate::ting::{self, LANTERNS};
 use crate::{BAND, GNISTA, HALL, PLANKOR, STEN, TANG, TRA, VANT};
 
 /// Towards the sun, through the hall's broken roof: high, a little ahead
@@ -32,9 +37,7 @@ pub(crate) struct World {
     pub(crate) wall: Option<ModelId>,
     kelp: Option<ModelId>,
     kelps: Vec<Instance>,
-    things: Vec<Ting>,
-    many: Vec<(ModelId, Mesh, Vec<Instance>)>,
-    settled: bool,
+    things: Vec<Things<'static>>,
 }
 
 fn upload(m: &Model) -> Result<ModelId, VyError> {
@@ -57,27 +60,10 @@ fn solid(image: Option<ResourceId>) -> Mesh {
     m
 }
 
-/// A flat ring from `r0` to 1, `from` to `to` round it (0 at +z, towards
-/// +x), facing up.
-fn band_round(r0: f32, from: f32, to: f32, n: u16) -> Model {
+fn round(inner: f32, from: f32, to: f32, around: u16) -> Result<ModelId, VyError> {
     let mut m = Model::new();
-    for i in 0..=n {
-        let a = from + (to - from) * i as f32 / n as f32;
-        for r in [r0, 1.0] {
-            m.vertex(
-                [r * sin(a), 0.0, r * cos(a)],
-                [0.0, 1.0, 0.0],
-                [0.5, 0.5],
-                [255; 3],
-            );
-        }
-    }
-    for i in 0..n {
-        let a = 2 * i;
-        m.triangle(a, a + 1, a + 3);
-        m.triangle(a, a + 3, a + 2);
-    }
-    m
+    ring(&mut m, inner, from, to, around, [255; 3]);
+    upload(&m)
 }
 
 impl World {
@@ -95,8 +81,6 @@ impl World {
             kelp: None,
             kelps: Vec::new(),
             things: Vec::new(),
-            many: Vec::new(),
-            settled: false,
         }
     }
 
@@ -120,12 +104,6 @@ impl World {
                 t.upload_next()?;
                 return Ok(true);
             }
-        }
-        if !self.settled {
-            for t in &self.things {
-                self.many.extend(t.many());
-            }
-            self.settled = true;
         }
         Ok(false)
     }
@@ -316,9 +294,9 @@ impl World {
         let mut m = Model::new();
         ball(&mut m, 10, 16, [255; 3]);
         self.ball = Some(upload(&m)?);
-        self.ring = Some(upload(&band_round(0.94, 0.0, TAU, 72))?);
-        self.disc = Some(upload(&band_round(0.0, 0.0, TAU, 48))?);
-        self.fan = Some(upload(&band_round(0.3, -1.25, 1.25, 40))?);
+        self.ring = Some(round(0.94, 0.0, TAU, 72)?);
+        self.disc = Some(round(0.0, 0.0, TAU, 48)?);
+        self.fan = Some(round(0.3, -1.25, 1.25, 40)?);
         let mut m = Model::new();
         grid(&mut m, 72, 5, |u, v| {
             let a = TAU * u;
@@ -382,18 +360,8 @@ impl World {
     /// The things and the kelp, each part once with all its places
     /// (SPEC-L.16).
     pub(crate) fn many(&self, f: &mut Frame) -> Result<(), VyError> {
-        for (id, m, instances) in &self.many {
-            f.many(
-                *id,
-                &Many {
-                    image: m.image,
-                    gloss: m.gloss,
-                    unlit: m.unlit,
-                    casts: m.casts,
-                    receives: m.receives,
-                    instances,
-                },
-            )?;
+        for t in &self.things {
+            t.draw(f)?;
         }
         if let Some(id) = self.kelp {
             f.many(

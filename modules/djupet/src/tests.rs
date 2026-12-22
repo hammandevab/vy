@@ -15,7 +15,7 @@ fn run(fight: &mut Fight, seconds: f32, mut ask: impl FnMut(&Fight) -> Ask) {
 /// Where to go, as the eye sees it, to walk along `d` on the deck.
 fn seen(fight: &Fight, d: V2) -> V2 {
     let l = len(d).max(0.01);
-    let (s, c) = (crate::geo::sin(fight.eye), crate::geo::cos(fight.eye));
+    let (s, c) = (vy_sdk::math::sin(fight.eye), vy_sdk::math::cos(fight.eye));
     let d = [d[0] / l, d[1] / l];
     [d[0] * c - d[1] * s, d[0] * s + d[1] * c]
 }
@@ -140,8 +140,8 @@ fn no_one_leaves_the_deck() {
     for i in 0..9000u32 {
         let a = Ask {
             go: [
-                crate::geo::sin(0.013 * i as f32),
-                crate::geo::cos(0.021 * i as f32),
+                vy_sdk::math::sin(0.013 * i as f32),
+                vy_sdk::math::cos(0.021 * i as f32),
             ],
             strike: i % 37 == 0,
             roll: i % 91 == 0,

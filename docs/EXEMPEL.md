@@ -2,7 +2,7 @@
 
 Fjorton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena, Däcket och Djupet har också `libm`,
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`,
 och Arena sina regler i en egen crate), har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
@@ -1556,7 +1556,7 @@ sådan klient är släppt än; den ligger inte på den publika servern.
   förlorar, och den som gör rätt vinner på en dryg minut.
 - **Varningarna** är rött på däcket (`GLASS`), en ring, en solfjäder, ett stråk eller ringar som går
   ut, som fylls medan slaget närmar sig (`src/fx.rs`).
-- **Figurerna** (`src/figures.rs`): svärdsmannen har klipp, och sidan går från det ena till det andra
+- **Figurerna** (`src/figures.rs`, med `vy_sdk::figure`): svärdsmannen har klipp, och sidan går från det ena till det andra
   genom att blanda poserna. Krabban och valen har skelett men inga klipp: sidan räknar ledernas vridning
   ur vad striden säger att de gör, så att varje slag syns i kroppen lika länge som det varnar.
   Klienten böjer dem (`BEND`).

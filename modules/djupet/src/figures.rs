@@ -8,11 +8,12 @@
 //! the one it should have: from a run into a strike without a jump.
 
 use alloc::vec::Vec;
-use vy_sdk::asset::{Asset, Pose};
-use vy_sdk::m3::{Mesh, ModelId, TrailPoint};
+use vy_sdk::figure::Figure;
+use vy_sdk::m3::TrailPoint;
+use vy_sdk::math::{cos, exp, sin};
 use vy_sdk::prelude::*;
+use vy_sdk::space::{apply, columns, cross, lerp, place, scale, sub, unit, PI, V3};
 
-use crate::geo::*;
 use crate::sim::{self, beats, Act, Doing, Fight};
 use crate::{KAMPE_BILD, KRABBA_BILD, VAL_BILD};
 
@@ -23,83 +24,6 @@ static VAL: &[u8] = include_bytes!("../res/val.vyt");
 /// Where the sword's blade starts and ends in the sword's own space.
 const HILT: V3 = [0.0, -0.05, 0.1];
 const TIP: V3 = [0.0, -0.05, 0.86];
-
-/// One figure: its asset, its parts uploaded so far, its image, the pose it
-/// has and where every node is with it.
-pub(crate) struct Figure {
-    asset: Asset<'static>,
-    ids: Vec<ModelId>,
-    image: ResourceId,
-    pose: Option<Pose>,
-    world: Vec<M34>,
-    at: M34,
-}
-
-impl Figure {
-    fn new(bytes: &'static [u8], image: ResourceId) -> Result<Self, VyError> {
-        Ok(Figure {
-            asset: Asset::parse(bytes).map_err(|_| VyError::Arg)?,
-            ids: Vec::new(),
-            image,
-            pose: None,
-            world: Vec::new(),
-            at: IDENTITY,
-        })
-    }
-
-    fn ready(&self) -> bool {
-        self.ids.len() == self.asset.parts.len()
-    }
-
-    /// Goes `w` (0–1) of the way to `pose` and stands at `at`.
-    fn go(&mut self, pose: Pose, w: f32, at: M34) {
-        let now = match self.pose.take() {
-            Some(mut was) => {
-                was.blend(&pose, w);
-                was
-            }
-            None => pose,
-        };
-        self.world = self.asset.world(&now);
-        self.pose = Some(now);
-        self.at = at;
-    }
-
-    /// `p` in node `name`'s space, in the world as it stands.
-    fn point(&self, name: &str, p: V3) -> V3 {
-        match self.asset.node(name).and_then(|n| self.world.get(n)) {
-            Some(m) => apply(&self.at, apply(m, p)),
-            None => apply(&self.at, p),
-        }
-    }
-
-    fn material(&self, part: &vy_sdk::asset::Part<'_>, m: M34, glow: f32) -> Mesh {
-        let mut mesh = Mesh::new(m);
-        mesh.tint = part.tint.map(|v| v * glow);
-        mesh.gloss = 0.0;
-        mesh.unlit = part.unlit;
-        if part.image.is_some() {
-            mesh.image = Some(self.image);
-        }
-        mesh
-    }
-
-    /// The rigid parts, the sword in his hand: laid with the meshes.
-    fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
-        self.asset
-            .meshes(f, &self.ids, &self.at, &self.world, |_, part, m| {
-                self.material(part, m, 1.0)
-            })
-    }
-
-    /// The skin, `glow` times as bright: more for a moment when it is hit.
-    fn bends(&self, f: &mut Frame, glow: f32) -> Result<(), VyError> {
-        self.asset
-            .bends(f, &self.ids, &self.at, &self.world, |_, part, m| {
-                self.material(part, m, glow)
-            })
-    }
-}
 
 /// A turn about x, then z, then y, as a quaternion.
 fn turned(x: f32, y: f32, z: f32) -> [f32; 4] {
@@ -360,9 +284,9 @@ fn stance(fight: &Fight) -> Stance {
 
 /// The three figures.
 pub(crate) struct Figures {
-    hero: Figure,
-    crab: Figure,
-    whale: Figure,
+    hero: Figure<'static>,
+    crab: Figure<'static>,
+    whale: Figure<'static>,
     /// Where the blade was, its hilt and its tip, the latest last.
     blade: Vec<(f32, V3, V3)>,
 }
@@ -387,7 +311,7 @@ const LEGS: [[[&str; 2]; 4]; 2] = [
 impl Figures {
     /// Reads figure `k`; true when all three are read. Each in a frame of
     /// its own (SPEC-5.3.3).
-    pub(crate) fn read(k: u32) -> Result<Figure, VyError> {
+    pub(crate) fn read(k: u32) -> Result<Figure<'static>, VyError> {
         match k {
             0 => Figure::new(KAMPE, KAMPE_BILD),
             1 => Figure::new(KRABBA, KRABBA_BILD),
@@ -395,7 +319,7 @@ impl Figures {
         }
     }
 
-    pub(crate) fn new(mut all: Vec<Figure>) -> Result<Self, VyError> {
+    pub(crate) fn new(mut all: Vec<Figure<'static>>) -> Result<Self, VyError> {
         let (Some(whale), Some(crab), Some(hero)) = (all.pop(), all.pop(), all.pop()) else {
             return Err(VyError::Arg);
         };
@@ -411,7 +335,7 @@ impl Figures {
     pub(crate) fn upload_step(&mut self) -> Result<bool, VyError> {
         for fig in [&mut self.hero, &mut self.crab, &mut self.whale] {
             if !fig.ready() {
-                fig.asset.upload_next(&mut fig.ids)?;
+                fig.upload_next()?;
                 return Ok(true);
             }
         }
@@ -420,15 +344,15 @@ impl Figures {
 
     /// A new fight: no figure keeps the pose it had.
     pub(crate) fn afresh(&mut self) {
-        self.hero.pose = None;
-        self.crab.pose = None;
-        self.whale.pose = None;
+        self.hero.forget();
+        self.crab.forget();
+        self.whale.forget();
         self.blade.clear();
     }
 
     /// Poses all three as the fight has them, `dt` seconds after the last.
     pub(crate) fn pose(&mut self, fight: &Fight, dt: f32) -> Result<(), VyError> {
-        let toward = |rate: f32| 1.0 - libm::expf(-rate * dt.max(0.001));
+        let toward = |rate: f32| 1.0 - exp(-rate * dt.max(0.001));
         self.pose_hero(fight, toward(24.0))?;
         // Its blows land hard; the rest is heavy.
         let (warn, blow, _) = beats(fight.boss.act, fight.boss.angry);
@@ -442,8 +366,7 @@ impl Figures {
 
     fn pose_hero(&mut self, fight: &Fight, w: f32) -> Result<(), VyError> {
         let h = &fight.hero;
-        // Each act's clip, the moment in it, and the moment it stands on
-        // its mark.
+        // Each act's clip and the moment in it.
         let through = |t: f32, bite: f32, long: f32, c: [f32; 3]| {
             if t < bite {
                 mix(c[0], c[1], t / bite)
@@ -451,36 +374,27 @@ impl Figures {
                 mix(c[1], c[2], ((t - bite) / (long - bite)).min(1.0))
             }
         };
-        let (clip, t, mark) = match h.doing {
-            Doing::Stand => ("Vakt", fight.time % 1.7, 0.0),
-            Doing::Run => ("Spring", h.t % 0.733, 0.0),
+        let (clip, t) = match h.doing {
+            Doing::Stand => ("Vakt", fight.time % 1.7),
+            Doing::Run => ("Spring", h.t % 0.733),
             Doing::Roll(_) => {
                 let u = (h.t / sim::ROLL).min(1.0);
-                ("Rulla", mix(0.5, 1.72, u), 0.0)
+                ("Rulla", mix(0.5, 1.72, u))
             }
             Doing::Strike(0, _) => {
                 let (long, bite, _) = sim::STRIKES[0];
-                ("Hugg", through(h.t, bite, long, [0.24, 0.56, 1.1]), 0.0)
+                ("Hugg", through(h.t, bite, long, [0.24, 0.56, 1.1]))
             }
             Doing::Strike(_, _) => {
                 let (long, bite, _) = sim::STRIKES[1];
-                ("Hugg2", through(h.t, bite, long, [0.5, 0.87, 1.4]), 0.0)
+                ("Hugg2", through(h.t, bite, long, [0.5, 0.87, 1.4]))
             }
-            Doing::Hurt => ("Traff", 0.15 + 1.2 * h.t, 0.0),
-            Doing::Fallen => ("Faller", h.t.min(2.95), 0.0),
+            Doing::Hurt => ("Traff", 0.15 + 1.2 * h.t),
+            Doing::Fallen => ("Faller", h.t.min(2.95)),
         };
         let fig = &mut self.hero;
-        let clip = fig.asset.clip(clip).ok_or(VyError::Arg)?;
-        let mut pose = fig.asset.rest();
-        fig.asset.sample(clip, t, &mut pose);
-        // Where he is is the fight's to say: his hips' way over the floor
-        // in the clip is counted from its mark.
-        let hips = fig.asset.node("Hips").ok_or(VyError::Arg)?;
-        let mut first = fig.asset.rest();
-        fig.asset.sample(clip, mark, &mut first);
-        for k in [0, 2] {
-            pose.local[hips].t[k] -= first.local[hips].t[k];
-        }
+        // Where he is is the fight's to say: his hips are held over it.
+        let pose = fig.clip(clip, t, Some("Hips"))?;
         fig.go(pose, w, place([h.at[0], 0.0, h.at[1]], h.yaw));
         // The blade's way, for its arc.
         let blade = (
@@ -499,9 +413,9 @@ impl Figures {
         let b = &fight.boss;
         let s = stance(fight);
         let fig = &mut self.crab;
-        let mut pose = fig.asset.rest();
+        let mut pose = fig.asset().rest();
         let mut set = |name: &str, r: [f32; 4], up: f32| {
-            if let Some(n) = fig.asset.node(name) {
+            if let Some(n) = fig.asset().node(name) {
                 pose.local[n].r = r;
                 pose.local[n].t[1] += up;
             }
@@ -543,7 +457,7 @@ impl Figures {
         };
         let (at, way) = whale_way(fight, t);
         let fig = &mut self.whale;
-        let mut pose = fig.asset.rest();
+        let mut pose = fig.asset().rest();
         let a = 4.6 * t;
         for (name, x, z) in [
             ("Rygg1", 0.12 * sin(a), 0.0),
@@ -553,7 +467,7 @@ impl Figures {
             ("FenaV", 0.0, 0.4 * sin(0.7 * a)),
             ("FenaH", 0.0, -0.4 * sin(0.7 * a)),
         ] {
-            if let Some(n) = fig.asset.node(name) {
+            if let Some(n) = fig.asset().node(name) {
                 pose.local[n].r = turned(x, 0.0, z);
             }
         }
@@ -568,18 +482,18 @@ impl Figures {
     /// The bent figures: laid after the look and before the glass
     /// (SPEC-L.2.3).
     pub(crate) fn bends(&self, f: &mut Frame, fight: &Fight) -> Result<(), VyError> {
-        self.hero.bends(f, 1.0)?;
+        self.hero.bends(f, [1.0; 3])?;
         // It flares for a moment when it is cut.
-        self.crab.bends(f, 1.0 + 0.9 * hit_lately(fight))?;
+        self.crab.bends(f, [1.0 + 0.9 * hit_lately(fight); 3])?;
         if fight.whale.is_some() {
-            self.whale.bends(f, 1.35)?;
+            self.whale.bends(f, [1.35; 3])?;
         }
         Ok(())
     }
 
     /// The whale's mouth, where its water comes from.
     pub(crate) fn mouth(&self) -> V3 {
-        apply(&self.whale.at, [0.0, 0.0, 3.1])
+        apply(self.whale.at(), [0.0, 0.0, 3.1])
     }
 
     /// The top of the crab's hat.

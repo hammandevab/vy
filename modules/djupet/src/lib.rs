@@ -22,7 +22,6 @@ extern crate alloc;
 
 mod figures;
 mod fx;
-mod geo;
 mod sim;
 mod sound;
 mod ting;
@@ -33,14 +32,17 @@ mod tests;
 
 use alloc::format;
 use alloc::vec::Vec;
-use figures::{Figure, Figures};
-use geo::*;
+use figures::Figures;
 use sim::{Ask, Fight, What};
 use sound::Sounds;
+use vy_sdk::figure::Figure;
+use vy_sdk::key_down;
 use vy_sdk::m3::{
     Air, Clouds, Cut, Far, Focus, Grade, Look, Matter, Rim, Scene, Shade, Toon, Wind,
 };
+use vy_sdk::math::{floor, sin};
 use vy_sdk::prelude::*;
+use vy_sdk::space::{chance, length, look, sub, TAU, V3};
 use world::World;
 
 /// The images, in the manifest's order (SPEC-4.5.1). Those of the ship and
@@ -122,7 +124,7 @@ struct Page {
     world: World,
     built: u32,
     whole: bool,
-    read: Vec<Figure>,
+    read: Vec<Figure<'static>>,
     figures: Option<Figures>,
     fight: Fight,
     state: State,
@@ -298,7 +300,7 @@ impl Page {
         // The waves far above break the sun into a net that wanders.
         let drift = |speed: f32| {
             let d = t * speed;
-            d - libm::floorf(d)
+            d - floor(d)
         };
         f.clouds(&Clouds {
             image: LJUS,
@@ -328,7 +330,7 @@ impl Page {
     /// What the keys ask for now.
     fn ask(&mut self) -> Ask {
         let held = |a: i32, b: i32| {
-            if vy_sdk::api::key_down(a) || vy_sdk::api::key_down(b) {
+            if key_down(a) || key_down(b) {
                 1.0
             } else {
                 0.0

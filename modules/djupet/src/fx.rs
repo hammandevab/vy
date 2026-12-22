@@ -6,10 +6,12 @@
 
 use alloc::vec::Vec;
 use vy_sdk::m3::{Glass, Light, Spark, Sparks, Trail, TrailPoint};
+use vy_sdk::math::{cos, exp, sin, sqrt};
 use vy_sdk::prelude::*;
+use vy_sdk::space::{add, chance, columns, lerp, scale, stretch, sub, unit, M34, TAU, V3};
 
 use crate::figures::Figures;
-use crate::geo::*;
+
 use crate::sim::{self, beats, Act, Fight, What};
 use crate::world::World;
 use crate::{BAND, GNISTA};
@@ -74,7 +76,7 @@ fn burst(out: &mut Vec<Spark>, at: V3, seed: u32, age: f32, (n, long, speed, siz
     if k <= 0.0 {
         return;
     }
-    let far = (1.0 - libm::expf(-4.0 * age)) / 4.0;
+    let far = (1.0 - exp(-4.0 * age)) / 4.0;
     for i in 0..n {
         let j = seed.wrapping_mul(977).wrapping_add(i);
         let up = 2.0 * chance(j, 11, 1) - 0.7;
@@ -247,12 +249,7 @@ pub(crate) fn glass(
             let k = (1.0 - age / blow).max(0.0);
             let high = 1.05 * k.min(0.5) * 2.0;
             for (wide, tall, much) in [(1.0, 1.0, 0.75), (0.93, 0.6, 0.5)] {
-                let m = columns(
-                    [r * wide, 0.0, 0.0],
-                    [0.0, high * tall, 0.0],
-                    [0.0, 0.0, r * wide],
-                    on(b.at, 0.0),
-                );
+                let m = stretch(on(b.at, 0.0), [r * wide, high * tall, r * wide]);
                 f.glass(wall, &mark(m, [0.5, 1.9, 2.1], much * k.min(0.4) * 2.5))?;
             }
             for i in 0..150u32 {
@@ -385,7 +382,7 @@ pub(crate) fn glass(
             }
             let p = on(*at, 0.95 + 0.12 * sin(2.0 * now + k as f32));
             let r = 0.55 + 0.02 * sin(5.0 * now);
-            let m = columns([r, 0.0, 0.0], [0.0, r, 0.0], [0.0, 0.0, r], p);
+            let m = stretch(p, [r; 3]);
             f.glass(ball, &mark(m, [0.4, 1.7, 1.1], 0.35))?;
             green.push(spark(p, 1.7, 1, 0.4, 0));
             green.push(spark(add(p, [-0.2, 0.22, -0.2]), 0.35, 2, 1.0, 1));

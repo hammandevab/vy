@@ -11,9 +11,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 vy-sdk = { path = "../../crates/vy-sdk" }
-# sin, cos and the square root in f32 without std, the same on every
-# machine: the fight, the figures and the sounds are worked out with them.
-libm = "=0.2.16"
 
 [profile.release]
 opt-level = 3

@@ -942,6 +942,58 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
 ABI 1.5 finns från v0.8.0. En sida som använder den skriver `"abi": "1.5"` i sitt manifest; en
 äldre klient avvisar sidan innan något körs och visar dess reservtext. Arena använder den.
 
+#### Matte, platser, former och figurer
+
+En sida behöver ingen egen kod för det som varje 3D-sida gör. Allt ger samma bitar på varje dator, och
+inget av det är ett beroende till: en sida som byggs av sajten (`vy-dev build --remote`) har det också.
+
+- **`vy_sdk::math`** har det `core` saknar: `sin`, `cos`, `sin_cos`, `sqrt`, `atan2`, `exp`, `ln` och
+  `pow`, och `floor`, `ceil` och `round` som förut.
+- **`vy_sdk::space`** är punkter (`V3`) och matriser: `place(läge, vridning)` ställer något på marken,
+  `stretch` ger en form av storlek 1 sin storlek, `look(öga, mål)` är `Scene::view`, `ahead` och
+  `yaw_of` går mellan en riktning och en vridning, och `turn` är den kortaste vridningen mellan två.
+  `chance(a, b, k)` ser ut som slump men följer av talen: gnistor och stenar som ligger likadant i varje
+  körning.
+- **`vy_sdk::shapes`** bygger former i en `Model`: `cuboid`, `lathe` (allt runt: stolpar, krukor,
+  torn), `ball`, `square`, `grid` (mark, segel, väggar) och `ring` (en ring, en skiva eller en
+  solfjäder på marken).
+- **`vy_sdk::figure`** ritar det en konstnär har gjort. Exportera från Blender eller ett annat program
+  som glTF 2.0 och kör `vy-dev import modell.glb res`: det ger `res/modell.vyt`, som sidan tar med
+  `include_bytes!`, och bilden `res/modell-0.png`, som manifestet pekar på.
+
+```rust
+use vy_sdk::figure::Things;
+use vy_sdk::space::place;
+
+static TUNNA: &[u8] = include_bytes!("../res/tunna.vyt");
+
+// En tunna på tre ställen, inläst en gång.
+let at = [[0.0, 0.0, 6.0], [1.2, 0.0, 6.4], [-3.0, 0.0, 9.0]];
+let mut tunnor = Things::new(
+    TUNNA,
+    ResourceId(1),
+    at.iter().map(|&p| (place(p, 0.4), [1.0; 3])).collect(),
+)?;
+// En del per frame tills allt är uppladdat:
+if !tunnor.ready() {
+    tunnor.upload_next()?;
+}
+// och sedan, i varje frame, efter scenen och dess inställningar:
+tunnor.draw(f)?;
+```
+
+`Figure` är en figur med skelett: `clip("Spring", t, Some("Hips"))` ger en pose ur ett klipp, `go` tar
+figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck, och `point` säger
+var en hand eller ett svärds spets är. `Crowd` är många av samma figur som delar några poser.
+
+**Många på en gång.** Trianglarna är det som kostar: 8 bränsle var, så en figur med 15 000 tar 1,5 % av en
+frame. `vy-dev import modell.glb res --triangles 2000 --name modell-langt` gör en grövre variant bredvid
+den hela, med samma bild. Använd den för det som är långt bort eller många.
+
+`Things::draw`, `Figure::bends` och `Crowd` använder ABI 1.9 (`MANY` och `BEND`), som är under arbete:
+ingen klient med den är släppt, men provbygget för Windows har den. `modules/djupet` är ett helt spel
+gjort så här. `math`, `space` och `shapes` fungerar från ABI 1.1.
+
 ### 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

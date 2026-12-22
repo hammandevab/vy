@@ -1,131 +1,17 @@
-//! Vectors, matrices and shapes: what the page builds its models and
-//! places them with. Everything is `f32` in a fixed order, with `libm` for
-//! the sine, cosine and square root, so that every machine gets the same
-//! numbers (SPEC §2, principle 5).
+//! Shapes built in the page: boxes, round bodies, sheets and rings, laid
+//! into a [`Model`] that is uploaded once ([`crate::m3::upload`]). What an
+//! artist has drawn comes in as an asset instead ([`crate::figure`]).
+//!
+//! A model holds at most 65 536 vertices (SPEC-D.5.1); a vertex past that
+//! is not laid, and the model is refused when it is uploaded.
 
-use vy_sdk::m3::Model;
-
-pub(crate) use vy_sdk::asset::{mul, IDENTITY, M34};
-
-pub(crate) type V3 = [f32; 3];
-
-pub(crate) const PI: f32 = core::f32::consts::PI;
-pub(crate) const TAU: f32 = core::f32::consts::TAU;
-
-pub(crate) fn sin(x: f32) -> f32 {
-    libm::sinf(x)
-}
-
-pub(crate) fn cos(x: f32) -> f32 {
-    libm::cosf(x)
-}
-
-pub(crate) fn sqrt(x: f32) -> f32 {
-    libm::sqrtf(x)
-}
-
-pub(crate) fn add(a: V3, b: V3) -> V3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-pub(crate) fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-pub(crate) fn scale(a: V3, k: f32) -> V3 {
-    [a[0] * k, a[1] * k, a[2] * k]
-}
-
-pub(crate) fn dot(a: V3, b: V3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-pub(crate) fn cross(a: V3, b: V3) -> V3 {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-pub(crate) fn length(a: V3) -> f32 {
-    sqrt(dot(a, a))
-}
-
-/// `a` of length 1, or `a` itself when it has none.
-pub(crate) fn unit(a: V3) -> V3 {
-    let l = length(a);
-    if l > 0.0 {
-        scale(a, 1.0 / l)
-    } else {
-        a
-    }
-}
-
-pub(crate) fn lerp(a: V3, b: V3, t: f32) -> V3 {
-    add(a, scale(sub(b, a), t))
-}
-
-/// `m · (p, 1)`.
-pub(crate) fn apply(m: &M34, p: V3) -> V3 {
-    [
-        m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
-        m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
-        m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11],
-    ]
-}
-
-/// The matrix whose columns are `x`, `y` and `z` and that moves the
-/// origin to `at`.
-pub(crate) fn columns(x: V3, y: V3, z: V3, at: V3) -> M34 {
-    [
-        x[0], y[0], z[0], at[0], x[1], y[1], z[1], at[1], x[2], y[2], z[2], at[2],
-    ]
-}
-
-/// A turn of `a` radians about y (from +z towards +x), then a move to
-/// `at`.
-pub(crate) fn place(at: V3, a: f32) -> M34 {
-    let (s, c) = (sin(a), cos(a));
-    columns([c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c], at)
-}
-
-/// World to eye for an eye at `eye` looking at `target`: the eye's x is
-/// right, y up and z along the line of sight (SPEC-D.6.1).
-pub(crate) fn look(eye: V3, target: V3) -> M34 {
-    let f = unit(sub(target, eye));
-    let r = unit(cross([0.0, 1.0, 0.0], f));
-    let u = cross(f, r);
-    [
-        r[0],
-        r[1],
-        r[2],
-        -dot(r, eye),
-        u[0],
-        u[1],
-        u[2],
-        -dot(u, eye),
-        f[0],
-        f[1],
-        f[2],
-        -dot(f, eye),
-    ]
-}
-
-/// A hash of three numbers in 0–1, for sparks that fly the same way in
-/// every run.
-pub(crate) fn chance(a: u32, b: u32, k: u32) -> f32 {
-    let mut v =
-        a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77) ^ k.wrapping_mul(0xC2B2_AE3D);
-    v ^= v >> 15;
-    v = v.wrapping_mul(0x2C1B_3C6D);
-    v ^= v >> 12;
-    (v & 0xFFFF) as f32 / 65_535.0
-}
+use crate::m3::Model;
+use crate::math::{cos, sin};
+use crate::space::{add, length, sub, unit, PI, TAU, V3};
 
 /// A box from `lo` to `hi` with flat faces, its image laid `tex` times a
 /// metre along each face.
-pub(crate) fn cuboid(m: &mut Model, lo: V3, hi: V3, rgb: [u8; 3], tex: f32) {
+pub fn cuboid(m: &mut Model, lo: V3, hi: V3, rgb: [u8; 3], tex: f32) {
     let [x0, y0, z0] = lo;
     let [x1, y1, z1] = hi;
     let faces: [(V3, [V3; 4]); 6] = [
@@ -170,8 +56,12 @@ pub(crate) fn cuboid(m: &mut Model, lo: V3, hi: V3, rgb: [u8; 3], tex: f32) {
 
 /// A body of revolution about y: `rings` of (height, radius, colour),
 /// from the bottom up, with `around` sides; its image goes once round and
-/// `tex` times a metre up. The ends are closed.
-pub(crate) fn lathe(m: &mut Model, at: V3, rings: &[(f32, f32, [u8; 3])], around: u16, tex: f32) {
+/// `tex` times a metre up. The ends are closed. Fewer than two rings are
+/// nothing.
+pub fn lathe(m: &mut Model, at: V3, rings: &[(f32, f32, [u8; 3])], around: u16, tex: f32) {
+    if rings.len() < 2 || around == 0 {
+        return;
+    }
     let first = m.vertices() as u16;
     for (i, &(y, r, rgb)) in rings.iter().enumerate() {
         // The slope of the side, for the normals.
@@ -230,14 +120,16 @@ pub(crate) fn lathe(m: &mut Model, at: V3, rings: &[(f32, f32, [u8; 3])], around
     }
 }
 
-/// A grid of `nu` x `nv` cells: `point(u, v)` in 0–1 gives each vertex's
-/// position, normal, image coordinate and colour.
-pub(crate) fn grid(
+/// A sheet of `nu` x `nv` cells, at least one: `point(u, v)` in 0–1 gives
+/// each vertex's position, normal, image coordinate and colour. A ground
+/// with hills, a sail, a wall round a ring.
+pub fn grid(
     m: &mut Model,
     nu: u16,
     nv: u16,
     point: impl Fn(f32, f32) -> (V3, V3, [f32; 2], [u8; 3]),
 ) {
+    let (nu, nv) = (nu.max(1), nv.max(1));
     let first = m.vertices() as u16;
     for j in 0..=nv {
         for i in 0..=nu {
@@ -256,7 +148,7 @@ pub(crate) fn grid(
 }
 
 /// A sphere of radius 1 about the origin.
-pub(crate) fn ball(m: &mut Model, rings: u16, around: u16, rgb: [u8; 3]) {
+pub fn ball(m: &mut Model, rings: u16, around: u16, rgb: [u8; 3]) {
     grid(m, around, rings, |u, v| {
         let (th, ph) = (PI * v, TAU * u);
         let p = [sin(th) * cos(ph), cos(th), sin(th) * sin(ph)];
@@ -265,7 +157,7 @@ pub(crate) fn ball(m: &mut Model, rings: u16, around: u16, rgb: [u8; 3]) {
 }
 
 /// A square of side 1 about the origin in x and y, facing −z.
-pub(crate) fn square(m: &mut Model, rgb: [u8; 3]) {
+pub fn square(m: &mut Model, rgb: [u8; 3]) {
     let n = [0.0, 0.0, -1.0];
     let v: [u16; 4] = core::array::from_fn(|i| {
         let (x, y) = ([-0.5, 0.5, 0.5, -0.5][i], [-0.5, -0.5, 0.5, 0.5][i]);
@@ -274,4 +166,24 @@ pub(crate) fn square(m: &mut Model, rgb: [u8; 3]) {
     });
     m.triangle(v[0], v[1], v[2]);
     m.triangle(v[0], v[2], v[3]);
+}
+
+/// A flat ring about the origin on the ground, facing up, from `inner` out
+/// to 1 and from the turn `from` round to `to` (0 at +z, towards +x, as
+/// [`crate::space::ahead`]): a whole ring, a disc with `inner` 0, or a fan.
+pub fn ring(m: &mut Model, inner: f32, from: f32, to: f32, around: u16, rgb: [u8; 3]) {
+    let first = m.vertices() as u16;
+    for i in 0..=around {
+        let a = from + (to - from) * f32::from(i) / f32::from(around.max(1));
+        for r in [inner, 1.0] {
+            let p = [r * sin(a), 0.0, r * cos(a)];
+            let uv = [0.5 + 0.5 * p[0], 0.5 - 0.5 * p[2]];
+            m.vertex(p, [0.0, 1.0, 0.0], uv, rgb);
+        }
+    }
+    for i in 0..around {
+        let a = first + 2 * i;
+        m.triangle(a, a + 1, a + 3);
+        m.triangle(a, a + 3, a + 2);
+    }
 }

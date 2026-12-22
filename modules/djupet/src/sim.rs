@@ -6,7 +6,8 @@
 
 use alloc::vec::Vec;
 
-use crate::geo::{chance, cos, sin, sqrt, PI, TAU};
+use vy_sdk::math::{cos, sin, sqrt};
+use vy_sdk::space::{chance, turn, PI};
 
 pub(crate) type V2 = [f32; 2];
 
@@ -52,25 +53,13 @@ pub(crate) fn add(a: V2, b: V2, k: f32) -> V2 {
     [a[0] + b[0] * k, a[1] + b[1] * k]
 }
 
-/// The way `yaw` faces: 0 is +z, a quarter turn +x, as `geo::place` turns.
+/// The way `yaw` faces: 0 is +z, a quarter turn +x, as `space::place` turns.
 pub(crate) fn ahead(yaw: f32) -> V2 {
     [sin(yaw), cos(yaw)]
 }
 
 pub(crate) fn yaw_of(d: V2) -> f32 {
-    libm::atan2f(d[0], d[1])
-}
-
-/// The shortest turn from `a` to `b`, −π to π.
-pub(crate) fn turn(a: f32, b: f32) -> f32 {
-    let mut d = (b - a) % TAU;
-    if d > PI {
-        d -= TAU;
-    }
-    if d < -PI {
-        d += TAU;
-    }
-    d
+    vy_sdk::math::atan2(d[0], d[1])
 }
 
 /// `a` turned towards `b` by at most `most`.
