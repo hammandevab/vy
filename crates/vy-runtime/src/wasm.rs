@@ -778,7 +778,7 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
          radius: f32,
          reach: f32|
          -> wasmtime::Result<i32> {
-            with_host(&mut c, |host| host::dl_far(host, [x, y, z], radius, reach))
+            with_host(&mut c, |host| host::dl_far(host, x, y, z, radius, reach))
         },
     )?;
     linker.func_wrap(
