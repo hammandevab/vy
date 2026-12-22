@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Däckets gnistor och band, för eld och svärd, och vantens nät.
+"""Däckets gnistor och band, för eld och svärd, vantens nät och molnen.
 
     python3 modules/dacket/res/bilder.py
 
-skriver gnista.png, band.png och vant.png bredvid sig: kvadratiska med en
+skriver gnista.png, band.png, vant.png och moln.png bredvid sig: kvadratiska med en
 sida som är en 2-potens (SPEC-D.5.4), färgen i sRGB. I gnista.png, fyra
 rutor för SPARKS (SPEC-L.4.1), och band.png, för TRAIL (SPEC-L.4.2), är
 alfa hur mycket som täcks eller läggs till; i vant.png, ett vant och ett
-steg av repstegen, var repet finns, för CUT (SPEC-L.20). Allt är räknat
+steg av repstegen, var repet finns, för CUT (SPEC-L.20); i moln.png, ljust
+där solen når fram och mörkt under ett moln, upprepat åt båda hållen, för
+CLOUDS (SPEC-L.30). Allt är räknat
 här, med ett eget brus; inget är hämtat utifrån.
 
 Ytornas bilder bredvid, plankor.png, segel.png, tra.png, sten.png och
@@ -150,7 +152,24 @@ def vant():
     png(HERE / "vant.png", side, pixel)
 
 
+def moln():
+    """Clouds over the sun, repeating both ways: grey where a cloud is,
+    white where the sun comes through, soft at the edges. Gray, so that
+    the mean of its colours is the share that comes through."""
+    side = 128
+
+    def pixel(x, y):
+        c = fbm(x / 16.0, y / 16.0, 401, 8, octaves=4)
+        t = min(1.0, max(0.0, (c - 0.46) / 0.16))
+        t = t * t * (3 - 2 * t)
+        v = 255 * (1.0 - 0.8 * t)
+        return v, v, v, 255
+
+    png(HERE / "moln.png", side, pixel)
+
+
 if __name__ == "__main__":
     sparks()
     band()
     vant()
+    moln()

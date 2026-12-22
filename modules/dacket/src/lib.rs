@@ -41,7 +41,7 @@ mod tests;
 use fight::Fight;
 use geo::*;
 use vy_sdk::m3::{
-    Air, Cut, Far, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Sheer, Toon,
+    Air, Clouds, Cut, Far, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Sheer, Toon,
 };
 use vy_sdk::prelude::*;
 use world::World;
@@ -82,6 +82,8 @@ pub(crate) const LYKTA_SKEN: ResourceId = ResourceId(24);
 /// The shrouds' net: a shroud and a ratline, a cut-out (ABI 1.9,
 /// SPEC-L.20).
 pub(crate) const VANT: ResourceId = ResourceId(25);
+/// The clouds over the sun, drifting (ABI 1.9, SPEC-L.30).
+pub(crate) const MOLN: ResourceId = ResourceId(26);
 
 /// Where the eye is and what it looks at: low behind the swordsman, over
 /// his shoulder, along the deck towards the mage, the bow and the sun.
@@ -251,6 +253,20 @@ impl Page {
         f.sheer(&Sheer {
             image: SEGEL,
             amount: 1.8,
+        })?;
+        // Clouds drift over the deck and the quay from the sea, their
+        // shadows soft on what receives shadow (SPEC-L.30): the image moved
+        // with the page's time, wrapped to its width.
+        let drift = |speed: f32| {
+            let d = t * speed;
+            d - libm::floorf(d)
+        };
+        f.clouds(&Clouds {
+            image: MOLN,
+            scale: 22.0,
+            x: drift(0.006),
+            z: drift(0.011),
+            strength: 0.5,
         })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).

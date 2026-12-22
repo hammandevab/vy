@@ -1502,6 +1502,8 @@ servern.
 - **Seglet** står mellan ögat och solen, och solen lyser genom duken (`SHEER`, SPEC bilaga L.26):
   dess normal pekar mot ögat, så att det är baksidan som får solen, varm och ljus. Titeln har en
   mörk, genomskinlig platta under sig, så att den syns mot det ljusa seglet.
+- **Molnens skuggor** driver över däcket och kajen (`CLOUDS`, SPEC bilaga L.30): `moln.png`, räknad av
+  `res/bilder.py`, flyttas med sidans tid och tar som mest hälften av solen.
 - **Havet speglar** skeppet, båten, kajen och staden (`MIRROR`, SPEC bilaga L.22): lagret ritas en
   gång till sett genom havets plan, och vattnet läser den bilden flyttad lite av sina vågor.
 - **Vanten** är ett nät av rep från relingen upp mot masten, en platta på var sida med bilden
