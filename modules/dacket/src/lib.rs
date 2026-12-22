@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Air, Focus, Grade, Look, Matter, Rim, Scene, Shade, Toon};
+use vy_sdk::m3::{Air, Cut, Focus, Grade, Look, Matter, Rim, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -77,6 +77,9 @@ pub(crate) const BAT_BILD: ResourceId = ResourceId(22);
 pub(crate) const FYR_BILD: ResourceId = ResourceId(23);
 /// The lanterns' map: where their glass glows (ABI 1.9, SPEC-L.18).
 pub(crate) const LYKTA_SKEN: ResourceId = ResourceId(24);
+/// The shrouds' net: a shroud and a ratline, a cut-out (ABI 1.9,
+/// SPEC-L.20).
+pub(crate) const VANT: ResourceId = ResourceId(25);
 
 /// Where the eye is and what it looks at: low behind the swordsman, over
 /// his shoulder, along the deck towards the mage, the bow and the sun.
@@ -214,6 +217,12 @@ impl Page {
             image: LYKTA_BILD,
             map: LYKTA_SKEN,
             glow: 4.0,
+        })?;
+        // The shrouds are ropes, not cloth: no surface where their net's
+        // alpha is low, and no shadow (SPEC-L.20).
+        f.cut(&Cut {
+            image: VANT,
+            edge: 0.5,
         })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).

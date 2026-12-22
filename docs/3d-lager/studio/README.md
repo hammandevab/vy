@@ -506,5 +506,15 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
 - **Metallen** (SPEC-L.19.2) kom i en egen PR; GL-testets tredje fall är metall som glänser,
   0,001 % av pixlarna mer än 16 från referensen.
 
-**Kvar:** hål i ytor efter bildens alfa (segel, rep, hår), speglingen av det som står över
-vattnet, och instanser i ett anrop på grafikkortet.
+### Urklipp
+
+- **Bilaga L.20 och L.21** står i `SPEC.md`: `dl_cut` (import 73) och opkoden `CUT` (0x1F, 7 byte):
+  där en bilds alfa är under kanten `edge` finns ingen yta hos det som har bilden, varken i
+  bilden, i förpasset eller i skuggkartan. Den kräver ingen `LOOK`. Hotanalysen är
+  `docs/reviews/hotanalys-urklipp.md`. vy-shells GL-test har tre fall
+  (`crates/vy-3dfall/src/urklipp.rs`), 0,011 %, 0,000 % och 0,002 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets vant** är ett nät av rep på var sida från relingen upp mot masten, en platta med
+  `vant.png` urklippt efter alfan, och nätets skugga faller på däcket.
+
+**Kvar:** speglingen av det som står över vattnet, och instanser i ett anrop på grafikkortet.

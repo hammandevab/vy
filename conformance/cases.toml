@@ -11086,6 +11086,7 @@ resources = [
   {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
   {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
   {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
 ]
 
 [[case]]
@@ -11121,4 +11122,5 @@ resources = [
   {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
   {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
   {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
 ]

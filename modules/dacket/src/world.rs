@@ -14,7 +14,7 @@ use vy_sdk::prelude::*;
 
 use crate::geo::*;
 use crate::ting::{self, Ting};
-use crate::{FASAD_KORSVIRKE, FASAD_TRA, GNISTA, HIMMEL, KAJ, PLANKOR, SEGEL, STEN, TRA};
+use crate::{FASAD_KORSVIRKE, FASAD_TRA, GNISTA, HIMMEL, KAJ, PLANKOR, SEGEL, STEN, TRA, VANT};
 
 /// The deck's top.
 pub(crate) const DECK: f32 = 0.3;
@@ -285,6 +285,31 @@ impl World {
                 );
                 meshes.push((rope_id, ground(m, None, 0.0)));
             }
+        }
+
+        // The shrouds: on each side a net of ropes from the rail to high on
+        // the mast, its shrouds narrowing upwards and its ratlines across,
+        // a cut-out of `vant.png` (ABI 1.9, SPEC-L.20), whose net of a
+        // shadow falls on the deck. Four shrouds and 28 ratlines, in cells
+        // of a few triangles each so that no box is large (SPEC-9.3.3).
+        for s in [-1.0f32, 1.0] {
+            let (low, high) = ([4.1 * s, DECK + 0.95], [0.32 * s, DECK + 11.6]);
+            let slope = [high[0] - low[0], high[1] - low[1]];
+            let n = unit([slope[1] * s, -slope[0] * s, 0.0]);
+            let mut net = Model::new();
+            grid(&mut net, 4, 12, |u, v| {
+                let w = 1.0 - v;
+                let x = low[0] + (high[0] - low[0]) * w;
+                let y = low[1] + (high[1] - low[1]) * w;
+                // Along the rail 7.2 to 10.8 at the foot, 8.85 to 9.15 at the
+                // mast.
+                let z = 9.0 + (u - 0.5) * (3.6 + (0.3 - 3.6) * w);
+                ([x, y, z], n, [u * 4.0, v * 28.0], [255, 255, 255])
+            });
+            let id = upload(&net)?;
+            let mut m = mesh(IDENTITY, Some(VANT), 0.0);
+            m.casts = true;
+            meshes.push((id, m));
         }
 
         // Posts at the rails with an arm, each with a lantern under it

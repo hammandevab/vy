@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Däckets gnistor och band, för eld och svärd.
+"""Däckets gnistor och band, för eld och svärd, och vantens nät.
 
     python3 modules/dacket/res/bilder.py
 
-skriver gnista.png och band.png bredvid sig: kvadratiska med en sida som
-är en 2-potens (SPEC-D.5.4), färgen i sRGB. I gnista.png, fyra rutor för
-SPARKS (SPEC-L.4.1), och band.png, för TRAIL (SPEC-L.4.2), är alfa hur
-mycket som täcks eller läggs till. Allt är räknat här, med ett eget brus;
-inget är hämtat utifrån.
+skriver gnista.png, band.png och vant.png bredvid sig: kvadratiska med en
+sida som är en 2-potens (SPEC-D.5.4), färgen i sRGB. I gnista.png, fyra
+rutor för SPARKS (SPEC-L.4.1), och band.png, för TRAIL (SPEC-L.4.2), är
+alfa hur mycket som täcks eller läggs till; i vant.png, ett vant och ett
+steg av repstegen, var repet finns, för CUT (SPEC-L.20). Allt är räknat
+här, med ett eget brus; inget är hämtat utifrån.
 
 Ytornas bilder bredvid, plankor.png, segel.png, tra.png, sten.png och
 kaj.png, är målade och ritas inte här: de är gjorda med en AI-bildmodell
@@ -121,6 +122,35 @@ def band():
     png(HERE / "band.png", side, pixel)
 
 
+def vant():
+    """One cell of the shrouds' net, repeated over them: a shroud down the
+    middle and a ratline across it, each a twisted rope shaded round, and
+    alpha 255 where a rope is and 0 between, over a pixel at the edge."""
+    side = 64
+    shroud, ratline = 5.0, 3.0
+
+    def rope(d, half, along):
+        """A rope `d` from its middle, `half` wide each way, at `along`
+        down its length: its shade and its alpha."""
+        a = min(1.0, max(0.0, half - abs(d) + 0.5))
+        round_ = math.sqrt(max(0.0, 1 - (d / (half + 0.5)) ** 2))
+        twist = 0.5 + 0.5 * math.sin(2 * math.pi * (along + 0.9 * d) / 7.0)
+        return (0.55 + 0.45 * round_) * (0.82 + 0.18 * twist), a
+
+    def pixel(x, y):
+        cx, cy = x + 0.5 - side / 2, y + 0.5 - side / 2
+        s1, a1 = rope(cx, shroud, y)
+        s2, a2 = rope(cy, ratline, x)
+        # The shroud lies over the ratline where they cross.
+        s, a = (s1, a1) if a1 >= 0.5 else (s2, max(a1, a2))
+        n = 0.92 + 0.08 * fbm(x / 5.0, y / 5.0, 77, 13)
+        k = s * n
+        return 112 * k, 88 * k, 60 * k, 255 * a
+
+    png(HERE / "vant.png", side, pixel)
+
+
 if __name__ == "__main__":
     sparks()
     band()
+    vant()

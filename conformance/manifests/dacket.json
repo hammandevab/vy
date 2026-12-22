@@ -29,7 +29,8 @@
     {"path": "../../modules/dacket/res/kanon-0.png", "mime": "image/png", "w": 512, "h": 512},
     {"path": "../../modules/dacket/res/bat-0.png", "mime": "image/png", "w": 512, "h": 512},
     {"path": "../../modules/dacket/res/fyr-0.png", "mime": "image/png", "w": 512, "h": 512},
-    {"path": "../../modules/dacket/res/lykta-sken.png", "mime": "image/png", "w": 256, "h": 256}
+    {"path": "../../modules/dacket/res/lykta-sken.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/dacket/res/vant.png", "mime": "image/png", "w": 64, "h": 64}
   ],
   "fallback": "# Däcket\n\nEtt skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss: referensscenen för 3D-lagrets studiografik. Sidan kräver en Vy-klient med ABI 1.9, som böjer figurer efter deras skelett; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/dacket"
