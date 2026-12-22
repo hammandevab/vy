@@ -2534,6 +2534,13 @@ impl Gl3d {
         let cut_at = at("u_cut");
         let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
         gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
+        // Nothing on the map's unit until a MATTER binds its map: the 2D
+        // path leaves its integer edge table there, and WebGL 2 refuses a
+        // draw whose float sampler reads an integer texture, used or not
+        // (INVALID_OPERATION), where desktop GL draws.
+        gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
+        gl.bind_texture(gles::TEXTURE_2D, None);
+        gl.active_texture(gles::TEXTURE0);
         let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
         let water_time_at = at("u_water_time");
         let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
