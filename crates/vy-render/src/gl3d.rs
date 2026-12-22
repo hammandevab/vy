@@ -1607,9 +1607,13 @@ impl Gl3d {
         gl.bind_texture(gles::TEXTURE_2D, self.joints.map(|(t, _)| t));
         gl.uniform_1_i32(at("u_joints").as_ref(), JOINTS_UNIT);
         gl.active_texture(gles::TEXTURE0);
-        // SPEC-L.21.2: a CUT's holes in the pass.
+        // SPEC-L.21.2: a CUT's holes in the pass. Nothing on unit 0 until
+        // a CUT binds its image: the pass's own texture, which it draws
+        // into, may lie there from the frame before, and WebGL 2 refuses a
+        // draw that could read what it writes (INVALID_OPERATION).
         let cut_at = at("u_cut");
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
+        gl.bind_texture(gles::TEXTURE_2D, None);
         for (((d, draw), &row), cut) in drawn.iter().zip(buffers).zip(rows).zip(cuts) {
             if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
                 continue;
@@ -2393,9 +2397,12 @@ impl Gl3d {
             );
             let model_at = gl.get_uniform_location(p, "u_model");
             let bend_at = gl.get_uniform_location(p, "u_bend");
-            // SPEC-L.21.2: a CUT's holes in the map.
+            // SPEC-L.21.2: a CUT's holes in the map, with nothing on unit 0
+            // until a CUT binds its image, as in the pass before the layer.
             let cut_at = gl.get_uniform_location(p, "u_cut");
             gl.uniform_1_i32(gl.get_uniform_location(p, "u_tex").as_ref(), 0);
+            gl.active_texture(gles::TEXTURE0);
+            gl.bind_texture(gles::TEXTURE_2D, None);
             bind_joints(p);
             for (((d, draw), &row), cut) in drawn.iter().zip(&buffers).zip(&rows).zip(&cuts) {
                 if !d.casts() {
