@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Air, Cut, Focus, Grade, Look, Matter, Rim, Scene, Shade, Toon};
+use vy_sdk::m3::{Air, Cut, Focus, Grade, Look, Matter, Mirror, Rim, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -223,6 +223,13 @@ impl Page {
         f.cut(&Cut {
             image: VANT,
             edge: 0.5,
+        })?;
+        // The sea mirrors the ship, the boat, the quay and the town, moved
+        // a little by its waves (SPEC-L.22): its plane is the swells'
+        // middle.
+        f.mirror(&Mirror {
+            height: world::SEA_LEVEL,
+            ripple: 6.0,
         })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).

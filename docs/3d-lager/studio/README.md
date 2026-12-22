@@ -517,4 +517,14 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
 - **Däckets vant** är ett nät av rep på var sida från relingen upp mot masten, en platta med
   `vant.png` urklippt efter alfan, och nätets skugga faller på däcket.
 
-**Kvar:** speglingen av det som står över vattnet, och instanser i ett anrop på grafikkortet.
+### Spegling
+
+- **Bilaga L.22 och L.23** står i `SPEC.md`: `dl_mirror` (import 74) och opkoden `MIRROR` (0x20, 9
+  byte): listan ritar först en spegelbild av sina ytor sedda genom vattnets plan, bara det som står
+  över det, och vattnet läser den flyttad av sina vågor, med himlen där den inte täcker. Den kostar
+  ytornas rutor en gång till. Hotanalysen är `docs/reviews/hotanalys-spegling.md`. vy-shells
+  GL-test har tre fall (`crates/vy-3dfall/src/spegel.rs`), 0,000 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets hav** speglar skeppet, båten, kajen och staden; i sidans vy syns det mest till höger.
+
+**Kvar:** instanser i ett anrop på grafikkortet.

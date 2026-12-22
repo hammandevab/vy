@@ -45,6 +45,10 @@ pub(crate) struct World {
     settled: bool,
 }
 
+/// The sea's middle, under the swells (`World::sea`): the plane it
+/// mirrors in (SPEC-L.22).
+pub(crate) const SEA_LEVEL: f32 = -1.2;
+
 fn mesh(matrix: M34, image: Option<ResourceId>, gloss: f32) -> Mesh {
     let mut m = Mesh::new(matrix);
     m.image = image;
@@ -363,7 +367,7 @@ impl World {
                 (78.0 - 18.0 * deep) as u8,
                 (92.0 - 10.0 * deep) as u8,
             ];
-            ([x, -1.2 + h, z], unit([-dx, 1.0, -dz]), [u, v], rgb)
+            ([x, SEA_LEVEL + h, z], unit([-dx, 1.0, -dz]), [u, v], rgb)
         });
         // The triangles wholly under the hull go.
         let mut kept = Vec::new();

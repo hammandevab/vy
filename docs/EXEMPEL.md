@@ -1497,6 +1497,8 @@ servern.
   likaså för lådorna och resten.
 - **Lyktornas glas** lyser i sin egen färg (`MATTER`, SPEC bilaga L.18): kartan `lykta-sken.png`,
   gjord ur lyktans egen bild, säger var: dess ljusa varma rutor.
+- **Havet speglar** skeppet, båten, kajen och staden (`MIRROR`, SPEC bilaga L.22): lagret ritas en
+  gång till sett genom havets plan, och vattnet läser den bilden flyttad lite av sina vågor.
 - **Vanten** är ett nät av rep från relingen upp mot masten, en platta på var sida med bilden
   `vant.png` urklippt efter sin alfa (`CUT`, SPEC bilaga L.20): repen finns, och mellan dem syns
   seglet och himlen, och nätets skugga faller på däcket.
