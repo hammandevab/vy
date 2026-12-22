@@ -3321,6 +3321,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vy-3dfall"
+version = "0.8.0"
+dependencies = [
+ "vy-abi",
+ "vy-dl",
+ "vy-render",
+]
+
+[[package]]
 name = "vy-abi"
 version = "0.8.0"
 
@@ -3583,6 +3592,7 @@ dependencies = [
  "glutin",
  "glutin-winit",
  "softbuffer",
+ "vy-3dfall",
  "vy-abi",
  "vy-audio",
  "vy-dl",

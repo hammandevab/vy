@@ -9,7 +9,7 @@
 use vy_dl::{DisplayList, Glass, Look, Mesh, Scene, Shade, Spark, Sparks, Trail, TrailPoint};
 use vy_render::{ImageCache, Model, RgbaImage};
 
-use crate::motor2::Case;
+use crate::Case;
 
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
@@ -220,7 +220,7 @@ fn list(linear: bool, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8> {
 }
 
 /// The cases of SPARKS and TRAIL.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let adding = list(false, |dl| {
         dl.sparks(&Sparks {
             image: 1,

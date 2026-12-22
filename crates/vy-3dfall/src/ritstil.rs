@@ -8,7 +8,7 @@
 use vy_dl::{DisplayList, Grade, Look, Mesh, Scene, Shade, Toon};
 use vy_render::{ImageCache, Model};
 
-use crate::motor2::Case;
+use crate::Case;
 
 /// A model of `positions`, `normals` and `indices`, all of `color`.
 fn model(
@@ -217,7 +217,7 @@ fn list(toon: Toon, bloom: f32, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8> 
 pub(crate) const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The cases of TOON.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let drawn = Toon {
         bands: 3,
         soft: 0.08,

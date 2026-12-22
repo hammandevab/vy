@@ -92,6 +92,8 @@ required-features = ["gl"]
 
 [dev-dependencies]
 wat.workspace = true
+# The 3D layer's cases the GL test draws and holds to the reference.
+vy-3dfall = { path = "../vy-3dfall" }
 # `vy_proto::test_net` for SPEC-9.5.3 through the shell: names that resolve
 # to private and public addresses while the server is on loopback.
 vy-proto = { workspace = true, features = ["test-net"] }

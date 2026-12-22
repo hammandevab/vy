@@ -10,7 +10,7 @@
 use vy_dl::{Bend, DisplayList, Look, Mesh, Scene, Shade};
 use vy_render::{ImageCache, Model, Skin};
 
-use crate::motor2::Case;
+use crate::Case;
 
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
@@ -289,7 +289,7 @@ fn extreme() -> (Vec<u8>, ImageCache) {
 }
 
 /// The cases of ABI 1.9.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let (a, ia) = arms(3, |i| bent_arm(20.0 + 15.0 * i as f32), false);
     let (b, ib) = arms(3, |i| bent_arm(-25.0 * (i as f32 + 1.0)), true);
     // A joint that mirrors in x and stretches: the normals turned over by

@@ -13,7 +13,7 @@ use vy_render::{ImageCache, Model, RasterPath, Renderer, RgbaImage, TextEngine};
 use vy_shell::gl::GlContext;
 
 /// A case: what it is, its list and its images.
-pub(crate) type Case = (&'static str, Vec<u8>, ImageCache);
+pub(crate) use vy_3dfall::Case;
 
 /// SPEC-11.3.3's tolerance.
 const LAYER_SHARE: f64 = 0.005;

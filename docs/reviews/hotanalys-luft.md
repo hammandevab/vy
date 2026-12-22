@@ -38,6 +38,6 @@ resurs, modell eller minne utanför sig själv.
 | Kostnaden | `spec_l_12_5_*` i vy-render |
 | Dimman tunnas ut med höjden | `spec_l_13_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/luft.rs`: dimma lågt på golvet och tunn över
+GL-vägens fall står i `crates/vy-3dfall/src/luft.rs`: dimma lågt på golvet och tunn över
 lådan, och diset mot solen tunnare med höjden. Uppmätt med Mesa llvmpipe: 0,000 % av pixlarna
 mer än 16 fel i båda, det värsta 10 av 255.

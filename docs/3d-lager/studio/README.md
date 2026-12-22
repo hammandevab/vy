@@ -411,7 +411,7 @@ Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
 - **Bilaga L.6 och L.7** står i `SPEC.md`: `dl_toon` (import 66) och opkoden `TOON` (0x18, 46
   byte), med toner, skuggsidans färg, himlens ljus gjort platt och linjer från förpasset.
   Hotanalysen är `docs/reviews/hotanalys-ritstil.md`. Referensen och grafikkortet ritar den; vy-shells
-  GL-test har fyra fall för den (`tests/gl/ritstil.rs`), alla med 0,000 % av pixlarna mer än 16
+  GL-test har fyra fall för den (`crates/vy-3dfall/src/ritstil.rs`), alla med 0,000 % av pixlarna mer än 16
   från referensen under Mesa llvmpipe.
 - **Däcket är tecknat.** Figurerna är gjorda med AI-modeller i tecknad stil, med skelett om 24
   leder och ett klipp var, och ytornas bilder är målade i samma stil (`modules/dacket/res/FIGURER.md`).
@@ -445,7 +445,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   är fullt, hur mjukt det blir och hur brett (en storlek i glödens pyramid, 1–4). Avståndet tas ur
   förpasset, och det mjuka vägs med hur mjuk varje pixel är, så att en skarp figur inte smetas ut
   som en gloria över en mjuk bakgrund. Hotanalysen är `docs/reviews/hotanalys-skarpedjup.md`.
-  Referensen och grafikkortet ritar den; vy-shells GL-test har fyra fall (`tests/gl/skarpedjup.rs`),
+  Referensen och grafikkortet ritar den; vy-shells GL-test har fyra fall (`crates/vy-3dfall/src/skarpedjup.rs`),
   alla med 0,000 % av pixlarna mer än 16 från referensen under Mesa llvmpipe.
 - **Däcket ses som konceptbilden:** ögat lågt bakom svärdsmannen, längs däcket mot solen, skarpt
   där striden är och mjukt bakom. Den dyraste framen tar 63 % av bränslet, och det stora fallets
@@ -457,7 +457,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   byte): en bild, en styrka och en bredd. Ytor med bilden får en kant i solens färg där de vänder
   sig bort från ögat och solen står bakom dem. Den ges per bild, inte för hela lagret, så att
   däcket, som också ses snett långt bort, inte lyser. Hotanalysen är
-  `docs/reviews/hotanalys-kantljus.md`. vy-shells GL-test har tre fall (`tests/gl/kantljus.rs`),
+  `docs/reviews/hotanalys-kantljus.md`. vy-shells GL-test har tre fall (`crates/vy-3dfall/src/kantljus.rs`),
   högst 0,002 % av pixlarna mer än 16 från referensen.
 - **Däckets fem figurer** har kantljus. Den dyraste framen tar 63 % av bränslet.
 
@@ -466,7 +466,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
 - **Bilaga L.12 och L.13** står i `SPEC.md`: `dl_air` (import 69) och opkoden `AIR` (0x1B, 9 byte):
   dimman och diset mot solen ligger som förut under en höjd och tunnas ut med en del av 1/e för
   varje `falloff` över den. Hotanalysen är `docs/reviews/hotanalys-luft.md`. vy-shells GL-test har
-  två fall (`tests/gl/luft.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+  två fall (`crates/vy-3dfall/src/luft.rs`), 0,000 % av pixlarna mer än 16 från referensen.
 - **Däckets** dis ligger lågt över vattnet och kajen, och den målade himlen har sina färger över
   det.
 
@@ -478,7 +478,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   finns i klienten. Det förslaget hade, att spegla det som står över vattnet ur bilden som redan är
   ritad, är inte med: himlen och solen räcker för en hamn sedd snett, och det sparar ett pass.
   Hotanalysen är `docs/reviews/hotanalys-vatten.md`. vy-shells GL-test har tre fall
-  (`tests/gl/vatten.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+  (`crates/vy-3dfall/src/vatten.rs`), 0,000 % av pixlarna mer än 16 från referensen.
 - **Däckets hav** är vatten.
 
 ### Många av samma (steg 5)
@@ -490,7 +490,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   enheter en gång. Referensen och grafikkortet ritar varje instans som en `MESH`; grafikkortet ritar
   dem ännu ett anrop var (`draw_elements_instanced` är klientens sak och kräver ingen ändring i
   ABI:t). Hotanalysen är `docs/reviews/hotanalys-manga.md`. vy-shells GL-test har två fall
-  (`tests/gl/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
+  (`crates/vy-3dfall/src/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
 - **Däckets saker** ritas som `MANY`, och kajen har fått tunnor och lådor i grupper.
 
 ### Material
@@ -500,7 +500,7 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   lyser i ytans egen färg, `glow` stark. Kartan läses där bilden läses. Den gröna kanalen säger var
   ytan är av metall (SPEC-L.19.2): ingen egen färg i solens och himlens ljus, och glansen i dess
   färg. Hål efter bildens alfa är inte med än. Hotanalysen är `docs/reviews/hotanalys-material.md`.
-  vy-shells GL-test har två fall (`tests/gl/material.rs`), 0,000 % av pixlarna mer än 16 från
+  vy-shells GL-test har två fall (`crates/vy-3dfall/src/material.rs`), 0,000 % av pixlarna mer än 16 från
   referensen.
 - **Däckets lyktor** har en karta där glaset lyser.
 - **Metallen** (SPEC-L.19.2) kom i en egen PR; GL-testets tredje fall är metall som glänser,

@@ -8,8 +8,8 @@
 use vy_dl::{DisplayList, Look, Rim, Scene, Toon};
 use vy_render::{ImageCache, RgbaImage};
 
-use crate::motor2::Case;
 use crate::ritstil::{mesh, IDENTITY};
+use crate::Case;
 
 fn images() -> ImageCache {
     let mut white = RgbaImage::new(4, 4);
@@ -71,7 +71,7 @@ fn list(rim: Rim, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8> {
 }
 
 /// The cases of RIM.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let rim = Rim {
         image: 1,
         strength: 3.0,

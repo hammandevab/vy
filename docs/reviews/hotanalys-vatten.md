@@ -46,6 +46,6 @@ sidan själv har laddat upp, som en `MESH` gör, och på inget annat.
 | Kostnaden | `spec_l_14_5_*` i vy-render |
 | Vågornas normal, spegeln och glittret | `spec_l_15_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/vatten.rs`: tre vågor med solens glitter, stilla
+GL-vägens fall står i `crates/vy-3dfall/src/vatten.rs`: tre vågor med solens glitter, stilla
 vatten som speglar himlen, och vågorna vid en senare tid, under en låda och ett klot. Uppmätt med
 Mesa llvmpipe: 0,000 % av pixlarna mer än 16 fel i alla tre, det värsta 2 av 255.

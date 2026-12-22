@@ -1,0 +1,13 @@
+[package]
+name = "vy-3dfall"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cases of the 3D layer (SPEC appendix L) that vy-shell's GL test draws on the GPU and holds to the reference"
+publish = false
+
+[dependencies]
+vy-abi.workspace = true
+vy-dl.workspace = true
+vy-render.workspace = true

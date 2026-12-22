@@ -42,7 +42,7 @@ nummer och ett tal (9 byte) och pekar inte på något minne utanför sig själv.
 | Kostnaden | `spec_l_18_5_*` i vy-render |
 | Glansen, metallen och skenet ur kartan | `spec_l_19_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/material.rs`: en låda och ett klot med en bild vars
+GL-vägens fall står i `crates/vy-3dfall/src/material.rs`: en låda och ett klot med en bild vars
 karta lyser utan att glänsa, en vars karta glänser och lyser lite, och en av metall som glänser.
 Uppmätt med Mesa llvmpipe: 0,000 % av pixlarna mer än 16 fel i de två första och 0,001 % i det
 tredje.

@@ -50,7 +50,7 @@ själv. Avståndet i varje pixel läses ur förpasset som skuggan i vrår och li
 | Kostnaden, med och utan förpass för `SHADE` och `TOON` | `spec_l_8_5_*` i vy-render |
 | Avståndet, det mjuka och vikterna | `spec_l_9_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/skarpedjup.rs`: skarpt vid klotet och mjukt bakom
+GL-vägens fall står i `crates/vy-3dfall/src/skarpedjup.rs`: skarpt vid klotet och mjukt bakom
 med glöd, skarpt vid väggen och mjukt framför den, en teckning med linjer mjuk i storlek 1, och
 storlek 4 halvt mjuk med `SHADE` och `GRADE`. Uppmätt med Mesa llvmpipe: 0,000 % av pixlarna mer
 än 16 fel i alla fyra, det värsta 25 av 255.

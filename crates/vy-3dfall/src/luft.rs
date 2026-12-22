@@ -6,8 +6,8 @@
 
 use vy_dl::{Air, DisplayList, Look, Scene};
 
-use crate::motor2::Case;
 use crate::ritstil::{images, mesh, IDENTITY};
+use crate::Case;
 
 /// ritstil.rs's scene with a fog that is thick from the eye on, and the
 /// sun low ahead.
@@ -63,7 +63,7 @@ fn list(air: Air, haze: f32) -> Vec<u8> {
 }
 
 /// The cases of AIR.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let low = list(
         Air {
             base: 0.3,

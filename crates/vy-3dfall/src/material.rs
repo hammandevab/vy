@@ -7,8 +7,8 @@
 use vy_dl::{DisplayList, Look, Matter};
 use vy_render::{ImageCache, RgbaImage};
 
-use crate::motor2::Case;
 use crate::ritstil::{mesh, scene, IDENTITY};
+use crate::Case;
 
 fn png(rgb: [u8; 3]) -> Vec<u8> {
     let mut img = RgbaImage::new(4, 4);
@@ -71,7 +71,7 @@ fn list(matter: Matter) -> Vec<u8> {
 }
 
 /// The cases of MATTER.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     vec![
         (
             "a glow and no gloss",

@@ -42,7 +42,7 @@ och den pekar inte på något minne utanför sig själv.
 | Kostnaden | `spec_l_10_5_*` i vy-render |
 | Kanten: där, i solens färg, bara för bildens ytor | `spec_l_11_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/kantljus.rs`: kanten på ett klot i motljus, en
+GL-vägens fall står i `crates/vy-3dfall/src/kantljus.rs`: kanten på ett klot i motljus, en
 kant så bred som klotet och stark, och kanten på en teckning med linjer, med en låda utan bild
 bredvid. Uppmätt med Mesa llvmpipe: högst 0,002 % av pixlarna mer än 16 fel (en tongräns i
 teckningen), i de andra två 0,000 %.

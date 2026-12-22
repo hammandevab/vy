@@ -47,6 +47,6 @@ och normalen i varje pixel.
 | Kostnaden, med och utan förpass för `SHADE` | `spec_l_6_5_*` i vy-render |
 | Tonerna, skuggans färg, linjerna och deras bredd | `spec_l_7_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-shell/tests/gl/ritstil.rs`: toner utan linjer, linjer en, två
+GL-vägens fall står i `crates/vy-3dfall/src/ritstil.rs`: toner utan linjer, linjer en, två
 och tre pixlar breda, med glöd, med bara kanter, och med `SHADE` och `GRADE`. Uppmätt med Mesa
 llvmpipe: 0,000 % av pixlarna mer än 16 fel i alla fyra, det värsta 40 av 255 på en tongräns.

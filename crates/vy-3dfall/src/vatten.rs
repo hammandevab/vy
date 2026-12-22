@@ -6,8 +6,8 @@
 
 use vy_dl::{DisplayList, Look, Scene, Water};
 
-use crate::motor2::Case;
 use crate::ritstil::{images, mesh, IDENTITY};
+use crate::Case;
 
 fn scene() -> Scene {
     Scene {
@@ -54,7 +54,7 @@ fn list(water: Water) -> Vec<u8> {
 }
 
 /// The cases of WATER.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let water = Water {
         model: 1,
         matrix: IDENTITY,

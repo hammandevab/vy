@@ -6,8 +6,8 @@
 
 use vy_dl::{DisplayList, Look, Many};
 
-use crate::motor2::Case;
 use crate::ritstil::{images, mesh, scene, IDENTITY};
+use crate::Case;
 
 /// The floor and the wall, a `LOOK`, then `many`.
 fn list(many: &[Many]) -> Vec<u8> {
@@ -36,7 +36,7 @@ fn list(many: &[Many]) -> Vec<u8> {
 }
 
 /// The cases of MANY.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let boxes = Many {
         model: 3,
         image: 0,

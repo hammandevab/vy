@@ -23,43 +23,16 @@
 //! `VY_GL_REQUIRED` is set, as in CI's Mesa step.
 
 #[cfg(not(target_os = "macos"))]
-#[path = "gl/gnistor.rs"]
-mod gnistor;
 #[cfg(not(target_os = "macos"))]
-#[path = "gl/hud.rs"]
-mod hud;
-#[path = "gl/kantljus.rs"]
-mod kantljus;
-#[path = "gl/luft.rs"]
-mod luft;
-#[path = "gl/manga.rs"]
-mod manga;
-#[path = "gl/material.rs"]
-mod material;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
 #[cfg(not(target_os = "macos"))]
-#[path = "gl/ritstil.rs"]
-mod ritstil;
-#[path = "gl/skarpedjup.rs"]
-mod skarpedjup;
-#[path = "gl/vatten.rs"]
-mod vatten;
-
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use super::gnistor;
-    use super::hud;
-    use super::kantljus;
-    use super::luft;
-    use super::manga;
-    use super::material;
     use super::motor2;
-    use super::ritstil;
-    use super::skarpedjup;
-    use super::vatten;
     use std::path::{Path, PathBuf};
+    use vy_3dfall::{gnistor, hud, kantljus, luft, manga, material, ritstil, skarpedjup, vatten};
     use vy_abi::{button, event as kind, font, weight};
     use vy_dl::{DisplayList, Fit, PathCmd};
     use vy_render::gl::PageAt;

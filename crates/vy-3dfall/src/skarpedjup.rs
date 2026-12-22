@@ -7,8 +7,8 @@
 
 use vy_dl::{DisplayList, Focus, Grade, Look, Shade, Toon};
 
-use crate::motor2::Case;
 use crate::ritstil::{images, mesh, scene, IDENTITY};
+use crate::Case;
 
 /// The floor, the wall, a box, a box turned 30 degrees and twice as high,
 /// and a ball, then a `LOOK`, `rest` and the `FOCUS`.
@@ -63,7 +63,7 @@ fn list(focus: Focus, bloom: f32, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8
 }
 
 /// The cases of FOCUS.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     // The ball is about 4.4 from the eye, the boxes 5 to 6.5, the wall 8.
     let ball = Focus {
         distance: 4.4,
