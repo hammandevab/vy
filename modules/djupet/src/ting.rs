@@ -11,6 +11,9 @@ use crate::geo::*;
 use crate::{KANON_BILD, LADA_BILD, LYKTA_BILD, REP_BILD, RODER_BILD, TUNNA_BILD, VALV_BILD};
 
 static VALV: &[u8] = include_bytes!("../res/valv.vyt");
+/// The same arch with 5 000 triangles of its 14 000 (`vy-dev import
+/// --triangles`), for the ring far off.
+static VALV_LANGT: &[u8] = include_bytes!("../res/valv-langt.vyt");
 static TUNNA: &[u8] = include_bytes!("../../dacket/res/tunna.vyt");
 static LADA: &[u8] = include_bytes!("../../dacket/res/lada.vyt");
 static LYKTA: &[u8] = include_bytes!("../../dacket/res/lykta.vyt");
@@ -89,23 +92,18 @@ pub(crate) fn sized(at: V3, a: f32, k: f32) -> M34 {
     columns([c, 0.0, -s], [0.0, k, 0.0], [s, 0.0, c], at)
 }
 
-/// The hall: a ring of arches round the deck, those behind larger, each
-/// turned towards the middle.
-fn arches() -> Vec<M34> {
-    let mut at = Vec::new();
-    for (ring, (n, r, k, y)) in [(9u32, 16.0f32, 1.4f32, -2.5f32), (12, 27.0, 2.3, -2.6)]
-        .into_iter()
-        .enumerate()
-    {
-        for i in 0..n {
-            let j = ring as u32 * 50 + i;
+/// A ring of the hall's `n` arches, `r` out and `k` times as large, each
+/// turned towards the middle: ring 0 the near one, 1 the far.
+fn arches(ring: u32, n: u32, r: f32, k: f32, y: f32) -> Vec<M34> {
+    (0..n)
+        .map(|i| {
+            let j = ring * 50 + i;
             let a = TAU * (i as f32 + 0.35 * chance(j, 3, 1)) / n as f32 + 0.3;
             let r = r + 1.6 * (chance(j, 4, 1) - 0.5);
             let p = [r * sin(a), y - 0.5 * chance(j, 5, 1), r * cos(a)];
-            at.push(sized(p, a, k * (0.92 + 0.2 * chance(j, 6, 1))));
-        }
-    }
-    at
+            sized(p, a, k * (0.92 + 0.2 * chance(j, 6, 1)))
+        })
+        .collect()
 }
 
 /// Every kind of thing, read (not yet uploaded).
@@ -116,7 +114,8 @@ pub(crate) fn all() -> Result<Vec<Ting>, VyError> {
             .collect()
     };
     Ok(alloc::vec![
-        Ting::new(VALV, VALV_BILD, arches(), true)?,
+        Ting::new(VALV, VALV_BILD, arches(0, 9, 16.0, 1.4, -2.5), true)?,
+        Ting::new(VALV_LANGT, VALV_BILD, arches(1, 12, 27.0, 2.3, -2.6), true,)?,
         Ting::new(
             TUNNA,
             TUNNA_BILD,

@@ -8,7 +8,8 @@ ja till att de ligger i repot. Inget här är hämtat från ett spel eller ett v
 | `svardsman.glb` | Däckets svärdsman med sju klipp: `Hugg` (1,53 s), `Vakt` (1,70), `Spring` (0,73), `Rulla` (1,87), `Traff` (1,67), `Faller` (3,00) och `Hugg2` (3,20). Bilden är Däckets, `modules/dacket/res/svardsman-0.png`, som manifestet pekar på |
 | `krabba.glb` | krabban: 14 000 trianglar, 5,9 m bred, skelett om 23 leder (`Kropp`; `ArmP`, `ForeP`, `KloP` på +x-sidan och `ArmN` … på −x; `BenP1a`, `BenP1b` … `BenN4b`, benen framifrån). Inga klipp: `src/figures.rs` vrider lederna efter vad striden säger |
 | `val.glb` | valen: 14 000 trianglar, 6,4 m lång, skelett om 7 leder (`Kropp`, `Rygg1`, `Rygg2`, `Stjart`, `Fena`, `FenaV`, `FenaH`), simmar av `src/figures.rs` |
-| `valv.glb` | ett valv ur salen: 14 000 trianglar, 5,6 m högt, utan skelett; ritas 21 gånger med `MANY` |
+| `valv.glb` | ett valv ur salen: 14 000 trianglar, 5,6 m högt, utan skelett; ritas nio gånger nära däcket med `MANY` |
+| `valv-langt.vyt` | samma valv med 5 000 trianglar, tolv gånger längre bort: `vy-dev import modules/djupet/res/valv.glb modules/djupet/res --triangles 5000 --name valv-langt` |
 | `*.vyt`, `krabba-0.png`, `val-0.png`, `valv-0.png` | vad `vy-dev import` gör av filerna; sidan bär `.vyt` i sin modul |
 
 Så gjordes de:

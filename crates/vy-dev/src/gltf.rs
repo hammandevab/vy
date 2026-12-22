@@ -30,6 +30,8 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 
+mod simplify;
+
 /// Most vertices of a model (SPEC-D.5.1).
 const MAX_VERTICES: usize = 65_536;
 const _: () = assert!(PART_VERTICES <= MAX_VERTICES);
@@ -93,6 +95,18 @@ pub struct Summary {
 /// Imports `path` into `out_dir`: `<stem>.vyt` and `<stem>-<i>.png`. Files
 /// a `.gltf` names are read beside it.
 pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
+    import_file_as(path, out_dir, None, None)
+}
+
+/// [`import_file`] with at most `triangles` triangles in all, for a model
+/// seen far off or in a crowd ([`convert_to`]), and the asset named
+/// `<name>.vyt`: beside the whole one, with the same images.
+pub fn import_file_as(
+    path: &Path,
+    out_dir: &Path,
+    triangles: Option<usize>,
+    name: Option<&str>,
+) -> Result<Imported> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let stem = path
         .file_stem()
@@ -108,9 +122,10 @@ pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
         let p = beside(&dir, uri)?;
         std::fs::read(&p).with_context(|| format!("reading {}", p.display()))
     };
-    let imported = convert(&bytes, &stem, &load)?;
+    let imported = convert_to(&bytes, &stem, &load, triangles)?;
     std::fs::create_dir_all(out_dir)?;
-    std::fs::write(out_dir.join(format!("{stem}.vyt")), &imported.asset)?;
+    let asset = name.unwrap_or(&stem);
+    std::fs::write(out_dir.join(format!("{asset}.vyt")), &imported.asset)?;
     for (name, png, _) in &imported.images {
         std::fs::write(out_dir.join(name), png)?;
     }
@@ -482,6 +497,40 @@ impl Prim {
         }
     }
 
+    /// With its share of `most` triangles, of `in_all` in the file.
+    fn fewer(self, most: usize, in_all: usize, what: &str, notes: &mut Vec<String>) -> Prim {
+        let had = self.indices.len() / 3;
+        let share = (most.saturating_mul(had) / in_all.max(1)).max(4);
+        if had <= share {
+            return self;
+        }
+        let indices = simplify::simplify(
+            &simplify::Shape {
+                positions: &self.positions,
+                uvs: &self.uvs,
+                skin: &self.skin,
+                indices: &self.indices,
+            },
+            share,
+        );
+        let left = indices.len() / 3;
+        notes.push(if left > share {
+            format!("{what}: {had} triangles made {left}, not the {share} asked for: its seams and open edges need them")
+        } else {
+            format!("{what}: {had} triangles made {left}")
+        });
+        let mut out = Prim::default();
+        let mut map: HashMap<u32, u32> = HashMap::new();
+        for v in indices {
+            let i = *map.entry(v).or_insert_with(|| {
+                out.push_from(&self, v as usize);
+                (out.positions.len() - 1) as u32
+            });
+            out.indices.push(i);
+        }
+        out
+    }
+
     /// Cut into parts of at most 8 192 vertices ([`PART_VERTICES`], well
     /// under the 65 536 of a model) and 3 000 000 indices, triangles in
     /// their order.
@@ -675,6 +724,19 @@ pub fn convert(
     bytes: &[u8],
     stem: &str,
     load: &dyn Fn(&str) -> Result<Vec<u8>>,
+) -> Result<Imported> {
+    convert_to(bytes, stem, load, None)
+}
+
+/// [`convert`] with at most `triangles` triangles in all, each mesh its
+/// share of them (`gltf/simplify.rs`). Every vertex left is one of the
+/// file's; a mesh that cannot be brought down that far keeps what it needs,
+/// and a note says so.
+pub fn convert_to(
+    bytes: &[u8],
+    stem: &str,
+    load: &dyn Fn(&str) -> Result<Vec<u8>>,
+    triangles: Option<usize>,
 ) -> Result<Imported> {
     let (json, bin) = container(bytes)?;
     let asset_version = json
@@ -915,6 +977,18 @@ pub fn convert(
     }
     summary.skins = skins.len();
 
+    // The triangles the file draws, for each mesh's share of a budget.
+    let in_all: usize = order
+        .iter()
+        .filter_map(|&(n, _)| get(&json, "meshes").get(num(&all[n], "mesh")?))
+        .flat_map(|mesh| get(mesh, "primitives"))
+        .filter_map(|p| {
+            let corners = num(p, "indices")
+                .or_else(|| p.get("attributes").and_then(|a| num(a, "POSITION")))?;
+            num(get(&json, "accessors").get(corners)?, "count")
+        })
+        .fold(0usize, |sum, n| sum.saturating_add(n / 3));
+
     // Parts: each primitive of each node's mesh, in the tree's order.
     let mut parts = 0usize;
     for (ours_index, &(n, _)) in order.iter().enumerate() {
@@ -1082,6 +1156,10 @@ pub fn convert(
                     image: None,
                 },
             };
+            if let Some(most) = triangles {
+                prim = prim.fewer(most, in_all, &at(), &mut notes);
+            }
+            let count = prim.positions.len();
             let pieces = prim.split();
             if pieces.len() > 1 {
                 notes.push(format!(

@@ -21,7 +21,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Tassar | `tassar` | inga | 186 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
-| Djupet | `djupet` | inga | 4,1 MB, varav figurerna och sakerna 3,9 MB, och 20 bilder, 14 av dem Däckets |
+| Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1562,8 +1562,8 @@ sådan klient är släppt än; den ligger inte på den publika servern.
   Klienten böjer dem (`BEND`).
 - **Vattnet** är diset, solens ljus brutet till ett nät av vågorna ovanför (`CLOUDS` med `ljus.png`,
   som driver med sidans tid), strålar genom takets hål, bubblor i strängar och tång som vajar (`WIND`).
-- **Salen** är ett enda valv, ritat 21 gånger med `MANY` i två ringar runt däcket, med en målad sal
-  långt bort. Sakerna på däcket är Däckets, ur dess katalog.
+- **Salen** är ett enda valv, ritat 21 gånger med `MANY` i två ringar runt däcket, den yttre med en
+  grövre variant ur samma fil (`vy-dev import --triangles`), med en målad sal långt bort. Sakerna på däcket är Däckets, ur dess katalog.
 - **Ögat** följer svärdsmannen snett bakifrån med krabban framför sig, svänger fort när krabban har
   rusat förbi honom och skakar när något tungt slår ned.
 - **Ljuden och musiken** (`src/sound.rs`) räknar sidan själv medan salen byggs, några tusen sampel per

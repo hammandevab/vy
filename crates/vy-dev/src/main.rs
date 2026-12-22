@@ -18,7 +18,7 @@ fn usage() -> ExitCode {
          vy-dev publish --save-key\n  \
          vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev handbook [--out <file.md>]\n  \
-         vy-dev import <file.glb|file.gltf> <out-dir>"
+         vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]"
     );
     ExitCode::from(2)
 }
@@ -145,14 +145,30 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
 /// `vy-dev import`: a glTF 2.0 file into an asset and its images
 /// (`vy_dev::gltf`), and the manifest's lines for the images.
 fn cmd_import(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &[], &[])?;
+    let a = Args::parse(args, &["triangles", "name"], &[])?;
     let [file, out] = a.positional.as_slice() else {
         return Ok(usage());
     };
     let (file, out) = (Path::new(file), Path::new(out));
-    let got = vy_dev::gltf::import_file(file, out)?;
+    let triangles = match a.value("triangles") {
+        Some(n) => Some(
+            n.parse::<usize>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| anyhow!("--triangles {n:?} is not a number of triangles"))?,
+        ),
+        None => None,
+    };
+    let name = a.value("name");
+    if name.is_some_and(|n| n.is_empty() || n.contains(['/', '\\', ':'])) {
+        bail!("--name is the asset's name, without a folder");
+    }
+    let got = vy_dev::gltf::import_file_as(file, out, triangles, name)?;
     let s = got.summary;
-    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let stem = match name {
+        Some(n) => n.into(),
+        None => file.file_stem().unwrap_or_default().to_string_lossy(),
+    };
     println!(
         "wrote {}: {} parts, {} vertices, {} triangles, {} nodes, {} skins with {} joints, {} clips",
         out.join(format!("{stem}.vyt")).display(),

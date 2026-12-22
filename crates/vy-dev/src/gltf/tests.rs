@@ -596,6 +596,43 @@ fn djupets_figures_are_what_the_import_makes() {
     }
 }
 
+/// The far ring's arch in Djupet is what `vy-dev import --triangles 5000
+/// --name valv-langt` makes of the same file: at most as many triangles,
+/// every vertex one of the whole arch's, and the same image.
+#[test]
+fn djupets_far_arch_is_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/djupet/res");
+    let glb = std::fs::read(res.join("valv.glb")).unwrap();
+    let whole = convert(&glb, "valv", &none).unwrap();
+    let far = convert_to(&glb, "valv", &none, Some(5_000)).unwrap();
+    assert!(far.asset == std::fs::read(res.join("valv-langt.vyt")).unwrap());
+    assert_eq!(
+        (whole.summary.triangles, far.summary.triangles),
+        (14_000, 5_000)
+    );
+    assert!(far.images == whole.images);
+    assert!(
+        far.notes[0].ends_with("14000 triangles made 5000"),
+        "{:?}",
+        far.notes
+    );
+    let vertices = |bytes: &[u8]| -> Vec<Vec<u8>> {
+        let mut v: Vec<Vec<u8>> = Asset::parse(bytes)
+            .unwrap()
+            .parts
+            .iter()
+            .flat_map(|p| p.model[8..8 + 36 * p.vertices()].chunks_exact(36))
+            .map(<[u8]>::to_vec)
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let all = vertices(&whole.asset);
+    assert!(vertices(&far.asset)
+        .iter()
+        .all(|v| all.binary_search(v).is_ok()));
+}
+
 /// Granskning 0150, fynd 1: a file's addresses are decoded before they are
 /// checked, and none leads out of its folder: not `..` written plainly or
 /// %-encoded, not an absolute path, a drive, a `\` or a share, not a NUL,
