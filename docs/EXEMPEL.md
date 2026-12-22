@@ -1495,6 +1495,8 @@ servern.
 - **Sakerna** ritas en del i taget med alla platser den står på (`MANY`, SPEC bilaga L.16): en
   opkod för tunnornas delar med alla nitton tunnor, på däck och i grupper längs kajen, och
   likaså för lådorna och resten.
+- **Lyktornas glas** lyser i sin egen färg (`MATTER`, SPEC bilaga L.18): kartan `lykta-sken.png`,
+  gjord ur lyktans egen bild, säger var: dess ljusa varma rutor.
 - **Havet** är vatten (`WATER`, SPEC bilaga L.14): fyra vågor vid sidans tid ger varje punkt en
   normal, och ytan speglar himlen och solen, som glittrar mot ögat.
 - **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",

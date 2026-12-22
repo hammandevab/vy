@@ -493,5 +493,15 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   (`tests/gl/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
 - **Däckets saker** ritas som `MANY`, och kajen har fått tunnor och lådor i grupper.
 
-**Kvar:** speglingen av det som står över vattnet, instanser i ett anrop på grafikkortet, och
-glans, metall, sken och hål per texel (`MATTER`).
+### Material
+
+- **Bilaga L.18 och L.19** står i `SPEC.md`: `dl_matter` (import 72) och opkoden `MATTER` (0x1E, 9
+  byte): en bild får en karta, en andra bild vars röda kanal multiplicerar glansen och vars blå
+  lyser i ytans egen färg, `glow` stark. Kartan läses där bilden läses. Metall (den gröna kanalen)
+  och hål efter bildens alfa är inte med än. Hotanalysen är `docs/reviews/hotanalys-material.md`.
+  vy-shells GL-test har två fall (`tests/gl/material.rs`), 0,000 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets lyktor** har en karta där glaset lyser.
+
+**Kvar:** metall och hål i ytor efter bildens alfa (segel, rep, hår), speglingen av det som står
+över vattnet, och instanser i ett anrop på grafikkortet.

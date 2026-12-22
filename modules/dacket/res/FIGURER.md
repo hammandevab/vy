@@ -59,3 +59,5 @@ AI-bildmodell i samma stil som figurerna, nedskalade och sparade i 256 färger. 
 alfa: sidan lägger ingen `RELIEF`, ritstilens linjer och toner gör det arbetet.
 
 `gnista.png` och `band.png` räknas av `bilder.py`.
+`lykta-sken.png`, lyktans karta för `MATTER` (SPEC bilaga L.18), räknas av `sken.py` ur
+`lykta-0.png`: blå där bilden är ljus och varm, glaset, och svart annars; 256 × 256.

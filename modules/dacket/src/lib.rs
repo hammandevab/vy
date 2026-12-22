@@ -40,7 +40,7 @@ mod tests;
 
 use fight::Fight;
 use geo::*;
-use vy_sdk::m3::{Air, Focus, Grade, Look, Rim, Scene, Shade, Toon};
+use vy_sdk::m3::{Air, Focus, Grade, Look, Matter, Rim, Scene, Shade, Toon};
 use vy_sdk::prelude::*;
 use world::World;
 
@@ -75,6 +75,8 @@ pub(crate) const RODER_BILD: ResourceId = ResourceId(20);
 pub(crate) const KANON_BILD: ResourceId = ResourceId(21);
 pub(crate) const BAT_BILD: ResourceId = ResourceId(22);
 pub(crate) const FYR_BILD: ResourceId = ResourceId(23);
+/// The lanterns' map: where their glass glows (ABI 1.9, SPEC-L.18).
+pub(crate) const LYKTA_SKEN: ResourceId = ResourceId(24);
 
 /// Where the eye is and what it looks at: low behind the swordsman, over
 /// his shoulder, along the deck towards the mage, the bow and the sun.
@@ -206,6 +208,12 @@ impl Page {
         f.air(&Air {
             base: 0.5,
             falloff: 10.0,
+        })?;
+        // The lanterns' glass glows in its own colour (SPEC-L.18).
+        f.matter(&Matter {
+            image: LYKTA_BILD,
+            map: LYKTA_SKEN,
+            glow: 4.0,
         })?;
         fight.bends(f, t)?;
         // The things, a part once with every place it stands (SPEC-L.16).
