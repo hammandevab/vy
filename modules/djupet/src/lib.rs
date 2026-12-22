@@ -24,6 +24,7 @@ mod figures;
 mod fx;
 mod sim;
 mod sound;
+mod synth;
 mod ting;
 mod world;
 
@@ -34,7 +35,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use figures::Figures;
 use sim::{Ask, Fight, What};
-use sound::Sounds;
+use synth::Sounds;
 use vy_sdk::figure::Figure;
 use vy_sdk::key_down;
 use vy_sdk::m3::{
@@ -129,6 +130,8 @@ struct Page {
     fight: Fight,
     state: State,
     sounds: Sounds,
+    /// The last thing that happened that has been heard.
+    heard: u32,
     ready: bool,
     /// Strike, roll and call pressed since the last frame.
     pressed: [bool; 3],
@@ -321,7 +324,7 @@ impl Page {
         self.fight = Fight::new();
         self.state = State::Fights;
         self.pressed = [false; 3];
-        self.sounds.afresh();
+        self.heard = 0;
         if let Some(f) = &mut self.figures {
             f.afresh();
         }
@@ -372,7 +375,7 @@ impl Page {
         if let Some(figures) = &mut self.figures {
             figures.pose(&self.fight, dt)?;
         }
-        self.sounds.fight(&self.fight);
+        self.heard = sound::hear(&self.sounds, &self.fight, self.heard);
         self.sounds
             .music(dt, self.state == State::Fights, self.fight.boss.angry);
         Ok(())
@@ -638,6 +641,7 @@ impl App for Page {
             fight: Fight::new(),
             state: State::Waits,
             sounds: Sounds::new(),
+            heard: 0,
             ready: false,
             pressed: [false; 3],
             button: None,
