@@ -852,7 +852,8 @@ L.16 och L.17, `docs/reviews/hotanalys-material.md` för L.18 och L.19 och
 `docs/reviews/hotanalys-urklipp.md` för L.20 och L.21, `docs/reviews/hotanalys-spegling.md`
 för L.22 och L.23, `docs/reviews/hotanalys-skugga-langt-bort.md` för L.24 och L.25,
 `docs/reviews/hotanalys-genomsken.md` för L.26 och L.27, `docs/reviews/hotanalys-vind.md` för
-L.28 och L.29 och `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31; bakgrunden står i
+L.28 och L.29, `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31 och
+`docs/reviews/hotanalys-paketets-filer.md` för L.32; bakgrunden står i
 `docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
 (SPEC-L.1.2); statusraden överst säger vilken release det är.
 
@@ -1331,3 +1332,19 @@ skrivna i reella tal, och hur nära dem en implementation ska ligga står i SPEC
 
 - **[SPEC-L.31.1]** I en lista med en `CLOUDS` som gäller får varje punkt `p` som tar emot skugga (SPEC-D.7.5) sin skugga `S` (SPEC-D.7.5, SPEC-I.3.4, SPEC-L.25.2) och `S'` (SPEC-L.27.1) gånger `k = 1 − strength · (1 − m)`, också när listan inte har något som kastar skugga och `S` därför är 1. `m` är medelvärdet av bildens röda, gröna och blå, som tal 0–1 ur byten, i punkten `(u, v) = ((p_x − l_x · p_y / l_y′) / scale + x, (p_z − l_z · p_y / l_y′) / scale + z)` i bildens bredder, där `l` är riktningen mot solen (SPEC-D.7.4) och `l_y′ = max(l_y, 1/16)`: `p` ställd längs solen på planet `y = 0`.
 - **[SPEC-L.31.2]** Bilden läses upprepad och bilinjärt i sin egen storlek, storlek 0, med `(u, v)` och punkternas mitt som SPEC-D.7.3 säger och utan dess mindre storlekar.
+
+### L.32 Paketets egna filer
+
+Ett paket får bära rådata, upp till 32 MB med dess bilder (SPEC-4.1.5), men en sida har bara kunnat
+rita paketets bilder: figurer, banor och ljud har fått ligga i modulen, som är högst 8 MB
+(SPEC-4.1.4). `res_read` låter sidan läsa sina egna rådatafiler när den behöver dem. Den kräver ingen
+capability: innehållet är sidans eget, står i dess manifest med sin SHA-256 och är hämtat med den.
+Inget i bilaga D, H, I eller L.2–L.31 ändras.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 79 | `res_read(id: i32, at: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | 1.9 |
+
+- **[SPEC-L.32.1]** `res_read(id, at, dst_ptr, max)` är ny i 1.9 med signaturen ovan, den sjuttionionde importen i förteckningen. Resursen `id` (SPEC-4.5.1) ska vara rådata, `application/octet-stream` i manifestet. Med `max` över 0 kopieras `n = min(max, storleken − at)` byte ur filen från byte `at` till `dst_ptr`, och `n` returneras: 0 när `at` är filens slut. Med `max = 0` kopieras inget och `storleken − at` returneras, hur mycket som är kvar.
+- **[SPEC-L.32.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_RESOURCE` när `id` inte är en resurs i paketet (0 är modulen själv) eller är en bild eller ett typsnitt; `E_ARG` när `at` är negativt eller större än filens storlek, när `dst_ptr` eller `max` är negativt eller när de `n` byten från `dst_ptr` inte ligger i modulens minne. Ett anrop som returnerar ett fel kopierar ingenting. Samma anrop ger samma svar var i sidans liv det än görs, också utanför en frame.
+- **[SPEC-L.32.3]** Vad läsningen kostar av frame-budgeten (SPEC-5.3.3) är klientens eget mått och inte en del av ABI:t. Vy:s klient debiterar 1 ns logisk tid för varje byte som kopieras.
