@@ -15,7 +15,12 @@
     {"path": "../../modules/angen/res/mark.png", "mime": "image/png", "w": 512, "h": 512},
     {"path": "../../modules/angen/res/stra.png", "mime": "image/png", "w": 64, "h": 64},
     {"path": "../../modules/angen/res/trad-0.png", "mime": "image/png", "w": 512, "h": 512},
-    {"path": "../../modules/angen/res/bjorn-0.png", "mime": "image/png", "w": 1024, "h": 1024}
+    {"path": "../../modules/angen/res/bjorn-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/djupet/res/svardsman.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/hamnen/res/skugga.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/angen/res/bjorn.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/angen/res/trad.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/angen/res/trad-langt.vyt", "mime": "application/octet-stream"}
   ],
   "fallback": "# Ängen\n\nEn svärdsman och hans björn mot tre taggrötter som gjort en blomsteräng vissen. Gå med WASD eller pilarna, slå med J eller vänster musknapp, rulla undan med mellanslag eller höger musknapp och kalla på björnen med E när mätaren är full. Sidan kräver en Vy-klient med ABI 1.9; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/angen"

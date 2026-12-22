@@ -7,7 +7,7 @@ ligger i repot. Inget här är hämtat från ett spel eller ett varumärke.
 | --- | --- |
 | `bjorn.glb` | en björn med mossa och löv: skelett om 24 leder och fyra klipp, `Rusar` (dess eget), `Vakt`, `Spring` och `Hugg` |
 | `trad.glb` | ett lövträd, 6 000 trianglar |
-| `*.vyt`, `*-0.png` | vad `vy-dev import` gör av filerna; sidan bär `.vyt` i sin modul |
+| `*.vyt`, `*-0.png` | vad `vy-dev import` gör av filerna; sidan läser `.vyt` ur paketet (`vy_sdk::res`) |
 | `himmel.png` | en dal med berg och skog under molnhimmel (1024 × 1024, 256 färger); sidan lägger den fyra gånger runt sig, varannan spegelvänd, så att ingen skarv syns |
 | `mark.png` | gräsmarken uppifrån (512 × 512, 256 färger), som går att lägga sida vid sida |
 | `stra.png` | nästan vit, lite ljusare i mitten av strået; dess `WIND` är gräsets |

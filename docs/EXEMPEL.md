@@ -23,7 +23,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
 | Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
 | Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
-| Ängen | `angen` | inga | 2,3 MB, varav figurerna och träden 2,1 MB, och tio bilder, fyra av dem Däckets och en Hamnens |
+| Ängen | `angen` | inga | 237 KB, fem filer om 2,1 MB med figurerna och träden, och tio bilder, fyra av dem Däckets och en Hamnens |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1624,6 +1624,8 @@ under arbete) och ligger inte på den publika servern.
   sin plats, så att fälten hänger ihop.
 - **Det vissna.** `Fight::withered` säger hur vissen ängen är på en plats: tuvorna blir låga och bruna
   utan blommor. När en rot är borta går en våg ut från den, och gräset reser sig och blommar bakom den.
+- **Figurerna och träden** ligger som filer i paketet bredvid modulen och läses en per frame med
+  `vy_sdk::res` (`res_read`, SPEC bilaga L.32). Så ryms ett större spel: modulen får vara 8 MB, filerna 32.
 - **Runt om** står skogen i två avstånd ur samma fil, den bortre så grov som dess sömmar tillåter, ett
   gammalt träd i fjärran, kullar, molnens skuggor (`CLOUDS`) och en målad dal med berg.
 

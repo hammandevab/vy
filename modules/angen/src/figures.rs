@@ -14,10 +14,6 @@ use crate::sim::{self, Bears, Does, Doing, Fight, Shade};
 use crate::world::on;
 use crate::{BJORN_BILD, KAMPE_BILD, SKUGGA_BILD};
 
-static KAMPE: &[u8] = include_bytes!("../../djupet/res/svardsman.vyt");
-static SKUGGA: &[u8] = include_bytes!("../../hamnen/res/skugga.vyt");
-static BJORN: &[u8] = include_bytes!("../res/bjorn.vyt");
-
 const HILT: V3 = [0.0, -0.05, 0.1];
 const TIP: V3 = [0.0, -0.05, 0.86];
 /// How many poses those that run share, and those that wait.
@@ -52,19 +48,23 @@ fn through(t: f32, bite: f32, long: f32, c: [f32; 3]) -> f32 {
 }
 
 impl Figures {
-    pub(crate) fn hero() -> Result<Figure<'static>, VyError> {
-        Figure::new(KAMPE, KAMPE_BILD)
+    pub(crate) fn hero(file: &'static [u8]) -> Result<Figure<'static>, VyError> {
+        Figure::new(file, KAMPE_BILD)
     }
 
-    pub(crate) fn bear() -> Result<Figure<'static>, VyError> {
-        Figure::new(BJORN, BJORN_BILD)
+    pub(crate) fn bear(file: &'static [u8]) -> Result<Figure<'static>, VyError> {
+        Figure::new(file, BJORN_BILD)
     }
 
-    pub(crate) fn new(hero: Figure<'static>, bear: Figure<'static>) -> Result<Self, VyError> {
+    pub(crate) fn new(
+        hero: Figure<'static>,
+        bear: Figure<'static>,
+        crowd: &'static [u8],
+    ) -> Result<Self, VyError> {
         Ok(Figures {
             hero,
             bear,
-            crowd: Crowd::new(SKUGGA, SKUGGA_BILD)?,
+            crowd: Crowd::new(crowd, SKUGGA_BILD)?,
             drawn: Vec::with_capacity(sim::MOST),
             blade: Vec::new(),
         })

@@ -39,6 +39,7 @@ use vy_sdk::key_down;
 use vy_sdk::m3::{Air, Clouds, Far, Focus, Grade, Look, Rim, Scene, Shade, Toon, Wind};
 use vy_sdk::math::{cos, exp, floor, sin};
 use vy_sdk::prelude::*;
+use vy_sdk::res;
 use vy_sdk::space::{chance, look, turn, TAU, V3};
 use world::{on, World};
 
@@ -54,6 +55,21 @@ pub(crate) const MARK: ResourceId = ResourceId(7);
 pub(crate) const STRA: ResourceId = ResourceId(8);
 pub(crate) const TRAD_BILD: ResourceId = ResourceId(9);
 pub(crate) const BJORN_BILD: ResourceId = ResourceId(10);
+/// The figures and the trees, after the images: files of the package
+/// (SPEC bilaga L.32), read one a frame.
+const FILES: [ResourceId; 5] = [
+    ResourceId(11),
+    ResourceId(12),
+    ResourceId(13),
+    ResourceId(14),
+    ResourceId(15),
+];
+/// Which is which of them.
+const KAMPE: usize = 0;
+const SKUGGA: usize = 1;
+const BJORN: usize = 2;
+pub(crate) const TRAD: usize = 3;
+pub(crate) const TRAD_LANGT: usize = 4;
 
 const INK: Color = Color::rgb(0xFB, 0xF2, 0xE4);
 const DIM: Color = Color::rgb(0xDC, 0xE2, 0xC8);
@@ -108,6 +124,8 @@ struct Page {
     title: StyleId,
     text: StyleId,
     small: StyleId,
+    /// What has been read of `FILES`.
+    files: Vec<&'static [u8]>,
     world: World,
     built: u32,
     whole: bool,
@@ -656,6 +674,7 @@ impl App for Page {
             title: text_style(Font::Sans, 24.0, 700, INK)?,
             text: text_style(Font::Sans, 17.0, 700, INK)?,
             small: text_style(Font::Sans, 13.0, 400, DIM)?,
+            files: Vec::with_capacity(FILES.len()),
             world: World::new(),
             built: 0,
             whole: false,
@@ -677,17 +696,24 @@ impl App for Page {
 
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         request_frame();
-        // The world a part a frame, then a figure read a frame, a part
-        // uploaded a frame, a sound made a frame, each frame within its
-        // budget (SPEC-5.3.3); then the scene.
-        if !self.whole {
-            self.whole = self.world.step(self.built)?;
+        // The files one a frame, the world a part a frame, then a figure
+        // taken apart a frame, a part uploaded a frame, a sound made a
+        // frame, each frame within its budget (SPEC-5.3.3); then the scene.
+        if let Some(&id) = FILES.get(self.files.len()) {
+            self.files.push(res::read(id)?.leak());
+        } else if !self.whole {
+            self.whole = self.world.step(self.built, &self.files)?;
             self.built += 1;
         } else if self.figures.is_none() {
             match (self.hero.take(), self.bear.take()) {
-                (None, _) => self.hero = Some(Figures::hero()?),
-                (hero, None) => (self.hero, self.bear) = (hero, Some(Figures::bear()?)),
-                (Some(hero), Some(bear)) => self.figures = Some(Figures::new(hero, bear)?),
+                (None, _) => self.hero = Some(Figures::hero(self.files[KAMPE])?),
+                (hero, None) => {
+                    let bear = Figures::bear(self.files[BJORN])?;
+                    (self.hero, self.bear) = (hero, Some(bear));
+                }
+                (Some(hero), Some(bear)) => {
+                    self.figures = Some(Figures::new(hero, bear, self.files[SKUGGA])?);
+                }
             }
         } else if self
             .figures

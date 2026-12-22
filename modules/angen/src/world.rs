@@ -19,10 +19,7 @@ use vy_sdk::space::{
 };
 
 use crate::sim::{self, Fight, HEARTS, V2};
-use crate::{GNISTA, HIMMEL, MARK, STRA, TRAD_BILD};
-
-static TRAD: &[u8] = include_bytes!("../res/trad.vyt");
-static TRAD_LANGT: &[u8] = include_bytes!("../res/trad-langt.vyt");
+use crate::{GNISTA, HIMMEL, MARK, STRA, TRAD, TRAD_BILD, TRAD_LANGT};
 
 /// Towards the sun: a good way up, before him and to the right.
 pub(crate) const SUN: V3 = [0.42, 0.95, 0.5];
@@ -435,7 +432,7 @@ impl World {
 
     /// Builds part `k`, a frame's work at most (SPEC-5.3.3); true when the
     /// world is built.
-    pub(crate) fn step(&mut self, k: u32) -> Result<bool, VyError> {
+    pub(crate) fn step(&mut self, k: u32, files: &[&'static [u8]]) -> Result<bool, VyError> {
         match k {
             0..BELTS => self.land(k)?,
             4..7 => self.scar(k as usize - 4)?,
@@ -443,7 +440,7 @@ impl World {
             8 => self.above()?,
             9 => self.vines = Some(upload(&vines())?),
             10 => self.spikes = Some(upload(&spikes())?),
-            11 => self.trees()?,
+            11 => self.trees(files[TRAD], files[TRAD_LANGT])?,
             _ => {
                 let kind = self.patches.len();
                 self.patches.push(upload(&patch(kind))?);
@@ -567,7 +564,7 @@ impl World {
     }
 
     #[inline(never)]
-    fn trees(&mut self) -> Result<(), VyError> {
+    fn trees(&mut self, whole: &'static [u8], coarse: &'static [u8]) -> Result<(), VyError> {
         let stand = |i: u32, from: f32, to: f32, n: u32| {
             let c = |k: u32| chance(i + 1000 * n, k, 61);
             let a = TAU * (i as f32 + 0.8 * c(1)) / n as f32;
@@ -580,13 +577,13 @@ impl World {
         let near = (0..17).map(|i| stand(i, 38.0, 45.0, 17)).collect();
         let mut far: Vec<(M34, V3)> = (0..46).map(|i| stand(i, 47.0, 62.0, 46)).collect();
         far.extend((0..52).map(|i| stand(i, 63.0, 96.0, 52)));
-        self.trees.push(Things::new(TRAD, TRAD_BILD, near)?);
-        let mut far = Things::new(TRAD_LANGT, TRAD_BILD, far)?;
+        self.trees.push(Things::new(whole, TRAD_BILD, near)?);
+        let mut far = Things::new(coarse, TRAD_BILD, far)?;
         far.lined = false;
         self.trees.push(far);
         // The old one, on its hill far off.
         let old = place_sized([31.0, 3.0, 150.0], 0.6, 8.5);
-        let mut old = Things::new(TRAD, TRAD_BILD, [(old, [1.0; 3])].into())?;
+        let mut old = Things::new(whole, TRAD_BILD, [(old, [1.0; 3])].into())?;
         old.lined = false;
         old.casts = false;
         self.trees.push(old);
