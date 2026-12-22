@@ -702,6 +702,17 @@ pub mod m3 {
     /// What a pixel of a `WATER`'s polygons costs besides a `MESH`'s, for
     /// its waves (SPEC-9.3.3).
     pub const WAVE_UNITS_PER_PIXEL: u64 = 4;
+    /// Bytes `dl_matter` reads: `image`, `map: i32`, `glow: f32`
+    /// (SPEC-L.18.2).
+    pub const MATTER_ARG_BYTES: u32 = 12;
+    /// What `dl_matter` reads at `ptr`, little-endian (SPEC-L.18.2).
+    pub const MATTER_ARG_FIELDS: &str = "image, map: i32; glow: f32";
+    /// Bytes of a `MATTER` with its opcode (SPEC-L.18.3).
+    pub const MATTER_BYTES: u32 = 9;
+    /// Most `MATTER` in a list (SPEC-L.18.1).
+    pub const MAX_MATTERS: u32 = 64;
+    /// Largest `glow` of a `MATTER` (SPEC-L.18.2).
+    pub const MAX_GLOW: f32 = 64.0;
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -1192,6 +1203,9 @@ pub mod op {
     /// gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]:
     /// f32 (SPEC-L.16.3).
     pub const MANY: u8 = 0x1D;
+    /// An image's map of where it shines and glows, since ABI 1.9: image,
+    /// map: u16; glow: f32 (SPEC-L.18.3).
+    pub const MATTER: u8 = 0x1E;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1350,7 +1364,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 9] = [
+    pub const ADDED_1_9: [Desc; 10] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1404,6 +1418,12 @@ pub mod op {
             name: "MANY",
             fields: "model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32",
             bytes: "14 + 60 · count",
+        },
+        Desc {
+            code: MATTER,
+            name: "MATTER",
+            fields: "image, map: u16; glow: f32",
+            bytes: "9",
         },
     ];
 }
@@ -2133,6 +2153,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32, I32],
         result: Some(I32),
         args: "model: i32, ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_matter",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
     },
 ];
 
@@ -3474,13 +3500,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 71 and the opcodes 0x15 to
-    /// 0x1D, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 72 and the opcodes 0x15 to
+    /// 0x1E, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 71);
+        assert_eq!(imports().count(), 72);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3513,7 +3539,8 @@ mod tests {
                 (0x1A, "RIM"),
                 (0x1B, "AIR"),
                 (0x1C, "WATER"),
-                (0x1D, "MANY")
+                (0x1D, "MANY"),
+                (0x1E, "MATTER")
             ]
         );
         for code in [
@@ -3526,6 +3553,7 @@ mod tests {
             op::AIR,
             op::WATER,
             op::MANY,
+            op::MATTER,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3678,6 +3706,22 @@ mod tests {
         assert_eq!((m3::MAX_INSTANCES, m3::MAX_LIST_INSTANCES), (4096, 65_536));
         assert_eq!(op::MANY, 0x1D);
         assert_eq!(op::ADDED_1_9[8].bytes, "14 + 60 · count");
+    }
+
+    /// SPEC-L.18.2, SPEC-L.18.3: `dl_matter` reads 12 bytes, a `MATTER` is
+    /// 9 with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_18_2_matter_signature_and_sizes() {
+        let s = &IMPORTS_1_9[10];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_matter", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::MATTER_ARG_BYTES, 3 * 4);
+        assert_eq!(m3::MATTER_BYTES, 1 + 2 + 2 + 4);
+        assert_eq!((m3::MAX_MATTERS, m3::MAX_GLOW), (64, 64.0));
+        assert_eq!(op::MATTER, 0x1E);
+        assert_eq!(op::ADDED_1_9[9].bytes, "9");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

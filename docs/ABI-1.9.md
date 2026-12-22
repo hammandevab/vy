@@ -7,9 +7,9 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten och många av samma i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L).
 
-## Importer (10)
+## Importer (11)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 69 | `dl_air(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, dimman och diset tunnare med höjden (SPEC-L.12.2) |
 | 70 | `dl_water(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2) |
 | 71 | `dl_many(model: i32, ptr: i32, count: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell ritad många gånger (SPEC-L.16.2) |
+| 72 | `dl_matter(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2) |
 
 ## Opkoder
 
@@ -37,6 +38,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x1B | `AIR` | base, falloff: f32 | 9 |
 | 0x1C | `WATER` | model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32 | 133 |
 | 0x1D | `MANY` | model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32 | 14 + 60 · count |
+| 0x1E | `MATTER` | image, map: u16; glow: f32 | 9 |
 
 ## Gränser
 
@@ -57,3 +59,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_air`: det den läser | 8 byte: base, falloff: f32; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
 | `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |
 | `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn | SPEC-L.16.1, SPEC-L.16.2 |
+| `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |

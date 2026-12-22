@@ -1413,7 +1413,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(
         w,
         "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, \
-         ritstil, skärpedjup, kantljus, luft, vatten och många av samma i 3D-lagret (SPEC bilaga L)."
+         ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1436,6 +1436,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_air" => "3D-lagret, dimman och diset tunnare med höjden (SPEC-L.12.2)",
             "dl_water" => "3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2)",
             "dl_many" => "3D-lagret, en modell ritad många gånger (SPEC-L.16.2)",
+            "dl_matter" => "3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1463,7 +1464,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 15] = [
+    let rows: [(&str, String, &str); 16] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1607,6 +1608,17 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_LIST_INSTANCES
             ),
             "SPEC-L.16.1, SPEC-L.16.2",
+        ),
+        (
+            "`dl_matter`: det den läser",
+            format!(
+                "{} byte: {}; `glow` 0–{}; högst {} `MATTER` i en lista, en för varje bild, efter dess `LOOK`",
+                m3::MATTER_ARG_BYTES,
+                m3::MATTER_ARG_FIELDS,
+                m3::MAX_GLOW,
+                m3::MAX_MATTERS
+            ),
+            "SPEC-L.18.1, SPEC-L.18.2",
         ),
     ];
     for (name, value, rule) in rows {

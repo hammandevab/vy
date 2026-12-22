@@ -756,6 +756,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_matter",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_matter(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "dl_air",
         |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::dl_air(host, mem, ptr))

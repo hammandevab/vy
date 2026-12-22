@@ -110,6 +110,8 @@ const JOINTS_UNIT: i32 = 3;
 /// SPEC-L.7.4: the unit a TOON's lines are read from when the picture is
 /// finished (the glow's sizes take 1 to 5 and the shafts 6).
 const INK_UNIT: u32 = 7;
+/// The texture unit of a MATTER's map in the layer's program (SPEC-L.19.1).
+const MAP_UNIT: u32 = 4;
 
 const VERTEX: &str = r#"
 uniform mat4 u_model;
@@ -199,6 +201,10 @@ uniform bool u_water;
 uniform vec3 u_water_colour;
 uniform float u_water_time;
 uniform vec4 u_waves[4];
+// SPEC-L.19.1: a MATTER's map and how strongly it glows.
+uniform bool u_has_map;
+uniform sampler2D u_map;
+uniform float u_glow;
 // SPEC-L.11.1: a RIM's strength (0 for none) and width.
 uniform float u_rim;
 uniform float u_rim_width;
@@ -330,6 +336,10 @@ void main() {
         base *= texel.rgb;
         alpha *= texel.a;
     }
+    // SPEC-L.19.1: a MATTER's map, read where the image is: its red the
+    // gloss, its blue the glow.
+    vec4 mapv = u_has_map ? texture(u_map, v_uv) : vec4(1.0, 0.0, 0.0, 0.0);
+    float gloss = u_gloss * mapv.r;
     vec3 v = normalize(u_eye - v_world);
     vec3 c;
     if (u_unlit) {
@@ -366,10 +376,10 @@ void main() {
         float sunlit = tone ? toned(max(nl, 0.0) * sh) : max(nl, 0.0) * sh;
         vec3 shade_side = tone ? u_toon_shadow + (1.0 - u_toon_shadow) * sunlit : vec3(1.0);
         c = base * (ambient * shade_side + u_sun * sunlit);
-        float exponent = 8.0 + 120.0 * u_gloss;
+        float exponent = 8.0 + 120.0 * gloss;
         if (nl > 0.0) {
             float shine = pow(max(dot(n, h), 0.0), exponent);
-            c += u_sun * (u_gloss * (tone ? hard(shine) : shine) * sh);
+            c += u_sun * (gloss * (tone ? hard(shine) : shine) * sh);
         }
         // SPEC-H.3.1: the point lights.
         for (int i = 0; i < u_lights; i++) {
@@ -388,7 +398,7 @@ void main() {
                         nli = toned(nli);
                         shine = hard(shine);
                     }
-                    c += u_light_color[i] * w * (base * nli + u_gloss * shine);
+                    c += u_light_color[i] * w * (base * nli + gloss * shine);
                 }
             }
         }
@@ -401,9 +411,11 @@ void main() {
         if (u_linear) {
             float nv = dot(n, v);
             vec3 r = 2.0 * nv * n - v;
-            float f = 0.04 + max(u_gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
-            c += u_gloss * f * corner * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
+            float f = 0.04 + max(gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
+            c += gloss * f * corner * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
         }
+        // SPEC-L.19.1: what the map's blue says glows, in its own colour.
+        c += base * (u_glow * mapv.b);
         // SPEC-L.15.2, SPEC-L.15.3: a WATER's colour instead, from the
         // waves' normal in the world.
         if (u_water) {
@@ -2459,6 +2471,8 @@ impl Gl3d {
         gl.active_texture(gles::TEXTURE0);
         let relief_at = at("u_relief");
         let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
+        let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
+        gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
         let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
         let water_time_at = at("u_water_time");
         let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
@@ -2524,6 +2538,18 @@ impl Gl3d {
                 for (w, at) in wt.waves.iter().zip(&waves_at) {
                     gl.uniform_4_f32(at.as_ref(), w[0], w[1], w[2], w[3]);
                 }
+            }
+            // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
+            let matter = layer
+                .matter_of(mesh.image)
+                .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
+            gl.uniform_1_i32(has_map_at.as_ref(), i32::from(matter.is_some()));
+            gl.uniform_1_f32(glow_at.as_ref(), matter.map_or(0.0, |m| m.glow));
+            if let Some(m) = matter {
+                let t = self.image(gl, images, m.map, linear)?;
+                gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
+                gl.bind_texture(gles::TEXTURE_2D, Some(t));
+                gl.active_texture(gles::TEXTURE0);
             }
             if d.image.is_some() {
                 let t = self.image(gl, images, mesh.image, linear)?;
@@ -2685,7 +2711,7 @@ mod tests {
     fn spec_d_7_5_the_program_has_the_numbers_of_the_rules() {
         let (base, by_gloss) = m3::GLOSS_EXPONENT;
         assert!(
-            FRAGMENT.contains(&format!("{base:.1} + {by_gloss:.1} * u_gloss")),
+            FRAGMENT.contains(&format!("{base:.1} + {by_gloss:.1} * gloss")),
             "the exponent of the highlight"
         );
         let reach = m3::SHADOW_TAPS / 2;

@@ -441,6 +441,18 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_matter`: the lit meshes with an image get a map, a second image
+    /// whose red says where they shine and whose blue where they glow
+    /// (SPEC-L.18.2, SPEC-L.19), after the air and before the bent models
+    /// (SPEC-L.18.1); one an image, at most 64 a frame, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn matter(&mut self, matter: &crate::m3::Matter) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::matter(matter)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

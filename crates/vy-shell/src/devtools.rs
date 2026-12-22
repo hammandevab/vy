@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Matter(m) => OpInfo {
+                name: "MATTER",
+                bytes: vy_dl::MATTER_BYTES,
+                detail: format!("bild {}, karta {}, sken {:.1}", m.image, m.map, m.glow),
+                rect: None,
+            },
             vy_dl::Op::Many(m) => OpInfo {
                 name: "MANY",
                 bytes: vy_abi::m3::many_bytes(m.instances.len() as u32) as usize,

@@ -167,6 +167,9 @@ pub enum Op {
     Water(Water),
     /// A model drawn many times, since ABI 1.9 (SPEC-L.16.3).
     Many(Many),
+    /// An image's map of where it shines and glows, since ABI 1.9
+    /// (SPEC-L.18.3).
+    Matter(Matter),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -936,9 +939,30 @@ impl Many {
     }
 }
 
+/// The fields of `MATTER` (SPEC-L.18.3): `map`'s red says where the
+/// surfaces with `image` shine and its blue where they glow, `glow` strong
+/// (SPEC-L.19).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Matter {
+    /// The image whose surfaces have the map; not 0.
+    pub image: u16,
+    /// The map, an image of the package; not 0.
+    pub map: u16,
+    /// 0–64: how strongly what the map's blue says glows.
+    pub glow: f32,
+}
+
+impl Matter {
+    /// True when the values are as SPEC-L.18.2 requires. Whether the
+    /// images are there is for whoever has them to say.
+    pub fn values_valid(&self) -> bool {
+        self.image != 0 && self.map != 0 && (0.0..=vy_abi::m3::MAX_GLOW).contains(&self.glow)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 17] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 18] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -952,6 +976,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 17] = [
     op::AIR,
     op::WATER,
     op::MANY,
+    op::MATTER,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -972,6 +997,8 @@ pub const FOCUS_BYTES: usize = vy_abi::m3::FOCUS_BYTES as usize;
 pub const RIM_BYTES: usize = vy_abi::m3::RIM_BYTES as usize;
 /// Bytes of an `AIR` op on the wire (SPEC-L.12.3).
 pub const AIR_BYTES: usize = vy_abi::m3::AIR_BYTES as usize;
+/// Bytes of a `MATTER` op on the wire (SPEC-L.18.3).
+pub const MATTER_BYTES: usize = vy_abi::m3::MATTER_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1008,6 +1035,8 @@ pub struct DisplayList {
     waters: u32,
     /// Instances of the list's `MANY` together (SPEC-L.16.1).
     instances: u32,
+    /// The images of the list's `MATTER`, in order (SPEC-L.18.1).
+    matters: Vec<u16>,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -1049,6 +1078,7 @@ impl DisplayList {
         self.rims.clear();
         self.waters = 0;
         self.instances = 0;
+        self.matters.clear();
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1324,6 +1354,7 @@ impl DisplayList {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
         ];
@@ -1585,6 +1616,56 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_matter` may write a `MATTER`, as SPEC-L.18.2 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`,
+    /// the `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS`, a `RIM`, the `AIR`
+    /// or a `MATTER` (SPEC-L.18.1), then it has room and fewer than 64
+    /// `MATTER`. Whether the images are there and the image has one
+    /// already is the caller's to check, after this
+    /// ([`DisplayList::has_matter`]).
+    pub fn may_matter(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(MATTER_BYTES) || self.matters.len() as u32 >= vy_abi::m3::MAX_MATTERS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `MATTER` for image `image` (SPEC-L.18.2).
+    pub fn has_matter(&self, image: u16) -> bool {
+        self.matters.contains(&image)
+    }
+
+    /// `MATTER` (SPEC-L.18.3), after [`DisplayList::may_matter`] and the
+    /// caller's checks; a second for an image is `E_ARG`.
+    pub fn matter(&mut self, matter: &Matter) -> Result<(), i32> {
+        self.may_matter()?;
+        if self.has_matter(matter.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::MATTER);
+        self.u16(matter.image);
+        self.u16(matter.map);
+        self.f(matter.glow);
+        self.layered(op::MATTER);
+        self.matters.push(matter.image);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -1603,6 +1684,7 @@ impl DisplayList {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -1664,6 +1746,7 @@ impl DisplayList {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
         ];
@@ -2280,6 +2363,11 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 ink_rgb: [c.f32()?, c.f32()?, c.f32()?],
                 edge: c.f32()?,
                 crease: c.f32()?,
+            })),
+            op::MATTER => out.push(Op::Matter(Matter {
+                image: c.u16()?,
+                map: c.u16()?,
+                glow: c.f32()?,
             })),
             op::MANY => {
                 let model = c.u32()?;
@@ -3820,6 +3908,84 @@ mod tests {
             let mut m = many(2);
             f(&mut m);
             assert!(!m.values_valid(), "{i}");
+        }
+    }
+
+    fn matter(image: u16) -> Matter {
+        Matter {
+            image,
+            map: 9,
+            glow: 3.0,
+        }
+    }
+
+    /// SPEC-L.18.1: a `MATTER` stands after the `AIR` and the rest of the
+    /// layer's settings, up to 64 and one an image, and needs the `LOOK`;
+    /// nothing before it may come after it, while a `BEND`, a `MANY` and a
+    /// `WATER` may.
+    #[test]
+    fn spec_l_18_1_matter_stands_after_the_air() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.matter(&matter(4)), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.rim(&rim(4)).unwrap();
+        dl.air(&air()).unwrap();
+        dl.matter(&matter(4)).unwrap();
+        dl.matter(&matter(5)).unwrap();
+        assert_eq!(dl.matter(&matter(4)), Err(err::E_ARG), "a second for 4");
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_rim(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_matter(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        for image in 1..=64 {
+            dl.matter(&matter(image)).unwrap();
+        }
+        assert_eq!(dl.matter(&matter(65)), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.18.3: `MATTER` on the wire: 0x1E, `image` and `map` two bytes
+    /// each and `glow`, 9 bytes with the opcode; it decodes to what was
+    /// written. SPEC-L.18.2: its values are checked.
+    #[test]
+    fn spec_l_18_3_matter_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.matter(&matter(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, MATTER_BYTES + 1);
+        assert_eq!(MATTER_BYTES, 9);
+        assert_eq!(b[at], 0x1E);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 5], &9u16.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 9], &3.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Matter(matter(7))]);
+        for broken in [
+            Matter {
+                image: 0,
+                ..matter(7)
+            },
+            Matter {
+                map: 0,
+                ..matter(7)
+            },
+            Matter {
+                glow: 65.0,
+                ..matter(7)
+            },
+            Matter {
+                glow: f32::NAN,
+                ..matter(7)
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
         }
     }
 

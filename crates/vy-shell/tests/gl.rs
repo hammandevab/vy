@@ -34,6 +34,8 @@ mod kantljus;
 mod luft;
 #[path = "gl/manga.rs"]
 mod manga;
+#[path = "gl/material.rs"]
+mod material;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
@@ -52,6 +54,7 @@ mod imp {
     use super::kantljus;
     use super::luft;
     use super::manga;
+    use super::material;
     use super::motor2;
     use super::ritstil;
     use super::skarpedjup;
@@ -1982,6 +1985,17 @@ mod imp {
         Ok(format!("many: {}", lines.join("; ")))
     }
 
+    /// SPEC-L.19.1, SPEC-11.3.3: the GPU draws a `MATTER`, the map's gloss
+    /// and glow, as the reference does (`material.rs`).
+    fn gl_draws_a_matter_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, material::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("matter {o}")));
+        Ok(format!("matter: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2853,6 +2867,7 @@ mod imp {
         lines.push(gl_draws_an_air_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_water_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_many_as_the_reference_does(ctx, &mut failures)?);
+        lines.push(gl_draws_a_matter_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

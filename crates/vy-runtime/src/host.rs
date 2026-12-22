@@ -2342,6 +2342,57 @@ pub(crate) fn dl_water(host: &mut Host, mem: &mut dyn PageMemory, model: i32, pt
     }
 }
 
+pub(crate) fn dl_matter(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.18.2 gives: the list and its room, the
+    // bytes and the ids 0, the image a resource and the map an image that
+    // decodes, the map's side, a second MATTER for the image and `glow`.
+    let result = (|| {
+        host.dl.may_matter()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::MATTER_ARG_BYTES as i32,
+            "matter",
+            m3::MATTER_ARG_BYTES,
+        )?;
+        let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (image, map) = (word(0), word(1));
+        let glow = f32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        if image == 0 || map == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let resource = |id: i32| match u16::try_from(id) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => Ok(id),
+            _ => Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let (image, map) = (resource(image)?, resource(map)?);
+        host.images.ensure(map);
+        let side = match host.images.get(map) {
+            Ok(img) => (img.width == img.height).then_some(img.width),
+            Err(e) => {
+                host.host_log(format!("dl_matter: resource {map}: {e}"));
+                return Err(Fault::Code(e.code()));
+            }
+        };
+        let matter = vy_dl::Matter { image, map, glow };
+        if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE)
+            || host.dl.has_matter(image)
+            || !matter.values_valid()
+        {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.matter(&matter)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_matter", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

@@ -2029,6 +2029,7 @@ impl<'a> Canvas<'a> {
                     | Op::Air(_)
                     | Op::Water(_)
                     | Op::Many(_)
+                    | Op::Matter(_)
             ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
@@ -2140,7 +2141,8 @@ impl<'a> Canvas<'a> {
                 | Op::Rim(_)
                 | Op::Air(_)
                 | Op::Water(_)
-                | Op::Many(_) => Ok(()),
+                | Op::Many(_)
+                | Op::Matter(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

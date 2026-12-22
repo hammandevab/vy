@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 71] = [
+    const BOUND: [&str; 72] = [
         "abi_version",
         "log",
         "request_frame",
@@ -95,6 +95,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_air",
         "dl_water",
         "dl_many",
+        "dl_matter",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3610,4 +3611,102 @@ fn spec_l_16_1_the_sdk_lays_many_with_the_bends() {
     assert_eq!(&args[4..8], &0.2f32.to_le_bytes());
     assert_eq!(&args[8..12], &6i32.to_le_bytes());
     assert_eq!(&args[12 + 60 + 12..12 + 60 + 16], &2.0f32.to_le_bytes());
+}
+
+/// SPEC-L.18.1, SPEC-L.18.2: the SDK writes a matter as the host reads it,
+/// and the mock holds a page to its place: it needs a look and comes after
+/// the air; ids 0 and a glow out of range are `Arg`.
+#[test]
+fn spec_l_18_1_the_sdk_lays_a_matter_after_the_air() {
+    use crate::m3::{self, Air, Look, Matter, Mesh, Model, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let matter = Matter {
+        image: ResourceId(3),
+        map: ResourceId(4),
+        glow: 2.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.matter(&matter), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.air(&Air {
+        base: 0.0,
+        falloff: 5.0,
+    })
+    .unwrap();
+    assert_eq!(
+        f.matter(&Matter {
+            map: ResourceId(0),
+            ..matter
+        }),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.matter(&Matter {
+            glow: 70.0,
+            ..matter
+        }),
+        Err(VyError::Arg)
+    );
+    f.matter(&matter).unwrap();
+    assert_eq!(
+        f.matter(&matter),
+        Err(VyError::Arg),
+        "a second for the image"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Matter { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Air(_)));
+    assert_eq!(
+        ops[at],
+        Op::Matter {
+            image: 3,
+            map: 4,
+            glow: 2.0
+        }
+    );
 }

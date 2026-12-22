@@ -2019,6 +2019,8 @@ mod fuel_price_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod many_tests;
 #[cfg(all(test, feature = "wasmtime"))]
+mod matter_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod review_0093;

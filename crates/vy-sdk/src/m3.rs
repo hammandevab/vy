@@ -646,6 +646,31 @@ impl Water {
     }
 }
 
+/// An image's map (SPEC-L.18, SPEC-L.19), ABI 1.9: a second image of the
+/// package, read where the first is, whose red multiplies the meshes'
+/// gloss and whose blue makes them glow in their own colour, `glow`
+/// strong: steel in a leather belt, a lantern's panes, runes in a stone.
+/// Its green is not used in 1.9. It needs a [`Look`]; one an image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Matter {
+    /// The image whose meshes have the map.
+    pub image: ResourceId,
+    /// The map, square with a side a power of two up to 1024.
+    pub map: ResourceId,
+    /// 0–64: how strongly the map's blue glows.
+    pub glow: f32,
+}
+
+/// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
+pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
+    let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];
+    b[..4].copy_from_slice(&i32::from(matter.image.0).to_le_bytes());
+    b[4..8].copy_from_slice(&i32::from(matter.map.0).to_le_bytes());
+    b[8..].copy_from_slice(&matter.glow.to_le_bytes());
+    // SAFETY: `b` holds the 12 bytes `dl_matter` reads.
+    check(unsafe { raw::dl_matter(b.as_ptr()) }).map(drop)
+}
+
 /// One instance of a [`Many`]: where it stands and its tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Instance {

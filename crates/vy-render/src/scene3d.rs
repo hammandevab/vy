@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{
-    Air, Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Rim, Scene, Shade, Sparks, Toon, Trail,
-    Water,
+    Air, Bend, Focus, Grade, Light, Look, Matter, Mesh, Op, Relief, Rim, Scene, Shade, Sparks,
+    Toon, Trail, Water,
 };
 
 use crate::raster::OP_UNITS;
@@ -90,9 +90,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Focus(_) => Some(7),
         Op::Rim(_) => Some(8),
         Op::Air(_) => Some(9),
-        Op::Bend(_) | Op::Many(_) => Some(10),
-        Op::Water(_) => Some(11),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(12),
+        Op::Matter(_) => Some(10),
+        Op::Bend(_) | Op::Many(_) => Some(11),
+        Op::Water(_) => Some(12),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(13),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -117,6 +118,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let mut focus: Option<Focus> = None;
     let mut rims: Vec<Rim> = Vec::new();
     let mut air: Option<Air> = None;
+    let mut matters: Vec<Matter> = Vec::new();
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -163,6 +165,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Focus(f) => focus = Some(*f),
             Op::Rim(r) => rims.push(*r),
             Op::Air(a) => air = Some(*a),
+            Op::Matter(m) => matters.push(*m),
             _ => {}
         }
     }
@@ -205,6 +208,15 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // range.
         || (look.is_none() && air.is_some())
         || air.is_some_and(|a: Air| !a.values_valid())
+        // SPEC-L.18.1, SPEC-L.18.4: MATTER need a LOOK, at most 64 and one
+        // an image, and values in range.
+        || (look.is_none() && !matters.is_empty())
+        || matters.len() > m3::MAX_MATTERS as usize
+        || matters
+            .iter()
+            .enumerate()
+            .any(|(i, a)| matters[i + 1..].iter().any(|b| a.image == b.image))
+        || matters.iter().any(|m| !m.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -227,6 +239,18 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // power of two of at most 1024, or whose depth is out of range, does
     // not hold: its image's MESH are drawn without (SPEC-I.2.6).
     let relief_ops = reliefs.len();
+    // SPEC-L.18.4: a MATTER whose image or map is not there, or whose map
+    // is not square with a side a power of two of at most 1024, does not
+    // hold; it is counted all the same (SPEC-9.3.3).
+    let matter_ops = matters.len();
+    matters.retain(|m| {
+        images.get(m.image).is_ok()
+            && images.get(m.map).is_ok_and(|img| {
+                img.width == img.height
+                    && img.width.is_power_of_two()
+                    && img.width <= m3::MAX_IMAGE_SIDE
+            })
+    });
     reliefs.retain(|r| {
         r.values_valid()
             && images.get(r.image).is_ok_and(|img| {
@@ -461,6 +485,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         focus,
         rims,
         air,
+        matters,
+        matter_ops,
     })
 }
 
@@ -494,6 +520,12 @@ pub struct Layer<'a> {
     pub(crate) rims: Vec<Rim>,
     /// The fog thinned out with height, in ABI 1.9 (SPEC-L.13).
     pub(crate) air: Option<Air>,
+    /// The images' maps of where they shine and glow, those that hold, in
+    /// ABI 1.9 (SPEC-L.19).
+    pub(crate) matters: Vec<Matter>,
+    /// The list's `MATTER`, those that hold and those that do not, for
+    /// what they cost (SPEC-9.3.3).
+    matter_ops: usize,
 }
 
 impl Layer<'_> {
@@ -507,6 +539,15 @@ impl Layer<'_> {
             .iter()
             .find(|r| r.image == image)
             .map(|r| r.depth)
+    }
+
+    /// The `MATTER` of image `image`, if it has one that holds
+    /// (SPEC-L.19.1).
+    pub(crate) fn matter_of(&self, image: u16) -> Option<Matter> {
+        if image == 0 {
+            return None;
+        }
+        self.matters.iter().find(|m| m.image == image).copied()
     }
 
     /// The `RIM` of image `image`, if it has one (SPEC-L.11.1).
@@ -848,6 +889,8 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     }
     // And its RIM, an op each (SPEC-9.3.3, SPEC-L.10.5).
     used = used.saturating_add(OP_UNITS * layer.rims.len() as u64);
+    // And its MATTER, an op each (SPEC-9.3.3, SPEC-L.18.5).
+    used = used.saturating_add(OP_UNITS * layer.matter_ops as u64);
     // And its AIR, an op (SPEC-9.3.3, SPEC-L.12.5).
     if layer.air.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -1886,6 +1929,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         } else {
             layer.relief_of(mesh.image).filter(|_| tex.is_some())
         };
+        // ABI 1.9: a MATTER's map and its glow (SPEC-L.19.1), not on glass.
+        let matter = if unlit || d.blend.is_some() {
+            None
+        } else {
+            layer
+                .matter_of(mesh.image)
+                .filter(|_| tex.is_some())
+                .and_then(|m| layer.images.mips(m.map).map(|t| (t, m.glow)))
+        };
         // ABI 1.9: and an edge in the backlight (SPEC-L.11.1), not on glass,
         // and not for an image that is not there (SPEC-L.10.4).
         let rim = if unlit || d.blend.is_some() {
@@ -2062,6 +2114,19 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             eye_world[1] - pos[1],
                             eye_world[2] - pos[2],
                         ]);
+                        // ABI 1.9: the map, read where the image is, with
+                        // its own side (SPEC-L.19.1): its red the gloss.
+                        let mapped: Option<([f32; 4], f32)> = matter.as_ref().map(|(m, glow)| {
+                            let (u, vv) = (get(&uv[0]), get(&uv[1]));
+                            let ms = m.side(0) as f32;
+                            let (dux, duy) = (deriv(&uv[0], true) * ms, deriv(&uv[0], false) * ms);
+                            let (dvx, dvy) = (deriv(&uv[1], true) * ms, deriv(&uv[1], false) * ms);
+                            let rho = (dux * dux + dvx * dvx)
+                                .sqrt()
+                                .max((duy * duy + dvy * dvy).sqrt());
+                            (m.sample4(u, vv, rho.log2(), linear), *glow)
+                        });
+                        let gloss = mesh.gloss * mapped.map_or(1.0, |(k, _)| k[0]);
                         let mut c = if unlit {
                             base_rgb
                         } else {
@@ -2128,14 +2193,14 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                     * ((sc.sky[i] * up + sc.ground[i] * down) * shadow
                                         + sc.sun[i] * sunlit)
                             });
-                            let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss;
+                            let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * gloss;
                             if nl > 0.0 {
                                 let shine = dot3(n, hv).max(0.0).powf(exponent);
                                 let shine = match tone {
                                     Some(_) => hard(shine),
                                     None => shine,
                                 };
-                                let spec = mesh.gloss * shine * s;
+                                let spec = gloss * shine * s;
                                 for (ci, sun) in c.iter_mut().zip(sc.sun) {
                                     *ci += sun * spec;
                                 }
@@ -2156,7 +2221,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         n,
                                         vdir,
                                         base_rgb,
-                                        mesh.gloss,
+                                        gloss,
                                         exponent,
                                         tone.as_ref(),
                                     );
@@ -2177,14 +2242,21 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 let nv = dot3(n, vdir);
                                 let r: [f32; 3] =
                                     core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
-                                let f = 0.04
-                                    + (mesh.gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
+                                let f =
+                                    0.04 + (gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
                                 for (i, ci) in c.iter_mut().enumerate() {
-                                    *ci += mesh.gloss
+                                    *ci += gloss
                                         * f
                                         * corner
                                         * (sc.sky[i] * (0.5 + 0.5 * r[1])
                                             + sc.ground[i] * (0.5 - 0.5 * r[1]));
+                                }
+                            }
+                            // ABI 1.9: what the map's blue says glows, in
+                            // the point's own colour (SPEC-L.19.1).
+                            if let Some((k, glow)) = mapped {
+                                for (ci, b) in c.iter_mut().zip(base_rgb) {
+                                    *ci += glow * k[2] * b;
                                 }
                             }
                             // ABI 1.9: a WATER's colour instead (SPEC-L.15.2,

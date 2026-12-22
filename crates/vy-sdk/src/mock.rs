@@ -156,6 +156,16 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_matter` (ABI 1.9): the image, the map and `glow`
+    /// (SPEC-L.18.2).
+    Matter {
+        /// The image's resource id.
+        image: i32,
+        /// The map's resource id.
+        map: i32,
+        /// How strongly it glows.
+        glow: f32,
+    },
     /// `dl_many` (ABI 1.9): the model, the count and the bytes after it
     /// (SPEC-L.16.2).
     Many {
@@ -442,7 +452,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 17] = [
+const ANY_OF_THE_LAYER: [u8; 18] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -456,6 +466,7 @@ const ANY_OF_THE_LAYER: [u8; 17] = [
     vy_abi::op::AIR,
     vy_abi::op::WATER,
     vy_abi::op::MANY,
+    vy_abi::op::MATTER,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -935,6 +946,7 @@ impl MockHost {
             Op::Air(_) => Some(vy_abi::op::AIR),
             Op::Water { .. } => Some(vy_abi::op::WATER),
             Op::Many { .. } => Some(vy_abi::op::MANY),
+            Op::Matter { .. } => Some(vy_abi::op::MATTER),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1136,6 +1148,7 @@ impl MockHost {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
         ];
@@ -1490,6 +1503,68 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_matter`, refusing in the order of SPEC-L.18.2.
+    pub(crate) fn dl_matter(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_matter", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Matter { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_MATTERS {
+            self.refuse("dl_matter", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::MATTER_ARG_BYTES as usize {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        let image = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let map = i32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let glow = f32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        if image == 0 || map == 0 {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        if [image, map]
+            .iter()
+            .any(|&id| id < 0 || id > i32::from(u16::MAX))
+        {
+            self.refuse("dl_matter", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let side_ok = self
+            .image_sizes
+            .get(&map)
+            .is_none_or(|&(w, h)| w == h && w.is_power_of_two() && w <= m3::MAX_IMAGE_SIDE);
+        if !side_ok || held.contains(&image) || !(0.0..=m3::MAX_GLOW).contains(&glow) {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Matter { image, map, glow });
+        err::OK
+    }
+
     /// `dl_many`, refusing in the order of SPEC-L.16.2.
     pub(crate) fn dl_many(&mut self, model: i32, b: &[u8], count: i32) -> i32 {
         use vy_abi::op;
@@ -1505,6 +1580,7 @@ impl MockHost {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
         ];
@@ -1576,6 +1652,7 @@ impl MockHost {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::MATTER,
             op::BEND,
             op::MANY,
             op::WATER,
