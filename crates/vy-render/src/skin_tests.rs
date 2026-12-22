@@ -417,3 +417,21 @@ fn spec_9_3_3_a_bend_is_charged_for_where_it_is_bent() {
     assert!(Arc::ptr_eq(&d.model, source));
     assert!(d.model.skin.is_some() && d.joints.is_some_and(|j| j.len() == 2));
 }
+
+/// SPEC-L.3.2: a `BEND` whose normals point away from the eye, as the
+/// inside of cloth, is lit as one whose normals point at it; the `MESH` of
+/// the same model is lit on its other side, in the dark.
+#[test]
+fn spec_l_3_2_a_bend_is_lit_on_the_side_the_eye_sees() {
+    let mut inside = arm();
+    inside.normals = vec![[0.0, 0.0, 1.0]; 8];
+    let images = cache(vec![arm(), inside]);
+    let joints = || vec![IDENTITY, IDENTITY];
+    let draw = |op: Op| picture(&list(&[Op::Scene(scene()), op]), &images);
+    let middle = |p: Vec<u8>| p[4 * (16 * 32 + 16)];
+    let facing = middle(draw(Op::Bend(bend(1, joints()))));
+    let away = middle(draw(Op::Bend(bend(2, joints()))));
+    let mesh = middle(draw(Op::Mesh(mesh(2))));
+    assert!(facing.abs_diff(away) <= 2, "{facing} {away}");
+    assert!(mesh + 40 < away, "{mesh} {away}");
+}

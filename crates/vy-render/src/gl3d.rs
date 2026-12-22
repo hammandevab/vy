@@ -294,6 +294,8 @@ uniform bool u_has_mirror;
 uniform sampler2D u_mirror;
 uniform float u_ripple;
 uniform ivec2 u_mirror_size;
+// SPEC-L.3.2: the drawn is a BEND.
+uniform bool u_turned;
 // SPEC-L.27.1: a SHEER's amount, 0 for none.
 uniform float u_sheer;
 // SPEC-L.11.1: a RIM's strength (0 for none) and width.
@@ -473,6 +475,10 @@ void main() {
         // SPEC-D.7.4, with the relief's normal (SPEC-I.3.6) but for the
         // shadow's offset.
         vec3 geo = normalize(v_norm);
+        // SPEC-L.3.2: a BEND is lit on the side the eye sees.
+        if (u_turned) {
+            geo -= 2.0 * min(dot(geo, v), 0.0) * v;
+        }
         vec3 n = geo;
         if (u_relief > 0.0 && u_has_tex) {
             vec2 s = slope(v_uv, uvx, uvy);
@@ -546,7 +552,7 @@ void main() {
         }
         // SPEC-L.11.1: the edge in the sun's backlight.
         if (u_rim > 0.0) {
-            float r = clamp((u_rim_width - max(dot(n, v), 0.0)) / u_rim_width, 0.0, 1.0);
+            float r = clamp((u_rim_width - abs(dot(n, v))) / u_rim_width, 0.0, 1.0);
             c += u_sun * (u_rim * r * r * max(-dot(v, u_sun_dir), 0.0));
         }
         // SPEC-H.3.3: the sky in what shines.
@@ -2952,6 +2958,7 @@ impl Gl3d {
             let relief_at = at("u_relief");
             let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
             let sheer_at = at("u_sheer");
+            let turned_at = at("u_turned");
             let cut_at = at("u_cut");
             let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
             gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
@@ -3003,6 +3010,7 @@ impl Gl3d {
                 // SPEC-L.21.1: a CUT's edge.
                 gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
                 let mesh = d.mesh;
+                gl.uniform_1_i32(turned_at.as_ref(), i32::from(d.joints.is_some()));
                 gl.uniform_1_i32(bend_at.as_ref(), row);
                 let flags = i32::from(mesh.flags);
                 // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,

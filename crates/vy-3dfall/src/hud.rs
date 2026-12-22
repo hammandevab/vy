@@ -305,11 +305,22 @@ pub fn cases() -> Vec<Case> {
     let (c, ic) = arms(2, mirror, true);
     let (d, id) = arms(24, |i| bent_arm(4.0 * i as f32 - 40.0), false);
     let (e, ie) = extreme();
+    // The normals into the tube, as the inside of cloth: lit on the side
+    // the eye sees (SPEC-L.3.2).
+    let (f, _) = arms(3, |i| bent_arm(20.0 + 15.0 * i as f32), true);
+    let mut inside = tube();
+    for n in &mut inside.normals {
+        *n = n.map(|v| -v);
+    }
+    let mut inner = ImageCache::empty(0);
+    inner.models.add(floor()).unwrap();
+    inner.models.add(inside).unwrap();
     vec![
         ("three arms bent in plain light", a, ia),
         ("three arms bent the other way in linear light", b, ib),
         ("an arm whose last joint mirrors", c, ic),
         ("24 BEND of one model", d, id),
         ("the largest numbers in a joint and a matrix", e, ie),
+        ("three arms seen from their inside", f, inner),
     ]
 }

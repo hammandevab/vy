@@ -2571,7 +2571,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             let mut c = if unlit {
                                 base_rgb
                             } else {
-                                let geo = norm3(core::array::from_fn(|i| get(&normal[i])));
+                                let mut geo = norm3(core::array::from_fn(|i| get(&normal[i])));
+                                // A BEND is lit on the side the eye sees
+                                // (SPEC-L.3.2).
+                                let away = dot3(geo, vdir);
+                                if d.joints.is_some() && away < 0.0 {
+                                    geo = core::array::from_fn(|i| geo[i] - 2.0 * away * vdir[i]);
+                                }
                                 // The relief's normal, in place of the
                                 // surface's but for the shadow's offset
                                 // (SPEC-I.3.6).
@@ -2711,7 +2717,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 // ABI 1.9: the edge in the sun's backlight
                                 // of a MESH whose image has a RIM (SPEC-L.11.1).
                                 if let Some(rim) = rim {
-                                    let r = ((rim.width - dot3(n, vdir).max(0.0)) / rim.width)
+                                    let r = ((rim.width - dot3(n, vdir).abs()) / rim.width)
                                         .clamp(0.0, 1.0);
                                     let back = (-dot3(vdir, l)).max(0.0);
                                     for (ci, sun) in c.iter_mut().zip(sc.sun) {

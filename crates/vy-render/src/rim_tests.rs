@@ -251,3 +251,35 @@ fn spec_l_10_5_what_a_rim_costs() {
     assert_eq!(units(&list(1, &[rim(1)])), plain + OP_UNITS);
     assert_eq!(units(&list(1, &[rim(1), rim(2)])), plain + 2 * OP_UNITS);
 }
+
+/// SPEC-L.11.1: a surface seen from its back, its normal pointing away
+/// from the eye, has no edge light.
+#[test]
+fn spec_l_11_1_no_edge_on_a_surface_seen_from_its_back() {
+    let mut images = cache();
+    let mut inside = ball();
+    for n in &mut inside.normals {
+        *n = n.map(|v| -v);
+    }
+    let id = images.models.add(inside).unwrap();
+    let draw = |rims: &[Rim]| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        let m = Mesh {
+            model: id,
+            ..mesh(1)
+        };
+        dl.mesh(&m, 24 * 32 * 2, 25 * 33).unwrap();
+        dl.look(&look()).unwrap();
+        for r in rims {
+            dl.rim(r).unwrap();
+        }
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image
+            .data
+    };
+    assert_eq!(lum(&draw(&[rim(1)]), 16, 16), lum(&draw(&[]), 16, 16));
+}
