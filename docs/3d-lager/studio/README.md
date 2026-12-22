@@ -492,6 +492,17 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   ABI:t). Hotanalysen är `docs/reviews/hotanalys-manga.md`. vy-shells GL-test har två fall
   (`crates/vy-3dfall/src/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
 - **Däckets saker** ritas som `MANY`, och kajen har fått tunnor och lådor i grupper.
+- **Utan linjer.** Bit 3 i `flags` säger att det en `MANY` ritar inte får tuschlinjer av sin egen
+  (SPEC-L.17.2), för gräs, blad och skog långt bort. Den som står framför har sin linje kvar.
+  Ängen (`modules/angen`) är byggd på det.
+
+### Tre spel i samma grafik
+
+Djupet, Hamnen och Ängen är spelbara scener, en för varje del av ägarens konceptbild: en boss under
+vattnet, en trängsel i hamnen och en äng med en björn. De är gjorda för att hitta vad som saknas, och
+gav `vy-dev import --triangles`, `vy_sdk::figure`, linjer som följer marken till horisonten
+(SPEC-L.7.3), biten ovan och att sviten säger när en sida loggar fel. Hur ett sådant spel byggs står i
+`docs/3d-lager/SPEL.md`, och vad varje sida har i `docs/EXEMPEL.md`.
 
 ### Material
 

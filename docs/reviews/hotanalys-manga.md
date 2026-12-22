@@ -18,7 +18,8 @@ och en bild i paketet, som en `MESH` gör, och på inget annat.
 - **En sida som vill göra något klienten inte ska kunna.** Modellens och bildens id prövas som för
   en `MESH`; opkoden bär ingen adress.
 - **En sida som vill dölja vad den ritar.** Instanserna ritas i lagret som `MESH`; 2D-delen ritas
-  ovanpå som förut.
+  ovanpå som förut. Biten `utan linjer` (SPEC-L.17.2) tar bort tuschlinjer runt det sidan själv
+  ritar och ger den inget den inte hade utan `TOON`.
 
 ## Hur begränsas det
 
@@ -38,6 +39,7 @@ och en bild i paketet, som en `MESH` gör, och på inget annat.
 | Begränsning | Test |
 | --- | --- |
 | Ordningen av vägranden, `count` och varje tals gräns | `spec_l_16_2_*` i vy-runtime |
+| Bara bitarna 0–3 i `flags` | `spec_l_17_2_*` i vy-runtime och `spec_l_16_3_*` i vy-dl |
 | Var `MANY` står, och gränserna för instanserna | `spec_l_16_1_*` i vy-dl och vy-runtime |
 | Opkoden på tråden | `spec_l_16_3_*` i vy-dl |
 | Den som ritar litar inte på listan | `spec_l_16_4_*` i vy-render |
