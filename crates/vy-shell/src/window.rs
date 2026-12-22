@@ -88,13 +88,27 @@ struct App {
     ime_allowed: bool,
     /// The pointer is hidden and held for a page (SPEC appendix E), and
     /// whether the window system only confines it, so that it is put back
-    /// in the middle after each event (X11).
+    /// in the middle when it has moved (X11).
     locked: Option<bool>,
+    /// A confined pointer has left the middle.
+    astray: bool,
     /// The machine's gamepads.
     pads: crate::pad::Pads,
     /// The window is in full screen, as the shell last asked
     /// (SPEC-11.3.9).
     full: bool,
+}
+
+/// Where a confined pointer is kept.
+fn middle(size: PhysicalSize<u32>) -> PhysicalPosition<f64> {
+    PhysicalPosition::new(f64::from(size.width / 2), f64::from(size.height / 2))
+}
+
+/// Whether a confined pointer has left the middle, by more than a window
+/// system may round.
+fn strays(at: PhysicalPosition<f64>, size: PhysicalSize<u32>) -> bool {
+    let to = middle(size);
+    (at.x - to.x).abs() > 1.0 || (at.y - to.y).abs() > 1.0
 }
 
 impl App {
@@ -201,6 +215,7 @@ impl App {
                     Some(confined) => {
                         window.set_cursor_visible(false);
                         self.locked = Some(confined);
+                        self.astray = true;
                         shell.lock_held();
                     }
                     None => shell.lock_unavailable(),
@@ -213,12 +228,12 @@ impl App {
             }
             _ => {}
         }
-        if self.locked == Some(true) {
-            let size = window.inner_size();
-            let _ = window.set_cursor_position(PhysicalPosition::new(
-                f64::from(size.width) / 2.0,
-                f64::from(size.height) / 2.0,
-            ));
+        // Only when it has moved: the window system answers with an event
+        // each time, and one after every event would never let a frame
+        // through.
+        if self.locked == Some(true) && self.astray {
+            self.astray = false;
+            let _ = window.set_cursor_position(middle(window.inner_size()));
         }
         let ime = shell.ime_area();
         let allowed = ime.is_some();
@@ -603,6 +618,9 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             WindowEvent::CursorMoved { position, .. } => {
+                if let (Some(true), Some(window)) = (self.locked, &self.window) {
+                    self.astray = strays(position, window.inner_size());
+                }
                 shell.pointer_move((position.x / scale) as f32, (position.y / scale) as f32);
             }
             WindowEvent::CursorLeft { .. } => shell.pointer_leave(),
@@ -1024,6 +1042,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         cursor: Cursor::Arrow,
         ime_allowed: false,
         locked: None,
+        astray: false,
         pads: crate::pad::Pads::new(move || {
             let _ = waker.send_event(UserEvent::Wake);
         }),
@@ -1078,6 +1097,23 @@ fn layer_times(frames: &[(u32, u32)]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A confined pointer that lies in the middle is left there: putting it
+    /// back is an event of its own, and one for each event is no end.
+    #[test]
+    fn a_confined_pointer_is_put_back_once() {
+        for (w, h) in [(1024, 720), (1023, 719), (1, 1)] {
+            let size = PhysicalSize::new(w, h);
+            let at = middle(size);
+            assert!(!strays(at, size), "{w} by {h}");
+            // What the window system may round it to.
+            for d in [-1.0, 1.0] {
+                assert!(!strays(PhysicalPosition::new(at.x + d, at.y - d), size));
+            }
+            assert!(strays(PhysicalPosition::new(at.x + 2.0, at.y), size));
+            assert!(strays(PhysicalPosition::new(at.x, at.y - 40.0), size));
+        }
+    }
 
     /// The line the Windows test build shows of the GPU's 3D frames: the
     /// first apart, then the nearest ranks of the rest.
