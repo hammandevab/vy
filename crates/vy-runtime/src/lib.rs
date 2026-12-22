@@ -62,7 +62,8 @@ use wasmtime::{Linker, Store, StoreLimitsBuilder};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum CompileCache {
     /// No cache: every load compiles and nothing is kept. The default, so
-    /// `vy-cli render`, the conformance suite and the tests keep no state.
+    /// `vy-cli render` and the tests keep no state; the conformance suite
+    /// keeps the last module's code in memory while it runs.
     #[default]
     Off,
     /// The host process holds the cache, since a tab process has no file
