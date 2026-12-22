@@ -543,5 +543,5 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   spegelbilden och bilden), med varje instans matris, normalmatris och ton ur en buffert. Reglerna
   är desamma (SPEC-L.17.1); det är klientens sätt att rita dem.
 
-Alla glapp i tabellen ovan är nu stängda, de sista med andra lösningar än tabellen föreslog:
-skuggor långt bort med en andra karta som sidan väljer, och komprimerade texturer, som väntar.
+Glappen i tabellen ovan är stängda utom komprimerade texturer, som väntar. Skuggor långt bort fick
+en andra karta som sidan väljer i stället för kaskader som klienten väljer.
