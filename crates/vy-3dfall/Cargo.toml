@@ -4,10 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Cases of the 3D layer (SPEC appendix L) that vy-shell's GL test draws on the GPU and holds to the reference"
+description = "Cases of the 3D layer (SPEC appendix I and L) that vy-shell's GL test draws on the GPU and holds to the reference"
 publish = false
 
 [dependencies]
 vy-abi.workspace = true
 vy-dl.workspace = true
-vy-render.workspace = true
+# The GPU path's pipeline, which `motor2` draws the cases with.
+vy-render = { workspace = true, features = ["gpu"] }

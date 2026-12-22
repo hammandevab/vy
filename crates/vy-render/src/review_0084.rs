@@ -768,7 +768,7 @@ fn review_0084_the_measure_does_not_follow_the_work_of_appendix_i() {
 /// pixels more than 1/32 apart. On the GPU (Mesa) the zero `T` is not a
 /// number and every point is passed over: the GPU and the reference then
 /// part by more than SPEC-11.3.3 allows, 0.627 % of the pixels more than
-/// 16 off (`crates/vy-shell/tests/gl/motor2.rs`, run by `tests/gl.rs`).
+/// 16 off (`crates/vy-3dfall/src/motor2.rs`, run by `vy-shell`'s `tests/gl.rs`).
 #[test]
 fn review_0084_the_corners_change_with_the_scale_of_the_view() {
     let (w, h, s) = (64usize, 48usize, 1.0f32);

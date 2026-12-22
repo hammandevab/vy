@@ -6,14 +6,15 @@
 //! and at half scale (fynd 2). Each is drawn by `Renderer::render_gl` and by
 //! `vy_render::render` and compared with SPEC-11.3.3's tolerance: at most
 //! 0.5 % of the pixels more than 16 of 255 off in some channel. Run by
-//! `tests/gl.rs` on its window (one event loop a process).
+//! `vy-shell`'s `tests/gl.rs` on its window (one event loop a process),
+//! with the cases of the 3D layer of ABI 1.9 ([`all`]).
 
 use vy_dl::{DisplayList, Grade, Look, Mesh, Relief, Scene, Shade};
+use vy_render::gl::GlRaster;
+use vy_render::gles::Gl;
 use vy_render::{ImageCache, Model, RasterPath, Renderer, RgbaImage, TextEngine};
-use vy_shell::gl::GlContext;
 
-/// A case: what it is, its list and its images.
-pub(crate) use vy_3dfall::Case;
+use crate::Case;
 
 /// SPEC-11.3.3's tolerance.
 const LAYER_SHARE: f64 = 0.005;
@@ -285,7 +286,7 @@ fn street(
 }
 
 /// The cases: what each is, its list and its images.
-pub(crate) fn cases() -> Vec<Case> {
+pub fn cases() -> Vec<Case> {
     let arena = Shade {
         ao_radius: 1.0,
         ao_strength: 1.0,
@@ -380,7 +381,7 @@ pub(crate) fn cases() -> Vec<Case> {
 /// and every point that is not a number is passed over. Measured with
 /// Mesa llvmpipe: 0.627 % of the pixels more than 16 off, the worst 68;
 /// at full scale 0.053 %.
-pub(crate) fn half_scale() -> Vec<Case> {
+pub fn half_scale() -> Vec<Case> {
     let shade = Shade {
         ao_radius: 0.5,
         ao_strength: 1.0,
@@ -394,8 +395,9 @@ pub(crate) fn half_scale() -> Vec<Case> {
 
 /// Each case drawn on `ctx` and by the reference: a line each, and the
 /// cases over the tolerance.
-pub(crate) fn run(
-    ctx: &mut GlContext,
+pub fn run(
+    gl: &dyn Gl,
+    raster: &mut GlRaster,
     cases: Vec<Case>,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     let (w, h) = (640u32, 400u32);
@@ -406,22 +408,13 @@ pub(crate) fn run(
             vy_render::render(&list, w, h, 1.0, &mut text, &images).map_err(|e| e.to_string())?;
         let mut r = Renderer::new(RasterPath::Fast);
         let report = r
-            .render_gl(
-                &ctx.gl,
-                &mut ctx.raster,
-                &list,
-                w,
-                h,
-                1.0,
-                &mut text,
-                &images,
-            )
+            .render_gl(gl, raster, &list, w, h, 1.0, &mut text, &images)
             .map_err(|e| e.to_string())?;
-        let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+        let got = raster.read_page(gl).ok_or("no page")?;
         if !r.info().gpu {
             return Err(format!(
                 "{what}: drawn by the CPU ({:?})",
-                ctx.raster.layer3d_failed()
+                raster.layer3d_failed()
             ));
         }
         if report != want.report {
@@ -468,4 +461,41 @@ pub(crate) fn run(
         lines.push(line);
     }
     Ok((lines, over))
+}
+
+/// SPEC-11.3.3 for ABI 1.6 and 1.9 (SPEC appendix I and L): the GPU draws
+/// each case of the 3D layer within the tolerance of the reference: this
+/// file's (granskning 0084, among them the view at half scale, fynd 2),
+/// then the bent figures, sparks and trails, the drawing, the focus, the
+/// rim, the air, the water, many of the same, matter, cut-outs and the
+/// water's mirror, each group a line, and the cases over the tolerance in
+/// `failures`.
+pub fn all(
+    gl: &dyn Gl,
+    raster: &mut GlRaster,
+    failures: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
+    let mut first = cases();
+    first.extend(half_scale());
+    let groups: [(&str, Vec<Case>); 12] = [
+        ("motor 2", first),
+        ("bend", crate::hud::cases()),
+        ("sparks", crate::gnistor::cases()),
+        ("toon", crate::ritstil::cases()),
+        ("focus", crate::skarpedjup::cases()),
+        ("rim", crate::kantljus::cases()),
+        ("air", crate::luft::cases()),
+        ("water", crate::vatten::cases()),
+        ("many", crate::manga::cases()),
+        ("matter", crate::material::cases()),
+        ("cut", crate::urklipp::cases()),
+        ("mirror", crate::spegel::cases()),
+    ];
+    let mut lines = Vec::new();
+    for (label, group) in groups {
+        let (said, over) = run(gl, raster, group)?;
+        failures.extend(over.into_iter().map(|o| format!("{label} {o}")));
+        lines.push(format!("{label}: {}", said.join("; ")));
+    }
+    Ok(lines)
 }

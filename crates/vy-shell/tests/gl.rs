@@ -25,16 +25,11 @@
 #[cfg(not(target_os = "macos"))]
 #[cfg(not(target_os = "macos"))]
 #[cfg(not(target_os = "macos"))]
-#[path = "gl/motor2.rs"]
-mod motor2;
 #[cfg(not(target_os = "macos"))]
 #[cfg(not(target_os = "macos"))]
 mod imp {
-    use super::motor2;
     use std::path::{Path, PathBuf};
-    use vy_3dfall::{
-        gnistor, hud, kantljus, luft, manga, material, ritstil, skarpedjup, spegel, urklipp, vatten,
-    };
+    use vy_3dfall::motor2;
     use vy_abi::{button, event as kind, font, weight};
     use vy_dl::{DisplayList, Fit, PathCmd};
     use vy_render::gl::PageAt;
@@ -1850,150 +1845,6 @@ mod imp {
         Ok(format!("light and glass: {}", lines.join("; ")))
     }
 
-    /// SPEC-11.3.3 for ABI 1.6 (SPEC appendix I), granskning 0084: the GPU
-    /// draws the pass before the layer, the shadow in corners, soft
-    /// shadows, sharp images, relief, the shafts and the picture's colour
-    /// and edges within the tolerance of the reference, in the cases of
-    /// `gl/motor2.rs`, among them the view at half scale (fynd 2).
-    fn review_0084_the_gpu_draws_harder_lists_within_the_tolerance(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let mut cases = motor2::cases();
-        cases.extend(motor2::half_scale());
-        let (lines, over) = motor2::run(ctx, cases)?;
-        failures.extend(over.into_iter().map(|o| format!("motor 2 {o}")));
-        Ok(format!("motor 2: {}", lines.join("; ")))
-    }
-
-    /// SPEC-11.3.3 for ABI 1.9 (SPEC appendix L): the GPU bends a `BEND`
-    /// in its vertex programs, the shadow map's and the pass before the
-    /// layer's too, within the tolerance of the reference, which bends on
-    /// the CPU, in the cases of `gl/hud.rs`.
-    fn gl_draws_a_bend_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, hud::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("bend {o}")));
-        Ok(format!("bend: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.5.3, SPEC-11.3.3: the GPU draws a `SPARKS` and a `TRAIL` from
-    /// the vertices the client makes, laid over and adding, in plain and
-    /// in linear light, as the reference does (`gnistor.rs`).
-    fn gl_draws_sparks_and_a_trail_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, gnistor::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("sparks {o}")));
-        Ok(format!("sparks: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.7.1 to SPEC-L.7.4, SPEC-11.3.3: the GPU draws a `TOON`, its
-    /// tones, shadow side, hard gloss and lines, as the reference does
-    /// (`ritstil.rs`).
-    fn gl_draws_a_toon_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, ritstil::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("toon {o}")));
-        Ok(format!("toon: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.9.1 to SPEC-L.9.4, SPEC-11.3.3: the GPU draws a `FOCUS`, the
-    /// distance from the pass, the soft part and its weights, before the
-    /// glow, as the reference does (`skarpedjup.rs`).
-    fn gl_draws_a_focus_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, skarpedjup::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("focus {o}")));
-        Ok(format!("focus: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.11.1, SPEC-11.3.3: the GPU draws a `RIM`, the edge in the
-    /// backlight on the image's surfaces only, as the reference does
-    /// (`kantljus.rs`).
-    fn gl_draws_a_rim_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, kantljus::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("rim {o}")));
-        Ok(format!("rim: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.13.1, SPEC-11.3.3: the GPU draws an `AIR`, the fog and the
-    /// haze thinned out with height, as the reference does (`luft.rs`).
-    fn gl_draws_an_air_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, luft::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("air {o}")));
-        Ok(format!("air: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.15.1 to SPEC-L.15.3, SPEC-11.3.3: the GPU draws a `WATER`,
-    /// its waves, mirror and glitter, as the reference does (`vatten.rs`).
-    fn gl_draws_water_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, vatten::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("water {o}")));
-        Ok(format!("water: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.17.1, SPEC-11.3.3: the GPU draws a `MANY`, each instance as
-    /// a `MESH`, as the reference does (`manga.rs`).
-    fn gl_draws_many_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, manga::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("many {o}")));
-        Ok(format!("many: {}", lines.join("; ")))
-    }
-
-    /// SPEC-L.19.1, SPEC-11.3.3: the GPU draws a `MATTER`, the map's gloss
-    /// and glow, as the reference does (`material.rs`).
-    fn gl_draws_a_matter_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, material::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("matter {o}")));
-        Ok(format!("matter: {}", lines.join("; ")))
-    }
-
-    /// ABI 1.9 (SPEC-L.21): the GPU cuts a CUT's holes as the reference
-    /// does, in the picture, the pass before the layer and the shadow map
-    /// (`vy_3dfall::urklipp`).
-    fn gl_cuts_holes_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, urklipp::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("cut {o}")));
-        Ok(format!("cut: {}", lines.join("; ")))
-    }
-
-    /// ABI 1.9 (SPEC-L.23): the GPU draws a MIRROR's image and the water
-    /// that reads it as the reference does (`vy_3dfall::spegel`).
-    fn gl_mirrors_as_the_reference_does(
-        ctx: &mut GlContext,
-        failures: &mut Vec<String>,
-    ) -> Result<String, String> {
-        let (lines, over) = motor2::run(ctx, spegel::cases())?;
-        failures.extend(over.into_iter().map(|o| format!("mirror {o}")));
-        Ok(format!("mirror: {}", lines.join("; ")))
-    }
-
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2850,24 +2701,9 @@ mod imp {
         lines.push(
             spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance(ctx, &mut failures)?,
         );
-        lines.push(review_0084_the_gpu_draws_harder_lists_within_the_tolerance(
-            ctx,
-            &mut failures,
-        )?);
-        lines.push(gl_draws_a_bend_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_sparks_and_a_trail_as_the_reference_does(
-            ctx,
-            &mut failures,
-        )?);
-        lines.push(gl_draws_a_toon_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_a_focus_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_a_rim_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_an_air_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_water_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_many_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_draws_a_matter_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_cuts_holes_as_the_reference_does(ctx, &mut failures)?);
-        lines.push(gl_mirrors_as_the_reference_does(ctx, &mut failures)?);
+        // SPEC-11.3.3 for ABI 1.6 and 1.9: the 3D layer's cases against
+        // the reference (`vy_3dfall::motor2::all`).
+        lines.extend(motor2::all(&ctx.gl, &mut ctx.raster, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
