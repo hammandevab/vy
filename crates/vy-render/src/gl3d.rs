@@ -375,11 +375,15 @@ void main() {
             + u_ground * (0.5 - 0.5 * (1.0 - flat_) * n.y)) * corner;
         float sunlit = tone ? toned(max(nl, 0.0) * sh) : max(nl, 0.0) * sh;
         vec3 shade_side = tone ? u_toon_shadow + (1.0 - u_toon_shadow) * sunlit : vec3(1.0);
-        c = base * (ambient * shade_side + u_sun * sunlit);
+        // SPEC-L.19.2: a MATTER's metal: less colour lit, the gloss in it.
+        float metal = u_has_map ? mapv.g : 0.0;
+        vec3 lit_base = base * (1.0 - metal);
+        vec3 shine_rgb = vec3(1.0 - metal) + metal * base;
+        c = lit_base * (ambient * shade_side + u_sun * sunlit);
         float exponent = 8.0 + 120.0 * gloss;
         if (nl > 0.0) {
             float shine = pow(max(dot(n, h), 0.0), exponent);
-            c += u_sun * (gloss * (tone ? hard(shine) : shine) * sh);
+            c += u_sun * shine_rgb * (gloss * (tone ? hard(shine) : shine) * sh);
         }
         // SPEC-H.3.1: the point lights.
         for (int i = 0; i < u_lights; i++) {
@@ -398,7 +402,7 @@ void main() {
                         nli = toned(nli);
                         shine = hard(shine);
                     }
-                    c += u_light_color[i] * w * (base * nli + gloss * shine);
+                    c += u_light_color[i] * w * (lit_base * nli + shine_rgb * (gloss * shine));
                 }
             }
         }
@@ -412,7 +416,7 @@ void main() {
             float nv = dot(n, v);
             vec3 r = 2.0 * nv * n - v;
             float f = 0.04 + max(gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
-            c += gloss * f * corner * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
+            c += shine_rgb * (gloss * f * corner) * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
         }
         // SPEC-L.19.1: what the map's blue says glows, in its own colour.
         c += base * (u_glow * mapv.b);

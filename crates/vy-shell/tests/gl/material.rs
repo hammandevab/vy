@@ -25,8 +25,9 @@ fn images() -> ImageCache {
         png([230, 220, 200]),
         png([0, 0, 128]),
         png([255, 0, 40]),
+        png([255, 230, 0]),
     ]);
-    for id in 1..=3 {
+    for id in 1..=4 {
         images.ensure(id);
     }
     for m in crate::ritstil::models() {
@@ -87,6 +88,15 @@ pub(crate) fn cases() -> Vec<Case> {
                 image: 1,
                 map: 3,
                 glow: 6.0,
+            }),
+            images(),
+        ),
+        (
+            "metal that shines",
+            list(Matter {
+                image: 1,
+                map: 4,
+                glow: 0.0,
             }),
             images(),
         ),

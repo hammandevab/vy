@@ -2184,12 +2184,18 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 Some(t) => toned(nl.max(0.0) * s, &t),
                                 None => nl.max(0.0) * s,
                             };
+                            // ABI 1.9: a MATTER's metal: the colour lit by
+                            // the sun, the sky and the lights is less, and
+                            // the gloss has it (SPEC-L.19.2).
+                            let metal = mapped.map_or(0.0, |(k, _)| k[1]);
+                            let lit_rgb = base_rgb.map(|b| b * (1.0 - metal));
+                            let shine_rgb = base_rgb.map(|b| 1.0 - metal + metal * b);
                             let mut c: [f32; 3] = core::array::from_fn(|i| {
                                 let shadow = match tone {
                                     Some(t) => t.shadow[i] + (1.0 - t.shadow[i]) * sunlit,
                                     None => 1.0,
                                 };
-                                base_rgb[i]
+                                lit_rgb[i]
                                     * ((sc.sky[i] * up + sc.ground[i] * down) * shadow
                                         + sc.sun[i] * sunlit)
                             });
@@ -2201,8 +2207,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                     None => shine,
                                 };
                                 let spec = gloss * shine * s;
-                                for (ci, sun) in c.iter_mut().zip(sc.sun) {
-                                    *ci += sun * spec;
+                                for i in 0..3 {
+                                    c[i] += sc.sun[i] * spec * shine_rgb[i];
                                 }
                             }
                             // The point lights (SPEC-H.3.1).
@@ -2220,8 +2226,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         pos,
                                         n,
                                         vdir,
-                                        base_rgb,
-                                        gloss,
+                                        lit_rgb,
+                                        shine_rgb.map(|k| gloss * k),
                                         exponent,
                                         tone.as_ref(),
                                     );
@@ -2245,7 +2251,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 let f =
                                     0.04 + (gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
                                 for (i, ci) in c.iter_mut().enumerate() {
-                                    *ci += gloss
+                                    *ci += shine_rgb[i]
+                                        * gloss
                                         * f
                                         * corner
                                         * (sc.sky[i] * (0.5 + 0.5 * r[1])
@@ -2440,7 +2447,7 @@ fn lit_by(
     n: [f32; 3],
     vdir: [f32; 3],
     base: [f32; 3],
-    gloss: f32,
+    gloss: [f32; 3],
     exponent: f32,
     tone: Option<&Toon>,
 ) {
@@ -2463,9 +2470,8 @@ fn lit_by(
         Some(t) => (toned(nl, t), hard(shine)),
         None => (nl, shine),
     };
-    let spec = gloss * shine;
     for i in 0..3 {
-        c[i] += li.color[i] * weight * (base[i] * nl + spec);
+        c[i] += li.color[i] * weight * (base[i] * nl + gloss[i] * shine);
     }
 }
 
@@ -5075,7 +5081,7 @@ mod tests {
             [0.0, 0.0, -1.0],
             [0.0, 0.0, -1.0],
             [1.0; 3],
-            1.0,
+            [1.0; 3],
             128.0,
             None,
         );
@@ -5095,7 +5101,7 @@ mod tests {
                 [0.0, 0.0, -1.0],
                 [0.0, 0.0, -1.0],
                 [1.0; 3],
-                0.0,
+                [0.0; 3],
                 8.0,
                 None,
             );

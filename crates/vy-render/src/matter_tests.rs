@@ -70,15 +70,17 @@ fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
 }
 
 /// Image 1 grey, the colour; image 2 a map that glows and does not shine;
-/// image 3 a map that shines and does not glow; image 4 a map 4 x 2.
+/// image 3 a map that shines and does not glow; image 4 a map 4 x 2;
+/// image 5 a map of metal that shines.
 fn cache() -> ImageCache {
     let mut images = ImageCache::from_bytes(vec![
         png(4, 4, [200, 200, 200]),
         png(4, 4, [0, 0, 255]),
         png(4, 4, [255, 0, 0]),
         png(4, 2, [0, 0, 255]),
+        png(4, 4, [255, 255, 0]),
     ]);
-    for id in 1..=4 {
+    for id in 1..=5 {
         images.ensure(id);
     }
     images.models.add(square()).unwrap();
@@ -146,6 +148,25 @@ fn spec_l_19_1_the_map_glows_and_shines() {
     assert_eq!(dull, plain);
     // One whose map's red is full shines as its gloss says.
     assert_eq!(picture(0.9, &[matter(3, 0.0)]), picture(0.9, &[]));
+}
+
+/// SPEC-L.19.2: where the map's green is full the surface is metal: it
+/// has no colour of its own lit by the sun and the sky, so that without
+/// gloss it is dark, and with gloss it shines in its own colour.
+#[test]
+fn spec_l_19_2_metal_has_no_lit_colour_and_shines_in_its_own() {
+    let plain = picture(0.0, &[]);
+    let dull_metal = picture(0.0, &[matter(5, 0.0)]);
+    assert!(
+        lum(&dull_metal) * 4 < lum(&plain),
+        "{} {}",
+        lum(&dull_metal),
+        lum(&plain)
+    );
+    let shiny = picture(0.9, &[]);
+    let shiny_metal = picture(0.9, &[matter(5, 0.0)]);
+    assert!(lum(&shiny_metal) < lum(&shiny));
+    assert!(lum(&shiny_metal) > lum(&dull_metal));
 }
 
 /// SPEC-L.18.4: the one who draws does not trust the list: a `MATTER`
