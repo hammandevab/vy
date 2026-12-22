@@ -269,13 +269,10 @@ fn builds_are_off_without_a_build_service() {
     let (server, dir) = site("off", None, &[]);
     let (token, _, _) = account(&server, "ada");
     assert_eq!(call(&server, "GET", "/_vy/bygg/", None, b"").0, 404);
-    let (status, _) = call(
-        &server,
-        "POST",
-        "/_vy/bygg/build",
-        Some(&token),
-        &vy_bygg::hello().to_json(),
-    );
+    // A small body: one over 1 024 bytes is left unread by a server that
+    // does not want it, and closing on it may reach a client on Windows as
+    // a broken connection before the answer does (vendor/tiny_http/VY.md).
+    let (status, _) = call(&server, "POST", "/_vy/bygg/build", Some(&token), b"{}");
     assert_eq!(status, 404);
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
@@ -507,14 +504,9 @@ fn who_may_build_and_publish() {
     );
     assert_eq!(status, 404);
 
-    // No key, not a key, and a key the site does not know.
-    let (status, said) = call(
-        &server,
-        "POST",
-        "/_vy/bygg/build",
-        None,
-        &vy_bygg::hello().to_json(),
-    );
+    // No key, not a key, and a key the site does not know. The bodies are
+    // small ones, as above: the server leaves a larger one unread.
+    let (status, said) = call(&server, "POST", "/_vy/bygg/build", None, b"{}");
     assert_eq!(status, 401);
     assert!(String::from_utf8_lossy(&said).contains("Authorization: Bearer vypk_"));
     assert_eq!(
@@ -531,13 +523,7 @@ fn who_may_build_and_publish() {
     assert_eq!(status, 403);
 
     // A blocked account (VY_SIDOR_BLOCKED) builds nothing.
-    let (status, _) = call(
-        &server,
-        "POST",
-        "/_vy/bygg/build",
-        Some(&eve),
-        &vy_bygg::hello().to_json(),
-    );
+    let (status, _) = call(&server, "POST", "/_vy/bygg/build", Some(&eve), b"{}");
     assert_eq!(status, 403);
 
     // Files that are not a page's, refused before anything is built.
