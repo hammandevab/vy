@@ -70,7 +70,11 @@ pub(crate) fn cases() -> Vec<Case> {
             .collect(),
     };
     vec![
-        ("a row of boxes", list(&[boxes.clone()]), images()),
+        (
+            "a row of boxes",
+            list(std::slice::from_ref(&boxes)),
+            images(),
+        ),
         (
             "a ring of balls and the boxes",
             list(&[balls, boxes]),
