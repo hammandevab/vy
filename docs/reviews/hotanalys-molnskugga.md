@@ -27,8 +27,9 @@ Importen tar bildens nummer och fyra tal och läser inget minne; opkoden bär nu
 - **Kostnaden räknas före arbetet.** En `CLOUDS` kostar 64 enheter (SPEC-9.3.3), högst en i en
   lista, och läsningen är konstant arbete per pixel.
 - **Varje tal och nummer prövas** av `dl_clouds` innan något läggs i listan (SPEC-L.30.2): `scale`
-  i 2^-20–2^20, `x` och `z` i 0–1 och `strength` i 0–1; den som ritar prövar dem igen och tar
-  bara en kvadratisk bild med en sida som är en tvåpotens på högst 1024 (SPEC-L.30.4).
+  i 2^-20–2^20, `x` och `z` i 0–1 och `strength` i 0–1, och bilden avkodas som för `dl_image`
+  och måste vara kvadratisk med en sida som är en tvåpotens på högst 1024; den som ritar prövar
+  allt igen (SPEC-L.30.4).
 - **Läsningen** sker upprepad i bilden, så att ingen punkt hamnar utanför den, och solens höjd
   räknas som minst 1/16, så att ingen division går mot noll (SPEC-L.31.1).
 - **Inget tillstånd** mellan bilderna och ingen klocka: sidan flyttar molnen, och samma lista ger
