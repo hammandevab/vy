@@ -470,5 +470,16 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
 - **Däckets** dis ligger lågt över vattnet och kajen, och den målade himlen har sina färger över
   det.
 
-**Kvar:** vatten (steg 4), många av samma (steg 5), och glans, metall, sken och hål per texel
-(`MATTER`).
+### Vatten
+
+- **Bilaga L.14 och L.15** står i `SPEC.md`: `dl_water` (import 70) och opkoden `WATER` (0x1C, 133
+  byte): en modell ritad som vatten, med fyra vågor vid sidans tid som ger normalen i varje punkt,
+  himlen i spegeln efter hur snett ytan ses och solens glitter. Inga hörn flyttas och ingen klocka
+  finns i klienten. Det förslaget hade, att spegla det som står över vattnet ur bilden som redan är
+  ritad, är inte med: himlen och solen räcker för en hamn sedd snett, och det sparar ett pass.
+  Hotanalysen är `docs/reviews/hotanalys-vatten.md`. vy-shells GL-test har tre fall
+  (`tests/gl/vatten.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets hav** är vatten.
+
+**Kvar:** speglingen av det som står över vattnet, många av samma (steg 5), och glans, metall,
+sken och hål per texel (`MATTER`).

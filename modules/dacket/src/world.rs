@@ -9,7 +9,7 @@
 //! its top at y = 0.3. The sun is low ahead, a little to the right.
 
 use alloc::vec::Vec;
-use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks};
+use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks, Water};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
@@ -27,6 +27,8 @@ pub(crate) struct World {
     meshes: Vec<(ModelId, Mesh)>,
     /// The sky's dome, moved with the eye; built last.
     sky: Option<ModelId>,
+    /// The sea, drawn as water (ABI 1.9, SPEC-L.14).
+    sea: Option<ModelId>,
     /// A square, for the sun's disc.
     square: Option<ModelId>,
     /// A ball, for the lanterns' glow.
@@ -81,6 +83,7 @@ impl World {
         World {
             meshes: Vec::new(),
             sky: None,
+            sea: None,
             ball: None,
             lanterns: Vec::new(),
             square: None,
@@ -310,9 +313,8 @@ impl World {
     }
 
     fn sea(&mut self) -> Result<(), VyError> {
-        let meshes = &mut self.meshes;
-        // The sea: a wide grid of slow swells round the ship, glossy so
-        // that it carries the sky and the sun.
+        // The sea: a wide grid of slow swells round the ship, drawn as
+        // water, whose waves carry the sky and the sun (SPEC-L.14).
         // Its cells grow with the distance from the ship, so that each is
         // about as large in the window; under the hull there are none.
         let mut sea = Model::new();
@@ -346,9 +348,7 @@ impl World {
             }
         }
         sea.indices = kept;
-        let id = upload(&sea)?;
-        meshes.push((id, ground(IDENTITY, None, 0.85)));
-
+        self.sea = Some(upload(&sea)?);
         Ok(())
     }
 
@@ -531,6 +531,29 @@ impl World {
                 }
             })
             .collect()
+    }
+
+    /// The sea as water at time `t` in seconds: four waves, the long ones
+    /// from the sun's side, so that its glitter runs towards the eye
+    /// (ABI 1.9, SPEC-L.15).
+    pub(crate) fn water(&self, f: &mut Frame, t: f32) -> Result<(), VyError> {
+        let Some(sea) = self.sea else {
+            return Ok(());
+        };
+        f.water(
+            sea,
+            &Water {
+                matrix: IDENTITY,
+                colour: [0.035, 0.085, 0.1],
+                time: t,
+                waves: [
+                    [1.35, 2.6, 0.05, 1.1],
+                    [1.95, 1.3, 0.025, 0.8],
+                    [0.7, 4.1, 0.06, 1.4],
+                    [2.6, 0.7, 0.012, 0.5],
+                ],
+            },
+        )
     }
 
     /// The sun's disc far along `SUN`, facing the eye's `right` and `up`,

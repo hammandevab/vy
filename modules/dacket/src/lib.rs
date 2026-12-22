@@ -90,7 +90,7 @@ const EMPTY: Color = Color::rgba(0x20, 0x18, 0x1C, 0xC0);
 const TITLE: &str = "Däcket";
 const ALT: &str = "En tecknad bild av ett skeppsdäck vid en kaj i solnedgång, med tuschlinjer och platta toner, sedd snett bakifrån över svärdsmannens axel; kajen och himlen bakom är mjuka som genom en lins, och figurerna har en ljus kant i motljuset. En svärdsman med röd tunika står närmast; vid masten kastar en magiker i lila dräkt ett eldklot mot honom, med gnistor efter, och en pirat med ögonlapp anfaller från relingen. Vid fören ropar kaptenen vid rodret, och en matros halar i ett rep vid masten. Tunnor, lådor, rephögar, kanoner och lyktor på däck; en fiskebåt i vattnet; korsvirkeshus och smala trähus på kajen, och en fyr i diset.";
 const SUB: &str =
-    "3D-lagret: tecknat, med figurer som böjs av sina skelett, gnistor, band, skärpedjup, kantljus och dis (ABI 1.9)";
+    "3D-lagret: tecknat, med figurer som böjs av sina skelett, gnistor, band, skärpedjup, kantljus, dis och vatten (ABI 1.9)";
 
 struct Page {
     window: Window,
@@ -208,6 +208,8 @@ impl Page {
             falloff: 10.0,
         })?;
         fight.bends(f, t)?;
+        // The sea as water, after the bent figures (ABI 1.9, SPEC-L.14).
+        world.water(f, t)?;
         // The eye's right and up, for what faces it.
         let v = scene.view;
         let (right, up) = ([v[0], v[1], v[2]], [v[4], v[5], v[6]]);
