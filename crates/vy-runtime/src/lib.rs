@@ -2009,6 +2009,8 @@ fn json_escape(s: &str) -> String {
 mod tests;
 
 #[cfg(all(test, feature = "wasmtime"))]
+mod air_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod compile_limit_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod focus_tests;

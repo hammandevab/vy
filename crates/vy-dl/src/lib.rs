@@ -160,6 +160,9 @@ pub enum Op {
     /// A light edge on the surfaces of an image in the sun's backlight,
     /// since ABI 1.9 (SPEC-L.10.3).
     Rim(Rim),
+    /// The fog and the haze thinned out with height, since ABI 1.9
+    /// (SPEC-L.12.3).
+    Air(Air),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -832,9 +835,29 @@ impl Rim {
     }
 }
 
+/// The fields of `AIR` (SPEC-L.12.3): the fog and the haze thick below
+/// `base` and thinner by `1/e` for each `falloff` above it (SPEC-L.13).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Air {
+    /// −1 048 576 to 1 048 576: the height, in the world, the fog is as
+    /// thick as it is below.
+    pub base: f32,
+    /// 0.001–1 048 576: how far up it takes to thin by `1/e`.
+    pub falloff: f32,
+}
+
+impl Air {
+    /// True when the values are as SPEC-L.12.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let r = vy_abi::m3::AIR_RANGES;
+        let within = |v: f32, (least, most): (f32, f32)| (least..=most).contains(&v);
+        within(self.base, r[0]) && within(self.falloff, r[1])
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 14] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 15] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -845,6 +868,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 14] = [
     op::TOON,
     op::FOCUS,
     op::RIM,
+    op::AIR,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -863,6 +887,8 @@ pub const TOON_BYTES: usize = vy_abi::m3::TOON_BYTES as usize;
 pub const FOCUS_BYTES: usize = vy_abi::m3::FOCUS_BYTES as usize;
 /// Bytes of a `RIM` op on the wire (SPEC-L.10.3).
 pub const RIM_BYTES: usize = vy_abi::m3::RIM_BYTES as usize;
+/// Bytes of an `AIR` op on the wire (SPEC-L.12.3).
+pub const AIR_BYTES: usize = vy_abi::m3::AIR_BYTES as usize;
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
@@ -1191,7 +1217,7 @@ impl DisplayList {
     /// `triangles` triangles and `vertices` vertices, as SPEC-L.2.2 tries
     /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
     /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON`, its
-    /// `FOCUS`, a `RIM` or a `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
+    /// `FOCUS`, a `RIM`, its `AIR` or a `BEND` (SPEC-L.2.3), then `joints` is 1–256, then it has room for the op,
     /// one more `MESH` and their triangles and vertices, fewer than 1 024
     /// `BEND` and room for the joints among 65 536.
     pub fn may_bend(&self, joints: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
@@ -1206,6 +1232,7 @@ impl DisplayList {
             op::TOON,
             op::FOCUS,
             op::RIM,
+            op::AIR,
             op::BEND,
         ];
         if !self.open || !self.in_layer(&after) {
@@ -1427,6 +1454,42 @@ impl DisplayList {
         self.f(rim.width);
         self.layered(op::RIM);
         self.rims.push(rim.image);
+        Ok(())
+    }
+
+    /// `dl_air` may write an `AIR`, as SPEC-L.12.2 tries it: the list has
+    /// a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
+    /// `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS` or a `RIM`
+    /// (SPEC-L.12.1), so it has no `AIR` yet, then it has room. The values
+    /// are the caller's to check, after this.
+    pub fn may_air(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(AIR_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `AIR` (SPEC-L.12.3), after [`DisplayList::may_air`] and the
+    /// caller's check of the values.
+    pub fn air(&mut self, air: &Air) -> Result<(), i32> {
+        self.may_air()?;
+        self.buf.push(op::AIR);
+        self.f(air.base);
+        self.f(air.falloff);
+        self.layered(op::AIR);
         Ok(())
     }
 
@@ -2000,6 +2063,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 ink_rgb: [c.f32()?, c.f32()?, c.f32()?],
                 edge: c.f32()?,
                 crease: c.f32()?,
+            })),
+            op::AIR => out.push(Op::Air(Air {
+                base: c.f32()?,
+                falloff: c.f32()?,
             })),
             op::RIM => out.push(Op::Rim(Rim {
                 image: c.u16()?,
@@ -3230,6 +3297,82 @@ mod tests {
             let mut r = rim(7);
             f(&mut r);
             assert!(!r.values_valid(), "{i}");
+        }
+    }
+
+    fn air() -> Air {
+        Air {
+            base: 1.5,
+            falloff: 12.0,
+        }
+    }
+
+    /// SPEC-L.12.1: an `AIR` stands after the `LOOK`, its `LIGHT`,
+    /// `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS` and `RIM`, at most one,
+    /// and needs the `LOOK`; nothing of the layer before it may come after
+    /// it, while a `BEND`, a `GLASS` and sparks may.
+    #[test]
+    fn spec_l_12_1_air_stands_after_the_rims_and_before_the_bends() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.air(&air()), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.focus(&focus()).unwrap();
+        dl.rim(&rim(4)).unwrap();
+        dl.air(&air()).unwrap();
+        assert_eq!(dl.air(&air()), Err(err::E_DL_STATE), "a second AIR");
+        assert_eq!(dl.may_rim(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_focus(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_toon(), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE), "after a BEND");
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        // Right after the LOOK, and a GLASS right after it.
+        let mut dl = looked();
+        dl.air(&air()).unwrap();
+        dl.glass(&glass(1), 1, 3).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.end().unwrap();
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE));
+    }
+
+    /// SPEC-L.12.3: `AIR` on the wire: 0x1B and two `f32` little-endian, 9
+    /// bytes with the opcode; it decodes to what was written. SPEC-L.12.2:
+    /// its values are checked.
+    #[test]
+    fn spec_l_12_3_air_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.air(&air()).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, AIR_BYTES + 1);
+        assert_eq!(AIR_BYTES, 9);
+        assert_eq!(b[at], 0x1B);
+        assert_eq!(&b[at + 1..at + 5], &1.5f32.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 9], &12.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Air(air())]);
+        assert!(air().values_valid());
+        assert!(Air {
+            base: -1_048_576.0,
+            falloff: 0.001
+        }
+        .values_valid());
+        let broken: [fn(&mut Air); 5] = [
+            |a| a.base = 2.0e6,
+            |a| a.base = f32::NAN,
+            |a| a.falloff = 0.0,
+            |a| a.falloff = -1.0,
+            |a| a.falloff = f32::INFINITY,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut a = air();
+            f(&mut a);
+            assert!(!a.values_valid(), "{i}");
         }
     }
 

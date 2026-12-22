@@ -30,6 +30,8 @@ mod gnistor;
 mod hud;
 #[path = "gl/kantljus.rs"]
 mod kantljus;
+#[path = "gl/luft.rs"]
+mod luft;
 #[cfg(not(target_os = "macos"))]
 #[path = "gl/motor2.rs"]
 mod motor2;
@@ -44,6 +46,7 @@ mod imp {
     use super::gnistor;
     use super::hud;
     use super::kantljus;
+    use super::luft;
     use super::motor2;
     use super::ritstil;
     use super::skarpedjup;
@@ -1940,6 +1943,17 @@ mod imp {
         Ok(format!("rim: {}", lines.join("; ")))
     }
 
+    /// SPEC-L.13.1, SPEC-11.3.3: the GPU draws an `AIR`, the fog and the
+    /// haze thinned out with height, as the reference does (`luft.rs`).
+    fn gl_draws_an_air_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, luft::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("air {o}")));
+        Ok(format!("air: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2808,6 +2822,7 @@ mod imp {
         lines.push(gl_draws_a_toon_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_a_focus_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_a_rim_as_the_reference_does(ctx, &mut failures)?);
+        lines.push(gl_draws_an_air_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

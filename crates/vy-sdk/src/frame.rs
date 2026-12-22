@@ -430,6 +430,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_air`: the fog and the haze towards the sun thinned out with
+    /// height (SPEC-L.12.2, SPEC-L.13), after the rims and before the bent
+    /// models and the glass (SPEC-L.12.1); at most one, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn air(&mut self, air: &crate::m3::Air) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::air(air)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After

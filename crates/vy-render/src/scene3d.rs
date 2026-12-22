@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{
-    Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Rim, Scene, Shade, Sparks, Toon, Trail,
+    Air, Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Rim, Scene, Shade, Sparks, Toon, Trail,
 };
 
 use crate::raster::OP_UNITS;
@@ -88,8 +88,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Toon(_) => Some(6),
         Op::Focus(_) => Some(7),
         Op::Rim(_) => Some(8),
-        Op::Bend(_) => Some(9),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(10),
+        Op::Air(_) => Some(9),
+        Op::Bend(_) => Some(10),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(11),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -105,6 +106,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                     | [Op::Grade(_), Op::Grade(_)]
                     | [Op::Toon(_), Op::Toon(_)]
                     | [Op::Focus(_), Op::Focus(_)]
+                    | [Op::Air(_), Op::Air(_)]
             )
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
@@ -112,6 +114,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let mut toon: Option<Toon> = None;
     let mut focus: Option<Focus> = None;
     let mut rims: Vec<Rim> = Vec::new();
+    let mut air: Option<Air> = None;
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -143,6 +146,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Toon(t) => toon = Some(*t),
             Op::Focus(f) => focus = Some(*f),
             Op::Rim(r) => rims.push(*r),
+            Op::Air(a) => air = Some(*a),
             _ => {}
         }
     }
@@ -181,6 +185,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             .enumerate()
             .any(|(i, a)| rims[i + 1..].iter().any(|b| a.image == b.image))
         || rims.iter().any(|r| !r.values_valid())
+        // SPEC-L.12.1, SPEC-L.12.4: an AIR needs a LOOK, and values in
+        // range.
+        || (look.is_none() && air.is_some())
+        || air.is_some_and(|a: Air| !a.values_valid())
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -368,6 +376,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         toon,
         focus,
         rims,
+        air,
     })
 }
 
@@ -399,6 +408,8 @@ pub struct Layer<'a> {
     /// The images with a light edge in the sun's backlight, in ABI 1.9
     /// (SPEC-L.11).
     pub(crate) rims: Vec<Rim>,
+    /// The fog thinned out with height, in ABI 1.9 (SPEC-L.13).
+    pub(crate) air: Option<Air>,
 }
 
 impl Layer<'_> {
@@ -750,6 +761,10 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     }
     // And its RIM, an op each (SPEC-9.3.3, SPEC-L.10.5).
     used = used.saturating_add(OP_UNITS * layer.rims.len() as u64);
+    // And its AIR, an op (SPEC-9.3.3, SPEC-L.12.5).
+    if layer.air.is_some() {
+        used = used.saturating_add(OP_UNITS);
+    }
     // And its FOCUS, with a unit a pixel for the soft part (SPEC-9.3.3,
     // SPEC-L.8.5); the pass is counted with the meshes, as for a TOON.
     if layer.focus.is_some() {
@@ -2076,6 +2091,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         let t = ((dz - sc.fog_start) / (sc.fog_full - sc.fog_start))
                             .clamp(0.0, 1.0)
                             * sc.fog_most;
+                        // ABI 1.9: an AIR thins it out above its base
+                        // (SPEC-L.13.1).
+                        let t = match layer.air {
+                            Some(a) => t * (-(pos[1] - a.base).max(0.0) / a.falloff).exp(),
+                            None => t,
+                        };
                         // The fog shines towards the sun (SPEC-H.3.3).
                         let fog: [f32; 3] = match look {
                             Some(lk) => {

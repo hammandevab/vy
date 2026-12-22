@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Air(a) => OpInfo {
+                name: "AIR",
+                bytes: vy_dl::AIR_BYTES,
+                detail: format!("dimma under {:.1}, tunnare var {:.1}", a.base, a.falloff),
+                rect: None,
+            },
             vy_dl::Op::Rim(r) => OpInfo {
                 name: "RIM",
                 bytes: vy_dl::RIM_BYTES,

@@ -2026,6 +2026,7 @@ impl<'a> Canvas<'a> {
                     | Op::Toon(_)
                     | Op::Focus(_)
                     | Op::Rim(_)
+                    | Op::Air(_)
             ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
@@ -2134,7 +2135,8 @@ impl<'a> Canvas<'a> {
                 | Op::Trail(_)
                 | Op::Toon(_)
                 | Op::Focus(_)
-                | Op::Rim(_) => Ok(()),
+                | Op::Rim(_)
+                | Op::Air(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

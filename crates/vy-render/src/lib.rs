@@ -7,6 +7,8 @@
 //! every frame (SPEC-11.3.2). There is no GPU path (docs/notes/m5-gpu.md).
 #![deny(missing_docs)]
 
+#[cfg(test)]
+mod air_tests;
 pub mod bench;
 #[cfg(any(feature = "gpu", test))]
 mod fill;

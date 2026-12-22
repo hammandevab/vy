@@ -2172,6 +2172,38 @@ pub(crate) fn dl_rim(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32
     }
 }
 
+pub(crate) fn dl_air(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.12.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_air()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::AIR_ARG_BYTES as i32,
+            "air",
+            m3::AIR_ARG_BYTES,
+        )?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let air = vy_dl::Air {
+            base: f(0),
+            falloff: f(1),
+        };
+        if !air.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.air(&air)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_air", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

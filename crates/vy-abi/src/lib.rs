@@ -670,6 +670,15 @@ pub mod m3 {
     pub const RIM_RANGES: [(f32, f32); 2] = [(0.0, 16.0), (0.01, 1.0)];
     /// Most `RIM` in a list (SPEC-L.10.1).
     pub const MAX_RIMS: u32 = 64;
+    /// Bytes `dl_air` reads: `base`, `falloff: f32` (SPEC-L.12.2).
+    pub const AIR_ARG_BYTES: u32 = 8;
+    /// What `dl_air` reads at `ptr`, little-endian (SPEC-L.12.2).
+    pub const AIR_ARG_FIELDS: &str = "base, falloff: f32";
+    /// Bytes of an `AIR` with its opcode (SPEC-L.12.3).
+    pub const AIR_BYTES: u32 = 9;
+    /// `base` and `falloff` of an `AIR`: least and largest of each
+    /// (SPEC-L.12.2).
+    pub const AIR_RANGES: [(f32, f32); 2] = [(-1_048_576.0, 1_048_576.0), (0.001, 1_048_576.0)];
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1131,6 +1140,9 @@ pub mod op {
     /// with the sun behind them, since ABI 1.9: image: u16; strength,
     /// width: f32 (SPEC-L.10.3).
     pub const RIM: u8 = 0x1A;
+    /// The fog and the haze thinned out with height, since ABI 1.9: base,
+    /// falloff: f32 (SPEC-L.12.3).
+    pub const AIR: u8 = 0x1B;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1289,7 +1301,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 6] = [
+    pub const ADDED_1_9: [Desc; 7] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1325,6 +1337,12 @@ pub mod op {
             name: "RIM",
             fields: "image: u16; strength, width: f32",
             bytes: "11",
+        },
+        Desc {
+            code: AIR,
+            name: "AIR",
+            fields: "base, falloff: f32",
+            bytes: "9",
         },
     ];
 }
@@ -2033,6 +2051,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
     },
     Sig {
         name: "dl_rim",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_air",
         params: &[I32],
         result: Some(I32),
         args: "ptr: i32",
@@ -3377,13 +3401,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 68 and the opcodes 0x15 to
-    /// 0x1A, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 69 and the opcodes 0x15 to
+    /// 0x1B, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 68);
+        assert_eq!(imports().count(), 69);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3413,7 +3437,8 @@ mod tests {
                 (0x17, "TRAIL"),
                 (0x18, "TOON"),
                 (0x19, "FOCUS"),
-                (0x1A, "RIM")
+                (0x1A, "RIM"),
+                (0x1B, "AIR")
             ]
         );
         for code in [
@@ -3423,6 +3448,7 @@ mod tests {
             op::TOON,
             op::FOCUS,
             op::RIM,
+            op::AIR,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3501,6 +3527,25 @@ mod tests {
         assert_eq!(m3::MAX_RIMS, 64);
         assert_eq!(op::RIM, 0x1A);
         assert_eq!(op::ADDED_1_9[5].bytes, "11");
+    }
+
+    /// SPEC-L.12.2, SPEC-L.12.3: `dl_air` reads 8 bytes (two `f32`), an
+    /// `AIR` is 9 with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_12_2_air_signature_and_sizes() {
+        let s = &IMPORTS_1_9[7];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_air", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::AIR_ARG_BYTES, 2 * 4);
+        assert_eq!(m3::AIR_BYTES, 1 + 2 * 4);
+        assert_eq!(
+            m3::AIR_RANGES,
+            [(-1_048_576.0, 1_048_576.0), (0.001, 1_048_576.0)]
+        );
+        assert_eq!(op::AIR, 0x1B);
+        assert_eq!(op::ADDED_1_9[6].bytes, "9");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

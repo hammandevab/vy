@@ -792,6 +792,29 @@ impl Rim {
     }
 }
 
+/// The fog and the haze towards the sun thinned out with height (SPEC-L.12,
+/// SPEC-L.13), ABI 1.9: as thick as the scene says below `base` and
+/// thinner by `1/e` for each `falloff` above it, so that the haze lies low
+/// over water and quay and the sky above it keeps its colours. It needs a
+/// [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Air {
+    /// −1 048 576 to 1 048 576: the height in the world below which the
+    /// fog is as thick as the scene says.
+    pub base: f32,
+    /// 0.001–1 048 576: how far up it takes to thin by `1/e`.
+    pub falloff: f32,
+}
+
+impl Air {
+    fn bytes(&self) -> [u8; m3::AIR_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::AIR_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&self.base.to_le_bytes());
+        out[4..].copy_from_slice(&self.falloff.to_le_bytes());
+        out
+    }
+}
+
 /// An image of the package with a height in its alpha (SPEC-I.2.4,
 /// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
 /// normals that follow it, so that joints, cracks and grain catch and lose
@@ -846,6 +869,13 @@ pub(crate) fn rim(rim: &Rim) -> Result<(), VyError> {
     let b = rim.bytes();
     // SAFETY: `b` holds the 12 bytes `dl_rim` reads.
     check(unsafe { raw::dl_rim(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_air` with `air`'s bytes (SPEC-L.12.2).
+pub(crate) fn air(air: &Air) -> Result<(), VyError> {
+    let b = air.bytes();
+    // SAFETY: `b` holds the 8 bytes `dl_air` reads.
+    check(unsafe { raw::dl_air(b.as_ptr()) }).map(drop)
 }
 
 /// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).

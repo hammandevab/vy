@@ -1264,6 +1264,7 @@ mod tests {
                 Op::Toon(t) => dl.toon(t).unwrap(),
                 Op::Focus(f) => dl.focus(f).unwrap(),
                 Op::Rim(r) => dl.rim(r).unwrap(),
+                Op::Air(a) => dl.air(a).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1317,6 +1318,7 @@ mod tests {
                 | Op::Toon(_)
                 | Op::Focus(_)
                 | Op::Rim(_)
+                | Op::Air(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1349,6 +1351,7 @@ mod tests {
                 | Op::Toon(_)
                 | Op::Focus(_)
                 | Op::Rim(_)
+                | Op::Air(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

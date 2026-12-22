@@ -154,6 +154,8 @@ pub enum Op {
     /// `dl_focus` (ABI 1.9): `distance`, `sharp`, `range`, `blur` and
     /// `size`, in order (SPEC-L.8.2).
     Focus([f32; 4], u8),
+    /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
+    Air([f32; 2]),
     /// `dl_rim` (ABI 1.9): the image, `strength` and `width`
     /// (SPEC-L.10.2).
     Rim {
@@ -422,7 +424,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 14] = [
+const ANY_OF_THE_LAYER: [u8; 15] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -433,6 +435,7 @@ const ANY_OF_THE_LAYER: [u8; 14] = [
     vy_abi::op::TOON,
     vy_abi::op::FOCUS,
     vy_abi::op::RIM,
+    vy_abi::op::AIR,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -909,6 +912,7 @@ impl MockHost {
             Op::Toon(..) => Some(vy_abi::op::TOON),
             Op::Focus(..) => Some(vy_abi::op::FOCUS),
             Op::Rim { .. } => Some(vy_abi::op::RIM),
+            Op::Air(_) => Some(vy_abi::op::AIR),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1109,6 +1113,7 @@ impl MockHost {
             op::TOON,
             op::FOCUS,
             op::RIM,
+            op::AIR,
             op::BEND,
         ];
         if !self.dl_open || !self.layer_after(&after) {
@@ -1456,6 +1461,47 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Focus(v, size as u8));
+        err::OK
+    }
+
+    /// `dl_air`, refusing in the order of SPEC-L.12.2.
+    pub(crate) fn dl_air(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_air", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_air", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::AIR_ARG_BYTES as usize {
+            self.refuse("dl_air", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 2] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let valid = v
+            .iter()
+            .zip(m3::AIR_RANGES)
+            .all(|(&x, (lo, hi))| (lo..=hi).contains(&x));
+        if !valid {
+            self.refuse("dl_air", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Air(v));
         err::OK
     }
 

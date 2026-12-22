@@ -166,6 +166,9 @@ uniform vec3 u_fog;
 uniform float u_fog_start;
 uniform float u_fog_full;
 uniform float u_fog_most;
+// SPEC-L.13.1: an AIR's base and falloff; a falloff of 0 for none.
+uniform float u_air_base;
+uniform float u_air_falloff;
 uniform float u_offset;
 uniform float u_margin;
 uniform sampler2D u_shadow;
@@ -398,6 +401,9 @@ void main() {
     }
     // SPEC-D.7.6, and SPEC-H.3.3's haze towards the sun.
     float t = clamp((v_depth - u_fog_start) / (u_fog_full - u_fog_start), 0.0, 1.0) * u_fog_most;
+    if (u_air_falloff > 0.0) {
+        t *= exp(-max(v_world.y - u_air_base, 0.0) / u_air_falloff);
+    }
     vec3 fog = u_fog;
     if (u_linear) {
         fog += u_sun * u_haze * pow(max(-dot(v, u_sun_dir), 0.0), 8.0);
@@ -2361,6 +2367,10 @@ impl Gl3d {
         f1("u_fog_start", sc.fog_start);
         f1("u_fog_full", sc.fog_full);
         f1("u_fog_most", sc.fog_most);
+        // SPEC-L.13.1: the AIR of a layer in linear light.
+        let air = layer.air.filter(|_| layer.look.is_some());
+        f1("u_air_base", air.map_or(0.0, |a| a.base));
+        f1("u_air_falloff", air.map_or(0.0, |a| a.falloff));
         // ABI 1.9: the tones of a TOON (SPEC-L.7.1, SPEC-L.7.2).
         let toon = layer.toon.filter(|_| linear);
         gl.uniform_1_i32(

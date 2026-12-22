@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 68] = [
+    const BOUND: [&str; 69] = [
         "abi_version",
         "log",
         "request_frame",
@@ -92,6 +92,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_toon",
         "dl_focus",
         "dl_rim",
+        "dl_air",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3334,4 +3335,79 @@ fn spec_l_10_1_the_sdk_lays_a_rim_after_the_focus() {
             width: 0.35
         }
     );
+}
+
+/// SPEC-L.12.1, SPEC-L.12.2: the SDK writes an air as the host reads it,
+/// two numbers, and the mock holds a page to its place: it needs a look,
+/// comes after the rims and before the glass, one a frame; a value out of
+/// range is `Arg`.
+#[test]
+fn spec_l_12_1_the_sdk_lays_an_air_after_the_rims() {
+    use crate::m3::{self, Air, Glass, Look, Mesh, Model, Rim, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let air = Air {
+        base: 1.5,
+        falloff: 12.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.air(&air), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.rim(&Rim {
+        image: ResourceId(3),
+        strength: 2.0,
+        width: 0.3,
+    })
+    .unwrap();
+    let mut bad = air;
+    bad.falloff = 0.0;
+    assert_eq!(f.air(&bad), Err(VyError::Arg));
+    f.air(&air).unwrap();
+    assert_eq!(f.air(&air), Err(VyError::DlState), "a second air");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Air(_))).unwrap();
+    assert!(matches!(ops[at - 1], Op::Rim { .. }));
+    assert_eq!(ops[at], Op::Air([1.5, 12.0]));
 }
