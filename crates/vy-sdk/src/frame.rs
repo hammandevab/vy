@@ -465,6 +465,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_mirror`: the water mirrors what stands above its plane, not
+    /// the sky alone (SPEC-L.22.2, SPEC-L.23), after the [`Frame::cut`]
+    /// and before the bent models and the water (SPEC-L.22.1); one a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn mirror(&mut self, mirror: &crate::m3::Mirror) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::mirror(mirror)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

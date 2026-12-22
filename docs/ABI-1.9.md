@@ -9,7 +9,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
 - Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L).
 
-## Importer (12)
+## Importer (13)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -25,6 +25,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 71 | `dl_many(model: i32, ptr: i32, count: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell ritad många gånger (SPEC-L.16.2) |
 | 72 | `dl_matter(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2) |
 | 73 | `dl_cut(image: i32, edge: f32) -> i32` | `(i32, f32) -> i32` | 3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2) |
+| 74 | `dl_mirror(height: f32, ripple: f32) -> i32` | `(f32, f32) -> i32` | 3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2) |
 
 ## Opkoder
 
@@ -41,6 +42,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x1D | `MANY` | model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32 | 14 + 60 · count |
 | 0x1E | `MATTER` | image, map: u16; glow: f32 | 9 |
 | 0x1F | `CUT` | image: u16; edge: f32 | 7 |
+| 0x20 | `MIRROR` | height, ripple: f32 | 9 |
 
 ## Gränser
 
@@ -63,3 +65,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn | SPEC-L.16.1, SPEC-L.16.2 |
 | `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |
 | `dl_cut`: det den tar | bildens nummer och `edge` 0.01–1, inget minne; högst 64 `CUT` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.20.1, SPEC-L.20.2 |
+| `dl_mirror`: det den tar | planets `height`, belopp högst 1048576, och `ripple` 0–64, inget minne; högst en `MIRROR` i en lista, efter dess `LOOK` | SPEC-L.22.1, SPEC-L.22.2 |

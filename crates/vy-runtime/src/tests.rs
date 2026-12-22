@@ -95,7 +95,7 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_8.len()
             + vy_abi::IMPORTS_1_9.len()
     );
-    assert_eq!(linked, 73);
+    assert_eq!(linked, 74);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 

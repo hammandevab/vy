@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Mirror(m) => OpInfo {
+                name: "MIRROR",
+                bytes: vy_dl::MIRROR_BYTES,
+                detail: format!("plan {:.2}, krusning {:.1}", m.height, m.ripple),
+                rect: None,
+            },
             vy_dl::Op::Cut(c) => OpInfo {
                 name: "CUT",
                 bytes: vy_dl::CUT_BYTES,

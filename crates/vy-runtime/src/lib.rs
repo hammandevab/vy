@@ -2023,6 +2023,8 @@ mod many_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod matter_tests;
 #[cfg(all(test, feature = "wasmtime"))]
+mod mirror_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod review_0093;

@@ -112,6 +112,9 @@ const JOINTS_UNIT: i32 = 3;
 const INK_UNIT: u32 = 7;
 /// The texture unit of a MATTER's map in the layer's program (SPEC-L.19.1).
 const MAP_UNIT: u32 = 4;
+/// The texture unit of a MIRROR's image in the layer's program
+/// (SPEC-L.23.2).
+const MIRROR_UNIT: u32 = 5;
 
 const VERTEX: &str = r#"
 uniform mat4 u_model;
@@ -207,6 +210,15 @@ uniform sampler2D u_map;
 uniform float u_glow;
 // SPEC-L.21.1: a CUT's edge, 0 for none.
 uniform float u_cut;
+// SPEC-L.23.1: the mirror's pass draws only what stands above the water's
+// plane; SPEC-L.23.2: the picture's WATER reads the mirror's image, moved
+// by the waves `u_ripple` times the scale, in a window of `u_mirror_size`.
+uniform bool u_clip;
+uniform float u_clip_y;
+uniform bool u_has_mirror;
+uniform sampler2D u_mirror;
+uniform float u_ripple;
+uniform ivec2 u_mirror_size;
 // SPEC-L.11.1: a RIM's strength (0 for none) and width.
 uniform float u_rim;
 uniform float u_rim_width;
@@ -443,6 +455,15 @@ void main() {
             float f = 0.02 + 0.98 * pow(1.0 - max(wnv, 0.0), 5.0);
             float glint = 8.0 * sh * pow(max(dot(r, u_sun_dir), 0.0), 256.0);
             vec3 mirror = u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y);
+            if (u_has_mirror) {
+                // The pixel counted from the top, as the rules count it,
+                // and the texel of the mirror's image GL keeps it in.
+                ivec2 last = u_mirror_size - 1;
+                int qx = clamp(int(floor(gl_FragCoord.x + u_ripple * wn.x)), 0, last.x);
+                int qy = clamp(int(floor(float(u_mirror_size.y) - gl_FragCoord.y + u_ripple * wn.z)), 0, last.y);
+                vec4 m = texelFetch(u_mirror, ivec2(qx, last.y - qy), 0);
+                mirror = m.rgb + (1.0 - m.a) * mirror;
+            }
             vec3 body = u_water_colour * (0.5 * (u_sky + u_ground) + u_sun * sh * max(u_sun_dir.y, 0.0));
             c = body * (1.0 - f) + f * mirror + u_sun * glint;
         }
@@ -466,6 +487,9 @@ void main() {
     // SPEC-L.21.1: where the image's alpha is below a CUT's edge no sample
     // gets the colour or the depth; last, after every derivative.
     if (u_cut > 0.0 && image_alpha < u_cut) {
+        discard;
+    }
+    if (u_clip && v_world.y < u_clip_y) {
         discard;
     }
     if (u_blend == 0) {
@@ -1115,6 +1139,10 @@ pub(crate) struct Gl3d {
     shadow_map: gles::Texture,
     shadow_fbo: gles::Framebuffer,
     msaa: Option<Msaa>,
+    /// A MIRROR's image (SPEC-L.23.1): its own 4 x multisampled frame and
+    /// the texture it is resolved into, made the first time a layer has
+    /// one.
+    mirror: Option<(Msaa, Target)>,
     /// By image cache and model id: ids are never given twice in a cache
     /// (SPEC-D.5.1), and every cache has an id of its own.
     models: HashMap<(u64, u32), GpuModel>,
@@ -1297,6 +1325,7 @@ impl Gl3d {
             shadow_map,
             shadow_fbo,
             msaa: None,
+            mirror: None,
             models: HashMap::new(),
             images: HashMap::new(),
             frame: 0,
@@ -1958,6 +1987,63 @@ impl Gl3d {
                 gl.delete_renderbuffer(b);
             }
         }
+        let (m, status) = Self::new_msaa(gl, w, h, hdr)?;
+        let fbo = m.fbo;
+        self.msaa = Some(m);
+        if status != gles::FRAMEBUFFER_COMPLETE {
+            if hdr {
+                // A context that cannot draw half floats draws the layers
+                // without a LOOK; the CPU draws those with one.
+                return Err(GlError::Unsupported("a multisampled frame of half floats"));
+            }
+            return Err(GlError::Setup(format!(
+                "no 4 x multisampled framebuffer: 0x{status:04X}"
+            )));
+        }
+        Ok(fbo)
+    }
+
+    /// A MIRROR's frame and the texture it is resolved into, `w` x `h`,
+    /// in half floats (SPEC-L.23.1): the frame's framebuffer and the
+    /// texture's.
+    unsafe fn ensure_mirror(
+        &mut self,
+        gl: &dyn gles::Gl,
+        w: u32,
+        h: u32,
+    ) -> Result<(gles::Framebuffer, gles::Framebuffer, gles::Texture), GlError> {
+        if let Some((m, t)) = self.mirror.as_ref().filter(|(m, _)| (m.w, m.h) == (w, h)) {
+            return Ok((m.fbo, t.fbo, t.tex));
+        }
+        if let Some((m, t)) = self.mirror.take() {
+            gl.delete_framebuffer(m.fbo);
+            for b in m.buffers {
+                gl.delete_renderbuffer(b);
+            }
+            Self::drop_target(gl, t);
+        }
+        let (m, status) = Self::new_msaa(gl, w, h, true)?;
+        if status != gles::FRAMEBUFFER_COMPLETE {
+            gl.delete_framebuffer(m.fbo);
+            for b in m.buffers {
+                gl.delete_renderbuffer(b);
+            }
+            return Err(GlError::Unsupported("a multisampled frame of half floats"));
+        }
+        let t = Self::target(gl, w as i32, h as i32, false)?;
+        let out = (m.fbo, t.fbo, t.tex);
+        self.mirror = Some((m, t));
+        Ok(out)
+    }
+
+    /// A 4 x multisampled frame of `w` x `h`, of half floats when `hdr`,
+    /// with its depth, and what GL says of its framebuffer.
+    unsafe fn new_msaa(
+        gl: &dyn gles::Gl,
+        w: u32,
+        h: u32,
+        hdr: bool,
+    ) -> Result<(Msaa, u32), GlError> {
         let color = gl.create_renderbuffer().map_err(GlError::Setup)?;
         gl.bind_renderbuffer(gles::RENDERBUFFER, Some(color));
         let format = if hdr { gles::RGBA16F } else { gles::RGBA8 };
@@ -1988,24 +2074,16 @@ impl Gl3d {
         let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
         gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         gl.bind_renderbuffer(gles::RENDERBUFFER, None);
-        self.msaa = Some(Msaa {
-            fbo,
-            buffers: [color, depth],
-            w,
-            h,
-            hdr,
-        });
-        if status != gles::FRAMEBUFFER_COMPLETE {
-            if hdr {
-                // A context that cannot draw half floats draws the layers
-                // without a LOOK; the CPU draws those with one.
-                return Err(GlError::Unsupported("a multisampled frame of half floats"));
-            }
-            return Err(GlError::Setup(format!(
-                "no 4 x multisampled framebuffer: 0x{status:04X}"
-            )));
-        }
-        Ok(fbo)
+        Ok((
+            Msaa {
+                fbo,
+                buffers: [color, depth],
+                w,
+                h,
+                hdr,
+            },
+            status,
+        ))
     }
 
     /// The buffers of model `id` of `images`, made the first time it is
@@ -2450,189 +2528,255 @@ impl Gl3d {
         gl.enable(gles::DEPTH_TEST);
         gl.depth_func(gles::LESS);
         gl.depth_mask(true);
-        // The frame, 4 x multisampled.
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(msaa));
-        gl.viewport(0, 0, w as i32, h as i32);
-        let clear = sc.clear.map(|c| c.clamp(0.0, 1.0));
-        gl.clear_color(clear[0], clear[1], clear[2], 1.0);
-        gl.clear_depth_f32(1.0);
-        gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
-        let p = self.program;
-        gl.use_program(Some(p));
-        let at = |name: &str| gl.get_uniform_location(p, name);
-        let v3 = |name: &str, v: [f32; 3]| gl.uniform_3_f32(at(name).as_ref(), v[0], v[1], v[2]);
-        let f1 = |name: &str, v: f32| gl.uniform_1_f32(at(name).as_ref(), v);
-        gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&sc.view));
-        gl.uniform_matrix_4_f32_slice(at("u_proj").as_ref(), false, &projection(sc, w, h, scale));
-        gl.uniform_matrix_4_f32_slice(at("u_light").as_ref(), false, &light);
-        v3("u_sun_dir", scene3d::sun_direction(sc.sun_dir));
-        v3("u_sun", sc.sun);
-        v3("u_sky", sc.sky);
-        v3("u_ground", sc.ground);
-        v3("u_eye", scene3d::eye_in_world(&sc.view));
-        v3("u_fog", sc.fog);
-        f1("u_fog_start", sc.fog_start);
-        f1("u_fog_full", sc.fog_full);
-        f1("u_fog_most", sc.fog_most);
-        // SPEC-L.13.1: the AIR of a layer in linear light.
-        let air = layer.air.filter(|_| layer.look.is_some());
-        f1("u_air_base", air.map_or(0.0, |a| a.base));
-        f1("u_air_falloff", air.map_or(0.0, |a| a.falloff));
-        // ABI 1.9: the tones of a TOON (SPEC-L.7.1, SPEC-L.7.2).
-        let toon = layer.toon.filter(|_| linear);
-        gl.uniform_1_i32(
-            at("u_bands").as_ref(),
-            toon.map_or(0, |t| i32::from(t.bands)),
-        );
-        f1("u_toon_soft", toon.map_or(0.0, |t| t.soft));
-        v3("u_toon_shadow", toon.map_or([1.0; 3], |t| t.shadow));
-        f1("u_toon_flat", toon.map_or(0.0, |t| t.flat));
-        // SPEC-I.3.4: soft shadows move the point further along the normal.
-        let soft = shade.map_or(0, |sh| i32::from(sh.soft));
-        f1(
-            "u_offset",
-            if soft > 0 {
-                (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SIDE as f32
-            } else {
-                scene3d::shadow_offset(sc.shadow_radius)
-            },
-        );
-        gl.uniform_1_i32(at("u_soft").as_ref(), soft);
-        gl.uniform_1_i32(
-            at("u_sharp").as_ref(),
-            shade.map_or(1, |sh| i32::from(sh.sharp)),
-        );
-        f1("u_margin", scene3d::SHADOW_MARGIN);
-        gl.uniform_1_i32(at("u_shadows").as_ref(), i32::from(shadows));
-        // ABI 1.5: linear light, the haze and the point lights (SPEC
-        // appendix H).
-        gl.uniform_1_i32(at("u_linear").as_ref(), i32::from(linear));
-        f1("u_haze", layer.look.map_or(0.0, |l| l.haze));
-        let lights = &layer.lights[..layer.lights.len().min(m3::MAX_LIGHTS as usize)];
-        gl.uniform_1_i32(at("u_lights").as_ref(), lights.len() as i32);
-        if !lights.is_empty() {
-            let flat = |f: &dyn Fn(&vy_dl::Light) -> [f32; 3]| -> Vec<f32> {
-                lights.iter().flat_map(f).collect()
-            };
-            gl.uniform_3_f32_slice(at("u_light_at[0]").as_ref(), &flat(&|l| l.at));
-            gl.uniform_3_f32_slice(at("u_light_color[0]").as_ref(), &flat(&|l| l.color));
-            let reach: Vec<f32> = lights.iter().map(|l| l.reach).collect();
-            gl.uniform_1_f32_slice(at("u_light_reach[0]").as_ref(), &reach);
-        }
-        gl.active_texture(gles::TEXTURE1);
-        gl.bind_texture(gles::TEXTURE_2D, Some(self.shadow_map));
-        gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
-        gl.uniform_1_i32(at("u_tex").as_ref(), 0);
-        // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
-        let ao_tex = self
-            .post
-            .as_ref()
-            .and_then(|p| p.shade.as_ref())
-            .and_then(|sh| sh.ao.as_ref())
-            .filter(|_| corners)
-            .map(|t| t.tex);
-        gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
-        gl.active_texture(gles::TEXTURE2);
-        gl.bind_texture(gles::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
-        gl.uniform_1_i32(at("u_ao").as_ref(), 2);
-        gl.active_texture(gles::TEXTURE0);
-        let relief_at = at("u_relief");
-        let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
-        let cut_at = at("u_cut");
-        let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
-        gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
-        // Nothing on the map's unit until a MATTER binds its map: the 2D
-        // path leaves its integer edge table there, and WebGL 2 refuses a
-        // draw whose float sampler reads an integer texture, used or not
-        // (INVALID_OPERATION), where desktop GL draws.
-        gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
-        gl.bind_texture(gles::TEXTURE_2D, None);
-        gl.active_texture(gles::TEXTURE0);
-        let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
-        let water_time_at = at("u_water_time");
-        let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
-        let (model_at, normal_at) = (at("u_model"), at("u_normal"));
-        let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
-        let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
-        let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
-        let vertex_alpha_at = at("u_vertex_alpha");
-        let bend_at = at("u_bend");
-        bind_joints(p);
-        for (((d, draw), &row), cut) in drawn.iter().zip(&buffers).zip(&rows).zip(&cuts) {
-            gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
-            // SPEC-L.21.1: a CUT's edge.
-            gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
-            let mesh = d.mesh;
-            gl.uniform_1_i32(bend_at.as_ref(), row);
-            let flags = i32::from(mesh.flags);
-            // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,
-            // and leaves their depth.
-            match d.blend {
-                None => {
-                    gl.disable(gles::BLEND);
-                    gl.depth_mask(true);
-                    gl.uniform_1_i32(blend_at.as_ref(), 0);
-                    gl.uniform_1_f32(opacity_at.as_ref(), 1.0);
+        // The frame, 4 x multisampled; with a MIRROR its image first, in a
+        // frame of its own cleared to nothing (SPEC-L.23.1).
+        let mirror_op = layer.mirror.filter(|_| linear);
+        let mirror_frame = match mirror_op {
+            Some(_) => Some(self.ensure_mirror(gl, w, h)?),
+            None => None,
+        };
+        for in_mirror in [true, false] {
+            let (frame, mirror_view) = match (in_mirror, mirror_op, mirror_frame) {
+                (true, Some(m), Some((f, _, _))) => {
+                    (f, Some(scene3d::mirror_view(&sc.view, m.height)))
                 }
-                Some(b) => {
-                    gl.enable(gles::BLEND);
-                    gl.depth_mask(false);
-                    if b.additive {
-                        gl.blend_func(gles::ONE, gles::ONE);
-                    } else {
-                        gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
+                (true, _, _) => continue,
+                (false, _, _) => (msaa, None),
+            };
+            let view = mirror_view.unwrap_or(sc.view);
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(frame));
+            gl.viewport(0, 0, w as i32, h as i32);
+            let clear = sc.clear.map(|c| c.clamp(0.0, 1.0));
+            if in_mirror {
+                gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            } else {
+                gl.clear_color(clear[0], clear[1], clear[2], 1.0);
+            }
+            gl.clear_depth_f32(1.0);
+            gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
+            let p = self.program;
+            gl.use_program(Some(p));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            let v3 =
+                |name: &str, v: [f32; 3]| gl.uniform_3_f32(at(name).as_ref(), v[0], v[1], v[2]);
+            let f1 = |name: &str, v: f32| gl.uniform_1_f32(at(name).as_ref(), v);
+            gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&view));
+            gl.uniform_matrix_4_f32_slice(
+                at("u_proj").as_ref(),
+                false,
+                &projection(sc, w, h, scale),
+            );
+            gl.uniform_matrix_4_f32_slice(at("u_light").as_ref(), false, &light);
+            v3("u_sun_dir", scene3d::sun_direction(sc.sun_dir));
+            v3("u_sun", sc.sun);
+            v3("u_sky", sc.sky);
+            v3("u_ground", sc.ground);
+            v3("u_eye", scene3d::eye_in_world(&view));
+            // SPEC-L.23.1: the mirror's pass keeps what stands above the plane;
+            // SPEC-L.23.2: the picture's water reads its image.
+            gl.uniform_1_i32(at("u_clip").as_ref(), i32::from(in_mirror));
+            f1("u_clip_y", mirror_op.map_or(0.0, |m| m.height));
+            let mirrored = mirror_frame.filter(|_| !in_mirror).map(|(_, _, t)| t);
+            gl.uniform_1_i32(at("u_has_mirror").as_ref(), i32::from(mirrored.is_some()));
+            f1("u_ripple", mirror_op.map_or(0.0, |m| m.ripple * scale));
+            gl.uniform_2_i32(at("u_mirror_size").as_ref(), w as i32, h as i32);
+            gl.uniform_1_i32(at("u_mirror").as_ref(), MIRROR_UNIT as i32);
+            gl.active_texture(gles::TEXTURE0 + MIRROR_UNIT);
+            gl.bind_texture(gles::TEXTURE_2D, mirrored);
+            gl.active_texture(gles::TEXTURE0);
+            v3("u_fog", sc.fog);
+            f1("u_fog_start", sc.fog_start);
+            f1("u_fog_full", sc.fog_full);
+            f1("u_fog_most", sc.fog_most);
+            // SPEC-L.13.1: the AIR of a layer in linear light.
+            let air = layer.air.filter(|_| layer.look.is_some());
+            f1("u_air_base", air.map_or(0.0, |a| a.base));
+            f1("u_air_falloff", air.map_or(0.0, |a| a.falloff));
+            // ABI 1.9: the tones of a TOON (SPEC-L.7.1, SPEC-L.7.2).
+            let toon = layer.toon.filter(|_| linear);
+            gl.uniform_1_i32(
+                at("u_bands").as_ref(),
+                toon.map_or(0, |t| i32::from(t.bands)),
+            );
+            f1("u_toon_soft", toon.map_or(0.0, |t| t.soft));
+            v3("u_toon_shadow", toon.map_or([1.0; 3], |t| t.shadow));
+            f1("u_toon_flat", toon.map_or(0.0, |t| t.flat));
+            // SPEC-I.3.4: soft shadows move the point further along the normal.
+            let soft = shade.map_or(0, |sh| i32::from(sh.soft));
+            f1(
+                "u_offset",
+                if soft > 0 {
+                    (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SIDE as f32
+                } else {
+                    scene3d::shadow_offset(sc.shadow_radius)
+                },
+            );
+            gl.uniform_1_i32(at("u_soft").as_ref(), soft);
+            gl.uniform_1_i32(
+                at("u_sharp").as_ref(),
+                shade.map_or(1, |sh| i32::from(sh.sharp)),
+            );
+            f1("u_margin", scene3d::SHADOW_MARGIN);
+            gl.uniform_1_i32(at("u_shadows").as_ref(), i32::from(shadows));
+            // ABI 1.5: linear light, the haze and the point lights (SPEC
+            // appendix H).
+            gl.uniform_1_i32(at("u_linear").as_ref(), i32::from(linear));
+            f1("u_haze", layer.look.map_or(0.0, |l| l.haze));
+            let lights = &layer.lights[..layer.lights.len().min(m3::MAX_LIGHTS as usize)];
+            gl.uniform_1_i32(at("u_lights").as_ref(), lights.len() as i32);
+            if !lights.is_empty() {
+                let flat = |f: &dyn Fn(&vy_dl::Light) -> [f32; 3]| -> Vec<f32> {
+                    lights.iter().flat_map(f).collect()
+                };
+                gl.uniform_3_f32_slice(at("u_light_at[0]").as_ref(), &flat(&|l| l.at));
+                gl.uniform_3_f32_slice(at("u_light_color[0]").as_ref(), &flat(&|l| l.color));
+                let reach: Vec<f32> = lights.iter().map(|l| l.reach).collect();
+                gl.uniform_1_f32_slice(at("u_light_reach[0]").as_ref(), &reach);
+            }
+            gl.active_texture(gles::TEXTURE1);
+            gl.bind_texture(gles::TEXTURE_2D, Some(self.shadow_map));
+            gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
+            gl.uniform_1_i32(at("u_tex").as_ref(), 0);
+            // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
+            let ao_tex = self
+                .post
+                .as_ref()
+                .and_then(|p| p.shade.as_ref())
+                .and_then(|sh| sh.ao.as_ref())
+                .filter(|_| corners && !in_mirror)
+                .map(|t| t.tex);
+            gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
+            gl.active_texture(gles::TEXTURE2);
+            gl.bind_texture(gles::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
+            gl.uniform_1_i32(at("u_ao").as_ref(), 2);
+            gl.active_texture(gles::TEXTURE0);
+            let relief_at = at("u_relief");
+            let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
+            let cut_at = at("u_cut");
+            let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
+            gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
+            // Nothing on the map's unit until a MATTER binds its map: the 2D
+            // path leaves its integer edge table there, and WebGL 2 refuses a
+            // draw whose float sampler reads an integer texture, used or not
+            // (INVALID_OPERATION), where desktop GL draws.
+            gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
+            gl.bind_texture(gles::TEXTURE_2D, None);
+            gl.active_texture(gles::TEXTURE0);
+            let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
+            let water_time_at = at("u_water_time");
+            let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
+            let (model_at, normal_at) = (at("u_model"), at("u_normal"));
+            let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
+            let (unlit_at, receive_at, has_tex_at) =
+                (at("u_unlit"), at("u_receive"), at("u_has_tex"));
+            let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
+            let vertex_alpha_at = at("u_vertex_alpha");
+            let bend_at = at("u_bend");
+            bind_joints(p);
+            for (((d, draw), &row), cut) in drawn.iter().zip(&buffers).zip(&rows).zip(&cuts) {
+                // Water and what is laid over are not in the mirror
+                // (SPEC-L.23.1).
+                if in_mirror && (d.water.is_some() || d.blend.is_some()) {
+                    continue;
+                }
+                gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
+                // SPEC-L.21.1: a CUT's edge.
+                gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
+                let mesh = d.mesh;
+                gl.uniform_1_i32(bend_at.as_ref(), row);
+                let flags = i32::from(mesh.flags);
+                // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,
+                // and leaves their depth.
+                match d.blend {
+                    None => {
+                        gl.disable(gles::BLEND);
+                        gl.depth_mask(true);
+                        gl.uniform_1_i32(blend_at.as_ref(), 0);
+                        gl.uniform_1_f32(opacity_at.as_ref(), 1.0);
                     }
-                    gl.uniform_1_i32(blend_at.as_ref(), if b.additive { 2 } else { 1 });
-                    gl.uniform_1_f32(opacity_at.as_ref(), b.opacity);
+                    Some(b) => {
+                        gl.enable(gles::BLEND);
+                        gl.depth_mask(false);
+                        if b.additive {
+                            gl.blend_func(gles::ONE, gles::ONE);
+                        } else {
+                            gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
+                        }
+                        gl.uniform_1_i32(blend_at.as_ref(), if b.additive { 2 } else { 1 });
+                        gl.uniform_1_f32(opacity_at.as_ref(), b.opacity);
+                    }
                 }
-            }
-            gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&mesh.matrix));
-            gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&mesh.matrix));
-            gl.uniform_3_f32(tint_at.as_ref(), mesh.tint[0], mesh.tint[1], mesh.tint[2]);
-            gl.uniform_1_f32(gloss_at.as_ref(), mesh.gloss);
-            gl.uniform_1_i32(unlit_at.as_ref(), i32::from(flags & m3::UNLIT != 0));
-            gl.uniform_1_i32(receive_at.as_ref(), i32::from(d.receives()));
-            gl.uniform_1_i32(has_tex_at.as_ref(), i32::from(d.image.is_some()));
-            // SPEC-I.3.6: a lit MESH whose image has a relief.
-            let relief = if d.blend.is_none() && flags & m3::UNLIT == 0 {
-                layer.relief_of(mesh.image).unwrap_or(0.0)
-            } else {
-                0.0
-            };
-            gl.uniform_1_f32(relief_at.as_ref(), relief);
-            // SPEC-L.11.1: a lit MESH whose image has a RIM.
-            let rim = layer
-                .rim_of(mesh.image)
-                .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
-            gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
-            gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
-            // SPEC-L.15: a WATER's colour, time and waves.
-            gl.uniform_1_i32(water_at.as_ref(), i32::from(d.water.is_some()));
-            if let Some(wt) = d.water {
-                let c = wt.colour;
-                gl.uniform_3_f32(water_colour_at.as_ref(), c[0], c[1], c[2]);
-                gl.uniform_1_f32(water_time_at.as_ref(), wt.time);
-                for (w, at) in wt.waves.iter().zip(&waves_at) {
-                    gl.uniform_4_f32(at.as_ref(), w[0], w[1], w[2], w[3]);
+                gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&mesh.matrix));
+                gl.uniform_matrix_3_f32_slice(
+                    normal_at.as_ref(),
+                    false,
+                    &normal_cols(&mesh.matrix),
+                );
+                gl.uniform_3_f32(tint_at.as_ref(), mesh.tint[0], mesh.tint[1], mesh.tint[2]);
+                gl.uniform_1_f32(gloss_at.as_ref(), mesh.gloss);
+                gl.uniform_1_i32(unlit_at.as_ref(), i32::from(flags & m3::UNLIT != 0));
+                gl.uniform_1_i32(receive_at.as_ref(), i32::from(d.receives()));
+                gl.uniform_1_i32(has_tex_at.as_ref(), i32::from(d.image.is_some()));
+                // SPEC-I.3.6: a lit MESH whose image has a relief.
+                let relief = if d.blend.is_none() && flags & m3::UNLIT == 0 {
+                    layer.relief_of(mesh.image).unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                gl.uniform_1_f32(relief_at.as_ref(), relief);
+                // SPEC-L.11.1: a lit MESH whose image has a RIM.
+                let rim = layer
+                    .rim_of(mesh.image)
+                    .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
+                gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
+                gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
+                // SPEC-L.15: a WATER's colour, time and waves.
+                gl.uniform_1_i32(water_at.as_ref(), i32::from(d.water.is_some()));
+                if let Some(wt) = d.water {
+                    let c = wt.colour;
+                    gl.uniform_3_f32(water_colour_at.as_ref(), c[0], c[1], c[2]);
+                    gl.uniform_1_f32(water_time_at.as_ref(), wt.time);
+                    for (w, at) in wt.waves.iter().zip(&waves_at) {
+                        gl.uniform_4_f32(at.as_ref(), w[0], w[1], w[2], w[3]);
+                    }
                 }
+                // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
+                let matter = layer
+                    .matter_of(mesh.image)
+                    .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
+                gl.uniform_1_i32(has_map_at.as_ref(), i32::from(matter.is_some()));
+                gl.uniform_1_f32(glow_at.as_ref(), matter.map_or(0.0, |m| m.glow));
+                if let Some(m) = matter {
+                    let t = self.image(gl, images, m.map, linear)?;
+                    gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(t));
+                    gl.active_texture(gles::TEXTURE0);
+                }
+                if d.image.is_some() {
+                    let t = self.image(gl, images, mesh.image, linear)?;
+                    gl.bind_texture(gles::TEXTURE_2D, Some(t));
+                }
+                draw.issue(gl);
             }
-            // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
-            let matter = layer
-                .matter_of(mesh.image)
-                .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
-            gl.uniform_1_i32(has_map_at.as_ref(), i32::from(matter.is_some()));
-            gl.uniform_1_f32(glow_at.as_ref(), matter.map_or(0.0, |m| m.glow));
-            if let Some(m) = matter {
-                let t = self.image(gl, images, m.map, linear)?;
-                gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
-                gl.bind_texture(gles::TEXTURE_2D, Some(t));
-                gl.active_texture(gles::TEXTURE0);
+            if let (true, Some((f, resolved, _))) = (in_mirror, mirror_frame) {
+                // Each pixel the mean of its samples: the colours they got over
+                // 4, and how many got one over 4 (SPEC-L.23.1).
+                gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(f));
+                gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(resolved));
+                gl.blit_framebuffer(
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    gles::COLOR_BUFFER_BIT,
+                    gles::NEAREST,
+                );
+                gl.bind_framebuffer(gles::FRAMEBUFFER, None);
             }
-            if d.image.is_some() {
-                let t = self.image(gl, images, mesh.image, linear)?;
-                gl.bind_texture(gles::TEXTURE_2D, Some(t));
-            }
-            draw.issue(gl);
         }
         gl.bind_vertex_array(None);
         gl.disable(gles::DEPTH_TEST);
@@ -2728,6 +2872,13 @@ impl Gl3d {
                 for b in m.buffers {
                     gl.delete_renderbuffer(b);
                 }
+            }
+            if let Some((m, t)) = self.mirror.take() {
+                gl.delete_framebuffer(m.fbo);
+                for b in m.buffers {
+                    gl.delete_renderbuffer(b);
+                }
+                Self::drop_target(gl, t);
             }
             if let Some(post) = self.post.as_mut() {
                 if let Some(t) = post.hdr.take() {

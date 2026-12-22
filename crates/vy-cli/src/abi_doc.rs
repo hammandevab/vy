@@ -1438,6 +1438,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_many" => "3D-lagret, en modell ritad många gånger (SPEC-L.16.2)",
             "dl_matter" => "3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2)",
             "dl_cut" => "3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2)",
+            "dl_mirror" => "3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1465,7 +1466,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 17] = [
+    let rows: [(&str, String, &str); 18] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1631,6 +1632,16 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_CUTS
             ),
             "SPEC-L.20.1, SPEC-L.20.2",
+        ),
+        (
+            "`dl_mirror`: det den tar",
+            format!(
+                "planets `height`, belopp högst {}, och `ripple` 0–{}, inget minne; högst en \
+                 `MIRROR` i en lista, efter dess `LOOK`",
+                m3::MAX_MIRROR_HEIGHT,
+                m3::MAX_RIPPLE
+            ),
+            "SPEC-L.22.1, SPEC-L.22.2",
         ),
     ];
     for (name, value, rule) in rows {

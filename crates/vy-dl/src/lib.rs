@@ -173,6 +173,9 @@ pub enum Op {
     /// An image's edge in its alpha, below which its surfaces are not
     /// there, since ABI 1.9 (SPEC-L.20.3).
     Cut(Cut),
+    /// The water's plane and how far its waves move what it mirrors,
+    /// since ABI 1.9 (SPEC-L.22.3).
+    Mirror(Mirror),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -982,9 +985,29 @@ impl Cut {
     }
 }
 
+/// The fields of `MIRROR` (SPEC-L.22.3): the list draws its surfaces seen
+/// through the plane `y = height`, and its `WATER` reads that image moved
+/// by `ripple` (SPEC-L.23).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mirror {
+    /// The water's plane, its y in the world.
+    pub height: f32,
+    /// 0–64: how far the waves move what the water mirrors.
+    pub ripple: f32,
+}
+
+impl Mirror {
+    /// True when the values are as SPEC-L.22.2 requires.
+    pub fn values_valid(&self) -> bool {
+        self.height.is_finite()
+            && self.height.abs() <= vy_abi::m3::MAX_MIRROR_HEIGHT
+            && (0.0..=vy_abi::m3::MAX_RIPPLE).contains(&self.ripple)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 19] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 20] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -1000,6 +1023,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 19] = [
     op::MANY,
     op::MATTER,
     op::CUT,
+    op::MIRROR,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -1024,6 +1048,8 @@ pub const AIR_BYTES: usize = vy_abi::m3::AIR_BYTES as usize;
 pub const MATTER_BYTES: usize = vy_abi::m3::MATTER_BYTES as usize;
 /// Bytes of a `CUT` op on the wire (SPEC-L.20.3).
 pub const CUT_BYTES: usize = vy_abi::m3::CUT_BYTES as usize;
+/// Bytes of a `MIRROR` op on the wire (SPEC-L.22.3).
+pub const MIRROR_BYTES: usize = vy_abi::m3::MIRROR_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1384,6 +1410,7 @@ impl DisplayList {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
         ];
@@ -1747,6 +1774,49 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_mirror` may write a `MIRROR`, as SPEC-L.22.2 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`,
+    /// the `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS`, a `RIM`, the
+    /// `AIR`, a `MATTER` or a `CUT` (SPEC-L.22.1), so that a second is
+    /// refused, then it has room. The values are the caller's to check,
+    /// after this.
+    pub fn may_mirror(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(MIRROR_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `MIRROR` (SPEC-L.22.3), after [`DisplayList::may_mirror`]; values
+    /// out of range are `E_ARG`.
+    pub fn mirror(&mut self, mirror: &Mirror) -> Result<(), i32> {
+        self.may_mirror()?;
+        if !mirror.values_valid() {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::MIRROR);
+        self.f(mirror.height);
+        self.f(mirror.ripple);
+        self.layered(op::MIRROR);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -1767,6 +1837,7 @@ impl DisplayList {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -1830,6 +1901,7 @@ impl DisplayList {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
         ];
@@ -2455,6 +2527,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::CUT => out.push(Op::Cut(Cut {
                 image: c.u16()?,
                 edge: c.f32()?,
+            })),
+            op::MIRROR => out.push(Op::Mirror(Mirror {
+                height: c.f32()?,
+                ripple: c.f32()?,
             })),
             op::MANY => {
                 let model = c.u32()?;
@@ -4118,6 +4194,76 @@ mod tests {
         }
         assert_eq!(dl.cut(&cut(65)), Err(err::E_DL_FULL));
         dl.end().unwrap();
+    }
+
+    fn mirror() -> Mirror {
+        Mirror {
+            height: 0.5,
+            ripple: 6.0,
+        }
+    }
+
+    /// SPEC-L.22.1: a `MIRROR` stands after the `CUT` and the rest of the
+    /// layer's settings, one at most, and needs the `LOOK`; nothing before
+    /// it may come after it, while a `BEND`, a `MANY` and a `WATER` may.
+    #[test]
+    fn spec_l_22_1_mirror_stands_after_the_cut() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.mirror(&mirror()), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.matter(&matter(4)).unwrap();
+        dl.cut(&cut(4)).unwrap();
+        dl.mirror(&mirror()).unwrap();
+        assert_eq!(dl.mirror(&mirror()), Err(err::E_DL_STATE), "a second");
+        assert_eq!(dl.may_cut(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_matter(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_mirror(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.22.3: `MIRROR` on the wire: 0x20, `height` and `ripple`, 9
+    /// bytes with the opcode; it decodes to what was written. SPEC-L.22.2:
+    /// its values are checked.
+    #[test]
+    fn spec_l_22_3_mirror_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.mirror(&mirror()).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, MIRROR_BYTES + 1);
+        assert_eq!(MIRROR_BYTES, 9);
+        assert_eq!(b[at], 0x20);
+        assert_eq!(&b[at + 1..at + 5], &0.5f32.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 9], &6.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Mirror(mirror())]);
+        for broken in [
+            Mirror {
+                height: f32::NAN,
+                ..mirror()
+            },
+            Mirror {
+                height: 2.0e6,
+                ..mirror()
+            },
+            Mirror {
+                ripple: -1.0,
+                ..mirror()
+            },
+            Mirror {
+                ripple: 65.0,
+                ..mirror()
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
+            let mut dl = looked();
+            assert_eq!(dl.mirror(&broken), Err(err::E_ARG));
+        }
     }
 
     /// SPEC-L.20.3: `CUT` on the wire: 0x1F, `image` two bytes and `edge`,

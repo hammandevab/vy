@@ -680,6 +680,25 @@ pub(crate) fn cut(cut: &Cut) -> Result<(), VyError> {
     check(unsafe { raw::dl_cut(i32::from(cut.image.0), cut.edge) }).map(drop)
 }
 
+/// The water's mirror (SPEC-L.22, SPEC-L.23), ABI 1.9: the layer's meshes
+/// seen through the plane `y = height` are drawn first, and every
+/// [`Water`] reads that picture where it mirrors, moved by its waves
+/// `ripple` pixels at most: a ship at the quay, the houses, the
+/// lighthouse. One a frame; it needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mirror {
+    /// The water's plane, its y in the world.
+    pub height: f32,
+    /// 0–64: how far the waves move what the water mirrors.
+    pub ripple: f32,
+}
+
+/// `dl_mirror` with `mirror`'s numbers (SPEC-L.22.2).
+pub(crate) fn mirror(mirror: &Mirror) -> Result<(), VyError> {
+    // SAFETY: `dl_mirror` reads no memory.
+    check(unsafe { raw::dl_mirror(mirror.height, mirror.ripple) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

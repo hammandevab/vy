@@ -155,17 +155,17 @@ fn spec_l_15_3_the_mirror_and_the_glitter() {
         let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
         [d[0] / n, d[1] / n, d[2] / n]
     };
-    let above = water_colour(&calm, [0.0; 3], [0.0, 1.0, 0.0], l, 1.0, &sc);
-    let slant = water_colour(&calm, [0.0; 3], [0.0, 0.05, -0.9987], l, 0.0, &sc);
+    let above = water_colour(&calm, [0.0; 3], [0.0, 1.0, 0.0], l, 1.0, &sc, |_| None);
+    let slant = water_colour(&calm, [0.0; 3], [0.0, 0.05, -0.9987], l, 0.0, &sc, |_| None);
     // From above: F is 0.02, the body is the most of it.
     assert!(above[2] < 0.15, "{above:?}");
     // At a slant: F near 0.8, the sky and the ground in the mirror.
     assert!(slant[2] > 0.25 && slant[2] > 2.0 * above[2], "{slant:?}");
     // The eye where the sun's mirror is: the glitter, eight suns.
     let towards = [-l[0], l[1], -l[2]];
-    let glint = water_colour(&calm, [0.0; 3], towards, l, 1.0, &sc);
+    let glint = water_colour(&calm, [0.0; 3], towards, l, 1.0, &sc, |_| None);
     assert!(glint[0] > 8.0, "{glint:?}");
-    let shaded = water_colour(&calm, [0.0; 3], towards, l, 0.0, &sc);
+    let shaded = water_colour(&calm, [0.0; 3], towards, l, 0.0, &sc, |_| None);
     assert!(shaded[0] < 1.0, "{shaded:?}");
 }
 

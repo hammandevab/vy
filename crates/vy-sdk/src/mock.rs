@@ -156,6 +156,13 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_mirror` (ABI 1.9): the plane and `ripple` (SPEC-L.22.2).
+    Mirror {
+        /// The water's plane.
+        height: f32,
+        /// How far the waves move what it mirrors.
+        ripple: f32,
+    },
     /// `dl_cut` (ABI 1.9): the image and `edge` (SPEC-L.20.2).
     Cut {
         /// The image's resource id.
@@ -459,7 +466,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 19] = [
+const ANY_OF_THE_LAYER: [u8; 20] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -475,6 +482,7 @@ const ANY_OF_THE_LAYER: [u8; 19] = [
     vy_abi::op::MANY,
     vy_abi::op::MATTER,
     vy_abi::op::CUT,
+    vy_abi::op::MIRROR,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -956,6 +964,7 @@ impl MockHost {
             Op::Many { .. } => Some(vy_abi::op::MANY),
             Op::Matter { .. } => Some(vy_abi::op::MATTER),
             Op::Cut { .. } => Some(vy_abi::op::CUT),
+            Op::Mirror { .. } => Some(vy_abi::op::MIRROR),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1159,6 +1168,7 @@ impl MockHost {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
         ];
@@ -1513,6 +1523,42 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_mirror`, refusing in the order of SPEC-L.22.2.
+    pub(crate) fn dl_mirror(&mut self, height: f32, ripple: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_mirror", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_mirror", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if !height.is_finite()
+            || height.abs() > m3::MAX_MIRROR_HEIGHT
+            || !(0.0..=m3::MAX_RIPPLE).contains(&ripple)
+        {
+            self.refuse("dl_mirror", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Mirror { height, ripple });
+        err::OK
+    }
+
     /// `dl_cut`, refusing in the order of SPEC-L.20.2.
     pub(crate) fn dl_cut(&mut self, image: i32, edge: f32) -> i32 {
         use vy_abi::op;
@@ -1644,6 +1690,7 @@ impl MockHost {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
         ];
@@ -1717,6 +1764,7 @@ impl MockHost {
             op::AIR,
             op::MATTER,
             op::CUT,
+            op::MIRROR,
             op::BEND,
             op::MANY,
             op::WATER,

@@ -41,4 +41,7 @@ pekar inte på något utanför sig själv.
 | Kostnaden | `spec_l_22_5_*` i vy-render |
 | Spegelbilden och vattnet som läser den | `spec_l_23_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/spegel.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/spegel.rs`: golvet som vatten framför väggen, med
+två lådor och ett klot som står i det och en låda under det som spegeln lämnar ute; stilla vatten,
+vågor som flyttar spegelbilden, och med ett ljus och toner. Uppmätt med Mesa llvmpipe: 0,000 % av
+pixlarna mer än 16 fel i alla tre.

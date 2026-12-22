@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 73] = [
+    const BOUND: [&str; 74] = [
         "abi_version",
         "log",
         "request_frame",
@@ -97,6 +97,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_many",
         "dl_matter",
         "dl_cut",
+        "dl_mirror",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3789,6 +3790,85 @@ fn spec_l_20_1_the_sdk_lays_a_cut_without_a_look() {
         Op::Cut {
             image: 3,
             edge: 0.5
+        }
+    );
+}
+
+/// SPEC-L.22.1, SPEC-L.22.2: the SDK lays a `MIRROR` after the layer's
+/// settings, after the `LOOK`, one a frame, and refuses numbers out of
+/// range; nothing of the settings may follow it, while the water may.
+#[test]
+fn spec_l_22_1_the_sdk_lays_a_mirror_after_the_look() {
+    use crate::m3::{self, Look, Mesh, Mirror, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let mirror = Mirror {
+        height: 0.25,
+        ripple: 6.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.mirror(&mirror), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    for (height, ripple) in [(f32::NAN, 6.0), (2.0e6, 6.0), (0.0, 65.0), (0.0, -1.0)] {
+        assert_eq!(
+            f.mirror(&Mirror { height, ripple }),
+            Err(VyError::Arg),
+            "{height} {ripple}"
+        );
+    }
+    f.mirror(&mirror).unwrap();
+    assert_eq!(f.mirror(&mirror), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Mirror { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Look(_)));
+    assert_eq!(
+        ops[at],
+        Op::Mirror {
+            height: 0.25,
+            ripple: 6.0
         }
     );
 }

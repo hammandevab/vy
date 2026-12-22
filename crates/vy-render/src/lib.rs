@@ -27,6 +27,8 @@ pub mod image;
 mod many_tests;
 #[cfg(test)]
 mod matter_tests;
+#[cfg(test)]
+mod mirror_tests;
 pub mod model;
 pub mod raster;
 #[cfg(test)]

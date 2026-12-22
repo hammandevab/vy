@@ -33,7 +33,7 @@ mod imp {
     use super::motor2;
     use std::path::{Path, PathBuf};
     use vy_3dfall::{
-        gnistor, hud, kantljus, luft, manga, material, ritstil, skarpedjup, urklipp, vatten,
+        gnistor, hud, kantljus, luft, manga, material, ritstil, skarpedjup, spegel, urklipp, vatten,
     };
     use vy_abi::{button, event as kind, font, weight};
     use vy_dl::{DisplayList, Fit, PathCmd};
@@ -1983,6 +1983,17 @@ mod imp {
         Ok(format!("cut: {}", lines.join("; ")))
     }
 
+    /// ABI 1.9 (SPEC-L.23): the GPU draws a MIRROR's image and the water
+    /// that reads it as the reference does (`vy_3dfall::spegel`).
+    fn gl_mirrors_as_the_reference_does(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        let (lines, over) = motor2::run(ctx, spegel::cases())?;
+        failures.extend(over.into_iter().map(|o| format!("mirror {o}")));
+        Ok(format!("mirror: {}", lines.join("; ")))
+    }
+
     /// Granskning 0037, fynd 2: the layer's buffers age by page frames,
     /// with a layer or without: a frame without one lets go of the
     /// multisampled frame at once, and 600 such frames let go of every
@@ -2856,6 +2867,7 @@ mod imp {
         lines.push(gl_draws_many_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_draws_a_matter_as_the_reference_does(ctx, &mut failures)?);
         lines.push(gl_cuts_holes_as_the_reference_does(ctx, &mut failures)?);
+        lines.push(gl_mirrors_as_the_reference_does(ctx, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {

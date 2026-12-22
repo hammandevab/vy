@@ -2421,6 +2421,18 @@ pub(crate) fn dl_cut(host: &mut Host, image: i32, edge: f32) -> i32 {
     }
 }
 
+pub(crate) fn dl_mirror(host: &mut Host, height: f32, ripple: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.22.2 gives: the list and its room, then
+    // the numbers.
+    let result = host.dl.mirror(&vy_dl::Mirror { height, ripple });
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(code) => host.refuse("dl_mirror", &code.into()),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes
