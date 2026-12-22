@@ -1489,6 +1489,9 @@ servern.
 - **Kantljuset.** Solen står lågt bakom det ögat ser, och figurernas bilder har en `RIM` (SPEC
   bilaga L.10): en ljus kant i solens färg där en figur vänder sig bort från ögat. Däcket och
   sakerna har ingen, så att däcket långt bort inte lyser.
+- **Diset** ligger lågt (`AIR`, SPEC bilaga L.12): som scenen säger upp till en halv meter över
+  vattnet och en del av 1/e tunnare för var tionde meter uppåt, så att den målade himlen har sina
+  färger över det.
 - **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",
   "Ropa", "Dra", "Anfall"). De är gjorda med AI-modeller för bild och för bild till 3D och ligger
   som glTF 2.0 i sidans katalog (`res/*.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till

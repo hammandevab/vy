@@ -461,5 +461,14 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   högst 0,002 % av pixlarna mer än 16 från referensen.
 - **Däckets fem figurer** har kantljus. Den dyraste framen tar 63 % av bränslet.
 
-**Kvar:** vatten och höjddimma (steg 4), många av samma (steg 5), och glans, metall, sken och hål
-per texel (`MATTER`).
+### Luft
+
+- **Bilaga L.12 och L.13** står i `SPEC.md`: `dl_air` (import 69) och opkoden `AIR` (0x1B, 9 byte):
+  dimman och diset mot solen ligger som förut under en höjd och tunnas ut med en del av 1/e för
+  varje `falloff` över den. Hotanalysen är `docs/reviews/hotanalys-luft.md`. vy-shells GL-test har
+  två fall (`tests/gl/luft.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets** dis ligger lågt över vattnet och kajen, och den målade himlen har sina färger över
+  det.
+
+**Kvar:** vatten (steg 4), många av samma (steg 5), och glans, metall, sken och hål per texel
+(`MATTER`).
