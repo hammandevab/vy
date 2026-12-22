@@ -2397,11 +2397,12 @@ mod tests {
         // it with its menus, grenades and zone game (251 KB), and Däcket,
         // the 3D layer's reference scene, with its drawn figures, which it
         // carries in its module (about 5.9 MB, ABI 1.9), and Djupet, the
-        // boss fight in the same graphics (about 4.1 MB).
+        // boss fight in the same graphics (about 4.1 MB), and Hamnen, the
+        // crowd to fight in them (about 3.6 MB).
         not_held.sort();
         assert_eq!(
             not_held,
-            ["arena", "dacket", "djupet", "hopp3d"],
+            ["arena", "dacket", "djupet", "hamnen", "hopp3d"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(

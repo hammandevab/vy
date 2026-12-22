@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "En tecknad scen i en hamn i solnedgång: en svärdsman med röd mantel står på en kaj av kullersten, omringad av dussintals mörka skuggvarelser med lysande ögon. Runt dem står korsvirkeshus och marknadsstånd med randiga tak, flaggspel hänger över kajen, och ute över vattnet syns båtar, en fyr och ett luftskepp mot solen."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 300.005, "y": 16, "w": 199.99, "h": 21.25, "text": "Skuggorna: 136 kvar"},
+    {"id": 4, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 508, "w": 296, "h": 16.25, "text": "Liv: 100 procent"},
+    {"id": 5, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 532, "w": 296, "h": 16.25, "text": "Ork: 68 procent"},
+    {"id": 6, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 556, "w": 296, "h": 16.25, "text": "Ljuset: 20 procent"}
+  ]
+}

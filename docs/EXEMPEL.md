@@ -1,6 +1,6 @@
 # Exempelsidor
 
-Fjorton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Femton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
 sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`,
 och Arena sina regler i en egen crate), har sitt manifestutkast i
@@ -22,6 +22,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
 | Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
+| Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1572,5 +1573,32 @@ sådan klient är släppt än; den ligger inte på den publika servern.
 
 Fallen: `djupet-1280x800@1` (valen sprutar vatten på krabban), `djupet-800x600@1-start` (före striden)
 och `djupet-800x600@1-small` (krabban varnar för sin rusning). GL-testet i `vy-shell`
-(`draws_the_studio_pages`) ritar Däcket och Djupet med grafikkortets väg och håller dem till referensen.
+(`draws_the_studio_pages`) ritar Däcket, Djupet och Hamnen med grafikkortets väg och håller dem till
+referensen.
+
+## Hamnen (`hamnen`)
+
+En trängsel att slåss mot, i samma studiografik: svärdsmannen på en kaj i solnedgång mot 140
+skuggvarelser som reser sig i vågor, upp till 44 på en gång. Sidan kräver ABI 1.9 (SPEC bilaga L, under
+arbete) och ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår, mellanslag eller höger musknapp
+  rullar undan, E släpper ljuset när mätaren är full och Enter börjar. Svärdet träffar alla i sin båge.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. Alla närmar sig, men bara en till
+  fyra får slå på samma gång; de andra håller en ring runt honom och står inte i varandra. Den som ska
+  slå stannar först, och marken framför den fylls med rött. Var nionde är en stor skugga
+  som tål mer. Testerna spelar striden: den som står still förlorar, och den som gör rätt röjer kajen.
+- **Trängseln** (`src/figures.rs`, med `vy_sdk::figure::Crowd`). Alla är en modell på 2 500 trianglar
+  (`vy-dev import --triangles 2500`). De som springer delar på sex poser och de som väntar på fem, så
+  bara den som slår, träffas eller faller kostar en egen pose. En full kaj tar runt två tredjedelar av
+  vad en frame får kosta.
+- **Hamnen** (`src/world.rs`): hus på båda sidor, marknadsstånd, tunnor och lådor, båtar och en fyr
+  ritade med `MANY`, ett luftskepp som far förbi, flaggspel där varje flagga svänger för sig, molnens
+  skuggor över stenarna (`CLOUDS`), husens skuggor från en egen karta (`FAR`) och ett hav som
+  speglar alltihop (`WATER`, `MIRROR`).
+- **Ögat** ser alltid ut över havet, lagom högt för att se över hopen, och följer honom.
+- **Ljuden och musiken** är Djupets (`modules/djupet/src/synth.rs`).
+
+Fallen: `hamnen-1280x800@1` (ljuset når skuggorna runt honom), `hamnen-800x600@1-start` (före striden)
+och `hamnen-800x600@1-small` (bågen tar tre på en gång).
 

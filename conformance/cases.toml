@@ -11259,3 +11259,206 @@ events = [
   {kind = "key_down", code = 26, after_frames = 29},
   {kind = "key_up", code = 26, after_frames = 65},
 ]
+
+# hamnen: striden på kajen (modules/hamnen) – en svärdsman mot 140 skuggor i solnedgången, upp till 44 på
+# en gång, ritad genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L). Sidan bygger hamnen, läser och
+# laddar upp sina figurer och räknar sina ljud under omkring 85 frames; Enter (kod 40) börjar striden,
+# W (26), A (4) och D (7) går, J (13) slår och E (8) släpper ljuset. Reglerna är sidans egna (src/sim.rs)
+# och samma tangenter ger samma strid.
+
+[[case]]
+name = "hamnen-1280x800@1"                          # ljuset når skuggorna runt honom; 66 av 140 är kvar
+module = "hamnen"
+width = 1280
+height = 800
+scale = 1
+frames = 1590
+semantic = "hamnen"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 90},
+  {kind = "key_down", code = 26, after_frames = 30},
+  {kind = "key_down", code = 13, after_frames = 70},
+  {kind = "key_up", code = 26, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 7, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_up", code = 7, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 4, after_frames = 14},
+  {kind = "key_down", code = 13, after_frames = 4},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_up", code = 4, after_frames = 2},
+  {kind = "key_down", code = 13, after_frames = 16},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 26, after_frames = 14},
+  {kind = "key_down", code = 13, after_frames = 4},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_up", code = 26, after_frames = 2},
+  {kind = "key_down", code = 13, after_frames = 16},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 8, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 8, after_frames = 12},
+  {kind = "key_down", code = 13, after_frames = 6},
+]
+
+[[case]]
+name = "hamnen-800x600@1-start"                     # före striden: kajen, hopen vid vattnet, tangenterna och knappen
+module = "hamnen"
+width = 800
+height = 600
+scale = 1
+frames = 90
+semantic = "hamnen-start"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+
+[[case]]
+name = "hamnen-800x600@1-small"                     # bågen tar tre på en gång, och en stor skugga är på väg
+module = "hamnen"
+width = 800
+height = 600
+scale = 1
+frames = 290
+semantic = "hamnen-small"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 90},
+  {kind = "key_down", code = 26, after_frames = 30},
+  {kind = "key_down", code = 13, after_frames = 70},
+  {kind = "key_up", code = 26, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 7, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_up", code = 7, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 0},
+]

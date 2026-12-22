@@ -633,6 +633,33 @@ fn djupets_far_arch_is_what_the_import_makes() {
         .all(|v| all.binary_search(v).is_ok()));
 }
 
+/// Hamnen's crowd, stall and airship are what `vy-dev import --triangles`
+/// makes of their files at the size a full quay leaves room for
+/// (`modules/hamnen/res/FIGURER.md`), the shadow with its joints and clips.
+#[test]
+fn hamnens_figures_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/hamnen/res");
+    let shadow: &[&str] = &["Hugg", "Spring", "Vakt", "Traff", "Faller"];
+    for (name, most, clips) in [
+        ("skugga", 2_500, shadow),
+        ("stand", 5_000, &[]),
+        ("luftskepp", 8_000, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert_to(&glb, name, &none, Some(most)).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(made.asset == kept, "{name}.vyt");
+        assert!(made.summary.triangles <= most, "{name}");
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        let image = std::fs::read(res.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{name}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
+        assert_eq!(a.skins.len(), usize::from(!clips.is_empty()), "{name}");
+    }
+}
+
 /// Granskning 0150, fynd 1: a file's addresses are decoded before they are
 /// checked, and none leads out of its folder: not `..` written plainly or
 /// %-encoded, not an absolute path, a drive, a `\` or a share, not a NUL,

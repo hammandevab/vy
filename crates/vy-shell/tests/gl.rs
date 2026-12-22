@@ -1104,8 +1104,20 @@ mod imp {
             (5, Some((true, J))),
             (47, None),
         ];
+        // Hamnen with half its crowd up, in a strike (the case
+        // `hamnen-800x600@1-small`).
+        let crowd: Vec<(u32, Option<(bool, i32)>)> = [
+            (90, Some((true, ENTER))),
+            (30, Some((true, W))),
+            (70, Some((true, J))),
+        ]
+        .into_iter()
+        .chain((0..5).map(|_| (18, Some((true, J)))))
+        .chain([(10, None)])
+        .collect();
         let mut lines = Vec::new();
         for (page, scripts) in [
+            ("hamnen", vec![("in the crowd", crowd)]),
             ("dacket", vec![("in a strike", vec![(458, None)])]),
             (
                 "djupet",

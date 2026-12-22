@@ -1,0 +1,13 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "En tecknad scen i en hamn i solnedgång: en svärdsman med röd mantel står på en kaj av kullersten, omringad av dussintals mörka skuggvarelser med lysande ögon. Runt dem står korsvirkeshus och marknadsstånd med randiga tak, flaggspel hänger över kajen, och ute över vattnet syns båtar, en fyr och ett luftskepp mot solen."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 320.85, "y": 321.25, "w": 158.3, "h": 42.5, "text": "Hamnen"},
+    {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 373.75, "w": 512, "h": 16.25, "text": "WASD eller pilarna: gå"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 397.75, "w": 512, "h": 16.25, "text": "J eller vänster musknapp: slå, om och om igen"},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 421.75, "w": 512, "h": 16.25, "text": "Mellanslag eller höger musknapp: rulla undan"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 445.75, "w": 512, "h": 16.25, "text": "E: ljuset, när mätaren är full"},
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 215.435, "y": 477.75, "w": 369.13, "h": 16.25, "text": "Svärdet träffar alla i sin båge. Rött på marken: flytta dig."},
+    {"id": -1, "parent_id": 1, "role": 4, "role_name": "button", "x": 310.235, "y": 510, "w": 179.53, "h": 42, "text": "Börja (Enter)"}
+  ]
+}

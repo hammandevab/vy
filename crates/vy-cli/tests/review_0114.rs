@@ -192,7 +192,7 @@ fn review_0114_the_build_and_the_publication_name_the_client_alike() {
         })
         .count();
     assert_eq!(
-        started, 8,
+        started, 9,
         "six packages, Arena from its server, and the probe"
     );
     for (name, cmd) in start_files() {

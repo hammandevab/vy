@@ -151,6 +151,23 @@ på ett sjunket skeppsdäck, mot en jättekrabba i skepparhatt.
 Djupet kräver ABI 1.9 och grafikkortet, som Däcket. Om något ser fel ut
 eller hackar, skicka filen vy-logg-djupet.txt till mig.
 
+Hamnen
+------
+Dubbelklicka på "Spela Hamnen.cmd". Du är svärdsmannen på en kaj i
+solnedgången, mot 140 skuggor som reser sig i vågor.
+
+- WASD eller piltangenterna går, J eller vänster musknapp slår och
+  mellanslag eller höger musknapp rullar undan. Enter börjar.
+- Svärdet träffar alla i sin båge, så låt dem komma nära och slå till.
+  Slag och rullningar tar av orken, den gula mätaren.
+- Bara några få slår i taget. Marken framför dem blir röd först: flytta dig.
+- Varje skugga du tar fyller den orange mätaren. När den är full släpper E
+  ett ljus som röjer runt dig.
+
+Hamnen kräver ABI 1.9 och grafikkortet, som Djupet. Det mest intressanta
+är hur jämnt det går med många på kajen: skicka gärna raden som börjar med
+"3D layer on the GPU", eller filen vy-logg-hamnen.txt.
+
 Tassar från servern
 -------------------
 Dubbelklicka på "Spela Tassar via servern.cmd". Då hämtas spelet från
@@ -172,6 +189,7 @@ hopp3d.vyp                    Hopp 3D, som ett paket
 tassar.vyp                    Tassar, som ett paket
 dacket.vyp                    Däcket, som ett paket
 djupet.vyp                    Djupet, som ett paket
+hamnen.vyp                    Hamnen, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
@@ -180,6 +198,7 @@ Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
                               vy-logg-tassar-servern.txt
 Visa Dacket.cmd               öppnar Däcket och sparar loggen i vy-logg-dacket.txt
 Spela Djupet.cmd              öppnar Djupet och sparar loggen i vy-logg-djupet.txt
+Spela Hamnen.cmd              öppnar Hamnen och sparar loggen i vy-logg-hamnen.txt
 Spela Arena.cmd               startar en liten server och öppnar Arena mot den
 Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt
