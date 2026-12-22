@@ -161,6 +161,7 @@ const CORNFLOWER: Flower = Flower {
 
 /// A flower's head at `at`, turned towards `up`: a star of petals round a
 /// middle.
+#[inline(never)]
 fn head(m: &mut Model, at: V3, up: V3, flower: &Flower) {
     let Flower {
         wide,
@@ -208,6 +209,7 @@ fn head(m: &mut Model, at: V3, up: V3, flower: &Flower) {
 }
 
 /// A patch of the meadow, a cell wide.
+#[inline(never)]
 fn patch(kind: usize) -> Model {
     let mut m = Model::new();
     let half = 0.5 * CELL + 0.12;
@@ -298,6 +300,7 @@ fn patch(kind: usize) -> Model {
 
 /// A tube through `points`, each with its thickness, closed at its end,
 /// with a spike at every joint.
+#[inline(never)]
 fn vine(m: &mut Model, points: &[(V3, f32)], seed: u32) {
     const AROUND: usize = 6;
     let mut last: Option<[u16; AROUND]> = None;
@@ -459,6 +462,7 @@ impl World {
         Ok(false)
     }
 
+    #[inline(never)]
     fn land(&mut self, belt: u32) -> Result<(), VyError> {
         let mut m = Model::new();
         grid(&mut m, 84, 11, |u, v| {
@@ -519,6 +523,7 @@ impl World {
         Ok(())
     }
 
+    #[inline(never)]
     fn above(&mut self) -> Result<(), VyError> {
         // The sky: the painted valley four times round, every other one
         // turned about, so that no seam shows.
@@ -561,6 +566,7 @@ impl World {
         Ok(())
     }
 
+    #[inline(never)]
     fn trees(&mut self) -> Result<(), VyError> {
         let stand = |i: u32, from: f32, to: f32, n: u32| {
             let c = |k: u32| chance(i + 1000 * n, k, 61);
@@ -587,6 +593,7 @@ impl World {
         Ok(())
     }
 
+    #[inline(never)]
     pub(crate) fn meshes(&self, f: &mut Frame, eye: V3, fight: &Fight) -> Result<(), VyError> {
         if let Some(id) = self.sky {
             let mut sky = Mesh::new(columns(
@@ -647,6 +654,7 @@ impl World {
         Ok(())
     }
 
+    #[inline(never)]
     pub(crate) fn many(
         &self,
         f: &mut Frame,
@@ -725,6 +733,7 @@ impl World {
 
     /// The patches of the meadow the eye sees; `spread` is the half of its
     /// width over the distance.
+    #[inline(never)]
     fn grass(
         &self,
         f: &mut Frame,
