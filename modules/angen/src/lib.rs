@@ -30,6 +30,7 @@ mod world;
 mod tests;
 
 use alloc::format;
+use alloc::vec::Vec;
 use figures::Figures;
 use sim::{Ask, Fight, What};
 use synth::{Sounds, S};
@@ -540,9 +541,16 @@ impl Page {
         let inner = wide - 48.0;
         let top = text_measure(self.big, inner, head)?;
         let tip_size = text_measure(self.small, inner, tip)?;
-        let row = 24.0;
+        // A line is as tall as its two texts need where the window is narrow.
+        let (keys, does) = (0.52 * inner, 0.46 * inner);
+        let mut rows = Vec::with_capacity(lines.len());
+        for (key, what) in lines {
+            let left = text_measure(self.small, keys, key)?;
+            let right = text_measure(self.small, does, what)?;
+            rows.push((left.h.max(right.h) + 7.0).max(24.0));
+        }
         let high =
-            22.0 + top.h + 10.0 + row * lines.len() as f32 + 8.0 + tip_size.h + 16.0 + 42.0 + 20.0;
+            22.0 + top.h + 10.0 + rows.iter().sum::<f32>() + 8.0 + tip_size.h + 16.0 + 42.0 + 20.0;
         let (x, y) = if aside {
             (40.0, 0.5 * (h - high))
         } else {
@@ -554,15 +562,15 @@ impl Page {
         let r = self.middle(f, (mid, at), inner, self.big, head)?;
         f.sem.node(Role::Heading, r, head)?;
         at += top.h + 10.0;
-        for (key, what) in lines {
-            let left = f.text(x + 24.0, at, 0.52 * inner, self.small, key)?;
-            let right = f.text(x + 24.0 + 0.54 * inner, at, 0.46 * inner, self.small, what)?;
+        for ((key, what), row) in lines.iter().zip(&rows) {
+            let left = f.text(x + 24.0, at, keys, self.small, key)?;
+            let right = f.text(x + 24.0 + 0.54 * inner, at, does, self.small, what)?;
             f.sem.node(
                 Role::Text,
                 Rect::new(x + 24.0, at, inner, left.h.max(right.h)),
                 &format!("{key}: {what}"),
             )?;
-            at += row;
+            at += *row;
         }
         at += 8.0;
         let r = self.middle(f, (mid, at), inner, self.small, tip)?;
