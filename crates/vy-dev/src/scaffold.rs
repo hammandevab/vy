@@ -998,7 +998,7 @@ mod tests {
                 .map(str::trim)
                 .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
                 .map(|l| {
-                    l.split([' ', ',', '{'])
+                    l.split([' ', ',', '{', '('])
                         .next()
                         .unwrap()
                         .trim_end_matches(',')
@@ -1029,10 +1029,12 @@ mod tests {
         assert!(names.iter().any(|n| n == "TextBox"), "{names:?}");
         // What a version under work adds is not in the template until a
         // client with it is released (crate::handbook::UNDER_WORK): Brev's
-        // answer, of ABI 1.7, and the events of sealed text, of 1.8.
-        let under_work = ["MsgDone", "MsgSize", "MsgSent", "MsgShow"];
-        assert!(crate::handbook::UNDER_WORK.contains(&"1.7"));
-        assert!(crate::handbook::UNDER_WORK.contains(&"1.8"));
+        // answer, of ABI 1.7, the events of sealed text, of 1.8, and the
+        // gamepad's, of 1.9.
+        let under_work = ["MsgDone", "MsgSize", "MsgSent", "MsgShow", "Pad"];
+        for version in ["1.7", "1.8", "1.9"] {
+            assert!(crate::handbook::UNDER_WORK.contains(&version));
+        }
         for name in under_work {
             assert!(names.iter().any(|n| n == name), "{name}");
             assert!(!CLAUDE_MD.contains(name), "{name} is of an ABI under work");
