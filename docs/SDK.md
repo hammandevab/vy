@@ -583,7 +583,9 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
   (`MANY`).
 
-`modules/djupet` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler.
+`modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
+varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
+som går att vinna.
 
 ## 5. Determinism
 
