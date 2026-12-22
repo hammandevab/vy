@@ -1757,7 +1757,7 @@ test('W3: readPixels lands in the core\'s memory at any pointer, and the webgl i
   const names = WebAssembly.Module.imports(core)
     .filter((i) => i.module === 'webgl').map((i) => i.name).sort();
   const given = Object.keys(gl).sort();
-  assert(names.length === 76 && names.join() === given.join(), `the core imports ${names.length}, the glue gives ${given.length}`);
+  assert(names.length === 77 && names.join() === given.join(), `the core imports ${names.length}, the glue gives ${given.length}`);
 });
 
 const ignored = process.argv.includes('--ignored');
