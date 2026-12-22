@@ -320,6 +320,15 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: format!("bild {}, genomsken {:.2}", s.image, s.amount),
                 rect: None,
             },
+            vy_dl::Op::Clouds(c) => OpInfo {
+                name: "CLOUDS",
+                bytes: vy_dl::CLOUDS_BYTES,
+                detail: format!(
+                    "bild {}, skala {:.1}, flyttad ({:.2}, {:.2}), styrka {:.2}",
+                    c.image, c.scale, c.x, c.z, c.strength
+                ),
+                rect: None,
+            },
             vy_dl::Op::Wind(w) => OpInfo {
                 name: "WIND",
                 bytes: vy_dl::WIND_BYTES,

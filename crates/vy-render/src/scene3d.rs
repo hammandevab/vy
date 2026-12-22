@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{
-    Air, Bend, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim, Scene,
-    Shade, Sheer, Sparks, Toon, Trail, Water, Wind,
+    Air, Bend, Clouds, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim,
+    Scene, Shade, Sheer, Sparks, Toon, Trail, Water, Wind,
 };
 
 use crate::raster::OP_UNITS;
@@ -96,9 +96,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Far(_) => Some(13),
         Op::Sheer(_) => Some(14),
         Op::Wind(_) => Some(15),
-        Op::Bend(_) | Op::Many(_) => Some(16),
-        Op::Water(_) => Some(17),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(18),
+        Op::Clouds(_) => Some(16),
+        Op::Bend(_) | Op::Many(_) => Some(17),
+        Op::Water(_) => Some(18),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(19),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -131,6 +132,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut far, mut fars) = (None::<Far>, 0usize);
     let mut sheers: Vec<Sheer> = Vec::new();
     let mut winds: Vec<Wind> = Vec::new();
+    let (mut clouds, mut cloudses) = (None::<Clouds>, 0usize);
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -189,6 +191,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             }
             Op::Sheer(sh) => sheers.push(*sh),
             Op::Wind(wi) => winds.push(*wi),
+            Op::Clouds(c) => {
+                clouds = Some(*c);
+                cloudses += 1;
+            }
             _ => {}
         }
     }
@@ -273,6 +279,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             .enumerate()
             .any(|(i, a)| winds[i + 1..].iter().any(|b| a.image == b.image))
         || winds.iter().any(|wi| !wi.values_valid())
+        // SPEC-L.30.1, SPEC-L.30.4: one CLOUDS at most, values in range.
+        || cloudses > 1
+        || clouds.is_some_and(|c: Clouds| !c.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -309,6 +318,17 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // SPEC-L.28.4: and a WIND whose image is not there.
     let wind_ops = winds.len();
     winds.retain(|wi| images.get(wi.image).is_ok());
+    // SPEC-L.30.4: a CLOUDS whose image is not there, or not square with a
+    // side a power of two of at most 1024, does not hold; it is counted all
+    // the same (SPEC-9.3.3).
+    let clouds_op = clouds.is_some();
+    let clouds = clouds.filter(|c| {
+        images.get(c.image).is_ok_and(|img| {
+            img.width == img.height
+                && img.width.is_power_of_two()
+                && img.width <= m3::MAX_IMAGE_SIDE
+        })
+    });
     matters.retain(|m| {
         images.get(m.image).is_ok()
             && images.get(m.map).is_ok_and(|img| {
@@ -561,6 +581,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         sheer_ops,
         winds,
         wind_ops,
+        clouds,
+        clouds_op,
     })
 }
 
@@ -616,6 +638,10 @@ pub struct Layer<'a> {
     /// many the list has.
     pub(crate) winds: Vec<Wind>,
     wind_ops: usize,
+    /// ABI 1.9: the `CLOUDS` if it holds (SPEC-L.30.4), and whether the
+    /// list has one.
+    pub(crate) clouds: Option<Clouds>,
+    clouds_op: bool,
 }
 
 impl<'a> Layer<'a> {
@@ -1063,6 +1089,10 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     // And its WIND, an op each; the boxes are where the vertices are
     // without it (SPEC-9.3.3, SPEC-L.28.5).
     used = used.saturating_add(OP_UNITS * layer.wind_ops as u64);
+    // And its CLOUDS, an op (SPEC-9.3.3, SPEC-L.30.5).
+    if layer.clouds_op {
+        used = used.saturating_add(OP_UNITS);
+    }
     // And its FAR, an op (SPEC-9.3.3, SPEC-L.24.5).
     if layer.far.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -1683,6 +1713,19 @@ pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
     out
 }
 
+/// The share of the sun the clouds `c` of image `t` let through at `p`,
+/// with the sun towards `l` (SPEC-L.31.1, SPEC-L.31.2): `p` along the sun
+/// onto `y = 0`, in the image's widths, the image read repeated and
+/// bilinearly in its own size.
+pub(crate) fn cloud_factor(c: &Clouds, t: &Texels, l: [f32; 3], p: [f32; 3]) -> f32 {
+    let ly = l[1].max(1.0 / 16.0);
+    let u = (p[0] - l[0] * p[1] / ly) / c.scale + c.x;
+    let v = (p[2] - l[2] * p[1] / ly) / c.scale + c.z;
+    let rgb = t.bilinear(0, u, v);
+    let m = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
+    1.0 - c.strength * (1.0 - m)
+}
+
 /// How far a `WIND` has swung a vertex `a` along the wind, 0–1
 /// (SPEC-L.29.1).
 pub(crate) fn sway(phase: f32, a: f32) -> f32 {
@@ -2184,6 +2227,10 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     depth.clear();
     depth.resize(w * h * 4, f32::INFINITY);
     let sun = Sun::new(sc);
+    // SPEC-L.31: the CLOUDS that holds, with its image.
+    let clouded = layer
+        .clouds
+        .and_then(|c| layer.images.mips(c.image).map(|t| (c, t)));
     let shadows = (drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives()))
         .then(|| ShadowMap::draw(drawn, &sun, Some(layer)));
     let l = sun_direction(sc.sun_dir);
@@ -2544,7 +2591,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 // along the normal, or against it for the
                                 // light through the back (SPEC-L.27.1).
                                 let shade_at = |side: f32| {
-                                    if let (true, Some(shadows)) = (receives, &shadows) {
+                                    // SPEC-L.31.1: the clouds over the sun
+                                    // at the point, for what receives.
+                                    let k = match (&clouded, receives) {
+                                        (Some((c, t)), true) => cloud_factor(c, t, l, pos),
+                                        _ => 1.0,
+                                    };
+                                    k * if let (true, Some(shadows)) = (receives, &shadows) {
                                         // The share lit in a map, or none
                                         // when the point is outside it.
                                         let lit_in = |map: &ShadowMap, sun: &Sun, off: f32| {

@@ -32,7 +32,7 @@ pub fn import(name: &str) -> Option<(usize, &'static Import)> {
     IMPORTS.iter().enumerate().find(|(_, i)| i.name == name)
 }
 
-static IMPORTS: [Import; 77] = [
+static IMPORTS: [Import; 78] = [
     Import {
         name: "abi_version",
         call: |_, _, _| host::abi_version() as u32 as u64,
@@ -506,6 +506,19 @@ static IMPORTS: [Import; 77] = [
         name: "dl_sheer",
         call: |host, _, a| {
             host::dl_sheer(host, a[0] as u32 as i32, f32::from_bits(a[1] as u32)) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_clouds",
+        call: |host, _, a| {
+            host::dl_clouds(
+                host,
+                a[0] as u32 as i32,
+                f32::from_bits(a[1] as u32),
+                f32::from_bits(a[2] as u32),
+                f32::from_bits(a[3] as u32),
+                f32::from_bits(a[4] as u32),
+            ) as u32 as u64
         },
     },
     Import {

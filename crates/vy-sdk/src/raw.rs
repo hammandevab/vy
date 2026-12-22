@@ -63,6 +63,7 @@ mod ffi {
         pub fn dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32;
         pub fn dl_sheer(image: i32, amount: f32) -> i32;
         pub fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32;
+        pub fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32;
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
@@ -304,6 +305,9 @@ mod ffi {
     }
     pub unsafe fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32 {
         with(|m| m.dl_wind(image, x, z, phase))
+    }
+    pub unsafe fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32 {
+        with(|m| m.dl_clouds(image, [scale, x, z, strength]))
     }
     pub unsafe fn dl_many(model: i32, ptr: *const u8, count: i32) -> i32 {
         let len = vy_abi::m3::many_arg_bytes(u32::try_from(count).unwrap_or(0));

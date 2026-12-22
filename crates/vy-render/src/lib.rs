@@ -11,6 +11,8 @@
 mod air_tests;
 pub mod bench;
 #[cfg(test)]
+mod clouds_tests;
+#[cfg(test)]
 mod cut_tests;
 #[cfg(test)]
 mod far_tests;

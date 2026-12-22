@@ -2010,6 +2010,8 @@ mod tests;
 
 #[cfg(all(test, feature = "wasmtime"))]
 mod air_tests;
+#[cfg(test)]
+mod clouds_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod compile_limit_tests;
 #[cfg(all(test, feature = "wasmtime"))]

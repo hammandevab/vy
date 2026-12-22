@@ -184,6 +184,9 @@ pub enum Op {
     /// The wind's sway of an image's vertices, since ABI 1.9
     /// (SPEC-L.28.3).
     Wind(Wind),
+    /// The clouds' shadow over the sun's light, since ABI 1.9
+    /// (SPEC-L.30.3).
+    Clouds(Clouds),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -1083,9 +1086,39 @@ impl Wind {
     }
 }
 
+/// The fields of `CLOUDS` (SPEC-L.30.3): image `image` laid over the sun's
+/// light along the sun onto the ground, `scale` wide and moved `(x, z)`,
+/// `strength` at most (SPEC-L.31).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clouds {
+    /// The image of the clouds; not 0.
+    pub image: u16,
+    /// 2^-20–2^20: the world's units an image wide.
+    pub scale: f32,
+    /// 0–1: how far the image is moved along x, in image widths.
+    pub x: f32,
+    /// 0–1: how far the image is moved along z, in image widths.
+    pub z: f32,
+    /// 0–1: how much of the sun the darkest of the image takes.
+    pub strength: f32,
+}
+
+impl Clouds {
+    /// True when the values are as SPEC-L.30.2 requires. Whether the image
+    /// is there is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let (least, most) = vy_abi::m3::CLOUD_SCALE;
+        self.image != 0
+            && (least..=most).contains(&self.scale)
+            && (0.0..=1.0).contains(&self.x)
+            && (0.0..=1.0).contains(&self.z)
+            && (0.0..=1.0).contains(&self.strength)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 23] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 24] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -1105,6 +1138,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 23] = [
     op::FAR,
     op::SHEER,
     op::WIND,
+    op::CLOUDS,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -1137,6 +1171,8 @@ pub const FAR_BYTES: usize = vy_abi::m3::FAR_BYTES as usize;
 pub const SHEER_BYTES: usize = vy_abi::m3::SHEER_BYTES as usize;
 /// Bytes of a `WIND` op on the wire (SPEC-L.28.3).
 pub const WIND_BYTES: usize = vy_abi::m3::WIND_BYTES as usize;
+/// Bytes of a `CLOUDS` op on the wire (SPEC-L.30.3).
+pub const CLOUDS_BYTES: usize = vy_abi::m3::CLOUDS_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1507,6 +1543,7 @@ impl DisplayList {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
         ];
@@ -2073,6 +2110,59 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_clouds` may write a `CLOUDS`, as SPEC-L.30.2 tries it: the list
+    /// has a `SCENE` and its last op is the `SCENE`, a `MESH`, the `LOOK`,
+    /// a `LIGHT`, the `SHADE`, the `GRADE`, a `RELIEF`, the `TOON`, the
+    /// `FOCUS`, a `RIM`, the `AIR`, a `MATTER`, a `CUT`, the `MIRROR`, the
+    /// `FAR`, a `SHEER` or a `WIND` (SPEC-L.30.1), so that a second is
+    /// refused, then it has room. Whether the image is a resource is the
+    /// caller's to check, after this.
+    pub fn may_clouds(&self) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(CLOUDS_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `CLOUDS` (SPEC-L.30.3), after [`DisplayList::may_clouds`] and the
+    /// caller's checks; values out of range are `E_ARG`.
+    pub fn clouds(&mut self, clouds: &Clouds) -> Result<(), i32> {
+        self.may_clouds()?;
+        if !clouds.values_valid() {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::CLOUDS);
+        self.u16(clouds.image);
+        self.f(clouds.scale);
+        self.f(clouds.x);
+        self.f(clouds.z);
+        self.f(clouds.strength);
+        self.layered(op::CLOUDS);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -2097,6 +2187,7 @@ impl DisplayList {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -2164,6 +2255,7 @@ impl DisplayList {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
         ];
@@ -2797,6 +2889,13 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::SHEER => out.push(Op::Sheer(Sheer {
                 image: c.u16()?,
                 amount: c.f32()?,
+            })),
+            op::CLOUDS => out.push(Op::Clouds(Clouds {
+                image: c.u16()?,
+                scale: c.f32()?,
+                x: c.f32()?,
+                z: c.f32()?,
+                strength: c.f32()?,
             })),
             op::WIND => out.push(Op::Wind(Wind {
                 image: c.u16()?,
@@ -4794,6 +4893,95 @@ mod tests {
             },
         ] {
             assert!(!broken.values_valid(), "{broken:?}");
+        }
+    }
+
+    fn clouds(image: u16) -> Clouds {
+        Clouds {
+            image,
+            scale: 12.0,
+            x: 0.25,
+            z: 0.75,
+            strength: 0.6,
+        }
+    }
+
+    /// SPEC-L.30.1: a `CLOUDS` stands after the `WIND` and the rest of the
+    /// layer's settings, one at most, and needs no `LOOK`; nothing before
+    /// it may come after it, while a `BEND`, a `MANY` and a `WATER` may.
+    #[test]
+    fn spec_l_30_1_clouds_stand_after_the_wind() {
+        let mut dl = open();
+        assert_eq!(dl.clouds(&clouds(4)), Err(err::E_DL_STATE), "no SCENE");
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.clouds(&clouds(3)).unwrap();
+        assert_eq!(dl.clouds(&clouds(3)), Err(err::E_DL_STATE), "a second");
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.sheer(&sheer(4)).unwrap();
+        dl.wind(&wind(4)).unwrap();
+        dl.clouds(&clouds(4)).unwrap();
+        assert_eq!(dl.may_wind(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_sheer(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_far(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_clouds(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.30.3: `CLOUDS` on the wire: 0x24, `image` two bytes and the
+    /// four numbers, 19 bytes with the opcode; it decodes to what was
+    /// written. SPEC-L.30.2: its values are checked.
+    #[test]
+    fn spec_l_30_3_clouds_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.clouds(&clouds(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, CLOUDS_BYTES + 1);
+        assert_eq!(CLOUDS_BYTES, 19);
+        assert_eq!(b[at], 0x24);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 7], &12.0f32.to_le_bytes());
+        assert_eq!(&b[at + 15..at + 19], &0.6f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Clouds(clouds(7))]);
+        for broken in [
+            Clouds {
+                image: 0,
+                ..clouds(1)
+            },
+            Clouds {
+                scale: 0.0,
+                ..clouds(1)
+            },
+            Clouds {
+                scale: 2e6,
+                ..clouds(1)
+            },
+            Clouds {
+                x: 1.5,
+                ..clouds(1)
+            },
+            Clouds {
+                z: -0.1,
+                ..clouds(1)
+            },
+            Clouds {
+                strength: 1.1,
+                ..clouds(1)
+            },
+            Clouds {
+                strength: f32::NAN,
+                ..clouds(1)
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
+            let mut dl = looked();
+            assert_eq!(dl.clouds(&broken), Err(err::E_ARG));
         }
     }
 

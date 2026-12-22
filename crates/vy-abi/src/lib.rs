@@ -742,6 +742,10 @@ pub mod m3 {
     /// Largest `phase` of a `WIND`: 2π rounded to the nearest f32
     /// (SPEC-L.28.2).
     pub const MAX_PHASE: f32 = core::f32::consts::TAU;
+    /// Bytes of a `CLOUDS` with its opcode (SPEC-L.30.3).
+    pub const CLOUDS_BYTES: u32 = 19;
+    /// Smallest and largest `scale` of a `CLOUDS` (SPEC-L.30.2).
+    pub const CLOUD_SCALE: (f32, f32) = (1.0 / 1_048_576.0, 1_048_576.0);
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -1250,6 +1254,9 @@ pub mod op {
     /// The wind's sway of an image's vertices, since ABI 1.9: image: u16;
     /// x, z, phase: f32 (SPEC-L.28.3).
     pub const WIND: u8 = 0x23;
+    /// The clouds' shadow, an image over the sun's light, since ABI 1.9:
+    /// image: u16; scale, x, z, strength: f32 (SPEC-L.30.3).
+    pub const CLOUDS: u8 = 0x24;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1408,7 +1415,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 15] = [
+    pub const ADDED_1_9: [Desc; 16] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1498,6 +1505,12 @@ pub mod op {
             name: "WIND",
             fields: "image: u16; x: f32; z: f32; phase: f32",
             bytes: "15",
+        },
+        Desc {
+            code: CLOUDS,
+            name: "CLOUDS",
+            fields: "image: u16; scale: f32; x: f32; z: f32; strength: f32",
+            bytes: "19",
         },
     ];
 }
@@ -2263,6 +2276,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, F32, F32, F32],
         result: Some(I32),
         args: "image: i32, x: f32, z: f32, phase: f32",
+    },
+    Sig {
+        name: "dl_clouds",
+        params: &[I32, F32, F32, F32, F32],
+        result: Some(I32),
+        args: "image: i32, scale: f32, x: f32, z: f32, strength: f32",
     },
 ];
 
@@ -3604,13 +3623,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 77 and the opcodes 0x15 to
-    /// 0x23, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 78 and the opcodes 0x15 to
+    /// 0x24, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 77);
+        assert_eq!(imports().count(), 78);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3649,7 +3668,8 @@ mod tests {
                 (0x20, "MIRROR"),
                 (0x21, "FAR"),
                 (0x22, "SHEER"),
-                (0x23, "WIND")
+                (0x23, "WIND"),
+                (0x24, "CLOUDS")
             ]
         );
         for code in [
@@ -3668,6 +3688,7 @@ mod tests {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3941,6 +3962,27 @@ mod tests {
         assert_eq!(m3::MAX_PHASE, 6.283_185_5);
         assert_eq!(op::WIND, 0x23);
         assert_eq!(op::ADDED_1_9[14].bytes, "15");
+    }
+
+    /// SPEC-L.30.2, SPEC-L.30.3: `dl_clouds` takes the image and four
+    /// numbers and reads no memory, a `CLOUDS` is 19 bytes with its
+    /// opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_30_2_clouds_signature_and_sizes() {
+        let s = &IMPORTS_1_9[16];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_clouds",
+                &[I32, F32, F32, F32, F32][..],
+                Some(I32),
+                "image: i32, scale: f32, x: f32, z: f32, strength: f32"
+            )
+        );
+        assert_eq!(m3::CLOUDS_BYTES, 1 + 2 + 4 * 4);
+        assert_eq!(m3::CLOUD_SCALE, (1.0 / 1_048_576.0, 1_048_576.0));
+        assert_eq!(op::CLOUDS, 0x24);
+        assert_eq!(op::ADDED_1_9[15].bytes, "19");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

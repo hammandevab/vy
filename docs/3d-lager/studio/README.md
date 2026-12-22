@@ -562,5 +562,14 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   inte. Hotanalysen är `docs/reviews/hotanalys-vind.md`. vy-shells GL-test har två fall
   (`crates/vy-3dfall/src/vind.rs`), 0,011 % av pixlarna mer än 16 från referensen.
 
+### Molnskugga
+
+- **Bilaga L.30 och L.31** står i `SPEC.md`: `dl_clouds` (import 78) och opkoden `CLOUDS` (0x24, 19
+  byte): en bild läggs över solens ljus, ställd längs solen på marken, så att det som tar emot
+  skugga får mindre sol där bilden är mörk. Sidan flyttar bilden för att låta molnen driva, eller
+  lägger ett lövverks fläckar under träden. Hotanalysen är `docs/reviews/hotanalys-molnskugga.md`.
+  vy-shells GL-test har tre fall (`crates/vy-3dfall/src/moln.rs`), 0,000 % av pixlarna mer än 16
+  från referensen.
+
 Glappen i tabellen ovan är stängda utom komprimerade texturer, som väntar. Skuggor långt bort fick
 en andra karta som sidan väljer i stället för kaskader som klienten väljer.

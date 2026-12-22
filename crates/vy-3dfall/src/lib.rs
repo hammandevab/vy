@@ -22,6 +22,7 @@ pub mod ljus;
 pub mod luft;
 pub mod manga;
 pub mod material;
+pub mod moln;
 pub mod motor2;
 pub mod ritstil;
 pub mod skarpedjup;

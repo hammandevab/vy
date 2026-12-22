@@ -171,6 +171,14 @@ pub enum Op {
         /// The wind along x, z and its phase.
         v: [f32; 3],
     },
+    /// `dl_clouds` (ABI 1.9): the image, `scale`, `x`, `z` and `strength`
+    /// (SPEC-L.30.2).
+    Clouds {
+        /// The image's resource id.
+        image: i32,
+        /// Its scale, x, z and strength.
+        v: [f32; 4],
+    },
     /// `dl_far` (ABI 1.9): the middle, the radius and the reach
     /// (SPEC-L.24.2).
     Far {
@@ -491,7 +499,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 23] = [
+const ANY_OF_THE_LAYER: [u8; 24] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -511,6 +519,7 @@ const ANY_OF_THE_LAYER: [u8; 23] = [
     vy_abi::op::FAR,
     vy_abi::op::SHEER,
     vy_abi::op::WIND,
+    vy_abi::op::CLOUDS,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -996,6 +1005,7 @@ impl MockHost {
             Op::Far { .. } => Some(vy_abi::op::FAR),
             Op::Sheer { .. } => Some(vy_abi::op::SHEER),
             Op::Wind { .. } => Some(vy_abi::op::WIND),
+            Op::Clouds { .. } => Some(vy_abi::op::CLOUDS),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1203,6 +1213,7 @@ impl MockHost {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
         ];
@@ -1609,6 +1620,59 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_clouds`, refusing in the order of SPEC-L.30.2.
+    pub(crate) fn dl_clouds(&mut self, image: i32, v: [f32; 4]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_clouds", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_clouds", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_clouds", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_clouds", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let [scale, x, z, strength] = v;
+        let (least, most) = m3::CLOUD_SCALE;
+        if !(least..=most).contains(&scale)
+            || !(0.0..=1.0).contains(&x)
+            || !(0.0..=1.0).contains(&z)
+            || !(0.0..=1.0).contains(&strength)
+        {
+            self.refuse("dl_clouds", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Clouds { image, v });
+        err::OK
+    }
+
     /// `dl_wind`, refusing in the order of SPEC-L.28.2.
     pub(crate) fn dl_wind(&mut self, image: i32, x: f32, z: f32, phase: f32) -> i32 {
         use vy_abi::op;
@@ -1889,6 +1953,7 @@ impl MockHost {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
         ];
@@ -1966,6 +2031,7 @@ impl MockHost {
             op::FAR,
             op::SHEER,
             op::WIND,
+            op::CLOUDS,
             op::BEND,
             op::MANY,
             op::WATER,

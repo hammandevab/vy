@@ -761,6 +761,40 @@ pub(crate) fn wind(wind: &Wind) -> Result<(), VyError> {
     check(unsafe { raw::dl_wind(i32::from(wind.image.0), wind.x, wind.z, wind.phase) }).map(drop)
 }
 
+/// The clouds' shadow (SPEC-L.30, SPEC-L.31), ABI 1.9: an image laid over
+/// the sun's light, along the sun onto the ground, so that what receives
+/// shadow has less sun where the image is dark: clouds drifting over a
+/// meadow, light dappled under leaves. One a list; it needs no [`Look`].
+/// The image is square, its side a power of two of at most 1024; light
+/// where the sun comes through, dark where it does not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clouds {
+    /// The image of the clouds.
+    pub image: ResourceId,
+    /// 2^-20–2^20: the world's units the image spans, before it repeats.
+    pub scale: f32,
+    /// 0–1: how far the image is moved along x, in its widths; the page
+    /// moves it with its time to let the clouds drift.
+    pub x: f32,
+    /// 0–1: how far the image is moved along z, in its widths.
+    pub z: f32,
+    /// 0–1: how much of the sun the darkest of the image takes.
+    pub strength: f32,
+}
+
+/// `dl_clouds` with `clouds`' image and numbers (SPEC-L.30.2).
+pub(crate) fn clouds(clouds: &Clouds) -> Result<(), VyError> {
+    let Clouds {
+        image,
+        scale,
+        x,
+        z,
+        strength,
+    } = *clouds;
+    // SAFETY: `dl_clouds` reads no memory.
+    check(unsafe { raw::dl_clouds(i32::from(image.0), scale, x, z, strength) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

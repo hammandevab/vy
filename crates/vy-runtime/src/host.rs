@@ -2505,6 +2505,42 @@ pub(crate) fn dl_wind(host: &mut Host, image: i32, x: f32, z: f32, phase: f32) -
     }
 }
 
+pub(crate) fn dl_clouds(
+    host: &mut Host,
+    image: i32,
+    scale: f32,
+    x: f32,
+    z: f32,
+    strength: f32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.30.2 gives: the list and its room, the
+    // image 0, the image a resource, then the numbers.
+    let result = (|| {
+        host.dl.may_clouds()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        host.dl.clouds(&vy_dl::Clouds {
+            image,
+            scale,
+            x,
+            z,
+            strength,
+        })?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_clouds", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

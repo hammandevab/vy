@@ -1442,6 +1442,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_far" => "3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2)",
             "dl_sheer" => "3D-lagret, solen genom en bilds ytor bakifrån (SPEC-L.26.2)",
             "dl_wind" => "3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2)",
+            "dl_clouds" => "3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1469,7 +1470,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 21] = [
+    let rows: [(&str, String, &str); 22] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1673,6 +1674,16 @@ pub fn abi_1_9_listing() -> String {
                 w = m3::MAX_WIND,
             ),
             "SPEC-L.28.1, SPEC-L.28.2",
+        ),
+        (
+            "`dl_clouds`: det den tar",
+            format!(
+                "bildens nummer, `scale` {}–{}, `x`, `z` och `strength` 0–1, inget minne; högst en \
+                 `CLOUDS` i en lista, utan krav på `LOOK`",
+                m3::CLOUD_SCALE.0,
+                m3::CLOUD_SCALE.1,
+            ),
+            "SPEC-L.30.1, SPEC-L.30.2",
         ),
     ];
     for (name, value, rule) in rows {

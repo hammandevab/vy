@@ -509,6 +509,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_clouds`: an image over the sun's light, so that what receives
+    /// shadow has less sun where it is dark (SPEC-L.30.2, SPEC-L.31), after
+    /// the [`Frame::wind`] and before the bent models (SPEC-L.30.1); one a
+    /// frame, and no [`Frame::look`] needed. ABI 1.9.
+    pub fn clouds(&mut self, clouds: &crate::m3::Clouds) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::clouds(clouds)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

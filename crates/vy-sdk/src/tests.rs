@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 77] = [
+    const BOUND: [&str; 78] = [
         "abi_version",
         "log",
         "request_frame",
@@ -101,6 +101,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_far",
         "dl_sheer",
         "dl_wind",
+        "dl_clouds",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -4158,6 +4159,103 @@ fn spec_l_28_1_the_sdk_lays_a_wind_after_the_meshes() {
         Op::Wind {
             image: 3,
             v: [0.3, -0.2, 1.0]
+        }
+    );
+}
+
+/// SPEC-L.30.1, SPEC-L.30.2: the SDK lays a `CLOUDS` after the `WIND`,
+/// one a frame and without a `LOOK`, and refuses numbers out of range and
+/// image 0.
+#[test]
+fn spec_l_30_1_the_sdk_lays_clouds_after_the_wind() {
+    use crate::m3::{self, Clouds, Mesh, Model, Scene, Wind};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let clouds = Clouds {
+        image: ResourceId(3),
+        scale: 20.0,
+        x: 0.5,
+        z: 0.25,
+        strength: 0.7,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.clouds(&clouds), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.wind(&Wind {
+        image: ResourceId(4),
+        x: 0.1,
+        z: 0.0,
+        phase: 0.5,
+    })
+    .unwrap();
+    for broken in [
+        Clouds {
+            scale: 0.0,
+            ..clouds
+        },
+        Clouds { x: 1.5, ..clouds },
+        Clouds {
+            z: f32::NAN,
+            ..clouds
+        },
+        Clouds {
+            strength: -0.1,
+            ..clouds
+        },
+        Clouds {
+            image: ResourceId(0),
+            ..clouds
+        },
+    ] {
+        assert_eq!(f.clouds(&broken), Err(VyError::Arg), "{broken:?}");
+    }
+    f.clouds(&clouds).unwrap();
+    assert_eq!(f.clouds(&clouds), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Clouds { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Wind { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Clouds {
+            image: 3,
+            v: [20.0, 0.5, 0.25, 0.7]
         }
     );
 }

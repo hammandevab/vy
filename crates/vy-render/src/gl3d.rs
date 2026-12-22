@@ -176,6 +176,10 @@ const MIRROR_UNIT: u32 = 5;
 /// The texture unit of a FAR's shadow map in the layer's program
 /// (SPEC-L.25.2).
 const FAR_UNIT: u32 = 6;
+/// The texture unit of a CLOUDS's image in the layer's program
+/// (SPEC-L.31.2); the finishing passes, other programs, read the lines
+/// there.
+const CLOUDS_UNIT: u32 = 7;
 
 const VERTEX: &str = r#"
 uniform mat4 u_model;
@@ -361,6 +365,22 @@ float lit_in(sampler2D map, mat4 light, float offset, vec3 n) {
     return lit / all;
 }
 
+// SPEC-L.31: the share of the sun a CLOUDS lets through at p: p along
+// the sun onto y = 0, in the image's widths, read repeated and bilinearly
+// in its own size; u_cloud its scale, x, z and strength.
+uniform bool u_has_clouds;
+uniform sampler2D u_clouds;
+uniform vec4 u_cloud;
+float clouds(vec3 p) {
+    if (!u_has_clouds) {
+        return 1.0;
+    }
+    float ly = max(u_sun_dir.y, 0.0625);
+    vec2 uv = (p.xz - u_sun_dir.xz * (p.y / ly)) / u_cloud.x + u_cloud.yz;
+    vec3 c = textureLod(u_clouds, uv, 0.0).rgb;
+    return 1.0 - u_cloud.w * (1.0 - (c.r + c.g + c.b) / 3.0);
+}
+
 // The first map where it reaches, a FAR's where it does not, else lit.
 float shadow(vec3 n) {
     float near = lit_in(u_shadow, u_light, u_offset, n);
@@ -469,7 +489,9 @@ void main() {
         vec3 l = u_sun_dir;
         vec3 h = normalize(l + v);
         float nl = dot(n, l);
-        float sh = nl > 0.0 ? ((u_receive && u_shadows) ? shadow(geo) : 1.0) : 0.0;
+        float sh = nl > 0.0
+            ? (u_receive ? (u_shadows ? shadow(geo) : 1.0) * clouds(v_world) : 1.0)
+            : 0.0;
         // SPEC-I.3.3: the shadow in corners darkens a MESH's light from the
         // sky and the ground, and its sky in what shines.
         float corner = (u_has_ao && u_blend == 0) ? texelFetch(u_ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
@@ -516,7 +538,9 @@ void main() {
         if (u_sheer > 0.0) {
             float back = max(-dot(n, u_sun_dir), 0.0);
             if (back > 0.0) {
-                float through = (u_receive && u_shadows) ? shadow(-geo) : 1.0;
+                float through = u_receive
+                    ? (u_shadows ? shadow(-geo) : 1.0) * clouds(v_world)
+                    : 1.0;
                 c += u_sun * (u_sheer * through * back) * base;
             }
         }
@@ -2931,6 +2955,20 @@ impl Gl3d {
             let cut_at = at("u_cut");
             let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
             gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
+            // SPEC-L.31: a CLOUDS's image, its bytes as numbers; nothing on
+            // its unit without one.
+            let clouds = match layer.clouds {
+                Some(c) => Some((c, self.image(gl, images, c.image, false)?)),
+                None => None,
+            };
+            gl.uniform_1_i32(at("u_has_clouds").as_ref(), i32::from(clouds.is_some()));
+            gl.uniform_1_i32(at("u_clouds").as_ref(), CLOUDS_UNIT as i32);
+            if let Some((c, _)) = clouds {
+                gl.uniform_4_f32(at("u_cloud").as_ref(), c.scale, c.x, c.z, c.strength);
+            }
+            gl.active_texture(gles::TEXTURE0 + CLOUDS_UNIT);
+            gl.bind_texture(gles::TEXTURE_2D, clouds.map(|(_, t)| t));
+            gl.active_texture(gles::TEXTURE0);
             // Nothing on the map's unit until a MATTER binds its map: the 2D
             // path leaves its integer edge table there, and WebGL 2 refuses a
             // draw whose float sampler reads an integer texture, used or not

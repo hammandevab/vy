@@ -790,6 +790,21 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_clouds",
+        |mut c: Caller<'_, Wasm>,
+         image: i32,
+         scale: f32,
+         x: f32,
+         z: f32,
+         strength: f32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                host::dl_clouds(host, image, scale, x, z, strength)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "dl_wind",
         |mut c: Caller<'_, Wasm>,
          image: i32,

@@ -45,4 +45,7 @@ Importen tar bildens nummer och fyra tal och läser inget minne; opkoden bär nu
 | Kostnaden | `spec_l_30_5_*` i vy-render |
 | Solen svagare där bilden är mörk, också utan skuggkarta | `spec_l_31_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/moln.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/moln.rs`: ett golv och en vägg med en låda och ett klot under
+moln och en sol från sidan, i vanligt ljus; i linjärt ljus med mjuka skuggor; och utan något som
+kastar skugga, så att molnen står ensamma. Uppmätt med Mesa llvmpipe: 0,000 % av pixlarna mer än
+16 ifrån referensen i alla tre, den största skillnaden 22.
