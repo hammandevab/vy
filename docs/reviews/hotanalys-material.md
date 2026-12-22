@@ -5,7 +5,8 @@ Bilaga L.18 och L.19. En ny import, `dl_matter` (nr 72), och en ny opkod, `MATTE
 ## Vad
 
 En sida ger en av sina bilder en karta, en andra bild i paketet: dess röda kanal säger var ytan
-glänser och dess blå var den lyser av sig själv, med en styrka `glow`. Opkoden bär två bilders
+glänser, dess gröna var den är av metall och dess blå var den lyser av sig själv, med en styrka
+`glow`. Opkoden bär två bilders
 nummer och ett tal (9 byte) och pekar inte på något minne utanför sig själv.
 
 ## Vem kan missbruka
@@ -39,7 +40,7 @@ nummer och ett tal (9 byte) och pekar inte på något minne utanför sig själv.
 | Opkoden på tråden, 9 byte | `spec_l_18_3_*` i vy-dl |
 | Den som ritar litar inte på listan | `spec_l_18_4_*` i vy-render |
 | Kostnaden | `spec_l_18_5_*` i vy-render |
-| Glansen och skenet ur kartan | `spec_l_19_*` i vy-render, och GL-vägen mot referensen i vy-shell |
+| Glansen, metallen och skenet ur kartan | `spec_l_19_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
 GL-vägens fall står i `crates/vy-shell/tests/gl/material.rs`: en låda och ett klot med en bild vars
 karta lyser utan att glänsa, och en vars karta glänser och lyser lite. Uppmätt med Mesa llvmpipe:
