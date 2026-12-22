@@ -2046,5 +2046,5 @@ mod sparks_tests;
 mod toon_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod water_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "wasmtime"))]
 mod wind_tests;
