@@ -38,4 +38,6 @@ läser inget minne; opkoden bär numret och talet (7 byte) och pekar inte på n�
 | Kostnaden | `spec_l_26_5_*` i vy-render |
 | Ljuset genom baksidan, och skuggan på den | `spec_l_27_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/genomsken.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/genomsken.rs`: ett segel och ett klot i motljus mot en
+låg sol, och samma med en låda bakom seglet som skuggar en del av det och mjuka skuggor. Uppmätt
+med Mesa llvmpipe: 0,001 % av pixlarna mer än 16 ifrån referensen i båda, den största skillnaden 28.

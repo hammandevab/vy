@@ -1440,6 +1440,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_cut" => "3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2)",
             "dl_mirror" => "3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2)",
             "dl_far" => "3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2)",
+            "dl_sheer" => "3D-lagret, solen genom en bilds ytor bakifrån (SPEC-L.26.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1467,7 +1468,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 19] = [
+    let rows: [(&str, String, &str); 20] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1650,6 +1651,16 @@ pub fn abi_1_9_listing() -> String {
              2^-20, inget minne; högst en `FAR` i en lista"
                 .to_string(),
             "SPEC-L.24.1, SPEC-L.24.2",
+        ),
+        (
+            "`dl_sheer`: det den tar",
+            format!(
+                "bildens nummer och `amount` 0–{}, inget minne; högst {} `SHEER` i en lista, en \
+                 för varje bild, efter dess `LOOK`",
+                m3::MAX_SHEER,
+                m3::MAX_SHEERS
+            ),
+            "SPEC-L.26.1, SPEC-L.26.2",
         ),
     ];
     for (name, value, rule) in rows {

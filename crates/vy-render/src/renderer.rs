@@ -1271,6 +1271,7 @@ mod tests {
                 Op::Cut(c) => dl.cut(c).unwrap(),
                 Op::Mirror(m) => dl.mirror(m).unwrap(),
                 Op::Far(f) => dl.far(f).unwrap(),
+                Op::Sheer(s) => dl.sheer(s).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1331,6 +1332,7 @@ mod tests {
                 | Op::Cut(_)
                 | Op::Mirror(_)
                 | Op::Far(_)
+                | Op::Sheer(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1370,6 +1372,7 @@ mod tests {
                 | Op::Cut(_)
                 | Op::Mirror(_)
                 | Op::Far(_)
+                | Op::Sheer(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Sheer(s) => OpInfo {
+                name: "SHEER",
+                bytes: vy_dl::SHEER_BYTES,
+                detail: format!("bild {}, genomsken {:.2}", s.image, s.amount),
+                rect: None,
+            },
             vy_dl::Op::Far(f) => OpInfo {
                 name: "FAR",
                 bytes: vy_dl::FAR_BYTES,

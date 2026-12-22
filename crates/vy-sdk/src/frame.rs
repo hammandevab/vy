@@ -487,6 +487,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_sheer`: the meshes with an image take the sun's light on their
+    /// backs too (SPEC-L.26.2, SPEC-L.27), after the [`Frame::far`] and
+    /// before the bent models (SPEC-L.26.1); one an image, at most 64 a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn sheer(&mut self, sheer: &crate::m3::Sheer) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::sheer(sheer)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

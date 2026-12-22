@@ -179,6 +179,8 @@ pub enum Op {
     /// A second shadow map, where the first does not reach, since ABI
     /// 1.9 (SPEC-L.24.3).
     Far(Far),
+    /// An image's translucency, since ABI 1.9 (SPEC-L.26.3).
+    Sheer(Sheer),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -1033,9 +1035,27 @@ impl Far {
     }
 }
 
+/// The fields of `SHEER` (SPEC-L.26.3): the surfaces with `image` take the
+/// sun's light on their backs too, `amount` strong (SPEC-L.27).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sheer {
+    /// The image whose surfaces are translucent; not 0.
+    pub image: u16,
+    /// 0–4: how much of the sun comes through.
+    pub amount: f32,
+}
+
+impl Sheer {
+    /// True when the values are as SPEC-L.26.2 requires. Whether the
+    /// image is there is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        self.image != 0 && (0.0..=vy_abi::m3::MAX_SHEER).contains(&self.amount)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 21] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 22] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -1053,6 +1073,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 21] = [
     op::CUT,
     op::MIRROR,
     op::FAR,
+    op::SHEER,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -1081,6 +1102,8 @@ pub const CUT_BYTES: usize = vy_abi::m3::CUT_BYTES as usize;
 pub const MIRROR_BYTES: usize = vy_abi::m3::MIRROR_BYTES as usize;
 /// Bytes of a `FAR` op on the wire (SPEC-L.24.3).
 pub const FAR_BYTES: usize = vy_abi::m3::FAR_BYTES as usize;
+/// Bytes of a `SHEER` op on the wire (SPEC-L.26.3).
+pub const SHEER_BYTES: usize = vy_abi::m3::SHEER_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1121,6 +1144,8 @@ pub struct DisplayList {
     matters: Vec<u16>,
     /// The images of the list's `CUT`, in order (SPEC-L.20.1).
     cuts: Vec<u16>,
+    /// The images of the list's `SHEER`, in order (SPEC-L.26.1).
+    sheers: Vec<u16>,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -1164,6 +1189,7 @@ impl DisplayList {
         self.instances = 0;
         self.matters.clear();
         self.cuts.clear();
+        self.sheers.clear();
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1443,6 +1469,7 @@ impl DisplayList {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
         ];
@@ -1897,6 +1924,59 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_sheer` may write a `SHEER`, as SPEC-L.26.2 tries it: the list
+    /// has a `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`,
+    /// the `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS`, a `RIM`, the
+    /// `AIR`, a `MATTER`, a `CUT`, the `MIRROR`, the `FAR` or a `SHEER`
+    /// (SPEC-L.26.1), then it has room and fewer than 64 `SHEER`. Whether
+    /// the image is a resource and has one already is the caller's to
+    /// check, after this ([`DisplayList::has_sheer`]).
+    pub fn may_sheer(&self) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(SHEER_BYTES) || self.sheers.len() as u32 >= vy_abi::m3::MAX_SHEERS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `SHEER` for image `image` (SPEC-L.26.2).
+    pub fn has_sheer(&self, image: u16) -> bool {
+        self.sheers.contains(&image)
+    }
+
+    /// `SHEER` (SPEC-L.26.3), after [`DisplayList::may_sheer`] and the
+    /// caller's checks; a second for an image is `E_ARG`.
+    pub fn sheer(&mut self, sheer: &Sheer) -> Result<(), i32> {
+        self.may_sheer()?;
+        if self.has_sheer(sheer.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::SHEER);
+        self.u16(sheer.image);
+        self.f(sheer.amount);
+        self.layered(op::SHEER);
+        self.sheers.push(sheer.image);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -1919,6 +1999,7 @@ impl DisplayList {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -1984,6 +2065,7 @@ impl DisplayList {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
         ];
@@ -2613,6 +2695,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::MIRROR => out.push(Op::Mirror(Mirror {
                 height: c.f32()?,
                 ripple: c.f32()?,
+            })),
+            op::SHEER => out.push(Op::Sheer(Sheer {
+                image: c.u16()?,
+                amount: c.f32()?,
             })),
             op::FAR => out.push(Op::Far(Far {
                 centre: [c.f32()?, c.f32()?, c.f32()?],
@@ -4428,6 +4514,79 @@ mod tests {
             assert!(!broken.values_valid(), "{broken:?}");
             let mut dl = looked();
             assert_eq!(dl.far(&broken), Err(err::E_ARG));
+        }
+    }
+
+    fn sheer(image: u16) -> Sheer {
+        Sheer { image, amount: 1.5 }
+    }
+
+    /// SPEC-L.26.1: a `SHEER` stands after the `FAR` and the rest of the
+    /// layer's settings, up to 64 and one an image, and needs the `LOOK`;
+    /// nothing before it may come after it, while a `BEND`, a `MANY` and a
+    /// `WATER` may.
+    #[test]
+    fn spec_l_26_1_sheer_stands_after_the_far() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.sheer(&sheer(4)), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.mirror(&mirror()).unwrap();
+        dl.far(&far()).unwrap();
+        dl.sheer(&sheer(4)).unwrap();
+        dl.sheer(&sheer(5)).unwrap();
+        assert_eq!(dl.sheer(&sheer(4)), Err(err::E_ARG), "a second for 4");
+        assert_eq!(dl.may_far(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_mirror(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_sheer(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        for image in 1..=64 {
+            dl.sheer(&sheer(image)).unwrap();
+        }
+        assert_eq!(dl.sheer(&sheer(65)), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.26.3: `SHEER` on the wire: 0x22, `image` two bytes and
+    /// `amount`, 7 bytes with the opcode; it decodes to what was written.
+    /// SPEC-L.26.2: its values are checked.
+    #[test]
+    fn spec_l_26_3_sheer_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.sheer(&sheer(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, SHEER_BYTES + 1);
+        assert_eq!(SHEER_BYTES, 7);
+        assert_eq!(b[at], 0x22);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 7], &1.5f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Sheer(sheer(7))]);
+        for broken in [
+            Sheer {
+                image: 0,
+                amount: 1.0,
+            },
+            Sheer {
+                image: 1,
+                amount: -0.5,
+            },
+            Sheer {
+                image: 1,
+                amount: 4.5,
+            },
+            Sheer {
+                image: 1,
+                amount: f32::NAN,
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
         }
     }
 

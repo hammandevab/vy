@@ -13,6 +13,7 @@ use vy_render::ImageCache;
 pub type Case = (&'static str, Vec<u8>, ImageCache);
 
 pub mod fjarran;
+pub mod genomsken;
 pub mod gnistor;
 pub mod hud;
 pub mod kantljus;

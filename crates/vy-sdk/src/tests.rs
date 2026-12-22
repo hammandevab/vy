@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 75] = [
+    const BOUND: [&str; 76] = [
         "abi_version",
         "log",
         "request_frame",
@@ -99,6 +99,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_cut",
         "dl_mirror",
         "dl_far",
+        "dl_sheer",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3949,6 +3950,92 @@ fn spec_l_24_1_the_sdk_lays_a_far_without_a_look() {
             centre: [0.0, 0.0, 60.0],
             radius: 120.0,
             reach: 200.0
+        }
+    );
+}
+
+/// SPEC-L.26.1, SPEC-L.26.2: the SDK lays a `SHEER` after the `LOOK`,
+/// one an image, and refuses an amount out of range and image 0.
+#[test]
+fn spec_l_26_1_the_sdk_lays_a_sheer_after_the_look() {
+    use crate::m3::{self, Look, Mesh, Model, Scene, Sheer};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let sheer = Sheer {
+        image: ResourceId(3),
+        amount: 1.5,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.sheer(&sheer), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    for amount in [-1.0, 4.5, f32::NAN] {
+        assert_eq!(
+            f.sheer(&Sheer { amount, ..sheer }),
+            Err(VyError::Arg),
+            "{amount}"
+        );
+    }
+    assert_eq!(
+        f.sheer(&Sheer {
+            image: ResourceId(0),
+            ..sheer
+        }),
+        Err(VyError::Arg)
+    );
+    f.sheer(&sheer).unwrap();
+    assert_eq!(f.sheer(&sheer), Err(VyError::Arg), "a second for the image");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Sheer { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Look(_)));
+    assert_eq!(
+        ops[at],
+        Op::Sheer {
+            image: 3,
+            amount: 1.5
         }
     );
 }

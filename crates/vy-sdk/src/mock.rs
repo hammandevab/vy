@@ -156,6 +156,13 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_sheer` (ABI 1.9): the image and `amount` (SPEC-L.26.2).
+    Sheer {
+        /// The image's resource id.
+        image: i32,
+        /// How much of the sun comes through.
+        amount: f32,
+    },
     /// `dl_far` (ABI 1.9): the middle, the radius and the reach
     /// (SPEC-L.24.2).
     Far {
@@ -476,7 +483,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 21] = [
+const ANY_OF_THE_LAYER: [u8; 22] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -494,6 +501,7 @@ const ANY_OF_THE_LAYER: [u8; 21] = [
     vy_abi::op::CUT,
     vy_abi::op::MIRROR,
     vy_abi::op::FAR,
+    vy_abi::op::SHEER,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -977,6 +985,7 @@ impl MockHost {
             Op::Cut { .. } => Some(vy_abi::op::CUT),
             Op::Mirror { .. } => Some(vy_abi::op::MIRROR),
             Op::Far { .. } => Some(vy_abi::op::FAR),
+            Op::Sheer { .. } => Some(vy_abi::op::SHEER),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1182,6 +1191,7 @@ impl MockHost {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
         ];
@@ -1536,6 +1546,58 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_sheer`, refusing in the order of SPEC-L.26.2.
+    pub(crate) fn dl_sheer(&mut self, image: i32, amount: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_sheer", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Sheer { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_SHEERS {
+            self.refuse("dl_sheer", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_sheer", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_sheer", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        if held.contains(&image) || !(0.0..=m3::MAX_SHEER).contains(&amount) {
+            self.refuse("dl_sheer", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Sheer { image, amount });
+        err::OK
+    }
+
     /// `dl_far`, refusing in the order of SPEC-L.24.2.
     pub(crate) fn dl_far(&mut self, centre: [f32; 3], radius: f32, reach: f32) -> i32 {
         use vy_abi::op;
@@ -1751,6 +1813,7 @@ impl MockHost {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
         ];
@@ -1826,6 +1889,7 @@ impl MockHost {
             op::CUT,
             op::MIRROR,
             op::FAR,
+            op::SHEER,
             op::BEND,
             op::MANY,
             op::WATER,

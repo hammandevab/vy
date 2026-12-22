@@ -2449,6 +2449,34 @@ pub(crate) fn dl_far(host: &mut Host, x: f32, y: f32, z: f32, radius: f32, reach
     }
 }
 
+pub(crate) fn dl_sheer(host: &mut Host, image: i32, amount: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.26.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second SHEER for the image and
+    // `amount`.
+    let result = (|| {
+        host.dl.may_sheer()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let sheer = vy_dl::Sheer { image, amount };
+        if host.dl.has_sheer(image) || !sheer.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.sheer(&sheer)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_sheer", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

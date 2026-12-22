@@ -783,6 +783,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_sheer",
+        |mut c: Caller<'_, Wasm>, image: i32, amount: f32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_sheer(host, image, amount))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "dl_mirror",
         |mut c: Caller<'_, Wasm>, height: f32, ripple: f32| -> wasmtime::Result<i32> {
             with_host(&mut c, |host| host::dl_mirror(host, height, ripple))

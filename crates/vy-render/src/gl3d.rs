@@ -270,6 +270,8 @@ uniform bool u_has_mirror;
 uniform sampler2D u_mirror;
 uniform float u_ripple;
 uniform ivec2 u_mirror_size;
+// SPEC-L.27.1: a SHEER's amount, 0 for none.
+uniform float u_sheer;
 // SPEC-L.11.1: a RIM's strength (0 for none) and width.
 uniform float u_rim;
 uniform float u_rim_width;
@@ -487,6 +489,15 @@ void main() {
                     }
                     c += u_light_color[i] * w * (lit_base * nli + shine_rgb * (gloss * shine));
                 }
+            }
+        }
+        // SPEC-L.27.1: the sun through the back, its shadow read with the
+        // point moved against the normal.
+        if (u_sheer > 0.0) {
+            float back = max(-dot(n, u_sun_dir), 0.0);
+            if (back > 0.0) {
+                float through = (u_receive && u_shadows) ? shadow(-geo) : 1.0;
+                c += u_sun * (u_sheer * through * back) * base;
             }
         }
         // SPEC-L.11.1: the edge in the sun's backlight.
@@ -2878,6 +2889,7 @@ impl Gl3d {
             gl.active_texture(gles::TEXTURE0);
             let relief_at = at("u_relief");
             let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
+            let sheer_at = at("u_sheer");
             let cut_at = at("u_cut");
             let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
             gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
@@ -2959,6 +2971,14 @@ impl Gl3d {
                     .rim_of(mesh.image)
                     .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
                 gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
+                // SPEC-L.27.1: a lit MESH whose image has a SHEER.
+                let sheer = layer.sheer_of(mesh.image).filter(|_| {
+                    d.blend.is_none()
+                        && d.water.is_none()
+                        && flags & m3::UNLIT == 0
+                        && d.image.is_some()
+                });
+                gl.uniform_1_f32(sheer_at.as_ref(), sheer.unwrap_or(0.0));
                 gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
                 // SPEC-L.15: a WATER's colour, time and waves.
                 gl.uniform_1_i32(water_at.as_ref(), i32::from(d.water.is_some()));

@@ -49,6 +49,8 @@ mod rim_tests;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]
+mod sheer_tests;
+#[cfg(test)]
 mod skin_tests;
 #[cfg(test)]
 mod sparks_tests;

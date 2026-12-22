@@ -721,6 +721,23 @@ pub(crate) fn far(far: &Far) -> Result<(), VyError> {
     check(unsafe { raw::dl_far(x, y, z, far.radius, far.reach) }).map(drop)
 }
 
+/// An image's translucency (SPEC-L.26, SPEC-L.27), ABI 1.9: the meshes
+/// with it take the sun's light on their backs too, `amount` strong: a sail
+/// against a low sun, leaves, ears. One an image; it needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sheer {
+    /// The image whose meshes are translucent.
+    pub image: ResourceId,
+    /// 0–4: how much of the sun comes through.
+    pub amount: f32,
+}
+
+/// `dl_sheer` with `sheer`'s image and amount (SPEC-L.26.2).
+pub(crate) fn sheer(sheer: &Sheer) -> Result<(), VyError> {
+    // SAFETY: `dl_sheer` reads no memory.
+    check(unsafe { raw::dl_sheer(i32::from(sheer.image.0), sheer.amount) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

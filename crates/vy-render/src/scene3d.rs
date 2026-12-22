@@ -16,7 +16,7 @@ use std::sync::Arc;
 use vy_abi::m3;
 use vy_dl::{
     Air, Bend, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim, Scene,
-    Shade, Sparks, Toon, Trail, Water,
+    Shade, Sheer, Sparks, Toon, Trail, Water,
 };
 
 use crate::raster::OP_UNITS;
@@ -94,9 +94,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Cut(_) => Some(11),
         Op::Mirror(_) => Some(12),
         Op::Far(_) => Some(13),
-        Op::Bend(_) | Op::Many(_) => Some(14),
-        Op::Water(_) => Some(15),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(16),
+        Op::Sheer(_) => Some(14),
+        Op::Bend(_) | Op::Many(_) => Some(15),
+        Op::Water(_) => Some(16),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(17),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -127,6 +128,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let mut cuts: Vec<Cut> = Vec::new();
     let (mut mirror, mut mirrors) = (None::<Mirror>, 0usize);
     let (mut far, mut fars) = (None::<Far>, 0usize);
+    let mut sheers: Vec<Sheer> = Vec::new();
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -183,6 +185,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                 far = Some(*f);
                 fars += 1;
             }
+            Op::Sheer(sh) => sheers.push(*sh),
             _ => {}
         }
     }
@@ -250,6 +253,15 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.24.1, SPEC-L.24.4: one FAR at most, values in range.
         || fars > 1
         || far.is_some_and(|f: Far| !f.values_valid())
+        // SPEC-L.26.1, SPEC-L.26.4: SHEER need a LOOK, at most 64 and one
+        // an image, and values in range.
+        || (look.is_none() && !sheers.is_empty())
+        || sheers.len() > m3::MAX_SHEERS as usize
+        || sheers
+            .iter()
+            .enumerate()
+            .any(|(i, a)| sheers[i + 1..].iter().any(|b| a.image == b.image))
+        || sheers.iter().any(|sh| !sh.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -280,6 +292,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // counted all the same (SPEC-9.3.3).
     let cut_ops = cuts.len();
     cuts.retain(|c| images.get(c.image).is_ok());
+    // SPEC-L.26.4: and a SHEER whose image is not there.
+    let sheer_ops = sheers.len();
+    sheers.retain(|sh| images.get(sh.image).is_ok());
     matters.retain(|m| {
         images.get(m.image).is_ok()
             && images.get(m.map).is_ok_and(|img| {
@@ -528,6 +543,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         cut_ops,
         mirror,
         far,
+        sheers,
+        sheer_ops,
     })
 }
 
@@ -575,6 +592,10 @@ pub struct Layer<'a> {
     pub(crate) mirror: Option<Mirror>,
     /// ABI 1.9: the second shadow map (SPEC-L.24).
     pub(crate) far: Option<Far>,
+    /// ABI 1.9: the `SHEER` whose image is there (SPEC-L.26.4), and how
+    /// many the list has.
+    pub(crate) sheers: Vec<Sheer>,
+    sheer_ops: usize,
 }
 
 impl<'a> Layer<'a> {
@@ -610,6 +631,18 @@ impl Layer<'_> {
             return None;
         }
         self.matters.iter().find(|m| m.image == image).copied()
+    }
+
+    /// The amount of image `image`'s `SHEER`, if it has one that holds
+    /// (SPEC-L.27.1).
+    pub(crate) fn sheer_of(&self, image: u16) -> Option<f32> {
+        if image == 0 {
+            return None;
+        }
+        self.sheers
+            .iter()
+            .find(|sh| sh.image == image)
+            .map(|sh| sh.amount)
     }
 
     /// The edge of image `image`'s `CUT`, if it has one that holds
@@ -992,6 +1025,8 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     // And its MATTER, an op each (SPEC-9.3.3, SPEC-L.18.5).
     used = used.saturating_add(OP_UNITS * layer.matter_ops as u64);
     used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
+    // And its SHEER, an op each (SPEC-9.3.3, SPEC-L.26.5).
+    used = used.saturating_add(OP_UNITS * layer.sheer_ops as u64);
     // And its FAR, an op (SPEC-9.3.3, SPEC-L.24.5).
     if layer.far.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -2182,6 +2217,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
             } else {
                 layer.rim_of(mesh.image).filter(|_| tex.is_some())
             };
+            // ABI 1.9: and the sun through its back (SPEC-L.27.1), not on
+            // glass or water.
+            let sheer = if unlit || d.blend.is_some() || d.water.is_some() {
+                None
+            } else {
+                layer.sheer_of(mesh.image).filter(|_| tex.is_some())
+            };
             // ABI 1.9: where the image's alpha is below a CUT's edge the
             // surface is not there (SPEC-L.21.1).
             let cut = layer.cut_for(d).map(|(_, edge)| edge);
@@ -2399,11 +2441,15 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 };
                                 let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
                                 let nl = dot3(n, l);
-                                let s = if nl > 0.0 {
+                                // The sun's share at the point moved
+                                // along the normal, or against it for the
+                                // light through the back (SPEC-L.27.1).
+                                let shade_at = |side: f32| {
                                     if let (true, Some(shadows)) = (receives, &shadows) {
                                         // The share lit in a map, or none
                                         // when the point is outside it.
                                         let lit_in = |map: &ShadowMap, sun: &Sun, off: f32| {
+                                            let off = side * off;
                                             let p = [
                                                 pos[0] + geo[0] * off,
                                                 pos[1] + geo[1] * off,
@@ -2428,9 +2474,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                     } else {
                                         1.0
                                     }
-                                } else {
-                                    0.0
                                 };
+                                let s = if nl > 0.0 { shade_at(1.0) } else { 0.0 };
                                 // The shadow in corners darkens a MESH's
                                 // light from the sky (SPEC-I.3.3).
                                 let corner = match (&ao, d.blend) {
@@ -2497,6 +2542,18 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                             exponent,
                                             tone.as_ref(),
                                         );
+                                    }
+                                }
+                                // ABI 1.9: the sun through the back of a
+                                // MESH whose image has a SHEER (SPEC-L.27.1).
+                                if let Some(amount) = sheer {
+                                    let back = (-dot3(n, l)).max(0.0);
+                                    if back > 0.0 {
+                                        let through = amount * shade_at(-1.0) * back;
+                                        for ((ci, sun), b) in c.iter_mut().zip(sc.sun).zip(base_rgb)
+                                        {
+                                            *ci += through * sun * b;
+                                        }
                                     }
                                 }
                                 // ABI 1.9: the edge in the sun's backlight

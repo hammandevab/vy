@@ -2037,6 +2037,8 @@ mod rim_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod sealed_tests;
 #[cfg(all(test, feature = "wasmtime"))]
+mod sheer_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod skin_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod sparks_tests;
