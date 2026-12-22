@@ -361,6 +361,7 @@ impl Fight {
         }
     }
 
+    #[inline(never)]
     fn hero_step(&mut self, dt: f32, ask: &Ask) {
         let strike = self.wants[0] > 0.0;
         let roll = self.wants[1] > 0.0;
@@ -560,6 +561,7 @@ impl Fight {
         true
     }
 
+    #[inline(never)]
     fn bear_step(&mut self, dt: f32, ask: &Ask) {
         let hero = self.hero;
         let goal = self.goal().map(|g| self.hearts[g].at);
@@ -656,6 +658,7 @@ impl Fight {
         1 + (HEARTS.len() - self.left()).min(2)
     }
 
+    #[inline(never)]
     fn shades_step(&mut self, dt: f32) {
         let hero = self.hero.at;
         let over = self.lost() || self.done;
@@ -750,6 +753,7 @@ impl Fight {
         }
     }
 
+    #[inline(never)]
     fn hearts_step(&mut self, dt: f32) {
         for h in &mut self.hearts {
             h.struck += dt;

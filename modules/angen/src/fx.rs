@@ -114,6 +114,7 @@ pub(crate) fn lights(fight: &Fight) -> Vec<Light> {
     out
 }
 
+#[inline(never)]
 pub(crate) fn glass(
     f: &mut Frame,
     world: &World,
