@@ -661,6 +661,25 @@ pub struct Matter {
     pub glow: f32,
 }
 
+/// An image's cut-out (SPEC-L.20, SPEC-L.21), ABI 1.9: where the image's
+/// alpha is below `edge` the meshes with it are not there, in the picture,
+/// the pass before the layer and the shadow map: a leaf on a flat square,
+/// a sail with a torn edge, rope, hair, a fence. One an image; it needs
+/// no [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// The image whose meshes have holes.
+    pub image: ResourceId,
+    /// 0.01–1: the least alpha where a surface is there.
+    pub edge: f32,
+}
+
+/// `dl_cut` with `cut`'s image and edge (SPEC-L.20.2).
+pub(crate) fn cut(cut: &Cut) -> Result<(), VyError> {
+    // SAFETY: `dl_cut` reads no memory.
+    check(unsafe { raw::dl_cut(i32::from(cut.image.0), cut.edge) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

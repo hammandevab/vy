@@ -44,4 +44,8 @@ inte på något utanför sig själv.
 | Kostnaden | `spec_l_20_5_*` i vy-render |
 | Hålen i bilden, förpasset och skuggkartan | `spec_l_21_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/urklipp.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/urklipp.rs`: ett staket av ribbor på golvet framför
+väggen och ett tak av löv ovanför, vars skugga faller genom hålen; i vanligt ljus, i linjärt ljus
+med skugga i hörn, mjuka skuggor och skarpa bilder, och tecknat med linjer där staketet är tre
+instanser av en `MANY`. Uppmätt med Mesa llvmpipe: 0,011 %, 0,000 % och 0,002 % av pixlarna mer än
+16 fel.

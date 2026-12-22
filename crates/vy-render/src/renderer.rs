@@ -1268,6 +1268,7 @@ mod tests {
                 Op::Water(w) => dl.water(w, 1, 3).unwrap(),
                 Op::Many(m) => dl.many(m, 1, 3).unwrap(),
                 Op::Matter(m) => dl.matter(m).unwrap(),
+                Op::Cut(c) => dl.cut(c).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1325,6 +1326,7 @@ mod tests {
                 | Op::Water(_)
                 | Op::Many(_)
                 | Op::Matter(_)
+                | Op::Cut(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1361,6 +1363,7 @@ mod tests {
                 | Op::Water(_)
                 | Op::Many(_)
                 | Op::Matter(_)
+                | Op::Cut(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

@@ -170,6 +170,9 @@ pub enum Op {
     /// An image's map of where it shines and glows, since ABI 1.9
     /// (SPEC-L.18.3).
     Matter(Matter),
+    /// An image's edge in its alpha, below which its surfaces are not
+    /// there, since ABI 1.9 (SPEC-L.20.3).
+    Cut(Cut),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -960,9 +963,28 @@ impl Matter {
     }
 }
 
+/// The fields of `CUT` (SPEC-L.20.3): where the alpha of `image` is below
+/// `edge`, the surfaces with the image are not there (SPEC-L.21).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// The image whose surfaces have holes; not 0.
+    pub image: u16,
+    /// 0.01–1: the least alpha where a surface is there.
+    pub edge: f32,
+}
+
+impl Cut {
+    /// True when the values are as SPEC-L.20.2 requires. Whether the
+    /// image is there is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let (lo, hi) = vy_abi::m3::CUT_EDGE;
+        self.image != 0 && (lo..=hi).contains(&self.edge)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 18] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 19] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -977,6 +999,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 18] = [
     op::WATER,
     op::MANY,
     op::MATTER,
+    op::CUT,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -999,6 +1022,8 @@ pub const RIM_BYTES: usize = vy_abi::m3::RIM_BYTES as usize;
 pub const AIR_BYTES: usize = vy_abi::m3::AIR_BYTES as usize;
 /// Bytes of a `MATTER` op on the wire (SPEC-L.18.3).
 pub const MATTER_BYTES: usize = vy_abi::m3::MATTER_BYTES as usize;
+/// Bytes of a `CUT` op on the wire (SPEC-L.20.3).
+pub const CUT_BYTES: usize = vy_abi::m3::CUT_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1037,6 +1062,8 @@ pub struct DisplayList {
     instances: u32,
     /// The images of the list's `MATTER`, in order (SPEC-L.18.1).
     matters: Vec<u16>,
+    /// The images of the list's `CUT`, in order (SPEC-L.20.1).
+    cuts: Vec<u16>,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -1079,6 +1106,7 @@ impl DisplayList {
         self.waters = 0;
         self.instances = 0;
         self.matters.clear();
+        self.cuts.clear();
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1355,6 +1383,7 @@ impl DisplayList {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
         ];
@@ -1666,6 +1695,58 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_cut` may write a `CUT`, as SPEC-L.20.2 tries it: the list has a
+    /// `SCENE` and its last op is the `SCENE`, a `MESH`, the `LOOK`, a
+    /// `LIGHT`, the `SHADE`, the `GRADE`, a `RELIEF`, the `TOON`, the
+    /// `FOCUS`, a `RIM`, the `AIR`, a `MATTER` or a `CUT` (SPEC-L.20.1),
+    /// then it has room and fewer than 64 `CUT`. Whether the image is a
+    /// resource and has one already is the caller's to check, after this
+    /// ([`DisplayList::has_cut`]).
+    pub fn may_cut(&self) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(CUT_BYTES) || self.cuts.len() as u32 >= vy_abi::m3::MAX_CUTS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `CUT` for image `image` (SPEC-L.20.2).
+    pub fn has_cut(&self, image: u16) -> bool {
+        self.cuts.contains(&image)
+    }
+
+    /// `CUT` (SPEC-L.20.3), after [`DisplayList::may_cut`] and the
+    /// caller's checks; a second for an image is `E_ARG`.
+    pub fn cut(&mut self, cut: &Cut) -> Result<(), i32> {
+        self.may_cut()?;
+        if self.has_cut(cut.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::CUT);
+        self.u16(cut.image);
+        self.f(cut.edge);
+        self.layered(op::CUT);
+        self.cuts.push(cut.image);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -1685,6 +1766,7 @@ impl DisplayList {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -1747,6 +1829,7 @@ impl DisplayList {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
         ];
@@ -2368,6 +2451,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 image: c.u16()?,
                 map: c.u16()?,
                 glow: c.f32()?,
+            })),
+            op::CUT => out.push(Op::Cut(Cut {
+                image: c.u16()?,
+                edge: c.f32()?,
             })),
             op::MANY => {
                 let model = c.u32()?;
@@ -3983,6 +4070,102 @@ mod tests {
             Matter {
                 glow: f32::NAN,
                 ..matter(7)
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
+        }
+    }
+
+    fn cut(image: u16) -> Cut {
+        Cut { image, edge: 0.5 }
+    }
+
+    /// SPEC-L.20.1: a `CUT` stands after the `MATTER` and the rest of the
+    /// layer's settings, up to 64 and one an image, and needs no `LOOK`;
+    /// nothing before it may come after it, while a `BEND`, a `MANY` and a
+    /// `WATER` may.
+    #[test]
+    fn spec_l_20_1_cut_stands_after_the_matter() {
+        let mut dl = open();
+        assert_eq!(dl.cut(&cut(4)), Err(err::E_DL_STATE), "no SCENE");
+        dl.scene(&hopp_scene()).unwrap();
+        dl.cut(&cut(3)).unwrap();
+        assert_eq!(dl.may_mesh(1, 3), Err(err::E_DL_STATE), "a MESH after it");
+        dl.end().unwrap();
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.cut(&cut(3)).unwrap();
+        assert_eq!(dl.may_look(), Err(err::E_DL_STATE), "a LOOK after it");
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.rim(&rim(4)).unwrap();
+        dl.air(&air()).unwrap();
+        dl.matter(&matter(4)).unwrap();
+        dl.cut(&cut(4)).unwrap();
+        dl.cut(&cut(5)).unwrap();
+        assert_eq!(dl.cut(&cut(4)), Err(err::E_ARG), "a second for 4");
+        assert_eq!(dl.may_matter(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_cut(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        for image in 1..=64 {
+            dl.cut(&cut(image)).unwrap();
+        }
+        assert_eq!(dl.cut(&cut(65)), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.20.3: `CUT` on the wire: 0x1F, `image` two bytes and `edge`,
+    /// 7 bytes with the opcode; it decodes to what was written.
+    /// SPEC-L.20.2: its values are checked.
+    #[test]
+    fn spec_l_20_3_cut_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.cut(&cut(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, CUT_BYTES + 1);
+        assert_eq!(CUT_BYTES, 7);
+        assert_eq!(b[at], 0x1F);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 7], &0.5f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Cut(cut(7))]);
+        assert!(Cut {
+            image: 1,
+            edge: 0.01
+        }
+        .values_valid());
+        assert!(Cut {
+            image: 1,
+            edge: 1.0
+        }
+        .values_valid());
+        for broken in [
+            Cut {
+                image: 0,
+                edge: 0.5,
+            },
+            Cut {
+                image: 1,
+                edge: 0.0,
+            },
+            Cut {
+                image: 1,
+                edge: 1.01,
+            },
+            Cut {
+                image: 1,
+                edge: f32::NAN,
+            },
+            Cut {
+                image: 1,
+                edge: f32::INFINITY,
             },
         ] {
             assert!(!broken.values_valid(), "{broken:?}");

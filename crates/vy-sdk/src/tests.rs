@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 72] = [
+    const BOUND: [&str; 73] = [
         "abi_version",
         "log",
         "request_frame",
@@ -96,6 +96,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_water",
         "dl_many",
         "dl_matter",
+        "dl_cut",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3707,6 +3708,87 @@ fn spec_l_18_1_the_sdk_lays_a_matter_after_the_air() {
             image: 3,
             map: 4,
             glow: 2.0
+        }
+    );
+}
+
+/// SPEC-L.20.1, SPEC-L.20.2: the SDK lays a `CUT` after the layer's
+/// settings, without a `LOOK`, one an image, and refuses an edge out of
+/// range and image 0; nothing of the settings may follow it.
+#[test]
+fn spec_l_20_1_the_sdk_lays_a_cut_without_a_look() {
+    use crate::m3::{self, Cut, Mesh, Model, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let cut = Cut {
+        image: ResourceId(3),
+        edge: 0.5,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.cut(&cut), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    for edge in [0.0, 1.5, f32::NAN] {
+        assert_eq!(f.cut(&Cut { edge, ..cut }), Err(VyError::Arg), "{edge}");
+    }
+    assert_eq!(
+        f.cut(&Cut {
+            image: ResourceId(0),
+            ..cut
+        }),
+        Err(VyError::Arg)
+    );
+    f.cut(&cut).unwrap();
+    assert_eq!(f.cut(&cut), Err(VyError::Arg), "a second for the image");
+    assert_eq!(
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState),
+        "a mesh after it"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Cut { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Mesh { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Cut {
+            image: 3,
+            edge: 0.5
         }
     );
 }

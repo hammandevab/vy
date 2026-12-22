@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Cut(c) => OpInfo {
+                name: "CUT",
+                bytes: vy_dl::CUT_BYTES,
+                detail: format!("bild {}, kant {:.2}", c.image, c.edge),
+                rect: None,
+            },
             vy_dl::Op::Matter(m) => OpInfo {
                 name: "MATTER",
                 bytes: vy_dl::MATTER_BYTES,

@@ -453,6 +453,18 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_cut`: where an image's alpha is below the edge, the meshes with
+    /// the image have holes, in the picture and in their shadow
+    /// (SPEC-L.20.2, SPEC-L.21), after the [`Frame::matter`] and before
+    /// the bent models (SPEC-L.20.1); one an image, at most 64 a frame. It
+    /// needs no [`Frame::look`]. ABI 1.9.
+    pub fn cut(&mut self, cut: &crate::m3::Cut) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::cut(cut)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

@@ -2393,6 +2393,34 @@ pub(crate) fn dl_matter(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> 
     }
 }
 
+pub(crate) fn dl_cut(host: &mut Host, image: i32, edge: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.20.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second CUT for the image and
+    // `edge`.
+    let result = (|| {
+        host.dl.may_cut()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let cut = vy_dl::Cut { image, edge };
+        if host.dl.has_cut(image) || !cut.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.cut(&cut)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_cut", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

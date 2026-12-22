@@ -156,6 +156,13 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_cut` (ABI 1.9): the image and `edge` (SPEC-L.20.2).
+    Cut {
+        /// The image's resource id.
+        image: i32,
+        /// The least alpha where a surface is there.
+        edge: f32,
+    },
     /// `dl_matter` (ABI 1.9): the image, the map and `glow`
     /// (SPEC-L.18.2).
     Matter {
@@ -452,7 +459,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 18] = [
+const ANY_OF_THE_LAYER: [u8; 19] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -467,6 +474,7 @@ const ANY_OF_THE_LAYER: [u8; 18] = [
     vy_abi::op::WATER,
     vy_abi::op::MANY,
     vy_abi::op::MATTER,
+    vy_abi::op::CUT,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -947,6 +955,7 @@ impl MockHost {
             Op::Water { .. } => Some(vy_abi::op::WATER),
             Op::Many { .. } => Some(vy_abi::op::MANY),
             Op::Matter { .. } => Some(vy_abi::op::MATTER),
+            Op::Cut { .. } => Some(vy_abi::op::CUT),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1149,6 +1158,7 @@ impl MockHost {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
         ];
@@ -1503,6 +1513,58 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_cut`, refusing in the order of SPEC-L.20.2.
+    pub(crate) fn dl_cut(&mut self, image: i32, edge: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_cut", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Cut { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_CUTS {
+            self.refuse("dl_cut", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_cut", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_cut", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let (lo, hi) = m3::CUT_EDGE;
+        if held.contains(&image) || !(lo..=hi).contains(&edge) {
+            self.refuse("dl_cut", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Cut { image, edge });
+        err::OK
+    }
+
     /// `dl_matter`, refusing in the order of SPEC-L.18.2.
     pub(crate) fn dl_matter(&mut self, b: &[u8]) -> i32 {
         use vy_abi::op;
@@ -1581,6 +1643,7 @@ impl MockHost {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
         ];
@@ -1653,6 +1716,7 @@ impl MockHost {
             op::RIM,
             op::AIR,
             op::MATTER,
+            op::CUT,
             op::BEND,
             op::MANY,
             op::WATER,

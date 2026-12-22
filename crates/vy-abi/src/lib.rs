@@ -713,6 +713,12 @@ pub mod m3 {
     pub const MAX_MATTERS: u32 = 64;
     /// Largest `glow` of a `MATTER` (SPEC-L.18.2).
     pub const MAX_GLOW: f32 = 64.0;
+    /// Bytes of a `CUT` with its opcode (SPEC-L.20.3).
+    pub const CUT_BYTES: u32 = 7;
+    /// Most `CUT` in a list (SPEC-L.20.1).
+    pub const MAX_CUTS: u32 = 64;
+    /// The range of a `CUT`'s `edge`, both ends in it (SPEC-L.20.2).
+    pub const CUT_EDGE: (f32, f32) = (0.01, 1.0);
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -1206,6 +1212,9 @@ pub mod op {
     /// An image's map of where it shines and glows, since ABI 1.9: image,
     /// map: u16; glow: f32 (SPEC-L.18.3).
     pub const MATTER: u8 = 0x1E;
+    /// An image's edge in its alpha, below which its surfaces are not
+    /// there, since ABI 1.9: image: u16; edge: f32 (SPEC-L.20.3).
+    pub const CUT: u8 = 0x1F;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1364,7 +1373,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 10] = [
+    pub const ADDED_1_9: [Desc; 11] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1424,6 +1433,12 @@ pub mod op {
             name: "MATTER",
             fields: "image, map: u16; glow: f32",
             bytes: "9",
+        },
+        Desc {
+            code: CUT,
+            name: "CUT",
+            fields: "image: u16; edge: f32",
+            bytes: "7",
         },
     ];
 }
@@ -2159,6 +2174,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32],
         result: Some(I32),
         args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_cut",
+        params: &[I32, F32],
+        result: Some(I32),
+        args: "image: i32, edge: f32",
     },
 ];
 
@@ -3500,13 +3521,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 72 and the opcodes 0x15 to
-    /// 0x1E, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 73 and the opcodes 0x15 to
+    /// 0x1F, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 72);
+        assert_eq!(imports().count(), 73);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3540,7 +3561,8 @@ mod tests {
                 (0x1B, "AIR"),
                 (0x1C, "WATER"),
                 (0x1D, "MANY"),
-                (0x1E, "MATTER")
+                (0x1E, "MATTER"),
+                (0x1F, "CUT")
             ]
         );
         for code in [
@@ -3554,6 +3576,7 @@ mod tests {
             op::WATER,
             op::MANY,
             op::MATTER,
+            op::CUT,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3722,6 +3745,27 @@ mod tests {
         assert_eq!((m3::MAX_MATTERS, m3::MAX_GLOW), (64, 64.0));
         assert_eq!(op::MATTER, 0x1E);
         assert_eq!(op::ADDED_1_9[9].bytes, "9");
+    }
+
+    /// SPEC-L.20.2, SPEC-L.20.3: `dl_cut` takes the image and the edge and
+    /// reads no memory, a `CUT` is 7 bytes with its opcode, and the limits
+    /// are the spec's.
+    #[test]
+    fn spec_l_20_2_cut_signature_and_sizes() {
+        let s = &IMPORTS_1_9[11];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_cut",
+                &[I32, F32][..],
+                Some(I32),
+                "image: i32, edge: f32"
+            )
+        );
+        assert_eq!(m3::CUT_BYTES, 1 + 2 + 4);
+        assert_eq!((m3::MAX_CUTS, m3::CUT_EDGE), (64, (0.01, 1.0)));
+        assert_eq!(op::CUT, 0x1F);
+        assert_eq!(op::ADDED_1_9[10].bytes, "7");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

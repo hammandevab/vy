@@ -1226,7 +1226,8 @@ pub fn render(
             | Op::Air(_)
             | Op::Water(_)
             | Op::Many(_)
-            | Op::Matter(_) => Ok(()),
+            | Op::Matter(_)
+            | Op::Cut(_) => Ok(()),
             // The M3 rasterizer predates sealed text (SPEC appendix K).
             Op::Letter(_) | Op::Compose(_) | Op::Find(_) => Ok(()),
         };

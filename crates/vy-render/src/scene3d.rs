@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{
-    Air, Bend, Focus, Grade, Light, Look, Matter, Mesh, Op, Relief, Rim, Scene, Shade, Sparks,
+    Air, Bend, Cut, Focus, Grade, Light, Look, Matter, Mesh, Op, Relief, Rim, Scene, Shade, Sparks,
     Toon, Trail, Water,
 };
 
@@ -91,9 +91,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Rim(_) => Some(8),
         Op::Air(_) => Some(9),
         Op::Matter(_) => Some(10),
-        Op::Bend(_) | Op::Many(_) => Some(11),
-        Op::Water(_) => Some(12),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(13),
+        Op::Cut(_) => Some(11),
+        Op::Bend(_) | Op::Many(_) => Some(12),
+        Op::Water(_) => Some(13),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(14),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -119,6 +120,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let mut rims: Vec<Rim> = Vec::new();
     let mut air: Option<Air> = None;
     let mut matters: Vec<Matter> = Vec::new();
+    let mut cuts: Vec<Cut> = Vec::new();
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -166,6 +168,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Rim(r) => rims.push(*r),
             Op::Air(a) => air = Some(*a),
             Op::Matter(m) => matters.push(*m),
+            Op::Cut(c) => cuts.push(*c),
             _ => {}
         }
     }
@@ -217,6 +220,14 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             .enumerate()
             .any(|(i, a)| matters[i + 1..].iter().any(|b| a.image == b.image))
         || matters.iter().any(|m| !m.values_valid())
+        // SPEC-L.20.1, SPEC-L.20.4: at most 64 CUT and one an image, and
+        // values in range; no LOOK needed.
+        || cuts.len() > m3::MAX_CUTS as usize
+        || cuts
+            .iter()
+            .enumerate()
+            .any(|(i, a)| cuts[i + 1..].iter().any(|b| a.image == b.image))
+        || cuts.iter().any(|c| !c.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -243,6 +254,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // is not square with a side a power of two of at most 1024, does not
     // hold; it is counted all the same (SPEC-9.3.3).
     let matter_ops = matters.len();
+    // SPEC-L.20.4: a CUT whose image is not there holds for no MESH; it is
+    // counted all the same (SPEC-9.3.3).
+    let cut_ops = cuts.len();
+    cuts.retain(|c| images.get(c.image).is_ok());
     matters.retain(|m| {
         images.get(m.image).is_ok()
             && images.get(m.map).is_ok_and(|img| {
@@ -487,6 +502,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         air,
         matters,
         matter_ops,
+        cuts,
+        cut_ops,
     })
 }
 
@@ -526,6 +543,23 @@ pub struct Layer<'a> {
     /// The list's `MATTER`, those that hold and those that do not, for
     /// what they cost (SPEC-9.3.3).
     matter_ops: usize,
+    /// ABI 1.9: the `CUT` whose image is there (SPEC-L.20.4), and how many
+    /// the list has.
+    pub(crate) cuts: Vec<Cut>,
+    cut_ops: usize,
+}
+
+impl<'a> Layer<'a> {
+    /// The image and the edge a drawn surface's holes are cut by: a
+    /// `MESH`, `BEND` or instance with an image that has a `CUT`, and not
+    /// a `WATER` or anything laid over (SPEC-L.21.1).
+    pub(crate) fn cut_for(&self, d: &Drawn) -> Option<(Texels<'a>, f32)> {
+        if d.water.is_some() || d.blend.is_some() || d.image.is_none() {
+            return None;
+        }
+        let edge = self.cut_of(d.mesh.image)?;
+        Some((self.images.mips(d.mesh.image)?, edge))
+    }
 }
 
 impl Layer<'_> {
@@ -548,6 +582,15 @@ impl Layer<'_> {
             return None;
         }
         self.matters.iter().find(|m| m.image == image).copied()
+    }
+
+    /// The edge of image `image`'s `CUT`, if it has one that holds
+    /// (SPEC-L.21.1).
+    pub(crate) fn cut_of(&self, image: u16) -> Option<f32> {
+        if image == 0 {
+            return None;
+        }
+        self.cuts.iter().find(|c| c.image == image).map(|c| c.edge)
     }
 
     /// The `RIM` of image `image`, if it has one (SPEC-L.11.1).
@@ -891,6 +934,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     used = used.saturating_add(OP_UNITS * layer.rims.len() as u64);
     // And its MATTER, an op each (SPEC-9.3.3, SPEC-L.18.5).
     used = used.saturating_add(OP_UNITS * layer.matter_ops as u64);
+    used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
     // And its AIR, an op (SPEC-9.3.3, SPEC-L.12.5).
     if layer.air.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -1672,17 +1716,24 @@ struct ShadowMap {
 }
 
 impl ShadowMap {
-    /// The map of `meshes`, the layer's meshes that are drawn.
-    fn draw(meshes: &[Drawn], sun: &Sun) -> Self {
+    /// The map of `meshes`, the layer's meshes that are drawn, with the
+    /// holes of `cuts`' `CUT` (SPEC-L.21.2).
+    fn draw(meshes: &[Drawn], sun: &Sun, cuts: Option<&Layer>) -> Self {
         let mut map = ShadowMap {
             depth: vec![1.0; SHADOW * SHADOW],
         };
         for d in meshes.iter().filter(|d| d.casts()) {
             let (mesh, model) = (d.mesh, &d.model);
-            let light: Vec<[f32; 3]> = model
+            let cut = cuts.and_then(|l| l.cut_for(d));
+            // Each vertex in the map, and its place in the image.
+            let light: Vec<[f32; 5]> = model
                 .positions
                 .iter()
-                .map(|&p| sun.apply(apply(&mesh.matrix, p)))
+                .zip(&model.uvs)
+                .map(|(&p, uv)| {
+                    let q = sun.apply(apply(&mesh.matrix, p));
+                    [q[0], q[1], q[2], uv[0], uv[1]]
+                })
                 .collect();
             for t in model.indices.chunks_exact(3) {
                 let poly = vec![
@@ -1700,13 +1751,21 @@ impl ShadowMap {
                 for k in 1..poly.len().saturating_sub(1) {
                     let tri = [poly[0], poly[k], poly[k + 1]];
                     // The map counts rows upwards from y = -1, as GL does.
-                    let win: [[f64; 2]; 3] = tri.map(to_map);
+                    let win: [[f64; 2]; 3] = tri.map(|v| to_map([v[0], v[1], v[2]]));
                     let Some(edges) = Edges::new(win) else {
                         continue;
                     };
                     let depth = tri.map(|v| v[2] * 0.5 + 0.5);
                     let (x0, x1, y0, y1) = bounds(&win, SHADOW, SHADOW);
                     let plane = Plane::new(&win, depth);
+                    // The map is seen straight along the sun: the image's
+                    // place is linear over the triangle in it.
+                    let uv = cut.map(|_| {
+                        [
+                            Plane::new(&win, tri.map(|v| v[3])),
+                            Plane::new(&win, tri.map(|v| v[4])),
+                        ]
+                    });
                     for y in y0..y1 {
                         for x in x0..x1 {
                             let (sx, sy) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -1715,9 +1774,17 @@ impl ShadowMap {
                             }
                             let d = plane.at(sx, sy);
                             let slot = &mut map.depth[y * SHADOW + x];
-                            if d < *slot {
-                                *slot = d;
+                            if d >= *slot {
+                                continue;
                             }
+                            // SPEC-L.21.2: the alpha of the image's own
+                            // size, read bilinearly.
+                            if let (Some((tex, edge)), Some([pu, pv])) = (cut, &uv) {
+                                if tex.bilinear4(0, pu.at(sx, sy), pv.at(sx, sy), false)[3] < edge {
+                                    continue;
+                                }
+                            }
+                            *slot = d;
                         }
                     }
                 }
@@ -1867,7 +1934,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     depth.resize(w * h * 4, f32::INFINITY);
     let sun = Sun::new(sc);
     let shadows = (drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives()))
-        .then(|| ShadowMap::draw(drawn, &sun));
+        .then(|| ShadowMap::draw(drawn, &sun, Some(layer)));
     let l = sun_direction(sc.sun_dir);
     let v = &sc.view;
     let eye_world = eye_in_world(v);
@@ -1879,7 +1946,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let shade = layer.shade.filter(|_| look.is_some());
     let depths = layer
         .needs_depths()
-        .then(|| Depths::draw(drawn, sc, w, h, scale));
+        .then(|| Depths::draw(drawn, sc, w, h, scale, Some(layer)));
     let ao = match (shade, &depths) {
         (Some(sh), Some(dp)) if sh.ao_strength > 0.0 => {
             Some(occlusion(dp, sc, w, h, scale, sh.ao_radius, sh.ao_strength))
@@ -1945,6 +2012,9 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         } else {
             layer.rim_of(mesh.image).filter(|_| tex.is_some())
         };
+        // ABI 1.9: where the image's alpha is below a CUT's edge the
+        // surface is not there (SPEC-L.21.1).
+        let cut = layer.cut_for(d).map(|(_, edge)| edge);
         let nm = normal_matrix(&mesh.matrix);
         // A vertex's colour as a number: its bytes, or in linear light
         // the light they say in sRGB (SPEC-H.3.3).
@@ -2092,7 +2162,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         );
                                         alpha = s[3];
                                         [s[0], s[1], s[2]]
-                                    } else if d.blend.is_none() && !linear {
+                                    } else if d.blend.is_none() && !linear && cut.is_none() {
                                         m.sample(u, vv, rho.log2())
                                     } else {
                                         let s = m.sample4(u, vv, rho.log2(), linear);
@@ -2108,6 +2178,11 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 c[2] * t[2] * mesh.tint[2],
                             ]
                         };
+                        // SPEC-L.21.1: no sample gets the colour or the
+                        // depth where the image's alpha is below the edge.
+                        if cut.is_some_and(|edge| alpha < edge) {
+                            continue;
+                        }
                         let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
                         let vdir = norm3([
                             eye_world[0] - pos[0],
@@ -2802,8 +2877,15 @@ pub(crate) struct Depths {
 impl Depths {
     /// The pass: every lit `MESH` of `drawn`, one sample at each pixel's
     /// centre, the nearest by the depth of SPEC-D.7.2 and the first of
-    /// equals.
-    pub(crate) fn draw(drawn: &[Drawn], sc: &Scene, w: usize, h: usize, scale: f32) -> Self {
+    /// equals, with the holes of `cuts`' `CUT` (SPEC-L.21.2).
+    pub(crate) fn draw(
+        drawn: &[Drawn],
+        sc: &Scene,
+        w: usize,
+        h: usize,
+        scale: f32,
+        cuts: Option<&Layer>,
+    ) -> Self {
         let mut z = vec![f32::INFINITY; w * h];
         let mut n = vec![[0.0f32; 3]; w * h];
         let mut gl = vec![f32::INFINITY; w * h];
@@ -2816,6 +2898,7 @@ impl Depths {
                 continue;
             }
             let (mesh, model) = (d.mesh, &d.model);
+            let cut = cuts.and_then(|l| l.cut_for(d));
             let nm = normal_matrix(&mesh.matrix);
             let verts: Vec<Vtx> = (0..model.positions.len())
                 .map(|i| {
@@ -2827,7 +2910,7 @@ impl Depths {
                         normal: core::array::from_fn(|r| {
                             nm[r][0] * nn[0] + nm[r][1] * nn[1] + nm[r][2] * nn[2]
                         }),
-                        uv: [0.0; 2],
+                        uv: model.uvs[i],
                         color: [0.0; 3],
                         alpha: 1.0,
                     }
@@ -2865,6 +2948,8 @@ impl Depths {
                     };
                     let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
                     let ez = over(&|p| p.eye[2]);
+                    let uv: Option<[Plane; 2]> =
+                        cut.map(|_| core::array::from_fn(|i| over(&|p| p.uv[i])));
                     for y in y0..y1 {
                         for x in x0..x1 {
                             let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -2876,9 +2961,26 @@ impl Depths {
                             if depth >= gl[px] {
                                 continue;
                             }
-                            gl[px] = depth;
                             let iw = wp.at(cx, cy);
                             let get = |p: &Plane| p.at(cx, cy) / iw;
+                            // SPEC-L.21.2: the alpha read as SPEC-D.7.3
+                            // reads the image, without `sharp`.
+                            if let (Some((tex, edge)), Some([pu, pv])) = (cut, &uv) {
+                                let side = tex.side(0) as f32;
+                                let deriv = |p: &Plane, dx: bool| {
+                                    let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
+                                    (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
+                                };
+                                let (dux, duy) = (deriv(pu, true) * side, deriv(pu, false) * side);
+                                let (dvx, dvy) = (deriv(pv, true) * side, deriv(pv, false) * side);
+                                let rho = (dux * dux + dvx * dvx)
+                                    .sqrt()
+                                    .max((duy * duy + dvy * dvy).sqrt());
+                                if tex.sample4(get(pu), get(pv), rho.log2(), false)[3] < edge {
+                                    continue;
+                                }
+                            }
+                            gl[px] = depth;
                             let zz = get(&ez);
                             let nw = norm3(core::array::from_fn(|i| get(&normal[i])));
                             let mut ne = norm3(to_eye_dir(v, nw));
@@ -4692,7 +4794,7 @@ mod tests {
                 blend: None,
                 water: None,
             };
-            let map = ShadowMap::draw(&[d], &sun);
+            let map = ShadowMap::draw(&[d], &sun, None);
             let lit: Vec<usize> = (0..map.depth.len())
                 .filter(|&i| map.depth[i] < 1.0)
                 .collect();
@@ -5681,7 +5783,7 @@ mod tests {
             cache.models.add(m).unwrap();
         }
         let layer = layer(ops, &cache).unwrap();
-        Depths::draw(&layer.meshes, layer.scene, 32, 32, 1.0)
+        Depths::draw(&layer.meshes, layer.scene, 32, 32, 1.0, Some(&layer))
     }
 
     /// SPEC-I.3.1: the pass keeps, at each pixel's centre, the nearest lit

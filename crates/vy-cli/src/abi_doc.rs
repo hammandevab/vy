@@ -1437,6 +1437,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_water" => "3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2)",
             "dl_many" => "3D-lagret, en modell ritad många gånger (SPEC-L.16.2)",
             "dl_matter" => "3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2)",
+            "dl_cut" => "3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1464,7 +1465,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 16] = [
+    let rows: [(&str, String, &str); 17] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1619,6 +1620,17 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_MATTERS
             ),
             "SPEC-L.18.1, SPEC-L.18.2",
+        ),
+        (
+            "`dl_cut`: det den tar",
+            format!(
+                "bildens nummer och `edge` {}–{}, inget minne; högst {} `CUT` i en lista, en för \
+                 varje bild, utan krav på `LOOK`",
+                m3::CUT_EDGE.0,
+                m3::CUT_EDGE.1,
+                m3::MAX_CUTS
+            ),
+            "SPEC-L.20.1, SPEC-L.20.2",
         ),
     ];
     for (name, value, rule) in rows {

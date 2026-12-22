@@ -20,4 +20,5 @@ pub mod manga;
 pub mod material;
 pub mod ritstil;
 pub mod skarpedjup;
+pub mod urklipp;
 pub mod vatten;
