@@ -852,9 +852,9 @@ L.16 och L.17, `docs/reviews/hotanalys-material.md` för L.18 och L.19 och
 `docs/reviews/hotanalys-urklipp.md` för L.20 och L.21, `docs/reviews/hotanalys-spegling.md`
 för L.22 och L.23, `docs/reviews/hotanalys-skugga-langt-bort.md` för L.24 och L.25,
 `docs/reviews/hotanalys-genomsken.md` för L.26 och L.27, `docs/reviews/hotanalys-vind.md` för
-L.28 och L.29, `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31 och
-`docs/reviews/hotanalys-paketets-filer.md` för L.32; bakgrunden står i
-`docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
+L.28 och L.29, `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31,
+`docs/reviews/hotanalys-paketets-filer.md` för L.32 och `docs/reviews/hotanalys-handkontroll.md`
+för L.33; bakgrunden står i `docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
 (SPEC-L.1.2); statusraden överst säger vilken release det är.
 
 ### L.1 Version
@@ -1348,3 +1348,31 @@ Inget i bilaga D, H, I eller L.2–L.31 ändras.
 - **[SPEC-L.32.1]** `res_read(id, at, dst_ptr, max)` är ny i 1.9 med signaturen ovan, den sjuttionionde importen i förteckningen. Resursen `id` (SPEC-4.5.1) ska vara rådata, `application/octet-stream` i manifestet. Med `max` över 0 kopieras `n = min(max, storleken − at)` byte ur filen från byte `at` till `dst_ptr`, och `n` returneras: 0 när `at` är filens slut. Med `max = 0` kopieras inget och `storleken − at` returneras, hur mycket som är kvar.
 - **[SPEC-L.32.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_RESOURCE` när `id` inte är en resurs i paketet (0 är modulen själv) eller är en bild eller ett typsnitt; `E_ARG` när `at` är negativt eller större än filens storlek, när `dst_ptr` eller `max` är negativt eller när de `n` byten från `dst_ptr` inte ligger i modulens minne. Ett anrop som returnerar ett fel kopierar ingenting. Samma anrop ger samma svar var i sidans liv det än görs, också utanför en frame.
 - **[SPEC-L.32.3]** Vad läsningen kostar av frame-budgeten (SPEC-5.3.3) är klientens eget mått och inte en del av ABI:t. Vy:s klient debiterar 1 ns logisk tid för varje byte som kopieras.
+
+### L.33 Handkontroll
+
+Ett spel med två spakar och analoga avtryckare går inte att bära på tangenter. En handkontroll ger
+sidan en ny händelse, `PAD`, med hela kontrollens läge i de fyra tal en händelse har. Ingen import och
+ingen capability tillkommer: sidan kan inte fråga efter en handkontroll, och får veta att en finns
+först när användaren trycker på en av dess knappar. Inget i §5, bilaga A eller bilaga D–L.32 ändras.
+
+| Nr | Händelse | a | b | c | d | Från |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | `PAD` | knappar | vänster spak | höger spak | avtryckare | 1.9 |
+
+| Bit i `a` | Knapp | Bit i `a` | Knapp |
+| --- | --- | --- | --- |
+| 0 | nedre (A, kryss) | 7 | den högra mittknappen (meny, start) |
+| 1 | högra (B, cirkel) | 8 | vänster spak intryckt |
+| 2 | vänstra (X, fyrkant) | 9 | höger spak intryckt |
+| 3 | övre (Y, triangel) | 10 | styrkors upp |
+| 4 | vänster axelknapp | 11 | styrkors ned |
+| 5 | höger axelknapp | 12 | styrkors vänster |
+| 6 | den vänstra mittknappen (visa, välj) | 13 | styrkors höger |
+
+- **[SPEC-L.33.1]** Händelsen `PAD`, nummer 13, är ny i 1.9. `a` är knapparna som är nere, en bit var enligt tabellen, och bit 14 och uppåt är 0. `b` är vänster spak och `c` höger: de lägre 16 bitarna är x och de övre 16 y, var och en ett tal med tecken från −32767 till 32767, positivt åt höger och nedåt, och 0 i vila. `d` är avtryckarna: de lägre 16 bitarna vänster och de övre 16 höger, 0 släppt till 32767 helt intryckt.
+- **[SPEC-L.33.2]** `PAD` bär läget, inte en ändring. Innan den första har kontrollen läget 0, 0, 0, 0. Värden levererar högst en `PAD` per frame, omedelbart före nästa `vy_frame` och efter en `POINTER_DELTA`, och bara när läget skiljer sig från det sidan senast fick. En ändring ber om en frame som en händelse gör.
+- **[SPEC-L.33.3]** Sidan får ingen `PAD` förrän användaren har tryckt ned en av de fjorton knapparna medan sidan visas och fönstret har tangentbordets fokus. En spak eller en avtryckare räcker inte. Vilken kontroll det är, hur många som är anslutna och om någon är det får sidan inte veta. Är flera anslutna är läget den kontrolls vars knapp senast trycktes ned.
+- **[SPEC-L.33.4]** När sidan göms, när fönstret förlorar fokus och när kontrollen försvinner blir läget 0, 0, 0, 0, och regeln om den första knappen (SPEC-L.33.3) gäller på nytt. En sida vars manifest säger en ABI före 1.9 får ingen `PAD`.
+- **[SPEC-L.33.5]** Ett tryck på en av knapparna är ett tryck för ljudet (SPEC-F.2.5) och inget annat: det låser ingen mus, läser inget urklipp, signerar ingenting och flyttar inget fokus.
+- **[SPEC-L.33.6]** Vilka kontroller klienten läser, och hur stor del av en spaks väg närmast mitten som räknas som vila, är klientens egna mått och inte en del av ABI:t. En klient som inte läser några kontroller levererar ingen `PAD`.
