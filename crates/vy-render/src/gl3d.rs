@@ -130,6 +130,25 @@ mat3 instance_normal(mat3 single) {
 }
 "#;
 
+/// SPEC-L.29.1: a `WIND`'s sway of a vertex in the world, `u_wind` its
+/// `x`, `z` and `phase` and 1 when the drawn has one, 0 when not; `m` the
+/// model's matrix, whose translation is the foot the height is from.
+const WIND: &str = r#"
+uniform vec4 u_wind;
+vec4 swayed(mat4 m, vec4 wp) {
+    float h = wp.y - m[3].y;
+    float len = length(u_wind.xy);
+    if (u_wind.w == 0.0 || h <= 0.0 || len == 0.0) {
+        return wp;
+    }
+    float a = dot(u_wind.xy, wp.xz) / len;
+    float s = 0.5 + 0.35 * sin(u_wind.z - 0.8 * a)
+        + 0.15 * sin(3.0 * u_wind.z - 2.3 * a + 1.7);
+    wp.xz += u_wind.xy * (h * s);
+    return wp;
+}
+"#;
+
 /// Floats of an instance in the instances' buffer: three rows of the
 /// matrix, three columns of the normal matrix and the tint.
 const INSTANCE_FLOATS: usize = 12 + 9 + 3;
@@ -180,7 +199,8 @@ void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    vec4 wp = instance_model(u_model) * vec4(pos, 1.0);
+    mat4 m = instance_model(u_model);
+    vec4 wp = swayed(m, m * vec4(pos, 1.0));
     vec4 e = u_view * wp;
     v_world = wp.xyz;
     v_norm = instance_normal(u_normal) * nor;
@@ -591,7 +611,8 @@ void main() {
     vec3 nor = vec3(0.0);
     bend(pos, nor);
     v_uv = in_uv;
-    gl_Position = u_light * instance_model(u_model) * vec4(pos, 1.0);
+    mat4 m = instance_model(u_model);
+    gl_Position = u_light * swayed(m, m * vec4(pos, 1.0));
 }
 "#;
 
@@ -625,7 +646,8 @@ void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    vec4 wp = instance_model(u_model) * vec4(pos, 1.0);
+    mat4 m = instance_model(u_model);
+    vec4 wp = swayed(m, m * vec4(pos, 1.0));
     vec4 e = u_view * wp;
     v_norm = instance_normal(u_normal) * nor;
     v_eye = e.xyz;
@@ -1238,6 +1260,18 @@ fn lots(drawn: &[scene3d::Drawn]) -> (Vec<Lot>, Vec<f32>) {
     (lots, data)
 }
 
+/// SPEC-L.29.1: `u_wind` for a drawn, its `WIND` or none.
+unsafe fn set_wind(
+    gl: &dyn gles::Gl,
+    at: Option<&gles::UniformLocation>,
+    wind: Option<vy_dl::Wind>,
+) {
+    match wind {
+        Some(w) => gl.uniform_4_f32(at, w.x, w.z, w.phase, 1.0),
+        None => gl.uniform_4_f32(at, 0.0, 0.0, 0.0, 0.0),
+    }
+}
+
 /// Draws `draw` `n` times, instance `k` with the data at `base + k` of
 /// the instances' buffer `vbo` (SPEC-L.17.1).
 unsafe fn issue_instanced(gl: &dyn gles::Gl, draw: &Draw, n: i32, base: i32, vbo: gles::Buffer) {
@@ -1422,14 +1456,14 @@ impl Gl3d {
         let program = compile(
             gl,
             header,
-            &format!("{BEND}{INSTANCE}{VERTEX}"),
+            &format!("{BEND}{INSTANCE}{WIND}{VERTEX}"),
             FRAGMENT,
             &ATTRIBUTES,
         )?;
         let shadow_program = compile(
             gl,
             header,
-            &format!("{BEND}{INSTANCE}{SHADOW_VERTEX}"),
+            &format!("{BEND}{INSTANCE}{WIND}{SHADOW_VERTEX}"),
             SHADOW_FRAGMENT,
             &ATTRIBUTES,
         )?;
@@ -1579,7 +1613,7 @@ impl Gl3d {
             let depths_program = compile(
                 gl,
                 &header,
-                &format!("{BEND}{INSTANCE}{DEPTHS_VERTEX}"),
+                &format!("{BEND}{INSTANCE}{WIND}{DEPTHS_VERTEX}"),
                 DEPTHS_FRAGMENT,
                 &ATTRIBUTES,
             )?;
@@ -1763,6 +1797,7 @@ impl Gl3d {
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         gl.bind_texture(gles::TEXTURE_2D, None);
         let instanced_at = at("u_instanced");
+        let wind_at = at("u_wind");
         for ((((d, draw), &row), cut), &lot) in
             drawn.iter().zip(buffers).zip(rows).zip(cuts).zip(lots)
         {
@@ -1770,6 +1805,7 @@ impl Gl3d {
                 continue;
             }
             gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
+            set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
             gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
             if let Some((t, _)) = cut {
                 gl.bind_texture(gles::TEXTURE_2D, Some(*t));
@@ -2694,6 +2730,7 @@ impl Gl3d {
             gl.bind_texture(gles::TEXTURE_2D, None);
             bind_joints(p);
             let instanced_at = gl.get_uniform_location(p, "u_instanced");
+            let wind_at = gl.get_uniform_location(p, "u_wind");
             for ((((d, draw), &row), cut), &lot) in
                 drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
             {
@@ -2701,6 +2738,7 @@ impl Gl3d {
                     continue;
                 }
                 gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
+                set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
                 gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
                 if let Some((t, _)) = cut {
                     gl.bind_texture(gles::TEXTURE_2D, Some(*t));
@@ -2912,6 +2950,7 @@ impl Gl3d {
             let bend_at = at("u_bend");
             bind_joints(p);
             let instanced_at = at("u_instanced");
+            let wind_at = at("u_wind");
             for ((((d, draw), &row), cut), &lot) in
                 drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
             {
@@ -2921,6 +2960,7 @@ impl Gl3d {
                     continue;
                 }
                 gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
+                set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
                 gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
                 // SPEC-L.21.1: a CUT's edge.
                 gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));

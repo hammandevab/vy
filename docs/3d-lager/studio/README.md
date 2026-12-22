@@ -552,5 +552,15 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   fall (`crates/vy-3dfall/src/genomsken.rs`), 0,001 % av pixlarna mer än 16 från referensen.
 - **Däckets segel** står mellan ögat och solen och lyser varmt där den kommer igenom.
 
+### Vind
+
+- **Bilaga L.28 och L.29** står i `SPEC.md`: `dl_wind` (import 77) och opkoden `WIND` (0x23, 15
+  byte): vinden flyttar hörnen hos det som har en bild, mer ju högre över sin fot de står, i vågor
+  som går över världen i vindens riktning. Sidan ger styrkan längs x och z och var i svängningen
+  vinden är, och klienten flyttar hörnen likadant i bilden, förpasset, skuggkartorna och
+  spegelbilden. Gräs, strån, löv och buskar rör sig; det som böjs av ett skelett (`BEND`) gör det
+  inte. Hotanalysen är `docs/reviews/hotanalys-vind.md`. vy-shells GL-test har två fall
+  (`crates/vy-3dfall/src/vind.rs`), 0,011 % av pixlarna mer än 16 från referensen.
+
 Glappen i tabellen ovan är stängda utom komprimerade texturer, som väntar. Skuggor långt bort fick
 en andra karta som sidan väljer i stället för kaskader som klienten väljer.

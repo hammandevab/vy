@@ -738,6 +738,29 @@ pub(crate) fn sheer(sheer: &Sheer) -> Result<(), VyError> {
     check(unsafe { raw::dl_sheer(i32::from(sheer.image.0), sheer.amount) }).map(drop)
 }
 
+/// The wind (SPEC-L.28, SPEC-L.29), ABI 1.9: the vertices of the meshes
+/// with an image sway, more the higher they stand over their matrix's
+/// translation, in waves along the wind: grass, leaves, a sail, a flag. One
+/// an image; it needs no [`Look`]. A bent model does not sway.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wind {
+    /// The image whose meshes sway.
+    pub image: ResourceId,
+    /// −1–1: the sway along x for each unit of height, at full strength.
+    pub x: f32,
+    /// −1–1: the sway along z for each unit of height, at full strength.
+    pub z: f32,
+    /// 0–2π: where in its swing the wind is; the page turns it with its
+    /// time, the client keeps no clock.
+    pub phase: f32,
+}
+
+/// `dl_wind` with `wind`'s image and numbers (SPEC-L.28.2).
+pub(crate) fn wind(wind: &Wind) -> Result<(), VyError> {
+    // SAFETY: `dl_wind` reads no memory.
+    check(unsafe { raw::dl_wind(i32::from(wind.image.0), wind.x, wind.z, wind.phase) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

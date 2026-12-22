@@ -733,6 +733,15 @@ pub mod m3 {
     pub const MAX_SHEERS: u32 = 64;
     /// Largest `amount` of a `SHEER` (SPEC-L.26.2).
     pub const MAX_SHEER: f32 = 4.0;
+    /// Bytes of a `WIND` with its opcode (SPEC-L.28.3).
+    pub const WIND_BYTES: u32 = 15;
+    /// Most `WIND` in a list (SPEC-L.28.1).
+    pub const MAX_WINDS: u32 = 64;
+    /// Largest magnitude of a `WIND`'s `x` and `z` (SPEC-L.28.2).
+    pub const MAX_WIND: f32 = 1.0;
+    /// Largest `phase` of a `WIND`: 2π rounded to the nearest f32
+    /// (SPEC-L.28.2).
+    pub const MAX_PHASE: f32 = core::f32::consts::TAU;
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -1238,6 +1247,9 @@ pub mod op {
     /// An image's translucency, the sun's light through its surfaces'
     /// backs, since ABI 1.9: image: u16; amount: f32 (SPEC-L.26.3).
     pub const SHEER: u8 = 0x22;
+    /// The wind's sway of an image's vertices, since ABI 1.9: image: u16;
+    /// x, z, phase: f32 (SPEC-L.28.3).
+    pub const WIND: u8 = 0x23;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1396,7 +1408,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 14] = [
+    pub const ADDED_1_9: [Desc; 15] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1480,6 +1492,12 @@ pub mod op {
             name: "SHEER",
             fields: "image: u16; amount: f32",
             bytes: "7",
+        },
+        Desc {
+            code: WIND,
+            name: "WIND",
+            fields: "image: u16; x: f32; z: f32; phase: f32",
+            bytes: "15",
         },
     ];
 }
@@ -2239,6 +2257,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, F32],
         result: Some(I32),
         args: "image: i32, amount: f32",
+    },
+    Sig {
+        name: "dl_wind",
+        params: &[I32, F32, F32, F32],
+        result: Some(I32),
+        args: "image: i32, x: f32, z: f32, phase: f32",
     },
 ];
 
@@ -3580,13 +3604,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 76 and the opcodes 0x15 to
-    /// 0x22, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 77 and the opcodes 0x15 to
+    /// 0x23, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 76);
+        assert_eq!(imports().count(), 77);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3624,7 +3648,8 @@ mod tests {
                 (0x1F, "CUT"),
                 (0x20, "MIRROR"),
                 (0x21, "FAR"),
-                (0x22, "SHEER")
+                (0x22, "SHEER"),
+                (0x23, "WIND")
             ]
         );
         for code in [
@@ -3642,6 +3667,7 @@ mod tests {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3893,6 +3919,28 @@ mod tests {
         assert_eq!((m3::MAX_SHEERS, m3::MAX_SHEER), (64, 4.0));
         assert_eq!(op::SHEER, 0x22);
         assert_eq!(op::ADDED_1_9[13].bytes, "7");
+    }
+
+    /// SPEC-L.28.2, SPEC-L.28.3: `dl_wind` takes the image, the wind along
+    /// x and z and the phase and reads no memory, a `WIND` is 15 bytes
+    /// with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_28_2_wind_signature_and_sizes() {
+        let s = &IMPORTS_1_9[15];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_wind",
+                &[I32, F32, F32, F32][..],
+                Some(I32),
+                "image: i32, x: f32, z: f32, phase: f32"
+            )
+        );
+        assert_eq!(m3::WIND_BYTES, 1 + 2 + 3 * 4);
+        assert_eq!((m3::MAX_WINDS, m3::MAX_WIND), (64, 1.0));
+        assert_eq!(m3::MAX_PHASE, 6.283_185_5);
+        assert_eq!(op::WIND, 0x23);
+        assert_eq!(op::ADDED_1_9[14].bytes, "15");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

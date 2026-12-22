@@ -2477,6 +2477,34 @@ pub(crate) fn dl_sheer(host: &mut Host, image: i32, amount: f32) -> i32 {
     }
 }
 
+pub(crate) fn dl_wind(host: &mut Host, image: i32, x: f32, z: f32, phase: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.28.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second WIND for the image and
+    // the numbers.
+    let result = (|| {
+        host.dl.may_wind()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let wind = vy_dl::Wind { image, x, z, phase };
+        if host.dl.has_wind(image) || !wind.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.wind(&wind)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_wind", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

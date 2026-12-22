@@ -45,4 +45,7 @@ utanför sig själv.
 | Kostnaden | `spec_l_28_5_*` i vy-render |
 | Hörnen flyttade, och flytten överallt där de ritas | `spec_l_29_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/vind.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/vind.rs`: en äng av grässtrån ritade som en `MANY` och ett
+högt strå som en `MESH`, alla med samma bild, i en vind snett över bilden; och samma med mjuka
+skuggor och skuggan i hörn, så att också förpasset flyttar hörnen. Uppmätt med Mesa llvmpipe:
+0,011 % av pixlarna mer än 16 ifrån referensen i båda.

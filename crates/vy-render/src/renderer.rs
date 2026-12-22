@@ -1272,6 +1272,7 @@ mod tests {
                 Op::Mirror(m) => dl.mirror(m).unwrap(),
                 Op::Far(f) => dl.far(f).unwrap(),
                 Op::Sheer(s) => dl.sheer(s).unwrap(),
+                Op::Wind(w) => dl.wind(w).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1333,6 +1334,7 @@ mod tests {
                 | Op::Mirror(_)
                 | Op::Far(_)
                 | Op::Sheer(_)
+                | Op::Wind(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1373,6 +1375,7 @@ mod tests {
                 | Op::Mirror(_)
                 | Op::Far(_)
                 | Op::Sheer(_)
+                | Op::Wind(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

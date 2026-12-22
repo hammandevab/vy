@@ -163,6 +163,14 @@ pub enum Op {
         /// How much of the sun comes through.
         amount: f32,
     },
+    /// `dl_wind` (ABI 1.9): the image, `x`, `z` and `phase`
+    /// (SPEC-L.28.2).
+    Wind {
+        /// The image's resource id.
+        image: i32,
+        /// The wind along x, z and its phase.
+        v: [f32; 3],
+    },
     /// `dl_far` (ABI 1.9): the middle, the radius and the reach
     /// (SPEC-L.24.2).
     Far {
@@ -483,7 +491,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 22] = [
+const ANY_OF_THE_LAYER: [u8; 23] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -502,6 +510,7 @@ const ANY_OF_THE_LAYER: [u8; 22] = [
     vy_abi::op::MIRROR,
     vy_abi::op::FAR,
     vy_abi::op::SHEER,
+    vy_abi::op::WIND,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -986,6 +995,7 @@ impl MockHost {
             Op::Mirror { .. } => Some(vy_abi::op::MIRROR),
             Op::Far { .. } => Some(vy_abi::op::FAR),
             Op::Sheer { .. } => Some(vy_abi::op::SHEER),
+            Op::Wind { .. } => Some(vy_abi::op::WIND),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1192,6 +1202,7 @@ impl MockHost {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
         ];
@@ -1598,6 +1609,69 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_wind`, refusing in the order of SPEC-L.28.2.
+    pub(crate) fn dl_wind(&mut self, image: i32, x: f32, z: f32, phase: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_wind", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Wind { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_WINDS {
+            self.refuse("dl_wind", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_wind", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_wind", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let wind = -m3::MAX_WIND..=m3::MAX_WIND;
+        if held.contains(&image)
+            || !wind.contains(&x)
+            || !wind.contains(&z)
+            || !(0.0..=m3::MAX_PHASE).contains(&phase)
+        {
+            self.refuse("dl_wind", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Wind {
+            image,
+            v: [x, z, phase],
+        });
+        err::OK
+    }
+
     /// `dl_far`, refusing in the order of SPEC-L.24.2.
     pub(crate) fn dl_far(&mut self, centre: [f32; 3], radius: f32, reach: f32) -> i32 {
         use vy_abi::op;
@@ -1814,6 +1888,7 @@ impl MockHost {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
         ];
@@ -1890,6 +1965,7 @@ impl MockHost {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
             op::WATER,

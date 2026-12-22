@@ -2034,6 +2034,7 @@ impl<'a> Canvas<'a> {
                     | Op::Mirror(_)
                     | Op::Far(_)
                     | Op::Sheer(_)
+                    | Op::Wind(_)
             ) {
                 if let Some(r) = record.as_deref_mut() {
                     r.push(None);
@@ -2150,7 +2151,8 @@ impl<'a> Canvas<'a> {
                 | Op::Cut(_)
                 | Op::Mirror(_)
                 | Op::Far(_)
-                | Op::Sheer(_) => Ok(()),
+                | Op::Sheer(_)
+                | Op::Wind(_) => Ok(()),
             };
             if drawn.is_err() {
                 truncated = true;

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use vy_abi::m3;
 use vy_dl::{
     Air, Bend, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim, Scene,
-    Shade, Sheer, Sparks, Toon, Trail, Water,
+    Shade, Sheer, Sparks, Toon, Trail, Water, Wind,
 };
 
 use crate::raster::OP_UNITS;
@@ -95,9 +95,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Mirror(_) => Some(12),
         Op::Far(_) => Some(13),
         Op::Sheer(_) => Some(14),
-        Op::Bend(_) | Op::Many(_) => Some(15),
-        Op::Water(_) => Some(16),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(17),
+        Op::Wind(_) => Some(15),
+        Op::Bend(_) | Op::Many(_) => Some(16),
+        Op::Water(_) => Some(17),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(18),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -129,6 +130,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut mirror, mut mirrors) = (None::<Mirror>, 0usize);
     let (mut far, mut fars) = (None::<Far>, 0usize);
     let mut sheers: Vec<Sheer> = Vec::new();
+    let mut winds: Vec<Wind> = Vec::new();
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -186,6 +188,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                 fars += 1;
             }
             Op::Sheer(sh) => sheers.push(*sh),
+            Op::Wind(wi) => winds.push(*wi),
             _ => {}
         }
     }
@@ -262,6 +265,14 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             .enumerate()
             .any(|(i, a)| sheers[i + 1..].iter().any(|b| a.image == b.image))
         || sheers.iter().any(|sh| !sh.values_valid())
+        // SPEC-L.28.1, SPEC-L.28.4: at most 64 WIND and one an image, and
+        // values in range; no LOOK needed.
+        || winds.len() > m3::MAX_WINDS as usize
+        || winds
+            .iter()
+            .enumerate()
+            .any(|(i, a)| winds[i + 1..].iter().any(|b| a.image == b.image))
+        || winds.iter().any(|wi| !wi.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -295,6 +306,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // SPEC-L.26.4: and a SHEER whose image is not there.
     let sheer_ops = sheers.len();
     sheers.retain(|sh| images.get(sh.image).is_ok());
+    // SPEC-L.28.4: and a WIND whose image is not there.
+    let wind_ops = winds.len();
+    winds.retain(|wi| images.get(wi.image).is_ok());
     matters.retain(|m| {
         images.get(m.image).is_ok()
             && images.get(m.map).is_ok_and(|img| {
@@ -545,6 +559,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         far,
         sheers,
         sheer_ops,
+        winds,
+        wind_ops,
     })
 }
 
@@ -596,6 +612,10 @@ pub struct Layer<'a> {
     /// many the list has.
     pub(crate) sheers: Vec<Sheer>,
     sheer_ops: usize,
+    /// ABI 1.9: the `WIND` whose image is there (SPEC-L.28.4), and how
+    /// many the list has.
+    pub(crate) winds: Vec<Wind>,
+    wind_ops: usize,
 }
 
 impl<'a> Layer<'a> {
@@ -643,6 +663,19 @@ impl Layer<'_> {
             .iter()
             .find(|sh| sh.image == image)
             .map(|sh| sh.amount)
+    }
+
+    /// The `WIND` a drawn sways by: a `MESH` or an instance whose image
+    /// has one that holds, and not a `BEND`, a `WATER` or anything laid
+    /// over (SPEC-L.29.1).
+    pub(crate) fn wind_for(&self, d: &Drawn) -> Option<Wind> {
+        if d.joints.is_some() || d.water.is_some() || d.blend.is_some() || d.mesh.image == 0 {
+            return None;
+        }
+        self.winds
+            .iter()
+            .find(|wi| wi.image == d.mesh.image)
+            .copied()
     }
 
     /// The edge of image `image`'s `CUT`, if it has one that holds
@@ -1027,6 +1060,9 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
     // And its SHEER, an op each (SPEC-9.3.3, SPEC-L.26.5).
     used = used.saturating_add(OP_UNITS * layer.sheer_ops as u64);
+    // And its WIND, an op each; the boxes are where the vertices are
+    // without it (SPEC-9.3.3, SPEC-L.28.5).
+    used = used.saturating_add(OP_UNITS * layer.wind_ops as u64);
     // And its FAR, an op (SPEC-9.3.3, SPEC-L.24.5).
     if layer.far.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -1647,6 +1683,57 @@ pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
     out
 }
 
+/// How far a `WIND` has swung a vertex `a` along the wind, 0–1
+/// (SPEC-L.29.1).
+pub(crate) fn sway(phase: f32, a: f32) -> f32 {
+    0.5 + 0.35 * (phase - 0.8 * a).sin() + 0.15 * (3.0 * phase - 2.3 * a + 1.7).sin()
+}
+
+/// `model` placed in the world by `m`, with the vertices `wind` sways
+/// moved (SPEC-L.29.1): a vertex at `p` in the world, `h` above the
+/// matrix's translation, goes to `p + (x, 0, z) · h · s` when `h > 0` and
+/// the wind is not still. The normals are turned into the world by `m`'s
+/// normal matrix ([`normal_matrix`]) and divided by their length
+/// ([`unit_bounded`]), as the drawing would; drawn with the identity, it is
+/// the model with `m`, its vertices swayed.
+pub(crate) fn swayed(model: &Model, m: &[f32; 12], wind: &Wind) -> Model {
+    let len = (wind.x * wind.x + wind.z * wind.z).sqrt();
+    let foot = m[7];
+    let positions = model
+        .positions
+        .iter()
+        .map(|&p| {
+            let mut q = apply(m, p);
+            let h = q[1] - foot;
+            if h > 0.0 && len > 0.0 {
+                let s = sway(wind.phase, (wind.x * q[0] + wind.z * q[2]) / len);
+                q[0] += wind.x * (h * s);
+                q[2] += wind.z * (h * s);
+            }
+            q
+        })
+        .collect();
+    let nm = normal_matrix(m);
+    let normals = model
+        .normals
+        .iter()
+        .map(|&n| {
+            unit_bounded(core::array::from_fn(|r| {
+                nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
+            }))
+        })
+        .collect();
+    Model {
+        positions,
+        normals,
+        uvs: model.uvs.clone(),
+        colors: model.colors.clone(),
+        indices: model.indices.clone(),
+        len: model.len,
+        skin: None,
+    }
+}
+
 /// `v` divided by its length, 0 when that is 0 (SPEC-L.3.1, SPEC-D.7.4):
 /// first by its largest magnitude, so that no square in the length can
 /// overflow however large `v` is (granskning 0150, fynd 5). A `v` that is
@@ -2049,13 +2136,25 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
     // SPEC-L.3.1: the reference draws a BEND as its MESH with the model's
     // vertices bent, bent here where it draws them; the GPU bends its own.
+    // SPEC-L.29: and what a WIND sways, in the world, swayed here.
     let with_bent: Vec<Drawn>;
-    let drawn: &[Drawn] = if drawn.iter().any(|d| d.joints.is_some()) {
+    let drawn: &[Drawn] = if drawn
+        .iter()
+        .any(|d| d.joints.is_some() || layer.wind_for(d).is_some())
+    {
         with_bent = drawn
             .iter()
-            .map(|d| match (d.joints, d.source) {
-                (Some(joints), Some(source)) => Drawn {
+            .map(|d| match (d.joints, d.source, layer.wind_for(d)) {
+                (Some(joints), Some(source), _) => Drawn {
                     model: Arc::new(bent(source, joints)),
+                    ..d.clone()
+                },
+                (None, _, Some(wind)) => Drawn {
+                    model: Arc::new(swayed(&d.model, &d.mesh.matrix, &wind)),
+                    mesh: Mesh {
+                        matrix: IDENTITY,
+                        ..d.mesh
+                    },
                     ..d.clone()
                 },
                 _ => d.clone(),

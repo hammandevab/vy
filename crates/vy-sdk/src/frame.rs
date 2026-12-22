@@ -498,6 +498,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_wind`: the vertices of the meshes with an image sway in the wind
+    /// (SPEC-L.28.2, SPEC-L.29), after the [`Frame::sheer`] and before the
+    /// bent models (SPEC-L.28.1); one an image, at most 64 a frame, and no
+    /// [`Frame::look`] needed. ABI 1.9.
+    pub fn wind(&mut self, wind: &crate::m3::Wind) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::wind(wind)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

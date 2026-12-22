@@ -790,6 +790,18 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_wind",
+        |mut c: Caller<'_, Wasm>,
+         image: i32,
+         x: f32,
+         z: f32,
+         phase: f32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_wind(host, image, x, z, phase))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "dl_mirror",
         |mut c: Caller<'_, Wasm>, height: f32, ripple: f32| -> wasmtime::Result<i32> {
             with_host(&mut c, |host| host::dl_mirror(host, height, ripple))

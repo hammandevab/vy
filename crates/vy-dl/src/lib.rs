@@ -181,6 +181,9 @@ pub enum Op {
     Far(Far),
     /// An image's translucency, since ABI 1.9 (SPEC-L.26.3).
     Sheer(Sheer),
+    /// The wind's sway of an image's vertices, since ABI 1.9
+    /// (SPEC-L.28.3).
+    Wind(Wind),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -1053,9 +1056,36 @@ impl Sheer {
     }
 }
 
+/// The fields of `WIND` (SPEC-L.28.3): the vertices of what has `image`
+/// sway, `(x, z)` the wind at full strength per unit of height, `phase`
+/// where in its swing it is (SPEC-L.29).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wind {
+    /// The image whose vertices sway; not 0.
+    pub image: u16,
+    /// −1–1: the sway along x for each unit of height.
+    pub x: f32,
+    /// −1–1: the sway along z for each unit of height.
+    pub z: f32,
+    /// 0–2π: where in its swing the wind is.
+    pub phase: f32,
+}
+
+impl Wind {
+    /// True when the values are as SPEC-L.28.2 requires. Whether the image
+    /// is there is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let wind = -vy_abi::m3::MAX_WIND..=vy_abi::m3::MAX_WIND;
+        self.image != 0
+            && wind.contains(&self.x)
+            && wind.contains(&self.z)
+            && (0.0..=vy_abi::m3::MAX_PHASE).contains(&self.phase)
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 22] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 23] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -1074,6 +1104,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 22] = [
     op::MIRROR,
     op::FAR,
     op::SHEER,
+    op::WIND,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -1104,6 +1135,8 @@ pub const MIRROR_BYTES: usize = vy_abi::m3::MIRROR_BYTES as usize;
 pub const FAR_BYTES: usize = vy_abi::m3::FAR_BYTES as usize;
 /// Bytes of a `SHEER` op on the wire (SPEC-L.26.3).
 pub const SHEER_BYTES: usize = vy_abi::m3::SHEER_BYTES as usize;
+/// Bytes of a `WIND` op on the wire (SPEC-L.28.3).
+pub const WIND_BYTES: usize = vy_abi::m3::WIND_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1146,6 +1179,8 @@ pub struct DisplayList {
     cuts: Vec<u16>,
     /// The images of the list's `SHEER`, in order (SPEC-L.26.1).
     sheers: Vec<u16>,
+    /// The images of the list's `WIND`, in order (SPEC-L.28.1).
+    winds: Vec<u16>,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -1190,6 +1225,7 @@ impl DisplayList {
         self.matters.clear();
         self.cuts.clear();
         self.sheers.clear();
+        self.winds.clear();
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1470,6 +1506,7 @@ impl DisplayList {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
         ];
@@ -1977,6 +2014,65 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_wind` may write a `WIND`, as SPEC-L.28.2 tries it: the list has
+    /// a `SCENE` and its last op is the `SCENE`, a `MESH`, the `LOOK`, a
+    /// `LIGHT`, the `SHADE`, the `GRADE`, a `RELIEF`, the `TOON`, the
+    /// `FOCUS`, a `RIM`, the `AIR`, a `MATTER`, a `CUT`, the `MIRROR`, the
+    /// `FAR`, a `SHEER` or a `WIND` (SPEC-L.28.1), then it has room and
+    /// fewer than 64 `WIND`. Whether the image is a resource and has one
+    /// already is the caller's to check, after this
+    /// ([`DisplayList::has_wind`]).
+    pub fn may_wind(&self) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(WIND_BYTES) || self.winds.len() as u32 >= vy_abi::m3::MAX_WINDS {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// True when the list has a `WIND` for image `image` (SPEC-L.28.2).
+    pub fn has_wind(&self, image: u16) -> bool {
+        self.winds.contains(&image)
+    }
+
+    /// `WIND` (SPEC-L.28.3), after [`DisplayList::may_wind`] and the
+    /// caller's checks; a second for an image is `E_ARG`.
+    pub fn wind(&mut self, wind: &Wind) -> Result<(), i32> {
+        self.may_wind()?;
+        if self.has_wind(wind.image) {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::WIND);
+        self.u16(wind.image);
+        self.f(wind.x);
+        self.f(wind.z);
+        self.f(wind.phase);
+        self.layered(op::WIND);
+        self.winds.push(wind.image);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -2000,6 +2096,7 @@ impl DisplayList {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -2066,6 +2163,7 @@ impl DisplayList {
             op::MIRROR,
             op::FAR,
             op::SHEER,
+            op::WIND,
             op::BEND,
             op::MANY,
         ];
@@ -2699,6 +2797,12 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::SHEER => out.push(Op::Sheer(Sheer {
                 image: c.u16()?,
                 amount: c.f32()?,
+            })),
+            op::WIND => out.push(Op::Wind(Wind {
+                image: c.u16()?,
+                x: c.f32()?,
+                z: c.f32()?,
+                phase: c.f32()?,
             })),
             op::FAR => out.push(Op::Far(Far {
                 centre: [c.f32()?, c.f32()?, c.f32()?],
@@ -4584,6 +4688,109 @@ mod tests {
             Sheer {
                 image: 1,
                 amount: f32::NAN,
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
+        }
+    }
+
+    fn wind(image: u16) -> Wind {
+        Wind {
+            image,
+            x: 0.25,
+            z: -0.5,
+            phase: 2.0,
+        }
+    }
+
+    /// SPEC-L.28.1: a `WIND` stands after the `SHEER` and the rest of the
+    /// layer's settings, up to 64 and one an image, and needs no `LOOK`;
+    /// nothing before it may come after it, while a `BEND`, a `MANY` and a
+    /// `WATER` may.
+    #[test]
+    fn spec_l_28_1_wind_stands_after_the_sheer() {
+        let mut dl = open();
+        assert_eq!(dl.wind(&wind(4)), Err(err::E_DL_STATE), "no SCENE");
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        dl.wind(&wind(3)).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.far(&far()).unwrap();
+        dl.sheer(&sheer(4)).unwrap();
+        dl.wind(&wind(4)).unwrap();
+        dl.wind(&wind(5)).unwrap();
+        assert_eq!(dl.wind(&wind(4)), Err(err::E_ARG), "a second for 4");
+        assert_eq!(dl.may_sheer(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_far(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_mirror(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_wind(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.wind(&wind(9)).unwrap();
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let mut dl = looked();
+        for image in 1..=64 {
+            dl.wind(&wind(image)).unwrap();
+        }
+        assert_eq!(dl.wind(&wind(65)), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.28.3: `WIND` on the wire: 0x23, `image` two bytes, `x`, `z`
+    /// and `phase`, 15 bytes with the opcode; it decodes to what was
+    /// written. SPEC-L.28.2: its values are checked.
+    #[test]
+    fn spec_l_28_3_wind_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.wind(&wind(7)).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, WIND_BYTES + 1);
+        assert_eq!(WIND_BYTES, 15);
+        assert_eq!(b[at], 0x23);
+        assert_eq!(&b[at + 1..at + 3], &7u16.to_le_bytes());
+        assert_eq!(&b[at + 3..at + 7], &0.25f32.to_le_bytes());
+        assert_eq!(&b[at + 7..at + 11], &(-0.5f32).to_le_bytes());
+        assert_eq!(&b[at + 11..at + 15], &2.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Wind(wind(7))]);
+        assert!(Wind {
+            x: -1.0,
+            z: 1.0,
+            phase: core::f32::consts::TAU,
+            ..wind(1)
+        }
+        .values_valid());
+        for broken in [
+            Wind {
+                image: 0,
+                ..wind(1)
+            },
+            Wind { x: 1.5, ..wind(1) },
+            Wind {
+                z: -1.01,
+                ..wind(1)
+            },
+            Wind {
+                x: f32::NAN,
+                ..wind(1)
+            },
+            Wind {
+                phase: -0.1,
+                ..wind(1)
+            },
+            Wind {
+                phase: 6.3,
+                ..wind(1)
+            },
+            Wind {
+                phase: f32::INFINITY,
+                ..wind(1)
             },
         ] {
             assert!(!broken.values_valid(), "{broken:?}");

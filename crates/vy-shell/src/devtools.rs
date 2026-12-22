@@ -320,6 +320,15 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: format!("bild {}, genomsken {:.2}", s.image, s.amount),
                 rect: None,
             },
+            vy_dl::Op::Wind(w) => OpInfo {
+                name: "WIND",
+                bytes: vy_dl::WIND_BYTES,
+                detail: format!(
+                    "bild {}, vind ({:.2}, {:.2}), fas {:.2}",
+                    w.image, w.x, w.z, w.phase
+                ),
+                rect: None,
+            },
             vy_dl::Op::Far(f) => OpInfo {
                 name: "FAR",
                 bytes: vy_dl::FAR_BYTES,

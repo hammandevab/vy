@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 76] = [
+    const BOUND: [&str; 77] = [
         "abi_version",
         "log",
         "request_frame",
@@ -100,6 +100,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_mirror",
         "dl_far",
         "dl_sheer",
+        "dl_wind",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -4036,6 +4037,127 @@ fn spec_l_26_1_the_sdk_lays_a_sheer_after_the_look() {
         Op::Sheer {
             image: 3,
             amount: 1.5
+        }
+    );
+}
+
+/// SPEC-L.28.1, SPEC-L.28.2: the SDK lays a `WIND` after the meshes
+/// without a `LOOK`, and after a `SHEER`, one an image, and refuses its
+/// numbers out of range and image 0.
+#[test]
+fn spec_l_28_1_the_sdk_lays_a_wind_after_the_meshes() {
+    use crate::m3::{self, Look, Mesh, Model, Scene, Sheer, Wind};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let wind = Wind {
+        image: ResourceId(3),
+        x: 0.3,
+        z: -0.2,
+        phase: 1.0,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.wind(&wind), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.wind(&Wind {
+        image: ResourceId(5),
+        ..wind
+    })
+    .unwrap();
+    drop(f);
+    crate::mock::reset();
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.sheer(&Sheer {
+        image: ResourceId(3),
+        amount: 1.0,
+    })
+    .unwrap();
+    for (x, z, phase) in [(1.5, 0.0, 1.0), (0.0, -2.0, 1.0), (f32::NAN, 0.0, 1.0)]
+        .into_iter()
+        .chain([(0.0, 0.0, -0.1), (0.0, 0.0, 6.3), (0.0, 0.0, f32::INFINITY)])
+    {
+        assert_eq!(
+            f.wind(&Wind {
+                x,
+                z,
+                phase,
+                ..wind
+            }),
+            Err(VyError::Arg),
+            "{x} {z} {phase}"
+        );
+    }
+    assert_eq!(
+        f.wind(&Wind {
+            image: ResourceId(0),
+            ..wind
+        }),
+        Err(VyError::Arg)
+    );
+    f.wind(&wind).unwrap();
+    assert_eq!(f.wind(&wind), Err(VyError::Arg), "a second for the image");
+    assert_eq!(
+        f.sheer(&Sheer {
+            image: ResourceId(4),
+            amount: 1.0,
+        }),
+        Err(VyError::DlState),
+        "a SHEER after a WIND"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .rposition(|o| matches!(o, Op::Wind { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Sheer { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Wind {
+            image: 3,
+            v: [0.3, -0.2, 1.0]
         }
     );
 }
