@@ -33,11 +33,12 @@
 use crate::page::PageMemory;
 use crate::rng::Rng;
 use crate::{
-    ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
-    FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
+    ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_FILE_BYTE, FUEL_PER_HOST_BYTE,
+    FUEL_PER_MODEL_BYTE, FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::Arc;
 use vy_abi::{cap, err, fit, level, limits, m3, method, snd, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
@@ -341,6 +342,8 @@ pub struct Host {
     pub(crate) dl: DisplayList,
     pub(crate) text: TextEngine,
     pub(crate) images: ImageCache,
+    /// The package's raw data by resource id (SPEC-L.32.1).
+    files: BTreeMap<i32, Arc<[u8]>>,
     pub(crate) sem: Vec<SemNode>,
     /// Ids registered in `sem` this frame: the duplicate check of
     /// SPEC-5.2.13 must not scan the tree, or a legal frame of 65 536 nodes
@@ -473,7 +476,7 @@ impl Host {
     pub(crate) fn new(options: crate::Options) -> Self {
         let crate::Options {
             capabilities: caps,
-            resources,
+            mut resources,
             storage: state,
             storage_quota_bytes: state_quota,
             fetch: canned,
@@ -490,11 +493,19 @@ impl Host {
             messaging,
             sealing,
         } = options;
+        // Raw data is the page's to read and never an image: its bytes go
+        // here, and what the images keep of it has none.
+        let files = (1..)
+            .zip(&mut resources)
+            .filter(|(_, r)| r.is_data())
+            .map(|(id, r)| (id, std::mem::take(&mut r.bytes).into()))
+            .collect();
         Self {
             caps,
             dl: DisplayList::new(),
             text: TextEngine::new(),
             images: ImageCache::new(resources),
+            files,
             sem: Vec::new(),
             sem_ids: HashSet::new(),
             sem_text_bytes: 0,
@@ -3385,6 +3396,37 @@ pub(crate) fn link_register(
 
 pub(crate) fn now_ms(host: &Host) -> i64 {
     host.clock_ms
+}
+
+/// `res_read` (SPEC-L.32.1, SPEC-L.32.2): bytes of the package's raw data,
+/// or how many are left with `max` 0.
+pub(crate) fn res_read(
+    host: &mut Host,
+    mem: &mut dyn PageMemory,
+    id: i32,
+    at: i32,
+    dst_ptr: i32,
+    max: i32,
+) -> i32 {
+    let Some(file) = host.files.get(&id).cloned() else {
+        return host.refuse("res_read", &err::E_RESOURCE.into());
+    };
+    let rest = usize::try_from(at).ok().and_then(|at| file.get(at..));
+    let Some(rest) = rest.filter(|_| dst_ptr >= 0 && max >= 0) else {
+        return host.refuse("res_read", &err::E_ARG.into());
+    };
+    // A package's resources are 32 MB together (SPEC-4.1.5).
+    if max == 0 {
+        return i32::try_from(rest.len()).unwrap_or(i32::MAX);
+    }
+    let bytes = &rest[..rest.len().min(max as usize)];
+    if !mem.write(dst_ptr as u32, bytes.len() as u32, &mut |dst| {
+        dst.copy_from_slice(bytes)
+    }) {
+        return host.refuse("res_read", &err::E_ARG.into());
+    }
+    host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_FILE_BYTE));
+    bytes.len() as i32
 }
 
 pub(crate) fn random(host: &mut Host, mem: &mut dyn PageMemory, dst_ptr: i32, len: i32) -> i32 {

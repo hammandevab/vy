@@ -2399,7 +2399,7 @@ mod tests {
         // carries in its module (about 5.9 MB, ABI 1.9), and Djupet, the
         // boss fight in the same graphics (about 4.1 MB), and Hamnen, the
         // crowd to fight in them (about 3.6 MB), and Ängen, the meadow in
-        // them (about 2.2 MB).
+        // them, whose figures are files beside it.
         not_held.sort();
         assert_eq!(
             not_held,

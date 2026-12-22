@@ -1443,6 +1443,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_sheer" => "3D-lagret, solen genom en bilds ytor bakifrån (SPEC-L.26.2)",
             "dl_wind" => "3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2)",
             "dl_clouds" => "3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2)",
+            "res_read" => "paketets egna rådatafiler (SPEC-L.32.1)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1470,7 +1471,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 22] = [
+    let rows: [(&str, String, &str); 23] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1685,6 +1686,13 @@ pub fn abi_1_9_listing() -> String {
                 m3::CLOUD_SCALE.1,
             ),
             "SPEC-L.30.1, SPEC-L.30.2",
+        ),
+        (
+            "`res_read`: det den ger",
+            "högst `max` byte ur resursen `id` från byte `at`, eller hur mycket som är kvar med \
+             `max` 0; bara rådata, `application/octet-stream`"
+                .to_string(),
+            "SPEC-L.32.1, SPEC-L.32.2",
         ),
     ];
     for (name, value, rule) in rows {

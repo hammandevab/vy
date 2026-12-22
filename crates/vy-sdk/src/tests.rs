@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 78] = [
+    const BOUND: [&str; 79] = [
         "abi_version",
         "log",
         "request_frame",
@@ -102,6 +102,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_sheer",
         "dl_wind",
         "dl_clouds",
+        "res_read",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -4276,4 +4277,33 @@ fn spec_l_30_1_the_sdk_lays_clouds_after_the_wind() {
             v: [20.0, 0.5, 0.25, 0.7]
         }
     );
+}
+
+/// SPEC-L.32.1, SPEC-L.32.2: a file is opened with its size, read on over
+/// as many calls as the page likes and is then the file's bytes; what is
+/// not raw data of the package is `Resource`.
+#[test]
+fn spec_l_32_1_a_file_is_read_a_piece_at_a_time() {
+    use crate::res::{self, File};
+    use crate::ResourceId;
+    crate::mock::reset();
+    let want: Vec<u8> = (0..2500u32).map(|i| (i % 253) as u8).collect();
+    crate::mock::with(|h| {
+        h.files.insert(3, want.clone());
+        h.files.insert(4, Vec::new());
+    });
+    let mut file = File::open(ResourceId(3)).unwrap();
+    assert_eq!((file.size(), file.ready()), (2500, false));
+    assert_eq!(file.read_next(1000), Ok(false));
+    assert_eq!(file.read_next(0), Ok(false));
+    assert_eq!(file.read_next(1000), Ok(false));
+    assert_eq!(file.read_next(1000), Ok(true));
+    assert_eq!(file.read_next(1000), Ok(true), "nothing more to read");
+    assert_eq!(file.clone().into_bytes(), want);
+    assert_eq!(file.keep(), &want[..]);
+    assert_eq!(res::read(ResourceId(3)), Ok(want));
+    assert!(File::open(ResourceId(4)).unwrap().ready(), "an empty file");
+    assert_eq!(res::read(ResourceId(4)), Ok(Vec::new()));
+    assert_eq!(File::open(ResourceId(5)).unwrap_err(), VyError::Resource);
+    assert_eq!(res::read(ResourceId(0)).unwrap_err(), VyError::Resource);
 }

@@ -308,7 +308,7 @@ pub fn check_frames(package: &Package) -> Result<Vec<FrameCost>, BuildError> {
         .zip(&manifest.resources)
         .map(|(bytes, r)| vy_runtime::Resource {
             bytes: bytes.clone(),
-            pixels: r.w.zip(r.h),
+            pixels: vy_runtime::Resource::declared(&r.mime, r.w, r.h),
         })
         .collect();
     let options = vy_runtime::Options {

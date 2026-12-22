@@ -41,17 +41,19 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
 
 - glTF 2.0 (`.glb` eller `.gltf`), y uppåt och framåt längs +z, med färgen i en PNG vars sida är en
   2-potens på högst 1024. Skelett och klipp följer med, och klippens namn är de du ber om i sidan.
-- `import` skriver en `.vyt`, som sidan bär i sin modul med `include_bytes!`, och bilden, som läggs i
-  manifestet.
+- `import` skriver en `.vyt` och bilden. Lägg båda i manifestets `resources`: bilden med sina mått,
+  `.vyt`-filen utan. Sidan läser den med `vy_sdk::res` (SPEC bilaga L.32). Med `include_bytes!` hamnar
+  den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB tillsammans med bilderna.
 - Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
   bort omkring 1 000.
 - En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
 
 ## 3. Laddningen: ett arbete per frame
 
-En frame får kosta 8 000 000 bränsle, också medan sidan laddar. Bygg därför en del av världen per
-frame, läs en figur per frame, ladda upp en del per frame och räkna ett ljud i bitar. `frame` i
-`modules/angen/src/lib.rs` är hela mönstret, och på omkring hundra frames är scenen klar.
+En frame får kosta 8 000 000 bränsle, också medan sidan laddar. Läs därför en fil per frame, bygg en
+del av världen per frame, ta isär en figur per frame, ladda upp en del per frame och räkna ett ljud i
+bitar. `frame` i `modules/angen/src/lib.rs` är hela mönstret, och på omkring hundra frames är scenen
+klar.
 
 ## 4. Figurerna
 
@@ -108,8 +110,8 @@ Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färger
 
 ## 8. Vad det kostar
 
-En triangel kostar 8 bränsle, en byte i listan 8 och en byte i en modell som laddas upp 4, av
-8 000 000 per frame.
+En triangel kostar 8 bränsle, en byte i listan 8, en byte i en modell som laddas upp 4 och en byte som
+läses ur en fil 1, av 8 000 000 per frame.
 
 | Scen | Dyraste bilden | Vad som kostar mest |
 | --- | --- | --- |

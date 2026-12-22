@@ -64,6 +64,7 @@ mod ffi {
         pub fn dl_sheer(image: i32, amount: f32) -> i32;
         pub fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32;
         pub fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32;
+        pub fn res_read(id: i32, at: i32, dst_ptr: *mut u8, max: i32) -> i32;
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
@@ -305,6 +306,19 @@ mod ffi {
     }
     pub unsafe fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32 {
         with(|m| m.dl_wind(image, x, z, phase))
+    }
+    pub unsafe fn res_read(id: i32, at: i32, dst_ptr: *mut u8, max: i32) -> i32 {
+        let got = with(|h| h.res_read(id, at, max));
+        match got {
+            Ok(bytes) => {
+                if max == 0 {
+                    return bytes.len() as i32;
+                }
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst_ptr, bytes.len());
+                bytes.len() as i32
+            }
+            Err(code) => code,
+        }
     }
     pub unsafe fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32 {
         with(|m| m.dl_clouds(image, [scale, x, z, strength]))

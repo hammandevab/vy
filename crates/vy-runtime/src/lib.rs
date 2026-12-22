@@ -133,6 +133,9 @@ pub const FUEL_PER_MODEL_BYTE: u64 = 4;
 /// largest size, 4 MiB, is twice a frame's budget and has to be made in
 /// pieces or over a few frames.
 pub const FUEL_PER_SOUND_BYTE: u64 = 4;
+/// Fuel charged per byte `res_read` copies out of the package (SPEC-L.32.3):
+/// one copy, less than a tenth of this on the build machine.
+pub const FUEL_PER_FILE_BYTE: u64 = 1;
 /// The least fuel a byte read from the page's memory costs: a call pays
 /// at least this much for each byte it read, whether it goes on to
 /// succeed or is refused (SPEC-5.3.3: copying is host work). Most calls
@@ -2018,6 +2021,8 @@ mod compile_limit_tests;
 mod cut_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod far_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod file_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod focus_tests;
 #[cfg(all(test, feature = "wasmtime"))]

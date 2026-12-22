@@ -97,7 +97,7 @@ impl Page {
             .map(|r| Resource {
                 bytes: fs::read(drafts.join(&r.path))
                     .unwrap_or_else(|e| panic!("{name}: {}: {e}", r.path)),
-                pixels: r.w.zip(r.h),
+                pixels: Resource::declared(vy_manifest::mime_for_path(&r.path), r.w, r.h),
             })
             .collect();
         let granted = vy_abi::cap::NAMES

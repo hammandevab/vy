@@ -449,7 +449,7 @@ pub unsafe extern "C" fn webb_load_package(
             .zip(&manifest.resources)
             .map(|(bytes, r)| vy_render::Resource {
                 bytes: bytes.clone(),
-                pixels: r.w.zip(r.h),
+                pixels: vy_render::Resource::declared(&r.mime, r.w, r.h),
             })
             .collect(),
         ..Options::default()

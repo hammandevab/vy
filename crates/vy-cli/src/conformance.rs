@@ -1049,7 +1049,7 @@ pub fn load_case_package(root: &Path, case: &Case) -> Result<CasePackage> {
         .zip(&manifest.resources)
         .map(|(input, r)| Resource {
             bytes: input.bytes,
-            pixels: r.w.zip(r.h),
+            pixels: Resource::declared(&r.mime, r.w, r.h),
         })
         .collect();
     Ok(CasePackage {

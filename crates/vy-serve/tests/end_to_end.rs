@@ -45,7 +45,7 @@ fn first_frame(fetched: &vy_proto::Fetched) -> Vec<u8> {
         .zip(&manifest.resources)
         .map(|(bytes, r)| vy_runtime::Resource {
             bytes: bytes.clone(),
-            pixels: r.w.zip(r.h),
+            pixels: vy_runtime::Resource::declared(&r.mime, r.w, r.h),
         })
         .collect();
     let options = vy_runtime::Options {

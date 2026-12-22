@@ -123,7 +123,7 @@ pub fn main(args: &[String]) -> ExitCode {
                 .zip(resources)
                 .map(|(r, input)| vy_cli::Resource {
                     bytes: input.bytes,
-                    pixels: r.w.zip(r.h),
+                    pixels: vy_cli::Resource::declared(&input.mime, r.w, r.h),
                 })
                 .collect();
             let settings = vy_cli::FileRender {

@@ -2288,6 +2288,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         result: Some(I32),
         args: "image: i32, scale: f32, x: f32, z: f32, strength: f32",
     },
+    Sig {
+        name: "res_read",
+        params: &[I32, I32, I32, I32],
+        result: Some(I32),
+        args: "id: i32, at: i32, dst_ptr: i32, max: i32",
+    },
 ];
 
 /// The limits of identity (SPEC appendix G.2).
@@ -3634,7 +3640,7 @@ mod tests {
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 78);
+        assert_eq!(imports().count(), 79);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3989,6 +3995,24 @@ mod tests {
         assert_eq!(m3::CLOUD_SCALE, (1.0 / 1_048_576.0, 1_048_576.0));
         assert_eq!(op::CLOUDS, 0x24);
         assert_eq!(op::ADDED_1_9[15].bytes, "19");
+    }
+
+    /// SPEC-L.32.1: `res_read` takes the file, where in it, where to and how
+    /// much, and is the seventy-ninth import.
+    #[test]
+    fn spec_l_32_1_res_read_signature() {
+        let s = &IMPORTS_1_9[17];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "res_read",
+                &[I32, I32, I32, I32][..],
+                Some(I32),
+                "id: i32, at: i32, dst_ptr: i32, max: i32"
+            )
+        );
+        assert_eq!(imports().position(|(s, _)| s.name == "res_read"), Some(78));
+        assert_eq!(imports().count(), 79);
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

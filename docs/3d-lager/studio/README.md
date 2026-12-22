@@ -315,6 +315,9 @@ Koordinatorn har avgjort punkterna för ägarens räkning den 20 december 2026; 
 5. **Tillgångar i modulen** med `include_bytes!` tills vidare: de räknas i modulens 8 MB
    (SPEC-4.1.4) och i vad en träff i kompileringens cache kostar (SPEC-13.1.4). Ingen import för
    resurser med rådata (princip 3); frågan tas upp igen när paket behöver strömmas.
+   **Omprövat den 22 december 2026:** Djupet fyllde halva taket med tre figurer, och ett helt spel
+   ryms inte så. `res_read` (bilaga L.32) läser paketets rådatafiler, som det fått bära sedan 1.0.
+   `include_bytes!` går fortfarande bra för det som är litet.
 6. **Figurerna** i Däcket gör vi, i kod eller som små glTF-filer som ett skript i repot skriver.
    Senare gör ägaren eller en konstnär riktiga figurer i Blender genom `vy-dev import`. Hur det
    ser ut med figurer som en människa har gjort är inte prövat (samma osäkerhet som

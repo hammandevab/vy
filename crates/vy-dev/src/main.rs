@@ -192,6 +192,14 @@ fn cmd_import(args: &[String]) -> Result<ExitCode> {
             );
         }
     }
+    println!(
+        "the asset, in the module with include_bytes!, or as a resource after them, which a page \
+         of ABI 1.9 reads with vy_sdk::res:"
+    );
+    println!(
+        "  {{\"path\": \"{}\", \"mime\": \"application/octet-stream\"}}",
+        out.join(format!("{stem}.vyt")).display()
+    );
     Ok(ExitCode::SUCCESS)
 }
 

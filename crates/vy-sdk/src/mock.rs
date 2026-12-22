@@ -436,6 +436,9 @@ pub struct MockHost {
     /// a test that wants its rectangles checked says how large the
     /// sheet is.
     pub image_sizes: BTreeMap<i32, (u32, u32)>,
+    /// The package's files of raw data by resource id, for `res_read`
+    /// (SPEC-L.32.1).
+    pub files: BTreeMap<i32, Vec<u8>>,
     /// Bytes of text handed to `text_measure`, `text_caret` and `dl_text`
     /// so far. The host charges a frame for every byte it shapes
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
@@ -632,6 +635,26 @@ impl MockHost {
             String::from_utf8_lossy(bytes).into_owned(),
         ));
         err::OK
+    }
+
+    /// `res_read` (SPEC-L.32.2): the bytes it would copy, or all that are
+    /// left with `max` 0.
+    pub(crate) fn res_read(&mut self, id: i32, at: i32, max: i32) -> Result<Vec<u8>, i32> {
+        let Some(file) = self.files.get(&id) else {
+            self.refuse("res_read", err::E_RESOURCE);
+            return Err(err::E_RESOURCE);
+        };
+        let rest = usize::try_from(at).ok().and_then(|at| file.get(at..));
+        let Some(rest) = rest.filter(|_| max >= 0) else {
+            self.refuse("res_read", err::E_ARG);
+            return Err(err::E_ARG);
+        };
+        let n = if max == 0 {
+            rest.len()
+        } else {
+            rest.len().min(max as usize)
+        };
+        Ok(rest[..n].to_vec())
     }
 
     pub(crate) fn request_frame(&mut self) {

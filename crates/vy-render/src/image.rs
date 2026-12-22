@@ -222,6 +222,26 @@ impl Resource {
         }
     }
 
+    /// The size that says a resource is raw data and no image: no image is
+    /// 0 pixels wide.
+    pub const DATA: (u32, u32) = (0, 0);
+
+    /// The size to give a resource of media type `mime` that the manifest
+    /// declares `w` and `h` for: [`Resource::DATA`] for raw data, which a
+    /// page reads (SPEC-L.32.1) and nothing draws.
+    pub fn declared(mime: &str, w: Option<u32>, h: Option<u32>) -> Option<(u32, u32)> {
+        if mime == "application/octet-stream" {
+            Some(Self::DATA)
+        } else {
+            w.zip(h)
+        }
+    }
+
+    /// True for raw data ([`Resource::declared`]).
+    pub fn is_data(&self) -> bool {
+        self.pixels == Some(Self::DATA)
+    }
+
     /// A resource the manifest says is `w` × `h` pixels.
     pub fn with_size(bytes: Vec<u8>, w: u32, h: u32) -> Self {
         Self {

@@ -240,7 +240,7 @@ mod tests {
         let resources = inputs
             .into_iter()
             .zip(&manifest.resources)
-            .map(|(i, r)| (i.bytes, r.w.zip(r.h)))
+            .map(|(i, r)| (i.bytes, vy_render::Resource::declared(&r.mime, r.w, r.h)))
             .collect();
         LoadedPage {
             display: format!("vy://{authority}/"),

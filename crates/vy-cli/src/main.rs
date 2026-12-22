@@ -209,7 +209,15 @@ fn render(args: &[String]) -> Result<ExitCode> {
             "resource" => {
                 let bytes =
                     std::fs::read(value).with_context(|| format!("reading resource {value}"))?;
-                resources.push(vy_cli::Resource::new(bytes));
+                // Raw data by its extension, as a draft has it (SPEC-4.1.5).
+                resources.push(vy_cli::Resource {
+                    bytes,
+                    pixels: vy_cli::Resource::declared(
+                        vy_manifest::mime_for_path(value),
+                        None,
+                        None,
+                    ),
+                });
             }
             "resource-size" => {
                 let last = resources

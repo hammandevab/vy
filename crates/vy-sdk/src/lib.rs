@@ -38,6 +38,7 @@ pub mod msg;
 pub mod num;
 pub mod qoa;
 mod raw;
+pub mod res;
 pub mod sealed;
 pub mod sem;
 pub mod shapes;

@@ -985,6 +985,20 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     })?;
     linker.func_wrap(
         m,
+        "res_read",
+        |mut c: Caller<'_, Wasm>,
+         id: i32,
+         at: i32,
+         dst_ptr: i32,
+         max: i32|
+         -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| {
+                host::res_read(host, mem, id, at, dst_ptr, max)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "random",
         |mut c: Caller<'_, Wasm>, dst_ptr: i32, len: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::random(host, mem, dst_ptr, len))
