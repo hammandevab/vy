@@ -2515,7 +2515,9 @@ pub(crate) fn dl_clouds(
 ) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-L.30.2 gives: the list and its room, the
-    // image 0, the image a resource, then the numbers.
+    // image 0, the image a resource that decodes, its size, then the
+    // numbers. The image is decoded here, as dl_relief decodes its own: no
+    // MESH need have it.
     let result = (|| {
         host.dl.may_clouds()?;
         if image == 0 {
@@ -2525,6 +2527,17 @@ pub(crate) fn dl_clouds(
             Ok(id) if usize::from(id) <= host.images.resource_count() => id,
             _ => return Err(Fault::Code(err::E_RESOURCE)),
         };
+        host.images.ensure(image);
+        let side = match host.images.get(image) {
+            Ok(img) => (img.width == img.height).then_some(img.width),
+            Err(e) => {
+                host.host_log(format!("dl_clouds: resource {image}: {e}"));
+                return Err(Fault::Code(e.code()));
+            }
+        };
+        if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+            return Err(Fault::Code(err::E_ARG));
+        }
         host.dl.clouds(&vy_dl::Clouds {
             image,
             scale,

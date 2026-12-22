@@ -112,16 +112,22 @@ fn scaled(rt: &mut Runtime, image: i32, scale: f32) -> i32 {
     rt.last_event_result()
 }
 
-/// The page with `images` resources, each a 1 x 1 image.
+/// The page with `images` resources, each a 1 x 1 image, and after them
+/// a 4 x 2 image and bytes that are no image.
 fn loaded(images: usize) -> Runtime {
     let bytes = clouds_module();
-    let mut img = vy_render::RgbaImage::new(1, 1);
-    img.data.fill(255);
-    let png = img.encode_png().unwrap();
+    let png = |w: u32, h: u32| {
+        let mut img = vy_render::RgbaImage::new(w, h);
+        img.data.fill(255);
+        img.encode_png().unwrap()
+    };
+    let mut resources: Vec<_> = (0..images)
+        .map(|_| vy_render::Resource::new(png(1, 1)))
+        .collect();
+    resources.push(vy_render::Resource::new(png(4, 2)));
+    resources.push(vy_render::Resource::new(b"no image".to_vec()));
     let options = Options {
-        resources: (0..images)
-            .map(|_| vy_render::Resource::new(png.clone()))
-            .collect(),
+        resources,
         ..Options::default()
     };
     let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
@@ -142,8 +148,9 @@ fn all_clouds(rt: &Runtime) -> Vec<vy_dl::Clouds> {
 
 /// SPEC-L.30.1, SPEC-L.30.2: `dl_clouds` tries in the order the sentence
 /// gives: no list or no `SCENE` `E_DL_STATE`, image 0 `E_ARG`, an image
-/// that is not a resource `E_RESOURCE`, then a `scale`, `x`, `z` or
-/// `strength` out of range `E_ARG`; it needs no `LOOK`, and a second is
+/// that is not a resource or does not decode `E_RESOURCE`, then an image
+/// that is not square and a `scale`, `x`, `z` or `strength` out of range
+/// `E_ARG`; it needs no `LOOK`, and a second is
 /// `E_DL_STATE`. A refused call writes nothing.
 #[test]
 fn spec_l_30_2_dl_clouds_tries_in_the_order_given() {
@@ -163,10 +170,16 @@ fn spec_l_30_2_dl_clouds_tries_in_the_order_given() {
     let nan = f32::NAN;
     assert_eq!(clouds(&mut rt, 0, nan, nan, nan), err::E_ARG, "image 0");
     assert_eq!(
-        clouds(&mut rt, 3, nan, nan, nan),
+        clouds(&mut rt, 5, nan, nan, nan),
         err::E_RESOURCE,
-        "image 3"
+        "image 5"
     );
+    assert_eq!(
+        clouds(&mut rt, 4, nan, nan, nan),
+        err::E_RESOURCE,
+        "no image"
+    );
+    assert_eq!(clouds(&mut rt, 3, 0.1, 0.1, 0.5), err::E_ARG, "4 x 2");
     assert_eq!(
         clouds(&mut rt, -1, 0.1, 0.1, 0.5),
         err::E_RESOURCE,
