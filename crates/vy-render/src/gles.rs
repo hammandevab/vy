@@ -198,6 +198,14 @@ pub trait Gl {
     unsafe fn draw_arrays_instanced(&self, mode: u32, first: i32, count: i32, instance_count: i32);
     unsafe fn draw_buffers(&self, buffers: &[u32]);
     unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32);
+    unsafe fn draw_elements_instanced(
+        &self,
+        mode: u32,
+        count: i32,
+        element_type: u32,
+        offset: i32,
+        instance_count: i32,
+    );
     unsafe fn enable(&self, parameter: u32);
     unsafe fn enable_vertex_attrib_array(&self, index: u32);
     unsafe fn framebuffer_renderbuffer(
@@ -512,6 +520,23 @@ mod with_glow {
         }
         unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32) {
             HasContext::draw_elements(self, mode, count, element_type, offset)
+        }
+        unsafe fn draw_elements_instanced(
+            &self,
+            mode: u32,
+            count: i32,
+            element_type: u32,
+            offset: i32,
+            instance_count: i32,
+        ) {
+            HasContext::draw_elements_instanced(
+                self,
+                mode,
+                count,
+                element_type,
+                offset,
+                instance_count,
+            )
         }
         unsafe fn enable(&self, parameter: u32) {
             HasContext::enable(self, parameter)

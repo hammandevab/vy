@@ -793,6 +793,12 @@ pub(crate) struct Drawn<'a> {
 }
 
 impl Drawn<'_> {
+    /// Its op's index in the list: a `MANY`'s instances share it.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
     /// It is drawn into the shadow map (SPEC-D.7.5); a `GLASS` never is
     /// (SPEC-H.3.2).
     pub(crate) fn casts(&self) -> bool {

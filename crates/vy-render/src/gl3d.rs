@@ -45,13 +45,20 @@ const TTL_FRAMES: u64 = 600;
 
 /// The attributes of every program that draws a model, in the order of
 /// the locations its buffers have.
-const ATTRIBUTES: [&str; 6] = [
+const ATTRIBUTES: [&str; 13] = [
     "in_pos",
     "in_norm",
     "in_uv",
     "in_col",
     "in_joints",
     "in_weights",
+    "in_m0",
+    "in_m1",
+    "in_m2",
+    "in_n0",
+    "in_n1",
+    "in_n2",
+    "in_tint",
 ];
 
 /// SPEC-L.3.1: a vertex bent by its joints, in each program that draws a
@@ -98,6 +105,38 @@ void bend(inout vec3 p, inout vec3 n) {
 }
 "#;
 
+/// The instances of a `MANY` drawn in one call (SPEC-L.17.1 says each is
+/// a `MESH`; how the GPU draws them is the client's): each instance's
+/// matrix, row by row, its normal matrix, column by column, and its tint,
+/// from a buffer read once an instance. A program that draws a model
+/// reads them in place of `u_model`, `u_normal` and `u_tint` when
+/// `u_instanced`.
+const INSTANCE: &str = r#"
+uniform bool u_instanced;
+in vec4 in_m0;
+in vec4 in_m1;
+in vec4 in_m2;
+in vec3 in_n0;
+in vec3 in_n1;
+in vec3 in_n2;
+in vec3 in_tint;
+mat4 instance_model(mat4 single) {
+    return u_instanced
+        ? transpose(mat4(in_m0, in_m1, in_m2, vec4(0.0, 0.0, 0.0, 1.0)))
+        : single;
+}
+mat3 instance_normal(mat3 single) {
+    return u_instanced ? mat3(in_n0, in_n1, in_n2) : single;
+}
+"#;
+
+/// Floats of an instance in the instances' buffer: three rows of the
+/// matrix, three columns of the normal matrix and the tint.
+const INSTANCE_FLOATS: usize = 12 + 9 + 3;
+/// The location of the first instance attribute, after [`ATTRIBUTES`]'s
+/// own six.
+const INSTANCE_AT: u32 = 6;
+
 /// Texels a row of the joints' texture has: three for each of 256 joints
 /// (SPEC-L.2.1). The joints of a frame's `BEND` lie one after the other
 /// along the rows, so the texture has at most the 256 rows that the 65 536
@@ -122,6 +161,7 @@ const FAR_UNIT: u32 = 6;
 const VERTEX: &str = r#"
 uniform mat4 u_model;
 uniform mat3 u_normal;
+uniform vec3 u_tint;
 uniform mat4 u_view;
 uniform mat4 u_proj;
 uniform bool u_linear;
@@ -135,15 +175,17 @@ out vec2 v_uv;
 out vec3 v_col;
 out float v_alpha;
 out float v_depth;
+out vec3 v_tint;
 void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    vec4 wp = u_model * vec4(pos, 1.0);
+    vec4 wp = instance_model(u_model) * vec4(pos, 1.0);
     vec4 e = u_view * wp;
     v_world = wp.xyz;
-    v_norm = u_normal * nor;
+    v_norm = instance_normal(u_normal) * nor;
     v_uv = in_uv;
+    v_tint = u_instanced ? in_tint : u_tint;
     // SPEC-H.3.3: in linear light a vertex's bytes are sRGB.
     vec3 col = in_col.rgb;
     v_col = u_linear
@@ -160,7 +202,7 @@ void main() {
 const FRAGMENT: &str = r#"
 uniform sampler2D u_tex;
 uniform bool u_has_tex;
-uniform vec3 u_tint;
+in vec3 v_tint;
 uniform float u_gloss;
 uniform bool u_unlit;
 uniform bool u_receive;
@@ -366,7 +408,7 @@ void main() {
     vec2 uvy = dFdy(v_uv);
     vec3 px = dFdx(v_world);
     vec3 py = dFdy(v_world);
-    vec3 base = v_col * u_tint;
+    vec3 base = v_col * v_tint;
     float alpha = u_vertex_alpha ? v_alpha : u_opacity;
     float image_alpha = 1.0;
     if (u_has_tex) {
@@ -538,7 +580,7 @@ void main() {
     vec3 nor = vec3(0.0);
     bend(pos, nor);
     v_uv = in_uv;
-    gl_Position = u_light * u_model * vec4(pos, 1.0);
+    gl_Position = u_light * instance_model(u_model) * vec4(pos, 1.0);
 }
 "#;
 
@@ -572,9 +614,9 @@ void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    vec4 wp = u_model * vec4(pos, 1.0);
+    vec4 wp = instance_model(u_model) * vec4(pos, 1.0);
     vec4 e = u_view * wp;
-    v_norm = u_normal * nor;
+    v_norm = instance_normal(u_normal) * nor;
     v_eye = e.xyz;
     v_uv = in_uv;
     gl_Position = u_proj * e;
@@ -1137,6 +1179,76 @@ impl Draw {
     }
 }
 
+/// How a drawn is drawn: alone, as the first of a `MANY`'s instances
+/// drawn in one call (how many, and the first's place in the instances'
+/// buffer), or as one of the rest, drawn with the first.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Lot {
+    One,
+    Lead(i32, i32),
+    Rest,
+}
+
+/// The lots of `drawn`: each run of two or more instances of one `MANY`
+/// (one op, one model, not bent, not glass or water) is drawn in one
+/// call; and the instances' data, [`INSTANCE_FLOATS`] each.
+fn lots(drawn: &[scene3d::Drawn]) -> (Vec<Lot>, Vec<f32>) {
+    let mut lots = vec![Lot::One; drawn.len()];
+    let mut data = Vec::new();
+    let plain = |d: &scene3d::Drawn| {
+        d.made.is_none() && d.joints.is_none() && d.water.is_none() && d.blend.is_none()
+    };
+    let mut i = 0;
+    while i < drawn.len() {
+        let mut j = i + 1;
+        while j < drawn.len()
+            && plain(&drawn[i])
+            && plain(&drawn[j])
+            && drawn[j].at() == drawn[i].at()
+            && matches!((drawn[i].source, drawn[j].source), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b))
+        {
+            j += 1;
+        }
+        if j - i >= 2 {
+            let base = (data.len() / INSTANCE_FLOATS) as i32;
+            for d in &drawn[i..j] {
+                let m = d.mesh.matrix;
+                data.extend_from_slice(&m);
+                data.extend_from_slice(&normal_cols(&m));
+                data.extend_from_slice(&d.mesh.tint);
+            }
+            lots[i] = Lot::Lead((j - i) as i32, base);
+            for lot in &mut lots[i + 1..j] {
+                *lot = Lot::Rest;
+            }
+        }
+        i = j;
+    }
+    (lots, data)
+}
+
+/// Draws `draw` `n` times, instance `k` with the data at `base + k` of
+/// the instances' buffer `vbo` (SPEC-L.17.1).
+unsafe fn issue_instanced(gl: &dyn gles::Gl, draw: &Draw, n: i32, base: i32, vbo: gles::Buffer) {
+    gl.bind_vertex_array(Some(draw.vao));
+    gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
+    let stride = (INSTANCE_FLOATS * 4) as i32;
+    let mut at = base * stride;
+    for (k, size) in [4, 4, 4, 3, 3, 3, 3].into_iter().enumerate() {
+        let loc = INSTANCE_AT + k as u32;
+        gl.enable_vertex_attrib_array(loc);
+        gl.vertex_attrib_pointer_f32(loc, size, gles::FLOAT, false, stride, at);
+        gl.vertex_attrib_divisor(loc, 1);
+        at += size * 4;
+    }
+    gl.draw_elements_instanced(gles::TRIANGLES, draw.count, gles::UNSIGNED_SHORT, 0, n);
+    for k in 0..7 {
+        let loc = INSTANCE_AT + k;
+        gl.vertex_attrib_divisor(loc, 0);
+        gl.disable_vertex_attrib_array(loc);
+    }
+}
+
 /// A model's buffers: its vertices and indices, and with a skin its
 /// joints and weights (SPEC-L.2.1).
 struct GpuModel {
@@ -1184,6 +1296,9 @@ pub(crate) struct Gl3d {
     /// The joints of a frame's `BEND`, one after the other, made the first
     /// time a frame has one, with the rows it has room for (SPEC-L.3.1).
     joints: Option<(gles::Texture, i32)>,
+    /// The instances of the frame's `MANY` drawn in one call each, made
+    /// the first time a frame has them.
+    instances: Option<gles::Buffer>,
     /// The vertices the client makes of a frame's `SPARKS` and `TRAIL`, a
     /// vertex array and its buffer, made the first time a frame has one
     /// (SPEC-L.5.3).
@@ -1296,14 +1411,14 @@ impl Gl3d {
         let program = compile(
             gl,
             header,
-            &format!("{BEND}{VERTEX}"),
+            &format!("{BEND}{INSTANCE}{VERTEX}"),
             FRAGMENT,
             &ATTRIBUTES,
         )?;
         let shadow_program = compile(
             gl,
             header,
-            &format!("{BEND}{SHADOW_VERTEX}"),
+            &format!("{BEND}{INSTANCE}{SHADOW_VERTEX}"),
             SHADOW_FRAGMENT,
             &ATTRIBUTES,
         )?;
@@ -1322,6 +1437,7 @@ impl Gl3d {
             header: header.to_string(),
             post: None,
             joints: None,
+            instances: None,
             made: None,
         })
     }
@@ -1452,7 +1568,7 @@ impl Gl3d {
             let depths_program = compile(
                 gl,
                 &header,
-                &format!("{BEND}{DEPTHS_VERTEX}"),
+                &format!("{BEND}{INSTANCE}{DEPTHS_VERTEX}"),
                 DEPTHS_FRAGMENT,
                 &ATTRIBUTES,
             )?;
@@ -1595,6 +1711,8 @@ impl Gl3d {
         buffers: &[Draw],
         rows: &[i32],
         cuts: &[Option<(gles::Texture, f32)>],
+        lots: &[Lot],
+        instances: Option<gles::Buffer>,
         shade: &vy_dl::Shade,
         toon: Option<&vy_dl::Toon>,
     ) -> Result<(bool, bool, bool), GlError> {
@@ -1633,10 +1751,14 @@ impl Gl3d {
         let cut_at = at("u_cut");
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         gl.bind_texture(gles::TEXTURE_2D, None);
-        for (((d, draw), &row), cut) in drawn.iter().zip(buffers).zip(rows).zip(cuts) {
-            if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 {
+        let instanced_at = at("u_instanced");
+        for ((((d, draw), &row), cut), &lot) in
+            drawn.iter().zip(buffers).zip(rows).zip(cuts).zip(lots)
+        {
+            if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 || lot == Lot::Rest {
                 continue;
             }
+            gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
             gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
             if let Some((t, _)) = cut {
                 gl.bind_texture(gles::TEXTURE_2D, Some(*t));
@@ -1644,7 +1766,10 @@ impl Gl3d {
             gl.uniform_1_i32(bend_at.as_ref(), row);
             gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
             gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
-            draw.issue(gl);
+            match (lot, instances) {
+                (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
+                _ => draw.issue(gl),
+            }
         }
         gl.bind_vertex_array(None);
         gl.disable(gles::DEPTH_TEST);
@@ -2482,6 +2607,23 @@ impl Gl3d {
         }
         // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
         let rows = self.joints(gl, drawn)?;
+        // A MANY's instances, one call a run (SPEC-L.17.1).
+        let (lots, data) = lots(drawn);
+        if !data.is_empty() {
+            let vbo = match self.instances {
+                Some(b) => b,
+                None => {
+                    let b = gl.create_buffer().map_err(GlError::Draw)?;
+                    self.instances = Some(b);
+                    b
+                }
+            };
+            gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
+            let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+            gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &bytes, gles::STREAM_DRAW);
+            gl.bind_buffer(gles::ARRAY_BUFFER, None);
+        }
+        let instances = self.instances;
         let joints_tex = self.joints.map(|(t, _)| t);
         let bind_joints = |p: gles::Program| {
             gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
@@ -2540,17 +2682,24 @@ impl Gl3d {
             gl.active_texture(gles::TEXTURE0);
             gl.bind_texture(gles::TEXTURE_2D, None);
             bind_joints(p);
-            for (((d, draw), &row), cut) in drawn.iter().zip(&buffers).zip(&rows).zip(&cuts) {
-                if !d.casts() {
+            let instanced_at = gl.get_uniform_location(p, "u_instanced");
+            for ((((d, draw), &row), cut), &lot) in
+                drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
+            {
+                if !d.casts() || lot == Lot::Rest {
                     continue;
                 }
+                gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
                 gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
                 if let Some((t, _)) = cut {
                     gl.bind_texture(gles::TEXTURE_2D, Some(*t));
                 }
                 gl.uniform_1_i32(bend_at.as_ref(), row);
                 gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
-                draw.issue(gl);
+                match (lot, instances) {
+                    (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
+                    _ => draw.issue(gl),
+                }
             }
         }
         // ABI 1.6: the pass before the layer, the shadow in corners and the
@@ -2577,6 +2726,8 @@ impl Gl3d {
                 &buffers,
                 &rows,
                 &cuts,
+                &lots,
+                instances,
                 &sh,
                 toon.as_ref(),
             )?
@@ -2748,12 +2899,16 @@ impl Gl3d {
             let vertex_alpha_at = at("u_vertex_alpha");
             let bend_at = at("u_bend");
             bind_joints(p);
-            for (((d, draw), &row), cut) in drawn.iter().zip(&buffers).zip(&rows).zip(&cuts) {
+            let instanced_at = at("u_instanced");
+            for ((((d, draw), &row), cut), &lot) in
+                drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
+            {
                 // Water and what is laid over are not in the mirror
                 // (SPEC-L.23.1).
-                if in_mirror && (d.water.is_some() || d.blend.is_some()) {
+                if (in_mirror && (d.water.is_some() || d.blend.is_some())) || lot == Lot::Rest {
                     continue;
                 }
+                gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
                 gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
                 // SPEC-L.21.1: a CUT's edge.
                 gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
@@ -2831,7 +2986,10 @@ impl Gl3d {
                     let t = self.image(gl, images, mesh.image, linear)?;
                     gl.bind_texture(gles::TEXTURE_2D, Some(t));
                 }
-                draw.issue(gl);
+                match (lot, instances) {
+                    (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
+                    _ => draw.issue(gl),
+                }
             }
             if let (true, Some((f, resolved, _))) = (in_mirror, mirror_frame) {
                 // Each pixel the mean of its samples: the colours they got over
@@ -2935,6 +3093,9 @@ impl Gl3d {
     pub(crate) unsafe fn page_drawn(&mut self, gl: &dyn gles::Gl, layer: bool) {
         self.frame += 1;
         if !layer {
+            if let Some(b) = self.instances.take() {
+                gl.delete_buffer(b);
+            }
             if let Some((t, _)) = self.joints.take() {
                 gl.delete_texture(t);
             }
@@ -3006,6 +3167,80 @@ impl Gl3d {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SPEC-L.17.1: a `MANY`'s instances are each a `MESH`; the GPU draws a
+    /// run of them in one call, with each instance's matrix, normal matrix
+    /// and tint from a buffer. A `MESH` beside them, and a `MANY` of one,
+    /// are drawn alone.
+    #[test]
+    fn spec_l_17_1_a_manys_instances_are_drawn_in_one_call() {
+        use vy_dl::{Many, Mesh, Op, Scene};
+        let mut images = crate::ImageCache::empty(0);
+        let model = crate::Model {
+            positions: vec![[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]],
+            normals: vec![[0.0, 0.0, -1.0]; 3],
+            uvs: vec![[0.0, 0.0]; 3],
+            colors: vec![[255; 3]; 3],
+            len: 8 + 36 * 3 + 2 * 3,
+            skin: None,
+            indices: vec![0, 1, 2],
+        };
+        images.models.add(model).unwrap();
+        let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let at = |x: f32| [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        let many = |n: usize| {
+            Op::Many(Many {
+                model: 1,
+                image: 0,
+                gloss: 0.0,
+                flags: 6,
+                instances: (0..n).map(|k| (at(k as f32), [1.0, 0.5, 0.25])).collect(),
+            })
+        };
+        let scene = Scene {
+            view: id,
+            focal: 32.0,
+            centre: [16.0, 16.0],
+            near: 0.5,
+            far: 100.0,
+            sun_dir: [0.0, 1.0, 0.0],
+            sun: [1.0; 3],
+            sky: [0.5; 3],
+            ground: [0.5; 3],
+            fog: [0.0; 3],
+            fog_start: 50.0,
+            fog_full: 60.0,
+            fog_most: 0.0,
+            shadow_centre: [0.0; 3],
+            shadow_radius: 10.0,
+            shadow_reach: 20.0,
+            clear: [0.0; 3],
+        };
+        let mesh = Op::Mesh(Mesh {
+            model: 1,
+            matrix: id,
+            image: 0,
+            tint: [1.0; 3],
+            gloss: 0.0,
+            flags: 6,
+        });
+        let ops = [Op::Scene(scene), mesh, many(3), many(1)];
+        let layer = scene3d::layer(&ops, &images).unwrap();
+        let (lots, data) = lots(&layer.meshes);
+        assert_eq!(
+            lots,
+            [Lot::One, Lot::Lead(3, 0), Lot::Rest, Lot::Rest, Lot::One]
+        );
+        assert_eq!(data.len(), 3 * INSTANCE_FLOATS);
+        // The second instance: its matrix's rows, its normal matrix's
+        // columns and its tint.
+        let second = &data[INSTANCE_FLOATS..2 * INSTANCE_FLOATS];
+        assert_eq!(&second[..12], &at(1.0));
+        assert_eq!(&second[12..21], &normal_cols(&at(1.0)));
+        assert_eq!(&second[21..], &[1.0, 0.5, 0.25]);
+        assert!(INSTANCE.contains("in vec3 in_tint;"));
+        assert_eq!(ATTRIBUTES[INSTANCE_AT as usize], "in_m0");
+    }
 
     /// SPEC-D.7.4, SPEC-D.7.5: the numbers of the frozen rules that the
     /// graphics card's program holds itself, and is not handed, are the

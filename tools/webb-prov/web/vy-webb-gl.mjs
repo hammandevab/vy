@@ -155,6 +155,7 @@ export function webglImports(holder, memory) {
     draw_arrays_instanced: (mode, first, count, n) => gl().drawArraysInstanced(mode, first, count, n),
     draw_buffers: (ptr, count) => gl().drawBuffers([...new Uint32Array(memory(), ptr, count)]),
     draw_elements: (mode, count, type, offset) => gl().drawElements(mode, count, type, offset),
+    draw_elements_instanced: (mode, count, type, offset, n) => gl().drawElementsInstanced(mode, count, type, offset, n),
     enable: (cap) => gl().enable(cap),
     enable_vertex_attrib_array: (i) => gl().enableVertexAttribArray(i),
     framebuffer_renderbuffer: (t, a, rt, r) => gl().framebufferRenderbuffer(t, a, rt, get(r)),
