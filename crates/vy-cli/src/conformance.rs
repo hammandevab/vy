@@ -1187,12 +1187,15 @@ pub fn run(root: &Path, update: bool, only: &[String]) -> Result<Vec<CaseResult>
     if cases.is_empty() {
         bail!("{CASES_FILE} lists no cases");
     }
-    let mut results = Vec::new();
-    for case in &cases {
-        if only.is_empty() || only.iter().any(|p| case.name.starts_with(p.as_str())) {
-            results.push(run_case(root, case, update));
-        }
-    }
+    let wanted =
+        |case: &&Case| only.is_empty() || only.iter().any(|p| case.name.starts_with(p.as_str()));
+    let results: Vec<CaseResult> = crate::kept_code::during(|| {
+        cases
+            .iter()
+            .filter(wanted)
+            .map(|case| run_case(root, case, update))
+            .collect()
+    });
     if results.is_empty() {
         bail!("no case in {CASES_FILE} starts with {}", only.join(" or "));
     }
