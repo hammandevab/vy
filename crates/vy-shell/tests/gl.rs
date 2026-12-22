@@ -37,6 +37,7 @@ mod imp {
     use vy_3dfall::motor2;
     use vy_abi::{event as kind, font, weight};
     use vy_dl::DisplayList;
+    use vy_manifest::Draft;
     use vy_render::gl::PageAt;
     use vy_render::{ImageCache, RasterPath, Renderer, RgbaImage, TextEngine};
     use vy_runtime::{Options, Runtime};
@@ -971,66 +972,10 @@ mod imp {
                          scale: f32,
                          what: &str|
          -> Result<(), String> {
-            let (pw, ph) = (
-                (w as f32 * scale).round() as u32,
-                (h as f32 * scale).round() as u32,
-            );
-            let (text, images) = rt.raster_parts();
-            let want =
-                vy_render::render(list, pw, ph, scale, text, images).map_err(|e| e.to_string())?;
-            let mut r = Renderer::new(RasterPath::Fast);
-            let started = std::time::Instant::now();
-            let report = r
-                .render_gl(&ctx.gl, &mut ctx.raster, list, pw, ph, scale, text, images)
-                .map_err(|e| e.to_string())?;
-            // SAFETY: the context is current on this thread.
-            unsafe { glow::HasContext::finish(&ctx.gl) };
-            let took = started.elapsed();
-            let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
-            if report != want.report {
-                failures.push(format!(
-                    "hopp3d {what}: the GL path's budget report {report:?} is not the reference's {:?}",
-                    want.report
-                ));
-            }
-            if !r.info().gpu {
-                failures.push(format!(
-                    "hopp3d {what}: the layer was drawn by the CPU ({:?})",
-                    ctx.raster.layer3d_failed()
-                ));
-            }
-            let over = got
-                .data
-                .chunks_exact(4)
-                .zip(want.image.data.chunks_exact(4))
-                .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > LAYER_STEP))
-                .count() as f64
-                / f64::from(pw * ph);
-            if over > LAYER_SHARE {
-                failures.push(format!(
-                    "hopp3d {what}: {:.3} % of pixels differ by more than {LAYER_STEP} (at most {:.1} %)",
-                    over * 100.0,
-                    LAYER_SHARE * 100.0
-                ));
-            }
-            if let Some(dir) = std::env::var_os("VY_GL_DUMP") {
-                let dir = PathBuf::from(dir);
-                let name = what.replace(' ', "-");
-                std::fs::write(
-                    dir.join(format!("hopp3d-{name}-gl.png")),
-                    got.encode_png().unwrap(),
-                )
-                .unwrap();
-                std::fs::write(
-                    dir.join(format!("hopp3d-{name}-ref.png")),
-                    want.image.encode_png().unwrap(),
-                )
-                .unwrap();
-            }
-            lines.push(format!(
-                "{what}: {:.3} % of pixels more than {LAYER_STEP} off, {took:?} to glFinish",
-                over * 100.0
-            ));
+            let what = format!("hopp3d {what}");
+            lines.push(the_page_matches(
+                ctx, failures, rt, list, w, h, scale, &what,
+            )?);
             Ok(())
         };
         // The facit's two photos (F and N), and back.
@@ -1058,7 +1003,167 @@ mod imp {
         let mut rt = load(640, 400, 2.0)?;
         let list = frames(&mut rt, 2_000)?;
         check(&mut rt, &list, 640, 400, 2.0, "card at scale 2")?;
-        Ok(format!("hopp3d: {}", lines.join("; ")))
+        Ok(lines.join("; "))
+    }
+
+    /// A page's `list` drawn by `render_gl` and by the reference: the same
+    /// budget report, the layer drawn on the GPU, and at most
+    /// [`LAYER_SHARE`] of the pixels more than [`LAYER_STEP`] off. With
+    /// `VY_GL_DUMP` both pictures are written there.
+    #[allow(clippy::too_many_arguments)]
+    fn the_page_matches(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+        rt: &mut Runtime,
+        list: &[u8],
+        w: u32,
+        h: u32,
+        scale: f32,
+        what: &str,
+    ) -> Result<String, String> {
+        let (pw, ph) = (
+            (w as f32 * scale).round() as u32,
+            (h as f32 * scale).round() as u32,
+        );
+        let (text, images) = rt.raster_parts();
+        let want =
+            vy_render::render(list, pw, ph, scale, text, images).map_err(|e| e.to_string())?;
+        let mut r = Renderer::new(RasterPath::Fast);
+        let started = std::time::Instant::now();
+        let report = r
+            .render_gl(&ctx.gl, &mut ctx.raster, list, pw, ph, scale, text, images)
+            .map_err(|e| e.to_string())?;
+        // SAFETY: the context is current on this thread.
+        unsafe { glow::HasContext::finish(&ctx.gl) };
+        let took = started.elapsed();
+        let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
+        if report != want.report {
+            failures.push(format!(
+                "{what}: the GL path's budget report {report:?} is not the reference's {:?}",
+                want.report
+            ));
+        }
+        if !r.info().gpu {
+            failures.push(format!(
+                "{what}: the layer was drawn by the CPU ({:?})",
+                ctx.raster.layer3d_failed()
+            ));
+        }
+        let over = got
+            .data
+            .chunks_exact(4)
+            .zip(want.image.data.chunks_exact(4))
+            .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > LAYER_STEP))
+            .count() as f64
+            / f64::from(pw * ph);
+        if over > LAYER_SHARE {
+            failures.push(format!(
+                "{what}: {:.3} % of pixels differ by more than {LAYER_STEP} (at most {:.1} %)",
+                over * 100.0,
+                LAYER_SHARE * 100.0
+            ));
+        }
+        if let Some(dir) = std::env::var_os("VY_GL_DUMP") {
+            let dir = PathBuf::from(dir);
+            let name = what.replace(' ', "-");
+            for (kind, image) in [("gl", &got), ("ref", &want.image)] {
+                let png = image.encode_png().map_err(|e| e.to_string())?;
+                std::fs::write(dir.join(format!("{name}-{kind}.png")), png)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(format!(
+            "{what}: {:.3} % of pixels more than {LAYER_STEP} off, {took:?} to glFinish",
+            over * 100.0
+        ))
+    }
+
+    /// SPEC-11.3.3 for whole pages with ABI 1.9 (SPEC appendix L), as they
+    /// are seen in a window: the two scenes of the studio graphics, each
+    /// with every step of the layer it uses at once. Däcket in the middle
+    /// of a strike, and Djupet while its crab warns and when its whale has
+    /// come. The keys are those of their conformance cases.
+    fn draws_the_studio_pages(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        const ENTER: i32 = 40;
+        const W: i32 = 26;
+        const J: i32 = 13;
+        const E: i32 = 8;
+        /// Frames, then a key down or up; and after the last a comparison.
+        type Script = &'static [(u32, Option<(bool, i32)>)];
+        let slash: Vec<(u32, Option<(bool, i32)>)> = (0..22)
+            .map(|_| (26, Some((true, J))))
+            .chain([(9, Some((true, E))), (112, None)])
+            .collect();
+        let warns: Script = &[
+            (82, Some((true, ENTER))),
+            (29, Some((true, W))),
+            (65, Some((false, W))),
+            (5, Some((true, J))),
+            (47, None),
+        ];
+        let mut lines = Vec::new();
+        for (page, scripts) in [
+            ("dacket", vec![("in a strike", vec![(458, None)])]),
+            (
+                "djupet",
+                vec![("warned", warns.to_vec()), ("with the whale", slash)],
+            ),
+        ] {
+            let mut rt = page_with_its_files(page)?;
+            let (w, h) = (640, 400);
+            rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
+            let mut list = Vec::new();
+            for (what, script) in scripts {
+                for (frames, key) in script {
+                    for _ in 0..frames {
+                        list = rt.frame().map_err(|e| format!("{page}: {e}"))?.to_vec();
+                    }
+                    if let Some((down, code)) = key {
+                        let kind = if down { kind::KEY_DOWN } else { kind::KEY_UP };
+                        rt.event(kind, code, 0, 0, 0).map_err(|e| e.to_string())?;
+                    }
+                }
+                let what = format!("{page} {what}");
+                lines.push(the_page_matches(
+                    ctx, failures, &mut rt, &list, w, h, 1.0, &what,
+                )?);
+            }
+        }
+        Ok(lines.join("; "))
+    }
+
+    /// A page's module and the files its manifest draft names, in its
+    /// order (SPEC-4.5.1), ready to run.
+    fn page_with_its_files(page: &str) -> Result<Runtime, String> {
+        let root = root();
+        let path = root.join(format!("target/wasm/{page}.wasm"));
+        let wasm = std::fs::read(&path)
+            .map_err(|e| format!("{}: {e} (run tools/build_modules.sh)", path.display()))?;
+        let dir = root.join("conformance/manifests");
+        let text = std::fs::read_to_string(dir.join(format!("{page}.json")))
+            .map_err(|e| format!("{page}.json: {e}"))?;
+        let draft = Draft::from_json(&text).map_err(|e| e.to_string())?;
+        let inputs = draft.load_resources(&dir).map_err(|e| e.to_string())?;
+        let resources = draft
+            .finish(&wasm, &inputs)
+            .resources
+            .iter()
+            .zip(inputs)
+            .map(|(r, input)| {
+                let (w, h) = (r.w.unwrap_or(0), r.h.unwrap_or(0));
+                vy_render::Resource::with_size(input.bytes, w, h)
+            })
+            .collect();
+        let options = Options {
+            abi_minor: 9,
+            memory_max_pages: draft.memory_max,
+            resources,
+            ..Options::default()
+        };
+        Runtime::load(&wasm, &vy_runtime::sha256(&wasm), options).map_err(|e| e.to_string())
     }
 
     /// Granskning 0037, fynd 4: a layer the budget cuts (SPEC-D.4.1) is
@@ -2078,6 +2183,7 @@ mod imp {
         lines.push(composes_the_shell_window(ctx, &mut failures)?);
         lines.push(shows_no_page_for_a_refused_list(ctx, &mut failures)?);
         lines.push(draws_the_3d_layer(ctx, &mut failures)?);
+        lines.push(draws_the_studio_pages(ctx, &mut failures)?);
         lines.push(draws_a_layer_cut_by_the_budget(ctx, &mut failures)?);
         lines.push(
             spec_11_3_3_the_gpu_draws_light_and_glass_within_the_tolerance(ctx, &mut failures)?,

@@ -549,6 +549,53 @@ fn dackets_things_are_what_the_import_makes() {
     }
 }
 
+/// Djupet's figures (`modules/djupet/src/figures.rs`) and its arch are what
+/// `vy-dev import` makes of their glTF files, with the joints and the clips
+/// the page poses them by. The swordsman is Däcket's with more clips: his
+/// image is byte for byte Däcket's, and the page's manifest names that one
+/// (`modules/djupet/res/FIGURER.md`).
+#[test]
+fn djupets_figures_are_what_the_import_makes() {
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
+    let res = modules.join("djupet/res");
+    let swordsman: &[&str] = &[
+        "Hugg", "Vakt", "Spring", "Rulla", "Traff", "Faller", "Hugg2",
+    ];
+    for (name, joints, clips) in [
+        ("svardsman", 24, swordsman),
+        ("krabba", 23, &[]),
+        ("val", 7, &[]),
+        ("valv", 0, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert(&glb, name, &none).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(
+            made.asset == kept,
+            "{name}.vyt is not what vy-dev import makes of {name}.glb"
+        );
+        assert!(
+            made.notes.iter().all(|n| n.contains("cut into")),
+            "{:?}",
+            made.notes
+        );
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        let of = if name == "svardsman" {
+            modules.join("dacket/res")
+        } else {
+            res.clone()
+        };
+        let image = std::fs::read(of.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{name}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let has: usize = a.skins.iter().map(|s| s.joints.len()).sum();
+        assert_eq!(has, joints, "{name}: its joints");
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
+        assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
+    }
+}
+
 /// Granskning 0150, fynd 1: a file's addresses are decoded before they are
 /// checked, and none leads out of its folder: not `..` written plainly or
 /// %-encoded, not an absolute path, a drive, a `\` or a share, not a NUL,

@@ -1,9 +1,9 @@
 # Exempelsidor
 
-Tretton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Fjorton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`, och
-Arena sina regler i en egen crate), har sitt manifestutkast i
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena, Däcket och Djupet har också `libm`,
+och Arena sina regler i en egen crate), har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
 | Sida | Modul | Capabilities | Storlek |
@@ -21,6 +21,7 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Tassar | `tassar` | inga | 186 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
+| Djupet | `djupet` | inga | 4,1 MB, varav figurerna och sakerna 3,9 MB, och 20 bilder, 14 av dem Däckets |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1537,4 +1538,39 @@ servern.
 
 Fallen: `dacket-1280x800@1` (hugget mitt i slaget, eldklotet på väg) och
 `dacket-800x600@1-small` (elden har slagit ned).
+
+## Djupet (`djupet`)
+
+En bosstrid att spela i samma studiografik som Däcket: en svärdsman mot en jättekrabba på ett sjunket
+skeppsdäck, i en valvsal under havet. Sidan kräver ABI 1.9 (SPEC bilaga L, under arbete), och ingen
+sådan klient är släppt än; den ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår (två gånger för en kombo),
+  mellanslag eller höger musknapp rullar undan, E kallar på valen när slagen har fyllt mätaren, och
+  Enter börjar. Slag och rullningar tar av orken, som kommer tillbaka av sig själv.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget: samma tangenter ger samma strid.
+  Krabban har fem slag: en klo ned där han står, båda klorna i en båge, en rusning, ett hopp med en våg
+  över hela däcket och, när halva dess liv är borta, ett vrål som gör den snabbare. Varje slag har en
+  varning, ett ögonblick då det tar och en stund efteråt då krabban är öppen, och inget slag kommer två
+  gånger i rad. Mitt i en rullning träffar ingenting. Testerna spelar striden: den som står still
+  förlorar, och den som gör rätt vinner på en dryg minut.
+- **Varningarna** är rött på däcket (`GLASS`), en ring, en solfjäder, ett stråk eller ringar som går
+  ut, som fylls medan slaget närmar sig (`src/fx.rs`).
+- **Figurerna** (`src/figures.rs`): svärdsmannen har klipp, och sidan går från det ena till det andra
+  genom att blanda poserna. Krabban och valen har skelett men inga klipp: sidan räknar ledernas vridning
+  ur vad striden säger att de gör, så att varje slag syns i kroppen lika länge som det varnar.
+  Klienten böjer dem (`BEND`).
+- **Vattnet** är diset, solens ljus brutet till ett nät av vågorna ovanför (`CLOUDS` med `ljus.png`,
+  som driver med sidans tid), strålar genom takets hål, bubblor i strängar och tång som vajar (`WIND`).
+- **Salen** är ett enda valv, ritat 21 gånger med `MANY` i två ringar runt däcket, med en målad sal
+  långt bort. Sakerna på däcket är Däckets, ur dess katalog.
+- **Ögat** följer svärdsmannen snett bakifrån med krabban framför sig, svänger fort när krabban har
+  rusat förbi honom och skakar när något tungt slår ned.
+- **Ljuden och musiken** (`src/sound.rs`) räknar sidan själv medan salen byggs, några tusen sampel per
+  frame. Musiken är enstaka toner som spelas när deras tid kommer, med trummor medan de slåss och
+  snabbare när krabban är arg.
+
+Fallen: `djupet-1280x800@1` (valen sprutar vatten på krabban), `djupet-800x600@1-start` (före striden)
+och `djupet-800x600@1-small` (krabban varnar för sin rusning). GL-testet i `vy-shell`
+(`draws_the_studio_pages`) ritar Däcket och Djupet med grafikkortets väg och håller dem till referensen.
 

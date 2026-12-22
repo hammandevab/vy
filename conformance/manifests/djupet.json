@@ -1,0 +1,32 @@
+{
+  "abi": "1.9",
+  "name": "Djupet",
+  "summary": "En bosstrid att spela: en svärdsman mot en jättekrabba på ett sjunket skeppsdäck, i en valvsal under havet. Krabban varnar i rött på däcket före varje slag; den som slagit nog kan kalla på en val. Ritad genom 3D-lagrets studiografik (ABI 1.9): figurer som böjs av klienten, tuschlinjer och platta toner, solljus brutet av vågorna, tång som vajar, och gnistor och vatten. Spelas med tangentbordet eller tangentbordet och musens knappar. Sidan begär ingenting.",
+  "lang": "sv",
+  "memory_max": 128,
+  "published": "2026-12-22",
+  "resources": [
+    {"path": "../../modules/dacket/res/plankor.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/dacket/res/tra.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/sten.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/gnista.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/dacket/res/band.png", "mime": "image/png", "w": 32, "h": 32},
+    {"path": "../../modules/dacket/res/svardsman-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/dacket/res/tunna-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lada-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lykta-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/rep-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/roder-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/kanon-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lykta-sken.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/dacket/res/vant.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/djupet/res/krabba-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/djupet/res/val-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/djupet/res/valv-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/djupet/res/hall.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/djupet/res/tang.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/djupet/res/ljus.png", "mime": "image/png", "w": 128, "h": 128}
+  ],
+  "fallback": "# Djupet\n\nEn bosstrid att spela: en svärdsman mot en jättekrabba på ett sjunket skeppsdäck under havet. Gå med WASD eller pilarna, slå med J eller vänster musknapp, rulla undan med mellanslag eller höger musknapp och kalla på valen med E när mätaren är full. Sidan kräver en Vy-klient med ABI 1.9; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/djupet"
+}

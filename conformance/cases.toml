@@ -11126,3 +11126,136 @@ resources = [
   {path = "modules/dacket/res/vant.png", w = 64, h = 64},
   {path = "modules/dacket/res/moln.png", w = 128, h = 128},
 ]
+
+# djupet: bosstriden Djupet (modules/djupet) – en svärdsman mot en jättekrabba på ett sjunket skeppsdäck,
+# ritad genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L). Sidan bygger världen, läser och laddar upp
+# sina figurer och räknar sina ljud under omkring 77 frames; Enter (kod 40) börjar striden, W (26) går
+# framåt, J (13) slår och E (8) kallar på valen. Reglerna är sidans egna (src/sim.rs) och samma tangenter
+# ger samma strid.
+
+[[case]]
+name = "djupet-1280x800@1"                          # valen sprutar vatten på krabban, som säckar ihop; svärdsmannen har slagit fjorton gånger
+module = "djupet"
+width = 1280
+height = 800
+scale = 1
+frames = 874
+semantic = "djupet"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 82},
+  {kind = "key_down", code = 26, after_frames = 29},
+  {kind = "key_up", code = 26, after_frames = 65},
+  {kind = "key_down", code = 13, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 8, after_frames = 9},
+]
+
+[[case]]
+name = "djupet-800x600@1-start"                     # före striden: de två mot varandra, tangenterna och knappen
+module = "djupet"
+width = 800
+height = 600
+scale = 1
+frames = 82
+semantic = "djupet-start"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+
+[[case]]
+name = "djupet-800x600@1-small"                     # krabban varnar för sin rusning med ett rött stråk över däcket
+module = "djupet"
+width = 800
+height = 600
+scale = 1
+frames = 228
+semantic = "djupet-small"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 82},
+  {kind = "key_down", code = 26, after_frames = 29},
+  {kind = "key_up", code = 26, after_frames = 65},
+]
