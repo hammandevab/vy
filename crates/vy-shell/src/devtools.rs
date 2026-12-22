@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Water(w) => OpInfo {
+                name: "WATER",
+                bytes: vy_dl::WATER_BYTES,
+                detail: format!("modell {}, tid {:.2}", w.model, w.time),
+                rect: None,
+            },
             vy_dl::Op::Air(a) => OpInfo {
                 name: "AIR",
                 bytes: vy_dl::AIR_BYTES,

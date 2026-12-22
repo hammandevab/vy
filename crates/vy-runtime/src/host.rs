@@ -2204,6 +2204,59 @@ pub(crate) fn dl_air(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32
     }
 }
 
+pub(crate) fn dl_water(host: &mut Host, mem: &mut dyn PageMemory, model: i32, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.14.2 gives: the list, its room and the
+    // model's triangles and vertices, then the bytes or the model not
+    // living (one error, told before the bytes are read, as for
+    // `dl_glass`), then the values.
+    let result = (|| {
+        let living = u32::try_from(model)
+            .ok()
+            .and_then(|id| host.images.models.get(id));
+        let triangles = living.map_or(0, |m| m.triangles());
+        let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
+        host.dl.may_water(triangles, vertices)?;
+        span(
+            mem,
+            ptr,
+            m3::WATER_ARG_BYTES as i32,
+            "water",
+            m3::WATER_ARG_BYTES,
+        )?;
+        if !alive {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::WATER_ARG_BYTES as i32,
+            "water",
+            m3::WATER_ARG_BYTES,
+        )?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let water = vy_dl::Water {
+            model: model as u32,
+            matrix: core::array::from_fn(f),
+            colour: [f(12), f(13), f(14)],
+            time: f(15),
+            waves: core::array::from_fn(|w| core::array::from_fn(|i| f(16 + 4 * w + i))),
+        };
+        if !water.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.water(&water, triangles, vertices)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_water", &fault),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

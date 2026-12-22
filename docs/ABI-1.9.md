@@ -7,9 +7,9 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus och luft i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft och vatten i 3D-lagret (SPEC bilaga L).
 
-## Importer (8)
+## Importer (9)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 67 | `dl_focus(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret skarpt på ett avstånd och mjukt framför och bakom (SPEC-L.8.2) |
 | 68 | `dl_rim(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, kantljus i motljus på en bilds ytor (SPEC-L.10.2) |
 | 69 | `dl_air(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, dimman och diset tunnare med höjden (SPEC-L.12.2) |
+| 70 | `dl_water(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2) |
 
 ## Opkoder
 
@@ -33,6 +34,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x19 | `FOCUS` | distance, sharp, range, blur: f32; size: u8 | 18 |
 | 0x1A | `RIM` | image: u16; strength, width: f32 | 11 |
 | 0x1B | `AIR` | base, falloff: f32 | 9 |
+| 0x1C | `WATER` | model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32 | 133 |
 
 ## Gränser
 
@@ -51,3 +53,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_focus`: det den läser | 20 byte: distance, sharp, range, blur: f32; size: i32; `size` 1–4; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON` | SPEC-L.8.1, SPEC-L.8.2 |
 | `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |
 | `dl_air`: det den läser | 8 byte: base, falloff: f32; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
+| `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |

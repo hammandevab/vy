@@ -679,6 +679,29 @@ pub mod m3 {
     /// `base` and `falloff` of an `AIR`: least and largest of each
     /// (SPEC-L.12.2).
     pub const AIR_RANGES: [(f32, f32); 2] = [(-1_048_576.0, 1_048_576.0), (0.001, 1_048_576.0)];
+    /// Bytes `dl_water` reads: `m[12]`, `colour[3]`, `time` and four waves
+    /// of four `f32` (SPEC-L.14.2).
+    pub const WATER_ARG_BYTES: u32 = 128;
+    /// What `dl_water` reads at `ptr`, little-endian (SPEC-L.14.2).
+    pub const WATER_ARG_FIELDS: &str =
+        "m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32";
+    /// Bytes of a `WATER` with its opcode (SPEC-L.14.3).
+    pub const WATER_BYTES: u32 = 133;
+    /// Most `WATER` in a list (SPEC-L.14.1).
+    pub const MAX_WATERS: u32 = 16;
+    /// A wave's `angle`, `length`, `height` and `speed`: least and largest
+    /// of each (SPEC-L.14.2).
+    pub const WAVE_RANGES: [(f32, f32); 4] = [
+        (-1000.0, 1000.0),
+        (0.01, 100_000.0),
+        (0.0, 1000.0),
+        (-100_000.0, 100_000.0),
+    ];
+    /// Largest channel of a `WATER`'s `colour` (SPEC-L.14.2).
+    pub const MAX_WATER_COLOUR: f32 = 4.0;
+    /// What a pixel of a `WATER`'s polygons costs besides a `MESH`'s, for
+    /// its waves (SPEC-9.3.3).
+    pub const WAVE_UNITS_PER_PIXEL: u64 = 4;
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1143,6 +1166,10 @@ pub mod op {
     /// The fog and the haze thinned out with height, since ABI 1.9: base,
     /// falloff: f32 (SPEC-L.12.3).
     pub const AIR: u8 = 0x1B;
+    /// A model drawn as water, since ABI 1.9: model: u32; m[12]: f32;
+    /// colour[3]: f32; time: f32; wave[4]: angle, length, height, speed:
+    /// f32 (SPEC-L.14.3).
+    pub const WATER: u8 = 0x1C;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1301,7 +1328,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 7] = [
+    pub const ADDED_1_9: [Desc; 8] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1343,6 +1370,12 @@ pub mod op {
             name: "AIR",
             fields: "base, falloff: f32",
             bytes: "9",
+        },
+        Desc {
+            code: WATER,
+            name: "WATER",
+            fields: "model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32",
+            bytes: "133",
         },
     ];
 }
@@ -2060,6 +2093,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32],
         result: Some(I32),
         args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_water",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32",
     },
 ];
 
@@ -3401,13 +3440,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 69 and the opcodes 0x15 to
-    /// 0x1B, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 70 and the opcodes 0x15 to
+    /// 0x1C, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 69);
+        assert_eq!(imports().count(), 70);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3438,7 +3477,8 @@ mod tests {
                 (0x18, "TOON"),
                 (0x19, "FOCUS"),
                 (0x1A, "RIM"),
-                (0x1B, "AIR")
+                (0x1B, "AIR"),
+                (0x1C, "WATER")
             ]
         );
         for code in [
@@ -3449,6 +3489,7 @@ mod tests {
             op::FOCUS,
             op::RIM,
             op::AIR,
+            op::WATER,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3546,6 +3587,38 @@ mod tests {
         );
         assert_eq!(op::AIR, 0x1B);
         assert_eq!(op::ADDED_1_9[6].bytes, "9");
+    }
+
+    /// SPEC-L.14.2, SPEC-L.14.3: `dl_water` reads 128 bytes (a matrix, a
+    /// colour, the time and four waves of four `f32`), a `WATER` is 133
+    /// with its opcode and the model's id, and the limits are the spec's.
+    #[test]
+    fn spec_l_14_2_water_signature_and_sizes() {
+        let s = &IMPORTS_1_9[8];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_water",
+                &[I32, I32][..],
+                Some(I32),
+                "model: i32, ptr: i32"
+            )
+        );
+        assert_eq!(m3::WATER_ARG_BYTES, (12 + 3 + 1 + 16) * 4);
+        assert_eq!(m3::WATER_BYTES, 1 + 4 + m3::WATER_ARG_BYTES);
+        assert_eq!(m3::MAX_WATERS, 16);
+        assert_eq!(
+            m3::WAVE_RANGES,
+            [
+                (-1000.0, 1000.0),
+                (0.01, 100_000.0),
+                (0.0, 1000.0),
+                (-100_000.0, 100_000.0)
+            ]
+        );
+        assert_eq!(m3::MAX_WATER_COLOUR, 4.0);
+        assert_eq!(op::WATER, 0x1C);
+        assert_eq!(op::ADDED_1_9[7].bytes, "133");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

@@ -16,6 +16,7 @@ use std::sync::Arc;
 use vy_abi::m3;
 use vy_dl::{
     Air, Bend, Focus, Grade, Light, Look, Mesh, Op, Relief, Rim, Scene, Shade, Sparks, Toon, Trail,
+    Water,
 };
 
 use crate::raster::OP_UNITS;
@@ -90,7 +91,8 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Rim(_) => Some(8),
         Op::Air(_) => Some(9),
         Op::Bend(_) => Some(10),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(11),
+        Op::Water(_) => Some(11),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(12),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -119,9 +121,15 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
     let (mut sparks, mut counts_valid) = (0usize, true);
+    // SPEC-L.14.1: at most 16 WATER, each a MESH.
+    let mut waters = 0usize;
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
+            Op::Water(_) => {
+                models += 1;
+                waters += 1;
+            }
             Op::Sparks(sp) => {
                 models += 1;
                 sparks += sp.sparks.len();
@@ -189,6 +197,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // range.
         || (look.is_none() && air.is_some())
         || air.is_some_and(|a: Air| !a.values_valid())
+        // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
+        || (look.is_none() && waters > 0)
+        || waters > m3::MAX_WATERS as usize
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -267,11 +278,30 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                     opacity: 1.0,
                     additive: i32::from(flags) & m3::ADDITIVE != 0,
                 }),
+                water: None,
             });
             continue;
         }
+        // SPEC-L.15.1: a WATER is drawn as a MESH that receives the
+        // shadow and does not cast it, without an image.
+        let water = match op {
+            Op::Water(w) => Some(w),
+            _ => None,
+        };
         let (mesh, blend, bend) = match op {
             Op::Mesh(m) => (*m, None, None),
+            Op::Water(w) => (
+                Mesh {
+                    model: w.model,
+                    matrix: w.matrix,
+                    image: 0,
+                    tint: [1.0; 3],
+                    gloss: 0.0,
+                    flags: m3::RECEIVES as u8,
+                },
+                None,
+                None,
+            ),
             Op::Bend(b) => (b.mesh, None, Some(b)),
             Op::Glass(g) => (
                 Mesh {
@@ -297,6 +327,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         vertices += model.positions.len() as u64;
         let valid = match op {
             Op::Glass(g) => g.values_valid(),
+            Op::Water(w) => w.values_valid(),
             // SPEC-L.2.5: the model has a skin of as many joints.
             Op::Bend(b) => {
                 b.values_valid()
@@ -333,6 +364,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             image,
             at,
             blend,
+            water,
         });
     }
     if triangles > m3::MAX_TRIANGLES || vertices > m3::MAX_LIST_VERTICES {
@@ -591,6 +623,9 @@ pub(crate) struct Drawn<'a> {
     at: usize,
     /// `None` for a `MESH`.
     pub(crate) blend: Option<Blend>,
+    /// For a `WATER`, the op: its waves give the normal and its colour
+    /// the surface's (SPEC-L.15).
+    pub(crate) water: Option<&'a Water>,
 }
 
 impl Drawn<'_> {
@@ -991,7 +1026,15 @@ fn mesh_units(
         };
         let window = |u: u64| {
             let pass = if pre { u / DEPTHS_SHARE } else { 0 };
-            (u.saturating_mul(4 + u64::from(k)) / 4).saturating_add(pass)
+            // ABI 1.9: a WATER's waves, four units a pixel (SPEC-9.3.3).
+            let waves = if d.water.is_some() {
+                u.saturating_mul(m3::WAVE_UNITS_PER_PIXEL)
+            } else {
+                0
+            };
+            (u.saturating_mul(4 + u64::from(k)) / 4)
+                .saturating_add(pass)
+                .saturating_add(waves)
         };
         boxes = boxes.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
             boxes_units(pa, pb, pc)
@@ -2085,7 +2128,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                             + sc.ground[i] * (0.5 - 0.5 * r[1]));
                                 }
                             }
-                            c
+                            // ABI 1.9: a WATER's colour instead (SPEC-L.15.2,
+                            // SPEC-L.15.3).
+                            match d.water {
+                                Some(wt) => water_colour(wt, pos, vdir, l, s, sc),
+                                None => c,
+                            }
                         };
                         let dz = get(&ez);
                         let t = ((dz - sc.fog_start) / (sc.fog_full - sc.fog_start))
@@ -2462,6 +2510,45 @@ fn blur<const N: usize>(img: &[[f32; N]], w: usize, h: usize) -> Vec<[f32; N]> {
     };
     let rows = pass(img, true);
     pass(&rows, false)
+}
+
+/// SPEC-L.15.2: the waves' normal at `p` in the world, up being `y`.
+pub(crate) fn wave_normal(wt: &Water, p: [f32; 3]) -> [f32; 3] {
+    let mut g = [0.0f32; 2];
+    for &[angle, length, height, speed] in &wt.waves {
+        if height > 0.0 {
+            let k = 2.0 * core::f32::consts::PI / length;
+            let d = [angle.cos(), angle.sin()];
+            let theta = k * (d[0] * p[0] + d[1] * p[2] - speed * wt.time);
+            let a = height * k * theta.cos();
+            g[0] += a * d[0];
+            g[1] += a * d[1];
+        }
+    }
+    norm3([-g[0], 1.0, -g[1]])
+}
+
+/// SPEC-L.15.3: a WATER's colour at `p`, seen along `v` (towards the eye),
+/// with the sun towards `l` and its factor `s` there.
+pub(crate) fn water_colour(
+    wt: &Water,
+    p: [f32; 3],
+    v: [f32; 3],
+    l: [f32; 3],
+    s: f32,
+    sc: &Scene,
+) -> [f32; 3] {
+    let n = wave_normal(wt, p);
+    let nv = dot3(n, v);
+    let r: [f32; 3] = core::array::from_fn(|i| 2.0 * nv * n[i] - v[i]);
+    let f = 0.02 + 0.98 * (1.0 - nv.max(0.0)).powi(5);
+    let glint = 8.0 * s * dot3(r, l).max(0.0).powi(256);
+    let high = l[1].max(0.0);
+    core::array::from_fn(|i| {
+        let mirror = sc.sky[i] * (0.5 + 0.5 * r[1]) + sc.ground[i] * (0.5 - 0.5 * r[1]);
+        let body = wt.colour[i] * (0.5 * (sc.sky[i] + sc.ground[i]) + sc.sun[i] * s * high);
+        body * (1.0 - f) + f * mirror + sc.sun[i] * glint
+    })
 }
 
 /// SPEC-L.9.1: how soft each pixel is, `blur · clamp((|d − distance| −
@@ -4466,6 +4553,7 @@ mod tests {
                 image: None,
                 at: 1,
                 blend: None,
+                water: None,
             };
             let map = ShadowMap::draw(&[d], &sun);
             let lit: Vec<usize> = (0..map.depth.len())

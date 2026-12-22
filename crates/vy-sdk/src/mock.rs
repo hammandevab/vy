@@ -156,6 +156,14 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_water` (ABI 1.9): the model and the 32 numbers after it
+    /// (SPEC-L.14.2).
+    Water {
+        /// The model's id.
+        model: i32,
+        /// The matrix, colour, time and waves, in order.
+        values: std::vec::Vec<f32>,
+    },
     /// `dl_rim` (ABI 1.9): the image, `strength` and `width`
     /// (SPEC-L.10.2).
     Rim {
@@ -424,7 +432,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 15] = [
+const ANY_OF_THE_LAYER: [u8; 16] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -436,6 +444,7 @@ const ANY_OF_THE_LAYER: [u8; 15] = [
     vy_abi::op::FOCUS,
     vy_abi::op::RIM,
     vy_abi::op::AIR,
+    vy_abi::op::WATER,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -913,6 +922,7 @@ impl MockHost {
             Op::Focus(..) => Some(vy_abi::op::FOCUS),
             Op::Rim { .. } => Some(vy_abi::op::RIM),
             Op::Air(_) => Some(vy_abi::op::AIR),
+            Op::Water { .. } => Some(vy_abi::op::WATER),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1196,7 +1206,10 @@ impl MockHost {
         let (mut drawn, mut tris, mut verts, mut sparks) = (0u32, 0u64, 0u64, 0u32);
         for o in self.list() {
             match o {
-                Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } => {
+                Op::Mesh { model, .. }
+                | Op::Glass { model, .. }
+                | Op::Bend { model, .. }
+                | Op::Water { model, .. } => {
                     drawn += 1;
                     if let Some(m) = self.models.get(model) {
                         tris += m.1;
@@ -1461,6 +1474,71 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Focus(v, size as u8));
+        err::OK
+    }
+
+    /// `dl_water`, refusing in the order of SPEC-L.14.2.
+    pub(crate) fn dl_water(&mut self, model: i32, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::BEND,
+            op::WATER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_water", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let (drawn, tris, verts, _) = self.layer_counts();
+        let waters = self
+            .list()
+            .iter()
+            .filter(|o| matches!(o, Op::Water { .. }))
+            .count() as u32;
+        let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || waters >= m3::MAX_WATERS
+            || tris + this.1 > m3::MAX_TRIANGLES
+            || verts + this.2 > m3::MAX_LIST_VERTICES
+        {
+            self.refuse("dl_water", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::WATER_ARG_BYTES as usize || !self.models.contains_key(&model) {
+            self.refuse("dl_water", err::E_ARG);
+            return err::E_ARG;
+        }
+        let values: std::vec::Vec<f32> = b
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        let most = m3::MAX_MAGNITUDE;
+        let valid = values.iter().all(|v| v.is_finite())
+            && values[..12].iter().all(|v| v.abs() <= most)
+            && values[12..15]
+                .iter()
+                .all(|&c| (0.0..=m3::MAX_WATER_COLOUR).contains(&c))
+            && values[15].abs() <= most
+            && values[16..].chunks_exact(4).all(|w| {
+                w.iter()
+                    .zip(m3::WAVE_RANGES)
+                    .all(|(&v, (lo, hi))| (lo..=hi).contains(&v))
+            });
+        if !valid {
+            self.refuse("dl_water", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Water { model, values });
         err::OK
     }
 

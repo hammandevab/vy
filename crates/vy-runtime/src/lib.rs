@@ -2032,3 +2032,5 @@ mod skin_tests;
 mod sparks_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod toon_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod water_tests;

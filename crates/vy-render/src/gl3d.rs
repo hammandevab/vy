@@ -193,6 +193,12 @@ uniform sampler2D u_ao;
 uniform int u_sharp;
 uniform int u_soft;
 uniform float u_relief;
+// SPEC-L.15: a WATER: its colour, time and four waves (angle, length,
+// height, speed).
+uniform bool u_water;
+uniform vec3 u_water_colour;
+uniform float u_water_time;
+uniform vec4 u_waves[4];
 // SPEC-L.11.1: a RIM's strength (0 for none) and width.
 uniform float u_rim;
 uniform float u_rim_width;
@@ -397,6 +403,28 @@ void main() {
             vec3 r = 2.0 * nv * n - v;
             float f = 0.04 + max(u_gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
             c += u_gloss * f * corner * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
+        }
+        // SPEC-L.15.2, SPEC-L.15.3: a WATER's colour instead, from the
+        // waves' normal in the world.
+        if (u_water) {
+            vec2 g = vec2(0.0);
+            for (int i = 0; i < 4; i++) {
+                vec4 w = u_waves[i];
+                if (w.z > 0.0) {
+                    float k = 6.2831853 / w.y;
+                    vec2 d = vec2(cos(w.x), sin(w.x));
+                    float theta = k * (d.x * v_world.x + d.y * v_world.z - w.w * u_water_time);
+                    g += w.z * k * cos(theta) * d;
+                }
+            }
+            vec3 wn = normalize(vec3(-g.x, 1.0, -g.y));
+            float wnv = dot(wn, v);
+            vec3 r = 2.0 * wnv * wn - v;
+            float f = 0.02 + 0.98 * pow(1.0 - max(wnv, 0.0), 5.0);
+            float glint = 8.0 * sh * pow(max(dot(r, u_sun_dir), 0.0), 256.0);
+            vec3 mirror = u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y);
+            vec3 body = u_water_colour * (0.5 * (u_sky + u_ground) + u_sun * sh * max(u_sun_dir.y, 0.0));
+            c = body * (1.0 - f) + f * mirror + u_sun * glint;
         }
     }
     // SPEC-D.7.6, and SPEC-H.3.3's haze towards the sun.
@@ -2431,6 +2459,9 @@ impl Gl3d {
         gl.active_texture(gles::TEXTURE0);
         let relief_at = at("u_relief");
         let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
+        let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
+        let water_time_at = at("u_water_time");
+        let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
         let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
         let (unlit_at, receive_at, has_tex_at) = (at("u_unlit"), at("u_receive"), at("u_has_tex"));
@@ -2484,6 +2515,16 @@ impl Gl3d {
                 .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
             gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
             gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
+            // SPEC-L.15: a WATER's colour, time and waves.
+            gl.uniform_1_i32(water_at.as_ref(), i32::from(d.water.is_some()));
+            if let Some(wt) = d.water {
+                let c = wt.colour;
+                gl.uniform_3_f32(water_colour_at.as_ref(), c[0], c[1], c[2]);
+                gl.uniform_1_f32(water_time_at.as_ref(), wt.time);
+                for (w, at) in wt.waves.iter().zip(&waves_at) {
+                    gl.uniform_4_f32(at.as_ref(), w[0], w[1], w[2], w[3]);
+                }
+            }
             if d.image.is_some() {
                 let t = self.image(gl, images, mesh.image, linear)?;
                 gl.bind_texture(gles::TEXTURE_2D, Some(t));

@@ -611,6 +611,48 @@ pub(crate) fn glass(model: ModelId, glass: &Glass) -> Result<(), VyError> {
     check(unsafe { raw::dl_glass(model.0 as i32, b.as_ptr()) }).map(drop)
 }
 
+/// A model drawn as water (SPEC-L.14, SPEC-L.15), ABI 1.9: four waves at
+/// the page's `time` give each point a normal, and the surface mirrors
+/// the sky by how slanting it is seen and the sun as a glitter. No vertex
+/// moves, and the client has no clock: the same time draws the same
+/// water. The water lies in the world's plane with `y` up. It needs a
+/// [`Look`] and stands after the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Water {
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// The water's own colour, linear, 0–4 a channel.
+    pub colour: [f32; 3],
+    /// The page's time for the waves, in seconds or as it likes.
+    pub time: f32,
+    /// Four waves: `[angle, length, height, speed]`, the angle in radians
+    /// in the world's `x`–`z` plane; a height of 0 is none.
+    pub waves: [[f32; 4]; 4],
+}
+
+impl Water {
+    fn bytes(&self) -> [u8; m3::WATER_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::WATER_ARG_BYTES as usize];
+        let values = self
+            .matrix
+            .iter()
+            .chain(&self.colour)
+            .chain([&self.time])
+            .chain(self.waves.iter().flatten());
+        for (d, v) in out.chunks_exact_mut(4).zip(values) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// `dl_water` with `water`'s bytes (SPEC-L.14.2).
+pub(crate) fn water(model: ModelId, water: &Water) -> Result<(), VyError> {
+    let b = water.bytes();
+    // SAFETY: `b` holds the 128 bytes `dl_water` reads.
+    check(unsafe { raw::dl_water(model.0 as i32, b.as_ptr()) }).map(drop)
+}
+
 /// How light falls in the layer (SPEC-I.2.2, SPEC-I.3.1 to SPEC-I.3.7),
 /// ABI 1.6. It needs a [`Look`].
 #[derive(Clone, Copy, Debug, PartialEq)]

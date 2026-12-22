@@ -45,6 +45,8 @@ mod sparks_tests;
 pub mod text;
 #[cfg(test)]
 mod toon_tests;
+#[cfg(test)]
+mod water_tests;
 
 pub use cosmic_text::SwashImage;
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};

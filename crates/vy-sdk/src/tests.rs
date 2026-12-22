@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 69] = [
+    const BOUND: [&str; 70] = [
         "abi_version",
         "log",
         "request_frame",
@@ -93,6 +93,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_focus",
         "dl_rim",
         "dl_air",
+        "dl_water",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3410,4 +3411,91 @@ fn spec_l_12_1_the_sdk_lays_an_air_after_the_rims() {
     let at = ops.iter().position(|o| matches!(o, Op::Air(_))).unwrap();
     assert!(matches!(ops[at - 1], Op::Rim { .. }));
     assert_eq!(ops[at], Op::Air([1.5, 12.0]));
+}
+
+/// SPEC-L.14.1, SPEC-L.14.2: the SDK writes a water as the host reads it,
+/// 32 numbers after the model's id, and the mock holds a page to its
+/// place: it needs a look, comes after the bent models and before the
+/// glass; a value out of range is `Arg`.
+#[test]
+fn spec_l_14_1_the_sdk_lays_water_after_the_bends() {
+    use crate::m3::{self, Glass, Look, Mesh, Model, Scene, Water};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 0.0, 2.0], [0.0, 1.0, 0.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let water = Water {
+        matrix: Mesh::IDENTITY,
+        colour: [0.05, 0.12, 0.15],
+        time: 2.0,
+        waves: [
+            [0.3, 4.0, 0.05, 1.2],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+        ],
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.water(id, &water), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    let mut bad = water;
+    bad.waves[0][1] = 0.0;
+    assert_eq!(f.water(id, &bad), Err(VyError::Arg));
+    f.water(id, &water).unwrap();
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    assert_eq!(
+        f.water(id, &water),
+        Err(VyError::DlState),
+        "after the glass"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Water { .. }))
+        .unwrap();
+    let Op::Water { model, values } = &ops[at] else {
+        unreachable!()
+    };
+    assert_eq!(*model, id.0 as i32);
+    assert_eq!(values.len(), 32);
+    assert_eq!(&values[12..16], &[0.05, 0.12, 0.15, 2.0]);
+    assert_eq!(&values[16..20], &[0.3, 4.0, 0.05, 1.2]);
 }

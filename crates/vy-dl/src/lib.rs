@@ -163,6 +163,8 @@ pub enum Op {
     /// The fog and the haze thinned out with height, since ABI 1.9
     /// (SPEC-L.12.3).
     Air(Air),
+    /// A model drawn as water, since ABI 1.9 (SPEC-L.14.3).
+    Water(Water),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -855,9 +857,47 @@ impl Air {
     }
 }
 
+/// The fields of `WATER` (SPEC-L.14.3): a model drawn as water, with four
+/// waves at `time` (SPEC-L.15).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Water {
+    /// The model's id (SPEC-D.5.1).
+    pub model: u32,
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// The water's own colour, linear, 0–4 a channel.
+    pub colour: [f32; 3],
+    /// The page's time for the waves, of magnitude at most 2^20.
+    pub time: f32,
+    /// Four waves: `angle` (radians), `length`, `height` and `speed`; a
+    /// height of 0 is none.
+    pub waves: [[f32; 4]; 4],
+}
+
+impl Water {
+    /// True when the values are as SPEC-L.14.2 requires. Whether the model
+    /// exists is for whoever has it to say.
+    pub fn values_valid(&self) -> bool {
+        let most = vy_abi::m3::MAX_MAGNITUDE;
+        let within = |v: f32, (least, most): (f32, f32)| (least..=most).contains(&v);
+        self.matrix.iter().all(|v| v.is_finite() && v.abs() <= most)
+            && self.time.is_finite()
+            && self.time.abs() <= most
+            && self
+                .colour
+                .iter()
+                .all(|&c| within(c, (0.0, vy_abi::m3::MAX_WATER_COLOUR)))
+            && self.waves.iter().all(|w| {
+                w.iter()
+                    .zip(vy_abi::m3::WAVE_RANGES)
+                    .all(|(&v, r)| within(v, r))
+            })
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 15] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 16] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -869,6 +909,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 15] = [
     op::FOCUS,
     op::RIM,
     op::AIR,
+    op::WATER,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -889,6 +930,8 @@ pub const FOCUS_BYTES: usize = vy_abi::m3::FOCUS_BYTES as usize;
 pub const RIM_BYTES: usize = vy_abi::m3::RIM_BYTES as usize;
 /// Bytes of an `AIR` op on the wire (SPEC-L.12.3).
 pub const AIR_BYTES: usize = vy_abi::m3::AIR_BYTES as usize;
+/// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
+pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
 /// Encoder with the validation rules of SPEC §5.3 and §6.1.
 ///
@@ -919,6 +962,8 @@ pub struct DisplayList {
     reliefs: Vec<u16>,
     /// The images of the list's `RIM`, in order (SPEC-L.10.1).
     rims: Vec<u16>,
+    /// `WATER` in the list (SPEC-L.14.1).
+    waters: u32,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -958,6 +1003,7 @@ impl DisplayList {
         self.look = false;
         self.reliefs.clear();
         self.rims.clear();
+        self.waters = 0;
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1490,6 +1536,63 @@ impl DisplayList {
         self.f(air.base);
         self.f(air.falloff);
         self.layered(op::AIR);
+        Ok(())
+    }
+
+    /// `dl_water` may write a `WATER` for a model of `triangles` triangles
+    /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
+    /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
+    /// `GRADE`, a `RELIEF`, the `TOON`, the `FOCUS`, a `RIM`, the `AIR`, a
+    /// `BEND` or a `WATER` (SPEC-L.14.1), then it has room for the op, one
+    /// more `MESH` and their triangles and vertices, and fewer than 16
+    /// `WATER`.
+    pub fn may_water(&self, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::BEND,
+            op::WATER,
+        ];
+        if !self.open || !self.look || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if self.waters >= vy_abi::m3::MAX_WATERS {
+            return Err(err::E_DL_FULL);
+        }
+        self.room_for_model(WATER_BYTES, triangles, vertices)
+    }
+
+    /// `WATER` (SPEC-L.14.3) for a model of `triangles` triangles and
+    /// `vertices` vertices, after [`DisplayList::may_water`] and the
+    /// caller's checks.
+    pub fn water(&mut self, water: &Water, triangles: u64, vertices: u64) -> Result<(), i32> {
+        self.may_water(triangles, vertices)?;
+        self.buf.push(op::WATER);
+        self.u32(water.model);
+        for v in water.matrix {
+            self.f(v);
+        }
+        for v in water.colour {
+            self.f(v);
+        }
+        self.f(water.time);
+        for w in water.waves {
+            for v in w {
+                self.f(v);
+            }
+        }
+        self.layered(op::WATER);
+        self.meshes += 1;
+        self.triangles += triangles;
+        self.vertices += vertices;
+        self.waters += 1;
         Ok(())
     }
 
@@ -2064,6 +2167,28 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 edge: c.f32()?,
                 crease: c.f32()?,
             })),
+            op::WATER => {
+                let model = c.u32()?;
+                let mut matrix = [0.0; 12];
+                for x in &mut matrix {
+                    *x = c.f32()?;
+                }
+                let colour = [c.f32()?, c.f32()?, c.f32()?];
+                let time = c.f32()?;
+                let mut waves = [[0.0; 4]; 4];
+                for w in &mut waves {
+                    for x in w.iter_mut() {
+                        *x = c.f32()?;
+                    }
+                }
+                out.push(Op::Water(Water {
+                    model,
+                    matrix,
+                    colour,
+                    time,
+                    waves,
+                }));
+            }
             op::AIR => out.push(Op::Air(Air {
                 base: c.f32()?,
                 falloff: c.f32()?,
@@ -3373,6 +3498,95 @@ mod tests {
             let mut a = air();
             f(&mut a);
             assert!(!a.values_valid(), "{i}");
+        }
+    }
+
+    fn water() -> Water {
+        Water {
+            model: 3,
+            matrix: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.2, 0.0, 0.0, 1.0, 0.0],
+            colour: [0.05, 0.12, 0.15],
+            time: 6.5,
+            waves: [
+                [0.3, 4.0, 0.05, 1.2],
+                [1.9, 1.7, 0.02, 0.8],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+            ],
+        }
+    }
+
+    /// SPEC-L.14.1: a `WATER` stands after the `LOOK`, its `LIGHT`,
+    /// `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR` and
+    /// `BEND`, up to 16, and needs the `LOOK`; nothing of the layer before
+    /// it may come after it, a `BEND` neither, while a `GLASS` and sparks
+    /// may; and it counts as a `MESH` with its model's triangles and
+    /// vertices.
+    #[test]
+    fn spec_l_14_1_water_stands_after_the_bends_and_before_the_glass() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.mesh(&mesh(1), 1, 3).unwrap();
+        assert_eq!(dl.water(&water(), 2, 4), Err(err::E_DL_STATE), "no LOOK");
+        dl.look(&look()).unwrap();
+        dl.air(&air()).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        let (meshes, triangles) = (dl.meshes, dl.triangles);
+        dl.water(&water(), 2, 4).unwrap();
+        assert_eq!((dl.meshes, dl.triangles), (meshes + 1, triangles + 2));
+        dl.water(&water(), 2, 4).unwrap();
+        assert_eq!(dl.may_bend(1, 1, 3), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        dl.glass(&glass(1), 1, 3).unwrap();
+        assert_eq!(dl.may_water(2, 4), Err(err::E_DL_STATE), "after a GLASS");
+        dl.end().unwrap();
+        // Up to 16.
+        let mut dl = looked();
+        for _ in 0..16 {
+            dl.water(&water(), 2, 4).unwrap();
+        }
+        assert_eq!(dl.water(&water(), 2, 4), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.14.3: `WATER` on the wire: 0x1C, the model's id, then the
+    /// matrix, the colour, the time and four waves, little-endian, 133
+    /// bytes with the opcode; it decodes to what was written. SPEC-L.14.2:
+    /// its values are checked.
+    #[test]
+    fn spec_l_14_3_water_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, WATER_BYTES + 1);
+        assert_eq!(WATER_BYTES, 133);
+        assert_eq!(b[at], 0x1C);
+        assert_eq!(&b[at + 1..at + 5], &3u32.to_le_bytes());
+        assert_eq!(&b[at + 33..at + 37], &(-0.2f32).to_le_bytes());
+        assert_eq!(&b[at + 53..at + 57], &0.05f32.to_le_bytes());
+        assert_eq!(&b[at + 65..at + 69], &6.5f32.to_le_bytes());
+        assert_eq!(&b[at + 69..at + 73], &0.3f32.to_le_bytes());
+        assert_eq!(&b[at + 129..at + 133], &0.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Water(water())]);
+        assert!(water().values_valid());
+        let broken: [fn(&mut Water); 9] = [
+            |w| w.matrix[3] = f32::NAN,
+            |w| w.matrix[0] = 2.0e6,
+            |w| w.colour[1] = 4.5,
+            |w| w.time = f32::INFINITY,
+            |w| w.time = -2.0e6,
+            |w| w.waves[0][0] = 1001.0,
+            |w| w.waves[1][1] = 0.0,
+            |w| w.waves[2][2] = -0.1,
+            |w| w.waves[3][3] = 2.0e5,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut w = water();
+            f(&mut w);
+            assert!(!w.values_valid(), "{i}");
         }
     }
 

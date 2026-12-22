@@ -1265,6 +1265,7 @@ mod tests {
                 Op::Focus(f) => dl.focus(f).unwrap(),
                 Op::Rim(r) => dl.rim(r).unwrap(),
                 Op::Air(a) => dl.air(a).unwrap(),
+                Op::Water(w) => dl.water(w, 1, 3).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1319,6 +1320,7 @@ mod tests {
                 | Op::Focus(_)
                 | Op::Rim(_)
                 | Op::Air(_)
+                | Op::Water(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1352,6 +1354,7 @@ mod tests {
                 | Op::Focus(_)
                 | Op::Rim(_)
                 | Op::Air(_)
+                | Op::Water(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

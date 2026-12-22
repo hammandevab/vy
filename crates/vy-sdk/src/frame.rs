@@ -441,6 +441,21 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_water`: the model drawn as water, its waves at the page's time
+    /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
+    /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,
+    /// each counted as a mesh, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn water(
+        &mut self,
+        model: crate::m3::ModelId,
+        water: &crate::m3::Water,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::water(model, water)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After
