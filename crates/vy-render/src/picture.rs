@@ -97,17 +97,20 @@ impl PicturePlace {
         u64::from(self.part[2]) * u64::from(self.part[3])
     }
 
-    /// The pixels the budget is charged for (SPEC-L.35.5): those that are
-    /// filtered, whether or not they were kept from a frame before, as
-    /// many times as the picture is shrunk, up to the filter's reach. A
-    /// pixel takes 4 to 13 ns to filter in its own size or enlarged and 67
-    /// at a quarter of it.
-    pub(crate) fn charged(&self, src: [u16; 4]) -> u64 {
-        let shrunk = |s: u16, d: i64| (i64::from(s) + d - 1) / d;
-        let times = shrunk(src[2], self.w)
-            .max(shrunk(src[3], self.h))
-            .clamp(1, REACH);
-        self.area().saturating_mul(times as u64)
+    /// What the budget is charged for it, `weight` units being what a pixel
+    /// of an `IMAGE` costs (SPEC-L.35.5): every pixel that is filtered,
+    /// whether or not it was kept from a frame before, as many times as the
+    /// picture is shrunk, up to the filter's reach. A pixel takes 4 to 13 ns
+    /// to filter in its own size or enlarged and 67 at a quarter of it.
+    pub(crate) fn units(&self, src: [u16; 4], weight: u64) -> u64 {
+        let of = |s: u16, d: i64| {
+            let (s, d) = (u64::from(s), d.unsigned_abs());
+            (weight * s)
+                .div_ceil(d)
+                .clamp(weight, REACH as u64 * weight)
+        };
+        self.area()
+            .saturating_mul(of(src[2], self.w).max(of(src[3], self.h)))
     }
 
     /// The canvas position of the first filtered pixel.

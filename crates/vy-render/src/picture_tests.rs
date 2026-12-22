@@ -296,17 +296,21 @@ fn spec_l_35_5_what_a_picture_costs_and_keeps() {
     let mut t = TextEngine::new();
     let mut g = Gen(0x5EED_5035);
     let cache = cache_of(noise(&mut g, 64, 64));
-    let pixels = |t: &mut TextEngine, x: f32, w: f32, h: f32, side: u16| {
+    let units = |t: &mut TextEngine, x: f32, w: f32, h: f32, side: u16| {
         let list = one(x, 0.0, w, h, [0, 0, side, side], u32::MAX);
         let out = raster::render(&list, 100, 50, 1.0, t, &cache).unwrap();
-        (out.report.units - OP_UNITS) / PIPELINE_WEIGHT
+        out.report.units - OP_UNITS
+    };
+    let pixels = |t: &mut TextEngine, x: f32, w: f32, h: f32, side: u16| {
+        units(t, x, w, h, side) / PIPELINE_WEIGHT
     };
     for _ in 0..10 {
         assert_eq!(pixels(&mut t, 0.0, 30.0, 20.0, 20), 600);
     }
     assert_eq!(cache.pictures.counts(), (1, 600 * 4), "filtered once");
-    for (side, times) in [(19, 1), (21, 2), (40, 2), (41, 3), (61, 4)] {
-        assert_eq!(pixels(&mut t, 0.0, 30.0, 20.0, side), 600 * times);
+    // As the height is shrunk, 20 pixels: in sixteenths, rounded up.
+    for (side, each) in [(19, 16), (20, 16), (21, 17), (30, 24), (40, 32), (64, 52)] {
+        assert_eq!(units(&mut t, 0.0, 30.0, 20.0, side), 600 * each, "{side}");
     }
     assert_eq!(pixels(&mut t, 0.0, 2.0, 2.0, 64), 4 * 4);
     // Half off the canvas it is filtered whole, once wherever it slides;

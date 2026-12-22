@@ -1632,8 +1632,7 @@ impl Canvas<'_> {
         self.footprint = Some(visible);
         // What is kept from the frame before does not change what this one
         // costs (SPEC-L.35.5).
-        self.budget
-            .charge(p.charged(src).saturating_mul(PIPELINE_WEIGHT))?;
+        self.budget.charge(p.units(src, PIPELINE_WEIGHT))?;
         let (region, masked) = match self.through(None, true)? {
             Through::Canvas => (Some(p.on), false),
             Through::Pixels(b) => (p.on.intersect(&b), false),
