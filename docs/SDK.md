@@ -579,7 +579,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   och `point` säger var en hand eller ett svärds spets är. `meshes` ritar det figuren håller och `bends`
   figuren själv, böjd av klienten (`BEND`).
 - **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
-  hur många som än har den.
+  hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
   (`MANY`).
 - **`res::File`** läser en av paketets egna filer (`res_read`, SPEC bilaga L.32), så att figurer, banor

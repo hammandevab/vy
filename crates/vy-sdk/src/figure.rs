@@ -244,11 +244,26 @@ impl<'a> Crowd<'a> {
     /// [`Figure::bends`] may stand. A rigid part, a sword of its own, is
     /// not drawn: it would stand among the meshes.
     pub fn draw(&self, f: &mut Frame, pose: usize, at: &M34, tint: V3) -> Result<(), VyError> {
+        self.draw_as(f, pose, at, tint, self.body.image)
+    }
+
+    /// As [`Crowd::draw`], with another image in place of the painted one:
+    /// the same body in another coat, for no more than the image.
+    pub fn draw_as(
+        &self,
+        f: &mut Frame,
+        pose: usize,
+        at: &M34,
+        tint: V3,
+        image: ResourceId,
+    ) -> Result<(), VyError> {
         let b = &self.body;
         let joints = self.poses.get(pose).ok_or(VyError::Arg)?;
         for (part, &id) in b.asset.parts.iter().zip(&b.ids) {
             if let Some(skin) = part.skin {
-                f.bend(id, &b.mesh(part, *at, tint), &joints[skin as usize])?;
+                let mut mesh = b.mesh(part, *at, tint);
+                mesh.image = mesh.image.map(|_| image);
+                f.bend(id, &mesh, &joints[skin as usize])?;
             }
         }
         Ok(())

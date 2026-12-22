@@ -296,6 +296,38 @@ fn a_crowd_shares_its_poses() {
     f.end().unwrap();
 }
 
+/// One body in two coats: the same parts and joints, another image.
+#[test]
+fn one_of_a_crowd_wears_another_coat() {
+    crate::mock::reset();
+    let bytes = djupet("svardsman.vyt");
+    let mut crowd = Crowd::new(&bytes, ResourceId(1)).unwrap();
+    while crowd.upload_next().unwrap() {}
+    let rest = crowd.asset().rest();
+    let pose = crowd.pose(&rest);
+    let mut f = Frame::begin();
+    f.scene(&scene()).unwrap();
+    crowd.draw(&mut f, pose, &Mesh::IDENTITY, [1.0; 3]).unwrap();
+    crowd
+        .draw_as(&mut f, pose, &Mesh::IDENTITY, [1.0; 3], ResourceId(7))
+        .unwrap();
+    f.end().unwrap();
+    let images: Vec<u16> = crate::mock::with(|h| h.ops.clone())
+        .iter()
+        .filter_map(|o| match o {
+            // The image follows the matrix.
+            Op::Bend { args, .. } => Some(u16::from_le_bytes([args[48], args[49]])),
+            _ => None,
+        })
+        .collect();
+    let half = images.len() / 2;
+    assert!(half > 0 && images[..half].contains(&1));
+    for (own, other) in images[..half].iter().zip(&images[half..]) {
+        // What has no image has none in the other coat either.
+        assert_eq!(*other, if *own == 1 { 7 } else { *own });
+    }
+}
+
 /// Things that stand still are one `MANY` a part, each with all its places,
 /// or a `MESH` each for ABI 1.1, and nothing before they are uploaded.
 #[test]
