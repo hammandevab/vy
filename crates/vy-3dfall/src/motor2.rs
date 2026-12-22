@@ -467,8 +467,8 @@ pub fn run(
 /// each case of the 3D layer within the tolerance of the reference: this
 /// file's (granskning 0084, among them the view at half scale, fynd 2),
 /// then the bent figures, sparks and trails, the drawing, the focus, the
-/// rim, the air, the water, many of the same, matter, cut-outs and the
-/// water's mirror, each group a line, and the cases over the tolerance in
+/// rim, the air, the water, many of the same, matter, cut-outs, the
+/// water's mirror and the far shadows, each group a line, and the cases over the tolerance in
 /// `failures`.
 pub fn all(
     gl: &dyn Gl,
@@ -477,7 +477,7 @@ pub fn all(
 ) -> Result<Vec<String>, String> {
     let mut first = cases();
     first.extend(half_scale());
-    let groups: [(&str, Vec<Case>); 12] = [
+    let groups: [(&str, Vec<Case>); 13] = [
         ("motor 2", first),
         ("bend", crate::hud::cases()),
         ("sparks", crate::gnistor::cases()),
@@ -490,6 +490,7 @@ pub fn all(
         ("matter", crate::material::cases()),
         ("cut", crate::urklipp::cases()),
         ("mirror", crate::spegel::cases()),
+        ("far", crate::fjarran::cases()),
     ];
     let mut lines = Vec::new();
     for (label, group) in groups {

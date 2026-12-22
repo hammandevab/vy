@@ -1439,6 +1439,7 @@ pub fn abi_1_9_listing() -> String {
             "dl_matter" => "3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2)",
             "dl_cut" => "3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2)",
             "dl_mirror" => "3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2)",
+            "dl_far" => "3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1466,7 +1467,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 18] = [
+    let rows: [(&str, String, &str); 19] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1642,6 +1643,13 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_RIPPLE
             ),
             "SPEC-L.22.1, SPEC-L.22.2",
+        ),
+        (
+            "`dl_far`: det den tar",
+            "kartans mitt, `radius` och `reach`, belopp högst 2^20 och `radius` och `reach` minst \
+             2^-20, inget minne; högst en `FAR` i en lista"
+                .to_string(),
+            "SPEC-L.24.1, SPEC-L.24.2",
         ),
     ];
     for (name, value, rule) in rows {

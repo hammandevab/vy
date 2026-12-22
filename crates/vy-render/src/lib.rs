@@ -12,6 +12,8 @@ mod air_tests;
 pub mod bench;
 #[cfg(test)]
 mod cut_tests;
+#[cfg(test)]
+mod far_tests;
 #[cfg(any(feature = "gpu", test))]
 mod fill;
 #[cfg(test)]

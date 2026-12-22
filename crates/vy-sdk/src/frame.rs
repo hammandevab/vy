@@ -476,6 +476,17 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_far`: a second shadow map, where the scene's does not reach
+    /// (SPEC-L.24.2, SPEC-L.25), after the [`Frame::mirror`] and before
+    /// the bent models (SPEC-L.24.1); one a frame. It needs no
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn far(&mut self, far: &crate::m3::Far) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::far(far)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_water`: the model drawn as water, its waves at the page's time
     /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
     /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,

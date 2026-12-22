@@ -2015,6 +2015,8 @@ mod compile_limit_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod cut_tests;
 #[cfg(all(test, feature = "wasmtime"))]
+mod far_tests;
+#[cfg(all(test, feature = "wasmtime"))]
 mod focus_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod fuel_price_tests;

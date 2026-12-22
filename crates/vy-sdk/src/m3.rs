@@ -699,6 +699,28 @@ pub(crate) fn mirror(mirror: &Mirror) -> Result<(), VyError> {
     check(unsafe { raw::dl_mirror(mirror.height, mirror.ripple) }).map(drop)
 }
 
+/// A second shadow map (SPEC-L.24, SPEC-L.25), ABI 1.9: larger and
+/// coarser than the [`Scene`]'s, round `centre`, `radius` across and
+/// `reach` along the sun, for what the first does not reach: the houses,
+/// the quay and the lighthouse far from the figures' sharp shadows. One a
+/// frame; it needs no [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Far {
+    /// Its middle in the world.
+    pub centre: [f32; 3],
+    /// How far it reaches across the sun.
+    pub radius: f32,
+    /// How far it reaches along the sun.
+    pub reach: f32,
+}
+
+/// `dl_far` with `far`'s numbers (SPEC-L.24.2).
+pub(crate) fn far(far: &Far) -> Result<(), VyError> {
+    let [x, y, z] = far.centre;
+    // SAFETY: `dl_far` reads no memory.
+    check(unsafe { raw::dl_far(x, y, z, far.radius, far.reach) }).map(drop)
+}
+
 /// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
 pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
     let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];

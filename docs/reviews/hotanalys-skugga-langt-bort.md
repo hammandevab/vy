@@ -41,4 +41,7 @@ inget minne; opkoden bär talen (21 byte) och pekar inte på något utanför sig
 | Kostnaden | `spec_l_24_5_*` i vy-render |
 | Skuggan ur den andra kartan där den första inte når | `spec_l_25_*` i vy-render, och GL-vägen mot referensen i vy-shell |
 
-GL-vägens fall står i `crates/vy-3dfall/src/fjarran.rs`.
+GL-vägens fall står i `crates/vy-3dfall/src/fjarran.rs`: den första kartan når bara 1,5 kring
+lådan till vänster, så att den vridna lådan och klotet får sina skuggor ur den andra; i vanligt
+ljus och i linjärt ljus med mjuka skuggor. Uppmätt med Mesa llvmpipe: 0,000 % av pixlarna mer än
+16 fel i båda.

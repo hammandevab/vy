@@ -2433,6 +2433,22 @@ pub(crate) fn dl_mirror(host: &mut Host, height: f32, ripple: f32) -> i32 {
     }
 }
 
+pub(crate) fn dl_far(host: &mut Host, centre: [f32; 3], radius: f32, reach: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.24.2 gives: the list and its room, then
+    // the numbers.
+    let result = host.dl.far(&vy_dl::Far {
+        centre,
+        radius,
+        reach,
+    });
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(code) => host.refuse("dl_far", &code.into()),
+    }
+}
+
 pub(crate) fn dl_relief(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
     // Tried in the order SPEC-I.2.4 gives: the list, the bytes

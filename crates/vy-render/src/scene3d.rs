@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use vy_abi::m3;
 use vy_dl::{
-    Air, Bend, Cut, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim, Scene, Shade,
-    Sparks, Toon, Trail, Water,
+    Air, Bend, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim, Scene,
+    Shade, Sparks, Toon, Trail, Water,
 };
 
 use crate::raster::OP_UNITS;
@@ -93,9 +93,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Matter(_) => Some(10),
         Op::Cut(_) => Some(11),
         Op::Mirror(_) => Some(12),
-        Op::Bend(_) | Op::Many(_) => Some(13),
-        Op::Water(_) => Some(14),
-        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(15),
+        Op::Far(_) => Some(13),
+        Op::Bend(_) | Op::Many(_) => Some(14),
+        Op::Water(_) => Some(15),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(16),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -113,6 +114,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                     | [Op::Focus(_), Op::Focus(_)]
                     | [Op::Air(_), Op::Air(_)]
                     | [Op::Mirror(_), Op::Mirror(_)]
+                    | [Op::Far(_), Op::Far(_)]
             )
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
@@ -124,6 +126,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let mut matters: Vec<Matter> = Vec::new();
     let mut cuts: Vec<Cut> = Vec::new();
     let (mut mirror, mut mirrors) = (None::<Mirror>, 0usize);
+    let (mut far, mut fars) = (None::<Far>, 0usize);
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
     // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
     // SPARKS and TRAIL in range.
@@ -175,6 +178,10 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Mirror(m) => {
                 mirror = Some(*m);
                 mirrors += 1;
+            }
+            Op::Far(f) => {
+                far = Some(*f);
+                fars += 1;
             }
             _ => {}
         }
@@ -240,6 +247,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         || mirrors > 1
         || (look.is_none() && mirror.is_some())
         || mirror.is_some_and(|m: Mirror| !m.values_valid())
+        // SPEC-L.24.1, SPEC-L.24.4: one FAR at most, values in range.
+        || fars > 1
+        || far.is_some_and(|f: Far| !f.values_valid())
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
@@ -517,6 +527,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         cuts,
         cut_ops,
         mirror,
+        far,
     })
 }
 
@@ -562,6 +573,8 @@ pub struct Layer<'a> {
     cut_ops: usize,
     /// ABI 1.9: the water's plane and ripple (SPEC-L.22).
     pub(crate) mirror: Option<Mirror>,
+    /// ABI 1.9: the second shadow map (SPEC-L.24).
+    pub(crate) far: Option<Far>,
 }
 
 impl<'a> Layer<'a> {
@@ -890,11 +903,15 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         view: mirror_view(&sc.view, m.height),
         ..*sc
     });
+    // And what casts a shadow costs its boxes in a FAR's map too
+    // (SPEC-9.3.3, SPEC-L.24.5).
+    let far_sun = layer.far.map(|f| Sun::new(&far_scene(sc, &f)));
     let count = |d: &Drawn, s: &mut Scratch| {
         mesh_units(
             d,
             sc,
             mirrored.as_ref(),
+            far_sun.as_ref(),
             &sun,
             scale,
             w,
@@ -969,6 +986,10 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     // And its MATTER, an op each (SPEC-9.3.3, SPEC-L.18.5).
     used = used.saturating_add(OP_UNITS * layer.matter_ops as u64);
     used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
+    // And its FAR, an op (SPEC-9.3.3, SPEC-L.24.5).
+    if layer.far.is_some() {
+        used = used.saturating_add(OP_UNITS);
+    }
     // And its MIRROR, an op (SPEC-9.3.3, SPEC-L.22.5).
     if layer.mirror.is_some() {
         used = used.saturating_add(OP_UNITS);
@@ -1131,6 +1152,7 @@ fn mesh_units(
     d: &Drawn,
     sc: &Scene,
     mirror: Option<&Scene>,
+    far: Option<&Sun>,
     sun: &Sun,
     scale: f32,
     w: usize,
@@ -1247,6 +1269,18 @@ fn mesh_units(
                 h,
             );
             boxes = boxes.saturating_add(u.saturating_mul(4 + u64::from(k)) / 4);
+        }
+        // SPEC-L.24.5: its box in a FAR's map, as in the first.
+        if let (true, Some(fs)) = (casts, far) {
+            let fl = |i: usize| fs.apply(apply(m, positions[i]));
+            boxes = boxes.saturating_add(tri_units(
+                [fl(a), fl(b), fl(c)],
+                -1.0,
+                1.0,
+                to_map,
+                SHADOW,
+                SHADOW,
+            ));
         }
         if casts {
             let (pa, pb, pc) = (s.map[a], s.map[b], s.map[c]);
@@ -1588,6 +1622,17 @@ pub(crate) fn unit_bounded(v: [f32; 3]) -> [f32; 3] {
 }
 
 /// The eye in the world: -R^T t of the view matrix `v` (SPEC-D.7.4).
+/// SPEC-L.25.1: the scene whose shadow map is a `FAR`'s: `sc` with the
+/// map's middle, radius and reach in place of its own.
+pub(crate) fn far_scene(sc: &Scene, f: &Far) -> Scene {
+    Scene {
+        shadow_centre: f.centre,
+        shadow_radius: f.radius,
+        shadow_reach: f.reach,
+        ..*sc
+    }
+}
+
 /// SPEC-L.23.1: `view · S`, where `S` takes `(x, y, z)` to
 /// `(x, 2 · height − y, z)`: the eye seeing the world in the water's
 /// plane. Each row's y is turned, and its move takes `2 · height` of it.
@@ -2039,6 +2084,21 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     drop(depths);
     let soft = shade.map_or(0, |sh| i64::from(sh.soft));
     let sharp = shade.map_or(1, |sh| sh.sharp);
+    // ABI 1.9: a FAR's map, where the first does not reach, with its own
+    // move along the normal (SPEC-L.25.1, SPEC-L.25.2).
+    let far_map = match (layer.far, &shadows) {
+        (Some(f), Some(_)) => {
+            let far_sun = Sun::new(&far_scene(sc, &f));
+            let map = ShadowMap::draw(drawn, &far_sun, Some(layer));
+            let off = if soft > 0 {
+                (1.4 + 1.4 * soft as f32) * f.radius / SHADOW as f32
+            } else {
+                shadow_offset(f.radius)
+            };
+            Some((map, far_sun, off))
+        }
+        _ => None,
+    };
     let offset = if soft > 0 {
         (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SHADOW as f32
     } else {
@@ -2335,17 +2395,30 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                 let nl = dot3(n, l);
                                 let s = if nl > 0.0 {
                                     if let (true, Some(shadows)) = (receives, &shadows) {
-                                        let p = [
-                                            pos[0] + geo[0] * offset,
-                                            pos[1] + geo[1] * offset,
-                                            pos[2] + geo[2] * offset,
-                                        ];
-                                        let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
-                                        if soft > 0 {
-                                            soft_lit(&shadows.depth, q, margin, soft)
-                                        } else {
-                                            shadows.lit(q, margin)
-                                        }
+                                        // The share lit in a map, or none
+                                        // when the point is outside it.
+                                        let lit_in = |map: &ShadowMap, sun: &Sun, off: f32| {
+                                            let p = [
+                                                pos[0] + geo[0] * off,
+                                                pos[1] + geo[1] * off,
+                                                pos[2] + geo[2] * off,
+                                            ];
+                                            let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
+                                            q.iter().all(|v| (0.0..=1.0).contains(v)).then(|| {
+                                                if soft > 0 {
+                                                    soft_lit(&map.depth, q, margin, soft)
+                                                } else {
+                                                    map.lit(q, margin)
+                                                }
+                                            })
+                                        };
+                                        lit_in(shadows, &sun, offset)
+                                            .or_else(|| {
+                                                far_map
+                                                    .as_ref()
+                                                    .and_then(|(m, fs, o)| lit_in(m, fs, *o))
+                                            })
+                                            .unwrap_or(1.0)
                                     } else {
                                         1.0
                                     }

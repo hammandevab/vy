@@ -725,6 +725,8 @@ pub mod m3 {
     pub const MAX_MIRROR_HEIGHT: f32 = 1_048_576.0;
     /// Largest `ripple` of a `MIRROR` (SPEC-L.22.2).
     pub const MAX_RIPPLE: f32 = 64.0;
+    /// Bytes of a `FAR` with its opcode (SPEC-L.24.3).
+    pub const FAR_BYTES: u32 = 21;
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -1224,6 +1226,9 @@ pub mod op {
     /// The water's plane and how far its waves move what it mirrors,
     /// since ABI 1.9: height, ripple: f32 (SPEC-L.22.3).
     pub const MIRROR: u8 = 0x20;
+    /// A second shadow map, where the first does not reach, since ABI
+    /// 1.9: x, y, z, radius, reach: f32 (SPEC-L.24.3).
+    pub const FAR: u8 = 0x21;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1382,7 +1387,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 12] = [
+    pub const ADDED_1_9: [Desc; 13] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1454,6 +1459,12 @@ pub mod op {
             name: "MIRROR",
             fields: "height, ripple: f32",
             bytes: "9",
+        },
+        Desc {
+            code: FAR,
+            name: "FAR",
+            fields: "x, y, z, radius, reach: f32",
+            bytes: "21",
         },
     ];
 }
@@ -2201,6 +2212,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[F32, F32],
         result: Some(I32),
         args: "height: f32, ripple: f32",
+    },
+    Sig {
+        name: "dl_far",
+        params: &[F32, F32, F32, F32, F32],
+        result: Some(I32),
+        args: "x: f32, y: f32, z: f32, radius: f32, reach: f32",
     },
 ];
 
@@ -3542,13 +3559,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 74 and the opcodes 0x15 to
-    /// 0x20, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 75 and the opcodes 0x15 to
+    /// 0x21, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 74);
+        assert_eq!(imports().count(), 75);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3584,7 +3601,8 @@ mod tests {
                 (0x1D, "MANY"),
                 (0x1E, "MATTER"),
                 (0x1F, "CUT"),
-                (0x20, "MIRROR")
+                (0x20, "MIRROR"),
+                (0x21, "FAR")
             ]
         );
         for code in [
@@ -3600,6 +3618,7 @@ mod tests {
             op::MATTER,
             op::CUT,
             op::MIRROR,
+            op::FAR,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3810,6 +3829,26 @@ mod tests {
         assert_eq!((m3::MAX_MIRROR_HEIGHT, m3::MAX_RIPPLE), (1_048_576.0, 64.0));
         assert_eq!(op::MIRROR, 0x20);
         assert_eq!(op::ADDED_1_9[11].bytes, "9");
+    }
+
+    /// SPEC-L.24.2, SPEC-L.24.3: `dl_far` takes the map's middle, radius
+    /// and reach and reads no memory, and a `FAR` is 21 bytes with its
+    /// opcode.
+    #[test]
+    fn spec_l_24_2_far_signature_and_sizes() {
+        let s = &IMPORTS_1_9[13];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_far",
+                &[F32, F32, F32, F32, F32][..],
+                Some(I32),
+                "x: f32, y: f32, z: f32, radius: f32, reach: f32"
+            )
+        );
+        assert_eq!(m3::FAR_BYTES, 1 + 5 * 4);
+        assert_eq!(op::FAR, 0x21);
+        assert_eq!(op::ADDED_1_9[12].bytes, "21");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,

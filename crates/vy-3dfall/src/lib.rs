@@ -12,6 +12,7 @@ use vy_render::ImageCache;
 /// A case: its name, its display list's bytes and its images and models.
 pub type Case = (&'static str, Vec<u8>, ImageCache);
 
+pub mod fjarran;
 pub mod gnistor;
 pub mod hud;
 pub mod kantljus;

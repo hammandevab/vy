@@ -176,6 +176,9 @@ pub enum Op {
     /// The water's plane and how far its waves move what it mirrors,
     /// since ABI 1.9 (SPEC-L.22.3).
     Mirror(Mirror),
+    /// A second shadow map, where the first does not reach, since ABI
+    /// 1.9 (SPEC-L.24.3).
+    Far(Far),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -1005,9 +1008,34 @@ impl Mirror {
     }
 }
 
+/// The fields of `FAR` (SPEC-L.24.3): a second shadow map round `centre`,
+/// `radius` across and `reach` along the sun, where the first does not
+/// reach (SPEC-L.25).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Far {
+    /// Its middle in the world.
+    pub centre: [f32; 3],
+    /// How far it reaches across the sun.
+    pub radius: f32,
+    /// How far it reaches along the sun.
+    pub reach: f32,
+}
+
+impl Far {
+    /// True when the values are as SPEC-L.24.2 requires.
+    pub fn values_valid(&self) -> bool {
+        let least = vy_abi::m3::MIN_SHADOW_SIZE;
+        self.centre.iter().all(|&v| within(v))
+            && within(self.radius)
+            && within(self.reach)
+            && self.radius >= least
+            && self.reach >= least
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 20] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 21] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -1024,6 +1052,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 20] = [
     op::MATTER,
     op::CUT,
     op::MIRROR,
+    op::FAR,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -1050,6 +1079,8 @@ pub const MATTER_BYTES: usize = vy_abi::m3::MATTER_BYTES as usize;
 pub const CUT_BYTES: usize = vy_abi::m3::CUT_BYTES as usize;
 /// Bytes of a `MIRROR` op on the wire (SPEC-L.22.3).
 pub const MIRROR_BYTES: usize = vy_abi::m3::MIRROR_BYTES as usize;
+/// Bytes of a `FAR` op on the wire (SPEC-L.24.3).
+pub const FAR_BYTES: usize = vy_abi::m3::FAR_BYTES as usize;
 /// Bytes of a `WATER` op on the wire (SPEC-L.14.3).
 pub const WATER_BYTES: usize = vy_abi::m3::WATER_BYTES as usize;
 
@@ -1411,6 +1442,7 @@ impl DisplayList {
             op::MATTER,
             op::CUT,
             op::MIRROR,
+            op::FAR,
             op::BEND,
             op::MANY,
         ];
@@ -1817,6 +1849,54 @@ impl DisplayList {
         Ok(())
     }
 
+    /// `dl_far` may write a `FAR`, as SPEC-L.24.2 tries it: the list has a
+    /// `SCENE` and its last op is the `SCENE`, a `MESH`, the `LOOK`, a
+    /// `LIGHT`, the `SHADE`, the `GRADE`, a `RELIEF`, the `TOON`, the
+    /// `FOCUS`, a `RIM`, the `AIR`, a `MATTER`, a `CUT` or the `MIRROR`
+    /// (SPEC-L.24.1), so that a second is refused, then it has room.
+    pub fn may_far(&self) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !self.has_room(FAR_BYTES) {
+            return Err(err::E_DL_FULL);
+        }
+        Ok(())
+    }
+
+    /// `FAR` (SPEC-L.24.3), after [`DisplayList::may_far`]; values out of
+    /// range are `E_ARG`.
+    pub fn far(&mut self, far: &Far) -> Result<(), i32> {
+        self.may_far()?;
+        if !far.values_valid() {
+            return Err(err::E_ARG);
+        }
+        self.buf.push(op::FAR);
+        for v in far.centre {
+            self.f(v);
+        }
+        self.f(far.radius);
+        self.f(far.reach);
+        self.layered(op::FAR);
+        Ok(())
+    }
+
     /// `dl_water` may write a `WATER` for a model of `triangles` triangles
     /// and `vertices` vertices, as SPEC-L.14.2 tries it: the list has a
     /// `LOOK` and its last op is the `LOOK`, a `LIGHT`, the `SHADE`, the
@@ -1838,6 +1918,7 @@ impl DisplayList {
             op::MATTER,
             op::CUT,
             op::MIRROR,
+            op::FAR,
             op::BEND,
             op::MANY,
             op::WATER,
@@ -1902,6 +1983,7 @@ impl DisplayList {
             op::MATTER,
             op::CUT,
             op::MIRROR,
+            op::FAR,
             op::BEND,
             op::MANY,
         ];
@@ -2531,6 +2613,11 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
             op::MIRROR => out.push(Op::Mirror(Mirror {
                 height: c.f32()?,
                 ripple: c.f32()?,
+            })),
+            op::FAR => out.push(Op::Far(Far {
+                centre: [c.f32()?, c.f32()?, c.f32()?],
+                radius: c.f32()?,
+                reach: c.f32()?,
             })),
             op::MANY => {
                 let model = c.u32()?;
@@ -4263,6 +4350,84 @@ mod tests {
             assert!(!broken.values_valid(), "{broken:?}");
             let mut dl = looked();
             assert_eq!(dl.mirror(&broken), Err(err::E_ARG));
+        }
+    }
+
+    fn far() -> Far {
+        Far {
+            centre: [0.0, 0.0, 60.0],
+            radius: 120.0,
+            reach: 200.0,
+        }
+    }
+
+    /// SPEC-L.24.1: a `FAR` stands after the `MIRROR` and the rest of the
+    /// layer's settings, one at most, and needs no `LOOK`; nothing before
+    /// it may come after it, while a `BEND`, a `MANY` and a `WATER` may.
+    #[test]
+    fn spec_l_24_1_far_stands_after_the_mirror() {
+        let mut dl = open();
+        assert_eq!(dl.far(&far()), Err(err::E_DL_STATE), "no SCENE");
+        dl.scene(&hopp_scene()).unwrap();
+        dl.far(&far()).unwrap();
+        assert_eq!(dl.far(&far()), Err(err::E_DL_STATE), "a second");
+        assert_eq!(dl.may_mesh(1, 3), Err(err::E_DL_STATE));
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.cut(&cut(4)).unwrap();
+        dl.mirror(&mirror()).unwrap();
+        dl.far(&far()).unwrap();
+        assert_eq!(dl.may_mirror(), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_cut(), Err(err::E_DL_STATE));
+        dl.many(&many(1), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        assert_eq!(dl.may_far(), Err(err::E_DL_STATE), "after a BEND");
+        dl.water(&water(), 2, 4).unwrap();
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.24.3: `FAR` on the wire: 0x21, the middle, the radius and the
+    /// reach, 21 bytes with the opcode; it decodes to what was written.
+    /// SPEC-L.24.2: its values are checked.
+    #[test]
+    fn spec_l_24_3_far_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.far(&far()).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, FAR_BYTES + 1);
+        assert_eq!(FAR_BYTES, 21);
+        assert_eq!(b[at], 0x21);
+        assert_eq!(&b[at + 9..at + 13], &60.0f32.to_le_bytes());
+        assert_eq!(&b[at + 13..at + 17], &120.0f32.to_le_bytes());
+        assert_eq!(&b[at + 17..at + 21], &200.0f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Far(far())]);
+        for broken in [
+            Far {
+                centre: [f32::NAN, 0.0, 0.0],
+                ..far()
+            },
+            Far {
+                centre: [0.0, 2.0e6, 0.0],
+                ..far()
+            },
+            Far {
+                radius: 0.0,
+                ..far()
+            },
+            Far {
+                reach: -1.0,
+                ..far()
+            },
+            Far {
+                radius: f32::INFINITY,
+                ..far()
+            },
+        ] {
+            assert!(!broken.values_valid(), "{broken:?}");
+            let mut dl = looked();
+            assert_eq!(dl.far(&broken), Err(err::E_ARG));
         }
     }
 

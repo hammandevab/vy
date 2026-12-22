@@ -9,7 +9,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
 - Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L).
 
-## Importer (13)
+## Importer (14)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
@@ -26,6 +26,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 72 | `dl_matter(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2) |
 | 73 | `dl_cut(image: i32, edge: f32) -> i32` | `(i32, f32) -> i32` | 3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2) |
 | 74 | `dl_mirror(height: f32, ripple: f32) -> i32` | `(f32, f32) -> i32` | 3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2) |
+| 75 | `dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32` | `(f32, f32, f32, f32, f32) -> i32` | 3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2) |
 
 ## Opkoder
 
@@ -43,6 +44,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 0x1E | `MATTER` | image, map: u16; glow: f32 | 9 |
 | 0x1F | `CUT` | image: u16; edge: f32 | 7 |
 | 0x20 | `MIRROR` | height, ripple: f32 | 9 |
+| 0x21 | `FAR` | x, y, z, radius, reach: f32 | 21 |
 
 ## Gränser
 
@@ -66,3 +68,4 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |
 | `dl_cut`: det den tar | bildens nummer och `edge` 0.01–1, inget minne; högst 64 `CUT` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.20.1, SPEC-L.20.2 |
 | `dl_mirror`: det den tar | planets `height`, belopp högst 1048576, och `ripple` 0–64, inget minne; högst en `MIRROR` i en lista, efter dess `LOOK` | SPEC-L.22.1, SPEC-L.22.2 |
+| `dl_far`: det den tar | kartans mitt, `radius` och `reach`, belopp högst 2^20 och `radius` och `reach` minst 2^-20, inget minne; högst en `FAR` i en lista | SPEC-L.24.1, SPEC-L.24.2 |

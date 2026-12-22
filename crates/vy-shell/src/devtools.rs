@@ -314,6 +314,15 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Far(f) => OpInfo {
+                name: "FAR",
+                bytes: vy_dl::FAR_BYTES,
+                detail: format!(
+                    "mitt ({:.1}, {:.1}, {:.1}), radie {:.1}, räckvidd {:.1}",
+                    f.centre[0], f.centre[1], f.centre[2], f.radius, f.reach
+                ),
+                rect: None,
+            },
             vy_dl::Op::Mirror(m) => OpInfo {
                 name: "MIRROR",
                 bytes: vy_dl::MIRROR_BYTES,

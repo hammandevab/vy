@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 74] = [
+    const BOUND: [&str; 75] = [
         "abi_version",
         "log",
         "request_frame",
@@ -98,6 +98,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_matter",
         "dl_cut",
         "dl_mirror",
+        "dl_far",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3869,6 +3870,85 @@ fn spec_l_22_1_the_sdk_lays_a_mirror_after_the_look() {
         Op::Mirror {
             height: 0.25,
             ripple: 6.0
+        }
+    );
+}
+
+/// SPEC-L.24.1, SPEC-L.24.2: the SDK lays a `FAR` after the layer's
+/// settings, without a `LOOK`, one a frame, and refuses numbers out of
+/// range.
+#[test]
+fn spec_l_24_1_the_sdk_lays_a_far_without_a_look() {
+    use crate::m3::{self, Far, Mesh, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let far = Far {
+        centre: [0.0, 0.0, 60.0],
+        radius: 120.0,
+        reach: 200.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    for broken in [
+        Far { radius: 0.0, ..far },
+        Far {
+            centre: [f32::NAN, 0.0, 0.0],
+            ..far
+        },
+        Far {
+            reach: 3.0e6,
+            ..far
+        },
+    ] {
+        assert_eq!(f.far(&broken), Err(VyError::Arg), "{broken:?}");
+    }
+    f.far(&far).unwrap();
+    assert_eq!(f.far(&far), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Far { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Mesh { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Far {
+            centre: [0.0, 0.0, 60.0],
+            radius: 120.0,
+            reach: 200.0
         }
     );
 }

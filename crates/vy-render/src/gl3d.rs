@@ -115,6 +115,9 @@ const MAP_UNIT: u32 = 4;
 /// The texture unit of a MIRROR's image in the layer's program
 /// (SPEC-L.23.2).
 const MIRROR_UNIT: u32 = 5;
+/// The texture unit of a FAR's shadow map in the layer's program
+/// (SPEC-L.25.2).
+const FAR_UNIT: u32 = 6;
 
 const VERTEX: &str = r#"
 uniform mat4 u_model;
@@ -178,6 +181,12 @@ uniform float u_offset;
 uniform float u_margin;
 uniform sampler2D u_shadow;
 uniform mat4 u_light;
+// SPEC-L.25.2: a FAR's shadow map, where the first does not reach, and
+// its move along the normal.
+uniform bool u_far;
+uniform sampler2D u_shadow_far;
+uniform mat4 u_light_far;
+uniform float u_offset_far;
 // ABI 1.5 (SPEC appendix H).
 uniform bool u_linear;
 uniform float u_haze;
@@ -254,19 +263,20 @@ float hard(float shine) {
 // its normal, that are not nearer the sun than it less the margin; outside
 // the map, lit. With `u_soft` k (SPEC-I.3.4) the (2k + 1)^2 round it,
 // weighed by (k + 1 - |i|)(k + 1 - |j|).
-float shadow(vec3 n) {
-    vec3 s = (u_light * vec4(v_world + n * u_offset, 1.0)).xyz * 0.5 + 0.5;
+// SPEC-L.25.2: the share lit in `map`, or -1 outside it.
+float lit_in(sampler2D map, mat4 light, float offset, vec3 n) {
+    vec3 s = (light * vec4(v_world + n * offset, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) {
-        return 1.0;
+        return -1.0;
     }
-    ivec2 size = textureSize(u_shadow, 0);
+    ivec2 size = textureSize(map, 0);
     ivec2 at = ivec2(floor(s.xy * vec2(size)));
     if (u_soft == 0) {
         float lit = 0.0;
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
                 ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
-                lit += (s.z - u_margin <= texelFetch(u_shadow, q, 0).r) ? 1.0 : 0.0;
+                lit += (s.z - u_margin <= texelFetch(map, q, 0).r) ? 1.0 : 0.0;
             }
         }
         return lit / 9.0;
@@ -281,10 +291,25 @@ float shadow(vec3 n) {
             float w = float((u_soft + 1 - abs(dx)) * (u_soft + 1 - abs(dy)));
             all += w;
             ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
-            lit += (s.z - u_margin <= texelFetch(u_shadow, q, 0).r) ? w : 0.0;
+            lit += (s.z - u_margin <= texelFetch(map, q, 0).r) ? w : 0.0;
         }
     }
     return lit / all;
+}
+
+// The first map where it reaches, a FAR's where it does not, else lit.
+float shadow(vec3 n) {
+    float near = lit_in(u_shadow, u_light, u_offset, n);
+    if (near >= 0.0) {
+        return near;
+    }
+    if (u_far) {
+        float far = lit_in(u_shadow_far, u_light_far, u_offset_far, n);
+        if (far >= 0.0) {
+            return far;
+        }
+    }
+    return 1.0;
 }
 
 // SPEC-I.3.5: read along the way the image is drawn out, up to u_sharp
@@ -1143,6 +1168,9 @@ pub(crate) struct Gl3d {
     /// the texture it is resolved into, made the first time a layer has
     /// one.
     mirror: Option<(Msaa, Target)>,
+    /// A FAR's shadow map and its framebuffer (SPEC-L.25.1), made the
+    /// first time a layer has one.
+    far_map: Option<(gles::Texture, gles::Framebuffer)>,
     /// By image cache and model id: ids are never given twice in a cache
     /// (SPEC-D.5.1), and every cache has an id of its own.
     models: HashMap<(u64, u32), GpuModel>,
@@ -1279,46 +1307,7 @@ impl Gl3d {
             SHADOW_FRAGMENT,
             &ATTRIBUTES,
         )?;
-        let shadow_map = gl.create_texture().map_err(GlError::Setup)?;
-        gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
-        gl.tex_image_2d(
-            gles::TEXTURE_2D,
-            0,
-            gles::DEPTH_COMPONENT32F as i32,
-            SIDE,
-            SIDE,
-            0,
-            gles::DEPTH_COMPONENT,
-            gles::FLOAT,
-            gles::PixelUnpackData::Slice(None),
-        );
-        for (k, v) in [
-            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-            (gles::TEXTURE_COMPARE_MODE, gles::NONE),
-            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-        ] {
-            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-        }
-        let shadow_fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
-        gl.framebuffer_texture_2d(
-            gles::FRAMEBUFFER,
-            gles::DEPTH_ATTACHMENT,
-            gles::TEXTURE_2D,
-            Some(shadow_map),
-            0,
-        );
-        gl.draw_buffers(&[gles::NONE]);
-        gl.read_buffer(gles::NONE);
-        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
-        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-        if status != gles::FRAMEBUFFER_COMPLETE {
-            return Err(GlError::Setup(format!(
-                "the shadow map's framebuffer 0x{status:04X}"
-            )));
-        }
+        let (shadow_map, shadow_fbo) = Self::new_shadow_map(gl)?;
         Ok(Self {
             program,
             shadow_program,
@@ -1326,6 +1315,7 @@ impl Gl3d {
             shadow_fbo,
             msaa: None,
             mirror: None,
+            far_map: None,
             models: HashMap::new(),
             images: HashMap::new(),
             frame: 0,
@@ -1967,6 +1957,54 @@ impl Gl3d {
         Ok(())
     }
 
+    /// A shadow map of `SIDE` x `SIDE` depths with its framebuffer
+    /// (SPEC-D.7.5, SPEC-L.25.1).
+    unsafe fn new_shadow_map(
+        gl: &dyn gles::Gl,
+    ) -> Result<(gles::Texture, gles::Framebuffer), GlError> {
+        let shadow_map = gl.create_texture().map_err(GlError::Setup)?;
+        gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
+        gl.tex_image_2d(
+            gles::TEXTURE_2D,
+            0,
+            gles::DEPTH_COMPONENT32F as i32,
+            SIDE,
+            SIDE,
+            0,
+            gles::DEPTH_COMPONENT,
+            gles::FLOAT,
+            gles::PixelUnpackData::Slice(None),
+        );
+        for (k, v) in [
+            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
+            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
+            (gles::TEXTURE_COMPARE_MODE, gles::NONE),
+            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
+            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
+        }
+        let shadow_fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
+        gl.framebuffer_texture_2d(
+            gles::FRAMEBUFFER,
+            gles::DEPTH_ATTACHMENT,
+            gles::TEXTURE_2D,
+            Some(shadow_map),
+            0,
+        );
+        gl.draw_buffers(&[gles::NONE]);
+        gl.read_buffer(gles::NONE);
+        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
+        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
+        if status != gles::FRAMEBUFFER_COMPLETE {
+            return Err(GlError::Setup(format!(
+                "the shadow map's framebuffer 0x{status:04X}"
+            )));
+        }
+        Ok((shadow_map, shadow_fbo))
+    }
+
     unsafe fn ensure_msaa(
         &mut self,
         gl: &dyn gles::Gl,
@@ -2460,9 +2498,29 @@ impl Gl3d {
                 None => None,
             });
         }
-        // SPEC-D.7.5: the sun's shadow map.
-        if shadows {
-            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(self.shadow_fbo));
+        // SPEC-D.7.5: the sun's shadow map; and a FAR's, where the first
+        // does not reach (SPEC-L.25.1).
+        let far = layer.far.filter(|_| shadows).map(|f| {
+            let fs = Sun::new(&scene3d::far_scene(sc, &f));
+            (f, self::light(&fs))
+        });
+        let far_map = match far {
+            Some(_) => Some(match self.far_map {
+                Some(m) => m,
+                None => {
+                    let m = Self::new_shadow_map(gl)?;
+                    self.far_map = Some(m);
+                    m
+                }
+            }),
+            None => None,
+        };
+        let mut maps = vec![(self.shadow_fbo, light)];
+        if let (Some((_, fl)), Some((_, fbo))) = (far, far_map) {
+            maps.push((fbo, fl));
+        }
+        for (map_fbo, map_light) in maps.into_iter().filter(|_| shadows) {
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(map_fbo));
             gl.viewport(0, 0, SIDE, SIDE);
             gl.clear_depth_f32(1.0);
             gl.clear(gles::DEPTH_BUFFER_BIT);
@@ -2471,7 +2529,7 @@ impl Gl3d {
             gl.uniform_matrix_4_f32_slice(
                 gl.get_uniform_location(p, "u_light").as_ref(),
                 false,
-                &light,
+                &map_light,
             );
             let model_at = gl.get_uniform_location(p, "u_model");
             let bend_at = gl.get_uniform_location(p, "u_bend");
@@ -2636,6 +2694,23 @@ impl Gl3d {
             gl.active_texture(gles::TEXTURE1);
             gl.bind_texture(gles::TEXTURE_2D, Some(self.shadow_map));
             gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
+            // SPEC-L.25.2: a FAR's map, where the first does not reach.
+            gl.uniform_1_i32(at("u_far").as_ref(), i32::from(far_map.is_some()));
+            gl.uniform_1_i32(at("u_shadow_far").as_ref(), FAR_UNIT as i32);
+            gl.active_texture(gles::TEXTURE0 + FAR_UNIT);
+            gl.bind_texture(gles::TEXTURE_2D, far_map.map(|(t, _)| t));
+            gl.active_texture(gles::TEXTURE0);
+            if let Some((f, fl)) = far {
+                gl.uniform_matrix_4_f32_slice(at("u_light_far").as_ref(), false, &fl);
+                f1(
+                    "u_offset_far",
+                    if soft > 0 {
+                        (1.4 + 1.4 * soft as f32) * f.radius / SIDE as f32
+                    } else {
+                        scene3d::shadow_offset(f.radius)
+                    },
+                );
+            }
             gl.uniform_1_i32(at("u_tex").as_ref(), 0);
             // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
             let ao_tex = self
@@ -2879,6 +2954,10 @@ impl Gl3d {
                     gl.delete_renderbuffer(b);
                 }
                 Self::drop_target(gl, t);
+            }
+            if let Some((t, f)) = self.far_map.take() {
+                gl.delete_framebuffer(f);
+                gl.delete_texture(t);
             }
             if let Some(post) = self.post.as_mut() {
                 if let Some(t) = post.hdr.take() {
