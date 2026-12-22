@@ -537,4 +537,11 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   (`crates/vy-3dfall/src/fjarran.rs`), 0,000 % av pixlarna mer än 16 från referensen.
 - **Däckets hus** kastar nu skugga, ur den andra kartan; den första är kvar kring däcket.
 
-**Kvar:** instanser i ett anrop på grafikkortet.
+### Instanser i ett anrop
+
+- **Grafikkortet ritar en `MANY`:s instanser i ett anrop** i varje pass (skuggkartorna, förpasset,
+  spegelbilden och bilden), med varje instans matris, normalmatris och ton ur en buffert. Reglerna
+  är desamma (SPEC-L.17.1); det är klientens sätt att rita dem.
+
+Alla glapp i tabellen ovan är nu stängda, de sista med andra lösningar än tabellen föreslog:
+skuggor långt bort med en andra karta som sidan väljer, och komprimerade texturer, som väntar.
