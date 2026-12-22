@@ -3508,7 +3508,7 @@ fn spec_l_14_1_the_sdk_lays_water_after_the_bends() {
     assert_eq!(&values[16..20], &[0.3, 4.0, 0.05, 1.2]);
 }
 
-/// SPEC-L.16.1, SPEC-L.16.2: the SDK writes a many as the host reads it,
+/// SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2: the SDK writes a many as the host reads it,
 /// 12 bytes and 60 an instance, and the mock holds a page to its place: it
 /// stands with the bent models, with or without a look; no instances, or
 /// a tint out of range, are `Arg`.
@@ -3564,12 +3564,21 @@ fn spec_l_16_1_the_sdk_lays_many_with_the_bends() {
         unlit: false,
         casts: true,
         receives: true,
+        lined: true,
         instances: &two,
     };
     let mut f = Frame::begin();
     f.scene(&scene).unwrap();
     f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
     f.many(id, &many).unwrap();
+    f.many(
+        id,
+        &Many {
+            lined: false,
+            ..many
+        },
+    )
+    .unwrap();
     assert_eq!(
         f.many(
             id,
@@ -3616,6 +3625,15 @@ fn spec_l_16_1_the_sdk_lays_many_with_the_bends() {
     assert_eq!((*model, *count, args.len()), (id.0 as i32, 2, 12 + 120));
     assert_eq!(&args[4..8], &0.2f32.to_le_bytes());
     assert_eq!(&args[8..12], &6i32.to_le_bytes());
+    // SPEC-L.17.2: without lines of its own, bit 3.
+    let grass = ops[at + 1..]
+        .iter()
+        .find_map(|o| match o {
+            Op::Many { args, .. } => Some(args),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(&grass[8..12], &14i32.to_le_bytes());
     assert_eq!(&args[12 + 60 + 12..12 + 60 + 16], &2.0f32.to_le_bytes());
 }
 

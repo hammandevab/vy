@@ -30,6 +30,22 @@ fn many_bytes() -> Vec<u8> {
     b
 }
 
+/// What `m3_model` reads (SPEC-D.5.1): one triangle.
+fn model_bytes() -> Vec<u8> {
+    let mut b = 3u32.to_le_bytes().to_vec();
+    b.extend_from_slice(&3u32.to_le_bytes());
+    for p in [[0.0f32, 0.0], [1.0, 0.0], [0.0, 1.0]] {
+        for v in [p[0], p[1], 0.0, 0.0, 0.0, -1.0, 0.0, 0.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&[200, 160, 120, 0]);
+    }
+    for i in [0u16, 1, 2] {
+        b.extend_from_slice(&i.to_le_bytes());
+    }
+    b
+}
+
 /// The 43 values of a valid scene (SPEC-D.6.1), and a look's four.
 fn scene_bytes() -> Vec<u8> {
     vy_dl::Scene {
@@ -66,8 +82,9 @@ fn look_bytes() -> Vec<u8> {
 
 /// A page whose events call `dl_begin` (2), `dl_scene(a)` (3),
 /// `dl_many(b, a, c)` (4), `dl_end` (5), `dl_look(a)` (6), a `dl_rect` (8) and
-/// store byte `b` at `a` (7). Its memory holds a scene at 1024, a look at
-/// 1536 and `dl_many`'s bytes at 2048.
+/// store byte `b` at `a` (7), and `m3_model(a, b)` (9). Its memory holds a
+/// scene at 1024, a look at 1536, `dl_many`'s bytes at 2048 and a model at
+/// 3072.
 fn many_module() -> Vec<u8> {
     wasm(&format!(
         r#"(module
@@ -77,10 +94,12 @@ fn many_module() -> Vec<u8> {
             (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
             (import "vy" "dl_look" (func $dl_look (param i32) (result i32)))
             (import "vy" "dl_many" (func $dl_many (param i32 i32 i32) (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
             (memory (export "memory") 1)
             (data (i32.const 1024) "{scene}")
             (data (i32.const 1536) "{look}")
             (data (i32.const 2048) "{many}")
+            (data (i32.const 3072) "{model}")
             {INIT_OK}
             (func (export "vy_frame") (param $dt i32) (result i32) (i32.const 0))
             (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
@@ -91,6 +110,7 @@ fn many_module() -> Vec<u8> {
                 (if (i32.eq (local.get 0) (i32.const 6)) (then (return (call $dl_look (local.get 1)))))
                 (if (i32.eq (local.get 0) (i32.const 8)) (then (return
                     (call $dl_rect (f32.const 0) (f32.const 0) (f32.const 1) (f32.const 1) (f32.const 0) (i32.const -1)))))
+                (if (i32.eq (local.get 0) (i32.const 9)) (then (return (call $m3_model (local.get 1) (local.get 2)))))
                 (i32.store8 (local.get 1) (local.get 2))
                 (i32.const 0))
             (func (export "vy_resize") (param i32 i32 f32))
@@ -99,6 +119,7 @@ fn many_module() -> Vec<u8> {
         scene = wat_data(&scene_bytes()),
         look = wat_data(&look_bytes()),
         many = wat_data(&many_bytes()),
+        model = wat_data(&model_bytes()),
     ))
 }
 
@@ -160,4 +181,35 @@ fn spec_l_16_2_dl_many_tries_in_the_order_given() {
     assert_eq!(call(&mut rt, 5, 0), err::OK);
     let dl = vy_dl::decode(rt.display_list()).unwrap();
     assert!(!dl.iter().any(|op| matches!(op, vy_dl::Op::Many(_))));
+}
+
+/// SPEC-L.16.2, SPEC-L.17.2: `flags` has bits 0 to 3, the last for what has
+/// no lines of its own, and it is in the list as it was given; any other
+/// bit is `E_ARG`.
+#[test]
+fn spec_l_17_2_a_many_may_be_without_lines() {
+    let mut rt = loaded();
+    let len = model_bytes().len() as i32;
+    assert_eq!(call_with(&mut rt, 9, 3072, len, 0), 1);
+    assert_eq!(call(&mut rt, 2, 0), err::OK);
+    assert_eq!(call(&mut rt, 3, 1024), err::OK);
+    assert_eq!(call_with(&mut rt, 4, 2048, 1, 2), err::OK);
+    // The flags are the third word: 6 as it lies, then 14, 16 and 1 << 31.
+    call_with(&mut rt, 7, 2048 + 8, 14, 0);
+    assert_eq!(call_with(&mut rt, 4, 2048, 1, 2), err::OK);
+    call_with(&mut rt, 7, 2048 + 8, 16, 0);
+    assert_eq!(call_with(&mut rt, 4, 2048, 1, 2), err::E_ARG);
+    call_with(&mut rt, 7, 2048 + 8, 6, 0);
+    call_with(&mut rt, 7, 2048 + 11, 0x80, 0);
+    assert_eq!(call_with(&mut rt, 4, 2048, 1, 2), err::E_ARG);
+    assert_eq!(call(&mut rt, 5, 0), err::OK);
+    let flags: Vec<u8> = vy_dl::decode(rt.display_list())
+        .unwrap()
+        .iter()
+        .filter_map(|op| match op {
+            vy_dl::Op::Many(m) => Some(m.flags),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(flags, [6, 14]);
 }

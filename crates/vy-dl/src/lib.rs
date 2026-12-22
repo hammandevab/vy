@@ -927,14 +927,16 @@ pub struct Many {
     pub image: u16,
     /// 0–1, for every instance.
     pub gloss: f32,
-    /// `vy_abi::m3::UNLIT`, `CASTS`, `RECEIVES`, for every instance.
+    /// `vy_abi::m3::UNLIT`, `CASTS`, `RECEIVES` and `UNLINED`, for every
+    /// instance.
     pub flags: u8,
     /// Each instance's matrix, model to world, 3 x 4 row by row, and tint.
     pub instances: Vec<([f32; 12], [f32; 3])>,
 }
 
 impl Many {
-    /// Instance `i` as the `MESH` it is drawn as (SPEC-L.17.1).
+    /// Instance `i` as the `MESH` it is drawn as (SPEC-L.17.1), with
+    /// `UNLINED` left in its flags for the one who draws lines.
     pub fn mesh(&self, i: usize) -> Mesh {
         let (matrix, tint) = self.instances[i];
         Mesh {
@@ -952,7 +954,15 @@ impl Many {
     /// the model and the image exist is for whoever has them to say.
     pub fn values_valid(&self) -> bool {
         (1..=vy_abi::m3::MAX_INSTANCES as usize).contains(&self.instances.len())
-            && (0..self.instances.len()).all(|i| self.mesh(i).values_valid())
+            && i32::from(self.flags) & !vy_abi::m3::MANY_KNOWN == 0
+            && (0..self.instances.len()).all(|i| {
+                let mesh = self.mesh(i);
+                Mesh {
+                    flags: mesh.flags & vy_abi::m3::KNOWN as u8,
+                    ..mesh
+                }
+                .values_valid()
+            })
     }
 }
 
@@ -4437,9 +4447,16 @@ mod tests {
         assert_eq!(decode(b).unwrap()[3..], [Op::Many(many(2))]);
         assert!(many(2).values_valid());
         assert!(!many(0).values_valid());
+        // SPEC-L.17.2: bit 3, without lines, is a `MANY`'s alone.
+        let grass = Many {
+            flags: 14,
+            ..many(2)
+        };
+        assert!(grass.values_valid());
+        assert!(!grass.mesh(0).values_valid());
         let broken: [fn(&mut Many); 4] = [
             |m| m.gloss = 1.5,
-            |m| m.flags = 8,
+            |m| m.flags = 16,
             |m| m.instances[1].0[3] = f32::NAN,
             |m| m.instances[0].1[2] = 2.5,
         ];

@@ -1999,7 +1999,8 @@ impl MockHost {
             (at..at + 12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
                 && (at + 12..at + 15).all(|i| (0.0..=m3::MAX_COLOUR).contains(&f(i)))
         });
-        if !(0.0..=1.0).contains(&gloss) || !(0..=m3::KNOWN).contains(&flags) || !instances_ok {
+        if !(0.0..=1.0).contains(&gloss) || !(0..=m3::MANY_KNOWN).contains(&flags) || !instances_ok
+        {
             self.refuse("dl_many", err::E_ARG);
             return err::E_ARG;
         }

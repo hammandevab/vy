@@ -1607,13 +1607,14 @@ pub fn abi_1_9_listing() -> String {
             "`dl_many`: det den läser",
             format!(
                 "12 + {} · count byte: {}; count 1–{}, högst {} instanser i en lista, var och en \
-                 räknad med modellens trianglar och hörn",
+                 räknad med modellens trianglar och hörn; `flags` som `dl_mesh`, och {} `utan linjer`",
                 m3::INSTANCE_BYTES,
                 m3::MANY_ARG_FIELDS,
                 m3::MAX_INSTANCES,
-                m3::MAX_LIST_INSTANCES
+                m3::MAX_LIST_INSTANCES,
+                m3::UNLINED
             ),
-            "SPEC-L.16.1, SPEC-L.16.2",
+            "SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2",
         ),
         (
             "`dl_matter`: det den läser",

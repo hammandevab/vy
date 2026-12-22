@@ -753,6 +753,11 @@ pub mod m3 {
     /// Bytes of an instance, in what `dl_many` reads and in a `MANY`:
     /// `m[12]` and `tint[3]` (SPEC-L.16.2, SPEC-L.16.3).
     pub const INSTANCE_BYTES: u32 = 60;
+    /// Bit 3 of a `MANY`'s `flags`: what it draws has no lines of its own
+    /// under a `TOON` (SPEC-L.17.2). Bits 0 to 2 are as a `MESH`'s.
+    pub const UNLINED: i32 = 8;
+    /// Every bit of a `MANY`'s `flags` that means something (SPEC-L.16.2).
+    pub const MANY_KNOWN: i32 = KNOWN | UNLINED;
     /// What `dl_many` reads at `ptr`, little-endian (SPEC-L.16.2).
     pub const MANY_ARG_FIELDS: &str =
         "image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32)";
@@ -3839,6 +3844,7 @@ mod tests {
         assert_eq!(m3::many_arg_bytes(2), 12 + 120);
         assert_eq!(m3::many_bytes(2), 1 + 4 + 2 + 4 + 1 + 2 + 120);
         assert_eq!((m3::MAX_INSTANCES, m3::MAX_LIST_INSTANCES), (4096, 65_536));
+        assert_eq!((m3::UNLINED, m3::MANY_KNOWN), (8, 15));
         assert_eq!(op::MANY, 0x1D);
         assert_eq!(op::ADDED_1_9[8].bytes, "14 + 60 · count");
     }

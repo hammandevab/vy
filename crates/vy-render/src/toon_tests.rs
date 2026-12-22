@@ -2,7 +2,7 @@
 //! the tones, the shadow side, the ink lines and their width, what a
 //! `TOON` costs, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Look, Mesh, Op, Scene, Shade, Toon};
+use vy_dl::{DisplayList, Look, Many, Mesh, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, hard, layer, toned};
@@ -285,6 +285,55 @@ fn spec_l_7_3_a_floor_to_the_horizon_has_no_lines() {
     assert_eq!(pixel(&folds, 22, 18), [0, 0, 0]);
     assert_ne!(pixel(&folds, 4, 18), [0, 0, 0], "not beside the wall");
     assert_ne!(pixel(&folds, 22, 19), [0, 0, 0], "nor before it");
+}
+
+/// SPEC-L.17.2: a `MANY` without lines has none of its own, and what
+/// stands before it has its line against it: a square before a larger
+/// one, the larger as a `MANY` with the bit and without.
+#[test]
+fn spec_l_17_2_a_many_without_lines_has_none_of_its_own() {
+    let images = cache();
+    // The square as it is, from pixel 8 to 24, behind a quarter as large
+    // at half the depth, from pixel 12 to 20.
+    let small = |k: f32| [k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0];
+    let draws = |flags: i32| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        let near = Mesh {
+            matrix: small(0.25),
+            ..mesh()
+        };
+        dl.mesh(&near, 2, 4).unwrap();
+        dl.look(&look()).unwrap();
+        dl.toon(&toon(0, 1.0)).unwrap();
+        let grass = Many {
+            model: 1,
+            image: 0,
+            gloss: 0.0,
+            flags: flags as u8,
+            instances: vec![(IDENTITY, [1.0; 3])],
+        };
+        dl.many(&grass, 2, 4).unwrap();
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image
+            .data
+    };
+    let (lined, grass) = (draws(0), draws(vy_abi::m3::UNLINED));
+    // The far one's rim is a line, and without lines it is not.
+    assert_eq!(pixel(&lined, 8, 16), [0, 0, 0]);
+    assert_ne!(pixel(&grass, 8, 16), [0, 0, 0]);
+    // The near one's rim is a line before either.
+    assert_eq!(pixel(&lined, 12, 16), [0, 0, 0]);
+    assert_eq!(pixel(&grass, 12, 16), [0, 0, 0]);
+    // Every other pixel is the same.
+    for y in 9..23 {
+        for x in 9..23 {
+            assert_eq!(pixel(&lined, x, y), pixel(&grass, x, y), "({x}, {y})");
+        }
+    }
 }
 
 /// SPEC-L.6.4: the one who draws does not trust the list: a `TOON`

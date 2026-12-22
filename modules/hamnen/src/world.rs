@@ -473,6 +473,7 @@ impl World {
                 unlit: false,
                 casts: true,
                 receives: true,
+                lined: true,
                 instances: &instances,
             },
         )

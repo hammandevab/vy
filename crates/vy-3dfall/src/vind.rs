@@ -4,9 +4,10 @@
 //! wall, a meadow of grass blades drawn as a `MANY` and a tall reed as a
 //! `MESH`, all of one image, in a wind across the eye; then with soft
 //! shadows and the shadow in corners, so that the pass before the layer
-//! sways too. Drawn by [`crate::motor2::run`].
+//! sways too; and with ink lines, which the meadow has none of its own
+//! of (SPEC-L.17.2). Drawn by [`crate::motor2::run`].
 
-use vy_dl::{DisplayList, Look, Many, Shade, Wind};
+use vy_dl::{DisplayList, Look, Many, Shade, Toon, Wind};
 use vy_render::{ImageCache, Model, RgbaImage};
 
 use crate::ritstil::{mesh, scene, IDENTITY};
@@ -70,7 +71,7 @@ fn placed(x: f32, z: f32, tall: f32, turn: f32) -> [f32; 12] {
 
 /// The floor, the wall, the meadow and the reed of image 1, the `LOOK`,
 /// `shaded` soft shadows and the shadow in corners, and the `WIND`.
-fn list(shaded: bool) -> Vec<u8> {
+fn list(shaded: bool, lined: bool) -> Vec<u8> {
     let mut dl = DisplayList::new();
     dl.begin().unwrap();
     dl.scene(&scene()).unwrap();
@@ -96,6 +97,19 @@ fn list(shaded: bool) -> Vec<u8> {
         })
         .unwrap();
     }
+    if lined {
+        dl.toon(&Toon {
+            bands: 2,
+            soft: 0.05,
+            shadow: [0.6, 0.55, 0.85],
+            flat: 0.6,
+            ink: 1.0,
+            ink_rgb: [0.03, 0.02, 0.04],
+            edge: 0.02,
+            crease: 50.0,
+        })
+        .unwrap();
+    }
     dl.wind(&Wind {
         image: 1,
         x: 0.35,
@@ -117,7 +131,9 @@ fn list(shaded: bool) -> Vec<u8> {
         model: 5,
         image: 1,
         gloss: 0.0,
-        flags: (vy_abi::m3::CASTS | vy_abi::m3::RECEIVES) as u8,
+        flags: (vy_abi::m3::CASTS
+            | vy_abi::m3::RECEIVES
+            | if lined { vy_abi::m3::UNLINED } else { 0 }) as u8,
         instances,
     };
     dl.many(&meadow, 8, 10).unwrap();
@@ -128,10 +144,19 @@ fn list(shaded: bool) -> Vec<u8> {
 /// The cases of WIND.
 pub fn cases() -> Vec<Case> {
     vec![
-        ("a meadow and a reed in the wind", list(false), images()),
+        (
+            "a meadow and a reed in the wind",
+            list(false, false),
+            images(),
+        ),
         (
             "the same with soft shadows and the shadow in corners",
-            list(true),
+            list(true, false),
+            images(),
+        ),
+        (
+            "the same with lines, none on the meadow",
+            list(true, true),
             images(),
         ),
     ]

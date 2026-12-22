@@ -834,6 +834,10 @@ pub struct Many<'a> {
     pub casts: bool,
     /// They receive shadows.
     pub receives: bool,
+    /// They have lines of their own under a [`Toon`]; false for grass and
+    /// leaves, where a line round each blade is a black scribble. What
+    /// stands before them has its line all the same.
+    pub lined: bool,
     /// 1 to 4 096 instances.
     pub instances: &'a [Instance],
 }
@@ -846,7 +850,8 @@ pub(crate) fn many(model: ModelId, many: &Many) -> Result<(), VyError> {
     }
     let flags = (if many.unlit { m3::UNLIT } else { 0 })
         | (if many.casts { m3::CASTS } else { 0 })
-        | (if many.receives { m3::RECEIVES } else { 0 });
+        | (if many.receives { m3::RECEIVES } else { 0 })
+        | (if many.lined { 0 } else { m3::UNLINED });
     let image = many.image.map_or(0, |id| i32::from(id.0));
     let mut b = Vec::with_capacity(m3::many_arg_bytes(n as u32) as usize);
     b.extend_from_slice(&image.to_le_bytes());

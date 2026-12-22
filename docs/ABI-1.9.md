@@ -70,7 +70,7 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |
 | `dl_air`: det den läser | 8 byte: base, falloff: f32; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
 | `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |
-| `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn | SPEC-L.16.1, SPEC-L.16.2 |
+| `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn; `flags` som `dl_mesh`, och 8 `utan linjer` | SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2 |
 | `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |
 | `dl_cut`: det den tar | bildens nummer och `edge` 0.01–1, inget minne; högst 64 `CUT` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.20.1, SPEC-L.20.2 |
 | `dl_mirror`: det den tar | planets `height`, belopp högst 1048576, och `ripple` 0–64, inget minne; högst en `MIRROR` i en lista, efter dess `LOOK` | SPEC-L.22.1, SPEC-L.22.2 |

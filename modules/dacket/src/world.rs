@@ -587,6 +587,7 @@ impl World {
                     unlit: m.unlit,
                     casts: m.casts,
                     receives: m.receives,
+                    lined: true,
                     instances,
                 },
             )?;

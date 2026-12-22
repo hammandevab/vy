@@ -130,6 +130,7 @@ fn spec_l_9_1_how_soft_a_pixel_is() {
     let dp = Depths {
         z: vec![8.0, f32::INFINITY, 20.0, 3.0, 9.5],
         n: vec![[0.0; 3]; 5],
+        unlined: vec![false; 5],
     };
     let f = Focus {
         distance: 8.0,

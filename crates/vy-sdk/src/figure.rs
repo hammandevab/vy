@@ -264,6 +264,8 @@ pub struct Things<'a> {
     pub casts: bool,
     /// Their gloss, in place of the asset's own.
     pub gloss: f32,
+    /// They have lines of their own under a `Toon`; true from the start.
+    pub lined: bool,
     laid: Vec<Laid>,
 }
 
@@ -284,6 +286,7 @@ impl<'a> Things<'a> {
             at,
             casts: true,
             gloss: 0.0,
+            lined: true,
             laid: Vec::new(),
         })
     }
@@ -361,6 +364,7 @@ impl<'a> Things<'a> {
                     unlit: part.unlit,
                     casts: self.casts,
                     receives: !part.unlit,
+                    lined: self.lined,
                     instances: &part.instances,
                 },
             )?;

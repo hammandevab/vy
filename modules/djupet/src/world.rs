@@ -372,6 +372,7 @@ impl World {
                     unlit: false,
                     casts: false,
                     receives: true,
+                    lined: true,
                     instances: &self.kelps,
                 },
             )?;

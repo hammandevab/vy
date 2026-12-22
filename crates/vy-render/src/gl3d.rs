@@ -691,6 +691,8 @@ uniform mat4 u_view;
 // SPEC-L.21.2: a CUT's edge, 0 for none, and its image.
 uniform float u_cut;
 uniform sampler2D u_tex;
+// SPEC-L.17.2: kept as a depth below 0.
+uniform bool u_unlined;
 in vec3 v_norm;
 in vec3 v_eye;
 in vec2 v_uv;
@@ -705,7 +707,7 @@ void main() {
     if (dot(n, v_eye) > 0.0) {
         n = -n;
     }
-    f_color = vec4(n, v_eye.z);
+    f_color = vec4(n, u_unlined ? -v_eye.z : v_eye.z);
 }
 "#;
 
@@ -713,9 +715,17 @@ void main() {
 /// the depth, 0 for none.
 const SURFACE: &str = r#"
 uniform sampler2D u_depths;
-vec4 surface(ivec2 p) {
+vec4 kept(ivec2 p) {
     ivec2 size = textureSize(u_depths, 0);
     return texelFetch(u_depths, ivec2(p.x, size.y - 1 - p.y), 0);
+}
+vec4 surface(ivec2 p) {
+    vec4 d = kept(p);
+    return vec4(d.xyz, abs(d.w));
+}
+// SPEC-L.17.2: the surface has no lines of its own.
+bool unlined(ivec2 p) {
+    return kept(p).w < 0.0;
 }
 "#;
 
@@ -734,7 +744,7 @@ void main() {
     ivec2 p = here(u_size);
     vec4 d = surface(p);
     float on = 0.0;
-    if (d.w > 0.0) {
+    if (d.w > 0.0 && !unlined(p)) {
         vec3 n = unit(d.xyz);
         ivec2 next[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
         for (int i = 0; i < 4; i++) {
@@ -1836,6 +1846,7 @@ impl Gl3d {
         gl.bind_texture(gles::TEXTURE_2D, None);
         let instanced_at = at("u_instanced");
         let wind_at = at("u_wind");
+        let unlined_at = at("u_unlined");
         for ((((d, draw), &row), cut), &lot) in
             drawn.iter().zip(buffers).zip(rows).zip(cuts).zip(lots)
         {
@@ -1843,6 +1854,7 @@ impl Gl3d {
                 continue;
             }
             gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
+            gl.uniform_1_i32(unlined_at.as_ref(), i32::from(d.unlined()));
             set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
             gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
             if let Some((t, _)) = cut {

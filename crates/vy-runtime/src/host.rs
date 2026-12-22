@@ -1740,7 +1740,7 @@ pub(crate) fn dl_many(
                 })
                 .collect(),
         };
-        if !(0..=m3::KNOWN).contains(&flags) || !many.values_valid() {
+        if !(0..=m3::MANY_KNOWN).contains(&flags) || !many.values_valid() {
             return Err(Fault::Code(err::E_ARG));
         }
         host.dl.many(&many, triangles, vertices)?;

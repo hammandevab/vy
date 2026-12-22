@@ -903,6 +903,11 @@ impl Drawn<'_> {
         let f = i32::from(self.mesh.flags);
         f & m3::UNLIT == 0 && f & m3::RECEIVES != 0
     }
+
+    /// It has no lines of its own (SPEC-L.17.2).
+    pub(crate) fn unlined(&self) -> bool {
+        i32::from(self.mesh.flags) & m3::UNLINED != 0
+    }
 }
 
 /// What a layer is charged against the raster budget (SPEC-9.3.3).
@@ -3027,7 +3032,7 @@ pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -
         for x in 0..w {
             let p = y * w + x;
             let z = dp.z[p];
-            if !z.is_finite() {
+            if !z.is_finite() || dp.unlined[p] {
                 continue;
             }
             let np = norm3(dp.n[p]);
@@ -3319,6 +3324,8 @@ fn eye_point(sc: &Scene, scale: f32, x: usize, y: usize, z: f32) -> [f32; 3] {
 pub(crate) struct Depths {
     pub(crate) z: Vec<f32>,
     pub(crate) n: Vec<[f32; 3]>,
+    /// The surface is a `MANY`'s without lines (SPEC-L.17.2).
+    pub(crate) unlined: Vec<bool>,
 }
 
 impl Depths {
@@ -3335,6 +3342,7 @@ impl Depths {
     ) -> Self {
         let mut z = vec![f32::INFINITY; w * h];
         let mut n = vec![[0.0f32; 3]; w * h];
+        let mut unlined = vec![false; w * h];
         let mut gl = vec![f32::INFINITY; w * h];
         let v = &sc.view;
         let (near, far) = (sc.near, sc.far);
@@ -3346,6 +3354,7 @@ impl Depths {
             }
             let (mesh, model) = (d.mesh, &d.model);
             let cut = cuts.and_then(|l| l.cut_for(d));
+            let without = d.unlined();
             let nm = normal_matrix(&mesh.matrix);
             let verts: Vec<Vtx> = (0..model.positions.len())
                 .map(|i| {
@@ -3436,12 +3445,13 @@ impl Depths {
                             }
                             z[px] = zz;
                             n[px] = ne;
+                            unlined[px] = without;
                         }
                     }
                 }
             }
         }
-        Depths { z, n }
+        Depths { z, n, unlined }
     }
 }
 
@@ -6602,6 +6612,7 @@ mod tests {
         let empty = Depths {
             z: vec![f32::INFINITY; 32 * 32],
             n: vec![[0.0; 3]; 32 * 32],
+            unlined: vec![false; 32 * 32],
         };
         let r = shafts(&empty, &sc, 32, 32, 1.0).unwrap();
         let v = norm3([0.5 / 32.0, -0.5 / 32.0, 1.0])[2].powi(128);
@@ -6614,6 +6625,7 @@ mod tests {
         let covered = Depths {
             z: vec![5.0; 32 * 32],
             n: vec![[0.0, 0.0, -1.0]; 32 * 32],
+            unlined: vec![false; 32 * 32],
         };
         let r = shafts(&covered, &sc, 32, 32, 1.0).unwrap();
         assert!(r.iter().all(|&x| x == 0.0));
