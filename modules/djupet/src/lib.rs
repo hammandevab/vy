@@ -104,7 +104,7 @@ const LEFT: i32 = 80;
 const DOWN: i32 = 81;
 const UP: i32 = 82;
 
-const ID_START: i32 = 1;
+const ID_START: i32 = -1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {

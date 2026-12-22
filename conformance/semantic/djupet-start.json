@@ -7,6 +7,7 @@
     {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 397.75, "w": 512, "h": 16.25, "text": "J eller vänster musknapp: slå, två gånger för en kombo"},
     {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 421.75, "w": 512, "h": 16.25, "text": "Mellanslag eller höger musknapp: rulla undan"},
     {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 144, "y": 445.75, "w": 512, "h": 16.25, "text": "E: valen, när mätaren är full"},
-    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 192.405, "y": 477.75, "w": 415.19, "h": 16.25, "text": "Det röda på däcket visar var nästa slag tar. Rulla genom vågen."}
+    {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 192.405, "y": 477.75, "w": 415.19, "h": 16.25, "text": "Det röda på däcket visar var nästa slag tar. Rulla genom vågen."},
+    {"id": -1, "parent_id": 1, "role": 4, "role_name": "button", "x": 310.235, "y": 510, "w": 179.53, "h": 42, "text": "Börja (Enter)"}
   ]
 }

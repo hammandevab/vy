@@ -342,6 +342,9 @@ fn conformance(args: &[String]) -> Result<ExitCode> {
                 println!("FAIL  {:<24} {p}", r.name);
             }
         }
+        if let Some((n, first)) = &r.errors {
+            println!("      the page logged {n} error(s), the first: {first}");
+        }
         if stats {
             match &r.stats {
                 Some(s) => println!("      {s}"),
