@@ -314,6 +314,12 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 ),
                 rect: None,
             },
+            vy_dl::Op::Many(m) => OpInfo {
+                name: "MANY",
+                bytes: vy_abi::m3::many_bytes(m.instances.len() as u32) as usize,
+                detail: format!("modell {}, {} gånger", m.model, m.instances.len()),
+                rect: None,
+            },
             vy_dl::Op::Water(w) => OpInfo {
                 name: "WATER",
                 bytes: vy_dl::WATER_BYTES,

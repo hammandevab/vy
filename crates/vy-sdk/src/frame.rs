@@ -456,6 +456,22 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_many`: the model drawn once for each instance, with the
+    /// instance's matrix and tint and `many`'s image, gloss and flags
+    /// (SPEC-L.16.2, SPEC-L.17), where a bent model may stand
+    /// (SPEC-L.16.1); 1 to 4 096 instances, at most 65 536 a frame, each
+    /// counted with the model's triangles and vertices. ABI 1.9.
+    pub fn many(
+        &mut self,
+        model: crate::m3::ModelId,
+        many: &crate::m3::Many,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::many(model, many)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After

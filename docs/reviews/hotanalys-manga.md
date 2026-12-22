@@ -43,3 +43,7 @@ och en bild i paketet, som en `MESH` gör, och på inget annat.
 | Den som ritar litar inte på listan | `spec_l_16_4_*` i vy-render |
 | Kostnaden, och budgeten som skär av vid en instans | `spec_l_16_5_*` i vy-render |
 | Instanserna ritade som `MESH` | `spec_l_17_*` i vy-render, och GL-vägen mot referensen i vy-shell |
+
+GL-vägens fall står i `crates/vy-shell/tests/gl/manga.rs`: en rad lådor i olika storlek och ton,
+och en ring av klot med lådorna, som kastar och tar emot skugga. Uppmätt med Mesa llvmpipe:
+0,001 % av pixlarna mer än 16 fel i båda, på skuggornas kanter.

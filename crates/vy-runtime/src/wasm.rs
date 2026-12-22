@@ -763,6 +763,15 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_many",
+        |mut c: Caller<'_, Wasm>, model: i32, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| {
+                host::dl_many(host, mem, model, ptr, count)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "dl_water",
         |mut c: Caller<'_, Wasm>, model: i32, ptr: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::dl_water(host, mem, model, ptr))

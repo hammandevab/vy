@@ -646,6 +646,58 @@ impl Water {
     }
 }
 
+/// One instance of a [`Many`]: where it stands and its tint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Instance {
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// Multiplies the colour, 0–2 a channel.
+    pub tint: [f32; 3],
+}
+
+/// A model drawn many times (SPEC-L.16, SPEC-L.17), ABI 1.9: barrels on a
+/// quay, people in a square, trees in a wood. Every instance is drawn as
+/// a [`Mesh`] with its own matrix and tint and this image, gloss and
+/// flags, and is counted with the model's triangles and vertices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Many<'a> {
+    /// An image of the package, as for a [`Mesh`]; `None` for none.
+    pub image: Option<ResourceId>,
+    /// 0–1.
+    pub gloss: f32,
+    /// Their colour as it is: no light, no shadow, but fog.
+    pub unlit: bool,
+    /// They cast shadows.
+    pub casts: bool,
+    /// They receive shadows.
+    pub receives: bool,
+    /// 1 to 4 096 instances.
+    pub instances: &'a [Instance],
+}
+
+/// `dl_many` with `many`'s bytes (SPEC-L.16.2).
+pub(crate) fn many(model: ModelId, many: &Many) -> Result<(), VyError> {
+    let n = many.instances.len();
+    if n == 0 || n > m3::MAX_INSTANCES as usize {
+        return Err(VyError::Arg);
+    }
+    let flags = (if many.unlit { m3::UNLIT } else { 0 })
+        | (if many.casts { m3::CASTS } else { 0 })
+        | (if many.receives { m3::RECEIVES } else { 0 });
+    let image = many.image.map_or(0, |id| i32::from(id.0));
+    let mut b = Vec::with_capacity(m3::many_arg_bytes(n as u32) as usize);
+    b.extend_from_slice(&image.to_le_bytes());
+    b.extend_from_slice(&many.gloss.to_le_bytes());
+    b.extend_from_slice(&flags.to_le_bytes());
+    for i in many.instances {
+        for v in i.matrix.iter().chain(&i.tint) {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    // SAFETY: `b` holds the 12 + 60 · count bytes `dl_many` reads.
+    check(unsafe { raw::dl_many(model.0 as i32, b.as_ptr(), n as i32) }).map(drop)
+}
+
 /// `dl_water` with `water`'s bytes (SPEC-L.14.2).
 pub(crate) fn water(model: ModelId, water: &Water) -> Result<(), VyError> {
     let b = water.bytes();

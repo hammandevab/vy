@@ -21,6 +21,8 @@ mod gl3d;
 #[cfg(feature = "gpu")]
 pub mod gles;
 pub mod image;
+#[cfg(test)]
+mod many_tests;
 pub mod model;
 pub mod raster;
 #[cfg(test)]

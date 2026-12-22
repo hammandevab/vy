@@ -56,6 +56,7 @@ mod ffi {
         pub fn dl_rim(ptr: *const u8) -> i32;
         pub fn dl_air(ptr: *const u8) -> i32;
         pub fn dl_water(model: i32, ptr: *const u8) -> i32;
+        pub fn dl_many(model: i32, ptr: *const u8, count: i32) -> i32;
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
@@ -278,6 +279,11 @@ mod ffi {
     pub unsafe fn dl_water(model: i32, ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::WATER_ARG_BYTES as i32);
         with(|m| m.dl_water(model, b))
+    }
+    pub unsafe fn dl_many(model: i32, ptr: *const u8, count: i32) -> i32 {
+        let len = vy_abi::m3::many_arg_bytes(u32::try_from(count).unwrap_or(0));
+        let b = bytes(ptr, len as i32);
+        with(|m| m.dl_many(model, b, count))
     }
     pub unsafe fn dl_relief(ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::RELIEF_ARG_BYTES as i32);

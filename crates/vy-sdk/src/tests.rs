@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 70] = [
+    const BOUND: [&str; 71] = [
         "abi_version",
         "log",
         "request_frame",
@@ -94,6 +94,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_rim",
         "dl_air",
         "dl_water",
+        "dl_many",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -3498,4 +3499,115 @@ fn spec_l_14_1_the_sdk_lays_water_after_the_bends() {
     assert_eq!(values.len(), 32);
     assert_eq!(&values[12..16], &[0.05, 0.12, 0.15, 2.0]);
     assert_eq!(&values[16..20], &[0.3, 4.0, 0.05, 1.2]);
+}
+
+/// SPEC-L.16.1, SPEC-L.16.2: the SDK writes a many as the host reads it,
+/// 12 bytes and 60 an instance, and the mock holds a page to its place: it
+/// stands with the bent models, with or without a look; no instances, or
+/// a tint out of range, are `Arg`.
+#[test]
+fn spec_l_16_1_the_sdk_lays_many_with_the_bends() {
+    use crate::m3::{self, Instance, Look, Many, Mesh, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let two = [
+        Instance {
+            matrix: Mesh::IDENTITY,
+            tint: [1.0; 3],
+        },
+        Instance {
+            matrix: [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            tint: [0.8, 0.9, 1.0],
+        },
+    ];
+    let many = Many {
+        image: None,
+        gloss: 0.2,
+        unlit: false,
+        casts: true,
+        receives: true,
+        instances: &two,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.many(id, &many).unwrap();
+    assert_eq!(
+        f.many(
+            id,
+            &Many {
+                instances: &[],
+                ..many
+            }
+        ),
+        Err(VyError::Arg)
+    );
+    let bad = [Instance {
+        matrix: Mesh::IDENTITY,
+        tint: [2.5, 1.0, 1.0],
+    }];
+    assert_eq!(
+        f.many(
+            id,
+            &Many {
+                instances: &bad,
+                ..many
+            }
+        ),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.look(&Look {
+            exposure: 1.0,
+            bloom: 0.2,
+            bloom_from: 1.0,
+            haze: 0.5,
+        }),
+        Err(VyError::DlState),
+        "no look after it"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Many { .. }))
+        .unwrap();
+    let Op::Many { model, count, args } = &ops[at] else {
+        unreachable!()
+    };
+    assert_eq!((*model, *count, args.len()), (id.0 as i32, 2, 12 + 120));
+    assert_eq!(&args[4..8], &0.2f32.to_le_bytes());
+    assert_eq!(&args[8..12], &6i32.to_le_bytes());
+    assert_eq!(&args[12 + 60 + 12..12 + 60 + 16], &2.0f32.to_le_bytes());
 }

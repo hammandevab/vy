@@ -1672,6 +1672,91 @@ pub(crate) fn dl_bend(
     }
 }
 
+pub(crate) fn dl_many(
+    host: &mut Host,
+    mem: &mut dyn PageMemory,
+    model: i32,
+    ptr: i32,
+    count: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut drawn = 0u64;
+    // Tried in the order SPEC-L.16.2 gives: the list's state, the count,
+    // the room; then the bytes or the model not living, before the bytes
+    // are read (SPEC-9.3.8); then the image and the values.
+    let result = (|| {
+        let living = u32::try_from(model)
+            .ok()
+            .and_then(|id| host.images.models.get(id));
+        let triangles = living.map_or(0, |m| m.triangles());
+        let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_many(wanted, triangles, vertices)?;
+        let len = m3::many_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "many", len)?;
+        if !alive {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(host, mem, ptr, len as i32, "many", len)?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (image, flags) = (word(0), word(2));
+        let image = match image {
+            0 => 0,
+            id => {
+                // As `dl_image` (SPEC-6.5.1): decoded at first
+                // use, outside the frame budget.
+                let id = match u16::try_from(id) {
+                    Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                    _ => return Err(Fault::Code(err::E_RESOURCE)),
+                };
+                host.images.ensure(id);
+                let side = match host.images.get(id) {
+                    Ok(img) => (img.width == img.height).then_some(img.width),
+                    Err(e) => {
+                        host.host_log(format!("dl_many: resource {id}: {e}"));
+                        return Err(Fault::Code(e.code()));
+                    }
+                };
+                if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+                    return Err(Fault::Code(err::E_ARG));
+                }
+                id
+            }
+        };
+        let many = vy_dl::Many {
+            model: model as u32,
+            image,
+            gloss: f(1),
+            flags: u8::try_from(flags).unwrap_or(u8::MAX),
+            instances: (0..wanted as usize)
+                .map(|k| {
+                    let at = 3 + 15 * k;
+                    (
+                        core::array::from_fn(|i| f(at + i)),
+                        [f(at + 12), f(at + 13), f(at + 14)],
+                    )
+                })
+                .collect(),
+        };
+        if !(0..=m3::KNOWN).contains(&flags) || !many.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.many(&many, triangles, vertices)?;
+        drawn = triangles.saturating_mul(u64::from(wanted));
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(drawn.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_many", &fault),
+    }
+}
+
 // Sparks and trails (SPEC appendix L.4).
 
 /// The image a `SPARKS` or `TRAIL` names, as `dl_glass` tries it: 0 for

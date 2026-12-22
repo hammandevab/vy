@@ -165,6 +165,8 @@ pub enum Op {
     Air(Air),
     /// A model drawn as water, since ABI 1.9 (SPEC-L.14.3).
     Water(Water),
+    /// A model drawn many times, since ABI 1.9 (SPEC-L.16.3).
+    Many(Many),
     /// A sealed letter, drawn by the client from its own store, since
     /// ABI 1.8 (SPEC-K.3.1).
     Letter(Letter),
@@ -895,9 +897,48 @@ impl Water {
     }
 }
 
+/// The fields of `MANY` (SPEC-L.16.3): a model drawn once for each
+/// instance, with the instance's matrix and tint (SPEC-L.17).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Many {
+    /// The model's id (SPEC-D.5.1).
+    pub model: u32,
+    /// The image's resource id; 0 for none.
+    pub image: u16,
+    /// 0–1, for every instance.
+    pub gloss: f32,
+    /// `vy_abi::m3::UNLIT`, `CASTS`, `RECEIVES`, for every instance.
+    pub flags: u8,
+    /// Each instance's matrix, model to world, 3 x 4 row by row, and tint.
+    pub instances: Vec<([f32; 12], [f32; 3])>,
+}
+
+impl Many {
+    /// Instance `i` as the `MESH` it is drawn as (SPEC-L.17.1).
+    pub fn mesh(&self, i: usize) -> Mesh {
+        let (matrix, tint) = self.instances[i];
+        Mesh {
+            model: self.model,
+            matrix,
+            image: self.image,
+            tint,
+            gloss: self.gloss,
+            flags: self.flags,
+        }
+    }
+
+    /// True when the values are as SPEC-L.16.2 requires: 1 to 4 096
+    /// instances, each a `MESH` whose values hold (SPEC-D.5.4). Whether
+    /// the model and the image exist is for whoever has them to say.
+    pub fn values_valid(&self) -> bool {
+        (1..=vy_abi::m3::MAX_INSTANCES as usize).contains(&self.instances.len())
+            && (0..self.instances.len()).all(|i| self.mesh(i).values_valid())
+    }
+}
+
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const AFTER_ANY_OF_THE_LAYER: [u8; 16] = [
+const AFTER_ANY_OF_THE_LAYER: [u8; 17] = [
     op::SCENE,
     op::MESH,
     op::LOOK,
@@ -910,6 +951,7 @@ const AFTER_ANY_OF_THE_LAYER: [u8; 16] = [
     op::RIM,
     op::AIR,
     op::WATER,
+    op::MANY,
     op::BEND,
     op::GLASS,
     op::SPARKS,
@@ -964,6 +1006,8 @@ pub struct DisplayList {
     rims: Vec<u16>,
     /// `WATER` in the list (SPEC-L.14.1).
     waters: u32,
+    /// Instances of the list's `MANY` together (SPEC-L.16.1).
+    instances: u32,
     /// The list has a `COMPOSE` (SPEC-K.2.8) and a `FIND` (SPEC-K.2.9).
     compose: bool,
     find: bool,
@@ -1004,6 +1048,7 @@ impl DisplayList {
         self.reliefs.clear();
         self.rims.clear();
         self.waters = 0;
+        self.instances = 0;
         self.compose = false;
         self.find = false;
         self.bends = 0;
@@ -1280,6 +1325,7 @@ impl DisplayList {
             op::RIM,
             op::AIR,
             op::BEND,
+            op::MANY,
         ];
         if !self.open || !self.in_layer(&after) {
             return Err(err::E_DL_STATE);
@@ -1558,6 +1604,7 @@ impl DisplayList {
             op::RIM,
             op::AIR,
             op::BEND,
+            op::MANY,
             op::WATER,
         ];
         if !self.open || !self.look || !self.in_layer(&after) {
@@ -1593,6 +1640,73 @@ impl DisplayList {
         self.triangles += triangles;
         self.vertices += vertices;
         self.waters += 1;
+        Ok(())
+    }
+
+    /// `dl_many` may write a `MANY` of `count` instances of a model of
+    /// `triangles` triangles and `vertices` vertices, as SPEC-L.16.2 tries
+    /// it: the list's last op is its `SCENE`, a `MESH`, its `LOOK`, a
+    /// `LIGHT`, its `SHADE`, its `GRADE`, a `RELIEF`, its `TOON`, its
+    /// `FOCUS`, a `RIM`, its `AIR`, a `BEND` or a `MANY` (SPEC-L.16.1), then
+    /// `count` is 1–4 096, then it has room for the op, one more `MESH`,
+    /// the model's triangles and vertices once an instance, and the
+    /// instances among 65 536.
+    pub fn may_many(&self, count: u32, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::BEND,
+            op::MANY,
+        ];
+        if !self.open || !self.in_layer(&after) {
+            return Err(err::E_DL_STATE);
+        }
+        if !(1..=vy_abi::m3::MAX_INSTANCES).contains(&count) {
+            return Err(err::E_ARG);
+        }
+        if self.instances.saturating_add(count) > vy_abi::m3::MAX_LIST_INSTANCES {
+            return Err(err::E_DL_FULL);
+        }
+        let n = u64::from(count);
+        self.room_for_model(
+            vy_abi::m3::many_bytes(count) as usize,
+            triangles.saturating_mul(n),
+            vertices.saturating_mul(n),
+        )
+    }
+
+    /// `MANY` (SPEC-L.16.3) of a model of `triangles` triangles and
+    /// `vertices` vertices, after [`DisplayList::may_many`] and the
+    /// caller's checks.
+    pub fn many(&mut self, many: &Many, triangles: u64, vertices: u64) -> Result<(), i32> {
+        let count = u32::try_from(many.instances.len()).unwrap_or(u32::MAX);
+        self.may_many(count, triangles, vertices)?;
+        self.buf.push(op::MANY);
+        self.u32(many.model);
+        self.u16(many.image);
+        self.f(many.gloss);
+        self.buf.push(many.flags);
+        self.u16(count as u16);
+        for (matrix, tint) in &many.instances {
+            for v in matrix.iter().chain(tint) {
+                self.f(*v);
+            }
+        }
+        self.layered(op::MANY);
+        let n = u64::from(count);
+        self.meshes += 1;
+        self.triangles += triangles * n;
+        self.vertices += vertices * n;
+        self.instances += count;
         Ok(())
     }
 
@@ -2167,6 +2281,28 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
                 edge: c.f32()?,
                 crease: c.f32()?,
             })),
+            op::MANY => {
+                let model = c.u32()?;
+                let image = c.u16()?;
+                let gloss = c.f32()?;
+                let flags = c.u8()?;
+                let count = c.u16()?;
+                let mut instances = Vec::with_capacity(usize::from(count));
+                for _ in 0..count {
+                    let mut matrix = [0.0; 12];
+                    for x in &mut matrix {
+                        *x = c.f32()?;
+                    }
+                    instances.push((matrix, [c.f32()?, c.f32()?, c.f32()?]));
+                }
+                out.push(Op::Many(Many {
+                    model,
+                    image,
+                    gloss,
+                    flags,
+                    instances,
+                }));
+            }
             op::WATER => {
                 let model = c.u32()?;
                 let mut matrix = [0.0; 12];
@@ -3587,6 +3723,103 @@ mod tests {
             let mut w = water();
             f(&mut w);
             assert!(!w.values_valid(), "{i}");
+        }
+    }
+
+    fn many(count: usize) -> Many {
+        Many {
+            model: 2,
+            image: 4,
+            gloss: 0.3,
+            flags: 6,
+            instances: (0..count)
+                .map(|i| {
+                    let x = i as f32;
+                    (
+                        [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0],
+                        [1.0, 0.9, 0.8],
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// SPEC-L.16.1: a `MANY` stands where a `BEND` may, in any order with
+    /// them, before a `WATER` and a `GLASS`, with or without a `LOOK`;
+    /// nothing of the layer before it may come after it; it counts as one
+    /// `MESH` and its model once an instance, at most 65 536 instances.
+    #[test]
+    fn spec_l_16_1_many_stands_with_the_bends() {
+        let mut dl = open();
+        dl.scene(&hopp_scene()).unwrap();
+        dl.many(&many(3), 2, 4).unwrap();
+        assert_eq!((dl.meshes, dl.triangles, dl.vertices), (1, 6, 12));
+        assert_eq!(dl.mesh(&mesh(1), 1, 3), Err(err::E_DL_STATE));
+        assert_eq!(dl.may_look(), Err(err::E_DL_STATE));
+        dl.end().unwrap();
+        let mut dl = looked();
+        dl.air(&air()).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        dl.many(&many(2), 2, 4).unwrap();
+        dl.bend(&bend(2, 1), 1, 3).unwrap();
+        dl.many(&many(1), 2, 4).unwrap();
+        assert_eq!(dl.may_air(), Err(err::E_DL_STATE));
+        dl.water(&water(), 2, 4).unwrap();
+        assert_eq!(dl.may_many(1, 2, 4), Err(err::E_DL_STATE), "after a WATER");
+        dl.end().unwrap();
+        // The count, and the instances of a list.
+        let mut dl = looked();
+        assert_eq!(dl.may_many(0, 1, 1), Err(err::E_ARG));
+        assert_eq!(dl.may_many(4097, 1, 1), Err(err::E_ARG));
+        for _ in 0..16 {
+            dl.may_many(4096, 1, 1).unwrap();
+            dl.many(&many(4096), 1, 1).unwrap();
+        }
+        assert_eq!(dl.may_many(1, 1, 1), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+        // The triangles of every instance count.
+        let mut dl = looked();
+        assert_eq!(dl.may_many(4, 300_000, 3), Err(err::E_DL_FULL));
+        dl.end().unwrap();
+    }
+
+    /// SPEC-L.16.3: `MANY` on the wire: 0x1D, the model, the image, the
+    /// gloss, the flags and the count, then each instance's matrix and
+    /// tint, little-endian, 14 + 60 · count bytes with the opcode; it
+    /// decodes to what was written. SPEC-L.16.2: its values are checked.
+    #[test]
+    fn spec_l_16_3_many_on_the_wire() {
+        let mut dl = looked();
+        let at = dl.bytes().len();
+        dl.many(&many(2), 2, 4).unwrap();
+        dl.end().unwrap();
+        let b = dl.bytes();
+        assert_eq!(b.len() - at, 14 + 120 + 1);
+        assert_eq!(b[at], 0x1D);
+        assert_eq!(&b[at + 1..at + 5], &2u32.to_le_bytes());
+        assert_eq!(&b[at + 5..at + 7], &4u16.to_le_bytes());
+        assert_eq!(&b[at + 7..at + 11], &0.3f32.to_le_bytes());
+        assert_eq!(b[at + 11], 6);
+        assert_eq!(&b[at + 12..at + 14], &2u16.to_le_bytes());
+        // The second instance's x and its tint's blue.
+        assert_eq!(
+            &b[at + 14 + 60 + 12..at + 14 + 60 + 16],
+            &1.0f32.to_le_bytes()
+        );
+        assert_eq!(&b[at + 14 + 120 - 4..at + 14 + 120], &0.8f32.to_le_bytes());
+        assert_eq!(decode(b).unwrap()[3..], [Op::Many(many(2))]);
+        assert!(many(2).values_valid());
+        assert!(!many(0).values_valid());
+        let broken: [fn(&mut Many); 4] = [
+            |m| m.gloss = 1.5,
+            |m| m.flags = 8,
+            |m| m.instances[1].0[3] = f32::NAN,
+            |m| m.instances[0].1[2] = 2.5,
+        ];
+        for (i, f) in broken.iter().enumerate() {
+            let mut m = many(2);
+            f(&mut m);
+            assert!(!m.values_valid(), "{i}");
         }
     }
 

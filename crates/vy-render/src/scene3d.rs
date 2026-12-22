@@ -90,7 +90,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Focus(_) => Some(7),
         Op::Rim(_) => Some(8),
         Op::Air(_) => Some(9),
-        Op::Bend(_) => Some(10),
+        Op::Bend(_) | Op::Many(_) => Some(10),
         Op::Water(_) => Some(11),
         Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(12),
         _ => None,
@@ -123,12 +123,20 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let (mut sparks, mut counts_valid) = (0usize, true);
     // SPEC-L.14.1: at most 16 WATER, each a MESH.
     let mut waters = 0usize;
+    // SPEC-L.16.1, SPEC-L.16.4: the instances of the list's MANY, and a
+    // count of each in range.
+    let (mut instances, mut many_valid) = (0usize, true);
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
             Op::Water(_) => {
                 models += 1;
                 waters += 1;
+            }
+            Op::Many(m) => {
+                models += 1;
+                instances += m.instances.len();
+                many_valid &= (1..=m3::MAX_INSTANCES as usize).contains(&m.instances.len());
             }
             Op::Sparks(sp) => {
                 models += 1;
@@ -200,6 +208,9 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
         || (look.is_none() && waters > 0)
         || waters > m3::MAX_WATERS as usize
+        // SPEC-L.16.4: at most 65 536 instances, each MANY of 1 to 4 096.
+        || instances > m3::MAX_LIST_INSTANCES as usize
+        || !many_valid
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
@@ -288,6 +299,47 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Water(w) => Some(w),
             _ => None,
         };
+        // SPEC-L.17.1: a MANY is drawn as a MESH for each instance; its
+        // model counts once an instance (SPEC-L.16.1).
+        if let Op::Many(m) = op {
+            let Some(model) = images.models.get(m.model) else {
+                continue;
+            };
+            let n = m.instances.len() as u64;
+            triangles += model.triangles() * n;
+            vertices += model.positions.len() as u64 * n;
+            if !m.values_valid() {
+                continue;
+            }
+            let image = match m.image {
+                0 => None,
+                id => match images.get(id) {
+                    Ok(img)
+                        if img.width == img.height
+                            && img.width.is_power_of_two()
+                            && img.width <= m3::MAX_IMAGE_SIDE =>
+                    {
+                        Some(img)
+                    }
+                    _ => continue,
+                },
+            };
+            for i in 0..m.instances.len() {
+                meshes.push(Drawn {
+                    mesh: m.mesh(i),
+                    model: Arc::clone(model),
+                    source: Some(model),
+                    joints: None,
+                    made: None,
+                    alphas: Vec::new(),
+                    image,
+                    at,
+                    blend: None,
+                    water: None,
+                });
+            }
+            continue;
+        }
         let (mesh, blend, bend) = match op {
             Op::Mesh(m) => (*m, None, None),
             Op::Water(w) => (
@@ -809,6 +861,13 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         }
     }
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
+        // The instances of a MANY after its first are of the same op: its
+        // 64 units are counted once (SPEC-9.3.3, SPEC-L.16.5).
+        let u = if k > 0 && meshes[k - 1].at == d.at {
+            u - OP_UNITS
+        } else {
+            u
+        };
         if used.saturating_add(u) > budget {
             return Charge {
                 meshes: k,

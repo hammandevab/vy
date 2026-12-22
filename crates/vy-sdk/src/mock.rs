@@ -156,6 +156,16 @@ pub enum Op {
     Focus([f32; 4], u8),
     /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
     Air([f32; 2]),
+    /// `dl_many` (ABI 1.9): the model, the count and the bytes after it
+    /// (SPEC-L.16.2).
+    Many {
+        /// The model's id.
+        model: i32,
+        /// The instances.
+        count: i32,
+        /// Image, gloss, flags and the instances as the module wrote them.
+        args: Vec<u8>,
+    },
     /// `dl_water` (ABI 1.9): the model and the 32 numbers after it
     /// (SPEC-L.14.2).
     Water {
@@ -432,7 +442,7 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
 
 /// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
 /// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
-const ANY_OF_THE_LAYER: [u8; 16] = [
+const ANY_OF_THE_LAYER: [u8; 17] = [
     vy_abi::op::SCENE,
     vy_abi::op::MESH,
     vy_abi::op::LOOK,
@@ -445,6 +455,7 @@ const ANY_OF_THE_LAYER: [u8; 16] = [
     vy_abi::op::RIM,
     vy_abi::op::AIR,
     vy_abi::op::WATER,
+    vy_abi::op::MANY,
     vy_abi::op::BEND,
     vy_abi::op::GLASS,
     vy_abi::op::SPARKS,
@@ -923,6 +934,7 @@ impl MockHost {
             Op::Rim { .. } => Some(vy_abi::op::RIM),
             Op::Air(_) => Some(vy_abi::op::AIR),
             Op::Water { .. } => Some(vy_abi::op::WATER),
+            Op::Many { .. } => Some(vy_abi::op::MANY),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
             Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
             Op::Trail { .. } => Some(vy_abi::op::TRAIL),
@@ -1125,6 +1137,7 @@ impl MockHost {
             op::RIM,
             op::AIR,
             op::BEND,
+            op::MANY,
         ];
         if !self.dl_open || !self.layer_after(&after) {
             self.refuse("dl_bend", err::E_DL_STATE);
@@ -1477,6 +1490,79 @@ impl MockHost {
         err::OK
     }
 
+    /// `dl_many`, refusing in the order of SPEC-L.16.2.
+    pub(crate) fn dl_many(&mut self, model: i32, b: &[u8], count: i32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::BEND,
+            op::MANY,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_many", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if !(1..=m3::MAX_INSTANCES as i32).contains(&count) {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        let held: u32 = self
+            .list()
+            .iter()
+            .map(|o| match o {
+                Op::Many { count, .. } => *count as u32,
+                _ => 0,
+            })
+            .sum();
+        let (drawn, _, _, _) = self.layer_counts();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || held + count as u32 > m3::MAX_LIST_INSTANCES
+        {
+            self.refuse("dl_many", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::many_arg_bytes(count as u32) as usize || !self.models.contains_key(&model)
+        {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let (image, gloss, flags) = (word(0), f(1), word(2));
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_many", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let instances_ok = (0..count as usize).all(|k| {
+            let at = 3 + 15 * k;
+            (at..at + 12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
+                && (at + 12..at + 15).all(|i| (0.0..=m3::MAX_COLOUR).contains(&f(i)))
+        });
+        if !(0.0..=1.0).contains(&gloss) || !(0..=m3::KNOWN).contains(&flags) || !instances_ok {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Many {
+            model,
+            count,
+            args: b.to_vec(),
+        });
+        err::OK
+    }
+
     /// `dl_water`, refusing in the order of SPEC-L.14.2.
     pub(crate) fn dl_water(&mut self, model: i32, b: &[u8]) -> i32 {
         use vy_abi::op;
@@ -1491,6 +1577,7 @@ impl MockHost {
             op::RIM,
             op::AIR,
             op::BEND,
+            op::MANY,
             op::WATER,
         ];
         if !self.dl_open || !self.has_look() || !self.layer_after(&after) {

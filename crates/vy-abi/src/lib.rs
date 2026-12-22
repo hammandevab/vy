@@ -702,6 +702,24 @@ pub mod m3 {
     /// What a pixel of a `WATER`'s polygons costs besides a `MESH`'s, for
     /// its waves (SPEC-9.3.3).
     pub const WAVE_UNITS_PER_PIXEL: u64 = 4;
+    /// Most instances of a `MANY` (SPEC-L.16.2).
+    pub const MAX_INSTANCES: u32 = 4096;
+    /// Most instances of a list's `MANY` together (SPEC-L.16.1).
+    pub const MAX_LIST_INSTANCES: u32 = 65_536;
+    /// Bytes of an instance, in what `dl_many` reads and in a `MANY`:
+    /// `m[12]` and `tint[3]` (SPEC-L.16.2, SPEC-L.16.3).
+    pub const INSTANCE_BYTES: u32 = 60;
+    /// What `dl_many` reads at `ptr`, little-endian (SPEC-L.16.2).
+    pub const MANY_ARG_FIELDS: &str =
+        "image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32)";
+    /// Bytes `dl_many` reads for `count` instances (SPEC-L.16.2).
+    pub const fn many_arg_bytes(count: u32) -> u32 {
+        12 + INSTANCE_BYTES * count
+    }
+    /// Bytes of a `MANY` of `count` instances with its opcode (SPEC-L.16.3).
+    pub const fn many_bytes(count: u32) -> u32 {
+        14 + INSTANCE_BYTES * count
+    }
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -1170,6 +1188,10 @@ pub mod op {
     /// colour[3]: f32; time: f32; wave[4]: angle, length, height, speed:
     /// f32 (SPEC-L.14.3).
     pub const WATER: u8 = 0x1C;
+    /// A model drawn many times, since ABI 1.9: model: u32; image: u16;
+    /// gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]:
+    /// f32 (SPEC-L.16.3).
+    pub const MANY: u8 = 0x1D;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1328,7 +1350,7 @@ pub mod op {
     ];
 
     /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
-    pub const ADDED_1_9: [Desc; 8] = [
+    pub const ADDED_1_9: [Desc; 9] = [
         Desc {
             code: BEND,
             name: "BEND",
@@ -1376,6 +1398,12 @@ pub mod op {
             name: "WATER",
             fields: "model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32",
             bytes: "133",
+        },
+        Desc {
+            code: MANY,
+            name: "MANY",
+            fields: "model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32",
+            bytes: "14 + 60 · count",
         },
     ];
 }
@@ -2099,6 +2127,12 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32],
         result: Some(I32),
         args: "model: i32, ptr: i32",
+    },
+    Sig {
+        name: "dl_many",
+        params: &[I32, I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32, count: i32",
     },
 ];
 
@@ -3440,13 +3474,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 to 70 and the opcodes 0x15 to
-    /// 0x1C, which no earlier version has and none reserves; no event kind
+    /// signatures, and 1.9 adds imports 62 to 71 and the opcodes 0x15 to
+    /// 0x1D, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 70);
+        assert_eq!(imports().count(), 71);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3478,7 +3512,8 @@ mod tests {
                 (0x19, "FOCUS"),
                 (0x1A, "RIM"),
                 (0x1B, "AIR"),
-                (0x1C, "WATER")
+                (0x1C, "WATER"),
+                (0x1D, "MANY")
             ]
         );
         for code in [
@@ -3490,6 +3525,7 @@ mod tests {
             op::RIM,
             op::AIR,
             op::WATER,
+            op::MANY,
         ] {
             assert!(!earlier.contains(&code));
         }
@@ -3619,6 +3655,29 @@ mod tests {
         assert_eq!(m3::MAX_WATER_COLOUR, 4.0);
         assert_eq!(op::WATER, 0x1C);
         assert_eq!(op::ADDED_1_9[7].bytes, "133");
+    }
+
+    /// SPEC-L.16.2, SPEC-L.16.3: `dl_many` reads 12 bytes and 60 an
+    /// instance, a `MANY` is 14 and 60 an instance with its opcode, and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_16_2_many_signature_and_sizes() {
+        let s = &IMPORTS_1_9[9];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_many",
+                &[I32, I32, I32][..],
+                Some(I32),
+                "model: i32, ptr: i32, count: i32"
+            )
+        );
+        assert_eq!(m3::INSTANCE_BYTES, (12 + 3) * 4);
+        assert_eq!(m3::many_arg_bytes(2), 12 + 120);
+        assert_eq!(m3::many_bytes(2), 1 + 4 + 2 + 4 + 1 + 2 + 120);
+        assert_eq!((m3::MAX_INSTANCES, m3::MAX_LIST_INSTANCES), (4096, 65_536));
+        assert_eq!(op::MANY, 0x1D);
+        assert_eq!(op::ADDED_1_9[8].bytes, "14 + 60 · count");
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,
