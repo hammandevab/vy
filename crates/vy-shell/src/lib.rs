@@ -32,6 +32,7 @@ pub mod keymap;
 pub mod markdown;
 pub mod netlimit;
 pub mod pace;
+pub mod pad;
 pub mod page;
 pub mod paths;
 pub mod process;

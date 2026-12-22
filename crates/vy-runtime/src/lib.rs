@@ -435,6 +435,23 @@ fn verify(wasm: &[u8], expected_sha256: &[u8; 32], abi_minor: u32) -> Result<Abi
     Ok(report)
 }
 
+/// The gamepad as a page is told of it (SPEC-L.33): the state, not what
+/// changed.
+#[derive(Default)]
+struct Pad {
+    /// The page's ABI has the event.
+    wanted: bool,
+    /// The buttons down in the last state the host gave, the page's or
+    /// not: a press is one that was not among them.
+    held: i32,
+    /// A button was pressed while the page was shown, so the state is its.
+    given: bool,
+    /// The state for the next frame.
+    now: [i32; 4],
+    /// The state the page has.
+    told: [i32; 4],
+}
+
 /// One loaded, verified module instance, in the engine `E`: the client's
 /// own (`Wasmtime`, the `wasmtime` feature) unless a host brings another
 /// ([`Runtime::load_with`]).
@@ -475,6 +492,8 @@ pub struct Runtime<
     /// The locked mouse's movement since the last frame, its buttons and
     /// modifiers (SPEC-E.2.3).
     delta: Option<(i64, i64, i32, i32)>,
+    /// The gamepad, as the page is told of it (SPEC-L.33).
+    pad: Pad,
     /// The next frame is reported as over budget whatever it cost
     /// ([`Runtime::force_budget_breach`]).
     force_breach: bool,
@@ -559,6 +578,8 @@ impl<E: Engine> Runtime<E> {
         // host that loads through here.
         compile_limit::check(&report.branches, wasm)?;
         let compile_cache = std::mem::take(&mut options.compile_cache);
+        // A page of an earlier ABI is told of no gamepad (SPEC-L.33.4).
+        let pads = options.abi_minor >= 9;
         let engine = start(Start {
             wasm,
             memory_max_pages: pages,
@@ -588,6 +609,10 @@ impl<E: Engine> Runtime<E> {
             boxes: Vec::new(),
             typing: None,
             delta: None,
+            pad: Pad {
+                wanted: pads,
+                ..Pad::default()
+            },
             force_breach: false,
             frame_over: false,
             event_result_noted: false,
@@ -693,6 +718,7 @@ impl<E: Engine> Runtime<E> {
             return Err(Error::Hidden);
         }
         self.deliver_delta()?;
+        self.deliver_pad()?;
         self.deliver_deferred()?;
         let now = self.host().clock_ms;
         let dt_ms = if self.dt_reset {
@@ -715,6 +741,7 @@ impl<E: Engine> Runtime<E> {
             return Err(Error::Hidden);
         }
         self.deliver_delta()?;
+        self.deliver_pad()?;
         self.deliver_deferred()?;
         self.run_frame(dt_ms)
     }
@@ -950,6 +977,7 @@ impl<E: Engine> Runtime<E> {
         }
         match kind {
             event::POINTER_LOCK => return self.lock_answer(a, b),
+            event::PAD => return Ok(self.pad_state([a, b, c, d])),
             // Movement of a locked mouse only, summed until the next frame
             // (SPEC-E.2.3).
             event::POINTER_DELTA => {
@@ -1030,6 +1058,45 @@ impl<E: Engine> Runtime<E> {
         let clamp = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
         self.deliver(event::POINTER_DELTA, clamp(dx), clamp(dy), c, d)
             .map(|_| ())
+    }
+
+    /// The gamepad's state from the host: kept until the next frame, and
+    /// the page's from the first button pressed while it is shown
+    /// (SPEC-L.33.2, SPEC-L.33.3). True when the page is to be told.
+    fn pad_state(&mut self, state: [i32; 4]) -> bool {
+        if !self.pad.wanted {
+            return false;
+        }
+        let state = vy_abi::pad::clamped(state);
+        let pressed = state[0] & !self.pad.held != 0;
+        self.pad.held = state[0];
+        if !self.visible {
+            return false;
+        }
+        if pressed {
+            self.pad.given = true;
+            // A press for sound, and for nothing else (SPEC-L.33.5).
+            self.host_mut().sounds.pressed = true;
+        }
+        if self.pad.given {
+            self.pad.now = state;
+        }
+        let new = self.pad.now != self.pad.told;
+        if new {
+            self.host_mut().wants_frame = true;
+        }
+        new
+    }
+
+    /// The gamepad's state as one `PAD` right before the frame, when it is
+    /// not the one the page has (SPEC-L.33.2).
+    fn deliver_pad(&mut self) -> Result<(), Error> {
+        if self.pad.now == self.pad.told {
+            return Ok(());
+        }
+        self.pad.told = self.pad.now;
+        let [a, b, c, d] = self.pad.now;
+        self.deliver(event::PAD, a, b, c, d).map(|_| ())
     }
 
     /// `POINTER_LOCK` from the host or the runtime itself, delivered when
@@ -1475,6 +1542,14 @@ impl<E: Engine> Runtime<E> {
             event::VISIBILITY => {
                 self.visible = false;
                 self.host_mut().keys_down.clear();
+                // At rest, and the page's again from the next button
+                // pressed (SPEC-L.33.4).
+                self.pad.now = [0; 4];
+                self.pad.given = false;
+                if self.pad.told != self.pad.now {
+                    // Told in the first frame after it is shown again.
+                    self.host_mut().wants_frame = true;
+                }
             }
             _ => {}
         }
@@ -2033,6 +2108,8 @@ mod many_tests;
 mod matter_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod mirror_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod pad_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
 #[cfg(all(test, feature = "wasmtime"))]

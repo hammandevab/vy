@@ -2083,6 +2083,34 @@ fn spec_e_2_1_pointer_lock_in_the_sdk() {
     );
 }
 
+/// SPEC-L.33.1: a `PAD` decodes to a state whose sticks reach exactly 1,
+/// and two states tell what was pressed.
+#[test]
+fn spec_l_33_1_the_gamepad_in_the_sdk() {
+    use crate::event::{pad, Pad};
+    let b = pad::stick(pad::FULL, -pad::FULL);
+    let c = pad::stick(0, 16_384);
+    let d = pad::triggers(0, pad::FULL);
+    let a = pad::SOUTH | pad::RIGHT;
+    let got = Event::decode(vy_abi::event::PAD, a, b, c, d, |_, _| None);
+    let Event::Pad(now) = got else {
+        panic!("{got:?}")
+    };
+    assert_eq!(now.left, (1.0, -1.0));
+    assert_eq!(now.right.0, 0.0);
+    assert!((now.right.1 - 0.5).abs() < 1e-4);
+    assert_eq!(now.triggers, (0.0, 1.0));
+    assert!(now.down(pad::SOUTH) && now.down(pad::RIGHT | pad::UP) && !now.down(pad::EAST));
+    let rest = Pad::default();
+    assert!(now.pressed(&rest, pad::SOUTH));
+    assert!(!now.pressed(&now, pad::SOUTH), "held, not pressed");
+    assert!(!rest.pressed(&now, pad::SOUTH), "let go of");
+    assert_eq!(
+        Event::decode(vy_abi::event::PAD, 0, 0, 0, 0, |_, _| None),
+        Event::Pad(rest)
+    );
+}
+
 /// SPEC-F.2.2 to SPEC-F.2.4: sound in the SDK. `snd::sample` hands the
 /// samples over as the bytes they are and gives the id; `snd::play`
 /// brings strengths and pitch into their ranges as thousandths;

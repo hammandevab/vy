@@ -279,6 +279,23 @@ pub mod event {
         },
     ];
 
+    /// The gamepad's whole state (SPEC-L.33.1): a = the buttons that are
+    /// down ([`super::pad`]), b = the left stick and c = the right, d = the
+    /// triggers, each two halves of 16 bits. Since ABI 1.9.
+    pub const PAD: i32 = 13;
+
+    /// The kinds ABI 1.9 adds, in numeric order (SPEC appendix L).
+    pub const ADDED_1_9: [Kind; 1] = [Kind {
+        kind: PAD,
+        name: "PAD",
+        args: [
+            "knappar",
+            "vänster spak: x, y",
+            "höger spak: x, y",
+            "avtryckare: vänster, höger",
+        ],
+    }];
+
     /// Name of a kind of any minor version, or `None`.
     pub fn name_any(kind: i32) -> Option<&'static str> {
         name(kind).or_else(|| {
@@ -287,6 +304,7 @@ pub mod event {
                 .chain(&ADDED_1_4)
                 .chain(&ADDED_1_7)
                 .chain(&ADDED_1_8)
+                .chain(&ADDED_1_9)
                 .find(|k| k.kind == kind)
                 .map(|k| k.name)
         })
@@ -321,6 +339,108 @@ pub mod lock {
         (UNAVAILABLE, "låset kan inte ges nu"),
         (UNSUPPORTED, "låset kan inte ges i den här klienten"),
     ];
+}
+
+/// The gamepad in a `PAD` event (SPEC appendix L.33). Since ABI 1.9.
+pub mod pad {
+    /// The lower of the four (A, cross).
+    pub const SOUTH: i32 = 1;
+    /// The right of the four (B, circle).
+    pub const EAST: i32 = 1 << 1;
+    /// The left of the four (X, square).
+    pub const WEST: i32 = 1 << 2;
+    /// The upper of the four (Y, triangle).
+    pub const NORTH: i32 = 1 << 3;
+    /// The left shoulder button.
+    pub const LEFT_SHOULDER: i32 = 1 << 4;
+    /// The right shoulder button.
+    pub const RIGHT_SHOULDER: i32 = 1 << 5;
+    /// The left of the two in the middle (view, select).
+    pub const SELECT: i32 = 1 << 6;
+    /// The right of the two in the middle (menu, start).
+    pub const START: i32 = 1 << 7;
+    /// The left stick pressed in.
+    pub const LEFT_STICK: i32 = 1 << 8;
+    /// The right stick pressed in.
+    pub const RIGHT_STICK: i32 = 1 << 9;
+    /// The directional pad, up.
+    pub const UP: i32 = 1 << 10;
+    /// The directional pad, down.
+    pub const DOWN: i32 = 1 << 11;
+    /// The directional pad, left.
+    pub const LEFT: i32 = 1 << 12;
+    /// The directional pad, right.
+    pub const RIGHT: i32 = 1 << 13;
+
+    /// Every button there is; the bits above are 0.
+    pub const BUTTONS: i32 = (1 << 14) - 1;
+
+    /// What each button is, in bit order.
+    pub const NAMES: [(i32, &str); 14] = [
+        (SOUTH, "nedre (A, kryss)"),
+        (EAST, "högra (B, cirkel)"),
+        (WEST, "vänstra (X, fyrkant)"),
+        (NORTH, "övre (Y, triangel)"),
+        (LEFT_SHOULDER, "vänster axelknapp"),
+        (RIGHT_SHOULDER, "höger axelknapp"),
+        (SELECT, "den vänstra mittknappen (visa, välj)"),
+        (START, "den högra mittknappen (meny, start)"),
+        (LEFT_STICK, "vänster spak intryckt"),
+        (RIGHT_STICK, "höger spak intryckt"),
+        (UP, "styrkors upp"),
+        (DOWN, "styrkors ned"),
+        (LEFT, "styrkors vänster"),
+        (RIGHT, "styrkors höger"),
+    ];
+
+    /// A stick all the way to one side, and a trigger all the way in.
+    pub const FULL: i32 = 32767;
+
+    /// Two halves in one argument: the first in the lower 16 bits, the
+    /// second in the upper, each clamped to `low..=FULL`.
+    const fn pair(first: i32, second: i32, low: i32) -> i32 {
+        const fn clamp(v: i32, low: i32) -> i32 {
+            if v < low {
+                low
+            } else if v > FULL {
+                FULL
+            } else {
+                v
+            }
+        }
+        (clamp(first, low) & 0xFFFF) | (clamp(second, low) << 16)
+    }
+
+    /// `b` or `c` of a `PAD`: a stick's x to the right and y down, each
+    /// clamped to −[`FULL`]..=[`FULL`].
+    pub const fn stick(x: i32, y: i32) -> i32 {
+        pair(x, y, -FULL)
+    }
+
+    /// `d` of a `PAD`: the triggers, each clamped to 0..=[`FULL`].
+    pub const fn triggers(left: i32, right: i32) -> i32 {
+        pair(left, right, 0)
+    }
+
+    /// The two halves of `b`, `c` or `d`.
+    pub const fn halves(v: i32) -> (i32, i32) {
+        (v as i16 as i32, v >> 16)
+    }
+
+    /// The four arguments with everything outside the table cut to its
+    /// limits: no other button, no stick beyond its way, no negative
+    /// trigger.
+    pub const fn clamped(state: [i32; 4]) -> [i32; 4] {
+        let (lx, ly) = halves(state[1]);
+        let (rx, ry) = halves(state[2]);
+        let (l, r) = halves(state[3]);
+        [
+            state[0] & BUTTONS,
+            stick(lx, ly),
+            stick(rx, ry),
+            triggers(l, r),
+        ]
+    }
 }
 
 /// `level` argument of `log` (SPEC-5.2.1). A value outside 0..=3 is logged
@@ -3425,6 +3545,39 @@ mod tests {
     /// numbers no earlier version has, and the fixed looks and limits of
     /// SPEC-K.2.2 and SPEC-K.2.4. The imports join [`imports`] with the
     /// host that answers them.
+    /// SPEC-L.33.1: the event's number, its fourteen bits and the halves.
+    #[test]
+    fn spec_l_33_1_the_pad_is_one_event_of_four_numbers() {
+        use super::pad;
+        assert_eq!(event::ADDED_1_9.map(|k| (k.kind, k.name)), [(13, "PAD")]);
+        for k in event::ALL
+            .iter()
+            .chain(&event::ADDED_1_2)
+            .chain(&event::ADDED_1_4)
+            .chain(&event::ADDED_1_7)
+            .chain(&event::ADDED_1_8)
+        {
+            assert_ne!(k.kind, event::PAD, "{}", k.name);
+        }
+        assert_eq!(event::name_any(13), Some("PAD"));
+        for (i, (bit, name)) in pad::NAMES.iter().enumerate() {
+            assert_eq!(*bit, 1 << i, "{name}");
+        }
+        assert_eq!(pad::NAMES.iter().map(|n| n.0).sum::<i32>(), pad::BUTTONS);
+        for (x, y) in [(0, 0), (32767, -32767), (-1, 1), (-32767, 32767), (12, -9)] {
+            assert_eq!(pad::halves(pad::stick(x, y)), (x, y));
+        }
+        assert_eq!(pad::halves(pad::stick(-32768, 40000)), (-32767, 32767));
+        assert_eq!(pad::halves(pad::triggers(-5, 32767)), (0, 32767));
+        // Whatever a device says is cut to the table before a page sees it.
+        let wild = pad::clamped([-1, i32::MIN, 0x7FFF_8000, -1]);
+        assert_eq!(wild[0], pad::BUTTONS);
+        assert_eq!(pad::halves(wild[1]), (0, -32767));
+        assert_eq!(pad::halves(wild[2]), (-32767, 32767));
+        assert_eq!(wild[3], 0);
+        assert_eq!(pad::clamped([0; 4]), [0; 4]);
+    }
+
     #[test]
     fn spec_k_2_sealed_numbers_follow_1_7() {
         let names: std::vec::Vec<_> = IMPORTS_1_8.iter().map(|s| s.name).collect();

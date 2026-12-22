@@ -866,6 +866,8 @@ pub struct Shell {
     /// The locked mouse's movement not yet given to the page: at most one
     /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
     lock_delta: (f32, f32),
+    /// The gamepad and the page it is for (SPEC appendix L.33).
+    pad: PadFor,
     /// The Escape that let go of the lock is down: its release is the
     /// shell's too (SPEC-E.2.4).
     escape_held: bool,
@@ -1044,6 +1046,7 @@ impl Shell {
             was_bare: false,
             lock_told: false,
             lock_delta: (0.0, 0.0),
+            pad: PadFor::default(),
             escape_held: false,
             audio: crate::audio::Audio::new(device),
             sound_shown: None,
@@ -3851,7 +3854,84 @@ impl Shell {
                 });
             }
         }
+        // And the gamepad's state, when the page has another
+        // (SPEC-L.33.2).
+        if self.pad.tab == Some(tab.id) {
+            if let Some([a, b, c, d]) = self.pad.next() {
+                tab.send(&ToTab::Event {
+                    kind: event::PAD,
+                    a,
+                    b,
+                    c,
+                    d,
+                    clock_ms: now,
+                });
+                // A button let go of before the frame is up in the next.
+                tab.tick_due = self.pad.waits();
+            }
+        }
         tab.send(&ToTab::Tick { clock_ms: now });
+    }
+
+    // ---- the gamepad (SPEC appendix L.33) ---------------------------------
+
+    /// The turn of the page that may have a gamepad now, for
+    /// [`crate::pad::Pads::want`]: the one shown, in a window with focus,
+    /// asked nothing by the shell, whose manifest says ABI 1.9 or later.
+    /// Checked whenever the window settles, as the mouse lock is: a page
+    /// that may no longer have it is told that it is at rest
+    /// (SPEC-L.33.4), and the next one begins without a press
+    /// (SPEC-L.33.3).
+    pub fn pad_turn(&mut self) -> Option<u64> {
+        let who = self.tabs.get(self.active).and_then(|t| {
+            let new_enough = t.manifest.as_ref().is_none_or(|m| m.abi.minor >= 9);
+            (new_enough && t.replay.is_none() && self.lock_may_hold(t.id)).then_some(t.id)
+        });
+        if who != self.pad.tab {
+            self.leave_pad(true);
+            self.pad.tab = who;
+            self.pad.turn += 1;
+        }
+        who.map(|_| self.pad.turn)
+    }
+
+    /// The page that has the gamepad has it no longer. `told`: it is still
+    /// there and gets the pad at rest.
+    fn leave_pad(&mut self, told: bool) {
+        let Some(id) = self.pad.tab.take() else {
+            return;
+        };
+        let at_rest = self.pad.leave();
+        let now = self.now_ms();
+        if let Some(tab) = self.tab_mut(id).filter(|t| told && !at_rest && t.running()) {
+            tab.send(&ToTab::Event {
+                kind: event::PAD,
+                a: 0,
+                b: 0,
+                c: 0,
+                d: 0,
+                clock_ms: now,
+            });
+            tab.tick_due = true;
+        }
+    }
+
+    /// What the gamepad said since the last time, for the page whose turn
+    /// it was read in; late for a page that no longer has it.
+    pub fn pad_read(&mut self, read: crate::pad::Read) {
+        let Some(id) = self.pad.tab.filter(|_| read.turn == self.pad.turn) else {
+            return;
+        };
+        self.pad.now = read.state;
+        self.pad.pressed |= read.pressed;
+        if let Some(tab) = self.tab_mut(id) {
+            tab.tick_due = true;
+            if read.pressed != 0 {
+                // The press without which its page is not heard, and no
+                // press for anything else (SPEC-L.33.5, SPEC-F.2.9).
+                tab.sound_pressed = true;
+            }
+        }
     }
 
     // ---- identity (SPEC appendix G) ---------------------------------------
@@ -4777,6 +4857,9 @@ impl Shell {
     fn drop_lock(&mut self, id: TabId) {
         self.forget_sounds(id);
         self.drop_identity(id);
+        if self.pad.tab == Some(id) {
+            self.leave_pad(false);
+        }
         if self.lock == Some(id) {
             self.lock = None;
             self.ctrl_from_lock = self.ctrl_held();
@@ -7030,6 +7113,53 @@ fn retire_process(
         });
     }
     reaper.retire(conn, deadline);
+}
+
+/// The gamepad between the thread that reads it and the page it is for
+/// (SPEC appendix L.33).
+#[derive(Default)]
+struct PadFor {
+    /// The tab whose page may have it.
+    tab: Option<TabId>,
+    /// Counts the turns: a page's begins when it is shown with focus, or
+    /// loaded anew.
+    turn: u64,
+    /// The state last read.
+    now: crate::pad::State,
+    /// The buttons that went down since the page was last told.
+    pressed: i32,
+    /// The state the page was last told.
+    told: crate::pad::State,
+}
+
+impl PadFor {
+    /// The state for the next frame, when the page has another. A button
+    /// that went down and up again since the last one is down in this
+    /// frame (SPEC-11.3.14).
+    fn next(&mut self) -> Option<crate::pad::State> {
+        let mut state = self.now;
+        state[0] |= std::mem::take(&mut self.pressed);
+        if state == self.told {
+            return None;
+        }
+        self.told = state;
+        Some(state)
+    }
+
+    /// Whether the page is to be told more after the last.
+    fn waits(&self) -> bool {
+        self.now != self.told
+    }
+
+    /// The turn is over; true when the page had the pad at rest.
+    fn leave(&mut self) -> bool {
+        let at_rest = self.told == [0; 4];
+        *self = Self {
+            turn: self.turn,
+            ..Self::default()
+        };
+        at_rest
+    }
 }
 
 /// What a page made for a later minor ABI version than this client's says

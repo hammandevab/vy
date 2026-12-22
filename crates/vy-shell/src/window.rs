@@ -42,7 +42,7 @@ use winit::window::{CursorGrabMode, CursorIcon, Fullscreen, Window, WindowAttrib
 /// The user events of the loop.
 #[derive(Debug)]
 enum UserEvent {
-    /// Something arrived in the shell's inbox.
+    /// Something arrived in the shell's inbox, or from a gamepad.
     Wake,
     /// The platform's accessibility layer (SPEC-10.2.1).
     A11y(accesskit_winit::Event),
@@ -90,6 +90,8 @@ struct App {
     /// whether the window system only confines it, so that it is put back
     /// in the middle after each event (X11).
     locked: Option<bool>,
+    /// The machine's gamepads.
+    pads: crate::pad::Pads,
     /// The window is in full screen, as the shell last asked
     /// (SPEC-11.3.9).
     full: bool,
@@ -108,6 +110,11 @@ impl App {
         };
         shell.drain();
         shell.poll();
+        // The gamepad, for the page that is shown (SPEC appendix L.33).
+        self.pads.want(shell.pad_turn());
+        if let Some(read) = self.pads.take() {
+            shell.pad_read(read);
+        }
         let now = Instant::now();
         if shell.wants_tick() && !shell.tick_pending() {
             if shell.animating() && now < self.next_tick {
@@ -994,6 +1001,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let proxy = event_loop.create_proxy();
+    let waker = event_loop.create_proxy();
     let mut app = App {
         exe,
         shell: None,
@@ -1016,6 +1024,9 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         cursor: Cursor::Arrow,
         ime_allowed: false,
         locked: None,
+        pads: crate::pad::Pads::new(move || {
+            let _ = waker.send_event(UserEvent::Wake);
+        }),
         full: false,
     };
     let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());

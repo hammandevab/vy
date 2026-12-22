@@ -1412,8 +1412,9 @@ pub fn abi_1_9_listing() -> String {
     );
     let _ = writeln!(
         w,
-        "- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, \
-         ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L)."
+        "- Ingen ny capability: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, \
+         luft, vatten, många av samma och material i 3D-lagret, paketets egna filer och \
+         handkontrollen (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1454,6 +1455,33 @@ pub fn abi_1_9_listing() -> String {
             wasm_types(s)
         );
     }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_9 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "### Handkontrollens knappar (`a` i `PAD`, SPEC-L.33.1)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Bit | Knapp |");
+    let _ = writeln!(w, "| --- | --- |");
+    for (i, (_, name)) in vy_abi::pad::NAMES.iter().enumerate() {
+        let _ = writeln!(w, "| {i} | {name} |");
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägre bitarna. \
+         Spakarna går från −{0} till {0}, avtryckarna från 0 till {0}.",
+        vy_abi::pad::FULL
+    );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Opkoder");
     let _ = writeln!(w);

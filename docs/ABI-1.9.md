@@ -7,7 +7,7 @@ oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC 
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
-- Ingen ny capability och ingen ny event-typ: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret (SPEC bilaga L).
+- Ingen ny capability: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret, paketets egna filer och handkontrollen (SPEC bilaga L).
 
 ## Importer (18)
 
@@ -31,6 +31,33 @@ Normativ text står i `SPEC.md` bilaga L; detta är registret.
 | 77 | `dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32` | `(i32, f32, f32, f32) -> i32` | 3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2) |
 | 78 | `dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32` | `(i32, f32, f32, f32, f32) -> i32` | 3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2) |
 | 79 | `res_read(id: i32, at: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | paketets egna rådatafiler (SPEC-L.32.1) |
+
+## Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 13 | `PAD` | knappar | vänster spak: x, y | höger spak: x, y | avtryckare: vänster, höger |
+
+### Handkontrollens knappar (`a` i `PAD`, SPEC-L.33.1)
+
+| Bit | Knapp |
+| --- | --- |
+| 0 | nedre (A, kryss) |
+| 1 | högra (B, cirkel) |
+| 2 | vänstra (X, fyrkant) |
+| 3 | övre (Y, triangel) |
+| 4 | vänster axelknapp |
+| 5 | höger axelknapp |
+| 6 | den vänstra mittknappen (visa, välj) |
+| 7 | den högra mittknappen (meny, start) |
+| 8 | vänster spak intryckt |
+| 9 | höger spak intryckt |
+| 10 | styrkors upp |
+| 11 | styrkors ned |
+| 12 | styrkors vänster |
+| 13 | styrkors höger |
+
+En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägre bitarna. Spakarna går från −32767 till 32767, avtryckarna från 0 till 32767.
 
 ## Opkoder
 

@@ -593,6 +593,34 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
+### Handkontroll (ABI 1.9, under arbete)
+
+Kontrollen kommer som en händelse, `Event::Pad(pad)`, med hela sitt läge: knapparna, båda spakarna
+och avtryckarna. Spara den senaste, så vet sidan vad som hålls nere; jämförd med den förra säger den
+vad som just trycktes ned. Det finns ingenting att fråga efter: den första händelsen kommer när
+användaren trycker på en knapp medan sidan visas. Göms sidan, eller tappar fönstret fokus, kommer en
+med allt i vila.
+
+```rust
+use vy_sdk::event::{pad, Pad};
+
+// self.pad: Pad är fältet med den senaste.
+Event::Pad(now) => {
+    if now.pressed(&self.pad, pad::SOUTH) {
+        self.jump();
+    }
+    self.pad = now;
+}
+// I varje frame: spakarna går från −1 till 1, höger och nedåt är plus, och 0 är vila.
+let (right, down) = self.pad.left;
+```
+
+Knapparna heter efter sin plats och inte sin bokstav, för den skiljer mellan kontroller:
+`pad::SOUTH`, `EAST`, `WEST`, `NORTH`, `LEFT_SHOULDER`, `RIGHT_SHOULDER`, `SELECT`, `START`,
+`LEFT_STICK`, `RIGHT_STICK`, `UP`, `DOWN`, `LEFT` och `RIGHT`. Avtryckarna är `pad.triggers`, 0 till
+1. Vy läser Xbox-kontroller, och andra som Windows visar som en sådan. Skriv alltid en väg med
+tangenter också. Manifestet ska ha `"abi": "1.9"`.
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
