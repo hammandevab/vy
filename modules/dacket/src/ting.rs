@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 use vy_sdk::asset::Asset;
-use vy_sdk::m3::{Mesh, ModelId};
+use vy_sdk::m3::{Instance, Mesh, ModelId};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
@@ -73,24 +73,62 @@ impl Ting {
     }
 
     /// Its meshes, one a part where each of it stands, in its rest pose.
-    pub(crate) fn meshes(&self) -> Vec<(ModelId, Mesh)> {
+    /// Each part once with every place it stands, as instances (ABI 1.9,
+    /// SPEC-L.16): the part's model, its mesh (whose image, gloss and
+    /// flags all share) and the instances.
+    pub(crate) fn many(&self) -> Vec<(ModelId, Mesh, Vec<Instance>)> {
         let world = self.asset.world(&self.asset.rest());
         let mut out = Vec::new();
-        for at in &self.at {
-            for (part, &id) in self.asset.parts.iter().zip(&self.ids) {
-                let mut m = Mesh::new(mul(at, &world[part.node as usize]));
-                m.tint = part.tint;
-                m.gloss = 0.0;
-                m.unlit = part.unlit;
-                m.casts = self.casts;
-                if part.image.is_some() {
-                    m.image = Some(self.image);
-                }
-                out.push((id, m));
+        for (part, &id) in self.asset.parts.iter().zip(&self.ids) {
+            let mut m = Mesh::new(IDENTITY);
+            m.gloss = 0.0;
+            m.unlit = part.unlit;
+            m.casts = self.casts;
+            if part.image.is_some() {
+                m.image = Some(self.image);
             }
+            let instances = self
+                .at
+                .iter()
+                .map(|at| Instance {
+                    matrix: mul(at, &world[part.node as usize]),
+                    tint: part.tint,
+                })
+                .collect();
+            out.push((id, m, instances));
         }
         out
     }
+}
+
+/// The quay's top, where its barrels and crates stand.
+const QUAY: f32 = 1.4;
+
+/// Barrels and crates on the quay: groups along it from the stern to far
+/// ahead, each a few barrels round a stack of crates, turned by a fixed
+/// pattern so that no two look placed alike.
+fn on_the_quay() -> (Vec<M34>, Vec<M34>) {
+    let (mut barrels, mut crates) = (Vec::new(), Vec::new());
+    let groups = [
+        (-12.0f32, -4.0f32),
+        (-13.5, 6.0),
+        (-11.8, 15.5),
+        (-14.2, 24.0),
+    ];
+    for (g, &(x, z)) in groups.iter().enumerate() {
+        let turn = 0.7 * g as f32;
+        for k in 0..3 {
+            let a = turn + 2.1 * k as f32;
+            let (dx, dz) = (0.9 * libm::cosf(a), 0.9 * libm::sinf(a));
+            barrels.push(place([x + dx + 1.6, QUAY, z + dz], a));
+        }
+        crates.push(place([x, QUAY, z], turn));
+        crates.push(place([x + 0.1, QUAY + 0.72, z - 0.05], turn + 0.3));
+        if g % 2 == 0 {
+            crates.push(place([x - 0.8, QUAY, z + 0.6], turn - 0.4));
+        }
+    }
+    (barrels, crates)
 }
 
 /// A place on the deck, turned `a` about y.
@@ -121,6 +159,9 @@ pub(crate) fn all() -> Result<Vec<Ting>, VyError> {
         .iter()
         .map(|&(x, z, a)| mul(&place([x, DECK + 0.9, z], a), &place(UNDER_ARM, 0.0)))
         .collect();
+    // And on the quay, stacked and in rows along it: the same barrels and
+    // crates many times over (ABI 1.9, SPEC-L.16).
+    let (quay_barrels, quay_crates) = on_the_quay();
     Ok(alloc::vec![
         Ting::new(
             TUNNA,
@@ -128,6 +169,7 @@ pub(crate) fn all() -> Result<Vec<Ting>, VyError> {
             barrels
                 .iter()
                 .map(|&(x, z, y, a)| on_deck(x, z, y, a))
+                .chain(quay_barrels)
                 .collect(),
             true,
         )?,
@@ -137,6 +179,7 @@ pub(crate) fn all() -> Result<Vec<Ting>, VyError> {
             crates
                 .iter()
                 .map(|&(x, z, y, a)| on_deck(x, z, y, a))
+                .chain(quay_crates)
                 .collect(),
             true,
         )?,

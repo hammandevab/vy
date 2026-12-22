@@ -481,5 +481,17 @@ och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-
   (`tests/gl/vatten.rs`), 0,000 % av pixlarna mer än 16 från referensen.
 - **Däckets hav** är vatten.
 
-**Kvar:** speglingen av det som står över vattnet, många av samma (steg 5), och glans, metall,
-sken och hål per texel (`MATTER`).
+### Många av samma (steg 5)
+
+- **Bilaga L.16 och L.17** står i `SPEC.md`: `dl_many` (import 71) och opkoden `MANY` (0x1D, 14 + 60
+  byte per instans): en modell ritad 1–4 096 gånger med en matris och en färgton för varje
+  instans, högst 65 536 i en lista. Gränserna räknar modellen en gång per instans, och sidan
+  betalar bränsle för varje instans trianglar; varje instans kostar som sin `MESH` med opkodens 64
+  enheter en gång. Referensen och grafikkortet ritar varje instans som en `MESH`; grafikkortet ritar
+  dem ännu ett anrop var (`draw_elements_instanced` är klientens sak och kräver ingen ändring i
+  ABI:t). Hotanalysen är `docs/reviews/hotanalys-manga.md`. vy-shells GL-test har två fall
+  (`tests/gl/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
+- **Däckets saker** ritas som `MANY`, och kajen har fått tunnor och lådor i grupper.
+
+**Kvar:** speglingen av det som står över vattnet, instanser i ett anrop på grafikkortet, och
+glans, metall, sken och hål per texel (`MATTER`).

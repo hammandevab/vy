@@ -9,7 +9,7 @@
 //! its top at y = 0.3. The sun is low ahead, a little to the right.
 
 use alloc::vec::Vec;
-use vy_sdk::m3::{self, Glass, Light, Mesh, Model, ModelId, Spark, Sparks, Water};
+use vy_sdk::m3::{self, Glass, Instance, Light, Many, Mesh, Model, ModelId, Spark, Sparks, Water};
 use vy_sdk::prelude::*;
 
 use crate::geo::*;
@@ -38,7 +38,10 @@ pub(crate) struct World {
     /// The things, read; their meshes go into `meshes` once every part is
     /// uploaded.
     things: Vec<Ting>,
-    /// The things' meshes are in `meshes`.
+    /// The things' parts, each with every place it stands, laid once
+    /// every part is uploaded (ABI 1.9, SPEC-L.16).
+    many: Vec<(ModelId, Mesh, Vec<Instance>)>,
+    /// The things are in `many`.
     settled: bool,
 }
 
@@ -88,6 +91,7 @@ impl World {
             lanterns: Vec::new(),
             square: None,
             things: Vec::new(),
+            many: Vec::new(),
             settled: false,
         }
     }
@@ -118,7 +122,7 @@ impl World {
         }
         if !self.settled {
             for t in &self.things {
-                self.meshes.extend(t.meshes());
+                self.many.extend(t.many());
             }
             self.settled = true;
         }
@@ -531,6 +535,25 @@ impl World {
                 }
             })
             .collect()
+    }
+
+    /// The things, each part once with all its places (ABI 1.9,
+    /// SPEC-L.16), where the bent figures stand in the list.
+    pub(crate) fn many(&self, f: &mut Frame) -> Result<(), VyError> {
+        for (id, m, instances) in &self.many {
+            f.many(
+                *id,
+                &Many {
+                    image: m.image,
+                    gloss: m.gloss,
+                    unlit: m.unlit,
+                    casts: m.casts,
+                    receives: m.receives,
+                    instances,
+                },
+            )?;
+        }
+        Ok(())
     }
 
     /// The sea as water at time `t` in seconds: four waves, the long ones
