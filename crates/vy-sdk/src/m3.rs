@@ -315,10 +315,14 @@ pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<
     }
     let mut b = Vec::with_capacity(m3::bend_arg_bytes(joints.len() as u32) as usize);
     b.extend_from_slice(&mesh.bytes());
+    // A joint at a time: byte by byte cost a crowd's frame more than its
+    // poses did.
     for j in joints {
-        for v in j {
-            b.extend_from_slice(&v.to_le_bytes());
+        let mut row = [0u8; 48];
+        for (to, v) in row.chunks_exact_mut(4).zip(j) {
+            to.copy_from_slice(&v.to_le_bytes());
         }
+        b.extend_from_slice(&row);
     }
     // SAFETY: `b` holds the 72 + 48 · joints bytes `dl_bend` reads.
     check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)

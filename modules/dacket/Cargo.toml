@@ -16,7 +16,7 @@ vy-sdk = { path = "../../crates/vy-sdk" }
 libm = "=0.2.16"
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
