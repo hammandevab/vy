@@ -3031,27 +3031,29 @@ pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -
                 continue;
             }
             let np = norm3(dp.n[p]);
-            let mut neighbours = [None; 4];
-            if x > 0 {
-                neighbours[0] = Some(p - 1);
-            }
-            if x + 1 < w {
-                neighbours[1] = Some(p + 1);
-            }
-            if y > 0 {
-                neighbours[2] = Some(p - w);
-            }
-            if y + 1 < h {
-                neighbours[3] = Some(p + w);
-            }
-            edge[p] = neighbours.into_iter().flatten().any(|q| {
-                let zq = dp.z[q];
-                !zq.is_finite()
-                    || zq > z * (1.0 + t.edge)
-                    || cos.is_some_and(|c| {
-                        (zq - z).abs() <= z * t.edge && dot3(np, norm3(dp.n[q])) < c
-                    })
-            });
+            // Each neighbour in the window, and the pixel on the other side.
+            let (left, right) = ((x > 0).then(|| p - 1), (x + 1 < w).then(|| p + 1));
+            let (over, under) = ((y > 0).then(|| p - w), (y + 1 < h).then(|| p + w));
+            edge[p] = [(left, right), (right, left), (over, under), (under, over)]
+                .into_iter()
+                .any(|(q, o)| {
+                    let Some(q) = q else {
+                        return false;
+                    };
+                    let zq = dp.z[q];
+                    if !zq.is_finite() {
+                        return true;
+                    }
+                    // Along a plane 1/z is straight in the window: where the
+                    // surface through `o` and here goes on to is no edge.
+                    // With no `o` in the window none is seen; without a
+                    // surface there this is an edge already.
+                    let e = o.map_or(0.0, |o| (1.0 / z).min(2.0 / z - 1.0 / dp.z[o]));
+                    zq * e > 1.0 + t.edge
+                        || cos.is_some_and(|c| {
+                            zq >= z * (1.0 - t.edge) && dot3(np, norm3(dp.n[q])) < c
+                        })
+                });
         }
     }
     let width = ((t.ink * scale + 0.5).floor() as usize).max(1);

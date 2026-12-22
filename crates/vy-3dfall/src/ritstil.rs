@@ -214,6 +214,30 @@ fn list(toon: Toon, bloom: f32, rest: impl FnOnce(&mut DisplayList)) -> Vec<u8> 
     dl.bytes().to_vec()
 }
 
+/// The floor nine times as wide, which the eye sees at a slant almost to
+/// the horizon, with a box near and one far off on it: the depth grows
+/// quickly there, and only the boxes have lines (SPEC-L.7.3).
+fn horizon(toon: Toon) -> Vec<u8> {
+    let wide = [9.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 9.0, 0.0];
+    let at = |x: f32, z: f32, k: f32| [k, 0.0, 0.0, x, 0.0, k, 0.0, 0.0, 0.0, 0.0, k, z];
+    let mut dl = DisplayList::new();
+    dl.begin().unwrap();
+    dl.scene(&scene()).unwrap();
+    dl.mesh(&mesh(1, wide, 0.0), 2, 4).unwrap();
+    dl.mesh(&mesh(3, at(-1.4, 1.0, 1.0), 0.0), 12, 24).unwrap();
+    dl.mesh(&mesh(3, at(5.0, 30.0, 3.0), 0.0), 12, 24).unwrap();
+    dl.look(&Look {
+        exposure: 1.1,
+        bloom: 0.0,
+        bloom_from: 1.0,
+        haze: 0.0,
+    })
+    .unwrap();
+    dl.toon(&toon).unwrap();
+    dl.end().unwrap();
+    dl.bytes().to_vec()
+}
+
 pub(crate) const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The cases of TOON.
@@ -281,6 +305,15 @@ pub fn cases() -> Vec<Case> {
         (
             "lines three wide with a SHADE and a GRADE",
             shaded,
+            images(),
+        ),
+        (
+            "a floor to the horizon, lines two wide",
+            horizon(Toon {
+                ink: 2.0,
+                edge: 0.015,
+                ..drawn
+            }),
             images(),
         ),
     ]

@@ -743,8 +743,16 @@ void main() {
                 continue;
             }
             vec4 e = surface(q);
-            bool jump = e.w <= 0.0 || e.w > d.w * (1.0 + u_edge);
-            bool fold = u_creases && abs(e.w - d.w) <= d.w * u_edge
+            // Along a plane 1/z is straight in the window: where the surface
+            // through the pixel on the other side and this one goes on to is
+            // no edge. Without a surface there this is an edge already.
+            float w = 0.0;
+            ivec2 o = p - next[i];
+            if (o.x >= 0 && o.y >= 0 && o.x < u_size.x && o.y < u_size.y) {
+                w = min(1.0 / d.w, 2.0 / d.w - 1.0 / surface(o).w);
+            }
+            bool jump = e.w <= 0.0 || e.w * w > 1.0 + u_edge;
+            bool fold = u_creases && e.w >= d.w * (1.0 - u_edge)
                 && dot(n, unit(e.xyz)) < u_cos;
             if (jump || fold) {
                 on = 1.0;

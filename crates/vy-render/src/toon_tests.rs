@@ -209,6 +209,84 @@ fn spec_l_7_3_lines_where_a_shape_ends() {
     assert_eq!(pixel(&thin, 2, 2), pixel(&none, 2, 2));
 }
 
+/// SPEC-L.7.3: a floor the eye sees at a slant all the way to the horizon
+/// has no line on it, though its depth grows by far more than `edge` from
+/// one pixel to the next there; a wall standing on it has one where it ends
+/// against the floor behind it, and one along its foot where the surface
+/// folds, near and far off alike.
+#[test]
+fn spec_l_7_3_a_floor_to_the_horizon_has_no_lines() {
+    let quad = |p: [[f32; 3]; 4], n: [f32; 3]| Model {
+        positions: p.to_vec(),
+        normals: vec![n; 4],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[200, 160, 120]; 4],
+        len: 8 + 36 * 4 + 2 * 6,
+        skin: None,
+        indices: vec![0, 1, 2, 0, 2, 3],
+    };
+    // The eye is one over the floor and sees it from row 24 down to the
+    // horizon at row 16; row 17 is 13 to 40 away.
+    let floor = quad(
+        [
+            [-90.0, -1.0, 0.6],
+            [90.0, -1.0, 0.6],
+            [90.0, -1.0, 95.0],
+            [-90.0, -1.0, 95.0],
+        ],
+        [0.0, 1.0, 0.0],
+    );
+    let far = 14.0;
+    let wall = quad(
+        [
+            [1.0, -1.0, far],
+            [5.0, -1.0, far],
+            [5.0, -0.2, far],
+            [1.0, -0.2, far],
+        ],
+        [0.0, 0.0, -1.0],
+    );
+    let mut images = ImageCache::empty(0);
+    images.models.add(floor).unwrap();
+    images.models.add(wall).unwrap();
+    let draws = |walls: bool| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        dl.mesh(&mesh(), 2, 4).unwrap();
+        if walls {
+            dl.mesh(&Mesh { model: 2, ..mesh() }, 2, 4).unwrap();
+        }
+        dl.look(&look()).unwrap();
+        dl.toon(&Toon {
+            crease: 40.0,
+            ..toon(0, 1.0)
+        })
+        .unwrap();
+        dl.end().unwrap();
+        crate::raster::render(dl.bytes(), 32, 32, 1.0, &mut TextEngine::new(), &images)
+            .unwrap()
+            .image
+            .data
+    };
+    let plain = draws(false);
+    // The depth in row y is 32 / (y + 1/2 - 16): from row 24 to 23 it grows
+    // by a seventh, from 18 to 17 by two thirds, far over `edge`.
+    for y in 18..32 {
+        for x in 0..32 {
+            assert_ne!(pixel(&plain, x, y), [0, 0, 0], "({x}, {y})");
+        }
+    }
+    // Where it ends against nothing, at the horizon, it has its line.
+    assert!((16..18).any(|y| pixel(&plain, 16, y) == [0, 0, 0]));
+    // The wall stands 14 away, its foot in row 18, whose middle is on the
+    // floor: there the surface folds up into it, and has its line.
+    let folds = draws(true);
+    assert_eq!(pixel(&folds, 22, 18), [0, 0, 0]);
+    assert_ne!(pixel(&folds, 4, 18), [0, 0, 0], "not beside the wall");
+    assert_ne!(pixel(&folds, 22, 19), [0, 0, 0], "nor before it");
+}
+
 /// SPEC-L.6.4: the one who draws does not trust the list: a `TOON`
 /// without a `LOOK`, two of them, one out of place or with a value out of
 /// range, and there is no layer.
