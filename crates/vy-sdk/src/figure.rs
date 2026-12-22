@@ -13,8 +13,9 @@
 //! - Each is uploaded a part a frame, so that no frame goes past its budget
 //!   (SPEC-5.3.3).
 //!
-//! The things need ABI 1.9 for [`Things::draw`] (`MANY`), and figures and
-//! crowds for their bent skin (`BEND`, SPEC appendix L).
+//! Things are drawn in ABI 1.1 with [`Things::meshes`] and in fewer calls
+//! in ABI 1.9 with [`Things::draw`] (`MANY`); figures and crowds need ABI
+//! 1.9 for their bent skin (`BEND`, SPEC appendix L).
 
 use alloc::vec::Vec;
 
@@ -323,8 +324,27 @@ impl<'a> Things<'a> {
         Ok(more)
     }
 
-    /// Draws them all, once they are uploaded: where [`Frame::many`] may
-    /// stand. None is nothing drawn.
+    /// Draws them all as a mesh each, among the frame's meshes, right after
+    /// [`Frame::scene`]: for a page of ABI 1.1, which every client since
+    /// 0.4.0 shows. A list has at most 4 096 meshes (SPEC-D.4.3).
+    pub fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
+        for part in &self.laid {
+            for one in &part.instances {
+                let mut mesh = Mesh::new(one.matrix);
+                mesh.image = part.image;
+                mesh.tint = one.tint;
+                mesh.gloss = self.gloss;
+                mesh.unlit = part.unlit;
+                mesh.casts = self.casts;
+                mesh.receives = !part.unlit;
+                f.mesh(part.id, &mesh)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Draws them all, a call a part, once they are uploaded: where
+    /// [`Frame::many`] may stand. None is nothing drawn. ABI 1.9.
     pub fn draw(&self, f: &mut Frame) -> Result<(), VyError> {
         for part in self.laid.iter().filter(|p| !p.instances.is_empty()) {
             f.many(

@@ -542,7 +542,8 @@ inget av det är ett beroende till: en sida som byggs av sajten (`vy-dev build -
   solfjäder på marken).
 - **`vy_sdk::figure`** ritar det en konstnär har gjort. Exportera från Blender eller ett annat program
   som glTF 2.0 och kör `vy-dev import modell.glb res`: det ger `res/modell.vyt`, som sidan tar med
-  `include_bytes!`, och bilden `res/modell-0.png`, som manifestet pekar på.
+  `include_bytes!`, och bilden `res/modell-0.png`, som manifestet pekar på. `Things` är saker som står
+  stilla, på hur många ställen som helst.
 
 ```rust
 use vy_sdk::figure::Things;
@@ -561,21 +562,28 @@ let mut tunnor = Things::new(
 if !tunnor.ready() {
     tunnor.upload_next()?;
 }
-// och sedan, i varje frame, efter scenen och dess inställningar:
-tunnor.draw(f)?;
+// och sedan, i varje frame, direkt efter `f.scene`:
+tunnor.meshes(f)?;
 ```
 
-`Figure` är en figur med skelett: `clip("Spring", t, Some("Hips"))` ger en pose ur ett klipp, `go` tar
-figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck, och `point` säger
-var en hand eller ett svärds spets är. `Crowd` är många av samma figur som delar några poser.
+**Långt bort eller många.** Trianglarna är det som kostar: 8 bränsle var, så en modell med 15 000 tar
+1,5 % av en frame varje gång den ritas. `vy-dev import modell.glb res --triangles 2000 --name modell-langt`
+gör en grövre variant bredvid den hela, med samma bild. Formen, bildens sömmar och öppna kanter håller.
 
-**Många på en gång.** Trianglarna är det som kostar: 8 bränsle var, så en figur med 15 000 tar 1,5 % av en
-frame. `vy-dev import modell.glb res --triangles 2000 --name modell-langt` gör en grövre variant bredvid
-den hela, med samma bild. Använd den för det som är långt bort eller många.
+### Figurer som rör sig, och många av dem (ABI 1.9, under arbete)
 
-`Things::draw`, `Figure::bends` och `Crowd` använder ABI 1.9 (`MANY` och `BEND`), som är under arbete:
-ingen klient med den är släppt, men provbygget för Windows har den. `modules/djupet` är ett helt spel
-gjort så här. `math`, `space` och `shapes` fungerar från ABI 1.1.
+ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för Windows har den.
+
+- **`figure::Figure`** är en figur med skelett. `clip("Spring", t, Some("Hips"))` ger en pose ur ett
+  klipp, `go` tar figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck,
+  och `point` säger var en hand eller ett svärds spets är. `meshes` ritar det figuren håller och `bends`
+  figuren själv, böjd av klienten (`BEND`).
+- **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
+  hur många som än har den.
+- **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
+  (`MANY`).
+
+`modules/djupet` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler.
 
 ## 5. Determinism
 

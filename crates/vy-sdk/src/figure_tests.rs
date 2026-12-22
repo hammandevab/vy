@@ -297,7 +297,7 @@ fn a_crowd_shares_its_poses() {
 }
 
 /// Things that stand still are one `MANY` a part, each with all its places,
-/// and nothing before they are uploaded.
+/// or a `MESH` each for ABI 1.1, and nothing before they are uploaded.
 #[test]
 fn things_are_sent_once_a_part() {
     crate::mock::reset();
@@ -326,4 +326,16 @@ fn things_are_sent_once_a_part() {
     while arches.upload_next().unwrap() {}
     assert!(arches.ready());
     assert_eq!(count(&arches), [5]);
+    crate::mock::with(|h| h.ops.clear());
+    let mut f = Frame::begin();
+    f.scene(&scene()).unwrap();
+    arches.meshes(&mut f).unwrap();
+    f.end().unwrap();
+    let meshes = crate::mock::with(|h| {
+        h.ops
+            .iter()
+            .filter(|o| matches!(o, Op::Mesh { .. }))
+            .count()
+    });
+    assert_eq!(meshes, 5);
 }
