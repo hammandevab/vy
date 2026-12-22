@@ -890,7 +890,8 @@ utan dem ritas som förut.
 Reglerna lägger till D.7, H.3 och I.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal, och
 hur nära dem en implementation ska ligga står i SPEC-11.3.3.
 
-- **[SPEC-L.3.1]** En `BEND` ritas som den `MESH` den vore med samma modell, matris, bild, färgton, glans och flaggor, efter listans `MESH` och i listans ordning, i allt som D.7, H.3 och I.3 säger om en `MESH`, också i skuggkartan, förpasset och reliefen, med en skillnad: modellens hörn är böjda. Hörnet med läget `p`, normalen `n`, lederna `a0`–`a3` och vikterna `b0`–`b3` (SPEC-L.2.1) har matrisen `B = Σ (b_i / 255) · J_{a_i}`, summan för `i` från 0 till 3 av ledmatriserna (SPEC-L.2.2) som 3 × 4-matriser, och ritas med läget `B · (p, 1)` och normalen `n` gånger kofaktormatrisen av `B`:s övre 3 × 3, med omvänt tecken när dess determinant är negativ, som SPEC-D.7.4 gör med en `MESH`s matris, och sedan delad med sin längd: en normal med längden 0 förblir 0 (SPEC-D.7.4). Hörnets bildkoordinat och färg är som de står.
+- **[SPEC-L.3.1]** En `BEND` ritas som den `MESH` den vore med samma modell, matris, bild, färgton, glans och flaggor, efter listans `MESH` och i listans ordning, i allt som D.7, H.3 och I.3 säger om en `MESH`, också i skuggkartan, förpasset och reliefen, med två skillnader: vilken sida som ljussätts (SPEC-L.3.2) och att modellens hörn är böjda. Hörnet med läget `p`, normalen `n`, lederna `a0`–`a3` och vikterna `b0`–`b3` (SPEC-L.2.1) har matrisen `B = Σ (b_i / 255) · J_{a_i}`, summan för `i` från 0 till 3 av ledmatriserna (SPEC-L.2.2) som 3 × 4-matriser, och ritas med läget `B · (p, 1)` och normalen `n` gånger kofaktormatrisen av `B`:s övre 3 × 3, med omvänt tecken när dess determinant är negativ, som SPEC-D.7.4 gör med en `MESH`s matris, och sedan delad med sin längd: en normal med längden 0 förblir 0 (SPEC-D.7.4). Hörnets bildkoordinat och färg är som de står.
+- **[SPEC-L.3.2]** En `BEND` ljussätts på den sida som ögat ser: där normalen `n` i SPEC-D.7.4, före reliefen (SPEC-I.3.6), pekar från ögat, `n·v < 0`, används `n − 2 · (n·v) · v` i dess ställe, också för skuggans förflyttning (SPEC-D.7.5) och i spegelbilden (SPEC-L.23.1). Insidan av ett tyg som kommer fram när figuren böjs får så ljuset som sin omgivning, och inte det som faller på dess andra sida. En `MESH` och en instans av en `MANY` ljussätts som SPEC-D.7.4 säger.
 
 ### L.4 Gnistor och band
 
@@ -1025,7 +1026,7 @@ ritas som förut.
 Reglerna lägger till D.7, H.3, I.3, L.3 och L.7 och gäller som dem (SPEC-D.7.7): de är skrivna i
 reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
 
-- **[SPEC-L.11.1]** Varje `MESH` och `BEND` som inte är `olyst` och vars bild har en `RIM` i listan får till färgen i SPEC-D.7.4, efter ljusen (SPEC-H.3.1) och före dimman, `strength · sun · r² · max(0, −v·l)` per kanal, där `n`, `v` och `l` är som i SPEC-D.7.4 och SPEC-H.3.3, med reliefens normal (SPEC-I.3.6), och `r = clamp((width − max(0, n·v)) / width, 0, 1)`: ljust där ytan vänder sig bort från ögat och solen står bakom den. `GLASS`, `SPARKS` och `TRAIL` får inget kantljus.
+- **[SPEC-L.11.1]** Varje `MESH` och `BEND` som inte är `olyst` och vars bild har en `RIM` i listan får till färgen i SPEC-D.7.4, efter ljusen (SPEC-H.3.1) och före dimman, `strength · sun · r² · max(0, −v·l)` per kanal, där `n`, `v` och `l` är som i SPEC-D.7.4 och SPEC-H.3.3, med reliefens normal (SPEC-I.3.6), och `r = clamp((width − |n·v|) / width, 0, 1)`: ljust där ytan står på kant mot ögat och solen står bakom den, och inte på en yta som ses från baksidan. `GLASS`, `SPARKS` och `TRAIL` får inget kantljus.
 
 ### L.12 Luft
 
