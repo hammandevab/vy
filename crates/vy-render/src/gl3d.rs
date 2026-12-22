@@ -132,16 +132,16 @@ mat3 instance_normal(mat3 single) {
 
 /// SPEC-L.29.1: a `WIND`'s sway of a vertex in the world, `u_wind` its
 /// `x`, `z` and `phase` and 1 when the drawn has one, 0 when not; `m` the
-/// model's matrix, whose translation is the foot the height is from.
+/// model's matrix, whose translation is the foot the height is from. No
+/// branch and no division by 0: a still wind, a drawn without one and a
+/// vertex below its foot move by 0, and nothing on the way is NaN, which
+/// a GPU that runs both sides of a branch would carry into the vertex
+/// (the web view's SwiftShader drew nothing).
 const WIND: &str = r#"
 uniform vec4 u_wind;
 vec4 swayed(mat4 m, vec4 wp) {
-    float h = wp.y - m[3].y;
-    float len = length(u_wind.xy);
-    if (u_wind.w == 0.0 || h <= 0.0 || len == 0.0) {
-        return wp;
-    }
-    float a = dot(u_wind.xy, wp.xz) / len;
+    float h = max(wp.y - m[3].y, 0.0) * u_wind.w;
+    float a = dot(u_wind.xy, wp.xz) / max(length(u_wind.xy), 1e-20);
     float s = 0.5 + 0.35 * sin(u_wind.z - 0.8 * a)
         + 0.15 * sin(3.0 * u_wind.z - 2.3 * a + 1.7);
     wp.xz += u_wind.xy * (h * s);
