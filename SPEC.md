@@ -854,8 +854,9 @@ L.16 och L.17, `docs/reviews/hotanalys-material.md` för L.18 och L.19 och
 för L.22 och L.23, `docs/reviews/hotanalys-skugga-langt-bort.md` för L.24 och L.25,
 `docs/reviews/hotanalys-genomsken.md` för L.26 och L.27, `docs/reviews/hotanalys-vind.md` för
 L.28 och L.29, `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31,
-`docs/reviews/hotanalys-paketets-filer.md` för L.32 och `docs/reviews/hotanalys-handkontroll.md`
-för L.33; bakgrunden står i `docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
+`docs/reviews/hotanalys-paketets-filer.md` för L.32, `docs/reviews/hotanalys-handkontroll.md`
+för L.33 och `docs/reviews/hotanalys-malade-bilder.md` för L.34 och L.35; bakgrunden står i
+`docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
 (SPEC-L.1.2); statusraden överst säger vilken release det är.
 
 ### L.1 Version
@@ -1377,3 +1378,36 @@ först när användaren trycker på en av dess knappar. Inget i §5, bilaga A el
 - **[SPEC-L.33.4]** När sidan göms, när fönstret förlorar fokus och när kontrollen försvinner blir läget 0, 0, 0, 0, och regeln om den första knappen (SPEC-L.33.3) gäller på nytt. En sida vars manifest säger en ABI före 1.9 får ingen `PAD`.
 - **[SPEC-L.33.5]** Ett tryck på en av knapparna är ett tryck för ljudet (SPEC-F.2.5) och inget annat: det låser ingen mus, läser inget urklipp, signerar ingenting och flyttar inget fokus.
 - **[SPEC-L.33.6]** Vilka kontroller klienten läser, och hur stor del av en spaks väg närmast mitten som räknas som vila, är klientens egna mått och inte en del av ABI:t. En klient som inte läser några kontroller levererar ingen `PAD`.
+
+### L.34 Målade bilder
+
+`IMAGE` och `SPRITE` tar varje pixel ur en enda källpixel. Det är rätt för pixelkonst och för en bild
+som visas i sin egen storlek, men en målad bild blir taggig när den krymps och kantig när den
+förstoras, och ett gränssnitt visas i alla storlekar och skalor. `PICTURE` ritar en del av en bild
+filtrerad, och lägger en färg över den: en ikon som är grå medan den vilar, eller en tavla som tonas in,
+är samma bild. Den kräver ingen capability, och inget i §5 eller bilaga A–L.33 ändras.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 80 | `dl_picture(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x25 | `PICTURE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32 | 31 | 1.9 |
+
+- **[SPEC-L.34.1]** `dl_picture` är ny i 1.9 med signaturen ovan, den åttionde importen i förteckningen: den lägger en `PICTURE` i den öppna listan, kräver ingen capability, läser inget minne och avkodar och cachar bilden som `dl_image` (SPEC-6.5.1). En `PICTURE` står där en `SPRITE` får stå, och hör inte till 3D-delen (SPEC-D.4.2).
+- **[SPEC-L.34.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_RESOURCE` när `resource_id` inte är en bild i paketet som går att avkoda (som för `dl_sprite`, SPEC-D.2.2); `E_ARG` när källrektangeln `(sx, sy, sw, sh)` inte ligger helt inom bilden, som SPEC-D.2.2 säger det. `tint` är en färg som i SPEC-6.1.2, och varje värde gäller. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.34.3]** `PICTURE` är opkod 0x25 med fälten ovan i den ordningen, little-endian, 31 byte med opkoden, och skapas bara av `dl_picture`.
+- **[SPEC-L.34.4]** Den som ritar litar inte på listan: en `PICTURE` ritar ingenting, och hämtar ingen pixel ur någon bild, i de fall där en `SPRITE` med samma mål och källa inte gör det (SPEC-D.3.4).
+
+### L.35 Hur målade bilder ritas
+
+Reglerna är heltal från kanterna till den färdiga pixeln, så att processorn och grafikkortet ger samma
+byte (SPEC-2.1.5). Filtret är det vanliga triangelfiltret: en bild i sin egen storlek ritas orörd, en som
+förstoras blandas rakt mellan sina pixlar, och en som krymps är ett vägt medelvärde av dem den täcker.
+
+- **[SPEC-L.35.1]** Målet är hela pixlar: med kanterna `v` i fysiska pixlar som SPEC-D.3.2 räknar dem är `L`, `R`, `T` och `B` lika med `⌊v + ½⌋`, och `PICTURE` ritar pixlarna `L ≤ px < R`, `T ≤ py < B`, `D = R − L` breda och `B − T` höga. Är något av måtten 0 eller mindre ritas ingenting.
+- **[SPEC-L.35.2]** Vågrätt, med `S = sw` och `i = px − L`, har källrektangelns kolumn `j` tyngden `t_j = max(0, r − |(2j + 1)·D − (2i + 1)·S|)`, där `r = 2 · min(max(D, S), 4·D)`: en källpixel vars mitt är fyra källpixlar eller mer från målpixelns mitt väger alltså ingenting, hur mycket bilden än krymps. Med `N = Σ t_j` över `0 ≤ j < S` är vikten `w_j = ⌊t_j · 2^14 / N⌋`, och det som fattas till summan 2^14 läggs på den kolumn som har störst `t_j`, den första av dem när flera är lika. Lodrätt räknas raderna likadant med `sh` och `B − T`.
+- **[SPEC-L.35.3]** En källpixel `(R, G, B, A)` räknas som `(R·A, G·A, B·A, 255·A)`. Först vågrätt: varje källrad ger `h = ⌊(Σ w_j · c_j + 2^13) / 2^14⌋` för var och en av de fyra. Sedan lodrätt: `v = ⌊(Σ w_k · h_k + 2^13) / 2^14⌋` över raderna, och pixelns premultiplicerade byte är `⌊(v + 127) / 255⌋`.
+- **[SPEC-L.35.4]** Färgen läggs på sist: med `tint` som `(r, g, b, a)` och den filtrerade pixeln `(R, G, B, A)` blir alfa `⌊(A·a + 127) / 255⌋` och varje färg `⌊(R·⌊(r·a + 127) / 255⌋ + 127) / 255⌋`. Pixeln läggs över det som redan är ritat som en `SPRITE`s pixel gör. `0xFFFFFFFF` ändrar ingenting.
+- **[SPEC-L.35.5]** En `PICTURE` räknas mot rasteriseringens budget (SPEC-5.3.3) med klientens eget mått, som inte är en del av ABI:t men är detsamma för samma lista i samma fönster.
