@@ -106,13 +106,6 @@ fn call(rt: &mut Runtime, kind: i32, a: i32) -> i32 {
     rt.last_event_result()
 }
 
-/// Writes `bytes` at `at` in the page's memory, a byte an event.
-fn store(rt: &mut Runtime, at: i32, bytes: &[u8]) {
-    for (i, b) in bytes.iter().enumerate() {
-        rt.event(7, at + i as i32, i32::from(*b), 0, 0).unwrap();
-    }
-}
-
 fn loaded() -> Runtime {
     let bytes = water_module();
     let mut rt = Runtime::load(&bytes, &sha256(&bytes), Options::default()).unwrap();
