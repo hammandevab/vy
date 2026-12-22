@@ -199,7 +199,8 @@ impl Page {
             size: 3,
         })?;
         // The figures outlined by the low sun behind them (ABI 1.9,
-        // SPEC-L.10); the deck and the things are not.
+        // SPEC-L.10); the deck and the things are not. Faint: a bright one
+        // showed as white dots outside the ink.
         for image in [
             KAMPE_BILD,
             MAGIKER_BILD,
@@ -209,7 +210,7 @@ impl Page {
         ] {
             f.rim(&Rim {
                 image,
-                strength: 1.4,
+                strength: 0.2,
                 width: 0.3,
             })?;
         }
