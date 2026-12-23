@@ -1211,6 +1211,16 @@ pub fn run(root: &Path, update: bool, only: &[String]) -> Result<Vec<CaseResult>
     Ok(results)
 }
 
+/// What is heard of module case `name` (`vy-cli sound`).
+pub fn hear_case(root: &Path, name: &str) -> Result<crate::sound::Heard> {
+    let cases = load_cases(root)?;
+    let case = cases
+        .iter()
+        .find(|c| c.name == name && !c.shell)
+        .ok_or_else(|| anyhow!("no module case in {CASES_FILE} is named {name}"))?;
+    with_request(root, case, |req, _| crate::sound::hear(req))
+}
+
 /// See [`CaseResult::errors`].
 fn page_errors(logs: &[LogEntry]) -> Option<(usize, String)> {
     let is_error = |l: &LogEntry| l.source == LogSource::Module && l.level == level::ERROR;
@@ -1351,6 +1361,44 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         let image = run_shell_case(root, case)?;
         return compare_golden(root, case, update, result, &image, None);
     }
+    let (out, manifest) = with_request(root, case, |req, manifest| {
+        Ok((render(req)?, manifest.clone()))
+    })?;
+    result.errors = page_errors(&out.logs);
+    let stats = CaseStats::of(case, &out);
+    let over = stats.over_budget();
+    result.stats = Some(stats);
+    if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
+    {
+        bail!("{problem}");
+    }
+    // A case over the budget has no golden to write: the page is what
+    // needs to change (SPEC-12.2.4).
+    if let (true, Some(over)) = (update, &over) {
+        bail!("{over}");
+    }
+    let compared = compare_golden(
+        root,
+        case,
+        update,
+        result,
+        &out.image,
+        Some(&out.semantic_json),
+    );
+    match (over, compared) {
+        (None, compared) => compared,
+        (Some(over), Ok(())) => bail!("{over}"),
+        (Some(over), Err(e)) => bail!("{over}; {e:#}"),
+    }
+}
+
+/// What a page of a module case is given: the package, the host as its
+/// manifest shapes it, and the case's own events and answers.
+fn with_request<R>(
+    root: &Path,
+    case: &Case,
+    then: impl FnOnce(&RenderRequest<'_>, &Manifest) -> Result<R>,
+) -> Result<R> {
     let CasePackage {
         wasm,
         manifest,
@@ -1419,33 +1467,7 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
             case.messaging.as_ref(),
         ),
     };
-    let out = render(&req)?;
-    result.errors = page_errors(&out.logs);
-    let stats = CaseStats::of(case, &out);
-    let over = stats.over_budget();
-    result.stats = Some(stats);
-    if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
-    {
-        bail!("{problem}");
-    }
-    // A case over the budget has no golden to write: the page is what
-    // needs to change (SPEC-12.2.4).
-    if let (true, Some(over)) = (update, &over) {
-        bail!("{over}");
-    }
-    let compared = compare_golden(
-        root,
-        case,
-        update,
-        result,
-        &out.image,
-        Some(&out.semantic_json),
-    );
-    match (over, compared) {
-        (None, compared) => compared,
-        (Some(over), Ok(())) => bail!("{over}"),
-        (Some(over), Err(e)) => bail!("{over}; {e:#}"),
-    }
+    then(&req, &manifest)
 }
 
 /// Compare (or, with `update`, write) the golden image and, when the case
