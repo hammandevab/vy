@@ -801,7 +801,7 @@ pub fn behind(
     0.4 + 0.15 * blocked as f32
 }
 
-/// The directions a [`Room`] is felt in, all around.
+/// The directions a [`Room`] is felt in: all around, level and up.
 const FEELERS: usize = 16;
 /// How far a feeler reaches: past it is the open.
 const REACH: f32 = 40.0;
@@ -834,11 +834,12 @@ impl Room {
         rays: usize,
     ) {
         for _ in 0..rays.min(FEELERS) {
-            // Points even over a sphere, a golden angle apart, taken so
-            // that two in a row are far from each other.
+            // Points even over the upper half of a sphere, a golden angle
+            // apart, taken so that two in a row are far from each other.
+            // Nobody asks downwards: there is a ground everywhere.
             let k = self.next * 5 % FEELERS;
             self.next = (self.next + 1) % FEELERS;
-            let y = 1.0 - (2.0 * k as f32 + 1.0) / FEELERS as f32;
+            let y = 1.0 - (k as f32 + 0.5) / FEELERS as f32;
             let flat = sqrt(1.0 - y * y) * REACH;
             let (sin, cos) = sin_cos(k as f32 * 2.399_963);
             let to = [ear[0] + cos * flat, ear[1] + y * REACH, ear[2] + sin * flat];

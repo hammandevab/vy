@@ -11,6 +11,9 @@
 
 use crate::{drive_watching, RenderRequest};
 use anyhow::Result;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use vy_abi::scene::{Scene, Voice};
 use vy_runtime::Sound;
 use vy_shell::audio::{Listening, Mixer, RATE};
 
@@ -34,6 +37,8 @@ pub struct Heard {
     pub plays: usize,
     /// The most plays that sounded at once.
     pub at_once: usize,
+    /// The files the page opened and its lists, in words.
+    pub score: String,
 }
 
 /// Run `req` and hear it,
@@ -54,7 +59,10 @@ pub fn hear(req: &RenderRequest<'_>, listening: Listening) -> Result<Heard> {
         lists: 0,
         plays: 0,
         at_once: 0,
+        score: String::new(),
     };
+    // The voices of the page's last list, each as the score has it.
+    let mut voices = BTreeMap::new();
     // Where the page's own clock began, and what it last said: a page that
     // is loaded anew has it from 0, and nothing of the one before.
     let (mut began, mut last) = (0, 0);
@@ -63,6 +71,8 @@ pub fn hear(req: &RenderRequest<'_>, listening: Listening) -> Result<Heard> {
             mixer.forget(TAB);
             set_files(&mut mixer);
             began = heard.pcm.len();
+            voices.clear();
+            heard.score += "loaded anew\n";
         }
         last = ms;
         let now = began + ms.max(0) as usize * RATE as usize / 1000 * 2;
@@ -80,10 +90,12 @@ pub fn hear(req: &RenderRequest<'_>, listening: Listening) -> Result<Heard> {
                 }
                 Sound::Open { id, resource } => {
                     heard.sounds += 1;
+                    let _ = writeln!(heard.score, "{ms} ms: sound {id} is resource {resource}");
                     mixer.open_file(TAB, id, resource);
                 }
                 Sound::Scene { bytes } => {
                     heard.lists += 1;
+                    write_list(&mut heard.score, &mut voices, ms, &bytes);
                     mixer.scene(TAB, &bytes);
                 }
                 Sound::Drop { id } => mixer.drop_sound(TAB, id),
@@ -108,6 +120,95 @@ pub fn hear(req: &RenderRequest<'_>, listening: Listening) -> Result<Heard> {
         left = left.saturating_sub(480);
     }
     Ok(heard)
+}
+
+/// A list in words: the head, the voices that are new or not as they were
+/// in the list before, and those that are gone. A number is written with
+/// the digits that make it that `f32` and no other.
+fn write_list(score: &mut String, voices: &mut BTreeMap<u32, String>, ms: i64, bytes: &[u8]) {
+    let Some(list) = Scene::read(bytes) else {
+        // The runtime has tried it.
+        *score += "not a list\n";
+        return;
+    };
+    let h = list.head();
+    let _ = writeln!(
+        score,
+        "{ms} ms: at {:?} forward {:?} up {:?} decay {} damp {}",
+        h.at, h.forward, h.up, h.decay, h.damp
+    );
+    let mut before = std::mem::take(voices);
+    for v in list.voices() {
+        let line = voice_line(&v);
+        if before.remove(&v.key).as_ref() != Some(&line) {
+            let _ = writeln!(score, "  {line}");
+        }
+        voices.insert(v.key, line);
+    }
+    for key in before.keys() {
+        let _ = writeln!(score, "  {key} gone");
+    }
+}
+
+/// A voice in words, without what is as for a voice nothing is said of.
+fn voice_line(v: &Voice) -> String {
+    let mut line = format!("{} sound {}", v.key, v.sound);
+    if v.after != 0 {
+        let _ = write!(line, " after {} at {}", v.after, v.at);
+    }
+    if v.from != 0 || v.until != 0 {
+        let _ = write!(line, " from {} until {}", v.from, v.until);
+    }
+    if v.loop_to != 0 {
+        let _ = write!(line, " loop {}-{}", v.loop_from, v.loop_to);
+    }
+    let _ = write!(line, " strength {}", v.strength);
+    let of = [
+        ("pitch", v.pitch, 1_000),
+        ("muffle", v.muffle, 0),
+        ("echo", v.echo, 0),
+        ("priority", u16::from(v.priority), 0),
+    ];
+    for (name, value, plain) in of {
+        if value != plain {
+            let _ = write!(line, " {name} {value}");
+        }
+    }
+    if v.placed {
+        let _ = write!(line, " at {:?} within {:?}-{:?}", v.place, v.near, v.far);
+    } else if v.place[0] != 0.0 {
+        let _ = write!(line, " pan {:?}", v.place[0]);
+    }
+    line
+}
+
+/// What a conformance case's page asks of sound, list by list, and what
+/// Vy's own mixer makes of it: the first is what every client gets and
+/// mixes as it will (SPEC-M.3.8), the second is this client's
+/// (SPEC-11.3.15), the same bits everywhere.
+pub fn score(req: &RenderRequest<'_>) -> Result<String> {
+    let mut out = String::new();
+    for way in [Listening::Speakers, Listening::Headphones] {
+        let heard = hear(req, way)?;
+        if out.is_empty() {
+            out = heard.score;
+        }
+        // FNV-1a, 64 bits.
+        let hash = heard
+            .pcm
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+        let _ = writeln!(
+            out,
+            "Vy in {}: {} samples, {hash:016x}",
+            way.name(),
+            heard.pcm.len() / 2
+        );
+    }
+    Ok(out)
 }
 
 /// How loud a sound is.
@@ -265,6 +366,49 @@ mod tests {
         assert!((measure(&pcm).peak.unwrap() + 6.0).abs() < 0.3);
         let silent = measure(&[0; 96_000]);
         assert_eq!((silent.whole, silent.peak), (None, None));
+    }
+
+    /// SPEC-M.3.1: a list in words has the voices that are new or changed,
+    /// and those that are gone.
+    #[test]
+    fn spec_m_3_1_a_list_in_words_says_what_changed() {
+        let head = vy_abi::scene::Head {
+            at: [0.0, 1.5, 0.0],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+            decay: 0,
+            damp: 0,
+        };
+        let voice = |key, strength, x: f32| {
+            let (sound, pitch) = (7u32, 1_000u16);
+            let mut b = [0u8; 64];
+            b[0..4].copy_from_slice(&u32::to_le_bytes(key));
+            b[4..8].copy_from_slice(&sound.to_le_bytes());
+            b[32..34].copy_from_slice(&u16::to_le_bytes(strength));
+            b[34..36].copy_from_slice(&pitch.to_le_bytes());
+            b[44..48].copy_from_slice(&x.to_le_bytes());
+            b
+        };
+        let (mut score, mut voices) = (String::new(), BTreeMap::new());
+        let mut list = |ms, of: &[[u8; 64]]| {
+            let bytes = [&head.bytes()[..], &of.concat()].concat();
+            score.clear();
+            write_list(&mut score, &mut voices, ms, &bytes);
+            score.lines().skip(1).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let (a, b) = (voice(1, 500, 0.0), voice(2, 800, -0.5));
+        assert_eq!(
+            list(0, &[a, b]),
+            [
+                "  1 sound 7 strength 500",
+                "  2 sound 7 strength 800 pan -0.5"
+            ]
+        );
+        assert!(list(16, &[a, b]).is_empty());
+        assert_eq!(
+            list(32, &[voice(1, 400, 0.0)]),
+            ["  1 sound 7 strength 400", "  2 gone"]
+        );
     }
 
     /// SPEC-F.2.7, SPEC-11.3.6: a page is heard as the window's mixer

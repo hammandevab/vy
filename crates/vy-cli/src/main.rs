@@ -379,8 +379,13 @@ fn conformance(args: &[String]) -> Result<ExitCode> {
             Some(false) => " semantic DIFFERS",
             None => "",
         };
+        let sound = match r.sound_ok {
+            Some(true) => " sound ok",
+            Some(false) => " sound DIFFERS",
+            None => "",
+        };
         match &r.problem {
-            None => println!("ok    {:<24} diff {diff}{sem}", r.name),
+            None => println!("ok    {:<24} diff {diff}{sem}{sound}", r.name),
             Some(p) => {
                 failed += 1;
                 println!("FAIL  {:<24} {p}", r.name);
