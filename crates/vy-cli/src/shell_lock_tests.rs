@@ -523,7 +523,7 @@ fn spec_f_2_6_only_the_shown_tab_in_a_focused_window_is_heard() {
         shell.handle(Incoming::Tab(
             tab,
             generation,
-            Inbound::Message(ToShell::Sound(sound)),
+            Inbound::Message(as_sent(sound)),
         ));
     };
     // Two seconds of sound, and a play of it.
@@ -678,6 +678,57 @@ fn quiet_page(dir: &Path) -> Source {
     Source::File { path, draft: None }
 }
 
+/// The message a tab process sends for `sound`: a play goes with those
+/// asked for next to it, here alone.
+fn as_sent(sound: vy_runtime::Sound) -> ToShell {
+    match sound {
+        vy_runtime::Sound::Play {
+            id,
+            left,
+            right,
+            pitch,
+        } => ToShell::Plays(vec![(id, [left, right, pitch])]),
+        other => ToShell::Sound(other),
+    }
+}
+
+/// SPEC-11.3.6, SPEC-F.2.9: a page in a process of its own is heard: what
+/// it plays on a press reaches the window's mixer.
+#[test]
+fn spec_11_3_6_a_page_in_its_own_process_is_heard() {
+    let dir = std::env::temp_dir().join(format!("vy-heard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "vy" "snd_sample" (func $sample (param i32 i32 i32) (result i32)))
+            (import "vy" "snd_play" (func $play (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (drop (call $sample (i32.const 0) (i32.const 32000) (i32.const 8000)))
+                i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (drop (call $play (i32.const 1) (i32.const 9) (i32.const 9) (i32.const 1000)))
+                (drop (call $play (i32.const 1) (i32.const 9) (i32.const 9) (i32.const 1000)))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let path = dir.join("heard.wasm");
+    std::fs::write(&path, &wasm).unwrap();
+    let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+    let tab = shell.open_tab(Some(Source::File { path, draft: None }));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(!shell.tab_sounds(tab));
+    press_in_the_page(&mut shell);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(shell.tab_sounds(tab));
+    shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What tab `tab`'s process, as it was at `generation`, asks of sound.
 fn ask_sound(
     shell: &mut vy_shell::shell::Shell,
@@ -688,7 +739,7 @@ fn ask_sound(
     shell.handle(Incoming::Tab(
         tab,
         generation,
-        Inbound::Message(ToShell::Sound(sound)),
+        Inbound::Message(as_sent(sound)),
     ));
 }
 

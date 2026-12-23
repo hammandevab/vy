@@ -871,7 +871,7 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
         let asks = std::mem::take(&mut p.asks);
-        let sounding = if p.mixer.sounding(TAB) {
+        let sounding = if p.mixer.in_mix(TAB) {
             HOST_SOUNDING
         } else {
             0

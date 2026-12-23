@@ -27,7 +27,7 @@ import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
+  randomPage, randomBars, SOUND_LOUD, soundsAsLoud, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
@@ -839,13 +839,15 @@ test('W3: a live page\'s sound is the window\'s mix, heard only while it may be 
   assert(h?.sounding === true, `nothing sounds after a play: ${JSON.stringify(h)}`);
   const pcm = p.mix(4800);
   const sides = [0, 1].map((side) => pcm.filter((_, i) => i % 2 === side));
-  assert(pcm.length === 9600 && peak(pcm) === SOUND_LOUD / 2 && sides[0].join() === sides[1].join(),
+  assert(pcm.length === 9600 && soundsAsLoud(peak(pcm)) && sides[0].join() === sides[1].join(),
     `the mix: ${pcm.length} samples, peak ${peak(pcm)} (the window's loudness gives ${SOUND_LOUD / 2}), sides alike ${sides[0].join() === sides[1].join()}`);
   // Silenced by the user, it goes on unheard, and sounds again after.
+  // (What was heard fades out in 15 ms, SPEC-11.3.6.)
   p.mute(true);
+  p.mix(720);
   assert(peak(p.mix(4800)) === 0 && p.host()?.sounding === true, 'silenced, the page was heard, or stopped');
   p.mute(false);
-  assert(peak(p.mix(4800)) === SOUND_LOUD / 2, 'let sound again, the page was not heard');
+  assert(soundsAsLoud(peak(p.mix(4800))), 'let sound again, the page was not heard');
   // Not heard: it falls silent, and does not go on when it is heard again.
   p.audible(false);
   assert(p.host()?.sounding === false && p.host() === null, 'not heard, the page still sounds');

@@ -2486,6 +2486,7 @@ impl Shell {
                 bytes,
             } => self.msg_requested(id, request, kind, bytes),
             ToShell::Sound(sound) => self.sound(id, sound),
+            ToShell::Plays(plays) => self.plays(id, &plays),
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.focus = node;
@@ -4753,25 +4754,33 @@ impl Shell {
                 left,
                 right,
                 pitch,
-            } => {
-                // The press is the shell's own knowledge: it delivered
-                // it, to the page that is loaded now. A tab process that
-                // says its page was pressed in is not taken at its word.
-                if self.tab(id).is_some_and(|t| t.sound_pressed) {
-                    self.audio.play(tab, sound, left, right, pitch);
-                } else if let Some(t) = self.tab_mut(id) {
-                    // A replayed recording gets its presses from the
-                    // file and not from the shell, so every play of it
-                    // comes here: its log is told once, and keeps what
-                    // else it holds (granskning 0051, U4).
-                    if t.replay.is_none() || !t.sound_refused {
-                        t.sound_refused = t.replay.is_some();
-                        t.log(
-                            "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
-                                .into(),
-                        );
-                    }
-                }
+            } => return self.plays(id, &[(sound, [left, right, pitch])]),
+        }
+        self.mark_sound();
+    }
+
+    /// Tab `id`'s page asked for these plays one right after the other:
+    /// they begin together (SPEC-11.3.6). Tried again as [`Shell::sound`]
+    /// says.
+    fn plays(&mut self, id: TabId, plays: &[(u32, [i32; 3])]) {
+        self.audio.run_to(self.now_ms());
+        self.hear();
+        // The press is the shell's own knowledge: it delivered it, to the
+        // page that is loaded now. A tab process that says its page was
+        // pressed in is not taken at its word.
+        if self.tab(id).is_some_and(|t| t.sound_pressed) {
+            self.audio.play(u64::from(id), plays);
+        } else if let Some(t) = self.tab_mut(id) {
+            // A replayed recording gets its presses from the file and not
+            // from the shell, so every play of it comes here: its log is
+            // told once, and keeps what else it holds (granskning 0051,
+            // U4).
+            if t.replay.is_none() || !t.sound_refused {
+                t.sound_refused = t.replay.is_some();
+                t.log(
+                    "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
+                        .into(),
+                );
             }
         }
         self.mark_sound();

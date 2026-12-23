@@ -753,6 +753,11 @@ pub enum ToShell {
     /// its quotas; the main process tries each again before it takes it
     /// (SPEC-F.2.9) and decides what is heard (SPEC-F.2.6).
     Sound(vy_runtime::Sound),
+    /// Plays the page asked for one right after the other in one call:
+    /// each a sound, its strength left and right and its pitch. They come
+    /// together so that they begin together (SPEC-11.3.6), and are tried
+    /// again as one play is.
+    Plays(Vec<(u32, [i32; 3])>),
     /// The semantic node the host holds keyboard focus on changed
     /// (SPEC-10.3.1): focus is the runtime's, in the tab process; the main
     /// process mirrors it for the chrome's own decisions (Ctrl+A in a
@@ -823,6 +828,7 @@ const S_MODEL: u8 = 82;
 const S_MODEL_DROP: u8 = 83;
 const S_POINTER_LOCK: u8 = 84;
 const S_SOUND: u8 = 85;
+const S_PLAYS: u8 = 89;
 const S_ID_REQUEST: u8 = 86;
 const S_AGAIN: u8 = 87;
 const S_MSG_REQUEST: u8 = 88;
@@ -1427,6 +1433,17 @@ impl ToShell {
                 }
                 w.finish()
             }
+            Self::Plays(plays) => {
+                let mut w = Writer::new(S_PLAYS);
+                w.u32(plays.len() as u32);
+                for (id, how) in plays {
+                    w.u32(*id);
+                    for v in how {
+                        w.i32(*v);
+                    }
+                }
+                w.finish()
+            }
             Self::Focus(node) => {
                 let mut w = Writer::new(S_FOCUS);
                 match node {
@@ -1632,6 +1649,17 @@ impl ToShell {
                 },
                 _ => return Err(DecodeError::Value("a sound of no known kind")),
             }),
+            S_PLAYS => {
+                let n = r.count("plays")?;
+                if n > vy_abi::snd::MAX_PLAYS_PER_FRAME as usize {
+                    return Err(DecodeError::Value("plays"));
+                }
+                let mut plays = Vec::with_capacity(n);
+                for _ in 0..n {
+                    plays.push((r.u32()?, [r.i32()?, r.i32()?, r.i32()?]));
+                }
+                Self::Plays(plays)
+            }
             S_STOPPED => Self::Stopped {
                 reason: r.str_max(MAX_MESSAGE_TEXT_BYTES, "reason")?.to_string(),
             },
@@ -1887,6 +1915,11 @@ mod tests {
                 right: 0,
                 pitch: 250,
             }),
+            ToShell::Plays(vec![(7, [1000, 0, 250]), (u32::MAX, [-1, 5, i32::MIN])]),
+            ToShell::Plays(vec![
+                (1, [0, 0, 1000]);
+                vy_abi::snd::MAX_PLAYS_PER_FRAME as usize
+            ]),
             ToShell::Focus(Some(-10)),
             ToShell::Focus(None),
             ToShell::Stopped {
@@ -1930,6 +1963,14 @@ mod tests {
             ToShell::decode(&sample(most + 2)),
             Err(DecodeError::Value(_))
         ));
+        // Nor more plays together than a page gets in a frame.
+        let plays = |n: usize| ToShell::Plays(vec![(1, [0, 0, 1000]); n]).encode();
+        let most = vy_abi::snd::MAX_PLAYS_PER_FRAME as usize;
+        assert!(ToShell::decode(&plays(most)).is_ok());
+        assert!(matches!(
+            ToShell::decode(&plays(most + 1)),
+            Err(DecodeError::Value(_))
+        ));
         let mut odd = ToShell::Sound(vy_runtime::Sound::Drop { id: 1 }).encode();
         odd[1] = 9;
         assert!(matches!(ToShell::decode(&odd), Err(DecodeError::Value(_))));
@@ -1955,7 +1996,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 20, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 25, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 26, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

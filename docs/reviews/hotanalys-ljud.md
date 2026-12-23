@@ -4,6 +4,11 @@ Skriven före koden, av den som föreslår importerna (CLAUDE.md). Ägaren bad d
 ljud i Arena efter att ha spelat v0.5.0. Bilagan (SPEC bilaga F) är under arbete tills ägaren har
 lyssnat på ett provbygge och beslutar att frysa den.
 
+Ändrad den 23 december 2026 med den nya blandaren och de nya utgångarna (SPEC-11.3.6): summan vrids
+ned i stället för att klippas, det som bryts tonas ut på högst 15 ms, spelningar som hör ihop kommer i
+ett meddelande, och utgångarna är WASAPI på Windows och AudioToolbox på macOS. Taket, kvoterna och
+svaren är desamma. Bilagan är fryst och orörd.
+
 Ändrad efter granskning 0051 (`docs/reviews/0051-abi-1.3-ljud.md`): punkt 2, 3 och 6 under *Hur
 begränsas det* sade mer än koden gjorde, och testlistan hade namn som inte fanns. Koden och bilagan
 är ändrade så att punkterna håller, utom det som punkt 6 nu säger rakt ut att ingen har visat.
@@ -47,7 +52,8 @@ behöva fråga om lov för att låta.
 2. Styrkan har ett tak: 1 000 tusendelar per kanal och spelning, högst 32 spelningar samtidigt, och
    klienten håller summan av det en sida spelar inom sin egen ljudstyrka (SPEC-F.2.1, SPEC-F.2.7,
    SPEC-11.3.6). Vy:s klient har hälften av enhetens fulla utslag som sin ljudstyrka: det är vad en
-   spelning på full styrka ger, och summan kläms dit. 32 spelningar på full styrka blir alltså inte
+   spelning på full styrka ger, och summan hålls dit: den vrids ned i samma ögonblick som den skulle gå
+   över, och inget enda prov går över taket. 32 spelningar på full styrka blir alltså inte
    starkare än en, och ingen sida når enhetens fulla utslag. Hur starkt det är i hörlurarna bestämmer
    datorns volym, som för alla program; det första ljudet kommer aldrig före ett tryck (punkt 1).
 3. Klienten visar i sin egen yta att fliken låter, och användaren tystar den där eller med Ctrl+M
@@ -57,7 +63,8 @@ behöva fråga om lov för att låta.
 4. Kvoter (SPEC-F.2.2, SPEC-F.2.4): högst 256 levande ljud, högst 4 MiB per ljud och 16 MiB
    tillsammans, högst 64 spelningar per `vy_frame`. `snd_sample` debiteras frame-budgeten per byte
    (SPEC-9.3.5). Blandningen kostar som mest 32 spelningar × 480 prover per 10 ms, oavsett vad sidan
-   gör.
+   gör. Det som bryts tonas ut som en enda rest per kanal, hur många spelningar det än var, så en sida
+   som bryter tusentals ljud kostar inget mer och håller inget minne kvar.
 5. Svaren säger ingenting om användaren eller datorn (SPEC-F.2.4, SPEC-F.2.7, SPEC-F.2.8): en tystad
    flik, en flik utan fokus och en dator utan ljudenhet får samma svar som en som hörs. Det enda
    svaret beror på är sidans egna argument, dess egna kvoter och om användaren har tryckt i sidan,
@@ -67,8 +74,9 @@ behöva fråga om lov för att låta.
    för listan). Den prövar igen: längd, takt, antal, summa och id för ett ljud; id, styrkor och
    takt för en spelning; att fliken är den som hörs; och att den själv har lämnat ett tryck till
    den sida som är laddad nu. En flikprocess som tagits över kan alltså inte låta före ett tryck,
-   inte från bakgrunden och inte starkare än punkt 2 säger, genom den här kanalen. Blandningen är
-   heltal över prover: inget i dem tolkas.
+   inte från bakgrunden och inte starkare än punkt 2 säger, genom den här kanalen. Spelningar som
+   hör ihop kommer i ett meddelande om högst 64, och var och en prövas som en ensam. Blandningen är
+   heltal över prover, och varje steg ryms i 32 bitar vad proverna än är: inget i dem tolkas.
 
    **Inte visat:** att en flikprocess som tagits över inte kan öppna en ljudenhet själv, genom
    operativsystemet och förbi klienten. Sandboxen (SPEC-9.1.3) gäller filer och nät, och ingen har
@@ -97,8 +105,10 @@ efter ett tryck, medan den visas; användaren tystar eller lämnar den.
   spelar ingenting.
 - `spec_f_2_6_the_oldest_gives_way`, `spec_f_2_6_the_hidden_and_the_unfocused_are_silent`,
   `spec_11_3_6_the_mix_stays_in_range`, `review_0051_the_sum_is_held_to_the_clients_own_loudness`
-  (vy-shell, blandaren): den 33:e spelningen tystar den äldsta, och en, två eller 32 spelningar på
+  (vy-audio, blandaren): den 33:e spelningen tystar den äldsta, och en, två eller 32 spelningar på
   full styrka ger aldrig mer än klientens egen ljudstyrka.
+  `spec_11_3_6_what_is_too_loud_is_turned_down_and_not_cut`: tre höga toner blir en ton under taket.
+  `spec_11_3_6_the_filters_keep_a_level`: inget filter kan gå över 32 bitar.
 - `spec_f_2_8_a_silenced_tab_plays_unheard`,
   `spec_f_2_8_the_marker_is_steady_and_a_silenced_tab_shows`,
   `review_0051_ctrl_m_silences_under_a_lock`, `review_0051_a_held_ctrl_m_toggles_once`,

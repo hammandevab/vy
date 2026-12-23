@@ -1084,14 +1084,12 @@ fn review_0073_the_line_stands_over_the_page_on_both_paths() {
             rate: 8_000,
             bytes: vec![0; 32_000],
         };
-        let play = vy_runtime::Sound::Play {
-            id: 1,
-            left: 1000,
-            right: 1000,
-            pitch: 1000,
-        };
         say(&mut shell, tab, Inbound::Message(ToShell::Sound(sample)));
-        say(&mut shell, tab, Inbound::Message(ToShell::Sound(play)));
+        say(
+            &mut shell,
+            tab,
+            Inbound::Message(ToShell::Plays(vec![(1, [1000; 3])])),
+        );
         assert_eq!(shell.sound_marker(), Some(false));
         let (_, sounding) = seen(&mut shell).bare.expect("the line");
         assert!(

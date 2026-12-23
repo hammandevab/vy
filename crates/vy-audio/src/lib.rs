@@ -12,15 +12,19 @@
 //! client's own surface (SPEC-F.2.8).
 //!
 //! The mix is whole numbers over samples: nothing in them is read as
-//! anything but loudness. How it sounds is this client's own measure and
-//! no part of the ABI (SPEC-F.2.7).
+//! anything but loudness, and the same plays give the same bits on every
+//! machine, however the mix is taken. How it sounds is this client's own
+//! measure and no part of the ABI (SPEC-F.2.7).
 //!
-//! The output is the system's own, without a crate for it: the wave
-//! output of Windows (`winmm`, through `windows-sys`, which the tree
-//! has), and ALSA on Linux when `libasound.so.2` is there to be opened
-//! (`dlopen`: no build dependency, and no sound where it is missing).
+//! The output is the system's own, without a crate for it: WASAPI on
+//! Windows (through `windows-sys`, which the tree has), an audio queue on
+//! macOS (AudioToolbox, the system's), and ALSA on Linux when
+//! `libasound.so.2` is there to be opened (`dlopen`: no build dependency,
+//! and no sound where it is missing).
 //! Elsewhere, and where no device opens, nothing is heard and everything
 //! else is the same.
+
+mod kernel;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -33,15 +37,23 @@ pub const RATE: u32 = 48_000;
 pub const VOICES: usize = vy_abi::snd::MAX_VOICES as usize;
 /// The client's own loudness (SPEC-11.3.6): one play at full strength is
 /// one part in this many of the device's full swing, and the sum of all
-/// that plays is held to the same. Two loud plays at once clip; neither
-/// alone does, and no page is louder than this however much it plays.
-const MASTER: i64 = 2;
-/// With nothing played for this many blocks, half a minute, the output
+/// that plays is held to the same ([`Limiter`]): no page is louder than
+/// this however much it plays.
+const MASTER: i32 = 2;
+/// What one play at full strength of a full sample is in the sum of the
+/// mix: a sample times thousandths. 32 of them, and a [`Fade`], are well
+/// within 32 bits.
+const MOST: i32 = 32_767 * 1000;
+const LEAST: i32 = -32_768 * 1000;
+/// Frames the mix is made in at a time, in memory of its own on the
+/// stack: taking the mix allocates nothing.
+const CHUNK: usize = 480;
+/// With nothing played for this many frames, half a minute, the output
 /// is closed; the next play opens it again. A machine is not kept awake
 /// by a page that has fallen silent. (Like the block below, it is the
 /// outputs' own: a system without one has no use for it.)
-#[cfg(any(windows, target_os = "linux", test))]
-const IDLE_BLOCKS: u32 = 3_000;
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
+const IDLE_FRAMES: u32 = 30 * RATE;
 /// An output that did not open, or that failed, is not tried again
 /// sooner than this, and for each time in a row it fails the wait is
 /// twice as long, up to `RETRY_MOST`.
@@ -52,7 +64,7 @@ const RETRY_MOST: std::time::Duration = std::time::Duration::from_secs(300);
 const SAID_OPEN: u8 = 1;
 const SAID_NONE: u8 = 2;
 /// Frames mixed at a time: 10 ms.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const BLOCK: usize = 480;
 
 /// A tab, as the shell numbers it.
@@ -71,29 +83,223 @@ struct Voice {
     /// goes for each frame of the mix.
     pos: u64,
     step: u64,
-    left: i64,
-    right: i64,
+    left: i16,
+    right: i16,
     /// When it began: the oldest gives way.
     born: u64,
 }
 
+impl Voice {
+    fn ended(&self) -> bool {
+        (self.pos >> 32) >= self.pcm.len() as u64
+    }
+
+    /// Its next `out.len()` samples, and it goes on past them. Past its
+    /// end it is silent. A sound at the mix's own rate is read as it is.
+    fn read(&mut self, out: &mut [i16]) {
+        let pcm = &self.pcm[..];
+        if self.step == 1 << 32 && self.pos as u32 == 0 {
+            let from = usize::try_from(self.pos >> 32).unwrap_or(usize::MAX);
+            let rest = pcm.get(from..).unwrap_or_default();
+            let n = rest.len().min(out.len());
+            out[..n].copy_from_slice(&rest[..n]);
+            out[n..].fill(0);
+            self.pos += (out.len() as u64) << 32;
+            return;
+        }
+        let table = kernel::table(self.step);
+        // Near its ends the filter reads past the sound, where there is
+        // silence; between them, which is nearly all of it, it does not.
+        let last = pcm.len().saturating_sub(kernel::TAPS - kernel::BEFORE);
+        let mut done = 0;
+        while done < out.len() {
+            let i = (self.pos >> 32) as usize;
+            if i >= pcm.len() {
+                // Its place stays where it ended.
+                out[done..].fill(0);
+                return;
+            }
+            if (kernel::BEFORE..=last).contains(&i) {
+                // As many as have the whole filter within the sound.
+                let end = (last as u64 + 1) << 32;
+                let n = (end - self.pos).div_ceil(self.step);
+                let n = (n.min((out.len() - done) as u64)) as usize;
+                kernel::run(table, pcm, self.pos, self.step, &mut out[done..done + n]);
+                self.pos += self.step * n as u64;
+                done += n;
+                continue;
+            }
+            let around = std::array::from_fn(|k| {
+                (i + k)
+                    .checked_sub(kernel::BEFORE)
+                    .and_then(|j| pcm.get(j))
+                    .copied()
+                    .unwrap_or(0)
+            });
+            out[done] = kernel::at(table, &around, self.pos as u32);
+            self.pos += self.step;
+            done += 1;
+        }
+    }
+
+    /// Let `frames` of the mix go by unheard.
+    fn pass(&mut self, frames: u64) {
+        self.pos = self.pos.saturating_add(self.step.saturating_mul(frames));
+    }
+}
+
+/// What is left of plays that were cut off before their sounds ended: a
+/// sum that stops in the middle of a wave is heard as a click, so where
+/// it was left it goes to nothing instead, by a 64th each frame. It is
+/// under one step of 16 bits in 13 ms at most. It costs the same however
+/// many plays were cut, and nothing of them is kept.
+#[derive(Clone, Copy, Default)]
+struct Fade([i32; 2]);
+
+impl Fade {
+    /// The most frames until nothing at all is left.
+    const FRAMES: u64 = 1_200;
+    const MOST: i32 = 1 << 29;
+
+    fn is_over(self) -> bool {
+        self.0 == [0, 0]
+    }
+
+    /// `v` is cut off where it is.
+    fn cut(&mut self, v: &mut Voice) {
+        let mut next = [0i16];
+        v.read(&mut next);
+        for (at, strength) in self.0.iter_mut().zip([v.left, v.right]) {
+            *at = (*at + i32::from(next[0]) * i32::from(strength)).clamp(-Self::MOST, Self::MOST);
+        }
+    }
+
+    /// Turned down as `gain` (of [`Limiter::ONE`]) has it, and no louder
+    /// than the client's own loudness.
+    fn turn(&mut self, gain: i64) {
+        for at in &mut self.0 {
+            *at = (i64::from(*at) * gain / Limiter::ONE) as i32;
+            *at = (*at).clamp(LEAST, MOST);
+        }
+    }
+
+    #[inline(always)]
+    fn next(&mut self) -> [i32; 2] {
+        let now = self.0;
+        for at in &mut self.0 {
+            // Toward nothing, and all the way there.
+            *at -= (*at >> 6) + i32::from(*at > 0 && *at < 64);
+        }
+        now
+    }
+}
+
+/// Holds the sum to the client's own loudness (SPEC-11.3.6) by turning
+/// it down, not by cutting it flat: at once when it would go over, both
+/// sides alike, and up again slowly when it has been under for a while.
+/// The wave keeps its shape, and nothing is held back to look ahead: a
+/// play is heard as soon as before. A sum that stays under is not
+/// touched.
+#[derive(Clone, Copy)]
+struct Limiter {
+    /// What the sum is multiplied with, of [`Limiter::ONE`].
+    gain: i64,
+    /// Frames until it may go up.
+    hold: u32,
+}
+
+impl Limiter {
+    const ONE: i64 = 1 << 30;
+    /// 20 ms: a whole wave of the lowest that is heard well, so that the
+    /// gain does not follow the wave itself.
+    const HOLD: u32 = RATE / 50;
+
+    fn new() -> Limiter {
+        Limiter {
+            gain: Self::ONE,
+            hold: 0,
+        }
+    }
+
+    #[inline(always)]
+    fn take(&mut self, sum: [i32; 2]) -> [i32; 2] {
+        // How far over a sample is, below as above.
+        let over = |s: i32| {
+            if s < 0 {
+                (i64::from(s), LEAST)
+            } else {
+                (i64::from(s), MOST)
+            }
+        };
+        for (s, most) in sum.map(over) {
+            let most = i64::from(most);
+            if (s * self.gain / Self::ONE).abs() > most.abs() {
+                self.gain = (most * Self::ONE) / s;
+                self.hold = Self::HOLD;
+            }
+        }
+        if self.gain == Self::ONE {
+            return sum;
+        }
+        let out = sum.map(|s| ((i64::from(s) * self.gain) >> 30) as i32);
+        if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            // Most of the way in 85 ms, and all the way.
+            self.gain += ((Self::ONE - self.gain) >> 12) + 1;
+        }
+        out.map(|s| s.clamp(LEAST, MOST))
+    }
+}
+
 /// The sounds of every tab and what plays of them.
-#[derive(Default)]
 pub struct Mixer {
     sounds: HashMap<(Tab, u32), Sound>,
     bytes: HashMap<Tab, usize>,
     voices: Vec<Voice>,
+    fade: Fade,
+    limiter: Limiter,
     muted: HashSet<Tab>,
     /// The tab that is shown in a window with the focus: the only one
     /// heard.
     audible: Option<Tab>,
     clock: u64,
+    /// Frames of the mix taken so far, heard or not.
+    taken: u64,
+}
+
+impl Default for Mixer {
+    fn default() -> Mixer {
+        Mixer::new()
+    }
 }
 
 impl Mixer {
     /// No sounds, nothing playing, no tab heard.
     pub fn new() -> Mixer {
-        Mixer::default()
+        Mixer {
+            sounds: HashMap::new(),
+            bytes: HashMap::new(),
+            voices: Vec::new(),
+            fade: Fade::default(),
+            limiter: Limiter::new(),
+            muted: HashSet::new(),
+            audible: None,
+            clock: 0,
+            taken: 0,
+        }
+    }
+
+    /// The plays `gone` says so of are cut off where they are.
+    fn cut(&mut self, gone: impl Fn(&Voice) -> bool) {
+        let (fade, muted) = (&mut self.fade, &self.muted);
+        self.voices.retain_mut(|v| {
+            let goes = gone(v);
+            if goes && !muted.contains(&v.tab) {
+                fade.cut(v);
+            }
+            !goes
+        });
     }
 
     /// Sound `id` of `tab`: `bytes` as `snd_sample` read them (SPEC-F.2.2),
@@ -130,7 +336,7 @@ impl Mixer {
                 *held = held.saturating_sub(s.pcm.len() * 2);
             }
         }
-        self.voices.retain(|v| !(v.tab == tab && v.sound == id));
+        self.cut(|v| v.tab == tab && v.sound == id);
     }
 
     /// `tab` plays sound `id` once from its start (`snd_play`,
@@ -147,33 +353,36 @@ impl Mixer {
         {
             return false;
         }
-        let Some(s) = self.sounds.get(&(tab, id)) else {
+        let Some((rate, pcm)) = self.sounds.get(&(tab, id)).map(|s| (s.rate, s.pcm.clone())) else {
             return false;
         };
         // The 33rd silences the one that has sounded longest.
-        let mine = self.voices.iter().filter(|v| v.tab == tab).count();
-        if mine >= VOICES {
+        if self.plays(tab) >= VOICES {
             if let Some(oldest) = self
                 .voices
                 .iter()
-                .enumerate()
-                .filter(|(_, v)| v.tab == tab)
-                .min_by_key(|(_, v)| v.born)
-                .map(|(k, _)| k)
+                .filter(|v| v.tab == tab)
+                .map(|v| v.born)
+                .min()
             {
-                self.voices.remove(oldest);
+                self.cut(|v| v.born == oldest);
             }
         }
+        // After silence nothing is turned down for what was loud before.
+        if !self.busy() {
+            self.limiter = Limiter::new();
+        }
         self.clock += 1;
-        let step = (u64::from(s.rate) << 32) / u64::from(RATE) * pitch as u64 / 1000;
+        let step = (u64::from(rate) << 32) / u64::from(RATE) * pitch as u64 / 1000;
         self.voices.push(Voice {
             tab,
             sound: id,
-            pcm: s.pcm.clone(),
+            pcm,
             pos: 0,
             step,
-            left: i64::from(left),
-            right: i64::from(right),
+            // At most 1 000: tried above.
+            left: left as i16,
+            right: right as i16,
             born: self.clock,
         });
         true
@@ -183,7 +392,7 @@ impl Mixer {
     /// (SPEC-F.2.6): the tab was hidden, its window lost the focus, or
     /// its page stopped.
     pub fn silence(&mut self, tab: Tab) {
-        self.voices.retain(|v| v.tab != tab);
+        self.cut(|v| v.tab == tab);
     }
 
     /// `tab`'s page is gone (left, reloaded, closed): its sounds too.
@@ -198,8 +407,17 @@ impl Mixer {
     pub fn set_audible(&mut self, tab: Option<Tab>) -> bool {
         let other = self.audible != tab;
         if other {
+            // What was cut off and has not faded while no mix was taken
+            // is not heard now.
+            if self.voices.is_empty() {
+                self.fade = Fade::default();
+            }
             self.audible = tab;
-            self.voices.retain(|v| Some(v.tab) == tab);
+            self.cut(|v| Some(v.tab) != tab);
+            // The other tab is heard as loud as it is: what the last one
+            // was turned down stays with what is left of that one.
+            self.fade.turn(self.limiter.gain);
+            self.limiter = Limiter::new();
         }
         other
     }
@@ -209,7 +427,15 @@ impl Mixer {
     /// nothing by it.
     pub fn set_muted(&mut self, tab: Tab, muted: bool) {
         if muted {
-            self.muted.insert(tab);
+            if self.muted.insert(tab) {
+                // Heard no longer, though it goes on: what was heard of
+                // it fades as if it had been cut.
+                for v in self.voices.iter_mut().filter(|v| v.tab == tab) {
+                    let at = v.pos;
+                    self.fade.cut(v);
+                    v.pos = at;
+                }
+            }
         } else {
             self.muted.remove(&tab);
         }
@@ -226,6 +452,17 @@ impl Mixer {
         self.voices.iter().any(|v| v.tab == tab)
     }
 
+    /// How many plays of `tab` sound now, heard or silenced.
+    pub fn plays(&self, tab: Tab) -> usize {
+        self.voices.iter().filter(|v| v.tab == tab).count()
+    }
+
+    /// Whether taking the mix gives anything of `tab` now: something of
+    /// it plays, or what was cut off of it is not yet silent.
+    pub fn in_mix(&self, tab: Tab) -> bool {
+        self.sounding(tab) || (self.audible == Some(tab) && self.busy())
+    }
+
     /// How many sounds of `tab` are kept, and their bytes.
     pub fn held(&self, tab: Tab) -> (usize, usize) {
         (
@@ -234,57 +471,78 @@ impl Mixer {
         )
     }
 
-    /// Whether anything plays, of any tab.
+    /// Whether the mix has anything in it: something plays, of any tab,
+    /// or what was cut off is not yet silent.
     pub fn busy(&self) -> bool {
-        !self.voices.is_empty()
+        !self.voices.is_empty() || !self.fade.is_over()
     }
 
     /// Let `frames` of the mix go by unheard: what plays goes on and
     /// ends as if it were heard (SPEC-F.2.8).
     pub fn skip(&mut self, frames: u64) {
-        for v in self.voices.iter_mut() {
-            v.pos = v.pos.saturating_add(v.step.saturating_mul(frames));
+        for v in &mut self.voices {
+            v.pass(frames);
         }
-        self.voices.retain(|v| (v.pos >> 32) < v.pcm.len() as u64);
+        self.voices.retain(|v| !v.ended());
+        for _ in 0..frames.min(Fade::FRAMES) {
+            if self.fade.is_over() {
+                break;
+            }
+            self.fade.next();
+        }
+        self.limiter = Limiter::new();
     }
 
     /// The next `out.len() / 2` frames of the mix, left and right in
-    /// turn. Between two samples of a sound the mix goes straight; one
-    /// play at full strength is the client's own loudness, and the sum
-    /// is held to that (SPEC-11.3.6).
+    /// turn. A sound is read through a filter when its rate is not the
+    /// mix's ([`kernel`]); one play at full strength is the client's own
+    /// loudness, and the sum is held to that ([`Limiter`], SPEC-11.3.6).
     pub fn mix(&mut self, out: &mut [i16]) {
-        out.fill(0);
+        self.taken += out.len() as u64 / 2;
+        for part in out.chunks_mut(CHUNK * 2) {
+            self.mix_part(part);
+        }
+    }
+
+    fn mix_part(&mut self, out: &mut [i16]) {
+        if !self.busy() {
+            out.fill(0);
+            return;
+        }
         let frames = out.len() / 2;
-        let mut sum = vec![0i64; frames * 2];
-        for v in self.voices.iter_mut() {
-            let heard = !self.muted.contains(&v.tab);
-            let n = v.pcm.len() as u64;
-            for f in 0..frames {
-                let i = v.pos >> 32;
-                if i >= n {
-                    break;
-                }
-                if heard {
-                    let a = i64::from(v.pcm[i as usize]);
-                    let b = if i + 1 < n {
-                        i64::from(v.pcm[i as usize + 1])
-                    } else {
-                        0
-                    };
-                    let part = ((v.pos >> 16) & 0xFFFF) as i64;
-                    let s = a + (((b - a) * part) >> 16);
-                    sum[2 * f] += s * v.left;
-                    sum[2 * f + 1] += s * v.right;
-                }
-                v.pos += v.step;
+        let (mut left, mut right) = ([0i32; CHUNK], [0i32; CHUNK]);
+        let mut one = [0i16; CHUNK];
+        for v in &mut self.voices {
+            // What is not heard goes by without being worked out.
+            if self.muted.contains(&v.tab) || (v.left, v.right) == (0, 0) {
+                v.pass(frames as u64);
+                continue;
+            }
+            v.read(&mut one[..frames]);
+            add(&mut left[..frames], &one[..frames], v.left);
+            add(&mut right[..frames], &one[..frames], v.right);
+        }
+        self.voices.retain(|v| !v.ended());
+        if !self.fade.is_over() {
+            for (l, r) in left[..frames].iter_mut().zip(&mut right[..frames]) {
+                let now = self.fade.next();
+                *l += now[0];
+                *r += now[1];
             }
         }
-        self.voices.retain(|v| (v.pos >> 32) < v.pcm.len() as u64);
-        for (o, s) in out.iter_mut().zip(sum) {
-            *o = (s / (1000 * MASTER))
-                .clamp(i64::from(i16::MIN) / MASTER, i64::from(i16::MAX) / MASTER)
-                as i16;
+        for (o, (l, r)) in out.chunks_exact_mut(2).zip(left.into_iter().zip(right)) {
+            let s = self.limiter.take([l, r]);
+            o[0] = (s[0] / (1000 * MASTER)) as i16;
+            o[1] = (s[1] / (1000 * MASTER)) as i16;
         }
+    }
+}
+
+/// `one` at `strength` thousandths, into a side of the sum. Both are 16
+/// bits, and are multiplied as that: a processor does eight at a time.
+fn add(side: &mut [i32], one: &[i16], strength: i16) {
+    for (s, o) in side.iter_mut().zip(one) {
+        *s += i32::from(*o) * i32::from(strength);
     }
 }
 
@@ -312,6 +570,9 @@ pub struct Audio {
     device: bool,
     /// The client's clock when the mix was last let go by unheard.
     clock_ms: Option<i64>,
+    /// How much of the mix an output had taken ([`Mixer::taken`]), and
+    /// the client's clock when that was last more than before.
+    taken: (u64, i64),
 }
 
 impl Audio {
@@ -329,6 +590,7 @@ impl Audio {
             said: Arc::new(AtomicU8::new(0)),
             device,
             clock_ms: None,
+            taken: (0, 0),
         }
     }
 
@@ -348,6 +610,14 @@ impl Audio {
             .map_or(0, |was| (now_ms - was).clamp(0, 60_000));
         self.clock_ms = Some(now_ms);
         if self.running.load(Ordering::Relaxed) {
+            let taken = self.with(|m| m.taken);
+            if self.taken.0 != taken {
+                self.taken = (taken, now_ms);
+            } else if now_ms - self.taken.1 >= STALLED_MS {
+                // It is open and takes nothing, and says nothing of it:
+                // until it does again the clock takes the mix.
+                self.with(|m| m.skip(since as u64 * u64::from(RATE) / 1000));
+            }
             return;
         }
         // An output that closed just as something began to play.
@@ -359,10 +629,18 @@ impl Audio {
         }
     }
 
-    /// `tab` plays (see [`Mixer::play`]); the output is opened if nothing
-    /// has it open.
-    pub fn play(&mut self, tab: Tab, id: u32, left: i32, right: i32, pitch: i32) -> bool {
-        let sounds = self.with(|m| m.play(tab, id, left, right, pitch));
+    /// `tab` plays these, each a sound, its strength left and right and
+    /// its pitch (see [`Mixer::play`]). No mix is taken in between, so they
+    /// begin together (SPEC-11.3.6). The output is opened if nothing has
+    /// it open. True when any of them sounds now.
+    pub fn play(&mut self, tab: Tab, plays: &[(u32, [i32; 3])]) -> bool {
+        let sounds = self.with(|m| {
+            plays
+                .iter()
+                .filter(|(id, [left, right, pitch])| m.play(tab, *id, *left, *right, *pitch))
+                .count()
+                > 0
+        });
         if sounds {
             self.open();
         }
@@ -384,6 +662,7 @@ impl Audio {
             return;
         }
         self.tried = Some(Instant::now());
+        self.taken = (self.with(|m| m.taken), self.clock_ms.unwrap_or(0));
         self.running.store(true, Ordering::Relaxed);
         let (mixer, stop) = (self.mixer.clone(), self.stop.clone());
         let (running, failed, said) =
@@ -442,6 +721,10 @@ impl Drop for Ended {
     }
 }
 
+/// An output that is open and has taken nothing of the mix for this long,
+/// on the client's clock, stands still ([`Audio::run_to`]).
+const STALLED_MS: i64 = 2_000;
+
 /// How long to wait before the output is asked for again, when the wait
 /// before the last try was `wait` and that try ended with `failed`: not
 /// at all after an output that was closed for being silent, five
@@ -473,148 +756,32 @@ impl Drop for Audio {
     }
 }
 
-/// One block of the mix, as the samples a device takes; false when
-/// nothing plays, and the block is silence.
-#[cfg(any(windows, target_os = "linux"))]
-fn block(mixer: &Mutex<Mixer>, out: &mut [i16; BLOCK * 2]) -> bool {
+/// The next of the mix, as the samples a device takes; false when
+/// nothing plays, and it is silence.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn fill(mixer: &Mutex<Mixer>, out: &mut [i16]) -> bool {
     let mut m = mixer.lock().unwrap_or_else(|e| e.into_inner());
     let busy = m.busy();
     m.mix(out);
     busy
 }
 
+/// An output that has taken nothing for this long, in milliseconds, has
+/// stopped: it is let go of, and asked for again later as one that failed.
+#[cfg(any(windows, target_os = "macos"))]
+const GONE_MS: u32 = 2_000;
+
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod output;
 #[cfg(windows)]
-mod output {
-    //! The wave output of Windows: a few buffers of 10 ms each, written
-    //! again as the device hands them back.
-    use super::{block, Mixer, BLOCK, IDLE_BLOCKS, RATE};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Mutex;
-    use windows_sys::Win32::Media::Audio::{
-        waveOutClose, waveOutOpen, waveOutPrepareHeader, waveOutReset, waveOutUnprepareHeader,
-        waveOutWrite, CALLBACK_NULL, HWAVEOUT, WAVEFORMATEX, WAVEHDR, WAVE_FORMAT_PCM, WAVE_MAPPER,
-        WHDR_DONE,
-    };
-
-    /// Buffers in flight: 40 ms between a play and the device at most,
-    /// before what the system adds.
-    const BUFFERS: usize = 4;
-
-    /// Feed the device from the mix until `stop`, until nothing has
-    /// played for a while (`Ok`), or until the device fails (`Err`, with
-    /// what it answered). `opened` is told once the device is open.
-    pub fn run(
-        mixer: &Mutex<Mixer>,
-        stop: &AtomicBool,
-        opened: &mut dyn FnMut(),
-    ) -> Result<(), String> {
-        let format = WAVEFORMATEX {
-            wFormatTag: WAVE_FORMAT_PCM as u16,
-            nChannels: 2,
-            nSamplesPerSec: RATE,
-            nAvgBytesPerSec: RATE * 4,
-            nBlockAlign: 4,
-            wBitsPerSample: 16,
-            cbSize: 0,
-        };
-        let mut device: HWAVEOUT = core::ptr::null_mut();
-        // SAFETY: `device` and `format` live across the call, which
-        // writes the handle and reads the format; no callback is given.
-        let answer = unsafe { waveOutOpen(&mut device, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) };
-        if answer != 0 || device.is_null() {
-            return Err(format!("waveOutOpen answered {answer}"));
-        }
-        let size = core::mem::size_of::<WAVEHDR>() as u32;
-        // The samples and their headers stay where they are for as long
-        // as the device has them: boxed, and unprepared before they go.
-        let mut data: Vec<Box<[i16; BLOCK * 2]>> =
-            (0..BUFFERS).map(|_| Box::new([0i16; BLOCK * 2])).collect();
-        let mut heads: Vec<Box<WAVEHDR>> = data
-            .iter_mut()
-            .map(|d| {
-                Box::new(WAVEHDR {
-                    lpData: d.as_mut_ptr().cast(),
-                    dwBufferLength: (BLOCK * 4) as u32,
-                    dwBytesRecorded: 0,
-                    dwUser: 0,
-                    dwFlags: 0,
-                    dwLoops: 0,
-                    lpNext: core::ptr::null_mut(),
-                    reserved: 0,
-                })
-            })
-            .collect();
-        let mut result = Ok(());
-        let mut prepared = 0;
-        for h in heads.iter_mut() {
-            // SAFETY: the header and the buffer it points at are boxed
-            // and outlive the device, which is closed before they drop.
-            let answer = unsafe { waveOutPrepareHeader(device, &mut **h, size) };
-            if answer != 0 {
-                result = Err(format!("waveOutPrepareHeader answered {answer}"));
-                break;
-            }
-            prepared += 1;
-        }
-        if result.is_ok() {
-            opened();
-        }
-        // A buffer is the mix's to fill before its first write and
-        // whenever the device says it is done with it.
-        let mut free = [true; BUFFERS];
-        let mut silent = 0u32;
-        while result.is_ok() && !stop.load(Ordering::Relaxed) && silent < IDLE_BLOCKS {
-            let mut wrote = false;
-            for k in 0..BUFFERS {
-                // The header is packed, so its field is read through a
-                // pointer and not a reference.
-                let head: *const WAVEHDR = &*heads[k];
-                // SAFETY: the header is alive and boxed; the device only
-                // sets flags in it, and a read of one of them at any
-                // moment is a whole value.
-                let flags = unsafe { core::ptr::addr_of!((*head).dwFlags).read_unaligned() };
-                if !(free[k] || flags & WHDR_DONE != 0) {
-                    continue;
-                }
-                free[k] = false;
-                silent = if block(mixer, &mut data[k]) {
-                    0
-                } else {
-                    silent + 1
-                };
-                // SAFETY: as above; the buffer is not touched again
-                // until the device has set WHDR_DONE.
-                let answer = unsafe { waveOutWrite(device, &mut *heads[k], size) };
-                if answer != 0 {
-                    // The device is gone: this output ends, and the next
-                    // play opens one anew.
-                    result = Err(format!("waveOutWrite answered {answer}"));
-                    break;
-                }
-                wrote = true;
-            }
-            if !wrote {
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-        }
-        // SAFETY: the handle is open; a reset hands every buffer back, so
-        // each prepared header can be unprepared before the device is
-        // closed and the boxes dropped.
-        unsafe {
-            waveOutReset(device);
-            for h in heads.iter_mut().take(prepared) {
-                waveOutUnprepareHeader(device, &mut **h, size);
-            }
-            waveOutClose(device);
-        }
-        result
-    }
-}
+#[path = "wasapi.rs"]
+mod output;
 
 #[cfg(target_os = "linux")]
 mod output {
     //! ALSA, opened at run time: five functions of `libasound.so.2`.
-    use super::{block, Mixer, BLOCK, IDLE_BLOCKS, RATE};
+    use super::{fill, Mixer, BLOCK, IDLE_FRAMES, RATE};
     use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
@@ -729,11 +896,11 @@ mod output {
         opened();
         let mut out = [0i16; BLOCK * 2];
         let mut silent = 0u32;
-        while !stop.load(Ordering::Relaxed) && silent < IDLE_BLOCKS {
-            silent = if block(mixer, &mut out) {
+        while !stop.load(Ordering::Relaxed) && silent < IDLE_FRAMES {
+            silent = if fill(mixer, &mut out) {
                 0
             } else {
-                silent + 1
+                silent + BLOCK as u32
             };
             let mut left = BLOCK;
             while left > 0 {
@@ -760,7 +927,7 @@ mod output {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod output {
     //! No output on this system yet: nothing is heard.
     use super::Mixer;
@@ -832,8 +999,8 @@ mod tests {
         assert_eq!(waits, [5, 10, 20, 40, 80, 160, 300, 300, 300]);
         assert_eq!(wait_after(s(300), false), Duration::ZERO);
         assert_eq!(wait_after(Duration::ZERO, true), s(5));
-        // Half a minute of blocks without a play closes an output.
-        assert_eq!(IDLE_BLOCKS as usize * BLOCK, 30 * RATE as usize);
+        // Half a minute without a play closes an output.
+        assert_eq!(IDLE_FRAMES, 30 * RATE);
     }
 
     /// SPEC-11.3.6, SPEC-F.2.8: with or without a sound device in the
@@ -847,7 +1014,7 @@ mod tests {
         a.with(|m| m.set_audible(Some(1)));
         assert!(a.with(|m| m.add(1, 1, 48_000, &tone(4_800, 0))));
         a.run_to(0);
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         let began = Instant::now();
         let mut now = 0;
         while a.with(|m| m.sounding(1)) {
@@ -861,6 +1028,19 @@ mod tests {
 
     fn tone(n: usize, level: i16) -> Vec<u8> {
         (0..n).flat_map(|_| level.to_le_bytes()).collect()
+    }
+
+    /// Whether what was cut off at `level` goes from there to silence
+    /// without a step, and is gone in 15 ms (SPEC-11.3.6).
+    fn fades(m: &mut Mixer, level: i16) -> bool {
+        let out = heard(m, 2 * RATE as usize / 100);
+        let left: Vec<i16> = out.iter().step_by(2).copied().collect();
+        let within = RATE as usize * 15 / 1000;
+        left[0] == level
+            && left
+                .windows(2)
+                .all(|w| w[1] <= w[0] && w[0] - w[1] <= level / 64 + 1)
+            && left[within..].iter().all(|s| *s == 0)
     }
 
     fn heard(m: &mut Mixer, frames: usize) -> Vec<i16> {
@@ -931,15 +1111,16 @@ mod tests {
         // The window loses the focus.
         m.set_audible(None);
         assert!(!m.sounding(1));
-        assert!(heard(&mut m, 100).iter().all(|s| *s == 0));
+        assert!(fades(&mut m, 4_000));
         // And has it again: what was cut does not go on.
         m.set_audible(Some(1));
         assert!(heard(&mut m, 100).iter().all(|s| *s == 0));
         // A drop silences what plays of the sound.
         assert!(m.play(1, 1, 1000, 1000, 1000));
+        assert!(heard(&mut m, 100).iter().all(|s| *s == 4_000));
         m.drop_sound(1, 1);
         assert!(!m.sounding(1));
-        assert!(heard(&mut m, 10).iter().all(|s| *s == 0));
+        assert!(fades(&mut m, 4_000));
         assert!(!m.play(1, 1, 1000, 1000, 1000), "the sound is gone");
     }
 
@@ -959,36 +1140,27 @@ mod tests {
         }
         assert!(heard(&mut m, 10).iter().all(|s| *s == 10_000));
         assert!(m.play(1, 2, 1000, 1000, 1000), "the 33rd");
-        assert!(heard(&mut m, 10).iter().all(|s| *s == 0));
+        assert!(fades(&mut m, 10_000));
         assert_eq!(m.voices.len(), VOICES);
     }
 
     /// SPEC-11.3.6: the mix is half the device's swing for one play at
-    /// full strength, goes straight between two samples, keeps left and
-    /// right apart, plays a sound at its own rate and at the pitch asked
+    /// full strength, keeps left and right apart, plays a sound at its own rate and at the pitch asked
     /// for, and is held to that half however much plays.
     #[test]
     fn spec_11_3_6_the_mix_stays_in_range() {
         let mut m = Mixer::new();
         m.set_audible(Some(1));
-        // A ramp at half the mix's rate: every sample is heard twice,
-        // the second time half way to the next.
+        // At the mix's own rate a sound is what it is, sample by sample.
         let ramp: Vec<u8> = [0i16, 1000, 2000, 3000]
             .iter()
             .flat_map(|s| s.to_le_bytes())
             .collect();
-        assert!(m.add(1, 1, 24_000, &ramp));
+        assert!(m.add(1, 1, 48_000, &ramp));
         assert!(m.play(1, 1, 1000, 500, 1000));
-        let out = heard(&mut m, 8);
-        let left: Vec<i16> = out.iter().step_by(2).copied().collect();
-        let right: Vec<i16> = out.iter().skip(1).step_by(2).copied().collect();
-        assert_eq!(left, [0, 250, 500, 750, 1000, 1250, 1500, 750]);
-        assert_eq!(right, [0, 125, 250, 375, 500, 625, 750, 375]);
+        let out = heard(&mut m, 5);
+        assert_eq!(out, [0, 0, 500, 250, 1000, 500, 1500, 750, 0, 0]);
         assert!(!m.sounding(1), "it ended");
-        // Twice as fast: every other frame of it.
-        assert!(m.play(1, 1, 1000, 1000, 2000));
-        let out = heard(&mut m, 4);
-        assert_eq!(out[..8], [0, 0, 500, 500, 1000, 1000, 1500, 1500]);
         // Everything at once, as loud as it gets: held to what one play
         // at full strength is, not wrapped and not louder.
         assert!(m.add(1, 2, 48_000, &tone(480, i16::MAX)));
@@ -1005,6 +1177,114 @@ mod tests {
         assert!(m.play(1, 2, 1000, 0, 1000));
         let out = heard(&mut m, 1);
         assert_eq!(out, [i16::MAX / 2, 0]);
+    }
+
+    /// SPEC-11.3.6: plays asked for right after one another begin on the
+    /// same sample, whatever else takes the mix meanwhile.
+    #[test]
+    fn spec_11_3_6_plays_asked_for_together_begin_together() {
+        let mut a = Audio::new(false);
+        a.with(|m| {
+            m.set_audible(Some(1));
+            for id in 1..=8 {
+                assert!(m.add(1, id, 48_000, &tone(48_000, 100)));
+            }
+        });
+        let (mixer, stop) = (a.mixer.clone(), Arc::new(AtomicBool::new(false)));
+        let ended = stop.clone();
+        let device = std::thread::spawn(move || {
+            while !ended.load(Ordering::Relaxed) {
+                mixer.lock().unwrap().mix(&mut [0; 2]);
+            }
+        });
+        // (Often, as another thread must come in between to be seen.)
+        for _ in 0..4_000 {
+            let run: Vec<_> = (0..32)
+                .map(|k| 1 + k % 8)
+                .map(|id| (id, [100, 100, 1000]))
+                .collect();
+            assert!(a.play(1, &run));
+            a.with(|m| {
+                assert_eq!(m.voices.len(), 32);
+                assert!(m.voices.iter().all(|v| v.pos == m.voices[0].pos));
+                m.voices.clear();
+            });
+        }
+        stop.store(true, Ordering::Relaxed);
+        device.join().unwrap();
+    }
+
+    /// SPEC-11.3.6: what is cut off a thousand times before any of the mix
+    /// is taken is held within 32 bits, and gone in 15 ms like the rest.
+    #[test]
+    fn spec_11_3_6_much_that_is_cut_off_at_once_fades_all_the_same() {
+        for level in [i16::MAX, i16::MIN] {
+            let mut m = Mixer::new();
+            m.set_audible(Some(1));
+            for _ in 0..1_000 {
+                assert!(m.add(1, 1, 48_000, &tone(100, level)));
+                assert!(m.play(1, 1, 1000, 1000, 1000));
+                m.drop_sound(1, 1);
+            }
+            let out = heard(&mut m, 2 * RATE as usize / 100);
+            assert!(out[0] != 0);
+            assert!(out.iter().all(|s| s.unsigned_abs() <= 16_384));
+            assert!(out[2 * RATE as usize * 15 / 1000..].iter().all(|s| *s == 0));
+            heard(&mut m, Fade::FRAMES as usize);
+            assert!(!m.busy());
+        }
+    }
+
+    /// SPEC-11.3.6: a tab is not turned down for what another was loud
+    /// with just before: a sum that has room is not touched.
+    #[test]
+    fn spec_11_3_6_one_tab_is_not_turned_down_for_another() {
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        assert!(m.add(1, 1, 48_000, &tone(48_000, 30_000)));
+        assert!(m.add(2, 1, 48_000, &tone(48_000, 2_000)));
+        for _ in 0..32 {
+            assert!(m.play(1, 1, 1000, 1000, 1000));
+        }
+        assert!(heard(&mut m, 480).iter().all(|s| *s <= 16_384));
+        m.set_audible(Some(2));
+        assert!(m.play(2, 1, 1000, 1000, 1000));
+        let out = heard(&mut m, 1_440);
+        // (With what is left of the first tab it does not quite have room.)
+        assert!(out.iter().all(|s| (900..=16_384).contains(s)));
+        assert!(out[1_440..].iter().all(|s| *s <= 1_000), "in 15 ms");
+    }
+
+    /// SPEC-F.2.8, SPEC-11.3.6: an output that is open and takes nothing,
+    /// without a word of it, does not keep a play from ending.
+    #[test]
+    fn spec_11_3_6_an_output_that_stands_still_does_not_stop_the_clock() {
+        let mut a = Audio::new(true);
+        // One that has it, as `open` would leave it.
+        a.running.store(true, Ordering::Relaxed);
+        a.with(|m| {
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, 48_000, &tone(48_000, 100)));
+        });
+        a.run_to(0);
+        assert!(a.play(1, &[(1, [1000; 3])]));
+        let mut now = 0;
+        // While it takes the mix the play is the output's to end.
+        while now < 5_000 {
+            now += 100;
+            a.with(|m| m.mix(&mut [0; 2]));
+            a.run_to(now);
+        }
+        assert!(a.with(|m| m.sounding(1)));
+        // Then it stands still.
+        while now < 5_000 + 2_800 {
+            now += 100;
+            a.run_to(now);
+            assert!(a.with(|m| m.sounding(1)));
+        }
+        a.run_to(now + 200);
+        assert!(!a.with(|m| m.sounding(1)));
+        a.running.store(false, Ordering::Relaxed);
     }
 
     /// SPEC-F.2.8: a tab the user has silenced adds nothing to the mix,
@@ -1026,6 +1306,13 @@ mod tests {
         assert!(out[..80].iter().all(|s| *s == 4_000));
         assert!(out[80..].iter().all(|s| *s == 0));
         assert!(!m.sounding(1));
+        // Silenced while it sounds: it goes on, and what was heard fades.
+        assert!(m.add(1, 2, 48_000, &tone(48_000, 8_000)));
+        assert!(m.play(1, 2, 1000, 1000, 1000));
+        assert!(heard(&mut m, 60).iter().all(|s| *s == 4_000));
+        m.set_muted(1, true);
+        assert!(fades(&mut m, 4_000));
+        assert!(m.sounding(1));
     }
 
     /// Without a device the same answers and no thread.
@@ -1036,9 +1323,159 @@ mod tests {
             m.set_audible(Some(1));
             assert!(m.add(1, 1, 48_000, &tone(10, 1)));
         });
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_none());
         assert!(a.with(|m| m.sounding(1)));
+    }
+
+    /// A tone of `hz` at `rate`, `level` at its most.
+    fn sine(n: usize, rate: u32, hz: f64, level: f64) -> Vec<u8> {
+        (0..n)
+            .map(|i| level * (std::f64::consts::TAU * hz * i as f64 / f64::from(rate)).sin())
+            .flat_map(|v| (v.round() as i16).to_le_bytes())
+            .collect()
+    }
+
+    /// How much of `out`'s left side is not a tone of `hz`, in dB under
+    /// that tone: what is left when the best fit of it is taken away.
+    fn beside(out: &[i16], hz: f64) -> f64 {
+        let left: Vec<f64> = out.iter().step_by(2).map(|s| f64::from(*s)).collect();
+        let turn = std::f64::consts::TAU * hz / f64::from(RATE);
+        let wave = |i: usize| (turn * i as f64).sin_cos();
+        let (mut ss, mut cc, mut sc, mut xs, mut xc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (i, x) in left.iter().enumerate() {
+            let (s, c) = wave(i);
+            ss += s * s;
+            cc += c * c;
+            sc += s * c;
+            xs += x * s;
+            xc += x * c;
+        }
+        let det = ss * cc - sc * sc;
+        let (a, b) = ((xs * cc - xc * sc) / det, (xc * ss - xs * sc) / det);
+        let (mut rest, mut tone) = (0.0, 0.0);
+        for (i, x) in left.iter().enumerate() {
+            let (s, c) = wave(i);
+            let fit = a * s + b * c;
+            rest += (x - fit) * (x - fit);
+            tone += fit * fit;
+        }
+        10.0 * (rest / tone).log10()
+    }
+
+    /// SPEC-11.3.6: a sound at another rate than the mix's is what it was
+    /// recorded as. A tone at 24 000 or 44 100 samples a second comes out
+    /// as that tone and next to nothing else (a straight line between the
+    /// samples leaves 25 dB at 3 kHz), and what is too high for the mix
+    /// when a sound goes faster is taken away, not folded back.
+    #[test]
+    fn spec_11_3_6_a_sound_at_another_rate_is_the_same_sound() {
+        for (rate, hz, under) in [
+            (24_000, 1_000.0, -65.0),
+            (24_000, 3_000.0, -65.0),
+            (24_000, 8_000.0, -60.0),
+            (44_100, 3_000.0, -60.0),
+            (44_100, 12_000.0, -55.0),
+        ] {
+            let mut m = Mixer::new();
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, rate, &sine(rate as usize, rate, hz, 24_000.0)));
+            assert!(m.play(1, 1, 1000, 1000, 1000));
+            let out = heard(&mut m, 24_000);
+            let left = beside(&out[2_000..], hz);
+            assert!(left < under, "{hz} Hz at {rate}: {left:.0} dB beside it");
+        }
+        // 20 kHz played twice as fast is 40 kHz, which the mix cannot
+        // hold: it is gone, and not 8 kHz.
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        assert!(m.add(1, 1, 48_000, &sine(48_000, 48_000, 20_000.0, 24_000.0)));
+        assert!(m.play(1, 1, 1000, 1000, 2000));
+        let out = heard(&mut m, 10_000);
+        let most = out[2_000..].iter().map(|s| s.abs()).max().unwrap();
+        assert!(most < 120, "{most} of 12 000 is left");
+    }
+
+    /// SPEC-11.3.6: plays that together go over the client's own loudness
+    /// are turned down and not cut flat: three loud tones stay three
+    /// tones, the sum never passes the client's loudness, it is loud all
+    /// the same, and it goes up again after. What stays under is not
+    /// touched.
+    #[test]
+    fn spec_11_3_6_what_is_too_loud_is_turned_down_and_not_cut() {
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        assert!(m.add(1, 1, 48_000, &sine(120_000, 48_000, 200.0, 30_000.0)));
+        for _ in 0..3 {
+            assert!(m.play(1, 1, 1000, 1000, 1000));
+        }
+        let out = heard(&mut m, 48_000);
+        let most = out.iter().map(|s| i32::from(*s).abs()).max().unwrap();
+        assert!((16_000..=16_384).contains(&most), "{most}");
+        // Cut flat, three times over is some -12 dB beside the tone.
+        let left = beside(&out[4_800..], 200.0);
+        assert!(left < -40.0, "{left:.0} dB beside it");
+        // Two of the three end: a second later nothing is turned
+        // down.
+        m.voices.truncate(1);
+        heard(&mut m, 48_000);
+        let at = (m.voices[0].pos >> 32) as usize;
+        let out = heard(&mut m, 480);
+        let s = |i: usize| {
+            i16::from_le_bytes(
+                sine(at + 480, 48_000, 200.0, 30_000.0)[2 * i..][..2]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        for i in [0usize, 100, 479] {
+            assert!((out[2 * i] - s(at + i) / 2).abs() <= 1);
+        }
+    }
+
+    /// SPEC-11.3.6: the mix is the same however it is taken, in blocks of
+    /// any size, and the same bits on every machine: plays at several
+    /// rates and pitches, one cut off, more than there is room for.
+    #[test]
+    fn spec_11_3_6_the_mix_is_the_same_bits_however_it_is_taken() {
+        let noise = |n: usize, mut x: u32| -> Vec<u8> {
+            (0..n)
+                .flat_map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 17;
+                    x ^= x << 5;
+                    ((x >> 17) as i16).to_le_bytes()
+                })
+                .collect()
+        };
+        let taken = |blocks: &[usize]| -> Vec<i16> {
+            let mut m = Mixer::new();
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, 24_000, &noise(9_000, 1)));
+            assert!(m.add(1, 2, 44_100, &noise(20_000, 2)));
+            assert!(m.add(1, 3, 48_000, &noise(20_000, 3)));
+            for k in 0..40 {
+                assert!(m.play(1, 1 + k % 3, 100 * (k as i32 % 9), 700, 700 + 40 * k as i32));
+            }
+            let mut out = Vec::new();
+            let mut size = blocks.iter().cycle();
+            for part in [3_000usize, 9_000] {
+                let mut left = part;
+                while left > 0 {
+                    let n = (*size.next().unwrap()).min(left);
+                    out.extend(heard(&mut m, n));
+                    left -= n;
+                }
+                m.drop_sound(1, 3);
+            }
+            out
+        };
+        let whole = taken(&[12_000]);
+        assert!(whole == taken(&[480]) && whole == taken(&[1, 7, 479, 1_000]));
+        let h = whole.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, s| {
+            (h ^ u64::from(*s as u16)).wrapping_mul(0x0000_0100_0000_01b3)
+        });
+        assert_eq!(h, 0xb9e2_f4cc_2997_ff2b, "{h:#018x}");
     }
 
     // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) --------------
@@ -1059,31 +1496,33 @@ mod tests {
         assert!(m.add(1, 1, 48_000, &tone(n, i16::MIN)));
         assert!(m.add(1, 2, 8_000, &tone(n, i16::MAX)));
 
-        // Fastest: 524 288 frames of the same sample, then nothing.
+        // Fastest: 524 288 frames of the same level but where the filter
+        // reads past the sound's ends, then nothing.
         assert!(m.play(1, 1, 1000, 1000, 4000));
         assert_eq!(m.voices[0].step, 4 << 32);
         assert!(((n as u64) << 32).checked_add(4 << 32).is_some());
         let frames = n / 4;
         let out = heard(&mut m, frames - 1);
-        assert!(out.iter().all(|s| *s == i16::MIN / 2));
+        assert!(out[4..out.len() - 4].iter().all(|s| *s == i16::MIN / 2));
         assert!(m.sounding(1));
-        assert_eq!(heard(&mut m, 1), [i16::MIN / 2; 2]);
+        assert!(heard(&mut m, 1)[0] < 0);
         assert!(!m.sounding(1), "the last sample was the last frame");
         assert_eq!(heard(&mut m, 1), [0, 0]);
 
         // Slowest: a 24th of a sample a frame, rounded down by less than
         // a part in a hundred million. From two samples before the end:
-        // 25 frames of the last but one, 24 of the last on its way to
-        // nothing, and the play is over.
+        // 49 frames that never leave the client's loudness and never go
+        // the other way, and the play is over.
         assert!(m.play(1, 2, 1000, 1000, 250));
         let step = m.voices[0].step;
         assert!((1u64 << 32) / 24 - step <= 10, "{step}");
         m.voices[0].pos = ((n as u64) - 2) << 32;
         let out = heard(&mut m, 60);
         let left: Vec<i16> = out.iter().step_by(2).copied().collect();
-        assert!(left[..25].iter().all(|s| *s == i16::MAX / 2), "{left:?}");
-        assert!(left[25..49].windows(2).all(|w| w[0] > w[1]), "{left:?}");
-        assert!(left[25] < i16::MAX / 2 && left[47] > 0 && left[48] == 0);
+        assert!(
+            left[..49].iter().all(|s| (1..=i16::MAX / 2).contains(s)),
+            "{left:?}"
+        );
         assert!(left[49..].iter().all(|s| *s == 0), "{left:?}");
         assert!(!m.sounding(1));
         assert_eq!(m.voices.len(), 0);
@@ -1131,7 +1570,7 @@ mod tests {
     /// two plays at full strength are the device's full swing.
     #[test]
     fn review_0051_the_sum_is_held_to_the_clients_own_loudness() {
-        let own = i32::from(i16::MAX) / MASTER as i32;
+        let own = i32::from(i16::MAX) / MASTER;
         let mut m = Mixer::new();
         m.set_audible(Some(1));
         assert!(m.add(1, 1, 48_000, &tone(480, i16::MAX)));
@@ -1203,7 +1642,7 @@ mod tests {
             m.set_audible(Some(1));
             assert!(m.add(1, 1, 48_000, &tone(4_800, 0)));
         });
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         a.run_to(1_000_000);
         assert!(a.with(|m| m.sounding(1)), "the first reading is no time");
         a.run_to(999_000);
@@ -1239,7 +1678,7 @@ mod tests {
             }
             !a.running.load(Ordering::Relaxed)
         };
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_some(), "the first play asks for the output");
         if !let_go(&a) || !a.failed.load(Ordering::Relaxed) {
             return;
@@ -1251,7 +1690,7 @@ mod tests {
         a.tried = Some(Instant::now());
 
         // At once after: not asked for, and what plays ends by the clock.
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_none() && !a.running.load(Ordering::Relaxed));
         assert_eq!(a.wait, RETRY);
         a.run_to(5);
@@ -1268,17 +1707,17 @@ mod tests {
             return;
         };
         a.tried = Some(earlier);
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_some(), "asked for again after its wait");
         assert!(let_go(&a) && a.failed.load(Ordering::Relaxed));
         // And having failed twice in a row, not for ten seconds.
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_none());
         assert_eq!(a.wait, RETRY * 2);
         a.tried = a
             .tried
             .and_then(|at| at.checked_sub(Duration::from_secs(6)));
-        assert!(a.play(1, 1, 1000, 1000, 1000));
+        assert!(a.play(1, &[(1, [1000; 3])]));
         assert!(a.thread.is_none(), "six seconds are not ten");
         assert_eq!(a.said.load(Ordering::Relaxed), SAID_NONE);
     }

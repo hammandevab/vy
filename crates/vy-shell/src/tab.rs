@@ -742,9 +742,7 @@ impl<T: IpcTransport> TabLoop<T> {
         }
         // What the page asked of sound, in order (SPEC appendix F): this
         // process reaches no sound device (SPEC-F.2.9).
-        for sound in rt.take_sounds() {
-            out.push(ToShell::Sound(sound));
-        }
+        out.extend(sounds_sent(rt.take_sounds()));
         let ime = rt.ime_rect();
         if ime != self.last_ime {
             self.last_ime = ime;
@@ -801,8 +799,63 @@ pub fn main() -> io::Result<()> {
         .run()
 }
 
+/// The messages for what a page asked of sound in one call, in order.
+/// Plays asked for one right after the other go in one, so that they begin
+/// together (SPEC-11.3.6).
+fn sounds_sent(sounds: Vec<vy_runtime::Sound>) -> Vec<ToShell> {
+    let mut out: Vec<ToShell> = Vec::new();
+    for sound in sounds {
+        let vy_runtime::Sound::Play {
+            id,
+            left,
+            right,
+            pitch,
+        } = sound
+        else {
+            out.push(ToShell::Sound(sound));
+            continue;
+        };
+        let play = (id, [left, right, pitch]);
+        match out.last_mut() {
+            Some(ToShell::Plays(run)) if run.len() < vy_abi::snd::MAX_PLAYS_PER_FRAME as usize => {
+                run.push(play);
+            }
+            _ => out.push(ToShell::Plays(vec![play])),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    /// SPEC-11.3.6: plays next to each other go in one message, in order,
+    /// and never more in one than the window takes.
+    #[test]
+    fn spec_11_3_6_plays_next_to_each_other_go_together() {
+        use vy_ipc::ToShell;
+        use vy_runtime::Sound;
+        let play = |id| Sound::Play {
+            id,
+            left: 1,
+            right: 2,
+            pitch: 1000,
+        };
+        let sent = super::sounds_sent(vec![play(1), play(2), Sound::Drop { id: 1 }, play(3)]);
+        let how = [1, 2, 1000];
+        assert_eq!(
+            sent,
+            [
+                ToShell::Plays(vec![(1, how), (2, how)]),
+                ToShell::Sound(Sound::Drop { id: 1 }),
+                ToShell::Plays(vec![(3, how)]),
+            ]
+        );
+        let sent = super::sounds_sent((0..65).map(play).collect());
+        assert!(matches!(&sent[..], [ToShell::Plays(a), ToShell::Plays(b)]
+            if a.len() == 64 && b.len() == 1));
+        assert!(sent.iter().all(|m| ToShell::decode(&m.encode()).is_ok()));
+    }
+
     use super::*;
     use crate::ipc::ChannelTransport;
     use crate::process::{channel_sink, spawn_thread, Inbound, TabEvent};
