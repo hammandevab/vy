@@ -1,6 +1,6 @@
 # Vy – specifikation 1.0
 
-Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 fryst sedan v0.4.0 (SPEC-D.1.2 gäller: bilaga D ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.2 fryst sedan v0.5.0 (SPEC-E.1.2 gäller: bilaga E ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.3 fryst sedan v0.6.0 (SPEC-F.1.2 gäller: bilaga F ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.4 fryst sedan v0.7.0 (SPEC-G.1.2 gäller: bilaga G ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.5 fryst sedan v0.8.0 (SPEC-H.1.2 gäller: bilaga H ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.6 under arbete (bilaga I) · ABI 1.7 under arbete (bilaga J) · ABI 1.8 under arbete (bilaga K) · ABI 1.9 under arbete (bilaga L)
+Version 1.0-rc · 2026-11-30 · Status: ABI 1.0 fryst sedan M2 (SPEC-5.3.5 gäller: §5, bilaga A och C ändras inte inom 1.x; nya importer, event-typer och opkoder får nya nummer i 1.x, befintliga byts aldrig) · ABI 1.1 fryst sedan v0.4.0 (SPEC-D.1.2 gäller: bilaga D ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.2 fryst sedan v0.5.0 (SPEC-E.1.2 gäller: bilaga E ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.3 fryst sedan v0.6.0 (SPEC-F.1.2 gäller: bilaga F ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.4 fryst sedan v0.7.0 (SPEC-G.1.2 gäller: bilaga G ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.5 fryst sedan v0.8.0 (SPEC-H.1.2 gäller: bilaga H ändras inte inom 1.x; det som kommer till får nya nummer i en senare minor-version) · ABI 1.6 under arbete (bilaga I) · ABI 1.7 under arbete (bilaga J) · ABI 1.8 under arbete (bilaga K) · ABI 1.9 under arbete (bilaga L) · ABI 1.10 under arbete (bilaga M)
 
 Varje normativ mening har ett id på formen `SPEC-<avsnitt>.<del>.<löpnummer>`. Ett id ändras aldrig;
 en mening som utgår behåller sitt id med texten *utgått*. Varje id ska refereras av minst ett test
@@ -228,6 +228,7 @@ Loggen gör varje nyckel en utgivare tagit i bruk synlig i efterhand; den är en
 - **[SPEC-11.3.12]** Hur skrivrutan och sökrutan i bilaga K ser ut, och hur klienten frågar om vidarebefordran, är klientens eget mått och inte en del av ABI:t. Vy:s fönster ritar rutorna i den fasta stil och den färg sidan valde (SPEC-K.2.4), med klientens egen markör och markering, och frågar i sin rad som SPEC-11.3.11, med båda kontonas namn och ID-tjänst. Rollen `ui` är samma typsnitt för alla sidor.
 - **[SPEC-11.3.13]** Vad klienten säger i sin egen rad om förseglad text (bilaga K) är klientens eget mått och inte en del av ABI:t. Medan en ruta har tangenterna (SPEC-K.4.1) står ett märke i Vy:s adressfält, där sidan inte kan rita (SPEC-9.6.1): "förseglad ruta: sidan ser inte det du skriver", eller "förseglad ruta" när adressen annars inte skulle ha sin plats; en ruta som sidan har ritat själv får inget märke, och i helskärm står raderna kvar så länge märket gör det (SPEC-11.3.9). Frågan om `messaging` (SPEC-11.3.11) säger i varje formulering om sidan är förseglad och aldrig ser texten i breven, eller läser breven, som en sida utan bilaga K gör. Frågan om att kopiera ett brev (SPEC-K.2.11) säger vilken sajt som frågar och att andra program kan läsa urklippet; svaren är att kopiera och att avbryta, och ett ja räknas som i SPEC-11.3.8. Frågan om att vidarebefordra ett brev (SPEC-K.2.10) säger vilken sajt som frågar, det konto brevet först var från, för ett vidarebefordrat brev som dess avsändare uppger det och då också det konto som skickade det, och det konto det skulle gå till, vart och ett med namn och ID-tjänst som i frågan om en motpart (SPEC-11.3.11) och med tjänstens värd visad som ett för långt namn i SPEC-11.3.8, och att mottagaren får det som vidarebefordrat från det första kontot (SPEC-K.2.16); svaren är att skicka och att avbryta, och ett ja räknas som i SPEC-11.3.8. När Ctrl+C har lagt användarens markering i ett brev i urklippet (SPEC-K.4.3) står "Kopierat ur ett brev" i adressfältet i några sekunder, eller "kopierat brev" när adressen annars inte skulle ha sin plats, så att användaren alltid vet att ett brev har hamnat där. Håller klienten tillbaka en text som användaren klistrar in eller som inmatningsmetoden lämnar, för att den är ett brev som klienten har kopierat (SPEC-K.2.11), står det i adressfältet i några sekunder: "Vy klistrar inte in ett kopierat brev i en sida", eller "kopierat brev klistras inte in" när adressen annars inte skulle ha sin plats.
 - **[SPEC-11.3.14]** Handkontrollen (SPEC-L.33) läses i klientens eget mått, som inte är en del av ABI:t. Vy:s fönster läser högst fyra kontroller, på Windows genom XInput och på Linux genom `/dev/input/js0` till `js3` i Xbox-drivrutinens ordning, och inga på macOS. Det läser dem bara medan en sida med ABI 1.9 visas, i en egen tråd ungefär 250 gånger i sekunden. De 15 procenten av en spaks väg som ligger närmast mitten är vila, och resten delas om så att den börjar på 0; av en avtryckares väg är de första 5 procenten vila. En knapp som trycks ned och släpps mellan två frames är nere i den första av dem. Medan klienten frågar användaren något som en muslåsning ger vika för (SPEC-E.2.4) är kontrollen inte sidans.
+- **[SPEC-11.3.15]** Ljudlistan (SPEC-M.3.1) blandas i klientens eget mått, som inte är en del av ABI:t, tillsammans med spelningarna i SPEC-11.3.6 och under samma ljudstyrka. Vy:s fönster räknar den i block om 240 prover med operationer som ger samma bitar på varje dator: samma listor vid samma block ger samma blandning. Det som ändras glider till det nya inom omkring 50 ms. En röst med en plats hörs i hörlurar genom filtren i ett uppmätt öra, tredje ordningens klotytfunktioner och tiden mellan öronen, och i högtalare som styrka mellan vänster och höger; användaren väljer i klienten vilket, och utan ett val gäller det systemet säger om enheten, annars högtalare. Styrkan faller som `near` genom avståndet och når noll mjukt vid `far`; en vägg och ett långt avstånd tar diskanten först. Ekot är ett enda för hela listan. En röst som börjar efter sitt ljuds första prov tonas in, och en som tar slut före dess sista tonas ut, var och en på 5 ms, så att två delar av samma inspelning skarvas utan märke. Utgången öppnas och stängs som i SPEC-11.3.6, och en lista som går vidare ohörd håller den inte öppen.
 - **[SPEC-11.4.1]** Devtools kan spela in alla events och värd-svar för en session och spela upp dem mot samma modul för exakt reproduktion.
 - **[SPEC-11.5.1]** Klienten har inget tilläggssystem.
 
@@ -1411,3 +1412,74 @@ förstoras blandas rakt mellan sina pixlar, och en som krymps är ett vägt mede
 - **[SPEC-L.35.3]** En källpixel `(R, G, B, A)` räknas som `(R·A, G·A, B·A, 255·A)`. Först vågrätt: varje källrad ger `h = ⌊(Σ w_j · c_j + 2^13) / 2^14⌋` för var och en av de fyra. Sedan lodrätt: `v = ⌊(Σ w_k · h_k + 2^13) / 2^14⌋` över raderna, och pixelns premultiplicerade byte är `⌊(v + 127) / 255⌋`.
 - **[SPEC-L.35.4]** Färgen läggs på sist: med `tint` som `(r, g, b, a)` och den filtrerade pixeln `(R, G, B, A)` blir alfa `⌊(A·a + 127) / 255⌋` och varje färg `⌊(R·⌊(r·a + 127) / 255⌋ + 127) / 255⌋`. Pixeln läggs över det som redan är ritat som en `SPRITE`s pixel gör. `0xFFFFFFFF` ändrar ingenting.
 - **[SPEC-L.35.5]** En `PICTURE` räknas mot rasteriseringens budget (SPEC-5.3.3) med klientens eget mått, som inte är en del av ABI:t men är detsamma för samma lista i samma fönster.
+
+## Bilaga M: ABI 1.10
+
+Tillägg till ABI 1.9 enligt SPEC-5.3.5, SPEC-D.1.2, SPEC-E.1.2, SPEC-F.1.2, SPEC-G.1.2, SPEC-H.1.2,
+SPEC-I.1.2, SPEC-J.1.2, SPEC-K.1.2 och SPEC-L.1.2: nya nummer, inga ändrade. §5, bilaga A och C till L står
+orörda och gäller fullt ut i en 1.10-klient; det gäller särskilt bilaga F, vars ljud svarar och låter som
+förut. Bilagan gäller ABI:ts minor-version, den som står i manifestets `abi`. Hotanalys:
+`docs/reviews/hotanalys-ljud-i-rymden.md`. Bilagan fryses med den första klient som släpps med
+`abi_version()` 110 (SPEC-M.1.2); statusraden överst säger vilken release det är.
+
+### M.1 Version
+
+- **[SPEC-M.1.1]** ABI 1.10 är ABI 1.9 med tilläggen i den här bilagan: en 1.10-klient returnerar 110 från `abi_version()` och ger `abi_minor` 10 till `vy_init`, och ingen signatur, opkod, händelse eller kod ur 1.0 till 1.9 är ändrad eller borttagen. Ingen capability, händelse eller opkod tillkommer.
+- **[SPEC-M.1.2]** ABI 1.10 fryses när den första klient som har den släpps. Efter det ändras ingenting i den här bilagan inom 1.x; det som kommer till i en senare minor-version får nya nummer i en bilaga för den versionen.
+
+### M.2 Ljud ur paketet
+
+| Nr | Import | Signatur | Från |
+| --- | --- | --- | --- |
+| 81 | `snd_open(id: i32) -> i32` | `(i32) -> i32` | 1.10 |
+
+- **[SPEC-M.2.1]** `snd_open(id)` är ny i 1.10 med signaturen ovan, den åttioförsta importen i förteckningen, och kräver ingen capability. Den gör ett ljud av resursen `id`, en QOA-fil som är rådata i paketet (som i SPEC-L.32.1), utan att en byte av den går genom modulen. Ljudet får id och släpps som ett ljud av `snd_sample` (SPEC-F.2.2, SPEC-F.2.3) och räknas bland de 256 levande, men inte mot de 16 MiB: filen räknas redan i paketet. Det spelas i en ljudlista (SPEC-M.3.1); `snd_play` med det ger `E_ARG`.
+- **[SPEC-M.2.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_RESOURCE` när `id` inte är rådata i paketet (som SPEC-L.32.2); `E_ARG` när filen inte har formen i SPEC-M.2.3; `E_QUOTA` när instansen har 256 levande ljud eller redan har fått id 2^31 − 1; annars ljudets id.
+- **[SPEC-M.2.3]** Filen är, big-endian: `qoaf`, `samples: u32` som inte är 0, och sedan frames som var och en rymmer 5 120 prover per kanal, den sista det som är kvar. En frame är `channels: u8`, `rate: u24`, antalet prover per kanal `u16`, framens längd i byte `u16`, 16 byte tillstånd per kanal och 8 byte per kanal för varje påbörjat 20-tal prover. `channels` är 1 eller 2 och `rate` 8 000–48 000, lika i alla frames, varje frames antal och längd är just de som `samples` ger, och efter den sista frame:en är filen slut. Vilka byte som helst i resten av filen är ett ljud: avkodningen följer QOA:s specifikation med summor som slår runt i 32 bitar, och varje prov hålls inom 16.
+
+### M.3 Ljudlistan
+
+| Nr | Import | Signatur | Från |
+| --- | --- | --- | --- |
+| 82 | `snd_scene(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 1.10 |
+
+Vid `ptr` ligger `40 + 64 · count` byte, little-endian: huvudet och sedan rösterna.
+
+| Byte | Huvudets fält | Värden |
+| --- | --- | --- |
+| 0 | `at[3]: f32` | lyssnarens plats, belopp högst 2^20 |
+| 12 | `forward[3]: f32` | dit lyssnaren vänder ansiktet, belopp högst 2^20 |
+| 24 | `up[3]: f32` | lyssnarens uppåt, belopp högst 2^20 |
+| 36 | `decay: u16` | tiden i ms tills ekot har fallit 60 dB, 0–10 000; 0: inget eko |
+| 38 | `damp: u16` | hur mycket fortare ekots diskant faller, 0–1 000 |
+
+| Byte | Röstens fält | Värden |
+| --- | --- | --- |
+| 0 | `key: u32` | sidans eget nummer på rösten, inte 0 och bara en gång i listan |
+| 4 | `sound: u32` | ett levande ljuds id |
+| 8 | `after: u32` | 0: rösten börjar nu; annars `key` för den röst den väntar på, inte sin egen |
+| 12 | `at: u32` | provet i `after`s ljud där rösten börjar; 0 när `after` är 0 |
+| 16 | `from: u32` | det första provet, före ljudets slut |
+| 20 | `until: u32` | provet där rösten tar slut, högst ljudets längd; 0: ljudets slut |
+| 24 | `loop_from: u32` | slingans första prov |
+| 28 | `loop_to: u32` | provet efter slingans sista, högst ljudets längd och minst 64 efter `loop_from`; 0: ingen slinga, och `loop_from` är 0 |
+| 32 | `strength: u16` | styrkan i tusendelar, 0–1 000 |
+| 34 | `pitch: u16` | takten i tusendelar, 250–4 000 |
+| 36 | `muffle: u16` | 0 öppet till 1 000 bakom en tjock vägg |
+| 38 | `echo: u16` | hur mycket som går till ekot i tusendelar, 0–1 000 |
+| 40 | `priority: u8` | 0–255 |
+| 41 | `flags: u8` | bit 0: rösten har en plats; de andra 0 |
+| 42 | `u16` | 0 |
+| 44 | `x, y, z: f32` | platsen, belopp högst 2^20; utan plats är `x` balansen, −1 vänster till 1 höger, och `y` och `z` 0 |
+| 56 | `near: f32` | full styrka inom detta avstånd, 2^−6 till 2^20; utan plats 0 |
+| 60 | `far: f32` | tyst från detta avstånd, över `near` och högst 2^20; utan plats 0 |
+
+- **[SPEC-M.3.1]** `snd_scene(ptr, count)` är ny i 1.10 med signaturen ovan, den åttioandra importen i förteckningen, och kräver ingen capability; undantaget från SPEC-2.1.4 är det i SPEC-F.2.1, med samma villkor. Den ersätter instansens ljudlista med den vid `ptr`. Listan är sidans hela ljudläge och gäller tills nästa kommer, också när sidan inte kör: en röst som inte står i den ljuder inte. Den är inte en del av display-listan, och spelningarna i bilaga F räknas för sig.
+- **[SPEC-M.3.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_ARG` när `count` inte är 0–256, när byten inte ligger i modulens minne, när ett fält ligger utanför sina värden ovan eller inte är ett ändligt tal, när `r · r < 2^−20` med `r = up × forward = (u_y f_z − u_z f_y, u_z f_x − u_x f_z, u_x f_y − u_y f_x)` räknat i `f32`, eller när en röst med ett ljud om två kanaler har en plats; `E_GESTURE` enligt SPEC-F.2.5, som för `snd_play`; `E_QUOTA` när sidan redan har fått 0 från åtta `snd_scene` sedan dess senaste `vy_frame` började, eller sedan den laddades; annars 0. Ett anrop som returnerar ett fel ändrar ingenting.
+- **[SPEC-M.3.3]** En röst är densamma så länge dess `key` står i varje lista med samma `sound`; med ett annat ljud är det en ny röst. `after`, `at` och `from` läses när rösten är ny, och en ändring av dem senare betyder ingenting. De andra fälten får ändras: ljudet går vidare där det är och glider till det nya. En röst vars `key` inte står i listan tonas ut. En röst som har tagit slut är tyst tills dess `key` har varit borta ur en lista. Allt som ändras i en lista ändras på samma prov, och röster som börjar med samma lista börjar på samma prov.
+- **[SPEC-M.3.4]** Med en slinga går rösten från provet före `loop_to` till `loop_from`, varje gång den når dit; en röst som redan är förbi `loop_to` går till slutet. Den tar slut när den når `until`, eller ljudets slut. Provräkningen är ljudets egen, i `rate` prover i sekunden vid `pitch` 1 000.
+- **[SPEC-M.3.5]** En röst med `after` börjar på det prov där rösten `after` nästa gång når sitt prov `at`, med slingan inräknad, eller där den tar slut om det sker före. Den börjar genast när listan inte har någon röst `after`, eller när den rösten redan har tagit slut. En röst som väntar på en röst som själv väntar börjar inte före den, och röster som väntar på varandra i ring börjar aldrig.
+- **[SPEC-M.3.6]** Axlarna är 3D-lagrets (SPEC-D.6.1): `up × forward` pekar åt lyssnarens höger. En röst med en plats hörs från platsen, så stark som `strength` inom `near`, svagare med avståndet bortom och tyst från `far`. En röst utan plats hörs lika var lyssnaren än är.
+- **[SPEC-M.3.7]** Högst 64 av listans röster hörs samtidigt: de med högst `priority`, och bland lika de som är starkast hos lyssnaren. De andra går vidare ohörda och hörs när de får plats. En sida hörs som SPEC-F.2.6 och SPEC-F.2.8 säger, men listan bryts inte när sidan tystnar: den går vidare ohörd efter klientens klocka, och det som då ljuder hörs när sidan hörs igen. Listan är borta när sidan lämnas, laddas om eller stannar. `snd_drop` på ett ljud som listan har tonar ut dess röster, som då är borta.
+- **[SPEC-M.3.8]** Hur en plats, en vägg och ett eko blir ljud är klientens eget mått (SPEC-11.3.15), som SPEC-F.2.7 säger, och svaren beror bara på det som SPEC-F.2.7 säger. Ingen import berättar vilka röster som hörs, hur långt de har kommit eller om användaren har hörlurar.
+- **[SPEC-M.3.9]** Den process som har fönstret prövar ljuden och listorna igen, som SPEC-F.2.9. Den har själv filerna ur paketet och får av flikprocessen bara veta vilken resurs som öppnas, tar inte emot en lista som bryter mot fältens värden eller som kommer utan ett tryck som den själv har lämnat, och låter en röst vara tyst när dess ljud inte finns eller dess prover inte ryms i det.
