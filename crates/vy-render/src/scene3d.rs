@@ -4385,6 +4385,8 @@ mod tests {
             let ops = vy_dl::decode(&bytes).unwrap();
             charge(&layer(&ops, &images).unwrap(), 32, 32, 1.0, u64::MAX).units
         };
+        // An eighth, as SPEC-9.3.3 says: the number, not what the code holds.
+        assert_eq!(LOOK_BOX_SHARE, 8);
         let look = OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
         // Two boxes of the whole 32 x 32 window.
         let window = 2 * 32 * 32;

@@ -180,7 +180,7 @@ jobs:
       # when its first course is built and the world shows: headless, the
       # layer is always drawn (SPEC-11.3.4). Tassar after 30, when its
       # garden is built; its card never stops asking for frames. Däcket
-      # after 30 too, its ship built and its figures uploaded by frame 14.
+      # after 60: its scene shows by frame 38.
       # Djupet after 90: it makes its sounds before its scene, by frame 77.
       # Hamnen after 100, for the same reason: its own are done by frame 85.
       # Ängen after 120: by frame 105.
@@ -190,7 +190,7 @@ jobs:
           stage/VyberWeb.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
           stage/VyberWeb.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
           stage/VyberWeb.exe --screenshot tassar.png --size 1280x800 --ticks 30 stage/tassar.vyp
-          stage/VyberWeb.exe --screenshot dacket.png --size 1280x800 --ticks 30 stage/dacket.vyp
+          stage/VyberWeb.exe --screenshot dacket.png --size 1280x800 --ticks 60 stage/dacket.vyp
           stage/VyberWeb.exe --screenshot djupet.png --size 1280x800 --ticks 90 stage/djupet.vyp
           stage/VyberWeb.exe --screenshot hamnen.png --size 1280x800 --ticks 100 stage/hamnen.vyp
           stage/VyberWeb.exe --screenshot angen.png --size 1280x800 --ticks 120 stage/angen.vyp

@@ -489,7 +489,9 @@ fn one_build_at_a_time() {
         );
         assert!(!first.join().unwrap().ok);
     });
-    assert!(build(&b, &vy_bygg::hello()).ok);
+    // And one after it is taken: whether four seconds are enough for it on
+    // a machine that runs the other tests too is not what is asked here.
+    assert!(b.build(&vy_bygg::hello()).is_ok());
     let _ = std::fs::remove_dir_all(dir);
 }
 
