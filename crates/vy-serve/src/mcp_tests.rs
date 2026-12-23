@@ -241,6 +241,37 @@ fn the_hour_of_an_access_token_and_the_minute_of_a_replaced_refresh_token() {
     w.done();
 }
 
+/// Granskning 0151, fynd 2: one who has stolen a refresh token and sends it
+/// within its minute gets tokens, but so has the owner, and whoever of them
+/// sends the token the other's took the place of ends the assistant: also
+/// when the thief has gone on for several rounds.
+#[test]
+fn a_stolen_refresh_token_ends_the_assistant_within_its_minute_too() {
+    for rounds in [0, 3] {
+        let w = World::new();
+        let (_, who) = w.who("ada");
+        let sidor = &w.site.sidor;
+        let now = now_ms();
+        let id = sidor.assistant_begin(&who, "claude.ai", "c", now).unwrap();
+        let t = sidor.assistant_tokens(&who.uid, &id, "c", now).unwrap();
+        let owners = sidor.assistant_refresh(&t.refresh, Some("c"), now).unwrap();
+        let mut thiefs = sidor.assistant_refresh(&t.refresh, None, now).unwrap();
+        for _ in 0..rounds {
+            // It loses an answer on purpose, for the owner's to be forgotten.
+            sidor.assistant_refresh(&thiefs.refresh, None, now).unwrap();
+            thiefs = sidor.assistant_refresh(&thiefs.refresh, None, now).unwrap();
+        }
+        assert!(sidor
+            .assistant_refresh(&owners.refresh, Some("c"), now)
+            .is_err());
+        assert!(sidor.assistants_of(&who.uid, now).is_empty(), "{rounds}");
+        assert!(sidor.assistant_refresh(&thiefs.refresh, None, now).is_err());
+        let bearer = format!("Bearer {}", thiefs.access);
+        assert!(sidor.who_by_assistant(Some(&bearer), now).is_err());
+        w.done();
+    }
+}
+
 /// An approved assistant that never gets its tokens is forgotten after a
 /// quarter of an hour, and counts no longer against the five.
 #[test]
@@ -297,12 +328,57 @@ fn requests_from_one_network_are_few() {
 fn calls_at_once() {
     let w = World::new();
     let held: Vec<_> = (0..CALLS_PER_ACCOUNT)
-        .map(|_| w.site.mcp.call_begins([1; 16]).unwrap())
+        .map(|_| w.site.mcp.call_begins([1; 16], 100).unwrap())
         .collect();
-    assert_eq!(w.site.mcp.call_begins([1; 16]).err().unwrap().status, 429);
-    assert!(w.site.mcp.call_begins([2; 16]).is_ok());
+    assert_eq!(
+        w.site.mcp.call_begins([1; 16], 100).err().unwrap().status,
+        429
+    );
+    assert!(w.site.mcp.call_begins([2; 16], 100).is_ok());
     drop(held);
-    assert!(w.site.mcp.call_begins([1; 16]).is_ok());
+    assert!(w.site.mcp.call_begins([1; 16], 100).is_ok());
+    w.done();
+}
+
+/// Granskning 0151, fynd 3: a call with a build's files is one of an
+/// account's own and one of four in all, and a body of nothing but zeros is
+/// refused before it is read.
+#[test]
+fn a_large_call_is_one_of_few_and_holds_few_values() {
+    use crate::mcp::{LARGE_AT_ONCE, LARGE_BODY, MAX_VALUES};
+    let w = World::new();
+    let begins = |who: u8, n: usize| w.site.mcp.call_begins([who; 16], n);
+    let one = begins(1, LARGE_BODY + 1).unwrap();
+    assert_eq!(begins(1, LARGE_BODY + 1).err().unwrap().status, 429);
+    assert!(begins(1, LARGE_BODY).is_ok(), "a small one beside it");
+    let more: Vec<_> = (2..=LARGE_AT_ONCE as u8)
+        .map(|k| begins(k, LARGE_BODY + 1).unwrap())
+        .collect();
+    assert_eq!(begins(99, LARGE_BODY + 1).err().unwrap().status, 503);
+    assert!(begins(99, LARGE_BODY).is_ok());
+    drop(one);
+    assert!(begins(1, LARGE_BODY + 1).is_ok());
+    drop(more);
+    let who = Who {
+        uid: [1; 16],
+        name: "ada".into(),
+    };
+    let call = |zeros: usize, text: &str| {
+        let body = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"ping","params":{{"a":[0{}],"b":"{text}"}}}}"#,
+            ",0".repeat(zeros)
+        );
+        let r = w
+            .site
+            .rpc(&who, &Headers::default(), body.as_bytes(), now_ms());
+        (r.status, json_of(&r)["error"]["message"].to_string())
+    };
+    let (status, said) = call(MAX_VALUES, "");
+    assert_eq!(status, 400);
+    assert!(said.contains("too many values"), "{said}");
+    // What is inside a string is one value, whatever it looks like.
+    let text = r#"[{,:\\\""#.repeat(MAX_VALUES);
+    assert_eq!(call(10, &text).0, 200);
     w.done();
 }
 

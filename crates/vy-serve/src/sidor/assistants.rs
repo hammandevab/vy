@@ -12,7 +12,9 @@
 //! each refresh. A refresh token that was replaced is taken once more
 //! within [`GRACE_MS`], for an answer that was lost on its way; after
 //! that it ends the assistant, as one that was stolen would (OAuth 2.1,
-//! section 4.3.1).
+//! section 4.3.1). The token of the answer that was thought lost is
+//! remembered as well ([`Assistant::skipped`]): should it come after all,
+//! two hold tokens of the same assistant, and it ends.
 //!
 //! The server keeps no token, only the SHA-256 of each, in the account's
 //! directory (`assistants`), so that the tokens hold across a restart. An
@@ -42,6 +44,9 @@ pub const UNCLAIMED_MS: u64 = 15 * 60 * 1000;
 pub const ACCESS_PREFIX: &str = "vyat_";
 /// What a refresh token's text form starts with.
 pub const REFRESH_PREFIX: &str = "vyrt_";
+/// The most answers of one assistant that may be lost on their way: past
+/// that it ends, for each has a token that is still to be known.
+const MAX_SKIPPED: usize = 32;
 /// The file of an account's assistants.
 const FILE: &str = "assistants";
 /// How seldom the time an assistant was last used is written, in seconds.
@@ -63,6 +68,9 @@ pub(crate) struct Assistant {
     refresh: Option<[u8; 32]>,
     /// The one before, and when it was replaced (milliseconds).
     previous: Option<([u8; 32], u64)>,
+    /// Those of the answers taken as lost, when the one before them was
+    /// sent once more: never to be seen again.
+    skipped: Vec<[u8; 32]>,
     /// The SHA-256 of its access token and until when it holds
     /// (milliseconds).
     access: Option<([u8; 32], u64)>,
@@ -116,8 +124,14 @@ impl Assistant {
         let (access, until) = self
             .access
             .map_or(("-".to_string(), 0), |(h, t)| (vy_manifest::hex(&h), t));
+        let skipped = if self.skipped.is_empty() {
+            "-".to_string()
+        } else {
+            let all: Vec<String> = self.skipped.iter().map(|h| vy_manifest::hex(h)).collect();
+            all.join(",")
+        };
         format!(
-            "{} {} {} {} {} {} {prev} {prev_at} {access} {until}\n",
+            "{} {} {} {} {} {} {prev} {prev_at} {access} {until} {skipped}\n",
             vy_manifest::hex(&self.id),
             self.created,
             self.used,
@@ -129,7 +143,7 @@ impl Assistant {
 
     fn parse(line: &str) -> Option<Assistant> {
         let f: Vec<&str> = line.split(' ').collect();
-        if f.len() != 10 {
+        if f.len() != 11 {
             return None;
         }
         let hash = |s: &str| -> Option<Option<[u8; 32]>> {
@@ -156,6 +170,13 @@ impl Assistant {
             refresh: hash(f[5])?,
             previous: hash(f[6])?.map(|h| (h, f[7].parse().unwrap_or(0))),
             access: hash(f[8])?.map(|h| (h, f[9].parse().unwrap_or(0))),
+            skipped: match f[10] {
+                "-" => Vec::new(),
+                all => all
+                    .split(',')
+                    .map(vy_manifest::from_hex::<32>)
+                    .collect::<Option<Vec<_>>>()?,
+            },
         })
     }
 
@@ -165,6 +186,7 @@ impl Assistant {
             .into_iter()
             .chain(self.previous.map(|(h, _)| h))
             .chain(self.access.map(|(h, _)| h))
+            .chain(self.skipped.iter().copied())
     }
 
     /// Approved and never given tokens, for longer than [`UNCLAIMED_MS`].
@@ -298,6 +320,7 @@ impl Sidor {
             used: 0,
             refresh: None,
             previous: None,
+            skipped: Vec::new(),
             access: None,
         });
         // An account that had published nothing yet is one from now on:
@@ -381,9 +404,10 @@ impl Sidor {
         let again = a
             .previous
             .is_some_and(|(p, at)| p == h && now < at + GRACE_MS);
-        if !current && !again {
-            // A replaced token, after its grace: stolen, or a client that
-            // kept the wrong one. The assistant ends either way.
+        if !current && (!again || a.skipped.len() >= MAX_SKIPPED) {
+            // A replaced token, after its grace, or one of an answer that
+            // was taken as lost: stolen, or a client that kept the wrong
+            // one. The assistant ends either way.
             if let Some(acc) = inner.accounts.get_mut(&uid) {
                 acc.assistants.retain(|a| a.id != id);
             }
@@ -393,9 +417,12 @@ impl Sidor {
         let tokens = if again {
             // The answer to the one before was lost: the newer pair is
             // replaced, and the one before is spent: its next use ends
-            // the assistant.
+            // the assistant. So does the newer one, should it come: then
+            // the answer was not lost, and another holds the one before.
+            let newer = a.refresh;
             let t = a.rotate(now).ok_or("no randomness")?;
             a.previous = Some((h, 0));
+            a.skipped.extend(newer);
             t
         } else {
             a.rotate(now).ok_or("no randomness")?
@@ -534,12 +561,14 @@ mod tests {
             used: 1_800_000_100,
             refresh: Some([2; 32]),
             previous: Some(([3; 32], 1_800_000_050_000)),
+            skipped: vec![[7; 32], [8; 32]],
             access: Some(([4; 32], 1_800_003_600_000)),
         };
         assert_eq!(Assistant::parse(a.line().trim_end()), Some(a.clone()));
         let b = Assistant {
             refresh: None,
             previous: None,
+            skipped: Vec::new(),
             access: None,
             ..a
         };

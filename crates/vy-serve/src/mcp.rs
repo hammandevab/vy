@@ -71,6 +71,15 @@ pub const MAX_CALL_BODY: usize = vy_bygg::wire::MAX_REQUEST_BYTES + 1024 * 1024;
 pub const CALLS_AT_ONCE: usize = 16;
 /// See [`CALLS_AT_ONCE`].
 pub const CALLS_PER_ACCOUNT: usize = 4;
+/// A call whose body is larger than this carries a build's files, and is
+/// one of its own kind: [`LARGE_AT_ONCE`] in all and one of an account.
+pub const LARGE_BODY: usize = 1024 * 1024;
+/// See [`LARGE_BODY`].
+pub const LARGE_AT_ONCE: usize = 4;
+/// The most values a call's JSON may hold: a body of nothing but zeros
+/// would else be forty times as large once it is read (granskning 0151,
+/// fynd 3). A build's files are a few strings.
+pub const MAX_VALUES: usize = 100_000;
 /// The most registrations and token requests whose bodies are read at
 /// once, apart from the server's workers, when they are longer than what
 /// the server reads ahead.
@@ -98,9 +107,16 @@ pub(crate) struct Mcp {
     server: OnceLock<oauth::Server>,
     inner: Mutex<oauth::Inner>,
     /// Calls under way, of each account.
-    calls: Mutex<HashMap<[u8; 16], usize>>,
+    calls: Mutex<HashMap<[u8; 16], Under>>,
     /// Bodies being read apart ([`READERS_AT_ONCE`]).
     readers: AtomicUsize,
+}
+
+/// An account's calls under way, and those of them that are large.
+#[derive(Clone, Copy, Default)]
+struct Under {
+    all: usize,
+    large: usize,
 }
 
 /// One of the bodies read apart ([`Mcp::reader_begins`]), given back when
@@ -117,18 +133,44 @@ impl Drop for Reader<'_> {
 pub(crate) struct Call<'a> {
     mcp: &'a Mcp,
     uid: [u8; 16],
+    large: bool,
 }
 
 impl Drop for Call<'_> {
     fn drop(&mut self) {
         let mut calls = self.mcp.calls();
         if let Some(n) = calls.get_mut(&self.uid) {
-            *n = n.saturating_sub(1);
-            if *n == 0 {
+            n.all = n.all.saturating_sub(1);
+            n.large = n.large.saturating_sub(usize::from(self.large));
+            if n.all == 0 {
                 calls.remove(&self.uid);
             }
         }
     }
+}
+
+/// How many values the JSON `body` holds at most: one, and one more for
+/// each comma, colon and bracket that opens outside a string. Counted
+/// before it is read, for each becomes some tens of bytes.
+fn values(body: &[u8]) -> usize {
+    let (mut n, mut string, mut escaped) = (1, false, false);
+    for &b in body {
+        if string {
+            match b {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => string = false,
+                _ => {}
+            }
+        } else {
+            match b {
+                b'"' => string = true,
+                b',' | b':' | b'[' | b'{' => n += 1,
+                _ => {}
+            }
+        }
+    }
+    n
 }
 
 fn now_ms() -> u64 {
@@ -241,7 +283,7 @@ impl Mcp {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn calls(&self) -> MutexGuard<'_, HashMap<[u8; 16], usize>> {
+    fn calls(&self) -> MutexGuard<'_, HashMap<[u8; 16], Under>> {
         self.calls.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -250,23 +292,35 @@ impl Mcp {
         self.server.get().is_some()
     }
 
-    /// One of the calls of `uid` that may be under way at once: 429 when
-    /// the account has [`CALLS_PER_ACCOUNT`], 503 when there are
-    /// [`CALLS_AT_ONCE`].
-    pub(crate) fn call_begins(&self, uid: [u8; 16]) -> Result<Call<'_>, Reply> {
+    /// One of the calls of `uid` that may be under way at once, with a body
+    /// of `length` bytes: 429 when the account has [`CALLS_PER_ACCOUNT`],
+    /// or one that is large ([`LARGE_BODY`]) and this is another, 503 when
+    /// there are [`CALLS_AT_ONCE`] or [`LARGE_AT_ONCE`].
+    pub(crate) fn call_begins(&self, uid: [u8; 16], length: usize) -> Result<Call<'_>, Reply> {
+        let large = length > LARGE_BODY;
         let mut calls = self.calls();
-        if calls.values().sum::<usize>() >= CALLS_AT_ONCE {
+        let under = calls.values().fold(Under::default(), |a, b| Under {
+            all: a.all + b.all,
+            large: a.large + b.large,
+        });
+        if under.all >= CALLS_AT_ONCE || large && under.large >= LARGE_AT_ONCE {
             return Err(text(503, "the connector is busy: try again shortly"));
         }
-        let mine = calls.entry(uid).or_insert(0);
-        if *mine >= CALLS_PER_ACCOUNT {
+        let mine = calls.get(&uid).copied().unwrap_or_default();
+        if mine.all >= CALLS_PER_ACCOUNT || large && mine.large >= 1 {
             return Err(text(
                 429,
                 "the account has as many calls under way as it may: wait for one",
             ));
         }
-        *mine += 1;
-        Ok(Call { mcp: self, uid })
+        let mine = calls.entry(uid).or_default();
+        mine.all += 1;
+        mine.large += usize::from(large);
+        Ok(Call {
+            mcp: self,
+            uid,
+            large,
+        })
     }
 
     /// Whether `path` is one of the connector's.
@@ -507,9 +561,10 @@ impl Site {
         }
     }
 
-    /// One of the calls of `who` that may be under way at once.
-    pub(crate) fn mcp_call_begins(&self, who: &Who) -> Result<Call<'_>, Reply> {
-        self.mcp.call_begins(who.uid).map_err(cors)
+    /// One of the calls of `who` that may be under way at once, with a body
+    /// of `length` bytes.
+    pub(crate) fn mcp_call_begins(&self, who: &Who, length: usize) -> Result<Call<'_>, Reply> {
+        self.mcp.call_begins(who.uid, length).map_err(cors)
     }
 
     /// `POST /_vy/mcp` with `body`, one JSON-RPC message: its answer.
@@ -519,7 +574,7 @@ impl Site {
             Ok(w) => w,
             Err(no) => return no,
         };
-        let _call = match self.mcp_call_begins(&who) {
+        let _call = match self.mcp_call_begins(&who, body.len()) {
             Ok(c) => c,
             Err(no) => return no,
         };
@@ -529,7 +584,16 @@ impl Site {
     /// The JSON-RPC message `body` of `who`, answered in the era it is of.
     pub(crate) fn rpc(&self, who: &Who, h: &Headers, body: &[u8], now: u64) -> Reply {
         let null = Value::Null;
-        let Ok(v) = serde_json::from_slice::<Value>(body) else {
+        if values(body) > MAX_VALUES {
+            return rpc_error(
+                400,
+                &null,
+                -32600,
+                "the message holds too many values: files are sent as strings",
+                None,
+            );
+        }
+        let Ok(mut v) = serde_json::from_slice::<Value>(body) else {
             return rpc_error(
                 400,
                 &null,
@@ -547,6 +611,8 @@ impl Site {
                 None,
             );
         }
+        // Taken out and not copied: a build's files are in it.
+        let params = v.get_mut("params").map_or_else(|| json!({}), Value::take);
         let Some(o) = v.as_object() else {
             return rpc_error(400, &null, -32600, "a JSON-RPC message is an object", None);
         };
@@ -563,7 +629,6 @@ impl Site {
             // taken, and nothing comes of it.
             return cors(Reply::new(202, Vec::new(), "application/json"));
         };
-        let params = o.get("params").cloned().unwrap_or_else(|| json!({}));
         let meta_version = params["_meta"]["io.modelcontextprotocol/protocolVersion"]
             .as_str()
             .map(str::to_string);
