@@ -72,7 +72,9 @@ ut: en token som låter ett program bygga och publicera på en människas värd.
    som helst kan registrera sig som "Claude": bara värden som koden skickas till.
 2. **En stulen token.** En åtkomsttoken gäller en timme. En förnyelsetoken tas en gång: varje
    förnyelse ger en ny, och den ersatta tas en gång till inom en minut (för ett svar som gick
-   förlorat) och avslutar sedan assistenten, som OAuth 2.1 säger för publika klienter. En token tas
+   förlorat) och avslutar sedan assistenten, som OAuth 2.1 säger för publika klienter. Den nya som
+   svaret bar minns sajten också: kommer den efter att den ersatta tagits en gång till, har två
+   token till samma assistent, och den avslutas (granskning 0151, fynd 2). En token tas
    emot på `/_vy/mcp` och ingen annanstans: `/_vy/bygg/` tar bara en publiceringsnyckel, och
    `/_vy/sidor/`, `/_vy/keep/`, `/_vy/id/` och Brevs relä tar bara sina egna nycklar och intyg.
    Den räcker till verktygen för kontots egna jobb och värd. Sajten sparar bara SHA-256 av den.
@@ -89,7 +91,10 @@ ut: en token som låter ett program bygga och publicera på en människas värd.
 6. **Att fylla eller hålla sajten.** Registreringen sparar ingenting. Högst 4 096 koder väntar,
    högst åtta från ett nätverk (en IPv4-adress eller 64 bitar av en IPv6-adress). Ett anrop till
    `/_vy/mcp` prövas på `Origin` och token innan kroppen läses; kroppen läses i en egen tråd, med
-   samma tidsgränser som steg 2, och ett konto har högst fyra anrop åt gången, sajten sexton. En
+   samma tidsgränser som steg 2, och ett konto har högst fyra anrop åt gången, sajten sexton. Ett
+   anrop över 1 MiB bär ett bygges filer: ett konto har högst ett sådant åt gången, sajten fyra. Och
+   ett anrop med fler än 100 000 värden i sin JSON vägras innan den tolkas, för varje värde blir
+   några tiotal byte i minnet (granskning 0151, fynd 3). En
    registrering eller en tokenbegäran är högst 16 KiB, och en som är längre än det servern läser i
    förväg läses i en egen tråd, högst fyra åt gången. Byggen har steg 2:s kö och kvoter.
 7. **Instruktioner i svaren.** Handboken är sajtens egen text. Kompilatorns utdata och sidornas
@@ -127,7 +132,9 @@ Alla gröna i `cargo test`; inget är markerat `#[ignore]`.
 2. **Stulen token**: förnyelse ersätter, den gamla åtkomsttoken vägras, den ersatta tas en gång
    till och tredje gången avslutar den assistenten (huvudtestet); efter en minut avslutar den
    genast, och en åtkomsttoken gäller en timme
-   (`the_hour_of_an_access_token_and_the_minute_of_a_replaced_refresh_token`); en token vägras på
+   (`the_hour_of_an_access_token_and_the_minute_of_a_replaced_refresh_token`); en som tjuven hann
+   före med avslutar den när ägaren kommer med sin
+   (`a_stolen_refresh_token_ends_the_assistant_within_its_minute_too`); en token vägras på
    `/_vy/bygg/` och en publiceringsnyckel på `/_vy/mcp`
    (`an_assistants_token_is_for_its_own_account_at_the_connector_alone`); på disken bara SHA-256,
    och de håller efter en omstart (`tokens_are_kept_hashed_and_hold_across_a_restart`); ett nytt
