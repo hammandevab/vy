@@ -1,0 +1,10 @@
+{
+  "abi": "1.0",
+  "name": "Min sida",
+  "summary": "En ny Vy-sida, byggd med vy-sdk.",
+  "lang": "sv",
+  "memory_max": 32,
+  "published": "2026-12-23",
+  "capabilities": {"ime": {}},
+  "fallback": "# Min sida\n\nSidan kräver en Vy-klient."
+}
