@@ -133,6 +133,16 @@ pub const FUEL_PER_MODEL_BYTE: u64 = 4;
 /// largest size, 4 MiB, is twice a frame's budget and has to be made in
 /// pieces or over a few frames.
 pub const FUEL_PER_SOUND_BYTE: u64 = 4;
+/// Fuel charged per frame of the file `snd_open` goes through
+/// (SPEC-M.2.3): its head is read here and in the main process, a few
+/// nanoseconds each. The file itself is decoded as it is heard, by a
+/// thread that no page waits for.
+pub const FUEL_PER_SOUND_FRAME: u64 = 100;
+/// Fuel charged per byte of a list `snd_scene` reads (SPEC-M.3.1): read,
+/// tried and copied here and in the main process, and its keys gone
+/// through against each other. The largest, 16 KB, is an eighth of a
+/// millisecond.
+pub const FUEL_PER_SCENE_BYTE: u64 = 8;
 /// Fuel charged per byte `res_read` copies out of the package (SPEC-L.32.3):
 /// one copy, less than a tenth of this on the build machine.
 pub const FUEL_PER_FILE_BYTE: u64 = 1;
@@ -765,6 +775,7 @@ impl<E: Engine> Runtime<E> {
             // The plays of a frame are counted from where it begins
             // (SPEC-F.2.4).
             host.sounds.plays = 0;
+            host.sounds.scenes = 0;
             host.clear_sem();
             // A list left open by an earlier export is closed here, so the
             // frame's own `dl_begin` always starts fresh (SPEC-6.1.2).
@@ -2118,6 +2129,8 @@ mod review_0093;
 mod review_0116;
 #[cfg(all(test, feature = "wasmtime"))]
 mod rim_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod scene_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod sealed_tests;
 #[cfg(all(test, feature = "wasmtime"))]

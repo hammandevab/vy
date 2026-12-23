@@ -94,8 +94,9 @@ fn spec_5_2_all_imports_linked() {
             + vy_abi::IMPORTS_1_7.len()
             + vy_abi::IMPORTS_1_8.len()
             + vy_abi::IMPORTS_1_9.len()
+            + vy_abi::IMPORTS_1_10.len()
     );
-    assert_eq!(linked, 80);
+    assert_eq!(linked, 82);
     assert_eq!(linker.iter(&mut store).count(), linked);
 }
 
@@ -3117,9 +3118,9 @@ fn spec_8_2_1_capabilities_from_names() {
 
 /// SPEC-D.1.1, SPEC-E.1.1, SPEC-G.1.1, SPEC-H.1.1, SPEC-I.1.1, SPEC-J.1.1,
 /// SPEC-K.1.1: a client tells every page what it is. `vy_init` gets
-/// `abi_minor` 9 and `abi_version()` returns 109 in a 1.9 client, whatever
+/// `abi_minor` 10 and `abi_version()` returns 110 in a 1.10 client, whatever
 /// minor version the page's manifest declares: the client's own, not the
-/// page's (SPEC-L.1.1).
+/// page's (SPEC-L.1.1, SPEC-M.1.1).
 #[test]
 fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
     let bytes = wasm(&format!(
@@ -3134,7 +3135,7 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
                 (select (global.get $minor) (call $abi_version) (i32.eqz (local.get 0))))
             {STUBS})"#
     ));
-    for declared in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
+    for declared in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
         let opts = Options {
             abi_minor: declared,
             ..Options::default()
@@ -3144,17 +3145,17 @@ fn spec_d_1_1_a_page_is_told_the_clients_own_version() {
         rt.frame_with_dt(0).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            9,
+            10,
             "a page that declares 1.{declared} was given another abi_minor"
         );
         rt.frame_with_dt(1).unwrap();
         assert_eq!(
             rt.last_frame().ops_reported,
-            109,
+            110,
             "abi_version() for a page that declares 1.{declared}"
         );
     }
-    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (9, 109));
+    assert_eq!((vy_abi::ABI_MINOR, vy_abi::ABI_VERSION), (10, 110));
 }
 
 /// SPEC-5.2.1: exit stops the module; later calls report the code.
@@ -4578,11 +4579,12 @@ fn spec_4_3_4_a_module_imports_only_what_its_abi_has() {
     assert!(load(&sprite, 7).is_ok() && load(&image, 7).is_ok());
     assert!(load(&sprite, 8).is_ok() && load(&image, 8).is_ok());
     assert!(load(&sprite, 9).is_ok() && load(&image, 9).is_ok());
+    assert!(load(&sprite, 10).is_ok() && load(&image, 10).is_ok());
     for bytes in [&sprite, &image] {
-        match load(bytes, 10) {
+        match load(bytes, 11) {
             Err(Error::Abi(report)) => assert_eq!(
                 report.problems,
-                ["the manifest declares ABI 1.10; this client has 1.9 and the page needs a newer one (SPEC-4.3.3)"]
+                ["the manifest declares ABI 1.11; this client has 1.10 and the page needs a newer one (SPEC-4.3.3)"]
             ),
             other => panic!("a manifest newer than the client: {other:?}"),
         }
@@ -6064,6 +6066,7 @@ fn spec_f_2_7_the_answers_are_the_same_with_and_without_a_device() {
                 Sound::Sample { id, .. } => assert!(held.insert(*id), "sound {id} twice"),
                 Sound::Drop { id } => assert!(held.remove(id), "sound {id} was not held"),
                 Sound::Play { id, .. } => assert!(held.contains(id), "sound {id} is not held"),
+                Sound::Open { .. } | Sound::Scene { .. } => unreachable!("of ABI 1.10"),
             }
         }
         held
@@ -6297,6 +6300,7 @@ fn review_0051_a_call_that_churns_sounds_loses_none_that_lives() {
     let mut held = std::collections::BTreeSet::new();
     for s in &asked {
         match s {
+            Sound::Open { .. } | Sound::Scene { .. } => unreachable!("of ABI 1.10"),
             Sound::Sample { id, .. } => {
                 held.insert(*id);
             }
@@ -6355,6 +6359,7 @@ fn review_0051_whoever_takes_and_when_the_host_holds_what_lives() {
         fn take(&mut self, rt: &mut Runtime) {
             for s in rt.take_sounds() {
                 match s {
+                    Sound::Open { .. } | Sound::Scene { .. } => unreachable!("of ABI 1.10"),
                     Sound::Sample { id, .. } => assert!(self.sounds.insert(id), "id {id} twice"),
                     Sound::Drop { id } => assert!(self.sounds.remove(&id), "{id} not held"),
                     Sound::Play { id, .. } => {

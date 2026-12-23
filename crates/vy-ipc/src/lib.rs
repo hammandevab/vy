@@ -833,6 +833,10 @@ const S_ID_REQUEST: u8 = 86;
 const S_AGAIN: u8 = 87;
 const S_MSG_REQUEST: u8 = 88;
 
+/// The most bytes of a sound list (SPEC-M.3.1).
+const MAX_SCENE_BYTES: usize =
+    vy_abi::scene::HEAD_BYTES + vy_abi::scene::MAX_VOICES as usize * vy_abi::scene::VOICE_BYTES;
+
 /// The most bytes of an assertion the main process hands a tab: a
 /// certificate with two names of at most 255 bytes, and its framing.
 pub const MAX_ASSERTION_BYTES: usize = 1024;
@@ -1430,6 +1434,15 @@ impl ToShell {
                         w.i32(*right);
                         w.i32(*pitch);
                     }
+                    vy_runtime::Sound::Open { id, resource } => {
+                        w.u8(3);
+                        w.u32(*id);
+                        w.u32(*resource);
+                    }
+                    vy_runtime::Sound::Scene { bytes } => {
+                        w.u8(4);
+                        w.bytes(bytes);
+                    }
                 }
                 w.finish()
             }
@@ -1647,6 +1660,21 @@ impl ToShell {
                     right: r.i32()?,
                     pitch: r.i32()?,
                 },
+                3 => vy_runtime::Sound::Open {
+                    id: r.u32()?,
+                    resource: r.u32()?,
+                },
+                4 => {
+                    let bytes = r.bytes_max(MAX_SCENE_BYTES, "sound list")?;
+                    // One form for all (SPEC-M.3.9): what the runtime
+                    // would have refused goes no further than this.
+                    if vy_abi::scene::Scene::read(bytes).is_none() {
+                        return Err(DecodeError::Value("sound list"));
+                    }
+                    vy_runtime::Sound::Scene {
+                        bytes: bytes.to_vec(),
+                    }
+                }
                 _ => return Err(DecodeError::Value("a sound of no known kind")),
             }),
             S_PLAYS => {
@@ -1816,6 +1844,43 @@ mod tests {
         ]
     }
 
+    /// A sound list of `n` voices.
+    fn scene(n: u32) -> Vec<u8> {
+        let head = vy_abi::scene::Head {
+            at: [0.0; 3],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+            decay: 0,
+            damp: 0,
+        };
+        let mut bytes = head.bytes().to_vec();
+        for key in 1..=n {
+            let mut v = [0; vy_abi::scene::VOICE_BYTES];
+            v[..4].copy_from_slice(&key.to_le_bytes());
+            v[34..36].copy_from_slice(&1_000u16.to_le_bytes());
+            bytes.extend(v);
+        }
+        bytes
+    }
+
+    /// SPEC-M.3.9: the main process takes no list the runtime would have
+    /// refused, whoever says it is one.
+    #[test]
+    fn spec_m_3_9_a_forged_list_is_refused_as_it_is_read() {
+        let decode = |bytes: Vec<u8>| {
+            ToShell::decode(&ToShell::Sound(vy_runtime::Sound::Scene { bytes }).encode())
+        };
+        assert!(decode(scene(0)).is_ok());
+        assert!(decode(scene(256)).is_ok());
+        let mut twice = scene(2);
+        twice[40] = 2;
+        let mut nan = scene(1);
+        nan[..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        for bad in [scene(257), scene(1)[..103].to_vec(), Vec::new(), twice, nan] {
+            assert!(matches!(decode(bad), Err(DecodeError::Value(_))));
+        }
+    }
+
     fn to_shell_messages() -> Vec<ToShell> {
         vec![
             ToShell::Loaded {
@@ -1909,6 +1974,8 @@ mod tests {
                 bytes: vec![1, 2, 3, 4],
             }),
             ToShell::Sound(vy_runtime::Sound::Drop { id: 7 }),
+            ToShell::Sound(vy_runtime::Sound::Open { id: 8, resource: 3 }),
+            ToShell::Sound(vy_runtime::Sound::Scene { bytes: scene(1) }),
             ToShell::Sound(vy_runtime::Sound::Play {
                 id: 7,
                 left: 1000,

@@ -1019,6 +1019,20 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "snd_open",
+        |mut c: Caller<'_, Wasm>, id: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |_, host| host::snd_open(host, id))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "snd_scene",
+        |mut c: Caller<'_, Wasm>, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::snd_scene(host, mem, ptr, count))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "random",
         |mut c: Caller<'_, Wasm>, dst_ptr: i32, len: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::random(host, mem, dst_ptr, len))
