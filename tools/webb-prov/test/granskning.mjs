@@ -31,7 +31,7 @@ import {
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
-needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla']);
+needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla', 'ljud']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
 
@@ -875,6 +875,52 @@ test('W3: a live page\'s sound is the window\'s mix, heard only while it may be 
   assert(p.host()?.sounding === false, 'hidden, the page still sounds');
   const info = p.info();
   assert(!info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
+});
+
+// ABI 1.10 (SPEC-M.2.1, SPEC-M.3.1, SPEC-M.3.7, SPEC-11.3.15): the web core
+// has the package's files for its own mixer, as the window has, and a page's
+// sound list is heard: otherwise in headphones than in speakers, unheard
+// when it is silenced, and going on where it is afterwards.
+test('a live page\'s sound list is heard from the package\'s own files (SPEC-M.3.1)', async () => {
+  const site = servedSite(['ljud']);
+  try {
+    const bytes = readFileSync(join(site.dir, 'ljud.vyp'));
+    const listen = async (headphones) => {
+      const p = await openPackage(core, bytes, null, { live: true });
+      p.init(1000, 760, 1);
+      p.headphones(headphones);
+      p.audible(true);
+      let ms = 0;
+      const pcm = [];
+      const run = (frames) => {
+        const from = pcm.length;
+        for (let i = 0; i < frames; i++) {
+          p.tick((ms += 20), 1000, 760, 1);
+          pcm.push(...p.mix(960));
+        }
+        return pcm.slice(from).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      };
+      assert(run(3) === 0 && !p.host()?.sounding, 'heard before a press');
+      p.key({ code: 'KeyD', down: true, ms: (ms += 10) });
+      assert(run(25) > 1000 && p.host()?.sounding === true, 'the list is not heard');
+      // Silenced by the user it goes on, and is there again after.
+      p.mute(true);
+      run(5);
+      assert(run(5) === 0 && p.host()?.sounding === true, 'silenced, the list was heard, or stopped');
+      p.mute(false);
+      run(5);
+      assert(run(5) > 1000, 'let sound again, the list was not heard');
+      // What was sent before the press got E_GESTURE (SPEC-F.2.5).
+      const logs = p.info().logs.filter((l) => !l.includes('snd_scene: E_GESTURE'));
+      assert(!logs.some((l) => /trap|E_/.test(l)), logs.join('; '));
+      return pcm;
+    };
+    const [speakers, headphones] = [await listen(false), await listen(true)];
+    assert(speakers.length === headphones.length && speakers.join() !== headphones.join(),
+      'headphones sound as speakers');
+  } finally {
+    site.close();
+  }
 });
 
 // Granskning 0144, fynd 5 (SPEC-7.2.4, SPEC-E.2.7): the viewer's own check
