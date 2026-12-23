@@ -7118,7 +7118,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 149
+frames = 128
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.png", w = 512, h = 512},
