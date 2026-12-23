@@ -112,6 +112,15 @@ Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plat
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
 och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
 
+### Ljud i rymden (ABI 1.10, under arbete)
+
+Med ABI 1.10 ligger ljuden i manifestet som QOA-filer, och `vy_sdk::sound` gör det som annars är
+varje spels eget arbete: platser runt huvudet, musik i lager som byter på takten, väggar, rum och
+musik som sjunker undan när någon talar (del 2, "Ljud i rymden och musik"). Låt simuleringen säga
+*vad* som hände och *var*, och låt ett enda ställe i sidan göra röster av det. Den kollisionsfråga
+spelet redan har räcker som `free` åt `behind` och `Room`. Dela upp bussarna från början: världen,
+musiken, talet och menyerna, var och en med ett reglage i inställningarna. Exemplet är `modules/ljud`.
+
 ## 7. Flera spelare: rum
 
 Ett rum är världen körd på servern. Sidorna skickar vad spelarna gör och får tillbaka hur det

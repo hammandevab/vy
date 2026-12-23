@@ -446,6 +446,71 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
+### Ljud i rymden och musik (ABI 1.10, under arbete)
+
+ABI 1.10 är under arbete: ingen klient med den är släppt. Den lägger till två saker (SPEC bilaga M).
+Klienten spelar QOA-filer direkt ur paketet, i en eller två kanaler, och sidan skickar en **ljudlista**
+i varje frame: vem som lyssnar, var allt är, vad som är i vägen och hur rummet klingar. Resten gör
+klienten. Den lägger varje ljud på sin plats runt huvudet och låter allt glida, så att inget knäpper.
+Sidan räknar aldrig på prover, och musik ligger kvar i paketet i stället för i modulens minne.
+
+`vy_sdk::sound` är vägen dit. Ett `Desk` är sidans mixerbord:
+
+```rust
+use vy_sdk::sound::{behind, Bus, Clip, Desk, Listener, Room, Tune, Voice};
+
+const MUSIK: Bus = Bus(1);
+const TAL: Bus = Bus(2);
+
+// I init: filerna ur manifestet. Kostar ingen avkodning.
+let steg = Clip::open(ResourceId(1))?;
+let matta = Clip::open(ResourceId(2))?;
+let trummor = Clip::open(ResourceId(3))?;
+let mut bord = Desk::new();
+bord.set_bus(MUSIK, 0.6);
+bord.duck(TAL, MUSIK, 0.3);                       // musiken sjunker undan när någon talar
+bord.music.bus = MUSIK;
+bord.music.play(Tune::new(vec![matta, trummor], 120.0, 4)); // två lager, 120 slag, 4/4
+
+// När något händer:
+bord.shot(Voice::new(steg).at([3.0, 0.0, 5.0]).reach(2.0, 40.0));
+
+// I varje frame:
+bord.frame(now_ms());
+bord.listener = Listener { at: öra, forward: blick, up: [0.0, 1.0, 0.0] };
+bord.hold(1, Voice::new(motor).looped().at(bilen));  // låter så länge den nämns
+bord.send()?;
+```
+
+- **Plats.** Ett ljud med `.at` hörs från platsen och måste ha en kanal. Inom `reach`s första mått är
+  det fullt starkt, vid det andra tyst. Utan `.at` hörs det lika överallt: musik, menyer, berättaren.
+- **Två sorters ljud.** `shot` spelar en gång. `hold(namn, …)` ljuder så länge sidan nämner det i varje
+  frame, och flyttar sig dit den säger.
+- **Musik.** Lagren i en `Tune` är lika långa och går i takt på provet. `music.layer(1, 0.0, 600.0)`
+  tonar ut ett av dem, `music.next(låt)` byter vid nästa taktstreck utan skarv och `music.stop()`
+  slutar. En melodi går runt av sig själv; `.around(från, till)` ger den ett förspel och `.once()` ett slut.
+- **Väggar.** `behind(fritt, öra, plats, bredvid)` frågar ditt spel hur fri vägen är: `fritt(a, b)`
+  svarar 0–1, hur långt en stråle når. Den frågar också på sidorna, så att ljud smyger runt hörn.
+  Svaret är vad `.muffle` tar emot.
+- **Rum.** `Room::feel(fritt, öra, 2)` känner av rummet med två strålar per frame. `room.echo()` ger
+  ekot till `bord.echo` och `room.amount()` hur mycket varje ljud ska ge till det.
+- **Fart.** `doppler` ger takten för något som far förbi.
+- **Gränser.** 256 röster i listan, 64 hörda på en gång: `.priority` avgör vilka. 8 listor per frame.
+  Innan användaren har tryckt på något svarar `send` `VyError::Gesture`. Skicka ändå i varje frame.
+- **Hörlurar.** Ctrl+Skift+M i klienten växlar mellan högtalare och hörlurar. I hörlurar hörs bakom,
+  framför, över och under; i två högtalare hörs vänster, höger, avstånd och väggar. Sidan får aldrig
+  veta vilket. Säg gärna till användaren, som `modules/ljud` gör.
+
+`python3 tools/ljud/qoa.py encode in.wav ut.qoa` gör filerna, av 16 bitar i en eller två kanaler. Spara
+det som har en plats i 48 000 prover i sekunden: örat hör på diskanten om något är bakom eller framför.
+I manifestet är de resurser med `"mime": "application/octet-stream"`. En stereominut i 32 000 prover är
+1,6 MB.
+
+**Pröva.** `vy-cli sound <fall> --headphones --out fil.wav` skriver det användaren hör. Ett konformansfall
+med `sound = "namn"` har allt sidan bad om, lista för lista, som facit i `conformance/sound/namn.txt`.
+Ligg runt −23 LUFS med toppar under −1 dBTP. `modules/ljud` är hela exemplet: en gård och ett hus att gå
+omkring i. Manifestet ska ha `"abi": "1.10"`.
+
 ### Identitet (ABI 1.4)
 
 En sida kan be klienten intyga vem användaren är (SPEC bilaga G). Användaren har sin identitet i
