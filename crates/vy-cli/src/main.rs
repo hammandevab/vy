@@ -15,7 +15,7 @@ fn usage() -> ExitCode {
          [--resource <file> [--resource-size WxH]].. [--dump-semantic <json>]\n  \
          vy-cli conformance [--update] [--stats] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
-         vy-cli sound <case> [--out <wav>] [--root <dir>]   (what a conformance case sounds like, mixed as the client does, SPEC-11.3.6)\n  \
+         vy-cli sound <case> [--headphones] [--out <wav>] [--root <dir>]   (what a conformance case sounds like, mixed as the client does, SPEC-11.3.6)\n  \
          vy-cli abi-dump [1.1|1.2|1.3|1.4] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1 to 1.4 what it adds)\n  \
          vy-cli bench [--runs N] [--only <row-prefix>] [--json] [--compare <baseline.json>] [--root <dir>]   (SPEC §13, headless; --compare: SPEC-12.2.3)\n  \
          {}   (an account at an ID service, docs/identitet/README.md)",
@@ -59,6 +59,7 @@ fn main() -> ExitCode {
                 Some("1.7") => print!("{}", vy_cli::abi_doc::abi_1_7_listing()),
                 Some("1.8") => print!("{}", vy_cli::abi_doc::abi_1_8_listing()),
                 Some("1.9") => print!("{}", vy_cli::abi_doc::abi_1_9_listing()),
+                Some("1.10") => print!("{}", vy_cli::abi_doc::abi_1_10_listing()),
                 Some(_) => return usage(),
             }
             return ExitCode::SUCCESS;
@@ -266,22 +267,28 @@ fn render(args: &[String]) -> Result<ExitCode> {
 
 /// `vy-cli sound`: a case heard without a sound device, and measured.
 fn sound(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["out", "root"], &[])?;
+    let a = Args::parse(args, &["out", "root"], &["headphones"])?;
     let Some(case) = a.positional.first() else {
         return Ok(usage());
     };
-    let heard = vy_cli::conformance::hear_case(&find_root(a.value("root"))?, case)?;
+    let listening = if a.has("headphones") {
+        vy_shell::audio::Listening::Headphones
+    } else {
+        vy_shell::audio::Listening::Speakers
+    };
+    let heard = vy_cli::conformance::hear_case(&find_root(a.value("root"))?, case, listening)?;
     if let Some(out) = a.value("out") {
         std::fs::write(out, vy_cli::sound::wav(&heard.pcm)).with_context(|| out.to_string())?;
     }
     let of = |v: Option<f64>, unit: &str| v.map_or("-".into(), |v| format!("{v:.1} {unit}"));
     let l = vy_cli::sound::measure(&heard.pcm);
     println!(
-        "{case}: {:.1} s; {} sounds of {} bytes, {} plays, {} at once at most\n\
+        "{case}: {:.1} s; {} sounds of {} bytes, {} lists, {} plays, {} at once at most\n\
          loudness {}, its loudest 0.4 s {}, true peak {}",
         heard.pcm.len() as f64 / 2.0 / f64::from(vy_shell::audio::RATE),
         heard.sounds,
         heard.bytes,
+        heard.lists,
         heard.plays,
         heard.at_once,
         of(l.whole, "LUFS"),

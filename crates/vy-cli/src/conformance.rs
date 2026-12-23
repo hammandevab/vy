@@ -1212,13 +1212,17 @@ pub fn run(root: &Path, update: bool, only: &[String]) -> Result<Vec<CaseResult>
 }
 
 /// What is heard of module case `name` (`vy-cli sound`).
-pub fn hear_case(root: &Path, name: &str) -> Result<crate::sound::Heard> {
+pub fn hear_case(
+    root: &Path,
+    name: &str,
+    listening: vy_shell::audio::Listening,
+) -> Result<crate::sound::Heard> {
     let cases = load_cases(root)?;
     let case = cases
         .iter()
         .find(|c| c.name == name && !c.shell)
         .ok_or_else(|| anyhow!("no module case in {CASES_FILE} is named {name}"))?;
-    with_request(root, case, |req, _| crate::sound::hear(req))
+    with_request(root, case, |req, _| crate::sound::hear(req, listening))
 }
 
 /// See [`CaseResult::errors`].

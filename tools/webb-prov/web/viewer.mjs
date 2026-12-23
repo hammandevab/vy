@@ -344,9 +344,11 @@ async function main() {
     if (e.code === 'Tab' || pages) e.preventDefault();
     // Ctrl+M silences the page and lets it sound again (SPEC-F.2.8), as
     // in the client, with the lock or without: the core does not give it.
+    // With Shift it says how the user listens (SPEC-11.3.15).
     if (down && !e.repeat && e.code === 'KeyM' && e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      setMuted(!muted);
+      if (e.shiftKey) setHeadphones(!headphones);
+      else setMuted(!muted);
     }
     // A press, for the lock (SPEC-E.2.1); and a gesture the browser lets
     // sound start in, which Escape is not (audioGesture).
@@ -737,12 +739,36 @@ async function main() {
   soundButton.id = 'vy-sound';
   soundButton.hidden = true;
   document.getElementById('vy-exit')?.before(soundButton);
+  // How the user listens (SPEC-11.3.15): a browser does not say what its
+  // output is, so the user does, here or with Ctrl+Shift+M, and it is kept.
+  let headphones = false;
+  try { headphones = localStorage.getItem('vy-headphones') === '1'; } catch {}
+  const headphonesButton = document.createElement('button');
+  headphonesButton.type = 'button';
+  headphonesButton.id = 'vy-headphones';
+  headphonesButton.hidden = true;
+  soundButton.after(headphonesButton);
+  function setHeadphones(on) {
+    headphones = on;
+    try { localStorage.setItem('vy-headphones', on ? '1' : '0'); } catch {}
+    headphonesButton.textContent = on ? 'Ljud: hörlurar' : 'Ljud: högtalare';
+    canvas.dataset.headphones = on ? '1' : '0';
+    send(page.headphones(on));
+  }
+  setHeadphones(headphones);
+  headphonesButton.addEventListener('click', () => {
+    setHeadphones(!headphones);
+    canvas.focus();
+  });
   let markTimer = null;
   /** The mark: while the page sounds, MARK_HOLD_MS after, and always while it is silenced (SPEC-F.2.8). */
   const mark = (on) => {
     clearTimeout(markTimer);
     markTimer = null;
+    // A page's sound list goes on unheard (SPEC-M.3.7), without a mark.
+    on &&= canvas.dataset.heard === '1';
     soundButton.hidden = !on && !muted;
+    headphonesButton.hidden = soundButton.hidden;
     soundButton.textContent = muted ? 'Tystad: slå på ljudet' : 'Sidan hörs: tysta';
     soundButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
     canvas.dataset.sound = muted ? 'muted' : soundButton.hidden ? '' : 'sounding';
@@ -793,6 +819,8 @@ async function main() {
       // What sounded was cut off, not ended: the mark goes at once.
       sounding = false;
       mark(false);
+    } else {
+      mark(sounding);
     }
   };
   /** What the page asked of the browser, with each answer from the Worker (page.host()). */

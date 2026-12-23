@@ -331,6 +331,7 @@ fn committed(text: &str) -> AddressField {
 /// else: the tests add what they try.
 fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<'a> {
     View {
+        listening: None,
         width,
         height: 600.0,
         tabs,

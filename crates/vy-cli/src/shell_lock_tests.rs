@@ -729,6 +729,96 @@ fn spec_11_3_6_a_page_in_its_own_process_is_heard() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// SPEC-M.3.7, SPEC-M.3.9, SPEC-11.3.15: a sound list is taken by the
+/// window only after a press it delivered itself, goes on while its page
+/// is not heard, is heard again after, and ends with its page; the user
+/// says how they listen, and no page is told.
+#[test]
+fn spec_m_3_9_a_list_is_tried_again_and_goes_on_unheard() {
+    use vy_abi::modifier;
+    use vy_runtime::Sound;
+    use vy_shell::audio::Listening;
+    use vy_shell::shell::hid;
+    const CTRL: i32 = modifier::CTRL;
+    let dir = std::env::temp_dir().join(format!("vy-list-{}", std::process::id()));
+    let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+    let tab = shell.open_tab(Some(quiet_page(&dir)));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let ask = |shell: &mut vy_shell::shell::Shell, sound: Sound| {
+        let generation = shell.tab_generation(tab);
+        ask_sound(shell, tab, generation, sound);
+    };
+    let list = |end: u32| {
+        let head = vy_abi::scene::Head {
+            at: [0.0; 3],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+            decay: 0,
+            damp: 0,
+        };
+        let mut bytes = head.bytes().to_vec();
+        // One voice of sound 1, in a loop: key, sound, loop, strength.
+        let mut voice = [0u8; vy_abi::scene::VOICE_BYTES];
+        voice[..4].copy_from_slice(&1u32.to_le_bytes());
+        voice[4..8].copy_from_slice(&1u32.to_le_bytes());
+        voice[28..32].copy_from_slice(&end.to_le_bytes());
+        voice[32..34].copy_from_slice(&1000u16.to_le_bytes());
+        voice[34..36].copy_from_slice(&1000u16.to_le_bytes());
+        bytes.extend(voice);
+        Sound::Scene { bytes }
+    };
+    let logged = |shell: &vy_shell::shell::Shell, what: &str| {
+        shell
+            .tab_logs(tab)
+            .iter()
+            .filter(|l| l.contains(what))
+            .count()
+    };
+    ask(&mut shell, a_sound(1, 2.0));
+    ask(&mut shell, list(16_000));
+    assert!(!shell.tab_sounds(tab), "before a press in the page");
+    assert_eq!(logged(&shell, "a sound list was not taken"), 1);
+    press_in_the_page(&mut shell);
+    // Bytes that are no list, and a file its package does not have.
+    ask(&mut shell, Sound::Scene { bytes: vec![0; 41] });
+    assert_eq!(logged(&shell, "a sound list was not taken"), 2);
+    ask(&mut shell, Sound::Open { id: 2, resource: 1 });
+    assert_eq!(logged(&shell, "no such file in the package"), 1);
+    assert!(!shell.tab_sounds(tab));
+
+    ask(&mut shell, list(16_000));
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), Some(false));
+    // Without the focus it goes on, unheard and without the marker.
+    shell.set_focused(false);
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), None);
+    shell.set_focused(true);
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), Some(false));
+    // Silenced, and heard again.
+    assert!(shell.key(hid::M, true, CTRL, false));
+    assert_eq!(shell.sound_marker(), Some(true));
+    assert!(shell.key(hid::M, true, CTRL, false));
+
+    // How the user listens is the client's, with a word in its own row.
+    assert_eq!(shell.listening(), Listening::Speakers);
+    assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
+    assert_eq!(shell.listening(), Listening::Headphones);
+    assert!(!shell.sound_silenced());
+    shell.frame();
+    assert!(shell.poll_in().is_some(), "the word goes by itself");
+    assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
+    assert_eq!(shell.listening(), Listening::Speakers);
+
+    // The page is left, and its list with it.
+    shell.navigate_tab(tab, quiet_page(&dir), true);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(!shell.tab_sounds(tab));
+    shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What tab `tab`'s process, as it was at `generation`, asks of sound.
 fn ask_sound(
     shell: &mut vy_shell::shell::Shell,

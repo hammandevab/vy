@@ -114,7 +114,7 @@ fn treble(of: &[i16]) -> f64 {
 /// The noise from `place` for `listening`, once it has settled.
 fn from_place(listening: Listening, place: [f32; 3], muffle: u16) -> [Vec<i16>; 2] {
     let mut m = mixer();
-    m.set_listening(listening);
+    m.choose_listening(Some(listening));
     add(&mut m, 1, 48_000, &noise(24_000));
     let v = Wish {
         muffle,
@@ -182,7 +182,7 @@ fn spec_m_3_6_a_place_is_heard_where_it_is_in_headphones() {
 fn spec_m_3_6_the_listener_turns() {
     let hear = |head: Head, place| {
         let mut m = mixer();
-        m.set_listening(Listening::Headphones);
+        m.choose_listening(Some(Listening::Headphones));
         add(&mut m, 1, 48_000, &noise(9_600));
         assert!(m.scene(TAB, &list(head, &[placed(1, 1, place)])));
         take(&mut m, 9_600)
@@ -251,7 +251,7 @@ fn spec_m_3_6_a_distance_and_a_wall_are_heard() {
 #[test]
 fn a_voice_through_the_head_does_not_jump() {
     let mut m = mixer();
-    m.set_listening(Listening::Headphones);
+    m.choose_listening(Some(Listening::Headphones));
     add(&mut m, 1, 48_000, &wave(96_000, 100.0, 12_000.0));
     let mut all = Vec::new();
     for k in 0..60 {
@@ -299,7 +299,7 @@ fn spec_m_3_3_a_change_is_heard_without_a_click() {
     for listening in [Listening::Speakers, Listening::Headphones] {
         for (k, change) in changes.iter().enumerate() {
             let mut m = mixer();
-            m.set_listening(listening);
+            m.choose_listening(Some(listening));
             add(&mut m, 1, 48_000, &wave(48_000, 120.0, 20_000.0));
             let mut v = voice(1, 1);
             set(&mut m, &[v]);
@@ -824,7 +824,7 @@ fn storm(m: &mut Mixer, seed: u32, lists: usize, mut taken: impl FnMut(&mut Mixe
 fn spec_11_3_15_the_same_lists_are_the_same_bits() {
     let hear = |piece: usize, listening| {
         let mut m = mixer();
-        m.set_listening(listening);
+        m.choose_listening(Some(listening));
         let mut all = Vec::new();
         storm(&mut m, 77, 40, |m| {
             let mut left = 1_200;
@@ -865,7 +865,7 @@ fn spec_11_3_15_the_same_lists_are_the_same_bits() {
 fn spec_m_3_8_no_list_is_louder_than_the_client() {
     for listening in [Listening::Speakers, Listening::Headphones] {
         let mut m = mixer();
-        m.set_listening(listening);
+        m.choose_listening(Some(listening));
         add(&mut m, 1, 8_000, &[i16::MIN; 4_000]);
         let voices: Vec<Wish> = (1..=256)
             .map(|k| Wish {
@@ -896,7 +896,7 @@ fn cost_of_a_second() {
     let stereo: Vec<i16> = pcm.iter().chain(&pcm).copied().collect();
     let run = |name: &str, listening, change: fn(&mut Wish, u32)| {
         let mut m = mixer();
-        m.set_listening(listening);
+        m.choose_listening(Some(listening));
         add(&mut m, 1, 48_000, &pcm);
         add(&mut m, 2, 24_000, &pcm);
         let files = [(1, &stereo[..], 2), (2, &pcm[..], 1)]
@@ -967,4 +967,20 @@ fn cost_of_a_second() {
             ..voice(v.key + 64 * (frame % 3), 3)
         };
     });
+}
+
+/// SPEC-11.3.15: what the user has chosen is so whatever the output is;
+/// without a choice the output decides, and speakers when it says
+/// nothing.
+#[test]
+fn spec_11_3_15_the_user_chooses_over_the_output() {
+    let mut m = mixer();
+    assert_eq!(m.listening(), Listening::Speakers);
+    m.set_device(Listening::Headphones);
+    assert_eq!(m.listening(), Listening::Headphones);
+    m.choose_listening(Some(Listening::Speakers));
+    m.set_device(Listening::Headphones);
+    assert_eq!(m.listening(), Listening::Speakers);
+    m.choose_listening(None);
+    assert_eq!(m.listening(), Listening::Headphones);
 }

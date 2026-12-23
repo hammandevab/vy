@@ -101,6 +101,12 @@ fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
             "ABI 1.9 under arbete (bilaga L)",
             "ABI 1.9 fryst sedan v0.9.0 (SPEC-L.1.2 gäller)",
             1,
+        )
+        // And ABI 1.10 (bilaga M, the sound list).
+        .replacen(
+            "ABI 1.10 under arbete (bilaga M)",
+            "ABI 1.10 fryst sedan v0.9.0 (SPEC-M.1.2 gäller)",
+            1,
         );
     assert!(!both_frozen.contains("under arbete"), "every one frozen");
 

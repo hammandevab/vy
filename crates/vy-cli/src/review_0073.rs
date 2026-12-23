@@ -368,6 +368,7 @@ fn committed(text: &str) -> AddressField {
 /// it and nothing else: the tests add what they try.
 fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<'a> {
     View {
+        listening: None,
         width,
         height: H,
         tabs,

@@ -604,6 +604,15 @@ pub const SOUNDS: &str = "ljud · Ctrl+M tystar";
 /// See [`SOUNDS`].
 pub const SILENCED: &str = "tystad · Ctrl+M";
 
+/// The marker after Ctrl+Shift+M: how the user has said they listen
+/// (SPEC-11.3.15).
+pub fn listens(listening: vy_audio::Listening) -> &'static str {
+    match listening {
+        vy_audio::Listening::Headphones => "ljud för hörlurar · Ctrl+Skift+M",
+        vy_audio::Listening::Speakers => "ljud för högtalare · Ctrl+Skift+M",
+    }
+}
+
 /// Everything the chrome draws from.
 #[derive(Clone, Debug)]
 pub struct View<'a> {
@@ -653,6 +662,8 @@ pub struct View<'a> {
     /// when the user has silenced the tab, the marker [`SILENCED`];
     /// `Some(false)` when it is heard, [`SOUNDS`].
     pub sound: Option<bool>,
+    /// The user just said how they listen: the marker [`listens`].
+    pub listening: Option<vy_audio::Listening>,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
@@ -1362,6 +1373,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.close_again {
         fixed += pill_w(text, styles.on, CLOSE_AGAIN);
     }
+    if let Some(listening) = view.listening {
+        fixed += pill_w(text, styles.on, listens(listening));
+    }
     let withheld = view.withheld.map(|[long_label, short_label]| {
         let long = pill_w(text, styles.on, long_label);
         let label = if w - 122.0 - fixed - long >= MIN_ADDRESS_ROOM {
@@ -1485,6 +1499,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     // it says this (SPEC-11.3.7).
     if view.close_again && view.ask.is_none() && view.panel.is_none() {
         mark(&mut dl, text, styles.on, ACCENT, CLOSE_AGAIN);
+    }
+    if let Some(listening) = view.listening {
+        mark(&mut dl, text, styles.on, ACCENT, listens(listening));
     }
     if let Some(label) = withheld {
         layout.withheld = Some((mark(&mut dl, text, styles.on, ACCENT, label), label));
@@ -2259,6 +2276,7 @@ mod tests {
             withheld: None,
             close_again: false,
             sound: None,
+            listening: None,
             loading: false,
             badges: &[],
             ask: None,

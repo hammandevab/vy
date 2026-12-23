@@ -44,6 +44,23 @@ pub enum Listening {
     Headphones,
 }
 
+impl Listening {
+    /// The word a client keeps the user's choice as.
+    pub fn name(self) -> &'static str {
+        match self {
+            Listening::Speakers => "speakers",
+            Listening::Headphones => "headphones",
+        }
+    }
+
+    /// The one [`Listening::name`] says.
+    pub fn named(name: &str) -> Option<Listening> {
+        [Listening::Speakers, Listening::Headphones]
+            .into_iter()
+            .find(|l| l.name() == name)
+    }
+}
+
 /// Where a voice is in its life, whether or not it is heard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Life {

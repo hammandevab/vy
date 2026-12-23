@@ -10,7 +10,7 @@
 //! `windows-sys` has the functions and the numbers but not the four COM
 //! interfaces: the few methods used are called through their tables here.
 
-use super::{fill, Mixer, GONE_MS, IDLE_FRAMES, RATE};
+use super::{fill, Listening, Mixer, GONE_MS, IDLE_FRAMES, RATE};
 use core::ffi::c_void;
 use core::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -178,6 +178,56 @@ fn default_output(devices: &Com) -> Result<(Com, Vec<u16>), String> {
     Ok((device, id))
 }
 
+/// What the system says the output is: worn, or anything else. An output
+/// that says nothing is taken for speakers.
+fn listening(device: &Com) -> Listening {
+    /// `PROPERTYKEY`.
+    #[repr(C)]
+    struct Key {
+        set: GUID,
+        id: u32,
+    }
+    /// `PROPVARIANT`, of which a number is read: its kind, six bytes that
+    /// are nothing, and sixteen at the most of value (eight on 32 bits).
+    #[repr(C)]
+    struct Value {
+        kind: u16,
+        nothing: [u16; 3],
+        value: [u64; 2],
+    }
+    type Open = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> HRESULT;
+    type Get = unsafe extern "system" fn(*mut c_void, *const Key, *mut Value) -> HRESULT;
+    /// `PKEY_AudioEndpoint_FormFactor`, a `VT_UI4`.
+    const FORM: Key = Key {
+        set: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0ffc0ee7f0e),
+        id: 0,
+    };
+    const VT_UI4: u16 = 19;
+    /// `Headphones` and `Headset` of `EndpointFormFactor`.
+    const WORN: [u32; 2] = [3, 5];
+    let mut at = null_mut();
+    // SAFETY: `IMMDevice::OpenPropertyStore` is the fifth of its table;
+    // 0 is `STGM_READ`, and `at` is written by it.
+    let answer = unsafe { device.method::<Open>(4)(device.0, 0, &mut at) };
+    let Ok(store) = made("OpenPropertyStore", answer, at) else {
+        return Listening::Speakers;
+    };
+    let mut value = Value {
+        kind: 0,
+        nothing: [0; 3],
+        value: [0; 2],
+    };
+    // SAFETY: `IPropertyStore::GetValue` is the sixth of its table. The
+    // value has room for a whole `PROPVARIANT`; this key's is a number or
+    // empty, which own nothing that must be let go.
+    let answer = unsafe { store.method::<Get>(5)(store.0, &FORM, &mut value) };
+    if answer >= 0 && value.kind == VT_UI4 && WORN.contains(&(value.value[0] as u32)) {
+        Listening::Headphones
+    } else {
+        Listening::Speakers
+    }
+}
+
 /// One output, for as long as it is the one to play on.
 fn stream(
     devices: &Com,
@@ -210,6 +260,11 @@ fn stream(
     type ReleaseBuffer = unsafe extern "system" fn(*mut c_void, u32, u32) -> HRESULT;
 
     let (device, id) = default_output(devices)?;
+    let worn = listening(&device);
+    mixer
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_device(worn);
     // SAFETY: no name and no security: an event of this process alone.
     let event = Event(unsafe { CreateEventW(null(), 0, 0, null()) });
     if event.0.is_null() {

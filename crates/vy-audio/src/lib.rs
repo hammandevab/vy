@@ -277,7 +277,9 @@ pub struct Mixer {
     stages: HashMap<Tab, Stage>,
     /// Lists of pages that are gone, on their way out.
     ending: Vec<Stage>,
-    listening: Listening,
+    /// How the user has said they listen, and what the output is.
+    chosen: Option<Listening>,
+    device: Listening,
     voices: Vec<Voice>,
     fade: Fade,
     limiter: Limiter,
@@ -306,7 +308,8 @@ impl Mixer {
             opened: HashMap::new(),
             stages: HashMap::new(),
             ending: Vec::new(),
-            listening: Listening::default(),
+            chosen: None,
+            device: Listening::default(),
             voices: Vec::new(),
             fade: Fade::default(),
             limiter: Limiter::new(),
@@ -387,14 +390,26 @@ impl Mixer {
         };
         self.stages
             .entry(tab)
-            .or_insert_with(|| Stage::new(self.listening, on))
+            .or_insert_with(|| Stage::new(self.chosen.unwrap_or(self.device), on))
             .set(&list, sound);
         true
     }
 
-    /// How the user listens (SPEC-11.3.15). What sounds glides over to it.
-    pub fn set_listening(&mut self, listening: Listening) {
-        self.listening = listening;
+    /// How the user says they listen, or `None` for what the output is
+    /// (SPEC-11.3.15). What sounds glides over to it.
+    pub fn choose_listening(&mut self, chosen: Option<Listening>) {
+        self.chosen = chosen;
+        self.tell_listening();
+    }
+
+    /// What the system says the output is.
+    pub fn set_device(&mut self, device: Listening) {
+        self.device = device;
+        self.tell_listening();
+    }
+
+    fn tell_listening(&mut self) {
+        let listening = self.listening();
         for stage in self.stages.values_mut() {
             stage.set_listening(listening);
         }
@@ -402,7 +417,7 @@ impl Mixer {
 
     /// How the user listens now.
     pub fn listening(&self) -> Listening {
-        self.listening
+        self.chosen.unwrap_or(self.device)
     }
 
     /// Have each list heard or not as its tab is.

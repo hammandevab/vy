@@ -50,6 +50,7 @@ fn welcome_texts(w: f32, h: f32, address: &AddressField, focus: Option<usize>) -
         loading: false,
     }];
     let view = View {
+        listening: None,
         width: w,
         height: h,
         tabs: &tabs,

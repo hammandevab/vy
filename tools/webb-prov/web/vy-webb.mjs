@@ -556,6 +556,10 @@ async function start(core, load) {
     audible(on) {
       x.webb_audible(on ? 1 : 0);
     },
+    /** The user listens in headphones, or to speakers (SPEC-11.3.15). */
+    headphones(on) {
+      x.webb_headphones(on ? 1 : 0);
+    },
     /** The user silences the page, or lets it sound again (SPEC-F.2.8). */
     mute(on) {
       x.webb_mute(on ? 1 : 0);
@@ -853,6 +857,7 @@ async function startWorker(opening, options, caller, onHost = null) {
     idGrant: call('idGrant'),
     audible: call('audible'),
     mute: call('mute'),
+    headphones: call('headphones'),
     mix: call('mix'),
     skip: call('skip'),
     displayList: call('displayList'),
@@ -1532,7 +1537,7 @@ export function audioOut({ make, page, clock }) {
       const t = clock();
       const frames = o.skipped === null ? 0 : Math.round((t - o.skipped) * MIX_RATE / 1000);
       o.skipped = t;
-      if (frames > 0) await page.skip(Math.min(frames, MIX_RATE));
+      if (frames > 0) await page.skip(Math.min(frames, 0xffffffff));
     },
     /** Blocks queued and not played yet. */
     queued: () => o.sources.size,

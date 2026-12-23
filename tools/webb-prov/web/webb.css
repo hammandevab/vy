@@ -63,7 +63,7 @@ body[data-lock="held"] #vy-status {
   overflow: visible;
   line-height: 1.2;
 }
-#vy-sound {
+#vy-sound, #vy-headphones {
   flex-shrink: 0;
   font: inherit;
   font-size: .85rem;
@@ -74,9 +74,9 @@ body[data-lock="held"] #vy-status {
   padding: .15rem .5rem;
   cursor: pointer;
 }
-#vy-sound[hidden] { display: none; }
-#vy-sound[aria-pressed="true"] { color: var(--ink); }
-#vy-sound:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#vy-sound[hidden], #vy-headphones[hidden] { display: none; }
+#vy-sound[aria-pressed="true"], #vy-headphones[aria-pressed="true"] { color: var(--ink); }
+#vy-sound:focus-visible, #vy-headphones:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* W4, step C (docs/webb/W4.md, SPEC-7.2.7): who the user is, and the
    buttons to log in, out, and answer the question. While the row asks,
    the question has the row as the lock's words have it: the mark, the

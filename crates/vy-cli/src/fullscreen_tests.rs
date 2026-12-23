@@ -291,6 +291,7 @@ fn spec_11_3_9_the_line_says_what_the_rows_would() {
     address.set_committed("vy://spel.example/");
     for width in [480.0, W, 1920.0] {
         let view = View {
+            listening: None,
             width,
             height: H,
             tabs: &tabs,

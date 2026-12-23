@@ -297,6 +297,7 @@ mod tests {
             locked: false,
             sealed_box: false,
             withheld: None,
+            listening: None,
             close_again: false,
             sound: None,
             loading: false,

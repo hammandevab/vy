@@ -12,7 +12,7 @@
 use crate::{drive_watching, RenderRequest};
 use anyhow::Result;
 use vy_runtime::Sound;
-use vy_shell::audio::{Mixer, RATE};
+use vy_shell::audio::{Listening, Mixer, RATE};
 
 /// The one page there is.
 const TAB: u64 = 1;
@@ -28,20 +28,30 @@ pub struct Heard {
     pub sounds: usize,
     /// Bytes of them all.
     pub bytes: usize,
+    /// Sound lists it was answered 0 for (`snd_scene`).
+    pub lists: usize,
     /// Plays it was answered 0 for.
     pub plays: usize,
     /// The most plays that sounded at once.
     pub at_once: usize,
 }
 
-/// Run `req` and hear it.
-pub fn hear(req: &RenderRequest<'_>) -> Result<Heard> {
+/// Run `req` and hear it,
+/// as someone who listens so (SPEC-11.3.15).
+pub fn hear(req: &RenderRequest<'_>, listening: Listening) -> Result<Heard> {
     let mut mixer = Mixer::new();
+    mixer.choose_listening(Some(listening));
     mixer.set_audible(Some(TAB));
+    let set_files = |mixer: &mut Mixer| {
+        let files = req.resources.iter().map(|r| &r.bytes[..]);
+        mixer.set_files(TAB, (1..).zip(files));
+    };
+    set_files(&mut mixer);
     let mut heard = Heard {
         pcm: Vec::new(),
         sounds: 0,
         bytes: 0,
+        lists: 0,
         plays: 0,
         at_once: 0,
     };
@@ -51,6 +61,7 @@ pub fn hear(req: &RenderRequest<'_>) -> Result<Heard> {
     drive_watching(req, &mut |_| {}, &mut |ms, asked| {
         if ms < last {
             mixer.forget(TAB);
+            set_files(&mut mixer);
             began = heard.pcm.len();
         }
         last = ms;
@@ -66,6 +77,14 @@ pub fn hear(req: &RenderRequest<'_>) -> Result<Heard> {
                     heard.sounds += 1;
                     heard.bytes += bytes.len();
                     mixer.add(TAB, id, rate, &bytes);
+                }
+                Sound::Open { id, resource } => {
+                    heard.sounds += 1;
+                    mixer.open_file(TAB, id, resource);
+                }
+                Sound::Scene { bytes } => {
+                    heard.lists += 1;
+                    mixer.scene(TAB, &bytes);
                 }
                 Sound::Drop { id } => mixer.drop_sound(TAB, id),
                 Sound::Play {
@@ -281,19 +300,22 @@ mod tests {
             frames: 4,
             ..RenderRequest::new(&wasm, 64, 64)
         };
-        let a = hear(&req).unwrap();
+        let a = hear(&req, Listening::Speakers).unwrap();
         assert_eq!((a.sounds, a.bytes, a.plays, a.at_once), (1, 9_600, 1, 1));
         let on = a.pcm.chunks(2).filter(|f| **f == [0x2020 / 2, 0x2020 / 4]);
         assert_eq!(on.count(), 4_800, "0.1 s at half the device's swing");
-        assert!(a.pcm == hear(&req).unwrap().pcm);
+        assert!(a.pcm == hear(&req, Listening::Speakers).unwrap().pcm);
         // Loaded anew half-way: the new page has its sound 1 and a clock
         // from 0, and is heard after the old.
         let key = events[0].clone();
         let twice = [key.clone(), crate::ScriptedEvent::Reinit.into(), key];
-        let b = hear(&RenderRequest {
-            events: &twice,
-            ..req
-        })
+        let b = hear(
+            &RenderRequest {
+                events: &twice,
+                ..req
+            },
+            Listening::Speakers,
+        )
         .unwrap();
         assert_eq!((b.sounds, b.plays, b.at_once), (2, 2, 1));
         // The first page ran for one frame of 16 ms; then all of the other.
