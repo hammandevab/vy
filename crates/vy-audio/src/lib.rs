@@ -11,9 +11,14 @@
 //! the focus is heard (SPEC-F.2.6), and the user silences a tab from the
 //! client's own surface (SPEC-F.2.8).
 //!
-//! The mix is whole numbers over samples: nothing in them is read as
-//! anything but loudness, and the same plays give the same bits on every
-//! machine, however the mix is taken. How it sounds is this client's own
+//! A page may also hand over a list of all that sounds, with places,
+//! loops and an echo (`snd_scene`, SPEC appendix M): [`stage`] makes that
+//! into frames, and the mixer adds them to the plays.
+//!
+//! The mix is whole numbers over samples (and in a list sums and products
+//! that are the same everywhere): nothing in them is read as anything but
+//! loudness, and the same plays give the same bits on every machine,
+//! however the mix is taken. How it sounds is this client's own
 //! measure and no part of the ABI (SPEC-F.2.7).
 //!
 //! The output is the system's own, without a crate for it: WASAPI on
@@ -24,12 +29,20 @@
 //! Elsewhere, and where no device opens, nothing is heard and everything
 //! else is the same.
 
+mod ear;
+mod ear_table;
+mod echo;
 mod kernel;
+mod qoa;
+mod stage;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+pub use stage::Listening;
+use stage::Stage;
 
 /// Samples a second of the mix, for each of its two channels.
 pub const RATE: u32 = 48_000;
@@ -256,6 +269,15 @@ impl Limiter {
 pub struct Mixer {
     sounds: HashMap<(Tab, u32), Sound>,
     bytes: HashMap<Tab, usize>,
+    /// The files of each tab's package by resource, and the sounds that
+    /// are one of them (`snd_open`).
+    files: HashMap<Tab, HashMap<u32, Arc<[u8]>>>,
+    opened: HashMap<(Tab, u32), qoa::Sound>,
+    /// The sound list of each tab that has one.
+    stages: HashMap<Tab, Stage>,
+    /// Lists of pages that are gone, on their way out.
+    ending: Vec<Stage>,
+    listening: Listening,
     voices: Vec<Voice>,
     fade: Fade,
     limiter: Limiter,
@@ -280,6 +302,11 @@ impl Mixer {
         Mixer {
             sounds: HashMap::new(),
             bytes: HashMap::new(),
+            files: HashMap::new(),
+            opened: HashMap::new(),
+            stages: HashMap::new(),
+            ending: Vec::new(),
+            listening: Listening::default(),
             voices: Vec::new(),
             fade: Fade::default(),
             limiter: Limiter::new(),
@@ -302,20 +329,103 @@ impl Mixer {
         });
     }
 
+    /// Whether `tab` may have a new sound `id`: a new number, and at most
+    /// 256 in all (SPEC-F.2.2).
+    fn takes(&self, tab: Tab, id: u32) -> bool {
+        id != 0
+            && self.held(tab).0 < vy_abi::snd::MAX_SOUNDS as usize
+            && !self.sounds.contains_key(&(tab, id))
+            && !self.opened.contains_key(&(tab, id))
+    }
+
+    /// The files of `tab`'s package that a page may open as sounds, by
+    /// their resource: the client's own copy, which it tried against the
+    /// package's hash. Those that are no sound are not kept.
+    pub fn set_files<'a>(&mut self, tab: Tab, files: impl Iterator<Item = (u32, &'a [u8])>) {
+        let files: HashMap<u32, Arc<[u8]>> = files
+            .filter(|(_, bytes)| vy_abi::scene::Shape::read(bytes).is_some())
+            .map(|(id, bytes)| (id, bytes.into()))
+            .collect();
+        if files.is_empty() {
+            self.files.remove(&tab);
+        } else {
+            self.files.insert(tab, files);
+        }
+    }
+
+    /// Sound `id` of `tab` is the file `resource` of its package
+    /// (`snd_open`, SPEC-M.2.1). False when it is not, and nothing is kept.
+    pub fn open_file(&mut self, tab: Tab, id: u32, resource: u32) -> bool {
+        if !self.takes(tab, id) {
+            return false;
+        }
+        let file = self.files.get(&tab).and_then(|f| f.get(&resource));
+        let Some(sound) = file.cloned().and_then(qoa::Sound::file) else {
+            return false;
+        };
+        self.opened.insert((tab, id), sound);
+        true
+    }
+
+    /// `tab`'s sound list is `bytes` from now (`snd_scene`, SPEC-M.3.1).
+    /// False when they are no list, and nothing is changed. A tab that is
+    /// not heard has its list too: it goes on unheard (SPEC-M.3.7).
+    pub fn scene(&mut self, tab: Tab, bytes: &[u8]) -> bool {
+        let Some(list) = vy_abi::scene::Scene::read(bytes) else {
+            return false;
+        };
+        // After silence nothing is turned down for what was loud before.
+        if !self.busy() {
+            self.limiter = Limiter::new();
+        }
+        let on = self.audible == Some(tab) && !self.muted.contains(&tab);
+        let (sounds, opened) = (&self.sounds, &self.opened);
+        let sound = |id: u32| {
+            let made = sounds.get(&(tab, id));
+            made.map(|s| qoa::Sound::memory(s.rate, s.pcm.clone()))
+                .or_else(|| opened.get(&(tab, id)).cloned())
+        };
+        self.stages
+            .entry(tab)
+            .or_insert_with(|| Stage::new(self.listening, on))
+            .set(&list, sound);
+        true
+    }
+
+    /// How the user listens (SPEC-11.3.15). What sounds glides over to it.
+    pub fn set_listening(&mut self, listening: Listening) {
+        self.listening = listening;
+        for stage in self.stages.values_mut() {
+            stage.set_listening(listening);
+        }
+    }
+
+    /// How the user listens now.
+    pub fn listening(&self) -> Listening {
+        self.listening
+    }
+
+    /// Have each list heard or not as its tab is.
+    fn tell_stages(&mut self, gain: f32) {
+        for (tab, stage) in &mut self.stages {
+            stage.set_on(
+                self.audible == Some(*tab) && !self.muted.contains(tab),
+                gain,
+            );
+        }
+    }
+
     /// Sound `id` of `tab`: `bytes` as `snd_sample` read them (SPEC-F.2.2),
     /// tried again here. False when they are not a sound a runtime would
     /// have passed on; nothing is kept then.
     pub fn add(&mut self, tab: Tab, id: u32, rate: u32, bytes: &[u8]) -> bool {
         let held = self.bytes.get(&tab).copied().unwrap_or(0);
-        let count = self.sounds.keys().filter(|(t, _)| *t == tab).count();
-        let ok = id != 0
+        let ok = self.takes(tab, id)
             && bytes.len() >= 2
             && bytes.len().is_multiple_of(2)
             && bytes.len() <= vy_abi::snd::MAX_SOUND_BYTES as usize
             && (vy_abi::snd::MIN_RATE..=vy_abi::snd::MAX_RATE).contains(&(rate as i32))
-            && count < vy_abi::snd::MAX_SOUNDS as usize
-            && held + bytes.len() <= vy_abi::snd::MAX_TOTAL_BYTES as usize
-            && !self.sounds.contains_key(&(tab, id));
+            && held + bytes.len() <= vy_abi::snd::MAX_TOTAL_BYTES as usize;
         if !ok {
             return false;
         }
@@ -335,6 +445,10 @@ impl Mixer {
             if let Some(held) = self.bytes.get_mut(&tab) {
                 *held = held.saturating_sub(s.pcm.len() * 2);
             }
+        }
+        self.opened.remove(&(tab, id));
+        if let Some(stage) = self.stages.get_mut(&tab) {
+            stage.drop_sound(id);
         }
         self.cut(|v| v.tab == tab && v.sound == id);
     }
@@ -399,7 +513,16 @@ impl Mixer {
     pub fn forget(&mut self, tab: Tab) {
         self.silence(tab);
         self.sounds.retain(|(t, _), _| *t != tab);
+        self.opened.retain(|(t, _), _| *t != tab);
         self.bytes.remove(&tab);
+        self.files.remove(&tab);
+        if let Some(mut stage) = self.stages.remove(&tab) {
+            stage.set_on(false, 1.0);
+            // A page loaded again and again leaves no more than this.
+            if !stage.is_over() && self.ending.len() < 4 {
+                self.ending.push(stage);
+            }
+        }
     }
 
     /// The tab that is shown in a window with the focus, or none. What
@@ -416,6 +539,7 @@ impl Mixer {
             self.cut(|v| Some(v.tab) != tab);
             // The other tab is heard as loud as it is: what the last one
             // was turned down stays with what is left of that one.
+            self.tell_stages(self.limiter.gain as f32 / Limiter::ONE as f32);
             self.fade.turn(self.limiter.gain);
             self.limiter = Limiter::new();
         }
@@ -439,6 +563,7 @@ impl Mixer {
         } else {
             self.muted.remove(&tab);
         }
+        self.tell_stages(1.0);
     }
 
     /// Whether the user has silenced `tab`.
@@ -448,8 +573,15 @@ impl Mixer {
 
     /// Whether anything of `tab` plays now, heard or silenced: the mark
     /// in the client's surface (SPEC-F.2.8).
-    pub fn sounding(&self, tab: Tab) -> bool {
+    pub fn sounding(&mut self, tab: Tab) -> bool {
         self.voices.iter().any(|v| v.tab == tab)
+            || self.stages.get_mut(&tab).is_some_and(Stage::sounding)
+    }
+
+    /// Whether `tab` has a list in which anything plays or waits to: it
+    /// may begin to sound though its page does nothing.
+    pub fn going(&mut self, tab: Tab) -> bool {
+        self.stages.get_mut(&tab).is_some_and(Stage::is_going)
     }
 
     /// How many plays of `tab` sound now, heard or silenced.
@@ -459,22 +591,26 @@ impl Mixer {
 
     /// Whether taking the mix gives anything of `tab` now: something of
     /// it plays, or what was cut off of it is not yet silent.
-    pub fn in_mix(&self, tab: Tab) -> bool {
+    pub fn in_mix(&mut self, tab: Tab) -> bool {
         self.sounding(tab) || (self.audible == Some(tab) && self.busy())
     }
 
     /// How many sounds of `tab` are kept, and their bytes.
     pub fn held(&self, tab: Tab) -> (usize, usize) {
         (
-            self.sounds.keys().filter(|(t, _)| *t == tab).count(),
+            self.sounds.keys().filter(|(t, _)| *t == tab).count()
+                + self.opened.keys().filter(|(t, _)| *t == tab).count(),
             self.bytes.get(&tab).copied().unwrap_or(0),
         )
     }
 
     /// Whether the mix has anything in it: something plays, of any tab,
-    /// or what was cut off is not yet silent.
+    /// or what was cut off is not yet silent. A list that goes on unheard
+    /// is not in the mix.
     pub fn busy(&self) -> bool {
-        !self.voices.is_empty() || !self.fade.is_over()
+        !self.voices.is_empty()
+            || !self.fade.is_over()
+            || self.stages.values().chain(&self.ending).any(Stage::busy)
     }
 
     /// Let `frames` of the mix go by unheard: what plays goes on and
@@ -489,6 +625,10 @@ impl Mixer {
                 break;
             }
             self.fade.next();
+        }
+        self.ending.clear();
+        for stage in self.stages.values_mut() {
+            stage.skip(frames);
         }
         self.limiter = Limiter::new();
     }
@@ -505,11 +645,16 @@ impl Mixer {
     }
 
     fn mix_part(&mut self, out: &mut [i16]) {
-        if !self.busy() {
+        let frames = out.len() / 2;
+        // A list that is heard goes in blocks also while it is silent, so
+        // that what begins later begins as it is.
+        if !self.busy() && !self.stages.values().any(Stage::is_live) {
             out.fill(0);
+            for stage in self.stages.values_mut() {
+                stage.skip(frames as u64);
+            }
             return;
         }
-        let frames = out.len() / 2;
         let (mut left, mut right) = ([0i32; CHUNK], [0i32; CHUNK]);
         let mut one = [0i16; CHUNK];
         for v in &mut self.voices {
@@ -530,6 +675,11 @@ impl Mixer {
                 *r += now[1];
             }
         }
+        // Whole numbers that do not overflow: in any order the same sum.
+        for stage in self.stages.values_mut().chain(&mut self.ending) {
+            stage.mix(&mut left[..frames], &mut right[..frames]);
+        }
+        self.ending.retain(|s| !s.is_over());
         for (o, (l, r)) in out.chunks_exact_mut(2).zip(left.into_iter().zip(right)) {
             let s = self.limiter.take([l, r]);
             o[0] = (s[0] / (1000 * MASTER)) as i16;
@@ -607,7 +757,7 @@ impl Audio {
     pub fn run_to(&mut self, now_ms: i64) {
         let since = self
             .clock_ms
-            .map_or(0, |was| (now_ms - was).clamp(0, 60_000));
+            .map_or(0, |was| (now_ms - was).clamp(0, LONGEST_MS));
         self.clock_ms = Some(now_ms);
         if self.running.load(Ordering::Relaxed) {
             let taken = self.with(|m| m.taken);
@@ -645,6 +795,17 @@ impl Audio {
             self.open();
         }
         sounds
+    }
+
+    /// `tab`'s sound list is `bytes` from now ([`Mixer::scene`]), and the
+    /// output is opened when there is something to hear. False when they
+    /// are no list.
+    pub fn scene(&mut self, tab: Tab, bytes: &[u8]) -> bool {
+        let (taken, busy) = self.with(|m| (m.scene(tab, bytes), m.busy()));
+        if busy {
+            self.open();
+        }
+        taken
     }
 
     /// Ask for the output, unless a thread has it, this client has none,
@@ -724,6 +885,10 @@ impl Drop for Ended {
 /// An output that is open and has taken nothing of the mix for this long,
 /// on the client's clock, stands still ([`Audio::run_to`]).
 const STALLED_MS: i64 = 2_000;
+
+/// The most time that goes by at once: a year. A list is where it would
+/// have been however long nobody heard it (SPEC-M.3.7).
+const LONGEST_MS: i64 = 365 * 86_400_000;
 
 /// How long to wait before the output is asked for again, when the wait
 /// before the last try was `wait` and that try ended with `failed`: not
