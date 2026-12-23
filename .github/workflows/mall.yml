@@ -68,7 +68,7 @@ jobs:
           start
           docker logs sajt
           curl -fsS http://localhost:8080/.well-known/vy-key | tee nyckel-1
-          curl -fsS -H 'Accept: application/vnd.vy.package' http://localhost:8080/min-sida -o sida.vyp
+          curl -fsS -H 'Accept: application/vy-package+zstd' http://localhost:8080/min-sida -o sida.vyp
           cargo run --locked -p vy-publish -- inspect sida.vyp --public-key nyckel-1
           # Webbvisningen: sidan för webbläsaren, och kärnan den kör sidan med.
           curl -fsS http://localhost:8080/webb/min-sida -o webb.html
