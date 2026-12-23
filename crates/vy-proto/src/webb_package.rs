@@ -166,13 +166,9 @@ fn cases() -> Vec<(&'static str, Vec<u8>, Option<&'static str>)> {
         ("no-key-file", bytes.clone(), None),
         ("padded-to-the-cap", padded(&bytes, cap), key),
         ("padded-over-the-cap", padded(&bytes, cap + 1), key),
-        // Granskning 0128's own: 50 MiB of padding, so that a reader that
+        // Granskning 0128's own: 50 MiB past the cap, so that a reader that
         // stops at the cap plus one byte leaves most of it unread.
-        (
-            "padded-50-mib",
-            padded(&bytes, bytes.len() as u64 + 8 + 50 * 1024 * 1024),
-            key,
-        ),
+        ("padded-50-mib", padded(&bytes, cap + 50 * 1024 * 1024), key),
         ("key-file-bom", bytes.clone(), Some("vy-key-bom")),
         (
             "key-file-invalid-bytes",
@@ -340,14 +336,14 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
             }
             "unsigned" => matches!(client, Said::Refused(_) | Said::Restricted("unsigned")),
             "padded-over-the-cap" | "padded-50-mib" => {
-                matches!(&client, Said::Refused(t) if t.ends_with(": body over 43057152 bytes"))
+                matches!(&client, Said::Refused(t) if t.ends_with(": body over 143720448 bytes"))
             }
             _ => matches!(client, Said::Refused(_)),
         };
         assert!(about, "{name}: the client said {client:?}");
         // A padded package is the valid one and zeros: written as how to
-        // make it and the hash of what was compared here, not as 43 and
-        // 52 MB of zeros at every run. The prototype's tests make the same
+        // make it and the hash of what was compared here, not as 144 and
+        // 196 MB of zeros at every run. The prototype's tests make the same
         // bytes, check the hash, and serve them as a stream.
         let file = out.join(format!("{name}.vyp"));
         let padded = if name.starts_with("padded-") {
@@ -392,5 +388,5 @@ fn webb_w1_the_caps_are_the_clients() {
         package::MAX_PACKAGE_DOWNLOAD_BYTES,
         MAX_PACKAGE_DOWNLOAD_BYTES
     );
-    assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 43_057_152);
+    assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 143_720_448);
 }

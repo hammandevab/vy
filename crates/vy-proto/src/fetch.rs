@@ -35,9 +35,9 @@ pub const MAX_PACKAGE_DOWNLOAD_BYTES: u64 = vy_manifest::MAX_PACKAGE_BYTES;
 /// Largest `/.well-known/vy-key` body.
 pub const MAX_KEY_FILE_BYTES: u64 = 16 * 1024;
 /// Largest single blob fetched by hash, whatever a manifest declares: no
-/// module or resource may be larger than the whole resource budget
+/// module or resource may be larger than the largest resource
 /// (SPEC-4.1.4, SPEC-4.1.5).
-pub const MAX_BLOB_BYTES: u64 = vy_manifest::MAX_RESOURCES_BYTES;
+pub const MAX_BLOB_BYTES: u64 = vy_manifest::MAX_RESOURCE_BYTES;
 /// Where `/.well-known/vy-key` lives (SPEC-7.4.2).
 pub const WELL_KNOWN_KEY_PATH: &str = "/.well-known/vy-key";
 /// Where an origin serves its key transparency log (SPEC-7.6.1).

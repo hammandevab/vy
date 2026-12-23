@@ -584,7 +584,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   (`MANY`).
 - **`res::File`** läser en av paketets egna filer (`res_read`, SPEC bilaga L.32), så att figurer, banor
   och ljud kan ligga bredvid modulen i stället för i den. Modulen får vara 8 MB och kompileras i sin
-  helhet; filerna får vara 32 MB tillsammans med bilderna, och den som inte läses kostar ingenting.
+  helhet; filerna får vara 32 MB var och 128 MB tillsammans med bilderna, och den som inte läses kostar ingenting.
   Skriv filen i manifestets `resources` som en bild, fast utan mått; allt som inte har en bilds eller
   ett typsnitts filändelse är rådata. `read_next` tar en bit i taget och `keep` ger det en `Figure`
   läser ur.

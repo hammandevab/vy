@@ -587,7 +587,13 @@ fn spec_4_1_4_declared_sizes_bound_blob_downloads() {
     site.lock().unwrap().packages.insert("/wide".into(), wide);
     match f.fetch(&addr(&server, "/wide")) {
         Err(Error::Invalid(problems)) => assert!(
-            matches!(problems.as_slice(), [Problem::ResourcesTooLarge { .. }]),
+            matches!(
+                problems.as_slice(),
+                [
+                    Problem::ResourceTooLarge { .. },
+                    Problem::ResourcesTooLarge { .. }
+                ]
+            ),
             "{problems:?}"
         ),
         other => panic!("expected Invalid, got {other:?}"),

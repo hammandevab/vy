@@ -45,7 +45,7 @@ kontraktet: ABI 1.0, manifestet, capabilities och konformanssviten.
 - **[SPEC-4.1.2]** Paketets identitet är SHA-256 av manifestets kanoniska CBOR-kodning.
 - **[SPEC-4.1.3]** Manifestet är CBOR i kanonisk kodning enligt RFC 8949 §4.2 och högst 64 KB.
 - **[SPEC-4.1.4]** Modulen är WebAssembly core; komponentmodellen krävs inte i 1.0; okomprimerad storlek högst 8 MB.
-- **[SPEC-4.1.5]** Resurser får vara PNG, WebP, AVIF, WOFF2 eller rådata; totalt högst 32 MB.
+- **[SPEC-4.1.5]** Resurser får vara PNG, WebP, AVIF, WOFF2 eller rådata; var och en högst 32 MB och totalt högst 128 MB.
 - **[SPEC-4.2.1]** Modulen exporterar exakt de sex funktionerna i §5.1 med angivna signaturer, samt sitt linjära minne under namnet `memory`; inga andra funktionsexporter.
 - **[SPEC-4.2.2]** Modulen importerar endast funktioner ur namnrymden `vy`.
 - **[SPEC-4.2.3]** Modulen importerar inte WASI och använder inte trådar i 1.0.
@@ -1337,7 +1337,7 @@ skrivna i reella tal, och hur nära dem en implementation ska ligga står i SPEC
 
 ### L.32 Paketets egna filer
 
-Ett paket får bära rådata, upp till 32 MB med dess bilder (SPEC-4.1.5), men en sida har bara kunnat
+Ett paket får bära rådata, upp till 128 MB med dess bilder (SPEC-4.1.5), men en sida har bara kunnat
 rita paketets bilder: figurer, banor och ljud har fått ligga i modulen, som är högst 8 MB
 (SPEC-4.1.4). `res_read` låter sidan läsa sina egna rådatafiler när den behöver dem. Den kräver ingen
 capability: innehållet är sidans eget, står i dess manifest med sin SHA-256 och är hämtat med den.
