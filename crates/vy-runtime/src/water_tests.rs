@@ -143,3 +143,69 @@ fn spec_l_14_2_dl_water_tries_in_the_order_given() {
     let dl = vy_dl::decode(rt.display_list()).unwrap();
     assert!(!dl.iter().any(|op| matches!(op, vy_dl::Op::Water(_))));
 }
+
+/// SPEC-9.3.4: `dl_water` is charged per byte of its op and, when it lays
+/// its `WATER`, per triangle of the model, as `dl_glass`.
+#[test]
+fn spec_9_3_4_what_water_is_charged() {
+    let mut model = vy_render::Model {
+        positions: vec![
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 0.0, 1.0],
+        ],
+        normals: vec![[0.0, 1.0, 0.0]; 4],
+        uvs: vec![[0.0, 0.0]; 4],
+        colors: vec![[255; 3]; 4],
+        indices: vec![0, 1, 2, 1, 3, 2],
+        len: 0,
+        skin: None,
+    };
+    model.len = (8 + 36 * 4 + 6 * 2) as u64;
+    let model = model.to_bytes();
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_scene" (func $dl_scene (param i32) (result i32)))
+            (import "vy" "dl_look" (func $dl_look (param i32) (result i32)))
+            (import "vy" "m3_model" (func $m3_model (param i32 i32) (result i32)))
+            (import "vy" "dl_water" (func $dl_water (param i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 1024) "{scene}")
+            (data (i32.const 1536) "{look}")
+            (data (i32.const 2048) "{water}")
+            (data (i32.const 4096) "{data}")
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (drop (call $m3_model (i32.const 4096) (i32.const {len}))) (i32.const 0))
+            (func (export "vy_frame") (param $dt i32) (result i32)
+                (drop (call $dl_begin))
+                (drop (call $dl_scene (i32.const 1024)))
+                (drop (call $dl_look (i32.const 1536)))
+                (drop (call $dl_water (i32.const 1) (i32.const 2048)))
+                (drop (call $dl_end))
+                (i32.const 1))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) (i32.const 0))
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        scene = wat_data(&scene_bytes()),
+        look = wat_data(&look_bytes()),
+        water = wat_data(&water_bytes()),
+        data = wat_data(&model),
+        len = model.len(),
+    ));
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), Options::default()).unwrap();
+    rt.init(64, 64, 1.0).unwrap();
+    let dl = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
+    assert!(
+        dl.iter().any(|op| matches!(op, vy_dl::Op::Water(_))),
+        "{dl:?}"
+    );
+    let ops = vy_dl::SCENE_BYTES + vy_dl::LOOK_BYTES + vy_dl::WATER_BYTES + 1;
+    assert_eq!(
+        rt.last_frame().host_fuel,
+        ops as u64 * FUEL_PER_DRAW_BYTE + 2 * FUEL_PER_TRIANGLE
+    );
+}

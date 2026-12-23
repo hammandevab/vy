@@ -2354,6 +2354,7 @@ pub(crate) fn dl_air(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32
 
 pub(crate) fn dl_water(host: &mut Host, mem: &mut dyn PageMemory, model: i32, ptr: i32) -> i32 {
     let before = host.dl.bytes().len();
+    let mut drawn = 0u64;
     // Tried in the order SPEC-L.14.2 gives: the list, its room and the
     // model's triangles and vertices, then the bytes or the model not
     // living (one error, told before the bytes are read, as for
@@ -2396,11 +2397,15 @@ pub(crate) fn dl_water(host: &mut Host, mem: &mut dyn PageMemory, model: i32, pt
             return Err(Fault::Code(err::E_ARG));
         }
         host.dl.water(&water, triangles, vertices)?;
+        drawn = triangles;
         Ok(())
     })();
     host.charge_draw(host.dl.bytes().len().saturating_sub(before));
     match result {
-        Ok(()) => err::OK,
+        Ok(()) => {
+            host.owe(drawn.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
         Err(fault) => host.refuse("dl_water", &fault),
     }
 }
