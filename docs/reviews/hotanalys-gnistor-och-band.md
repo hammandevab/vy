@@ -63,7 +63,10 @@ modell att ladda upp. Det enda sidan får tillbaka är statuskoder.
    - Varje `SPARKS` och `TRAIL` räknas som en `MESH` i SPEC-D.4.3, med två trianglar och fyra hörn
      per gnista och två trianglar och två hörn per punkt i ett band (SPEC-L.4.3). Tillsammans med
      listans `MESH`, `BEND` och `GLASS` är det högst 4 096 opkoder, en miljon trianglar och en miljon
-     hörn: klienten gör aldrig mer än en miljon hörn för gnistor och band i en bild.
+     hörn: klienten räknar aldrig fram mer än en miljon hörn för gnistor och band i en bild. På
+     grafikkortets väg skickas tre hörn per triangel, så den största listan blir omkring tre
+     miljoner hörn, 107 MB, i en bild (granskning 0152, fynd 5). Den listan är 10 MB och ryms inte
+     i en sidas frame-budget: den kräver en övertagen flikprocess.
    - Klienten gör hörnen först när listan har prövats mot gränserna, så en lista över dem kostar
      inget sådant arbete, som för `BEND` (`spec_l_3_1_a_list_past_the_vertices_bends_nothing`).
    - Rasteriseringens budget räknar rutan kring varje triangel som klienten gör, som för en `GLASS`,
