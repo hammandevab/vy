@@ -1,0 +1,346 @@
+//! The desk against the mock: what it writes in the list.
+
+use crate::error::VyError;
+use crate::mock;
+use crate::snd;
+use crate::sound::*;
+use crate::ResourceId;
+use alloc::vec;
+use alloc::vec::Vec;
+use vy_abi::scene;
+
+/// A QOA file's form and nothing in it.
+fn file(samples: u32, channels: u8, rate: u32) -> Vec<u8> {
+    let mut f = b"qoaf".to_vec();
+    f.extend(samples.to_be_bytes());
+    let mut left = samples;
+    while left > 0 {
+        let here = left.min(scene::QOA_FRAME);
+        let bytes = scene::qoa_frame_bytes(here, channels);
+        let at = f.len();
+        f.push(channels);
+        f.extend(&rate.to_be_bytes()[1..]);
+        f.extend((here as u16).to_be_bytes());
+        f.extend((bytes as u16).to_be_bytes());
+        f.resize(at + bytes, 0);
+        left -= here;
+    }
+    f
+}
+
+/// The mock with a file 1 of one channel, half a second, and files 2 and
+/// 3 of two, eight seconds.
+fn clips() -> [Clip; 3] {
+    mock::reset();
+    mock::with(|h| {
+        h.files.insert(1, file(24_000, 1, 48_000));
+        h.files.insert(2, file(384_000, 2, 48_000));
+        h.files.insert(3, file(384_000, 2, 48_000));
+    });
+    [1, 2, 3].map(|k| Clip::open(ResourceId(k)).unwrap())
+}
+
+fn last() -> (scene::Head, Vec<scene::Voice>) {
+    mock::with(|h| {
+        let list = h.sound_lists.last().expect("a list");
+        let list = scene::Scene::read(list).expect("a list that is one");
+        (list.head(), list.voices().collect())
+    })
+}
+
+/// A frame at `ms` with what `f` does in it, and its voices.
+fn frame(desk: &mut Desk, ms: i64, f: impl FnOnce(&mut Desk)) -> Vec<scene::Voice> {
+    mock::with(|h| h.lists_in_frame = 0);
+    desk.frame(ms);
+    f(desk);
+    desk.send().unwrap();
+    last().1
+}
+
+/// SPEC-M.2.2: a clip knows how long its file is, and what is no such
+/// file is none.
+#[test]
+fn spec_m_2_2_a_clip_is_opened() {
+    let [step, tune, _] = clips();
+    assert_eq!(
+        (step.samples, step.rate, step.ms()),
+        (24_000, 48_000, 500.0)
+    );
+    assert_eq!((tune.samples, tune.rate), (384_000, 48_000));
+    mock::with(|h| h.files.insert(4, vec![1, 2, 3]));
+    assert_eq!(Clip::open(ResourceId(4)), Err(VyError::Arg));
+    assert_eq!(Clip::open(ResourceId(9)), Err(VyError::Resource));
+    snd::drop_sound(step.id).unwrap();
+    assert_eq!(snd::drop_sound(step.id), Err(VyError::Arg));
+}
+
+/// SPEC-M.3.2: whatever a page says of a voice, the desk writes a list
+/// the client takes.
+#[test]
+fn spec_m_3_2_the_desk_writes_lists_that_are_taken() {
+    let [step, tune, _] = clips();
+    let mut desk = Desk::new();
+    desk.echo = Echo {
+        decay_ms: 99_999.0,
+        damp: -3.0,
+    };
+    let voices = frame(&mut desk, 0, |d| {
+        d.shot(
+            Voice::new(step)
+                .at([3.0, 0.0, 4.0])
+                .reach(0.0, 0.0)
+                .strength(7.0)
+                .pitch(99.0)
+                .muffle(-1.0)
+                .echo(f32::NAN),
+        );
+        d.shot(Voice::new(tune).pan(-9.0).looped());
+        d.hold(5, Voice::new(step).around(100, 24_000).priority(9));
+        d.hold(5, Voice::new(step).around(200, 24_000).priority(8));
+    });
+    assert_eq!(voices.len(), 3);
+    assert_eq!((voices[0].loop_from, voices[0].priority), (200, 8));
+    let (shot, tune) = (voices[1], voices[2]);
+    assert!(shot.placed && shot.near < shot.far);
+    assert_eq!(
+        (shot.strength, shot.pitch, shot.muffle, shot.echo),
+        (1_000, 4_000, 0, 0)
+    );
+    assert_eq!((tune.place[0], tune.loop_to), (-1.0, 384_000));
+    assert_eq!((last().0.decay, last().0.damp), (10_000, 0));
+
+    // More than a list holds: the least important are left out.
+    let voices = frame(&mut desk, 16, |d| {
+        for k in 0..400 {
+            d.shot(Voice::new(step).priority((k % 200) as u8));
+        }
+        d.hold(1, Voice::new(step).priority(255));
+    });
+    assert_eq!(voices.len(), 256);
+    assert!(voices.iter().any(|v| v.priority == 255));
+    assert!(voices.iter().all(|v| v.priority >= 72));
+}
+
+/// SPEC-M.3.3: a shot has a key of its own and stays until it is over;
+/// what a frame holds is there while it is held.
+#[test]
+fn spec_m_3_3_shots_end_and_what_is_held_stays() {
+    let [step, _, _] = clips();
+    let mut desk = Desk::new();
+    let mut shot = None;
+    let first = frame(&mut desk, 0, |d| {
+        shot = Some(d.shot(Voice::new(step)));
+        d.shot(Voice::new(step).pitch(2.0));
+        d.hold(7, Voice::new(step).looped());
+    });
+    let shot = shot.unwrap();
+    assert_eq!(first.len(), 3);
+    let held = first[0].key;
+    let on = frame(&mut desk, 300, |d| {
+        d.hold(7, Voice::new(step).looped());
+        *d.voice(shot).unwrap() = Voice::new(step).at([1.0, 0.0, 0.0]);
+    });
+    assert_eq!(
+        on.iter().map(|v| v.key).collect::<Vec<_>>(),
+        [held, first[1].key, first[2].key]
+    );
+    assert!(on[1].placed);
+    assert!(desk.moving());
+    // The one at twice the pitch is over first; the hold is let go.
+    let on = frame(&mut desk, 500, |_| {});
+    assert_eq!(on.iter().map(|v| v.key).collect::<Vec<_>>(), [first[1].key]);
+    frame(&mut desk, 710, |_| {});
+    assert!(last().1.is_empty() && !desk.moving());
+    assert!(desk.voice(shot).is_none());
+    let looped = desk.shot(Voice::new(step).looped());
+    assert_eq!(frame(&mut desk, 99_999, |_| {}).len(), 1);
+    assert!(!desk.moving(), "what goes round needs no frames");
+    desk.stop(looped);
+    assert!(frame(&mut desk, 100_000, |_| {}).is_empty());
+}
+
+/// SPEC-F.2.5, SPEC-M.3.2: before the first press nothing is heard, the
+/// shots are dropped, and the music begins when a list is taken.
+#[test]
+fn spec_m_3_2_before_a_press_nothing_begins() {
+    let [step, tune, _] = clips();
+    mock::with(|h| h.play_refusal = vy_abi::err::E_GESTURE);
+    let mut desk = Desk::new();
+    desk.frame(0);
+    desk.shot(Voice::new(step));
+    desk.music.play(Tune::new(vec![tune], 120.0, 4));
+    assert_eq!(desk.send(), Err(VyError::Gesture));
+    mock::with(|h| h.play_refusal = 0);
+    let voices = frame(&mut desk, 60_000, |_| {});
+    assert_eq!(voices.len(), 1);
+    // Half a second later the next bar is the second one's end: the two
+    // seconds of four beats, not a place counted from the minute before.
+    let voices = frame(&mut desk, 60_500, |d| {
+        d.music.next(Tune::new(vec![tune], 120.0, 4));
+    });
+    assert_eq!(voices.len(), 1, "asked for after the frame's own step");
+    let voices = frame(&mut desk, 60_516, |_| {});
+    assert_eq!((voices[0].until, voices[1].at), (96_000, 96_000));
+}
+
+/// Speech makes the music step back, and it comes again after.
+#[test]
+fn a_bus_ducks_another() {
+    let [step, tune, _] = clips();
+    let (speech, music) = (Bus(1), Bus(2));
+    let mut desk = Desk::new();
+    desk.duck(speech, music, 0.4);
+    desk.set_bus(music, 0.5);
+    desk.music.bus = music;
+    desk.music.play(Tune::new(vec![tune], 100.0, 4));
+    let mut strengths = Vec::new();
+    for ms in (0..1_400).step_by(20) {
+        let voices = frame(&mut desk, ms, |d| {
+            if ms == 200 {
+                d.shot(Voice::new(step).bus(speech));
+            }
+        });
+        strengths.push(voices[0].strength);
+    }
+    assert_eq!(strengths[..11], [500; 11]);
+    let least = strengths.iter().position(|s| *s == 200).unwrap();
+    assert!(
+        (13..=16).contains(&least),
+        "within a tenth of a second: {least}"
+    );
+    // Half a second of speech from 200 ms, and 400 ms back.
+    assert_eq!(strengths[35], 200);
+    assert!(strengths[37] > 200 && strengths[50] < 500 && strengths[58] == 500);
+    assert!(!desk.moving());
+}
+
+/// SPEC-M.3.4, SPEC-M.3.5: a tune begins where the one before it comes to
+/// its next bar, also where that is the end of its loop, and leaves the
+/// list when it has.
+#[test]
+fn spec_m_3_5_music_changes_on_the_bar() {
+    let [_, one, two] = clips();
+    let calm = || Tune::new(vec![one, two], 120.0, 4);
+    let wild = || Tune::new(vec![two], 90.0, 4);
+    // Asked for at `ask` ms: the bar it begins at, of 96 000 samples.
+    for (ask, at, ends) in [
+        (300, 96_000, false),
+        (1_990, 192_000, false),
+        (7_000, 384_000, true),
+        (9_000, 96_000, false),
+    ] {
+        let mut desk = Desk::new();
+        desk.music.play(calm());
+        let before = frame(&mut desk, 0, |_| {});
+        assert_eq!(before.len(), 2);
+        assert!(before.iter().all(|v| v.loop_to == 384_000 && v.until == 0));
+        frame(&mut desk, ask - 16, |d| d.music.next(wild()));
+        assert!(desk.moving());
+        let voices = frame(&mut desk, ask, |_| {});
+        assert_eq!(voices.len(), 3, "{ask}");
+        for v in &voices[..2] {
+            assert_eq!((v.until, v.loop_to == 0), (at, ends), "{ask}");
+        }
+        assert_eq!((voices[2].after, voices[2].at), (before[0].key, at));
+        assert_eq!(voices[2].loop_to, 384_000);
+        // Past the bar and a little more, the old one is gone, and the
+        // new one is the same voice.
+        let voices = frame(&mut desk, ask + 2_600, |_| {});
+        assert_eq!(voices.len(), 1);
+        assert!(!desk.moving());
+        // The next change counts from where the new one began: bars of
+        // 128 000 samples.
+        frame(&mut desk, ask + 2_616, |d| d.music.next(calm()));
+        let voices = frame(&mut desk, ask + 2_632, |_| {});
+        assert_eq!((voices[0].until, voices.len()), (128_000, 3));
+    }
+}
+
+/// The layers of a tune are as strong as the page says, over the time it
+/// says, and stopped music is gone.
+#[test]
+fn layers_fade() {
+    let [_, one, two] = clips();
+    let mut desk = Desk::new();
+    desk.music.layer(1, 0.0, 0.0);
+    desk.music.play(Tune::new(vec![one, two], 120.0, 4));
+    assert_eq!(frame(&mut desk, 0, |_| {})[1].strength, 0);
+    desk.music.layer(1, 1.0, 1_000.0);
+    let half = frame(&mut desk, 500, |_| {});
+    assert_eq!((half[0].strength, half[1].strength), (1_000, 500));
+    assert_eq!(frame(&mut desk, 2_000, |_| {})[1].strength, 1_000);
+    assert!(!desk.moving() && desk.music.playing());
+    desk.music.stop();
+    assert!(frame(&mut desk, 2_016, |_| {}).is_empty());
+}
+
+/// What is in the way, and how a room echoes, in a world of one wall and
+/// one of a box.
+#[test]
+fn walls_and_rooms_are_felt() {
+    let ear = [0.0, 1.7, 0.0];
+    let mut rays = 0;
+    // A wall at z = 2, wide or as wide as a post.
+    let mut wall = |half: f32| {
+        behind(
+            |a, b| {
+                rays += 1;
+                let t = (2.0 - a[2]) / (b[2] - a[2]);
+                let x = a[0] + (b[0] - a[0]) * t;
+                if (0.0..1.0).contains(&t) && x.abs() < half {
+                    t
+                } else {
+                    1.0
+                }
+            },
+            ear,
+            [0.0, 1.7, 5.0],
+            1.0,
+        )
+    };
+    assert_eq!(wall(0.0), 0.0);
+    let post = wall(0.2);
+    assert!((post - 0.7).abs() < 1e-3, "{post}");
+    assert_eq!(wall(50.0), 1.0);
+    assert_eq!(rays, 1 + 5 + 5);
+
+    let felt = |half: f32| {
+        let mut room = Room::default();
+        for _ in 0..8 {
+            // The way out of a box `half` to each side.
+            room.feel(
+                |a, b| {
+                    (0..3).fold(1.0f32, |t, k| {
+                        let d = b[k] - a[k];
+                        if d == 0.0 {
+                            return t;
+                        }
+                        t.min((half * d.signum() - a[k]) / d)
+                    })
+                },
+                [0.0; 3],
+                2,
+            );
+        }
+        (room.echo().decay_ms, room.amount())
+    };
+    let (closet, hall, open) = (felt(1.0), felt(12.0), felt(100.0));
+    assert!((150.0..500.0).contains(&closet.0), "{closet:?}");
+    assert!((1_500.0..5_000.0).contains(&hall.0), "{hall:?}");
+    assert!(closet.1 > hall.1 && hall.1 > 0.1);
+    assert_eq!(open, (0.0, 0.0));
+}
+
+/// Towards is higher and away lower, by as much as sound is fast.
+#[test]
+fn doppler_is_as_it_is() {
+    let l = Listener::default();
+    let still = [0.0; 3];
+    let of = |v: f32| doppler(&l, still, [0.0, 0.0, 10.0], [0.0, 0.0, v]);
+    assert!((of(-34.3) - 1.111).abs() < 1e-3);
+    assert!((of(34.3) - 0.909).abs() < 1e-3);
+    assert_eq!(of(0.0), 1.0);
+    let mine = doppler(&l, [0.0, 0.0, 34.3], [0.0, 0.0, 10.0], still);
+    assert!((mine - 1.1).abs() < 1e-3);
+    assert_eq!(doppler(&l, still, still, [300.0; 3]), 1.0);
+}

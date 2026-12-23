@@ -95,3 +95,16 @@ pub fn read(id: ResourceId) -> Result<Vec<u8>, VyError> {
     file.read_next(usize::MAX)?;
     Ok(file.into_bytes())
 }
+
+/// The bytes of file `id` from byte `at` on, as many as `to` holds and
+/// the file has: how many that was.
+pub fn read_at(id: ResourceId, at: usize, to: &mut [u8]) -> Result<usize, VyError> {
+    let at = i32::try_from(at).map_err(|_| VyError::Arg)?;
+    let len = i32::try_from(to.len()).map_err(|_| VyError::Arg)?;
+    if len == 0 {
+        return Ok(0);
+    }
+    // SAFETY: `to` has room for `len` bytes, the most that are written.
+    let got = check(unsafe { raw::res_read(i32::from(id.0), at, to.as_mut_ptr(), len) })?;
+    Ok(got as usize)
+}
