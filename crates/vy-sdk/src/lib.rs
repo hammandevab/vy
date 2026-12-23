@@ -42,6 +42,7 @@ pub mod res;
 pub mod sealed;
 pub mod sem;
 pub mod shapes;
+pub mod sight;
 pub mod snd;
 pub mod space;
 pub mod ui;
@@ -207,5 +208,7 @@ pub mod prelude {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod figure_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sight_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

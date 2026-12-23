@@ -328,6 +328,34 @@ fn one_of_a_crowd_wears_another_coat() {
     }
 }
 
+/// Of the things that stand round the eye those are sent that it sees.
+#[test]
+fn things_behind_the_eye_are_not_sent() {
+    crate::mock::reset();
+    let bytes = djupet("valv-langt.vyt");
+    let at = [[0.0, 0.0, 40.0], [0.0, 0.0, -40.0], [-60.0, 0.0, 40.0]]
+        .map(|p| (space::place(p, 0.0), [1.0; 3]))
+        .into();
+    let mut arches = Things::new(&bytes, ResourceId(1), at).unwrap();
+    while arches.upload_next().unwrap() {}
+    let sight = crate::sight::Sight::new(&scene(), (100.0, 100.0));
+    crate::mock::with(|h| h.ops.clear());
+    let mut f = Frame::begin();
+    f.scene(&scene()).unwrap();
+    arches.draw_seen(&mut f, &sight).unwrap();
+    f.end().unwrap();
+    let sent: Vec<i32> = crate::mock::with(|h| {
+        h.ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Many { count, .. } => Some(*count),
+                _ => None,
+            })
+            .collect()
+    });
+    assert_eq!(sent, [1]);
+}
+
 /// Things that stand still are one `MANY` a part, each with all its places,
 /// or a `MESH` each for ABI 1.1, and nothing before they are uploaded.
 #[test]

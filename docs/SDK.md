@@ -582,6 +582,14 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
   (`MANY`).
+- **`sight::Sight`** är vad scenens öga ser. Klienten ritar det listan har, och varje modell kostar
+  framen sina trianglar vare sig den syns eller inte (8 enheter per triangel av framens 8 miljoner), så i
+  en värld som står runt om ögat går det mesta till det som är bakom det. `Sight::new(&scene, (w, h))`
+  en gång per frame, och `Things::draw_seen` i stället för `draw` ritar bara det som syns eller vars
+  skugga syns. För egna listor finns `Part::ball` och `sight::ball` (klotet runt en modell),
+  `sight::moved` (samma klot där den står), `sees` och `sees_shadow`. `least` tar bort det som är mindre
+  än så många pixlar. Hör sidan `Event::Budget` har en frame kostat för mycket, och två i rad stoppar
+  sidan: ett större `least` i några sekunder är ett bra sätt att svara.
 - **`res::File`** läser en av paketets egna filer (`res_read`, SPEC bilaga L.32), så att figurer, banor
   och ljud kan ligga bredvid modulen i stället för i den. Modulen får vara 8 MB och kompileras i sin
   helhet; filerna får vara 32 MB var och 128 MB tillsammans med bilderna, och den som inte läses kostar ingenting.

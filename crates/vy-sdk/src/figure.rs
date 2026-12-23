@@ -24,6 +24,7 @@ use crate::error::VyError;
 use crate::frame::Frame;
 use crate::m3::{Instance, Many, Mesh, ModelId};
 use crate::prelude::ResourceId;
+use crate::sight::{moved, Sight};
 use crate::space::{apply, V3};
 
 /// An asset, its parts uploaded so far and its painted image.
@@ -71,10 +72,9 @@ fn pose_of(asset: &Asset<'_>, clip: &str, t: f32, root: Option<&str>) -> Option<
     let mut pose = asset.rest();
     asset.sample(clip, t, &mut pose);
     if let Some(root) = root.and_then(|r| asset.node(r)) {
-        let mut first = asset.rest();
-        asset.sample(clip, 0.0, &mut first);
+        let began = asset.place_at(clip, root, 0.0);
         for k in [0, 2] {
-            pose.local[root].t[k] -= first.local[root].t[k];
+            pose.local[root].t[k] -= began[k];
         }
     }
     Some(pose)
@@ -290,6 +290,8 @@ struct Laid {
     image: Option<ResourceId>,
     unlit: bool,
     instances: Vec<Instance>,
+    /// The ball round each of them, for [`Things::draw_seen`].
+    balls: Vec<(V3, f32)>,
 }
 
 impl<'a> Things<'a> {
@@ -324,18 +326,23 @@ impl<'a> Things<'a> {
                 .parts
                 .iter()
                 .zip(&b.ids)
-                .map(|(part, &id)| Laid {
-                    id,
-                    image: part.image.map(|_| b.image),
-                    unlit: part.unlit,
-                    instances: self
+                .map(|(part, &id)| {
+                    let instances: Vec<Instance> = self
                         .at
                         .iter()
                         .map(|(at, tint)| Instance {
                             matrix: mul(at, &world[part.node as usize]),
                             tint: core::array::from_fn(|k| part.tint[k] * tint[k]),
                         })
-                        .collect(),
+                        .collect();
+                    let ball = part.ball();
+                    Laid {
+                        id,
+                        image: part.image.map(|_| b.image),
+                        unlit: part.unlit,
+                        balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
+                        instances,
+                    }
                 })
                 .collect();
         }
@@ -370,20 +377,43 @@ impl<'a> Things<'a> {
     /// Draws them all, a call a part, once they are uploaded: where
     /// [`Frame::many`] may stand. None is nothing drawn. ABI 1.9.
     pub fn draw(&self, f: &mut Frame) -> Result<(), VyError> {
-        for part in self.laid.iter().filter(|p| !p.instances.is_empty()) {
-            f.many(
-                part.id,
-                &Many {
-                    image: part.image,
-                    gloss: self.gloss,
-                    unlit: part.unlit,
-                    casts: self.casts,
-                    receives: !part.unlit,
-                    lined: self.lined,
-                    instances: &part.instances,
-                },
-            )?;
+        for part in &self.laid {
+            self.lay(f, part, &part.instances)?;
         }
         Ok(())
+    }
+
+    /// [`Things::draw`] of those `sight` sees, or whose shadow it sees: the
+    /// others would cost the frame their triangles for nothing.
+    pub fn draw_seen(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
+        let mut here = Vec::new();
+        for part in &self.laid {
+            here.clear();
+            for (one, &(at, r)) in part.instances.iter().zip(&part.balls) {
+                if sight.sees(at, r) || self.casts && sight.sees_shadow(at, r) {
+                    here.push(*one);
+                }
+            }
+            self.lay(f, part, &here)?;
+        }
+        Ok(())
+    }
+
+    fn lay(&self, f: &mut Frame, part: &Laid, instances: &[Instance]) -> Result<(), VyError> {
+        if instances.is_empty() {
+            return Ok(());
+        }
+        f.many(
+            part.id,
+            &Many {
+                image: part.image,
+                gloss: self.gloss,
+                unlit: part.unlit,
+                casts: self.casts,
+                receives: !part.unlit,
+                lined: self.lined,
+                instances,
+            },
+        )
     }
 }

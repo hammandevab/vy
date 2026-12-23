@@ -180,6 +180,12 @@ pub struct Part<'a> {
 }
 
 impl Part<'_> {
+    /// The ball round its corners at rest, in its node's space: what a
+    /// [`Sight`](crate::sight::Sight) asks for.
+    pub fn ball(&self) -> (crate::space::V3, f32) {
+        crate::sight::ball(self.model)
+    }
+
     /// Uploads it: with a skin as a model with a skin (`m3_skin`, ABI 1.9,
     /// SPEC-L.2.1) of `joints` joints, its skin's, without as a model
     /// (`m3_model`, SPEC-D.5.1).
@@ -269,8 +275,18 @@ impl Channel<'_> {
         if t >= f32_at(self.times, n - 1) {
             return value(n - 1);
         }
-        // The last key at or before t.
+        // The last key at or before t: where it would be were they as far
+        // apart as each other, which they most often are, or else sought.
+        let (from, to) = (f32_at(self.times, 0), f32_at(self.times, n - 1));
+        let near = ((t - from) / (to - from) * (n - 1) as f32) as usize;
         let (mut lo, mut hi) = (0, n - 1);
+        for k in near.saturating_sub(1)..(near + 2).min(n) {
+            if f32_at(self.times, k) <= t {
+                lo = lo.max(k);
+            } else {
+                hi = hi.min(k);
+            }
+        }
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
             if f32_at(self.times, mid) <= t {
@@ -569,6 +585,19 @@ impl<'a> Asset<'a> {
                 Path::Rotation => local.r = v,
                 Path::Scale => local.s = [v[0], v[1], v[2]],
             }
+        }
+    }
+
+    /// Where the clip `clip` has node `node` at `t`, in its parent's space:
+    /// where it rests if the clip does not move it.
+    pub(crate) fn place_at(&self, clip: usize, node: usize, t: f32) -> [f32; 3] {
+        let moves = |c: &&Channel| c.node as usize == node && matches!(c.path, Path::Translation);
+        match self.clips[clip].channels.iter().rfind(moves) {
+            Some(c) => {
+                let v = c.at(t);
+                [v[0], v[1], v[2]]
+            }
+            None => self.nodes[node].rest.t,
         }
     }
 

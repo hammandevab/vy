@@ -1,0 +1,135 @@
+//! What a sight leaves out may not be seen, and most of what is behind the
+//! eye is left out.
+
+use alloc::vec::Vec;
+
+use crate::m3::Scene;
+use crate::sight::{ball, moved, Sight};
+use crate::space::{add, apply, chance, length, look, place_sized, scale, sub, unit, PI, V3};
+
+const SIZE: (f32, f32) = (1280.0, 800.0);
+
+fn scene(eye: V3, target: V3) -> Scene {
+    Scene {
+        view: look(eye, target),
+        focal: 700.0,
+        centre: [640.0, 400.0],
+        near: 0.2,
+        far: 900.0,
+        sun_dir: unit([0.5, 0.4, 0.7]),
+        sun: [1.0; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    }
+}
+
+/// Whether a point is drawn somewhere in the window.
+fn shows(s: &Scene, p: V3) -> bool {
+    let q = apply(&s.view, p);
+    let (x, y) = (
+        s.centre[0] + s.focal * q[0] / q[2],
+        s.centre[1] - s.focal * q[1] / q[2],
+    );
+    q[2] > s.near && (0.0..SIZE.0).contains(&x) && (0.0..SIZE.1).contains(&y)
+}
+
+fn thrown(i: u32, k: u32, most: f32) -> V3 {
+    [0, 1, 2].map(|j| most * (2.0 * chance(i, 3 * k + j, 77) - 1.0))
+}
+
+/// Of a thousand balls and eyes, none is left out that has a point in the
+/// window, nor one whose shadow has; and most that have none are.
+#[test]
+fn what_is_left_out_is_not_seen() {
+    let (mut out, mut unseen) = (0, 0);
+    for i in 0..1000 {
+        let eye = add(thrown(i, 1, 30.0), [0.0, 32.0, 0.0]);
+        let s = scene(eye, add(eye, unit(thrown(i, 2, 1.0))));
+        let sight = Sight::new(&s, SIZE);
+        let r = 0.2 + 4.0 * chance(i, 9, 78);
+        let at = thrown(i, 4, 60.0);
+        let points: Vec<V3> = (0..200)
+            .map(|k| add(at, scale(unit(thrown(i, 20 + k, 1.0)), r)))
+            .collect();
+        let any = points.iter().any(|p| shows(&s, *p));
+        assert!(sight.sees(at, r) || !any, "ball {i}");
+        // What its corners throw on a floor that it stands on.
+        let low = at[1] - r;
+        let down = |p: &V3| {
+            let k = (p[1] - low) / s.sun_dir[1];
+            sub(*p, scale(s.sun_dir, k))
+        };
+        let shade = points.iter().any(|p| shows(&s, down(p)));
+        assert!(
+            sight.sees_shadow(at, r) || !(any || shade),
+            "the shadow of ball {i}"
+        );
+        out += u32::from(!sight.sees(at, r));
+        unseen += u32::from(!any);
+    }
+    assert!(10 * out > 9 * unseen, "{out} left out of {unseen}");
+}
+
+/// What is right behind the eye is not seen, but the shadow it throws ahead
+/// is.
+#[test]
+fn a_shadow_from_behind_is_seen() {
+    let mut s = scene([0.0, 1.7, 0.0], [0.0, 1.2, 5.0]);
+    s.sun_dir = unit([0.0, 0.5, -1.0]);
+    let sight = Sight::new(&s, SIZE);
+    let (at, r) = ([0.0, 2.0, -4.0], 2.0);
+    assert!(!sight.sees(at, r));
+    assert!(sight.sees_shadow(at, r));
+    // With the sun ahead it falls the other way.
+    s.sun_dir = unit([0.0, 0.5, 1.0]);
+    assert!(!Sight::new(&s, SIZE).sees_shadow(at, r));
+}
+
+/// `least` leaves out what is too small, and nothing before it is set.
+#[test]
+fn the_least_is_in_pixels() {
+    let mut sight = Sight::new(&scene([0.0; 3], [0.0, 0.0, 1.0]), SIZE);
+    let far = [0.0, 0.0, 350.0];
+    assert!(sight.sees(far, 0.1));
+    sight.least = 2.0;
+    // 0.1 at 350 is a fifth of a pixel, 1.1 a little over two.
+    assert!(!sight.sees(far, 0.1) && !sight.sees_shadow(far, 0.1));
+    assert!(sight.sees(far, 1.1));
+}
+
+/// The ball of a model holds each of its corners, wherever it is put.
+#[test]
+fn a_ball_holds_its_corners() {
+    let corners: Vec<V3> = (0..40)
+        .map(|k| add(thrown(k, 3, 2.0), [5.0, 0.0, 1.0]))
+        .collect();
+    let mut bytes = (corners.len() as u32).to_le_bytes().to_vec();
+    bytes.extend(3u32.to_le_bytes());
+    for p in &corners {
+        bytes.extend(p.iter().flat_map(|v| v.to_le_bytes()));
+        bytes.extend([0; 24]);
+    }
+    bytes.extend([0; 6]);
+    let own = ball(&bytes);
+    let mut at = place_sized([3.0, 1.0, -8.0], 0.3 * PI, 2.5);
+    // Flattened, as a thing that is stretched.
+    for v in &mut at[4..7] {
+        *v *= 0.4;
+    }
+    let (mid, r) = moved(&at, own);
+    for p in &corners {
+        assert!(length(sub(*p, own.0)) <= own.1 + 1e-4);
+        assert!(length(sub(apply(&at, *p), mid)) <= r + 1e-3);
+    }
+    assert!(own.1 < 3.5, "{own:?}");
+    // Of no corners, nothing.
+    assert_eq!(ball(&[]), ([0.0; 3], 0.0));
+}
