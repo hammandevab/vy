@@ -67,7 +67,7 @@ export const LOAD_WATCHDOG_MS = 10000;
  * over, with the client's text (granskning 0128, fynd 1). granskning.mjs
  * holds the two to the files vy-proto's test writes from the client's own.
  */
-export const MAX_PACKAGE_DOWNLOAD_BYTES = 43057152;
+export const MAX_PACKAGE_DOWNLOAD_BYTES = 143720448;
 export const MAX_KEY_FILE_BYTES = 16384;
 
 /**
