@@ -8,7 +8,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use vy_manifest::{
-    key_file, mime_for_path, Draft, Error as ManifestError, Package, PackageError, Problem,
+    key_file, mime_for_path, Draft, Error as ManifestError, Hash, Package, PackageError, Problem,
     PublicKey, ResourceInput, SigningKey,
 };
 
@@ -110,6 +110,25 @@ pub const ORIGIN_LEN: usize = 128;
 /// draft must ask for `net`: a page without them is not one that talks to
 /// its server, and giving it an origin is a mistake.
 pub fn set_origin(draft: &mut Draft, module: &mut [u8], origin: &str) -> Result<(), BuildError> {
+    let Some(net) = draft.capabilities.net.as_mut() else {
+        return Err(BuildError::Origin(
+            "the manifest does not ask for net".into(),
+        ));
+    };
+    write_origin(module, origin)?;
+    net.origins = vec![origin.to_string()];
+    Ok(())
+}
+
+/// Whether the module keeps its site's origin in a block ([`set_origin`]).
+pub fn has_origin_block(module: &[u8]) -> bool {
+    module
+        .windows(ORIGIN_MARKER.len())
+        .any(|w| w == ORIGIN_MARKER)
+}
+
+/// `origin` into the module's one block.
+fn write_origin(module: &mut [u8], origin: &str) -> Result<(), BuildError> {
     let bad = |why: String| Err(BuildError::Origin(why));
     if vy_runtime::origin_of(origin).as_deref() != Some(origin) {
         return bad(format!(
@@ -120,9 +139,6 @@ pub fn set_origin(draft: &mut Draft, module: &mut [u8], origin: &str) -> Result<
     if origin.len() > room || origin.bytes().any(|b| !(0x21..0x7f).contains(&b)) {
         return bad(format!("{origin:?} does not fit the origin block"));
     }
-    let Some(net) = draft.capabilities.net.as_mut() else {
-        return bad("the manifest does not ask for net".into());
-    };
     let at: Vec<usize> = module
         .windows(ORIGIN_MARKER.len())
         .enumerate()
@@ -141,8 +157,34 @@ pub fn set_origin(draft: &mut Draft, module: &mut [u8], origin: &str) -> Result<
     };
     bytes.fill(b' ');
     bytes[..origin.len()].copy_from_slice(origin.as_bytes());
-    net.origins = vec![origin.to_string()];
     Ok(())
+}
+
+/// A package that is built already, signed anew with `key` for the site it
+/// is served from: a page that talks to its own server is fitted to
+/// `origin` as [`set_origin`] does it, any other is as it was. For a server
+/// whose address and key are known only where it runs (`vy-dev host`).
+pub fn sign_again(
+    mut package: Package,
+    origin: &str,
+    key: &SigningKey,
+) -> Result<Package, BuildError> {
+    if has_origin_block(&package.module) {
+        let Some(net) = package.manifest.capabilities.net.as_mut() else {
+            return Err(BuildError::Origin(
+                "the manifest does not ask for net".into(),
+            ));
+        };
+        write_origin(&mut package.module, origin)?;
+        net.origins = vec![origin.to_string()];
+        package.manifest.module.hash = Hash::of(&package.module);
+    }
+    package.manifest.sign(key);
+    let problems = package.validate();
+    if !problems.is_empty() {
+        return Err(BuildError::Invalid(problems));
+    }
+    Ok(package)
 }
 
 /// Fill the draft, sign it with `key` and check the result against the
@@ -612,6 +654,48 @@ mod tests {
         set_origin(&mut d, &mut module, "http://localhost:9").unwrap();
         let block = std::str::from_utf8(&module[lead..lead + ORIGIN_LEN]).unwrap();
         assert_eq!(block.trim_end(), "VY-SITE-ORIGIN http://localhost:9");
+    }
+
+    /// `vy-dev host`: a package signed with one key is signed with another,
+    /// and only a page that talks to its server has its bytes changed.
+    #[test]
+    fn a_built_package_is_signed_again_for_its_site() {
+        let (first, own) = (keygen().unwrap(), keygen().unwrap());
+        // A module a client would take, with the block among its data or not.
+        let wasm = |data: &str| {
+            wat::parse_str(format!(
+                r#"(module (memory (export "memory") 1) (data (i32.const 64) "{data:<128}"))"#
+            ))
+            .unwrap()
+        };
+        let mut module = wasm("VY-SITE-ORIGIN ");
+        let mut d = net_draft();
+        set_origin(&mut d, &mut module, "http://localhost:8080").unwrap();
+        let built = build(&d, module, Vec::new(), &first).unwrap();
+        let site = "https://sida.example";
+        let fitted = sign_again(built.clone(), site, &own).unwrap();
+        assert!(fitted.manifest.verify(&own.public()).is_some());
+        assert!(fitted.manifest.verify(&first.public()).is_none());
+        assert_eq!(fitted.validate(), []);
+        let net = fitted.manifest.capabilities.net.as_ref().unwrap();
+        assert_eq!(net.origins, [site]);
+        let text = format!("VY-SITE-ORIGIN {site} ");
+        assert!(fitted
+            .module
+            .windows(text.len())
+            .any(|w| w == text.as_bytes()));
+
+        // One without a block is the same bytes, whatever it may reach.
+        let plain = build(&net_draft(), wasm(""), Vec::new(), &first).unwrap();
+        let again = sign_again(plain.clone(), site, &own).unwrap();
+        assert_eq!(again.module, plain.module);
+        assert_eq!(
+            again.manifest.capabilities.net,
+            plain.manifest.capabilities.net
+        );
+        assert!(again.manifest.verify(&own.public()).is_some());
+        // What is no origin is not written into anything.
+        assert!(sign_again(built, "https://sida.example/x", &own).is_err());
     }
 
     #[test]

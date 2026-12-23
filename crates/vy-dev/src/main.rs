@@ -17,6 +17,7 @@ fn usage() -> ExitCode {
          vy-dev publish [<dir>] [--remote] [--to <site>] [--key <publish.key>]\n  \
          vy-dev publish --save-key\n  \
          vy-dev unpublish <page> [--to <site>]\n  \
+         vy-dev host <site> [--data <dir>]   (serves built packages, signed here: docs/RAILWAY.md)\n  \
          vy-dev handbook [--out <file.md>]\n  \
          vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]"
     );
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
         Some("serve") => cmd_serve(&args[1..]),
         Some("publish") => cmd_publish(&args[1..]),
         Some("unpublish") => cmd_unpublish(&args[1..]),
+        Some("host") => cmd_host(&args[1..]),
         Some("handbook") => cmd_handbook(&args[1..]),
         Some("import") => cmd_import(&args[1..]),
         _ => return usage(),
@@ -140,6 +142,62 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     println!("  vy-cli render {wasm} --out preview.png --size 800x600 --grant ime");
     println!("CLAUDE.md in the project has the whole loop.");
     Ok(ExitCode::SUCCESS)
+}
+
+/// `vy-dev host`: the site in a directory, signed and served until the
+/// process is stopped. What it says goes to the host's log.
+fn cmd_host(args: &[String]) -> Result<ExitCode> {
+    use vy_dev::host::{said_of_key, Host, KeyFrom};
+    let a = Args::parse(args, &["data"], &["quiet"])?;
+    let Some(site) = a.positional.first() else {
+        return Ok(usage());
+    };
+    let mut host = Host::from_env(PathBuf::from(site), |name| {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    })?;
+    if let Some(dir) = a.value("data") {
+        host.data = Some(PathBuf::from(dir));
+    }
+    host.log = !a.has("quiet");
+    let hosted = host.start()?;
+    let name = host
+        .host_name
+        .clone()
+        .unwrap_or_else(|| format!("localhost:{}", hosted.server.port()));
+    eprintln!("vy-dev host: {} on port {}", name, hosted.server.port());
+    let web = hosted.server.site().web_view();
+    for page in &hosted.pages {
+        eprintln!("  in Vy:        vy://{name}/{page}");
+        if web.as_ref().is_some_and(|(_, pages)| pages.contains(page)) {
+            let scheme = if vy_serve::is_loopback_host(&name) {
+                "http"
+            } else {
+                "https"
+            };
+            eprintln!(
+                "  in a browser: {scheme}://{name}{}{page}",
+                vy_serve::WEBB_PREFIX
+            );
+        }
+    }
+    for (page, why) in hosted.server.site().refused_room_modules() {
+        eprintln!("warning: {page}.{}: {why}", vy_serve::ROOM_EXTENSION);
+    }
+    eprintln!("{}", said_of_key(&hosted.key_from));
+    // A record in DNS is for a domain one has: a platform's own name takes
+    // none, and a key that is gone tomorrow must not be in one.
+    let confirmable = !vy_serve::is_loopback_host(&name)
+        && !name.ends_with(".up.railway.app")
+        && hosted.key_from != KeyFrom::ThisStart;
+    if confirmable {
+        eprintln!("to be shown as confirmed, publish at your DNS provider (SPEC-7.4.5):");
+        for line in hosted.server.site().dns_zone_lines(&name) {
+            eprintln!("  {line}");
+        }
+    }
+    loop {
+        std::thread::park();
+    }
 }
 
 /// `vy-dev import`: a glTF 2.0 file into an asset and its images

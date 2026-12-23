@@ -262,10 +262,7 @@ done
 
 # The web view (docs/webb/W2.md): the core, tools/webb-prov built for wasm32
 # (tools/webb-prov/build.sh; the Dockerfile builds it in a step of its own), and
-# the five files around it (vy-webb-gl.mjs since W3, docs/webb/W3.md), copied to
-# <out-dir>/webb/, each with its gzip beside it
-# (`gzip -9 -n`, no name or time in it), where vy-serve serves them under
-# /webb/<page>. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it.
+# the five files around it, put in <out-dir>/webb/ by tools/webb_site.sh. The core is looked for in $VY_WEBB_CORE, then where build.sh puts it.
 # One older than a file its build read is refused, so that an old core is never
 # published with new glue: the files are the ones cargo's dep-info beside it
 # (vy_webb_prov.d) lists, and no other, so that a file the core does not read does
@@ -318,14 +315,7 @@ if [ -n "$webb_core" ]; then
     echo "error: the web view's core $webb_core is older than what it is built from: $stale; build it again (tools/webb-prov/build.sh)" >&2
     exit 1
   fi
-  mkdir -p "$out/webb"
-  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css; do
-    cp "tools/webb-prov/web/$f" "$out/webb/$f"
-  done
-  cp "$webb_core" "$out/webb/vy-webb.wasm"
-  for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css vy-webb.wasm; do
-    gzip -9 -n -c "$out/webb/$f" > "$out/webb/$f.gz"
-  done
+  tools/webb_site.sh "$webb_core" "$out"
   echo "web view: $out/webb/ (the core from $webb_core)"
 elif [ "${VY_SITE_WEBB:-}" = 1 ]; then
   echo "error: VY_SITE_WEBB=1 but the web view's core is not built (tools/webb-prov/build.sh)" >&2

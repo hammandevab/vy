@@ -24,6 +24,9 @@
 //!   computer (`docs/bygg/README.md`, steg 2).
 //! - [`gltf`] (`vy-dev import`): a glTF 2.0 file from Blender or another
 //!   3D program into an asset that `vy_sdk::asset` reads, and its images.
+//! - [`host`] (`vy-dev host`): a site that is built already, signed and
+//!   served where it runs; what the image of a project's own `Dockerfile`
+//!   starts (`docs/RAILWAY.md`).
 //! - [`handbook`] (`vy-dev handbook`): the build handbook, one Markdown
 //!   file for a person or an assistant who builds a page or a game.
 //!
@@ -35,6 +38,7 @@ pub mod build;
 pub mod dev;
 pub mod gltf;
 pub mod handbook;
+pub mod host;
 pub mod log;
 pub mod paths;
 pub mod project;
