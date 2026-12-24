@@ -58,6 +58,8 @@ mod sheer_tests;
 mod skin_tests;
 #[cfg(test)]
 mod sparks_tests;
+#[cfg(test)]
+mod stage;
 pub mod text;
 #[cfg(test)]
 mod toon_tests;

@@ -2,68 +2,27 @@
 //! L.17): the instances drawn as meshes, what a `MANY` costs and where the
 //! budget cuts it, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Look, Many, Mesh, Op, Scene};
+use vy_dl::{DisplayList, Many, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, layer};
+use crate::stage::{facing, look, models, stage, IDENTITY};
 use crate::{ImageCache, Model, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
-        sun: [0.8, 0.8, 0.8],
-        sky: [0.3, 0.3, 0.35],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
-        shadow_centre: [0.0, 0.0, 8.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
 /// A square of side 1 facing the eye at depth 8, round the origin.
 fn square() -> Model {
-    let positions = vec![
-        [-0.5, -0.5, 8.0],
-        [0.5, -0.5, 8.0],
-        [0.5, 0.5, 8.0],
-        [-0.5, 0.5, 8.0],
-    ];
-    Model {
-        normals: vec![[0.0, 0.0, -1.0]; 4],
-        uvs: vec![[0.0, 0.0]; 4],
-        colors: vec![[200, 160, 120]; 4],
-        len: 8 + 36 * 4 + 2 * 6,
-        skin: None,
-        positions,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    }
+    facing(0.5, 8.0, [200, 160, 120])
 }
 
 fn cache() -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    images.models.add(square()).unwrap();
-    images
+    models(vec![square()])
 }
 
 /// Three squares across the window, the middle one tinted.

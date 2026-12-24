@@ -2,43 +2,22 @@
 //! where the edge is, that only the image's surfaces have it, what a `RIM`
 //! costs, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Look, Mesh, Op, Rim, Scene};
+use vy_dl::{DisplayList, Mesh, Op, Rim, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, layer};
+use crate::stage::{look, picture, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The sun straight ahead of the eye, a little high: behind what it sees.
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [0.0, 0.3, 1.0],
         sun: [1.0, 0.9, 0.7],
         sky: [0.2, 0.2, 0.25],
         ground: [0.1, 0.1, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
-        shadow_centre: [0.0, 0.0, 8.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
@@ -120,13 +99,6 @@ fn list(image: u16, rims: &[Rim]) -> Vec<u8> {
     dl.bytes().to_vec()
 }
 
-fn picture(bytes: &[u8]) -> Vec<u8> {
-    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
-        .unwrap()
-        .image
-        .data
-}
-
 fn lum(p: &[u8], x: usize, y: usize) -> u32 {
     let at = 4 * (y * 32 + x);
     u32::from(p[at]) + u32::from(p[at + 1]) + u32::from(p[at + 2])
@@ -137,9 +109,9 @@ fn lum(p: &[u8], x: usize, y: usize) -> u32 {
 /// is; a `RIM` for another image leaves it all as it is.
 #[test]
 fn spec_l_11_1_the_edge_is_light_where_the_ball_turns_away() {
-    let plain = picture(&list(1, &[]));
-    let rimmed = picture(&list(1, &[rim(1)]));
-    let other = picture(&list(1, &[rim(2)]));
+    let plain = picture(&list(1, &[]), &cache());
+    let rimmed = picture(&list(1, &[rim(1)]), &cache());
+    let other = picture(&list(1, &[rim(2)]), &cache());
     assert_eq!(other, plain);
     // The ball's middle, facing the eye: no edge.
     assert_eq!(lum(&rimmed, 16, 16), lum(&plain, 16, 16));

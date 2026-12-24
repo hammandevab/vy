@@ -3,43 +3,24 @@
 //! by the water where it mirrors and moved by its waves; what a `MIRROR`
 //! costs; and that the one who draws does not trust it.
 
-use vy_dl::{Look, Mesh, Mirror, Op, Scene, Water};
+use vy_dl::{Mesh, Mirror, Op, Scene, Water};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, draw, eye_in_world, layer, mirror_view};
+use crate::stage::{look, pixel, stage, IDENTITY};
 use crate::{ImageCache, Model};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The eye 1 above the water at z = −6, looking along +z; the sun high.
 fn scene() -> Scene {
     Scene {
         view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 6.0],
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [0.3, 1.0, -0.4],
         sun: [1.2, 1.1, 1.0],
         sky: [0.4, 0.5, 0.7],
-        ground: [0.2, 0.15, 0.1],
-        fog: [0.0, 0.0, 0.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 4.0],
         shadow_radius: 12.0,
         shadow_reach: 30.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
@@ -156,11 +137,6 @@ fn picture(ops: &[Op]) -> Vec<u8> {
     draw(&l, 32, 32, 1.0, l.meshes.len())
 }
 
-fn px(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let i = 4 * (y * 32 + x);
-    [p[i], p[i + 1], p[i + 2]]
-}
-
 const STILL: Mirror = Mirror {
     height: 0.0,
     ripple: 0.0,
@@ -215,18 +191,18 @@ fn spec_l_23_2_the_water_mirrors_what_stands_above_it() {
     let sky = picture(&ops(false, None, false));
     let seen = picture(&ops(false, Some(STILL), false));
     // Row 23, under the pillar's foot (row 20), is water before it.
-    let (a, b) = (px(&sky, 16, 23), px(&seen, 16, 23));
+    let (a, b) = (pixel(&sky, 16, 23), pixel(&seen, 16, 23));
     assert!(
         i32::from(b[0]) > i32::from(a[0]) + 10 && b[2] <= a[2],
         "the pillar in the water: {b:?}, the sky alone: {a:?}"
     );
     // Beside the reflection the water mirrors the sky as before.
-    assert_eq!(px(&seen, 4, 23), px(&sky, 4, 23));
-    assert_eq!(px(&seen, 28, 26), px(&sky, 28, 26));
+    assert_eq!(pixel(&seen, 4, 23), pixel(&sky, 4, 23));
+    assert_eq!(pixel(&seen, 28, 26), pixel(&sky, 28, 26));
     // Above the water, the pillar and the sky are as before.
     for y in 0..16 {
         for x in 0..32 {
-            assert_eq!(px(&seen, x, y), px(&sky, x, y), "({x}, {y})");
+            assert_eq!(pixel(&seen, x, y), pixel(&sky, x, y), "({x}, {y})");
         }
     }
     // A box under the water is hidden by it and not in its mirror.
@@ -248,12 +224,12 @@ fn spec_l_23_2_the_waves_move_what_the_water_mirrors() {
     ));
     let differ = (16..32)
         .flat_map(|y| (0..32).map(move |x| (x, y)))
-        .filter(|&(x, y)| px(&still, x, y) != px(&moved, x, y))
+        .filter(|&(x, y)| pixel(&still, x, y) != pixel(&moved, x, y))
         .count();
     assert!(differ > 4, "{differ} pixels of the water differ");
     for y in 0..16 {
         for x in 0..32 {
-            assert_eq!(px(&still, x, y), px(&moved, x, y), "({x}, {y})");
+            assert_eq!(pixel(&still, x, y), pixel(&moved, x, y), "({x}, {y})");
         }
     }
 }

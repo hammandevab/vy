@@ -11,6 +11,7 @@ use vy_abi::m3;
 use vy_dl::{DisplayList, Glass, Mesh, Op, Scene, Spark, Sparks, Trail, TrailPoint};
 
 use crate::scene3d::{charge, layer, sparks_model, trail_model, MADE};
+use crate::stage::{facing, models, IDENTITY};
 use crate::{ImageCache, Model, TextEngine};
 
 /// An eye at the origin looking along +z, 32 x 32 pixels, focal 32, as
@@ -36,8 +37,6 @@ fn scene_with(view: [f32; 12]) -> Scene {
         clear: [0.1, 0.1, 0.1],
     }
 }
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 fn scene() -> Scene {
     scene_with(IDENTITY)
@@ -76,14 +75,6 @@ fn trail(points: &[([f32; 3], f32, [u8; 4])]) -> Trail {
     }
 }
 
-fn cache(models: Vec<Model>) -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    for m in models {
-        images.models.add(m).unwrap();
-    }
-    images
-}
-
 fn list(ops: &[Op]) -> Vec<u8> {
     let mut dl = DisplayList::new();
     dl.begin().unwrap();
@@ -114,21 +105,7 @@ fn close(a: [f32; 3], b: [f32; 3]) -> bool {
 
 /// A wall behind everything: a lit quad at distance 8 across the window.
 fn wall() -> Model {
-    let positions = vec![
-        [-6.0, -6.0, 8.0],
-        [6.0, -6.0, 8.0],
-        [6.0, 6.0, 8.0],
-        [-6.0, 6.0, 8.0],
-    ];
-    Model {
-        normals: vec![[0.0, 0.0, -1.0]; 4],
-        uvs: vec![[0.0, 0.0]; 4],
-        colors: vec![[90, 120, 160]; 4],
-        len: 8 + 36 * 4 + 2 * 6,
-        skin: None,
-        positions,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    }
+    facing(6.0, 8.0, [90, 120, 160])
 }
 
 fn mesh(model: u32) -> Mesh {
@@ -281,7 +258,7 @@ fn spec_l_5_3_sparks_and_a_trail_are_drawn_as_glass() {
     ]);
     let (sm, _) = sparks_model(&near, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     let (tm, _) = trail_model(&band, [0.0, 0.0, 0.0]);
-    let images = cache(vec![wall(), as_model(&sm), as_model(&tm)]);
+    let images = models(vec![wall(), as_model(&sm), as_model(&tm)]);
     for additive in [false, true] {
         let flags = if additive { m3::ADDITIVE as u8 } else { 0 };
         let mut s = near.clone();
@@ -354,7 +331,7 @@ fn spec_l_5_3_sparks_and_a_trail_are_drawn_as_glass() {
 /// does not have is not drawn, and the rest is.
 #[test]
 fn spec_l_4_5_the_drawer_does_not_trust_sparks_or_a_trail() {
-    let images = cache(vec![wall()]);
+    let images = models(vec![wall()]);
     let drawn = |ops: Vec<Op>| layer(&ops, &images).map(|l| l.meshes.len());
     let ok = || Op::Sparks(sparks(vec![spark([0.0, 0.0, 5.0], 1.0, [255; 4])], 0));
     let band = || Op::Trail(trail(&[([0.0, 0.0, 5.0], 1.0, [255; 4]); 2]));
@@ -442,7 +419,7 @@ fn spec_l_4_5_a_list_past_the_limits_makes_no_vertices() {
         len: (8 + 36 * n + 2 * 3) as u64,
         skin: None,
     };
-    let images = cache(vec![big]);
+    let images = models(vec![big]);
     let ops = |meshes: usize| {
         let mut ops = vec![Op::Scene(scene())];
         ops.extend((0..meshes).map(|_| Op::Mesh(mesh(1))));
@@ -496,7 +473,7 @@ fn spec_l_4_6_sparks_and_a_trail_are_charged_as_glass() {
     ]);
     let (sm, _) = sparks_model(&s, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
     let (tm, _) = trail_model(&t, [0.0, 0.0, 0.0]);
-    let images = cache(vec![wall(), as_model(&sm), as_model(&tm)]);
+    let images = models(vec![wall(), as_model(&sm), as_model(&tm)]);
     let glass = |model: u32| {
         Op::Glass(Glass {
             model,

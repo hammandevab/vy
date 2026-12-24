@@ -11,29 +11,18 @@ use vy_dl::{Bend, DisplayList, Glass, Mesh, Op, Scene};
 
 use crate::model::Skin;
 use crate::scene3d::{bent, charge, layer};
+use crate::stage::{models, stage, IDENTITY};
 use crate::{ImageCache, Model, TextEngine};
 
 /// An eye at the origin looking along +z, 32 x 32 pixels, focal 32; a
 /// white sun from behind the eye.
 fn scene() -> Scene {
     Scene {
-        view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
         sun: [0.5, 0.5, 0.5],
         sky: [0.25, 0.25, 0.3],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 5.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
+        ..stage()
     }
 }
 
@@ -85,8 +74,6 @@ fn mesh(model: u32) -> Mesh {
     }
 }
 
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-
 /// Joint 1 turned a quarter about z round the point (0.5, 0, 5), as an
 /// elbow bends a forearm.
 fn elbow() -> [f32; 12] {
@@ -99,14 +86,6 @@ fn bend(model: u32, joints: Vec<[f32; 12]>) -> Bend {
         mesh: mesh(model),
         joints,
     }
-}
-
-fn cache(models: Vec<Model>) -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    for m in models {
-        images.models.add(m).unwrap();
-    }
-    images
 }
 
 fn list(ops: &[Op]) -> Vec<u8> {
@@ -228,7 +207,7 @@ fn spec_l_3_1_a_bend_is_its_mesh_with_the_vertices_bent() {
     wall.indices = vec![0, 1, 2, 0, 2, 3];
     wall.len = 8 + 4 * 36 + 12;
     let joints = vec![IDENTITY, elbow()];
-    let with_bend = cache(vec![wall.clone(), arm()]);
+    let with_bend = models(vec![wall.clone(), arm()]);
     let bytes = list(&[
         Op::Scene(scene()),
         Op::Mesh(mesh(1)),
@@ -236,7 +215,7 @@ fn spec_l_3_1_a_bend_is_its_mesh_with_the_vertices_bent() {
     ]);
     let mut plain = bent(&arm(), &joints);
     plain.len = 8 + 36 * 8 + 2 * 18;
-    let with_mesh = cache(vec![wall, plain]);
+    let with_mesh = models(vec![wall, plain]);
     let same = list(&[Op::Scene(scene()), Op::Mesh(mesh(1)), Op::Mesh(mesh(2))]);
     let a = picture(&bytes, &with_bend);
     assert_eq!(a, picture(&same, &with_mesh));
@@ -262,7 +241,7 @@ fn spec_l_2_5_the_drawer_does_not_trust_a_bend() {
     let mut plain = arm();
     plain.skin = None;
     plain.len = 8 + 36 * 8 + 2 * 18;
-    let images = cache(vec![arm(), plain]);
+    let images = models(vec![arm(), plain]);
     let joints = vec![IDENTITY, elbow()];
     let drawn = |ops: Vec<Op>| layer(&ops, &images).map(|l| l.meshes.len());
     let ok = || Op::Bend(bend(1, joints.clone()));
@@ -335,7 +314,7 @@ fn spec_l_3_1_a_list_past_the_vertices_bends_nothing() {
             weights: vec![[64, 64, 64, 63]; n],
         }),
     };
-    let images = cache(vec![big]);
+    let images = models(vec![big]);
     let bends = |count: usize| {
         let mut ops = vec![Op::Scene(scene())];
         ops.extend((0..count).map(|_| Op::Bend(bend(1, vec![elbow(); 4]))));
@@ -368,7 +347,7 @@ fn spec_9_3_3_a_bend_is_charged_for_where_it_is_bent() {
     let joints = vec![IDENTITY, elbow()];
     let mut plain = bent(&arm(), &joints);
     plain.len = 8 + 36 * 8 + 2 * 18;
-    let images = cache(vec![arm(), plain]);
+    let images = models(vec![arm(), plain]);
     let cost = |ops: Vec<Op>| {
         let l = layer(&ops, &images).unwrap();
         charge(&l, 32, 32, 1.0, u64::MAX).units
@@ -425,7 +404,7 @@ fn spec_9_3_3_a_bend_is_charged_for_where_it_is_bent() {
 fn spec_l_3_2_a_bend_is_lit_on_the_side_the_eye_sees() {
     let mut inside = arm();
     inside.normals = vec![[0.0, 0.0, 1.0]; 8];
-    let images = cache(vec![arm(), inside]);
+    let images = models(vec![arm(), inside]);
     let joints = || vec![IDENTITY, IDENTITY];
     let draw = |op: Op| picture(&list(&[Op::Scene(scene()), op]), &images);
     let middle = |p: Vec<u8>| p[4 * (16 * 32 + 16)];

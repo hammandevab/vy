@@ -2,81 +2,32 @@
 //! thinned out with height, what an `AIR` costs, and that the one who
 //! draws does not trust it.
 
-use vy_dl::{Air, DisplayList, Look, Mesh, Op, Scene};
+use vy_dl::{Air, DisplayList, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, layer};
-use crate::{ImageCache, Model, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+use crate::stage::{facing, look, mesh, models, picture, pixel, stage};
+use crate::{ImageCache, Model};
 
 /// Fog as thick as it gets at any depth: red.
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
-        sun: [0.8, 0.8, 0.8],
-        sky: [0.3, 0.3, 0.35],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.9, 0.0, 0.0],
         fog_start: 0.0,
         fog_full: 1.0,
         fog_most: 1.0,
-        shadow_centre: [0.0, 0.0, 8.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
 /// A grey wall facing the eye at depth 8, from height −4 to 4: from row 0
 /// of a 32 x 32 window to row 32.
 fn wall() -> Model {
-    let positions = vec![
-        [-4.0, -4.0, 8.0],
-        [4.0, -4.0, 8.0],
-        [4.0, 4.0, 8.0],
-        [-4.0, 4.0, 8.0],
-    ];
-    Model {
-        normals: vec![[0.0, 0.0, -1.0]; 4],
-        uvs: vec![[0.0, 0.0]; 4],
-        colors: vec![[120, 120, 120]; 4],
-        len: 8 + 36 * 4 + 2 * 6,
-        skin: None,
-        positions,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    }
-}
-
-fn mesh() -> Mesh {
-    Mesh {
-        model: 1,
-        matrix: IDENTITY,
-        image: 0,
-        tint: [1.0; 3],
-        gloss: 0.0,
-        flags: 0,
-    }
+    facing(4.0, 8.0, [120, 120, 120])
 }
 
 fn cache() -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    images.models.add(wall()).unwrap();
-    images
+    models(vec![wall()])
 }
 
 fn list(air: Option<Air>) -> Vec<u8> {
@@ -92,28 +43,19 @@ fn list(air: Option<Air>) -> Vec<u8> {
     dl.bytes().to_vec()
 }
 
-fn picture(bytes: &[u8]) -> Vec<u8> {
-    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
-        .unwrap()
-        .image
-        .data
-}
-
-fn pixel(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let at = 4 * (y * 32 + x);
-    [p[at], p[at + 1], p[at + 2]]
-}
-
 /// SPEC-L.13.1: without an `AIR` the wall is all fog; with one whose base
 /// is the wall's middle the fog is as before below it and thins out
 /// above it, the more the higher.
 #[test]
 fn spec_l_13_1_the_fog_thins_out_with_height() {
-    let plain = picture(&list(None));
-    let aired = picture(&list(Some(Air {
-        base: 0.0,
-        falloff: 1.0,
-    })));
+    let plain = picture(&list(None), &cache());
+    let aired = picture(
+        &list(Some(Air {
+            base: 0.0,
+            falloff: 1.0,
+        })),
+        &cache(),
+    );
     // All fog without: red, no green.
     assert_eq!(pixel(&plain, 16, 2)[1], 0);
     assert_eq!(pixel(&plain, 16, 28)[1], 0);

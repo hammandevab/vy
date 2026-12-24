@@ -3,42 +3,18 @@
 //! surfaces, what a `MATTER` costs, and that the one who draws does not
 //! trust it.
 
-use vy_dl::{DisplayList, Look, Matter, Mesh, Op, Scene};
+use vy_dl::{DisplayList, Matter, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, layer};
+use crate::stage::{look, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
-        sun: [0.8, 0.8, 0.8],
         sky: [0.5, 0.5, 0.6],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
-        shadow_centre: [0.0, 0.0, 8.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 

@@ -5,44 +5,26 @@
 //! draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{Look, Many, Mesh, Op, Scene, Shade, Wind};
+use vy_dl::{Many, Mesh, Op, Scene, Shade, Wind};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, draw, layer, sway, swayed};
+use crate::stage::{look, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The eye at z = −6 and a little up, looking along +z; the sun high and to
 /// the side, so that the pole's shadow falls on the floor.
 fn scene() -> Scene {
     Scene {
         view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 6.0],
-        focal: 32.0,
         centre: [24.0, 24.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [-0.6, 1.0, -0.3],
         sun: [1.0, 0.95, 0.9],
         sky: [0.3, 0.35, 0.4],
         ground: [0.2, 0.2, 0.2],
-        fog: [0.0, 0.0, 0.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 0.0],
         shadow_radius: 6.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 

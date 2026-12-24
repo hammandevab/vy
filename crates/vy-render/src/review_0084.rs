@@ -11,9 +11,8 @@ use std::time::Instant;
 use vy_dl::{Grade, Look, Mesh, Op, Relief, Scene, Shade};
 
 use crate::scene3d::{charge, draw, finished, layer, occlusion, shafts, sharpened, Depths};
+use crate::stage::IDENTITY;
 use crate::{ImageCache, Model, RgbaImage};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The logical window: 64 x 48, the line of sight through (32, 24).
 const LOGICAL: (f64, f64) = (64.0, 48.0);

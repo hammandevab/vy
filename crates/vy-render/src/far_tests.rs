@@ -7,9 +7,8 @@ use vy_dl::{Far, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, draw, far_scene, layer};
+use crate::stage::{pixel, stage, IDENTITY};
 use crate::{ImageCache, Model};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The eye 200 above the ground looking straight down, x to the right and
 /// z up the window, 100 units each way in view; the sun up and to the
@@ -20,22 +19,18 @@ fn scene() -> Scene {
         view: [
             1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 200.0,
         ],
-        focal: 32.0,
-        centre: [16.0, 16.0],
         near: 1.0,
         far: 400.0,
         sun_dir: [1.0, 1.0, 0.0],
         sun: [0.5, 0.5, 0.5],
         sky: [0.25, 0.25, 0.25],
         ground: [0.25, 0.25, 0.25],
-        fog: [0.0, 0.0, 0.0],
         fog_start: 500.0,
         fog_full: 600.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 0.0],
         shadow_radius: 20.0,
         shadow_reach: 60.0,
-        clear: [0.0, 0.0, 0.0],
+        ..stage()
     }
 }
 
@@ -133,11 +128,6 @@ fn picture(ops: &[Op]) -> Vec<u8> {
     draw(&l, 32, 32, 1.0, l.meshes.len())
 }
 
-fn px(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let i = 4 * (y * 32 + x);
-    [p[i], p[i + 1], p[i + 2]]
-}
-
 const FAR: Far = Far {
     centre: [20.0, 0.0, 0.0],
     radius: 70.0,
@@ -154,17 +144,17 @@ fn spec_l_25_2_the_second_map_shades_where_the_first_does_not_reach() {
     let both = picture(&ops(Some(FAR)));
     // Column 24 is the ground 50 to the right: left of the far box.
     let lum = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
-    let (lit, shaded) = (px(&first, 24, 16), px(&both, 24, 16));
+    let (lit, shaded) = (pixel(&first, 24, 16), pixel(&both, 24, 16));
     assert!(
         lum(shaded) + 60 < lum(lit),
         "the far box's shadow: {shaded:?}, none: {lit:?}"
     );
-    assert_eq!(shaded, px(&first, 14, 16), "as dark as the near shadow");
+    assert_eq!(shaded, pixel(&first, 14, 16), "as dark as the near shadow");
     // Column 14 is the ground 10 left of the middle, in the first map.
-    assert_eq!(px(&both, 14, 16), px(&first, 14, 16));
+    assert_eq!(pixel(&both, 14, 16), pixel(&first, 14, 16));
     // The ground far from both boxes is lit as before.
     for x in [2, 8, 20, 30] {
-        assert_eq!(px(&both, x, 16), px(&first, x, 16), "column {x}");
+        assert_eq!(pixel(&both, x, 16), pixel(&first, x, 16), "column {x}");
     }
 }
 
@@ -198,7 +188,7 @@ fn spec_l_25_1_a_cut_has_its_holes_in_the_second_map() {
         }
         ops.extend(far.map(Op::Far));
         let l = layer(&ops, &images).unwrap();
-        px(&draw(&l, 32, 32, 1.0, l.meshes.len()), 24, 16)
+        pixel(&draw(&l, 32, 32, 1.0, l.meshes.len()), 24, 16)
     };
     assert_ne!(
         with(Some(FAR), false),
