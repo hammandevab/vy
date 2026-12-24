@@ -2336,6 +2336,7 @@ impl Shell {
                         tab.has_tree = Some(false);
                     }
                     tab.display_list = display_list;
+                    tab.images.begin_frame();
                     tab.rendered = None;
                     brev::sealed_redraw(tab);
                     tab.wants_more = wants_more;
@@ -2372,7 +2373,7 @@ impl Shell {
             }
             ToShell::ImageDrop { id: rid } => {
                 if let Some(tab) = self.tab_mut(id) {
-                    tab.images.drop_decoded(rid);
+                    tab.images.let_go(rid);
                 }
             }
             ToShell::Model { id: model, bytes } => {

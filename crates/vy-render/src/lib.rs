@@ -551,27 +551,27 @@ mod tests {
         assert_eq!(cache.decoded_bytes(), MAX_IMAGE_CACHE_BYTES);
     }
 
-    /// SPEC-9.3.11: what no list has drawn for the longest gives up its room
-    /// to what the open list draws, and is decoded again when it is drawn;
-    /// nothing the open list draws is let go, and an image without room is
+    /// SPEC-9.3.11: what no frame has drawn for the longest gives up its room
+    /// to what this one draws, and is decoded again when it is drawn;
+    /// nothing this frame has drawn is let go, and an image without room is
     /// tried again in the next.
     #[test]
-    fn spec_9_3_11_an_image_no_list_draws_gives_up_its_room() {
+    fn spec_9_3_11_an_image_that_is_not_drawn_gives_up_its_room() {
         let pixel = |c: u8| Resource {
             bytes: png(1, 1, |_, _| [c, 2, 3, 4]),
             pixels: Some((1, 1)),
         };
         let mut cache = ImageCache::new((1..=4).map(pixel).collect());
         cache.hold_at_most(8);
-        cache.begin_list();
+        cache.begin_frame();
         cache.decode(1).unwrap();
         cache.decode(2).unwrap();
-        // One list draws three: the third has no room, and is not decoded.
+        // One frame draws three: the third has no room, and is not decoded.
         assert_eq!(cache.decode(3), Err(ImageError::CacheFull));
         assert_eq!((cache.decodes(), cache.decoded_bytes()), (2, 8));
         assert!(cache.take_dropped().is_empty());
         // The next draws 1 and 3: 2 goes.
-        cache.begin_list();
+        cache.begin_frame();
         cache.decode(1).unwrap();
         let before = cache.generation();
         assert_eq!(cache.decode(3).unwrap().data[0], 3);
@@ -579,29 +579,82 @@ mod tests {
         assert_eq!(cache.get(2), Err(ImageError::Unknown));
         assert_eq!(cache.take_dropped(), [2]);
         assert!(cache.take_dropped().is_empty());
-        // Then only 3, and then 2 and 4: 1 goes before 3, each comes back as
-        // it was, and never more than the limit is held.
-        cache.begin_list();
+        // Then only 3, and then 2 and 4: 1 goes before 3, 2 comes back as it
+        // was, and never more than the limit is held.
+        cache.begin_frame();
         cache.decode(3).unwrap();
-        cache.begin_list();
+        cache.begin_frame();
         assert_eq!(cache.decode(2).unwrap().data, [2, 2, 3, 4]);
         assert_eq!(cache.take_dropped(), [1]);
         cache.decode(4).unwrap();
         assert_eq!(cache.take_dropped(), [3]);
         assert_eq!(cache.decoded_bytes(), 8);
-        // Whoever holds a copy lets go of its own when told, and takes it
-        // again.
+    }
+
+    /// SPEC-9.3.11, review 0196: decoding is not charged, so a page that has
+    /// the same images decoded over and over does it at a pace: a cache's
+    /// worth in 120 frames. The first time of each is not counted.
+    #[test]
+    fn spec_9_3_11_what_is_decoded_again_has_a_pace() {
+        let pixel = |c: u8| Resource {
+            bytes: png(1, 1, |_, _| [c, 2, 3, 4]),
+            pixels: Some((1, 1)),
+        };
+        let mut cache = ImageCache::new((1..=3).map(pixel).collect());
+        cache.hold_at_most(8);
+        let mut drawn = 0;
+        for frame in 0..240u16 {
+            cache.begin_frame();
+            // One of three in turn, with room for two: decoded each time.
+            drawn += u32::from(cache.decode(frame % 3 + 1).is_ok());
+        }
+        assert_eq!(cache.decodes(), 3 + 2 + 2);
+        // Those refused were let be, and what was held went on being drawn.
+        assert!(drawn > 150, "{drawn}");
+        for _ in 0..120 {
+            cache.begin_frame();
+        }
+        for id in 1..=3 {
+            cache.begin_frame();
+            assert!(cache.decode(id).is_ok(), "{id}: after a while again");
+        }
+    }
+
+    /// SPEC-9.3.11: whoever holds a copy lets go of its own when told, but
+    /// has it for what is shown until the next frame; its room is free at
+    /// once, and no more than as much again is held like that.
+    #[test]
+    fn spec_9_3_11_a_copy_keeps_what_is_shown_until_the_next_frame() {
+        let one = |c: u8| RgbaImage {
+            width: 1,
+            height: 1,
+            data: vec![c, 0, 0, 255],
+        };
         let mut copy = ImageCache::empty(4);
         copy.hold_at_most(4);
-        assert!(copy.set_decoded(2, cache.get(2).unwrap().clone()));
-        assert!(!copy.set_decoded(4, cache.get(4).unwrap().clone()));
-        copy.drop_decoded(2);
-        copy.drop_decoded(2);
-        copy.drop_decoded(0);
-        copy.drop_decoded(99);
+        assert!(copy.set_decoded(2, one(2)));
+        assert!(!copy.set_decoded(4, one(4)), "no room");
+        assert!(!copy.set_decoded(2, one(9)), "held already");
+        copy.let_go(2);
+        copy.let_go(2);
+        copy.let_go(0);
+        copy.let_go(99);
+        assert_eq!(copy.get(2).unwrap().data[0], 2, "still shown");
+        assert!(copy.set_decoded(4, one(4)));
+        assert_eq!(copy.decoded_bytes(), 4);
+        // More than a cache's worth waiting to go: the next goes at once.
+        copy.let_go(4);
+        assert_eq!(copy.get(4), Err(ImageError::Unknown));
+        assert_eq!(copy.decoded_bytes(), 0);
+        copy.begin_frame();
         assert_eq!(copy.get(2), Err(ImageError::Unknown));
-        assert!(copy.set_decoded(4, cache.get(4).unwrap().clone()));
-        assert!(!copy.set_decoded(2, cache.get(2).unwrap().clone()));
+        // One that is to go and comes again before the frame is the new one.
+        assert!(copy.set_decoded(2, one(5)));
+        copy.let_go(2);
+        assert!(copy.set_decoded(2, one(6)));
+        copy.begin_frame();
+        assert_eq!(copy.get(2).unwrap().data[0], 6);
+        assert_eq!(copy.decoded_bytes(), 4);
     }
 
     /// SPEC-6.5.1, SPEC-12.2.2: `decode_png`, which reads goldens back, checks

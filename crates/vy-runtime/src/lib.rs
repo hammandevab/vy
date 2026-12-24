@@ -767,6 +767,7 @@ impl<E: Engine> Runtime<E> {
             // The plays of a frame are counted from where it begins
             // (SPEC-F.2.4).
             host.sounds.plays = 0;
+            host.images.begin_frame();
             host.clear_sem();
             // A list left open by an earlier export is closed here, so the
             // frame's own `dl_begin` always starts fresh (SPEC-6.1.2).

@@ -3061,8 +3061,8 @@ fn spec_8_1_2_declared_image_size_is_checked() {
 }
 
 /// SPEC-9.3.11: a page that draws one image after another, more than there is
-/// room for in all, draws each of them however long it goes on: a list lets
-/// go of what the lists before it drew.
+/// room for in all, draws each of them: a frame lets go of what the frames
+/// before it drew.
 #[test]
 fn spec_9_3_11_a_page_draws_more_images_than_there_is_room_for() {
     let two = |c: u8| vy_render::Resource::with_size(png(2, 1, [c, 0, 0, 255]), 2, 1);
@@ -3075,7 +3075,7 @@ fn spec_9_3_11_a_page_draws_more_images_than_there_is_room_for() {
     rt.host_mut().images.hold_at_most(16);
     rt.init(4, 2, 1.0).unwrap();
     let mut held = std::collections::BTreeSet::new();
-    for id in [1u16, 2, 3, 1, 2, 3, 3, 2] {
+    for id in [1u16, 2, 3, 3, 1, 2, 2, 1] {
         let dl = rt.frame_with_dt(i32::from(id) * 10).unwrap().to_vec();
         assert_eq!(vy_dl::decode(&dl).unwrap().len(), 1, "resource {id}");
         for gone in rt.take_dropped_images() {
@@ -3087,7 +3087,48 @@ fn spec_9_3_11_a_page_draws_more_images_than_there_is_room_for() {
         assert_eq!(rt.image_cache().decoded_bytes(), 8 * held.len());
     }
     assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
-    assert!(rt.image_cache().decodes() > 3);
+    assert_eq!(rt.image_cache().decodes(), 3 + 2);
+}
+
+/// SPEC-9.3.11, review 0196: a frame lets go of nothing it has drawn itself,
+/// however many lists it has: a page cannot have two images decoded over and
+/// over in one frame.
+#[test]
+fn spec_9_3_11_many_lists_in_a_frame_decode_nothing_twice() {
+    let two = |c: u8| vy_render::Resource::with_size(png(2, 1, [c, 0, 0, 255]), 2, 1);
+    let opts = Options {
+        resources: vec![two(1), two(2)],
+        ..Options::default()
+    };
+    let bytes = wasm(&format!(
+        r#"(module
+            (import "vy" "dl_begin" (func $dl_begin (result i32)))
+            (import "vy" "dl_end" (func $dl_end (result i32)))
+            (import "vy" "dl_image" (func $dl_image (param f32 f32 f32 f32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            {INIT_OK}
+            (func (export "vy_frame") (param i32) (result i32)
+                (local $n i32)
+                (loop $again
+                    (drop (call $dl_begin))
+                    (drop (call $dl_image (f32.const 0) (f32.const 0) (f32.const 4) (f32.const 2)
+                        (i32.add (i32.and (local.get $n) (i32.const 1)) (i32.const 1))
+                        (i32.const 0)))
+                    (drop (call $dl_end))
+                    (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                    (br_if $again (i32.lt_s (local.get $n) (i32.const 50))))
+                i32.const 1)
+            {STUBS})"#
+    ));
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+    rt.host_mut().images.hold_at_most(8);
+    rt.init(4, 2, 1.0).unwrap();
+    rt.frame_with_dt(16).unwrap();
+    assert_eq!(rt.image_cache().decodes(), 1);
+    for _ in 0..10 {
+        rt.frame_with_dt(16).unwrap();
+    }
+    assert!(rt.image_cache().decodes() <= 3);
 }
 
 /// SPEC-8.2.1, SPEC-8.2.2: the headless host grants capabilities by their

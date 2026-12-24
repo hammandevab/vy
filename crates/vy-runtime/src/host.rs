@@ -19,8 +19,9 @@
 //!   budget (SPEC-5.3.3): at [`crate::FUEL_PER_DRAW_BYTE`] what a `dl_*`
 //!   call reads and writes for the display list, at
 //!   [`crate::FUEL_PER_HOST_BYTE`] everything else. Decoding a package
-//!   resource is the exception: a one-time cost bounded by the manifest,
-//!   charged to nobody (SPEC-6.5.1).
+//!   resource is the exception: a cost bounded by the manifest and, for
+//!   what is decoded again, by a pace (SPEC-9.3.11), charged to nobody
+//!   (SPEC-6.5.1).
 //!
 //! The imports are plain functions of the host state, the page's memory
 //! ([`PageMemory`], when the import reads or writes it) and the import's
@@ -1254,7 +1255,6 @@ pub(crate) fn dl_begin(host: &mut Host) -> i32 {
     match host.dl.begin() {
         Ok(()) => {
             host.links.clear();
-            host.images.begin_list();
             err::OK
         }
         Err(code) => host.refuse("dl_begin", &code.into()),
@@ -1356,11 +1356,11 @@ pub(crate) fn dl_image(
             Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
             _ => return Err(Fault::Code(err::E_RESOURCE)),
         };
-        // Decoded at first use (SPEC-6.5.1). Decoding is a
-        // one-time cost bounded by the signed manifest, not by
-        // what the module does per frame, so it is not charged
-        // to the frame budget (SPEC-5.3.3); M3 decodes off the
-        // UI thread.
+        // Decoded at first use (SPEC-6.5.1), and again when it has
+        // been let go (SPEC-9.3.11). The cost is bounded by the signed
+        // manifest and by the cache's own pace, not by what the module
+        // does per frame, so it is not charged to the frame budget
+        // (SPEC-5.3.3); M3 decodes off the UI thread.
         host.images.ensure(id);
         if let Err(e) = host.images.get(id) {
             host.host_log(format!("dl_image: resource {id}: {e}"));
