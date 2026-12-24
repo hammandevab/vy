@@ -10,7 +10,7 @@ use crate::manifest::{Manifest, MAX_MANIFEST_BYTES};
 use crate::validate::{Problem, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES};
 use crate::{Error, Hash};
 use std::fmt;
-use std::io::Read;
+use std::io::{Read, Write};
 
 /// Media type of a whole package (SPEC-4.4.1, SPEC-7.2.1).
 pub const MEDIA_PACKAGE: &str = "application/vy-package+zstd";
@@ -112,8 +112,12 @@ impl Package {
         for (i, r) in self.resources.iter().enumerate() {
             entries.push((format!("{ENTRY_RESOURCE_PREFIX}{}", i + 1), r));
         }
-        let tar = tar_write(&entries);
-        zstd::stream::encode_all(&tar[..], ZSTD_LEVEL).map_err(|e| Error::Io(e.to_string()))
+        // Entry by entry into the encoder: the archive, which is as large as
+        // the package, is never held beside it.
+        let io = |e: std::io::Error| Error::Io(e.to_string());
+        let mut out = zstd::stream::Encoder::new(Vec::new(), ZSTD_LEVEL).map_err(io)?;
+        tar_into(&mut out, &entries).map_err(io)?;
+        out.finish().map_err(io)
     }
 
     /// Unframe, decode the manifest and validate it against the bytes
@@ -248,6 +252,12 @@ fn octal(field: &mut [u8], value: u64) {
 /// Write a ustar stream with regular files and fixed metadata.
 pub fn tar_write(entries: &[(String, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
+    tar_into(&mut out, entries).expect("a Vec takes what it is given");
+    out
+}
+
+/// [`tar_write`] to whatever takes the bytes, a piece at a time.
+fn tar_into(out: &mut impl Write, entries: &[(String, &[u8])]) -> std::io::Result<()> {
     for (name, data) in entries {
         let mut h = [0u8; BLOCK];
         let name = name.as_bytes();
@@ -267,13 +277,11 @@ pub fn tar_write(entries: &[(String, &[u8])]) -> Vec<u8> {
         let sum: u64 = h.iter().map(|&b| u64::from(b)).sum();
         let chk = format!("{sum:06o}\0 ");
         h[148..156].copy_from_slice(chk.as_bytes());
-        out.extend_from_slice(&h);
-        out.extend_from_slice(data);
-        let pad = (BLOCK - data.len() % BLOCK) % BLOCK;
-        out.extend(std::iter::repeat_n(0u8, pad));
+        out.write_all(&h)?;
+        out.write_all(data)?;
+        out.write_all(&[0; BLOCK][..(BLOCK - data.len() % BLOCK) % BLOCK])?;
     }
-    out.extend(std::iter::repeat_n(0u8, 2 * BLOCK));
-    out
+    out.write_all(&[0; 2 * BLOCK])
 }
 
 fn parse_octal(field: &[u8]) -> Result<u64, String> {
