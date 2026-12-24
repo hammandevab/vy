@@ -9,7 +9,7 @@
 //   name the site does not publish, and the link only where the viewer
 //   runs the page;
 // - Hopp, from its signed package through the served viewer, draws the
-//   golden image of hopp-800x600@1-unsaved on the canvas, the same with
+//   golden image of hopp-1280x800@1 on the canvas, the same with
 //   `?package=chat` in the address, and a key press starts its run;
 // - a key, the modifier keys, a click and the wheel reach a page as the
 //   client gives them, Tab moves no key to the page and keeps the keyboard
@@ -41,7 +41,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
-  servedSite, startServe, eventPage, eventBars, randomPage, randomBars, golden, differing, root,
+  servedSite, startServe, eventPage, eventBars, randomPage, randomBars, keptPage, keptBars, golden, differing, root,
   decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, freePort, roomWasm, netPage, netBars,
   vyId, approveAsVyberWeb,
 } from './common.mjs';
@@ -126,6 +126,14 @@ export async function servedViewer({ send, evaluate }) {
       summary: 'W4 C: frågar vem användaren är på tangenten I, och visar svaren som streck.',
     },
     wasm: eventPage({ lockOnKey: true, idSign: true }),
+  }, {
+    // W5: a page that counts its keys and remembers them (SPEC-7.2.8).
+    name: 'minns',
+    draft: {
+      ...hello, name: 'Minns', memory_max: 2, capabilities: { storage: { quota_kb: 1 } },
+      summary: 'W5: räknar tangenter och minns dem till nästa besök.',
+    },
+    wasm: keptPage(),
   }], { origin: here, rooms: { arena: roomWasm('arena') } });
   // W4, step C: the site is its own ID service, signing as the name it is
   // reached by here, with a web issuer key made for this run only.
@@ -136,7 +144,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, rum, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, slump, tangenter, tassar',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -209,13 +217,15 @@ export async function servedViewer({ send, evaluate }) {
       return state();
     };
 
-    const g = golden('hopp-800x600@1-unsaved');
+    // As large as its photo with `storage` (the web view keeps it, SPEC-7.2.8).
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
+    const g = golden('hopp-1280x800@1');
     for (const path of ['/webb/hopp', '/webb/hopp?package=chat']) {
       const s = await open(path);
       const c = await canvas();
       const diff = c.w === g.width && c.h === g.height ? differing(c.px, g) : c.w * c.h;
       check(s.state === 'running' && diff <= 0.001 * c.w * c.h,
-        `${path}: ${s.status} ${c.w}x${c.h}, ${diff} pixels differ from hopp-800x600@1-unsaved, keyboard on ${s.focused}`);
+        `${path}: ${s.status} ${c.w}x${c.h}, ${diff} pixels differ from hopp-1280x800@1, keyboard on ${s.focused}`);
     }
     // The core came gzipped (granskning 0133, fynd 5), and the line for a
     // script that never starts is not shown.
@@ -247,7 +257,9 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(2000);
     const f1 = (await state()).frames;
     await key('ArrowRight', 'ArrowRight', 39, 'keyUp');
-    console.log(`  info   Hopp running at 800x600 in this Chrome: ${((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0)} frames a second`);
+    console.log(`  info   Hopp running at 1280x800 in this Chrome: ${((f1 - f0) * 1000 / (Date.now() - t0)).toFixed(0)} frames a second`);
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
 
     // ---- every kind of input on the event page -------------------------------------
     await open('/webb/tangenter');
@@ -312,6 +324,34 @@ export async function servedViewer({ send, evaluate }) {
     }
     check(drawn[0] !== drawn[1] && drawn.every((d) => d !== '0,0,0,0'),
       `two visits of a page drew ${drawn.join(' and ')} from random`);
+    await open('/webb/tangenter');
+
+    // ---- what a page keeps in the browser (W5, SPEC-7.2.8) --------------------------
+    // Three keys are counted; a second later they are kept, and the next
+    // visit starts with them. Another page of the site that does not ask
+    // for storage says so in its row, as before.
+    const countKey = async () => {
+      await key('KeyA', 'a', 65, 'rawKeyDown');
+      await key('KeyA', 'a', 65, 'keyUp');
+      await sleep(150);
+    };
+    const databases = () => evaluate('indexedDB.databases().then((all) => all.map((d) => d.name).join())');
+    await open('/webb/tangenter');
+    const before5 = await databases();
+    await open('/webb/minns');
+    const visit1 = keptBars((await canvas()).px, 800);
+    for (let i = 0; i < 3; i++) await countKey();
+    const counted = keptBars((await canvas()).px, 800);
+    await sleep(1500);
+    await open('/webb/minns');
+    const visit2 = keptBars((await canvas()).px, 800);
+    const keepsRow = await evaluate("document.getElementById('vy-status').textContent");
+    check(visit1[0] === 0 && visit1[1] === -20 && counted[0] === 3 && counted[2] === 0 && visit2[0] === 3 && visit2[1] === 4,
+      `a page's storage: first visit [${visit1}], after three keys [${counted}], the next visit [${visit2}]`);
+    const after5 = await databases();
+    check(!before5.includes('vy-webb-lager') && after5.includes('vy-webb-lager'),
+      `the browser's databases before a page had kept anything: "${before5}", after: "${after5}"`);
+    check(keepsRow === 'Webbvisningens läge: sidan sparar bara i den här webbläsaren.', `the row says "${keepsRow}"`);
     await open('/webb/tangenter');
 
     // ---- without scripts: the page says what to do after 8 s ------------------------
@@ -664,7 +704,7 @@ export async function servedViewer({ send, evaluate }) {
     const firstMs = Date.now() - navigated;
     const timing = await evaluate(`(() => { const c = document.getElementById('vy');
       return { load: c.dataset.loadMs, init: c.dataset.initMs, gpu: c.dataset.gpu ?? null }; })()`);
-    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.'
+    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar bara i den här webbläsaren.'
       && typeof timing.gpu === 'string',
     `/webb/arena: ${first.state}, drawn on ${timing.gpu}, the row: "${first.status}"`);
     const [rewriteMs, compileMs, instantiateMs] = (timing.load ?? '0,0,0').split(',').map(Number);

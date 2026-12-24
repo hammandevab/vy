@@ -1021,6 +1021,61 @@ export function eventBars(rgba, width) {
 }
 
 /**
+ * A page that counts the keys it was given and keeps the count with
+ * `state_put` under the key "n" (SPEC-5.2.9), Backspace with
+ * `state_delete`. Red bars from the top left, 20 apart: the count plus 10,
+ * what `state_get` returned in vy_init plus 50, and what the last
+ * `state_put` or `state_delete` returned plus 50.
+ */
+export function keptPage() {
+  const load = (at) => [0x41, 0x00, 0x28, 0x02, ...uleb(at)];
+  const bar = (i, at, more) => [
+    ...op.f32(0), ...op.f32(i * 20), ...load(at), ...op.i32(more), 0x6a, 0xb2, ...op.f32(10), ...op.f32(0),
+    ...op.i32(0xff0000ff | 0), ...op.call(5), ...op.drop,
+  ];
+  const count = 16;
+  const got = 20;
+  const put = 24;
+  const key = (hid, then) => [...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(hid), 0x46, 0x71, 0x04, 0x40, ...then, 0x0b];
+  const other = (hid, then) => [...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(hid), 0x47, 0x71, 0x04, 0x40, ...then, 0x0b];
+  return page({
+    imports: [['state_put', [I32, I32, I32, I32], [I32]], ['state_get', [I32, I32, I32, I32], [I32]],
+      ['state_delete', [I32, I32], [I32]],
+      ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]]],
+    frame: [...op.call(3), ...op.drop, ...bar(0, count, 10), ...bar(1, got, 50), ...bar(2, put, 50), ...op.call(4), ...op.drop],
+    data: [8, [...Buffer.from('n')]],
+    extra: {
+      init: [
+        0x41, 0x00, ...op.i32(8), ...op.i32(1), ...op.i32(count), ...op.i32(4), ...op.call(1), 0x36, 0x02, ...uleb(got),
+        ...op.i32(0),
+      ],
+      event: [
+        // Backspace (HID 42) lets the key go; every other key counts one up.
+        ...key(42, [
+          0x41, 0x00, ...op.i32(8), ...op.i32(1), ...op.call(2), 0x36, 0x02, ...uleb(put),
+          0x41, 0x00, ...op.i32(0), 0x36, 0x02, ...uleb(count),
+        ]),
+        ...other(42, [
+          0x41, 0x00, ...load(count), ...op.i32(1), 0x6a, 0x36, 0x02, ...uleb(count),
+          0x41, 0x00, ...op.i32(8), ...op.i32(1), ...op.i32(count), ...op.i32(4), ...op.call(0), 0x36, 0x02, ...uleb(put),
+        ]),
+        ...op.i32(1),
+      ],
+    },
+  });
+}
+
+/** What keptPage drew, from RGBA rows `width` wide: [count, got, put]. */
+export function keptBars(rgba, width) {
+  const run = (y) => {
+    let n = 0;
+    while (n < width && rgba[(y * width + n) * 4] > 200 && rgba[(y * width + n) * 4 + 1] < 50) n++;
+    return n;
+  };
+  return [run(5) - 10, run(25) - 50, run(45) - 50];
+}
+
+/**
  * A page that draws its first four `random` bytes (SPEC-5.2.11) as four
  * red bars from the top left, as wide in pixels as each byte, 20 apart.
  */

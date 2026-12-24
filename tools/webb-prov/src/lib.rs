@@ -254,7 +254,14 @@ thread_local! {
     /// Set by [`webb_id_offer`] for the next package loaded: what the main
     /// thread can give of `identity` (W4, step C, SPEC-7.2.7).
     static ID_OFFER: Cell<IdGrant> = const { Cell::new(IdGrant::Off) };
+    /// What the browser keeps for the web view's origin, for the next
+    /// package loaded ([`webb_kept`]); `None` when it keeps nothing here.
+    static KEPT: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
+
+/// The most of a page's `storage` the web view grants without asking: what
+/// the client's standard policy grants (SPEC-8.2.3).
+const STORAGE_KB: u32 = 1024;
 
 /// The runtime of the page, and what the canvas was last given.
 struct Page {
@@ -412,8 +419,8 @@ pub unsafe extern "C" fn webb_load(ptr: *const u8, len: u32, memory_max: u32) ->
 /// [`webb_site`] before it no capability is granted, and
 /// [`webb_package_info`] says why the page is not trusted. After it the
 /// page runs in the web view's mode (SPEC-7.2.3): `ime` if it asks for it,
-/// `net` only to its own rooms and only as [`own_rooms`] says, and nothing
-/// else. 0 and the module to run in `out`, or -1 and why in `out`, with
+/// `net` only to its own rooms and only as [`own_rooms`] says, `storage`
+/// where the browser keeps it ([`webb_kept`]), and nothing else. 0 and the module to run in `out`, or -1 and why in `out`, with
 /// the client's text for a refused package.
 #[no_mangle]
 pub unsafe extern "C" fn webb_load_package(
@@ -425,6 +432,7 @@ pub unsafe extern "C" fn webb_load_package(
     // Taken first, so that they are for this package and no later one.
     let site = SITE.with(|s| s.borrow_mut().take());
     let offer = ID_OFFER.with(|o| o.replace(IdGrant::Off));
+    let kept = KEPT.with(|k| k.borrow_mut().take());
     let bytes = std::slice::from_raw_parts(ptr, len as usize);
     let keys = if key_len == u32::MAX {
         Err("the glue could not fetch it".to_string())
@@ -467,6 +475,7 @@ pub unsafe extern "C" fn webb_load_package(
     // have it here, "off" when it could and the main thread offers none
     // (the browser is not paired), "ask" or "on" as offered.
     let mut identity = "none";
+    let mut storage = false;
     if let Some((origin, page)) = site {
         let caps = &manifest.capabilities;
         let asked = caps.net.as_ref().map_or(&[][..], |net| &net.origins[..]);
@@ -498,6 +507,20 @@ pub unsafe extern "C" fn webb_load_package(
             options.capabilities.ime = true;
             ime = true;
         }
+        // `storage` where the browser keeps it, for a page whose signature
+        // holds, as much as the client grants without asking
+        // (SPEC-7.2.8). What does not parse is no storage, as in the
+        // client.
+        let signed = matches!(restriction, package::Restriction::NotConfirmed { .. });
+        if let (Some(asked), Some(kept), true) = (&caps.storage, kept, signed) {
+            options.capabilities.storage = true;
+            options.storage_quota_bytes = u64::from(asked.quota_kb.min(STORAGE_KB)) << 10;
+            options.storage = vy_runtime::kept::decode(&kept)
+                .unwrap_or_default()
+                .into_iter()
+                .collect();
+            storage = true;
+        }
     }
     let key_id = manifest
         .sig
@@ -507,7 +530,7 @@ pub unsafe extern "C" fn webb_load_package(
     // `key_id` is any text and not signed: escaped like the name
     // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"id\":\"{}\"}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\"}}",
         json_string(&manifest.name),
         opened.package.identity().hex(),
         json_string(key_id),
@@ -516,6 +539,7 @@ pub unsafe extern "C" fn webb_load_package(
         manifest.resources.len(),
         rooms.is_some(),
         ime,
+        storage,
         identity,
     );
     let module = &opened.package.module;
@@ -551,6 +575,30 @@ pub unsafe extern "C" fn webb_site(
     };
     let site = (text(origin_ptr, origin_len), text(page_ptr, page_len));
     SITE.with(|s| *s.borrow_mut() = Some(site));
+}
+
+/// What the browser keeps for the web view's origin (SPEC-7.2.8, SPEC-9.5.1),
+/// in the form of `vy_runtime::kept`, for the next package loaded: a page
+/// that asks for `storage` starts with it. Not called where the browser
+/// keeps nothing (a private window, say): then no page gets `storage`.
+#[no_mangle]
+pub unsafe extern "C" fn webb_kept(ptr: *const u8, len: u32) {
+    let bytes = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+    KEPT.with(|k| *k.borrow_mut() = Some(bytes));
+}
+
+/// How many times the page has changed its storage: the glue keeps it anew
+/// when this has moved (SPEC-9.5.4).
+#[no_mangle]
+pub extern "C" fn webb_storage_revision() -> f64 {
+    with_page(|p| p.rt.storage_revision() as f64).unwrap_or(0.0)
+}
+
+/// The page's storage, in `out`, in the form [`webb_kept`] takes.
+#[no_mangle]
+pub extern "C" fn webb_storage() {
+    let bytes = with_page(|p| vy_runtime::kept::encode(p.rt.storage()));
+    out(bytes.unwrap_or_default());
 }
 
 /// The page's own rooms, `<origin>/_vy/room/<page>/`, when the web view

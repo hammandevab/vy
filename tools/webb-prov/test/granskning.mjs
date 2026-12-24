@@ -21,15 +21,17 @@ import {
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
   FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
-  YES_AFTER_MS,
+  YES_AFTER_MS, keeper,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
+  randomPage, randomBars, keptPage, keptBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
+
+const E_RESOURCE = -20;
 
 needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
@@ -1170,6 +1172,114 @@ test('W4 stage B: a page reaches its own rooms on the web view\'s origin, and no
   }
 });
 
+// W5 (docs/webb/W5.md, SPEC-7.2.8): what a page keeps in the browser. The
+// core starts a signed page that asks for `storage` with what the browser
+// kept, and gives back what the page has changed; a page whose signature
+// does not hold, one opened where the browser keeps nothing and one that
+// does not ask get none, as before.
+test('W5: a page keeps its storage in the browser and starts with it again (SPEC-7.2.8)', async () => {
+  const origin = 'http://127.0.0.1:9';
+  const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json'), 'utf8'));
+  const draft = (capabilities) => ({ ...hello, name: 'Minns', summary: 'W5: räknar tangenter och minns dem.', memory_max: 2, capabilities });
+  const site = servedSite([], [
+    { name: 'minns', draft: draft({ storage: { quota_kb: 1 } }), wasm: keptPage() },
+    { name: 'fragar-inte', draft: draft({}), wasm: keptPage() },
+  ]);
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    const vyp = (name) => new Uint8Array(readFileSync(join(site.dir, `${name}.vyp`)));
+    const W = 256;
+    let ms = 100;
+    const open = async (name, options, bytes = vyp(name)) => {
+      const p = await openPackage(core, bytes, keyFile, { live: true, ...options });
+      p.init(W, 80, 1);
+      const shown = () => {
+        while (p.wantsFrame()) p.frame();
+        return keptBars(p.render(W, 80, 1), W);
+      };
+      shown();
+      return {
+        p,
+        shown,
+        press: (code) => {
+          p.key({ code, down: true, ms: (ms += 10) });
+          p.key({ code, down: false, ms: (ms += 10) });
+          return shown();
+        },
+      };
+    };
+    // The browser's store, as a Map: every page of the origin has the same.
+    const kept = new Map([['x', [new Uint8Array([120]), new Uint8Array([7])]]]);
+    const store = {
+      writes: 0,
+      read: async () => [...kept.values()],
+      change: async (put, drop) => {
+        store.writes++;
+        for (const key of drop) kept.delete(String.fromCharCode(...key));
+        for (const e of put) kept.set(String.fromCharCode(...e[0]), e);
+      },
+    };
+    const here = { site: { origin, page: 'minns' } };
+
+    // First visit: nothing under its key; three keys are counted and kept.
+    let k = keeper(store);
+    let v = await open('minns', { ...here, kept: await k.load() });
+    assert(v.p.package.storage === true && v.p.storageRevision() === 0, `storage ${v.p.package.storage}, revision ${v.p.storageRevision()}`);
+    assert(v.shown()[1] === E_RESOURCE, `state_get before anything was kept: ${v.shown()[1]}`);
+    for (let i = 0; i < 3; i++) v.press('KeyA');
+    let bars = v.shown();
+    assert(bars[0] === 3 && bars[2] === 0 && v.p.storageRevision() === 3, `three keys: ${bars}, revision ${v.p.storageRevision()}`);
+    await k.save(v.p.storage());
+    assert(kept.get('n')?.[1][0] === 3 && kept.get('x')?.[1][0] === 7 && store.writes === 1,
+      `kept: n ${kept.get('n')?.[1]}, the other key ${kept.get('x')?.[1]}, ${store.writes} writes`);
+    // Nothing changed: nothing is written.
+    await k.save(v.p.storage());
+    assert(store.writes === 1, `an unchanged storage was written: ${store.writes}`);
+
+    // The next visit starts with it, goes on, and leaves what another tab
+    // wrote under another key meanwhile.
+    k = keeper(store);
+    v = await open('minns', { ...here, kept: await k.load() });
+    assert(v.shown()[0] === 3 && v.shown()[1] === 4, `the next visit: ${v.shown()}`);
+    kept.set('y', [new Uint8Array([121]), new Uint8Array([9])]);
+    kept.set('x', [new Uint8Array([120]), new Uint8Array([8])]);
+    v.press('KeyA');
+    await k.save(v.p.storage());
+    assert(kept.get('n')[1][0] === 4 && kept.get('x')[1][0] === 8 && kept.get('y')[1][0] === 9,
+      `after another tab wrote: n ${kept.get('n')[1]}, x ${kept.get('x')[1]}, y ${kept.get('y')[1]}`);
+    // What the page deletes is gone here too.
+    v.press('Backspace');
+    await k.save(v.p.storage());
+    assert(!kept.has('n') && kept.has('x'), 'a deleted key is still kept');
+
+    // No storage: the browser keeps nothing here, the page does not ask,
+    // the page is opened without the web view's origin, and a package
+    // whose signature does not hold.
+    const some = await keeper(store).load();
+    const forged = repacked(vyp('minns'), badSignature);
+    for (const [name, options, bytes, why] of [
+      ['minns', here, undefined, 'the browser keeps nothing'],
+      ['fragar-inte', { site: { origin, page: 'fragar-inte' }, kept: some }, undefined, 'it does not ask'],
+      ['minns', { kept: some }, undefined, 'there is no origin'],
+      ['minns', { ...here, kept: some }, forged, 'the signature does not hold'],
+    ]) {
+      const q = await open(name, options, bytes);
+      bars = q.press('KeyA');
+      assert(q.p.package.storage === false && bars[1] === E_DENIED && bars[2] === E_DENIED && q.p.storageRevision() === 0,
+        `${why}: storage ${q.p.package.storage}, state_get ${bars[1]}, state_put ${bars[2]}`);
+    }
+    // What was kept is for the next page alone, and what does not parse is
+    // no storage, as in the client.
+    const broken = await open('minns', { ...here, kept: new Uint8Array([255, 255, 255, 255, 1]) });
+    assert(broken.p.package.storage === true && broken.shown()[1] === E_RESOURCE, `broken bytes: ${broken.shown()}`);
+    // More than a page can have saved is not a page's.
+    const huge = keeper({ read: async () => [[new Uint8Array([1]), new Uint8Array((16 << 20) + 1)]], change: async () => {} });
+    assert((await huge.load()).length === 0, 'more than 16 MB was given to a page');
+  } finally {
+    site.close();
+  }
+});
+
 // W4, stage B: the main thread makes a page's request of its rooms with the
 // browser's fetch, and only that: no cookies, no Referer, no redirect
 // followed, not from the cache, and the answer read to the cap and a byte.
@@ -1342,6 +1452,8 @@ test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that 
 test('0145: the row says what the page has, and a request no one answers is given up as in the client (SPEC-7.2.3, SPEC-7.2.6)', async () => {
   for (const [has, want] of [
     [{}, 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.'],
+    [{ storage: true }, 'Webbvisningens läge: sidan sparar bara i den här webbläsaren.'],
+    [{ net: true, storage: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar bara i den här webbläsaren.'],
     [{ ime: true }, 'Webbvisningens läge: sidan får text från tangentbordet här, och sparar inget.'],
     [{ net: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar inget.'],
     [{ net: true, ime: true }, 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.'],

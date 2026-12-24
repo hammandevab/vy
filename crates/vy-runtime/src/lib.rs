@@ -22,6 +22,7 @@ pub mod compile_cache;
 pub mod compile_limit;
 pub mod host;
 pub mod imports;
+pub mod kept;
 pub mod page;
 mod rng;
 mod sealed;

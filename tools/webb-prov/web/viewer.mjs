@@ -176,7 +176,7 @@ async function main() {
       fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
     page = await openWorkerPackage(core, bytes, keys, {
-      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer,
+      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: true,
     });
   } catch (e) {
     say(`Webbvisningen kan inte öppna sidan: ${e.message.replace(/^refused: /, '')}`, 'failed');
@@ -232,7 +232,7 @@ async function main() {
     return;
   }
   // The web view's mode (SPEC-7.2.3), and what the page has in it.
-  const running = modeText({ net: page.package?.net, ime: page.package?.ime });
+  const running = modeText(page.package ?? {});
   say(running, 'running');
   // Why the web view cannot confirm the page's key, as VyberWeb's address
   // field says why it restricts a page (SPEC-7.4.3).
