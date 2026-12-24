@@ -2381,12 +2381,15 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         assert!(without.iter().any(|t| t.contains("sparas inte")));
 
         // More than the quota is not something the page stored: block's
-        // is 1 KB.
+        // is 512 KB.
         let mut over = parsed[0].clone();
-        over.state = vec![(b"block".to_vec(), vec![0; 1024])];
+        over.state = vec![(b"block".to_vec(), vec![0; 512 * 1024])];
         let r = run_case(&root(), &over, false);
         let problem = r.problem.unwrap_or_default();
-        assert!(problem.contains("quota is 1024 (SPEC-9.3.1)"), "{problem}");
+        assert!(
+            problem.contains("quota is 524288 (SPEC-9.3.1)"),
+            "{problem}"
+        );
 
         // In the suite: a stored value and a missing `storage` for each
         // page that stores.

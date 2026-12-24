@@ -613,6 +613,13 @@ impl<T: IpcTransport> TabLoop<T> {
 
     /// Images the runtime decoded since the last frame (SPEC-6.5.1).
     fn send_new_images(&mut self) -> io::Result<()> {
+        // Those let go first, so that the shell never holds more.
+        let gone = self.rt.as_mut().map(Runtime::take_dropped_images);
+        for id in gone.unwrap_or_default() {
+            if std::mem::take(&mut self.images_sent[usize::from(id)]) {
+                self.send(&ToShell::ImageDrop { id })?;
+            }
+        }
         let Some(rt) = self.rt.as_ref() else {
             return Ok(());
         };

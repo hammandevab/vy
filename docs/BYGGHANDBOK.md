@@ -602,7 +602,7 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
 | --- | --- | --- |
 | `ime` | `ime_begin`/`ime_end`; krävs av varje sida med ett textfält (SPEC-10.4.2) | beviljas |
 | `net` `{"origins": ["https://api.example"]}` | `fetch_begin` mot de listade origins (högst 16) | egen origin beviljas, annan efter fråga |
-| `storage` `{"quota_kb": 64}` | `state_put`/`state_get`/`state_delete` per origin | upp till 1 MB beviljas |
+| `storage` `{"quota_kb": 512}` | `state_put`/`state_get`/`state_delete` per origin | upp till 1 MB beviljas |
 | `clipboard` | `clipboard_read`, och `clipboard_write` utanför kopieringsgesten | efter fråga |
 | `hires_time` | 10 µs upplösning i `now_ms` | nekas |
 | `persist_frame` | frames medan fliken är gömd | efter fråga |
@@ -639,6 +639,11 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
 
   Värden skriver det sparade till disk inom ett par sekunder, och när fliken göms, laddas om eller
   stängs. Läs alltid tillbaka som indata (avsnitt 9, "Sparad data är indata").
+
+  Alla sidor på en sajt delar samma lagring (SPEC-9.5.1), och `quota_kb` är hur full den får vara när
+  **den här** sidan skriver. En sida som sparar lite, en topplista eller en inställning, ska därför
+  begära mer än vad sajtens andra sidor sparar tillsammans, till exempel 512, annars får den `Quota`
+  så snart någon av dem har sparat mycket. Ge också egna nycklar per sida, som `"hopp.topp"`.
 
 #### Sprites: en del av en bild (ABI 1.1)
 
@@ -2612,7 +2617,7 @@ Kommandona är de i förordet och i del 1.
    den högsta ABI sidan använder (`check-abi` säger vilken), annars vägrar `vy-dev build`.
    `memory_max` är minnet i sidor om 64 KB; mallen ger 32 (2 MB), Hopp 3D har 512 och Arena 192.
    Ska sidan spara något, som det bästa resultatet eller egna tangenter, be om `storage`
-   (`"storage": {"quota_kb": 64}` under `capabilities`) och använd `state_put` och `state_get`
+   (`"storage": {"quota_kb": 512}` under `capabilities`) och använd `state_put` och `state_get`
    (del 2, avsnitt 4).
 6. **Paketet.** `vy-dev build` prövar utkastet mot modulen och gör ett signerat paket, och
    `vy-dev serve` visar sidan i klienten medan du bygger. Att publicera för andra står i

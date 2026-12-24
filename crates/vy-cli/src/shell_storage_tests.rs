@@ -12,6 +12,7 @@ use vy_shell::ipc::ToShell;
 use vy_shell::page::{LoadedPage, Source};
 use vy_shell::process::Inbound;
 use vy_shell::shell::Incoming;
+use vy_shell::storage::{decode, encode, load, save, save_changes, storage_path, sweep, Seen};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -166,6 +167,46 @@ fn spec_5_2_9_storage_saved_on_reload_and_close() {
         vec![(b"k".to_vec(), vec![0x06])],
         "saved on Ctrl+W"
     );
+    // Two tabs of the origin (granskning 0190, fynd 2): what the other
+    // one saved under the same key and one of its own is not taken back by
+    // a tab that has changed nothing since it began or was last saved.
+    let dir = data.join("storage");
+    let other = vec![(b"k".to_vec(), vec![9]), (b"x".to_vec(), vec![9; 3000])];
+    let close = |shell: &mut Shell| {
+        shell.key(vy_shell::shell::hid::W, true, vy_abi::modifier::CTRL, false);
+        let_go(shell);
+    };
+    shell.open_tab_loaded(page.clone());
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    save(&dir, origin, &other).unwrap();
+    close(&mut shell);
+    assert_eq!(saved(), other, "a tab that changed nothing");
+    // It has changed its key, and is reloaded: only that key is written.
+    shell.open_tab_loaded(page.clone());
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    save(&dir, origin, &[(b"y".to_vec(), vec![1])]).unwrap();
+    key(&mut shell, 0x08);
+    shell.reload();
+    let_go(&mut shell);
+    let both = vec![(b"k".to_vec(), vec![8]), (b"y".to_vec(), vec![1])];
+    assert_eq!(saved(), both, "its own key, and the other tab's");
+    // Saved while it runs, and then the other tab saves: nothing more to
+    // write when it goes.
+    shell.open_tab_loaded(page.clone());
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    key(&mut shell, 0x0A);
+    let deadline = Instant::now() + TIMEOUT;
+    while saved().first().is_none_or(|e| e.1 != [0x0A]) {
+        assert!(Instant::now() < deadline, "no snapshot was saved");
+        shell.poll();
+        if let Ok(m) = shell.inbox().recv_timeout(Duration::from_millis(10)) {
+            shell.handle(m);
+        }
+    }
+    save(&dir, origin, &other).unwrap();
+    close(&mut shell);
+    assert_eq!(saved(), other, "a tab saved already takes nothing back");
+    save(&dir, origin, &[]).unwrap();
     // The window closing, with the tab still open.
     shell.open_tab_loaded(page);
     settle(&mut shell, 1, TIMEOUT).unwrap();
@@ -996,5 +1037,143 @@ fn spec_5_3_3_a_page_stopped_at_the_hard_limit_says_so_and_offers_ways_out() {
         assert!(stopped(&shell, tab));
     }
     shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-9.5.4 (granskning 0190, fynd 2): two tabs of an origin each
+/// have a copy from when they were opened, and neither takes back what
+/// the other saved: only what a page changed is written.
+#[test]
+fn spec_9_5_4_a_tab_saves_only_what_its_page_changed() {
+    let dir = std::env::temp_dir().join(format!("vy-storage-tabs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let origin = "vy://tabs.example";
+    let e = |k: &str, v: &str| (k.as_bytes().to_vec(), v.as_bytes().to_vec());
+    let first = vec![e("a", "1"), e("b", "1"), e("c", "1")];
+    save(&dir, origin, &first).unwrap();
+    let seen = Seen::of(&first);
+    // One changes a, takes b away and adds d; the other changes c.
+    let one = vec![e("a", "2"), e("c", "1"), e("d", "1")];
+    save_changes(&dir, origin, &mut seen.clone(), &one).unwrap();
+    let other = vec![e("a", "1"), e("b", "1"), e("c", "2")];
+    save_changes(&dir, origin, &mut seen.clone(), &other).unwrap();
+    let both = vec![e("a", "2"), e("c", "2"), e("d", "1")];
+    assert_eq!(load(&dir, origin), both);
+    // A page that changed nothing writes nothing.
+    save_changes(&dir, origin, &mut seen.clone(), &first).unwrap();
+    assert_eq!(load(&dir, origin), both);
+    // The same key: the one that saves last.
+    save_changes(&dir, origin, &mut seen.clone(), &[e("a", "3")]).unwrap();
+    assert_eq!(load(&dir, origin), vec![e("a", "3"), e("d", "1")]);
+    // Together no more than a file of it may hold, which is as it was.
+    let much = |k: u8| (vec![k], vec![k; 1 << 20]);
+    let all: Vec<vy_shell::ipc::Entry> = (0..15).map(much).collect();
+    save_changes(&dir, origin, &mut Seen::default(), &all).unwrap();
+    let was = load(&dir, origin);
+    let more = [much(20), much(21)];
+    assert!(save_changes(&dir, origin, &mut Seen::default(), &more).is_err());
+    assert_eq!(load(&dir, origin), was);
+    // The page's own changes are seen once they are saved.
+    let mut own = seen.clone();
+    save_changes(&dir, origin, &mut own, &[e("a", "4")]).unwrap();
+    assert!(own == Seen::of(&[e("a", "4")]));
+    // A file that can not be read just now is not taken for an empty one:
+    // here a directory is in its place.
+    let two = vec![e("a", "1"), e("b", "1")];
+    let path = storage_path(&dir, origin);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let mut held = Seen::of(&two);
+    assert!(save_changes(&dir, origin, &mut held, &[e("a", "2"), e("b", "1")]).is_err());
+    assert!(held == Seen::of(&two), "tried again at the next save");
+    std::fs::remove_dir(&path).unwrap();
+    // A damaged one gets all the page has, also what it has not changed.
+    std::fs::write(&path, [9, 9, 9]).unwrap();
+    let all = vec![e("a", "2"), e("b", "1")];
+    save_changes(&dir, origin, &mut held, &all).unwrap();
+    assert_eq!(load(&dir, origin), all);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-9.3.2: the storage caps the main process holds a tab's
+/// messages to (`ipc`'s test of the caps) hold for the file the shell
+/// reads back.
+#[test]
+fn spec_9_3_2_the_storage_file_is_held_to_the_caps() {
+    let big = encode(&[(
+        Vec::new(),
+        vec![0; vy_abi::limits::MAX_STATE_VALUE_BYTES as usize + 1],
+    )]);
+    assert_eq!(decode(&big), None);
+}
+
+/// SPEC-9.5.4 (granskning 0017:6): a save is a temporary file renamed
+/// over the origin's, and a client ended between the two leaves the
+/// temporary one. The next client removes those that are old, and
+/// nothing else: not an origin's file, not a temporary file another
+/// client may be writing right now.
+#[test]
+fn spec_9_5_4_left_over_temporary_files_are_swept() {
+    let dir = std::env::temp_dir().join(format!("vy-storage-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let origin = "vy://sweep.example";
+    save(&dir, origin, &[(b"k".to_vec(), b"v".to_vec())]).unwrap();
+    let kept = storage_path(&dir, origin);
+    let left = kept.with_extension("tmp4711");
+    let fresh = kept.with_extension("tmp4712");
+    std::fs::write(&left, b"half").unwrap();
+    std::fs::write(&fresh, b"half").unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&left)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    sweep(&dir);
+    assert!(!left.exists(), "an old temporary file is removed");
+    assert!(fresh.exists(), "one that may be in use is not");
+    assert_eq!(load(&dir, origin), vec![(b"k".to_vec(), b"v".to_vec())]);
+    sweep(&dir.join("no-such-directory"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-9.5.1, SPEC-9.5.2, SPEC-5.2.9: storage round-trips through
+/// the file, each origin has its own file and reads nothing of
+/// another's, and a damaged file is empty storage.
+#[test]
+fn spec_9_5_2_storage_is_per_origin_on_disk() {
+    let dir = std::env::temp_dir().join(format!("vy-storage-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let a = vec![
+        (b"theme".to_vec(), b"dark".to_vec()),
+        (vec![], vec![0, 1, 2]),
+    ];
+    save(&dir, "vy://a.example", &a).unwrap();
+    save(&dir, "vy://b.example", &[(b"x".to_vec(), b"y".to_vec())]).unwrap();
+    assert_eq!(load(&dir, "vy://a.example"), a);
+    assert_eq!(
+        load(&dir, "vy://b.example"),
+        vec![(b"x".to_vec(), b"y".to_vec())]
+    );
+    assert_eq!(load(&dir, "vy://c.example"), vec![]);
+    assert_ne!(
+        storage_path(&dir, "vy://a.example"),
+        storage_path(&dir, "vy://a.example:8443"),
+        "the port is part of the origin"
+    );
+    assert!(storage_path(&dir, "vy://../x")
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .ends_with(".bin"));
+    std::fs::write(storage_path(&dir, "vy://a.example"), [9, 9, 9]).unwrap();
+    assert_eq!(load(&dir, "vy://a.example"), vec![], "damaged is empty");
+    save(&dir, "vy://b.example", &[]).unwrap();
+    assert!(!storage_path(&dir, "vy://b.example").exists());
+    assert_eq!(decode(&encode(&a)), Some(a));
+    assert_eq!(decode(&[1, 0, 0, 0]), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
