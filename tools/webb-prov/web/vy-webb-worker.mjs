@@ -6,7 +6,7 @@
 // not: a call is one method of openPage's page, by name, from a fixed list.
 // It runs the same in a browser and in Node (worker_threads).
 
-import { openPage, openPackage, OverBudget } from './vy-webb.mjs';
+import { keeper, keepsUp, keptStore, openPage, openPackage, OverBudget } from './vy-webb.mjs';
 
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
@@ -19,13 +19,69 @@ const METHODS = new Set([
 let send = null;
 let page = null;
 
+/** So long the browser has to say what it kept, before the page starts without. */
+const KEPT_WITHIN_MS = 2000;
+/** So long a page that has stopped waits for its last write. */
+const LAST_WRITE_MS = 500;
+
+// What the page keeps in the browser (SPEC-7.2.8): this Worker does it,
+// for a page that was given `storage`.
+let store = null;
+let keeping = null;
+
+/** What the browser kept for the page to start with, or null: it keeps nothing here. */
+async function whatWasKept() {
+  try {
+    store = keeper(keptStore());
+    let clock = null;
+    const late = new Promise((_, fail) => {
+      clock = setTimeout(() => fail(new Error('the browser did not say in time what it kept')), KEPT_WITHIN_MS);
+    });
+    try {
+      return await Promise.race([store.load(), late]);
+    } finally {
+      clearTimeout(clock);
+    }
+  } catch {
+    // No IndexedDB here (Node, or a private window that has none).
+    store = null;
+    return null;
+  }
+}
+
+/** The page has `storage`: what it saves is kept from here on. */
+function keepsStorage() {
+  if (!store || !page.package?.storage) return;
+  keeping = keepsUp({
+    revision: page.storageRevision,
+    bytes: page.storage,
+    save: store.save,
+    told: (ok) => send({ id: null, host: { keeps: ok } }),
+  });
+}
+
+/** What a page that is hidden or has stopped had saved, before the main thread may end this Worker. */
+async function lastWrite() {
+  try {
+    await Promise.race([keeping?.flush(), new Promise((done) => { setTimeout(done, LAST_WRITE_MS); })]);
+  } catch {
+    // The core itself stopped: there is nothing more to ask it for.
+  }
+}
+
 async function handle(m) {
   try {
     if (m.op === 'open' || m.op === 'package') {
       if (page) throw new Error('a page is open already');
-      page = m.op === 'open'
-        ? await openPage(m.core, m.wasm, m.options)
-        : await openPackage(m.core, m.bytes, m.keyFile, m.options ?? {});
+      if (m.op === 'open') {
+        page = await openPage(m.core, m.wasm, m.options);
+      } else {
+        const { keeps, ...options } = m.options ?? {};
+        const start = keeps ? await whatWasKept() : null;
+        if (start) options.kept = start;
+        page = await openPackage(m.core, m.bytes, m.keyFile, options);
+        keepsStorage();
+      }
       send({
         id: m.id,
         ok: true,
@@ -33,9 +89,16 @@ async function handle(m) {
       });
       return;
     }
+    if (m.op === 'keep') {
+      await lastWrite();
+      send({ id: m.id, ok: true });
+      return;
+    }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
     if (!page) throw new Error('no page is open');
     const value = page[m.method](...m.args);
+    if (m.method === 'visibility' && !m.args[0]) lastWrite();
+    else keeping?.changed();
     // Pixels, lists and the mix go back without a copy, a tick's image too.
     const transfer = ArrayBuffer.isView(value) ? [value.buffer]
       : ArrayBuffer.isView(value?.pixels) ? [value.pixels.buffer] : [];
@@ -44,6 +107,7 @@ async function handle(m) {
     const host = page.host();
     send(host ? { id: m.id, ok: true, value, host } : { id: m.id, ok: true, value }, transfer);
   } catch (e) {
+    if (m.op === 'call') await lastWrite();
     send({ id: m.id, ok: false, overBudget: e instanceof OverBudget, message: e.message });
   }
 }

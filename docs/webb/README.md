@@ -123,10 +123,11 @@ Det gör klienten inte i dag, och det är litet att bygga.
 | W0 | Ett prov som svarar på tre frågor | vi vet om bränslet går att räkna till samma tal som i klienten, hur fort ritkoden går i en webbläsare, och om reglerna för anropen går att lösa från motorn |
 | W1 | Webbvisningen ritar: referenssidorna utan `net` | samma bilder som guldbilderna, i en webbläsare utan fönster som ett test kör |
 | W2 | `vy-serve` serverar webbvisningen under `/webb/<sida>`; tangenter, mus och fokus, i begränsat läge (`docs/webb/W2.md`) | Hopp går att spela på www.vyber.se/webb/hopp i Chrome och Edge |
-| W2b | Text, `storage`, `net`, ljud | Kanban och Kalkyl går att använda |
+| W2b | Text och `net` (kom med W4), ljud (W3) och `storage` (`docs/webb/W5.md`) | Kanban och Kalkyl går att använda |
 | W3 | 3D-lagret och låst mus | Arena går att spela i en flik i Chrome, Edge och Firefox på dator |
 | W4 | Arena: låst mus och ljud (A), `net` till sajtens egna rum (B), Vy-ID på sajtens egna sidor (C) (`docs/webb/W4.md`) | Arena går att spela på www.vyber.se/webb/arena i Chrome och Edge, som gäst och inloggad |
-| W5 | Safari | när ägaren vill betala för Apples program |
+| W5 | Det en sida sparar, i webbläsaren (`docs/webb/W5.md`) | lägret i ett spel finns kvar när fliken laddas om |
+| W6 | Safari | när ägaren vill betala för Apples program |
 | – | Plånboken, efter besked från butikerna (tidigare W4) | ett konto, flera sajter, en fråga per sajt |
 
 Vid sidan av: klienten anmäler sig för `vy://` hos systemet.

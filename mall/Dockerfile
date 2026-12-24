@@ -14,7 +14,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git clang llvm \
     && rm -rf /var/lib/apt/lists/* \
     && rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
-ARG VY=aec311168dff3898423ed74e796899da4990d206
+ARG VY=c187818829d53ba744327602a420a0545ebd5e7d
 WORKDIR /vy
 RUN git init -q . \
     && git fetch -q --depth 1 https://github.com/hammandevab/vy "$VY" \

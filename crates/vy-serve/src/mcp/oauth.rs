@@ -38,8 +38,12 @@ use vy_manifest::Hash;
 
 /// How long a person has to approve a code.
 pub const PENDING_MS: u64 = 10 * 60 * 1000;
-/// How long an authorization code holds.
+/// How long an authorization code holds that is sent straight to a program
+/// on the person's own computer.
 pub const AUTH_CODE_MS: u64 = 2 * 60 * 1000;
+/// And one that is behind a link the person presses: they come back from
+/// VyberWeb in their own time. No code holds longer (RFC 6749, 4.1.2).
+pub const AUTH_CODE_LINK_MS: u64 = 10 * 60 * 1000;
 /// The most requests waiting for a person, in all and from one address.
 pub const PENDING_MAX: usize = 4096;
 /// See [`PENDING_MAX`].
@@ -545,9 +549,51 @@ impl Server {
         )
     }
 
-    /// Send the browser back to the client at `redirect` with `fields`, the
-    /// issuer and the client's state.
-    fn back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> Reply {
+    /// An error for the client at `redirect`, before anyone has approved
+    /// anything. A program on the person's own computer is told of it; a
+    /// site is not sent to by itself: anyone registers a client here with
+    /// an address of their own, and a link to this site that ends up there
+    /// would be a way to lend its name (granskning 0151, fynd 4). The
+    /// person sees where they would go, and goes there by a link.
+    fn astray(&self, redirect: &str, state: Option<&str>, error: &str, what: &str) -> Reply {
+        let fields = [("error", error), ("error_description", what)];
+        let host = host_of(redirect).unwrap_or("");
+        if is_loopback(host) {
+            return self.back(redirect, state, &fields);
+        }
+        let (status, why) = match error {
+            "temporarily_unavailable" => (
+                503,
+                "just nu väntar för många på att bli godkända. Försök igen om en stund",
+            ),
+            "server_error" => (503, "sajten kunde inte göra en kod just nu. Försök igen"),
+            _ => (
+                400,
+                "begäran går inte att godta. Händer det igen är det assistentens fel, inte ditt",
+            ),
+        };
+        let mut reply = page(
+            status,
+            "Assistenten kan inte kopplas",
+            &format!(
+                "<p>En assistent ({host}) vill kopplas till vyber.se, men {why}.</p>\n\
+                 <p><a rel=\"noreferrer\" href=\"{url}\">Tillbaka till {host}</a></p>\n\
+                 <p class=\"small\">{error}: {what}</p>\n",
+                host = html::escape(host),
+                url = html::escape(&self.way_back(redirect, state, &fields)),
+                error = html::escape(error),
+                what = html::escape(what),
+            ),
+            false,
+        );
+        if status == 503 {
+            reply = reply.header("Retry-After", "60");
+        }
+        reply
+    }
+
+    /// The client's address with `fields`, the issuer and its state.
+    fn way_back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> String {
         let mut url = String::from(redirect);
         url.push(if redirect.contains('?') { '&' } else { '?' });
         let mut all: Vec<(&str, &str)> = fields.to_vec();
@@ -560,6 +606,13 @@ impl Server {
             .map(|(k, v)| format!("{k}={}", form_encode(v)))
             .collect();
         url.push_str(&query.join("&"));
+        url
+    }
+
+    /// Send the browser back to the client at `redirect` with `fields`, the
+    /// issuer and the client's state.
+    fn back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> Reply {
+        let url = self.way_back(redirect, state, fields);
         Reply::new(302, Vec::new(), "text/plain; charset=utf-8")
             .header("Location", &url)
             .header("Cache-Control", "no-store")
@@ -568,8 +621,9 @@ impl Server {
 
     /// `GET /_vy/mcp/authorize?…`: the client's request tried and kept,
     /// and the browser sent on to the page for it; or `?request=<handle>`:
-    /// the page, and once the code is approved the browser sent back to
-    /// the client with an authorization code.
+    /// the page, and once the code is approved the way back to the client
+    /// with an authorization code: sent there when the client is a program
+    /// on the person's own computer, and a link to it when it is a site.
     pub(crate) fn authorize(
         &self,
         inner: &mut Inner,
@@ -612,9 +666,7 @@ impl Server {
             );
         };
         let state = q.get("state").map(String::as_str);
-        let error = |e: &str, d: &str| {
-            self.back(&redirect, state, &[("error", e), ("error_description", d)])
-        };
+        let error = |e: &str, d: &str| self.astray(&redirect, state, e, d);
         if q.get("response_type").map(String::as_str) != Some("code") {
             return error("unsupported_response_type", "response_type is code");
         }
@@ -714,7 +766,7 @@ impl Server {
                 "<p>En assistent ({recipient}) vill bygga och publicera sidor åt dig på vyber.se.</p>\n\
                  <p>Godkänn den i VyberWeb: öppna <a href=\"{k}\">{k}</a>, skriv koden och tryck på Granska koden och sedan Godkänn. Där ser du vad du godkänner.</p>\n\
                  <p class=\"code\">{code}</p>\n\
-                 <p class=\"small\">Koden gäller i tio minuter. Den här sidan går vidare av sig själv när koden är godkänd. \
+                 <p class=\"small\">Koden gäller i tio minuter. Den här sidan säger till när koden är godkänd. \
                  Ingen från vyber.se ber dig om koden, och här skriver du aldrig något lösenord. \
                  Har du inte själv bett en assistent koppla sig, stäng sidan.</p>\n",
                 recipient = html::escape(&p.recipient),
@@ -723,7 +775,7 @@ impl Server {
             );
             return page(200, "Koppla en assistent till vyber.se", &body, true);
         };
-        // Approved: the browser goes back with a code, this once.
+        // Approved: the way back, with a code, this once.
         let Some(p) = inner.pending.remove(&key) else {
             return gone();
         };
@@ -737,6 +789,12 @@ impl Server {
             );
         }
         let text = format!("vyac_{}", vy_manifest::hex(&code));
+        let home = is_loopback(&p.recipient);
+        let holds = if home {
+            AUTH_CODE_MS
+        } else {
+            AUTH_CODE_LINK_MS
+        };
         inner.codes.insert(
             Hash::of(text.as_bytes()).0,
             Issued {
@@ -745,11 +803,31 @@ impl Server {
                 client_id: p.client_id,
                 redirect: p.redirect.clone(),
                 challenge: p.challenge,
-                until: now + AUTH_CODE_MS,
+                until: now + holds,
                 spent: false,
             },
         );
-        self.back(&p.redirect, p.state.as_deref(), &[("code", &text)])
+        let fields = [("code", text.as_str())];
+        if home {
+            return self.back(&p.redirect, p.state.as_deref(), &fields);
+        }
+        // To a site by a link, as in `astray`: whoever has an account may
+        // approve a request of their own and hand its page to another, who
+        // would be sent on from here to wherever that one likes (granskning
+        // 0188, fynd 1).
+        page(
+            200,
+            "Assistenten är godkänd",
+            &format!(
+                "<p>Gå tillbaka till {host}, så är assistenten kopplad.</p>\n\
+                 <p><a rel=\"noreferrer\" href=\"{url}\">Tillbaka till {host}</a></p>\n\
+                 <p class=\"small\">Länken gäller en gång, i tio minuter. Kom du hit genom en länk från någon annan, \
+                 och inte från din egen assistent, stäng sidan.</p>\n",
+                host = html::escape(&p.recipient),
+                url = html::escape(&self.way_back(&p.redirect, p.state.as_deref(), &fields)),
+            ),
+            false,
+        )
     }
 
     /// `POST /_vy/mcp/token` with a form (RFC 6749, section 4.1.3 and 6).

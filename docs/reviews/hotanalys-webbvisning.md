@@ -666,6 +666,36 @@ på sajten.
 | Glöms | när användaren loggar ut | också när webbläsaren rensar sajtens data; Safari gör det efter sju dagar utan besök |
 | Utan nyckel för webbutfärdaren | – | ingen koppling; sidan körs som gäst |
 
+### W5: det en sida sparar i webbläsaren (1, 2, 3)
+
+**Vad.** En sida som begär `storage` får spara i webbläsaren (SPEC-7.2.8): kärnan håller lagringen som i klienten, och
+Worker:n läser den ur sajtens IndexedDB (`vy-webb-lager`) innan sidan startar och skriver tillbaka det sidan har ändrat.
+Sidan når aldrig IndexedDB; den har `state_put`, `state_get` och `state_delete`, och kärnan har deras regler.
+
+- **En sida som fyller disken.** Högst 1 MB för sidan, prövat i kärnan (`E_QUOTA`), som klienten ger utan fråga. Det som
+  redan står där när sidan startar räknas med. Mer än 16 MB i IndexedDB har ingen sida skrivit: då börjar sidan tom.
+- **En sajt som läser en annans.** IndexedDB är webbläsarens per origin. Sajter som delar värd med andra (`ada.sidor.vyber.se`)
+  har var sin origin. Sidorna på samma sajt har samma lagring, som i klienten (SPEC-9.5.1): sajten är den som ger ut dem.
+- **En sida med fel signatur** får ingen lagring, så en fil som någon bytt ut på vägen läser inte det den riktiga sidan sparat.
+- **Den som delar dator.** Det sparade ligger kvar i webbläsaren, också efter "Logga ut". Raden säger "sparar i den här
+  webbläsaren", och webbläsarens "rensa webbplatsdata" tar bort det. En sida som vill hålla något till ett konto har `/_vy/keep/`.
+- **Spårning.** Sajten sätter fortfarande inga kakor. En sida kan minnas en webbläsare på sin egen sajt, som vilken webbsida
+  som helst kan, men inte på någon annans, och den når bara sina egna rum (SPEC-7.2.6).
+- **Trasiga byte och poster ingen sida kan ha skrivit** (en för lång nyckel, mer än 16 MB) ges inte till sidan, och räknas inte
+  heller som borttagna av den: de står kvar. En skrivning är en transaktion: allt eller inget.
+- **Något går förlorat.** Den första ändringen skrivs genast och sedan högst en gång i sekunden, och det sista när fliken göms
+  och när sidan stoppas. En flik som lämnas i samma ögonblick som något ändras kan tappa just det, särskilt
+  den allra första ändringen på en sajt, då databasen skapas.
+  Säger webbläsaren nej till en skrivning säger raden "kan inte spara", och den görs om.
+- **En undanlagd sida låser databasen.** Webbläsaren fryser en sida den lägger undan för bakåtknappen, och en Worker som just
+  skapade databasen höll då namnet för hela sajten. Worker:n avslutas när sidan läggs undan.
+- **En webbläsare som inte svarar.** Läsningen har två sekunder; sedan startar sidan utan lagring och raden säger det.
+
+**Test:** `W5: a page keeps its storage in the browser and starts with it again` i `granskning.mjs` (kärnan, två flikar,
+fel signatur, ingen lagring, trasiga byte, poster ingen sida skrivit), `W5: a page's storage is written at once …` (takten och
+ett nytt försök), och `served.mjs` i Chrome: nästa besök har det som räknades, också när fliken laddas om genast och när sidan
+stoppas, och raden säger när webbläsaren inte tar emot det.
+
 ## Test som bevisar begränsningen
 
 | Begränsning | Test | Läge |
@@ -742,6 +772,8 @@ på sajten.
   - Ett riktigt anrop som hänger i 30 s i Chrome: tiden är prövad i Node med en kortare tid.
   - Text med AltGr (Ctrl och Alt): den ges inte, så `@` och liknande på svenska tangentbord når
     ingen sida. Rumskoder och namn behöver dem inte.
+- **W5:** Firefox, Edge och Safari, som tar bort det sparade efter sju dagar utan besök, en flik som göms på riktigt, och att
+  stänga webbläsarens sista flik mitt i en rad ändringar.
 - **W4 steg C:**
   - Sidan `koppla` i en riktig VyberWeb: modulen är prövad mot SDK:ns värd och i tre konformansfall,
     och protokollet med `vy-cli id` mot en riktig `vy-serve`, men ingen människa har godkänt en kod

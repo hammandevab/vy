@@ -73,6 +73,7 @@ pub fn draw(scene: &Scene, view: usize, width: u32, height: u32) -> Result<Vec<u
                 .collect(),
             indices: d.indices.iter().map(|&i| i as u16).collect(),
             len: (8 + 36 * n + 2 * d.indices.len()) as u64,
+            skin: None,
         };
         let triangles = model.triangles();
         // Through the format, so that the model is one m3_model would take.

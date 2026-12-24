@@ -222,9 +222,10 @@ fn with_viewer_headers(reply: Reply) -> Reply {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
     /// It runs, in the web view's mode (SPEC-7.2.3): `net` to the site's
-    /// own rooms and `ime` are granted (SPEC-7.2.6, W4 stage B), and the
-    /// page does without whatever else it asks for (`storage`,
-    /// `clipboard`, `hires_time`, `persist_frame`, `identity`).
+    /// own rooms and `ime` are granted (SPEC-7.2.6, W4 stage B), `storage`
+    /// where the browser can keep it (SPEC-7.2.8), and the page does
+    /// without whatever else it asks for (`clipboard`, `hires_time`,
+    /// `persist_frame`, `identity`).
     Runs,
     /// It needs VyberWeb, for the reason given (Swedish, for the page).
     NeedsVyberWeb(&'static str),

@@ -192,7 +192,7 @@ function site(x, withBytes, { origin, page }) {
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
   for (const key of Object.keys(options)) {
-    if (key !== 'live' && key !== 'site' && key !== 'id') throw new Error(`openPackage: no option ${key}`);
+    if (!['live', 'site', 'id', 'kept'].includes(key)) throw new Error(`openPackage: no option ${key}`);
   }
   if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
     throw new Error('openPackage: the key file is bytes, as served');
@@ -206,6 +206,9 @@ export async function openPackage(core, bytes, keyFile, options = {}) {
     if (options.site) site(x, withBytes, options.site);
     // W4, step C: what the main thread can give of `identity` (webb_id_offer).
     if (options.id !== undefined) x.webb_id_offer(options.id | 0);
+    // What the browser keeps for this origin, for a page with `storage`
+    // (SPEC-7.2.8); without it no page has `storage`.
+    if (options.kept) withBytes(options.kept, (p, n) => x.webb_kept(p, n));
     return withBytes(bytes, (p, n) => (keys === null
       ? x.webb_load_package(p, n, 0, -1)
       : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
@@ -659,6 +662,15 @@ async function start(core, load) {
     renderOnly(width, height, scale) {
       if (x.webb_render(width, height, scale) !== 0) throw new Error(outText());
     },
+    /** How many times the page has changed its storage (SPEC-7.2.8). */
+    storageRevision() {
+      return x.webb_storage_revision();
+    },
+    /** The page's storage as `keptOf` reads it. */
+    storage() {
+      x.webb_storage();
+      return outBytes();
+    },
     /** Frames, clock, raster report and logs. */
     info() {
       x.webb_info();
@@ -739,11 +751,13 @@ export async function openWorkerPage(core, wasm, options = {}) {
  * the call's own promise is settled (W3).
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
-  const { live, onHost, site: own, id, ...clocks } = options;
+  const { live, onHost, site: own, id, keeps, ...clocks } = options;
   if (onHost !== undefined && typeof onHost !== 'function') throw new Error('openWorkerPackage: onHost is a function');
   const given = live === true ? { live } : {};
   if (own) given.site = { origin: String(own.origin), page: String(own.page) };
   if (id !== undefined) given.id = id | 0;
+  // The Worker keeps the page's storage in the browser itself (SPEC-7.2.8).
+  if (keeps === true) given.keeps = true;
   const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: given };
   return startWorker(opening, clocks, 'openWorkerPackage', onHost);
 }
@@ -774,6 +788,12 @@ async function startWorker(opening, options, caller, onHost = null) {
     waiting.clear();
   };
   worker.listen((m) => {
+    // What the Worker says without being asked: whether the page's storage
+    // is kept (SPEC-7.2.8).
+    if (m.id === null) {
+      if (m.host && onHost && !dead) onHost(m.host);
+      return;
+    }
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
@@ -781,6 +801,14 @@ async function startWorker(opening, options, caller, onHost = null) {
     if (m.ok) w.done(m.value);
     else w.fail(m.overBudget ? new OverBudget(m.message) : new Error(m.message));
   }, (e) => stop(new Stopped(`the worker failed: ${e.message}`)));
+  // A browser that puts the page aside to show it again (its back/forward
+  // cache) freezes the Worker in what it was doing. One that was creating
+  // the database held its name until the page was thrown away, so that no
+  // page of the site could keep anything (Chrome 153): the Worker ends
+  // with the page, and viewer.mjs loads the page again if it is shown.
+  globalThis.addEventListener?.('pagehide', (e) => {
+    if (e.persisted) stop(new Stopped('the tab went on to another page'));
+  });
   const ask = (what, message, ms, transfer = []) => {
     if (dead) return Promise.reject(dead);
     const id = next++;
@@ -843,6 +871,8 @@ async function startWorker(opening, options, caller, onHost = null) {
     tick: call('tick'),
     wake: call('wake'),
     visibility: call('visibility'),
+    /** Writes what the page has saved: the tab is about to leave it (SPEC-7.2.8). */
+    keep: () => ask('keeping the storage', { op: 'keep' }, loadMs),
     lock: call('lock'),
     delta: call('delta'),
     fetched: call('fetched'),
@@ -1025,16 +1055,139 @@ export function textOf(e) {
 
 /**
  * What the row says the page has in the web view's mode (SPEC-7.2.3), by
- * `page.package`'s `net` and `ime`: what it was given, plainly, and that it
- * keeps nothing (granskning 0145, fynd 3).
+ * `page.package`'s `net`, `ime` and `storage` ('full' when the browser did
+ * not take what the page last saved): what it was given, plainly,
+ * and where it keeps things, or that it keeps nothing (granskning 0145,
+ * fynd 3).
  */
-export function modeText({ net = false, ime = false } = {}) {
+export function modeText({ net = false, ime = false, storage = false } = {}) {
   const has = [
     net && 'når bara sina egna rum',
     ime && 'får text från tangentbordet',
   ].filter(Boolean);
-  if (has.length === 0) return 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
-  return `Webbvisningens läge: sidan ${has.join(' och ')} här, och sparar inget.`;
+  const keeps = storage === 'full' ? 'kan inte spara, webbläsaren tar inte emot det'
+    : storage ? 'sparar i den här webbläsaren' : 'sparar inget';
+  if (has.length === 0) {
+    return storage ? `Webbvisningens läge: sidan ${keeps}.`
+      : 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
+  }
+  return `Webbvisningens läge: sidan ${has.join(' och ')} här, och ${keeps}.`;
+}
+
+// ---- what a page keeps in the browser (SPEC-7.2.8) ----------------------------------
+
+/** The most a page's storage holds, a key of it and a value, as `vy_runtime::kept` reads them. */
+const MAX_KEPT_BYTES = 16 << 20;
+const MAX_KEPT_KEY = 256;
+const MAX_KEPT_VALUE = 1 << 20;
+/** A key as text, for a Map: one character a byte. */
+const keyText = (key) => String.fromCharCode(...key);
+
+/** The entries of `vy_runtime::kept`'s bytes: a Map from the key's text to [key, value]. */
+export function keptOf(bytes) {
+  const all = new Map();
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  const take = () => {
+    const n = v.getUint32(at, true);
+    at += 4 + n;
+    if (at > bytes.length) throw new RangeError('storage cut short');
+    return bytes.slice(at - n, at);
+  };
+  while (at < bytes.length) {
+    const key = take();
+    all.set(keyText(key), [key, take()]);
+  }
+  return all;
+}
+
+/** The other way: entries `[key, value]` as `vy_runtime::kept` reads them. */
+export function keptBytes(entries) {
+  const list = [...entries];
+  const out = new Uint8Array(list.reduce((n, [k, v]) => n + 8 + k.length + v.length, 0));
+  const v = new DataView(out.buffer);
+  let at = 0;
+  for (const part of list.flat()) {
+    v.setUint32(at, part.length, true);
+    out.set(part, at + 4);
+    at += 4 + part.length;
+  }
+  return out;
+}
+
+/**
+ * The site's IndexedDB, `vy-webb-lager`, store `kept`: a page's key to its
+ * value, both bytes. It is the origin's, as in the client (SPEC-9.5.1):
+ * every page of the site that asks for `storage` has the same.
+ */
+export function keptStore(indexedDB = globalThis.indexedDB) {
+  const open = () => new Promise((done, fail) => {
+    const r = indexedDB.open('vy-webb-lager', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kept');
+    r.onsuccess = () => done(r.result);
+    r.onerror = () => fail(r.error);
+    r.onblocked = () => fail(new Error('the store is held by another tab'));
+  });
+  const run = async (mode, f) => {
+    const db = await open();
+    try {
+      return await new Promise((done, fail) => {
+        const t = db.transaction('kept', mode);
+        const got = f(t.objectStore('kept'));
+        t.oncomplete = () => done(got);
+        t.onerror = () => fail(t.error);
+        t.onabort = () => fail(t.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+  return {
+    read: async () => {
+      // A visitor for whom no page has kept anything gets no database of it.
+      const all = await indexedDB.databases?.();
+      if (all && !all.some((d) => d.name === 'vy-webb-lager')) return [];
+      const [keys, values] = await run('readonly', (s) => [s.getAllKeys(), s.getAll()]);
+      return keys.result.map((k, i) => [new Uint8Array(k), new Uint8Array(values.result[i])]);
+    },
+    change: (put, drop) => run('readwrite', (s) => {
+      for (const key of drop) s.delete(key);
+      for (const [key, value] of put) s.put(value, key);
+    }),
+  };
+}
+
+/**
+ * Keeps one page's storage in `store`: `load()` gives what the page starts
+ * with, and `save(bytes)` writes what the page has changed since, in one
+ * transaction, and leaves what another tab of the site has written under
+ * other keys as it is.
+ */
+export function keeper(store) {
+  let base = new Map();
+  return {
+    async load() {
+      // What no page can have saved (SPEC-9.3.2, SPEC-5.2.9) is not given
+      // to one, and then not taken for deleted either: it stays as it is.
+      let total = 0;
+      const own = (await store.read()).filter(([k, v]) => {
+        const n = k.length + v.length;
+        if (k.length > MAX_KEPT_KEY || v.length > MAX_KEPT_VALUE || total + n > MAX_KEPT_BYTES) return false;
+        total += n;
+        return true;
+      });
+      base = new Map(own.map((e) => [keyText(e[0]), e]));
+      return keptBytes(own);
+    },
+    async save(bytes) {
+      const now = keptOf(bytes);
+      const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+      const put = [...now].filter(([k, [, v]]) => !base.has(k) || !same(base.get(k)[1], v)).map(([, e]) => e);
+      const drop = [...base].filter(([k]) => !now.has(k)).map(([, [key]]) => key);
+      if (put.length || drop.length) await store.change(put, drop);
+      base = now;
+    },
+  };
 }
 
 /** Methods by `vy_abi::method`. */
@@ -1591,4 +1744,63 @@ export async function runCase(core, wasm, kase, open = openPage) {
   await run();
   const runMs = performance.now() - t0;
   return { page, initFuel, frames, runMs };
+}
+
+/** At least so long between two writes of a page's storage. */
+export const KEEP_EVERY_MS = 1000;
+/** So long after a write the browser refused it is tried again. */
+export const KEEP_AGAIN_MS = 5000;
+
+/**
+ * Keeps a page's storage as it changes: the first change at once, for a
+ * tab that is reloaded or left ends the Worker before a write that waits
+ * (granskning 0189, fynd 1), and then at most once in KEEP_EVERY_MS. A
+ * write the browser refused is tried again. `revision()` and `bytes()` are
+ * the page's, `save(bytes)` writes them, and `told(ok)` is called when the
+ * browser stops taking them, and when it does again: it refuses a write,
+ * or has not answered in KEEP_AGAIN_MS.
+ */
+export function keepsUp({ revision, bytes, save, told = () => {}, later = setTimeout, cancel = clearTimeout, now = () => performance.now() }) {
+  let asked = 0;
+  let last = -Infinity;
+  let soon = null;
+  let well = true;
+  let saving = Promise.resolve();
+  const said = (ok) => {
+    if (ok !== well) told(ok);
+    well = ok;
+  };
+  const write = () => {
+    cancel(soon);
+    soon = null;
+    const at = revision();
+    if (at === asked) return;
+    asked = at;
+    last = now();
+    const b = bytes();
+    saving = saving.then(() => {
+      const late = later(() => said(false), KEEP_AGAIN_MS);
+      return save(b).finally(() => cancel(late));
+    }).then(() => said(true), () => {
+      // Not kept: what the page has then is written in a while, or when it
+      // changes, or when the tab is hidden.
+      asked = -1;
+      said(false);
+      soon ??= later(write, KEEP_AGAIN_MS);
+    });
+  };
+  return {
+    /** After a call of the page. */
+    changed() {
+      if (soon !== null || revision() === asked) return;
+      const wait = last + KEEP_EVERY_MS - now();
+      if (wait <= 0) write();
+      else soon = later(write, wait);
+    },
+    /** What the page has now, written: the tab is hidden, or the page has stopped. */
+    async flush() {
+      write();
+      await saving;
+    },
+  };
 }

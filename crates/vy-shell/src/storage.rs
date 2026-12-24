@@ -10,53 +10,23 @@
 use crate::ipc::Entry;
 use std::path::{Path, PathBuf};
 
+// What a tab may send of a storage and what a file of one may hold are the same.
+const _: () = assert!(crate::ipc::MAX_STORAGE_BYTES == vy_runtime::kept::MAX_STORAGE_BYTES);
+
 /// Where an origin's storage lives under `dir`.
 pub fn storage_path(dir: &Path, origin: &str) -> PathBuf {
     let hash = vy_runtime::sha256(origin.as_bytes());
     dir.join(format!("{}.bin", vy_runtime::hex(&hash)))
 }
 
-/// Encode entries to the file form.
+/// Encode entries to the file form (`vy_runtime::kept`).
 pub fn encode(entries: &[Entry]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for (k, v) in entries {
-        out.extend_from_slice(&(k.len() as u32).to_le_bytes());
-        out.extend_from_slice(k);
-        out.extend_from_slice(&(v.len() as u32).to_le_bytes());
-        out.extend_from_slice(v);
-    }
-    out
+    vy_runtime::kept::encode(entries.iter().map(|(k, v)| (k, v)))
 }
 
-/// Decode the file form; `None` when it is not well formed or holds more
-/// than a page could have saved (SPEC-9.3.2: key 256 bytes, value 1 MB;
-/// SPEC-5.2.9: 16 MB in all), which no runtime wrote.
+/// Decode the file form; `None` for what no runtime wrote.
 pub fn decode(bytes: &[u8]) -> Option<Vec<Entry>> {
-    let mut out = Vec::new();
-    let mut pos = 0;
-    let mut total = 0usize;
-    let take = |pos: &mut usize, n: usize| -> Option<&[u8]> {
-        let s = bytes.get(*pos..pos.checked_add(n)?)?;
-        *pos += n;
-        Some(s)
-    };
-    let len = |pos: &mut usize, max: u32| -> Option<usize> {
-        let b = take(pos, 4)?;
-        let n = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-        (n <= max).then_some(n as usize)
-    };
-    while pos < bytes.len() {
-        let kl = len(&mut pos, vy_abi::limits::MAX_STATE_KEY_BYTES)?;
-        let k = take(&mut pos, kl)?.to_vec();
-        let vl = len(&mut pos, vy_abi::limits::MAX_STATE_VALUE_BYTES)?;
-        let v = take(&mut pos, vl)?.to_vec();
-        total += kl + vl;
-        if total > crate::ipc::MAX_STORAGE_BYTES {
-            return None;
-        }
-        out.push((k, v));
-    }
-    Some(out)
+    vy_runtime::kept::decode(bytes)
 }
 
 /// The storage saved for `origin`, or nothing.

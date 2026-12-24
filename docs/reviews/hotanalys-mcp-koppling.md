@@ -82,8 +82,13 @@ ut: en token som låter ett program bygga och publicera på en människas värd.
    bara `http://` till loopback (Claude Code) får byta port (RFC 8252). En registrerad adress är
    `https://`, eller `http://` till loopback. Klientens id är sajtens ord: ett id som sajten inte
    gjort, eller en adress klienten inte registrerat, ger en sida som säger det, och ingen
-   omdirigering någonstans. PKCE med S256 krävs; en auktoriseringskod gäller två minuter, en gång,
-   och en andra användning tar bort det den första gav. Svaret har `iss` (RFC 9207).
+   omdirigering någonstans. Vem som helst får registrera en klient, så ett fel innan någon godkänt
+   något sägs på sajtens egen sida med en länk tillbaka. Detsamma gäller när koden är godkänd: den
+   som har ett konto kan godkänna sin egen begäran och ge sidans adress till någon annan, så också
+   då är vägen till en annan sajt en länk som säger vart den går. Sajtens adress leder alltså aldrig
+   vidare till en annan sajt av sig själv; bara ett program på den egna datorn (loopback) får svaret
+   direkt. PKCE med S256 krävs; en auktoriseringskod gäller en gång, i två minuter till loopback och
+   tio bakom länken, och en andra användning tar bort det den första gav. Svaret har `iss` (RFC 9207).
 4. **En kopplad webbläsare** godkänner aldrig en assistent: intyget måste vara gjort med
    ID-tjänstens eget certifikat, och ett webbcertifikat vägras innan tjänsten tillfrågas.
 5. **Ett annat konto.** Ett jobb och en sida är alltid tokenens kontos: ett annat kontos jobb finns
@@ -142,8 +147,9 @@ Alla gröna i `cargo test`; inget är markerat `#[ignore]`.
    (`who_approves_how_many_and_how_they_go`, `sidor_tests::starting_over_takes_back_every_publishing_key`).
 3. **Koden till fel ställe** (`an_assistants_token_is_for_its_own_account_at_the_connector_alone`):
    en fel verifierare vägras, en andra användning av koden tar bort assistenten, en oregistrerad
-   adress och ett förfalskat klient-id ger 400 utan `Location`, utan PKCE går felet tillbaka till
-   klienten; `oauth::tests`: HMAC mot RFC 4231, PKCE mot RFC 7636, redirect-adresserna.
+   adress, ett förfalskat klient-id och en begäran utan PKCE ger 400 utan `Location`
+   (`an_error_goes_nowhere_by_itself_but_home`: felet går bara till loopback av sig själv, och
+   `a_code_waits_ten_minutes_and_so_does_an_authorization_code`: en godkänd kod är en länk); `oauth::tests`: HMAC mot RFC 4231, PKCE mot RFC 7636, redirect-adresserna.
 4. **Kopplad webbläsare** (`who_approves_how_many_and_how_they_go`): ett webbcertifikat för kontot
    får 403 på både `webb-code` och `webb-approve`.
 5. **Annat konto**: en annan assistent får "no such job" för `vy_preview` och `vy_publish`.
