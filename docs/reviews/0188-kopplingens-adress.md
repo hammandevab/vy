@@ -1,4 +1,4 @@
-# PR – kopplingen leder aldrig vidare av sig själv
+# PR #149 – kopplingen leder aldrig vidare av sig själv
 
 Granskat: `9ebb1fb` ovanpå `193b55e`. Jag skrev inte koden. Mina prov är borttagna.
 

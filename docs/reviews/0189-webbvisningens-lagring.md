@@ -1,4 +1,4 @@
-# PR – en sida får spara i webbläsaren
+# PR #149 – en sida får spara i webbläsaren
 
 Granskat: `961538e` (`spec:`) och `b1bf7b9` (kod) ovanpå `7a2caa2`. Jag skrev inte koden. Mina prov är borttagna.
 
