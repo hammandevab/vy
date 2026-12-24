@@ -546,5 +546,5 @@
   2147483649 sound 1 loop 0-48000 strength 800 pitch 1010 echo 401 priority 100 at [-5.6279607, 1.2664268, -0.16786575] within 3.0-60.0
 4160 ms: at [5.8719974, 1.7, 0.0] forward [0.0, 0.0, 1.0] up [0.0, 1.0, 0.0] decay 638 damp 400
   2147483649 sound 1 loop 0-48000 strength 800 pitch 1010 echo 401 priority 100 at [-5.5746007, 1.2720516, -0.1397419] within 3.0-60.0
-Vy in speakers: 679680 samples, 1ab3a1c640614058
-Vy in headphones: 679680 samples, 22becc649cb8d15e
+Vy in speakers: 679680 samples, d27374795ccabc61
+Vy in headphones: 679680 samples, 9253538b6800b7c7

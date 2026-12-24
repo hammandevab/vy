@@ -1,60 +1,59 @@
 # Granskning 0153 – de starkaste ger vika, volym per flik och mono
 
-Granskat: `41988ce..c86fdb3`. Jag skrev inte koden.
+Granskat i tre omgångar: `41988ce..c86fdb3`, rättningen `61bbd06` och rättningen `96399f2`. Jag skrev inte koden.
+Radnumren gäller `96399f2`.
 
-**Vad ändrades.** Ryms inte summan sänks ett tak över varje röst (`ceiling.rs`) i `snd_play` och ljudlistan; begränsaren
-håller resten. Nytt är också volym per flik, mono, att en placerad röst alltid hörs i båda högtalarna, en engångsvisning
-av lyssningssättet och samma val i webbvisningen.
+**Vad ändrades.** Ryms inte summan sänks ett tak över varje röst i `snd_play` och ljudlistan; begränsaren håller resten.
+Nytt är också volym per flik, mono, att en placerad röst alltid hörs i båda högtalarna, en engångsvisning av
+lyssningssättet och samma val i webbvisningen.
 
 **Spec-id som berörs.** SPEC-11.3.6 och SPEC-11.3.15. Bilaga F och M är orörda.
 
-**Risk.** Musik kan sänkas mer och längre än förut, och en nedvriden flik smäller till vid fokusbyte. Ingen väg till panik,
-överspill eller utslag över klientens ljudstyrka hittades.
+**Risk.** Liten. Ingen väg till panik, överspill eller utslag över klientens ljudstyrka hittades i någon omgång.
 
-**Fynd, efter allvar.**
+**Omgång 1: tio fynd i `c86fdb3`.**
 
-1. **Korta ljud genom `snd_play` sänker musiken i stället för sig själva** (`lib.rs:886`). När taket sätts läses varje rösts
-   *kommande* 5 ms, och ljud som tagit slut är redan borta. Musiken räknas då som starkast. Kört, sex klick på 2 ms: musiken
-   ligger på −15,4 dB i 50 ms och −6 dB efter 200 ms. Förut −15 dB som mest och −1 dB efter 200 ms. Smällar som
-   klingar av på 3 ms ger −9,4 dB. Samma ljud i en lista ger 0 dB efter 10 ms. Det drabbar sidor med ABI 1.3.
-2. **En röst fastnar nedvriden efter `skip`** (`lib.rs:768`). Taket tas bort men rösterna behåller sin sänkning, och ingen
-   ser till dem så länge summan ryms. Kört: ett ljud som ska ge 15 000 låg på 2 270 (−16 dB) i de två sekunder jag mätte.
-   Det händer när utgången stannar eller byts mitt i en smäll.
-3. **En nedvriden flik hörs starkt vid fokusbyte** (`lib.rs:853`). Volymen glider mot 100 % när ingen flik hörs, och står still
-   i tystnad. Kört, slinga på 10 % (1 600): 4 528 när fokus försvinner och 10 427 när det kommer tillbaka. En ny smäll
-   i en flik på 10 % efter flikbyte: 14 159. Mono glider likadant in under de första 21 ms.
-4. **En tyst fliks lista stör den som hörs** (`lib.rs:877`, `stage.rs:818`). `loudest` nollas inte när en lista slutar
-   räknas. Kört: flik 1 lämnad med en full röst, 24 svaga ljud i flik 2: musiken låg fast på −13,5 dB i stället för 0.
-5. **En stark ekosvans sänker det som spelas nu** (`ceiling.rs:104`). Ekot lyder inte taket, så rösterna sänks om och om igen.
-   Kört, sex smällar med fullt eko på 4 s: musiken ligger på −10 till −17 dB
-   i 350 ms efter smällarna, förut −5 till −14 dB. Med eko 0,3: högst −1,8 dB.
-6. **Blandningen beror på bitarna när volymen ändras i tystnad.** Kört: samma 240 prover hela eller i tior gav 7 646 mot 9 501.
-   Samma orsak som fynd 3.
-7. **Specen lovar mer än koden gör.** SPEC-11.3.15 säger att lyssningssättet visas en gång; `is_chosen` (`lib.rs:756`) hoppar över
-   det för den som har valt eller vars enhet är hörlurar. Läst. "Det som är svagare ändras inte" faller i fynd 1, 4 och 5.
-8. **Hjulet på en styrplatta gör ofta inget** (`shell.rs:5676`): steg under 2 pixlar avrundas till noll var för sig. Läst.
-9. **Mer förvrängning strax över taket** (`ceiling.rs:26`): upp till 10 % över får begränsaren ensam, nu med 5 ms hållning.
-   Kört, 40 Hz: 1,0 % mot 0,1 % förut. Långt över är den lägre än förut.
-10. **Luckor i testerna.** 5 av 18 mutationer överlevde: fynd 2:s väg (`skip` utan återställning), nytt ljud under taket, tystad
-    fliks röster i `loudest`, taket för en lista på väg ut och `has_places`. Fem till fångas bara av bitsummorna. Hjulet,
-    engångsvisningen och webbens volym och mono har inget test.
+| Fynd | Nu |
+| --- | --- |
+| 1. Korta ljud i `snd_play` sänkte musiken 15 dB | Rättat (`lib.rs:987`), 0 dB efter 10 ms för sex klick |
+| 2. En röst fastnade 16 dB nedvriden efter `skip` | Rättat (`lib.rs:670`) |
+| 3. En flik på 10 % hördes starkt vid fokusbyte | Rättat, sista delen i omgång 3 (se A) |
+| 4. En tyst fliks lista sänkte musiken i den som hörs | Rättat (`lib.rs:975`) |
+| 5. En stark ekosvans sänkte musiken 10–17 dB | Rättat (`stage.rs:915`), högst 1,1 dB efter 10 ms |
+| 6. Volym ändrad i tystnad gav olika bitar | Rättat |
+| 7. Specen lovade fler visningar än koden gör | Rättat i SPEC-11.3.15, läst |
+| 8. Styrplattans små steg gjorde inget | Rättat med test (`shell.rs:5685`), läst |
+| 9. Förvrängning strax över taket, 40 Hz | 0,6 %, förut 1,0; före hela ändringen 0,1 |
+| 10. Fem mutationer överlevde | Fyra fångas, den femte är ofarlig |
+
+**Omgång 2: fyra fynd i `61bbd06`.**
+
+| Fynd | Nu |
+| --- | --- |
+| A. En lista på 10 % gick ut på full styrka i upp till 5 ms | Rättat (`stage.rs:635`): högst 2 428, förut 16 000 |
+| B. Nästa ljud började på halv styrka efter tystnad | Rättat (`lib.rs:525`, `647`, `861`): 16 000 från första provet |
+| C. Spelningar gav olika bitar efter styckning | Rättat (`lib.rs:176`): 0 av 300 med flikbyten, förut 45 |
+| D. Vägen för det som tonas ut var nästan oprövad | Fyra nya tester, lästa; mutationerna är inte körda om |
+
+**Omgång 3: `96399f2`.** Inga nya fel som behöver rättas.
+
+**Kvar och känt.**
+
+- En lista med fullt eko, som begränsaren håller nere, kan gå ut upp till 1,5 gånger så starkt som volymen medger, i högst
+  5 ms. Det är alltid under klientens ljudstyrka. Utan eko hölls gränsen i alla försök.
+- En lista som byter flik eller tystas kan ligga upp till 5 ms före, beroende på hur blandningen tas. Bitarna skiljer sig då,
+  som före hela ändringen (känt sedan 0152).
+- Mycket på en gång sänker musiken ändå: 40 smällar med fullt eko tar den 12 dB.
 
 **Bevis.**
 
-- 1 400 slumpade fall (två flikar, listor, eko, byten, tystning, volym, mono), vart och ett i tre styckningar, med
-  överspillskontroll: högsta prov 16 384, ingen panik. Utan tystning och volym är bitarna lika hur blandningen än tas (300 fall
-  per sort). Efter tystning av en lista skiljer de sig, som före ändringen (känt sedan 0152).
-- En summa som ryms är orörd (svitens egna tester och läsning). Taket släpper efter tysta och slå på (kört). Långa smällar: musiken 0 till −0,2 dB efter 10 ms.
-- Anteckningens tabell: riktningen stämmer för långa ljud. Fyra basljud gav −12 dB förut och 0 till −0,3 nu; brus gav −2,8 till −3,6.
-  Exakta tal gick inte att upprepa, för receptet står inte där. Korta ljud saknas i den. SDK-guidens löfte
-  (`docs/SDK.md:505`) gäller inte `snd_play` förrän fynd 1 är rättat.
-- Kostnad: värsta fallet 33 % mot 30–32 % med förra koden, på en belastad maskin. Ingen ny väg att ta tid sågs.
-- `vy-audio` 57 av 57. Tokens för `vy-shell` räknade för hand: 395 828 av 400 000.
-- **Inte kört:** `vy-shell`, `vy-cli`, webbvisningen, Windows, macOS och riktig ljudutgång. Tangenterna är lästa: Ctrl+Skift
-  och komma eller punkt tas bara medan ljudmärket syns och inte under muslås; hjulet bara över märket.
+- Omgång 3: 22 680 byten av flik och tystningar mitt i block, på 1, 10 och 50 % volym. 3 400 slumpade fall i tre
+  styckningar med överspillskontroll: högsta prov 16 384, ingen panik. Alla sju sorter utan lista på väg ut gav lika bitar.
+- `vy-audio`s egna tester är gröna.
+- Fynd 1, 2, 4–6 och 9 kördes om i omgång 2, inte i omgång 3.
+- **Inte kört:** `vy-shell`, `vy-cli`, webbvisningen, Windows, macOS och riktig ljudutgång. Kostnaden mättes bara i omgång 1:
+  värsta fallet 33 % av en kärna mot 30–32 % förut, på en belastad maskin.
 
-**Nya beroenden.** Inga.
+**Nya beroenden.** Inga. **Hotbild.** Oförändrad: ingen import berättar volym, mono eller lyssningssätt.
 
-**Hotbild.** Oförändrad: ingen import berättar volym, mono eller lyssningssätt.
-
-**Rekommendation.** Inte merge än. Rätta 1–4 med ett test för varje, och avgör 5 och 7. Resten kan vänta.
+**Rekommendation.** Merge, när projektets övriga grindar är gröna. Lyssna gärna en gång på en riktig dator först.
