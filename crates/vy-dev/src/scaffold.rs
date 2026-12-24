@@ -421,7 +421,7 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
   säger vilken nod som har fokus och sidan ritar ringen själv. Ett nod-id sidan väljer är negativt
   (`node_with_id(-1, …)`); välj fasta id för kontroller.
 - Capabilities bara genom manifestet: `"capabilities": {"ime": {}, "net": {"origins":
-  ["https://api.example"]}, "storage": {"quota_kb": 64}}`. Ett anrop utan beviljad capability ger
+  ["https://api.example"]}, "storage": {"quota_kb": 512}}`. Ett anrop utan beviljad capability ger
   `Err(VyError::Denied)` och sidan ska fortsätta fungera (visa det, krascha inte). `vy-cli render`
   nekar `fetch_begin` och lagring om du inte ger `--grant`, och även då svarar inget nät.
 - `ime` i manifestet så snart sidan har ett textfält (`ui::TextBox`, `Role::Textbox`); startsidan

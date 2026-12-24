@@ -106,7 +106,7 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
 | --- | --- | --- |
 | `ime` | `ime_begin`/`ime_end`; krävs av varje sida med ett textfält (SPEC-10.4.2) | beviljas |
 | `net` `{"origins": ["https://api.example"]}` | `fetch_begin` mot de listade origins (högst 16) | egen origin beviljas, annan efter fråga |
-| `storage` `{"quota_kb": 64}` | `state_put`/`state_get`/`state_delete` per origin | upp till 1 MB beviljas |
+| `storage` `{"quota_kb": 512}` | `state_put`/`state_get`/`state_delete` per origin | upp till 1 MB beviljas |
 | `clipboard` | `clipboard_read`, och `clipboard_write` utanför kopieringsgesten | efter fråga |
 | `hires_time` | 10 µs upplösning i `now_ms` | nekas |
 | `persist_frame` | frames medan fliken är gömd | efter fråga |
