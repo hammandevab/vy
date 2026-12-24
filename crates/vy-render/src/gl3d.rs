@@ -273,11 +273,11 @@ uniform sampler2D u_ao;
 uniform int u_sharp;
 uniform int u_soft;
 uniform float u_relief;
-// SPEC-L.15: a WATER: its colour, time and four waves (angle, length,
-// height, speed).
+// SPEC-L.15: a WATER: its colour and four waves: the way it goes times
+// its angle a unit, its height, and how far it has gone, as an angle
+// (`scene3d::wave_phase`).
 uniform bool u_water;
 uniform vec3 u_water_colour;
-uniform float u_water_time;
 uniform vec4 u_waves[4];
 // SPEC-L.19.1: a MATTER's map and how strongly it glows.
 uniform bool u_has_map;
@@ -571,10 +571,7 @@ void main() {
             for (int i = 0; i < 4; i++) {
                 vec4 w = u_waves[i];
                 if (w.z > 0.0) {
-                    float k = 6.2831853 / w.y;
-                    vec2 d = vec2(cos(w.x), sin(w.x));
-                    float theta = k * (d.x * v_world.x + d.y * v_world.z - w.w * u_water_time);
-                    g += w.z * k * cos(theta) * d;
+                    g += w.z * cos(dot(w.xy, v_world.xz) - w.w) * w.xy;
                 }
             }
             vec3 wn = normalize(vec3(-g.x, 1.0, -g.y));
@@ -646,14 +643,21 @@ void main() {
 }
 "#;
 
+/// Nothing but the depth: what has no holes. A card does this faster than
+/// what may throw a pixel away.
+const SHADOW_FRAGMENT: &str = r#"
+void main() {
+}
+"#;
+
 /// SPEC-L.21.2: a CUT's holes in the map, the alpha read bilinearly in the
 /// image's own size.
-const SHADOW_FRAGMENT: &str = r#"
+const SHADOW_CUT_FRAGMENT: &str = r#"
 uniform sampler2D u_tex;
 uniform float u_cut;
 in vec2 v_uv;
 void main() {
-    if (u_cut > 0.0 && textureLod(u_tex, v_uv, 0.0).a < u_cut) {
+    if (textureLod(u_tex, v_uv, 0.0).a < u_cut) {
         discard;
     }
 }
@@ -1372,6 +1376,8 @@ struct Msaa {
 pub(crate) struct Gl3d {
     program: gles::Program,
     shadow_program: gles::Program,
+    /// The same for what a CUT has made holes in (SPEC-L.21.2).
+    shadow_cut_program: gles::Program,
     shadow_map: gles::Texture,
     shadow_fbo: gles::Framebuffer,
     msaa: Option<Msaa>,
@@ -1379,9 +1385,12 @@ pub(crate) struct Gl3d {
     /// the texture it is resolved into, made the first time a layer has
     /// one.
     mirror: Option<(Msaa, Target)>,
+    /// The frame it was last drawn in, and the one of `far_map`.
+    mirror_used: u64,
     /// A FAR's shadow map and its framebuffer (SPEC-L.25.1), made the
     /// first time a layer has one.
     far_map: Option<(gles::Texture, gles::Framebuffer)>,
+    far_used: u64,
     /// By image cache and model id: ids are never given twice in a cache
     /// (SPEC-D.5.1), and every cache has an id of its own.
     models: HashMap<(u64, u32), GpuModel>,
@@ -1521,15 +1530,25 @@ impl Gl3d {
             SHADOW_FRAGMENT,
             &ATTRIBUTES,
         )?;
+        let shadow_cut_program = compile(
+            gl,
+            header,
+            &format!("{BEND}{INSTANCE}{WIND}{SHADOW_VERTEX}"),
+            SHADOW_CUT_FRAGMENT,
+            &ATTRIBUTES,
+        )?;
         let (shadow_map, shadow_fbo) = Self::new_shadow_map(gl)?;
         Ok(Self {
             program,
             shadow_program,
+            shadow_cut_program,
             shadow_map,
             shadow_fbo,
             msaa: None,
             mirror: None,
+            mirror_used: 0,
             far_map: None,
+            far_used: 0,
             models: HashMap::new(),
             images: HashMap::new(),
             frame: 0,
@@ -2785,6 +2804,9 @@ impl Gl3d {
             let fs = Sun::new(&scene3d::far_scene(sc, &f));
             (f, self::light(&fs))
         });
+        if far.is_some() {
+            self.far_used = self.frame;
+        }
         let far_map = match far {
             Some(_) => Some(match self.far_map {
                 Some(m) => m,
@@ -2805,41 +2827,47 @@ impl Gl3d {
             gl.viewport(0, 0, SIDE, SIDE);
             gl.clear_depth_f32(1.0);
             gl.clear(gles::DEPTH_BUFFER_BIT);
-            let p = self.shadow_program;
-            gl.use_program(Some(p));
-            gl.uniform_matrix_4_f32_slice(
-                gl.get_uniform_location(p, "u_light").as_ref(),
-                false,
-                &map_light,
-            );
-            let model_at = gl.get_uniform_location(p, "u_model");
-            let bend_at = gl.get_uniform_location(p, "u_bend");
-            // SPEC-L.21.2: a CUT's holes in the map, with nothing on unit 0
-            // until a CUT binds its image, as in the pass before the layer.
-            let cut_at = gl.get_uniform_location(p, "u_cut");
-            gl.uniform_1_i32(gl.get_uniform_location(p, "u_tex").as_ref(), 0);
-            gl.active_texture(gles::TEXTURE0);
-            gl.bind_texture(gles::TEXTURE_2D, None);
-            bind_joints(p);
-            let instanced_at = gl.get_uniform_location(p, "u_instanced");
-            let wind_at = gl.get_uniform_location(p, "u_wind");
-            for ((((d, draw), &row), cut), &lot) in
-                drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
-            {
-                if !d.casts() || lot == Lot::Rest {
+            // What is whole first, and then what a CUT has made holes in
+            // (SPEC-L.21.2): which is drawn first is nothing to a map.
+            for (p, holes) in [
+                (self.shadow_program, false),
+                (self.shadow_cut_program, true),
+            ] {
+                if !cuts.iter().any(|c| c.is_some() == holes) {
                     continue;
                 }
-                gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
-                set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-                gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
-                if let Some((t, _)) = cut {
-                    gl.bind_texture(gles::TEXTURE_2D, Some(*t));
-                }
-                gl.uniform_1_i32(bend_at.as_ref(), row);
-                gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
-                match (lot, instances) {
-                    (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
-                    _ => draw.issue(gl),
+                gl.use_program(Some(p));
+                gl.uniform_matrix_4_f32_slice(
+                    gl.get_uniform_location(p, "u_light").as_ref(),
+                    false,
+                    &map_light,
+                );
+                let model_at = gl.get_uniform_location(p, "u_model");
+                let bend_at = gl.get_uniform_location(p, "u_bend");
+                let cut_at = gl.get_uniform_location(p, "u_cut");
+                gl.uniform_1_i32(gl.get_uniform_location(p, "u_tex").as_ref(), 0);
+                gl.active_texture(gles::TEXTURE0);
+                bind_joints(p);
+                let instanced_at = gl.get_uniform_location(p, "u_instanced");
+                let wind_at = gl.get_uniform_location(p, "u_wind");
+                for ((((d, draw), &row), cut), &lot) in
+                    drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
+                {
+                    if !d.casts() || lot == Lot::Rest || cut.is_some() != holes {
+                        continue;
+                    }
+                    gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
+                    set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
+                    if let Some((t, edge)) = cut {
+                        gl.uniform_1_f32(cut_at.as_ref(), *edge);
+                        gl.bind_texture(gles::TEXTURE_2D, Some(*t));
+                    }
+                    gl.uniform_1_i32(bend_at.as_ref(), row);
+                    gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
+                    match (lot, instances) {
+                        (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
+                        _ => draw.issue(gl),
+                    }
                 }
             }
         }
@@ -2888,7 +2916,10 @@ impl Gl3d {
         // frame of its own cleared to nothing (SPEC-L.23.1).
         let mirror_op = layer.mirror.filter(|_| linear);
         let mirror_frame = match mirror_op {
-            Some(_) => Some(self.ensure_mirror(gl, w, h)?),
+            Some(_) => {
+                self.mirror_used = self.frame;
+                Some(self.ensure_mirror(gl, w, h)?)
+            }
             None => None,
         };
         for in_mirror in [true, false] {
@@ -3052,7 +3083,6 @@ impl Gl3d {
             gl.bind_texture(gles::TEXTURE_2D, None);
             gl.active_texture(gles::TEXTURE0);
             let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
-            let water_time_at = at("u_water_time");
             let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
             let (model_at, normal_at) = (at("u_model"), at("u_normal"));
             let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
@@ -3149,9 +3179,11 @@ impl Gl3d {
                 if let Some(wt) = d.water {
                     let c = wt.colour;
                     gl.uniform_3_f32(water_colour_at.as_ref(), c[0], c[1], c[2]);
-                    gl.uniform_1_f32(water_time_at.as_ref(), wt.time);
                     for (w, at) in wt.waves.iter().zip(&waves_at) {
-                        gl.uniform_4_f32(at.as_ref(), w[0], w[1], w[2], w[3]);
+                        let gone = scene3d::wave_phase(w[1], w[3], wt.time);
+                        let k = core::f32::consts::TAU / w[1];
+                        let way = [k * w[0].cos(), k * w[0].sin()];
+                        gl.uniform_4_f32(at.as_ref(), way[0], way[1], w[2], gone);
                     }
                 }
                 // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
@@ -3289,17 +3321,6 @@ impl Gl3d {
                     gl.delete_renderbuffer(b);
                 }
             }
-            if let Some((m, t)) = self.mirror.take() {
-                gl.delete_framebuffer(m.fbo);
-                for b in m.buffers {
-                    gl.delete_renderbuffer(b);
-                }
-                Self::drop_target(gl, t);
-            }
-            if let Some((t, f)) = self.far_map.take() {
-                gl.delete_framebuffer(f);
-                gl.delete_texture(t);
-            }
             if let Some(post) = self.post.as_mut() {
                 if let Some(t) = post.hdr.take() {
                     Self::drop_target(gl, t);
@@ -3315,6 +3336,23 @@ impl Gl3d {
             }
         }
         let frame = self.frame;
+        // A MIRROR's frame is as large as the window's and FAR's map as the
+        // first: kept while layers have them, and a while after.
+        if !layer || frame - self.mirror_used > TTL_FRAMES {
+            if let Some((m, t)) = self.mirror.take() {
+                gl.delete_framebuffer(m.fbo);
+                for b in m.buffers {
+                    gl.delete_renderbuffer(b);
+                }
+                Self::drop_target(gl, t);
+            }
+        }
+        if !layer || frame - self.far_used > TTL_FRAMES {
+            if let Some((t, f)) = self.far_map.take() {
+                gl.delete_framebuffer(f);
+                gl.delete_texture(t);
+            }
+        }
         let stale: Vec<(u64, u32)> = self
             .models
             .iter()

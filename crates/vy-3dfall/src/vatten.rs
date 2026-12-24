@@ -79,5 +79,21 @@ pub fn cases() -> Vec<Case> {
             list(Water { time: 4.2, ..water }),
             images(),
         ),
+        // SPEC-L.14.2: as late as a page may say, and turned some thousand
+        // times round: nothing a card's own f32 can take the wave from.
+        (
+            "the waves after eleven days",
+            list(Water {
+                time: 1_000_000.3,
+                waves: [
+                    [900.3, 1.6, 0.03, 0.9],
+                    [1.9, 0.7, 0.012, 7.6],
+                    [-0.8, 2.9, 0.04, -1.3],
+                    [0.0, 1.0, 0.0, 0.0],
+                ],
+                ..water
+            }),
+            images(),
+        ),
     ]
 }

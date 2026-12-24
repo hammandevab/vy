@@ -312,14 +312,85 @@ fn spec_l_22_5_what_a_mirror_costs() {
         let l = layer(ops, &images).unwrap();
         charge(&l, 32, 32, 1.0, u64::MAX).units
     };
-    let plain = units(&ops(false, None, false));
-    let mirrored = units(&ops(false, Some(STILL), false));
-    assert!(mirrored > plain + OP_UNITS, "{mirrored} {plain}");
+    // The boxes of the pillar's polygons, seen by an eye, from a list
+    // without a LOOK, where a unit is a pixel.
+    let seen = |sc: Scene| units(&[Op::Scene(sc), Op::Mesh(mesh(2))]) - 2 * OP_UNITS;
+    let map = {
+        // What of it is the shadow map's is the same for both.
+        let flat = Mesh {
+            flags: 4,
+            ..mesh(2)
+        };
+        seen(scene()) - (units(&[Op::Scene(scene()), Op::Mesh(flat)]) - 2 * OP_UNITS)
+    };
+    let through = seen(Scene {
+        view: mirror_view(&scene().view, STILL.height),
+        ..scene()
+    }) - map;
+    assert!(through > 100, "{through}");
+    let with = |mirror: Option<Mirror>| {
+        let mut ops = vec![Op::Scene(scene()), Op::Mesh(mesh(2)), Op::Look(look())];
+        ops.extend(mirror.map(Op::Mirror));
+        units(&ops)
+    };
+    let own = 3 * OP_UNITS + 2 * 32 * 32;
+    assert_eq!(with(None), own + seen(scene()) / 8);
+    // An eighth of them all, the mirror's with the window's.
+    assert_eq!(
+        with(Some(STILL)),
+        own + OP_UNITS + 32 * 32 + (seen(scene()) + through) / 8
+    );
     let water_alone = |mirror: Option<Mirror>| {
         let mut ops = vec![Op::Scene(scene()), Op::Look(look())];
         ops.extend(mirror.map(Op::Mirror));
         ops.push(Op::Water(water(false)));
         units(&ops)
     };
-    assert_eq!(water_alone(Some(STILL)), water_alone(None) + OP_UNITS);
+    // And its image, a frame of the window's size, whatever is in it.
+    assert_eq!(
+        water_alone(Some(STILL)),
+        water_alone(None) + OP_UNITS + 32 * 32
+    );
+}
+
+/// SPEC-L.23.2: `ripple` is in the page's own pixels: at scale 2 the waves
+/// move the image twice as many of the window's, to the same place.
+#[test]
+fn spec_l_23_2_the_ripple_follows_the_scale() {
+    let images = cache();
+    // How far across the pillar's image is, in the page's pixels: the
+    // middle of the red below its foot.
+    let across = |scale: usize, ripple: f32| {
+        // A wave so long that the water leans the same way everywhere.
+        let mut sea = water(false);
+        sea.waves[0] = [0.0, 10_000.0, 1000.0, 0.0];
+        let list = [
+            Op::Scene(scene()),
+            Op::Mesh(mesh(2)),
+            Op::Look(look()),
+            Op::Mirror(Mirror {
+                height: 0.0,
+                ripple,
+            }),
+            Op::Water(sea),
+        ];
+        let l = layer(&list, &images).unwrap();
+        let side = 32 * scale;
+        let p = draw(&l, side as u32, side as u32, scale as f32, l.meshes.len());
+        let (mut sum, mut red) = (0.0, 0.0);
+        for y in 21 * scale..26 * scale {
+            for x in 0..side {
+                let i = 4 * (y * side + x);
+                let r = (f32::from(p[i]) - f32::from(p[i + 2])).max(0.0);
+                sum += r * (x as f32 + 0.5) / scale as f32;
+                red += r;
+            }
+        }
+        assert!(red > 0.0, "no image of the pillar");
+        sum / red
+    };
+    let (still, one, two) = (across(1, 0.0), across(1, 12.0), across(2, 12.0));
+    assert!((one - still).abs() > 4.0, "{still} {one}");
+    // The image is read a pixel at a time: to the nearest one.
+    assert!((one - two).abs() < 1.0, "{one} {two}");
 }

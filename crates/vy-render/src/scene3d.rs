@@ -40,6 +40,10 @@ pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
 /// Units a `SHADE` costs per pixel of the window besides its op, for the
 /// shadow in corners, its smoothing and the shafts (SPEC-9.3.3, ABI 1.6).
 pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `MIRROR` costs per pixel of the window besides its op and what
+/// is drawn in it: its image is a frame of the window's size, cleared and
+/// resolved (SPEC-9.3.3, ABI 1.9).
+pub const MIRROR_UNITS_PER_PIXEL: u64 = 1;
 /// Units a `TOON` with lines costs per pixel of the window besides its op
 /// (SPEC-9.3.3, ABI 1.9).
 pub const INK_UNITS_PER_PIXEL: u64 = 1;
@@ -57,6 +61,17 @@ pub const LOOK_BOX_SHARE: u64 = 8;
 /// The most a sample's colour is in linear light, the largest half float
 /// (SPEC-H.3.3): what the GPU's frame holds.
 pub const LINEAR_MOST: f32 = 65_504.0;
+
+/// At most `most` opcodes of a kind that says something of an image, and
+/// one an image. The count comes first: it bounds the search, whatever a
+/// list holds.
+fn one_an_image<T>(ops: &[T], most: u32, image: impl Fn(&T) -> u16) -> bool {
+    ops.len() <= most as usize
+        && ops
+            .iter()
+            .enumerate()
+            .all(|(i, a)| ops[i + 1..].iter().all(|b| image(a) != image(b)))
+}
 
 /// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one, and
 /// SPEC-H.2.1 to H.2.6 in ABI 1.5: its `SCENE`, the `MESH` right after it,
@@ -198,10 +213,6 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             _ => {}
         }
     }
-    let twice = reliefs
-        .iter()
-        .enumerate()
-        .any(|(i, a)| reliefs[i + 1..].iter().any(|b| a.image == b.image));
     if !in_order
         || ops[1 + count..]
             .iter()
@@ -213,8 +224,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-I.2.1, SPEC-I.2.6: SHADE, GRADE and RELIEF need a LOOK, at
         // most 64 RELIEF and one an image, and values in range.
         || (look.is_none() && (shade.is_some() || grade.is_some() || !reliefs.is_empty()))
-        || reliefs.len() > m3::MAX_RELIEFS as usize
-        || twice
+        || !one_an_image(&reliefs, m3::MAX_RELIEFS, |r| r.image)
         || shade.is_some_and(|sh: Shade| !sh.values_valid())
         || grade.is_some_and(|g: Grade| !g.values_valid())
         // SPEC-L.6.1, SPEC-L.6.4: a TOON needs a LOOK, and values in range.
@@ -227,11 +237,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.10.1, SPEC-L.10.4: RIM need a LOOK, at most 64 and one an
         // image, and values in range.
         || (look.is_none() && !rims.is_empty())
-        || rims.len() > m3::MAX_RIMS as usize
-        || rims
-            .iter()
-            .enumerate()
-            .any(|(i, a)| rims[i + 1..].iter().any(|b| a.image == b.image))
+        || !one_an_image(&rims, m3::MAX_RIMS, |o| o.image)
         || rims.iter().any(|r| !r.values_valid())
         // SPEC-L.12.1, SPEC-L.12.4: an AIR needs a LOOK, and values in
         // range.
@@ -240,19 +246,11 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.18.1, SPEC-L.18.4: MATTER need a LOOK, at most 64 and one
         // an image, and values in range.
         || (look.is_none() && !matters.is_empty())
-        || matters.len() > m3::MAX_MATTERS as usize
-        || matters
-            .iter()
-            .enumerate()
-            .any(|(i, a)| matters[i + 1..].iter().any(|b| a.image == b.image))
+        || !one_an_image(&matters, m3::MAX_MATTERS, |o| o.image)
         || matters.iter().any(|m| !m.values_valid())
         // SPEC-L.20.1, SPEC-L.20.4: at most 64 CUT and one an image, and
         // values in range; no LOOK needed.
-        || cuts.len() > m3::MAX_CUTS as usize
-        || cuts
-            .iter()
-            .enumerate()
-            .any(|(i, a)| cuts[i + 1..].iter().any(|b| a.image == b.image))
+        || !one_an_image(&cuts, m3::MAX_CUTS, |o| o.image)
         || cuts.iter().any(|c| !c.values_valid())
         // SPEC-L.22.1, SPEC-L.22.4: one MIRROR at most, after a LOOK, and
         // values in range.
@@ -265,19 +263,11 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-L.26.1, SPEC-L.26.4: SHEER need a LOOK, at most 64 and one
         // an image, and values in range.
         || (look.is_none() && !sheers.is_empty())
-        || sheers.len() > m3::MAX_SHEERS as usize
-        || sheers
-            .iter()
-            .enumerate()
-            .any(|(i, a)| sheers[i + 1..].iter().any(|b| a.image == b.image))
+        || !one_an_image(&sheers, m3::MAX_SHEERS, |o| o.image)
         || sheers.iter().any(|sh| !sh.values_valid())
         // SPEC-L.28.1, SPEC-L.28.4: at most 64 WIND and one an image, and
         // values in range; no LOOK needed.
-        || winds.len() > m3::MAX_WINDS as usize
-        || winds
-            .iter()
-            .enumerate()
-            .any(|(i, a)| winds[i + 1..].iter().any(|b| a.image == b.image))
+        || !one_an_image(&winds, m3::MAX_WINDS, |o| o.image)
         || winds.iter().any(|wi| !wi.values_valid())
         // SPEC-L.30.1, SPEC-L.30.4: one CLOUDS at most, values in range.
         || cloudses > 1
@@ -1102,9 +1092,10 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     if layer.far.is_some() {
         used = used.saturating_add(OP_UNITS);
     }
-    // And its MIRROR, an op (SPEC-9.3.3, SPEC-L.22.5).
+    // And its MIRROR, an op and a frame of its own (SPEC-9.3.3,
+    // SPEC-L.22.5).
     if layer.mirror.is_some() {
-        used = used.saturating_add(OP_UNITS);
+        used = used.saturating_add(OP_UNITS + MIRROR_UNITS_PER_PIXEL * (w * h) as u64);
     }
     // And its AIR, an op (SPEC-9.3.3, SPEC-L.12.5).
     if layer.air.is_some() {
@@ -1150,6 +1141,9 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
 struct Scratch {
     win: Vec<[u32; 4]>,
     map: Vec<[u32; 4]>,
+    /// As `win`, seen through a MIRROR, and as `map`, in a FAR's.
+    mirrored: Vec<[u32; 4]>,
+    far: Vec<[u32; 4]>,
     /// Where each vertex is in the world, for the lights (SPEC-9.3.3).
     world: Vec<[f32; 3]>,
     /// A `BEND`'s positions bent, which its boxes are counted from
@@ -1301,31 +1295,74 @@ fn mesh_units(
     if d.made.is_some() {
         units += positions.len() as u64;
     }
+    let far = far.filter(|_| casts);
     s.win.clear();
     s.map.clear();
+    s.mirrored.clear();
+    s.far.clear();
     s.world.clear();
+    let in_window = |sc: &Scene, world: [f32; 3]| {
+        let e = apply(&sc.view, world);
+        if e[2] >= sc.near && e[2] <= sc.far {
+            point_bounds(to_window(sc, scale, e), w, h)
+        } else {
+            OUTSIDE
+        }
+    };
+    let in_map = |sun: &Sun, world: [f32; 3]| {
+        let l = sun.apply(world);
+        if l[2] >= -1.0 && l[2] <= 1.0 {
+            point_bounds(to_map(l), SHADOW, SHADOW)
+        } else {
+            OUTSIDE
+        }
+    };
     for &p in positions {
         let world = apply(m, p);
         if lit {
             s.world.push(world);
         }
-        let e = apply(&sc.view, world);
-        s.win.push(if e[2] >= sc.near && e[2] <= sc.far {
-            point_bounds(to_window(sc, scale, e), w, h)
-        } else {
-            OUTSIDE
-        });
+        s.win.push(in_window(sc, world));
         if casts {
-            let l = sun.apply(world);
-            s.map.push(if l[2] >= -1.0 && l[2] <= 1.0 {
-                point_bounds(to_map(l), SHADOW, SHADOW)
-            } else {
-                OUTSIDE
-            });
+            s.map.push(in_map(sun, world));
+        }
+        if let Some(ms) = mirror {
+            s.mirrored.push(in_window(ms, world));
+        }
+        if let Some(fs) = far {
+            s.far.push(in_map(fs, world));
         }
     }
-    let eye = |i: usize| apply(&sc.view, apply(m, positions[i]));
-    let light = |i: usize| sun.apply(apply(m, positions[i]));
+    // The box of a triangle from those of its corners, or, when one of them
+    // is not seen, of the polygons its clipping gives.
+    let seen = |sc: &Scene, at: &[[u32; 4]], t: [usize; 3]| {
+        let [pa, pb, pc] = t.map(|i| at[i]);
+        if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+            return boxes_units(pa, pb, pc);
+        }
+        tri_units(
+            t.map(|i| apply(&sc.view, apply(m, positions[i]))),
+            sc.near,
+            sc.far,
+            |e| to_window(sc, scale, e),
+            w,
+            h,
+        )
+    };
+    let mapped = |sun: &Sun, at: &[[u32; 4]], t: [usize; 3]| {
+        let [pa, pb, pc] = t.map(|i| at[i]);
+        if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+            return boxes_units(pa, pb, pc);
+        }
+        tri_units(
+            t.map(|i| sun.apply(apply(m, positions[i]))),
+            -1.0,
+            1.0,
+            to_map,
+            SHADOW,
+            SHADOW,
+        )
+    };
     // The lights that reach the mesh's box: a triangle's are among them.
     let near = if lit {
         let (lo, hi) = bounds3(&s.world);
@@ -1337,8 +1374,8 @@ fn mesh_units(
     // apart: with a LOOK they cost a share of their sum.
     let mut boxes: u64 = 0;
     for t in d.model.indices.chunks_exact(3) {
-        let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
-        let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
+        let t = [t[0] as usize, t[1] as usize, t[2] as usize];
+        let [a, b, c] = t;
         let k = if near != 0 {
             let (lo, hi) = bounds3(&[s.world[a], s.world[b], s.world[c]]);
             reaching_box(lights, lo, hi, near).count_ones()
@@ -1357,57 +1394,18 @@ fn mesh_units(
                 .saturating_add(pass)
                 .saturating_add(waves)
         };
-        boxes = boxes.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
-            boxes_units(pa, pb, pc)
-        } else {
-            tri_units(
-                [eye(a), eye(b), eye(c)],
-                sc.near,
-                sc.far,
-                |e| to_window(sc, scale, e),
-                w,
-                h,
-            )
-        }));
+        boxes = boxes.saturating_add(window(seen(sc, &s.win, t)));
         // SPEC-L.22.5: its box seen through the mirror, as in the window.
         if let Some(ms) = mirror {
-            let me = |i: usize| apply(&ms.view, apply(m, positions[i]));
-            let u = tri_units(
-                [me(a), me(b), me(c)],
-                ms.near,
-                ms.far,
-                |e| to_window(ms, scale, e),
-                w,
-                h,
-            );
+            let u = seen(ms, &s.mirrored, t);
             boxes = boxes.saturating_add(u.saturating_mul(4 + u64::from(k)) / 4);
         }
         // SPEC-L.24.5: its box in a FAR's map, as in the first.
-        if let (true, Some(fs)) = (casts, far) {
-            let fl = |i: usize| fs.apply(apply(m, positions[i]));
-            boxes = boxes.saturating_add(tri_units(
-                [fl(a), fl(b), fl(c)],
-                -1.0,
-                1.0,
-                to_map,
-                SHADOW,
-                SHADOW,
-            ));
+        if let Some(fs) = far {
+            boxes = boxes.saturating_add(mapped(fs, &s.far, t));
         }
         if casts {
-            let (pa, pb, pc) = (s.map[a], s.map[b], s.map[c]);
-            boxes = boxes.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
-                boxes_units(pa, pb, pc)
-            } else {
-                tri_units(
-                    [light(a), light(b), light(c)],
-                    -1.0,
-                    1.0,
-                    to_map,
-                    SHADOW,
-                    SHADOW,
-                )
-            });
+            boxes = boxes.saturating_add(mapped(sun, &s.map, t));
         }
     }
     units.saturating_add(boxes / share)
@@ -3217,6 +3215,14 @@ fn blur<const N: usize>(img: &[[f32; N]], w: usize, h: usize) -> Vec<[f32; N]> {
     pass(&rows, false)
 }
 
+/// SPEC-L.15.2: how far a wave has gone at `time`, as an angle within one
+/// turn. Taken in `f64`: in a graphics card's `f32` a time or a speed a
+/// page may give, some million of them, leaves nothing of the angle.
+pub(crate) fn wave_phase(length: f32, speed: f32, time: f32) -> f32 {
+    let turns = f64::from(speed) * f64::from(time) / f64::from(length);
+    ((turns - turns.floor()) * core::f64::consts::TAU) as f32
+}
+
 /// SPEC-L.15.2: the waves' normal at `p` in the world, up being `y`.
 pub(crate) fn wave_normal(wt: &Water, p: [f32; 3]) -> [f32; 3] {
     let mut g = [0.0f32; 2];
@@ -3224,7 +3230,7 @@ pub(crate) fn wave_normal(wt: &Water, p: [f32; 3]) -> [f32; 3] {
         if height > 0.0 {
             let k = 2.0 * core::f32::consts::PI / length;
             let d = [angle.cos(), angle.sin()];
-            let theta = k * (d[0] * p[0] + d[1] * p[2] - speed * wt.time);
+            let theta = k * (d[0] * p[0] + d[1] * p[2]) - wave_phase(length, speed, wt.time);
             let a = height * k * theta.cos();
             g[0] += a * d[0];
             g[1] += a * d[1];
@@ -6742,6 +6748,16 @@ mod tests {
         assert_eq!(crisp[1], [(0.45f32 * 255.0 + 0.5).floor() as u8; 3]);
         let flat = sharpened(&[[0.25f32; 3]; 9], 1.0, 3, 3);
         assert!(flat.iter().all(|p| *p == [64; 3]));
+    }
+
+    /// SPEC-I.2.6: the opcodes that say something of an image are counted
+    /// before their images are compared, pair by pair: a list with a
+    /// million of them is refused at once.
+    #[test]
+    fn spec_i_2_6_too_many_are_refused_before_they_are_compared() {
+        assert!(!one_an_image(&[0u16; 65], 64, |_| panic!("compared")));
+        assert!(one_an_image(&[1u16, 2, 3], 64, |i| *i));
+        assert!(!one_an_image(&[1u16, 2, 1], 64, |i| *i));
     }
 
     /// SPEC-I.2.6, SPEC-I.2.1: the one who draws trusts no list: no layer

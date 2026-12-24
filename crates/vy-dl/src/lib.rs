@@ -2736,6 +2736,9 @@ pub enum DecodeError {
     UnknownOp(usize, u8),
     /// No `END` marker.
     MissingEnd,
+    /// More than 65 536 opcodes (SPEC-6.1.6). No importer writes such a
+    /// list, and an opcode takes far more room decoded than in the buffer.
+    TooManyOps,
 }
 
 struct Cursor<'a> {
@@ -2838,6 +2841,9 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, DecodeError> {
     loop {
         let at = c.i;
         let code = c.u8()?;
+        if code != op::END && out.len() >= limits::MAX_OPS_PER_FRAME as usize {
+            return Err(DecodeError::TooManyOps);
+        }
         match code {
             op::END => return Ok(out),
             op::RECT => out.push(Op::Rect {
@@ -3374,6 +3380,19 @@ mod tests {
         }
         assert_eq!(dl.op_count(), 65_536);
         assert_eq!(dl.rect(0.0, 0.0, 1.0, 1.0, 0.0, 0), Err(err::E_DL_FULL));
+    }
+
+    /// SPEC-6.1.6: the decoder holds the limit too. Its input is what a
+    /// page's process sends, and one that is no longer the client's own
+    /// could send 32 MB of one-byte ops, each some hundred times larger
+    /// once decoded.
+    #[test]
+    fn spec_6_1_6_the_decoder_holds_the_op_limit() {
+        let mut list = vec![op::CLIP_POP; 65_536];
+        list.push(op::END);
+        assert_eq!(decode(&list).unwrap().len(), 65_536);
+        list.insert(0, op::CLIP_POP);
+        assert_eq!(decode(&list), Err(DecodeError::TooManyOps));
     }
 
     /// SPEC-9.3.2: a list holds at most 32 MB, its `END` included. The op

@@ -6,7 +6,7 @@ use vy_abi::m3;
 use vy_dl::{Far, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
-use crate::scene3d::{charge, draw, layer};
+use crate::scene3d::{charge, draw, far_scene, layer};
 use crate::{ImageCache, Model};
 
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -168,6 +168,50 @@ fn spec_l_25_2_the_second_map_shades_where_the_first_does_not_reach() {
     }
 }
 
+/// SPEC-L.25.1, SPEC-L.21.2: a `CUT`'s holes are holes in the second map
+/// too: the box out there, all of it cut away, throws no shadow.
+#[test]
+fn spec_l_25_1_a_cut_has_its_holes_in_the_second_map() {
+    let mut images = cache();
+    images = {
+        let mut with = ImageCache::empty(1);
+        with.models = images.models;
+        let mut clear = crate::RgbaImage::new(4, 4);
+        clear.data.fill(0);
+        assert!(with.set_decoded(1, clear));
+        with
+    };
+    let with = |far: Option<Far>, cut: bool| {
+        let mut ops = vec![
+            Op::Scene(scene()),
+            Op::Mesh(mesh(1, m3::RECEIVES)),
+            Op::Mesh(Mesh {
+                image: 1,
+                ..mesh(3, m3::CASTS | m3::RECEIVES)
+            }),
+        ];
+        if cut {
+            ops.push(Op::Cut(vy_dl::Cut {
+                image: 1,
+                edge: 0.5,
+            }));
+        }
+        ops.extend(far.map(Op::Far));
+        let l = layer(&ops, &images).unwrap();
+        px(&draw(&l, 32, 32, 1.0, l.meshes.len()), 24, 16)
+    };
+    assert_ne!(
+        with(Some(FAR), false),
+        with(None, false),
+        "whole, it shades"
+    );
+    assert_eq!(
+        with(Some(FAR), true),
+        with(None, true),
+        "cut away, it does not"
+    );
+}
+
 /// SPEC-L.24.4: the one who draws does not trust the list: two `FAR`, one
 /// out of place or with a value out of range, and there is no layer; one
 /// needs no `LOOK`.
@@ -205,8 +249,22 @@ fn spec_l_24_5_what_a_far_costs() {
         let l = layer(ops, &images).unwrap();
         charge(&l, 32, 32, 1.0, u64::MAX).units
     };
-    let plain = units(&ops(None));
-    assert!(units(&ops(Some(FAR))) > plain + OP_UNITS);
+    // What casts costs its boxes in the map: those of FAR's are what a
+    // scene with that map as its first has.
+    let casts = |sc: Scene, flags: i32| {
+        units(&[
+            Op::Scene(sc),
+            Op::Mesh(mesh(2, flags)),
+            Op::Mesh(mesh(3, flags)),
+        ])
+    };
+    let sc = far_scene(&scene(), &FAR);
+    let texels = casts(sc, m3::CASTS | m3::RECEIVES) - casts(sc, m3::RECEIVES);
+    assert!(texels > 100, "{texels}");
+    assert_eq!(
+        units(&ops(Some(FAR))),
+        units(&ops(None)) + OP_UNITS + texels
+    );
     let ground = |far: Option<Far>| {
         let mut ops = vec![Op::Scene(scene()), Op::Mesh(mesh(1, m3::RECEIVES))];
         ops.extend(far.map(Op::Far));

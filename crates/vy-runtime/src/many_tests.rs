@@ -82,7 +82,8 @@ fn look_bytes() -> Vec<u8> {
 
 /// A page whose events call `dl_begin` (2), `dl_scene(a)` (3),
 /// `dl_many(b, a, c)` (4), `dl_end` (5), `dl_look(a)` (6), a `dl_rect` (8) and
-/// store byte `b` at `a` (7), and `m3_model(a, b)` (9). Its memory holds a
+/// store byte `b` at `a` (7), and `m3_model(a, b)` (9), and whose frame is
+/// a scene and the two instances of model 1. Its memory holds a
 /// scene at 1024, a look at 1536, `dl_many`'s bytes at 2048 and a model at
 /// 3072.
 fn many_module() -> Vec<u8> {
@@ -101,7 +102,12 @@ fn many_module() -> Vec<u8> {
             (data (i32.const 2048) "{many}")
             (data (i32.const 3072) "{model}")
             {INIT_OK}
-            (func (export "vy_frame") (param $dt i32) (result i32) (i32.const 0))
+            (func (export "vy_frame") (param $dt i32) (result i32)
+                (drop (call $dl_begin))
+                (drop (call $dl_scene (i32.const 1024)))
+                (drop (call $dl_many (i32.const 1) (i32.const 2048) (i32.const 2)))
+                (drop (call $dl_end))
+                (i32.const 1))
             (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
                 (if (i32.eq (local.get 0) (i32.const 2)) (then (return (call $dl_begin))))
                 (if (i32.eq (local.get 0) (i32.const 3)) (then (return (call $dl_scene (local.get 1)))))
@@ -212,4 +218,34 @@ fn spec_l_17_2_a_many_may_be_without_lines() {
         })
         .collect();
     assert_eq!(flags, [6, 14]);
+}
+
+/// SPEC-9.3.4, SPEC-L.16.2: `dl_many` is charged per byte of its op and,
+/// when it lays its `MANY`, per triangle of the model for every instance.
+#[test]
+fn spec_9_3_4_what_many_is_charged() {
+    let mut rt = loaded();
+    let len = model_bytes().len() as i32;
+    let mut frame = |many: bool| {
+        let list = vy_dl::decode(rt.frame_with_dt(0).unwrap()).unwrap();
+        let laid = list.iter().find_map(|op| match op {
+            vy_dl::Op::Many(m) => Some(m.instances.len()),
+            _ => None,
+        });
+        assert_eq!(laid, many.then_some(2));
+        let fuel = rt.last_frame().host_fuel;
+        if !many {
+            assert_eq!(call_with(&mut rt, 9, 3072, len, 0), 1);
+        }
+        fuel
+    };
+    // Without its model the call is refused: the scene and the END.
+    let bytes = |n: usize| n as u64 * FUEL_PER_DRAW_BYTE;
+    assert_eq!(frame(false), bytes(vy_dl::SCENE_BYTES + 1));
+    // With it: the op, 14 bytes and 60 an instance (SPEC-L.16.3), and the
+    // model's one triangle for each of the two.
+    assert_eq!(
+        frame(true),
+        bytes(vy_dl::SCENE_BYTES + 1 + 14 + 2 * 60) + 2 * FUEL_PER_TRIANGLE
+    );
 }

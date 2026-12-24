@@ -4,7 +4,7 @@
 
 use vy_dl::{DisplayList, Look, Mesh, Op, Scene, Water};
 
-use crate::scene3d::{charge, layer, water_colour, wave_normal};
+use crate::scene3d::{charge, layer, water_colour, wave_normal, wave_phase};
 use crate::{ImageCache, Model, TextEngine};
 
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
@@ -234,7 +234,30 @@ fn spec_l_14_5_what_water_costs() {
         let l = layer(&ops, &images).unwrap();
         charge(&l, 32, 32, 1.0, u64::MAX).units
     };
-    let as_mesh = units(&list(None));
-    let as_water = units(&list(Some(water(0.0))));
-    assert!(as_water > as_mesh, "{as_water} {as_mesh}");
+    // The boxes of the sheet's polygons, from a list without a LOOK, where
+    // a unit is a pixel: what is left without the two ops.
+    let mut plain = DisplayList::new();
+    plain.begin().unwrap();
+    plain.scene(&scene()).unwrap();
+    plain.mesh(&mesh(), 2, 4).unwrap();
+    plain.end().unwrap();
+    let boxes = units(plain.bytes()) - 2 * 64;
+    assert!(boxes > 500, "{boxes}");
+    // With one, an eighth of them, and of four more a pixel for the waves.
+    let ops = 3 * 64 + 2 * 32 * 32;
+    assert_eq!(units(&list(None)), ops + boxes / 8);
+    assert_eq!(units(&list(Some(water(0.0)))), ops + 5 * boxes / 8);
+}
+
+/// SPEC-L.15.2: a wave's angle is what the rule says also when the time and
+/// the speed are the largest a page may give, where `f32` has no part of a
+/// turn left.
+#[test]
+fn spec_l_15_2_a_wave_far_gone_is_still_a_wave() {
+    let tau = core::f32::consts::TAU;
+    assert_eq!(wave_phase(4.0, 1.0, 1.0), tau / 4.0);
+    assert_eq!(wave_phase(4.0, -1.0, 1.0), 3.0 * tau / 4.0);
+    // A million and a quarter of a wave's length.
+    assert!((wave_phase(4.0, 1.0, 4_000_001.0) - tau / 4.0).abs() < 1e-5);
+    assert_eq!(wave_phase(4.0, 0.0, 1e6), 0.0);
 }
