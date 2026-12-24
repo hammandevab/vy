@@ -42,7 +42,8 @@ fn png(rgb: [u8; 3], there: impl Fn(i32, i32) -> bool) -> Vec<u8> {
 /// Image 1 a lattice of bars crossing at a slant, image 2 round leaves on
 /// a grid, each moved a little by its place. Models 1 to 4 ritstil.rs's,
 /// 5 the fence standing at z = 0 and 6 the roof 3.2 above the floor.
-fn images() -> ImageCache {
+/// The images laid `times` as many times over the fence and the roof.
+fn images(times: f32) -> ImageCache {
     let lattice = png([150, 110, 70], |x, y| {
         (x + y).rem_euclid(21) < 6 || (x - y).rem_euclid(21) < 6
     });
@@ -71,7 +72,7 @@ fn images() -> ImageCache {
                 [-1.5, 2.4, 0.0],
             ],
             [0.0, 0.0, -1.0],
-            2.0,
+            2.0 * times,
         ))
         .unwrap();
     images
@@ -84,7 +85,7 @@ fn images() -> ImageCache {
                 [-1.0, 3.2, 1.0],
             ],
             [0.0, -1.0, 0.0],
-            3.0,
+            3.0 * times,
         ))
         .unwrap();
     images
@@ -185,17 +186,23 @@ pub fn cases() -> Vec<Case> {
         (
             "a fence and leaves in plain light",
             list(Way::Plain),
-            images(),
+            images(1.0),
         ),
         (
             "in linear light, with the shadow in corners, soft shadows and sharp images",
             list(Way::Shaded),
-            images(),
+            images(1.0),
         ),
         (
             "as a drawing with lines, the fence as many",
             list(Way::Drawn),
-            images(),
+            images(1.0),
+        ),
+        // SPEC-L.21.1: the smaller sizes, each with its own edge.
+        (
+            "the fence and the leaves seven times finer",
+            list(Way::Shaded),
+            images(7.0),
         ),
     ]
 }

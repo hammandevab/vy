@@ -329,3 +329,86 @@ fn spec_l_21_2_a_drawings_lines_follow_the_holes() {
     let many = ink_lines(&dp, &toon, 32, 32, 1.0);
     assert_eq!(row(&many), row(&cut), "a MANY's instance");
 }
+
+/// A grating 64 x 64, red, of upright bars: `on` of every `of` columns.
+fn grating(on: usize, of: usize) -> RgbaImage {
+    let mut img = RgbaImage::new(64, 64);
+    for (i, px) in img.data.chunks_exact_mut(4).enumerate() {
+        let a = if i % 64 % of < on { 255 } else { 0 };
+        px.copy_from_slice(&[255, 0, 0, a]);
+    }
+    img
+}
+
+/// SPEC-L.21.1: the edge in each size of an image leaves as large a part
+/// of it, as it is read, as there is of the image's own: a whole image is
+/// whole with room to spare, and one with nothing at its edge has nothing
+/// in any size.
+#[test]
+fn spec_l_21_1_the_edge_of_each_size_keeps_the_part_that_is_there() {
+    let edges = |img: RgbaImage, edge: f32| {
+        let mut images = ImageCache::empty(1);
+        assert!(images.set_decoded(1, img));
+        let t = images.mips(1).unwrap();
+        let holes = t.holes(edge);
+        // The part of each size that is there, read at 256 x 256 places.
+        let parts: Vec<f32> = (0..t.levels())
+            .map(|l| {
+                let at = |i: usize| (i as f32 + 0.5) / 256.0;
+                let there = (0..256 * 256)
+                    .filter(|i| {
+                        let a = t.sample4(at(i % 256), at(i / 256), l as f32, false)[3];
+                        a >= holes.edges[l]
+                    })
+                    .count();
+                there as f32 / 65_536.0
+            })
+            .collect();
+        (holes.edges, parts)
+    };
+    // Bars two wide of six, and one of three: a third, down to where a
+    // texel holds more than one bar and the space beside it.
+    for (on, of) in [(2, 6), (1, 3), (2, 8), (4, 8), (6, 8)] {
+        let (e, parts) = edges(grating(on, of), 0.5);
+        assert_eq!(e[0], 0.5, "the image's own size has the CUT's edge");
+        for l in 0..2 {
+            assert!(
+                (parts[l] - parts[0]).abs() < 0.12,
+                "{on} of {of}, size {l}: {parts:?}"
+            );
+        }
+        assert!(parts.iter().all(|&p| p > 0.0), "{on} of {of}: {parts:?}");
+    }
+    let (e, parts) = edges(grating(3, 3), 0.9);
+    assert_eq!(e[1..], [0.5; 10]);
+    assert!(parts.iter().all(|&p| p == 1.0));
+    let (e, parts) = edges(grating(0, 3), 0.01);
+    assert_eq!(e, [0.01; 11]);
+    assert!(parts.iter().all(|&p| p == 0.0));
+}
+
+/// SPEC-L.21.1: far away, where a pixel holds several of its bars, a
+/// grating that is a third there is still there, in the picture and in
+/// the pass before the layer.
+#[test]
+fn spec_l_21_1_a_sparse_grating_does_not_vanish_far_away() {
+    let mut images = ImageCache::empty(1);
+    assert!(images.set_decoded(1, grating(1, 3)));
+    images.models.add(square(0.0, 9.0)).unwrap();
+    images.models.add(square(2.0, 2.0)).unwrap();
+    // The lid is 4 across seen from 8: 16 pixels, four columns in each.
+    let ops = ops(&[cut_of(1, 0.5)]);
+    let l = layer(&ops, &images).unwrap();
+    let dp = Depths::draw(&l.meshes, l.scene, 32, 32, 1.0, Some(&l));
+    let there = dp.z.iter().filter(|&&z| (z - 8.0).abs() < 1e-3).count();
+    assert!(
+        (256 / 3..=256).contains(&there),
+        "{there} of the lid's 256 pixels"
+    );
+    let p = crate::scene3d::draw(&l, 32, 32, 1.0, l.meshes.len());
+    let red = p
+        .chunks_exact(4)
+        .filter(|c| c[0] > 40 && c[1] == 0 && c[2] == 0)
+        .count();
+    assert!((256 / 3..=256).contains(&red), "{red} red of 256");
+}

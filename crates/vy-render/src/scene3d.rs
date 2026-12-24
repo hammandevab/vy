@@ -302,6 +302,22 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // counted all the same (SPEC-9.3.3).
     let cut_ops = cuts.len();
     cuts.retain(|c| images.get(c.image).is_ok());
+    let holes: Vec<Holes> = cuts
+        .iter()
+        .map(|c| match images.get(c.image) {
+            // What a MESH may have on it (SPEC-D.5.4); no other is read.
+            Ok(img)
+                if img.width == img.height
+                    && img.width.is_power_of_two()
+                    && img.width <= m3::MAX_IMAGE_SIDE =>
+            {
+                images
+                    .mips(c.image)
+                    .map_or(Holes::same(c.edge), |t| t.holes(c.edge))
+            }
+            _ => Holes::same(c.edge),
+        })
+        .collect();
     // SPEC-L.26.4: and a SHEER whose image is not there.
     let sheer_ops = sheers.len();
     sheers.retain(|sh| images.get(sh.image).is_ok());
@@ -564,6 +580,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         matters,
         matter_ops,
         cuts,
+        holes,
         cut_ops,
         mirror,
         far,
@@ -615,6 +632,8 @@ pub struct Layer<'a> {
     /// ABI 1.9: the `CUT` whose image is there (SPEC-L.20.4), and how many
     /// the list has.
     pub(crate) cuts: Vec<Cut>,
+    /// Each of `cuts`' edges, one a size of its image.
+    holes: Vec<Holes>,
     cut_ops: usize,
     /// ABI 1.9: the water's plane and ripple (SPEC-L.22).
     pub(crate) mirror: Option<Mirror>,
@@ -638,12 +657,12 @@ impl<'a> Layer<'a> {
     /// The image and the edge a drawn surface's holes are cut by: a
     /// `MESH`, `BEND` or instance with an image that has a `CUT`, and not
     /// a `WATER` or anything laid over (SPEC-L.21.1).
-    pub(crate) fn cut_for(&self, d: &Drawn) -> Option<(Texels<'a>, f32)> {
+    pub(crate) fn cut_for(&self, d: &Drawn) -> Option<(Texels<'a>, Holes)> {
         if d.water.is_some() || d.blend.is_some() || d.image.is_none() {
             return None;
         }
-        let edge = self.cut_of(d.mesh.image)?;
-        Some((self.images.mips(d.mesh.image)?, edge))
+        let i = self.cuts.iter().position(|c| c.image == d.mesh.image)?;
+        Some((self.images.mips(d.mesh.image)?, self.holes[i]))
     }
 }
 
@@ -696,6 +715,7 @@ impl Layer<'_> {
 
     /// The edge of image `image`'s `CUT`, if it has one that holds
     /// (SPEC-L.21.1).
+    #[cfg(test)]
     pub(crate) fn cut_of(&self, image: u16) -> Option<f32> {
         if image == 0 {
             return None;
@@ -1418,6 +1438,30 @@ fn mesh_units(
 pub(crate) struct Mips {
     /// Levels 1 and down: side and texels.
     pub(crate) smaller: Vec<(usize, Vec<[u8; 4]>)>,
+    /// How many texels of the image's own size, and how many of the four
+    /// places in each texel of the smaller ones, have each alpha: counted
+    /// the first time a `CUT` asks (SPEC-L.21.1).
+    alphas: std::sync::OnceLock<Vec<[u32; 256]>>,
+}
+
+/// How many sizes an image of the largest side has.
+pub(crate) const SIZES: usize = m3::MAX_IMAGE_SIDE.ilog2() as usize + 1;
+
+/// A `CUT`'s edge in each of its image's sizes, its own first
+/// (SPEC-L.21.1): in a smaller one the alphas are means, and an edge that
+/// leaves as large a part of it as of the image keeps a grating from
+/// vanishing far away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Holes {
+    pub(crate) edges: [f32; SIZES],
+}
+
+impl Holes {
+    fn same(edge: f32) -> Self {
+        Self {
+            edges: [edge; SIZES],
+        }
+    }
 }
 
 impl Mips {
@@ -1450,7 +1494,10 @@ impl Mips {
             smaller.push((h, next));
             s = h;
         }
-        Mips { smaller }
+        Mips {
+            smaller,
+            alphas: std::sync::OnceLock::new(),
+        }
     }
 }
 
@@ -1477,6 +1524,78 @@ pub(crate) struct Texels<'a> {
 }
 
 impl Texels<'_> {
+    /// SPEC-L.21.1: what a `CUT` with `edge` is in each size: the middle
+    /// between two alphas that follow each other among the size's, chosen
+    /// so that the part of it that is over it is as near as can be to the
+    /// part of the image's own texels at `edge` or over, and never nothing
+    /// when that is not. A smaller size is looked at in four places in each texel, as it
+    /// is read, between it and its neighbours: a rope two texels wide is
+    /// neither one nor three.
+    pub(crate) fn holes(&self, edge: f32) -> Holes {
+        let counts = self.mips.alphas.get_or_init(|| {
+            (0..self.levels())
+                .map(|l| {
+                    let mut n = [0u32; 256];
+                    let side = self.side(l);
+                    let a = |x: usize, y: usize| u32::from(self.texel(l, y * side + x)[3]);
+                    for y in 0..side {
+                        for x in 0..side {
+                            let p = a(x, y);
+                            if l == 0 {
+                                n[p as usize] += 1;
+                                continue;
+                            }
+                            for yy in [(y + 1) % side, (y + side - 1) % side] {
+                                for xx in [(x + 1) % side, (x + side - 1) % side] {
+                                    let v = 9 * p + 3 * a(xx, y) + 3 * a(x, yy) + a(xx, yy);
+                                    n[((v + 8) / 16) as usize] += 1;
+                                }
+                            }
+                        }
+                    }
+                    n
+                })
+                .collect()
+        });
+        let mut holes = Holes::same(edge);
+        let of = |n: &[u32; 256]| n.iter().map(|&c| u64::from(c)).sum::<u64>();
+        let own: u64 = (0..256)
+            .filter(|&b| b as f32 / 255.0 >= edge)
+            .map(|b| u64::from(counts[0][b]))
+            .sum();
+        if own == 0 {
+            return holes;
+        }
+        let all = of(&counts[0]);
+        for (n, e) in counts.iter().zip(&mut holes.edges).skip(1) {
+            let size = of(n);
+            let mut over = 0u64;
+            // The largest of the nearest: what is not kept grows with it.
+            let nearest = (1..256usize)
+                .rev()
+                .filter(|&b| n[b] > 0)
+                .map(|b| {
+                    over += u64::from(n[b]);
+                    ((over * all).abs_diff(own * size), b)
+                })
+                .reduce(|a, b| if b.0 < a.0 { b } else { a });
+            if let Some((_, b)) = nearest {
+                let below = (0..b).rev().find(|&b| n[b] > 0).unwrap_or(0);
+                *e = (b + below) as f32 / 510.0;
+            }
+        }
+        // Past the smallest there is nothing: as in the smallest.
+        let last = holes.edges[counts.len() - 1];
+        holes.edges[counts.len()..].fill(last);
+        holes
+    }
+
+    /// The edge at level of detail `lambda`, between its two sizes' as the
+    /// alpha read there is between theirs (SPEC-L.21.1).
+    fn edge(&self, holes: &Holes, lambda: f32) -> f32 {
+        self.trilinear(lambda, |l| [holes.edges[l]])[0]
+    }
+
     /// How many sizes there are, the image's own included.
     pub(crate) fn levels(&self) -> usize {
         1 + self.mips.smaller.len()
@@ -1491,7 +1610,7 @@ impl Texels<'_> {
     }
 
     /// Texel `i` of size `level`, row by row, with its alpha.
-    fn texel(&self, level: usize, i: usize) -> [u8; 4] {
+    pub(crate) fn texel(&self, level: usize, i: usize) -> [u8; 4] {
         match level {
             0 => {
                 let p = &self.base.data[i * 4..i * 4 + 4];
@@ -1584,7 +1703,7 @@ impl Texels<'_> {
 
     /// [`Texels::sample`] with the alpha, linear or not (SPEC-H.3.2,
     /// SPEC-H.3.3).
-    fn sample4(&self, u: f32, v: f32, lambda: f32, linear: bool) -> [f32; 4] {
+    pub(crate) fn sample4(&self, u: f32, v: f32, lambda: f32, linear: bool) -> [f32; 4] {
         self.trilinear(lambda, |l| self.bilinear4(l, u, v, linear))
     }
 
@@ -2064,8 +2183,10 @@ impl ShadowMap {
                             }
                             // SPEC-L.21.2: the alpha of the image's own
                             // size, read bilinearly.
-                            if let (Some((tex, edge)), Some([pu, pv])) = (cut, &uv) {
-                                if tex.bilinear4(0, pu.at(sx, sy), pv.at(sx, sy), false)[3] < edge {
+                            if let (Some((tex, holes)), Some([pu, pv])) = (cut, &uv) {
+                                let alpha =
+                                    tex.bilinear4(0, pu.at(sx, sy), pv.at(sx, sy), false)[3];
+                                if alpha < holes.edges[0] {
                                     continue;
                                 }
                             }
@@ -2407,7 +2528,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
             };
             // ABI 1.9: where the image's alpha is below a CUT's edge the
             // surface is not there (SPEC-L.21.1).
-            let cut = layer.cut_for(d).map(|(_, edge)| edge);
+            let cut = layer.cut_for(d);
             let nm = normal_matrix(&mesh.matrix);
             // A vertex's colour as a number: its bytes, or in linear light
             // the light they say in sRGB (SPEC-H.3.3).
@@ -2517,6 +2638,8 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             // The colour and, for a GLASS, the image's alpha
                             // (SPEC-H.3.2).
                             let mut alpha = 1.0f32;
+                            // The level of detail it was read at.
+                            let mut lambda = 0.0f32;
                             // d(a/w ÷ 1/w): the derivative of a perspective
                             // interpolant at the centre, along x or y.
                             let deriv = |p: &Plane, dx: bool| {
@@ -2544,7 +2667,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                         if sharp >= 2 {
                                             // SPEC-I.3.5: read along the way it
                                             // is drawn out.
-                                            let s = read_sharp(
+                                            let (s, l) = read_sharp(
                                                 u,
                                                 vv,
                                                 [du[0], dv[0]],
@@ -2554,11 +2677,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                                 |a, b, l| m.sample4(a, b, l, linear),
                                             );
                                             alpha = s[3];
+                                            lambda = l;
                                             [s[0], s[1], s[2]]
                                         } else if d.blend.is_none() && !linear && cut.is_none() {
                                             m.sample(u, vv, rho.log2())
                                         } else {
-                                            let s = m.sample4(u, vv, rho.log2(), linear);
+                                            lambda = rho.log2();
+                                            let s = m.sample4(u, vv, lambda, linear);
                                             alpha = s[3];
                                             [s[0], s[1], s[2]]
                                         }
@@ -2573,7 +2698,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                             };
                             // SPEC-L.21.1: no sample gets the colour or the
                             // depth where the image's alpha is below the edge.
-                            if cut.is_some_and(|edge| alpha < edge) {
+                            if cut.is_some_and(|(tex, holes)| alpha < tex.edge(&holes, lambda)) {
                                 continue;
                             }
                             let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
@@ -3476,7 +3601,7 @@ impl Depths {
                             let get = |p: &Plane| p.at(cx, cy) / iw;
                             // SPEC-L.21.2: the alpha read as SPEC-D.7.3
                             // reads the image, without `sharp`.
-                            if let (Some((tex, edge)), Some([pu, pv])) = (cut, &uv) {
+                            if let (Some((tex, holes)), Some([pu, pv])) = (cut, &uv) {
                                 let side = tex.side(0) as f32;
                                 let deriv = |p: &Plane, dx: bool| {
                                     let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
@@ -3487,7 +3612,9 @@ impl Depths {
                                 let rho = (dux * dux + dvx * dvx)
                                     .sqrt()
                                     .max((duy * duy + dvy * dvy).sqrt());
-                                if tex.sample4(get(pu), get(pv), rho.log2(), false)[3] < edge {
+                                let lambda = rho.log2();
+                                let alpha = tex.sample4(get(pu), get(pv), lambda, false)[3];
+                                if alpha < tex.edge(&holes, lambda) {
                                     continue;
                                 }
                             }
@@ -3668,7 +3795,7 @@ pub(crate) fn shafts(d: &Depths, sc: &Scene, w: usize, h: usize, scale: f32) -> 
 /// An image read at up to `most` points along the way it is drawn out
 /// (SPEC-I.3.5): `dx` and `dy` are the derivatives of `(u, v)` along the
 /// window's x and y, `side` the image's, and `read` reads it once at a
-/// point and a level of detail.
+/// point and a level of detail, which is returned with the colour.
 fn read_sharp<const N: usize>(
     u: f32,
     v: f32,
@@ -3677,7 +3804,7 @@ fn read_sharp<const N: usize>(
     side: f32,
     most: u8,
     read: impl Fn(f32, f32, f32) -> [f32; N],
-) -> [f32; N] {
+) -> ([f32; N], f32) {
     let rx = (dx[0] * dx[0] + dx[1] * dx[1]).sqrt() * side;
     let ry = (dy[0] * dy[0] + dy[1] * dy[1]).sqrt() * side;
     let (big, small) = (rx.max(ry), rx.min(ry));
@@ -3698,7 +3825,7 @@ fn read_sharp<const N: usize>(
             *s += c;
         }
     }
-    sum.map(|s| s / k as f32)
+    (sum.map(|s| s / k as f32), lambda)
 }
 
 impl Texels<'_> {
@@ -6498,7 +6625,7 @@ mod tests {
             [u]
         };
         // ρx = 1, ρy = 8 in an image 32 across: 8 reads along y, λ 0.
-        let got = read_sharp(
+        let (got, _) = read_sharp(
             0.5,
             0.5,
             [1.0 / 32.0, 0.0],

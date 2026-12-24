@@ -224,7 +224,6 @@ void main() {
 "#;
 
 const FRAGMENT: &str = r#"
-uniform sampler2D u_tex;
 uniform bool u_has_tex;
 in vec3 v_tint;
 uniform float u_gloss;
@@ -283,8 +282,6 @@ uniform vec4 u_waves[4];
 uniform bool u_has_map;
 uniform sampler2D u_map;
 uniform float u_glow;
-// SPEC-L.21.1: a CUT's edge, 0 for none.
-uniform float u_cut;
 // SPEC-L.23.1: the mirror's pass draws only what stands above the water's
 // plane; SPEC-L.23.2: the picture's WATER reads the mirror's image, moved
 // by the waves `u_ripple` times the scale, in a window of `u_mirror_size`.
@@ -398,6 +395,10 @@ float shadow(vec3 n) {
     return 1.0;
 }
 
+// SPEC-D.7.3: the level of detail the image is read at; before a
+// `discard`, where every fragment of the quad runs the derivatives.
+float lod = 0.0;
+
 // SPEC-I.3.5: read along the way the image is drawn out, up to u_sharp
 // times, at the level of detail of the longer derivative over the reads.
 vec4 sharp(vec2 uv, vec2 dx, vec2 dy) {
@@ -410,7 +411,7 @@ vec4 sharp(vec2 uv, vec2 dx, vec2 dy) {
     if (big > 0.0) {
         k = small > 0.0 ? int(clamp(ceil(big / small), 1.0, float(u_sharp))) : u_sharp;
     }
-    float lod = big > 0.0 ? log2(big / float(k)) : 0.0;
+    lod = big > 0.0 ? log2(big / float(k)) : 0.0;
     vec2 along = rx >= ry ? dx : dy;
     vec4 sum = vec4(0.0);
     for (int j = 0; j < 16; j++) {
@@ -458,7 +459,13 @@ void main() {
     if (u_has_tex) {
         // In linear light the texture is sRGB: decoded before it is
         // filtered (SPEC-H.3.3).
-        vec4 texel = u_sharp >= 2 ? sharp(v_uv, uvx, uvy) : texture(u_tex, v_uv);
+        vec4 texel;
+        if (u_sharp >= 2) {
+            texel = sharp(v_uv, uvx, uvy);
+        } else {
+            texel = texture(u_tex, v_uv);
+            lod = level(uvx, uvy);
+        }
         base *= texel.rgb;
         alpha *= texel.a;
         image_alpha = texel.a;
@@ -611,7 +618,7 @@ void main() {
     c = clamp(c, 0.0, u_linear ? 65504.0 : 1.0);
     // SPEC-L.21.1: where the image's alpha is below a CUT's edge no sample
     // gets the colour or the depth; last, after every derivative.
-    if (u_cut > 0.0 && image_alpha < u_cut) {
+    if (u_cut && image_alpha < edge_at(lod)) {
         discard;
     }
     if (u_clip && v_world.y < u_clip_y) {
@@ -624,6 +631,28 @@ void main() {
     } else {
         f_color = vec4(c * alpha * (1.0 - t), 0.0);
     }
+}
+"#;
+
+/// SPEC-L.21.1: a CUT's edges, one a size of its image (`Holes`), and
+/// which holds where the image is read at a level of detail; before the
+/// fragment programs that make its holes by them.
+const HOLES: &str = r#"
+uniform sampler2D u_tex;
+uniform bool u_cut;
+uniform vec4 u_edges[3];
+float edge_in(int l) {
+    return u_edges[l / 4][l % 4];
+}
+float edge_at(float lam) {
+    lam = clamp(lam, 0.0, 10.0);
+    int l = int(lam);
+    return mix(edge_in(l), edge_in(min(l + 1, 10)), lam - float(l));
+}
+// SPEC-D.7.3: the level of detail of these derivatives.
+float level(vec2 dx, vec2 dy) {
+    float rho = max(length(dx), length(dy)) * float(textureSize(u_tex, 0).x);
+    return rho > 0.0 ? log2(rho) : 0.0;
 }
 "#;
 
@@ -692,9 +721,6 @@ void main() {
 
 const DEPTHS_FRAGMENT: &str = r#"
 uniform mat4 u_view;
-// SPEC-L.21.2: a CUT's edge, 0 for none, and its image.
-uniform float u_cut;
-uniform sampler2D u_tex;
 // SPEC-L.17.2: kept as a depth below 0.
 uniform bool u_unlined;
 in vec3 v_norm;
@@ -702,7 +728,9 @@ in vec3 v_eye;
 in vec2 v_uv;
 out vec4 f_color;
 void main() {
-    if (u_cut > 0.0 && texture(u_tex, v_uv).a < u_cut) {
+    // SPEC-L.21.2: a CUT's holes; the derivatives first.
+    float lod = level(dFdx(v_uv), dFdy(v_uv));
+    if (u_cut && texture(u_tex, v_uv).a < edge_at(lod)) {
         discard;
     }
     vec3 w = length(v_norm) > 0.0 ? normalize(v_norm) : vec3(0.0);
@@ -1413,6 +1441,27 @@ pub(crate) struct Gl3d {
     made: Option<(gles::VertexArray, gles::Buffer)>,
 }
 
+/// Where the program `p` has what `HOLES` declares: `u_cut` and the three
+/// of `u_edges`.
+unsafe fn holes_at(gl: &dyn gles::Gl, p: gles::Program) -> [Option<gles::UniformLocation>; 4] {
+    ["u_cut", "u_edges[0]", "u_edges[1]", "u_edges[2]"].map(|n| gl.get_uniform_location(p, n))
+}
+
+/// SPEC-L.21.1: the edges of what is drawn next, or none.
+unsafe fn set_holes(
+    gl: &dyn gles::Gl,
+    at: &[Option<gles::UniformLocation>; 4],
+    holes: Option<&scene3d::Holes>,
+) {
+    gl.uniform_1_i32(at[0].as_ref(), i32::from(holes.is_some()));
+    if let Some(h) = holes {
+        for (at, e) in at[1..].iter().zip(h.edges.chunks(4)) {
+            let e: [f32; 4] = core::array::from_fn(|i| e.get(i).copied().unwrap_or(0.0));
+            gl.uniform_4_f32(at.as_ref(), e[0], e[1], e[2], e[3]);
+        }
+    }
+}
+
 unsafe fn compile(
     gl: &dyn gles::Gl,
     header: &str,
@@ -1520,7 +1569,7 @@ impl Gl3d {
             gl,
             header,
             &format!("{BEND}{INSTANCE}{WIND}{VERTEX}"),
-            FRAGMENT,
+            &format!("{HOLES}{FRAGMENT}"),
             &ATTRIBUTES,
         )?;
         let shadow_program = compile(
@@ -1687,7 +1736,7 @@ impl Gl3d {
                 gl,
                 &header,
                 &format!("{BEND}{INSTANCE}{WIND}{DEPTHS_VERTEX}"),
-                DEPTHS_FRAGMENT,
+                &format!("{HOLES}{DEPTHS_FRAGMENT}"),
                 &ATTRIBUTES,
             )?;
             let occlusion = compile(gl, &header, POST_VERTEX, &shared(OCCLUSION), &[])?;
@@ -1834,7 +1883,7 @@ impl Gl3d {
         drawn: &[scene3d::Drawn],
         buffers: &[Draw],
         rows: &[i32],
-        cuts: &[Option<(gles::Texture, f32)>],
+        cuts: &[Option<(gles::Texture, scene3d::Holes)>],
         lots: &[Lot],
         instances: Option<gles::Buffer>,
         shade: &vy_dl::Shade,
@@ -1872,7 +1921,7 @@ impl Gl3d {
         // a CUT binds its image: the pass's own texture, which it draws
         // into, may lie there from the frame before, and WebGL 2 refuses a
         // draw that could read what it writes (INVALID_OPERATION).
-        let cut_at = at("u_cut");
+        let cut_at = holes_at(gl, p);
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         gl.bind_texture(gles::TEXTURE_2D, None);
         let instanced_at = at("u_instanced");
@@ -1887,7 +1936,7 @@ impl Gl3d {
             gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
             gl.uniform_1_i32(unlined_at.as_ref(), i32::from(d.unlined()));
             set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-            gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
+            set_holes(gl, &cut_at, cut.as_ref().map(|(_, holes)| holes));
             if let Some((t, _)) = cut {
                 gl.bind_texture(gles::TEXTURE_2D, Some(*t));
             }
@@ -2794,7 +2843,7 @@ impl Gl3d {
         let mut cuts = Vec::with_capacity(drawn.len());
         for d in drawn {
             cuts.push(match layer.cut_for(d) {
-                Some((_, edge)) => Some((self.image(gl, images, d.mesh.image, linear)?, edge)),
+                Some((_, holes)) => Some((self.image(gl, images, d.mesh.image, linear)?, holes)),
                 None => None,
             });
         }
@@ -2858,8 +2907,8 @@ impl Gl3d {
                     }
                     gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
                     set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-                    if let Some((t, edge)) = cut {
-                        gl.uniform_1_f32(cut_at.as_ref(), *edge);
+                    if let Some((t, holes)) = cut {
+                        gl.uniform_1_f32(cut_at.as_ref(), holes.edges[0]);
                         gl.bind_texture(gles::TEXTURE_2D, Some(*t));
                     }
                     gl.uniform_1_i32(bend_at.as_ref(), row);
@@ -3058,7 +3107,7 @@ impl Gl3d {
             let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
             let sheer_at = at("u_sheer");
             let turned_at = at("u_turned");
-            let cut_at = at("u_cut");
+            let cut_at = holes_at(gl, p);
             let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
             gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
             // SPEC-L.31: a CLOUDS's image, its bytes as numbers; nothing on
@@ -3116,7 +3165,7 @@ impl Gl3d {
                 set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
                 gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
                 // SPEC-L.21.1: a CUT's edge.
-                gl.uniform_1_f32(cut_at.as_ref(), cut.map_or(0.0, |(_, edge)| edge));
+                set_holes(gl, &cut_at, cut.as_ref().map(|(_, holes)| holes));
                 let mesh = d.mesh;
                 gl.uniform_1_i32(turned_at.as_ref(), i32::from(d.joints.is_some()));
                 gl.uniform_1_i32(bend_at.as_ref(), row);
