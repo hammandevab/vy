@@ -907,7 +907,14 @@ mod gpu {
                         drop(g);
                         Ok((w, None, Some(why)))
                     }
-                    None => Ok((w, Some(g), None)),
+                    None => {
+                        // A layer that takes a graphics card too long is
+                        // left out (SPEC-11.3.4); a processor kept as one
+                        // is slow for reasons of its own.
+                        let mut g = g;
+                        g.raster.time_layers(g.software().is_none());
+                        Ok((w, Some(g), None))
+                    }
                 }
             }
             Err(no) => {

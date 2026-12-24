@@ -294,6 +294,7 @@ mod tests {
             sandbox: None,
             inaccessible: true,
             needs_gpu: false,
+            too_slow: false,
             locked: false,
             sealed_box: false,
             withheld: None,
@@ -779,16 +780,6 @@ mod tests {
         );
         assert_eq!(shell.pending_ask(), None);
         shell.shutdown();
-    }
-
-    /// SPEC-11.3.4, SPEC-D.7.8: a layer the graphics card itself is too slow
-    /// for, frame after frame, is left out as one too heavy for the CPU is.
-    /// With a `LOOK` a list just under the budget can cover the window some
-    /// 500 times over (review 0153, finding 1), and no one has timed that.
-    #[test]
-    #[ignore = "before appendix L is frozen: the window times what a layer takes on the graphics card (review 0153, finding 1)"]
-    fn spec_11_3_4_a_layer_too_slow_for_the_card_is_left_out() {
-        unimplemented!("a timer round the layer, and LayerDrawer::LeftOut after two slow frames");
     }
 
     /// SPEC-11.3.4: a window draws a page's 3D world without a GPU only

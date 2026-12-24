@@ -563,6 +563,9 @@ struct Overlay {
     h: u32,
 }
 
+/// The most layers whose times are on their way back at once.
+const TIMERS: usize = 4;
+
 /// The GL pipeline, one per context (see the module docs).
 pub struct GlRaster {
     program: gles::Program,
@@ -604,6 +607,11 @@ pub struct GlRaster {
     /// The page's framebuffer holds the 3D layer: the list's 2D part is
     /// drawn over it, not over white.
     over_layer: bool,
+    /// The layers are timed on the card (SPEC-11.3.4): the timers on their
+    /// way, each with its page, and what they have said.
+    times_layers: bool,
+    timers: std::collections::VecDeque<(u64, gles::Timer)>,
+    layer_times: crate::layer_time::LayerTimes,
 }
 
 /// A frame built for drawing: the instances are in `GlRaster::instances`.
@@ -862,6 +870,9 @@ impl GlRaster {
             header,
             layer3d: None,
             over_layer: false,
+            times_layers: false,
+            timers: std::collections::VecDeque::new(),
+            layer_times: crate::layer_time::LayerTimes::default(),
         };
         if fills {
             // Whatever it finds, the pipeline is built.
@@ -1633,8 +1644,22 @@ impl GlRaster {
         let Some(Ok(l3)) = self.layer3d.as_mut() else {
             return Err(GlError::Unsupported("the 3D layer on this context"));
         };
+        // At most a few at a time: a card that has not answered for those is
+        // asked for no more.
+        let timer = if self.times_layers && self.timers.len() < TIMERS {
+            // SAFETY: as above.
+            unsafe { gl.begin_timer() }
+        } else {
+            None
+        };
         // SAFETY: as above; `page` is a framebuffer of `w` x `h`.
-        match unsafe { l3.draw(gl, page, w, h, scale, layer, meshes, images) } {
+        let drawn = unsafe { l3.draw(gl, page, w, h, scale, layer, meshes, images) };
+        if let Some(t) = timer {
+            // SAFETY: as above; begun above.
+            unsafe { gl.end_timer() };
+            self.timers.push_back((images.id(), t));
+        }
+        match drawn {
             Ok(()) => {}
             Err(GlError::Setup(why)) => {
                 // This context cannot: the CPU draws the layer from now on.
@@ -1667,6 +1692,34 @@ impl GlRaster {
             Some(Ok(l3)) => Some(l3.held()),
             _ => None,
         }
+    }
+
+    /// Time the layers on the card, and leave out those of a page that
+    /// takes too long ([`crate::layer_time`]). The window asks for it on a
+    /// graphics card; a context drawn by the processor is slow for reasons
+    /// that are not the page's.
+    pub fn time_layers(&mut self, on: bool) {
+        self.times_layers = on;
+    }
+
+    /// What the card took for a layer of `page` ([`ImageCache::id`]).
+    pub fn layer_took(&mut self, page: u64, took: std::time::Duration) {
+        self.layer_times.took(page, took);
+    }
+
+    /// Whether the layers of `page` take too long on this card. Reads the
+    /// timers that have come back; waits for none.
+    pub(crate) fn layer_too_slow(&mut self, gl: &dyn gles::Gl, page: u64) -> bool {
+        while let Some(&(of, t)) = self.timers.front() {
+            // SAFETY: `gl` is current (the contract of `new`), and the timer
+            // one of its own that was ended.
+            let Some(ns) = (unsafe { gl.timer(t) }) else {
+                break;
+            };
+            self.timers.pop_front();
+            self.layer_took(of, std::time::Duration::from_nanos(ns));
+        }
+        self.layer_times.left_out(page)
     }
 
     /// Why the 3D layer is not drawn on this context, once it was tried.

@@ -438,6 +438,7 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
         sandbox: None,
         inaccessible: false,
         needs_gpu: false,
+        too_slow: false,
         locked: false,
         sealed_box: false,
         withheld: None,

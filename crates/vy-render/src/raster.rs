@@ -2308,6 +2308,9 @@ pub enum LayerFate {
     /// Left out, as a window without a GPU leaves out a heavy one
     /// (SPEC-11.3.4): the page needs a GPU.
     LeftOut,
+    /// Left out because the GPU itself took too long over the page's layers
+    /// ([`crate::layer_time`]).
+    TooSlow,
 }
 
 /// [`render`], but a 3D layer charged more than `limit` units is left out

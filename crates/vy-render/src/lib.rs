@@ -27,6 +27,7 @@ mod gl3d;
 #[cfg(feature = "gpu")]
 pub mod gles;
 pub mod image;
+pub mod layer_time;
 #[cfg(test)]
 mod many_tests;
 #[cfg(test)]

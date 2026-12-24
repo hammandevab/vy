@@ -466,8 +466,11 @@ impl Renderer {
         let mut start = 0;
         let mut charge_took = None;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
-            if target.layer3d_failed().is_some() {
-                return self.render_uploaded(
+            // One whose layers take too long on this card is drawn without
+            // them, as in a window without a GPU (SPEC-11.3.4).
+            let slow = target.layer_too_slow(gl, images.id());
+            if slow || target.layer3d_failed().is_some() {
+                let report = self.render_uploaded(
                     gl,
                     target,
                     display_list,
@@ -476,7 +479,11 @@ impl Renderer {
                     scale,
                     text,
                     images,
-                );
+                )?;
+                if slow && self.info.layer == crate::LayerFate::LeftOut {
+                    self.info.layer = crate::LayerFate::TooSlow;
+                }
+                return Ok(report);
             }
             let ops = vy_dl::decode(display_list)
                 .map_err(|e| GlError::Render(crate::RenderError::Decode(e)))?;

@@ -159,6 +159,8 @@ pub enum LayerDrawer {
     Cpu,
     /// Nobody: too heavy to draw without a GPU (SPEC-11.3.4).
     LeftOut,
+    /// Nobody: too heavy for this GPU (SPEC-11.3.4).
+    TooSlow,
 }
 
 impl LayerDrawer {
@@ -168,6 +170,7 @@ impl LayerDrawer {
             Self::Gpu => "3D layer drawn by the GPU",
             Self::Cpu => "3D layer drawn by the CPU",
             Self::LeftOut => "3D layer left out, too heavy to draw without a GPU (SPEC-11.3.4)",
+            Self::TooSlow => "3D layer left out, too heavy for this GPU (SPEC-11.3.4)",
         }
     }
 }
@@ -321,8 +324,9 @@ struct Tab {
     sem: Vec<SemNode>,
     has_tree: Option<bool>,
     /// The page's last frame was drawn without its 3D layer, for want of
-    /// a GPU (SPEC-11.3.4): the chrome says so.
-    layer_left_out: bool,
+    /// a GPU or because the GPU takes too long over it (SPEC-11.3.4): the
+    /// chrome says which. `None` when it was not left out.
+    layer_left_out: Option<LayerDrawer>,
     /// The tab's log has said so, once a page.
     layer_left_out_logged: bool,
     loaded: bool,
@@ -510,7 +514,7 @@ impl Tab {
             links: Vec::new(),
             sem: Vec::new(),
             has_tree: None,
-            layer_left_out: false,
+            layer_left_out: None,
             layer_left_out_logged: false,
             loaded: false,
             started: false,
@@ -836,7 +840,7 @@ pub struct Shell {
     /// it had none.
     layer_drawer: Option<LayerDrawer>,
     /// Which of [`LayerDrawer`]'s lines the window has said.
-    layer_said: [bool; 3],
+    layer_said: [bool; 4],
     /// What charging that layer took on the GL path.
     layer_charge: Option<std::time::Duration>,
     /// Where the page went in the last composition, in layer mode.
@@ -1030,7 +1034,7 @@ impl Shell {
             page_layer: false,
             light_layers: false,
             layer_drawer: None,
-            layer_said: [false; 3],
+            layer_said: [false; 4],
             layer_charge: None,
             layer: None,
             raster_line: None,
@@ -1744,7 +1748,7 @@ impl Shell {
             tab.links.clear();
             tab.sem.clear();
             tab.has_tree = None;
-            tab.layer_left_out = false;
+            tab.layer_left_out = None;
             tab.layer_left_out_logged = false;
             tab.loaded = false;
             tab.started = false;
@@ -3104,6 +3108,9 @@ impl Shell {
             let origin = tab.and_then(|t| t.origin.as_deref());
             origin.map_or("en fil", |o| o.strip_prefix("vy://").unwrap_or(o))
         });
+        let left_out = tab
+            .filter(|t| t.state == State::Running)
+            .and_then(|t| t.layer_left_out);
         let view = View {
             width: self.width,
             height: self.height,
@@ -3121,7 +3128,8 @@ impl Shell {
                 .and_then(crate::sandbox::Report::marker),
             inaccessible: tab
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
-            needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
+            needs_gpu: left_out == Some(LayerDrawer::LeftOut),
+            too_slow: left_out == Some(LayerDrawer::TooSlow),
             locked: self.lock.is_some(),
             sealed_box: tab.is_some_and(brev::typing),
             withheld: self.withheld_shown(),
@@ -7321,6 +7329,7 @@ fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
     match info.layer {
         vy_render::LayerFate::None => None,
         vy_render::LayerFate::LeftOut => Some(LayerDrawer::LeftOut),
+        vy_render::LayerFate::TooSlow => Some(LayerDrawer::TooSlow),
         vy_render::LayerFate::Drawn if info.gpu => Some(LayerDrawer::Gpu),
         vy_render::LayerFate::Drawn => Some(LayerDrawer::Cpu),
     }
@@ -7330,12 +7339,23 @@ fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
 /// for the chrome and said once a page in the tab's log. True when that
 /// changed, and the chrome with it.
 fn note_layer_left_out(tab: &mut Tab) -> bool {
-    let left_out = tab.raster.info().layer == vy_render::LayerFate::LeftOut;
-    if left_out && !tab.layer_left_out_logged {
+    let left_out =
+        layer_drawer_of(tab).filter(|d| matches!(d, LayerDrawer::LeftOut | LayerDrawer::TooSlow));
+    if left_out.is_some() && !tab.layer_left_out_logged {
         tab.layer_left_out_logged = true;
+        let (why, says) = if left_out == Some(LayerDrawer::TooSlow) {
+            (
+                "is left out: two frames in a row took this GPU more than half a second",
+                chrome::TOO_SLOW,
+            )
+        } else {
+            (
+                "is left out of frames too heavy to draw without a GPU",
+                chrome::NEEDS_GPU,
+            )
+        };
         tab.log(format!(
-            "[host] the page's 3D world is left out of frames too heavy to draw without a GPU (SPEC-11.3.4); the chrome says \"{}\"",
-            chrome::NEEDS_GPU
+            "[host] the page's 3D world {why} (SPEC-11.3.4); the chrome says \"{says}\""
         ));
     }
     std::mem::replace(&mut tab.layer_left_out, left_out) != left_out

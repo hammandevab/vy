@@ -1436,6 +1436,73 @@ mod imp {
         ))
     }
 
+    /// SPEC-11.3.4: a page two of whose layers have taken the card too long
+    /// is drawn without them from then on, as in a window without a GPU,
+    /// and another page is not; and the card does say what a layer took.
+    fn spec_11_3_4_a_layer_too_slow_for_the_card_is_left_out(
+        ctx: &mut GlContext,
+        failures: &mut Vec<String>,
+    ) -> Result<String, String> {
+        use vy_render::layer_time::SLOW_LAYER;
+        use vy_render::LayerFate;
+        let (list, images) = walls();
+        let (_, others) = walls();
+        let mut text = TextEngine::new();
+        let mut draw = |ctx: &mut GlContext, images: &ImageCache| -> Result<LayerFate, String> {
+            let mut r = Renderer::new(RasterPath::Fast);
+            r.render_gl(
+                &ctx.gl,
+                &mut ctx.raster,
+                &list,
+                640,
+                400,
+                1.0,
+                &mut text,
+                images,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(r.info().layer)
+        };
+        let slow = SLOW_LAYER + std::time::Duration::from_millis(1);
+        ctx.raster.layer_took(images.id(), slow);
+        let one = draw(ctx, &images)?;
+        ctx.raster.layer_took(images.id(), slow);
+        let two = draw(ctx, &images)?;
+        let other = draw(ctx, &others)?;
+        if (one, two, other) != (LayerFate::Drawn, LayerFate::TooSlow, LayerFate::Drawn) {
+            failures.push(format!(
+                "after one, after two, another page: {one:?}, {two:?}, {other:?}"
+            ));
+        }
+        // A timer round something: it comes back, with more than nothing.
+        // SAFETY: the context is current; the timer is ended before it is read.
+        let took = unsafe {
+            use vy_render::gles::Gl;
+            let gl: &dyn Gl = &ctx.gl;
+            match gl.begin_timer() {
+                Some(t) => {
+                    gl.clear(vy_render::gles::COLOR_BUFFER_BIT);
+                    gl.end_timer();
+                    let started = std::time::Instant::now();
+                    loop {
+                        if let Some(ns) = gl.timer(t) {
+                            break Some(ns);
+                        }
+                        if started.elapsed().as_secs() > 10 {
+                            failures.push("a timer never came back".into());
+                            break None;
+                        }
+                        glow::HasContext::flush(&ctx.gl);
+                    }
+                }
+                None => None,
+            }
+        };
+        Ok(format!(
+            "slow: {one:?}, {two:?}, another page {other:?}; a timer said {took:?} ns"
+        ))
+    }
+
     /// Granskning 0038, fynd 3: Hopp 3D in a shell as the window composes
     /// it, a window's shell (`set_light_layers`): the GPU draws the
     /// layer, the shell says so in the line the window prints once, and
@@ -2243,6 +2310,10 @@ mod imp {
         // the reference (`vy_3dfall::motor2::all`).
         lines.extend(motor2::all(&ctx.gl, &mut ctx.raster, &mut failures)?);
         lines.push(lets_go_of_the_layers_buffers(ctx, &mut failures)?);
+        lines.push(spec_11_3_4_a_layer_too_slow_for_the_card_is_left_out(
+            ctx,
+            &mut failures,
+        )?);
         lines.push(says_the_gpu_drew_the_3d_layer(ctx, &mut failures)?);
         if let Err(e) = ctx.alive() {
             failures.push(format!("after all of it the context is reported lost: {e}"));
