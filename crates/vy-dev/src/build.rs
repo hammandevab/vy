@@ -202,6 +202,10 @@ fn run(
         log.line(&format!("error: {why}"));
         bail!("{why}");
     }
+    if let Err(why) = asks_its_server(&draft, &module) {
+        log.line(&format!("error: {why}"));
+        bail!("{why}");
+    }
     let resources = vy_publish::load_resources(&project.manifest_path(), &draft, &[])
         .map_err(|e| anyhow!("{e}"))?;
     let package = vy_publish::build(&draft, module, resources, key).map_err(|e| anyhow!("{e}"))?;
@@ -219,6 +223,26 @@ fn run(
         package.identity()
     ));
     Ok(package)
+}
+
+/// A page that keeps its site's origin in its module (`vy_publish::set_origin`)
+/// talks to the server it is on, so its manifest must ask for `net`:
+/// `Err`, with what to write there, when it does not. The page would build
+/// and run without it, and the server it is published on would refuse to
+/// start (`vy-dev host`).
+pub fn asks_its_server(
+    draft: &vy_manifest::Draft,
+    module: &[u8],
+) -> std::result::Result<(), String> {
+    if draft.capabilities.net.is_some() || !vy_publish::has_origin_block(module) {
+        return Ok(());
+    }
+    Err(format!(
+        "the page keeps its server's address ({}) and manifest.json does not ask for net; \
+         add \"net\": {{\"origins\": [\"http://localhost:8080\"]}} to its capabilities, and the \
+         server writes its own address there",
+        String::from_utf8_lossy(vy_publish::ORIGIN_MARKER).trim()
+    ))
 }
 
 /// What `manifest.json` says of the ABI against the module and this tool
@@ -396,6 +420,24 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(dir.join("a")).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// What the server a page is published on would refuse, the build does.
+    #[test]
+    fn a_page_that_keeps_its_servers_address_asks_for_net() {
+        let draft = |capabilities: &str| {
+            vy_manifest::Draft::from_json(&format!(
+                r#"{{"abi": "1.9", "name": "Prov", "summary": "", "lang": "sv", "memory_max": 16,
+                    "published": "2026-12-24", "capabilities": {{{capabilities}}}}}"#
+            ))
+            .unwrap()
+        };
+        let net = r#""net": {"origins": ["http://localhost:8080"]}"#;
+        let keeps = b"\0asm VY-SITE-ORIGIN http://localhost:8080   ";
+        let why = asks_its_server(&draft(""), keeps).unwrap_err();
+        assert!(why.contains(net), "says what to write: {why}");
+        assert_eq!(asks_its_server(&draft(net), keeps), Ok(()));
+        assert_eq!(asks_its_server(&draft(""), b"\0asm"), Ok(()));
     }
 
     /// SPEC-4.3.4, SPEC-4.3.3: the build holds the module to the version
