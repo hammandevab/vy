@@ -62,6 +62,9 @@ fn build_pipeline_signs_a_valid_package_and_reports_failures() {
     assert!(broken.first_error().unwrap().starts_with("error"));
     assert!(!out.exists(), "no package from a failed build");
 
+    let anchor = "let l = self.layout()?;\n        let x = l.card.x + PAD;";
+    assert_eq!(good.matches(anchor).count(), 1, "the template's frame");
+
     // A draft that does not describe the module: memory_max below it.
     std::fs::write(&lib, &good).unwrap();
     let manifest = dir.join("manifest.json");
@@ -76,11 +79,31 @@ fn build_pipeline_signs_a_valid_package_and_reports_failures() {
     assert!(bad_draft.log.contains("memory_max"), "{}", bad_draft.log);
     assert!(!out.exists());
 
+    // A page that keeps its server's address and does not ask for net: the
+    // server would refuse it, so there is no package to put there.
+    std::fs::write(&manifest, &draft).unwrap();
+    std::fs::write(
+        &lib,
+        good.replace(
+            anchor,
+            &format!("core::hint::black_box(&SITE);\n        {anchor}"),
+        ) + &format!(
+            "\nstatic SITE: [u8; 128] = *b\"VY-SITE-ORIGIN {:<113}\";\n",
+            ""
+        ),
+    )
+    .unwrap();
+    let no_net = build_project(&project, &key, &out, &mut |_| {});
+    assert!(!no_net.ok());
+    assert!(
+        no_net.log.contains("does not ask for net"),
+        "{}",
+        no_net.log
+    );
+    assert!(!out.exists());
+
     // A frame over the 8 ms budget (review 0005, finding 3): the dev build
     // still serves the page, and the log warns that vy-publish refuses it.
-    std::fs::write(&manifest, &draft).unwrap();
-    let anchor = "let l = self.layout()?;\n        let x = l.card.x + PAD;";
-    assert_eq!(good.matches(anchor).count(), 1, "the template's frame");
     std::fs::write(
         &lib,
         good.replace(

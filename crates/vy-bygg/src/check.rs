@@ -90,8 +90,12 @@ pub fn main(args: &[String]) -> ExitCode {
     let key = SigningKey::from_seed(&THROWAWAY_SEED);
     let ms = |fuel: u64| fuel as f64 / vy_runtime::FUEL_PER_MS as f64;
     let budget_ms = vy_runtime::FRAME_BUDGET_FUEL / vy_runtime::FUEL_PER_MS;
-    let mut frames_said = match vy_publish::build(&draft, module.clone(), resources.clone(), &key) {
-        Err(e) => format!("error: manifest.json does not hold with the module: {e}"),
+    let built = vy_publish::asks_its_server(&draft, &module).and_then(|()| {
+        vy_publish::build(&draft, module.clone(), resources.clone(), &key)
+            .map_err(|e| format!("manifest.json does not hold with the module: {e}"))
+    });
+    let mut frames_said = match built {
+        Err(why) => format!("error: {why}"),
         Ok(package) => match vy_publish::check_frames(&package) {
             Ok(costs) => {
                 verdict["draft_ok"] = true.into();
