@@ -308,14 +308,15 @@ impl Page {
 
 impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
+        // Without a sound the page is what it is, and silent there.
         let clips = Clips {
-            bee: Clip::open(BEE)?,
-            knock: Clip::open(KNOCK)?,
-            radio: Clip::open(RADIO)?,
-            pad: Clip::open(PAD)?,
-            drums: Clip::open(DRUMS)?,
-            bells: Clip::open(BELLS)?,
-            hunt: Clip::open(HUNT)?,
+            bee: Clip::open(BEE).unwrap_or_default(),
+            knock: Clip::open(KNOCK).unwrap_or_default(),
+            radio: Clip::open(RADIO).unwrap_or_default(),
+            pad: Clip::open(PAD).unwrap_or_default(),
+            drums: Clip::open(DRUMS).unwrap_or_default(),
+            bells: Clip::open(BELLS).unwrap_or_default(),
+            hunt: Clip::open(HUNT).unwrap_or_default(),
         };
         let mut desk = Desk::new();
         desk.set_bus(WORLD, 1.0);

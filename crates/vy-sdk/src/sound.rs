@@ -33,8 +33,10 @@ use crate::snd::{self, SoundId};
 use crate::ResourceId;
 use vy_abi::scene;
 
-/// A sound and what a page needs to know of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A sound and what a page needs to know of it. `Clip::default()` is no
+/// sound at all: what plays it is silent, so a page goes on without a
+/// sound it could not have (`Clip::open(id).unwrap_or_default()`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Clip {
     /// Its id.
     pub id: SoundId,
@@ -72,7 +74,7 @@ impl Clip {
 
     /// How long it is at its own pitch, in milliseconds.
     pub fn ms(&self) -> f32 {
-        self.samples as f32 * 1000.0 / self.rate as f32
+        self.samples as f32 * 1000.0 / self.rate.max(1) as f32
     }
 }
 
@@ -444,6 +446,7 @@ impl Desk {
         let shots = self.shots.iter().map(|s| (s.key, &s.voice));
         voices.extend(
             held.chain(shots)
+                .filter(|(_, v)| v.clip.samples > 0)
                 .map(|(key, v)| v.listed(key, self.bus(v.bus))),
         );
         let most = scene::MAX_VOICES as usize;
@@ -490,7 +493,8 @@ impl Tune {
     /// best a whole number of bars.
     pub fn new(mut layers: Vec<Clip>, bpm: f32, beats: u32) -> Tune {
         layers.truncate(LAYERS);
-        let (rate, samples) = layers.first().map_or((48_000, 0), |c| (c.rate, c.samples));
+        let first = layers.iter().find(|c| c.samples > 0);
+        let (rate, samples) = first.map_or((48_000, 0), |c| (c.rate, c.samples));
         let bar = f64::from(rate) * 60.0 * f64::from(beats.max(1)) / f64::from(bpm.max(1.0));
         Tune {
             layers,
@@ -518,7 +522,8 @@ impl Tune {
 
     fn rate(&self) -> f64 {
         self.layers
-            .first()
+            .iter()
+            .find(|c| c.samples > 0)
             .map_or(48.0, |c| f64::from(c.rate) / 1000.0)
     }
 
@@ -718,6 +723,9 @@ impl Music {
         for (g, waits) in [(&self.going, None), (&self.next, before)] {
             let Some(g) = g else { continue };
             for (k, clip) in g.tune.layers.iter().enumerate() {
+                if clip.samples == 0 {
+                    continue;
+                }
                 let strength = self.layers[k].now * self.strength;
                 let mut v = Voice::new(*clip)
                     .strength(strength)

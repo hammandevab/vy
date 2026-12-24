@@ -344,3 +344,24 @@ fn doppler_is_as_it_is() {
     assert!((mine - 1.1).abs() < 1e-3);
     assert_eq!(doppler(&l, still, still, [300.0; 3]), 1.0);
 }
+
+/// A sound the page could not have is silent, alone and as a layer, and
+/// the rest is as it was.
+#[test]
+fn a_sound_that_is_not_there_is_silent() {
+    let [step, pad, _] = clips();
+    let none = Clip::open(ResourceId(9)).unwrap_or_default();
+    assert_eq!((none, none.ms()), (Clip::default(), 0.0));
+    let mut desk = Desk::new();
+    desk.music.play(Tune::new(vec![none, pad], 120.0, 4));
+    let list = frame(&mut desk, 0, |d| {
+        d.shot(Voice::new(none));
+        d.hold(1, Voice::new(none).looped());
+        d.hold(2, Voice::new(step));
+    });
+    let sounds: Vec<u32> = list.iter().map(|v| v.sound).collect();
+    assert_eq!(sounds, [pad.id.0, step.id.0]);
+    assert_eq!(list[0].loop_to, 384_000);
+    desk.music.next(Tune::new(vec![none], 120.0, 4));
+    assert_eq!(frame(&mut desk, 500, |_| ()).len(), 1);
+}

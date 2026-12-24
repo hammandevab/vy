@@ -23,8 +23,8 @@ use crate::ResourceId;
 use alloc::vec::Vec;
 use vy_abi::{scene, snd};
 
-/// A living sound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A living sound; 0, the default, is none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SoundId(pub u32);
 
 /// `snd_sample`: a sound of one channel, `pcm` played at `rate` samples a
