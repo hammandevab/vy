@@ -2661,15 +2661,12 @@ impl Shell {
         let origin = tab.origin.clone();
         let granted = tab.capabilities().has(cap::STORAGE);
         let quota = tab.storage_quota_bytes;
-        let seen = std::mem::take(&mut tab.seen);
-        let saved = self.save_storage(origin.as_deref(), granted, quota, &seen, &entries);
+        let mut seen = std::mem::take(&mut tab.seen);
+        let saved = self.save_storage(origin.as_deref(), granted, quota, &mut seen, &entries);
         if let Some(tab) = self.tab_mut(id) {
-            match saved {
-                Ok(()) => tab.seen = storage::Seen::of(&entries),
-                Err(e) => {
-                    tab.seen = seen;
-                    tab.log(e);
-                }
+            tab.seen = seen;
+            if let Err(e) = saved {
+                tab.log(e);
             }
         }
     }
@@ -2683,7 +2680,7 @@ impl Shell {
         origin: Option<&str>,
         granted: bool,
         quota: u64,
-        seen: &storage::Seen,
+        seen: &mut storage::Seen,
         entries: &[crate::ipc::Entry],
     ) -> Result<(), String> {
         let size: u64 = entries
@@ -2718,23 +2715,8 @@ impl Shell {
         };
         match inbound {
             Inbound::Message(ToShell::Storage(entries)) => {
-                let r = self.retired.remove(at).expect("found");
-                let saved = if r.discard {
-                    Ok(())
-                } else {
-                    self.save_storage(
-                        Some(&r.origin),
-                        r.storage_granted,
-                        r.quota,
-                        &r.seen,
-                        &entries,
-                    )
-                };
-                if let Err(e) = saved {
-                    if let Some(tab) = self.tab_mut(id) {
-                        tab.log(format!("{e} (the previous page)"));
-                    }
-                }
+                let mut r = self.retired.remove(at).expect("found");
+                self.save_retired(&mut r, &entries);
                 self.unpark();
             }
             // Asked for before the process was let go of: saved, since a
@@ -2746,32 +2728,27 @@ impl Shell {
                 if !std::mem::take(&mut self.retired[at].snapshot_asked) {
                     return;
                 }
-                let r = &self.retired[at];
-                let saved = if r.discard {
-                    Ok(())
-                } else {
-                    self.save_storage(
-                        Some(&r.origin),
-                        r.storage_granted,
-                        r.quota,
-                        &r.seen,
-                        &entries,
-                    )
-                };
-                match saved {
-                    Ok(()) => self.retired[at].seen = storage::Seen::of(&entries),
-                    Err(e) => {
-                        if let Some(tab) = self.tab_mut(id) {
-                            tab.log(format!("{e} (the previous page)"));
-                        }
-                    }
-                }
+                let mut r = self.retired.remove(at).expect("found");
+                self.save_retired(&mut r, &entries);
+                self.retired.insert(at, r);
             }
             Inbound::Gone { .. } => {
                 self.retired.remove(at);
                 self.unpark();
             }
             Inbound::Message(_) => {}
+        }
+    }
+
+    /// Save what a process let go of answered with, unless it is not to be.
+    fn save_retired(&mut self, r: &mut Retired, entries: &[crate::ipc::Entry]) {
+        if r.discard {
+            return;
+        }
+        let origin = Some(r.origin.as_str());
+        let saved = self.save_storage(origin, r.storage_granted, r.quota, &mut r.seen, entries);
+        if let (Err(e), Some(tab)) = (saved, self.tab_mut(r.tab)) {
+            tab.log(format!("{e} (the previous page)"));
         }
     }
 
