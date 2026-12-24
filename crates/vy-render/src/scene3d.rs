@@ -44,9 +44,10 @@ pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
 /// is drawn in it: its image is a frame of the window's size, cleared and
 /// resolved (SPEC-9.3.3, ABI 1.9).
 pub const MIRROR_UNITS_PER_PIXEL: u64 = 1;
-/// Units a `TOON` with lines costs per pixel of the window besides its op
+/// Units a `TOON` costs per pixel of the window besides its op, for its
+/// evened edges, and as many again when it has lines
 /// (SPEC-9.3.3, ABI 1.9).
-pub const INK_UNITS_PER_PIXEL: u64 = 1;
+pub const TOON_UNITS_PER_PIXEL: u64 = 1;
 /// Units a `FOCUS` with `blur` over 0 costs per pixel of the window
 /// besides its op, for its soft part (SPEC-9.3.3, ABI 1.9).
 pub const FOCUS_UNITS_PER_PIXEL: u64 = 1;
@@ -1086,13 +1087,13 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         used = used.saturating_add(OP_UNITS);
     }
     used = used.saturating_add(OP_UNITS * layer.relief_ops as u64);
-    // And in ABI 1.9 its TOON, with a unit a pixel for the lines
-    // (SPEC-9.3.3, SPEC-L.6.5); the pass before the layer they need is
-    // counted with the meshes, as for a SHADE.
+    // And in ABI 1.9 its TOON, with a unit a pixel for the evened edges
+    // and another for the lines (SPEC-9.3.3, SPEC-L.6.5); the pass before
+    // the layer they need is counted with the meshes, as for a SHADE.
     if layer.toon.is_some() {
-        used = used.saturating_add(OP_UNITS);
+        used = used.saturating_add(OP_UNITS + TOON_UNITS_PER_PIXEL * (w * h) as u64);
         if layer.inks() {
-            used = used.saturating_add(INK_UNITS_PER_PIXEL * (w * h) as u64);
+            used = used.saturating_add(TOON_UNITS_PER_PIXEL * (w * h) as u64);
         }
     }
     // And its RIM, an op each (SPEC-9.3.3, SPEC-L.10.5).
@@ -3100,6 +3101,9 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                         o[..3].copy_from_slice(&q(px).map(tone));
                     }
                 }
+            }
+            if layer.toon.is_some() {
+                crate::even::evened(&mut out, w, h);
             }
         }
     }

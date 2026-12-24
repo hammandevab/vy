@@ -1233,6 +1233,10 @@ struct Post {
     down: gles::Program,
     blur: gles::Program,
     composite: gles::Program,
+    /// ABI 1.9: the evened edges of a TOON's picture (SPEC-L.7.5), and the
+    /// picture before them, in bytes, made the first time a layer has one.
+    even: gles::Program,
+    bytes: Option<Target>,
     vao: gles::VertexArray,
     /// The frame and its sizes, for a window of `size`.
     size: (u32, u32),
@@ -1687,11 +1691,14 @@ impl Gl3d {
             let down = compile(gl, &header, POST_VERTEX, &shared(DOWN), &[])?;
             let blur = compile(gl, &header, POST_VERTEX, &shared(BLUR), &[])?;
             let composite = compile(gl, &header, POST_VERTEX, &shared(COMPOSITE), &[])?;
+            let even = compile(gl, &header, POST_VERTEX, &shared(crate::even::EVEN), &[])?;
             let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
             self.post = Some(Post {
                 down,
                 blur,
                 composite,
+                even,
+                bytes: None,
                 vao,
                 size: (0, 0),
                 hdr: None,
@@ -1703,7 +1710,7 @@ impl Gl3d {
         if post.size == (w, h) && post.hdr.is_some() {
             return Ok(());
         }
-        if let Some(t) = post.hdr.take() {
+        for t in [post.hdr.take(), post.bytes.take()].into_iter().flatten() {
             Self::drop_target(gl, t);
         }
         for [a, b] in post.levels.drain(..) {
@@ -2099,13 +2106,25 @@ impl Gl3d {
         shafts: Option<[f32; 3]>,
         grade: Option<&vy_dl::Grade>,
         focus: Option<(vy_dl::Focus, f32)>,
+        toon: bool,
     ) -> Result<(), GlError> {
         self.ensure_post(gl, w, h)?;
+        if toon {
+            let post = self.post.as_mut().expect("made above");
+            if post.bytes.is_none() {
+                let (w, h) = (w as i32, h as i32);
+                let (format, kind) = (gles::RGBA8, gles::UNSIGNED_BYTE);
+                post.bytes = Some(Self::target_of(gl, w, h, format, gles::RGBA, kind)?);
+            }
+        }
         if grade.is_some() {
             self.ensure_shading(gl, w, h)?;
         }
         let post = self.post.as_ref().expect("made above");
         let hdr = post.hdr.as_ref().expect("made above");
+        // The finished picture goes by the evened edges (SPEC-L.7.5).
+        let bytes = post.bytes.as_ref().filter(|_| toon);
+        let page = bytes.map_or(target, |b| b.fbo);
         // SPEC-I.3.7: the shafts' picture and what it is multiplied by, or
         // the frame itself and 0.
         let rays = post.shade.as_ref().and_then(|sh| sh.rays.as_ref());
@@ -2237,7 +2256,7 @@ impl Gl3d {
         let p = post.composite;
         // With a GRADE the finished picture is sharpened after (SPEC-I.3.8).
         let graded = grade.and_then(|_| post.shade.as_ref().and_then(|sh| sh.graded.as_ref()));
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(graded.map_or(target, |g| g.fbo)));
+        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(graded.map_or(page, |g| g.fbo)));
         gl.viewport(0, 0, w as i32, h as i32);
         gl.use_program(Some(p));
         let at = |name: &str| gl.get_uniform_location(p, name);
@@ -2272,7 +2291,7 @@ impl Gl3d {
         if let (Some(src), Some(sh)) = (graded, post.shade.as_ref()) {
             // SPEC-I.3.8: sharpened, held to 0-1, into the page.
             let p = sh.sharpen;
-            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(target));
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(page));
             gl.viewport(0, 0, w as i32, h as i32);
             gl.use_program(Some(p));
             let at = |name: &str| gl.get_uniform_location(p, name);
@@ -2280,6 +2299,18 @@ impl Gl3d {
             gl.uniform_1_f32(at("u_sharpen").as_ref(), g.sharpen);
             gl.active_texture(gles::TEXTURE0);
             gl.bind_texture(gles::TEXTURE_2D, Some(src.tex));
+            gl.uniform_1_i32(at("u_src").as_ref(), 0);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
+        }
+        if let Some(b) = bytes {
+            let p = post.even;
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(target));
+            gl.viewport(0, 0, w as i32, h as i32);
+            gl.use_program(Some(p));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
+            gl.active_texture(gles::TEXTURE0);
+            gl.bind_texture(gles::TEXTURE_2D, Some(b.tex));
             gl.uniform_1_i32(at("u_src").as_ref(), 0);
             gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
@@ -3297,6 +3328,7 @@ impl Gl3d {
                 shafts,
                 layer.grade.as_ref(),
                 focus,
+                layer.toon.is_some(),
             )?;
             self.let_go(gl, cache, images);
             return Ok(());

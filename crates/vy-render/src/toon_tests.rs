@@ -396,8 +396,44 @@ fn spec_l_6_4_the_drawer_does_not_trust_a_toon() {
     }
 }
 
-/// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op; with lines a unit a pixel
-/// more and the pass before the layer, as a `SHADE` that has the pass.
+/// SPEC-L.7.5: the picture of a list with a `TOON`, with a `GRADE` or
+/// without, is evened, and that of one without is not: the square turned a
+/// little has colours along its edges that are neither its own nor the
+/// sky's.
+#[test]
+fn spec_l_7_5_a_list_with_a_toon_is_evened() {
+    let between = |toon: Option<Toon>| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        let (s, c) = 0.17f32.sin_cos();
+        let turned = Mesh {
+            matrix: [c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            ..mesh()
+        };
+        dl.mesh(&turned, 2, 4).unwrap();
+        dl.look(&look()).unwrap();
+        if let Some(t) = toon {
+            dl.toon(&t).unwrap();
+        }
+        dl.end().unwrap();
+        let p = picture(dl.bytes(), &cache());
+        let (dark, light) = ([0, 0, 0], pixel(&p, 16, 16));
+        // Along the row through the middle of the square's upper edge.
+        (0..32)
+            .flat_map(|x| (5..11).map(move |y| (x, y)))
+            .map(|(x, y)| pixel(&p, x, y))
+            .filter(|v| *v != dark && *v != light && *v != pixel(&p, 1, 1))
+            .count()
+    };
+    // Lines on a turned square: whole pixels of ink, but for the evening.
+    let lined = between(Some(toon(0, 1.0)));
+    assert!(lined > 12, "{lined}");
+}
+
+/// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op and a unit a pixel for its
+/// evened edges; with lines a unit a pixel more and the pass before the
+/// layer, as a `SHADE` that has the pass.
 #[test]
 fn spec_l_6_5_what_a_toon_costs() {
     let images = cache();
@@ -407,7 +443,9 @@ fn spec_l_6_5_what_a_toon_costs() {
         charge(&l, 32, 32, 1.0, u64::MAX).units
     };
     let plain = units(&list(None, None));
-    assert_eq!(units(&list(Some(toon(2, 0.0)), None)), plain + OP_UNITS);
+    let edges = 32 * 32;
+    let without_lines = units(&list(Some(toon(2, 0.0)), None));
+    assert_eq!(without_lines, plain + OP_UNITS + edges);
     let shade = Shade {
         ao_radius: 0.5,
         ao_strength: 0.5,
@@ -415,14 +453,14 @@ fn spec_l_6_5_what_a_toon_costs() {
         sharp: 1,
         shafts: 0.0,
     };
-    // A SHADE with its pass costs what a TOON with lines does.
+    // A SHADE with its pass costs what a TOON's lines do.
     assert_eq!(
         units(&list(Some(toon(2, 1.0)), None)),
-        units(&list(None, Some(shade)))
+        units(&list(None, Some(shade))) + edges
     );
-    // Both: the pass once, each op and each a unit a pixel.
+    // Both: the pass once, each op, and for each its units a pixel.
     assert_eq!(
         units(&list(Some(toon(2, 1.0)), Some(shade))),
-        units(&list(None, Some(shade))) + OP_UNITS + 32 * 32
+        units(&list(None, Some(shade))) + OP_UNITS + 2 * edges
     );
 }

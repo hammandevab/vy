@@ -14,6 +14,7 @@ pub mod bench;
 mod clouds_tests;
 #[cfg(test)]
 mod cut_tests;
+mod even;
 #[cfg(test)]
 mod far_tests;
 #[cfg(any(feature = "gpu", test))]
