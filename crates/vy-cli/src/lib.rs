@@ -539,6 +539,64 @@ pub(crate) struct Driven {
     pub(crate) wallet: HeadlessWallet,
 }
 
+/// The machine code of the last module loaded, while [`kept_code::during`]
+/// runs: the suite runs one module's cases after another, and compiling
+/// Arena again for each of its hundred and more was most of its time. The
+/// code is what this process compiled from the same bytes a moment ago
+/// (its key is their SHA-256) and is forgotten when the run is over: no
+/// state is kept between runs, and nothing is read from a disk.
+pub(crate) mod kept_code {
+    use std::cell::RefCell;
+    use vy_runtime::CompileCache;
+
+    /// A module's hash and its code, once it is compiled.
+    type Kept = Option<([u8; 32], Vec<u8>)>;
+
+    thread_local! {
+        /// `None` outside [`during`].
+        static KEPT: RefCell<Option<Kept>> = const { RefCell::new(None) };
+    }
+
+    /// Runs `f` with the code kept from one load on this thread to the
+    /// next.
+    pub(crate) fn during<T>(f: impl FnOnce() -> T) -> T {
+        struct Forget;
+        impl Drop for Forget {
+            fn drop(&mut self) {
+                KEPT.set(None);
+            }
+        }
+        KEPT.set(Some(None));
+        let _forget = Forget;
+        f()
+    }
+
+    /// What a load of the module with `hash` is offered.
+    pub(crate) fn offer(hash: &[u8; 32]) -> CompileCache {
+        KEPT.with_borrow(|kept| match kept {
+            None => CompileCache::Off,
+            Some(kept) => CompileCache::Host {
+                code: kept
+                    .as_ref()
+                    .filter(|(of, _)| of == hash)
+                    .map(|(_, code)| code.clone()),
+            },
+        })
+    }
+
+    /// Keeps what a load compiled in place of what was kept before.
+    pub(crate) fn keep(hash: &[u8; 32], code: Option<Vec<u8>>) {
+        let Some(code) = code else {
+            return;
+        };
+        KEPT.with_borrow_mut(|kept| {
+            if let Some(kept) = kept {
+                *kept = Some((*hash, code));
+            }
+        });
+    }
+}
+
 /// Load, init and run up to `frames` frames of a module, then rasterize the
 /// last one (SPEC-11.3.1). No window, no wall clock, no system fonts.
 ///
@@ -622,6 +680,7 @@ pub(crate) fn drive_watching(
     let hash = vy_runtime::sha256(req.wasm);
     let load = |storage: Storage, identity: IdGrant, messaging: IdGrant| -> Result<Runtime> {
         let options = Options {
+            compile_cache: kept_code::offer(&hash),
             identity,
             messaging,
             abi_minor: req.abi_minor,
@@ -640,7 +699,9 @@ pub(crate) fn drive_watching(
             },
             ..Options::default()
         };
-        Runtime::load(req.wasm, &hash, options).map_err(|e| anyhow!("{e}"))
+        let mut rt = Runtime::load(req.wasm, &hash, options).map_err(|e| anyhow!("{e}"))?;
+        kept_code::keep(&hash, rt.take_code());
+        Ok(rt)
     };
     let (mut width, mut height, mut scale) = (req.width, req.height, req.scale);
     // Nobody has been asked yet: a page whose manifest asks for
@@ -1432,6 +1493,38 @@ mod tests {
         req.scale = 2.0;
         let two = render(&req).unwrap();
         assert_eq!((two.image.width, two.image.height), (1600, 1200));
+    }
+
+    /// Within a run of the suite a module is compiled once, and draws what
+    /// it draws when it is compiled each time; another module's code is
+    /// never offered it, and nothing is kept when the run is over.
+    #[test]
+    fn a_run_keeps_a_modules_code_and_forgets_it() {
+        use crate::kept_code::{during, offer};
+        use vy_runtime::CompileCache;
+
+        let wasm = hello();
+        let hash = vy_runtime::sha256(&wasm);
+        let has = |of: &[u8; 32]| match offer(of) {
+            CompileCache::Off => None,
+            CompileCache::Host { code } => Some(code.is_some()),
+        };
+        let req = RenderRequest::new(&wasm, 320, 240);
+        let alone = render(&req).unwrap();
+        assert_eq!(has(&hash), None, "kept outside a run");
+        let (first, again) = during(|| {
+            assert_eq!(has(&hash), Some(false));
+            let first = render(&req).unwrap();
+            assert_eq!(has(&hash), Some(true));
+            assert_eq!(has(&[0; 32]), Some(false), "another module's code");
+            (first, render(&req).unwrap())
+        });
+        assert_eq!(has(&hash), None, "kept after the run");
+        for out in [first, again] {
+            assert_eq!(out.display_list, alone.display_list);
+            assert_eq!(out.image, alone.image);
+            assert_eq!(out.frame_stats, alone.frame_stats);
+        }
     }
 
     /// SPEC-10.2.3: `--dump-semantic` writes the tree as JSON, matching the committed tree.
