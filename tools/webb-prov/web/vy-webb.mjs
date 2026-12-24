@@ -741,7 +741,8 @@ async function spawnWorker(url) {
  * core: the compiled core module; wasm: the page's bytes.
  * options.memoryMax: as for openPage.
  * options.watchdogMs, options.loadWatchdogMs: a shorter clock than
- *   WATCHDOG_MS for each call, or than LOAD_WATCHDOG_MS for the load
+ *   WATCHDOG_MS for each call, or than LOAD_WATCHDOG_MS for the load and
+ *   GPU_WATCHDOG_MS for the calls once the page is drawn with WebGL 2
  *   (tests); never a longer one.
  */
 export async function openWorkerPage(core, wasm, options = {}) {
@@ -880,7 +881,7 @@ async function startWorker(opening, options, caller, onHost = null) {
     wake: call('wake'),
     visibility: call('visibility'),
     /** Writes what the page has saved: the tab is about to leave it (SPEC-7.2.8). */
-    keep: () => ask('keeping the storage', { op: 'keep' }, loadMs),
+    keep: () => ask('keeping the storage', { op: 'keep' }, Math.max(callMs, loadMs)),
     lock: call('lock'),
     delta: call('delta'),
     fetched: call('fetched'),

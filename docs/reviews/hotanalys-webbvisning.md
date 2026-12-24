@@ -191,8 +191,8 @@ stänga.
   för text, urklipp, låst mus) blir meddelanden när W2 och W3 behöver dem.
 - **Worker:n avslutas med sidan:** vid `close()`, när klockan går ut och när laddningen misslyckas
   (granskning 0126, fynd 3). En sida som kärnan vägrar lämnar ingen Worker efter sig.
-- **En klocka på huvudtråden som sista skydd:** svarar Worker:n inte inom 2 sekunder på ett anrop,
-  eller inom 10 sekunder när sidan laddas (kontroll, omskrivning, kompilering, start), avslutar
+- **En klocka på huvudtråden som sista skydd:** svarar Worker:n inte inom 2 sekunder på ett anrop
+  (30 när sidan ritas med WebGL 2, se W3), eller inom 10 sekunder när sidan laddas (kontroll, omskrivning, kompilering, start), avslutar
   huvudtråden den (`terminate`) och säger att sidan stoppades. Provet visar det på en statusrad,
   och webbvisningen ska visa textreserven när W2 serverar den. Klockorna kan göras kortare för ett
   test men aldrig längre. Bränslet är gränsen som ger samma utfall överallt; klockan finns för
