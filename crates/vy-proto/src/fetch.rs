@@ -35,9 +35,9 @@ pub const MAX_PACKAGE_DOWNLOAD_BYTES: u64 = vy_manifest::MAX_PACKAGE_BYTES;
 /// Largest `/.well-known/vy-key` body.
 pub const MAX_KEY_FILE_BYTES: u64 = 16 * 1024;
 /// Largest single blob fetched by hash, whatever a manifest declares: no
-/// module or resource may be larger than the whole resource budget
+/// module or resource may be larger than the largest resource
 /// (SPEC-4.1.4, SPEC-4.1.5).
-pub const MAX_BLOB_BYTES: u64 = vy_manifest::MAX_RESOURCES_BYTES;
+pub const MAX_BLOB_BYTES: u64 = vy_manifest::MAX_RESOURCE_BYTES;
 /// Where `/.well-known/vy-key` lives (SPEC-7.4.2).
 pub const WELL_KNOWN_KEY_PATH: &str = "/.well-known/vy-key";
 /// Where an origin serves its key transparency log (SPEC-7.6.1).
@@ -110,6 +110,16 @@ pub enum Error {
     Manifest(vy_manifest::Error),
     /// The package does not unpack (SPEC-4.4.1).
     Package(PackageError),
+    /// A blob is not as long as the manifest says (SPEC-9.4.1): neither
+    /// what the server sent nor what was kept from another page is used.
+    SizeMismatch {
+        /// The URL, or its path when the bytes were kept from before.
+        url: String,
+        /// What the manifest says.
+        declared: u64,
+        /// The bytes there are.
+        actual: u64,
+    },
     /// A blob's bytes do not hash to the manifest's value (SPEC-9.4.1).
     HashMismatch {
         /// The URL fetched.
@@ -148,6 +158,16 @@ impl fmt::Display for Error {
             ),
             Self::Manifest(e) => write!(f, "manifest: {e}"),
             Self::Package(e) => write!(f, "package: {e}"),
+            Self::SizeMismatch {
+                url,
+                declared,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "{url} is {actual} bytes, and the manifest says {declared} (SPEC-9.4.1)"
+                )
+            }
             Self::HashMismatch { url, expected } => {
                 write!(f, "{url}: bytes do not hash to {expected} (SPEC-9.4.1)")
             }
@@ -1005,8 +1025,21 @@ impl Fetcher {
         reach: Reach,
         requests: &mut u32,
     ) -> Result<Vec<u8>, Error> {
+        // What the manifest says of its size bounds what the page takes of
+        // this process's memory (SPEC-4.1.5): a file it calls a byte long
+        // and names some hundred times is not handed out whole each time.
+        let sized = |bytes: Vec<u8>, url: String| {
+            if bytes.len() as u64 != size {
+                return Err(Error::SizeMismatch {
+                    url,
+                    declared: size,
+                    actual: bytes.len() as u64,
+                });
+            }
+            Ok(bytes)
+        };
         if let Some(bytes) = lock(&self.blobs).get(hash) {
-            return Ok(bytes);
+            return sized(bytes, format!("{BLOB_PATH_PREFIX}{}", hash.hex()));
         }
         let reference = match url {
             Some(u) => u.to_string(),
@@ -1034,7 +1067,7 @@ impl Fetcher {
         lock(&self.blobs)
             .put(hash, &resp.body)
             .map_err(|e| Error::Io(e.to_string()))?;
-        Ok(resp.body)
+        sized(resp.body, resp.url)
     }
 
     /// GET through the HTTP cache (SPEC-7.3.2): a fresh record is used

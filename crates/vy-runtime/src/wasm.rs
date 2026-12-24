@@ -412,6 +412,26 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_picture",
+        |mut c: Caller<'_, Wasm>,
+         x: f32,
+         y: f32,
+         w: f32,
+         h: f32,
+         resource_id: i32,
+         sx: i32,
+         sy: i32,
+         sw: i32,
+         sh: i32,
+         tint: i32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                host::dl_picture(host, x, y, w, h, resource_id, sx, sy, sw, sh, tint)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "m3_model",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| host::m3_model(host, mem, ptr, len))
@@ -721,6 +741,132 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "dl_sparks",
+        |mut c: Caller<'_, Wasm>, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_sparks(host, mem, ptr, count))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_trail",
+        |mut c: Caller<'_, Wasm>, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_trail(host, mem, ptr, count))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_toon",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_toon(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_focus",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_focus(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_rim",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_rim(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_matter",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_matter(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_cut",
+        |mut c: Caller<'_, Wasm>, image: i32, edge: f32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_cut(host, image, edge))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_far",
+        |mut c: Caller<'_, Wasm>,
+         x: f32,
+         y: f32,
+         z: f32,
+         radius: f32,
+         reach: f32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_far(host, x, y, z, radius, reach))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_sheer",
+        |mut c: Caller<'_, Wasm>, image: i32, amount: f32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_sheer(host, image, amount))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_clouds",
+        |mut c: Caller<'_, Wasm>,
+         image: i32,
+         scale: f32,
+         x: f32,
+         z: f32,
+         strength: f32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| {
+                host::dl_clouds(host, image, scale, x, z, strength)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_wind",
+        |mut c: Caller<'_, Wasm>,
+         image: i32,
+         x: f32,
+         z: f32,
+         phase: f32|
+         -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_wind(host, image, x, z, phase))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_mirror",
+        |mut c: Caller<'_, Wasm>, height: f32, ripple: f32| -> wasmtime::Result<i32> {
+            with_host(&mut c, |host| host::dl_mirror(host, height, ripple))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_air",
+        |mut c: Caller<'_, Wasm>, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_air(host, mem, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_many",
+        |mut c: Caller<'_, Wasm>, model: i32, ptr: i32, count: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| {
+                host::dl_many(host, mem, model, ptr, count)
+            })
+        },
+    )?;
+    linker.func_wrap(
+        m,
+        "dl_water",
+        |mut c: Caller<'_, Wasm>, model: i32, ptr: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| host::dl_water(host, mem, model, ptr))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "snd_sample",
         |mut c: Caller<'_, Wasm>, ptr: i32, len: i32, rate: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |mem, host| {
@@ -857,6 +1003,20 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     linker.func_wrap(m, "now_ms", |c: Caller<'_, Wasm>| -> i64 {
         host::now_ms(&c.data().host)
     })?;
+    linker.func_wrap(
+        m,
+        "res_read",
+        |mut c: Caller<'_, Wasm>,
+         id: i32,
+         at: i32,
+         dst_ptr: i32,
+         max: i32|
+         -> wasmtime::Result<i32> {
+            with_memory(&mut c, |mem, host| {
+                host::res_read(host, mem, id, at, dst_ptr, max)
+            })
+        },
+    )?;
     linker.func_wrap(
         m,
         "random",

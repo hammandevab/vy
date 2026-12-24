@@ -315,13 +315,146 @@ pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<
     }
     let mut b = Vec::with_capacity(m3::bend_arg_bytes(joints.len() as u32) as usize);
     b.extend_from_slice(&mesh.bytes());
+    // A joint at a time: byte by byte cost a crowd's frame more than its
+    // poses did.
     for j in joints {
-        for v in j {
-            b.extend_from_slice(&v.to_le_bytes());
+        let mut row = [0u8; 48];
+        for (to, v) in row.chunks_exact_mut(4).zip(j) {
+            to.copy_from_slice(&v.to_le_bytes());
         }
+        b.extend_from_slice(&row);
     }
     // SAFETY: `b` holds the 72 + 48 · joints bytes `dl_bend` reads.
     check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)
+}
+
+/// A spark (SPEC-L.4.1): a square facing the eye, `size` on a side, at
+/// `at` (SPEC-L.5.1). Where the sparks are and how they move is the page's
+/// to work out, each frame; with randomness from a seed of its own if it
+/// wants any, so that a frame is the same list every time. ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spark {
+    /// Its middle in the world.
+    pub at: [f32; 3],
+    /// The side of its square, in the world's units, 0 or more.
+    pub size: f32,
+    /// Its colour, as a vertex's, and its alpha: how much it covers, or
+    /// with `additive` how much of its light it adds.
+    pub rgba: [u8; 4],
+    /// Its cell of the image, counted along the rows of [`Sparks::cells`]
+    /// cells a side.
+    pub cell: u8,
+    /// How far it is turned, in 65 536ths of a turn anticlockwise as the
+    /// eye sees it.
+    pub turn: u16,
+}
+
+/// How a frame's sparks are drawn (SPEC-L.4.1): an image cut into
+/// `cells` x `cells` cells, a tint, and whether their light is added.
+/// ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sparks {
+    /// An image of the package, as for a [`Glass`]; its alpha is read too.
+    /// `None`: each spark a square of its colour.
+    pub image: Option<ResourceId>,
+    /// Multiplies the colour, 0–64 a channel: brighter than white glows.
+    pub tint: [f32; 3],
+    /// The image's cells along a side, 1–16.
+    pub cells: u8,
+    /// Their light is added to what is behind them, as fire's.
+    pub additive: bool,
+}
+
+impl Sparks {
+    /// Squares of their colour, adding their light.
+    pub fn glowing(tint: [f32; 3]) -> Self {
+        Self {
+            image: None,
+            tint,
+            cells: 1,
+            additive: true,
+        }
+    }
+}
+
+/// A point of a trail (SPEC-L.4.2). ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrailPoint {
+    /// Where it is in the world.
+    pub at: [f32; 3],
+    /// How wide the band is there, in the world's units, 0 or more.
+    pub width: f32,
+    /// Its colour, as a vertex's, and its alpha.
+    pub rgba: [u8; 4],
+}
+
+/// How a trail is drawn (SPEC-L.4.2): an image along it, `u` from its
+/// first point to its last and `v` across, a tint, and whether its light
+/// is added. ABI 1.9.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trail {
+    /// An image of the package, as for a [`Glass`]; `None` for none.
+    pub image: Option<ResourceId>,
+    /// Multiplies the colour, 0–64 a channel.
+    pub tint: [f32; 3],
+    /// Its light is added to what is behind it.
+    pub additive: bool,
+}
+
+fn flags(additive: bool) -> i32 {
+    if additive {
+        m3::ADDITIVE
+    } else {
+        0
+    }
+}
+
+/// `dl_sparks` with `look`'s header and `sparks` (SPEC-L.4.1).
+pub(crate) fn sparks(look: &Sparks, sparks: &[Spark]) -> Result<(), VyError> {
+    if sparks.is_empty() || sparks.len() > m3::MAX_SPARKS as usize {
+        return Err(VyError::Arg);
+    }
+    let mut b = Vec::with_capacity(m3::sparks_arg_bytes(sparks.len() as u32) as usize);
+    b.extend_from_slice(&look.image.map_or(0, |r| i32::from(r.0)).to_le_bytes());
+    for v in look.tint {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&i32::from(look.cells).to_le_bytes());
+    b.extend_from_slice(&flags(look.additive).to_le_bytes());
+    for s in sparks {
+        for v in s.at {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&s.size.to_le_bytes());
+        b.extend_from_slice(&s.rgba);
+        b.extend_from_slice(&[s.cell, 0]);
+        b.extend_from_slice(&s.turn.to_le_bytes());
+    }
+    // SAFETY: `b` holds the 24 + 24 · count bytes `dl_sparks` reads.
+    check(unsafe { raw::dl_sparks(b.as_ptr(), sparks.len() as i32) }).map(drop)
+}
+
+/// `dl_trail` with `look`'s header and `points` (SPEC-L.4.2).
+pub(crate) fn trail(look: &Trail, points: &[TrailPoint]) -> Result<(), VyError> {
+    let (least, most) = m3::TRAIL_POINTS;
+    if !(least as usize..=most as usize).contains(&points.len()) {
+        return Err(VyError::Arg);
+    }
+    let mut b = Vec::with_capacity(m3::trail_arg_bytes(points.len() as u32) as usize);
+    b.extend_from_slice(&look.image.map_or(0, |r| i32::from(r.0)).to_le_bytes());
+    for v in look.tint {
+        b.extend_from_slice(&v.to_le_bytes());
+    }
+    b.extend_from_slice(&flags(look.additive).to_le_bytes());
+    for p in points {
+        for v in p.at {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&p.width.to_le_bytes());
+        b.extend_from_slice(&p.rgba);
+    }
+    // SAFETY: `b` holds the 20 + 20 · count bytes `dl_trail` reads.
+    check(unsafe { raw::dl_trail(b.as_ptr(), points.len() as i32) }).map(drop)
 }
 
 /// `dl_scene` with `scene`'s bytes (SPEC-D.5.3).
@@ -482,6 +615,264 @@ pub(crate) fn glass(model: ModelId, glass: &Glass) -> Result<(), VyError> {
     check(unsafe { raw::dl_glass(model.0 as i32, b.as_ptr()) }).map(drop)
 }
 
+/// A model drawn as water (SPEC-L.14, SPEC-L.15), ABI 1.9: four waves at
+/// the page's `time` give each point a normal, and the surface mirrors
+/// the sky by how slanting it is seen and the sun as a glitter. No vertex
+/// moves, and the client has no clock: the same time draws the same
+/// water. The water lies in the world's plane with `y` up. It needs a
+/// [`Look`] and stands after the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Water {
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// The water's own colour, linear, 0–4 a channel.
+    pub colour: [f32; 3],
+    /// The page's time for the waves, in seconds or as it likes.
+    pub time: f32,
+    /// Four waves: `[angle, length, height, speed]`, the angle in radians
+    /// in the world's `x`–`z` plane; a height of 0 is none.
+    pub waves: [[f32; 4]; 4],
+}
+
+impl Water {
+    fn bytes(&self) -> [u8; m3::WATER_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::WATER_ARG_BYTES as usize];
+        let values = self
+            .matrix
+            .iter()
+            .chain(&self.colour)
+            .chain([&self.time])
+            .chain(self.waves.iter().flatten());
+        for (d, v) in out.chunks_exact_mut(4).zip(values) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// An image's map (SPEC-L.18, SPEC-L.19), ABI 1.9: a second image of the
+/// package, read where the first is, whose red multiplies the meshes'
+/// gloss and whose blue makes them glow in their own colour, `glow`
+/// strong: steel in a leather belt, a lantern's panes, runes in a stone.
+/// Its green is not used in 1.9. It needs a [`Look`]; one an image.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Matter {
+    /// The image whose meshes have the map.
+    pub image: ResourceId,
+    /// The map, square with a side a power of two up to 1024.
+    pub map: ResourceId,
+    /// 0–64: how strongly the map's blue glows.
+    pub glow: f32,
+}
+
+/// An image's cut-out (SPEC-L.20, SPEC-L.21), ABI 1.9: where the image's
+/// alpha is below `edge` the meshes with it are not there, in the picture,
+/// the pass before the layer and the shadow map: a leaf on a flat square,
+/// a sail with a torn edge, rope, hair, a fence. One an image; it needs
+/// no [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// The image whose meshes have holes.
+    pub image: ResourceId,
+    /// 0.01–1: the least alpha where a surface is there.
+    pub edge: f32,
+}
+
+/// `dl_cut` with `cut`'s image and edge (SPEC-L.20.2).
+pub(crate) fn cut(cut: &Cut) -> Result<(), VyError> {
+    // SAFETY: `dl_cut` reads no memory.
+    check(unsafe { raw::dl_cut(i32::from(cut.image.0), cut.edge) }).map(drop)
+}
+
+/// The water's mirror (SPEC-L.22, SPEC-L.23), ABI 1.9: the layer's meshes
+/// seen through the plane `y = height` are drawn first, and every
+/// [`Water`] reads that picture where it mirrors, moved by its waves
+/// `ripple` pixels at most: a ship at the quay, the houses, the
+/// lighthouse. One a frame; it needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mirror {
+    /// The water's plane, its y in the world.
+    pub height: f32,
+    /// 0–64: how far the waves move what the water mirrors.
+    pub ripple: f32,
+}
+
+/// `dl_mirror` with `mirror`'s numbers (SPEC-L.22.2).
+pub(crate) fn mirror(mirror: &Mirror) -> Result<(), VyError> {
+    // SAFETY: `dl_mirror` reads no memory.
+    check(unsafe { raw::dl_mirror(mirror.height, mirror.ripple) }).map(drop)
+}
+
+/// A second shadow map (SPEC-L.24, SPEC-L.25), ABI 1.9: larger and
+/// coarser than the [`Scene`]'s, round `centre`, `radius` across and
+/// `reach` along the sun, for what the first does not reach: the houses,
+/// the quay and the lighthouse far from the figures' sharp shadows. One a
+/// frame; it needs no [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Far {
+    /// Its middle in the world.
+    pub centre: [f32; 3],
+    /// How far it reaches across the sun.
+    pub radius: f32,
+    /// How far it reaches along the sun.
+    pub reach: f32,
+}
+
+/// `dl_far` with `far`'s numbers (SPEC-L.24.2).
+pub(crate) fn far(far: &Far) -> Result<(), VyError> {
+    let [x, y, z] = far.centre;
+    // SAFETY: `dl_far` reads no memory.
+    check(unsafe { raw::dl_far(x, y, z, far.radius, far.reach) }).map(drop)
+}
+
+/// An image's translucency (SPEC-L.26, SPEC-L.27), ABI 1.9: the meshes
+/// with it take the sun's light on their backs too, `amount` strong: a sail
+/// against a low sun, leaves, ears. One an image; it needs a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sheer {
+    /// The image whose meshes are translucent.
+    pub image: ResourceId,
+    /// 0–4: how much of the sun comes through.
+    pub amount: f32,
+}
+
+/// `dl_sheer` with `sheer`'s image and amount (SPEC-L.26.2).
+pub(crate) fn sheer(sheer: &Sheer) -> Result<(), VyError> {
+    // SAFETY: `dl_sheer` reads no memory.
+    check(unsafe { raw::dl_sheer(i32::from(sheer.image.0), sheer.amount) }).map(drop)
+}
+
+/// The wind (SPEC-L.28, SPEC-L.29), ABI 1.9: the vertices of the meshes
+/// with an image sway, more the higher they stand over their matrix's
+/// translation, in waves along the wind: grass, leaves, a sail, a flag. One
+/// an image; it needs no [`Look`]. A bent model does not sway.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wind {
+    /// The image whose meshes sway.
+    pub image: ResourceId,
+    /// −1–1: the sway along x for each unit of height, at full strength.
+    pub x: f32,
+    /// −1–1: the sway along z for each unit of height, at full strength.
+    pub z: f32,
+    /// 0–2π: where in its swing the wind is; the page turns it with its
+    /// time, the client keeps no clock.
+    pub phase: f32,
+}
+
+/// `dl_wind` with `wind`'s image and numbers (SPEC-L.28.2).
+pub(crate) fn wind(wind: &Wind) -> Result<(), VyError> {
+    // SAFETY: `dl_wind` reads no memory.
+    check(unsafe { raw::dl_wind(i32::from(wind.image.0), wind.x, wind.z, wind.phase) }).map(drop)
+}
+
+/// The clouds' shadow (SPEC-L.30, SPEC-L.31), ABI 1.9: an image laid over
+/// the sun's light, along the sun onto the ground, so that what receives
+/// shadow has less sun where the image is dark: clouds drifting over a
+/// meadow, light dappled under leaves. One a list; it needs no [`Look`].
+/// The image is square, its side a power of two of at most 1024; light
+/// where the sun comes through, dark where it does not.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clouds {
+    /// The image of the clouds.
+    pub image: ResourceId,
+    /// 2^-20–2^20: the world's units the image spans, before it repeats.
+    pub scale: f32,
+    /// 0–1: how far the image is moved along x, in its widths; the page
+    /// moves it with its time to let the clouds drift.
+    pub x: f32,
+    /// 0–1: how far the image is moved along z, in its widths.
+    pub z: f32,
+    /// 0–1: how much of the sun the darkest of the image takes.
+    pub strength: f32,
+}
+
+/// `dl_clouds` with `clouds`' image and numbers (SPEC-L.30.2).
+pub(crate) fn clouds(clouds: &Clouds) -> Result<(), VyError> {
+    let Clouds {
+        image,
+        scale,
+        x,
+        z,
+        strength,
+    } = *clouds;
+    // SAFETY: `dl_clouds` reads no memory.
+    check(unsafe { raw::dl_clouds(i32::from(image.0), scale, x, z, strength) }).map(drop)
+}
+
+/// `dl_matter` with `matter`'s bytes (SPEC-L.18.2).
+pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
+    let mut b = [0u8; m3::MATTER_ARG_BYTES as usize];
+    b[..4].copy_from_slice(&i32::from(matter.image.0).to_le_bytes());
+    b[4..8].copy_from_slice(&i32::from(matter.map.0).to_le_bytes());
+    b[8..].copy_from_slice(&matter.glow.to_le_bytes());
+    // SAFETY: `b` holds the 12 bytes `dl_matter` reads.
+    check(unsafe { raw::dl_matter(b.as_ptr()) }).map(drop)
+}
+
+/// One instance of a [`Many`]: where it stands and its tint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Instance {
+    /// Model to world, 3 x 4, row by row.
+    pub matrix: [f32; 12],
+    /// Multiplies the colour, 0–2 a channel.
+    pub tint: [f32; 3],
+}
+
+/// A model drawn many times (SPEC-L.16, SPEC-L.17), ABI 1.9: barrels on a
+/// quay, people in a square, trees in a wood. Every instance is drawn as
+/// a [`Mesh`] with its own matrix and tint and this image, gloss and
+/// flags, and is counted with the model's triangles and vertices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Many<'a> {
+    /// An image of the package, as for a [`Mesh`]; `None` for none.
+    pub image: Option<ResourceId>,
+    /// 0–1.
+    pub gloss: f32,
+    /// Their colour as it is: no light, no shadow, but fog.
+    pub unlit: bool,
+    /// They cast shadows.
+    pub casts: bool,
+    /// They receive shadows.
+    pub receives: bool,
+    /// They have lines of their own under a [`Toon`]; false for grass and
+    /// leaves, where a line round each blade is a black scribble. What
+    /// stands before them has its line all the same.
+    pub lined: bool,
+    /// 1 to 4 096 instances.
+    pub instances: &'a [Instance],
+}
+
+/// `dl_many` with `many`'s bytes (SPEC-L.16.2).
+pub(crate) fn many(model: ModelId, many: &Many) -> Result<(), VyError> {
+    let n = many.instances.len();
+    if n == 0 || n > m3::MAX_INSTANCES as usize {
+        return Err(VyError::Arg);
+    }
+    let flags = (if many.unlit { m3::UNLIT } else { 0 })
+        | (if many.casts { m3::CASTS } else { 0 })
+        | (if many.receives { m3::RECEIVES } else { 0 })
+        | (if many.lined { 0 } else { m3::UNLINED });
+    let image = many.image.map_or(0, |id| i32::from(id.0));
+    let mut b = Vec::with_capacity(m3::many_arg_bytes(n as u32) as usize);
+    b.extend_from_slice(&image.to_le_bytes());
+    b.extend_from_slice(&many.gloss.to_le_bytes());
+    b.extend_from_slice(&flags.to_le_bytes());
+    for i in many.instances {
+        for v in i.matrix.iter().chain(&i.tint) {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    // SAFETY: `b` holds the 12 + 60 · count bytes `dl_many` reads.
+    check(unsafe { raw::dl_many(model.0 as i32, b.as_ptr(), n as i32) }).map(drop)
+}
+
+/// `dl_water` with `water`'s bytes (SPEC-L.14.2).
+pub(crate) fn water(model: ModelId, water: &Water) -> Result<(), VyError> {
+    let b = water.bytes();
+    // SAFETY: `b` holds the 128 bytes `dl_water` reads.
+    check(unsafe { raw::dl_water(model.0 as i32, b.as_ptr()) }).map(drop)
+}
+
 /// How light falls in the layer (SPEC-I.2.2, SPEC-I.3.1 to SPEC-I.3.7),
 /// ABI 1.6. It needs a [`Look`].
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -552,6 +943,140 @@ impl Grade {
     }
 }
 
+/// The layer drawn as a drawing (SPEC-L.6.2, SPEC-L.7), ABI 1.9: the
+/// sun's and the lights' light in a few tones, the shadow side in its own
+/// colour, the sky's light the same over a body, and ink lines where a
+/// shape ends against what is behind it or a surface folds. It needs a
+/// [`Look`], and stands after the reliefs and before the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Toon {
+    /// 0–4 tones; 0 leaves the light as it is.
+    pub bands: u8,
+    /// 0–0.25: how soft the step between two tones is.
+    pub soft: f32,
+    /// 0–2 a channel, linear: the shadow side's colour.
+    pub shadow: [f32; 3],
+    /// 0–1: how much the sky's light is the same up and down a body.
+    pub flat: f32,
+    /// 0–4 logical pixels: the lines' width; 0 draws none.
+    pub ink: f32,
+    /// 0–1 a channel, linear: the lines' colour.
+    pub ink_rgb: [f32; 3],
+    /// 0.001–1: a jump in depth, as a part of the depth, that makes a line.
+    pub edge: f32,
+    /// 0–180 degrees: a fold of the surface that makes a line; 0 none.
+    pub crease: f32,
+}
+
+impl Toon {
+    fn bytes(&self) -> [u8; m3::TOON_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::TOON_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&i32::from(self.bands).to_le_bytes());
+        let v = [
+            self.soft,
+            self.shadow[0],
+            self.shadow[1],
+            self.shadow[2],
+            self.flat,
+            self.ink,
+            self.ink_rgb[0],
+            self.ink_rgb[1],
+            self.ink_rgb[2],
+            self.edge,
+            self.crease,
+        ];
+        for (d, v) in out[4..].chunks_exact_mut(4).zip(v) {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// The layer as through a camera's lens (SPEC-L.8, SPEC-L.9), ABI 1.9:
+/// sharp at `distance` from the eye, as far as `sharp` before and behind
+/// it, then softer over `range` until it is `blur` soft. What is far
+/// behind becomes a background and what is close a blur over it. Where
+/// the sky is, the distance is the scene's `far`. It needs a [`Look`], and
+/// stands after the drawing style and before the bent models.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Focus {
+    /// 0–1 000 000: the depth from the eye, in the world's units, that is
+    /// sharp.
+    pub distance: f32,
+    /// 0–1 000 000: how far before and behind `distance` it stays sharp.
+    pub sharp: f32,
+    /// 0.001–1 000 000: how far past that it takes to be as soft as it gets.
+    pub range: f32,
+    /// 0–1: how soft it gets; 0 draws the layer as without.
+    pub blur: f32,
+    /// 1–4: how wide the soft part spreads, about `2^size` pixels.
+    pub size: u8,
+}
+
+impl Focus {
+    fn bytes(&self) -> [u8; m3::FOCUS_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::FOCUS_ARG_BYTES as usize];
+        for (d, v) in
+            out[..16]
+                .chunks_exact_mut(4)
+                .zip([self.distance, self.sharp, self.range, self.blur])
+        {
+            d.copy_from_slice(&v.to_le_bytes());
+        }
+        out[16..].copy_from_slice(&i32::from(self.size).to_le_bytes());
+        out
+    }
+}
+
+/// A light edge on the lit meshes with an image, where they turn away from
+/// the eye with the sun behind them (SPEC-L.10, SPEC-L.11), ABI 1.9: the
+/// backlight that outlines a figure against a low sun. It is given by
+/// image, so that a page gives it to its figures and not to the ground,
+/// which is also seen at a slant far off. It needs a [`Look`]. One an
+/// image, at most 64 a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rim {
+    /// The image whose meshes have the edge.
+    pub image: ResourceId,
+    /// 0–16: how bright the edge is, times the sun.
+    pub strength: f32,
+    /// 0.01–1: how far in from the outline it reaches, as `n·v`.
+    pub width: f32,
+}
+
+impl Rim {
+    fn bytes(&self) -> [u8; m3::RIM_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::RIM_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&i32::from(self.image.0).to_le_bytes());
+        out[4..8].copy_from_slice(&self.strength.to_le_bytes());
+        out[8..].copy_from_slice(&self.width.to_le_bytes());
+        out
+    }
+}
+
+/// The fog and the haze towards the sun thinned out with height (SPEC-L.12,
+/// SPEC-L.13), ABI 1.9: as thick as the scene says below `base` and
+/// thinner by `1/e` for each `falloff` above it, so that the haze lies low
+/// over water and quay and the sky above it keeps its colours. It needs a
+/// [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Air {
+    /// −1 048 576 to 1 048 576: the height in the world below which the
+    /// fog is as thick as the scene says.
+    pub base: f32,
+    /// 0.001–1 048 576: how far up it takes to thin by `1/e`.
+    pub falloff: f32,
+}
+
+impl Air {
+    fn bytes(&self) -> [u8; m3::AIR_ARG_BYTES as usize] {
+        let mut out = [0u8; m3::AIR_ARG_BYTES as usize];
+        out[..4].copy_from_slice(&self.base.to_le_bytes());
+        out[4..].copy_from_slice(&self.falloff.to_le_bytes());
+        out
+    }
+}
+
 /// An image of the package with a height in its alpha (SPEC-I.2.4,
 /// SPEC-I.3.6), ABI 1.6: every lit mesh with the image is drawn with
 /// normals that follow it, so that joints, cracks and grain catch and lose
@@ -585,6 +1110,34 @@ pub(crate) fn grade(grade: &Grade) -> Result<(), VyError> {
     let b = grade.bytes();
     // SAFETY: `b` holds the 20 bytes `dl_grade` reads.
     check(unsafe { raw::dl_grade(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_toon` with `toon`'s bytes (SPEC-L.6.2).
+pub(crate) fn toon(toon: &Toon) -> Result<(), VyError> {
+    let b = toon.bytes();
+    // SAFETY: `b` holds the 48 bytes `dl_toon` reads.
+    check(unsafe { raw::dl_toon(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_focus` with `focus`'s bytes (SPEC-L.8.2).
+pub(crate) fn focus(focus: &Focus) -> Result<(), VyError> {
+    let b = focus.bytes();
+    // SAFETY: `b` holds the 20 bytes `dl_focus` reads.
+    check(unsafe { raw::dl_focus(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_rim` with `rim`'s bytes (SPEC-L.10.2).
+pub(crate) fn rim(rim: &Rim) -> Result<(), VyError> {
+    let b = rim.bytes();
+    // SAFETY: `b` holds the 12 bytes `dl_rim` reads.
+    check(unsafe { raw::dl_rim(b.as_ptr()) }).map(drop)
+}
+
+/// `dl_air` with `air`'s bytes (SPEC-L.12.2).
+pub(crate) fn air(air: &Air) -> Result<(), VyError> {
+    let b = air.bytes();
+    // SAFETY: `b` holds the 8 bytes `dl_air` reads.
+    check(unsafe { raw::dl_air(b.as_ptr()) }).map(drop)
 }
 
 /// `dl_relief` with `relief`'s bytes (SPEC-I.2.4).

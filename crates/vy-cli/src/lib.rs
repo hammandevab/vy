@@ -71,6 +71,19 @@ pub enum ScriptedEvent {
         /// Modifier bits.
         modifiers: i32,
     },
+    /// `PAD`: the gamepad's whole state (SPEC-L.33.1), which the page gets
+    /// before the next frame. As in a window, nothing before the first one
+    /// with a button (SPEC-L.33.3).
+    Pad {
+        /// The buttons that are down (`vy_abi::pad`).
+        buttons: i32,
+        /// The left stick, −1 to 1 each way, right and down.
+        left: (f32, f32),
+        /// The right stick.
+        right: (f32, f32),
+        /// The triggers, 0 to 1, the left first.
+        triggers: (f32, f32),
+    },
     /// `SCROLL`.
     Scroll {
         /// Horizontal delta.
@@ -200,6 +213,21 @@ impl ScriptedEvent {
                 *buttons,
                 *modifiers,
             ),
+            Self::Pad {
+                buttons,
+                left,
+                right,
+                triggers,
+            } => {
+                let part = |v: f32| (v * vy_abi::pad::FULL as f32).round() as i32;
+                rt.event(
+                    kind::PAD,
+                    *buttons,
+                    vy_abi::pad::stick(part(left.0), part(left.1)),
+                    vy_abi::pad::stick(part(right.0), part(right.1)),
+                    vy_abi::pad::triggers(part(triggers.0), part(triggers.1)),
+                )
+            }
             Self::Scroll {
                 dx,
                 dy,
@@ -1805,6 +1833,66 @@ mod tests {
         );
     }
 
+    /// SPEC-L.33.1, SPEC-L.33.2: a case's gamepad reaches the page as a
+    /// device's does, before the next frame, and a page given the same
+    /// states draws the same. The page draws a rectangle at the left
+    /// stick's x with the buttons as its width.
+    #[test]
+    fn spec_l_33_2_a_case_has_a_gamepad() {
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "dl_begin" (func $dl_begin (result i32)))
+                (import "vy" "dl_end" (func $dl_end (result i32)))
+                (import "vy" "dl_rect" (func $dl_rect (param f32 f32 f32 f32 f32 i32) (result i32)))
+                (memory (export "memory") 1)
+                (global $x (mut i32) (i32.const 0))
+                (global $down (mut i32) (i32.const 0))
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32)
+                    (drop (call $dl_begin))
+                    (drop (call $dl_rect (f32.convert_i32_s (global.get $x)) (f32.const 0)
+                        (f32.convert_i32_s (global.get $down)) (f32.const 4) (f32.const 0) (i32.const -1)))
+                    (drop (call $dl_end))
+                    i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                    (if (i32.eq (local.get 0) (i32.const 13)) (then
+                        (global.set $down (local.get 1))
+                        (global.set $x (i32.extend16_s (local.get 2)))))
+                    i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 1024))"#,
+        )
+        .unwrap();
+        let cases = crate::conformance::parse_cases(
+            "[[case]]\nname = \"x\"\nmodule = \"x\"\nwidth = 8\nheight = 8\n\
+             events = [{kind = \"pad\", lx = 1.0}, {kind = \"pad\", buttons = 5, lx = -1, rt = 0.5}]\n",
+        )
+        .unwrap();
+        let events = &cases[0].events;
+        assert_eq!(
+            events[1].event,
+            ScriptedEvent::Pad {
+                buttons: 5,
+                left: (-1.0, 0.0),
+                right: (0.0, 0.0),
+                triggers: (0.0, 0.5),
+            }
+        );
+        let drawn = |events: &[Step]| {
+            let mut req = RenderRequest::new(&wasm, 64, 64);
+            req.events = events;
+            req.frames = 20;
+            let out = render(&req).unwrap();
+            match vy_dl::decode(&out.display_list).unwrap()[0] {
+                vy_dl::Op::Rect { x, w, .. } => (x, w),
+                ref other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(drawn(&events[..1]), (0.0, 0.0), "no button, no gamepad");
+        assert_eq!(drawn(events), (-32767.0, 5.0));
+    }
+
     /// A page that asks for an assertion at a `POINTER_DOWN` or a
     /// `POINTER_MOVE` and logs what it is told, each line a letter and
     /// bytes in hexadecimal: `s` what `id_sign` returned, `c` the `a` and
@@ -2488,12 +2576,15 @@ mod tests {
         // No page leaves this test without anyone noticing: the ones over
         // the line are named here (granskning 0046, U2). Arena went over
         // it with its menus, grenades and zone game (251 KB), and Däcket,
-        // the 3D layer's reference scene, with its figures, sparks and
-        // bands (about 205 KB, ABI 1.9).
+        // the 3D layer's reference scene, with its drawn figures, which it
+        // carries in its module (about 5.9 MB, ABI 1.9), and Djupet, the
+        // boss fight in the same graphics (about 4.1 MB), and Hamnen, the
+        // crowd to fight in them (about 3.6 MB), and Ängen, the meadow in
+        // them, whose figures are files beside it.
         not_held.sort();
         assert_eq!(
             not_held,
-            ["arena", "dacket", "hopp3d"],
+            ["angen", "arena", "dacket", "djupet", "hamnen", "hopp3d"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(
@@ -2663,6 +2754,8 @@ mod sealed_tests;
 mod shell_load_tests;
 #[cfg(test)]
 mod shell_lock_tests;
+#[cfg(test)]
+mod shell_pad_tests;
 #[cfg(test)]
 mod shell_rest_tests;
 #[cfg(test)]

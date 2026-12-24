@@ -70,7 +70,8 @@ som sidan ställer med ett skelett (`modules/arena/src/rig.rs`). Gnistor och sp�
 | HUD | 2D-delen ovanpå lagret | Inget | Finns | – |
 
 Det som inte är med: speglingar av hela scenen i allt (ray tracing), global belysning som
-räknas varje bild, skärpedjup och rörelseoskärpa, och egna grafikprogram från sidan (princip 6).
+räknas varje bild, rörelseoskärpa, och egna grafikprogram från sidan (princip 6). Skärpedjup var
+först inte med; det kom till efter steg 3 (`FOCUS`, bilaga L.8 och L.9), se "Byggt".
 En sida som vill ha förbakat ljus lägger det i hörnens färg, som i dag.
 
 ## Bilaga L: ABI 1.9, förslaget
@@ -141,14 +142,38 @@ efter `RELIEF`, och det som blandas står bland `GLASS`.
   bandet. Grafikkortet ritar partiklarna som instanser av en kvadrat (`draw_arrays_instanced`,
   som redan finns).
 
-### L.4 Material (steg 3)
+### L.4 Ritstil (steg 3)
 
-- **`dl_matter(ptr)`**, en per bild som `RELIEF`: en andra bild (rött glans, grönt metall, blått
-  sken), skenets färg (0–64, linjärt), kantljus (0–4) och flaggan `cutout`. Med `cutout` är en
-  punkt vars alfa är under ½ ett hål: i bilden, i skuggkartan och i förpasset. Metall färgar
-  speglingen med basens färg och tar bort det diffusa. Sken läggs till efter ljuset och före
-  dimman, så att det glöder med `LOOK`.
-- **Budget:** per byte av opkoden; en `MESH` med material kostar som utan.
+Ägarens beslut den 21 december: världen ska se **tecknad** ut, som rutor ur en handritad film,
+inte realistisk och inte som en animerad 3D-film. Provet med AI-gjorda figurer visade att stilen
+sitter i två saker: figurer och texturer målade med platta färger (innehåll, inte klient), och
+ett ljus som faller i toner med tuschlinjer runt formerna (klienten). Steg 3 är det senare; det
+ersätter materialen (glans, metall, sken), som passar en realistisk stil och väntar.
+
+- **`dl_toon(ptr)`**, högst en per lista, efter `SCENE` och före varje `MESH`: ett huvud om
+  32 byte med
+  - `bands` 0–4: hur många toner solens ljus faller i (0: av, ljuset som i D.7.4), och `soft`
+    0–0,25, hur bred övergången mellan två toner är räknat i `n·l`;
+  - `shadow` (rgb, 0–2, linjärt): färgen skuggsidan får i stället för grått, multiplicerad med
+    himlens och markens ljus;
+  - `flat` 0–1: hur mycket himlens och markens ljus jämnas ut över en kropp (1: samma ljus
+    upp och ned, som en målad yta);
+  - `ink` 0–4 pixlar (i fönstrets skala), `ink_rgb` (linjärt), `edge_depth` 0,001–1 och
+    `edge_angle` 0–180°: en linje där djupet hoppar mer än `edge_depth` av djupet, eller där
+    normalen vänder mer än `edge_angle` mellan två grannar; bara `MESH` och `BEND` som inte är
+    `olysta`, inte glas, gnistor eller band;
+  - `rim` 0–2: ett smalt kantljus i solens färg där ytan vänder sig bort från ögat.
+- **Ordning:** tonerna räknas i ljuset per punkt (D.7.4 och H.3.1, solen och punktljusen),
+  linjen på pixlarna efter glaset och före glöden och kurvan (H.3.3–H.3.5), så att en linje
+  inte glöder.
+- **Budget:** per byte av opkoden, och linjen en enhet per pixel i fönstret, som `SHADE`
+  (SPEC-9.3.3). Lagret med `dl_toon` kräver `LOOK`, som H.3.3, och därmed ett grafikkort i ett
+  fönster (SPEC-11.3.4).
+- **Kontrolleras** av referensen och GL-vägen mot varandra som BEND (högst 0,5 % av pixlarna
+  mer än 16 ifrån), ett fall i sviten där Däcket ritas tecknat, och tester för varje gräns.
+- **Innehållet** (inte klienten): Däckets figurer, däck, hus, kaj, segel och himmel målade med
+  platta färger, gjorda med AI och hämtade med `vy-dev import` (figurerna) och som bilder
+  (texturerna). Ägaren har sagt ja till att figurerna ligger i repot.
 
 ### L.5 Vatten och luft (steg 4)
 
@@ -217,14 +242,17 @@ vy-dev import figur.glb res/        # skriver res/figur.vyt och res/figur-0.png 
   TRS eller matris; hudar med `inverseBindMatrices`; animationer med `translation`, `rotation` och
   `scale`, `STEP` och `LINEAR`.
 - **Skriver** en tillgångsfil (`VYT1`, beskriven i `vy_sdk::asset`) och bilderna som PNG. Ett nät
-  över 65 536 hörn delas. Färger görs om från linjära till sRGB-byte, vikter till fyra byte som
-  summerar till 255.
+  över 8 192 hörn delas i delar om högst så många, omkring en halv megabyte var, så att en sida kan
+  ladda upp en stor modell en del per frame med `Asset::upload_next` inom framens budget
+  (SPEC-9.3.4: 4 enheter bränsle per byte mot 8 000 000); en modell får ha 65 536. Provet med
+  AI-gjorda figurer om 20 000 trianglar visade att en hel figur i en frame spräcker budgeten.
+  Färger görs om från linjära till sRGB-byte, vikter till fyra byte som summerar till 255.
 - **Vägrar med ett skäl** det som inte går: annat än trianglar, glesa accessorer, morph targets,
   fler än fyra leder per hörn (`JOINTS_1`), fler än 256 leder, bilder som inte är PNG eller inte
   kvadratiska med en sida som är en 2-potens högst 1024, och tillägg i `extensionsRequired`.
 - **Sidan** tar filen med `include_bytes!` (som Arena tar `figurer.vyf`) och bilderna som
   resurser i manifestet. `vy_sdk::asset` laddar upp delarna (`m3_model` eller, med ABI 1.9,
-  `m3_skin`), räknar en pose ur en animation vid en tid (leder i världen gånger sina inversa
+  `m3_skin`; alla på en gång med `upload`, eller en per frame med `upload_next`), räknar en pose ur en animation vid en tid (leder i världen gånger sina inversa
   bindningar, rotationer med normerad linjär blandning) och ritar med `BEND` och `MESH`.
 - **Varför för hand:** JSON läses med `serde_json`, som `vy-dev` redan har; resten (GLB-behållaren,
   accessorerna, base64, PNG-huvudet) är omkring 600 rader. Lådan `gltf` drar in `image`,
@@ -287,6 +315,9 @@ Koordinatorn har avgjort punkterna för ägarens räkning den 20 december 2026; 
 5. **Tillgångar i modulen** med `include_bytes!` tills vidare: de räknas i modulens 8 MB
    (SPEC-4.1.4) och i vad en träff i kompileringens cache kostar (SPEC-13.1.4). Ingen import för
    resurser med rådata (princip 3); frågan tas upp igen när paket behöver strömmas.
+   **Omprövat den 22 december 2026:** Djupet fyllde halva taket med tre figurer, och ett helt spel
+   ryms inte så. `res_read` (bilaga L.32) läser paketets rådatafiler, som det fått bära sedan 1.0.
+   `include_bytes!` går fortfarande bra för det som är litet.
 6. **Figurerna** i Däcket gör vi, i kod eller som små glTF-filer som ett skript i repot skriver.
    Senare gör ägaren eller en konstnär riktiga figurer i Blender genom `vy-dev import`. Hur det
    ser ut med figurer som en människa har gjort är inte prövat (samma osäkerhet som
@@ -340,6 +371,219 @@ Steg 1 på grenen `grafik-studio`. Det som skiljer sig från planen, och det som
 lagret, och granskningen såg hörnprogrammen kompilera och länka där, men inget test ritar en `BEND`
 där (fynd 6). Det kräver att webbvisningens prov får en sida med ABI 1.9.
 
-**Kvar till steg 2:** partiklar och band (L.3 ovan). Gnistorna i Däcket är i dag en `GLASS`
-var, ett åttahörnigt plan vänt mot ögat, och svärdets båge trianglar; i steg 2 blir de `SPARKS` och
-`TRAIL`.
+### Steg 2: gnistor och band
+
+Byggt på grenen `grafik-gnistor`, ovanpå steg 1 och rättningarna efter granskning 0150.
+
+- **Bilaga L.4 och L.5** står i `SPEC.md`: `dl_sparks` (import 64) och `dl_trail` (65), opkoderna
+  `SPARKS` (0x16) och `TRAIL` (0x17), och reglerna för hur klienten gör kvadraterna och banden
+  vända mot ögat och ritar dem som glas med hörnens alfa. Hotanalysen är
+  `docs/reviews/hotanalys-gnistor-och-band.md`. Det som skiljer sig från förslaget i L.3 ovan:
+  - **Inga mjuka gnistor.** `mjuk` kräver att glaset läser djupet bakom sig i samma pass, och
+    WebGL 2 ger inte det utan en kopia av djupet. Det kan komma till i 1.9 innan bilagan fryses,
+    som en flagga i samma opkod.
+  - **`SPARKS` och `TRAIL` står bland `GLASS`**, i vilken ordning som helst med det, som den frysta
+    H.2.1 redan tillåter för `dl_glass` efter varje opkod i 3D-delen. Sidan sorterar det som är
+    genomskinligt.
+  - **Klienten har ingen slump.** Varje gnista står i listan; sidan tar sina ur ett frö och
+    framens tid (princip 5). En utsändare i SDK:t kan komma senare; Däcket har sin egen.
+  - **Grafikkortet ritar hörnen som klienten gör**, en buffert för bilden med `draw_arrays`, inte
+    instanser: hörnen behövs ändå på processorn för budgeten, och referensen och grafikkortet får
+    då samma.
+- **Mätt.** vy-shells GL-test under Xvfb med Mesa llvmpipe: fyra fall (gnistor som lägger till
+  sitt ljus, gnistor som läggs över i linjärt ljus med rutor och vridning, ett band som tonar ut
+  bland glas, 64 `SPARKS` om 256 gnistor), högst 0,008 % av pixlarna mer än 16 från referensen
+  (gränsen 0,5 %). Att göra hörnen tar i release på en kärna här 2,7 ms för en listas högsta 65 536
+  gnistor och 5,9 ms för en miljon hörn av band.
+- **Däcket** har gnistor efter eldklotet och där det slår ned, rök, eldens strimma, svärdets båge i
+  två band och lyktornas sken som `SPARKS` och `TRAIL`, med bilderna `gnista.png` (fyra rutor) och
+  `band.png`. Den dyraste framen tar 61 % av bränslet som förut, den sista framen i det stora fallet
+  26 %, och lagret 69 % och 39 % av rasteriseringens budget. Webbvisningens kärna kör sidan ur ett
+  signerat paket i Node med samma bränsle och ritar båda fallen med högst 0,001 % avvikande
+  pixlar (ett engångsprov).
+
+**Inte prövat i steg 2:** samma som för `BEND`: ett riktigt grafikkort, och `SPARKS` och `TRAIL`
+med WebGL 2 i Chrome.
+
+**Kvar till steg 3:** material (L.4 i förslaget ovan); ägaren valde ritstilen i stället.
+
+### Steg 3: ritstilen
+
+Byggt på grenen `grafik-gnistor`, ovanpå steg 2.
+
+- **Bilaga L.6 och L.7** står i `SPEC.md`: `dl_toon` (import 66) och opkoden `TOON` (0x18, 46
+  byte), med toner, skuggsidans färg, himlens ljus gjort platt och linjer från förpasset.
+  Hotanalysen är `docs/reviews/hotanalys-ritstil.md`. Referensen och grafikkortet ritar den; vy-shells
+  GL-test har fyra fall för den (`crates/vy-3dfall/src/ritstil.rs`), alla med 0,000 % av pixlarna mer än 16
+  från referensen under Mesa llvmpipe.
+- **Däcket är tecknat.** Figurerna är gjorda med AI-modeller i tecknad stil, med skelett om 24
+  leder och ett klipp var, och ytornas bilder är målade i samma stil (`modules/dacket/res/FIGURER.md`).
+  Sidan laddar upp figurernas åtta delar en per frame och ritar lagret med `TOON`: två toner, en
+  violett skuggsida och tuschlinjer 1,4 pixlar breda. Däcket har ingen glans, som i ritstilen
+  vore en hård ljus skiva. Den dyraste framen tar 61 % av bränslet, och det stora fallets sista
+  frame 33 % av bränslet och 18 % av rasteriseringens budget, det lilla 9 % (93 % och 51 % före
+  måttet nedan).
+- **Budgeten för ett lager med `LOOK`** (SPEC-9.3.3). Ett sådant lager ritas i ett fönster bara av
+  ett grafikkort (SPEC-11.3.4), men måttet räknade det som mjukvaran arbetar: hela rutan kring
+  varje polygon, i fönstret och i skuggkartan. I Däckets stora fall var rutorna 49,5 miljoner
+  enheter i fönstret och 8,3 miljoner i skuggkartan, mot 4,1 miljoner för allt som räknas per
+  pixel. Nu kostar en modells polygoner en åttondel av sin summa i ett lager med `LOOK`; opkodens
+  64 enheter, enheterna per hörn och per pixel räknas som förut. Arenas fall med `LOOK` går från
+  omkring 70 % till 16 %; Hopp 3D, utan `LOOK`, räknas som förut. Ägaren bad om förslaget.
+
+- **Fler figurer och mer miljö** (ägaren sade ja till priset den 21 december): kaptenen vid rodret,
+  matrosen vid masten och piraten som anfaller, med skelett och klipp; tunnor, lådor, lyktor,
+  rephögar, roder, kanoner, en fiskebåt och fyren som tecknade modeller (`modules/dacket/src/ting.rs`);
+  en målad himmel och målade husfasader. Allt i `modules/dacket/res/FIGURER.md`. Den dyraste
+  framen tar 63 % av bränslet, och det stora fallets lager 20 % av rasteriseringens budget med
+  måttet ovan.
+
+### Skärpedjup
+
+Ägaren bad den 21 december att fokus ska ligga på motorn. Konceptbilden ses lågt bakom en figur,
+och det som står långt bort är mjukt som genom en kameras lins; det kunde 3D-lagret inte.
+
+- **Bilaga L.8 och L.9** står i `SPEC.md`: `dl_focus` (import 67) och opkoden `FOCUS` (0x19, 18
+  byte): ett avstånd som är skarpt, hur långt det skarpa når, hur långt det tar innan det mjuka
+  är fullt, hur mjukt det blir och hur brett (en storlek i glödens pyramid, 1–4). Avståndet tas ur
+  förpasset, och det mjuka vägs med hur mjuk varje pixel är, så att en skarp figur inte smetas ut
+  som en gloria över en mjuk bakgrund. Hotanalysen är `docs/reviews/hotanalys-skarpedjup.md`.
+  Referensen och grafikkortet ritar den; vy-shells GL-test har fyra fall (`crates/vy-3dfall/src/skarpedjup.rs`),
+  alla med 0,000 % av pixlarna mer än 16 från referensen under Mesa llvmpipe.
+- **Däcket ses som konceptbilden:** ögat lågt bakom svärdsmannen, längs däcket mot solen, skarpt
+  där striden är och mjukt bakom. Den dyraste framen tar 63 % av bränslet, och det stora fallets
+  lager 18 % av rasteriseringens budget.
+
+### Kantljus
+
+- **Bilaga L.10 och L.11** står i `SPEC.md`: `dl_rim` (import 68) och opkoden `RIM` (0x1A, 11
+  byte): en bild, en styrka och en bredd. Ytor med bilden får en kant i solens färg där de vänder
+  sig bort från ögat och solen står bakom dem. Den ges per bild, inte för hela lagret, så att
+  däcket, som också ses snett långt bort, inte lyser. Hotanalysen är
+  `docs/reviews/hotanalys-kantljus.md`. vy-shells GL-test har tre fall (`crates/vy-3dfall/src/kantljus.rs`),
+  högst 0,002 % av pixlarna mer än 16 från referensen.
+- **Däckets fem figurer** har kantljus. Den dyraste framen tar 63 % av bränslet.
+
+### Luft
+
+- **Bilaga L.12 och L.13** står i `SPEC.md`: `dl_air` (import 69) och opkoden `AIR` (0x1B, 9 byte):
+  dimman och diset mot solen ligger som förut under en höjd och tunnas ut med en del av 1/e för
+  varje `falloff` över den. Hotanalysen är `docs/reviews/hotanalys-luft.md`. vy-shells GL-test har
+  två fall (`crates/vy-3dfall/src/luft.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets** dis ligger lågt över vattnet och kajen, och den målade himlen har sina färger över
+  det.
+
+### Vatten
+
+- **Bilaga L.14 och L.15** står i `SPEC.md`: `dl_water` (import 70) och opkoden `WATER` (0x1C, 133
+  byte): en modell ritad som vatten, med fyra vågor vid sidans tid som ger normalen i varje punkt,
+  himlen i spegeln efter hur snett ytan ses och solens glitter. Inga hörn flyttas och ingen klocka
+  finns i klienten. Det förslaget hade, att spegla det som står över vattnet ur bilden som redan är
+  ritad, är inte med: himlen och solen räcker för en hamn sedd snett, och det sparar ett pass.
+  Hotanalysen är `docs/reviews/hotanalys-vatten.md`. vy-shells GL-test har tre fall
+  (`crates/vy-3dfall/src/vatten.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets hav** är vatten.
+
+### Många av samma (steg 5)
+
+- **Bilaga L.16 och L.17** står i `SPEC.md`: `dl_many` (import 71) och opkoden `MANY` (0x1D, 14 + 60
+  byte per instans): en modell ritad 1–4 096 gånger med en matris och en färgton för varje
+  instans, högst 65 536 i en lista. Gränserna räknar modellen en gång per instans, och sidan
+  betalar bränsle för varje instans trianglar; varje instans kostar som sin `MESH` med opkodens 64
+  enheter en gång. Referensen och grafikkortet ritar varje instans som en `MESH`; grafikkortet ritar
+  dem ännu ett anrop var (`draw_elements_instanced` är klientens sak och kräver ingen ändring i
+  ABI:t). Hotanalysen är `docs/reviews/hotanalys-manga.md`. vy-shells GL-test har två fall
+  (`crates/vy-3dfall/src/manga.rs`), 0,001 % av pixlarna mer än 16 från referensen.
+- **Däckets saker** ritas som `MANY`, och kajen har fått tunnor och lådor i grupper.
+- **Utan linjer.** Bit 3 i `flags` säger att det en `MANY` ritar inte får tuschlinjer av sin egen
+  (SPEC-L.17.2), för gräs, blad och skog långt bort. Den som står framför har sin linje kvar.
+  Ängen (`modules/angen`) är byggd på det.
+
+### Tre spel i samma grafik
+
+Djupet, Hamnen och Ängen är spelbara scener, en för varje del av ägarens konceptbild: en boss under
+vattnet, en trängsel i hamnen och en äng med en björn. De är gjorda för att hitta vad som saknas, och
+gav `vy-dev import --triangles`, `vy_sdk::figure`, linjer som följer marken till horisonten
+(SPEC-L.7.3), biten ovan och att sviten säger när en sida loggar fel. Hur ett sådant spel byggs står i
+`docs/3d-lager/SPEL.md`, och vad varje sida har i `docs/EXEMPEL.md`.
+
+### Material
+
+- **Bilaga L.18 och L.19** står i `SPEC.md`: `dl_matter` (import 72) och opkoden `MATTER` (0x1E, 9
+  byte): en bild får en karta, en andra bild vars röda kanal multiplicerar glansen och vars blå
+  lyser i ytans egen färg, `glow` stark. Kartan läses där bilden läses. Den gröna kanalen säger var
+  ytan är av metall (SPEC-L.19.2): ingen egen färg i solens och himlens ljus, och glansen i dess
+  färg. Hål efter bildens alfa är inte med än. Hotanalysen är `docs/reviews/hotanalys-material.md`.
+  vy-shells GL-test har två fall (`crates/vy-3dfall/src/material.rs`), 0,000 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets lyktor** har en karta där glaset lyser.
+- **Metallen** (SPEC-L.19.2) kom i en egen PR; GL-testets tredje fall är metall som glänser,
+  0,001 % av pixlarna mer än 16 från referensen.
+
+### Urklipp
+
+- **Bilaga L.20 och L.21** står i `SPEC.md`: `dl_cut` (import 73) och opkoden `CUT` (0x1F, 7 byte):
+  där en bilds alfa är under kanten `edge` finns ingen yta hos det som har bilden, varken i
+  bilden, i förpasset eller i skuggkartan. Den kräver ingen `LOOK`. Hotanalysen är
+  `docs/reviews/hotanalys-urklipp.md`. vy-shells GL-test har tre fall
+  (`crates/vy-3dfall/src/urklipp.rs`), 0,011 %, 0,000 % och 0,002 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets vant** är ett nät av rep på var sida från relingen upp mot masten, en platta med
+  `vant.png` urklippt efter alfan, och nätets skugga faller på däcket.
+
+### Spegling
+
+- **Bilaga L.22 och L.23** står i `SPEC.md`: `dl_mirror` (import 74) och opkoden `MIRROR` (0x20, 9
+  byte): listan ritar först en spegelbild av sina ytor sedda genom vattnets plan, bara det som står
+  över det, och vattnet läser den flyttad av sina vågor, med himlen där den inte täcker. Den kostar
+  ytornas rutor en gång till. Hotanalysen är `docs/reviews/hotanalys-spegling.md`. vy-shells
+  GL-test har tre fall (`crates/vy-3dfall/src/spegel.rs`), 0,000 % av pixlarna mer än 16 från
+  referensen.
+- **Däckets hav** speglar skeppet, båten, kajen och staden; i sidans vy syns det mest till höger.
+
+### Skugga långt bort
+
+- **Bilaga L.24 och L.25** står i `SPEC.md`: `dl_far` (import 75) och opkoden `FAR` (0x21, 21 byte):
+  en andra skuggkarta med egen mitt, radie och räckvidd, som ger skuggan där den första inte når.
+  Det är två kaskader, valda av sidan, i stället för de automatiska som glappet ovan nämnde; de
+  frysta reglerna för den första kartan (SPEC-D.7.5) står kvar. Hotanalysen är
+  `docs/reviews/hotanalys-skugga-langt-bort.md`. vy-shells GL-test har två fall
+  (`crates/vy-3dfall/src/fjarran.rs`), 0,000 % av pixlarna mer än 16 från referensen.
+- **Däckets hus** kastar nu skugga, ur den andra kartan; den första är kvar kring däcket.
+
+### Instanser i ett anrop
+
+- **Grafikkortet ritar en `MANY`:s instanser i ett anrop** i varje pass (skuggkartorna, förpasset,
+  spegelbilden och bilden), med varje instans matris, normalmatris och ton ur en buffert. Reglerna
+  är desamma (SPEC-L.17.1); det är klientens sätt att rita dem.
+
+### Genomsken
+
+- **Bilaga L.26 och L.27** står i `SPEC.md`: `dl_sheer` (import 76) och opkoden `SHEER` (0x22, 7
+  byte): solen lyser genom en bilds ytor bakifrån, i ytans egen färg och mer ju rakare den står
+  mot solen, och det som skuggar baksidan håller ljuset borta. Den gör tyg, blad och papper
+  tunna i motljus. Hotanalysen är `docs/reviews/hotanalys-genomsken.md`. vy-shells GL-test har två
+  fall (`crates/vy-3dfall/src/genomsken.rs`), 0,001 % av pixlarna mer än 16 från referensen.
+- **Däckets segel** står mellan ögat och solen och lyser varmt där den kommer igenom.
+
+### Vind
+
+- **Bilaga L.28 och L.29** står i `SPEC.md`: `dl_wind` (import 77) och opkoden `WIND` (0x23, 15
+  byte): vinden flyttar hörnen hos det som har en bild, mer ju högre över sin fot de står, i vågor
+  som går över världen i vindens riktning. Sidan ger styrkan längs x och z och var i svängningen
+  vinden är, och klienten flyttar hörnen likadant i bilden, förpasset, skuggkartorna och
+  spegelbilden. Gräs, strån, löv och buskar rör sig; det som böjs av ett skelett (`BEND`) gör det
+  inte. Hotanalysen är `docs/reviews/hotanalys-vind.md`. vy-shells GL-test har två fall
+  (`crates/vy-3dfall/src/vind.rs`), 0,011 % av pixlarna mer än 16 från referensen.
+
+### Molnskugga
+
+- **Bilaga L.30 och L.31** står i `SPEC.md`: `dl_clouds` (import 78) och opkoden `CLOUDS` (0x24, 19
+  byte): en bild läggs över solens ljus, ställd längs solen på marken, så att det som tar emot
+  skugga får mindre sol där bilden är mörk. Sidan flyttar bilden för att låta molnen driva, eller
+  lägger ett lövverks fläckar under träden. Hotanalysen är `docs/reviews/hotanalys-molnskugga.md`.
+  vy-shells GL-test har tre fall (`crates/vy-3dfall/src/moln.rs`), 0,000 % av pixlarna mer än 16
+  från referensen.
+
+Glappen i tabellen ovan är stängda utom komprimerade texturer, som väntar. Skuggor långt bort fick
+en andra karta som sidan väljer i stället för kaskader som klienten väljer.

@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "En tecknad scen under vattnet: en svärdsman med röd mantel står på ett sjunket skeppsdäck mot en jättelik krabba med sliten skepparhatt. Runt däcket reser sig en gammal valvsal med tång, bubblor och solstrålar uppifrån."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 321.055, "y": 16, "w": 157.89, "h": 21.25, "text": "Skepparkrabban"},
+    {"id": 4, "parent_id": 1, "role": 22, "role_name": "progress", "x": 200, "y": 41.25, "w": 400, "h": 12, "text": "Skepparkrabbans liv: 100 procent"},
+    {"id": 5, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 508, "w": 296, "h": 16.25, "text": "Liv: 100 procent"},
+    {"id": 6, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 532, "w": 296, "h": 16.25, "text": "Ork: 100 procent"},
+    {"id": 7, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 556, "w": 296, "h": 16.25, "text": "Valen: 0 procent"}
+  ]
+}

@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 63] = [
+    const BOUND: [&str; 80] = [
         "abi_version",
         "log",
         "request_frame",
@@ -87,6 +87,23 @@ fn spec_5_2_all_imports_bound() {
         "msg_drop",
         "m3_skin",
         "dl_bend",
+        "dl_sparks",
+        "dl_trail",
+        "dl_toon",
+        "dl_focus",
+        "dl_rim",
+        "dl_air",
+        "dl_water",
+        "dl_many",
+        "dl_matter",
+        "dl_cut",
+        "dl_mirror",
+        "dl_far",
+        "dl_sheer",
+        "dl_wind",
+        "dl_clouds",
+        "res_read",
+        "dl_picture",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -117,6 +134,7 @@ fn spec_5_2_all_imports_bound() {
     let _: unsafe fn(f32, f32, f32, f32, i32, i32) -> i32 = crate::raw::dl_image;
     type SpriteFn = unsafe fn(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32;
     let _: SpriteFn = crate::raw::dl_sprite;
+    let _: SpriteFn = crate::raw::dl_picture;
     let _: unsafe fn(i32, f32, *const u8, i32) -> i64 = crate::raw::text_measure;
     type SemNodeFn = unsafe fn(i32, i32, i32, f32, f32, f32, f32, *const u8, i32) -> i32;
     let _: SemNodeFn = crate::raw::sem_node;
@@ -1582,6 +1600,64 @@ fn spec_5_2_4_text_centred() {
     });
 }
 
+/// SPEC-L.34.1, SPEC-L.34.2: `Frame::picture` passes the destination, the
+/// resource, the source rectangle and the tint through as `dl_picture`'s
+/// arguments; the host's refusals come back as errors, in its order, and
+/// add nothing to the frame.
+#[test]
+fn spec_l_34_1_picture_binding() {
+    mock::reset();
+    mock::with(|h| {
+        h.image_sizes.insert(3, (64, 48));
+    });
+    let r = Rect::new(10.5, 20.0, 32.0, 24.0);
+    let whole = Source {
+        x: 0,
+        y: 0,
+        w: 64,
+        h: 48,
+    };
+    let mut f = Frame::begin();
+    f.picture(r, ResourceId(3), whole, Color(0xFFFF_FF80))
+        .unwrap();
+    assert_eq!(
+        f.picture(r, ResourceId(3), Source { w: 65, ..whole }, Color(1)),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.picture(r, ResourceId(0), Source { w: 0, ..whole }, Color(1)),
+        Err(VyError::Resource)
+    );
+    assert_eq!(f.end(), Ok(1));
+    mock::with(|h| {
+        assert_eq!(
+            h.frame_ops(),
+            [Op::Picture {
+                x: 10.5,
+                y: 20.0,
+                w: 32.0,
+                h: 24.0,
+                resource_id: 3,
+                src: [0, 0, 64, 48],
+                tint: 0xFFFF_FF80,
+            }]
+        );
+        assert_eq!(h.refusals, ["dl_picture: E_ARG"]);
+        h.refusals.clear();
+    });
+    // SAFETY: no pointers.
+    let raw = |id: i32, src: [i32; 4]| unsafe {
+        crate::raw::dl_picture(0.0, 0.0, 1.0, 1.0, id, src[0], src[1], src[2], src[3], -1)
+    };
+    assert_eq!(raw(3, [0, 0, 1, 1]), err::E_DL_STATE, "outside a frame");
+    // SAFETY: no pointers.
+    unsafe { crate::raw::dl_begin() };
+    assert_eq!(raw(0, [0, 0, 0, 0]), err::E_RESOURCE);
+    assert_eq!(raw(0x1_0000, [0, 0, 1, 1]), err::E_RESOURCE);
+    assert_eq!(raw(3, [-1, 0, 1, 1]), err::E_ARG);
+    assert_eq!(raw(3, [i32::MAX; 4]), err::E_ARG);
+}
+
 /// SPEC-D.2.1, SPEC-D.2.2, SPEC-D.3.3: `Frame::sprite` passes the
 /// destination, the resource, the source rectangle and the mirroring
 /// through as `dl_sprite`'s arguments, with the flags 0 to 3; `Source::cell`
@@ -2064,6 +2140,34 @@ fn spec_e_2_1_pointer_lock_in_the_sdk() {
             buttons: 1,
             modifiers: Modifiers(2)
         }
+    );
+}
+
+/// SPEC-L.33.1: a `PAD` decodes to a state whose sticks reach exactly 1,
+/// and two states tell what was pressed.
+#[test]
+fn spec_l_33_1_the_gamepad_in_the_sdk() {
+    use crate::event::{pad, Pad};
+    let b = pad::stick(pad::FULL, -pad::FULL);
+    let c = pad::stick(0, 16_384);
+    let d = pad::triggers(0, pad::FULL);
+    let a = pad::SOUTH | pad::RIGHT;
+    let got = Event::decode(vy_abi::event::PAD, a, b, c, d, |_, _| None);
+    let Event::Pad(now) = got else {
+        panic!("{got:?}")
+    };
+    assert_eq!(now.left, (1.0, -1.0));
+    assert_eq!(now.right.0, 0.0);
+    assert!((now.right.1 - 0.5).abs() < 1e-4);
+    assert_eq!(now.triggers, (0.0, 1.0));
+    assert!(now.down(pad::SOUTH) && now.down(pad::RIGHT | pad::UP) && !now.down(pad::EAST));
+    let rest = Pad::default();
+    assert!(now.pressed(&rest, pad::SOUTH));
+    assert!(!now.pressed(&now, pad::SOUTH), "held, not pressed");
+    assert!(!rest.pressed(&now, pad::SOUTH), "let go of");
+    assert_eq!(
+        Event::decode(vy_abi::event::PAD, 0, 0, 0, 0, |_, _| None),
+        Event::Pad(rest)
     );
 }
 
@@ -2957,4 +3061,1337 @@ fn spec_l_2_2_the_sdk_uploads_a_skin_and_lays_a_bend() {
         &0.5f32.to_le_bytes(),
         "joint 1's x"
     );
+}
+
+/// SPEC-L.4.1 to SPEC-L.4.4: the SDK lays sparks and a trail with the
+/// bytes the host reads, among the glass and in any order with it; the
+/// mock refuses a count out of range, a cell outside the grid and a mesh
+/// after them.
+#[test]
+fn spec_l_4_1_the_sdk_lays_sparks_and_a_trail() {
+    use crate::m3::{self, Glass, Mesh, Model, Scene, Spark, Sparks, Trail, TrailPoint};
+    crate::mock::reset();
+    let mut model = Model::new();
+    for p in [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]] {
+        model
+            .vertex(p, [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+            .unwrap();
+    }
+    model.triangle(0, 1, 2);
+    let rigid = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 14.0,
+        fog_full: 66.0,
+        fog_most: 0.6,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 20.0,
+        shadow_reach: 80.0,
+        clear: [0.8; 3],
+    };
+    let spark = |i: u8| Spark {
+        at: [f32::from(i) * 0.1, 0.0, 5.0],
+        size: 0.1,
+        rgba: [255, 160, 60, 200],
+        cell: i % 4,
+        turn: 1000 * u16::from(i),
+    };
+    let look = Sparks {
+        cells: 2,
+        ..Sparks::glowing([3.0, 1.2, 0.3])
+    };
+    let points: Vec<TrailPoint> = (0..5)
+        .map(|i| TrailPoint {
+            at: [i as f32 * 0.2, 1.0, 5.0],
+            width: 0.1,
+            rgba: [200, 220, 255, 255 - 50 * i as u8],
+        })
+        .collect();
+    let band = Trail {
+        image: None,
+        tint: [1.3, 1.7, 2.4],
+        additive: true,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    let three: Vec<Spark> = (0..3).map(spark).collect();
+    f.sparks(&look, &three).unwrap();
+    f.glass(rigid, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    f.trail(&band, &points).unwrap();
+    f.sparks(&look, &three[..1]).unwrap();
+    assert_eq!(f.sparks(&look, &[]), Err(VyError::Arg));
+    assert_eq!(f.trail(&band, &points[..1]), Err(VyError::Arg));
+    let mut off = three.clone();
+    off[1].cell = 4;
+    assert_eq!(f.sparks(&look, &off), Err(VyError::Arg), "cell 4 of 2 x 2");
+    let too_bright = Sparks {
+        tint: [65.0, 1.0, 1.0],
+        ..look
+    };
+    assert_eq!(f.sparks(&too_bright, &three), Err(VyError::Arg));
+    assert_eq!(
+        f.mesh(rigid, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState)
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let laid: Vec<_> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Sparks { args } => Some(("sparks", args.len())),
+            Op::Trail { args } => Some(("trail", args.len())),
+            Op::Glass { .. } => Some(("glass", 76)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        laid,
+        [
+            ("sparks", 24 + 3 * 24),
+            ("glass", 76),
+            ("trail", 20 + 5 * 20),
+            ("sparks", 24 + 24)
+        ]
+    );
+    let Some(Op::Sparks { args }) = ops.iter().find(|o| matches!(o, Op::Sparks { .. })) else {
+        unreachable!()
+    };
+    // The header: image 0, the tint, two cells, ADDITIVE.
+    assert_eq!(&args[0..4], &0i32.to_le_bytes());
+    assert_eq!(&args[4..8], &3.0f32.to_le_bytes());
+    assert_eq!(&args[16..24], &[2, 0, 0, 0, 2, 0, 0, 0]);
+    // Spark 2: x 0.2, its bytes, cell 2 and the zero, turn 2000.
+    let at = 24 + 2 * 24;
+    assert_eq!(&args[at..at + 4], &0.2f32.to_le_bytes());
+    assert_eq!(&args[at + 16..at + 22], &[255, 160, 60, 200, 2, 0]);
+    assert_eq!(&args[at + 22..at + 24], &2000u16.to_le_bytes());
+}
+
+/// SPEC-L.6.1, SPEC-L.6.2: the SDK writes a toon as the host reads it,
+/// `bands` as an `i32` and eleven numbers, and the mock holds a page to
+/// its place: it needs a look, comes after the reliefs and before the
+/// glass, one a frame; a value out of range is `Arg`.
+#[test]
+fn spec_l_6_1_the_sdk_lays_a_toon_after_the_look() {
+    use crate::m3::{self, Glass, Look, Mesh, Model, Scene, Toon};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let toon = Toon {
+        bands: 2,
+        soft: 0.05,
+        shadow: [0.6, 0.5, 0.8],
+        flat: 0.5,
+        ink: 1.5,
+        ink_rgb: [0.02; 3],
+        edge: 0.02,
+        crease: 45.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.toon(&toon), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    let mut bad = toon;
+    bad.bands = 5;
+    assert_eq!(f.toon(&bad), Err(VyError::Arg));
+    let mut bad = toon;
+    bad.edge = 0.0;
+    assert_eq!(f.toon(&bad), Err(VyError::Arg));
+    f.toon(&toon).unwrap();
+    assert_eq!(f.toon(&toon), Err(VyError::DlState), "a second toon");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Toon(..))).unwrap();
+    assert_eq!(
+        ops[at],
+        Op::Toon(
+            2,
+            [0.05, 0.6, 0.5, 0.8, 0.5, 1.5, 0.02, 0.02, 0.02, 0.02, 45.0]
+        )
+    );
+}
+
+/// SPEC-L.8.1, SPEC-L.8.2: the SDK writes a focus as the host reads it,
+/// four numbers and `size` as an `i32`, and the mock holds a page to its
+/// place: it needs a look, comes after the toon and before the glass, one
+/// a frame, and no toon after it; a value out of range is `Arg`.
+#[test]
+fn spec_l_8_1_the_sdk_lays_a_focus_after_the_toon() {
+    use crate::m3::{self, Focus, Glass, Look, Mesh, Model, Scene, Toon};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let toon = Toon {
+        bands: 2,
+        soft: 0.05,
+        shadow: [0.6, 0.5, 0.8],
+        flat: 0.5,
+        ink: 1.5,
+        ink_rgb: [0.02; 3],
+        edge: 0.02,
+        crease: 45.0,
+    };
+    let focus = Focus {
+        distance: 6.5,
+        sharp: 1.5,
+        range: 20.0,
+        blur: 0.9,
+        size: 3,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.focus(&focus), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    f.toon(&toon).unwrap();
+    let mut bad = focus;
+    bad.size = 5;
+    assert_eq!(f.focus(&bad), Err(VyError::Arg));
+    let mut bad = focus;
+    bad.range = 0.0;
+    assert_eq!(f.focus(&bad), Err(VyError::Arg));
+    f.focus(&focus).unwrap();
+    assert_eq!(f.focus(&focus), Err(VyError::DlState), "a second focus");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Focus(..))).unwrap();
+    assert!(matches!(ops[at - 1], Op::Toon(..)));
+    assert_eq!(ops[at], Op::Focus([6.5, 1.5, 20.0, 0.9], 3));
+}
+
+/// SPEC-L.10.1, SPEC-L.10.2: the SDK writes a rim as the host reads it,
+/// `image` as an `i32` and two numbers, and the mock holds a page to its
+/// place: it needs a look, comes after the focus and before the glass, one
+/// an image; image 0 and a value out of range are `Arg`.
+#[test]
+fn spec_l_10_1_the_sdk_lays_a_rim_after_the_focus() {
+    use crate::m3::{self, Focus, Glass, Look, Mesh, Model, Rim, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let look = Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    };
+    let rim = Rim {
+        image: ResourceId(3),
+        strength: 2.5,
+        width: 0.35,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.rim(&rim), Err(VyError::DlState), "no look");
+    f.look(&look).unwrap();
+    f.focus(&Focus {
+        distance: 5.0,
+        sharp: 1.0,
+        range: 4.0,
+        blur: 1.0,
+        size: 2,
+    })
+    .unwrap();
+    let mut bad = rim;
+    bad.image = ResourceId(0);
+    assert_eq!(f.rim(&bad), Err(VyError::Arg));
+    let mut bad = rim;
+    bad.width = 0.0;
+    assert_eq!(f.rim(&bad), Err(VyError::Arg));
+    f.rim(&rim).unwrap();
+    assert_eq!(f.rim(&rim), Err(VyError::Arg), "a second for the image");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Rim { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Focus(..)));
+    assert_eq!(
+        ops[at],
+        Op::Rim {
+            image: 3,
+            strength: 2.5,
+            width: 0.35
+        }
+    );
+}
+
+/// SPEC-L.12.1, SPEC-L.12.2: the SDK writes an air as the host reads it,
+/// two numbers, and the mock holds a page to its place: it needs a look,
+/// comes after the rims and before the glass, one a frame; a value out of
+/// range is `Arg`.
+#[test]
+fn spec_l_12_1_the_sdk_lays_an_air_after_the_rims() {
+    use crate::m3::{self, Air, Glass, Look, Mesh, Model, Rim, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let air = Air {
+        base: 1.5,
+        falloff: 12.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.air(&air), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.rim(&Rim {
+        image: ResourceId(3),
+        strength: 2.0,
+        width: 0.3,
+    })
+    .unwrap();
+    let mut bad = air;
+    bad.falloff = 0.0;
+    assert_eq!(f.air(&bad), Err(VyError::Arg));
+    f.air(&air).unwrap();
+    assert_eq!(f.air(&air), Err(VyError::DlState), "a second air");
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops.iter().position(|o| matches!(o, Op::Air(_))).unwrap();
+    assert!(matches!(ops[at - 1], Op::Rim { .. }));
+    assert_eq!(ops[at], Op::Air([1.5, 12.0]));
+}
+
+/// SPEC-L.14.1, SPEC-L.14.2: the SDK writes a water as the host reads it,
+/// 32 numbers after the model's id, and the mock holds a page to its
+/// place: it needs a look, comes after the bent models and before the
+/// glass; a value out of range is `Arg`.
+#[test]
+fn spec_l_14_1_the_sdk_lays_water_after_the_bends() {
+    use crate::m3::{self, Glass, Look, Mesh, Model, Scene, Water};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 0.0, 2.0], [0.0, 1.0, 0.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let water = Water {
+        matrix: Mesh::IDENTITY,
+        colour: [0.05, 0.12, 0.15],
+        time: 2.0,
+        waves: [
+            [0.3, 4.0, 0.05, 1.2],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+        ],
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.water(id, &water), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    let mut bad = water;
+    bad.waves[0][1] = 0.0;
+    assert_eq!(f.water(id, &bad), Err(VyError::Arg));
+    f.water(id, &water).unwrap();
+    f.glass(id, &Glass::new(Mesh::IDENTITY, 0.5)).unwrap();
+    assert_eq!(
+        f.water(id, &water),
+        Err(VyError::DlState),
+        "after the glass"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Water { .. }))
+        .unwrap();
+    let Op::Water { model, values } = &ops[at] else {
+        unreachable!()
+    };
+    assert_eq!(*model, id.0 as i32);
+    assert_eq!(values.len(), 32);
+    assert_eq!(&values[12..16], &[0.05, 0.12, 0.15, 2.0]);
+    assert_eq!(&values[16..20], &[0.3, 4.0, 0.05, 1.2]);
+}
+
+/// SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2: the SDK writes a many as the host reads it,
+/// 12 bytes and 60 an instance, and the mock holds a page to its place: it
+/// stands with the bent models, with or without a look; no instances, or
+/// a tint out of range, are `Arg`.
+#[test]
+fn spec_l_16_1_the_sdk_lays_many_with_the_bends() {
+    use crate::m3::{self, Instance, Look, Many, Mesh, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let two = [
+        Instance {
+            matrix: Mesh::IDENTITY,
+            tint: [1.0; 3],
+        },
+        Instance {
+            matrix: [1.0, 0.0, 0.0, 2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            tint: [0.8, 0.9, 1.0],
+        },
+    ];
+    let many = Many {
+        image: None,
+        gloss: 0.2,
+        unlit: false,
+        casts: true,
+        receives: true,
+        lined: true,
+        instances: &two,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.many(id, &many).unwrap();
+    f.many(
+        id,
+        &Many {
+            lined: false,
+            ..many
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        f.many(
+            id,
+            &Many {
+                instances: &[],
+                ..many
+            }
+        ),
+        Err(VyError::Arg)
+    );
+    let bad = [Instance {
+        matrix: Mesh::IDENTITY,
+        tint: [2.5, 1.0, 1.0],
+    }];
+    assert_eq!(
+        f.many(
+            id,
+            &Many {
+                instances: &bad,
+                ..many
+            }
+        ),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.look(&Look {
+            exposure: 1.0,
+            bloom: 0.2,
+            bloom_from: 1.0,
+            haze: 0.5,
+        }),
+        Err(VyError::DlState),
+        "no look after it"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Many { .. }))
+        .unwrap();
+    let Op::Many { model, count, args } = &ops[at] else {
+        unreachable!()
+    };
+    assert_eq!((*model, *count, args.len()), (id.0 as i32, 2, 12 + 120));
+    assert_eq!(&args[4..8], &0.2f32.to_le_bytes());
+    assert_eq!(&args[8..12], &6i32.to_le_bytes());
+    // SPEC-L.17.2: without lines of its own, bit 3.
+    let grass = ops[at + 1..]
+        .iter()
+        .find_map(|o| match o {
+            Op::Many { args, .. } => Some(args),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(&grass[8..12], &14i32.to_le_bytes());
+    assert_eq!(&args[12 + 60 + 12..12 + 60 + 16], &2.0f32.to_le_bytes());
+}
+
+/// SPEC-L.18.1, SPEC-L.18.2: the SDK writes a matter as the host reads it,
+/// and the mock holds a page to its place: it needs a look and comes after
+/// the air; ids 0 and a glow out of range are `Arg`.
+#[test]
+fn spec_l_18_1_the_sdk_lays_a_matter_after_the_air() {
+    use crate::m3::{self, Air, Look, Matter, Mesh, Model, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let matter = Matter {
+        image: ResourceId(3),
+        map: ResourceId(4),
+        glow: 2.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.matter(&matter), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.air(&Air {
+        base: 0.0,
+        falloff: 5.0,
+    })
+    .unwrap();
+    assert_eq!(
+        f.matter(&Matter {
+            map: ResourceId(0),
+            ..matter
+        }),
+        Err(VyError::Arg)
+    );
+    assert_eq!(
+        f.matter(&Matter {
+            glow: 70.0,
+            ..matter
+        }),
+        Err(VyError::Arg)
+    );
+    f.matter(&matter).unwrap();
+    assert_eq!(
+        f.matter(&matter),
+        Err(VyError::Arg),
+        "a second for the image"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Matter { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Air(_)));
+    assert_eq!(
+        ops[at],
+        Op::Matter {
+            image: 3,
+            map: 4,
+            glow: 2.0
+        }
+    );
+}
+
+/// SPEC-L.20.1, SPEC-L.20.2: the SDK lays a `CUT` after the layer's
+/// settings, without a `LOOK`, one an image, and refuses an edge out of
+/// range and image 0; nothing of the settings may follow it.
+#[test]
+fn spec_l_20_1_the_sdk_lays_a_cut_without_a_look() {
+    use crate::m3::{self, Cut, Mesh, Model, Scene};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let cut = Cut {
+        image: ResourceId(3),
+        edge: 0.5,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.cut(&cut), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    for edge in [0.0, 1.5, f32::NAN] {
+        assert_eq!(f.cut(&Cut { edge, ..cut }), Err(VyError::Arg), "{edge}");
+    }
+    assert_eq!(
+        f.cut(&Cut {
+            image: ResourceId(0),
+            ..cut
+        }),
+        Err(VyError::Arg)
+    );
+    f.cut(&cut).unwrap();
+    assert_eq!(f.cut(&cut), Err(VyError::Arg), "a second for the image");
+    assert_eq!(
+        f.mesh(id, &Mesh::new(Mesh::IDENTITY)),
+        Err(VyError::DlState),
+        "a mesh after it"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Cut { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Mesh { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Cut {
+            image: 3,
+            edge: 0.5
+        }
+    );
+}
+
+/// SPEC-L.22.1, SPEC-L.22.2: the SDK lays a `MIRROR` after the layer's
+/// settings, after the `LOOK`, one a frame, and refuses numbers out of
+/// range; nothing of the settings may follow it, while the water may.
+#[test]
+fn spec_l_22_1_the_sdk_lays_a_mirror_after_the_look() {
+    use crate::m3::{self, Look, Mesh, Mirror, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let mirror = Mirror {
+        height: 0.25,
+        ripple: 6.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.mirror(&mirror), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    for (height, ripple) in [(f32::NAN, 6.0), (2.0e6, 6.0), (0.0, 65.0), (0.0, -1.0)] {
+        assert_eq!(
+            f.mirror(&Mirror { height, ripple }),
+            Err(VyError::Arg),
+            "{height} {ripple}"
+        );
+    }
+    f.mirror(&mirror).unwrap();
+    assert_eq!(f.mirror(&mirror), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Mirror { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Look(_)));
+    assert_eq!(
+        ops[at],
+        Op::Mirror {
+            height: 0.25,
+            ripple: 6.0
+        }
+    );
+}
+
+/// SPEC-L.24.1, SPEC-L.24.2: the SDK lays a `FAR` after the layer's
+/// settings, without a `LOOK`, one a frame, and refuses numbers out of
+/// range.
+#[test]
+fn spec_l_24_1_the_sdk_lays_a_far_without_a_look() {
+    use crate::m3::{self, Far, Mesh, Model, Scene};
+    use crate::mock::Op;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let far = Far {
+        centre: [0.0, 0.0, 60.0],
+        radius: 120.0,
+        reach: 200.0,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    for broken in [
+        Far { radius: 0.0, ..far },
+        Far {
+            centre: [f32::NAN, 0.0, 0.0],
+            ..far
+        },
+        Far {
+            reach: 3.0e6,
+            ..far
+        },
+    ] {
+        assert_eq!(f.far(&broken), Err(VyError::Arg), "{broken:?}");
+    }
+    f.far(&far).unwrap();
+    assert_eq!(f.far(&far), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Far { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Mesh { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Far {
+            centre: [0.0, 0.0, 60.0],
+            radius: 120.0,
+            reach: 200.0
+        }
+    );
+}
+
+/// SPEC-L.26.1, SPEC-L.26.2: the SDK lays a `SHEER` after the `LOOK`,
+/// one an image, and refuses an amount out of range and image 0.
+#[test]
+fn spec_l_26_1_the_sdk_lays_a_sheer_after_the_look() {
+    use crate::m3::{self, Look, Mesh, Model, Scene, Sheer};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let sheer = Sheer {
+        image: ResourceId(3),
+        amount: 1.5,
+    };
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    assert_eq!(f.sheer(&sheer), Err(VyError::DlState), "no look");
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    for amount in [-1.0, 4.5, f32::NAN] {
+        assert_eq!(
+            f.sheer(&Sheer { amount, ..sheer }),
+            Err(VyError::Arg),
+            "{amount}"
+        );
+    }
+    assert_eq!(
+        f.sheer(&Sheer {
+            image: ResourceId(0),
+            ..sheer
+        }),
+        Err(VyError::Arg)
+    );
+    f.sheer(&sheer).unwrap();
+    assert_eq!(f.sheer(&sheer), Err(VyError::Arg), "a second for the image");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Sheer { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Look(_)));
+    assert_eq!(
+        ops[at],
+        Op::Sheer {
+            image: 3,
+            amount: 1.5
+        }
+    );
+}
+
+/// SPEC-L.28.1, SPEC-L.28.2: the SDK lays a `WIND` after the meshes
+/// without a `LOOK`, and after a `SHEER`, one an image, and refuses its
+/// numbers out of range and image 0.
+#[test]
+fn spec_l_28_1_the_sdk_lays_a_wind_after_the_meshes() {
+    use crate::m3::{self, Look, Mesh, Model, Scene, Sheer, Wind};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let wind = Wind {
+        image: ResourceId(3),
+        x: 0.3,
+        z: -0.2,
+        phase: 1.0,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.wind(&wind), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.wind(&Wind {
+        image: ResourceId(5),
+        ..wind
+    })
+    .unwrap();
+    drop(f);
+    crate::mock::reset();
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let mut f = Frame::begin();
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.2,
+        bloom_from: 1.0,
+        haze: 0.5,
+    })
+    .unwrap();
+    f.sheer(&Sheer {
+        image: ResourceId(3),
+        amount: 1.0,
+    })
+    .unwrap();
+    for (x, z, phase) in [(1.5, 0.0, 1.0), (0.0, -2.0, 1.0), (f32::NAN, 0.0, 1.0)]
+        .into_iter()
+        .chain([(0.0, 0.0, -0.1), (0.0, 0.0, 6.3), (0.0, 0.0, f32::INFINITY)])
+    {
+        assert_eq!(
+            f.wind(&Wind {
+                x,
+                z,
+                phase,
+                ..wind
+            }),
+            Err(VyError::Arg),
+            "{x} {z} {phase}"
+        );
+    }
+    assert_eq!(
+        f.wind(&Wind {
+            image: ResourceId(0),
+            ..wind
+        }),
+        Err(VyError::Arg)
+    );
+    f.wind(&wind).unwrap();
+    assert_eq!(f.wind(&wind), Err(VyError::Arg), "a second for the image");
+    assert_eq!(
+        f.sheer(&Sheer {
+            image: ResourceId(4),
+            amount: 1.0,
+        }),
+        Err(VyError::DlState),
+        "a SHEER after a WIND"
+    );
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .rposition(|o| matches!(o, Op::Wind { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Sheer { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Wind {
+            image: 3,
+            v: [0.3, -0.2, 1.0]
+        }
+    );
+}
+
+/// SPEC-L.30.1, SPEC-L.30.2: the SDK lays a `CLOUDS` after the `WIND`,
+/// one a frame and without a `LOOK`, and refuses numbers out of range and
+/// image 0.
+#[test]
+fn spec_l_30_1_the_sdk_lays_clouds_after_the_wind() {
+    use crate::m3::{self, Clouds, Mesh, Model, Scene, Wind};
+    use crate::mock::Op;
+    use crate::ResourceId;
+    crate::mock::reset();
+    let mut model = Model::new();
+    let a = model
+        .vertex([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [0.0, 0.0], [255; 3])
+        .unwrap();
+    let b = model
+        .vertex([1.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0], [255; 3])
+        .unwrap();
+    let c = model
+        .vertex([0.0, 1.0, 1.0], [0.0, 0.0, -1.0], [0.0, 1.0], [255; 3])
+        .unwrap();
+    model.triangle(a, b, c);
+    let id = m3::upload(&model.to_bytes()).unwrap();
+    let scene = Scene {
+        view: Mesh::IDENTITY,
+        focal: 100.0,
+        centre: [50.0, 50.0],
+        near: 0.3,
+        far: 900.0,
+        sun_dir: [0.0, 1.0, 0.0],
+        sun: [0.7; 3],
+        sky: [0.5; 3],
+        ground: [0.4; 3],
+        fog: [0.8; 3],
+        fog_start: 10.0,
+        fog_full: 100.0,
+        fog_most: 0.5,
+        shadow_centre: [0.0; 3],
+        shadow_radius: 10.0,
+        shadow_reach: 20.0,
+        clear: [0.1; 3],
+    };
+    let clouds = Clouds {
+        image: ResourceId(3),
+        scale: 20.0,
+        x: 0.5,
+        z: 0.25,
+        strength: 0.7,
+    };
+    let mut f = Frame::begin();
+    assert_eq!(f.clouds(&clouds), Err(VyError::DlState), "no scene");
+    f.scene(&scene).unwrap();
+    f.mesh(id, &Mesh::new(Mesh::IDENTITY)).unwrap();
+    f.wind(&Wind {
+        image: ResourceId(4),
+        x: 0.1,
+        z: 0.0,
+        phase: 0.5,
+    })
+    .unwrap();
+    for broken in [
+        Clouds {
+            scale: 0.0,
+            ..clouds
+        },
+        Clouds { x: 1.5, ..clouds },
+        Clouds {
+            z: f32::NAN,
+            ..clouds
+        },
+        Clouds {
+            strength: -0.1,
+            ..clouds
+        },
+        Clouds {
+            image: ResourceId(0),
+            ..clouds
+        },
+    ] {
+        assert_eq!(f.clouds(&broken), Err(VyError::Arg), "{broken:?}");
+    }
+    f.clouds(&clouds).unwrap();
+    assert_eq!(f.clouds(&clouds), Err(VyError::DlState), "a second");
+    drop(f);
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let at = ops
+        .iter()
+        .position(|o| matches!(o, Op::Clouds { .. }))
+        .unwrap();
+    assert!(matches!(ops[at - 1], Op::Wind { .. }));
+    assert_eq!(
+        ops[at],
+        Op::Clouds {
+            image: 3,
+            v: [20.0, 0.5, 0.25, 0.7]
+        }
+    );
+}
+
+/// SPEC-L.32.1, SPEC-L.32.2: a file is opened with its size, read on over
+/// as many calls as the page likes and is then the file's bytes; what is
+/// not raw data of the package is `Resource`.
+#[test]
+fn spec_l_32_1_a_file_is_read_a_piece_at_a_time() {
+    use crate::res::{self, File};
+    use crate::ResourceId;
+    crate::mock::reset();
+    let want: Vec<u8> = (0..2500u32).map(|i| (i % 253) as u8).collect();
+    crate::mock::with(|h| {
+        h.files.insert(3, want.clone());
+        h.files.insert(4, Vec::new());
+    });
+    let mut file = File::open(ResourceId(3)).unwrap();
+    assert_eq!((file.size(), file.ready()), (2500, false));
+    assert_eq!(file.read_next(1000), Ok(false));
+    assert_eq!(file.read_next(0), Ok(false));
+    assert_eq!(file.read_next(1000), Ok(false));
+    assert_eq!(file.read_next(1000), Ok(true));
+    assert_eq!(file.read_next(1000), Ok(true), "nothing more to read");
+    assert_eq!(file.clone().into_bytes(), want);
+    assert_eq!(file.keep(), &want[..]);
+    assert_eq!(res::read(ResourceId(3)), Ok(want));
+    assert!(File::open(ResourceId(4)).unwrap().ready(), "an empty file");
+    assert_eq!(res::read(ResourceId(4)), Ok(Vec::new()));
+    assert_eq!(File::open(ResourceId(5)).unwrap_err(), VyError::Resource);
+    assert_eq!(res::read(ResourceId(0)).unwrap_err(), VyError::Resource);
 }

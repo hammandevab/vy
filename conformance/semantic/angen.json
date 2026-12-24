@@ -1,0 +1,11 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1280, "h": 800, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En tecknad scen på en blomsteräng i morgonljus: en svärdsman med röd mantel och en stor brun björn med mossa på axlarna springer genom högt gräs fullt av prästkragar, vallmo och lupiner. Framför dem reser sig ett hjärta av mörka taggar som gjort ängen omkring sig vissen, med skuggvarelser runt om. Bortom dem ligger skogsklädda kullar, ett jättelikt gammalt träd och berg i dis."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 552.925, "y": 16, "w": 174.15, "h": 21.25, "text": "Taggrötter: 2 kvar"},
+    {"id": 4, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 708, "w": 296, "h": 16.25, "text": "Liv: 100 procent"},
+    {"id": 5, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 732, "w": 296, "h": 16.25, "text": "Ork: 7 procent"},
+    {"id": 6, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 756, "w": 296, "h": 16.25, "text": "Björn: 100 procent"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 530.69, "y": 672, "w": 218.62, "h": 21.25, "text": "Tryck E – björnen rusar"}
+  ]
+}

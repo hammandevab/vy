@@ -72,8 +72,14 @@ Ingen ny capability, inget nät, ingen lagring. Bilderna i materialen är pakete
      - **Vad taket håller (granskning 0035, fynd 2).** Det gör arbetet ändligt, men inte litet. En
        enhet i 2D är ungefär 0,77 ns i referensen; en enhet i lagret är 18–228 ns, eftersom varje
        pixel i rutan prövas mot fyra prover och kan ljussättas, läsa bild och skuggkarta. En lista
-       strax under budgeten tar därför upp till 15 s per bild i referensen. För ett grafikkort är
-       samma budget några millisekunder.
+       strax under budgeten tar därför upp till 15 s per bild i referensen.
+     - **Med `LOOK` är taket åtta gånger högre (granskning 0153, fynd 1).** Där kostar en polygon en
+       åttondel av sin ruta, för ett riktigt spel med många små trianglar använder redan upp till
+       78 % av budgeten så. En lista strax under budgeten kan då täcka fönstret omkring 500 gånger.
+       Det är **inte mätt** på ett grafikkort: för innehållet i exempelsidorna är det några
+       millisekunder, men en elak lista kan ta sekunder på ett inbyggt kort. Innan bilaga L fryses
+       ska klienten därför mäta vad lagret tar på kortet och lämna det oritat när det tar för lång
+       tid; det ignorerade testet `spec_11_3_4_a_layer_too_slow_for_the_card_is_left_out` står för det.
      - **Ett fönster utan grafikkort ritar bara lätt 3D (SPEC-11.3.4, förut SPEC-D.7.8; ägarens beslut).** Där ritas
        lagret bara när det debiteras högst lika många enheter som fönstret har pixlar: 20–230 ms
        för en bild i 1280 × 800. Ett tyngre lager lämnas bort: ytan får `clear`, 2D-delen ritas, och

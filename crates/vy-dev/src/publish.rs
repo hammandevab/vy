@@ -230,6 +230,11 @@ pub fn upload(
             vy_serve::SIDOR_MAX_PACKAGE >> 20
         );
     }
+    if let Err(vy_manifest::PackageError::TooLarge(most)) =
+        vy_manifest::Package::unpack_within(package, vy_serve::SIDOR_MAX_UNPACKED)
+    {
+        bail!("a site takes at most {} MiB unpacked", most >> 20);
+    }
     let mut body = Vec::with_capacity(vy_serve::SIDOR_UPLOAD_HEAD + package.len());
     body.push(SIDOR_VERSION);
     body.extend_from_slice(token);

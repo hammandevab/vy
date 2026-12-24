@@ -1018,6 +1018,38 @@ fn a_missing_blob_and_the_list_unpack_nothing() {
     w.done();
 }
 
+/// Granskning 0185, fynd 2: a package is held to what it is unpacked, not
+/// only to what it is sent as: a few thousand bytes of zeros packed took
+/// some hundred megabytes of the server, and again for every visitor.
+#[test]
+fn a_package_of_zeros_is_refused_before_it_is_unpacked() {
+    let w = World::new(&[], sidor::DEFAULT_MAX_BYTES);
+    let ada = w.register("ada");
+    let (ticket, _) = w.open(&ada);
+    let token = w.create(&ticket);
+    let user = SigningKey::from_seed(&[42; 32]);
+    let mut p = w.package.clone();
+    let zeros = vec![0u8; sidor::MAX_UNPACKED as usize / 2];
+    for _ in 0..2 {
+        p.manifest.resources.push(vy_manifest::Resource {
+            hash: vy_manifest::Hash::of(&zeros),
+            size: zeros.len() as u64,
+            mime: "application/octet-stream".into(),
+            url: None,
+            w: None,
+            h: None,
+        });
+        p.resources.push(zeros.clone());
+    }
+    p.manifest.sign(&user);
+    let packed = p.pack().unwrap();
+    assert!(packed.len() < 64 * 1024, "{}", packed.len());
+    let r = w.upload_at("nollor", &token, &user.public(), &packed, now_s() * 1000);
+    assert_eq!(r.status, 400);
+    assert!(text(&r).contains("32 MiB unpacked"), "{}", text(&r));
+    w.done();
+}
+
 /// Granskning 0147, fynd 7: whether the site takes users' pages, which
 /// `publicera` asks first.
 #[test]

@@ -1,9 +1,9 @@
 # Exempelsidor
 
-Tretton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
+Sexton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
 formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`, och
-Arena sina regler i en egen crate), har sitt manifestutkast i
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`,
+och Arena sina regler i en egen crate), har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
 | Sida | Modul | Capabilities | Storlek |
@@ -21,6 +21,9 @@ Arena sina regler i en egen crate), har sitt manifestutkast i
 | Tassar | `tassar` | inga | 186 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
+| Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
+| Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
+| Ängen | `angen` | inga | 237 KB, fem filer om 2,1 MB med figurerna och träden, och tio bilder, fyra av dem Däckets och en Hamnens |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1473,25 +1476,159 @@ konformansfallen visar stillbilder; ägaren har spelat versionen före, med ljud
 
 ## Däcket (`dacket`)
 
-Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett skeppsdäck vid
-en kaj i solnedgång, där en svärdsman och en magiker slåss. Sidan kräver ABI 1.9 (SPEC bilaga L,
-under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika servern.
+Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett tecknat
+skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss och en pirat anfaller,
+medan kaptenen ropar vid rodret och en matros halar vid masten. Sidan kräver ABI 1.9
+(SPEC bilaga L, under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika
+servern.
 
-- **Figurerna** har skelett om 17 leder och klipp ("Hugg", "Kast", "Vila"). De är gjorda som en
-  konstnärs vore, i glTF 2.0, av ett skript i sidans katalog (`res/figurer.py`), och hämtade med
-  `vy-dev import` till `res/kampe.vyt` och `res/magiker.vyt`, som sidan tar med `include_bytes!`.
-  Sidan räknar posen ur klippet vid bildens tid (`vy_sdk::asset`) och klienten böjer figurerna
-  (`BEND`). Testet `dackets_figures_are_what_the_import_makes` i `vy-dev` håller filerna till det
-  importen gör av `.glb`-filerna.
-- **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen,
-  tunnorna, lådorna och lyktorna; havet; kajen, husen, fyren och ett skepp i diset; himlen.
-  Bilderna (`plankor.png`, `segel.png`, `tra.png`, `sten.png`, med höjd i alfa för `RELIEF`)
-  ritas av `res/bilder.py`.
-- **Elden** är glas som lägger till sitt ljus: eldklotet, gnistorna efter det och där det slår ned,
-  det blå i magikerns händer och bågen efter svärdet, med punktljus.
-- **Tiden** är framens egen, 16 ms i taget från den sjunde framen, så samma frame är samma bild.
-  Sidan tar ingen input.
+- **Ritstilen.** Lagret ritas som en teckning (`TOON`, SPEC bilaga L.6): två toner av solens ljus,
+  en violett skuggsida, himlens ljus till största delen platt och tuschlinjer där djupet hoppar
+  eller ytan viker sig.
+- **Skärpedjupet.** Ögat står lågt bakom svärdsmannen och ser längs däcket mot solen, och lagret
+  ritas som genom en lins (`FOCUS`, SPEC bilaga L.8): skarpt där striden är, fem meter bort och
+  tre och en halv meter åt varje håll, och sedan mjukare över fjorton meter, så att kajen, husen
+  och himlen blir en bakgrund. Det skarpa smetas inte ut över det mjuka bakom det.
+- **Kantljuset.** Solen står lågt bakom det ögat ser, och figurernas bilder har en `RIM` (SPEC
+  bilaga L.10): en ljus kant i solens färg där en figur vänder sig bort från ögat. Däcket och
+  sakerna har ingen, så att däcket långt bort inte lyser.
+- **Diset** ligger lågt (`AIR`, SPEC bilaga L.12): som scenen säger upp till en halv meter över
+  vattnet och en del av 1/e tunnare för var tionde meter uppåt, så att den målade himlen har sina
+  färger över det.
+- **Sakerna** ritas en del i taget med alla platser den står på (`MANY`, SPEC bilaga L.16): en
+  opkod för tunnornas delar med alla nitton tunnor, på däck och i grupper längs kajen, och
+  likaså för lådorna och resten.
+- **Lyktornas glas** lyser i sin egen färg (`MATTER`, SPEC bilaga L.18): kartan `lykta-sken.png`,
+  gjord ur lyktans egen bild, säger var: dess ljusa varma rutor.
+- **Skuggor långt bort**: husen och kajen får sina skuggor ur en andra, större skuggkarta (`FAR`,
+  SPEC bilaga L.24), medan scenens egen ger skarpa skuggor kring däcket.
+- **Seglet** står mellan ögat och solen, och solen lyser genom duken (`SHEER`, SPEC bilaga L.26):
+  dess normal pekar mot ögat, så att det är baksidan som får solen, varm och ljus. Titeln har en
+  mörk, genomskinlig platta under sig, så att den syns mot det ljusa seglet.
+- **Molnens skuggor** driver över däcket och kajen (`CLOUDS`, SPEC bilaga L.30): `moln.png`, räknad av
+  `res/bilder.py`, flyttas med sidans tid och tar som mest hälften av solen.
+- **Havet speglar** skeppet, båten, kajen och staden (`MIRROR`, SPEC bilaga L.22): lagret ritas en
+  gång till sett genom havets plan, och vattnet läser den bilden flyttad lite av sina vågor.
+- **Vanten** är ett nät av rep från relingen upp mot masten, en platta på var sida med bilden
+  `vant.png` urklippt efter sin alfa (`CUT`, SPEC bilaga L.20): repen finns, och mellan dem syns
+  seglet och himlen, och nätets skugga faller på däcket.
+- **Havet** är vatten (`WATER`, SPEC bilaga L.14): fyra vågor vid sidans tid ger varje punkt en
+  normal, och ytan speglar himlen och solen, som glittrar mot ögat.
+- **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",
+  "Ropa", "Dra", "Anfall"). De är gjorda med AI-modeller för bild och för bild till 3D och ligger
+  som glTF 2.0 i sidans katalog (`res/*.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till
+  `res/*.vyt` och de målade bilderna `res/*-0.png`. Sidan tar tillgångarna med `include_bytes!`,
+  läser en figur per frame, laddar upp en del per frame, räknar posen ur klippet vid bildens tid
+  (`vy_sdk::asset`), och klienten böjer figurerna (`BEND`).
+- **Sakerna** (`src/ting.rs`): tunnor, lådor, lyktor, rephögar, rodret, två kanoner, en fiskebåt
+  och fyren, gjorda och hämtade på samma sätt, utan skelett. De står stilla, så sidan räknar deras
+  meshar en gång. Testerna `dackets_figures_are_what_the_import_makes` och
+  `dackets_things_are_what_the_import_makes` i `vy-dev` håller filerna till det importen gör av
+  `.glb`-filerna.
+- **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen och
+  lyktornas stolpar; havet; kajen och husen och ett skepp i diset; himlen. Ytornas bilder
+  (`plankor.png`, `tra.png`, `segel.png`, `sten.png`, `kaj.png`), husens fasader
+  (`fasad-korsvirke.png`, `fasad-tra.png`) och himlen (`himmel.png`) är målade i samma stil som
+  figurerna; `gnista.png` och `band.png` för gnistor och band ritas av `res/bilder.py`.
+- **Elden** är glas som lägger till sitt ljus, eldklotet och det blå i magikerns händer, med
+  punktljus. Gnistorna efter klotet och där det slår ned, röken, klotets strimma, bågen efter
+  svärdet och lyktornas sken är `SPARKS` och `TRAIL` (ABI 1.9, SPEC bilaga L.4): sidan säger var
+  varje gnista och punkt är, ur ett frö och framens tid, och klienten gör kvadraterna och banden
+  vända mot ögat.
+- **Tiden** är framens egen, 16 ms i taget från den första framen med scenen, den 35:e, så samma
+  frame är samma bild. Sidan tar ingen input.
 
 Fallen: `dacket-1280x800@1` (hugget mitt i slaget, eldklotet på väg) och
 `dacket-800x600@1-small` (elden har slagit ned).
+
+## Djupet (`djupet`)
+
+En bosstrid att spela i samma studiografik som Däcket: en svärdsman mot en jättekrabba på ett sjunket
+skeppsdäck, i en valvsal under havet. Sidan kräver ABI 1.9 (SPEC bilaga L, under arbete), och ingen
+sådan klient är släppt än; den ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår (två gånger för en kombo),
+  mellanslag eller höger musknapp rullar undan, E kallar på valen när slagen har fyllt mätaren, och
+  Enter börjar. Slag och rullningar tar av orken, som kommer tillbaka av sig själv.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget: samma tangenter ger samma strid.
+  Krabban har fem slag: en klo ned där han står, båda klorna i en båge, en rusning, ett hopp med en våg
+  över hela däcket och, när halva dess liv är borta, ett vrål som gör den snabbare. Varje slag har en
+  varning, ett ögonblick då det tar och en stund efteråt då krabban är öppen, och inget slag kommer två
+  gånger i rad. Mitt i en rullning träffar ingenting. Testerna spelar striden: den som står still
+  förlorar, och den som gör rätt vinner på en dryg minut.
+- **Varningarna** är rött på däcket (`GLASS`), en ring, en solfjäder, ett stråk eller ringar som går
+  ut, som fylls medan slaget närmar sig (`src/fx.rs`).
+- **Figurerna** (`src/figures.rs`, med `vy_sdk::figure`): svärdsmannen har klipp, och sidan går från det ena till det andra
+  genom att blanda poserna. Krabban och valen har skelett men inga klipp: sidan räknar ledernas vridning
+  ur vad striden säger att de gör, så att varje slag syns i kroppen lika länge som det varnar.
+  Klienten böjer dem (`BEND`).
+- **Vattnet** är diset, solens ljus brutet till ett nät av vågorna ovanför (`CLOUDS` med `ljus.png`,
+  som driver med sidans tid), strålar genom takets hål, bubblor i strängar och tång som vajar (`WIND`).
+- **Salen** är ett enda valv, ritat 21 gånger med `MANY` i två ringar runt däcket, den yttre med en
+  grövre variant ur samma fil (`vy-dev import --triangles`), med en målad sal långt bort. Sakerna på däcket är Däckets, ur dess katalog.
+- **Ögat** följer svärdsmannen snett bakifrån med krabban framför sig, svänger fort när krabban har
+  rusat förbi honom och skakar när något tungt slår ned.
+- **Ljuden och musiken** (`src/sound.rs`) räknar sidan själv medan salen byggs, några tusen sampel per
+  frame. Musiken är enstaka toner som spelas när deras tid kommer, med trummor medan de slåss och
+  snabbare när krabban är arg.
+
+Fallen: `djupet-1280x800@1` (valen sprutar vatten på krabban), `djupet-800x600@1-start` (före striden)
+och `djupet-800x600@1-small` (krabban varnar för sin rusning). GL-testet i `vy-shell`
+(`draws_the_studio_pages`) ritar Däcket, Djupet, Hamnen och Ängen med grafikkortets väg och håller dem
+till referensen.
+
+## Hamnen (`hamnen`)
+
+En trängsel att slåss mot, i samma studiografik: svärdsmannen på en kaj i solnedgång mot 140
+skuggvarelser som reser sig i vågor, upp till 44 på en gång. Sidan kräver ABI 1.9 (SPEC bilaga L, under
+arbete) och ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår, mellanslag eller höger musknapp
+  rullar undan, E släpper ljuset när mätaren är full och Enter börjar. Svärdet träffar alla i sin båge.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. Alla närmar sig, men bara en till
+  fyra får slå på samma gång; de andra håller en ring runt honom och står inte i varandra. Den som ska
+  slå stannar först, och marken framför den fylls med rött. Var nionde är en stor skugga
+  som tål mer. Testerna spelar striden: den som står still förlorar, och den som gör rätt röjer kajen.
+- **Trängseln** (`src/figures.rs`, med `vy_sdk::figure::Crowd`). Alla är en modell på 2 500 trianglar
+  (`vy-dev import --triangles 2500`). De som springer delar på sex poser och de som väntar på fem, så
+  bara den som slår, träffas eller faller kostar en egen pose. En full kaj tar runt två tredjedelar av
+  vad en frame får kosta.
+- **Hamnen** (`src/world.rs`): hus på båda sidor, marknadsstånd, tunnor och lådor, båtar och en fyr
+  ritade med `MANY`, ett luftskepp som far förbi, flaggspel där varje flagga svänger för sig, molnens
+  skuggor över stenarna (`CLOUDS`), husens skuggor från en egen karta (`FAR`) och ett hav som
+  speglar alltihop (`WATER`, `MIRROR`).
+- **Ögat** ser alltid ut över havet, lagom högt för att se över hopen, och följer honom.
+- **Ljuden och musiken** är Djupets (`modules/djupet/src/synth.rs`).
+
+Fallen: `hamnen-1280x800@1` (ljuset når skuggorna runt honom), `hamnen-800x600@1-start` (före striden)
+och `hamnen-800x600@1-small` (bågen tar tre på en gång).
+
+## Ängen (`angen`)
+
+En vid värld att röra sig i, i samma studiografik: svärdsmannen och hans björn på en blomsteräng i
+morgonljus, mot tre taggrötter som gjort ängen runt sig vissen. Sidan kräver ABI 1.9 (SPEC bilaga L,
+under arbete) och ligger inte på den publika servern.
+
+- **Att spela.** WASD eller pilarna går dit ögat ser, J eller vänster musknapp slår, mellanslag eller
+  höger musknapp rullar undan, E får björnen att rusa när mätaren är full och Enter börjar.
+- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. En rot i taget är målet. Den vaknar
+  när han kommer nära: skuggor reser sig runt den, en till tre får slå på samma gång, och den skjuter
+  upp taggar där marken blivit röd, en av dem där han står. En rot tål ett drygt tiotal hugg. När den faller går
+  dess skuggor med den och han får liv tillbaka. Testerna spelar striden, som i Hamnen.
+- **Björnen** går bredvid honom på vägen till målet, slår själv det som kommer för nära och rusar rakt
+  igenom när han kallar, mot roten om den är nära. Hans rörelser är svärdsmannens och skuggans, flyttade
+  till björnens skelett, och en egen (`res/FIGURER.md`).
+- **Gräset** (`src/world.rs`) är fyra slags tuvor på 1,8 m, var och en omkring hundra strån med eller
+  utan blommor, ritade med `MANY` bara där ögat ser och ut till 38 m. De svajar (`WIND`) och har inga
+  tuschlinjer av sin egen (SPEC-L.17.2). Var tuva har sin höjd, sin färg och sitt slags blommor efter
+  sin plats, så att fälten hänger ihop.
+- **Det vissna.** `Fight::withered` säger hur vissen ängen är på en plats: tuvorna blir låga och bruna
+  utan blommor. När en rot är borta går en våg ut från den, och gräset reser sig och blommar bakom den.
+- **Figurerna och träden** ligger som filer i paketet bredvid modulen och läses en per frame med
+  `vy_sdk::res` (`res_read`, SPEC bilaga L.32). Så ryms ett större spel: modulen får vara 8 MB, filerna 128 tillsammans.
+- **Runt om** står skogen i två avstånd ur samma fil, den bortre så grov som dess sömmar tillåter, ett
+  gammalt träd i fjärran, kullar, molnens skuggor (`CLOUDS`) och en målad dal med berg.
+
+Fallen: `angen-1280x800@1` (den första roten går sönder), `angen-800x600@1-start` (före striden) och
+`angen-800x600@1-small` (de springer mot roten genom blommorna).
 

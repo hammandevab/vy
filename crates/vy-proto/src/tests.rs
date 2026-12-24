@@ -553,6 +553,33 @@ fn spec_7_3_1_content_addressed_cache() {
     let _ = std::fs::remove_dir_all(dir2);
 }
 
+/// SPEC-4.1.5, SPEC-9.4.1: a file kept from before is held to the size the
+/// manifest says, before the next one is looked at: a manifest that calls
+/// a large file a byte long and names it many times gets it not once.
+#[test]
+fn spec_4_1_5_a_kept_file_is_held_to_its_size_too() {
+    let p = package(&key(0), None);
+    let site = Site::new(p.clone(), Form::Manifest, &[key(0)]);
+    let mut liar = p.clone();
+    let mut one = liar.manifest.resources[0].clone();
+    one.size = 1;
+    liar.manifest.resources = vec![one; 40];
+    liar.manifest.sign(&key(0));
+    site.lock().unwrap().packages.insert("/liar".into(), liar);
+    let server = serve(&site);
+    let (f, dir) = fetcher("sized");
+    // Kept by the page that tells the truth.
+    f.fetch(&addr(&server, "/hello")).unwrap();
+    let real = p.resources[0].len() as u64;
+    match f.fetch(&addr(&server, "/liar")) {
+        Err(Error::SizeMismatch {
+            declared, actual, ..
+        }) => assert_eq!((declared, actual), (1, real)),
+        other => panic!("expected SizeMismatch, got {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// SPEC-4.1.4, SPEC-4.1.5, SPEC-7.2.1: in the bare-manifest form the sizes
 /// the manifest declares bound what the client downloads, and they are
 /// checked before the first blob request. A manifest claiming a 1 TB
@@ -587,7 +614,13 @@ fn spec_4_1_4_declared_sizes_bound_blob_downloads() {
     site.lock().unwrap().packages.insert("/wide".into(), wide);
     match f.fetch(&addr(&server, "/wide")) {
         Err(Error::Invalid(problems)) => assert!(
-            matches!(problems.as_slice(), [Problem::ResourcesTooLarge { .. }]),
+            matches!(
+                problems.as_slice(),
+                [
+                    Problem::ResourceTooLarge { .. },
+                    Problem::ResourcesTooLarge { .. }
+                ]
+            ),
             "{problems:?}"
         ),
         other => panic!("expected Invalid, got {other:?}"),

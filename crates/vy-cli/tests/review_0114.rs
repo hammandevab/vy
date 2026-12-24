@@ -192,8 +192,8 @@ fn review_0114_the_build_and_the_publication_name_the_client_alike() {
         })
         .count();
     assert_eq!(
-        started, 6,
-        "four packages, Arena from its server, and the probe"
+        started, 10,
+        "six packages, Arena from its server, and the probe"
     );
     for (name, cmd) in start_files() {
         assert!(!cmd.contains("vy-shell.exe"), "{name}");
@@ -438,6 +438,7 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
         sandbox: None,
         inaccessible: false,
         needs_gpu: false,
+        too_slow: false,
         locked: false,
         sealed_box: false,
         withheld: None,
@@ -581,8 +582,9 @@ fn review_0114_the_note_is_true() {
         .filter(|l| l.starts_with("- **[SPEC-") && l.contains("Vy:s fönster"))
         .map(|l| &l[5..l.find(']').unwrap()])
         .collect();
-    // Seven since Brev step 2 added SPEC-11.3.12 (the sealed text's row).
-    assert_eq!(naming.len(), 7, "{naming:?}");
+    // Seven since Brev step 2 added SPEC-11.3.12 (the sealed text's row),
+    // eight with the gamepad's SPEC-11.3.14.
+    assert_eq!(naming.len(), 8, "{naming:?}");
     assert!(
         !note.contains("Ingen normativ mening i specen namnger klienten"),
         "the note says no normative sentence names the client; {naming:?} do"

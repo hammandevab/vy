@@ -1,0 +1,10 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 800, "h": 600, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 800, "h": 600, "text": "En tecknad scen på en blomsteräng i morgonljus: en svärdsman med röd mantel och en stor brun björn med mossa på axlarna springer genom högt gräs fullt av prästkragar, vallmo och lupiner. Framför dem reser sig ett hjärta av mörka taggar som gjort ängen omkring sig vissen, med skuggvarelser runt om. Bortom dem ligger skogsklädda kullar, ett jättelikt gammalt träd och berg i dis."},
+    {"id": 3, "parent_id": 1, "role": 2, "role_name": "heading", "x": 312.925, "y": 16, "w": 174.15, "h": 21.25, "text": "Taggrötter: 3 kvar"},
+    {"id": 4, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 508, "w": 296, "h": 16.25, "text": "Liv: 100 procent"},
+    {"id": 5, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 532, "w": 296, "h": 16.25, "text": "Ork: 100 procent"},
+    {"id": 6, "parent_id": 1, "role": 22, "role_name": "progress", "x": 24, "y": 556, "w": 296, "h": 16.25, "text": "Björn: 60 procent"}
+  ]
+}

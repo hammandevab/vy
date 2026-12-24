@@ -16,9 +16,10 @@ use crate::{
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
 use std::path::{Path, PathBuf};
+use vy_abi::level;
 use vy_manifest::{mime_for_path, CapabilityRequests, Draft, Manifest, ResourceInput, SigningKey};
 use vy_render::{diff_ratio, Resource, RgbaImage};
-use vy_runtime::{Capabilities, SemNode, FRAME_BUDGET_FUEL, FUEL_PER_MS};
+use vy_runtime::{Capabilities, LogEntry, LogSource, SemNode, FRAME_BUDGET_FUEL, FUEL_PER_MS};
 use vy_shell::page::{LoadedPage, Source};
 
 /// Largest accepted fraction of differing pixels (0.1 %, SPEC-12.2.2).
@@ -625,6 +626,7 @@ fn parse_event(table: &str, line: usize) -> Result<Step> {
         "pointer_down" | "pointer_up" => &["x", "y", "button", "modifiers"],
         "pointer_leave" | "budget" | "suspend" | "reinit" | "fetch_done" => &[],
         "pointer_delta" => &["dx", "dy", "buttons", "modifiers"],
+        "pad" => &["buttons", "lx", "ly", "rx", "ry", "lt", "rt"],
         "scroll" => &["dx", "dy", "lines", "modifiers"],
         "key_down" => &["code", "modifiers", "repeat"],
         "key_up" => &["code", "modifiers"],
@@ -679,6 +681,12 @@ fn parse_event(table: &str, line: usize) -> Result<Step> {
             dy: num("dy", 0.0)?,
             buttons: int("buttons", 0)?,
             modifiers: int("modifiers", 0)?,
+        },
+        "pad" => ScriptedEvent::Pad {
+            buttons: int("buttons", 0)?,
+            left: (num("lx", 0.0)?, num("ly", 0.0)?),
+            right: (num("rx", 0.0)?, num("ry", 0.0)?),
+            triggers: (num("lt", 0.0)?, num("rt", 0.0)?),
         },
         "scroll" => ScriptedEvent::Scroll {
             dx: num("dx", 0.0)?,
@@ -1048,7 +1056,7 @@ pub fn load_case_package(root: &Path, case: &Case) -> Result<CasePackage> {
         .zip(&manifest.resources)
         .map(|(input, r)| Resource {
             bytes: input.bytes,
-            pixels: r.w.zip(r.h),
+            pixels: Resource::declared(&r.mime, r.w, r.h),
         })
         .collect();
     Ok(CasePackage {
@@ -1168,6 +1176,10 @@ pub struct CaseResult {
     /// runs in a tab process the runner does not see into) and for a case
     /// that did not run to its image.
     pub stats: Option<CaseStats>,
+    /// What the page logged as errors: how many lines, and the first with
+    /// what the host refused just before it. A frame that ends in an error
+    /// draws only what came first, and looks like a picture all the same.
+    pub errors: Option<(usize, String)>,
     /// What went wrong, if anything.
     pub problem: Option<String>,
 }
@@ -1202,12 +1214,29 @@ pub fn run(root: &Path, update: bool, only: &[String]) -> Result<Vec<CaseResult>
     Ok(results)
 }
 
+/// See [`CaseResult::errors`].
+fn page_errors(logs: &[LogEntry]) -> Option<(usize, String)> {
+    let is_error = |l: &LogEntry| l.source == LogSource::Module && l.level == level::ERROR;
+    let first = logs.iter().position(is_error)?;
+    let refused = first
+        .checked_sub(1)
+        .map(|i| &logs[i])
+        .filter(|l| l.source == LogSource::Host && l.level == level::WARN)
+        .filter(|l| l.message.contains(&logs[first].message));
+    let text = match refused {
+        Some(l) => format!("{} ({})", logs[first].message, l.message),
+        None => logs[first].message.clone(),
+    };
+    Some((logs.iter().filter(|l| is_error(l)).count(), text))
+}
+
 fn run_case(root: &Path, case: &Case, update: bool) -> CaseResult {
     let mut result = CaseResult {
         name: case.name.clone(),
         diff: None,
         semantic_ok: None,
         stats: None,
+        errors: None,
         problem: None,
     };
     match run_case_inner(root, case, update, &mut result) {
@@ -1394,6 +1423,7 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         ),
     };
     let out = render(&req)?;
+    result.errors = page_errors(&out.logs);
     let stats = CaseStats::of(case, &out);
     let over = stats.over_budget();
     result.stats = Some(stats);
@@ -1401,10 +1431,16 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
     {
         bail!("{problem}");
     }
-    // A case over the budget has no golden to write: the page is what
-    // needs to change (SPEC-12.2.4).
-    if let (true, Some(over)) = (update, &over) {
-        bail!("{over}");
+    // A page that logs an error would pass by its picture alone: what it
+    // was refused may be a button nobody looks at (granskning 0174).
+    let logged = result
+        .errors
+        .as_ref()
+        .map(|(n, first)| format!("the page logged {n} error(s), the first: {first}"));
+    // A case over the budget has no golden to write, nor has one whose
+    // page logs errors: the page is what needs to change (SPEC-12.2.4).
+    if let (true, Some(problem)) = (update, over.as_ref().or(logged.as_ref())) {
+        bail!("{problem}");
     }
     let compared = compare_golden(
         root,
@@ -1414,11 +1450,14 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         &out.image,
         Some(&out.semantic_json),
     );
-    match (over, compared) {
-        (None, compared) => compared,
-        (Some(over), Ok(())) => bail!("{over}"),
-        (Some(over), Err(e)) => bail!("{over}; {e:#}"),
+    let found: Vec<String> = [over, logged, compared.err().map(|e| format!("{e:#}"))]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !found.is_empty() {
+        bail!("{}", found.join("; "));
     }
+    Ok(())
 }
 
 /// Compare (or, with `update`, write) the golden image and, when the case
@@ -1755,6 +1794,26 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
     /// must cover what exists: every reference module under `modules/` has
     /// at least two cases (sizes or states) and a semantic tree, every
     /// case has its golden on disk, and no golden or tree is an orphan.
+    #[test]
+    fn a_page_that_logs_errors_is_told_of() {
+        let line = |source, level, message: &str| LogEntry {
+            source,
+            level,
+            message: message.into(),
+        };
+        let refused = line(LogSource::Host, level::WARN, "dl_mesh: E_ARG");
+        let other = line(LogSource::Host, level::WARN, "snd_play: E_GESTURE");
+        let error = line(LogSource::Module, level::ERROR, "E_ARG");
+        let chatter = line(LogSource::Module, level::INFO, "ready");
+        assert_eq!(page_errors(&[chatter.clone(), refused.clone()]), None);
+        assert_eq!(
+            page_errors(&[chatter, refused, error.clone(), error.clone()]),
+            Some((2, "E_ARG (dl_mesh: E_ARG)".into()))
+        );
+        // What the SDK refused itself has no line from the host.
+        assert_eq!(page_errors(&[other, error]), Some((1, "E_ARG".into())));
+    }
+
     #[test]
     fn spec_12_1_2_conformance_defines_client() {
         let root = root();

@@ -383,9 +383,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
     // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
-    // Däcket ABI 1.9 (SPEC appendix L).
+    // Däcket, Djupet, Hamnen and Ängen ABI 1.9 (SPEC appendix L).
     ahead.sort();
-    assert_eq!(ahead, ["arena", "brev", "dacket"]);
+    assert_eq!(
+        ahead,
+        ["angen", "arena", "brev", "dacket", "djupet", "hamnen"]
+    );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md).
@@ -644,11 +647,10 @@ fn the_site_script_publishes_what_it_lists() {
     ] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
-    std::fs::copy(
-        root().join("tools/publish_site.sh"),
-        dir.join("tools/publish_site.sh"),
-    )
-    .unwrap();
+    // The script, and the one it has the web view's files put in place by.
+    for script in ["tools/publish_site.sh", "tools/webb_site.sh"] {
+        std::fs::copy(root().join(script), dir.join(script)).unwrap();
+    }
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "json") {

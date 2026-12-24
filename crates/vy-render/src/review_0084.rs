@@ -337,7 +337,7 @@ fn review_0084_the_pass_and_the_corners_are_the_sentences() {
         };
         let ops = room_ops(eye(false), shade);
         let layer = layer(&ops, &images).expect("a layer");
-        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s);
+        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s, Some(&layer));
         // The pass against the ray.
         let (mut checked, mut wrong) = (0, Vec::new());
         for y in 0..h {
@@ -470,7 +470,7 @@ fn review_0084_the_shafts_are_the_sentence() {
         };
         let ops = room_ops(eye(true), shade);
         let layer = layer(&ops, &images).expect("a layer");
-        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s);
+        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s, Some(&layer));
         let got = shafts(&dp, layer.scene, w, h, s).expect("the sun is ahead");
         let want = shafts_by_the_sentence(&dp.z, layer.scene, w, h, f64::from(s));
         let most = want.iter().map(|v| v.abs()).fold(0.0, f64::max);
@@ -768,7 +768,7 @@ fn review_0084_the_measure_does_not_follow_the_work_of_appendix_i() {
 /// pixels more than 1/32 apart. On the GPU (Mesa) the zero `T` is not a
 /// number and every point is passed over: the GPU and the reference then
 /// part by more than SPEC-11.3.3 allows, 0.627 % of the pixels more than
-/// 16 off (`crates/vy-shell/tests/gl/motor2.rs`, run by `tests/gl.rs`).
+/// 16 off (`crates/vy-3dfall/src/motor2.rs`, run by `vy-shell`'s `tests/gl.rs`).
 #[test]
 fn review_0084_the_corners_change_with_the_scale_of_the_view() {
     let (w, h, s) = (64usize, 48usize, 1.0f32);
@@ -793,7 +793,7 @@ fn review_0084_the_corners_change_with_the_scale_of_the_view() {
     for (sc, r) in [(whole, 1.0f32), (half, 0.5)] {
         let ops = room_ops(sc, shade(r));
         let layer = layer(&ops, &images).expect("a layer");
-        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s);
+        let dp = Depths::draw(&layer.meshes, layer.scene, w, h, s, Some(&layer));
         let a = occlusion(&dp, layer.scene, w, h, s, r, 1.0);
         // The reference is the sentence in both.
         let z: Vec<f64> =

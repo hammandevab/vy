@@ -159,6 +159,8 @@ pub enum LayerDrawer {
     Cpu,
     /// Nobody: too heavy to draw without a GPU (SPEC-11.3.4).
     LeftOut,
+    /// Nobody: too heavy for this GPU (SPEC-11.3.4).
+    TooSlow,
 }
 
 impl LayerDrawer {
@@ -168,6 +170,7 @@ impl LayerDrawer {
             Self::Gpu => "3D layer drawn by the GPU",
             Self::Cpu => "3D layer drawn by the CPU",
             Self::LeftOut => "3D layer left out, too heavy to draw without a GPU (SPEC-11.3.4)",
+            Self::TooSlow => "3D layer left out, too heavy for this GPU (SPEC-11.3.4)",
         }
     }
 }
@@ -321,8 +324,9 @@ struct Tab {
     sem: Vec<SemNode>,
     has_tree: Option<bool>,
     /// The page's last frame was drawn without its 3D layer, for want of
-    /// a GPU (SPEC-11.3.4): the chrome says so.
-    layer_left_out: bool,
+    /// a GPU or because the GPU takes too long over it (SPEC-11.3.4): the
+    /// chrome says which. `None` when it was not left out.
+    layer_left_out: Option<LayerDrawer>,
     /// The tab's log has said so, once a page.
     layer_left_out_logged: bool,
     loaded: bool,
@@ -510,7 +514,7 @@ impl Tab {
             links: Vec::new(),
             sem: Vec::new(),
             has_tree: None,
-            layer_left_out: false,
+            layer_left_out: None,
             layer_left_out_logged: false,
             loaded: false,
             started: false,
@@ -836,7 +840,7 @@ pub struct Shell {
     /// it had none.
     layer_drawer: Option<LayerDrawer>,
     /// Which of [`LayerDrawer`]'s lines the window has said.
-    layer_said: [bool; 3],
+    layer_said: [bool; 4],
     /// What charging that layer took on the GL path.
     layer_charge: Option<std::time::Duration>,
     /// Where the page went in the last composition, in layer mode.
@@ -866,6 +870,8 @@ pub struct Shell {
     /// The locked mouse's movement not yet given to the page: at most one
     /// `POINTER_DELTA` a frame, with the sum (SPEC-E.2.3).
     lock_delta: (f32, f32),
+    /// The gamepad and the page it is for (SPEC appendix L.33).
+    pad: PadFor,
     /// The Escape that let go of the lock is down: its release is the
     /// shell's too (SPEC-E.2.4).
     escape_held: bool,
@@ -1028,7 +1034,7 @@ impl Shell {
             page_layer: false,
             light_layers: false,
             layer_drawer: None,
-            layer_said: [false; 3],
+            layer_said: [false; 4],
             layer_charge: None,
             layer: None,
             raster_line: None,
@@ -1044,6 +1050,7 @@ impl Shell {
             was_bare: false,
             lock_told: false,
             lock_delta: (0.0, 0.0),
+            pad: PadFor::default(),
             escape_held: false,
             audio: crate::audio::Audio::new(device),
             sound_shown: None,
@@ -1741,7 +1748,7 @@ impl Shell {
             tab.links.clear();
             tab.sem.clear();
             tab.has_tree = None;
-            tab.layer_left_out = false;
+            tab.layer_left_out = None;
             tab.layer_left_out_logged = false;
             tab.loaded = false;
             tab.started = false;
@@ -3101,6 +3108,9 @@ impl Shell {
             let origin = tab.and_then(|t| t.origin.as_deref());
             origin.map_or("en fil", |o| o.strip_prefix("vy://").unwrap_or(o))
         });
+        let left_out = tab
+            .filter(|t| t.state == State::Running)
+            .and_then(|t| t.layer_left_out);
         let view = View {
             width: self.width,
             height: self.height,
@@ -3118,7 +3128,8 @@ impl Shell {
                 .and_then(crate::sandbox::Report::marker),
             inaccessible: tab
                 .is_some_and(|t| t.state == State::Running && t.has_tree == Some(false)),
-            needs_gpu: tab.is_some_and(|t| t.state == State::Running && t.layer_left_out),
+            needs_gpu: left_out == Some(LayerDrawer::LeftOut),
+            too_slow: left_out == Some(LayerDrawer::TooSlow),
             locked: self.lock.is_some(),
             sealed_box: tab.is_some_and(brev::typing),
             withheld: self.withheld_shown(),
@@ -3851,7 +3862,84 @@ impl Shell {
                 });
             }
         }
+        // And the gamepad's state, when the page has another
+        // (SPEC-L.33.2).
+        if self.pad.tab == Some(tab.id) {
+            if let Some([a, b, c, d]) = self.pad.next() {
+                tab.send(&ToTab::Event {
+                    kind: event::PAD,
+                    a,
+                    b,
+                    c,
+                    d,
+                    clock_ms: now,
+                });
+                // A button let go of before the frame is up in the next.
+                tab.tick_due = self.pad.waits();
+            }
+        }
         tab.send(&ToTab::Tick { clock_ms: now });
+    }
+
+    // ---- the gamepad (SPEC appendix L.33) ---------------------------------
+
+    /// The turn of the page that may have a gamepad now, for
+    /// [`crate::pad::Pads::want`]: the one shown, in a window with focus,
+    /// asked nothing by the shell, whose manifest says ABI 1.9 or later.
+    /// Checked whenever the window settles, as the mouse lock is: a page
+    /// that may no longer have it is told that it is at rest
+    /// (SPEC-L.33.4), and the next one begins without a press
+    /// (SPEC-L.33.3).
+    pub fn pad_turn(&mut self) -> Option<u64> {
+        let who = self.tabs.get(self.active).and_then(|t| {
+            let new_enough = t.manifest.as_ref().is_none_or(|m| m.abi.minor >= 9);
+            (new_enough && t.replay.is_none() && self.lock_may_hold(t.id)).then_some(t.id)
+        });
+        if who != self.pad.tab {
+            self.leave_pad(true);
+            self.pad.tab = who;
+            self.pad.turn += 1;
+        }
+        who.map(|_| self.pad.turn)
+    }
+
+    /// The page that has the gamepad has it no longer. `told`: it is still
+    /// there and gets the pad at rest.
+    fn leave_pad(&mut self, told: bool) {
+        let Some(id) = self.pad.tab.take() else {
+            return;
+        };
+        let at_rest = self.pad.leave();
+        let now = self.now_ms();
+        if let Some(tab) = self.tab_mut(id).filter(|t| told && !at_rest && t.running()) {
+            tab.send(&ToTab::Event {
+                kind: event::PAD,
+                a: 0,
+                b: 0,
+                c: 0,
+                d: 0,
+                clock_ms: now,
+            });
+            tab.tick_due = true;
+        }
+    }
+
+    /// What the gamepad said since the last time, for the page whose turn
+    /// it was read in; late for a page that no longer has it.
+    pub fn pad_read(&mut self, read: crate::pad::Read) {
+        let Some(id) = self.pad.tab.filter(|_| read.turn == self.pad.turn) else {
+            return;
+        };
+        self.pad.now = read.state;
+        self.pad.pressed |= read.pressed;
+        if let Some(tab) = self.tab_mut(id) {
+            tab.tick_due = true;
+            if read.pressed != 0 {
+                // The press without which its page is not heard, and no
+                // press for anything else (SPEC-L.33.5, SPEC-F.2.9).
+                tab.sound_pressed = true;
+            }
+        }
     }
 
     // ---- identity (SPEC appendix G) ---------------------------------------
@@ -4777,6 +4865,9 @@ impl Shell {
     fn drop_lock(&mut self, id: TabId) {
         self.forget_sounds(id);
         self.drop_identity(id);
+        if self.pad.tab == Some(id) {
+            self.leave_pad(false);
+        }
         if self.lock == Some(id) {
             self.lock = None;
             self.ctrl_from_lock = self.ctrl_held();
@@ -7032,6 +7123,53 @@ fn retire_process(
     reaper.retire(conn, deadline);
 }
 
+/// The gamepad between the thread that reads it and the page it is for
+/// (SPEC appendix L.33).
+#[derive(Default)]
+struct PadFor {
+    /// The tab whose page may have it.
+    tab: Option<TabId>,
+    /// Counts the turns: a page's begins when it is shown with focus, or
+    /// loaded anew.
+    turn: u64,
+    /// The state last read.
+    now: crate::pad::State,
+    /// The buttons that went down since the page was last told.
+    pressed: i32,
+    /// The state the page was last told.
+    told: crate::pad::State,
+}
+
+impl PadFor {
+    /// The state for the next frame, when the page has another. A button
+    /// that went down and up again since the last one is down in this
+    /// frame (SPEC-11.3.14).
+    fn next(&mut self) -> Option<crate::pad::State> {
+        let mut state = self.now;
+        state[0] |= std::mem::take(&mut self.pressed);
+        if state == self.told {
+            return None;
+        }
+        self.told = state;
+        Some(state)
+    }
+
+    /// Whether the page is to be told more after the last.
+    fn waits(&self) -> bool {
+        self.now != self.told
+    }
+
+    /// The turn is over; true when the page had the pad at rest.
+    fn leave(&mut self) -> bool {
+        let at_rest = self.told == [0; 4];
+        *self = Self {
+            turn: self.turn,
+            ..Self::default()
+        };
+        at_rest
+    }
+}
+
 /// What a page made for a later minor ABI version than this client's says
 /// in place of itself (SPEC-4.3.3): which version it needs and which this
 /// client has.
@@ -7191,6 +7329,7 @@ fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
     match info.layer {
         vy_render::LayerFate::None => None,
         vy_render::LayerFate::LeftOut => Some(LayerDrawer::LeftOut),
+        vy_render::LayerFate::TooSlow => Some(LayerDrawer::TooSlow),
         vy_render::LayerFate::Drawn if info.gpu => Some(LayerDrawer::Gpu),
         vy_render::LayerFate::Drawn => Some(LayerDrawer::Cpu),
     }
@@ -7200,12 +7339,23 @@ fn layer_drawer_of(tab: &Tab) -> Option<LayerDrawer> {
 /// for the chrome and said once a page in the tab's log. True when that
 /// changed, and the chrome with it.
 fn note_layer_left_out(tab: &mut Tab) -> bool {
-    let left_out = tab.raster.info().layer == vy_render::LayerFate::LeftOut;
-    if left_out && !tab.layer_left_out_logged {
+    let left_out =
+        layer_drawer_of(tab).filter(|d| matches!(d, LayerDrawer::LeftOut | LayerDrawer::TooSlow));
+    if left_out.is_some() && !tab.layer_left_out_logged {
         tab.layer_left_out_logged = true;
+        let (why, says) = if left_out == Some(LayerDrawer::TooSlow) {
+            (
+                "is left out: too many of its frames took this GPU more than half a second",
+                chrome::TOO_SLOW,
+            )
+        } else {
+            (
+                "is left out of frames too heavy to draw without a GPU",
+                chrome::NEEDS_GPU,
+            )
+        };
         tab.log(format!(
-            "[host] the page's 3D world is left out of frames too heavy to draw without a GPU (SPEC-11.3.4); the chrome says \"{}\"",
-            chrome::NEEDS_GPU
+            "[host] the page's 3D world {why} (SPEC-11.3.4); the chrome says \"{says}\""
         ));
     }
     std::mem::replace(&mut tab.layer_left_out, left_out) != left_out

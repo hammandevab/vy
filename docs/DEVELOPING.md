@@ -151,7 +151,7 @@ alltid**; bara nya besökare får dem som förut. Gör en ny publiceringsnyckel 
 
 | | Gräns |
 | --- | --- |
-| Ett paket | 8 MiB |
+| Ett paket | 8 MiB, och 32 MiB uppackat |
 | Sidor per konto | 20 |
 | Paket per konto, sammanlagt | 32 MiB |
 | Uppladdningar | 30 i timmen per konto, en åt gången |

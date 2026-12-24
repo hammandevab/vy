@@ -62,6 +62,7 @@ fn welcome_texts(w: f32, h: f32, address: &AddressField, focus: Option<usize>) -
         sandbox: None,
         inaccessible: false,
         needs_gpu: false,
+        too_slow: false,
         locked: false,
         sealed_box: false,
         withheld: None,

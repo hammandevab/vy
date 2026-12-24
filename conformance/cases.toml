@@ -11123,23 +11123,45 @@ fetch = [{url = "http://localhost:8080/_vy/sidor/on", status = 404, body = "not 
 events = [{kind = "fetch_done"}]                  # sajten tar inte emot användares sidor än
 
 # dacket: referensscenen Däcket (modules/dacket, docs/3d-lager/studio/README.md) – ett skeppsdäck vid en kaj
-# i solnedgång, ritat genom 3D-lagret med figurer som böjs av sina skelett (ABI 1.9, SPEC bilaga L). Sidan
-# bygger världen i första framen och figurerna i den andra, och räknar sin tid från den tredje, 16 ms en
-# frame. Svärdsmannens hugg tar 1,4 s, magikerns kast 1,6 s; elden släpps 0,9 s in i kastet och flyger 0,75 s.
+# i solnedgång, ritat genom 3D-lagret med figurer som böjs av sina skelett och med gnistor, rök och band
+# som klienten gör (ABI 1.9, SPEC bilaga L). Sidan bygger världen under fyra frames och figurerna en i
+# varje av de två nästa, och räknar sin tid från den sjunde, 16 ms en frame. Svärdsmannens hugg tar 1,4 s, magikerns kast 1,6 s; elden släpps 0,9 s in i kastet och flyger 0,75 s.
 
 [[case]]
-name = "dacket-1280x800@1"                          # 6,22 s: hugget mitt i slaget med bågen efter svärdet, eldklotet två tredjedelar på väg med gnistor
+name = "dacket-1280x800@1"                          # 6,8 s: hugget mitt i slaget med bågen efter svärdet, eldklotet två tredjedelar på väg med gnistor
 module = "dacket"
 width = 1280
 height = 800
 scale = 1
-frames = 394
+frames = 458
 semantic = "dacket"
 resources = [
-  {path = "modules/dacket/res/plankor.png", w = 256, h = 256},
-  {path = "modules/dacket/res/segel.png", w = 128, h = 128},
-  {path = "modules/dacket/res/tra.png", w = 128, h = 128},
-  {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/segel.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kapten-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/matros-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/pirat-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
 ]
 
 [[case]]
@@ -11148,11 +11170,485 @@ module = "dacket"
 width = 800
 height = 600
 scale = 1
-frames = 121
+frames = 149
 semantic = "dacket-small"
 resources = [
-  {path = "modules/dacket/res/plankor.png", w = 256, h = 256},
-  {path = "modules/dacket/res/segel.png", w = 128, h = 128},
-  {path = "modules/dacket/res/tra.png", w = 128, h = 128},
-  {path = "modules/dacket/res/sten.png", w = 128, h = 128},
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/segel.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/magiker-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kapten-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/matros-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/pirat-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+]
+
+# djupet: bosstriden Djupet (modules/djupet) – en svärdsman mot en jättekrabba på ett sjunket skeppsdäck,
+# ritad genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L). Sidan bygger världen, läser och laddar upp
+# sina figurer och räknar sina ljud under omkring 77 frames; Enter (kod 40) börjar striden, W (26) går
+# framåt, J (13) slår och E (8) kallar på valen. Reglerna är sidans egna (src/sim.rs) och samma tangenter
+# ger samma strid.
+
+[[case]]
+name = "djupet-1280x800@1"                          # valen sprutar vatten på krabban, som säckar ihop; svärdsmannen har slagit fjorton gånger
+module = "djupet"
+width = 1280
+height = 800
+scale = 1
+frames = 874
+semantic = "djupet"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 82},
+  {kind = "key_down", code = 26, after_frames = 29},
+  {kind = "key_up", code = 26, after_frames = 65},
+  {kind = "key_down", code = 13, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 13, after_frames = 26},
+  {kind = "key_down", code = 8, after_frames = 9},
+]
+
+[[case]]
+name = "djupet-800x600@1-start"                     # före striden: de två mot varandra, tangenterna och knappen
+module = "djupet"
+width = 800
+height = 600
+scale = 1
+frames = 82
+semantic = "djupet-start"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+
+[[case]]
+name = "djupet-800x600@1-small"                     # krabban varnar för sin rusning med ett rött stråk över däcket
+module = "djupet"
+width = 800
+height = 600
+scale = 1
+frames = 228
+semantic = "djupet-small"
+resources = [
+  {path = "modules/dacket/res/plankor.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/roder-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/kanon-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/vant.png", w = 64, h = 64},
+  {path = "modules/djupet/res/krabba-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/val-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/valv-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/hall.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/tang.png", w = 64, h = 64},
+  {path = "modules/djupet/res/ljus.png", w = 128, h = 128},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 82},
+  {kind = "key_down", code = 26, after_frames = 29},
+  {kind = "key_up", code = 26, after_frames = 65},
+]
+
+# hamnen: striden på kajen (modules/hamnen) – en svärdsman mot 140 skuggor i solnedgången, upp till 44 på
+# en gång, ritad genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L). Sidan bygger hamnen, läser och
+# laddar upp sina figurer och räknar sina ljud under omkring 85 frames; Enter (kod 40) börjar striden,
+# W (26), A (4) och D (7) går, J (13) slår och E (8) släpper ljuset. Reglerna är sidans egna (src/sim.rs)
+# och samma tangenter ger samma strid.
+
+[[case]]
+name = "hamnen-1280x800@1"                          # ljuset når skuggorna runt honom; 66 av 140 är kvar
+module = "hamnen"
+width = 1280
+height = 800
+scale = 1
+frames = 1590
+semantic = "hamnen"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 90},
+  {kind = "key_down", code = 26, after_frames = 30},
+  {kind = "key_down", code = 13, after_frames = 70},
+  {kind = "key_up", code = 26, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 7, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_up", code = 7, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 4, after_frames = 14},
+  {kind = "key_down", code = 13, after_frames = 4},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_up", code = 4, after_frames = 2},
+  {kind = "key_down", code = 13, after_frames = 16},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 26, after_frames = 14},
+  {kind = "key_down", code = 13, after_frames = 4},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_up", code = 26, after_frames = 2},
+  {kind = "key_down", code = 13, after_frames = 16},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 8, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 8, after_frames = 12},
+  {kind = "key_down", code = 13, after_frames = 6},
+]
+
+[[case]]
+name = "hamnen-800x600@1-start"                     # före striden: kajen, hopen vid vattnet, tangenterna och knappen
+module = "hamnen"
+width = 800
+height = 600
+scale = 1
+frames = 90
+semantic = "hamnen-start"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+
+[[case]]
+name = "hamnen-800x600@1-small"                     # bågen tar tre på en gång, och en stor skugga är på väg
+module = "hamnen"
+width = 800
+height = 600
+scale = 1
+frames = 290
+semantic = "hamnen-small"
+resources = [
+  {path = "modules/dacket/res/tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/sten.png", w = 512, h = 512},
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/kaj.png", w = 512, h = 512},
+  {path = "modules/dacket/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/fasad-korsvirke.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fasad-tra.png", w = 512, h = 512},
+  {path = "modules/dacket/res/tunna-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lada-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/rep-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/bat-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/fyr-0.png", w = 512, h = 512},
+  {path = "modules/dacket/res/lykta-sken.png", w = 256, h = 256},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/stand-0.png", w = 512, h = 512},
+  {path = "modules/hamnen/res/luftskepp-0.png", w = 512, h = 512},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 90},
+  {kind = "key_down", code = 26, after_frames = 30},
+  {kind = "key_down", code = 13, after_frames = 70},
+  {kind = "key_up", code = 26, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 18},
+  {kind = "key_down", code = 7, after_frames = 6},
+  {kind = "key_down", code = 13, after_frames = 12},
+  {kind = "key_up", code = 7, after_frames = 18},
+  {kind = "key_down", code = 13, after_frames = 0},
+]
+
+# angen: Ängen (modules/angen) – en svärdsman och hans björn mot tre taggrötter på en blomsteräng, ritad
+# genom 3D-lagrets studiografik (ABI 1.9, SPEC bilaga L): gräs och blommor i vinden utan egna linjer
+# (SPEC-L.17.2), skog, kullar och molnens skuggor. Sidan bygger ängen, läser och laddar upp sina figurer
+# och räknar sina ljud under omkring 110 frames; Enter (kod 40) börjar, W (26) och A (4) går dit ögat ser
+# och J (13) slår. Reglerna är sidans egna (src/sim.rs) och samma tangenter ger samma strid.
+
+[[case]]
+name = "angen-1280x800@1"                           # den första roten går sönder och ängen börjar blomma ut från den
+module = "angen"
+width = 1280
+height = 800
+scale = 1
+frames = 715
+semantic = "angen"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/svardsman.vyt"},
+  {path = "modules/hamnen/res/skugga.vyt"},
+  {path = "modules/angen/res/bjorn.vyt"},
+  {path = "modules/angen/res/trad.vyt"},
+  {path = "modules/angen/res/trad-langt.vyt"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 115},
+  {kind = "key_down", code = 26, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 185},
+  {kind = "key_up", code = 26, after_frames = 15},
+  {kind = "key_down", code = 13, after_frames = 5},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 4, after_frames = 10},
+  {kind = "key_down", code = 13, after_frames = 10},
+  {kind = "key_up", code = 4, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 0},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+  {kind = "key_down", code = 13, after_frames = 20},
+]
+
+[[case]]
+name = "angen-800x600@1-start"                      # före striden: de två i gräset, tangenterna och knappen
+module = "angen"
+width = 800
+height = 600
+scale = 1
+frames = 115
+semantic = "angen-start"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/svardsman.vyt"},
+  {path = "modules/hamnen/res/skugga.vyt"},
+  {path = "modules/angen/res/bjorn.vyt"},
+  {path = "modules/angen/res/trad.vyt"},
+  {path = "modules/angen/res/trad-langt.vyt"},
+]
+
+[[case]]
+name = "angen-800x600@1-small"                      # de springer mot roten genom blommorna; de första skuggorna reser sig
+module = "angen"
+width = 800
+height = 600
+scale = 1
+frames = 265
+semantic = "angen-small"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/band.png", w = 32, h = 32},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/dacket/res/moln.png", w = 128, h = 128},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/himmel.png", w = 1024, h = 1024},
+  {path = "modules/angen/res/mark.png", w = 512, h = 512},
+  {path = "modules/angen/res/stra.png", w = 64, h = 64},
+  {path = "modules/angen/res/trad-0.png", w = 512, h = 512},
+  {path = "modules/angen/res/bjorn-0.png", w = 1024, h = 1024},
+  {path = "modules/djupet/res/svardsman.vyt"},
+  {path = "modules/hamnen/res/skugga.vyt"},
+  {path = "modules/angen/res/bjorn.vyt"},
+  {path = "modules/angen/res/trad.vyt"},
+  {path = "modules/angen/res/trad-langt.vyt"},
+]
+events = [
+  {kind = "key_down", code = 40, after_frames = 115},
+  {kind = "key_down", code = 26, after_frames = 5},
 ]

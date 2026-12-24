@@ -132,9 +132,115 @@ pub enum Op {
         /// the module wrote them.
         args: Vec<u8>,
     },
+    /// `dl_sparks` (ABI 1.9): the bytes it read, the header's 24 and 24 a
+    /// spark (SPEC-L.4.1).
+    Sparks {
+        /// Image, tint, cells, flags and the sparks as the module wrote
+        /// them.
+        args: Vec<u8>,
+    },
+    /// `dl_trail` (ABI 1.9): the bytes it read, the header's 20 and 20 a
+    /// point (SPEC-L.4.2).
+    Trail {
+        /// Image, tint, flags and the points as the module wrote them.
+        args: Vec<u8>,
+    },
     /// `dl_grade` (ABI 1.6): saturation, contrast, warmth, vignette and
     /// sharpen (SPEC-I.2.3).
     Grade([f32; 5]),
+    /// `dl_toon` (ABI 1.9): `bands` and the eleven numbers after it, in
+    /// order (SPEC-L.6.2).
+    Toon(u8, [f32; 11]),
+    /// `dl_focus` (ABI 1.9): `distance`, `sharp`, `range`, `blur` and
+    /// `size`, in order (SPEC-L.8.2).
+    Focus([f32; 4], u8),
+    /// `dl_air` (ABI 1.9): `base` and `falloff` (SPEC-L.12.2).
+    Air([f32; 2]),
+    /// `dl_sheer` (ABI 1.9): the image and `amount` (SPEC-L.26.2).
+    Sheer {
+        /// The image's resource id.
+        image: i32,
+        /// How much of the sun comes through.
+        amount: f32,
+    },
+    /// `dl_wind` (ABI 1.9): the image, `x`, `z` and `phase`
+    /// (SPEC-L.28.2).
+    Wind {
+        /// The image's resource id.
+        image: i32,
+        /// The wind along x, z and its phase.
+        v: [f32; 3],
+    },
+    /// `dl_clouds` (ABI 1.9): the image, `scale`, `x`, `z` and `strength`
+    /// (SPEC-L.30.2).
+    Clouds {
+        /// The image's resource id.
+        image: i32,
+        /// Its scale, x, z and strength.
+        v: [f32; 4],
+    },
+    /// `dl_far` (ABI 1.9): the middle, the radius and the reach
+    /// (SPEC-L.24.2).
+    Far {
+        /// Its middle.
+        centre: [f32; 3],
+        /// How far it reaches across the sun.
+        radius: f32,
+        /// How far it reaches along the sun.
+        reach: f32,
+    },
+    /// `dl_mirror` (ABI 1.9): the plane and `ripple` (SPEC-L.22.2).
+    Mirror {
+        /// The water's plane.
+        height: f32,
+        /// How far the waves move what it mirrors.
+        ripple: f32,
+    },
+    /// `dl_cut` (ABI 1.9): the image and `edge` (SPEC-L.20.2).
+    Cut {
+        /// The image's resource id.
+        image: i32,
+        /// The least alpha where a surface is there.
+        edge: f32,
+    },
+    /// `dl_matter` (ABI 1.9): the image, the map and `glow`
+    /// (SPEC-L.18.2).
+    Matter {
+        /// The image's resource id.
+        image: i32,
+        /// The map's resource id.
+        map: i32,
+        /// How strongly it glows.
+        glow: f32,
+    },
+    /// `dl_many` (ABI 1.9): the model, the count and the bytes after it
+    /// (SPEC-L.16.2).
+    Many {
+        /// The model's id.
+        model: i32,
+        /// The instances.
+        count: i32,
+        /// Image, gloss, flags and the instances as the module wrote them.
+        args: Vec<u8>,
+    },
+    /// `dl_water` (ABI 1.9): the model and the 32 numbers after it
+    /// (SPEC-L.14.2).
+    Water {
+        /// The model's id.
+        model: i32,
+        /// The matrix, colour, time and waves, in order.
+        values: std::vec::Vec<f32>,
+    },
+    /// `dl_rim` (ABI 1.9): the image, `strength` and `width`
+    /// (SPEC-L.10.2).
+    Rim {
+        /// The image's resource id.
+        image: i32,
+        /// How bright the edge is.
+        strength: f32,
+        /// How far in it reaches.
+        width: f32,
+    },
     /// `dl_relief` (ABI 1.6): the image and the depth (SPEC-I.2.4).
     Relief {
         /// The image's resource id.
@@ -158,6 +264,23 @@ pub enum Op {
         src: [i32; 4],
         /// Bit 0 mirrors horizontally, bit 1 vertically.
         flags: i32,
+    },
+    /// `dl_picture` (ABI 1.9).
+    Picture {
+        /// Left of the destination.
+        x: f32,
+        /// Top of the destination.
+        y: f32,
+        /// Width of the destination.
+        w: f32,
+        /// Height of the destination.
+        h: f32,
+        /// Resource id.
+        resource_id: i32,
+        /// Source rectangle: left, top, width, height in the image's pixels.
+        src: [i32; 4],
+        /// `0xRRGGBBAA`.
+        tint: u32,
     },
 }
 
@@ -330,6 +453,9 @@ pub struct MockHost {
     /// a test that wants its rectangles checked says how large the
     /// sheet is.
     pub image_sizes: BTreeMap<i32, (u32, u32)>,
+    /// The package's files of raw data by resource id, for `res_read`
+    /// (SPEC-L.32.1).
+    pub files: BTreeMap<i32, Vec<u8>>,
     /// Bytes of text handed to `text_measure`, `text_caret` and `dl_text`
     /// so far. The host charges a frame for every byte it shapes
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
@@ -390,6 +516,35 @@ pub fn run_frame<A: App>(app: &mut A, dt_ms: i32) -> Result<u32, VyError> {
     let ended = f.end();
     drawn.and(ended)
 }
+
+/// The ops of a list's 3D part a `GLASS`, `SPARKS` or `TRAIL` may follow
+/// (SPEC-H.2.1, SPEC-L.4.3): every one of them.
+const ANY_OF_THE_LAYER: [u8; 24] = [
+    vy_abi::op::SCENE,
+    vy_abi::op::MESH,
+    vy_abi::op::LOOK,
+    vy_abi::op::LIGHT,
+    vy_abi::op::SHADE,
+    vy_abi::op::GRADE,
+    vy_abi::op::RELIEF,
+    vy_abi::op::TOON,
+    vy_abi::op::FOCUS,
+    vy_abi::op::RIM,
+    vy_abi::op::AIR,
+    vy_abi::op::WATER,
+    vy_abi::op::MANY,
+    vy_abi::op::MATTER,
+    vy_abi::op::CUT,
+    vy_abi::op::MIRROR,
+    vy_abi::op::FAR,
+    vy_abi::op::SHEER,
+    vy_abi::op::WIND,
+    vy_abi::op::CLOUDS,
+    vy_abi::op::BEND,
+    vy_abi::op::GLASS,
+    vy_abi::op::SPARKS,
+    vy_abi::op::TRAIL,
+];
 
 impl MockHost {
     /// A host with nothing recorded and no capabilities.
@@ -497,6 +652,26 @@ impl MockHost {
             String::from_utf8_lossy(bytes).into_owned(),
         ));
         err::OK
+    }
+
+    /// `res_read` (SPEC-L.32.2): the bytes it would copy, or all that are
+    /// left with `max` 0.
+    pub(crate) fn res_read(&mut self, id: i32, at: i32, max: i32) -> Result<Vec<u8>, i32> {
+        let Some(file) = self.files.get(&id) else {
+            self.refuse("res_read", err::E_RESOURCE);
+            return Err(err::E_RESOURCE);
+        };
+        let rest = usize::try_from(at).ok().and_then(|at| file.get(at..));
+        let Some(rest) = rest.filter(|_| max >= 0) else {
+            self.refuse("res_read", err::E_ARG);
+            return Err(err::E_ARG);
+        };
+        let n = if max == 0 {
+            rest.len()
+        } else {
+            rest.len().min(max as usize)
+        };
+        Ok(rest[..n].to_vec())
     }
 
     pub(crate) fn request_frame(&mut self) {
@@ -642,14 +817,7 @@ impl MockHost {
             self.refuse("dl_sprite", err::E_RESOURCE);
             return err::E_RESOURCE;
         }
-        let side = i64::from(limits::MAX_IMAGE_SIDE_PX);
-        let (iw, ih) = self
-            .image_sizes
-            .get(&resource_id)
-            .map_or((side, side), |&(w, h)| (i64::from(w), i64::from(h)));
-        let [sx, sy, sw, sh] = src.map(i64::from);
-        let within = sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
-        if !within || flags & !sprite::KNOWN != 0 {
+        if !self.within(resource_id, src) || flags & !sprite::KNOWN != 0 {
             self.refuse("dl_sprite", err::E_ARG);
             return err::E_ARG;
         }
@@ -664,6 +832,54 @@ impl MockHost {
             flags,
         });
         err::OK
+    }
+
+    /// `dl_picture`, refusing in the order of SPEC-L.34.2.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn dl_picture(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        src: [i32; 4],
+        tint: i32,
+    ) -> i32 {
+        if let Err(c) = self.gate("dl_picture") {
+            return c;
+        }
+        if resource_id <= 0 || resource_id > i32::from(u16::MAX) {
+            self.refuse("dl_picture", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        if !self.within(resource_id, src) {
+            self.refuse("dl_picture", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Picture {
+            x,
+            y,
+            w,
+            h,
+            resource_id,
+            src,
+            tint: tint as u32,
+        });
+        err::OK
+    }
+
+    /// The rectangle lies within the image, as far as the test has said
+    /// how large that is.
+    fn within(&self, resource_id: i32, src: [i32; 4]) -> bool {
+        let side = i64::from(limits::MAX_IMAGE_SIDE_PX);
+        let (iw, ih) = self
+            .image_sizes
+            .get(&resource_id)
+            .map_or((side, side), |&(w, h)| (i64::from(w), i64::from(h)));
+        let [sx, sy, sw, sh] = src.map(i64::from);
+        sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih
     }
 
     /// The ops of the open list since its `dl_begin`.
@@ -858,7 +1074,22 @@ impl MockHost {
             Op::Shade(_) => Some(vy_abi::op::SHADE),
             Op::Grade(_) => Some(vy_abi::op::GRADE),
             Op::Relief { .. } => Some(vy_abi::op::RELIEF),
+            Op::Toon(..) => Some(vy_abi::op::TOON),
+            Op::Focus(..) => Some(vy_abi::op::FOCUS),
+            Op::Rim { .. } => Some(vy_abi::op::RIM),
+            Op::Air(_) => Some(vy_abi::op::AIR),
+            Op::Water { .. } => Some(vy_abi::op::WATER),
+            Op::Many { .. } => Some(vy_abi::op::MANY),
+            Op::Matter { .. } => Some(vy_abi::op::MATTER),
+            Op::Cut { .. } => Some(vy_abi::op::CUT),
+            Op::Mirror { .. } => Some(vy_abi::op::MIRROR),
+            Op::Far { .. } => Some(vy_abi::op::FAR),
+            Op::Sheer { .. } => Some(vy_abi::op::SHEER),
+            Op::Wind { .. } => Some(vy_abi::op::WIND),
+            Op::Clouds { .. } => Some(vy_abi::op::CLOUDS),
             Op::Bend { .. } => Some(vy_abi::op::BEND),
+            Op::Sparks { .. } => Some(vy_abi::op::SPARKS),
+            Op::Trail { .. } => Some(vy_abi::op::TRAIL),
             _ => None,
         };
         matches!(layer.first(), Some(Op::Scene(_)))
@@ -932,32 +1163,11 @@ impl MockHost {
     /// `dl_glass`, refusing in the order of SPEC-H.2.4, which is
     /// `dl_mesh`'s.
     pub(crate) fn dl_glass(&mut self, model: i32, b: &[u8]) -> i32 {
-        use vy_abi::op;
-        let after = [
-            op::SCENE,
-            op::MESH,
-            op::LOOK,
-            op::LIGHT,
-            op::SHADE,
-            op::GRADE,
-            op::RELIEF,
-            op::BEND,
-            op::GLASS,
-        ];
-        if !self.dl_open || !self.layer_after(&after) {
+        if !self.dl_open || !self.layer_after(&ANY_OF_THE_LAYER) {
             self.refuse("dl_glass", err::E_DL_STATE);
             return err::E_DL_STATE;
         }
-        let (mut drawn, mut tris, mut verts) = (0u32, 0u64, 0u64);
-        for o in self.list() {
-            if let Op::Mesh { model, .. } | Op::Glass { model, .. } | Op::Bend { model, .. } = o {
-                drawn += 1;
-                if let Some(m) = self.models.get(model) {
-                    tris += m.1;
-                    verts += m.2;
-                }
-            }
-        }
+        let (drawn, tris, verts, _) = self.layer_counts();
         let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
         if self.op_count >= limits::MAX_OPS_PER_FRAME
             || drawn >= m3::MAX_MESHES
@@ -1074,7 +1284,19 @@ impl MockHost {
             op::SHADE,
             op::GRADE,
             op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+            op::CLOUDS,
             op::BEND,
+            op::MANY,
         ];
         if !self.dl_open || !self.layer_after(&after) {
             self.refuse("dl_bend", err::E_DL_STATE);
@@ -1149,6 +1371,135 @@ impl MockHost {
         err::OK
     }
 
+    /// The list's `MESH`, `GLASS`, `BEND`, `SPARKS` and `TRAIL`, the
+    /// triangles and vertices SPEC-D.4.3 counts for them, and the sparks of
+    /// its `SPARKS` (SPEC-L.4.3).
+    fn layer_counts(&self) -> (u32, u64, u64, u32) {
+        let (mut drawn, mut tris, mut verts, mut sparks) = (0u32, 0u64, 0u64, 0u32);
+        for o in self.list() {
+            match o {
+                Op::Mesh { model, .. }
+                | Op::Glass { model, .. }
+                | Op::Bend { model, .. }
+                | Op::Water { model, .. } => {
+                    drawn += 1;
+                    if let Some(m) = self.models.get(model) {
+                        tris += m.1;
+                        verts += m.2;
+                    }
+                }
+                Op::Sparks { args } => {
+                    let n = ((args.len() - 24) / 24) as u64;
+                    drawn += 1;
+                    tris += 2 * n;
+                    verts += 4 * n;
+                    sparks += n as u32;
+                }
+                Op::Trail { args } => {
+                    let n = ((args.len() - 20) / 20) as u64;
+                    drawn += 1;
+                    tris += 2 * (n - 1);
+                    verts += 2 * n;
+                }
+                _ => {}
+            }
+        }
+        (drawn, tris, verts, sparks)
+    }
+
+    /// `dl_sparks` (`trail` false) or `dl_trail` (true), refusing in the
+    /// order of SPEC-L.4.1 and SPEC-L.4.2.
+    fn dl_made(&mut self, b: &[u8], count: i32, trail: bool) -> i32 {
+        let name = if trail { "dl_trail" } else { "dl_sparks" };
+        if !self.dl_open || !self.layer_after(&ANY_OF_THE_LAYER) {
+            self.refuse(name, err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let range = if trail {
+            m3::TRAIL_POINTS
+        } else {
+            (1, m3::MAX_SPARKS)
+        };
+        if !(range.0 as i32..=range.1 as i32).contains(&count) {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        let n = count as u64;
+        let (drawn, tris, verts, sparks) = self.layer_counts();
+        let (t, v) = if trail {
+            (2 * (n - 1), 2 * n)
+        } else {
+            (2 * n, 4 * n)
+        };
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || tris + t > m3::MAX_TRIANGLES
+            || verts + v > m3::MAX_LIST_VERTICES
+            || (!trail && sparks as u64 + n > u64::from(m3::MAX_LIST_SPARKS))
+        {
+            self.refuse(name, err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let (head, each) = if trail {
+            (m3::TRAIL_HEADER_BYTES, m3::TRAIL_POINT_BYTES)
+        } else {
+            (m3::SPARKS_HEADER_BYTES, m3::SPARK_BYTES)
+        };
+        if b.len() != (head + each * count as u32) as usize {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let word = |at: usize| i32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+        let image = word(0);
+        if image != 0 {
+            if image < 0 || image > i32::from(u16::MAX) {
+                self.refuse(name, err::E_RESOURCE);
+                return err::E_RESOURCE;
+            }
+            if let Some(&(w, h)) = self.image_sizes.get(&image) {
+                if w != h || !w.is_power_of_two() || w > m3::MAX_IMAGE_SIDE {
+                    self.refuse(name, err::E_ARG);
+                    return err::E_ARG;
+                }
+            }
+        }
+        let finite = |at: usize| f(at).is_finite() && f(at).abs() <= m3::MAX_MAGNITUDE;
+        let cells = if trail { 1 } else { word(16) };
+        let flags = word(if trail { 16 } else { 20 });
+        let valid = (1..4).all(|i| (0.0..=m3::MAX_LIGHT_COLOUR).contains(&f(4 * i)))
+            && (1..=m3::MAX_CELLS as i32).contains(&cells)
+            && flags & !m3::SPARKS_KNOWN == 0
+            && (0..count as usize).all(|i| {
+                let at = head as usize + each as usize * i;
+                (0..4).all(|k| finite(at + 4 * k))
+                    && f(at + 12) >= 0.0
+                    && (trail || (i32::from(b[at + 20]) < cells * cells && b[at + 21] == 0))
+            });
+        if !valid {
+            self.refuse(name, err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        let args = b.to_vec();
+        self.ops.push(if trail {
+            Op::Trail { args }
+        } else {
+            Op::Sparks { args }
+        });
+        err::OK
+    }
+
+    /// `dl_sparks`, refusing in the order of SPEC-L.4.1.
+    pub(crate) fn dl_sparks(&mut self, b: &[u8], count: i32) -> i32 {
+        self.dl_made(b, count, false)
+    }
+
+    /// `dl_trail`, refusing in the order of SPEC-L.4.2.
+    pub(crate) fn dl_trail(&mut self, b: &[u8], count: i32) -> i32 {
+        self.dl_made(b, count, true)
+    }
+
     /// The list has a `LOOK` (SPEC-I.2.1).
     fn has_look(&self) -> bool {
         self.list().iter().any(|o| matches!(o, Op::Look(_)))
@@ -1214,6 +1565,707 @@ impl MockHost {
         }
         self.op_count += 1;
         self.ops.push(Op::Grade(v));
+        err::OK
+    }
+
+    /// `dl_toon`, refusing in the order of SPEC-L.6.2.
+    pub(crate) fn dl_toon(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [op::LOOK, op::LIGHT, op::SHADE, op::GRADE, op::RELIEF];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_toon", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_toon", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::TOON_ARG_BYTES as usize {
+            self.refuse("dl_toon", err::E_ARG);
+            return err::E_ARG;
+        }
+        let bands = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let v: [f32; 11] = core::array::from_fn(|i| {
+            let at = 4 + 4 * i;
+            f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+        });
+        let r = m3::TOON_RANGES;
+        let within = |x: f32, (least, most): (f32, f32)| (least..=most).contains(&x);
+        let valid = (0..=m3::MAX_BANDS).contains(&bands)
+            && within(v[0], r[0])
+            && v[1..4].iter().all(|&c| within(c, r[1]))
+            && within(v[4], r[2])
+            && within(v[5], r[3])
+            && v[6..9].iter().all(|&c| within(c, r[4]))
+            && within(v[9], r[5])
+            && within(v[10], r[6]);
+        if !valid {
+            self.refuse("dl_toon", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Toon(bands as u8, v));
+        err::OK
+    }
+
+    /// `dl_focus`, refusing in the order of SPEC-L.8.2.
+    pub(crate) fn dl_focus(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_focus", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_focus", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::FOCUS_ARG_BYTES as usize {
+            self.refuse("dl_focus", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 4] = core::array::from_fn(|i| {
+            let at = 4 * i;
+            f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+        });
+        let size = i32::from_le_bytes([b[16], b[17], b[18], b[19]]);
+        let r = m3::FOCUS_RANGES;
+        let (least, most) = m3::FOCUS_SIZES;
+        let valid = (least..=most).contains(&size)
+            && v.iter().zip(r).all(|(&x, (lo, hi))| (lo..=hi).contains(&x));
+        if !valid {
+            self.refuse("dl_focus", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Focus(v, size as u8));
+        err::OK
+    }
+
+    /// `dl_sheer`, refusing in the order of SPEC-L.26.2.
+    pub(crate) fn dl_sheer(&mut self, image: i32, amount: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_sheer", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Sheer { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_SHEERS {
+            self.refuse("dl_sheer", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_sheer", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_sheer", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        if held.contains(&image) || !(0.0..=m3::MAX_SHEER).contains(&amount) {
+            self.refuse("dl_sheer", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Sheer { image, amount });
+        err::OK
+    }
+
+    /// `dl_clouds`, refusing in the order of SPEC-L.30.2.
+    pub(crate) fn dl_clouds(&mut self, image: i32, v: [f32; 4]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_clouds", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_clouds", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_clouds", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_clouds", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let [scale, x, z, strength] = v;
+        let (least, most) = m3::CLOUD_SCALE;
+        if !(least..=most).contains(&scale)
+            || !(0.0..=1.0).contains(&x)
+            || !(0.0..=1.0).contains(&z)
+            || !(0.0..=1.0).contains(&strength)
+        {
+            self.refuse("dl_clouds", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Clouds { image, v });
+        err::OK
+    }
+
+    /// `dl_wind`, refusing in the order of SPEC-L.28.2.
+    pub(crate) fn dl_wind(&mut self, image: i32, x: f32, z: f32, phase: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_wind", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Wind { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_WINDS {
+            self.refuse("dl_wind", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_wind", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_wind", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let wind = -m3::MAX_WIND..=m3::MAX_WIND;
+        if held.contains(&image)
+            || !wind.contains(&x)
+            || !wind.contains(&z)
+            || !(0.0..=m3::MAX_PHASE).contains(&phase)
+        {
+            self.refuse("dl_wind", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Wind {
+            image,
+            v: [x, z, phase],
+        });
+        err::OK
+    }
+
+    /// `dl_far`, refusing in the order of SPEC-L.24.2.
+    pub(crate) fn dl_far(&mut self, centre: [f32; 3], radius: f32, reach: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_far", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_far", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        let within = |v: f32| v.is_finite() && v.abs() <= m3::MAX_MAGNITUDE;
+        if !centre.iter().all(|&v| within(v))
+            || !within(radius)
+            || !within(reach)
+            || radius < m3::MIN_SHADOW_SIZE
+            || reach < m3::MIN_SHADOW_SIZE
+        {
+            self.refuse("dl_far", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Far {
+            centre,
+            radius,
+            reach,
+        });
+        err::OK
+    }
+
+    /// `dl_mirror`, refusing in the order of SPEC-L.22.2.
+    pub(crate) fn dl_mirror(&mut self, height: f32, ripple: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_mirror", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_mirror", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if !height.is_finite()
+            || height.abs() > m3::MAX_MIRROR_HEIGHT
+            || !(0.0..=m3::MAX_RIPPLE).contains(&ripple)
+        {
+            self.refuse("dl_mirror", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Mirror { height, ripple });
+        err::OK
+    }
+
+    /// `dl_cut`, refusing in the order of SPEC-L.20.2.
+    pub(crate) fn dl_cut(&mut self, image: i32, edge: f32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_cut", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Cut { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_CUTS {
+            self.refuse("dl_cut", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if image == 0 {
+            self.refuse("dl_cut", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_cut", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let (lo, hi) = m3::CUT_EDGE;
+        if held.contains(&image) || !(lo..=hi).contains(&edge) {
+            self.refuse("dl_cut", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Cut { image, edge });
+        err::OK
+    }
+
+    /// `dl_matter`, refusing in the order of SPEC-L.18.2.
+    pub(crate) fn dl_matter(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_matter", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let held: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Matter { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || held.len() as u32 >= m3::MAX_MATTERS {
+            self.refuse("dl_matter", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::MATTER_ARG_BYTES as usize {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        let image = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let map = i32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let glow = f32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        if image == 0 || map == 0 {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        if [image, map]
+            .iter()
+            .any(|&id| id < 0 || id > i32::from(u16::MAX))
+        {
+            self.refuse("dl_matter", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let side_ok = self
+            .image_sizes
+            .get(&map)
+            .is_none_or(|&(w, h)| w == h && w.is_power_of_two() && w <= m3::MAX_IMAGE_SIDE);
+        if !side_ok || held.contains(&image) || !(0.0..=m3::MAX_GLOW).contains(&glow) {
+            self.refuse("dl_matter", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Matter { image, map, glow });
+        err::OK
+    }
+
+    /// `dl_many`, refusing in the order of SPEC-L.16.2.
+    pub(crate) fn dl_many(&mut self, model: i32, b: &[u8], count: i32) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::SCENE,
+            op::MESH,
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+            op::CLOUDS,
+            op::BEND,
+            op::MANY,
+        ];
+        if !self.dl_open || !self.layer_after(&after) {
+            self.refuse("dl_many", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if !(1..=m3::MAX_INSTANCES as i32).contains(&count) {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        let held: u32 = self
+            .list()
+            .iter()
+            .map(|o| match o {
+                Op::Many { count, .. } => *count as u32,
+                _ => 0,
+            })
+            .sum();
+        let (drawn, _, _, _) = self.layer_counts();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || held + count as u32 > m3::MAX_LIST_INSTANCES
+        {
+            self.refuse("dl_many", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::many_arg_bytes(count as u32) as usize || !self.models.contains_key(&model)
+        {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        let word =
+            |i: usize| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let f = |i: usize| f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        let (image, gloss, flags) = (word(0), f(1), word(2));
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_many", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let instances_ok = (0..count as usize).all(|k| {
+            let at = 3 + 15 * k;
+            (at..at + 12).all(|i| f(i).is_finite() && f(i).abs() <= m3::MAX_MAGNITUDE)
+                && (at + 12..at + 15).all(|i| (0.0..=m3::MAX_COLOUR).contains(&f(i)))
+        });
+        if !(0.0..=1.0).contains(&gloss) || !(0..=m3::MANY_KNOWN).contains(&flags) || !instances_ok
+        {
+            self.refuse("dl_many", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Many {
+            model,
+            count,
+            args: b.to_vec(),
+        });
+        err::OK
+    }
+
+    /// `dl_water`, refusing in the order of SPEC-L.14.2.
+    pub(crate) fn dl_water(&mut self, model: i32, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+            op::CLOUDS,
+            op::BEND,
+            op::MANY,
+            op::WATER,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_water", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let (drawn, tris, verts, _) = self.layer_counts();
+        let waters = self
+            .list()
+            .iter()
+            .filter(|o| matches!(o, Op::Water { .. }))
+            .count() as u32;
+        let this = self.models.get(&model).copied().unwrap_or((0, 0, 0));
+        if self.op_count >= limits::MAX_OPS_PER_FRAME
+            || drawn >= m3::MAX_MESHES
+            || waters >= m3::MAX_WATERS
+            || tris + this.1 > m3::MAX_TRIANGLES
+            || verts + this.2 > m3::MAX_LIST_VERTICES
+        {
+            self.refuse("dl_water", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::WATER_ARG_BYTES as usize || !self.models.contains_key(&model) {
+            self.refuse("dl_water", err::E_ARG);
+            return err::E_ARG;
+        }
+        let values: std::vec::Vec<f32> = b
+            .chunks_exact(4)
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect();
+        let most = m3::MAX_MAGNITUDE;
+        let valid = values.iter().all(|v| v.is_finite())
+            && values[..12].iter().all(|v| v.abs() <= most)
+            && values[12..15]
+                .iter()
+                .all(|&c| (0.0..=m3::MAX_WATER_COLOUR).contains(&c))
+            && values[15].abs() <= most
+            && values[16..].chunks_exact(4).all(|w| {
+                w.iter()
+                    .zip(m3::WAVE_RANGES)
+                    .all(|(&v, (lo, hi))| (lo..=hi).contains(&v))
+            });
+        if !valid {
+            self.refuse("dl_water", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Water { model, values });
+        err::OK
+    }
+
+    /// `dl_air`, refusing in the order of SPEC-L.12.2.
+    pub(crate) fn dl_air(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_air", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        if self.op_count >= limits::MAX_OPS_PER_FRAME {
+            self.refuse("dl_air", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::AIR_ARG_BYTES as usize {
+            self.refuse("dl_air", err::E_ARG);
+            return err::E_ARG;
+        }
+        let v: [f32; 2] = core::array::from_fn(|i| {
+            f32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])
+        });
+        let valid = v
+            .iter()
+            .zip(m3::AIR_RANGES)
+            .all(|(&x, (lo, hi))| (lo..=hi).contains(&x));
+        if !valid {
+            self.refuse("dl_air", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Air(v));
+        err::OK
+    }
+
+    /// `dl_rim`, refusing in the order of SPEC-L.10.2.
+    pub(crate) fn dl_rim(&mut self, b: &[u8]) -> i32 {
+        use vy_abi::op;
+        let after = [
+            op::LOOK,
+            op::LIGHT,
+            op::SHADE,
+            op::GRADE,
+            op::RELIEF,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+        ];
+        if !self.dl_open || !self.has_look() || !self.layer_after(&after) {
+            self.refuse("dl_rim", err::E_DL_STATE);
+            return err::E_DL_STATE;
+        }
+        let rims: std::vec::Vec<i32> = self
+            .list()
+            .iter()
+            .filter_map(|o| match o {
+                Op::Rim { image, .. } => Some(*image),
+                _ => None,
+            })
+            .collect();
+        if self.op_count >= limits::MAX_OPS_PER_FRAME || rims.len() as u32 >= m3::MAX_RIMS {
+            self.refuse("dl_rim", err::E_DL_FULL);
+            return err::E_DL_FULL;
+        }
+        if b.len() != m3::RIM_ARG_BYTES as usize {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        let image = i32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let strength = f32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let width = f32::from_le_bytes([b[8], b[9], b[10], b[11]]);
+        if image == 0 {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        if image < 0 || image > i32::from(u16::MAX) {
+            self.refuse("dl_rim", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        let r = m3::RIM_RANGES;
+        if rims.contains(&image)
+            || !(r[0].0..=r[0].1).contains(&strength)
+            || !(r[1].0..=r[1].1).contains(&width)
+        {
+            self.refuse("dl_rim", err::E_ARG);
+            return err::E_ARG;
+        }
+        self.op_count += 1;
+        self.ops.push(Op::Rim {
+            image,
+            strength,
+            width,
+        });
         err::OK
     }
 

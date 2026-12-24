@@ -32,6 +32,7 @@ pub mod keymap;
 pub mod markdown;
 pub mod netlimit;
 pub mod pace;
+pub mod pad;
 pub mod page;
 pub mod paths;
 pub mod process;
@@ -91,6 +92,18 @@ mod tests {
                     "sprites left to the software path",
                     "GL failed",
                     "presentation:",
+                ][..],
+            ),
+            (
+                "Visa Dacket.cmd",
+                5,
+                &[
+                    "GL failed",
+                    "GL cannot draw the 3D layer",
+                    "3D layer drawn by the GPU",
+                    "3D layer left out",
+                    "3D layer drawn by the CPU",
+                    "3D layer on the GPU:",
                 ][..],
             ),
             (
@@ -228,7 +241,7 @@ mod tests {
         let resources = inputs
             .into_iter()
             .zip(&manifest.resources)
-            .map(|(i, r)| (i.bytes, r.w.zip(r.h)))
+            .map(|(i, r)| (i.bytes, vy_render::Resource::declared(&r.mime, r.w, r.h)))
             .collect();
         LoadedPage {
             display: format!("vy://{authority}/"),
@@ -281,6 +294,7 @@ mod tests {
             sandbox: None,
             inaccessible: true,
             needs_gpu: false,
+            too_slow: false,
             locked: false,
             sealed_box: false,
             withheld: None,

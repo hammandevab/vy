@@ -303,6 +303,7 @@ fn spec_11_3_9_the_line_says_what_the_rows_would() {
             sandbox: None,
             inaccessible: false,
             needs_gpu: false,
+            too_slow: false,
             locked: true,
             sealed_box: false,
             withheld: None,

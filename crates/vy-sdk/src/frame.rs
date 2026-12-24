@@ -302,6 +302,47 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_picture`: draw the rectangle `src` of image `id` over `r`,
+    /// filtered: smooth at any size, where [`Frame::sprite`] and
+    /// [`Frame::image`] take one pixel for each and turn a painted picture
+    /// jagged (SPEC-L.35). `tint` is laid over every pixel: white is the
+    /// picture as it is, white with half the alpha is the picture half
+    /// faded in, a grey one a picture that rests. A rectangle that reaches
+    /// outside the image is `Arg` and nothing is drawn (SPEC-L.34.2).
+    ///
+    /// The picture lands on whole pixels, so one that glides moves a pixel
+    /// at a time. Ship it at the largest size it is drawn at: shrunk to
+    /// less than a quarter of its own, it leaves pixels out. ABI 1.9.
+    pub fn picture(
+        &mut self,
+        r: Rect,
+        id: ResourceId,
+        src: Source,
+        tint: Color,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        if id.0 == 0 {
+            return Err(VyError::Resource);
+        }
+        // SAFETY: no pointers.
+        check(unsafe {
+            raw::dl_picture(
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                i32::from(id.0),
+                i32::from(src.x),
+                i32::from(src.y),
+                i32::from(src.w),
+                i32::from(src.h),
+                tint.as_i32(),
+            )
+        })?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_scene`: the 3D layer's scene (SPEC-D.5.3), first in the list:
     /// after any other op it is `DlState` (SPEC-D.4.2). ABI 1.1.
     pub fn scene(&mut self, scene: &crate::m3::Scene) -> Result<(), VyError> {
@@ -395,6 +436,162 @@ impl Frame {
         Ok(())
     }
 
+    /// `dl_toon`: the layer drawn as a drawing, in tones with ink lines
+    /// (SPEC-L.6.2, SPEC-L.7), after the reliefs and before the bent
+    /// models and the glass (SPEC-L.6.1); at most one, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn toon(&mut self, toon: &crate::m3::Toon) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::toon(toon)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_focus`: the layer sharp at a distance from the eye and soft
+    /// before and behind it, as through a camera's lens (SPEC-L.8.2,
+    /// SPEC-L.9), after the drawing style and before the bent models and
+    /// the glass (SPEC-L.8.1); at most one, and it needs a [`Frame::look`].
+    /// ABI 1.9.
+    pub fn focus(&mut self, focus: &crate::m3::Focus) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::focus(focus)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_rim`: the lit meshes with the image get a light edge in the
+    /// sun's colour where they turn away from the eye with the sun behind
+    /// them (SPEC-L.10.2, SPEC-L.11), after the focus and before the bent
+    /// models and the glass (SPEC-L.10.1); one an image, at most 64 a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn rim(&mut self, rim: &crate::m3::Rim) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::rim(rim)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_air`: the fog and the haze towards the sun thinned out with
+    /// height (SPEC-L.12.2, SPEC-L.13), after the rims and before the bent
+    /// models and the glass (SPEC-L.12.1); at most one, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn air(&mut self, air: &crate::m3::Air) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::air(air)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_matter`: the lit meshes with an image get a map, a second image
+    /// whose red says where they shine and whose blue where they glow
+    /// (SPEC-L.18.2, SPEC-L.19), after the air and before the bent models
+    /// (SPEC-L.18.1); one an image, at most 64 a frame, and it needs a
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn matter(&mut self, matter: &crate::m3::Matter) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::matter(matter)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_cut`: where an image's alpha is below the edge, the meshes with
+    /// the image have holes, in the picture and in their shadow
+    /// (SPEC-L.20.2, SPEC-L.21), after the [`Frame::matter`] and before
+    /// the bent models (SPEC-L.20.1); one an image, at most 64 a frame. It
+    /// needs no [`Frame::look`]. ABI 1.9.
+    pub fn cut(&mut self, cut: &crate::m3::Cut) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::cut(cut)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_mirror`: the water mirrors what stands above its plane, not
+    /// the sky alone (SPEC-L.22.2, SPEC-L.23), after the [`Frame::cut`]
+    /// and before the bent models and the water (SPEC-L.22.1); one a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn mirror(&mut self, mirror: &crate::m3::Mirror) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::mirror(mirror)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_far`: a second shadow map, where the scene's does not reach
+    /// (SPEC-L.24.2, SPEC-L.25), after the [`Frame::mirror`] and before
+    /// the bent models (SPEC-L.24.1); one a frame. It needs no
+    /// [`Frame::look`]. ABI 1.9.
+    pub fn far(&mut self, far: &crate::m3::Far) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::far(far)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_sheer`: the meshes with an image take the sun's light on their
+    /// backs too (SPEC-L.26.2, SPEC-L.27), after the [`Frame::far`] and
+    /// before the bent models (SPEC-L.26.1); one an image, at most 64 a
+    /// frame, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn sheer(&mut self, sheer: &crate::m3::Sheer) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::sheer(sheer)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_wind`: the vertices of the meshes with an image sway in the wind
+    /// (SPEC-L.28.2, SPEC-L.29), after the [`Frame::sheer`] and before the
+    /// bent models (SPEC-L.28.1); one an image, at most 64 a frame, and no
+    /// [`Frame::look`] needed. ABI 1.9.
+    pub fn wind(&mut self, wind: &crate::m3::Wind) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::wind(wind)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_clouds`: an image over the sun's light, so that what receives
+    /// shadow has less sun where it is dark (SPEC-L.30.2, SPEC-L.31), after
+    /// the [`Frame::wind`] and before the bent models (SPEC-L.30.1); one a
+    /// frame, and no [`Frame::look`] needed. ABI 1.9.
+    pub fn clouds(&mut self, clouds: &crate::m3::Clouds) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::clouds(clouds)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_water`: the model drawn as water, its waves at the page's time
+    /// mirroring the sky and the sun (SPEC-L.14.2, SPEC-L.15), after the
+    /// bent models and before the glass (SPEC-L.14.1); at most 16 a frame,
+    /// each counted as a mesh, and it needs a [`Frame::look`]. ABI 1.9.
+    pub fn water(
+        &mut self,
+        model: crate::m3::ModelId,
+        water: &crate::m3::Water,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::water(model, water)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_many`: the model drawn once for each instance, with the
+    /// instance's matrix and tint and `many`'s image, gloss and flags
+    /// (SPEC-L.16.2, SPEC-L.17), where a bent model may stand
+    /// (SPEC-L.16.1); 1 to 4 096 instances, at most 65 536 a frame, each
+    /// counted with the model's triangles and vertices. ABI 1.9.
+    pub fn many(
+        &mut self,
+        model: crate::m3::ModelId,
+        many: &crate::m3::Many,
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::many(model, many)?;
+        self.ops += 1;
+        Ok(())
+    }
+
     /// `dl_bend`: a model with a skin ([`crate::m3::upload_skin`]) drawn as
     /// `mesh` would draw it, with each vertex bent by its joints' matrices
     /// (SPEC-L.2.2, SPEC-L.3.1), one for each of the model's joints. After
@@ -408,6 +605,37 @@ impl Frame {
     ) -> Result<(), VyError> {
         self.slot()?;
         crate::m3::bend(model, mesh, joints)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_sparks`: 1 to 16 384 squares facing the eye, drawn as glass in
+    /// their order with `look`'s image, tint and blending, each with its
+    /// colour's alpha (SPEC-L.4.1, SPEC-L.5.1, SPEC-L.5.3). Among the
+    /// glass, in any order with it (SPEC-L.4.3); at most 65 536 a frame.
+    /// ABI 1.9.
+    pub fn sparks(
+        &mut self,
+        look: &crate::m3::Sparks,
+        sparks: &[crate::m3::Spark],
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::sparks(look, sparks)?;
+        self.ops += 1;
+        Ok(())
+    }
+
+    /// `dl_trail`: a band facing the eye through 2 to 256 points, drawn as
+    /// glass with `look`'s image along it (SPEC-L.4.2, SPEC-L.5.2,
+    /// SPEC-L.5.3), for the trace of a sword or a spell. Among the glass
+    /// (SPEC-L.4.3). ABI 1.9.
+    pub fn trail(
+        &mut self,
+        look: &crate::m3::Trail,
+        points: &[crate::m3::TrailPoint],
+    ) -> Result<(), VyError> {
+        self.slot()?;
+        crate::m3::trail(look, points)?;
         self.ops += 1;
         Ok(())
     }

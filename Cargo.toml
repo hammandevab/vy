@@ -22,6 +22,7 @@ members = [
     "crates/vy-id",
     "crates/vy-brev",
     "crates/vy-sealed",
+    "crates/vy-3dfall",
 ]
 # modules/* byggs separat för wasm32 (tools/build_modules.sh); vendor/* är andras kod
 # (se [patch.crates-io] sist i filen)

@@ -73,6 +73,15 @@ impl SdkPin {
         }
     }
 
+    /// What the project's `Dockerfile` fetches Vy's tools at: the same
+    /// commit as the SDK, or the tag.
+    pub fn git_ref(&self) -> String {
+        match self {
+            SdkPin::Commit(c) => c.clone(),
+            SdkPin::Tag => format!("refs/tags/{SDK_TAG}"),
+        }
+    }
+
     /// What `vy-dev new` says of it.
     pub fn describe(&self) -> String {
         match self {
@@ -234,7 +243,7 @@ impl Scaffold {
         // which the site's connector gives an assistant too.
         let [(lib_rs, lib_text), (manifest, manifest_text)] =
             vy_bygg::template::page(name, &today());
-        let files = [
+        let mut files = vec![
             (
                 "Cargo.toml",
                 CARGO_TOML
@@ -255,6 +264,12 @@ impl Scaffold {
                     .replace("{sdk_readme}", SDK_README.trim_end()),
             ),
         ];
+        // An SDK on this computer is not in an image that is built elsewhere.
+        if self.sdk.is_none() {
+            let vy = SdkPin::this_build().git_ref();
+            files.push(("Dockerfile", dockerfile(name, &vy)));
+            files.push((".dockerignore", DOCKERIGNORE.to_string()));
+        }
         let mut written = Vec::new();
         for (rel, text) in files {
             let path = self.dir.join(rel);
@@ -268,6 +283,68 @@ impl Scaffold {
         Ok(written)
     }
 }
+
+/// The project's own `Dockerfile`: the page as a site of its own on any
+/// host that builds one, with Vy's tools fetched at `vy` (`docs/RAILWAY.md`).
+pub fn dockerfile(name: &str, vy: &str) -> String {
+    DOCKERFILE.replace("{name}", name).replace("{vy}", vy)
+}
+
+const DOCKERFILE: &str = r#"# syntax=docker/dockerfile:1
+# {name} som en egen sajt. Railway, eller en annan värd som bygger en Dockerfile, behöver bara
+# det här repot: https://github.com/hammandevab/vy/blob/main/docs/RAILWAY.md
+#
+#   docker build -t {name} . && docker run -p 8080:8080 {name}
+#
+# Sedan finns sidan på http://localhost:8080/webb/{name} och vy://localhost:8080/{name}.
+
+# 1. Vy:s verktyg, vid samma commit som SDK:t i Cargo.toml. Steget är långt första gången och
+#    ligger sedan kvar i värdens cache tills raden ARG VY ändras.
+FROM rust:1.97-slim-bookworm AS verktyg
+ENV RUSTUP_TOOLCHAIN=1.97.0 CARGO_NET_RETRY=10 CARGO_BUILD_JOBS=4
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git clang llvm \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
+ARG VY={vy}
+WORKDIR /vy
+RUN git init -q . \
+    && git fetch -q --depth 1 https://github.com/hammandevab/vy "$VY" \
+    && git checkout -q FETCH_HEAD
+RUN cargo build --release --locked -p vy-dev
+# Webbvisningen, som visar sidan i en vanlig webbläsare.
+RUN CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar CARGO_TARGET_DIR=/vy/target \
+      cargo build --release --locked --manifest-path tools/webb-prov/Cargo.toml --target wasm32-unknown-unknown \
+    && tools/webb_site.sh target/wasm32-unknown-unknown/release/vy_webb_prov.wasm /webb
+
+# 2. Sidan: byggd, kontrollerad mot ABI:t och manifestet, och signerad med en nyckel som ingen
+#    behåller. Ett fel här stoppar bygget, och den förra versionen ligger kvar hos värden.
+FROM verktyg AS sida
+WORKDIR /sida
+COPY . .
+RUN /vy/target/release/vy-dev build . --key /tmp/bygg.key --out /sajt/{name}.vyp \
+    && cp -r /webb/webb /sajt/webb \
+    && if [ -f room/Cargo.toml ]; then \
+         cargo build --release --target wasm32-unknown-unknown --manifest-path room/Cargo.toml --target-dir /rum \
+         && cp /rum/wasm32-unknown-unknown/release/*.wasm /sajt/{name}.room.wasm; \
+       fi
+
+# 3. Det som körs: sajten och ett program. Sidan signeras om när det startar, med utgivarens
+#    nyckel: VY_KEY, eller en som skapas på volymen, eller en tillfällig.
+FROM debian:bookworm-slim
+COPY --from=verktyg /vy/target/release/vy-dev /usr/local/bin/vy-dev
+COPY --from=sida /sajt /sajt
+ENV PORT=8080
+EXPOSE 8080
+CMD ["vy-dev", "host", "/sajt"]
+"#;
+
+const DOCKERIGNORE: &str = "\
+**/target
+.git
+**/*.key
+**/*.vyp
+";
 
 const CARGO_TOML: &str = r#"[package]
 name = "{name}"
@@ -298,7 +375,7 @@ panic = "abort"
 [workspace]
 "#;
 
-const GITIGNORE: &str = "/target\n/preview*.png\n/semantic*.json\n*.vyp\n";
+const GITIGNORE: &str = "/target\n*.key\n/preview*.png\n/semantic*.json\n*.vyp\n";
 
 const CLAUDE_MD: &str = r##"# {name} – en Vy-sida
 
@@ -365,6 +442,15 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
 - `semantic.json` har en nod för varje synlig text och kontroll.
 - `vy-dev build` går igenom: manifestet beskriver modulen (`memory_max`, resurser, capabilities).
 - `cargo test` är grönt.
+
+## Ut på nätet
+
+`Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway: en
+push bygger sidan, kontrollerar den som `vy-dev build` och visar den i webbläsaren på `/webb/{name}` och
+i VyberWeb på `/{name}`. Går bygget inte igenom ligger den förra versionen kvar. Saknar datorn `vy-dev`
+och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. Byt aldrig
+bara den ena av `rev` i `Cargo.toml` och `ARG VY` i `Dockerfile`: de är samma commit. Nycklar (`*.key`)
+hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
 
 ## Komponenter (`vy_sdk::ui`)
 
@@ -633,7 +719,7 @@ mod tests {
         assert!(read("tools/build_release.sh").contains(". tools/repro_env.sh"));
     }
 
-    /// The scaffold writes the five files with the name filled in, refuses
+    /// The scaffold writes its files with the name filled in, refuses
     /// a non-empty directory, a checkout without the SDK and a bad name,
     /// and the `CLAUDE.md` carries the loop, the API summary and the SDK
     /// README.
@@ -649,6 +735,8 @@ mod tests {
         };
         let files = s.create().unwrap();
         assert_eq!(files.len(), 5);
+        // An SDK on this computer is in no image: no Dockerfile.
+        assert!(!dir.join("min-sida/Dockerfile").exists());
         let cargo = std::fs::read_to_string(dir.join("min-sida/Cargo.toml")).unwrap();
         assert!(cargo.contains("name = \"min-sida\""));
         assert!(cargo.contains("vy-sdk = { path = \""));
@@ -677,6 +765,21 @@ mod tests {
         git.create().unwrap();
         let cargo = std::fs::read_to_string(dir.join("annan/Cargo.toml")).unwrap();
         assert!(cargo.contains(&SdkPin::this_build().dependency()));
+        // With one from the network, a Dockerfile that fetches the tools at
+        // the same commit and keeps no key out of the repository.
+        let docker = std::fs::read_to_string(dir.join("annan/Dockerfile")).unwrap();
+        let vy = SdkPin::this_build().git_ref();
+        assert!(docker.contains(&format!("\nARG VY={vy}\n")), "{docker}");
+        assert!(docker.contains("--out /sajt/annan.vyp"));
+        assert!(!docker.contains("{name}") && !docker.contains("{vy}"));
+        assert!(
+            !docker.contains("\\\\"),
+            "one backslash ends a line: {docker}"
+        );
+        let ignored = std::fs::read_to_string(dir.join("annan/.dockerignore")).unwrap();
+        assert!(ignored.lines().any(|l| l == "**/*.key"), "in every folder");
+        let kept_out = std::fs::read_to_string(dir.join("annan/.gitignore")).unwrap();
+        assert!(kept_out.lines().any(|l| l == "*.key"));
         let bad = Scaffold {
             dir: dir.join("x"),
             name: "x".into(),
@@ -715,7 +818,7 @@ mod tests {
                 .map(str::trim)
                 .filter(|l| l.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
                 .map(|l| {
-                    l.split([' ', ',', '{'])
+                    l.split([' ', ',', '{', '('])
                         .next()
                         .unwrap()
                         .trim_end_matches(',')
@@ -746,10 +849,12 @@ mod tests {
         assert!(names.iter().any(|n| n == "TextBox"), "{names:?}");
         // What a version under work adds is not in the template until a
         // client with it is released (crate::handbook::UNDER_WORK): Brev's
-        // answer, of ABI 1.7, and the events of sealed text, of 1.8.
-        let under_work = ["MsgDone", "MsgSize", "MsgSent", "MsgShow"];
-        assert!(crate::handbook::UNDER_WORK.contains(&"1.7"));
-        assert!(crate::handbook::UNDER_WORK.contains(&"1.8"));
+        // answer, of ABI 1.7, the events of sealed text, of 1.8, and the
+        // gamepad's, of 1.9.
+        let under_work = ["MsgDone", "MsgSize", "MsgSent", "MsgShow", "Pad"];
+        for version in ["1.7", "1.8", "1.9"] {
+            assert!(crate::handbook::UNDER_WORK.contains(&version));
+        }
         for name in under_work {
             assert!(names.iter().any(|n| n == name), "{name}");
             assert!(!CLAUDE_MD.contains(name), "{name} is of an ABI under work");

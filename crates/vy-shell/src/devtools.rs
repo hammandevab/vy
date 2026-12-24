@@ -275,6 +275,120 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 detail: format!("modell {} {} leder", b.mesh.model, b.joints.len()),
                 rect: None,
             },
+            vy_dl::Op::Sparks(sp) => OpInfo {
+                name: "SPARKS",
+                bytes: sp.bytes(),
+                detail: format!(
+                    "{} gnistor bild {}{}",
+                    sp.sparks.len(),
+                    sp.image,
+                    if i32::from(sp.flags) & vy_abi::m3::ADDITIVE != 0 {
+                        " adderande"
+                    } else {
+                        ""
+                    }
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Trail(t) => OpInfo {
+                name: "TRAIL",
+                bytes: t.bytes(),
+                detail: format!("{} punkter bild {}", t.points.len(), t.image),
+                rect: None,
+            },
+            vy_dl::Op::Toon(t) => OpInfo {
+                name: "TOON",
+                bytes: vy_dl::TOON_BYTES,
+                detail: format!(
+                    "{} toner, linjer {:.1} px, kant {:.3}",
+                    t.bands, t.ink, t.edge
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Focus(f) => OpInfo {
+                name: "FOCUS",
+                bytes: vy_dl::FOCUS_BYTES,
+                detail: format!(
+                    "skarpt på {:.1}, mjukt {:.2}, storlek {}",
+                    f.distance, f.blur, f.size
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Sheer(s) => OpInfo {
+                name: "SHEER",
+                bytes: vy_dl::SHEER_BYTES,
+                detail: format!("bild {}, genomsken {:.2}", s.image, s.amount),
+                rect: None,
+            },
+            vy_dl::Op::Clouds(c) => OpInfo {
+                name: "CLOUDS",
+                bytes: vy_dl::CLOUDS_BYTES,
+                detail: format!(
+                    "bild {}, skala {:.1}, flyttad ({:.2}, {:.2}), styrka {:.2}",
+                    c.image, c.scale, c.x, c.z, c.strength
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Wind(w) => OpInfo {
+                name: "WIND",
+                bytes: vy_dl::WIND_BYTES,
+                detail: format!(
+                    "bild {}, vind ({:.2}, {:.2}), fas {:.2}",
+                    w.image, w.x, w.z, w.phase
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Far(f) => OpInfo {
+                name: "FAR",
+                bytes: vy_dl::FAR_BYTES,
+                detail: format!(
+                    "mitt ({:.1}, {:.1}, {:.1}), radie {:.1}, räckvidd {:.1}",
+                    f.centre[0], f.centre[1], f.centre[2], f.radius, f.reach
+                ),
+                rect: None,
+            },
+            vy_dl::Op::Mirror(m) => OpInfo {
+                name: "MIRROR",
+                bytes: vy_dl::MIRROR_BYTES,
+                detail: format!("plan {:.2}, krusning {:.1}", m.height, m.ripple),
+                rect: None,
+            },
+            vy_dl::Op::Cut(c) => OpInfo {
+                name: "CUT",
+                bytes: vy_dl::CUT_BYTES,
+                detail: format!("bild {}, kant {:.2}", c.image, c.edge),
+                rect: None,
+            },
+            vy_dl::Op::Matter(m) => OpInfo {
+                name: "MATTER",
+                bytes: vy_dl::MATTER_BYTES,
+                detail: format!("bild {}, karta {}, sken {:.1}", m.image, m.map, m.glow),
+                rect: None,
+            },
+            vy_dl::Op::Many(m) => OpInfo {
+                name: "MANY",
+                bytes: vy_abi::m3::many_bytes(m.instances.len() as u32) as usize,
+                detail: format!("modell {}, {} gånger", m.model, m.instances.len()),
+                rect: None,
+            },
+            vy_dl::Op::Water(w) => OpInfo {
+                name: "WATER",
+                bytes: vy_dl::WATER_BYTES,
+                detail: format!("modell {}, tid {:.2}", w.model, w.time),
+                rect: None,
+            },
+            vy_dl::Op::Air(a) => OpInfo {
+                name: "AIR",
+                bytes: vy_dl::AIR_BYTES,
+                detail: format!("dimma under {:.1}, tunnare var {:.1}", a.base, a.falloff),
+                rect: None,
+            },
+            vy_dl::Op::Rim(r) => OpInfo {
+                name: "RIM",
+                bytes: vy_dl::RIM_BYTES,
+                detail: format!("bild {}, styrka {:.2}, bredd {:.2}", r.image, r.strength, r.width),
+                rect: None,
+            },
             vy_dl::Op::Relief(r) => OpInfo {
                 name: "RELIEF",
                 bytes: vy_dl::RELIEF_BYTES,
@@ -335,6 +449,22 @@ pub fn ops(display_list: &[u8]) -> Vec<OpInfo> {
                 bytes: 1,
                 detail: String::new(),
                 rect: None,
+            },
+            vy_dl::Op::Picture {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src: [sx, sy, sw, sh],
+                tint,
+            } => OpInfo {
+                name: "PICTURE",
+                bytes: vy_dl::PICTURE_BYTES,
+                detail: format!(
+                    "{x:.0},{y:.0} {w:.0}×{h:.0} resurs {resource_id} källa {sx},{sy} {sw}×{sh} #{tint:08x}"
+                ),
+                rect: Some(Rect::new(x, y, w, h)),
             },
             vy_dl::Op::Sprite {
                 x,

@@ -13,7 +13,9 @@ use vy_abi::limits;
 /// Maximum uncompressed module size in bytes (SPEC-4.1.4).
 pub const MAX_MODULE_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum total resource size in bytes (SPEC-4.1.5).
-pub const MAX_RESOURCES_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_RESOURCES_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum size of one resource in bytes (SPEC-4.1.5).
+pub const MAX_RESOURCE_BYTES: u64 = 32 * 1024 * 1024;
 /// Largest `storage` quota granted without asking (SPEC-8.2.3): 1 MB.
 pub const AUTO_STORAGE_QUOTA_KB: u32 = 1024;
 /// Resource media types of 1.0 (SPEC-4.1.5); "raw data" is
@@ -110,7 +112,14 @@ pub enum Problem {
         /// Actual size.
         actual: u64,
     },
-    /// Resources total over 32 MB (SPEC-4.1.5).
+    /// One resource is over 32 MB (SPEC-4.1.5).
+    ResourceTooLarge {
+        /// Resource index.
+        index: u32,
+        /// Its bytes.
+        bytes: u64,
+    },
+    /// Resources total over 128 MB (SPEC-4.1.5).
     ResourcesTooLarge {
         /// Total bytes.
         bytes: u64,
@@ -273,6 +282,10 @@ impl fmt::Display for Problem {
             } => write!(
                 f,
                 "resource {index} size {declared} declared, {actual} actual"
+            ),
+            Self::ResourceTooLarge { index, bytes } => write!(
+                f,
+                "resource {index} is {bytes} bytes, at most {MAX_RESOURCE_BYTES} (SPEC-4.1.5)"
             ),
             Self::ResourcesTooLarge { bytes } => write!(
                 f,
@@ -532,7 +545,7 @@ fn is_url_with(s: &str, schemes: &[&str]) -> bool {
 impl Manifest {
     /// The size limits of §4 applied to what the manifest *declares*, before
     /// any bytes exist: `module.size` at most 8 MB (SPEC-4.1.4) and the
-    /// resources at most 32 MB together (SPEC-4.1.5). A client fetching the
+    /// resources at most 32 MB each and 128 MB together (SPEC-4.1.5). A client fetching the
     /// bare-manifest form (SPEC-7.2.1) checks this before it downloads a
     /// single blob, so a manifest cannot make it buffer more than a package
     /// may hold; [`Manifest::validate`] checks the same against the bytes.
@@ -543,6 +556,21 @@ impl Manifest {
                 bytes: usize::try_from(self.module.size).unwrap_or(usize::MAX),
             });
         }
+        self.resources_too_large(&mut p);
+        p
+    }
+
+    /// Each resource, and all of them, against the limits of SPEC-4.1.5, by
+    /// the sizes the manifest declares.
+    fn resources_too_large(&self, p: &mut Vec<Problem>) {
+        for (index, r) in (1..).zip(&self.resources) {
+            if r.size > MAX_RESOURCE_BYTES {
+                p.push(Problem::ResourceTooLarge {
+                    index,
+                    bytes: r.size,
+                });
+            }
+        }
         let total = self
             .resources
             .iter()
@@ -550,7 +578,6 @@ impl Manifest {
         if total > MAX_RESOURCES_BYTES {
             p.push(Problem::ResourcesTooLarge { bytes: total });
         }
-        p
     }
 
     /// Every reason this manifest does not describe `module` and
@@ -639,6 +666,12 @@ impl Manifest {
         for (i, r) in self.resources.iter().enumerate() {
             let index = i as u32 + 1;
             total = total.saturating_add(r.size);
+            if r.size > MAX_RESOURCE_BYTES {
+                p.push(Problem::ResourceTooLarge {
+                    index,
+                    bytes: r.size,
+                });
+            }
             if !RESOURCE_MIMES.contains(&r.mime.as_str()) {
                 p.push(Problem::ResourceMimeUnknown {
                     index,

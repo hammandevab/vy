@@ -1207,7 +1207,8 @@ pub fn render(
             | Op::Text { .. }
             | Op::Image { .. }
             | Op::Path { .. }
-            | Op::Sprite { .. } => Ok(()),
+            | Op::Sprite { .. }
+            | Op::Picture { .. } => Ok(()),
             // The M1 reference knows no 3D layer (SPEC-D.4.1).
             Op::Scene(_)
             | Op::Mesh(_)
@@ -1217,7 +1218,22 @@ pub fn render(
             | Op::Shade(_)
             | Op::Grade(_)
             | Op::Relief(_)
-            | Op::Bend(_) => Ok(()),
+            | Op::Bend(_)
+            | Op::Sparks(_)
+            | Op::Trail(_)
+            | Op::Toon(_)
+            | Op::Focus(_)
+            | Op::Rim(_)
+            | Op::Air(_)
+            | Op::Water(_)
+            | Op::Many(_)
+            | Op::Matter(_)
+            | Op::Cut(_)
+            | Op::Mirror(_)
+            | Op::Far(_)
+            | Op::Sheer(_)
+            | Op::Wind(_)
+            | Op::Clouds(_) => Ok(()),
             // The M3 rasterizer predates sealed text (SPEC appendix K).
             Op::Letter(_) | Op::Compose(_) | Op::Find(_) => Ok(()),
         };

@@ -279,6 +279,23 @@ pub mod event {
         },
     ];
 
+    /// The gamepad's whole state (SPEC-L.33.1): a = the buttons that are
+    /// down ([`super::pad`]), b = the left stick and c = the right, d = the
+    /// triggers, each two halves of 16 bits. Since ABI 1.9.
+    pub const PAD: i32 = 13;
+
+    /// The kinds ABI 1.9 adds, in numeric order (SPEC appendix L).
+    pub const ADDED_1_9: [Kind; 1] = [Kind {
+        kind: PAD,
+        name: "PAD",
+        args: [
+            "knappar",
+            "vänster spak: x, y",
+            "höger spak: x, y",
+            "avtryckare: vänster, höger",
+        ],
+    }];
+
     /// Name of a kind of any minor version, or `None`.
     pub fn name_any(kind: i32) -> Option<&'static str> {
         name(kind).or_else(|| {
@@ -287,6 +304,7 @@ pub mod event {
                 .chain(&ADDED_1_4)
                 .chain(&ADDED_1_7)
                 .chain(&ADDED_1_8)
+                .chain(&ADDED_1_9)
                 .find(|k| k.kind == kind)
                 .map(|k| k.name)
         })
@@ -321,6 +339,108 @@ pub mod lock {
         (UNAVAILABLE, "låset kan inte ges nu"),
         (UNSUPPORTED, "låset kan inte ges i den här klienten"),
     ];
+}
+
+/// The gamepad in a `PAD` event (SPEC appendix L.33). Since ABI 1.9.
+pub mod pad {
+    /// The lower of the four (A, cross).
+    pub const SOUTH: i32 = 1;
+    /// The right of the four (B, circle).
+    pub const EAST: i32 = 1 << 1;
+    /// The left of the four (X, square).
+    pub const WEST: i32 = 1 << 2;
+    /// The upper of the four (Y, triangle).
+    pub const NORTH: i32 = 1 << 3;
+    /// The left shoulder button.
+    pub const LEFT_SHOULDER: i32 = 1 << 4;
+    /// The right shoulder button.
+    pub const RIGHT_SHOULDER: i32 = 1 << 5;
+    /// The left of the two in the middle (view, select).
+    pub const SELECT: i32 = 1 << 6;
+    /// The right of the two in the middle (menu, start).
+    pub const START: i32 = 1 << 7;
+    /// The left stick pressed in.
+    pub const LEFT_STICK: i32 = 1 << 8;
+    /// The right stick pressed in.
+    pub const RIGHT_STICK: i32 = 1 << 9;
+    /// The directional pad, up.
+    pub const UP: i32 = 1 << 10;
+    /// The directional pad, down.
+    pub const DOWN: i32 = 1 << 11;
+    /// The directional pad, left.
+    pub const LEFT: i32 = 1 << 12;
+    /// The directional pad, right.
+    pub const RIGHT: i32 = 1 << 13;
+
+    /// Every button there is; the bits above are 0.
+    pub const BUTTONS: i32 = (1 << 14) - 1;
+
+    /// What each button is, in bit order.
+    pub const NAMES: [(i32, &str); 14] = [
+        (SOUTH, "nedre (A, kryss)"),
+        (EAST, "högra (B, cirkel)"),
+        (WEST, "vänstra (X, fyrkant)"),
+        (NORTH, "övre (Y, triangel)"),
+        (LEFT_SHOULDER, "vänster axelknapp"),
+        (RIGHT_SHOULDER, "höger axelknapp"),
+        (SELECT, "den vänstra mittknappen (visa, välj)"),
+        (START, "den högra mittknappen (meny, start)"),
+        (LEFT_STICK, "vänster spak intryckt"),
+        (RIGHT_STICK, "höger spak intryckt"),
+        (UP, "styrkors upp"),
+        (DOWN, "styrkors ned"),
+        (LEFT, "styrkors vänster"),
+        (RIGHT, "styrkors höger"),
+    ];
+
+    /// A stick all the way to one side, and a trigger all the way in.
+    pub const FULL: i32 = 32767;
+
+    /// Two halves in one argument: the first in the lower 16 bits, the
+    /// second in the upper, each clamped to `low..=FULL`.
+    const fn pair(first: i32, second: i32, low: i32) -> i32 {
+        const fn clamp(v: i32, low: i32) -> i32 {
+            if v < low {
+                low
+            } else if v > FULL {
+                FULL
+            } else {
+                v
+            }
+        }
+        (clamp(first, low) & 0xFFFF) | (clamp(second, low) << 16)
+    }
+
+    /// `b` or `c` of a `PAD`: a stick's x to the right and y down, each
+    /// clamped to −[`FULL`]..=[`FULL`].
+    pub const fn stick(x: i32, y: i32) -> i32 {
+        pair(x, y, -FULL)
+    }
+
+    /// `d` of a `PAD`: the triggers, each clamped to 0..=[`FULL`].
+    pub const fn triggers(left: i32, right: i32) -> i32 {
+        pair(left, right, 0)
+    }
+
+    /// The two halves of `b`, `c` or `d`.
+    pub const fn halves(v: i32) -> (i32, i32) {
+        (v as i16 as i32, v >> 16)
+    }
+
+    /// The four arguments with everything outside the table cut to its
+    /// limits: no other button, no stick beyond its way, no negative
+    /// trigger.
+    pub const fn clamped(state: [i32; 4]) -> [i32; 4] {
+        let (lx, ly) = halves(state[1]);
+        let (rx, ry) = halves(state[2]);
+        let (l, r) = halves(state[3]);
+        [
+            state[0] & BUTTONS,
+            stick(lx, ly),
+            stick(rx, ry),
+            triggers(l, r),
+        ]
+    }
 }
 
 /// `level` argument of `log` (SPEC-5.2.1). A value outside 0..=3 is logged
@@ -620,6 +740,155 @@ pub mod m3 {
     pub const GRADE_ARG_BYTES: u32 = 20;
     /// Bytes `dl_relief` reads: `image: i32`, `depth: f32` (SPEC-I.2.4).
     pub const RELIEF_ARG_BYTES: u32 = 8;
+    /// Bytes `dl_toon` reads: `bands: i32`, then eleven `f32` (SPEC-L.6.2).
+    pub const TOON_ARG_BYTES: u32 = 48;
+    /// What `dl_toon` reads at `ptr`, little-endian (SPEC-L.6.2).
+    pub const TOON_ARG_FIELDS: &str =
+        "bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32";
+    /// Bytes of a `TOON` with its opcode (SPEC-L.6.3).
+    pub const TOON_BYTES: u32 = 46;
+    /// Most tones of a `TOON` (SPEC-L.6.2); 0 leaves the light as it is.
+    pub const MAX_BANDS: i32 = 4;
+    /// `soft`, a `shadow` channel, `flat`, `ink`, an `ink_rgb` channel,
+    /// `edge` and `crease` of a `TOON`: least and largest of each
+    /// (SPEC-L.6.2).
+    pub const TOON_RANGES: [(f32, f32); 7] = [
+        (0.0, 0.25),
+        (0.0, 2.0),
+        (0.0, 1.0),
+        (0.0, 4.0),
+        (0.0, 1.0),
+        (0.001, 1.0),
+        (0.0, 180.0),
+    ];
+    /// Bytes `dl_focus` reads: four `f32`, then `size: i32` (SPEC-L.8.2).
+    pub const FOCUS_ARG_BYTES: u32 = 20;
+    /// What `dl_focus` reads at `ptr`, little-endian (SPEC-L.8.2).
+    pub const FOCUS_ARG_FIELDS: &str = "distance, sharp, range, blur: f32; size: i32";
+    /// Bytes of a `FOCUS` with its opcode (SPEC-L.8.3).
+    pub const FOCUS_BYTES: u32 = 18;
+    /// `distance`, `sharp`, `range` and `blur` of a `FOCUS`: least and
+    /// largest of each (SPEC-L.8.2).
+    pub const FOCUS_RANGES: [(f32, f32); 4] = [
+        (0.0, 1_000_000.0),
+        (0.0, 1_000_000.0),
+        (0.001, 1_000_000.0),
+        (0.0, 1.0),
+    ];
+    /// Least and largest `size` of a `FOCUS`: the size of the glow's
+    /// pyramid the soft part is made at (SPEC-L.8.2, SPEC-L.9.2).
+    pub const FOCUS_SIZES: (i32, i32) = (1, 4);
+    /// Bytes `dl_rim` reads: `image: i32`, `strength`, `width: f32`
+    /// (SPEC-L.10.2).
+    pub const RIM_ARG_BYTES: u32 = 12;
+    /// What `dl_rim` reads at `ptr`, little-endian (SPEC-L.10.2).
+    pub const RIM_ARG_FIELDS: &str = "image: i32; strength, width: f32";
+    /// Bytes of a `RIM` with its opcode (SPEC-L.10.3).
+    pub const RIM_BYTES: u32 = 11;
+    /// `strength` and `width` of a `RIM`: least and largest of each
+    /// (SPEC-L.10.2).
+    pub const RIM_RANGES: [(f32, f32); 2] = [(0.0, 16.0), (0.01, 1.0)];
+    /// Most `RIM` in a list (SPEC-L.10.1).
+    pub const MAX_RIMS: u32 = 64;
+    /// Bytes `dl_air` reads: `base`, `falloff: f32` (SPEC-L.12.2).
+    pub const AIR_ARG_BYTES: u32 = 8;
+    /// What `dl_air` reads at `ptr`, little-endian (SPEC-L.12.2).
+    pub const AIR_ARG_FIELDS: &str = "base, falloff: f32";
+    /// Bytes of an `AIR` with its opcode (SPEC-L.12.3).
+    pub const AIR_BYTES: u32 = 9;
+    /// `base` and `falloff` of an `AIR`: least and largest of each
+    /// (SPEC-L.12.2).
+    pub const AIR_RANGES: [(f32, f32); 2] = [(-1_048_576.0, 1_048_576.0), (0.001, 1_048_576.0)];
+    /// Bytes `dl_water` reads: `m[12]`, `colour[3]`, `time` and four waves
+    /// of four `f32` (SPEC-L.14.2).
+    pub const WATER_ARG_BYTES: u32 = 128;
+    /// What `dl_water` reads at `ptr`, little-endian (SPEC-L.14.2).
+    pub const WATER_ARG_FIELDS: &str =
+        "m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32";
+    /// Bytes of a `WATER` with its opcode (SPEC-L.14.3).
+    pub const WATER_BYTES: u32 = 133;
+    /// Most `WATER` in a list (SPEC-L.14.1).
+    pub const MAX_WATERS: u32 = 16;
+    /// A wave's `angle`, `length`, `height` and `speed`: least and largest
+    /// of each (SPEC-L.14.2).
+    pub const WAVE_RANGES: [(f32, f32); 4] = [
+        (-1000.0, 1000.0),
+        (0.01, 100_000.0),
+        (0.0, 1000.0),
+        (-100_000.0, 100_000.0),
+    ];
+    /// Largest channel of a `WATER`'s `colour` (SPEC-L.14.2).
+    pub const MAX_WATER_COLOUR: f32 = 4.0;
+    /// What a pixel of a `WATER`'s polygons costs besides a `MESH`'s, for
+    /// its waves (SPEC-9.3.3).
+    pub const WAVE_UNITS_PER_PIXEL: u64 = 4;
+    /// Bytes `dl_matter` reads: `image`, `map: i32`, `glow: f32`
+    /// (SPEC-L.18.2).
+    pub const MATTER_ARG_BYTES: u32 = 12;
+    /// What `dl_matter` reads at `ptr`, little-endian (SPEC-L.18.2).
+    pub const MATTER_ARG_FIELDS: &str = "image, map: i32; glow: f32";
+    /// Bytes of a `MATTER` with its opcode (SPEC-L.18.3).
+    pub const MATTER_BYTES: u32 = 9;
+    /// Most `MATTER` in a list (SPEC-L.18.1).
+    pub const MAX_MATTERS: u32 = 64;
+    /// Largest `glow` of a `MATTER` (SPEC-L.18.2).
+    pub const MAX_GLOW: f32 = 64.0;
+    /// Bytes of a `CUT` with its opcode (SPEC-L.20.3).
+    pub const CUT_BYTES: u32 = 7;
+    /// Most `CUT` in a list (SPEC-L.20.1).
+    pub const MAX_CUTS: u32 = 64;
+    /// The range of a `CUT`'s `edge`, both ends in it (SPEC-L.20.2).
+    pub const CUT_EDGE: (f32, f32) = (0.01, 1.0);
+    /// Bytes of a `MIRROR` with its opcode (SPEC-L.22.3).
+    pub const MIRROR_BYTES: u32 = 9;
+    /// Largest magnitude of a `MIRROR`'s `height` (SPEC-L.22.2).
+    pub const MAX_MIRROR_HEIGHT: f32 = 1_048_576.0;
+    /// Largest `ripple` of a `MIRROR` (SPEC-L.22.2).
+    pub const MAX_RIPPLE: f32 = 64.0;
+    /// Bytes of a `FAR` with its opcode (SPEC-L.24.3).
+    pub const FAR_BYTES: u32 = 21;
+    /// Bytes of a `SHEER` with its opcode (SPEC-L.26.3).
+    pub const SHEER_BYTES: u32 = 7;
+    /// Most `SHEER` in a list (SPEC-L.26.1).
+    pub const MAX_SHEERS: u32 = 64;
+    /// Largest `amount` of a `SHEER` (SPEC-L.26.2).
+    pub const MAX_SHEER: f32 = 4.0;
+    /// Bytes of a `WIND` with its opcode (SPEC-L.28.3).
+    pub const WIND_BYTES: u32 = 15;
+    /// Most `WIND` in a list (SPEC-L.28.1).
+    pub const MAX_WINDS: u32 = 64;
+    /// Largest magnitude of a `WIND`'s `x` and `z` (SPEC-L.28.2).
+    pub const MAX_WIND: f32 = 1.0;
+    /// Largest `phase` of a `WIND`: 2π rounded to the nearest f32
+    /// (SPEC-L.28.2).
+    pub const MAX_PHASE: f32 = core::f32::consts::TAU;
+    /// Bytes of a `CLOUDS` with its opcode (SPEC-L.30.3).
+    pub const CLOUDS_BYTES: u32 = 19;
+    /// Smallest and largest `scale` of a `CLOUDS` (SPEC-L.30.2).
+    pub const CLOUD_SCALE: (f32, f32) = (0.01, 1_048_576.0);
+    /// Most instances of a `MANY` (SPEC-L.16.2).
+    pub const MAX_INSTANCES: u32 = 4096;
+    /// Most instances of a list's `MANY` together (SPEC-L.16.1).
+    pub const MAX_LIST_INSTANCES: u32 = 65_536;
+    /// Bytes of an instance, in what `dl_many` reads and in a `MANY`:
+    /// `m[12]` and `tint[3]` (SPEC-L.16.2, SPEC-L.16.3).
+    pub const INSTANCE_BYTES: u32 = 60;
+    /// Bit 3 of a `MANY`'s `flags`: what it draws has no lines of its own
+    /// under a `TOON` (SPEC-L.17.2). Bits 0 to 2 are as a `MESH`'s.
+    pub const UNLINED: i32 = 8;
+    /// Every bit of a `MANY`'s `flags` that means something (SPEC-L.16.2).
+    pub const MANY_KNOWN: i32 = KNOWN | UNLINED;
+    /// What `dl_many` reads at `ptr`, little-endian (SPEC-L.16.2).
+    pub const MANY_ARG_FIELDS: &str =
+        "image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32)";
+    /// Bytes `dl_many` reads for `count` instances (SPEC-L.16.2).
+    pub const fn many_arg_bytes(count: u32) -> u32 {
+        12 + INSTANCE_BYTES * count
+    }
+    /// Bytes of a `MANY` of `count` instances with its opcode (SPEC-L.16.3).
+    pub const fn many_bytes(count: u32) -> u32 {
+        14 + INSTANCE_BYTES * count
+    }
     /// What `dl_relief` reads at `ptr`, little-endian (SPEC-I.2.4).
     pub const RELIEF_ARG_FIELDS: &str = "image: i32; depth: f32";
     /// Least and largest `ao_radius` of a `SHADE`, in the world's units
@@ -689,6 +958,55 @@ pub mod m3 {
     /// (SPEC-L.2.4).
     pub const fn bend_bytes(joints: u32) -> u32 {
         74 + JOINT_BYTES * joints
+    }
+
+    /// Bytes of what `dl_sparks` reads before its sparks: `image: i32`,
+    /// `tint[3]: f32`, `cells: i32`, `flags: i32` (SPEC-L.4.1).
+    pub const SPARKS_HEADER_BYTES: u32 = 24;
+    /// Bytes of a spark in `dl_sparks` and `SPARKS` (SPEC-L.4.1).
+    pub const SPARK_BYTES: u32 = 24;
+    /// The fields of a spark, in order (SPEC-L.4.1).
+    pub const SPARK_FIELDS: &str = "x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16";
+    /// Most sparks of a `SPARKS` (SPEC-L.4.1).
+    pub const MAX_SPARKS: u32 = 16_384;
+    /// Most sparks of a list's `SPARKS` together (SPEC-L.4.3).
+    pub const MAX_LIST_SPARKS: u32 = 65_536;
+    /// Most cells along a side of a `SPARKS`'s image (SPEC-L.4.1).
+    pub const MAX_CELLS: u32 = 16;
+    /// The flags a `SPARKS` or `TRAIL` may have: `ADDITIVE`, as a `GLASS`
+    /// (SPEC-L.4.4).
+    pub const SPARKS_KNOWN: i32 = ADDITIVE;
+    /// What `dl_sparks` reads at `ptr`, little-endian (SPEC-L.4.1).
+    pub const SPARKS_ARG_FIELDS: &str =
+        "image: i32; tint[3]: f32; cells: i32; flags: i32; count × spark";
+    /// Bytes `dl_sparks` reads for `count` sparks (SPEC-L.4.1).
+    pub const fn sparks_arg_bytes(count: u32) -> u32 {
+        SPARKS_HEADER_BYTES + SPARK_BYTES * count
+    }
+    /// Bytes of a `SPARKS` of `count` sparks, its opcode with them
+    /// (SPEC-L.4.4).
+    pub const fn sparks_bytes(count: u32) -> u32 {
+        19 + SPARK_BYTES * count
+    }
+    /// Bytes of what `dl_trail` reads before its points: `image: i32`,
+    /// `tint[3]: f32`, `flags: i32` (SPEC-L.4.2).
+    pub const TRAIL_HEADER_BYTES: u32 = 20;
+    /// Bytes of a point in `dl_trail` and `TRAIL` (SPEC-L.4.2).
+    pub const TRAIL_POINT_BYTES: u32 = 20;
+    /// The fields of a point of a trail, in order (SPEC-L.4.2).
+    pub const TRAIL_POINT_FIELDS: &str = "x, y, z, width: f32; r, g, b, a: u8";
+    /// Least and most points of a `TRAIL` (SPEC-L.4.2).
+    pub const TRAIL_POINTS: (u32, u32) = (2, 256);
+    /// What `dl_trail` reads at `ptr`, little-endian (SPEC-L.4.2).
+    pub const TRAIL_ARG_FIELDS: &str = "image: i32; tint[3]: f32; flags: i32; count × point";
+    /// Bytes `dl_trail` reads for `count` points (SPEC-L.4.2).
+    pub const fn trail_arg_bytes(count: u32) -> u32 {
+        TRAIL_HEADER_BYTES + TRAIL_POINT_BYTES * count
+    }
+    /// Bytes of a `TRAIL` of `count` points, its opcode with them
+    /// (SPEC-L.4.4).
+    pub const fn trail_bytes(count: u32) -> u32 {
+        18 + TRAIL_POINT_BYTES * count
     }
 }
 
@@ -1016,6 +1334,57 @@ pub mod op {
     /// model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8;
     /// joints: u16; joint[joints][12]: f32 (SPEC-L.2.4).
     pub const BEND: u8 = 0x15;
+    /// Squares facing the eye, drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    pub const SPARKS: u8 = 0x16;
+    /// A band facing the eye, drawn as glass, since ABI 1.9 (SPEC-L.4.4).
+    pub const TRAIL: u8 = 0x17;
+    /// The layer drawn as a drawing, since ABI 1.9: bands: u8; soft: f32;
+    /// shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32
+    /// (SPEC-L.6.3).
+    pub const TOON: u8 = 0x18;
+    /// The layer sharp at a distance from the eye and soft before and
+    /// behind it, since ABI 1.9: distance, sharp, range, blur: f32; size: u8
+    /// (SPEC-L.8.3).
+    pub const FOCUS: u8 = 0x19;
+    /// A light edge where the surfaces of an image turn away from the eye
+    /// with the sun behind them, since ABI 1.9: image: u16; strength,
+    /// width: f32 (SPEC-L.10.3).
+    pub const RIM: u8 = 0x1A;
+    /// The fog and the haze thinned out with height, since ABI 1.9: base,
+    /// falloff: f32 (SPEC-L.12.3).
+    pub const AIR: u8 = 0x1B;
+    /// A model drawn as water, since ABI 1.9: model: u32; m[12]: f32;
+    /// colour[3]: f32; time: f32; wave[4]: angle, length, height, speed:
+    /// f32 (SPEC-L.14.3).
+    pub const WATER: u8 = 0x1C;
+    /// A model drawn many times, since ABI 1.9: model: u32; image: u16;
+    /// gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]:
+    /// f32 (SPEC-L.16.3).
+    pub const MANY: u8 = 0x1D;
+    /// An image's map of where it shines and glows, since ABI 1.9: image,
+    /// map: u16; glow: f32 (SPEC-L.18.3).
+    pub const MATTER: u8 = 0x1E;
+    /// An image's edge in its alpha, below which its surfaces are not
+    /// there, since ABI 1.9: image: u16; edge: f32 (SPEC-L.20.3).
+    pub const CUT: u8 = 0x1F;
+    /// The water's plane and how far its waves move what it mirrors,
+    /// since ABI 1.9: height, ripple: f32 (SPEC-L.22.3).
+    pub const MIRROR: u8 = 0x20;
+    /// A second shadow map, where the first does not reach, since ABI
+    /// 1.9: x, y, z, radius, reach: f32 (SPEC-L.24.3).
+    pub const FAR: u8 = 0x21;
+    /// An image's translucency, the sun's light through its surfaces'
+    /// backs, since ABI 1.9: image: u16; amount: f32 (SPEC-L.26.3).
+    pub const SHEER: u8 = 0x22;
+    /// The wind's sway of an image's vertices, since ABI 1.9: image: u16;
+    /// x, z, phase: f32 (SPEC-L.28.3).
+    pub const WIND: u8 = 0x23;
+    /// The clouds' shadow, an image over the sun's light, since ABI 1.9:
+    /// image: u16; scale, x, z, strength: f32 (SPEC-L.30.3).
+    pub const CLOUDS: u8 = 0x24;
+    /// Part of an image, filtered and tinted, since ABI 1.9: x, y, w, h:
+    /// f32; resource_id, sx, sy, sw, sh: u16; tint: u32 (SPEC-L.34.3).
+    pub const PICTURE: u8 = 0x25;
     /// End of list.
     pub const END: u8 = 0xFF;
 
@@ -1173,13 +1542,111 @@ pub mod op {
         },
     ];
 
-    /// The opcode ABI 1.9 adds (SPEC-L.2.4).
-    pub const ADDED_1_9: [Desc; 1] = [Desc {
-        code: BEND,
-        name: "BEND",
-        fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32",
-        bytes: "74 + 48 · joints",
-    }];
+    /// The opcodes ABI 1.9 adds (SPEC-L.2.4, SPEC-L.4.4, SPEC-L.6.3).
+    pub const ADDED_1_9: [Desc; 17] = [
+        Desc {
+            code: BEND,
+            name: "BEND",
+            fields: "model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32",
+            bytes: "74 + 48 · joints",
+        },
+        Desc {
+            code: SPARKS,
+            name: "SPARKS",
+            fields: "image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16",
+            bytes: "19 + 24 · count",
+        },
+        Desc {
+            code: TRAIL,
+            name: "TRAIL",
+            fields: "image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8",
+            bytes: "18 + 20 · count",
+        },
+        Desc {
+            code: TOON,
+            name: "TOON",
+            fields: "bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32",
+            bytes: "46",
+        },
+        Desc {
+            code: FOCUS,
+            name: "FOCUS",
+            fields: "distance, sharp, range, blur: f32; size: u8",
+            bytes: "18",
+        },
+        Desc {
+            code: RIM,
+            name: "RIM",
+            fields: "image: u16; strength, width: f32",
+            bytes: "11",
+        },
+        Desc {
+            code: AIR,
+            name: "AIR",
+            fields: "base, falloff: f32",
+            bytes: "9",
+        },
+        Desc {
+            code: WATER,
+            name: "WATER",
+            fields: "model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32",
+            bytes: "133",
+        },
+        Desc {
+            code: MANY,
+            name: "MANY",
+            fields: "model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32",
+            bytes: "14 + 60 · count",
+        },
+        Desc {
+            code: MATTER,
+            name: "MATTER",
+            fields: "image, map: u16; glow: f32",
+            bytes: "9",
+        },
+        Desc {
+            code: CUT,
+            name: "CUT",
+            fields: "image: u16; edge: f32",
+            bytes: "7",
+        },
+        Desc {
+            code: MIRROR,
+            name: "MIRROR",
+            fields: "height, ripple: f32",
+            bytes: "9",
+        },
+        Desc {
+            code: FAR,
+            name: "FAR",
+            fields: "x, y, z, radius, reach: f32",
+            bytes: "21",
+        },
+        Desc {
+            code: SHEER,
+            name: "SHEER",
+            fields: "image: u16; amount: f32",
+            bytes: "7",
+        },
+        Desc {
+            code: WIND,
+            name: "WIND",
+            fields: "image: u16; x: f32; z: f32; phase: f32",
+            bytes: "15",
+        },
+        Desc {
+            code: CLOUDS,
+            name: "CLOUDS",
+            fields: "image: u16; scale: f32; x: f32; z: f32; strength: f32",
+            bytes: "19",
+        },
+        Desc {
+            code: PICTURE,
+            name: "PICTURE",
+            fields: "x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32",
+            bytes: "31",
+        },
+    ];
 }
 
 /// Hard limits enforced by the host (SPEC-6.1.4, SPEC-6.1.6, SPEC-9.3.1).
@@ -1846,7 +2313,7 @@ pub mod msg {
 }
 
 /// The imports ABI 1.9 adds, numbered on from the 61 of 1.8: imports 62
-/// and 63 (SPEC-L.2.1, SPEC-L.2.2).
+/// to 65 (SPEC-L.2.1, SPEC-L.2.2, SPEC-L.4.1, SPEC-L.4.2).
 pub const IMPORTS_1_9: &[Sig] = &[
     Sig {
         name: "m3_skin",
@@ -1859,6 +2326,108 @@ pub const IMPORTS_1_9: &[Sig] = &[
         params: &[I32, I32, I32],
         result: Some(I32),
         args: "model: i32, ptr: i32, joints: i32",
+    },
+    Sig {
+        name: "dl_sparks",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_trail",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_toon",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_focus",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_rim",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_air",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_water",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32",
+    },
+    Sig {
+        name: "dl_many",
+        params: &[I32, I32, I32],
+        result: Some(I32),
+        args: "model: i32, ptr: i32, count: i32",
+    },
+    Sig {
+        name: "dl_matter",
+        params: &[I32],
+        result: Some(I32),
+        args: "ptr: i32",
+    },
+    Sig {
+        name: "dl_cut",
+        params: &[I32, F32],
+        result: Some(I32),
+        args: "image: i32, edge: f32",
+    },
+    Sig {
+        name: "dl_mirror",
+        params: &[F32, F32],
+        result: Some(I32),
+        args: "height: f32, ripple: f32",
+    },
+    Sig {
+        name: "dl_far",
+        params: &[F32, F32, F32, F32, F32],
+        result: Some(I32),
+        args: "x: f32, y: f32, z: f32, radius: f32, reach: f32",
+    },
+    Sig {
+        name: "dl_sheer",
+        params: &[I32, F32],
+        result: Some(I32),
+        args: "image: i32, amount: f32",
+    },
+    Sig {
+        name: "dl_wind",
+        params: &[I32, F32, F32, F32],
+        result: Some(I32),
+        args: "image: i32, x: f32, z: f32, phase: f32",
+    },
+    Sig {
+        name: "dl_clouds",
+        params: &[I32, F32, F32, F32, F32],
+        result: Some(I32),
+        args: "image: i32, scale: f32, x: f32, z: f32, strength: f32",
+    },
+    Sig {
+        name: "res_read",
+        params: &[I32, I32, I32, I32],
+        result: Some(I32),
+        args: "id: i32, at: i32, dst_ptr: i32, max: i32",
+    },
+    Sig {
+        name: "dl_picture",
+        params: &[F32, F32, F32, F32, I32, I32, I32, I32, I32, I32],
+        result: Some(I32),
+        args: "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32",
     },
 ];
 
@@ -2991,6 +3560,39 @@ mod tests {
     /// numbers no earlier version has, and the fixed looks and limits of
     /// SPEC-K.2.2 and SPEC-K.2.4. The imports join [`imports`] with the
     /// host that answers them.
+    /// SPEC-L.33.1: the event's number, its fourteen bits and the halves.
+    #[test]
+    fn spec_l_33_1_the_pad_is_one_event_of_four_numbers() {
+        use super::pad;
+        assert_eq!(event::ADDED_1_9.map(|k| (k.kind, k.name)), [(13, "PAD")]);
+        for k in event::ALL
+            .iter()
+            .chain(&event::ADDED_1_2)
+            .chain(&event::ADDED_1_4)
+            .chain(&event::ADDED_1_7)
+            .chain(&event::ADDED_1_8)
+        {
+            assert_ne!(k.kind, event::PAD, "{}", k.name);
+        }
+        assert_eq!(event::name_any(13), Some("PAD"));
+        for (i, (bit, name)) in pad::NAMES.iter().enumerate() {
+            assert_eq!(*bit, 1 << i, "{name}");
+        }
+        assert_eq!(pad::NAMES.iter().map(|n| n.0).sum::<i32>(), pad::BUTTONS);
+        for (x, y) in [(0, 0), (32767, -32767), (-1, 1), (-32767, 32767), (12, -9)] {
+            assert_eq!(pad::halves(pad::stick(x, y)), (x, y));
+        }
+        assert_eq!(pad::halves(pad::stick(-32768, 40000)), (-32767, 32767));
+        assert_eq!(pad::halves(pad::triggers(-5, 32767)), (0, 32767));
+        // Whatever a device says is cut to the table before a page sees it.
+        let wild = pad::clamped([-1, i32::MIN, 0x7FFF_8000, -1]);
+        assert_eq!(wild[0], pad::BUTTONS);
+        assert_eq!(pad::halves(wild[1]), (0, -32767));
+        assert_eq!(pad::halves(wild[2]), (-32767, 32767));
+        assert_eq!(wild[3], 0);
+        assert_eq!(pad::clamped([0; 4]), [0; 4]);
+    }
+
     #[test]
     fn spec_k_2_sealed_numbers_follow_1_7() {
         let names: std::vec::Vec<_> = IMPORTS_1_8.iter().map(|s| s.name).collect();
@@ -3200,13 +3802,13 @@ mod tests {
 
     /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
     /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
-    /// signatures, and 1.9 adds imports 62 and 63 and the opcode 0x15,
-    /// which no earlier version has and none reserves; no event kind or
-    /// capability is added.
+    /// signatures, and 1.9 adds imports 62 to 80 and the opcodes 0x15 to
+    /// 0x25, which no earlier version has and none reserves; no event kind
+    /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 63);
+        assert_eq!(imports().count(), 80);
         for (i, (sig, minor)) in imports().enumerate().skip(61) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
@@ -3228,10 +3830,384 @@ mod tests {
             .chain(op::RESERVED)
             .chain([op::END])
             .collect();
-        assert_eq!(op::ADDED_1_9.map(|o| (o.code, o.name)), [(0x15, "BEND")]);
-        assert!(!earlier.contains(&op::BEND));
+        assert_eq!(
+            op::ADDED_1_9.map(|o| (o.code, o.name)),
+            [
+                (0x15, "BEND"),
+                (0x16, "SPARKS"),
+                (0x17, "TRAIL"),
+                (0x18, "TOON"),
+                (0x19, "FOCUS"),
+                (0x1A, "RIM"),
+                (0x1B, "AIR"),
+                (0x1C, "WATER"),
+                (0x1D, "MANY"),
+                (0x1E, "MATTER"),
+                (0x1F, "CUT"),
+                (0x20, "MIRROR"),
+                (0x21, "FAR"),
+                (0x22, "SHEER"),
+                (0x23, "WIND"),
+                (0x24, "CLOUDS"),
+                (0x25, "PICTURE")
+            ]
+        );
+        for code in [
+            op::BEND,
+            op::SPARKS,
+            op::TRAIL,
+            op::TOON,
+            op::FOCUS,
+            op::RIM,
+            op::AIR,
+            op::WATER,
+            op::MANY,
+            op::MATTER,
+            op::CUT,
+            op::MIRROR,
+            op::FAR,
+            op::SHEER,
+            op::WIND,
+            op::CLOUDS,
+            op::PICTURE,
+        ] {
+            assert!(!earlier.contains(&code));
+        }
         assert_eq!(event::name_any(26), None);
         assert_eq!(cap::name_any(9), None);
+    }
+
+    /// SPEC-L.6.2, SPEC-L.6.3: `dl_toon` reads 48 bytes (`bands` and
+    /// eleven `f32`), a `TOON` is 46 with its opcode (`bands` a byte), and
+    /// the limits are the spec's.
+    #[test]
+    fn spec_l_6_2_toon_signature_and_sizes() {
+        let s = &IMPORTS_1_9[4];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_toon", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::TOON_ARG_BYTES, 4 + 11 * 4);
+        assert_eq!(m3::TOON_BYTES, 1 + 1 + 11 * 4);
+        assert_eq!(m3::MAX_BANDS, 4);
+        assert_eq!(
+            m3::TOON_RANGES,
+            [
+                (0.0, 0.25),
+                (0.0, 2.0),
+                (0.0, 1.0),
+                (0.0, 4.0),
+                (0.0, 1.0),
+                (0.001, 1.0),
+                (0.0, 180.0)
+            ]
+        );
+        assert_eq!(op::TOON, 0x18);
+        assert_eq!(op::ADDED_1_9[3].bytes, "46");
+    }
+
+    /// SPEC-L.8.2, SPEC-L.8.3: `dl_focus` reads 20 bytes (four `f32` and
+    /// `size`), a `FOCUS` is 18 with its opcode (`size` a byte), and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_8_2_focus_signature_and_sizes() {
+        let s = &IMPORTS_1_9[5];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_focus", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::FOCUS_ARG_BYTES, 4 * 4 + 4);
+        assert_eq!(m3::FOCUS_BYTES, 1 + 4 * 4 + 1);
+        assert_eq!(
+            m3::FOCUS_RANGES,
+            [
+                (0.0, 1_000_000.0),
+                (0.0, 1_000_000.0),
+                (0.001, 1_000_000.0),
+                (0.0, 1.0)
+            ]
+        );
+        assert_eq!(m3::FOCUS_SIZES, (1, 4));
+        assert_eq!(op::FOCUS, 0x19);
+        assert_eq!(op::ADDED_1_9[4].bytes, "18");
+    }
+
+    /// SPEC-L.10.2, SPEC-L.10.3: `dl_rim` reads 12 bytes (`image` and two
+    /// `f32`), a `RIM` is 11 with its opcode (`image` two bytes), and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_10_2_rim_signature_and_sizes() {
+        let s = &IMPORTS_1_9[6];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_rim", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::RIM_ARG_BYTES, 4 + 2 * 4);
+        assert_eq!(m3::RIM_BYTES, 1 + 2 + 2 * 4);
+        assert_eq!(m3::RIM_RANGES, [(0.0, 16.0), (0.01, 1.0)]);
+        assert_eq!(m3::MAX_RIMS, 64);
+        assert_eq!(op::RIM, 0x1A);
+        assert_eq!(op::ADDED_1_9[5].bytes, "11");
+    }
+
+    /// SPEC-L.12.2, SPEC-L.12.3: `dl_air` reads 8 bytes (two `f32`), an
+    /// `AIR` is 9 with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_12_2_air_signature_and_sizes() {
+        let s = &IMPORTS_1_9[7];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_air", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::AIR_ARG_BYTES, 2 * 4);
+        assert_eq!(m3::AIR_BYTES, 1 + 2 * 4);
+        assert_eq!(
+            m3::AIR_RANGES,
+            [(-1_048_576.0, 1_048_576.0), (0.001, 1_048_576.0)]
+        );
+        assert_eq!(op::AIR, 0x1B);
+        assert_eq!(op::ADDED_1_9[6].bytes, "9");
+    }
+
+    /// SPEC-L.14.2, SPEC-L.14.3: `dl_water` reads 128 bytes (a matrix, a
+    /// colour, the time and four waves of four `f32`), a `WATER` is 133
+    /// with its opcode and the model's id, and the limits are the spec's.
+    #[test]
+    fn spec_l_14_2_water_signature_and_sizes() {
+        let s = &IMPORTS_1_9[8];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_water",
+                &[I32, I32][..],
+                Some(I32),
+                "model: i32, ptr: i32"
+            )
+        );
+        assert_eq!(m3::WATER_ARG_BYTES, (12 + 3 + 1 + 16) * 4);
+        assert_eq!(m3::WATER_BYTES, 1 + 4 + m3::WATER_ARG_BYTES);
+        assert_eq!(m3::MAX_WATERS, 16);
+        assert_eq!(
+            m3::WAVE_RANGES,
+            [
+                (-1000.0, 1000.0),
+                (0.01, 100_000.0),
+                (0.0, 1000.0),
+                (-100_000.0, 100_000.0)
+            ]
+        );
+        assert_eq!(m3::MAX_WATER_COLOUR, 4.0);
+        assert_eq!(op::WATER, 0x1C);
+        assert_eq!(op::ADDED_1_9[7].bytes, "133");
+    }
+
+    /// SPEC-L.16.2, SPEC-L.16.3: `dl_many` reads 12 bytes and 60 an
+    /// instance, a `MANY` is 14 and 60 an instance with its opcode, and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_16_2_many_signature_and_sizes() {
+        let s = &IMPORTS_1_9[9];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_many",
+                &[I32, I32, I32][..],
+                Some(I32),
+                "model: i32, ptr: i32, count: i32"
+            )
+        );
+        assert_eq!(m3::INSTANCE_BYTES, (12 + 3) * 4);
+        assert_eq!(m3::many_arg_bytes(2), 12 + 120);
+        assert_eq!(m3::many_bytes(2), 1 + 4 + 2 + 4 + 1 + 2 + 120);
+        assert_eq!((m3::MAX_INSTANCES, m3::MAX_LIST_INSTANCES), (4096, 65_536));
+        assert_eq!((m3::UNLINED, m3::MANY_KNOWN), (8, 15));
+        assert_eq!(op::MANY, 0x1D);
+        assert_eq!(op::ADDED_1_9[8].bytes, "14 + 60 · count");
+    }
+
+    /// SPEC-L.18.2, SPEC-L.18.3: `dl_matter` reads 12 bytes, a `MATTER` is
+    /// 9 with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_18_2_matter_signature_and_sizes() {
+        let s = &IMPORTS_1_9[10];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("dl_matter", &[I32][..], Some(I32), "ptr: i32")
+        );
+        assert_eq!(m3::MATTER_ARG_BYTES, 3 * 4);
+        assert_eq!(m3::MATTER_BYTES, 1 + 2 + 2 + 4);
+        assert_eq!((m3::MAX_MATTERS, m3::MAX_GLOW), (64, 64.0));
+        assert_eq!(op::MATTER, 0x1E);
+        assert_eq!(op::ADDED_1_9[9].bytes, "9");
+    }
+
+    /// SPEC-L.20.2, SPEC-L.20.3: `dl_cut` takes the image and the edge and
+    /// reads no memory, a `CUT` is 7 bytes with its opcode, and the limits
+    /// are the spec's.
+    #[test]
+    fn spec_l_20_2_cut_signature_and_sizes() {
+        let s = &IMPORTS_1_9[11];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_cut",
+                &[I32, F32][..],
+                Some(I32),
+                "image: i32, edge: f32"
+            )
+        );
+        assert_eq!(m3::CUT_BYTES, 1 + 2 + 4);
+        assert_eq!((m3::MAX_CUTS, m3::CUT_EDGE), (64, (0.01, 1.0)));
+        assert_eq!(op::CUT, 0x1F);
+        assert_eq!(op::ADDED_1_9[10].bytes, "7");
+    }
+
+    /// SPEC-L.22.2, SPEC-L.22.3: `dl_mirror` takes the height and the
+    /// ripple and reads no memory, a `MIRROR` is 9 bytes with its opcode,
+    /// and the limits are the spec's.
+    #[test]
+    fn spec_l_22_2_mirror_signature_and_sizes() {
+        let s = &IMPORTS_1_9[12];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_mirror",
+                &[F32, F32][..],
+                Some(I32),
+                "height: f32, ripple: f32"
+            )
+        );
+        assert_eq!(m3::MIRROR_BYTES, 1 + 4 + 4);
+        assert_eq!((m3::MAX_MIRROR_HEIGHT, m3::MAX_RIPPLE), (1_048_576.0, 64.0));
+        assert_eq!(op::MIRROR, 0x20);
+        assert_eq!(op::ADDED_1_9[11].bytes, "9");
+    }
+
+    /// SPEC-L.24.2, SPEC-L.24.3: `dl_far` takes the map's middle, radius
+    /// and reach and reads no memory, and a `FAR` is 21 bytes with its
+    /// opcode.
+    #[test]
+    fn spec_l_24_2_far_signature_and_sizes() {
+        let s = &IMPORTS_1_9[13];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_far",
+                &[F32, F32, F32, F32, F32][..],
+                Some(I32),
+                "x: f32, y: f32, z: f32, radius: f32, reach: f32"
+            )
+        );
+        assert_eq!(m3::FAR_BYTES, 1 + 5 * 4);
+        assert_eq!(op::FAR, 0x21);
+        assert_eq!(op::ADDED_1_9[12].bytes, "21");
+    }
+
+    /// SPEC-L.26.2, SPEC-L.26.3: `dl_sheer` takes the image and the amount
+    /// and reads no memory, a `SHEER` is 7 bytes with its opcode, and the
+    /// limits are the spec's.
+    #[test]
+    fn spec_l_26_2_sheer_signature_and_sizes() {
+        let s = &IMPORTS_1_9[14];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_sheer",
+                &[I32, F32][..],
+                Some(I32),
+                "image: i32, amount: f32"
+            )
+        );
+        assert_eq!(m3::SHEER_BYTES, 1 + 2 + 4);
+        assert_eq!((m3::MAX_SHEERS, m3::MAX_SHEER), (64, 4.0));
+        assert_eq!(op::SHEER, 0x22);
+        assert_eq!(op::ADDED_1_9[13].bytes, "7");
+    }
+
+    /// SPEC-L.28.2, SPEC-L.28.3: `dl_wind` takes the image, the wind along
+    /// x and z and the phase and reads no memory, a `WIND` is 15 bytes
+    /// with its opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_28_2_wind_signature_and_sizes() {
+        let s = &IMPORTS_1_9[15];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_wind",
+                &[I32, F32, F32, F32][..],
+                Some(I32),
+                "image: i32, x: f32, z: f32, phase: f32"
+            )
+        );
+        assert_eq!(m3::WIND_BYTES, 1 + 2 + 3 * 4);
+        assert_eq!((m3::MAX_WINDS, m3::MAX_WIND), (64, 1.0));
+        assert_eq!(m3::MAX_PHASE, 6.283_185_5);
+        assert_eq!(op::WIND, 0x23);
+        assert_eq!(op::ADDED_1_9[14].bytes, "15");
+    }
+
+    /// SPEC-L.30.2, SPEC-L.30.3: `dl_clouds` takes the image and four
+    /// numbers and reads no memory, a `CLOUDS` is 19 bytes with its
+    /// opcode, and the limits are the spec's.
+    #[test]
+    fn spec_l_30_2_clouds_signature_and_sizes() {
+        let s = &IMPORTS_1_9[16];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_clouds",
+                &[I32, F32, F32, F32, F32][..],
+                Some(I32),
+                "image: i32, scale: f32, x: f32, z: f32, strength: f32"
+            )
+        );
+        assert_eq!(m3::CLOUDS_BYTES, 1 + 2 + 4 * 4);
+        assert_eq!(m3::CLOUD_SCALE, (0.01, 1_048_576.0));
+        assert_eq!(op::CLOUDS, 0x24);
+        assert_eq!(op::ADDED_1_9[15].bytes, "19");
+    }
+
+    /// SPEC-L.32.1: `res_read` takes the file, where in it, where to and how
+    /// much, and is the seventy-ninth import.
+    #[test]
+    fn spec_l_32_1_res_read_signature() {
+        let s = &IMPORTS_1_9[17];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "res_read",
+                &[I32, I32, I32, I32][..],
+                Some(I32),
+                "id: i32, at: i32, dst_ptr: i32, max: i32"
+            )
+        );
+        assert_eq!(imports().position(|(s, _)| s.name == "res_read"), Some(78));
+    }
+
+    /// SPEC-L.34.1, SPEC-L.34.3: `dl_picture` takes what `dl_sprite` does
+    /// with a colour in place of the flags, is the eightieth import, and
+    /// its op is 31 bytes.
+    #[test]
+    fn spec_l_34_1_dl_picture_signature() {
+        let s = &IMPORTS_1_9[18];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            (
+                "dl_picture",
+                IMPORTS_1_1[0].params,
+                Some(I32),
+                "x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32"
+            )
+        );
+        assert_eq!(IMPORTS_1_1[0].name, "dl_sprite");
+        assert_eq!(
+            imports().position(|(s, _)| s.name == "dl_picture"),
+            Some(79)
+        );
+        assert_eq!(imports().count(), 80);
+        let d = op::ADDED_1_9[16];
+        assert_eq!((d.code, d.name, d.bytes), (op::PICTURE, "PICTURE", "31"));
+        assert_eq!(1 + 4 * 4 + 5 * 2 + 4, 31);
     }
 
     /// SPEC-L.2.1, SPEC-L.2.2, SPEC-L.2.4: the two imports' signatures,
@@ -3240,7 +4216,7 @@ mod tests {
     /// and 48 a joint, and a `BEND` 74 and 48 a joint with its opcode.
     #[test]
     fn spec_l_2_1_skin_and_bend_signatures() {
-        let got: std::vec::Vec<_> = IMPORTS_1_9
+        let got: std::vec::Vec<_> = IMPORTS_1_9[..2]
             .iter()
             .map(|s| (s.name, s.params, s.result, s.args))
             .collect();
@@ -3275,5 +4251,67 @@ mod tests {
         }
         assert_eq!(m3::bend_bytes(256), 12_362);
         assert_eq!(op::ADDED_1_9[0].bytes, "74 + 48 · joints");
+    }
+
+    /// SPEC-L.4.1, SPEC-L.4.2, SPEC-L.4.4: `dl_sparks` and `dl_trail`, and
+    /// the sizes: what `dl_sparks` reads 24 and 24 a spark, a `SPARKS` 19
+    /// and 24 a spark with its opcode; what `dl_trail` reads 20 and 20 a
+    /// point, a `TRAIL` 18 and 20 a point; the limits, and `ADDITIVE` the
+    /// only flag, as a `GLASS` has it.
+    #[test]
+    fn spec_l_4_1_sparks_and_trail_signatures() {
+        let got: std::vec::Vec<_> = IMPORTS_1_9[2..4]
+            .iter()
+            .map(|s| (s.name, s.params, s.result, s.args))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (
+                    "dl_sparks",
+                    &[I32, I32][..],
+                    Some(I32),
+                    "ptr: i32, count: i32"
+                ),
+                (
+                    "dl_trail",
+                    &[I32, I32][..],
+                    Some(I32),
+                    "ptr: i32, count: i32"
+                ),
+            ]
+        );
+        // image: i32, tint[3]: f32, cells: i32, flags: i32.
+        assert_eq!(m3::SPARKS_HEADER_BYTES, 4 + 12 + 4 + 4);
+        // x, y, z, size: f32; six bytes; turn: u16.
+        assert_eq!(m3::SPARK_BYTES, 16 + 6 + 2);
+        assert_eq!(m3::sparks_arg_bytes(3), 24 + 72);
+        // The opcode, image, tint, cells, flags and count.
+        let head = 1 + 2 + 12 + 1 + 1 + 2;
+        for n in [1, 2, 16_384] {
+            assert_eq!(m3::sparks_bytes(n), head + 24 * n);
+        }
+        // image: i32, tint[3]: f32, flags: i32; x, y, z, width: f32; four bytes.
+        assert_eq!(
+            (m3::TRAIL_HEADER_BYTES, m3::TRAIL_POINT_BYTES),
+            (4 + 12 + 4, 16 + 4)
+        );
+        assert_eq!(m3::trail_arg_bytes(2), 60);
+        // The opcode, image, tint, flags and count.
+        let head = 1 + 2 + 12 + 1 + 2;
+        for n in [2, 256] {
+            assert_eq!(m3::trail_bytes(n), head + 20 * n);
+        }
+        assert_eq!(
+            (m3::MAX_SPARKS, m3::MAX_LIST_SPARKS, m3::MAX_CELLS),
+            (16_384, 65_536, 16)
+        );
+        assert_eq!(m3::TRAIL_POINTS, (2, 256));
+        assert_eq!(m3::SPARKS_KNOWN, m3::ADDITIVE);
+        assert_eq!(m3::ADDITIVE, 2);
+        assert_eq!(op::ADDED_1_9[1].bytes, "19 + 24 · count");
+        assert_eq!(op::ADDED_1_9[2].bytes, "18 + 20 · count");
+        assert!(op::ADDED_1_9[1].fields.ends_with(m3::SPARK_FIELDS));
+        assert!(op::ADDED_1_9[2].fields.ends_with(m3::TRAIL_POINT_FIELDS));
     }
 }

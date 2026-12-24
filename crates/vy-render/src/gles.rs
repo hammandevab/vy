@@ -47,6 +47,7 @@ constants! {
     HALF_FLOAT = 0x140B;
     INT = 0x1404;
     LESS = 0x0201;
+    ALWAYS = 0x0207;
     LINEAR = 0x2601;
     LINEAR_MIPMAP_LINEAR = 0x2703;
     MAX_TEXTURE_SIZE = 0x0D33;
@@ -57,6 +58,7 @@ constants! {
     ONE_MINUS_SRC_ALPHA = 0x0303;
     PACK_ALIGNMENT = 0x0D05;
     R16F = 0x822D;
+    R32F = 0x822E;
     R8 = 0x8229;
     READ_FRAMEBUFFER = 0x8CA8;
     RED = 0x1903;
@@ -114,7 +116,8 @@ handles!(
     VertexArray,
     Texture,
     Framebuffer,
-    Renderbuffer
+    Renderbuffer,
+    Timer
 );
 
 /// A uniform's location in a program (GL's, which may be 0).
@@ -148,6 +151,17 @@ pub struct Version {
 #[allow(clippy::missing_safety_doc, clippy::too_many_arguments)]
 pub trait Gl {
     fn version(&self) -> Version;
+    /// A timer of what the card spends on what is drawn until
+    /// [`Gl::end_timer`], or none on a context without them.
+    unsafe fn begin_timer(&self) -> Option<Timer> {
+        None
+    }
+    unsafe fn end_timer(&self) {}
+    /// The nanoseconds of a timer that was ended, once the card is done:
+    /// the timer is let go with them.
+    unsafe fn timer(&self, _timer: Timer) -> Option<u64> {
+        None
+    }
     unsafe fn active_texture(&self, unit: u32);
     unsafe fn attach_shader(&self, program: Program, shader: Shader);
     unsafe fn bind_attrib_location(&self, program: Program, index: u32, name: &str);
@@ -198,6 +212,14 @@ pub trait Gl {
     unsafe fn draw_arrays_instanced(&self, mode: u32, first: i32, count: i32, instance_count: i32);
     unsafe fn draw_buffers(&self, buffers: &[u32]);
     unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32);
+    unsafe fn draw_elements_instanced(
+        &self,
+        mode: u32,
+        count: i32,
+        element_type: u32,
+        offset: i32,
+        instance_count: i32,
+    );
     unsafe fn enable(&self, parameter: u32);
     unsafe fn enable_vertex_attrib_array(&self, index: u32);
     unsafe fn framebuffer_renderbuffer(
@@ -379,6 +401,28 @@ mod with_glow {
                 is_embedded: v.is_embedded,
             }
         }
+        unsafe fn begin_timer(&self) -> Option<Timer> {
+            // Desktop OpenGL has them since 3.3.
+            let v = HasContext::version(self);
+            if v.is_embedded || (v.major, v.minor) < (3, 3) {
+                return None;
+            }
+            let q = HasContext::create_query(self).ok()?;
+            HasContext::begin_query(self, glow::TIME_ELAPSED, q);
+            Some(Timer(q.0))
+        }
+        unsafe fn end_timer(&self) {
+            HasContext::end_query(self, glow::TIME_ELAPSED)
+        }
+        unsafe fn timer(&self, timer: Timer) -> Option<u64> {
+            let q = glow::NativeQuery(timer.0);
+            if HasContext::get_query_parameter_u32(self, q, glow::QUERY_RESULT_AVAILABLE) == 0 {
+                return None;
+            }
+            let ns = HasContext::get_query_parameter_u32(self, q, glow::QUERY_RESULT);
+            HasContext::delete_query(self, q);
+            Some(u64::from(ns))
+        }
         unsafe fn active_texture(&self, unit: u32) {
             HasContext::active_texture(self, unit)
         }
@@ -512,6 +556,23 @@ mod with_glow {
         }
         unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32) {
             HasContext::draw_elements(self, mode, count, element_type, offset)
+        }
+        unsafe fn draw_elements_instanced(
+            &self,
+            mode: u32,
+            count: i32,
+            element_type: u32,
+            offset: i32,
+            instance_count: i32,
+        ) {
+            HasContext::draw_elements_instanced(
+                self,
+                mode,
+                count,
+                element_type,
+                offset,
+                instance_count,
+            )
         }
         unsafe fn enable(&self, parameter: u32) {
             HasContext::enable(self, parameter)
@@ -827,6 +888,7 @@ mod tests {
             ("HALF_FLOAT", glow::HALF_FLOAT),
             ("INT", glow::INT),
             ("LESS", glow::LESS),
+            ("ALWAYS", glow::ALWAYS),
             ("LINEAR", glow::LINEAR),
             ("LINEAR_MIPMAP_LINEAR", glow::LINEAR_MIPMAP_LINEAR),
             ("MAX_TEXTURE_SIZE", glow::MAX_TEXTURE_SIZE),
@@ -837,6 +899,7 @@ mod tests {
             ("ONE_MINUS_SRC_ALPHA", glow::ONE_MINUS_SRC_ALPHA),
             ("PACK_ALIGNMENT", glow::PACK_ALIGNMENT),
             ("R16F", glow::R16F),
+            ("R32F", glow::R32F),
             ("R8", glow::R8),
             ("READ_FRAMEBUFFER", glow::READ_FRAMEBUFFER),
             ("RED", glow::RED),

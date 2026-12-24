@@ -33,11 +33,12 @@
 use crate::page::PageMemory;
 use crate::rng::Rng;
 use crate::{
-    ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_HOST_BYTE, FUEL_PER_MODEL_BYTE,
-    FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
+    ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_FILE_BYTE, FUEL_PER_HOST_BYTE,
+    FUEL_PER_MODEL_BYTE, FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::Arc;
 use vy_abi::{cap, err, fit, level, limits, m3, method, snd, sprite, ABI_VERSION};
 use vy_dl::DisplayList;
 use vy_render::{pack_x100, ImageCache, TextEngine};
@@ -341,6 +342,8 @@ pub struct Host {
     pub(crate) dl: DisplayList,
     pub(crate) text: TextEngine,
     pub(crate) images: ImageCache,
+    /// The package's raw data by resource id (SPEC-L.32.1).
+    files: BTreeMap<i32, Arc<[u8]>>,
     pub(crate) sem: Vec<SemNode>,
     /// Ids registered in `sem` this frame: the duplicate check of
     /// SPEC-5.2.13 must not scan the tree, or a legal frame of 65 536 nodes
@@ -473,7 +476,7 @@ impl Host {
     pub(crate) fn new(options: crate::Options) -> Self {
         let crate::Options {
             capabilities: caps,
-            resources,
+            mut resources,
             storage: state,
             storage_quota_bytes: state_quota,
             fetch: canned,
@@ -490,11 +493,19 @@ impl Host {
             messaging,
             sealing,
         } = options;
+        // Raw data is the page's to read and never an image: its bytes go
+        // here, and what the images keep of it has none.
+        let files = (1..)
+            .zip(&mut resources)
+            .filter(|(_, r)| r.is_data())
+            .map(|(id, r)| (id, std::mem::take(&mut r.bytes).into()))
+            .collect();
         Self {
             caps,
             dl: DisplayList::new(),
             text: TextEngine::new(),
             images: ImageCache::new(resources),
+            files,
             sem: Vec::new(),
             sem_ids: HashSet::new(),
             sem_text_bytes: 0,
@@ -1365,6 +1376,42 @@ pub(crate) fn dl_image(
     code
 }
 
+/// Resource `resource_id` as an image with the rectangle `(sx, sy, sw, sh)`
+/// within it, for `dl_sprite` (SPEC-D.2.2) and `dl_picture` (SPEC-L.34.2):
+/// `E_RESOURCE` for what is no image, then `E_ARG` for a rectangle that is
+/// not.
+fn part_of_image(
+    host: &mut Host,
+    call: &str,
+    resource_id: i32,
+    rect: [i32; 4],
+) -> Result<(u16, [u16; 4]), Fault> {
+    // As `dl_image`: index 0 is the module itself
+    // (SPEC-4.5.1), and the image is decoded at its first
+    // use, outside the frame budget (SPEC-6.5.1).
+    let id = match u16::try_from(resource_id) {
+        Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
+        _ => return Err(Fault::Code(err::E_RESOURCE)),
+    };
+    host.images.ensure(id);
+    let (iw, ih) = match host.images.get(id) {
+        Ok(img) => (i64::from(img.width), i64::from(img.height)),
+        Err(e) => {
+            host.host_log(format!("{call}: resource {id}: {e}"));
+            return Err(Fault::Code(e.code()));
+        }
+    };
+    // In 64 bits no sum of two `i32` wraps. A rectangle
+    // within the image fits `u16`: no side is over 8192.
+    let [sx, sy, sw, sh] = rect.map(i64::from);
+    if sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih {
+        Ok((id, rect.map(|v| v as u16)))
+    } else {
+        Err(Fault::Code(err::E_ARG))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn dl_sprite(
     host: &mut Host,
     x: f32,
@@ -1391,35 +1438,51 @@ pub(crate) fn dl_sprite(
         if !host.dl.has_room(vy_dl::SPRITE_BYTES) {
             return Err(Fault::Code(err::E_DL_FULL));
         }
-        // As `dl_image`: index 0 is the module itself
-        // (SPEC-4.5.1), and the image is decoded at its first
-        // use, outside the frame budget (SPEC-6.5.1).
-        let id = match u16::try_from(resource_id) {
-            Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
-            _ => return Err(Fault::Code(err::E_RESOURCE)),
-        };
-        host.images.ensure(id);
-        let (iw, ih) = match host.images.get(id) {
-            Ok(img) => (i64::from(img.width), i64::from(img.height)),
-            Err(e) => {
-                host.host_log(format!("dl_sprite: resource {id}: {e}"));
-                return Err(Fault::Code(e.code()));
-            }
-        };
-        // In 64 bits no sum of two `i32` wraps. A rectangle
-        // within the image fits `u16`: no side is over 8192.
-        let (sx, sy, sw, sh) = (i64::from(sx), i64::from(sy), i64::from(sw), i64::from(sh));
-        let within = sx >= 0 && sy >= 0 && sw >= 1 && sh >= 1 && sx + sw <= iw && sy + sh <= ih;
-        if !within || flags & !sprite::KNOWN != 0 {
+        let (id, src) = part_of_image(host, "dl_sprite", resource_id, [sx, sy, sw, sh])?;
+        if flags & !sprite::KNOWN != 0 {
             return Err(Fault::Code(err::E_ARG));
         }
-        let src = [sx as u16, sy as u16, sw as u16, sh as u16];
         host.dl.sprite(x, y, w, h, id, src, flags as u8)?;
         Ok(())
     })();
     let code = match result {
         Ok(()) => err::OK,
         Err(fault) => host.refuse("dl_sprite", &fault),
+    };
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    code
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn dl_picture(
+    host: &mut Host,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    resource_id: i32,
+    sx: i32,
+    sy: i32,
+    sw: i32,
+    sh: i32,
+    tint: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.34.2 gives.
+    let result = (|| {
+        if !host.dl.is_open() {
+            return Err(Fault::Code(err::E_DL_STATE));
+        }
+        if !host.dl.has_room(vy_dl::PICTURE_BYTES) {
+            return Err(Fault::Code(err::E_DL_FULL));
+        }
+        let (id, src) = part_of_image(host, "dl_picture", resource_id, [sx, sy, sw, sh])?;
+        host.dl.picture(x, y, w, h, id, src, tint as u32)?;
+        Ok(())
+    })();
+    let code = match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_picture", &fault),
     };
     host.charge_draw(host.dl.bytes().len().saturating_sub(before));
     code
@@ -1672,6 +1735,232 @@ pub(crate) fn dl_bend(
     }
 }
 
+pub(crate) fn dl_many(
+    host: &mut Host,
+    mem: &mut dyn PageMemory,
+    model: i32,
+    ptr: i32,
+    count: i32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut drawn = 0u64;
+    // Tried in the order SPEC-L.16.2 gives: the list's state, the count,
+    // the room; then the bytes or the model not living, before the bytes
+    // are read (SPEC-9.3.8); then the image and the values.
+    let result = (|| {
+        let living = u32::try_from(model)
+            .ok()
+            .and_then(|id| host.images.models.get(id));
+        let triangles = living.map_or(0, |m| m.triangles());
+        let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_many(wanted, triangles, vertices)?;
+        let len = m3::many_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "many", len)?;
+        if !alive {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(host, mem, ptr, len as i32, "many", len)?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (image, flags) = (word(0), word(2));
+        let image = match image {
+            0 => 0,
+            id => {
+                // As `dl_image` (SPEC-6.5.1): decoded at first
+                // use, outside the frame budget.
+                let id = match u16::try_from(id) {
+                    Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+                    _ => return Err(Fault::Code(err::E_RESOURCE)),
+                };
+                host.images.ensure(id);
+                let side = match host.images.get(id) {
+                    Ok(img) => (img.width == img.height).then_some(img.width),
+                    Err(e) => {
+                        host.host_log(format!("dl_many: resource {id}: {e}"));
+                        return Err(Fault::Code(e.code()));
+                    }
+                };
+                if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+                    return Err(Fault::Code(err::E_ARG));
+                }
+                id
+            }
+        };
+        let many = vy_dl::Many {
+            model: model as u32,
+            image,
+            gloss: f(1),
+            flags: u8::try_from(flags).unwrap_or(u8::MAX),
+            instances: (0..wanted as usize)
+                .map(|k| {
+                    let at = 3 + 15 * k;
+                    (
+                        core::array::from_fn(|i| f(at + i)),
+                        [f(at + 12), f(at + 13), f(at + 14)],
+                    )
+                })
+                .collect(),
+        };
+        if !(0..=m3::MANY_KNOWN).contains(&flags) || !many.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.many(&many, triangles, vertices)?;
+        drawn = triangles.saturating_mul(u64::from(wanted));
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(drawn.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_many", &fault),
+    }
+}
+
+// Sparks and trails (SPEC appendix L.4).
+
+/// The image a `SPARKS` or `TRAIL` names, as `dl_glass` tries it: 0 for
+/// none, `E_RESOURCE` when it is not an image of the package that decodes
+/// (as for `dl_image`, SPEC-6.5.1), and `E_ARG` when it is not square with
+/// a side a power of two of at most 1024 (SPEC-L.4.1, SPEC-L.4.2).
+fn layer_image(host: &mut Host, image: i32, name: &str) -> Result<u16, Fault> {
+    if image == 0 {
+        return Ok(0);
+    }
+    // Decoded at first use, outside the frame budget.
+    let id = match u16::try_from(image) {
+        Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+        _ => return Err(Fault::Code(err::E_RESOURCE)),
+    };
+    host.images.ensure(id);
+    let side = match host.images.get(id) {
+        Ok(img) => (img.width == img.height).then_some(img.width),
+        Err(e) => {
+            host.host_log(format!("{name}: resource {id}: {e}"));
+            return Err(Fault::Code(e.code()));
+        }
+    };
+    if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+        return Err(Fault::Code(err::E_ARG));
+    }
+    Ok(id)
+}
+
+/// The flags of a `SPARKS` or `TRAIL` as `dl_sparks` and `dl_trail` read
+/// them: `E_ARG` for a bit but `ADDITIVE` (SPEC-L.4.1, SPEC-L.4.2).
+fn sparks_flags(flags: i32) -> Result<u8, Fault> {
+    if flags & !m3::SPARKS_KNOWN != 0 {
+        return Err(Fault::Code(err::E_ARG));
+    }
+    Ok(flags as u8)
+}
+
+pub(crate) fn dl_sparks(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, count: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut triangles = 0;
+    // Tried in the order SPEC-L.4.1 gives: the list's state, the count,
+    // the room; then the bytes, read only when the count and the room
+    // allow them (SPEC-9.3.8); then the image and the values.
+    let result = (|| {
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_sparks(wanted)?;
+        let len = m3::sparks_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "sparks", len)?;
+        let bytes = slice(host, mem, ptr, len as i32, "sparks", len)?;
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let word = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let image = layer_image(host, word(0), "dl_sparks")?;
+        let cells = u8::try_from(word(16)).unwrap_or(0);
+        let flags = sparks_flags(word(20))?;
+        let head = m3::SPARKS_HEADER_BYTES as usize;
+        let sparks = vy_dl::Sparks {
+            image,
+            tint: [f(4), f(8), f(12)],
+            cells,
+            flags,
+            sparks: bytes[head..]
+                .chunks_exact(m3::SPARK_BYTES as usize)
+                .map(|b| {
+                    let f = |at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+                    vy_dl::Spark {
+                        at: [f(0), f(4), f(8)],
+                        size: f(12),
+                        rgba: [b[16], b[17], b[18], b[19]],
+                        cell: b[20],
+                        zero: b[21],
+                        turn: u16::from_le_bytes([b[22], b[23]]),
+                    }
+                })
+                .collect(),
+        };
+        if !sparks.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.sparks(&sparks)?;
+        triangles = sparks.counts().0;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_sparks", &fault),
+    }
+}
+
+pub(crate) fn dl_trail(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, count: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut triangles = 0;
+    // Tried in the order SPEC-L.4.2 gives, as `dl_sparks`.
+    let result = (|| {
+        let wanted = u32::try_from(count).unwrap_or(0);
+        host.dl.may_trail(wanted)?;
+        let len = m3::trail_arg_bytes(wanted);
+        span(mem, ptr, len as i32, "trail", len)?;
+        let bytes = slice(host, mem, ptr, len as i32, "trail", len)?;
+        let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let word = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let image = layer_image(host, word(0), "dl_trail")?;
+        let flags = sparks_flags(word(16))?;
+        let head = m3::TRAIL_HEADER_BYTES as usize;
+        let trail = vy_dl::Trail {
+            image,
+            tint: [f(4), f(8), f(12)],
+            flags,
+            points: bytes[head..]
+                .chunks_exact(m3::TRAIL_POINT_BYTES as usize)
+                .map(|b| {
+                    let f = |at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+                    vy_dl::TrailPoint {
+                        at: [f(0), f(4), f(8)],
+                        width: f(12),
+                        rgba: [b[16], b[17], b[18], b[19]],
+                    }
+                })
+                .collect(),
+        };
+        if !trail.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.trail(&trail)?;
+        triangles = trail.counts().0;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(triangles.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_trail", &fault),
+    }
+}
+
 // Light, glass and the layer in linear light (SPEC appendix H).
 
 pub(crate) fn dl_look(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
@@ -1900,6 +2189,436 @@ pub(crate) fn dl_grade(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i
     match result {
         Ok(()) => err::OK,
         Err(fault) => host.refuse("dl_grade", &fault),
+    }
+}
+
+pub(crate) fn dl_toon(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.6.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_toon()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::TOON_ARG_BYTES as i32,
+            "toon",
+            m3::TOON_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let f = |i: usize| f32::from_le_bytes(word(i));
+        let bands = i32::from_le_bytes(word(0));
+        let bands = u8::try_from(bands)
+            .ok()
+            .filter(|&b| i32::from(b) <= m3::MAX_BANDS)
+            .ok_or(Fault::Code(err::E_ARG))?;
+        let toon = vy_dl::Toon {
+            bands,
+            soft: f(1),
+            shadow: [f(2), f(3), f(4)],
+            flat: f(5),
+            ink: f(6),
+            ink_rgb: [f(7), f(8), f(9)],
+            edge: f(10),
+            crease: f(11),
+        };
+        if !toon.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.toon(&toon)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_toon", &fault),
+    }
+}
+
+pub(crate) fn dl_focus(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.8.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_focus()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::FOCUS_ARG_BYTES as i32,
+            "focus",
+            m3::FOCUS_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let f = |i: usize| f32::from_le_bytes(word(i));
+        let (least, most) = m3::FOCUS_SIZES;
+        let size = i32::from_le_bytes(word(4));
+        let size = u8::try_from(size)
+            .ok()
+            .filter(|&n| (least..=most).contains(&i32::from(n)))
+            .ok_or(Fault::Code(err::E_ARG))?;
+        let focus = vy_dl::Focus {
+            distance: f(0),
+            sharp: f(1),
+            range: f(2),
+            blur: f(3),
+            size,
+        };
+        if !focus.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.focus(&focus)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_focus", &fault),
+    }
+}
+
+pub(crate) fn dl_rim(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.10.2 gives: the list and its room, the
+    // bytes and image 0, the image a resource of the package, then a
+    // second RIM for it and the values.
+    let result = (|| {
+        host.dl.may_rim()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::RIM_ARG_BYTES as i32,
+            "rim",
+            m3::RIM_ARG_BYTES,
+        )?;
+        let word = |i: usize| bytes[4 * i..4 * i + 4].try_into().unwrap();
+        let image = i32::from_le_bytes(word(0));
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let id = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let rim = vy_dl::Rim {
+            image: id,
+            strength: f32::from_le_bytes(word(1)),
+            width: f32::from_le_bytes(word(2)),
+        };
+        if host.dl.has_rim(id) || !rim.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.rim(&rim)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_rim", &fault),
+    }
+}
+
+pub(crate) fn dl_air(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // SPEC-L.12.2: the list's state and room, then the bytes and their
+    // values.
+    let result = (|| {
+        host.dl.may_air()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::AIR_ARG_BYTES as i32,
+            "air",
+            m3::AIR_ARG_BYTES,
+        )?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let air = vy_dl::Air {
+            base: f(0),
+            falloff: f(1),
+        };
+        if !air.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.air(&air)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_air", &fault),
+    }
+}
+
+pub(crate) fn dl_water(host: &mut Host, mem: &mut dyn PageMemory, model: i32, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    let mut drawn = 0u64;
+    // Tried in the order SPEC-L.14.2 gives: the list, its room and the
+    // model's triangles and vertices, then the bytes or the model not
+    // living (one error, told before the bytes are read, as for
+    // `dl_glass`), then the values.
+    let result = (|| {
+        let living = u32::try_from(model)
+            .ok()
+            .and_then(|id| host.images.models.get(id));
+        let triangles = living.map_or(0, |m| m.triangles());
+        let vertices = living.map_or(0, |m| m.positions.len() as u64);
+        let alive = living.is_some();
+        host.dl.may_water(triangles, vertices)?;
+        span(
+            mem,
+            ptr,
+            m3::WATER_ARG_BYTES as i32,
+            "water",
+            m3::WATER_ARG_BYTES,
+        )?;
+        if !alive {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::WATER_ARG_BYTES as i32,
+            "water",
+            m3::WATER_ARG_BYTES,
+        )?;
+        let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let water = vy_dl::Water {
+            model: model as u32,
+            matrix: core::array::from_fn(f),
+            colour: [f(12), f(13), f(14)],
+            time: f(15),
+            waves: core::array::from_fn(|w| core::array::from_fn(|i| f(16 + 4 * w + i))),
+        };
+        if !water.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.water(&water, triangles, vertices)?;
+        drawn = triangles;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => {
+            host.owe(drawn.saturating_mul(FUEL_PER_TRIANGLE));
+            err::OK
+        }
+        Err(fault) => host.refuse("dl_water", &fault),
+    }
+}
+
+pub(crate) fn dl_matter(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.18.2 gives: the list and its room, the
+    // bytes and the ids 0, the image a resource and the map an image that
+    // decodes, the map's side, a second MATTER for the image and `glow`.
+    let result = (|| {
+        host.dl.may_matter()?;
+        let bytes = slice(
+            host,
+            mem,
+            ptr,
+            m3::MATTER_ARG_BYTES as i32,
+            "matter",
+            m3::MATTER_ARG_BYTES,
+        )?;
+        let word = |i: usize| i32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
+        let (image, map) = (word(0), word(1));
+        let glow = f32::from_le_bytes(bytes[8..12].try_into().unwrap());
+        if image == 0 || map == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let resource = |id: i32| match u16::try_from(id) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => Ok(id),
+            _ => Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let (image, map) = (resource(image)?, resource(map)?);
+        host.images.ensure(map);
+        let side = match host.images.get(map) {
+            Ok(img) => (img.width == img.height).then_some(img.width),
+            Err(e) => {
+                host.host_log(format!("dl_matter: resource {map}: {e}"));
+                return Err(Fault::Code(e.code()));
+            }
+        };
+        let matter = vy_dl::Matter { image, map, glow };
+        if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE)
+            || host.dl.has_matter(image)
+            || !matter.values_valid()
+        {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.matter(&matter)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_matter", &fault),
+    }
+}
+
+pub(crate) fn dl_cut(host: &mut Host, image: i32, edge: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.20.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second CUT for the image and
+    // `edge`.
+    let result = (|| {
+        host.dl.may_cut()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let cut = vy_dl::Cut { image, edge };
+        if host.dl.has_cut(image) || !cut.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.cut(&cut)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_cut", &fault),
+    }
+}
+
+pub(crate) fn dl_mirror(host: &mut Host, height: f32, ripple: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.22.2 gives: the list and its room, then
+    // the numbers.
+    let result = host.dl.mirror(&vy_dl::Mirror { height, ripple });
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(code) => host.refuse("dl_mirror", &code.into()),
+    }
+}
+
+pub(crate) fn dl_far(host: &mut Host, x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.24.2 gives: the list and its room, then
+    // the numbers.
+    let result = host.dl.far(&vy_dl::Far {
+        centre: [x, y, z],
+        radius,
+        reach,
+    });
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(code) => host.refuse("dl_far", &code.into()),
+    }
+}
+
+pub(crate) fn dl_sheer(host: &mut Host, image: i32, amount: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.26.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second SHEER for the image and
+    // `amount`.
+    let result = (|| {
+        host.dl.may_sheer()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let sheer = vy_dl::Sheer { image, amount };
+        if host.dl.has_sheer(image) || !sheer.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.sheer(&sheer)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_sheer", &fault),
+    }
+}
+
+pub(crate) fn dl_wind(host: &mut Host, image: i32, x: f32, z: f32, phase: f32) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.28.2 gives: the list and its room, the
+    // image 0, the image a resource, then a second WIND for the image and
+    // the numbers.
+    let result = (|| {
+        host.dl.may_wind()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        let wind = vy_dl::Wind { image, x, z, phase };
+        if host.dl.has_wind(image) || !wind.values_valid() {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.wind(&wind)?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_wind", &fault),
+    }
+}
+
+pub(crate) fn dl_clouds(
+    host: &mut Host,
+    image: i32,
+    scale: f32,
+    x: f32,
+    z: f32,
+    strength: f32,
+) -> i32 {
+    let before = host.dl.bytes().len();
+    // Tried in the order SPEC-L.30.2 gives: the list and its room, the
+    // image 0, the image a resource that decodes, its size, then the
+    // numbers. The image is decoded here, as dl_relief decodes its own: no
+    // MESH need have it.
+    let result = (|| {
+        host.dl.may_clouds()?;
+        if image == 0 {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let image = match u16::try_from(image) {
+            Ok(id) if usize::from(id) <= host.images.resource_count() => id,
+            _ => return Err(Fault::Code(err::E_RESOURCE)),
+        };
+        host.images.ensure(image);
+        let side = match host.images.get(image) {
+            Ok(img) => (img.width == img.height).then_some(img.width),
+            Err(e) => {
+                host.host_log(format!("dl_clouds: resource {image}: {e}"));
+                return Err(Fault::Code(e.code()));
+            }
+        };
+        if !side.is_some_and(|s| s.is_power_of_two() && s <= m3::MAX_IMAGE_SIDE) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        host.dl.clouds(&vy_dl::Clouds {
+            image,
+            scale,
+            x,
+            z,
+            strength,
+        })?;
+        Ok(())
+    })();
+    host.charge_draw(host.dl.bytes().len().saturating_sub(before));
+    match result {
+        Ok(()) => err::OK,
+        Err(fault) => host.refuse("dl_clouds", &fault),
     }
 }
 
@@ -2734,6 +3453,37 @@ pub(crate) fn link_register(
 
 pub(crate) fn now_ms(host: &Host) -> i64 {
     host.clock_ms
+}
+
+/// `res_read` (SPEC-L.32.1, SPEC-L.32.2): bytes of the package's raw data,
+/// or how many are left with `max` 0.
+pub(crate) fn res_read(
+    host: &mut Host,
+    mem: &mut dyn PageMemory,
+    id: i32,
+    at: i32,
+    dst_ptr: i32,
+    max: i32,
+) -> i32 {
+    let Some(file) = host.files.get(&id).cloned() else {
+        return host.refuse("res_read", &err::E_RESOURCE.into());
+    };
+    let rest = usize::try_from(at).ok().and_then(|at| file.get(at..));
+    let Some(rest) = rest.filter(|_| dst_ptr >= 0 && max >= 0) else {
+        return host.refuse("res_read", &err::E_ARG.into());
+    };
+    // A resource is 32 MB at most (SPEC-4.1.5).
+    if max == 0 {
+        return i32::try_from(rest.len()).unwrap_or(i32::MAX);
+    }
+    let bytes = &rest[..rest.len().min(max as usize)];
+    if !mem.write(dst_ptr as u32, bytes.len() as u32, &mut |dst| {
+        dst.copy_from_slice(bytes)
+    }) {
+        return host.refuse("res_read", &err::E_ARG.into());
+    }
+    host.owe((bytes.len() as u64).saturating_mul(FUEL_PER_FILE_BYTE));
+    bytes.len() as i32
 }
 
 pub(crate) fn random(host: &mut Host, mem: &mut dyn PageMemory, dst_ptr: i32, len: i32) -> i32 {

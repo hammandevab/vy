@@ -7,9 +7,19 @@
 //! every frame (SPEC-11.3.2). There is no GPU path (docs/notes/m5-gpu.md).
 #![deny(missing_docs)]
 
+#[cfg(test)]
+mod air_tests;
 pub mod bench;
+#[cfg(test)]
+mod clouds_tests;
+#[cfg(test)]
+mod cut_tests;
+#[cfg(test)]
+mod far_tests;
 #[cfg(any(feature = "gpu", test))]
 mod fill;
+#[cfg(test)]
+mod focus_tests;
 #[cfg(feature = "gpu")]
 pub mod gl;
 #[cfg(feature = "gpu")]
@@ -17,7 +27,15 @@ mod gl3d;
 #[cfg(feature = "gpu")]
 pub mod gles;
 pub mod image;
+pub mod layer_time;
+#[cfg(test)]
+mod many_tests;
+#[cfg(test)]
+mod matter_tests;
+#[cfg(test)]
+mod mirror_tests;
 pub mod model;
+pub mod picture;
 pub mod raster;
 #[cfg(test)]
 mod raster_reference;
@@ -30,11 +48,23 @@ mod review_0080;
 mod review_0081;
 #[cfg(test)]
 mod review_0084;
+#[cfg(test)]
+mod rim_tests;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]
+mod sheer_tests;
+#[cfg(test)]
 mod skin_tests;
+#[cfg(test)]
+mod sparks_tests;
 pub mod text;
+#[cfg(test)]
+mod toon_tests;
+#[cfg(test)]
+mod water_tests;
+#[cfg(test)]
+mod wind_tests;
 
 pub use cosmic_text::SwashImage;
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};

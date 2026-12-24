@@ -39,6 +39,18 @@ mod ffi {
             sh: i32,
             flags: i32,
         ) -> i32;
+        pub fn dl_picture(
+            x: f32,
+            y: f32,
+            w: f32,
+            h: f32,
+            resource_id: i32,
+            sx: i32,
+            sy: i32,
+            sw: i32,
+            sh: i32,
+            tint: i32,
+        ) -> i32;
         pub fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32;
         pub fn dl_clip_push(x: f32, y: f32, w: f32, h: f32, radius: f32) -> i32;
         pub fn dl_clip_pop() -> i32;
@@ -51,9 +63,25 @@ mod ffi {
         pub fn dl_glass(model: i32, ptr: *const u8) -> i32;
         pub fn dl_shade(ptr: *const u8) -> i32;
         pub fn dl_grade(ptr: *const u8) -> i32;
+        pub fn dl_toon(ptr: *const u8) -> i32;
+        pub fn dl_focus(ptr: *const u8) -> i32;
+        pub fn dl_rim(ptr: *const u8) -> i32;
+        pub fn dl_air(ptr: *const u8) -> i32;
+        pub fn dl_water(model: i32, ptr: *const u8) -> i32;
+        pub fn dl_many(model: i32, ptr: *const u8, count: i32) -> i32;
+        pub fn dl_matter(ptr: *const u8) -> i32;
+        pub fn dl_cut(image: i32, edge: f32) -> i32;
+        pub fn dl_mirror(height: f32, ripple: f32) -> i32;
+        pub fn dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32;
+        pub fn dl_sheer(image: i32, amount: f32) -> i32;
+        pub fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32;
+        pub fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32;
+        pub fn res_read(id: i32, at: i32, dst_ptr: *mut u8, max: i32) -> i32;
         pub fn dl_relief(ptr: *const u8) -> i32;
         pub fn m3_skin(ptr: *const u8, len: i32) -> i32;
         pub fn dl_bend(model: i32, ptr: *const u8, joints: i32) -> i32;
+        pub fn dl_sparks(ptr: *const u8, count: i32) -> i32;
+        pub fn dl_trail(ptr: *const u8, count: i32) -> i32;
         pub fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32;
         pub fn text_measure(style_id: i32, max_w: f32, ptr: *const u8, len: i32) -> i64;
         pub fn text_caret(style_id: i32, ptr: *const u8, len: i32, byte_offset: i32) -> i64;
@@ -207,6 +235,21 @@ mod ffi {
     ) -> i32 {
         with(|m| m.dl_sprite(x, y, w, h, resource_id, [sx, sy, sw, sh], flags))
     }
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dl_picture(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        resource_id: i32,
+        sx: i32,
+        sy: i32,
+        sw: i32,
+        sh: i32,
+        tint: i32,
+    ) -> i32 {
+        with(|m| m.dl_picture(x, y, w, h, resource_id, [sx, sy, sw, sh], tint))
+    }
     pub unsafe fn dl_path(ptr: *const u8, len: i32, color: i32, stroke_w: f32) -> i32 {
         let b = bytes(ptr, len);
         with(|m| m.dl_path(b, color, stroke_w))
@@ -252,6 +295,66 @@ mod ffi {
         let b = bytes(ptr, vy_abi::m3::GRADE_ARG_BYTES as i32);
         with(|m| m.dl_grade(b))
     }
+    pub unsafe fn dl_toon(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::TOON_ARG_BYTES as i32);
+        with(|m| m.dl_toon(b))
+    }
+    pub unsafe fn dl_focus(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::FOCUS_ARG_BYTES as i32);
+        with(|m| m.dl_focus(b))
+    }
+    pub unsafe fn dl_rim(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::RIM_ARG_BYTES as i32);
+        with(|m| m.dl_rim(b))
+    }
+    pub unsafe fn dl_air(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::AIR_ARG_BYTES as i32);
+        with(|m| m.dl_air(b))
+    }
+    pub unsafe fn dl_water(model: i32, ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::WATER_ARG_BYTES as i32);
+        with(|m| m.dl_water(model, b))
+    }
+    pub unsafe fn dl_matter(ptr: *const u8) -> i32 {
+        let b = bytes(ptr, vy_abi::m3::MATTER_ARG_BYTES as i32);
+        with(|m| m.dl_matter(b))
+    }
+    pub unsafe fn dl_cut(image: i32, edge: f32) -> i32 {
+        with(|m| m.dl_cut(image, edge))
+    }
+    pub unsafe fn dl_mirror(height: f32, ripple: f32) -> i32 {
+        with(|m| m.dl_mirror(height, ripple))
+    }
+    pub unsafe fn dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32 {
+        with(|m| m.dl_far([x, y, z], radius, reach))
+    }
+    pub unsafe fn dl_sheer(image: i32, amount: f32) -> i32 {
+        with(|m| m.dl_sheer(image, amount))
+    }
+    pub unsafe fn dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32 {
+        with(|m| m.dl_wind(image, x, z, phase))
+    }
+    pub unsafe fn res_read(id: i32, at: i32, dst_ptr: *mut u8, max: i32) -> i32 {
+        let got = with(|h| h.res_read(id, at, max));
+        match got {
+            Ok(bytes) => {
+                if max == 0 {
+                    return bytes.len() as i32;
+                }
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst_ptr, bytes.len());
+                bytes.len() as i32
+            }
+            Err(code) => code,
+        }
+    }
+    pub unsafe fn dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32 {
+        with(|m| m.dl_clouds(image, [scale, x, z, strength]))
+    }
+    pub unsafe fn dl_many(model: i32, ptr: *const u8, count: i32) -> i32 {
+        let len = vy_abi::m3::many_arg_bytes(u32::try_from(count).unwrap_or(0));
+        let b = bytes(ptr, len as i32);
+        with(|m| m.dl_many(model, b, count))
+    }
     pub unsafe fn dl_relief(ptr: *const u8) -> i32 {
         let b = bytes(ptr, vy_abi::m3::RELIEF_ARG_BYTES as i32);
         with(|m| m.dl_relief(b))
@@ -264,6 +367,16 @@ mod ffi {
         let len = vy_abi::m3::bend_arg_bytes(joints.clamp(0, 256) as u32) as i32;
         let b = bytes(ptr, len);
         with(|m| m.dl_bend(model, b, joints))
+    }
+    pub unsafe fn dl_sparks(ptr: *const u8, count: i32) -> i32 {
+        let n = count.clamp(0, vy_abi::m3::MAX_SPARKS as i32) as u32;
+        let b = bytes(ptr, vy_abi::m3::sparks_arg_bytes(n) as i32);
+        with(|m| m.dl_sparks(b, count))
+    }
+    pub unsafe fn dl_trail(ptr: *const u8, count: i32) -> i32 {
+        let n = count.clamp(0, vy_abi::m3::TRAIL_POINTS.1 as i32) as u32;
+        let b = bytes(ptr, vy_abi::m3::trail_arg_bytes(n) as i32);
+        with(|m| m.dl_trail(b, count))
     }
     pub unsafe fn text_style(font_resource_id: i32, size_px: f32, weight: i32, color: i32) -> i32 {
         with(|m| m.text_style(font_resource_id, size_px, weight, color))

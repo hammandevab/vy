@@ -27,6 +27,7 @@ pub mod arena;
 pub mod asset;
 pub mod error;
 pub mod event;
+pub mod figure;
 pub mod frame;
 pub mod id;
 pub mod m3;
@@ -37,9 +38,13 @@ pub mod msg;
 pub mod num;
 pub mod qoa;
 mod raw;
+pub mod res;
 pub mod sealed;
 pub mod sem;
+pub mod shapes;
+pub mod sight;
 pub mod snd;
+pub mod space;
 pub mod ui;
 
 pub mod heap;
@@ -201,5 +206,9 @@ pub mod prelude {
     pub use crate::{Color, Font, Rect, ResourceId, Size, StyleId};
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod figure_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod sight_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;

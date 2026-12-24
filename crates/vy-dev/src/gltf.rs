@@ -17,8 +17,9 @@
 //! morph targets, a second set of joints (`JOINTS_1`), a skin of more than
 //! 256 joints, images that are not PNG or not square with a side that is a
 //! power of two of at most 1024 (SPEC-D.5.4), and any extension the file
-//! requires. A part of more than 65 536 vertices is cut into parts that
-//! fit a model (SPEC-D.5.1).
+//! requires. A part of more than 8 192 vertices is cut into parts of at
+//! most that, so that a page can upload a large model one part a frame
+//! within the frame's budget; a model may hold 65 536 (SPEC-D.5.1).
 //!
 //! The JSON is read with `serde_json`; the rest – the GLB container, the
 //! accessors, base64 and the PNG header – is here.
@@ -29,10 +30,19 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 
+mod simplify;
+
 /// Most vertices of a model (SPEC-D.5.1).
 const MAX_VERTICES: usize = 65_536;
+const _: () = assert!(PART_VERTICES <= MAX_VERTICES);
 /// Most indices of a model (SPEC-D.5.1).
 const MAX_INDICES: usize = 3_000_000;
+/// Most vertices of a part the importer makes: a part of this size is at
+/// most about half a megabyte, which a page uploads with `m3_skin` or
+/// `m3_model` well inside one frame's budget (SPEC-9.3.4, 4 units of fuel
+/// a byte against 8 000 000), so a page can upload a large model one part
+/// a frame ([`vy_sdk::asset::Asset::upload_next`]).
+const PART_VERTICES: usize = 8_192;
 /// Most joints of a skin: a vertex names its joints with a byte.
 const MAX_JOINTS: usize = 256;
 /// The largest side of an image a `MESH` reads (SPEC-D.5.4).
@@ -85,6 +95,18 @@ pub struct Summary {
 /// Imports `path` into `out_dir`: `<stem>.vyt` and `<stem>-<i>.png`. Files
 /// a `.gltf` names are read beside it.
 pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
+    import_file_as(path, out_dir, None, None)
+}
+
+/// [`import_file`] with at most `triangles` triangles in all, for a model
+/// seen far off or in a crowd ([`convert_to`]), and the asset named
+/// `<name>.vyt`: beside the whole one, with the same images.
+pub fn import_file_as(
+    path: &Path,
+    out_dir: &Path,
+    triangles: Option<usize>,
+    name: Option<&str>,
+) -> Result<Imported> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let stem = path
         .file_stem()
@@ -100,9 +122,10 @@ pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
         let p = beside(&dir, uri)?;
         std::fs::read(&p).with_context(|| format!("reading {}", p.display()))
     };
-    let imported = convert(&bytes, &stem, &load)?;
+    let imported = convert_to(&bytes, &stem, &load, triangles)?;
     std::fs::create_dir_all(out_dir)?;
-    std::fs::write(out_dir.join(format!("{stem}.vyt")), &imported.asset)?;
+    let asset = name.unwrap_or(&stem);
+    std::fs::write(out_dir.join(format!("{asset}.vyt")), &imported.asset)?;
     for (name, png, _) in &imported.images {
         std::fs::write(out_dir.join(name), png)?;
     }
@@ -474,10 +497,45 @@ impl Prim {
         }
     }
 
-    /// Cut into parts of at most 65 536 vertices and 3 000 000 indices,
-    /// triangles in their order.
+    /// With its share of `most` triangles, of `in_all` in the file.
+    fn fewer(self, most: usize, in_all: usize, what: &str, notes: &mut Vec<String>) -> Prim {
+        let had = self.indices.len() / 3;
+        let share = (most.saturating_mul(had) / in_all.max(1)).max(4);
+        if had <= share {
+            return self;
+        }
+        let indices = simplify::simplify(
+            &simplify::Shape {
+                positions: &self.positions,
+                uvs: &self.uvs,
+                skin: &self.skin,
+                indices: &self.indices,
+            },
+            share,
+        );
+        let left = indices.len() / 3;
+        notes.push(if left > share {
+            format!("{what}: {had} triangles made {left}, not the {share} asked for: its seams and open edges need them")
+        } else {
+            format!("{what}: {had} triangles made {left}")
+        });
+        let mut out = Prim::default();
+        let mut map: HashMap<u32, u32> = HashMap::new();
+        for v in indices {
+            let i = *map.entry(v).or_insert_with(|| {
+                out.push_from(&self, v as usize);
+                (out.positions.len() - 1) as u32
+            });
+            out.indices.push(i);
+        }
+        out
+    }
+
+    /// Cut into parts of at most 8 192 vertices ([`PART_VERTICES`], well
+    /// under the 65 536 of a model) and 3 000 000 indices, triangles in
+    /// their order.
     fn split(self) -> Vec<Prim> {
-        if self.positions.len() <= MAX_VERTICES && self.indices.len() <= MAX_INDICES {
+        if self.positions.len() <= PART_VERTICES && self.indices.len() <= MAX_INDICES {
             return vec![self];
         }
         let mut out = Vec::new();
@@ -485,7 +543,7 @@ impl Prim {
         let mut map: HashMap<u32, u32> = HashMap::new();
         for t in self.indices.chunks_exact(3) {
             let new = t.iter().filter(|v| !map.contains_key(v)).count();
-            if cur.positions.len() + new > MAX_VERTICES || cur.indices.len() + 3 > MAX_INDICES {
+            if cur.positions.len() + new > PART_VERTICES || cur.indices.len() + 3 > MAX_INDICES {
                 out.push(std::mem::take(&mut cur));
                 map.clear();
             }
@@ -666,6 +724,19 @@ pub fn convert(
     bytes: &[u8],
     stem: &str,
     load: &dyn Fn(&str) -> Result<Vec<u8>>,
+) -> Result<Imported> {
+    convert_to(bytes, stem, load, None)
+}
+
+/// [`convert`] with at most `triangles` triangles in all, each mesh its
+/// share of them (`gltf/simplify.rs`). Every vertex left is one of the
+/// file's; a mesh that cannot be brought down that far keeps what it needs,
+/// and a note says so.
+pub fn convert_to(
+    bytes: &[u8],
+    stem: &str,
+    load: &dyn Fn(&str) -> Result<Vec<u8>>,
+    triangles: Option<usize>,
 ) -> Result<Imported> {
     let (json, bin) = container(bytes)?;
     let asset_version = json
@@ -906,6 +977,18 @@ pub fn convert(
     }
     summary.skins = skins.len();
 
+    // The triangles the file draws, for each mesh's share of a budget.
+    let in_all: usize = order
+        .iter()
+        .filter_map(|&(n, _)| get(&json, "meshes").get(num(&all[n], "mesh")?))
+        .flat_map(|mesh| get(mesh, "primitives"))
+        .filter_map(|p| {
+            let corners = num(p, "indices")
+                .or_else(|| p.get("attributes").and_then(|a| num(a, "POSITION")))?;
+            num(get(&json, "accessors").get(corners)?, "count")
+        })
+        .fold(0usize, |sum, n| sum.saturating_add(n / 3));
+
     // Parts: each primitive of each node's mesh, in the tree's order.
     let mut parts = 0usize;
     for (ours_index, &(n, _)) in order.iter().enumerate() {
@@ -1073,6 +1156,10 @@ pub fn convert(
                     image: None,
                 },
             };
+            if let Some(most) = triangles {
+                prim = prim.fewer(most, in_all, &at(), &mut notes);
+            }
+            let count = prim.positions.len();
             let pieces = prim.split();
             if pieces.len() > 1 {
                 notes.push(format!(

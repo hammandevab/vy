@@ -119,6 +119,73 @@ Med vänster Ctrl fungerar kortkommandona som vanligt.
 Spelet behöver grafikkortet, som Hopp 3D. Om du bara ser raden överst och
 texten nederst men ingen värld, skicka filen vy-logg-tassar.txt till mig.
 
+Däcket
+------
+Dubbelklicka på "Visa Dacket.cmd". Det är referensscenen för grafiken: ett
+tecknat skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker
+slåss. Figurerna har skelett och rör sig, eldklotet sprutar gnistor och
+svärdet lämnar en båge efter sig. Allt ritas i ritstil, med toner och
+tuschlinjer. Det är ingen lek, bara en scen att titta på; den tar ingen
+tangent.
+
+Däcket kräver ABI 1.9 och grafikkortet. Det svarta fönstret säger efteråt
+vem som ritade, som för Hopp 3D. Skicka gärna raden som börjar med
+"3D layer on the GPU", eller filen vy-logg-dacket.txt om något ser fel ut.
+
+Djupet
+------
+Dubbelklicka på "Spela Djupet.cmd". Det är en bosstrid: du är svärdsmannen
+på ett sjunket skeppsdäck, mot en jättekrabba i skepparhatt.
+
+- WASD eller piltangenterna går, J eller vänster musknapp slår och
+  mellanslag eller höger musknapp rullar undan. Enter börjar.
+- Två slag i rad blir en kombo. Slag och rullningar tar av orken, den gula
+  mätaren, som kommer tillbaka av sig själv.
+- Krabban varnar i rött på däcket före varje slag. Gå eller rulla ut ur det
+  röda. Mitt i rullningen träffar ingenting, och vågen när krabban hoppar
+  rullar du rakt igenom.
+- Slagen fyller den blå mätaren. När den är full kallar E på en val.
+- När halva dess liv är borta blir krabban arg och snabbare. När den börjar
+  bli trött stiger en grön bubbla som läker.
+
+Djupet kräver ABI 1.9 och grafikkortet, som Däcket. Om något ser fel ut
+eller hackar, skicka filen vy-logg-djupet.txt till mig.
+
+Hamnen
+------
+Dubbelklicka på "Spela Hamnen.cmd". Du är svärdsmannen på en kaj i
+solnedgången, mot 140 skuggor som reser sig i vågor.
+
+- WASD eller piltangenterna går, J eller vänster musknapp slår och
+  mellanslag eller höger musknapp rullar undan. Enter börjar.
+- Svärdet träffar alla i sin båge, så låt dem komma nära och slå till.
+  Slag och rullningar tar av orken, den gula mätaren.
+- Bara några få slår i taget. Marken framför dem blir röd först: flytta dig.
+- Varje skugga du tar fyller den orange mätaren. När den är full släpper E
+  ett ljus som röjer runt dig.
+
+Hamnen kräver ABI 1.9 och grafikkortet, som Djupet. Det mest intressanta
+är hur jämnt det går med många på kajen: skicka gärna raden som börjar med
+"3D layer on the GPU", eller filen vy-logg-hamnen.txt.
+
+Ängen
+-----
+Dubbelklicka på "Spela Angen.cmd". Du är svärdsmannen på en blomsteräng,
+med en stor björn vid din sida.
+
+- WASD eller piltangenterna går, J eller vänster musknapp slår och
+  mellanslag eller höger musknapp rullar undan. Enter börjar.
+- Tre taggrötter har gjort ängen vissen. Hugg ned dem en i taget; ögat
+  vänder sig mot nästa av sig självt.
+- Skuggor reser sig och vaktar roten, och taggar kommer upp där marken blir
+  röd. Gå eller rulla ut ur det röda.
+- Björnen slåss på egen hand. Varje skugga som faller fyller den gröna
+  mätaren, och när den är full får E björnen att rusa rakt igenom.
+- När en rot går sönder blommar ängen igen och du får liv tillbaka.
+
+Ängen kräver ABI 1.9 och grafikkortet, som Djupet. Skicka gärna raden som
+börjar med "3D layer on the GPU", eller filen vy-logg-angen.txt.
+
 Tassar från servern
 -------------------
 Dubbelklicka på "Spela Tassar via servern.cmd". Då hämtas spelet från
@@ -138,12 +205,20 @@ sprites.vyp                   referenssidan sprites, som ett paket
 hoppsprite.vyp                Hopp med sprites, som ett paket
 hopp3d.vyp                    Hopp 3D, som ett paket
 tassar.vyp                    Tassar, som ett paket
+dacket.vyp                    Däcket, som ett paket
+djupet.vyp                    Djupet, som ett paket
+hamnen.vyp                    Hamnen, som ett paket
+angen.vyp                     Ängen, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
 Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
 Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
 Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
                               vy-logg-tassar-servern.txt
+Visa Dacket.cmd               öppnar Däcket och sparar loggen i vy-logg-dacket.txt
+Spela Djupet.cmd              öppnar Djupet och sparar loggen i vy-logg-djupet.txt
+Spela Hamnen.cmd              öppnar Hamnen och sparar loggen i vy-logg-hamnen.txt
+Spela Angen.cmd               öppnar Ängen och sparar loggen i vy-logg-angen.txt
 Spela Arena.cmd               startar en liten server och öppnar Arena mot den
 Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt

@@ -32,7 +32,7 @@ pub fn import(name: &str) -> Option<(usize, &'static Import)> {
     IMPORTS.iter().enumerate().find(|(_, i)| i.name == name)
 }
 
-static IMPORTS: [Import; 63] = [
+static IMPORTS: [Import; 80] = [
     Import {
         name: "abi_version",
         call: |_, _, _| host::abi_version() as u32 as u64,
@@ -424,6 +424,116 @@ static IMPORTS: [Import; 63] = [
         },
     },
     Import {
+        name: "dl_sparks",
+        call: |host, mem, a| {
+            host::dl_sparks(host, mem, a[0] as u32 as i32, a[1] as u32 as i32) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_trail",
+        call: |host, mem, a| {
+            host::dl_trail(host, mem, a[0] as u32 as i32, a[1] as u32 as i32) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_toon",
+        call: |host, mem, a| host::dl_toon(host, mem, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "dl_focus",
+        call: |host, mem, a| host::dl_focus(host, mem, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "dl_rim",
+        call: |host, mem, a| host::dl_rim(host, mem, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "dl_air",
+        call: |host, mem, a| host::dl_air(host, mem, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "dl_water",
+        call: |host, mem, a| {
+            host::dl_water(host, mem, a[0] as u32 as i32, a[1] as u32 as i32) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_many",
+        call: |host, mem, a| {
+            host::dl_many(
+                host,
+                mem,
+                a[0] as u32 as i32,
+                a[1] as u32 as i32,
+                a[2] as u32 as i32,
+            ) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_matter",
+        call: |host, mem, a| host::dl_matter(host, mem, a[0] as u32 as i32) as u32 as u64,
+    },
+    Import {
+        name: "dl_cut",
+        call: |host, _, a| {
+            host::dl_cut(host, a[0] as u32 as i32, f32::from_bits(a[1] as u32)) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_mirror",
+        call: |host, _, a| {
+            host::dl_mirror(
+                host,
+                f32::from_bits(a[0] as u32),
+                f32::from_bits(a[1] as u32),
+            ) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_far",
+        call: |host, _, a| {
+            host::dl_far(
+                host,
+                f32::from_bits(a[0] as u32),
+                f32::from_bits(a[1] as u32),
+                f32::from_bits(a[2] as u32),
+                f32::from_bits(a[3] as u32),
+                f32::from_bits(a[4] as u32),
+            ) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_sheer",
+        call: |host, _, a| {
+            host::dl_sheer(host, a[0] as u32 as i32, f32::from_bits(a[1] as u32)) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_clouds",
+        call: |host, _, a| {
+            host::dl_clouds(
+                host,
+                a[0] as u32 as i32,
+                f32::from_bits(a[1] as u32),
+                f32::from_bits(a[2] as u32),
+                f32::from_bits(a[3] as u32),
+                f32::from_bits(a[4] as u32),
+            ) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_wind",
+        call: |host, _, a| {
+            host::dl_wind(
+                host,
+                a[0] as u32 as i32,
+                f32::from_bits(a[1] as u32),
+                f32::from_bits(a[2] as u32),
+                f32::from_bits(a[3] as u32),
+            ) as u32 as u64
+        },
+    },
+    Import {
         name: "snd_sample",
         call: |host, mem, a| {
             host::snd_sample(
@@ -548,6 +658,37 @@ static IMPORTS: [Import; 63] = [
     Import {
         name: "now_ms",
         call: |host, _, _| host::now_ms(host) as u64,
+    },
+    Import {
+        name: "res_read",
+        call: |host, mem, a| {
+            host::res_read(
+                host,
+                mem,
+                a[0] as u32 as i32,
+                a[1] as u32 as i32,
+                a[2] as u32 as i32,
+                a[3] as u32 as i32,
+            ) as u32 as u64
+        },
+    },
+    Import {
+        name: "dl_picture",
+        call: |host, _, a| {
+            host::dl_picture(
+                host,
+                f32::from_bits(a[0] as u32),
+                f32::from_bits(a[1] as u32),
+                f32::from_bits(a[2] as u32),
+                f32::from_bits(a[3] as u32),
+                a[4] as u32 as i32,
+                a[5] as u32 as i32,
+                a[6] as u32 as i32,
+                a[7] as u32 as i32,
+                a[8] as u32 as i32,
+                a[9] as u32 as i32,
+            ) as u32 as u64
+        },
     },
     Import {
         name: "random",

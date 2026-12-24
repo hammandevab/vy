@@ -380,6 +380,7 @@ fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<
         sandbox: None,
         inaccessible: false,
         needs_gpu: false,
+        too_slow: false,
         locked: false,
         sealed_box: false,
         withheld: None,

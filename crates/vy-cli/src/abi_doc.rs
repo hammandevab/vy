@@ -1412,7 +1412,9 @@ pub fn abi_1_9_listing() -> String {
     );
     let _ = writeln!(
         w,
-        "- Ingen ny capability och ingen ny event-typ: hud och leder i 3D-lagret (SPEC bilaga L)."
+        "- Ingen ny capability: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, \
+         luft, vatten, många av samma och material i 3D-lagret, paketets egna filer och \
+         handkontrollen (SPEC bilaga L)."
     );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_9.len());
@@ -1425,6 +1427,25 @@ pub fn abi_1_9_listing() -> String {
         let group = match s.name {
             "m3_skin" => "3D-lagret, en modell med hud (SPEC-L.2.1)",
             "dl_bend" => "3D-lagret, en modell böjd av sina leder (SPEC-L.2.2)",
+            "dl_sparks" => "3D-lagret, gnistor vända mot ögat (SPEC-L.4.1)",
+            "dl_trail" => "3D-lagret, ett band vänt mot ögat (SPEC-L.4.2)",
+            "dl_toon" => "3D-lagret ritat tecknat, i toner med tuschlinjer (SPEC-L.6.2)",
+            "dl_focus" => {
+                "3D-lagret skarpt på ett avstånd och mjukt framför och bakom (SPEC-L.8.2)"
+            }
+            "dl_rim" => "3D-lagret, kantljus i motljus på en bilds ytor (SPEC-L.10.2)",
+            "dl_air" => "3D-lagret, dimman och diset tunnare med höjden (SPEC-L.12.2)",
+            "dl_water" => "3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2)",
+            "dl_many" => "3D-lagret, en modell ritad många gånger (SPEC-L.16.2)",
+            "dl_matter" => "3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2)",
+            "dl_cut" => "3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2)",
+            "dl_mirror" => "3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2)",
+            "dl_far" => "3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2)",
+            "dl_sheer" => "3D-lagret, solen genom en bilds ytor bakifrån (SPEC-L.26.2)",
+            "dl_wind" => "3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2)",
+            "dl_clouds" => "3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2)",
+            "res_read" => "paketets egna rådatafiler (SPEC-L.32.1)",
+            "dl_picture" => "display list, en del av en bild filtrerad och färgad (SPEC-L.34.1)",
             other => unreachable!("an import of 1.9 without a group: {other}"),
         };
         let _ = writeln!(
@@ -1435,6 +1456,33 @@ pub fn abi_1_9_listing() -> String {
             wasm_types(s)
         );
     }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Event-typer");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Typ | Namn | a | b | c | d |");
+    let _ = writeln!(w, "| --- | --- | --- | --- | --- | --- |");
+    for k in vy_abi::event::ADDED_1_9 {
+        let _ = writeln!(
+            w,
+            "| {} | `{}` | {} | {} | {} | {} |",
+            k.kind, k.name, k.args[0], k.args[1], k.args[2], k.args[3]
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "### Handkontrollens knappar (`a` i `PAD`, SPEC-L.33.1)");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Bit | Knapp |");
+    let _ = writeln!(w, "| --- | --- |");
+    for (i, (_, name)) in vy_abi::pad::NAMES.iter().enumerate() {
+        let _ = writeln!(w, "| {i} | {name} |");
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägre bitarna. \
+         Spakarna går från −{0} till {0}, avtryckarna från 0 till {0}.",
+        vy_abi::pad::FULL
+    );
     let _ = writeln!(w);
     let _ = writeln!(w, "## Opkoder");
     let _ = writeln!(w);
@@ -1452,7 +1500,7 @@ pub fn abi_1_9_listing() -> String {
     let _ = writeln!(w);
     let _ = writeln!(w, "| Gräns | Värde | Regel |");
     let _ = writeln!(w, "| --- | --- | --- |");
-    let rows: [(&str, String, &str); 5] = [
+    let rows: [(&str, String, &str); 24] = [
         (
             "`m3_skin`: ett hörn",
             format!("{} byte: {}", m3::SKIN_VERTEX_BYTES, m3::SKIN_VERTEX_FIELDS),
@@ -1490,6 +1538,197 @@ pub fn abi_1_9_listing() -> String {
                 m3::MAX_LIST_JOINTS
             ),
             "SPEC-L.2.3",
+        ),
+        (
+            "`dl_sparks`: det den läser",
+            format!(
+                "{} byte ({}) och {} per gnista: {}",
+                m3::SPARKS_HEADER_BYTES,
+                m3::SPARKS_ARG_FIELDS,
+                m3::SPARK_BYTES,
+                m3::SPARK_FIELDS
+            ),
+            "SPEC-L.4.1",
+        ),
+        (
+            "`dl_trail`: det den läser",
+            format!(
+                "{} byte ({}) och {} per punkt: {}",
+                m3::TRAIL_HEADER_BYTES,
+                m3::TRAIL_ARG_FIELDS,
+                m3::TRAIL_POINT_BYTES,
+                m3::TRAIL_POINT_FIELDS
+            ),
+            "SPEC-L.4.2",
+        ),
+        (
+            "gnistor och punkter",
+            format!(
+                "1–{} gnistor i en `SPARKS`, i ett rutnät om 1–{} rutor per sida; {}–{} punkter i \
+                 en `TRAIL`",
+                m3::MAX_SPARKS,
+                m3::MAX_CELLS,
+                m3::TRAIL_POINTS.0,
+                m3::TRAIL_POINTS.1
+            ),
+            "SPEC-L.4.1, SPEC-L.4.2",
+        ),
+        (
+            "`SPARKS` och `TRAIL` i en lista",
+            format!(
+                "högst {} gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per \
+                 gnista och 2 · (count − 1) trianglar och 2 · count hörn per band",
+                m3::MAX_LIST_SPARKS
+            ),
+            "SPEC-L.4.3",
+        ),
+        (
+            "`dl_toon`: det den läser",
+            format!(
+                "{} byte: {}; `bands` 0–{}; högst en `TOON` i en lista, efter dess `LOOK`",
+                m3::TOON_ARG_BYTES,
+                m3::TOON_ARG_FIELDS,
+                m3::MAX_BANDS
+            ),
+            "SPEC-L.6.1, SPEC-L.6.2",
+        ),
+        (
+            "`dl_focus`: det den läser",
+            format!(
+                "{} byte: {}; `size` {}–{}; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON`",
+                m3::FOCUS_ARG_BYTES,
+                m3::FOCUS_ARG_FIELDS,
+                m3::FOCUS_SIZES.0,
+                m3::FOCUS_SIZES.1
+            ),
+            "SPEC-L.8.1, SPEC-L.8.2",
+        ),
+        (
+            "`dl_rim`: det den läser",
+            format!(
+                "{} byte: {}; högst {} `RIM` i en lista, en för varje bild, efter dess `LOOK`",
+                m3::RIM_ARG_BYTES,
+                m3::RIM_ARG_FIELDS,
+                m3::MAX_RIMS
+            ),
+            "SPEC-L.10.1, SPEC-L.10.2",
+        ),
+        (
+            "`dl_air`: det den läser",
+            format!(
+                "{} byte: {}; högst en `AIR` i en lista, efter dess `LOOK`",
+                m3::AIR_ARG_BYTES,
+                m3::AIR_ARG_FIELDS
+            ),
+            "SPEC-L.12.1, SPEC-L.12.2",
+        ),
+        (
+            "`dl_water`: det den läser",
+            format!(
+                "{} byte: {}; högst {} `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en \
+                 räknad som en `MESH`",
+                m3::WATER_ARG_BYTES,
+                m3::WATER_ARG_FIELDS,
+                m3::MAX_WATERS
+            ),
+            "SPEC-L.14.1, SPEC-L.14.2",
+        ),
+        (
+            "`dl_many`: det den läser",
+            format!(
+                "12 + {} · count byte: {}; count 1–{}, högst {} instanser i en lista, var och en \
+                 räknad med modellens trianglar och hörn; `flags` som `dl_mesh`, och {} `utan linjer`",
+                m3::INSTANCE_BYTES,
+                m3::MANY_ARG_FIELDS,
+                m3::MAX_INSTANCES,
+                m3::MAX_LIST_INSTANCES,
+                m3::UNLINED
+            ),
+            "SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2",
+        ),
+        (
+            "`dl_matter`: det den läser",
+            format!(
+                "{} byte: {}; `glow` 0–{}; högst {} `MATTER` i en lista, en för varje bild, efter dess `LOOK`",
+                m3::MATTER_ARG_BYTES,
+                m3::MATTER_ARG_FIELDS,
+                m3::MAX_GLOW,
+                m3::MAX_MATTERS
+            ),
+            "SPEC-L.18.1, SPEC-L.18.2",
+        ),
+        (
+            "`dl_cut`: det den tar",
+            format!(
+                "bildens nummer och `edge` {}–{}, inget minne; högst {} `CUT` i en lista, en för \
+                 varje bild, utan krav på `LOOK`",
+                m3::CUT_EDGE.0,
+                m3::CUT_EDGE.1,
+                m3::MAX_CUTS
+            ),
+            "SPEC-L.20.1, SPEC-L.20.2",
+        ),
+        (
+            "`dl_mirror`: det den tar",
+            format!(
+                "planets `height`, belopp högst {}, och `ripple` 0–{}, inget minne; högst en \
+                 `MIRROR` i en lista, efter dess `LOOK`",
+                m3::MAX_MIRROR_HEIGHT,
+                m3::MAX_RIPPLE
+            ),
+            "SPEC-L.22.1, SPEC-L.22.2",
+        ),
+        (
+            "`dl_far`: det den tar",
+            "kartans mitt, `radius` och `reach`, belopp högst 2^20 och `radius` och `reach` minst \
+             2^-20, inget minne; högst en `FAR` i en lista"
+                .to_string(),
+            "SPEC-L.24.1, SPEC-L.24.2",
+        ),
+        (
+            "`dl_sheer`: det den tar",
+            format!(
+                "bildens nummer och `amount` 0–{}, inget minne; högst {} `SHEER` i en lista, en \
+                 för varje bild, efter dess `LOOK`",
+                m3::MAX_SHEER,
+                m3::MAX_SHEERS
+            ),
+            "SPEC-L.26.1, SPEC-L.26.2",
+        ),
+        (
+            "`dl_wind`: det den tar",
+            format!(
+                "bildens nummer, `x` och `z` −{w}–{w} och `phase` 0–{}, inget minne; högst {} `WIND` \
+                 i en lista, en för varje bild, utan krav på `LOOK`",
+                m3::MAX_PHASE,
+                m3::MAX_WINDS,
+                w = m3::MAX_WIND,
+            ),
+            "SPEC-L.28.1, SPEC-L.28.2",
+        ),
+        (
+            "`dl_clouds`: det den tar",
+            format!(
+                "bildens nummer, `scale` {}–{}, `x`, `z` och `strength` 0–1, inget minne; högst en \
+                 `CLOUDS` i en lista, utan krav på `LOOK`",
+                m3::CLOUD_SCALE.0,
+                m3::CLOUD_SCALE.1,
+            ),
+            "SPEC-L.30.1, SPEC-L.30.2",
+        ),
+        (
+            "`res_read`: det den ger",
+            "högst `max` byte ur resursen `id` från byte `at`, eller hur mycket som är kvar med \
+             `max` 0; bara rådata, `application/octet-stream`"
+                .to_string(),
+            "SPEC-L.32.1, SPEC-L.32.2",
+        ),
+        (
+            "`dl_picture`: det den tar",
+            "det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst \
+             4 källpixlar från målpixelns mitt"
+                .to_string(),
+            "SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4",
         ),
     ];
     for (name, value, rule) in rows {
@@ -1961,6 +2200,11 @@ mod tests {
             "| 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |",
             "| 0x15 | `BEND` |",
             "| `BEND` i en lista | högst 1024 med sammanlagt högst 65536 leder; var och en räknas som en `MESH` | SPEC-L.2.3 |",
+            "| 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, gnistor vända mot ögat (SPEC-L.4.1) |",
+            "| 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |",
+            "| 0x16 | `SPARKS` |",
+            "| 0x17 | `TRAIL` |",
+            "| `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor;",
         ] {
             assert!(listing.contains(row), "{row}\n{listing}");
         }
@@ -1971,7 +2215,15 @@ mod tests {
             abi_1_6_listing(),
             abi_1_8_listing(),
         ] {
-            for name in ["m3_skin", "dl_bend", "`BEND`"] {
+            for name in [
+                "m3_skin",
+                "dl_bend",
+                "`BEND`",
+                "dl_sparks",
+                "dl_trail",
+                "`SPARKS`",
+                "`TRAIL`",
+            ] {
                 assert!(!old.contains(name), "{name}");
             }
         }

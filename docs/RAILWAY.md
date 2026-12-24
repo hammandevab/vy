@@ -1,0 +1,78 @@
+# En egen sajt för en Vy-sida: ett repo och Railway
+
+För den som vill bygga en sida eller ett spel för Vy och få ut det på nätet, utan att installera något
+på den egna datorn. Det enda som behövs är ett konto på GitHub och ett på Railway. En annan värd som
+bygger en `Dockerfile` går lika bra.
+
+Ett projekt som `vy-dev new` skriver, eller en kopia av [`mall/`](../mall), har allt i sig: sidan
+(`src/lib.rs`, `manifest.json`), reglerna för den som bygger den (`CLAUDE.md`), och en `Dockerfile` som
+hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
+
+## Kom igång
+
+1. **Repot.** Skapa ett tomt repo på GitHub och lägg innehållet i `mall/` i det. Bygger du med Claude
+   räcker det att be om det:
+
+   > Hämta mappen `mall/` ur https://github.com/hammandevab/vy till det här repot. Läs `CLAUDE.md` i
+   > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.
+
+   Namnet står på två ställen: `name` i `Cargo.toml` och överallt där `min-sida` står i `Dockerfile`.
+2. **Railway.** *New Project → Deploy from GitHub repo*, och välj repot. Railway hittar `Dockerfile`
+   själv. Första bygget tar längst tid, för då byggs Vy:s verktyg; de ligger sedan kvar i cachen.
+3. **Adressen.** I tjänstens *Settings → Networking*: *Generate Domain*. Sidan finns på
+   - `https://<adressen>/webb/<namn>` i en vanlig webbläsare, och
+   - `vy://<adressen>/<namn>` i VyberWeb.
+4. **Ändra.** Varje push till huvudgrenen bygger om och byter sidan. Går bygget inte igenom ligger den
+   förra versionen kvar, och felet står i Railways bygglogg.
+
+Inga variabler, ingen nyckel och ingen volym behövs för det här.
+
+## Vad en sida får på en adress från Railway
+
+Vy visar vem som har gett ut en sida genom en post i DNS för domänen (SPEC-7.4.5). På en adress som
+slutar på `up.railway.app` kan ingen lägga en sådan post. VyberWeb visar därför sidan som "utgivaren är
+inte bekräftad" (SPEC-7.4.7): den körs, och frågar innan den når sin egen server, men den får inte spara
+något på besökarens dator.
+
+Med en egen domän försvinner det.
+
+1. Lägg till en **volym** på tjänsten, med valfri monteringsväg (till exempel `/data`). Vid nästa start
+   skapar sajten utgivarens nyckel där (`vy/signing.key`) och behåller den.
+2. Lägg till domänen i *Settings → Networking → Custom Domain*, och sätt variabeln `VY_HOST_NAME` till
+   den.
+3. I tjänstens logg står nu en rad för DNS, `_vy.<domänen>. IN TXT "v=vy1; k=…"`. Lägg in den hos den
+   som har domänens DNS. Samma rad finns på `https://<domänen>/.well-known/vy-dns`.
+
+**Behåll volymen.** Den som har besökt sidan en gång känner igen den på nyckeln (SPEC-7.4.4). Är den borta
+ser alla som varit där förut sidan utan rättigheter, och det går inte att ta tillbaka. Vill du ha nyckeln
+som en hemlighet hos värden i stället, sätt variabeln `VY_KEY` till 64 hextecken
+(`openssl rand -hex 32`) och spara en kopia. Nyckeln hör aldrig hemma i repot; `.gitignore` och
+`.dockerignore` håller `*.key` utanför.
+
+## Vad som händer i bygget
+
+| Steg | Vad | Hur länge |
+| --- | --- | --- |
+| `verktyg` | hämtar Vy vid commiten i `ARG VY` och bygger `vy-dev` och webbvisningen | länge första gången, sedan ur cachen |
+| `sida` | `vy-dev build`: bygger modulen, kontrollerar ABI:t och manifestet, provkör den mot tidsbudgeten | någon minut |
+| det som körs | `vy-dev host`: signerar sidan med utgivarens nyckel, skriver in sajtens adress om sidan talar med sin egen server, och serverar den | direkt |
+
+Har projektet en regelmodul i `room/` (spel med flera spelare, `docs/multiplayer/README.md`) byggs den
+med, och sidan får sina rum.
+
+## En nyare Vy
+
+SDK:t i `Cargo.toml` (`rev = "…"`) och verktygen i `Dockerfile` (`ARG VY=…`) ska vara samma commit. Byt
+båda på en gång. En sida som behöver en ABI-version som ingen släppt klient har visas i webbläsaren, av
+din egen sajts webbvisning, men i en släppt VyberWeb visas bara dess reservtext (SPEC-4.3.3).
+
+## Prova på den egna datorn
+
+Det behövs inte, men med Docker går det:
+
+```sh
+docker build -t min-sida . && docker run -p 8080:8080 min-sida
+```
+
+Sidan finns då på <http://localhost:8080/webb/min-sida>. Med Rust i stället för Docker är `vy-dev serve`
+snabbare: den bygger om vid varje ändring (`docs/DEVELOPING.md`).

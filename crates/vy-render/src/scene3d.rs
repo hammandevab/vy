@@ -14,7 +14,10 @@
 use std::sync::Arc;
 
 use vy_abi::m3;
-use vy_dl::{Bend, Grade, Light, Look, Mesh, Op, Relief, Scene, Shade};
+use vy_dl::{
+    Air, Bend, Clouds, Cut, Far, Focus, Grade, Light, Look, Matter, Mesh, Mirror, Op, Relief, Rim,
+    Scene, Shade, Sheer, Sparks, Toon, Trail, Water, Wind,
+};
 
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
@@ -37,13 +40,38 @@ pub const LOOK_UNITS_PER_PIXEL: u64 = 2;
 /// Units a `SHADE` costs per pixel of the window besides its op, for the
 /// shadow in corners, its smoothing and the shafts (SPEC-9.3.3, ABI 1.6).
 pub const SHADE_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `MIRROR` costs per pixel of the window besides its op and what
+/// is drawn in it: its image is a frame of the window's size, cleared and
+/// resolved (SPEC-9.3.3, ABI 1.9).
+pub const MIRROR_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `TOON` with lines costs per pixel of the window besides its op
+/// (SPEC-9.3.3, ABI 1.9).
+pub const INK_UNITS_PER_PIXEL: u64 = 1;
+/// Units a `FOCUS` with `blur` over 0 costs per pixel of the window
+/// besides its op, for its soft part (SPEC-9.3.3, ABI 1.9).
+pub const FOCUS_UNITS_PER_PIXEL: u64 = 1;
 /// A polygon of a lit `MESH` costs this part of its box more when the
 /// layer has the pass before it (SPEC-9.3.3, SPEC-I.3.1): a sixteenth.
 pub const DEPTHS_SHARE: u64 = 16;
+/// In a layer with a `LOOK`, which a window draws only on a graphics card
+/// (SPEC-11.3.4), a model's polygons cost this part of what their boxes
+/// add up to (SPEC-9.3.3): an eighth.
+pub const LOOK_BOX_SHARE: u64 = 8;
 
 /// The most a sample's colour is in linear light, the largest half float
 /// (SPEC-H.3.3): what the GPU's frame holds.
 pub const LINEAR_MOST: f32 = 65_504.0;
+
+/// At most `most` opcodes of a kind that says something of an image, and
+/// one an image. The count comes first: it bounds the search, whatever a
+/// list holds.
+fn one_an_image<T>(ops: &[T], most: u32, image: impl Fn(&T) -> u16) -> bool {
+    ops.len() <= most as usize
+        && ops
+            .iter()
+            .enumerate()
+            .all(|(i, a)| ops[i + 1..].iter().all(|b| image(a) != image(b)))
+}
 
 /// The layer of a list, as SPEC-D.4.2, D.4.3 and D.6.1 allow one, and
 /// SPEC-H.2.1 to H.2.6 in ABI 1.5: its `SCENE`, the `MESH` right after it,
@@ -55,7 +83,10 @@ pub const LINEAR_MOST: f32 = 65_504.0;
 /// a value out of range, or an op of the 3D part anywhere after it
 /// (SPEC-D.6.3, SPEC-H.2.6). In ABI 1.9 a `BEND` stands after the `RELIEF`
 /// and before the `GLASS`, counts as a `MESH`, and is held as the `MESH` it
-/// would be with its model's vertices bent (SPEC-L.2.5, SPEC-L.3.1).
+/// would be with its model's vertices bent (SPEC-L.2.5, SPEC-L.3.1); and a
+/// `SPARKS` or `TRAIL` stands among the `GLASS`, counts as a `MESH` of its
+/// triangles and vertices, and is held as the `GLASS` it would be with the
+/// model the client makes of it (SPEC-L.4.5, SPEC-L.5.3).
 pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     let Some(Op::Scene(scene)) = ops.first() else {
         return None;
@@ -70,8 +101,20 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         Op::Shade(_) => Some(3),
         Op::Grade(_) => Some(4),
         Op::Relief(_) => Some(5),
-        Op::Bend(_) => Some(6),
-        Op::Glass(_) => Some(7),
+        Op::Toon(_) => Some(6),
+        Op::Focus(_) => Some(7),
+        Op::Rim(_) => Some(8),
+        Op::Air(_) => Some(9),
+        Op::Matter(_) => Some(10),
+        Op::Cut(_) => Some(11),
+        Op::Mirror(_) => Some(12),
+        Op::Far(_) => Some(13),
+        Op::Sheer(_) => Some(14),
+        Op::Wind(_) => Some(15),
+        Op::Clouds(_) => Some(16),
+        Op::Bend(_) | Op::Many(_) => Some(17),
+        Op::Water(_) => Some(18),
+        Op::Glass(_) | Op::Sparks(_) | Op::Trail(_) => Some(19),
         _ => None,
     };
     let count = ops[1..].iter().take_while(|op| stage(op).is_some()).count();
@@ -85,14 +128,57 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
                 [Op::Look(_), Op::Look(_)]
                     | [Op::Shade(_), Op::Shade(_)]
                     | [Op::Grade(_), Op::Grade(_)]
+                    | [Op::Toon(_), Op::Toon(_)]
+                    | [Op::Focus(_), Op::Focus(_)]
+                    | [Op::Air(_), Op::Air(_)]
+                    | [Op::Mirror(_), Op::Mirror(_)]
+                    | [Op::Far(_), Op::Far(_)]
             )
     });
     let (mut models, mut look, mut lights) = (0usize, None, Vec::new());
     let (mut shade, mut grade, mut reliefs) = (None, None, Vec::<Relief>::new());
+    let mut toon: Option<Toon> = None;
+    let mut focus: Option<Focus> = None;
+    let mut rims: Vec<Rim> = Vec::new();
+    let mut air: Option<Air> = None;
+    let mut matters: Vec<Matter> = Vec::new();
+    let mut cuts: Vec<Cut> = Vec::new();
+    let (mut mirror, mut mirrors) = (None::<Mirror>, 0usize);
+    let (mut far, mut fars) = (None::<Far>, 0usize);
+    let mut sheers: Vec<Sheer> = Vec::new();
+    let mut winds: Vec<Wind> = Vec::new();
+    let (mut clouds, mut cloudses) = (None::<Clouds>, 0usize);
     let (mut bends, mut joints, mut joints_valid) = (0usize, 0usize, true);
+    // SPEC-L.4.3, SPEC-L.4.5: the sparks of the list, and a count of each
+    // SPARKS and TRAIL in range.
+    let (mut sparks, mut counts_valid) = (0usize, true);
+    // SPEC-L.14.1: at most 16 WATER, each a MESH.
+    let mut waters = 0usize;
+    // SPEC-L.16.1, SPEC-L.16.4: the instances of the list's MANY, and a
+    // count of each in range.
+    let (mut instances, mut many_valid) = (0usize, true);
     for op in part {
         match op {
             Op::Mesh(_) | Op::Glass(_) => models += 1,
+            Op::Water(_) => {
+                models += 1;
+                waters += 1;
+            }
+            Op::Many(m) => {
+                models += 1;
+                instances += m.instances.len();
+                many_valid &= (1..=m3::MAX_INSTANCES as usize).contains(&m.instances.len());
+            }
+            Op::Sparks(sp) => {
+                models += 1;
+                sparks += sp.sparks.len();
+                counts_valid &= (1..=m3::MAX_SPARKS as usize).contains(&sp.sparks.len());
+            }
+            Op::Trail(t) => {
+                models += 1;
+                let (least, most) = m3::TRAIL_POINTS;
+                counts_valid &= (least as usize..=most as usize).contains(&t.points.len());
+            }
             Op::Bend(b) => {
                 models += 1;
                 bends += 1;
@@ -104,13 +190,29 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
             Op::Shade(sh) => shade = Some(*sh),
             Op::Grade(g) => grade = Some(*g),
             Op::Relief(r) => reliefs.push(*r),
+            Op::Toon(t) => toon = Some(*t),
+            Op::Focus(f) => focus = Some(*f),
+            Op::Rim(r) => rims.push(*r),
+            Op::Air(a) => air = Some(*a),
+            Op::Matter(m) => matters.push(*m),
+            Op::Cut(c) => cuts.push(*c),
+            Op::Mirror(m) => {
+                mirror = Some(*m);
+                mirrors += 1;
+            }
+            Op::Far(f) => {
+                far = Some(*f);
+                fars += 1;
+            }
+            Op::Sheer(sh) => sheers.push(*sh),
+            Op::Wind(wi) => winds.push(*wi),
+            Op::Clouds(c) => {
+                clouds = Some(*c);
+                cloudses += 1;
+            }
             _ => {}
         }
     }
-    let twice = reliefs
-        .iter()
-        .enumerate()
-        .any(|(i, a)| reliefs[i + 1..].iter().any(|b| a.image == b.image));
     if !in_order
         || ops[1 + count..]
             .iter()
@@ -122,15 +224,69 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // SPEC-I.2.1, SPEC-I.2.6: SHADE, GRADE and RELIEF need a LOOK, at
         // most 64 RELIEF and one an image, and values in range.
         || (look.is_none() && (shade.is_some() || grade.is_some() || !reliefs.is_empty()))
-        || reliefs.len() > m3::MAX_RELIEFS as usize
-        || twice
+        || !one_an_image(&reliefs, m3::MAX_RELIEFS, |r| r.image)
         || shade.is_some_and(|sh: Shade| !sh.values_valid())
         || grade.is_some_and(|g: Grade| !g.values_valid())
+        // SPEC-L.6.1, SPEC-L.6.4: a TOON needs a LOOK, and values in range.
+        || (look.is_none() && toon.is_some())
+        || toon.is_some_and(|t: Toon| !t.values_valid())
+        // SPEC-L.8.1, SPEC-L.8.4: a FOCUS needs a LOOK, and values in
+        // range.
+        || (look.is_none() && focus.is_some())
+        || focus.is_some_and(|f: Focus| !f.values_valid())
+        // SPEC-L.10.1, SPEC-L.10.4: RIM need a LOOK, at most 64 and one an
+        // image, and values in range.
+        || (look.is_none() && !rims.is_empty())
+        || !one_an_image(&rims, m3::MAX_RIMS, |o| o.image)
+        || rims.iter().any(|r| !r.values_valid())
+        // SPEC-L.12.1, SPEC-L.12.4: an AIR needs a LOOK, and values in
+        // range.
+        || (look.is_none() && air.is_some())
+        || air.is_some_and(|a: Air| !a.values_valid())
+        // SPEC-L.18.1, SPEC-L.18.4: MATTER need a LOOK, at most 64 and one
+        // an image, and values in range.
+        || (look.is_none() && !matters.is_empty())
+        || !one_an_image(&matters, m3::MAX_MATTERS, |o| o.image)
+        || matters.iter().any(|m| !m.values_valid())
+        // SPEC-L.20.1, SPEC-L.20.4: at most 64 CUT and one an image, and
+        // values in range; no LOOK needed.
+        || !one_an_image(&cuts, m3::MAX_CUTS, |o| o.image)
+        || cuts.iter().any(|c| !c.values_valid())
+        // SPEC-L.22.1, SPEC-L.22.4: one MIRROR at most, after a LOOK, and
+        // values in range.
+        || mirrors > 1
+        || (look.is_none() && mirror.is_some())
+        || mirror.is_some_and(|m: Mirror| !m.values_valid())
+        // SPEC-L.24.1, SPEC-L.24.4: one FAR at most, values in range.
+        || fars > 1
+        || far.is_some_and(|f: Far| !f.values_valid())
+        // SPEC-L.26.1, SPEC-L.26.4: SHEER need a LOOK, at most 64 and one
+        // an image, and values in range.
+        || (look.is_none() && !sheers.is_empty())
+        || !one_an_image(&sheers, m3::MAX_SHEERS, |o| o.image)
+        || sheers.iter().any(|sh| !sh.values_valid())
+        // SPEC-L.28.1, SPEC-L.28.4: at most 64 WIND and one an image, and
+        // values in range; no LOOK needed.
+        || !one_an_image(&winds, m3::MAX_WINDS, |o| o.image)
+        || winds.iter().any(|wi| !wi.values_valid())
+        // SPEC-L.30.1, SPEC-L.30.4: one CLOUDS at most, values in range.
+        || cloudses > 1
+        || clouds.is_some_and(|c: Clouds| !c.values_valid())
+        // SPEC-L.14.1, SPEC-L.14.4: WATER need a LOOK, at most 16.
+        || (look.is_none() && waters > 0)
+        || waters > m3::MAX_WATERS as usize
+        // SPEC-L.16.4: at most 65 536 instances, each MANY of 1 to 4 096.
+        || instances > m3::MAX_LIST_INSTANCES as usize
+        || !many_valid
         // SPEC-L.2.3, SPEC-L.2.5: at most 1 024 BEND with 65 536 joints,
         // each of 1 to 256.
         || bends > m3::MAX_BENDS as usize
         || joints > m3::MAX_LIST_JOINTS as usize
         || !joints_valid
+        // SPEC-L.4.5: at most 65 536 sparks, each SPARKS of 1 to 16 384
+        // and each TRAIL of 2 to 256 points.
+        || sparks > m3::MAX_LIST_SPARKS as usize
+        || !counts_valid
     {
         return None;
     }
@@ -138,6 +294,55 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // power of two of at most 1024, or whose depth is out of range, does
     // not hold: its image's MESH are drawn without (SPEC-I.2.6).
     let relief_ops = reliefs.len();
+    // SPEC-L.18.4: a MATTER whose image or map is not there, or whose map
+    // is not square with a side a power of two of at most 1024, does not
+    // hold; it is counted all the same (SPEC-9.3.3).
+    let matter_ops = matters.len();
+    // SPEC-L.20.4: a CUT whose image is not there holds for no MESH; it is
+    // counted all the same (SPEC-9.3.3).
+    let cut_ops = cuts.len();
+    cuts.retain(|c| images.get(c.image).is_ok());
+    let holes: Vec<Holes> = cuts
+        .iter()
+        .map(|c| match images.get(c.image) {
+            // What a MESH may have on it (SPEC-D.5.4); no other is read.
+            Ok(img)
+                if img.width == img.height
+                    && img.width.is_power_of_two()
+                    && img.width <= m3::MAX_IMAGE_SIDE =>
+            {
+                images
+                    .mips(c.image)
+                    .map_or(Holes::same(c.edge), |t| t.holes(c.edge))
+            }
+            _ => Holes::same(c.edge),
+        })
+        .collect();
+    // SPEC-L.26.4: and a SHEER whose image is not there.
+    let sheer_ops = sheers.len();
+    sheers.retain(|sh| images.get(sh.image).is_ok());
+    // SPEC-L.28.4: and a WIND whose image is not there.
+    let wind_ops = winds.len();
+    winds.retain(|wi| images.get(wi.image).is_ok());
+    // SPEC-L.30.4: a CLOUDS whose image is not there, or not square with a
+    // side a power of two of at most 1024, does not hold; it is counted all
+    // the same (SPEC-9.3.3).
+    let clouds_op = clouds.is_some();
+    let clouds = clouds.filter(|c| {
+        images.get(c.image).is_ok_and(|img| {
+            img.width == img.height
+                && img.width.is_power_of_two()
+                && img.width <= m3::MAX_IMAGE_SIDE
+        })
+    });
+    matters.retain(|m| {
+        images.get(m.image).is_ok()
+            && images.get(m.map).is_ok_and(|img| {
+                img.width == img.height
+                    && img.width.is_power_of_two()
+                    && img.width <= m3::MAX_IMAGE_SIDE
+            })
+    });
     reliefs.retain(|r| {
         r.values_valid()
             && images.get(r.image).is_ok_and(|img| {
@@ -152,8 +357,119 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         // A GLASS is drawn as a MESH that does not cast and is blended
         // (SPEC-H.3.2): its flags but `ADDITIVE` are a MESH's. A BEND is
         // drawn as its MESH, with the model's vertices bent (SPEC-L.3.1).
+        // A SPARKS or TRAIL is drawn as a GLASS of the model the client
+        // makes of it (SPEC-L.5.3), made below once the list is within its
+        // limits.
+        let made = match op {
+            Op::Sparks(sp) => Some((Made::Sparks(sp), sp.counts(), sp.values_valid())),
+            Op::Trail(t) => Some((Made::Trail(t), t.counts(), t.values_valid())),
+            _ => None,
+        };
+        if let Some((made, (t, v), valid)) = made {
+            triangles += t;
+            vertices += v;
+            let (image, tint, flags) = made.header();
+            if !valid {
+                continue;
+            }
+            let image = match image {
+                0 => None,
+                id => match images.get(id) {
+                    Ok(img)
+                        if img.width == img.height
+                            && img.width.is_power_of_two()
+                            && img.width <= m3::MAX_IMAGE_SIDE =>
+                    {
+                        Some(img)
+                    }
+                    _ => continue,
+                },
+            };
+            meshes.push(Drawn {
+                mesh: Mesh {
+                    model: 0,
+                    matrix: IDENTITY,
+                    image: image.map_or(0, |_| made.header().0),
+                    tint,
+                    gloss: 0.0,
+                    flags: m3::UNLIT as u8,
+                },
+                model: Arc::new(Model::empty()),
+                source: None,
+                joints: None,
+                made: Some(made),
+                alphas: Vec::new(),
+                image,
+                at,
+                blend: Some(Blend {
+                    opacity: 1.0,
+                    additive: i32::from(flags) & m3::ADDITIVE != 0,
+                }),
+                water: None,
+            });
+            continue;
+        }
+        // SPEC-L.15.1: a WATER is drawn as a MESH that receives the
+        // shadow and does not cast it, without an image.
+        let water = match op {
+            Op::Water(w) => Some(w),
+            _ => None,
+        };
+        // SPEC-L.17.1: a MANY is drawn as a MESH for each instance; its
+        // model counts once an instance (SPEC-L.16.1).
+        if let Op::Many(m) = op {
+            let Some(model) = images.models.get(m.model) else {
+                continue;
+            };
+            let n = m.instances.len() as u64;
+            triangles += model.triangles() * n;
+            vertices += model.positions.len() as u64 * n;
+            if !m.values_valid() {
+                continue;
+            }
+            let image = match m.image {
+                0 => None,
+                id => match images.get(id) {
+                    Ok(img)
+                        if img.width == img.height
+                            && img.width.is_power_of_two()
+                            && img.width <= m3::MAX_IMAGE_SIDE =>
+                    {
+                        Some(img)
+                    }
+                    _ => continue,
+                },
+            };
+            for i in 0..m.instances.len() {
+                meshes.push(Drawn {
+                    mesh: m.mesh(i),
+                    model: Arc::clone(model),
+                    source: Some(model),
+                    joints: None,
+                    made: None,
+                    alphas: Vec::new(),
+                    image,
+                    at,
+                    blend: None,
+                    water: None,
+                });
+            }
+            continue;
+        }
         let (mesh, blend, bend) = match op {
             Op::Mesh(m) => (*m, None, None),
+            Op::Water(w) => (
+                Mesh {
+                    model: w.model,
+                    matrix: w.matrix,
+                    image: 0,
+                    tint: [1.0; 3],
+                    gloss: 0.0,
+                    flags: m3::RECEIVES as u8,
+                },
+                None,
+                None,
+            ),
             Op::Bend(b) => (b.mesh, None, Some(b)),
             Op::Glass(g) => (
                 Mesh {
@@ -179,6 +495,7 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         vertices += model.positions.len() as u64;
         let valid = match op {
             Op::Glass(g) => g.values_valid(),
+            Op::Water(w) => w.values_valid(),
             // SPEC-L.2.5: the model has a skin of as many joints.
             Op::Bend(b) => {
                 b.values_valid()
@@ -208,11 +525,14 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         meshes.push(Drawn {
             mesh,
             model: Arc::clone(model),
-            source: model,
+            source: Some(model),
             joints: bend.map(|b: &Bend| &b.joints[..]),
+            made: None,
+            alphas: Vec::new(),
             image,
             at,
             blend,
+            water,
         });
     }
     if triangles > m3::MAX_TRIANGLES || vertices > m3::MAX_LIST_VERTICES {
@@ -221,7 +541,28 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
     // SPEC-L.3.1: a BEND is held with its living model; the budget bends
     // its positions where it counts them (`mesh_units`), and the reference
     // the whole model where it draws it (`draw`), only in a list within
-    // the limits of SPEC-D.4.3 (granskning 0150, fynd 3).
+    // the limits of SPEC-D.4.3 (granskning 0150, fynd 3). The vertices of
+    // SPARKS and TRAIL are made here, only in such a list too
+    // (SPEC-L.5.1, SPEC-L.5.2): the budget, the reference and the GPU all
+    // draw them.
+    let (right, up) = (
+        [scene.view[0], scene.view[1], scene.view[2]],
+        [scene.view[4], scene.view[5], scene.view[6]],
+    );
+    let eye = eye_in_world(&scene.view);
+    for d in &mut meshes {
+        match d.made {
+            Some(Made::Sparks(sp)) => {
+                let (model, alphas) = sparks_model(sp, right, up);
+                (d.model, d.alphas) = (Arc::new(model), alphas);
+            }
+            Some(Made::Trail(t)) => {
+                let (model, alphas) = trail_model(t, eye);
+                (d.model, d.alphas) = (Arc::new(model), alphas);
+            }
+            None => {}
+        }
+    }
     Some(Layer {
         scene,
         meshes,
@@ -232,6 +573,23 @@ pub fn layer<'a>(ops: &'a [Op], images: &'a ImageCache) -> Option<Layer<'a>> {
         grade,
         reliefs,
         relief_ops,
+        toon,
+        focus,
+        rims,
+        air,
+        matters,
+        matter_ops,
+        cuts,
+        holes,
+        cut_ops,
+        mirror,
+        far,
+        sheers,
+        sheer_ops,
+        winds,
+        wind_ops,
+        clouds,
+        clouds_op,
     })
 }
 
@@ -256,6 +614,56 @@ pub struct Layer<'a> {
     /// The list's `RELIEF`, those that hold and those that do not, for
     /// what they cost (SPEC-9.3.3).
     relief_ops: usize,
+    /// The layer drawn as a drawing, in ABI 1.9 (SPEC-L.7).
+    pub(crate) toon: Option<Toon>,
+    /// The layer sharp at a distance, in ABI 1.9 (SPEC-L.9).
+    pub(crate) focus: Option<Focus>,
+    /// The images with a light edge in the sun's backlight, in ABI 1.9
+    /// (SPEC-L.11).
+    pub(crate) rims: Vec<Rim>,
+    /// The fog thinned out with height, in ABI 1.9 (SPEC-L.13).
+    pub(crate) air: Option<Air>,
+    /// The images' maps of where they shine and glow, those that hold, in
+    /// ABI 1.9 (SPEC-L.19).
+    pub(crate) matters: Vec<Matter>,
+    /// The list's `MATTER`, those that hold and those that do not, for
+    /// what they cost (SPEC-9.3.3).
+    matter_ops: usize,
+    /// ABI 1.9: the `CUT` whose image is there (SPEC-L.20.4), and how many
+    /// the list has.
+    pub(crate) cuts: Vec<Cut>,
+    /// Each of `cuts`' edges, one a size of its image.
+    holes: Vec<Holes>,
+    cut_ops: usize,
+    /// ABI 1.9: the water's plane and ripple (SPEC-L.22).
+    pub(crate) mirror: Option<Mirror>,
+    /// ABI 1.9: the second shadow map (SPEC-L.24).
+    pub(crate) far: Option<Far>,
+    /// ABI 1.9: the `SHEER` whose image is there (SPEC-L.26.4), and how
+    /// many the list has.
+    pub(crate) sheers: Vec<Sheer>,
+    sheer_ops: usize,
+    /// ABI 1.9: the `WIND` whose image is there (SPEC-L.28.4), and how
+    /// many the list has.
+    pub(crate) winds: Vec<Wind>,
+    wind_ops: usize,
+    /// ABI 1.9: the `CLOUDS` if it holds (SPEC-L.30.4), and whether the
+    /// list has one.
+    pub(crate) clouds: Option<Clouds>,
+    clouds_op: bool,
+}
+
+impl<'a> Layer<'a> {
+    /// The image and the edge a drawn surface's holes are cut by: a
+    /// `MESH`, `BEND` or instance with an image that has a `CUT`, and not
+    /// a `WATER` or anything laid over (SPEC-L.21.1).
+    pub(crate) fn cut_for(&self, d: &Drawn) -> Option<(Texels<'a>, Holes)> {
+        if d.water.is_some() || d.blend.is_some() || d.image.is_none() {
+            return None;
+        }
+        let i = self.cuts.iter().position(|c| c.image == d.mesh.image)?;
+        Some((self.images.mips(d.mesh.image)?, self.holes[i]))
+    }
 }
 
 impl Layer<'_> {
@@ -271,10 +679,176 @@ impl Layer<'_> {
             .map(|r| r.depth)
     }
 
+    /// The `MATTER` of image `image`, if it has one that holds
+    /// (SPEC-L.19.1).
+    pub(crate) fn matter_of(&self, image: u16) -> Option<Matter> {
+        if image == 0 {
+            return None;
+        }
+        self.matters.iter().find(|m| m.image == image).copied()
+    }
+
+    /// The amount of image `image`'s `SHEER`, if it has one that holds
+    /// (SPEC-L.27.1).
+    pub(crate) fn sheer_of(&self, image: u16) -> Option<f32> {
+        if image == 0 {
+            return None;
+        }
+        self.sheers
+            .iter()
+            .find(|sh| sh.image == image)
+            .map(|sh| sh.amount)
+    }
+
+    /// The `WIND` a drawn sways by: a `MESH` or an instance whose image
+    /// has one that holds, and not a `BEND`, a `WATER` or anything laid
+    /// over (SPEC-L.29.1).
+    pub(crate) fn wind_for(&self, d: &Drawn) -> Option<Wind> {
+        if d.joints.is_some() || d.water.is_some() || d.blend.is_some() || d.mesh.image == 0 {
+            return None;
+        }
+        self.winds
+            .iter()
+            .find(|wi| wi.image == d.mesh.image)
+            .copied()
+    }
+
+    /// The edge of image `image`'s `CUT`, if it has one that holds
+    /// (SPEC-L.21.1).
+    #[cfg(test)]
+    pub(crate) fn cut_of(&self, image: u16) -> Option<f32> {
+        if image == 0 {
+            return None;
+        }
+        self.cuts.iter().find(|c| c.image == image).map(|c| c.edge)
+    }
+
+    /// The `RIM` of image `image`, if it has one (SPEC-L.11.1).
+    pub(crate) fn rim_of(&self, image: u16) -> Option<Rim> {
+        if image == 0 {
+            return None;
+        }
+        self.rims.iter().find(|r| r.image == image).copied()
+    }
+
     /// The pass before the layer is drawn (SPEC-I.3.1).
     pub(crate) fn needs_depths(&self) -> bool {
-        self.shade.is_some_and(|sh| sh.needs_depths())
+        self.shade.is_some_and(|sh| sh.needs_depths()) || self.inks() || self.focuses()
     }
+
+    /// The layer has a `FOCUS` with `blur` over 0, which draws the pass
+    /// before it (SPEC-L.9.1).
+    pub(crate) fn focuses(&self) -> bool {
+        self.look.is_some() && self.focus.is_some_and(|f| f.blur > 0.0)
+    }
+
+    /// The layer has a `TOON` with lines, which draw the pass before it
+    /// (SPEC-L.7.3).
+    pub(crate) fn inks(&self) -> bool {
+        self.look.is_some() && self.toon.is_some_and(|t| t.ink > 0.0)
+    }
+
+    /// The `TOON` whose tones apply, with one or more (SPEC-L.7.1).
+    pub(crate) fn tones(&self) -> Option<Toon> {
+        self.toon.filter(|t| t.bands > 0 && self.look.is_some())
+    }
+}
+
+/// The op a `SPARKS` or `TRAIL` drawn is made of (SPEC-L.5.3).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Made<'a> {
+    Sparks(&'a Sparks),
+    Trail(&'a Trail),
+}
+
+impl Made<'_> {
+    /// Its image, tint and flags.
+    fn header(&self) -> (u16, [f32; 3], u8) {
+        match self {
+            Made::Sparks(sp) => (sp.image, sp.tint, sp.flags),
+            Made::Trail(t) => (t.image, t.tint, t.flags),
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The vertices this thread has made of `SPARKS` and `TRAIL`: for the
+    /// test that a list past the limits makes none (SPEC-L.4.5).
+    pub(crate) static MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The matrix that leaves a point where it is.
+const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+/// The model a `SPARKS` makes, in the world, and its vertices' alpha
+/// (SPEC-L.5.1): a square facing the eye for each spark, its corners
+/// along `right` and `up`, the first two rows of the view.
+pub(crate) fn sparks_model(sp: &Sparks, right: [f32; 3], up: [f32; 3]) -> (Model, Vec<u8>) {
+    let n = sp.sparks.len();
+    let cells = f32::from(sp.cells);
+    let mut m = Model::with_capacity(4 * n, 6 * n);
+    let mut alphas = Vec::with_capacity(4 * n);
+    for (i, s) in sp.sparks.iter().enumerate() {
+        let half = s.size / 2.0;
+        let theta = std::f64::consts::TAU * f64::from(s.turn) / 65_536.0;
+        let (sin, cos) = (theta.sin() as f32, theta.cos() as f32);
+        let (col, row) = (f32::from(s.cell % sp.cells), f32::from(s.cell / sp.cells));
+        for (dx, dy) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let (a, b) = (dx * cos - dy * sin, dx * sin + dy * cos);
+            m.positions.push(core::array::from_fn(|k| {
+                s.at[k] + half * (a * right[k] + b * up[k])
+            }));
+            m.uvs.push([
+                (col + (1.0 + dx) / 2.0) / cells,
+                (row + (1.0 - dy) / 2.0) / cells,
+            ]);
+            m.colors.push([s.rgba[0], s.rgba[1], s.rgba[2]]);
+            alphas.push(s.rgba[3]);
+        }
+        let k = (4 * i) as u16;
+        m.indices
+            .extend_from_slice(&[k, k + 1, k + 2, k, k + 2, k + 3]);
+    }
+    m.normals = vec![[0.0; 3]; m.positions.len()];
+    #[cfg(test)]
+    MADE.with(|c| c.set(c.get() + m.positions.len() as u64));
+    (m, alphas)
+}
+
+/// The model a `TRAIL` makes, in the world, and its vertices' alpha
+/// (SPEC-L.5.2): two vertices at each point, across the band from the
+/// way it runs and the way to the eye at `eye`.
+pub(crate) fn trail_model(t: &Trail, eye: [f32; 3]) -> (Model, Vec<u8>) {
+    let p = &t.points;
+    let m_ = p.len();
+    let mut m = Model::with_capacity(2 * m_, 6 * (m_ - 1));
+    let mut alphas = Vec::with_capacity(2 * m_);
+    let last = (m_ - 1) as f32;
+    for i in 0..m_ {
+        let (a, b) = (p[i.saturating_sub(1)].at, p[(i + 1).min(m_ - 1)].at);
+        let d: [f32; 3] = core::array::from_fn(|k| b[k] - a[k]);
+        let to_eye: [f32; 3] = core::array::from_fn(|k| eye[k] - p[i].at[k]);
+        let e = norm3(cross3(d, to_eye));
+        let half = p[i].width / 2.0;
+        let u = i as f32 / last;
+        for (sign, v) in [(1.0f32, 0.0f32), (-1.0, 1.0)] {
+            m.positions
+                .push(core::array::from_fn(|k| p[i].at[k] + sign * half * e[k]));
+            m.uvs.push([u, v]);
+            m.colors.push([p[i].rgba[0], p[i].rgba[1], p[i].rgba[2]]);
+            alphas.push(p[i].rgba[3]);
+        }
+    }
+    for i in 0..m_ - 1 {
+        let (a, b) = ((2 * i) as u16, (2 * i + 1) as u16);
+        let (a1, b1) = (a + 2, b + 2);
+        m.indices.extend_from_slice(&[a, b, b1, a, b1, a1]);
+    }
+    m.normals = vec![[0.0; 3]; m.positions.len()];
+    #[cfg(test)]
+    MADE.with(|c| c.set(c.get() + m.positions.len() as u64));
+    (m, alphas)
 }
 
 /// How a `GLASS` is laid over what is behind it (SPEC-H.3.2).
@@ -284,30 +858,49 @@ pub(crate) struct Blend {
     pub(crate) additive: bool,
 }
 
-/// A `MESH`, `BEND` or `GLASS` the drawer has the model and image of
-/// (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5). A `GLASS` is held as the `MESH` it
-/// would be, with how it is blended, and a `BEND` as its `MESH` with the
-/// model's vertices bent where it is counted and drawn.
+/// A `MESH`, `BEND`, `GLASS`, `SPARKS` or `TRAIL` the drawer has the
+/// model and image of (SPEC-D.6.3, SPEC-H.2.6, SPEC-L.2.5, SPEC-L.4.5). A
+/// `GLASS` is held as the `MESH` it would be, with how it is blended, a
+/// `BEND` as its `MESH` with the model's vertices bent where it is counted
+/// and drawn, and a `SPARKS` or `TRAIL` as the `GLASS` it would be with the
+/// model the client makes.
 #[derive(Clone)]
 pub(crate) struct Drawn<'a> {
     pub(crate) mesh: Mesh,
-    /// The model as it is drawn: the living one, and in the reference's
-    /// drawing a `BEND`'s with its vertices bent (SPEC-L.3.1).
+    /// The model as it is drawn: the living one, in the reference's
+    /// drawing a `BEND`'s with its vertices bent (SPEC-L.3.1), and for a
+    /// `SPARKS` or `TRAIL` the one the client makes (SPEC-L.5.1,
+    /// SPEC-L.5.2), in the world.
     pub(crate) model: Arc<Model>,
     /// The living model, as the page uploaded it: the GPU's buffers are
-    /// its (`gl3d.rs`), and the reference bends it.
-    pub(crate) source: &'a Arc<Model>,
+    /// its (`gl3d.rs`), and the reference bends it. `None` for a `SPARKS`
+    /// or `TRAIL`, which has none.
+    pub(crate) source: Option<&'a Arc<Model>>,
     /// For a `BEND`, its joints' matrices: the GPU bends the living model
     /// with them itself.
     pub(crate) joints: Option<&'a [[f32; 12]]>,
+    /// For a `SPARKS` or `TRAIL`, the op it is made of.
+    pub(crate) made: Option<Made<'a>>,
+    /// For a `SPARKS` or `TRAIL`, each made vertex's alpha, a byte; empty
+    /// for the others, whose vertices have none (SPEC-L.5.3).
+    pub(crate) alphas: Vec<u8>,
     pub(crate) image: Option<&'a RgbaImage>,
     /// Its index in the list.
     at: usize,
     /// `None` for a `MESH`.
     pub(crate) blend: Option<Blend>,
+    /// For a `WATER`, the op: its waves give the normal and its colour
+    /// the surface's (SPEC-L.15).
+    pub(crate) water: Option<&'a Water>,
 }
 
 impl Drawn<'_> {
+    /// Its op's index in the list: a `MANY`'s instances share it.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
     /// It is drawn into the shadow map (SPEC-D.7.5); a `GLASS` never is
     /// (SPEC-H.3.2).
     pub(crate) fn casts(&self) -> bool {
@@ -319,6 +912,11 @@ impl Drawn<'_> {
     pub(crate) fn receives(&self) -> bool {
         let f = i32::from(self.mesh.flags);
         f & m3::UNLIT == 0 && f & m3::RECEIVES != 0
+    }
+
+    /// It has no lines of its own (SPEC-L.17.2).
+    pub(crate) fn unlined(&self) -> bool {
+        i32::from(self.mesh.flags) & m3::UNLINED != 0
     }
 }
 
@@ -407,10 +1005,41 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
     let lights = &layer.lights[..];
     let pre = layer.needs_depths();
+    let share = if layer.look.is_some() {
+        LOOK_BOX_SHARE
+    } else {
+        1
+    };
+    // ABI 1.9: what is drawn in a MIRROR's image costs its window's
+    // boxes there too (SPEC-9.3.3, SPEC-L.22.5).
+    let mirrored: Option<Scene> = layer.mirror.map(|m| Scene {
+        view: mirror_view(&sc.view, m.height),
+        ..*sc
+    });
+    // And what casts a shadow costs its boxes in a FAR's map too
+    // (SPEC-9.3.3, SPEC-L.24.5).
+    let far_sun = layer.far.map(|f| Sun::new(&far_scene(sc, &f)));
+    let count = |d: &Drawn, s: &mut Scratch| {
+        mesh_units(
+            d,
+            layer.wind_for(d).as_ref(),
+            sc,
+            mirrored.as_ref(),
+            far_sun.as_ref(),
+            &sun,
+            scale,
+            w,
+            h,
+            lights,
+            pre,
+            s,
+            share,
+        )
+    };
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
-            *u = mesh_units(d, sc, &sun, scale, w, h, lights, pre, &mut scratch);
+            *u = count(d, &mut scratch);
         }
     } else {
         // Chunks of about the same number of triangles each.
@@ -431,11 +1060,11 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
                 let (part, after) = rest.split_at_mut(pair[1] - pair[0]);
                 rest = after;
                 let chunk = &meshes[pair[0]..pair[1]];
-                let sun = &sun;
+                let count = &count;
                 s.spawn(move || {
                     let mut scratch = Scratch::default();
                     for (u, d) in part.iter_mut().zip(chunk) {
-                        *u = mesh_units(d, sc, sun, scale, w, h, lights, pre, &mut scratch);
+                        *u = count(d, &mut scratch);
                     }
                 });
             }
@@ -457,7 +1086,58 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         used = used.saturating_add(OP_UNITS);
     }
     used = used.saturating_add(OP_UNITS * layer.relief_ops as u64);
+    // And in ABI 1.9 its TOON, with a unit a pixel for the lines
+    // (SPEC-9.3.3, SPEC-L.6.5); the pass before the layer they need is
+    // counted with the meshes, as for a SHADE.
+    if layer.toon.is_some() {
+        used = used.saturating_add(OP_UNITS);
+        if layer.inks() {
+            used = used.saturating_add(INK_UNITS_PER_PIXEL * (w * h) as u64);
+        }
+    }
+    // And its RIM, an op each (SPEC-9.3.3, SPEC-L.10.5).
+    used = used.saturating_add(OP_UNITS * layer.rims.len() as u64);
+    // And its MATTER, an op each (SPEC-9.3.3, SPEC-L.18.5).
+    used = used.saturating_add(OP_UNITS * layer.matter_ops as u64);
+    used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
+    // And its SHEER, an op each (SPEC-9.3.3, SPEC-L.26.5).
+    used = used.saturating_add(OP_UNITS * layer.sheer_ops as u64);
+    // And its WIND, an op each (SPEC-9.3.3, SPEC-L.28.5); the boxes are
+    // counted where it has the vertices.
+    used = used.saturating_add(OP_UNITS * layer.wind_ops as u64);
+    // And its CLOUDS, an op (SPEC-9.3.3, SPEC-L.30.5).
+    if layer.clouds_op {
+        used = used.saturating_add(OP_UNITS);
+    }
+    // And its FAR, an op (SPEC-9.3.3, SPEC-L.24.5).
+    if layer.far.is_some() {
+        used = used.saturating_add(OP_UNITS);
+    }
+    // And its MIRROR, an op and a frame of its own (SPEC-9.3.3,
+    // SPEC-L.22.5).
+    if layer.mirror.is_some() {
+        used = used.saturating_add(OP_UNITS + MIRROR_UNITS_PER_PIXEL * (w * h) as u64);
+    }
+    // And its AIR, an op (SPEC-9.3.3, SPEC-L.12.5).
+    if layer.air.is_some() {
+        used = used.saturating_add(OP_UNITS);
+    }
+    // And its FOCUS, with a unit a pixel for the soft part (SPEC-9.3.3,
+    // SPEC-L.8.5); the pass is counted with the meshes, as for a TOON.
+    if layer.focus.is_some() {
+        used = used.saturating_add(OP_UNITS);
+        if layer.focuses() {
+            used = used.saturating_add(FOCUS_UNITS_PER_PIXEL * (w * h) as u64);
+        }
+    }
     for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
+        // The instances of a MANY after its first are of the same op: its
+        // 64 units are counted once (SPEC-9.3.3, SPEC-L.16.5).
+        let u = if k > 0 && meshes[k - 1].at == d.at {
+            u - OP_UNITS
+        } else {
+            u
+        };
         if used.saturating_add(u) > budget {
             return Charge {
                 meshes: k,
@@ -482,6 +1162,9 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
 struct Scratch {
     win: Vec<[u32; 4]>,
     map: Vec<[u32; 4]>,
+    /// As `win`, seen through a MIRROR, and as `map`, in a FAR's.
+    mirrored: Vec<[u32; 4]>,
+    far: Vec<[u32; 4]>,
     /// Where each vertex is in the world, for the lights (SPEC-9.3.3).
     world: Vec<[f32; 3]>,
     /// A `BEND`'s positions bent, which its boxes are counted from
@@ -594,7 +1277,10 @@ fn boxes_units(a: [u32; 4], b: [u32; 4], c: [u32; 4]) -> u64 {
 #[allow(clippy::too_many_arguments)]
 fn mesh_units(
     d: &Drawn,
+    wind: Option<&Wind>,
     sc: &Scene,
+    mirror: Option<&Scene>,
+    far: Option<&Sun>,
     sun: &Sun,
     scale: f32,
     w: usize,
@@ -602,6 +1288,7 @@ fn mesh_units(
     lights: &[Light],
     depths: bool,
     s: &mut Scratch,
+    share: u64,
 ) -> u64 {
     let mut units = OP_UNITS;
     // With the pass before the layer a polygon of a lit MESH costs a
@@ -611,10 +1298,14 @@ fn mesh_units(
     // lights that reach the triangle it is of (SPEC-9.3.3).
     let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0 && !lights.is_empty();
     let casts = d.casts();
+    // In a MIRROR's image: a MESH or BEND that is not a WATER (SPEC-L.23.1).
+    let mirror = mirror.filter(|_| d.water.is_none() && d.blend.is_none());
     let m = &d.mesh.matrix;
     // A BEND is counted where it is bent, and costs a unit a vertex more:
     // the client bends each position to count its boxes (SPEC-9.3.3,
-    // SPEC-L.3.1); its normals are not needed for that.
+    // SPEC-L.3.1); its normals are not needed for that. A SPARKS or TRAIL
+    // costs a unit a vertex more too: the client makes its vertices
+    // (SPEC-L.5.3).
     let positions: &[[f32; 3]] = match d.joints {
         Some(joints) => {
             bent_positions(&d.model, joints, &mut s.bent);
@@ -623,31 +1314,84 @@ fn mesh_units(
         }
         None => &d.model.positions,
     };
+    if d.made.is_some() {
+        units += positions.len() as u64;
+    }
+    let far = far.filter(|_| casts);
     s.win.clear();
     s.map.clear();
+    s.mirrored.clear();
+    s.far.clear();
     s.world.clear();
-    for &p in positions {
-        let world = apply(m, p);
-        if lit {
-            s.world.push(world);
-        }
+    let in_window = |sc: &Scene, world: [f32; 3]| {
         let e = apply(&sc.view, world);
-        s.win.push(if e[2] >= sc.near && e[2] <= sc.far {
+        if e[2] >= sc.near && e[2] <= sc.far {
             point_bounds(to_window(sc, scale, e), w, h)
         } else {
             OUTSIDE
-        });
+        }
+    };
+    let in_map = |sun: &Sun, world: [f32; 3]| {
+        let l = sun.apply(world);
+        if l[2] >= -1.0 && l[2] <= 1.0 {
+            point_bounds(to_map(l), SHADOW, SHADOW)
+        } else {
+            OUTSIDE
+        }
+    };
+    // Where a vertex is drawn: with a WIND, where it has blown it. A page
+    // could otherwise stand its triangles outside the window and have them
+    // blown in for nothing (SPEC-9.3.3).
+    let placed = |i: usize| {
+        let q = apply(m, positions[i]);
+        wind.map_or(q, |w| swung(q, m[7], w))
+    };
+    for i in 0..positions.len() {
+        let world = placed(i);
+        if lit {
+            s.world.push(world);
+        }
+        s.win.push(in_window(sc, world));
         if casts {
-            let l = sun.apply(world);
-            s.map.push(if l[2] >= -1.0 && l[2] <= 1.0 {
-                point_bounds(to_map(l), SHADOW, SHADOW)
-            } else {
-                OUTSIDE
-            });
+            s.map.push(in_map(sun, world));
+        }
+        if let Some(ms) = mirror {
+            s.mirrored.push(in_window(ms, world));
+        }
+        if let Some(fs) = far {
+            s.far.push(in_map(fs, world));
         }
     }
-    let eye = |i: usize| apply(&sc.view, apply(m, positions[i]));
-    let light = |i: usize| sun.apply(apply(m, positions[i]));
+    // The box of a triangle from those of its corners, or, when one of them
+    // is not seen, of the polygons its clipping gives.
+    let seen = |sc: &Scene, at: &[[u32; 4]], t: [usize; 3]| {
+        let [pa, pb, pc] = t.map(|i| at[i]);
+        if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+            return boxes_units(pa, pb, pc);
+        }
+        tri_units(
+            t.map(|i| apply(&sc.view, placed(i))),
+            sc.near,
+            sc.far,
+            |e| to_window(sc, scale, e),
+            w,
+            h,
+        )
+    };
+    let mapped = |sun: &Sun, at: &[[u32; 4]], t: [usize; 3]| {
+        let [pa, pb, pc] = t.map(|i| at[i]);
+        if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
+            return boxes_units(pa, pb, pc);
+        }
+        tri_units(
+            t.map(|i| sun.apply(placed(i))),
+            -1.0,
+            1.0,
+            to_map,
+            SHADOW,
+            SHADOW,
+        )
+    };
     // The lights that reach the mesh's box: a triangle's are among them.
     let near = if lit {
         let (lo, hi) = bounds3(&s.world);
@@ -655,9 +1399,12 @@ fn mesh_units(
     } else {
         0
     };
+    // The polygons' boxes, in the window and in the shadow map, counted
+    // apart: with a LOOK they cost a share of their sum.
+    let mut boxes: u64 = 0;
     for t in d.model.indices.chunks_exact(3) {
-        let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
-        let (pa, pb, pc) = (s.win[a], s.win[b], s.win[c]);
+        let t = [t[0] as usize, t[1] as usize, t[2] as usize];
+        let [a, b, c] = t;
         let k = if near != 0 {
             let (lo, hi) = bounds3(&[s.world[a], s.world[b], s.world[c]]);
             reaching_box(lights, lo, hi, near).count_ones()
@@ -666,37 +1413,31 @@ fn mesh_units(
         };
         let window = |u: u64| {
             let pass = if pre { u / DEPTHS_SHARE } else { 0 };
-            (u.saturating_mul(4 + u64::from(k)) / 4).saturating_add(pass)
-        };
-        units = units.saturating_add(window(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
-            boxes_units(pa, pb, pc)
-        } else {
-            tri_units(
-                [eye(a), eye(b), eye(c)],
-                sc.near,
-                sc.far,
-                |e| to_window(sc, scale, e),
-                w,
-                h,
-            )
-        }));
-        if casts {
-            let (pa, pb, pc) = (s.map[a], s.map[b], s.map[c]);
-            units = units.saturating_add(if pa != OUTSIDE && pb != OUTSIDE && pc != OUTSIDE {
-                boxes_units(pa, pb, pc)
+            // ABI 1.9: a WATER's waves, four units a pixel (SPEC-9.3.3).
+            let waves = if d.water.is_some() {
+                u.saturating_mul(m3::WAVE_UNITS_PER_PIXEL)
             } else {
-                tri_units(
-                    [light(a), light(b), light(c)],
-                    -1.0,
-                    1.0,
-                    to_map,
-                    SHADOW,
-                    SHADOW,
-                )
-            });
+                0
+            };
+            (u.saturating_mul(4 + u64::from(k)) / 4)
+                .saturating_add(pass)
+                .saturating_add(waves)
+        };
+        boxes = boxes.saturating_add(window(seen(sc, &s.win, t)));
+        // SPEC-L.22.5: its box seen through the mirror, as in the window.
+        if let Some(ms) = mirror {
+            let u = seen(ms, &s.mirrored, t);
+            boxes = boxes.saturating_add(u.saturating_mul(4 + u64::from(k)) / 4);
+        }
+        // SPEC-L.24.5: its box in a FAR's map, as in the first.
+        if let Some(fs) = far {
+            boxes = boxes.saturating_add(mapped(fs, &s.far, t));
+        }
+        if casts {
+            boxes = boxes.saturating_add(mapped(sun, &s.map, t));
         }
     }
-    units
+    units.saturating_add(boxes / share)
 }
 
 /// An image's smaller sizes (SPEC-D.7.3), RGBA, each side a power of two
@@ -706,6 +1447,30 @@ fn mesh_units(
 pub(crate) struct Mips {
     /// Levels 1 and down: side and texels.
     pub(crate) smaller: Vec<(usize, Vec<[u8; 4]>)>,
+    /// How many texels of the image's own size, and how many of the four
+    /// places in each texel of the smaller ones, have each alpha: counted
+    /// the first time a `CUT` asks (SPEC-L.21.1).
+    alphas: std::sync::OnceLock<Vec<[u32; 256]>>,
+}
+
+/// How many sizes an image of the largest side has.
+pub(crate) const SIZES: usize = m3::MAX_IMAGE_SIDE.ilog2() as usize + 1;
+
+/// A `CUT`'s edge in each of its image's sizes, its own first
+/// (SPEC-L.21.1): in a smaller one the alphas are means, and an edge that
+/// leaves as large a part of it as of the image keeps a grating from
+/// vanishing far away.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Holes {
+    pub(crate) edges: [f32; SIZES],
+}
+
+impl Holes {
+    fn same(edge: f32) -> Self {
+        Self {
+            edges: [edge; SIZES],
+        }
+    }
 }
 
 impl Mips {
@@ -738,7 +1503,10 @@ impl Mips {
             smaller.push((h, next));
             s = h;
         }
-        Mips { smaller }
+        Mips {
+            smaller,
+            alphas: std::sync::OnceLock::new(),
+        }
     }
 }
 
@@ -765,6 +1533,78 @@ pub(crate) struct Texels<'a> {
 }
 
 impl Texels<'_> {
+    /// SPEC-L.21.1: what a `CUT` with `edge` is in each size: the middle
+    /// between two alphas that follow each other among the size's, chosen
+    /// so that the part of it that is over it is as near as can be to the
+    /// part of the image's own texels at `edge` or over, and never nothing
+    /// when that is not. A smaller size is looked at in four places in each texel, as it
+    /// is read, between it and its neighbours: a rope two texels wide is
+    /// neither one nor three.
+    pub(crate) fn holes(&self, edge: f32) -> Holes {
+        let counts = self.mips.alphas.get_or_init(|| {
+            (0..self.levels())
+                .map(|l| {
+                    let mut n = [0u32; 256];
+                    let side = self.side(l);
+                    let a = |x: usize, y: usize| u32::from(self.texel(l, y * side + x)[3]);
+                    for y in 0..side {
+                        for x in 0..side {
+                            let p = a(x, y);
+                            if l == 0 {
+                                n[p as usize] += 1;
+                                continue;
+                            }
+                            for yy in [(y + 1) % side, (y + side - 1) % side] {
+                                for xx in [(x + 1) % side, (x + side - 1) % side] {
+                                    let v = 9 * p + 3 * a(xx, y) + 3 * a(x, yy) + a(xx, yy);
+                                    n[((v + 8) / 16) as usize] += 1;
+                                }
+                            }
+                        }
+                    }
+                    n
+                })
+                .collect()
+        });
+        let mut holes = Holes::same(edge);
+        let of = |n: &[u32; 256]| n.iter().map(|&c| u64::from(c)).sum::<u64>();
+        let own: u64 = (0..256)
+            .filter(|&b| b as f32 / 255.0 >= edge)
+            .map(|b| u64::from(counts[0][b]))
+            .sum();
+        if own == 0 {
+            return holes;
+        }
+        let all = of(&counts[0]);
+        for (n, e) in counts.iter().zip(&mut holes.edges).skip(1) {
+            let size = of(n);
+            let mut over = 0u64;
+            // The largest of the nearest: what is not kept grows with it.
+            let nearest = (1..256usize)
+                .rev()
+                .filter(|&b| n[b] > 0)
+                .map(|b| {
+                    over += u64::from(n[b]);
+                    ((over * all).abs_diff(own * size), b)
+                })
+                .reduce(|a, b| if b.0 < a.0 { b } else { a });
+            if let Some((_, b)) = nearest {
+                let below = (0..b).rev().find(|&b| n[b] > 0).unwrap_or(0);
+                *e = (b + below) as f32 / 510.0;
+            }
+        }
+        // Past the smallest there is nothing: as in the smallest.
+        let last = holes.edges[counts.len() - 1];
+        holes.edges[counts.len()..].fill(last);
+        holes
+    }
+
+    /// The edge at level of detail `lambda`, between its two sizes' as the
+    /// alpha read there is between theirs (SPEC-L.21.1).
+    fn edge(&self, holes: &Holes, lambda: f32) -> f32 {
+        self.trilinear(lambda, |l| [holes.edges[l]])[0]
+    }
+
     /// How many sizes there are, the image's own included.
     pub(crate) fn levels(&self) -> usize {
         1 + self.mips.smaller.len()
@@ -779,7 +1619,7 @@ impl Texels<'_> {
     }
 
     /// Texel `i` of size `level`, row by row, with its alpha.
-    fn texel(&self, level: usize, i: usize) -> [u8; 4] {
+    pub(crate) fn texel(&self, level: usize, i: usize) -> [u8; 4] {
         match level {
             0 => {
                 let p = &self.base.data[i * 4..i * 4 + 4];
@@ -872,7 +1712,7 @@ impl Texels<'_> {
 
     /// [`Texels::sample`] with the alpha, linear or not (SPEC-H.3.2,
     /// SPEC-H.3.3).
-    fn sample4(&self, u: f32, v: f32, lambda: f32, linear: bool) -> [f32; 4] {
+    pub(crate) fn sample4(&self, u: f32, v: f32, lambda: f32, linear: bool) -> [f32; 4] {
         self.trilinear(lambda, |l| self.bilinear4(l, u, v, linear))
     }
 
@@ -1004,6 +1844,72 @@ pub(crate) fn bent(model: &Model, joints: &[[f32; 12]]) -> Model {
     out
 }
 
+/// The share of the sun the clouds `c` of image `t` let through at `p`,
+/// with the sun towards `l` (SPEC-L.31.1, SPEC-L.31.2): `p` along the sun
+/// onto `y = 0`, in the image's widths, the image read repeated and
+/// bilinearly in its own size.
+pub(crate) fn cloud_factor(c: &Clouds, t: &Texels, l: [f32; 3], p: [f32; 3]) -> f32 {
+    let ly = l[1].max(1.0 / 16.0);
+    let u = (p[0] - l[0] * p[1] / ly) / c.scale + c.x;
+    let v = (p[2] - l[2] * p[1] / ly) / c.scale + c.z;
+    let rgb = t.bilinear(0, u, v);
+    let m = (rgb[0] + rgb[1] + rgb[2]) / 3.0;
+    1.0 - c.strength * (1.0 - m)
+}
+
+/// How far a `WIND` has swung a vertex `a` along the wind, 0–1
+/// (SPEC-L.29.1).
+pub(crate) fn sway(phase: f32, a: f32) -> f32 {
+    0.5 + 0.35 * (phase - 0.8 * a).sin() + 0.15 * (3.0 * phase - 2.3 * a + 1.7).sin()
+}
+
+/// Where `wind` has the vertex that stands at `q` in the world, of a mesh
+/// whose matrix's translation is at height `foot` (SPEC-L.29.1).
+fn swung(mut q: [f32; 3], foot: f32, wind: &Wind) -> [f32; 3] {
+    let len = (wind.x * wind.x + wind.z * wind.z).sqrt();
+    let h = q[1] - foot;
+    if h > 0.0 && len > 0.0 {
+        let s = sway(wind.phase, (wind.x * q[0] + wind.z * q[2]) / len);
+        q[0] += wind.x * (h * s);
+        q[2] += wind.z * (h * s);
+    }
+    q
+}
+
+/// `model` placed in the world by `m`, with the vertices `wind` sways
+/// moved (SPEC-L.29.1): a vertex at `p` in the world, `h` above the
+/// matrix's translation, goes to `p + (x, 0, z) · h · s` when `h > 0` and
+/// the wind is not still. The normals are turned into the world by `m`'s
+/// normal matrix ([`normal_matrix`]) and divided by their length
+/// ([`unit_bounded`]), as the drawing would; drawn with the identity, it is
+/// the model with `m`, its vertices swayed.
+pub(crate) fn swayed(model: &Model, m: &[f32; 12], wind: &Wind) -> Model {
+    let positions = model
+        .positions
+        .iter()
+        .map(|&p| swung(apply(m, p), m[7], wind))
+        .collect();
+    let nm = normal_matrix(m);
+    let normals = model
+        .normals
+        .iter()
+        .map(|&n| {
+            unit_bounded(core::array::from_fn(|r| {
+                nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
+            }))
+        })
+        .collect();
+    Model {
+        positions,
+        normals,
+        uvs: model.uvs.clone(),
+        colors: model.colors.clone(),
+        indices: model.indices.clone(),
+        len: model.len,
+        skin: None,
+    }
+}
+
 /// `v` divided by its length, 0 when that is 0 (SPEC-L.3.1, SPEC-D.7.4):
 /// first by its largest magnitude, so that no square in the length can
 /// overflow however large `v` is (granskning 0150, fynd 5). A `v` that is
@@ -1020,6 +1926,29 @@ pub(crate) fn unit_bounded(v: [f32; 3]) -> [f32; 3] {
 }
 
 /// The eye in the world: -R^T t of the view matrix `v` (SPEC-D.7.4).
+/// SPEC-L.25.1: the scene whose shadow map is a `FAR`'s: `sc` with the
+/// map's middle, radius and reach in place of its own.
+pub(crate) fn far_scene(sc: &Scene, f: &Far) -> Scene {
+    Scene {
+        shadow_centre: f.centre,
+        shadow_radius: f.radius,
+        shadow_reach: f.reach,
+        ..*sc
+    }
+}
+
+/// SPEC-L.23.1: `view · S`, where `S` takes `(x, y, z)` to
+/// `(x, 2 · height − y, z)`: the eye seeing the world in the water's
+/// plane. Each row's y is turned, and its move takes `2 · height` of it.
+pub(crate) fn mirror_view(v: &[f32; 12], height: f32) -> [f32; 12] {
+    let mut m = *v;
+    for row in 0..3 {
+        m[4 * row + 3] += 2.0 * height * v[4 * row + 1];
+        m[4 * row + 1] = -v[4 * row + 1];
+    }
+    m
+}
+
 pub(crate) fn eye_in_world(v: &[f32; 12]) -> [f32; 3] {
     let r = |i: usize, j: usize| f64::from(v[4 * i + j]);
     let t = [f64::from(v[3]), f64::from(v[7]), f64::from(v[11])];
@@ -1101,6 +2030,8 @@ struct Vtx {
     normal: [f32; 3],
     uv: [f32; 2],
     color: [f32; 3],
+    /// A made vertex's alpha, 1 for the others (SPEC-L.5.3).
+    alpha: f32,
 }
 
 fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
@@ -1114,6 +2045,7 @@ fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
             a.uv[1] + (b.uv[1] - a.uv[1]) * t,
         ],
         color: l3(a.color, b.color),
+        alpha: a.alpha + (b.alpha - a.alpha) * t,
     }
 }
 
@@ -1199,17 +2131,24 @@ struct ShadowMap {
 }
 
 impl ShadowMap {
-    /// The map of `meshes`, the layer's meshes that are drawn.
-    fn draw(meshes: &[Drawn], sun: &Sun) -> Self {
+    /// The map of `meshes`, the layer's meshes that are drawn, with the
+    /// holes of `cuts`' `CUT` (SPEC-L.21.2).
+    fn draw(meshes: &[Drawn], sun: &Sun, cuts: Option<&Layer>) -> Self {
         let mut map = ShadowMap {
             depth: vec![1.0; SHADOW * SHADOW],
         };
         for d in meshes.iter().filter(|d| d.casts()) {
             let (mesh, model) = (d.mesh, &d.model);
-            let light: Vec<[f32; 3]> = model
+            let cut = cuts.and_then(|l| l.cut_for(d));
+            // Each vertex in the map, and its place in the image.
+            let light: Vec<[f32; 5]> = model
                 .positions
                 .iter()
-                .map(|&p| sun.apply(apply(&mesh.matrix, p)))
+                .zip(&model.uvs)
+                .map(|(&p, uv)| {
+                    let q = sun.apply(apply(&mesh.matrix, p));
+                    [q[0], q[1], q[2], uv[0], uv[1]]
+                })
                 .collect();
             for t in model.indices.chunks_exact(3) {
                 let poly = vec![
@@ -1227,13 +2166,21 @@ impl ShadowMap {
                 for k in 1..poly.len().saturating_sub(1) {
                     let tri = [poly[0], poly[k], poly[k + 1]];
                     // The map counts rows upwards from y = -1, as GL does.
-                    let win: [[f64; 2]; 3] = tri.map(to_map);
+                    let win: [[f64; 2]; 3] = tri.map(|v| to_map([v[0], v[1], v[2]]));
                     let Some(edges) = Edges::new(win) else {
                         continue;
                     };
                     let depth = tri.map(|v| v[2] * 0.5 + 0.5);
                     let (x0, x1, y0, y1) = bounds(&win, SHADOW, SHADOW);
                     let plane = Plane::new(&win, depth);
+                    // The map is seen straight along the sun: the image's
+                    // place is linear over the triangle in it.
+                    let uv = cut.map(|_| {
+                        [
+                            Plane::new(&win, tri.map(|v| v[3])),
+                            Plane::new(&win, tri.map(|v| v[4])),
+                        ]
+                    });
                     for y in y0..y1 {
                         for x in x0..x1 {
                             let (sx, sy) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -1242,9 +2189,19 @@ impl ShadowMap {
                             }
                             let d = plane.at(sx, sy);
                             let slot = &mut map.depth[y * SHADOW + x];
-                            if d < *slot {
-                                *slot = d;
+                            if d >= *slot {
+                                continue;
                             }
+                            // SPEC-L.21.2: the alpha of the image's own
+                            // size, read bilinearly.
+                            if let (Some((tex, holes)), Some([pu, pv])) = (cut, &uv) {
+                                let alpha =
+                                    tex.bilinear4(0, pu.at(sx, sy), pv.at(sx, sy), false)[3];
+                                if alpha < holes.edges[0] {
+                                    continue;
+                                }
+                            }
+                            *slot = d;
                         }
                     }
                 }
@@ -1357,16 +2314,28 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let drawn = &layer.meshes[..meshes.min(layer.meshes.len())];
     // SPEC-L.3.1: the reference draws a BEND as its MESH with the model's
     // vertices bent, bent here where it draws them; the GPU bends its own.
+    // SPEC-L.29: and what a WIND sways, in the world, swayed here.
     let with_bent: Vec<Drawn>;
-    let drawn: &[Drawn] = if drawn.iter().any(|d| d.joints.is_some()) {
+    let drawn: &[Drawn] = if drawn
+        .iter()
+        .any(|d| d.joints.is_some() || layer.wind_for(d).is_some())
+    {
         with_bent = drawn
             .iter()
-            .map(|d| match d.joints {
-                Some(joints) => Drawn {
-                    model: Arc::new(bent(d.source, joints)),
+            .map(|d| match (d.joints, d.source, layer.wind_for(d)) {
+                (Some(joints), Some(source), _) => Drawn {
+                    model: Arc::new(bent(source, joints)),
                     ..d.clone()
                 },
-                None => d.clone(),
+                (None, _, Some(wind)) => Drawn {
+                    model: Arc::new(swayed(&d.model, &d.mesh.matrix, &wind)),
+                    mesh: Mesh {
+                        matrix: IDENTITY,
+                        ..d.mesh
+                    },
+                    ..d.clone()
+                },
+                _ => d.clone(),
             })
             .collect();
         &with_bent
@@ -1393,11 +2362,13 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     depth.clear();
     depth.resize(w * h * 4, f32::INFINITY);
     let sun = Sun::new(sc);
+    // SPEC-L.31: the CLOUDS that holds, with its image.
+    let clouded = layer
+        .clouds
+        .and_then(|c| layer.images.mips(c.image).map(|t| (c, t)));
     let shadows = (drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives()))
-        .then(|| ShadowMap::draw(drawn, &sun));
+        .then(|| ShadowMap::draw(drawn, &sun, Some(layer)));
     let l = sun_direction(sc.sun_dir);
-    let v = &sc.view;
-    let eye_world = eye_in_world(v);
     let (near, far) = (sc.near, sc.far);
     let za = (far + near) / (far - near);
     let zb = -2.0 * far * near / (far - near);
@@ -1406,7 +2377,7 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     let shade = layer.shade.filter(|_| look.is_some());
     let depths = layer
         .needs_depths()
-        .then(|| Depths::draw(drawn, sc, w, h, scale));
+        .then(|| Depths::draw(drawn, sc, w, h, scale, Some(layer)));
     let ao = match (shade, &depths) {
         (Some(sh), Some(dp)) if sh.ao_strength > 0.0 => {
             Some(occlusion(dp, sc, w, h, scale, sh.ao_radius, sh.ao_strength))
@@ -1417,9 +2388,39 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
         (Some(sh), Some(dp)) if sh.shafts > 0.0 => shafts(dp, sc, w, h, scale),
         _ => None,
     };
+    // ABI 1.9: the lines of a TOON, from the same pass (SPEC-L.7.3).
+    let inked = match (layer.toon.filter(|_| layer.inks()), &depths) {
+        (Some(t), Some(dp)) => Some(ink_lines(dp, &t, w, h, scale)),
+        _ => None,
+    };
+    // ABI 1.9: how soft each pixel is, from the same pass (SPEC-L.9.1).
+    let blurred = match (layer.focus.filter(|_| layer.focuses()), &depths) {
+        (Some(f), Some(dp)) => Some((softness(dp, &f, sc.far), f.size)),
+        _ => None,
+    };
+    let tones = layer.tones();
+    let flat = layer
+        .toon
+        .filter(|_| look.is_some())
+        .map_or(0.0, |t| t.flat);
     drop(depths);
     let soft = shade.map_or(0, |sh| i64::from(sh.soft));
     let sharp = shade.map_or(1, |sh| sh.sharp);
+    // ABI 1.9: a FAR's map, where the first does not reach, with its own
+    // move along the normal (SPEC-L.25.1, SPEC-L.25.2).
+    let far_map = match (layer.far, &shadows) {
+        (Some(f), Some(_)) => {
+            let far_sun = Sun::new(&far_scene(sc, &f));
+            let map = ShadowMap::draw(drawn, &far_sun, Some(layer));
+            let off = if soft > 0 {
+                (1.4 + 1.4 * soft as f32) * f.radius / SHADOW as f32
+            } else {
+                shadow_offset(f.radius)
+            };
+            Some((map, far_sun, off))
+        }
+        _ => None,
+    };
     let offset = if soft > 0 {
         (1.4 + 1.4 * soft as f32) * sc.shadow_radius / SHADOW as f32
     } else {
@@ -1427,295 +2428,540 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
     };
     let margin = SHADOW_MARGIN;
     let linear = look.is_some();
-    for d in drawn {
-        let (mesh, model) = (d.mesh, &d.model);
-        // The image's smaller sizes, made the first time it is drawn and
-        // kept with it (SPEC-D.7.3).
-        let tex: Option<Texels<'_>> = d.image.and(layer.images.mips(mesh.image));
-        let flags = i32::from(mesh.flags);
-        let unlit = flags & m3::UNLIT != 0;
-        let receives = flags & m3::RECEIVES != 0;
-        // A lit MESH whose image has a relief (SPEC-I.3.6).
-        let relief = if unlit || d.blend.is_some() {
+    // ABI 1.9: with a MIRROR the layer's meshes are drawn first seen
+    // through the water's plane, into samples of their own, and the
+    // picture's WATER reads that image (SPEC-L.23.1, SPEC-L.23.2).
+    let mirror_op = layer.mirror.filter(|_| linear);
+    let mirrored: Option<Scene> = mirror_op.map(|m| Scene {
+        view: mirror_view(&sc.view, m.height),
+        ..*sc
+    });
+    let ao_picture = ao;
+    let (mut mirror_samples, mut mirror_depths) = (Vec::new(), Vec::new());
+    let mut mirror_image: Option<Vec<([f32; 3], f32)>> = None;
+    for in_mirror in [true, false] {
+        let sc: &Scene = match (in_mirror, &mirrored) {
+            (true, Some(m)) => m,
+            (true, None) => continue,
+            (false, _) => sc,
+        };
+        let v = &sc.view;
+        let eye_world = eye_in_world(v);
+        // The shadow in corners is the picture's, 1 in the mirror.
+        let ao = if in_mirror { None } else { ao_picture.as_ref() };
+        let clip_y = if in_mirror {
+            mirror_op.map(|m| m.height)
+        } else {
             None
-        } else {
-            layer.relief_of(mesh.image).filter(|_| tex.is_some())
         };
-        let nm = normal_matrix(&mesh.matrix);
-        // A vertex's colour as a number: its bytes, or in linear light
-        // the light they say in sRGB (SPEC-H.3.3).
-        let byte = |c: u8| {
-            if linear {
-                srgb_to_linear(c)
-            } else {
-                f32::from(c) / 255.0
-            }
-        };
-        let verts: Vec<Vtx> = (0..model.positions.len())
-            .map(|i| {
-                let world = apply(&mesh.matrix, model.positions[i]);
-                let n = model.normals[i];
-                Vtx {
-                    eye: apply(v, world),
-                    world,
-                    normal: core::array::from_fn(|r| {
-                        nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
-                    }),
-                    uv: model.uvs[i],
-                    color: model.colors[i].map(byte),
+        // The mirror's samples, in linear light (it needs a LOOK), while
+        // the picture's wait.
+        if in_mirror {
+            let mut fresh = vec![[0.0f32; 3]; w * h * 4];
+            std::mem::swap(&mut light, &mut fresh);
+            mirror_samples = fresh;
+            let mut fresh = vec![f32::INFINITY; w * h * 4];
+            std::mem::swap(&mut depth, &mut fresh);
+            mirror_depths = fresh;
+        }
+        // SPEC-L.7.4: with lines, what is lit first, then the lines, then
+        // the unlit and what is seen through.
+        let lines = inked.as_ref().zip(layer.toon).filter(|_| !in_mirror);
+        let (order, inks_at) = drawing_order(drawn, lines.is_some());
+        for (turn, d) in order
+            .iter()
+            .map(|&i| Some(&drawn[i]))
+            .chain([None])
+            .enumerate()
+        {
+            if let Some((on, t)) = lines.filter(|_| turn == inks_at) {
+                // What the exposure and the shafts will make of it is taken
+                // out beforehand: a line that nothing covers is its ink.
+                let exposure = look.map_or(1.0, |l| l.exposure);
+                let sigma = shade.map_or(0.0, |sh| sh.shafts);
+                for (px, &inv) in on.iter().enumerate().filter(|(_, &inv)| inv > 0.0) {
+                    let z = za + zb * inv;
+                    let ray = shafted.as_ref().map_or(0.0, |r| r[px]);
+                    let ink: [f32; 3] = core::array::from_fn(|c| {
+                        let shaft = exposure * sigma * sc.sun[c] * ray;
+                        if exposure > 0.0 {
+                            (t.ink_rgb[c] - shaft) / exposure
+                        } else {
+                            0.0
+                        }
+                    });
+                    for s in 4 * px..4 * px + 4 {
+                        light[s] = ink;
+                        depth[s] = depth[s].min(z);
+                    }
                 }
-            })
-            .collect();
-        let side = tex.map_or(1.0, |t| t.side(0) as f32);
-        // The lights that reach the mesh's box, and every light: a pixel
-        // whose centre may lie outside its triangle is lit by all of them
-        // (granskning 0080, fynd 1).
-        let every = (1u32 << layer.lights.len()) - 1;
-        let mesh_near = if unlit || layer.lights.is_empty() {
-            0
-        } else {
-            let corners: Vec<[f32; 3]> = verts.iter().map(|v| v.world).collect();
-            let (lo, hi) = bounds3(&corners);
-            reaching_box(&layer.lights, lo, hi, every)
-        };
-        for t in model.indices.chunks_exact(3) {
-            let poly = vec![
-                verts[t[0] as usize],
-                verts[t[1] as usize],
-                verts[t[2] as usize],
-            ];
-            // The lights that reach the triangle: the others add nothing
-            // to a point of it (SPEC-H.3.1, SPEC-9.3.3).
-            let reached = if mesh_near == 0 {
+            }
+            let Some(d) = d else { break };
+            // Water and what is laid over are not in the mirror (SPEC-L.23.1).
+            if in_mirror && (d.water.is_some() || d.blend.is_some()) {
+                continue;
+            }
+            let (mesh, model) = (d.mesh, &d.model);
+            // The image's smaller sizes, made the first time it is drawn and
+            // kept with it (SPEC-D.7.3).
+            let tex: Option<Texels<'_>> = d.image.and(layer.images.mips(mesh.image));
+            let flags = i32::from(mesh.flags);
+            let unlit = flags & m3::UNLIT != 0;
+            let receives = flags & m3::RECEIVES != 0;
+            // A lit MESH whose image has a relief (SPEC-I.3.6).
+            let relief = if unlit || d.blend.is_some() {
+                None
+            } else {
+                layer.relief_of(mesh.image).filter(|_| tex.is_some())
+            };
+            // ABI 1.9: a MATTER's map and its glow (SPEC-L.19.1), not on glass.
+            let matter = if unlit || d.blend.is_some() {
+                None
+            } else {
+                layer
+                    .matter_of(mesh.image)
+                    .filter(|_| tex.is_some())
+                    .and_then(|m| layer.images.mips(m.map).map(|t| (t, m.glow)))
+            };
+            // ABI 1.9: and an edge in the backlight (SPEC-L.11.1), not on glass,
+            // and not for an image that is not there (SPEC-L.10.4).
+            let rim = if unlit || d.blend.is_some() {
+                None
+            } else {
+                layer.rim_of(mesh.image).filter(|_| tex.is_some())
+            };
+            // ABI 1.9: and the sun through its back (SPEC-L.27.1), not on
+            // glass or water.
+            let sheer = if unlit || d.blend.is_some() || d.water.is_some() {
+                None
+            } else {
+                layer.sheer_of(mesh.image).filter(|_| tex.is_some())
+            };
+            // ABI 1.9: where the image's alpha is below a CUT's edge the
+            // surface is not there (SPEC-L.21.1).
+            let cut = layer.cut_for(d);
+            let nm = normal_matrix(&mesh.matrix);
+            // A vertex's colour as a number: its bytes, or in linear light
+            // the light they say in sRGB (SPEC-H.3.3).
+            let byte = |c: u8| {
+                if linear {
+                    srgb_to_linear(c)
+                } else {
+                    f32::from(c) / 255.0
+                }
+            };
+            let verts: Vec<Vtx> = (0..model.positions.len())
+                .map(|i| {
+                    let world = apply(&mesh.matrix, model.positions[i]);
+                    let n = model.normals[i];
+                    Vtx {
+                        eye: apply(v, world),
+                        world,
+                        normal: core::array::from_fn(|r| {
+                            nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]
+                        }),
+                        uv: model.uvs[i],
+                        color: model.colors[i].map(byte),
+                        alpha: d.alphas.get(i).map_or(1.0, |&a| f32::from(a) / 255.0),
+                    }
+                })
+                .collect();
+            // SPEC-L.5.3: the made vertices' alpha, interpolated as their
+            // colour; the others have none.
+            let made_alpha = !d.alphas.is_empty();
+            let side = tex.map_or(1.0, |t| t.side(0) as f32);
+            // The lights that reach the mesh's box, and every light: a pixel
+            // whose centre may lie outside its triangle is lit by all of them
+            // (granskning 0080, fynd 1).
+            let every = (1u32 << layer.lights.len()) - 1;
+            let mesh_near = if unlit || layer.lights.is_empty() {
                 0
             } else {
-                let (lo, hi) = bounds3(&[poly[0].world, poly[1].world, poly[2].world]);
-                reaching_box(&layer.lights, lo, hi, mesh_near)
+                let corners: Vec<[f32; 3]> = verts.iter().map(|v| v.world).collect();
+                let (lo, hi) = bounds3(&corners);
+                reaching_box(&layer.lights, lo, hi, every)
             };
-            let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
-            for k in 1..poly.len().saturating_sub(1) {
-                let tri = [poly[0], poly[k], poly[k + 1]];
-                let win: [[f64; 2]; 3] = tri.map(|p| to_window(sc, scale, p.eye));
-                let Some(edges) = Edges::new(win) else {
-                    continue;
+            for t in model.indices.chunks_exact(3) {
+                let poly = vec![
+                    verts[t[0] as usize],
+                    verts[t[1] as usize],
+                    verts[t[2] as usize],
+                ];
+                // The lights that reach the triangle: the others add nothing
+                // to a point of it (SPEC-H.3.1, SPEC-9.3.3).
+                let reached = if mesh_near == 0 {
+                    0
+                } else {
+                    let (lo, hi) = bounds3(&[poly[0].world, poly[1].world, poly[2].world]);
+                    reaching_box(&layer.lights, lo, hi, mesh_near)
                 };
-                let (x0, x1, y0, y1) = bounds(&win, w, h);
-                if x0 >= x1 || y0 >= y1 {
-                    continue;
-                }
-                let inv_w = tri.map(|p| 1.0 / p.eye[2]);
-                let zp = Plane::new(&win, tri.map(|p| (za * p.eye[2] + zb) / p.eye[2]));
-                let wp = Plane::new(&win, inv_w);
-                let over = |f: &dyn Fn(&Vtx) -> f32| {
-                    Plane::new(
-                        &win,
-                        [
-                            f(&tri[0]) * inv_w[0],
-                            f(&tri[1]) * inv_w[1],
-                            f(&tri[2]) * inv_w[2],
-                        ],
-                    )
-                };
-                let world: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.world[i]));
-                let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
-                let color: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.color[i]));
-                let uv: [Plane; 2] = core::array::from_fn(|i| over(&|p| p.uv[i]));
-                let ez = over(&|p| p.eye[2]);
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        let mut wins = [false; 4];
-                        let mut covered = 0;
-                        let base = (y * w + x) * 4;
-                        for (s, &(ox, oy)) in SAMPLES.iter().enumerate() {
-                            let (sx, sy) = (x as f64 + f64::from(ox), y as f64 + f64::from(oy));
-                            if edges.covers(sx, sy) {
-                                covered += 1;
-                                let z = zp.at(sx, sy);
-                                if z < depth[base + s] {
-                                    wins[s] = true;
-                                }
-                            }
-                        }
-                        if !wins.iter().any(|&b| b) {
-                            continue;
-                        }
-                        let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
-                        let iw = wp.at(cx, cy);
-                        let get = |p: &Plane| p.at(cx, cy) / iw;
-                        // The colour and, for a GLASS, the image's alpha
-                        // (SPEC-H.3.2).
-                        let mut alpha = 1.0f32;
-                        // d(a/w ÷ 1/w): the derivative of a perspective
-                        // interpolant at the centre, along x or y.
-                        let deriv = |p: &Plane, dx: bool| {
-                            let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
-                            (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
-                        };
-                        // For the relief: the image's slope, and the
-                        // derivatives of u and v (SPEC-I.3.6).
-                        let mut bumps: Option<([f32; 2], [f32; 2], [f32; 2])> = None;
-                        let base_rgb = {
-                            let c: [f32; 3] = core::array::from_fn(|i| get(&color[i]));
-                            let t = match tex {
-                                Some(m) => {
-                                    let (u, vv) = (get(&uv[0]), get(&uv[1]));
-                                    let du = [deriv(&uv[0], true), deriv(&uv[0], false)];
-                                    let dv = [deriv(&uv[1], true), deriv(&uv[1], false)];
-                                    let (dudx, dvdx) = (du[0] * side, dv[0] * side);
-                                    let (dudy, dvdy) = (du[1] * side, dv[1] * side);
-                                    let rho = (dudx * dudx + dvdx * dvdx)
-                                        .sqrt()
-                                        .max((dudy * dudy + dvdy * dvdy).sqrt());
-                                    if relief.is_some() {
-                                        bumps = Some((m.slope(u, vv, rho.log2()), du, dv));
-                                    }
-                                    if sharp >= 2 {
-                                        // SPEC-I.3.5: read along the way it
-                                        // is drawn out.
-                                        let s = read_sharp(
-                                            u,
-                                            vv,
-                                            [du[0], dv[0]],
-                                            [du[1], dv[1]],
-                                            side,
-                                            sharp,
-                                            |a, b, l| m.sample4(a, b, l, linear),
-                                        );
-                                        alpha = s[3];
-                                        [s[0], s[1], s[2]]
-                                    } else if d.blend.is_none() && !linear {
-                                        m.sample(u, vv, rho.log2())
-                                    } else {
-                                        let s = m.sample4(u, vv, rho.log2(), linear);
-                                        alpha = s[3];
-                                        [s[0], s[1], s[2]]
-                                    }
-                                }
-                                None => [1.0; 3],
-                            };
+                let poly = clip(poly, |v| v.eye[2], near, far, lerp_vtx);
+                for k in 1..poly.len().saturating_sub(1) {
+                    let tri = [poly[0], poly[k], poly[k + 1]];
+                    let win: [[f64; 2]; 3] = tri.map(|p| to_window(sc, scale, p.eye));
+                    let Some(edges) = Edges::new(win) else {
+                        continue;
+                    };
+                    let (x0, x1, y0, y1) = bounds(&win, w, h);
+                    if x0 >= x1 || y0 >= y1 {
+                        continue;
+                    }
+                    let inv_w = tri.map(|p| 1.0 / p.eye[2]);
+                    let zp = Plane::new(&win, tri.map(|p| (za * p.eye[2] + zb) / p.eye[2]));
+                    let wp = Plane::new(&win, inv_w);
+                    let over = |f: &dyn Fn(&Vtx) -> f32| {
+                        Plane::new(
+                            &win,
                             [
-                                c[0] * t[0] * mesh.tint[0],
-                                c[1] * t[1] * mesh.tint[1],
-                                c[2] * t[2] * mesh.tint[2],
-                            ]
-                        };
-                        let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
-                        let vdir = norm3([
-                            eye_world[0] - pos[0],
-                            eye_world[1] - pos[1],
-                            eye_world[2] - pos[2],
-                        ]);
-                        let mut c = if unlit {
-                            base_rgb
-                        } else {
-                            let geo = norm3(core::array::from_fn(|i| get(&normal[i])));
-                            // The relief's normal, in place of the
-                            // surface's but for the shadow's offset
-                            // (SPEC-I.3.6).
-                            let n = match (relief, bumps) {
-                                (Some(depth), Some((slope, du, dv))) => {
-                                    let px: [f32; 3] =
-                                        core::array::from_fn(|i| deriv(&world[i], true));
-                                    let py: [f32; 3] =
-                                        core::array::from_fn(|i| deriv(&world[i], false));
-                                    relief_normal(geo, depth, slope, px, py, du, dv)
-                                }
-                                _ => geo,
-                            };
-                            let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
-                            let nl = dot3(n, l);
-                            let s = if nl > 0.0 {
-                                if let (true, Some(shadows)) = (receives, &shadows) {
-                                    let p = [
-                                        pos[0] + geo[0] * offset,
-                                        pos[1] + geo[1] * offset,
-                                        pos[2] + geo[2] * offset,
-                                    ];
-                                    let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
-                                    if soft > 0 {
-                                        soft_lit(&shadows.depth, q, margin, soft)
-                                    } else {
-                                        shadows.lit(q, margin)
+                                f(&tri[0]) * inv_w[0],
+                                f(&tri[1]) * inv_w[1],
+                                f(&tri[2]) * inv_w[2],
+                            ],
+                        )
+                    };
+                    let world: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.world[i]));
+                    let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
+                    let color: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.color[i]));
+                    let uv: [Plane; 2] = core::array::from_fn(|i| over(&|p| p.uv[i]));
+                    let vertex_alpha = made_alpha.then(|| over(&|p| p.alpha));
+                    let ez = over(&|p| p.eye[2]);
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            let mut wins = [false; 4];
+                            let mut covered = 0;
+                            let base = (y * w + x) * 4;
+                            for (s, &(ox, oy)) in SAMPLES.iter().enumerate() {
+                                let (sx, sy) = (x as f64 + f64::from(ox), y as f64 + f64::from(oy));
+                                if edges.covers(sx, sy) {
+                                    covered += 1;
+                                    let z = zp.at(sx, sy);
+                                    if z < depth[base + s] {
+                                        wins[s] = true;
                                     }
-                                } else {
-                                    1.0
                                 }
+                            }
+                            if !wins.iter().any(|&b| b) {
+                                continue;
+                            }
+                            let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                            let iw = wp.at(cx, cy);
+                            let get = |p: &Plane| p.at(cx, cy) / iw;
+                            // The colour and, for a GLASS, the image's alpha
+                            // (SPEC-H.3.2).
+                            let mut alpha = 1.0f32;
+                            // The level of detail it was read at.
+                            let mut lambda = 0.0f32;
+                            // d(a/w ÷ 1/w): the derivative of a perspective
+                            // interpolant at the centre, along x or y.
+                            let deriv = |p: &Plane, dx: bool| {
+                                let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
+                                (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
+                            };
+                            // For the relief: the image's slope, and the
+                            // derivatives of u and v (SPEC-I.3.6).
+                            let mut bumps: Option<([f32; 2], [f32; 2], [f32; 2])> = None;
+                            let base_rgb = {
+                                let c: [f32; 3] = core::array::from_fn(|i| get(&color[i]));
+                                let t = match tex {
+                                    Some(m) => {
+                                        let (u, vv) = (get(&uv[0]), get(&uv[1]));
+                                        let du = [deriv(&uv[0], true), deriv(&uv[0], false)];
+                                        let dv = [deriv(&uv[1], true), deriv(&uv[1], false)];
+                                        let (dudx, dvdx) = (du[0] * side, dv[0] * side);
+                                        let (dudy, dvdy) = (du[1] * side, dv[1] * side);
+                                        let rho = (dudx * dudx + dvdx * dvdx)
+                                            .sqrt()
+                                            .max((dudy * dudy + dvdy * dvdy).sqrt());
+                                        if relief.is_some() {
+                                            bumps = Some((m.slope(u, vv, rho.log2()), du, dv));
+                                        }
+                                        if sharp >= 2 {
+                                            // SPEC-I.3.5: read along the way it
+                                            // is drawn out.
+                                            let (s, l) = read_sharp(
+                                                u,
+                                                vv,
+                                                [du[0], dv[0]],
+                                                [du[1], dv[1]],
+                                                side,
+                                                sharp,
+                                                |a, b, l| m.sample4(a, b, l, linear),
+                                            );
+                                            alpha = s[3];
+                                            lambda = l;
+                                            [s[0], s[1], s[2]]
+                                        } else if d.blend.is_none() && !linear && cut.is_none() {
+                                            m.sample(u, vv, rho.log2())
+                                        } else {
+                                            lambda = rho.log2();
+                                            let s = m.sample4(u, vv, lambda, linear);
+                                            alpha = s[3];
+                                            [s[0], s[1], s[2]]
+                                        }
+                                    }
+                                    None => [1.0; 3],
+                                };
+                                [
+                                    c[0] * t[0] * mesh.tint[0],
+                                    c[1] * t[1] * mesh.tint[1],
+                                    c[2] * t[2] * mesh.tint[2],
+                                ]
+                            };
+                            // SPEC-L.21.1: no sample gets the colour or the
+                            // depth where the image's alpha is below the edge.
+                            if cut.is_some_and(|(tex, holes)| alpha < tex.edge(&holes, lambda)) {
+                                continue;
+                            }
+                            let pos: [f32; 3] = core::array::from_fn(|i| get(&world[i]));
+                            // SPEC-L.23.1: in the mirror only what stands
+                            // above the water's plane.
+                            if clip_y.is_some_and(|y| pos[1] < y) {
+                                continue;
+                            }
+                            let vdir = norm3([
+                                eye_world[0] - pos[0],
+                                eye_world[1] - pos[1],
+                                eye_world[2] - pos[2],
+                            ]);
+                            // ABI 1.9: the map, read where the image is, with
+                            // its own side (SPEC-L.19.1): its red the gloss.
+                            let mapped: Option<([f32; 4], f32)> =
+                                matter.as_ref().map(|(m, glow)| {
+                                    let (u, vv) = (get(&uv[0]), get(&uv[1]));
+                                    let ms = m.side(0) as f32;
+                                    let (dux, duy) =
+                                        (deriv(&uv[0], true) * ms, deriv(&uv[0], false) * ms);
+                                    let (dvx, dvy) =
+                                        (deriv(&uv[1], true) * ms, deriv(&uv[1], false) * ms);
+                                    let rho = (dux * dux + dvx * dvx)
+                                        .sqrt()
+                                        .max((duy * duy + dvy * dvy).sqrt());
+                                    (m.sample4(u, vv, rho.log2(), linear), *glow)
+                                });
+                            let gloss = mesh.gloss * mapped.map_or(1.0, |(k, _)| k[0]);
+                            let mut c = if unlit {
+                                base_rgb
                             } else {
-                                0.0
+                                let mut geo = norm3(core::array::from_fn(|i| get(&normal[i])));
+                                // A BEND is lit on the side the eye sees
+                                // (SPEC-L.3.2).
+                                let away = dot3(geo, vdir);
+                                if d.joints.is_some() && away < 0.0 {
+                                    geo = core::array::from_fn(|i| geo[i] - 2.0 * away * vdir[i]);
+                                }
+                                // The relief's normal, in place of the
+                                // surface's but for the shadow's offset
+                                // (SPEC-I.3.6).
+                                let n = match (relief, bumps) {
+                                    (Some(depth), Some((slope, du, dv))) => {
+                                        let px: [f32; 3] =
+                                            core::array::from_fn(|i| deriv(&world[i], true));
+                                        let py: [f32; 3] =
+                                            core::array::from_fn(|i| deriv(&world[i], false));
+                                        relief_normal(geo, depth, slope, px, py, du, dv)
+                                    }
+                                    _ => geo,
+                                };
+                                let hv = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
+                                let nl = dot3(n, l);
+                                // The sun's share at the point moved
+                                // along the normal, or against it for the
+                                // light through the back (SPEC-L.27.1).
+                                let shade_at = |side: f32| {
+                                    // SPEC-L.31.1: the clouds over the sun
+                                    // at the point, for what receives.
+                                    let k = match (&clouded, receives) {
+                                        (Some((c, t)), true) => cloud_factor(c, t, l, pos),
+                                        _ => 1.0,
+                                    };
+                                    k * if let (true, Some(shadows)) = (receives, &shadows) {
+                                        // The share lit in a map, or none
+                                        // when the point is outside it.
+                                        let lit_in = |map: &ShadowMap, sun: &Sun, off: f32| {
+                                            let off = side * off;
+                                            let p = [
+                                                pos[0] + geo[0] * off,
+                                                pos[1] + geo[1] * off,
+                                                pos[2] + geo[2] * off,
+                                            ];
+                                            let q = sun.apply(p).map(|v| v * 0.5 + 0.5);
+                                            q.iter().all(|v| (0.0..=1.0).contains(v)).then(|| {
+                                                if soft > 0 {
+                                                    soft_lit(&map.depth, q, margin, soft)
+                                                } else {
+                                                    map.lit(q, margin)
+                                                }
+                                            })
+                                        };
+                                        lit_in(shadows, &sun, offset)
+                                            .or_else(|| {
+                                                far_map
+                                                    .as_ref()
+                                                    .and_then(|(m, fs, o)| lit_in(m, fs, *o))
+                                            })
+                                            .unwrap_or(1.0)
+                                    } else {
+                                        1.0
+                                    }
+                                };
+                                let s = if nl > 0.0 { shade_at(1.0) } else { 0.0 };
+                                // The shadow in corners darkens a MESH's
+                                // light from the sky (SPEC-I.3.3).
+                                let corner = match (&ao, d.blend) {
+                                    (Some(a), None) => a[y * w + x],
+                                    _ => 1.0,
+                                };
+                                // ABI 1.9: a TOON flattens the light from the
+                                // sky, and with tones gives the sun's light in
+                                // steps and the shadow side its colour (SPEC-L.7.1,
+                                // SPEC-L.7.2); glass is drawn as before.
+                                let drawing = d.blend.is_none();
+                                let tone = tones.filter(|_| drawing);
+                                let f = if drawing { flat } else { 0.0 };
+                                let up = (0.5 + 0.5 * (1.0 - f) * n[1]) * corner;
+                                let down = (0.5 - 0.5 * (1.0 - f) * n[1]) * corner;
+                                let sunlit = match tone {
+                                    Some(t) => toned(nl.max(0.0) * s, &t),
+                                    None => nl.max(0.0) * s,
+                                };
+                                // ABI 1.9: a MATTER's metal: the colour lit by
+                                // the sun, the sky and the lights is less, and
+                                // the gloss has it (SPEC-L.19.2).
+                                let metal = mapped.map_or(0.0, |(k, _)| k[1]);
+                                let lit_rgb = base_rgb.map(|b| b * (1.0 - metal));
+                                let shine_rgb = base_rgb.map(|b| 1.0 - metal + metal * b);
+                                let mut c: [f32; 3] = core::array::from_fn(|i| {
+                                    let shadow = match tone {
+                                        Some(t) => t.shadow[i] + (1.0 - t.shadow[i]) * sunlit,
+                                        None => 1.0,
+                                    };
+                                    lit_rgb[i]
+                                        * ((sc.sky[i] * up + sc.ground[i] * down) * shadow
+                                            + sc.sun[i] * sunlit)
+                                });
+                                let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * gloss;
+                                if nl > 0.0 {
+                                    let shine = dot3(n, hv).max(0.0).powf(exponent);
+                                    let shine = match tone {
+                                        Some(_) => hard(shine),
+                                        None => shine,
+                                    };
+                                    let spec = gloss * shine * s;
+                                    for i in 0..3 {
+                                        c[i] += sc.sun[i] * spec * shine_rgb[i];
+                                    }
+                                }
+                                // The point lights (SPEC-H.3.1).
+                                // With all four samples on the triangle its
+                                // centre is on it, and only the lights that
+                                // reach it can light it; with fewer the centre
+                                // may lie outside it (SPEC-D.7.2), and every
+                                // light is tried.
+                                let here = if covered == 4 { reached } else { every };
+                                for (k, li) in layer.lights.iter().enumerate() {
+                                    if here & (1 << k) != 0 {
+                                        lit_by(
+                                            &mut c,
+                                            li,
+                                            pos,
+                                            n,
+                                            vdir,
+                                            lit_rgb,
+                                            shine_rgb.map(|k| gloss * k),
+                                            exponent,
+                                            tone.as_ref(),
+                                        );
+                                    }
+                                }
+                                // ABI 1.9: the sun through the back of a
+                                // MESH whose image has a SHEER (SPEC-L.27.1).
+                                if let Some(amount) = sheer {
+                                    let back = (-dot3(n, l)).max(0.0);
+                                    if back > 0.0 {
+                                        let through = amount * shade_at(-1.0) * back;
+                                        for ((ci, sun), b) in c.iter_mut().zip(sc.sun).zip(base_rgb)
+                                        {
+                                            *ci += through * sun * b;
+                                        }
+                                    }
+                                }
+                                // ABI 1.9: the edge in the sun's backlight
+                                // of a MESH whose image has a RIM (SPEC-L.11.1).
+                                if let Some(rim) = rim {
+                                    let r = ((rim.width - dot3(n, vdir).abs()) / rim.width)
+                                        .clamp(0.0, 1.0);
+                                    let back = (-dot3(vdir, l)).max(0.0);
+                                    for (ci, sun) in c.iter_mut().zip(sc.sun) {
+                                        *ci += rim.strength * sun * r * r * back;
+                                    }
+                                }
+                                // The sky in what shines (SPEC-H.3.3).
+                                if linear {
+                                    let nv = dot3(n, vdir);
+                                    let r: [f32; 3] =
+                                        core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
+                                    let f = 0.04
+                                        + (gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
+                                    for (i, ci) in c.iter_mut().enumerate() {
+                                        *ci += shine_rgb[i]
+                                            * gloss
+                                            * f
+                                            * corner
+                                            * (sc.sky[i] * (0.5 + 0.5 * r[1])
+                                                + sc.ground[i] * (0.5 - 0.5 * r[1]));
+                                    }
+                                }
+                                // ABI 1.9: what the map's blue says glows, in
+                                // the point's own colour (SPEC-L.19.1).
+                                if let Some((k, glow)) = mapped {
+                                    for (ci, b) in c.iter_mut().zip(base_rgb) {
+                                        *ci += glow * k[2] * b;
+                                    }
+                                }
+                                // ABI 1.9: a WATER's colour instead (SPEC-L.15.2,
+                                // SPEC-L.15.3).
+                                match d.water {
+                                    Some(wt) => water_colour(wt, pos, vdir, l, s, sc, |n| {
+                                        let (img, m) = (mirror_image.as_ref()?, mirror_op?);
+                                        // SPEC-L.23.2: its pixel moved by the
+                                        // waves, held to the window.
+                                        let at = |p: usize, d: f32, side: usize| {
+                                            ((p as f32 + 0.5 + m.ripple * scale * d).floor() as i64)
+                                                .clamp(0, side as i64 - 1)
+                                                as usize
+                                        };
+                                        Some(img[at(y, n[2], h) * w + at(x, n[0], w)])
+                                    }),
+                                    None => c,
+                                }
                             };
-                            // The shadow in corners darkens a MESH's
-                            // light from the sky (SPEC-I.3.3).
-                            let corner = match (&ao, d.blend) {
-                                (Some(a), None) => a[y * w + x],
-                                _ => 1.0,
+                            let dz = get(&ez);
+                            let t = ((dz - sc.fog_start) / (sc.fog_full - sc.fog_start))
+                                .clamp(0.0, 1.0)
+                                * sc.fog_most;
+                            // ABI 1.9: an AIR thins it out above its base
+                            // (SPEC-L.13.1).
+                            let t = match layer.air {
+                                Some(a) => t * (-(pos[1] - a.base).max(0.0) / a.falloff).exp(),
+                                None => t,
                             };
-                            let up = (0.5 + 0.5 * n[1]) * corner;
-                            let down = (0.5 - 0.5 * n[1]) * corner;
-                            let mut c: [f32; 3] = core::array::from_fn(|i| {
-                                base_rgb[i]
-                                    * (sc.sky[i] * up
-                                        + sc.ground[i] * down
-                                        + sc.sun[i] * nl.max(0.0) * s)
-                            });
-                            let exponent = m3::GLOSS_EXPONENT.0 + m3::GLOSS_EXPONENT.1 * mesh.gloss;
-                            if nl > 0.0 {
-                                let spec = mesh.gloss * dot3(n, hv).max(0.0).powf(exponent) * s;
-                                for (ci, sun) in c.iter_mut().zip(sc.sun) {
-                                    *ci += sun * spec;
+                            // The fog shines towards the sun (SPEC-H.3.3).
+                            let fog: [f32; 3] = match look {
+                                Some(lk) => {
+                                    let towards = (-dot3(vdir, l)).max(0.0).powi(8) * lk.haze;
+                                    core::array::from_fn(|i| sc.fog[i] + sc.sun[i] * towards)
+                                }
+                                None => sc.fog,
+                            };
+                            let additive = d.blend.is_some_and(|b| b.additive);
+                            if !additive {
+                                for (ci, fog) in c.iter_mut().zip(fog) {
+                                    *ci += (fog - *ci) * t;
                                 }
                             }
-                            // The point lights (SPEC-H.3.1).
-                            // With all four samples on the triangle its
-                            // centre is on it, and only the lights that
-                            // reach it can light it; with fewer the centre
-                            // may lie outside it (SPEC-D.7.2), and every
-                            // light is tried.
-                            let here = if covered == 4 { reached } else { every };
-                            for (k, li) in layer.lights.iter().enumerate() {
-                                if here & (1 << k) != 0 {
-                                    lit_by(
-                                        &mut c, li, pos, n, vdir, base_rgb, mesh.gloss, exponent,
-                                    );
-                                }
-                            }
-                            // The sky in what shines (SPEC-H.3.3).
-                            if linear {
-                                let nv = dot3(n, vdir);
-                                let r: [f32; 3] =
-                                    core::array::from_fn(|i| 2.0 * nv * n[i] - vdir[i]);
-                                let f = 0.04
-                                    + (mesh.gloss - 0.04).max(0.0) * (1.0 - nv.max(0.0)).powi(5);
-                                for (i, ci) in c.iter_mut().enumerate() {
-                                    *ci += mesh.gloss
-                                        * f
-                                        * corner
-                                        * (sc.sky[i] * (0.5 + 0.5 * r[1])
-                                            + sc.ground[i] * (0.5 - 0.5 * r[1]));
-                                }
-                            }
-                            c
-                        };
-                        let dz = get(&ez);
-                        let t = ((dz - sc.fog_start) / (sc.fog_full - sc.fog_start))
-                            .clamp(0.0, 1.0)
-                            * sc.fog_most;
-                        // The fog shines towards the sun (SPEC-H.3.3).
-                        let fog: [f32; 3] = match look {
-                            Some(lk) => {
-                                let towards = (-dot3(vdir, l)).max(0.0).powi(8) * lk.haze;
-                                core::array::from_fn(|i| sc.fog[i] + sc.sun[i] * towards)
-                            }
-                            None => sc.fog,
-                        };
-                        let additive = d.blend.is_some_and(|b| b.additive);
-                        if !additive {
-                            for (ci, fog) in c.iter_mut().zip(fog) {
-                                *ci += (fog - *ci) * t;
-                            }
-                        }
-                        match d.blend {
-                            None => {
-                                let store = |s: usize, colour: &mut Vec<[u8; 3]>, light: &mut Vec<[f32; 3]>| {
+                            match d.blend {
+                                None => {
+                                    let store = |s: usize, colour: &mut Vec<[u8; 3]>, light: &mut Vec<[f32; 3]>| {
                                     if linear {
                                         light[base + s] = c.map(|v| v.clamp(0.0, LINEAR_MOST));
                                     } else {
@@ -1723,46 +2969,52 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                                             c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
                                     }
                                 };
-                                for s in 0..4 {
-                                    if wins[s] {
-                                        // The depth again: `wins` was decided
-                                        // before shading, and nothing else
-                                        // wrote in between.
-                                        let (ox, oy) = SAMPLES[s];
-                                        depth[base + s] = zp
-                                            .at(x as f64 + f64::from(ox), y as f64 + f64::from(oy));
-                                        store(s, &mut colour, &mut light);
+                                    for s in 0..4 {
+                                        if wins[s] {
+                                            // The depth again: `wins` was decided
+                                            // before shading, and nothing else
+                                            // wrote in between.
+                                            let (ox, oy) = SAMPLES[s];
+                                            depth[base + s] = zp.at(
+                                                x as f64 + f64::from(ox),
+                                                y as f64 + f64::from(oy),
+                                            );
+                                            store(s, &mut colour, &mut light);
+                                        }
                                     }
                                 }
-                            }
-                            Some(b) => {
-                                // SPEC-H.3.2: laid over the sample, its
-                                // depth left as it is.
-                                // `c` as SPEC-D.7.6 holds it, to 0–1, or
-                                // in linear light to 0–65 504 (H.3.3).
-                                let a = b.opacity * alpha;
-                                let most = if linear { LINEAR_MOST } else { 1.0 };
-                                let c = c.map(|v| v.clamp(0.0, most));
-                                let over = |k: [f32; 3]| -> [f32; 3] {
-                                    core::array::from_fn(|i| {
-                                        if additive {
-                                            k[i] + c[i] * a * (1.0 - t)
-                                        } else {
-                                            c[i] * a + k[i] * (1.0 - a)
+                                Some(b) => {
+                                    // SPEC-H.3.2: laid over the sample, its
+                                    // depth left as it is.
+                                    // `c` as SPEC-D.7.6 holds it, to 0–1, or
+                                    // in linear light to 0–65 504 (H.3.3).
+                                    let a = match &vertex_alpha {
+                                        Some(va) => get(va) * alpha,
+                                        None => b.opacity * alpha,
+                                    };
+                                    let most = if linear { LINEAR_MOST } else { 1.0 };
+                                    let c = c.map(|v| v.clamp(0.0, most));
+                                    let over = |k: [f32; 3]| -> [f32; 3] {
+                                        core::array::from_fn(|i| {
+                                            if additive {
+                                                k[i] + c[i] * a * (1.0 - t)
+                                            } else {
+                                                c[i] * a + k[i] * (1.0 - a)
+                                            }
+                                        })
+                                    };
+                                    for s in 0..4 {
+                                        if !wins[s] {
+                                            continue;
                                         }
-                                    })
-                                };
-                                for s in 0..4 {
-                                    if !wins[s] {
-                                        continue;
-                                    }
-                                    if linear {
-                                        light[base + s] = over(light[base + s])
-                                            .map(|v| v.clamp(0.0, LINEAR_MOST));
-                                    } else {
-                                        let k = colour[base + s].map(|v| f32::from(v) / 255.0);
-                                        colour[base + s] = over(k)
-                                            .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                                        if linear {
+                                            light[base + s] = over(light[base + s])
+                                                .map(|v| v.clamp(0.0, LINEAR_MOST));
+                                        } else {
+                                            let k = colour[base + s].map(|v| f32::from(v) / 255.0);
+                                            colour[base + s] = over(k)
+                                                .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                                        }
                                     }
                                 }
                             }
@@ -1770,6 +3022,24 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     }
                 }
             }
+        }
+        if in_mirror {
+            // Each pixel: the sum of the colours of the samples a triangle
+            // got over 4, and how many got one over 4 (SPEC-L.23.1).
+            mirror_image = Some(
+                (0..w * h)
+                    .map(|px| {
+                        let got: Vec<usize> =
+                            (0..4).filter(|&s| depth[px * 4 + s].is_finite()).collect();
+                        let sum: [f32; 3] = core::array::from_fn(|c| {
+                            got.iter().map(|&s| light[px * 4 + s][c]).sum::<f32>() / 4.0
+                        });
+                        (sum, got.len() as f32 / 4.0)
+                    })
+                    .collect(),
+            );
+            std::mem::swap(&mut light, &mut mirror_samples);
+            std::mem::swap(&mut depth, &mut mirror_depths);
         }
     }
     let mut out = vec![255u8; w * h * 4];
@@ -1798,6 +3068,12 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     })
                 })
                 .collect();
+            // And the soft part of a FOCUS, before the glow, which is
+            // made of it (SPEC-L.9.2 to SPEC-L.9.4).
+            let pixels = match &blurred {
+                Some((t, size)) => focused(&pixels, t, *size, w, h),
+                None => pixels,
+            };
             let glow = (lk.bloom > 0.0).then(|| bloom(&pixels, w, h, lk.bloom_from));
             let q = |px: usize| -> [f32; 3] {
                 core::array::from_fn(|c| match &glow {
@@ -1844,8 +3120,9 @@ fn lit_by(
     n: [f32; 3],
     vdir: [f32; 3],
     base: [f32; 3],
-    gloss: f32,
+    gloss: [f32; 3],
     exponent: f32,
+    tone: Option<&Toon>,
 ) {
     let to = [li.at[0] - pos[0], li.at[1] - pos[1], li.at[2] - pos[2]];
     let d = dot3(to, to).sqrt();
@@ -1860,10 +3137,133 @@ fn lit_by(
         return;
     }
     let h = norm3([l[0] + vdir[0], l[1] + vdir[1], l[2] + vdir[2]]);
-    let spec = gloss * dot3(n, h).max(0.0).powf(exponent);
+    let shine = dot3(n, h).max(0.0).powf(exponent);
+    // ABI 1.9: a light's light in tones and its gloss hard (SPEC-L.7.1).
+    let (nl, shine) = match tone {
+        Some(t) => (toned(nl, t), hard(shine)),
+        None => (nl, shine),
+    };
     for i in 0..3 {
-        c[i] += li.color[i] * weight * (base[i] * nl + spec);
+        c[i] += li.color[i] * weight * (base[i] * nl + gloss[i] * shine);
     }
+}
+
+/// `T(x)` of SPEC-L.7.1: light `x` in 0–1 in `bands` tones, each step
+/// `soft · bands` wide in `u`.
+pub(crate) fn toned(x: f32, t: &Toon) -> f32 {
+    let k = f32::from(t.bands);
+    let h = t.soft * k;
+    let u = k * x.clamp(0.0, 1.0) + 0.5;
+    let j = u.floor();
+    let f = u - j;
+    let w = if h > 0.0 {
+        ((f - 1.0 + h) / h).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((j + w) / k).min(1.0)
+}
+
+/// The gloss of a drawing: all where it is at least a half, else none
+/// (SPEC-L.7.1).
+pub(crate) fn hard(shine: f32) -> f32 {
+    if shine >= 0.5 {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+/// In which order a layer's drawn are drawn, and before which of them its
+/// lines are (SPEC-L.7.4): the list's, or with `lines` what is lit first,
+/// then the lines, then the unlit, then what is seen through.
+pub(crate) fn drawing_order(drawn: &[Drawn], lines: bool) -> (Vec<usize>, usize) {
+    let mut order: Vec<usize> = (0..drawn.len()).collect();
+    if !lines {
+        return (order, usize::MAX);
+    }
+    let rank = |i: usize| -> u8 {
+        let d = &drawn[i];
+        if d.water.is_some() || d.blend.is_some() {
+            2
+        } else {
+            u8::from(i32::from(d.mesh.flags) & m3::UNLIT != 0)
+        }
+    };
+    // In the list's order within each.
+    order.sort_by_key(|&i| rank(i));
+    let lit = order.iter().filter(|&&i| rank(i) == 0).count();
+    (order, lit)
+}
+
+/// The pixels on a line (SPEC-L.7.3): the edges of the pass before the
+/// layer, where the depth jumps or the surface folds, widened to `W`
+/// pixels, in two passes, rows then columns. Each is 1 over the depth of
+/// the nearest of the edges that make it one (SPEC-L.7.4), and 0 where
+/// there is no line.
+pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -> Vec<f32> {
+    let cos = if t.crease > 0.0 {
+        Some(t.crease.to_radians().cos())
+    } else {
+        None
+    };
+    let mut edge = vec![0.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let p = y * w + x;
+            let z = dp.z[p];
+            if !z.is_finite() || dp.unlined[p] {
+                continue;
+            }
+            let np = norm3(dp.n[p]);
+            // Each neighbour in the window, and the pixel on the other side.
+            let (left, right) = ((x > 0).then(|| p - 1), (x + 1 < w).then(|| p + 1));
+            let (over, under) = ((y > 0).then(|| p - w), (y + 1 < h).then(|| p + w));
+            let on = [(left, right), (right, left), (over, under), (under, over)]
+                .into_iter()
+                .any(|(q, o)| {
+                    let Some(q) = q else {
+                        return false;
+                    };
+                    let zq = dp.z[q];
+                    if !zq.is_finite() {
+                        return true;
+                    }
+                    // Along a plane 1/z is straight in the window: where the
+                    // surface through `o` and here goes on to is no edge.
+                    // With no `o` in the window none is seen; without a
+                    // surface there this is an edge already.
+                    let e = o.map_or(0.0, |o| (1.0 / z).min(2.0 / z - 1.0 / dp.z[o]));
+                    zq * e > 1.0 + t.edge
+                        || cos.is_some_and(|c| {
+                            zq >= z * (1.0 - t.edge) && dot3(np, norm3(dp.n[q])) < c
+                        })
+                });
+            if on {
+                edge[p] = 1.0 / z;
+            }
+        }
+    }
+    let width = ((t.ink * scale + 0.5).floor() as usize).max(1);
+    let (a, b) = ((width - 1) / 2, width / 2);
+    // Rows: (x, y) when an edge (x', y) has x − b ≤ x' ≤ x + a.
+    let mut rows = vec![0.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let from = x.saturating_sub(b);
+            let to = (x + a).min(w - 1);
+            rows[y * w + x] = (from..=to).fold(0.0, |a, xx| a.max(edge[y * w + xx]));
+        }
+    }
+    let mut out = vec![0.0f32; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let from = y.saturating_sub(b);
+            let to = (y + a).min(h - 1);
+            out[y * w + x] = (from..=to).fold(0.0, |a, yy| a.max(rows[yy * w + x]));
+        }
+    }
+    out
 }
 
 /// The glow of `pixels` (SPEC-H.3.4): the light above `from`, made five
@@ -1924,13 +3324,13 @@ pub(crate) fn bloom(pixels: &[[f32; 3]], w: usize, h: usize, from: f32) -> Vec<[
 /// One size of the glow blurred with (1, 4, 6, 4, 1) / 16 along its rows
 /// and then its columns, an index outside replaced by the nearest
 /// (SPEC-H.3.4).
-fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
+fn blur<const N: usize>(img: &[[f32; N]], w: usize, h: usize) -> Vec<[f32; N]> {
     let taps = m3::BLOOM_TAPS.map(|t| t as f32 / 16.0);
-    let pass = |src: &[[f32; 3]], along_x: bool| -> Vec<[f32; 3]> {
+    let pass = |src: &[[f32; N]], along_x: bool| -> Vec<[f32; N]> {
         (0..w * h)
             .map(|i| {
                 let (x, y) = ((i % w) as i64, (i / w) as i64);
-                let mut o = [0.0f32; 3];
+                let mut o = [0.0f32; N];
                 for (k, t) in taps.iter().enumerate() {
                     let off = k as i64 - 2;
                     let (xx, yy) = if along_x {
@@ -1939,7 +3339,7 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
                         (x, (y + off).clamp(0, h as i64 - 1))
                     };
                     let p = src[(yy as usize) * w + xx as usize];
-                    for c in 0..3 {
+                    for c in 0..N {
                         o[c] += p[c] * t;
                     }
                 }
@@ -1949,6 +3349,137 @@ fn blur(img: &[[f32; 3]], w: usize, h: usize) -> Vec<[f32; 3]> {
     };
     let rows = pass(img, true);
     pass(&rows, false)
+}
+
+/// SPEC-L.15.2: how far a wave has gone at `time`, as an angle within one
+/// turn. Taken in `f64`: in a graphics card's `f32` a time or a speed a
+/// page may give, some million of them, leaves nothing of the angle.
+pub(crate) fn wave_phase(length: f32, speed: f32, time: f32) -> f32 {
+    let turns = f64::from(speed) * f64::from(time) / f64::from(length);
+    ((turns - turns.floor()) * core::f64::consts::TAU) as f32
+}
+
+/// SPEC-L.15.2: the waves' normal at `p` in the world, up being `y`.
+pub(crate) fn wave_normal(wt: &Water, p: [f32; 3]) -> [f32; 3] {
+    let mut g = [0.0f32; 2];
+    for &[angle, length, height, speed] in &wt.waves {
+        if height > 0.0 {
+            let k = 2.0 * core::f32::consts::PI / length;
+            let d = [angle.cos(), angle.sin()];
+            let theta = k * (d[0] * p[0] + d[1] * p[2]) - wave_phase(length, speed, wt.time);
+            let a = height * k * theta.cos();
+            g[0] += a * d[0];
+            g[1] += a * d[1];
+        }
+    }
+    norm3([-g[0], 1.0, -g[1]])
+}
+
+/// SPEC-L.15.3: a WATER's colour at `p`, seen along `v` (towards the eye),
+/// with the sun towards `l` and its factor `s` there.
+pub(crate) fn water_colour(
+    wt: &Water,
+    p: [f32; 3],
+    v: [f32; 3],
+    l: [f32; 3],
+    s: f32,
+    sc: &Scene,
+    seen: impl Fn([f32; 3]) -> Option<([f32; 3], f32)>,
+) -> [f32; 3] {
+    let n = wave_normal(wt, p);
+    // SPEC-L.23.2: with a MIRROR, what it shows where the waves point,
+    // over the sky where it shows nothing.
+    let mirrored = seen(n);
+    let nv = dot3(n, v);
+    let r: [f32; 3] = core::array::from_fn(|i| 2.0 * nv * n[i] - v[i]);
+    let f = 0.02 + 0.98 * (1.0 - nv.max(0.0)).powi(5);
+    let glint = 8.0 * s * dot3(r, l).max(0.0).powi(256);
+    let high = l[1].max(0.0);
+    core::array::from_fn(|i| {
+        let sky = sc.sky[i] * (0.5 + 0.5 * r[1]) + sc.ground[i] * (0.5 - 0.5 * r[1]);
+        let mirror = match mirrored {
+            Some((p, a)) => p[i] + (1.0 - a) * sky,
+            None => sky,
+        };
+        let body = wt.colour[i] * (0.5 * (sc.sky[i] + sc.ground[i]) + sc.sun[i] * s * high);
+        body * (1.0 - f) + f * mirror + sc.sun[i] * glint
+    })
+}
+
+/// SPEC-L.9.1: how soft each pixel is, `blur · clamp((|d − distance| −
+/// sharp) / range, 0, 1)`, with `d` the pass's depth where the pixel has
+/// a surface and the scene's `far` where it has none.
+pub(crate) fn softness(dp: &Depths, f: &Focus, far: f32) -> Vec<f32> {
+    dp.z.iter()
+        .map(|&z| {
+            let d = if z.is_finite() { z } else { far };
+            f.blur * (((d - f.distance).abs() - f.sharp) / f.range).clamp(0.0, 1.0)
+        })
+        .collect()
+}
+
+/// SPEC-L.9.2, SPEC-L.9.3: the pixels made soft by `t`: each pixel's
+/// colour times `t` and `t` itself halved `size` times as the glow's sizes
+/// are, the last blurred as they are, read bilinearly, and the pixel moved
+/// by `t` towards the colour over the weight, where the weight is over 0.
+pub(crate) fn focused(
+    pixels: &[[f32; 3]],
+    t: &[f32],
+    size: u8,
+    w: usize,
+    h: usize,
+) -> Vec<[f32; 3]> {
+    let mut level: Vec<[f32; 4]> = pixels
+        .iter()
+        .zip(t)
+        .map(|(p, &t)| [t * p[0], t * p[1], t * p[2], t])
+        .collect();
+    let (mut lw, mut lh) = (w, h);
+    for _ in 0..size {
+        let (nw, nh) = (lw.div_ceil(2), lh.div_ceil(2));
+        let at = |x: usize, y: usize| level[y.min(lh - 1) * lw + x.min(lw - 1)];
+        level = (0..nw * nh)
+            .map(|i| {
+                let (x, y) = (i % nw, i / nw);
+                let (a, b, c, d) = (
+                    at(2 * x, 2 * y),
+                    at(2 * x + 1, 2 * y),
+                    at(2 * x, 2 * y + 1),
+                    at(2 * x + 1, 2 * y + 1),
+                );
+                core::array::from_fn(|k| (a[k] + b[k] + c[k] + d[k]) / 4.0)
+            })
+            .collect();
+        lw = nw;
+        lh = nh;
+    }
+    let level = blur(&level, lw, lh);
+    let scale = (1u32 << size) as f32;
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let fy = ((y as f32 + 0.5) / scale - 0.5).clamp(0.0, (lh - 1) as f32);
+        let y0 = fy.floor() as usize;
+        let (y1, ay) = ((y0 + 1).min(lh - 1), fy - y0 as f32);
+        for x in 0..w {
+            let fx = ((x as f32 + 0.5) / scale - 0.5).clamp(0.0, (lw - 1) as f32);
+            let x0 = fx.floor() as usize;
+            let (x1, ax) = ((x0 + 1).min(lw - 1), fx - x0 as f32);
+            let p = |xx: usize, yy: usize| level[yy * lw + xx];
+            let (a, b, c, d) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
+            let read: [f32; 4] = core::array::from_fn(|i| {
+                let top = a[i] + (b[i] - a[i]) * ax;
+                let bottom = c[i] + (d[i] - c[i]) * ax;
+                top + (bottom - top) * ay
+            });
+            let (px, k) = (pixels[y * w + x], t[y * w + x]);
+            out.push(if read[3] > 0.0 {
+                core::array::from_fn(|i| px[i] + k * (read[i] / read[3] - px[i]))
+            } else {
+                px
+            });
+        }
+    }
+    out
 }
 
 // ---- ABI 1.6 (SPEC appendix I) ----
@@ -1984,15 +3515,25 @@ fn eye_point(sc: &Scene, scale: f32, x: usize, y: usize, z: f32) -> [f32; 3] {
 pub(crate) struct Depths {
     pub(crate) z: Vec<f32>,
     pub(crate) n: Vec<[f32; 3]>,
+    /// The surface is a `MANY`'s without lines (SPEC-L.17.2).
+    pub(crate) unlined: Vec<bool>,
 }
 
 impl Depths {
     /// The pass: every lit `MESH` of `drawn`, one sample at each pixel's
     /// centre, the nearest by the depth of SPEC-D.7.2 and the first of
-    /// equals.
-    pub(crate) fn draw(drawn: &[Drawn], sc: &Scene, w: usize, h: usize, scale: f32) -> Self {
+    /// equals, with the holes of `cuts`' `CUT` (SPEC-L.21.2).
+    pub(crate) fn draw(
+        drawn: &[Drawn],
+        sc: &Scene,
+        w: usize,
+        h: usize,
+        scale: f32,
+        cuts: Option<&Layer>,
+    ) -> Self {
         let mut z = vec![f32::INFINITY; w * h];
         let mut n = vec![[0.0f32; 3]; w * h];
+        let mut unlined = vec![false; w * h];
         let mut gl = vec![f32::INFINITY; w * h];
         let v = &sc.view;
         let (near, far) = (sc.near, sc.far);
@@ -2003,6 +3544,8 @@ impl Depths {
                 continue;
             }
             let (mesh, model) = (d.mesh, &d.model);
+            let cut = cuts.and_then(|l| l.cut_for(d));
+            let without = d.unlined();
             let nm = normal_matrix(&mesh.matrix);
             let verts: Vec<Vtx> = (0..model.positions.len())
                 .map(|i| {
@@ -2014,8 +3557,9 @@ impl Depths {
                         normal: core::array::from_fn(|r| {
                             nm[r][0] * nn[0] + nm[r][1] * nn[1] + nm[r][2] * nn[2]
                         }),
-                        uv: [0.0; 2],
+                        uv: model.uvs[i],
                         color: [0.0; 3],
+                        alpha: 1.0,
                     }
                 })
                 .collect();
@@ -2051,6 +3595,8 @@ impl Depths {
                     };
                     let normal: [Plane; 3] = core::array::from_fn(|i| over(&|p| p.normal[i]));
                     let ez = over(&|p| p.eye[2]);
+                    let uv: Option<[Plane; 2]> =
+                        cut.map(|_| core::array::from_fn(|i| over(&|p| p.uv[i])));
                     for y in y0..y1 {
                         for x in x0..x1 {
                             let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -2062,9 +3608,28 @@ impl Depths {
                             if depth >= gl[px] {
                                 continue;
                             }
-                            gl[px] = depth;
                             let iw = wp.at(cx, cy);
                             let get = |p: &Plane| p.at(cx, cy) / iw;
+                            // SPEC-L.21.2: the alpha read as SPEC-D.7.3
+                            // reads the image, without `sharp`.
+                            if let (Some((tex, holes)), Some([pu, pv])) = (cut, &uv) {
+                                let side = tex.side(0) as f32;
+                                let deriv = |p: &Plane, dx: bool| {
+                                    let (pa, wa) = if dx { (p.a, wp.a) } else { (p.b, wp.b) };
+                                    (pa * iw - p.at(cx, cy) * wa) / (iw * iw)
+                                };
+                                let (dux, duy) = (deriv(pu, true) * side, deriv(pu, false) * side);
+                                let (dvx, dvy) = (deriv(pv, true) * side, deriv(pv, false) * side);
+                                let rho = (dux * dux + dvx * dvx)
+                                    .sqrt()
+                                    .max((duy * duy + dvy * dvy).sqrt());
+                                let lambda = rho.log2();
+                                let alpha = tex.sample4(get(pu), get(pv), lambda, false)[3];
+                                if alpha < tex.edge(&holes, lambda) {
+                                    continue;
+                                }
+                            }
+                            gl[px] = depth;
                             let zz = get(&ez);
                             let nw = norm3(core::array::from_fn(|i| get(&normal[i])));
                             let mut ne = norm3(to_eye_dir(v, nw));
@@ -2073,12 +3638,13 @@ impl Depths {
                             }
                             z[px] = zz;
                             n[px] = ne;
+                            unlined[px] = without;
                         }
                     }
                 }
             }
         }
-        Depths { z, n }
+        Depths { z, n, unlined }
     }
 }
 
@@ -2240,7 +3806,7 @@ pub(crate) fn shafts(d: &Depths, sc: &Scene, w: usize, h: usize, scale: f32) -> 
 /// An image read at up to `most` points along the way it is drawn out
 /// (SPEC-I.3.5): `dx` and `dy` are the derivatives of `(u, v)` along the
 /// window's x and y, `side` the image's, and `read` reads it once at a
-/// point and a level of detail.
+/// point and a level of detail, which is returned with the colour.
 fn read_sharp<const N: usize>(
     u: f32,
     v: f32,
@@ -2249,7 +3815,7 @@ fn read_sharp<const N: usize>(
     side: f32,
     most: u8,
     read: impl Fn(f32, f32, f32) -> [f32; N],
-) -> [f32; N] {
+) -> ([f32; N], f32) {
     let rx = (dx[0] * dx[0] + dx[1] * dx[1]).sqrt() * side;
     let ry = (dy[0] * dy[0] + dy[1] * dy[1]).sqrt() * side;
     let (big, small) = (rx.max(ry), rx.min(ry));
@@ -2270,7 +3836,7 @@ fn read_sharp<const N: usize>(
             *s += c;
         }
     }
-    sum.map(|s| s / k as f32)
+    (sum.map(|s| s / k as f32), lambda)
 }
 
 impl Texels<'_> {
@@ -2986,6 +4552,49 @@ mod tests {
                 units: OP_UNITS,
                 cut: Some(1)
             }
+        );
+    }
+
+    /// SPEC-9.3.3: in a list with a `LOOK`, which a window draws only on a
+    /// graphics card, a model's polygons cost an eighth of what their
+    /// boxes add up to, in the window and in the shadow map; its op and
+    /// the `LOOK`'s units a pixel cost as they do without.
+    #[test]
+    fn spec_9_3_3_with_a_look_a_models_boxes_cost_an_eighth() {
+        let mut images = ImageCache::empty(0);
+        images.models.add(wall(5.0, [255; 3])).unwrap();
+        let charged = |flags: i32, look: bool| {
+            let bytes = list_of(&scene(), &[mesh(1, flags)], |dl| {
+                if look {
+                    dl.look(&Look {
+                        exposure: 1.0,
+                        bloom: 0.0,
+                        bloom_from: 1.0,
+                        haze: 1.0,
+                    })
+                    .unwrap();
+                }
+            });
+            let ops = vy_dl::decode(&bytes).unwrap();
+            charge(&layer(&ops, &images).unwrap(), 32, 32, 1.0, u64::MAX).units
+        };
+        // An eighth, as SPEC-9.3.3 says: the number, not what the code holds.
+        assert_eq!(LOOK_BOX_SHARE, 8);
+        let look = OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
+        // Two boxes of the whole 32 x 32 window.
+        let window = 2 * 32 * 32;
+        assert_eq!(charged(m3::UNLIT, false), 2 * OP_UNITS + window);
+        assert_eq!(
+            charged(m3::UNLIT, true),
+            2 * OP_UNITS + look + window / LOOK_BOX_SHARE
+        );
+        // Casting, the boxes in the shadow map are in the sum too: the
+        // eighth is of the sum, not of each box.
+        let map = 2 * 1845 * 1845;
+        assert_eq!(charged(m3::CASTS, false), 2 * OP_UNITS + window + map);
+        assert_eq!(
+            charged(m3::CASTS, true),
+            2 * OP_UNITS + look + (window + map) / LOOK_BOX_SHARE
         );
     }
 
@@ -3828,13 +5437,16 @@ mod tests {
             let d = Drawn {
                 mesh: m,
                 model: Arc::clone(model),
-                source: model,
+                source: Some(model),
                 joints: None,
+                made: None,
+                alphas: Vec::new(),
                 image: None,
                 at: 1,
                 blend: None,
+                water: None,
             };
-            let map = ShadowMap::draw(&[d], &sun);
+            let map = ShadowMap::draw(&[d], &sun, None);
             let lit: Vec<usize> = (0..map.depth.len())
                 .filter(|&i| map.depth[i] < 1.0)
                 .collect();
@@ -4223,8 +5835,9 @@ mod tests {
             [0.0, 0.0, -1.0],
             [0.0, 0.0, -1.0],
             [1.0; 3],
-            1.0,
+            [1.0; 3],
             128.0,
+            None,
         );
         assert_eq!(c, [0.0; 3]);
         for k in 0..2000 {
@@ -4242,8 +5855,9 @@ mod tests {
                 [0.0, 0.0, -1.0],
                 [0.0, 0.0, -1.0],
                 [1.0; 3],
-                0.0,
+                [0.0; 3],
                 8.0,
+                None,
             );
             assert!(c[0] <= 1.0 && c[0] >= 0.0, "{d}: {c:?}");
             if d >= 5.0 {
@@ -4636,7 +6250,8 @@ mod tests {
         dl.end().unwrap();
         let ops = vy_dl::decode(dl.bytes()).unwrap();
         let lay = layer(&ops, &images).unwrap();
-        let each = OP_UNITS + 2 * 32 * 32;
+        // With the LOOK each costs an eighth of its boxes (SPEC-9.3.3).
+        let each = OP_UNITS + 2 * 32 * 32 / LOOK_BOX_SHARE;
         let head = OP_UNITS + OP_UNITS + LOOK_UNITS_PER_PIXEL * 32 * 32;
         let all = charge(&lay, 32, 32, 1.0, u64::MAX);
         assert_eq!(
@@ -4820,7 +6435,7 @@ mod tests {
             cache.models.add(m).unwrap();
         }
         let layer = layer(ops, &cache).unwrap();
-        Depths::draw(&layer.meshes, layer.scene, 32, 32, 1.0)
+        Depths::draw(&layer.meshes, layer.scene, 32, 32, 1.0, Some(&layer))
     }
 
     /// SPEC-I.3.1: the pass keeps, at each pixel's centre, the nearest lit
@@ -5021,7 +6636,7 @@ mod tests {
             [u]
         };
         // ρx = 1, ρy = 8 in an image 32 across: 8 reads along y, λ 0.
-        let got = read_sharp(
+        let (got, _) = read_sharp(
             0.5,
             0.5,
             [1.0 / 32.0, 0.0],
@@ -5192,6 +6807,7 @@ mod tests {
         let empty = Depths {
             z: vec![f32::INFINITY; 32 * 32],
             n: vec![[0.0; 3]; 32 * 32],
+            unlined: vec![false; 32 * 32],
         };
         let r = shafts(&empty, &sc, 32, 32, 1.0).unwrap();
         let v = norm3([0.5 / 32.0, -0.5 / 32.0, 1.0])[2].powi(128);
@@ -5204,6 +6820,7 @@ mod tests {
         let covered = Depths {
             z: vec![5.0; 32 * 32],
             n: vec![[0.0, 0.0, -1.0]; 32 * 32],
+            unlined: vec![false; 32 * 32],
         };
         let r = shafts(&covered, &sc, 32, 32, 1.0).unwrap();
         assert!(r.iter().all(|&x| x == 0.0));
@@ -5269,6 +6886,16 @@ mod tests {
         assert_eq!(crisp[1], [(0.45f32 * 255.0 + 0.5).floor() as u8; 3]);
         let flat = sharpened(&[[0.25f32; 3]; 9], 1.0, 3, 3);
         assert!(flat.iter().all(|p| *p == [64; 3]));
+    }
+
+    /// SPEC-I.2.6: the opcodes that say something of an image are counted
+    /// before their images are compared, pair by pair: a list with a
+    /// million of them is refused at once.
+    #[test]
+    fn spec_i_2_6_too_many_are_refused_before_they_are_compared() {
+        assert!(!one_an_image(&[0u16; 65], 64, |_| panic!("compared")));
+        assert!(one_an_image(&[1u16, 2, 3], 64, |i| *i));
+        assert!(!one_an_image(&[1u16, 2, 1], 64, |i| *i));
     }
 
     /// SPEC-I.2.6, SPEC-I.2.1: the one who draws trusts no list: no layer
@@ -5419,8 +7046,9 @@ mod tests {
             cost(0, vec![Op::Shade(shade_of(0.0, 2, 8, 0.0))]),
             plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px
         );
-        // With the pass: both triangles' boxes are the whole window.
-        let pass = 2 * px / DEPTHS_SHARE;
+        // With the pass: both triangles' boxes are the whole window, and
+        // with the LOOK the mesh's polygons cost an eighth (SPEC-9.3.3).
+        let pass = 2 * px / DEPTHS_SHARE / LOOK_BOX_SHARE;
         assert_eq!(
             cost(0, vec![Op::Shade(shade_of(0.5, 0, 1, 0.0))]),
             plain + OP_UNITS + SHADE_UNITS_PER_PIXEL * px + pass

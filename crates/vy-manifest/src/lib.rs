@@ -40,7 +40,8 @@ pub use sign::{
 };
 pub use validate::{
     is_bcp47, is_date, is_key_id, is_origin, module_imports, module_initial_pages, png_dimensions,
-    Problem, AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, RESOURCE_MIMES,
+    Problem, AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES,
+    RESOURCE_MIMES,
 };
 
 use std::fmt;
@@ -342,7 +343,8 @@ mod tests {
     fn spec_4_1_3_size_limits() {
         assert_eq!(MAX_MANIFEST_BYTES, 65_536);
         assert_eq!(MAX_MODULE_BYTES, 8_388_608);
-        assert_eq!(MAX_RESOURCES_BYTES, 33_554_432);
+        assert_eq!(MAX_RESOURCE_BYTES, 33_554_432);
+        assert_eq!(MAX_RESOURCES_BYTES, 134_217_728);
         let (mut m, wasm) = hello();
         m.fallback = Some("x".repeat(MAX_MANIFEST_BYTES));
         let problems = m.validate(&wasm, &Vec::<Vec<u8>>::new());
@@ -360,7 +362,7 @@ mod tests {
                 size: MAX_MANIFEST_BYTES + 1
             })
         );
-        // Resources are bounded in all (SPEC-4.1.5), by declared size, and
+        // Resources are bounded in all and each (SPEC-4.1.5), by declared size, and
         // the module by its bytes (SPEC-4.1.4).
         let (mut m, wasm, res) = with_image();
         m.resources[0].size = MAX_RESOURCES_BYTES + 1;
@@ -370,6 +372,31 @@ mod tests {
             .contains(&Problem::ResourcesTooLarge {
                 bytes: MAX_RESOURCES_BYTES + 1
             }));
+        // Five at the limit of one are over the limit of all, and one byte
+        // over the limit of one is refused though all have room.
+        let (mut m, _, _) = with_image();
+        let one = m.resources[0].clone();
+        m.resources = vec![one; 5];
+        for r in &mut m.resources {
+            r.size = MAX_RESOURCE_BYTES;
+        }
+        assert_eq!(
+            m.declared_size_problems(),
+            [Problem::ResourcesTooLarge {
+                bytes: 5 * MAX_RESOURCE_BYTES
+            }]
+        );
+        m.resources.truncate(4);
+        assert_eq!(m.declared_size_problems(), []);
+        m.resources.truncate(1);
+        m.resources[0].size += 1;
+        assert_eq!(
+            m.declared_size_problems(),
+            [Problem::ResourceTooLarge {
+                index: 1,
+                bytes: MAX_RESOURCE_BYTES + 1
+            }]
+        );
         let (m, _) = hello();
         let huge = vec![0u8; MAX_MODULE_BYTES + 1];
         assert!(m
@@ -668,6 +695,32 @@ mod tests {
             Package::unpack(b"not zstd at all"),
             Err(PackageError::Zstd(_))
         ));
+
+        // A receiver that takes less than the format does, to the byte: what
+        // is decompressed counts, not what came. Zeros after the archive
+        // count too, and a stream cut short is not a package.
+        let size = tar.len() as u64;
+        assert_eq!(Package::unpack_within(&bytes, size).unwrap(), p);
+        assert!(matches!(
+            Package::unpack_within(&bytes, size - 1),
+            Err(PackageError::TooLarge(n)) if n == size - 1
+        ));
+        let mut long = tar.clone();
+        long.resize(tar.len() + 4_000_000, 0);
+        let z = zstd::stream::encode_all(&long[..], 1).unwrap();
+        assert!(z.len() < bytes.len() + 4_000);
+        assert_eq!(Package::unpack(&z).unwrap(), p);
+        assert!(matches!(
+            Package::unpack_within(&z, 1_000_000),
+            Err(PackageError::TooLarge(1_000_000))
+        ));
+        for cut in [0, 100, 512, 700, tar.len() - 1024] {
+            let z = zstd::stream::encode_all(&tar[..cut], 1).unwrap();
+            assert!(
+                matches!(Package::unpack(&z), Err(PackageError::Tar(_))),
+                "{cut}"
+            );
+        }
 
         // The tar subset is readable by the system tar, when there is one.
         let dir = std::env::temp_dir().join(format!("vy-manifest-tar-{}", std::process::id()));

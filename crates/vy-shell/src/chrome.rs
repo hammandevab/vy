@@ -567,6 +567,9 @@ pub fn host_tail(host: &str, most: usize) -> String {
 /// The marker of a page whose 3D world is left out for want of a GPU
 /// (SPEC-11.3.4).
 pub const NEEDS_GPU: &str = "3D: behöver grafikkort";
+/// The marker of a page whose 3D world is left out because this graphics
+/// card takes too long over it (SPEC-11.3.4).
+pub const TOO_SLOW: &str = "3D: för tung för grafikkortet";
 
 /// The marker while the mouse is locked for the page (SPEC-E.2.5): it
 /// stands in the address field, where the page cannot draw, and says how
@@ -636,6 +639,9 @@ pub struct View<'a> {
     /// The page's 3D layer was left out of its last frame for want of a
     /// GPU (SPEC-11.3.4): the marker [`NEEDS_GPU`].
     pub needs_gpu: bool,
+    /// It is left out because the GPU takes too long over it: the marker
+    /// [`TOO_SLOW`].
+    pub too_slow: bool,
     /// The mouse is locked for the page (SPEC-E.2.5): the marker
     /// [`LOCKED`], first from the right.
     pub locked: bool,
@@ -1403,6 +1409,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.needs_gpu {
         fixed += pill_w(text, styles.small_restricted, NEEDS_GPU);
     }
+    if view.too_slow {
+        fixed += pill_w(text, styles.small_restricted, TOO_SLOW);
+    }
     // The account button stands right of the address field, outside it:
     // a marker in the field says something of the page, and this is the
     // client's own.
@@ -1516,6 +1525,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     }
     if view.needs_gpu {
         mark(&mut dl, text, warn, RESTRICTED, NEEDS_GPU);
+    }
+    if view.too_slow {
+        mark(&mut dl, text, warn, RESTRICTED, TOO_SLOW);
     }
     // The address keeps the room it needs to say whose the site is,
     // whatever a page asks for: the badges that would take it fold into
@@ -2254,6 +2266,7 @@ mod tests {
             sandbox: None,
             inaccessible: false,
             needs_gpu: false,
+            too_slow: false,
             locked: false,
             sealed_box: false,
             withheld: None,
@@ -2528,21 +2541,31 @@ mod tests {
         }];
         let mut address = AddressField::new();
         address.set_committed("vy://hopp3d.example/");
-        let shows = |v: &View<'_>, text: &mut TextEngine| {
+        let shows = |v: &View<'_>, says: &str, text: &mut TextEngine| {
             vy_dl::decode(&draw(v, text, &styles).0)
                 .unwrap()
                 .iter()
-                .any(
-                    |op| matches!(op, vy_dl::Op::Text { text, .. } if text == NEEDS_GPU.as_bytes()),
-                )
+                .any(|op| matches!(op, vy_dl::Op::Text { text, .. } if text == says.as_bytes()))
         };
         let mut v = view(&tabs, &address);
-        assert!(!shows(&v, &mut text));
+        assert!(!shows(&v, NEEDS_GPU, &mut text));
+        assert!(!shows(&v, TOO_SLOW, &mut text));
         v.needs_gpu = true;
-        assert!(shows(&v, &mut text));
+        assert!(shows(&v, NEEDS_GPU, &mut text));
+        // On a graphics card that takes too long the marker says that, and
+        // not that there is none.
+        v.needs_gpu = false;
+        v.too_slow = true;
+        assert!(shows(&v, TOO_SLOW, &mut text));
+        assert!(!shows(&v, NEEDS_GPU, &mut text));
+        v.too_slow = false;
+        v.needs_gpu = true;
         v.restricted = true;
         v.width = 560.0;
-        assert!(shows(&v, &mut text), "beside the restricted marker");
+        assert!(
+            shows(&v, NEEDS_GPU, &mut text),
+            "beside the restricted marker"
+        );
     }
 
     /// SPEC-9.1.3: a sandbox that is not whole has its marker in the

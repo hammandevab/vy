@@ -224,7 +224,7 @@ pub fn load(fetcher: &Fetcher, source: &Source) -> Result<LoadedPage, LoadError>
             let resources = resources
                 .into_iter()
                 .zip(&manifest.resources)
-                .map(|(bytes, r)| (bytes, r.w.zip(r.h)))
+                .map(|(bytes, r)| (bytes, vy_render::Resource::declared(&r.mime, r.w, r.h)))
                 .collect();
             Ok(LoadedPage {
                 display: address.to_string(),
@@ -272,7 +272,12 @@ fn load_file(path: &Path, draft: Option<&Path>) -> Result<LoadedPage, LoadError>
                 let resources: Vec<ResourceBytes> = inputs
                     .into_iter()
                     .zip(&manifest.resources)
-                    .map(|(input, r)| (input.bytes, r.w.zip(r.h)))
+                    .map(|(input, r)| {
+                        (
+                            input.bytes,
+                            vy_render::Resource::declared(&r.mime, r.w, r.h),
+                        )
+                    })
                     .collect();
                 // Unsigned: every verdict denied (SPEC-7.4.3).
                 let verdicts = manifest.capabilities.default_grants(None, |_| false);
@@ -313,7 +318,7 @@ fn load_file(path: &Path, draft: Option<&Path>) -> Result<LoadedPage, LoadError>
             .resources
             .into_iter()
             .zip(&package.manifest.resources)
-            .map(|(bytes, r)| (bytes, r.w.zip(r.h)))
+            .map(|(bytes, r)| (bytes, vy_render::Resource::declared(&r.mime, r.w, r.h)))
             .collect();
         (Some(package.manifest), package.module, resources)
     };

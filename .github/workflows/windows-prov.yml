@@ -1,5 +1,5 @@
 # Ett provbygge för Windows: klienten, referenssidan sprites och exempelsidorna
-# Hopp med sprites, Hopp 3D och Tassar i en mapp, med en .cmd för varje
+# Hopp med sprites, Hopp 3D, Tassar, Däcket, Djupet, Hamnen och Ängen i en mapp, med en .cmd för varje
 # (tools/windows_prov/), och en som öppnar Tassar från den publika servern.
 # Arena, som räknas på en server (docs/multiplayer/README.md), har servern
 # med sig: vy-serve.exe och en sajt med sidan och dess rumsmodul, på en port
@@ -119,7 +119,7 @@ jobs:
           mkdir -p stage
           key="$RUNNER_TEMP/prov.key"
           target/release/vy-publish.exe keygen --out "$key" > /dev/null
-          for page in sprites hoppsprite hopp3d tassar; do
+          for page in sprites hoppsprite hopp3d tassar dacket djupet hamnen angen; do
             target/release/vy-publish.exe build --manifest "conformance/manifests/$page.json" \
               --module "target/wasm/$page.wasm" --key "$key" --out "stage/$page.vyp"
           done
@@ -156,7 +156,9 @@ jobs:
           VY_PUBLISH=target/release/vy-publish.exe tools/build_studio.sh stage/studio.vyp
           cp "tools/windows_prov/Visa sprites.cmd" "tools/windows_prov/Spela Hopp med sprites.cmd" \
             "tools/windows_prov/Spela Hopp 3D.cmd" "tools/windows_prov/Spela Tassar.cmd" \
-            "tools/windows_prov/Spela Tassar via servern.cmd" \
+            "tools/windows_prov/Spela Tassar via servern.cmd" "tools/windows_prov/Visa Dacket.cmd" \
+            "tools/windows_prov/Spela Djupet.cmd" "tools/windows_prov/Spela Hamnen.cmd" \
+            "tools/windows_prov/Spela Angen.cmd" \
             "tools/windows_prov/Spela Arena.cmd" "tools/windows_prov/Spela Arena via servern.cmd" \
             "tools/windows_prov/Prova Vy-ID.cmd" \
             "tools/windows_prov/Brev - person 1.cmd" "tools/windows_prov/Brev - person 2.cmd" \
@@ -165,7 +167,8 @@ jobs:
           # grep: on Windows it drops the CR before it looks (grep -U).
           for cmd in "Visa sprites.cmd" "Spela Hopp med sprites.cmd" "Spela Hopp 3D.cmd" "Spela Tassar.cmd" \
             "Spela Tassar via servern.cmd" "Spela Arena.cmd" "Spela Arena via servern.cmd" \
-            "Prova Vy-ID.cmd" "Brev - person 1.cmd" "Brev - person 2.cmd"; do
+            "Prova Vy-ID.cmd" "Brev - person 1.cmd" "Brev - person 2.cmd" "Visa Dacket.cmd" "Spela Djupet.cmd" \
+            "Spela Hamnen.cmd" "Spela Angen.cmd"; do
             if ! od -An -c "stage/$cmd" | grep -q '\\r'; then
               echo "::error::$cmd was checked out without CRLF"
               exit 1
@@ -176,14 +179,22 @@ jobs:
       # headless, with the reference raster. Hopp 3D after 1 000 ticks,
       # when its first course is built and the world shows: headless, the
       # layer is always drawn (SPEC-11.3.4). Tassar after 30, when its
-      # garden is built; its card never stops asking for frames.
+      # garden is built; its card never stops asking for frames. Däcket
+      # after 60: its scene shows by frame 38.
+      # Djupet after 90: it makes its sounds before its scene, by frame 77.
+      # Hamnen after 100, for the same reason: its own are done by frame 85.
+      # Ängen after 120: by frame 105.
       - name: The page opens
         run: |
           stage/VyberWeb.exe --screenshot sprites.png --size 800x600 stage/sprites.vyp
           stage/VyberWeb.exe --screenshot hoppsprite.png --size 1280x800 stage/hoppsprite.vyp
           stage/VyberWeb.exe --screenshot hopp3d.png --size 1280x800 --ticks 1000 stage/hopp3d.vyp
           stage/VyberWeb.exe --screenshot tassar.png --size 1280x800 --ticks 30 stage/tassar.vyp
-          for png in sprites.png hoppsprite.png hopp3d.png tassar.png; do
+          stage/VyberWeb.exe --screenshot dacket.png --size 1280x800 --ticks 60 stage/dacket.vyp
+          stage/VyberWeb.exe --screenshot djupet.png --size 1280x800 --ticks 90 stage/djupet.vyp
+          stage/VyberWeb.exe --screenshot hamnen.png --size 1280x800 --ticks 100 stage/hamnen.vyp
+          stage/VyberWeb.exe --screenshot angen.png --size 1280x800 --ticks 120 stage/angen.vyp
+          for png in sprites.png hoppsprite.png hopp3d.png tassar.png dacket.png djupet.png hamnen.png angen.png; do
             [ -s "$png" ] || { echo "::error::no screenshot $png"; exit 1; }
           done
           echo "::notice title=windows-prov::$(wc -c < stage/VyberWeb.exe | tr -d ' ') bytes VyberWeb.exe, the page opened headless"
@@ -432,6 +443,10 @@ jobs:
             hoppsprite.png
             hopp3d.png
             tassar.png
+            dacket.png
+            djupet.png
+            hamnen.png
+            angen.png
             arena.png
             arena-fonster-1.png
             arena-fonster-2.png

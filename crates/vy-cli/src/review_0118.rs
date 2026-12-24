@@ -145,6 +145,7 @@ fn view<'a>(
         sandbox: Some("sandlåda: delvis"),
         inaccessible: true,
         needs_gpu: true,
+        too_slow: false,
         locked: false,
         sealed_box: false,
         withheld: None,

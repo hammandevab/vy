@@ -11,6 +11,9 @@ use vy_abi::{cap, event as kind, modifier};
 pub use vy_abi::button;
 /// Why the mouse lock was let go: `b` of [`Event::PointerLock`] (ABI 1.2).
 pub use vy_abi::lock;
+/// The gamepad's buttons, as [`Pad::down`] takes them: `pad::SOUTH`,
+/// `pad::LEFT_SHOULDER` and so on (SPEC-L.33.1, ABI 1.9).
+pub use vy_abi::pad;
 
 /// The six capabilities of 1.0 (SPEC-8.2.1) and `identity` of 1.4
 /// (SPEC-G.2.1), numbered as `KIND_CAPABILITY` carries them
@@ -94,6 +97,49 @@ impl Modifiers {
     /// Meta (Cmd on macOS).
     pub fn shortcut(self) -> bool {
         self.ctrl() && !self.alt() || self.meta()
+    }
+}
+
+/// The gamepad's state (SPEC-L.33, ABI 1.9), at rest by default. Keep the
+/// last one: it is what is held, and with the one before it what was just
+/// pressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pad {
+    /// The buttons that are down, one bit each ([`pad`]).
+    pub buttons: i32,
+    /// The left stick, −1 to 1: right and down are positive, as on the
+    /// screen. The client has made a stick that rests exactly 0.
+    pub left: (f32, f32),
+    /// The right stick.
+    pub right: (f32, f32),
+    /// The triggers, 0 let go to 1 all the way in, the left first.
+    pub triggers: (f32, f32),
+}
+
+impl Pad {
+    /// Whether any of `buttons` is down.
+    pub fn down(&self, buttons: i32) -> bool {
+        self.buttons & buttons != 0
+    }
+
+    /// Whether any of `buttons` went down between `before` and this one.
+    pub fn pressed(&self, before: &Pad, buttons: i32) -> bool {
+        self.buttons & !before.buttons & buttons != 0
+    }
+
+    /// From the arguments of a `PAD`.
+    pub(crate) fn decode(a: i32, b: i32, c: i32, d: i32) -> Self {
+        let part = |v: i32| {
+            let (first, second) = pad::halves(v);
+            let full = pad::FULL as f32;
+            (first as f32 / full, second as f32 / full)
+        };
+        Self {
+            buttons: a,
+            left: part(b),
+            right: part(c),
+            triggers: part(d),
+        }
     }
 }
 
@@ -250,6 +296,11 @@ pub enum Event<'a> {
         /// Modifier keys.
         modifiers: Modifiers,
     },
+    /// The gamepad's state changed (SPEC-L.33, ABI 1.9): all of it, at
+    /// most once before each frame. None comes before the user has pressed
+    /// a button while the page is shown, and one at rest comes when the
+    /// page is hidden or the window loses focus.
+    Pad(Pad),
     /// Keyboard focus moved to or from a semantic node: the host moved it
     /// with Tab, Shift+Tab or a pointer press (SPEC-10.3.1); the page draws
     /// the ring (SPEC-10.3.3).
@@ -414,6 +465,7 @@ impl<'a> Event<'a> {
                 locked: a == 1,
                 why: b,
             },
+            kind::PAD => Event::Pad(Pad::decode(a, b, c, d)),
             kind::POINTER_DELTA => Event::PointerDelta {
                 dx: from_x100(a),
                 dy: from_x100(b),

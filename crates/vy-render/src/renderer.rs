@@ -118,6 +118,9 @@ pub struct Renderer {
     /// A window without a GPU: a 3D layer charged more units than the
     /// window has pixels is left out (SPEC-11.3.4).
     light_layers_only: bool,
+    /// The page's layers took the GPU too long (SPEC-11.3.4): whatever one
+    /// costs by the count, it is left out.
+    no_layers: bool,
 }
 
 /// A frame resolved for drawing (steps 1 and 2 of the module docs): what
@@ -180,6 +183,7 @@ impl Renderer {
             runs: RunCache::default(),
             fell_back: None,
             light_layers_only: false,
+            no_layers: false,
         }
     }
 
@@ -272,9 +276,12 @@ impl Renderer {
                     if FAIL_REFERENCE.with(|f| f.get()) {
                         panic!("the reference path was asked to fail");
                     }
-                    let limit = self
-                        .light_layers_only
-                        .then(|| u64::from(width) * u64::from(height));
+                    let limit = if self.no_layers {
+                        Some(0)
+                    } else {
+                        self.light_layers_only
+                            .then(|| u64::from(width) * u64::from(height))
+                    };
                     raster::render_limited(display_list, width, height, scale, text, images, limit)
                 }));
                 let (r, layer) = match drawn {
@@ -466,8 +473,12 @@ impl Renderer {
         let mut start = 0;
         let mut charge_took = None;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
-            if target.layer3d_failed().is_some() {
-                return self.render_uploaded(
+            // One whose layers take too long on this card is drawn without
+            // them, as in a window without a GPU (SPEC-11.3.4).
+            let slow = target.layer_too_slow(gl, images.id());
+            if slow || target.layer3d_failed().is_some() {
+                self.no_layers = slow;
+                let drawn = self.render_uploaded(
                     gl,
                     target,
                     display_list,
@@ -477,6 +488,12 @@ impl Renderer {
                     text,
                     images,
                 );
+                self.no_layers = false;
+                let report = drawn?;
+                if slow && self.info.layer == crate::LayerFate::LeftOut {
+                    self.info.layer = crate::LayerFate::TooSlow;
+                }
+                return Ok(report);
             }
             let ops = vy_dl::decode(display_list)
                 .map_err(|e| GlError::Render(crate::RenderError::Decode(e)))?;
@@ -972,6 +989,34 @@ fn op_eq(a: &Op, b: &Op) -> bool {
                 && src == s2
                 && flags == f2
         }
+        (
+            Op::Picture {
+                x,
+                y,
+                w,
+                h,
+                resource_id,
+                src,
+                tint,
+            },
+            Op::Picture {
+                x: x2,
+                y: y2,
+                w: w2,
+                h: h2,
+                resource_id: r2,
+                src: s2,
+                tint: t2,
+            },
+        ) => {
+            f(x, x2)
+                && f(y, y2)
+                && f(w, w2)
+                && f(h, h2)
+                && resource_id == r2
+                && src == s2
+                && tint == t2
+        }
         _ => false,
     }
 }
@@ -1250,6 +1295,17 @@ mod tests {
                 } => dl
                     .sprite(*x, *y, *w, *h, *resource_id, *src, *flags)
                     .unwrap(),
+                Op::Picture {
+                    x,
+                    y,
+                    w,
+                    h,
+                    resource_id,
+                    src,
+                    tint,
+                } => dl
+                    .picture(*x, *y, *w, *h, *resource_id, *src, *tint)
+                    .unwrap(),
                 Op::Scene(sc) => dl.scene(sc).unwrap(),
                 Op::Mesh(m) => dl.mesh(m, 1, 3).unwrap(),
                 Op::Look(l) => dl.look(l).unwrap(),
@@ -1259,6 +1315,21 @@ mod tests {
                 Op::Grade(gr) => dl.grade(gr).unwrap(),
                 Op::Relief(r) => dl.relief(r).unwrap(),
                 Op::Bend(b) => dl.bend(b, 1, 3).unwrap(),
+                Op::Sparks(s) => dl.sparks(s).unwrap(),
+                Op::Trail(t) => dl.trail(t).unwrap(),
+                Op::Toon(t) => dl.toon(t).unwrap(),
+                Op::Focus(f) => dl.focus(f).unwrap(),
+                Op::Rim(r) => dl.rim(r).unwrap(),
+                Op::Air(a) => dl.air(a).unwrap(),
+                Op::Water(w) => dl.water(w, 1, 3).unwrap(),
+                Op::Many(m) => dl.many(m, 1, 3).unwrap(),
+                Op::Matter(m) => dl.matter(m).unwrap(),
+                Op::Cut(c) => dl.cut(c).unwrap(),
+                Op::Mirror(m) => dl.mirror(m).unwrap(),
+                Op::Far(f) => dl.far(f).unwrap(),
+                Op::Sheer(s) => dl.sheer(s).unwrap(),
+                Op::Wind(w) => dl.wind(w).unwrap(),
+                Op::Clouds(c) => dl.clouds(c).unwrap(),
                 Op::Letter(l) => dl.letter(l).unwrap(),
                 Op::Compose(c) => dl.compose(c).unwrap(),
                 Op::Find(f) => dl.find(f).unwrap(),
@@ -1277,6 +1348,19 @@ mod tests {
         match g.below(8) {
             0 | 1 if i < n => match &mut ops[i] {
                 Op::Rect { color, .. } | Op::Path { color, .. } => *color = g.color(),
+                // The same pixels in another colour, or the next column of
+                // the picture: one of the two at a time, as below.
+                Op::Picture { tint, src, .. } => {
+                    if g.below(2) == 0 {
+                        *tint = g.color();
+                    } else {
+                        src[0] = if src[0] + src[2] < 9 {
+                            src[0] + 1
+                        } else {
+                            src[0].saturating_sub(1)
+                        };
+                    }
+                }
                 Op::Text { text, .. } => text.extend_from_slice(b" 42"),
                 Op::Image { x, .. } | Op::ClipPush { x, .. } => *x += 1.5,
                 Op::Sprite { flags, src, .. } => {
@@ -1307,6 +1391,21 @@ mod tests {
                 | Op::Grade(_)
                 | Op::Relief(_)
                 | Op::Bend(_)
+                | Op::Sparks(_)
+                | Op::Trail(_)
+                | Op::Toon(_)
+                | Op::Focus(_)
+                | Op::Rim(_)
+                | Op::Air(_)
+                | Op::Water(_)
+                | Op::Many(_)
+                | Op::Matter(_)
+                | Op::Cut(_)
+                | Op::Mirror(_)
+                | Op::Far(_)
+                | Op::Sheer(_)
+                | Op::Wind(_)
+                | Op::Clouds(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}
@@ -1315,7 +1414,8 @@ mod tests {
                 Op::Rect { x, y, .. }
                 | Op::Text { x, y, .. }
                 | Op::Image { x, y, .. }
-                | Op::Sprite { x, y, .. } => {
+                | Op::Sprite { x, y, .. }
+                | Op::Picture { x, y, .. } => {
                     *x += g.coord(20.0) - 10.0;
                     *y += 0.5;
                 }
@@ -1334,6 +1434,21 @@ mod tests {
                 | Op::Grade(_)
                 | Op::Relief(_)
                 | Op::Bend(_)
+                | Op::Sparks(_)
+                | Op::Trail(_)
+                | Op::Toon(_)
+                | Op::Focus(_)
+                | Op::Rim(_)
+                | Op::Air(_)
+                | Op::Water(_)
+                | Op::Many(_)
+                | Op::Matter(_)
+                | Op::Cut(_)
+                | Op::Mirror(_)
+                | Op::Far(_)
+                | Op::Sheer(_)
+                | Op::Wind(_)
+                | Op::Clouds(_)
                 | Op::Letter(_)
                 | Op::Compose(_)
                 | Op::Find(_) => {}

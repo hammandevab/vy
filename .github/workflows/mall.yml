@@ -1,0 +1,105 @@
+# Ett nytt projekts egen Dockerfile (vy-dev new, docs/RAILWAY.md): bilden byggs så som en
+# värd bygger den, ur bara projektet, med Vy:s verktyg hämtade vid den här commiten, och
+# sidan ska gå att hämta ur den. Provet är det som en utomstående gör, utan Railway.
+#
+# Körs för hand och när det bilden är gjord av ändras. Den har ingen hemlighet: nyckeln
+# sidan signeras med skapas på en volym som försvinner med maskinen. Varje action är
+# pinnad på en commit.
+name: mall
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/vy-dev/src/scaffold.rs
+      - crates/vy-dev/src/host.rs
+      - tools/webb_site.sh
+      - mall/**
+      - .github/workflows/mall.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mall-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Commiten på GitHub: vid ett PR grenens egen, inte den sammanslagning som checkas ut.
+  VY_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  bilden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.VY_COMMIT }}
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: mall
+      - name: Ett nytt projekt, som vy-dev new skriver det
+        run: |
+          VY_BUILD_COMMIT="$VY_COMMIT" cargo run --locked -p vy-dev -- new "$RUNNER_TEMP/min-sida"
+          grep -F "ARG VY=$VY_COMMIT" "$RUNNER_TEMP/min-sida/Dockerfile"
+          grep -F "rev = \"$VY_COMMIT\"" "$RUNNER_TEMP/min-sida/Cargo.toml"
+      - name: Bilden, ur bara projektet
+        run: |
+          docker build --progress=plain -t min-sida "$RUNNER_TEMP/min-sida"
+          docker image inspect min-sida --format 'bilden: {{.Size}} byte'
+      - name: Sajten, med en volym som behåller nyckeln
+        run: |
+          set -euo pipefail
+          start() {
+            docker run -d --name sajt -p 8080:8080 -v nyckel:/data \
+              -e RAILWAY_VOLUME_MOUNT_PATH=/data -e VY_HOST_NAME=localhost:8080 min-sida > /dev/null
+            for _ in $(seq 50); do
+              curl -fsS -o /dev/null http://localhost:8080/ 2> /dev/null && return
+              sleep 0.2
+            done
+            docker logs sajt
+            return 1
+          }
+          start
+          docker logs sajt
+          curl -fsS http://localhost:8080/.well-known/vy-key | tee nyckel-1
+          curl -fsS -H 'Accept: application/vy-package+zstd' http://localhost:8080/min-sida -o sida.vyp
+          cargo run --locked -p vy-publish -- inspect sida.vyp --public-key nyckel-1
+          # Webbvisningen: sidan för webbläsaren, och kärnan den kör sidan med.
+          curl -fsS http://localhost:8080/webb/min-sida -o webb.html
+          grep -o '/webb/assets/[0-9a-f]*/viewer.mjs' webb.html | head -1 | tee viewer
+          curl -fsS "http://localhost:8080$(sed 's/viewer.mjs/vy-webb.wasm/' viewer)" -o karna.wasm
+          [ "$(stat -c %s karna.wasm)" -gt 1000000 ]
+          docker rm -f sajt > /dev/null
+          start
+          curl -fsS http://localhost:8080/.well-known/vy-key | diff nyckel-1 -
+          docker logs sajt 2>&1 | grep 'the one in'
+
+  # Mappen mall/ själv, som den som kopierar den får den: den hämtar Vy vid sin egen commit,
+  # som den bara kan när commiten finns på GitHub.
+  mallen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.VY_COMMIT }}
+      - name: Bilden, ur bara mappen
+        run: docker build --progress=plain -t mallen mall
+      - name: Sidan går att hämta
+        run: |
+          set -euo pipefail
+          docker run -d --name mallen -p 8080:8080 -e VY_HOST_NAME=localhost:8080 mallen > /dev/null
+          for _ in $(seq 50); do
+            curl -fsS -o /dev/null http://localhost:8080/ 2> /dev/null && break
+            sleep 0.2
+          done
+          docker logs mallen
+          curl -fsS -H 'Accept: application/vy-package+zstd' http://localhost:8080/min-sida -o sida.vyp
+          [ "$(stat -c %s sida.vyp)" -gt 1000 ]
+          curl -fsS http://localhost:8080/webb/min-sida | grep -o '/webb/assets/[0-9a-f]*/viewer.mjs' | head -1

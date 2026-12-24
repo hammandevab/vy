@@ -1,0 +1,419 @@
+//! Figures and things an artist has drawn, brought in with `vy-dev import`
+//! ([`crate::asset`]) and drawn as a game needs them: one figure with its
+//! own pose ([`Figure`]), many of the same ([`Crowd`]) and things that
+//! stand still ([`Things`]).
+//!
+//! - A figure keeps the pose it had, and each frame goes part of the way to
+//!   the one it should have, so that a run goes over into a strike without
+//!   a jump.
+//! - A crowd shares poses: the skeleton is worked out once a pose, however
+//!   many have it. What is left to pay for each is its triangles, eight
+//!   fuel each (SPEC-9.3.4); `vy-dev import --triangles` makes the coarser
+//!   model that a crowd and the far off need.
+//! - Each is uploaded a part a frame, so that no frame goes past its budget
+//!   (SPEC-5.3.3).
+//!
+//! Things are drawn in ABI 1.1 with [`Things::meshes`] and in fewer calls
+//! in ABI 1.9 with [`Things::draw`] (`MANY`); figures and crowds need ABI
+//! 1.9 for their bent skin (`BEND`, SPEC appendix L).
+
+use alloc::vec::Vec;
+
+use crate::asset::{mul, Asset, Part, Pose, IDENTITY, M34};
+use crate::error::VyError;
+use crate::frame::Frame;
+use crate::m3::{Instance, Many, Mesh, ModelId};
+use crate::prelude::ResourceId;
+use crate::sight::{moved, Sight};
+use crate::space::{apply, V3};
+
+/// An asset, its parts uploaded so far and its painted image.
+struct Uploaded<'a> {
+    asset: Asset<'a>,
+    ids: Vec<ModelId>,
+    image: ResourceId,
+}
+
+impl<'a> Uploaded<'a> {
+    fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
+        Ok(Uploaded {
+            asset: Asset::parse(bytes).map_err(|_| VyError::Arg)?,
+            ids: Vec::new(),
+            image,
+        })
+    }
+
+    fn ready(&self) -> bool {
+        self.ids.len() == self.asset.parts.len()
+    }
+
+    fn upload_next(&mut self) -> Result<bool, VyError> {
+        self.asset.upload_next(&mut self.ids)
+    }
+
+    /// The part's mesh at `m`, `tint` times its own colour.
+    fn mesh(&self, part: &Part<'_>, m: M34, tint: V3) -> Mesh {
+        let mut mesh = Mesh::new(m);
+        mesh.tint = core::array::from_fn(|k| part.tint[k] * tint[k]);
+        mesh.gloss = part.gloss;
+        mesh.unlit = part.unlit;
+        mesh.image = part.image.map(|_| self.image);
+        mesh
+    }
+}
+
+/// The pose of `asset` at `t` seconds into the clip `clip`; `None` when it
+/// has no such clip. With `root` named, that joint's way over the ground
+/// since the clip's first moment is kept and where it began is not: the
+/// page says where the figure stands, and a clip drawn a little to the side
+/// does not move it.
+fn pose_of(asset: &Asset<'_>, clip: &str, t: f32, root: Option<&str>) -> Option<Pose> {
+    let clip = asset.clip(clip)?;
+    let mut pose = asset.rest();
+    asset.sample(clip, t, &mut pose);
+    if let Some(root) = root.and_then(|r| asset.node(r)) {
+        let began = asset.place_at(clip, root, 0.0);
+        for k in [0, 2] {
+            pose.local[root].t[k] -= began[k];
+        }
+    }
+    Some(pose)
+}
+
+/// One figure: its skeleton posed and moved by the page, bent by the
+/// client.
+pub struct Figure<'a> {
+    body: Uploaded<'a>,
+    pose: Option<Pose>,
+    world: Vec<M34>,
+    at: M34,
+}
+
+impl<'a> Figure<'a> {
+    /// Reads an asset `vy-dev import` made, whose painted image is `image`:
+    /// `Arg` when the bytes are not one. For a large one a frame of its own.
+    pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
+        Ok(Figure {
+            body: Uploaded::new(bytes, image)?,
+            pose: None,
+            world: Vec::new(),
+            at: IDENTITY,
+        })
+    }
+
+    /// What was read: its clips, its nodes and their rest.
+    pub fn asset(&self) -> &Asset<'a> {
+        &self.body.asset
+    }
+
+    /// Every part is uploaded.
+    pub fn ready(&self) -> bool {
+        self.body.ready()
+    }
+
+    /// Uploads the next part; true while there are more. One a frame.
+    pub fn upload_next(&mut self) -> Result<bool, VyError> {
+        self.body.upload_next()
+    }
+
+    /// Its pose `t` seconds into the clip `clip`, which is held at its
+    /// ends; `Arg` when it has none of that name. The joint `root` (most
+    /// often `Hips`) is held over where it began ([`Figure::go`] says where
+    /// the figure stands), and its way from there is kept.
+    pub fn clip(&self, clip: &str, t: f32, root: Option<&str>) -> Result<Pose, VyError> {
+        pose_of(&self.body.asset, clip, t, root).ok_or(VyError::Arg)
+    }
+
+    /// Goes `w` (0–1) of the way from the pose it has to `pose`, and stands
+    /// at `at`. With `w` as `1 − e^(−rate · dt)` ([`crate::math::exp`]) a
+    /// `rate` of 24 is quick and 10 is heavy, at any number of frames a
+    /// second.
+    pub fn go(&mut self, pose: Pose, w: f32, at: M34) {
+        let now = match self.pose.take() {
+            Some(mut was) if w < 1.0 => {
+                was.blend(&pose, w.max(0.0));
+                was
+            }
+            _ => pose,
+        };
+        self.world = self.body.asset.world(&now);
+        self.pose = Some(now);
+        self.at = at;
+    }
+
+    /// Forgets the pose it had: the next [`Figure::go`] goes all the way.
+    pub fn forget(&mut self) {
+        self.pose = None;
+    }
+
+    /// Where it stands.
+    pub fn at(&self) -> &M34 {
+        &self.at
+    }
+
+    /// The point `p` of node `name`'s own space, in the world, as it is
+    /// posed now: a sword's tip, a hand. A name it does not have is the
+    /// figure itself.
+    pub fn point(&self, name: &str, p: V3) -> V3 {
+        match self.asset().node(name).and_then(|n| self.world.get(n)) {
+            Some(m) => apply(&self.at, apply(m, p)),
+            None => apply(&self.at, p),
+        }
+    }
+
+    /// Draws its rigid parts, what it holds: among the frame's meshes,
+    /// before [`Frame::look`] (SPEC-D.4.2).
+    pub fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
+        let b = &self.body;
+        if self.world.is_empty() {
+            return Ok(());
+        }
+        b.asset
+            .meshes(f, &b.ids, &self.at, &self.world, |_, part, m| {
+                b.mesh(part, m, [1.0; 3])
+            })
+    }
+
+    /// Draws its skin, bent, `tint` times its own colours: after the
+    /// layer's settings and before its glass (SPEC-L.2.3).
+    pub fn bends(&self, f: &mut Frame, tint: V3) -> Result<(), VyError> {
+        let b = &self.body;
+        if self.world.is_empty() {
+            return Ok(());
+        }
+        b.asset
+            .bends(f, &b.ids, &self.at, &self.world, |_, part, m| {
+                b.mesh(part, m, tint)
+            })
+    }
+}
+
+/// Many of one figure, in a few poses they share.
+pub struct Crowd<'a> {
+    body: Uploaded<'a>,
+    /// Each pose's joint matrices, a list a skin.
+    poses: Vec<Vec<Vec<M34>>>,
+}
+
+impl<'a> Crowd<'a> {
+    /// Reads an asset, as [`Figure::new`].
+    pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
+        Ok(Crowd {
+            body: Uploaded::new(bytes, image)?,
+            poses: Vec::new(),
+        })
+    }
+
+    /// What was read.
+    pub fn asset(&self) -> &Asset<'a> {
+        &self.body.asset
+    }
+
+    /// Every part is uploaded.
+    pub fn ready(&self) -> bool {
+        self.body.ready()
+    }
+
+    /// Uploads the next part; true while there are more. One a frame.
+    pub fn upload_next(&mut self) -> Result<bool, VyError> {
+        self.body.upload_next()
+    }
+
+    /// A pose of a clip, as [`Figure::clip`].
+    pub fn clip(&self, clip: &str, t: f32, root: Option<&str>) -> Result<Pose, VyError> {
+        pose_of(&self.body.asset, clip, t, root).ok_or(VyError::Arg)
+    }
+
+    /// The frame's poses begin anew.
+    pub fn clear(&mut self) {
+        self.poses.clear();
+    }
+
+    /// Adds a pose for this frame and gives its number, for
+    /// [`Crowd::draw`].
+    pub fn pose(&mut self, pose: &Pose) -> usize {
+        let a = &self.body.asset;
+        let world = a.world(pose);
+        self.poses
+            .push((0..a.skins.len()).map(|s| a.joints(s, &world)).collect());
+        self.poses.len() - 1
+    }
+
+    /// Draws one of them at `at` in pose `pose`, `tint` times its own
+    /// colours; `Arg` for a pose this frame does not have. Where
+    /// [`Figure::bends`] may stand. A rigid part, a sword of its own, is
+    /// not drawn: it would stand among the meshes.
+    pub fn draw(&self, f: &mut Frame, pose: usize, at: &M34, tint: V3) -> Result<(), VyError> {
+        self.draw_as(f, pose, at, tint, self.body.image)
+    }
+
+    /// As [`Crowd::draw`], with another image in place of the painted one:
+    /// the same body in another coat, for no more than the image.
+    pub fn draw_as(
+        &self,
+        f: &mut Frame,
+        pose: usize,
+        at: &M34,
+        tint: V3,
+        image: ResourceId,
+    ) -> Result<(), VyError> {
+        let b = &self.body;
+        let joints = self.poses.get(pose).ok_or(VyError::Arg)?;
+        for (part, &id) in b.asset.parts.iter().zip(&b.ids) {
+            if let Some(skin) = part.skin {
+                let mut mesh = b.mesh(part, *at, tint);
+                mesh.image = mesh.image.map(|_| image);
+                f.bend(id, &mesh, &joints[skin as usize])?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Things that stand still: one asset at rest in many places, each part
+/// drawn once with all of them (`MANY`, SPEC-L.16).
+pub struct Things<'a> {
+    body: Uploaded<'a>,
+    at: Vec<(M34, V3)>,
+    /// They cast shadows; true from the start.
+    pub casts: bool,
+    /// Their gloss, in place of the asset's own.
+    pub gloss: f32,
+    /// They have lines of their own under a `Toon`; true from the start.
+    pub lined: bool,
+    laid: Vec<Laid>,
+}
+
+/// A part at all its places.
+struct Laid {
+    id: ModelId,
+    image: Option<ResourceId>,
+    unlit: bool,
+    instances: Vec<Instance>,
+    /// The ball round each of them, for [`Things::draw_seen`].
+    balls: Vec<(V3, f32)>,
+}
+
+impl<'a> Things<'a> {
+    /// Reads an asset, as [`Figure::new`], to stand at each of `at`, with
+    /// a tint each.
+    pub fn new(bytes: &'a [u8], image: ResourceId, at: Vec<(M34, V3)>) -> Result<Self, VyError> {
+        Ok(Things {
+            body: Uploaded::new(bytes, image)?,
+            at,
+            casts: true,
+            gloss: 0.0,
+            lined: true,
+            laid: Vec::new(),
+        })
+    }
+
+    /// Every part is uploaded.
+    pub fn ready(&self) -> bool {
+        self.body.ready()
+    }
+
+    /// Uploads the next part; true while there are more. One a frame.
+    /// With the last, every part's place in every thing is worked out, once
+    /// for all.
+    pub fn upload_next(&mut self) -> Result<bool, VyError> {
+        let more = self.body.upload_next()?;
+        if !more && self.laid.is_empty() {
+            let b = &self.body;
+            let world = b.asset.world(&b.asset.rest());
+            self.laid = b
+                .asset
+                .parts
+                .iter()
+                .zip(&b.ids)
+                .map(|(part, &id)| {
+                    let instances: Vec<Instance> = self
+                        .at
+                        .iter()
+                        .map(|(at, tint)| Instance {
+                            matrix: mul(at, &world[part.node as usize]),
+                            tint: core::array::from_fn(|k| part.tint[k] * tint[k]),
+                        })
+                        .collect();
+                    let ball = part.ball();
+                    Laid {
+                        id,
+                        image: part.image.map(|_| b.image),
+                        unlit: part.unlit,
+                        balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
+                        instances,
+                    }
+                })
+                .collect();
+        }
+        Ok(more)
+    }
+
+    /// Draws them all as a mesh each, among the frame's meshes, right after
+    /// [`Frame::scene`]: for a page of ABI 1.1, which every client since
+    /// 0.4.0 shows. A list has at most 4 096 meshes (SPEC-D.4.3).
+    pub fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
+        self.meshes_at(f, &IDENTITY)
+    }
+
+    /// [`Things::meshes`] with every place moved by `at`: one thing that
+    /// moves whole, a boat or a cart, or a group that keeps together.
+    pub fn meshes_at(&self, f: &mut Frame, at: &M34) -> Result<(), VyError> {
+        for part in &self.laid {
+            for one in &part.instances {
+                let mut mesh = Mesh::new(mul(at, &one.matrix));
+                mesh.image = part.image;
+                mesh.tint = one.tint;
+                mesh.gloss = self.gloss;
+                mesh.unlit = part.unlit;
+                mesh.casts = self.casts;
+                mesh.receives = !part.unlit;
+                f.mesh(part.id, &mesh)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Draws them all, a call a part, once they are uploaded: where
+    /// [`Frame::many`] may stand. None is nothing drawn. ABI 1.9.
+    pub fn draw(&self, f: &mut Frame) -> Result<(), VyError> {
+        for part in &self.laid {
+            self.lay(f, part, &part.instances)?;
+        }
+        Ok(())
+    }
+
+    /// [`Things::draw`] of those `sight` sees, or whose shadow it sees: the
+    /// others would cost the frame their triangles for nothing.
+    pub fn draw_seen(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
+        let mut here = Vec::new();
+        for part in &self.laid {
+            here.clear();
+            for (one, &(at, r)) in part.instances.iter().zip(&part.balls) {
+                if sight.sees(at, r) || self.casts && sight.sees_shadow(at, r) {
+                    here.push(*one);
+                }
+            }
+            self.lay(f, part, &here)?;
+        }
+        Ok(())
+    }
+
+    fn lay(&self, f: &mut Frame, part: &Laid, instances: &[Instance]) -> Result<(), VyError> {
+        if instances.is_empty() {
+            return Ok(());
+        }
+        f.many(
+            part.id,
+            &Many {
+                image: part.image,
+                gloss: self.gloss,
+                unlit: part.unlit,
+                casts: self.casts,
+                receives: !part.unlit,
+                lined: self.lined,
+                instances,
+            },
+        )
+    }
+}

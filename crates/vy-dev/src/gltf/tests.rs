@@ -365,8 +365,8 @@ fn import_refuses_what_it_does_not_read_and_says_why() {
     assert!(e.contains("257 joints"), "{e}");
 }
 
-/// A part of 70 000 vertices is cut into models of at most 65 536, all
-/// its triangles kept; and a `.gltf` with its buffer in a `data:` address
+/// A part of 70 000 vertices is cut into parts of at most 8 192, which a
+/// page uploads one a frame, all its triangles kept; and a `.gltf` with its buffer in a `data:` address
 /// and no normals gets each triangle flat.
 #[test]
 fn import_cuts_large_parts_and_reads_data_addresses() {
@@ -385,12 +385,14 @@ fn import_cuts_large_parts_and_reads_data_addresses() {
         "meshes": [{ "primitives": [{ "attributes": { "POSITION": p, "NORMAL": nn }, "indices": i }] }]
     }));
     let out = convert(&file, "big", &none).unwrap();
-    assert_eq!(out.summary.parts, 2);
+    // A strip: the first part takes 8 190 triangles on 8 192 vertices, and
+    // each part after it starts its vertices anew: 69 998 triangles in 9.
+    assert_eq!(out.summary.parts, 9);
     assert_eq!(out.summary.triangles, (n - 2) as usize);
     let a = Asset::parse(&out.asset).unwrap();
-    assert!(a.parts.iter().all(|p| p.vertices() <= 65_536));
-    assert_eq!(a.parts[0].vertices(), 65_536);
-    assert!(out.notes.iter().any(|n| n.contains("cut into 2 parts")));
+    assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
+    assert_eq!(a.parts[0].vertices(), 8_192);
+    assert!(out.notes.iter().any(|n| n.contains("cut into 9 parts")));
 
     // A triangle in a data: address, without normals or a material.
     let mut b = Bin::default();
@@ -473,12 +475,19 @@ fn import_takes_matrices_apart_and_rounds_weights_to_255() {
 }
 
 /// Däcket's figures (`modules/dacket`) are exactly what `vy-dev import`
-/// makes of their glTF files: the page carries no asset its pipeline does
-/// not make again (`docs/3d-lager/studio/README.md`).
+/// makes of their glTF files, assets and images alike: the page carries no
+/// asset its pipeline does not make again (`modules/dacket/res/FIGURER.md`).
 #[test]
 fn dackets_figures_are_what_the_import_makes() {
     let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/dacket/res");
-    for name in ["kampe", "magiker"] {
+    let figures = [
+        ("svardsman", "Hugg"),
+        ("magiker", "Kast"),
+        ("kapten", "Ropa"),
+        ("matros", "Dra"),
+        ("pirat", "Anfall"),
+    ];
+    for (name, clip) in figures {
         let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
         let made = convert(&glb, name, &none).unwrap();
         let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
@@ -487,15 +496,192 @@ fn dackets_figures_are_what_the_import_makes() {
             "{name}.vyt is not what vy-dev import makes of {name}.glb"
         );
         assert!(
-            made.images.is_empty() && made.notes.is_empty(),
+            made.notes.iter().all(|n| n.contains("cut into")),
             "{:?}",
             made.notes
         );
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        assert_eq!(made.images[0].0, format!("{name}-0.png"));
+        let image = std::fs::read(res.join(format!("{name}-0.png"))).unwrap();
+        assert!(
+            made.images[0].1 == image,
+            "{name}-0.png is not the image vy-dev import writes of {name}.glb"
+        );
         let a = Asset::parse(&kept).unwrap();
-        assert_eq!(a.skins[0].joints.len(), 17);
+        assert_eq!(a.skins[0].joints.len(), 24);
+        assert!(a.clip(clip).is_some());
+        assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
+    }
+}
+
+/// Däcket's things (`modules/dacket/src/ting.rs`) are what `vy-dev import`
+/// makes of their glTF files too: each a model without a skin or a clip,
+/// with one painted image (`modules/dacket/res/FIGURER.md`).
+#[test]
+fn dackets_things_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/dacket/res");
+    for name in [
+        "tunna", "lada", "lykta", "rep", "roder", "kanon", "bat", "fyr",
+    ] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert(&glb, name, &none).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(
+            made.asset == kept,
+            "{name}.vyt is not what vy-dev import makes of {name}.glb"
+        );
+        assert!(
+            made.notes.iter().all(|n| n.contains("cut into")),
+            "{:?}",
+            made.notes
+        );
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        assert_eq!(made.images[0].0, format!("{name}-0.png"));
+        let image = std::fs::read(res.join(format!("{name}-0.png"))).unwrap();
+        assert!(made.images[0].1 == image, "{name}-0.png");
+        assert_eq!(made.images[0].2, 512, "{name}: 512 x 512");
+        let a = Asset::parse(&kept).unwrap();
+        assert!(a.skins.is_empty() && a.clips.is_empty(), "{name}");
         assert!(a
-            .clip(if name == "kampe" { "Hugg" } else { "Kast" })
-            .is_some());
+            .parts
+            .iter()
+            .all(|p| p.vertices() <= 8_192 && p.skin.is_none()));
+    }
+}
+
+/// Djupet's figures (`modules/djupet/src/figures.rs`) and its arch are what
+/// `vy-dev import` makes of their glTF files, with the joints and the clips
+/// the page poses them by. The swordsman is Däcket's with more clips: his
+/// image is byte for byte Däcket's, and the page's manifest names that one
+/// (`modules/djupet/res/FIGURER.md`).
+#[test]
+fn djupets_figures_are_what_the_import_makes() {
+    let modules = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules");
+    let res = modules.join("djupet/res");
+    let swordsman: &[&str] = &[
+        "Hugg", "Vakt", "Spring", "Rulla", "Traff", "Faller", "Hugg2",
+    ];
+    for (name, joints, clips) in [
+        ("svardsman", 24, swordsman),
+        ("krabba", 23, &[]),
+        ("val", 7, &[]),
+        ("valv", 0, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert(&glb, name, &none).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(
+            made.asset == kept,
+            "{name}.vyt is not what vy-dev import makes of {name}.glb"
+        );
+        assert!(
+            made.notes.iter().all(|n| n.contains("cut into")),
+            "{:?}",
+            made.notes
+        );
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        let of = if name == "svardsman" {
+            modules.join("dacket/res")
+        } else {
+            res.clone()
+        };
+        let image = std::fs::read(of.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{name}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let has: usize = a.skins.iter().map(|s| s.joints.len()).sum();
+        assert_eq!(has, joints, "{name}: its joints");
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
+        assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
+    }
+}
+
+/// The far ring's arch in Djupet is what `vy-dev import --triangles 5000
+/// --name valv-langt` makes of the same file: at most as many triangles,
+/// every vertex one of the whole arch's, and the same image.
+#[test]
+fn djupets_far_arch_is_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/djupet/res");
+    let glb = std::fs::read(res.join("valv.glb")).unwrap();
+    let whole = convert(&glb, "valv", &none).unwrap();
+    let far = convert_to(&glb, "valv", &none, Some(5_000)).unwrap();
+    assert!(far.asset == std::fs::read(res.join("valv-langt.vyt")).unwrap());
+    assert_eq!(
+        (whole.summary.triangles, far.summary.triangles),
+        (14_000, 5_000)
+    );
+    assert!(far.images == whole.images);
+    assert!(
+        far.notes[0].ends_with("14000 triangles made 5000"),
+        "{:?}",
+        far.notes
+    );
+    let vertices = |bytes: &[u8]| -> Vec<Vec<u8>> {
+        let mut v: Vec<Vec<u8>> = Asset::parse(bytes)
+            .unwrap()
+            .parts
+            .iter()
+            .flat_map(|p| p.model[8..8 + 36 * p.vertices()].chunks_exact(36))
+            .map(<[u8]>::to_vec)
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    let all = vertices(&whole.asset);
+    assert!(vertices(&far.asset)
+        .iter()
+        .all(|v| all.binary_search(v).is_ok()));
+}
+
+/// Hamnen's crowd, stall and airship are what `vy-dev import --triangles`
+/// makes of their files at the size a full quay leaves room for
+/// (`modules/hamnen/res/FIGURER.md`), the shadow with its joints and clips.
+#[test]
+fn hamnens_figures_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/hamnen/res");
+    let shadow: &[&str] = &["Hugg", "Spring", "Vakt", "Traff", "Faller"];
+    for (name, most, clips) in [
+        ("skugga", 2_500, shadow),
+        ("stand", 5_000, &[]),
+        ("luftskepp", 8_000, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{name}.glb"))).unwrap();
+        let made = convert_to(&glb, name, &none, Some(most)).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(made.asset == kept, "{name}.vyt");
+        assert!(made.summary.triangles <= most, "{name}");
+        assert_eq!(made.images.len(), 1, "{name}: one painted image");
+        let image = std::fs::read(res.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{name}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
+        assert_eq!(a.skins.len(), usize::from(!clips.is_empty()), "{name}");
+    }
+}
+
+/// Ängen's bear and its trees are what `vy-dev import --triangles` makes of
+/// their files (`modules/angen/res/FIGURER.md`): the bear with its joints
+/// and clips, and the far wood's tree as few triangles as its seams allow.
+#[test]
+fn angens_figures_are_what_the_import_makes() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/angen/res");
+    let bear: &[&str] = &["Rusar", "Vakt", "Spring", "Hugg"];
+    for (file, name, asked, has, clips) in [
+        ("bjorn", "bjorn", 7_000, 7_000, bear),
+        ("trad", "trad", 2_400, 2_400, &[]),
+        ("trad", "trad-langt", 900, 1_184, &[]),
+    ] {
+        let glb = std::fs::read(res.join(format!("{file}.glb"))).unwrap();
+        let made = convert_to(&glb, file, &none, Some(asked)).unwrap();
+        let kept = std::fs::read(res.join(format!("{name}.vyt"))).unwrap();
+        assert!(made.asset == kept, "{name}.vyt");
+        assert_eq!(made.summary.triangles, has, "{name}");
+        let image = std::fs::read(res.join(&made.images[0].0)).unwrap();
+        assert!(made.images[0].1 == image, "{file}-0.png");
+        let a = Asset::parse(&kept).unwrap();
+        let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
+        assert_eq!(named, clips, "{name}: its clips");
     }
 }
 

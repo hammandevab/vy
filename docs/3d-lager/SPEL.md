@@ -1,0 +1,145 @@
+# Ett tecknat 3D-spel från början till slut
+
+Så bygger du ett spel som Djupet, Hamnen eller Ängen: från en modell i en fil till en strid som går att
+vinna och förlora. Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa
+eller maskin, och pekar in i de tre spelen, som är hela och går att kopiera ifrån.
+
+**ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
+bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless.
+
+| Spelet | Vad det visar bäst |
+| --- | --- |
+| `modules/djupet` | en boss vars skelett sidan rör själv, varningar och öppningar |
+| `modules/hamnen` | en trängsel, och hur full en scen får vara |
+| `modules/angen` | en vid värld med gräs och skog, en medhjälpare, och en värld som ändras av striden |
+
+## 1. Dela spelet i fem filer
+
+| Fil | Vad den vet | Vad den aldrig gör |
+| --- | --- | --- |
+| `src/sim.rs` | reglerna, i meter och sekunder på marken `[x, z]` | ritar, läser tangenter, vet var ögat är |
+| `src/figures.rs` | vilken pose varje figur har just nu | ändrar något i striden |
+| `src/world.rs` | världen: mark, hus, träd, himmel | |
+| `src/fx.rs` | varningar, gnistor, rök och ljus, räknade ur striden som den står | minns något själv |
+| `src/lib.rs` | tangenter in, ett steg, ögat, listan, texten på skärmen, ljuden | regler |
+
+Vinsten är att striden går att testa på bråkdelen av en sekund utan en enda bild. `modules/angen/src/tests.rs`
+har en kort testspelare som gör det en spelare ska göra. Testerna kräver att den vinner, att den
+som står still förlorar och att samma steg ger samma strid. Skriv den spelaren först: hittar den inget
+sätt att vinna gör ingen annan det heller.
+
+Striden berättar vad som hänt genom en lista, `happened`, med vad, var och när. Bilden och ljuden läser
+den och reglerna behöver inte veta att de finns.
+
+## 2. Modellerna
+
+```sh
+vy-dev import svardsman.glb res                        # hela modellen
+vy-dev import skugga.glb res --triangles 2500          # grövre, för många på en gång
+vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till ur samma fil
+```
+
+- glTF 2.0 (`.glb` eller `.gltf`), y uppåt och framåt längs +z, med färgen i en PNG vars sida är en
+  2-potens på högst 1024. Skelett och klipp följer med, och klippens namn är de du ber om i sidan.
+- `import` skriver en `.vyt` och bilden. Lägg båda i manifestets `resources`: bilden med sina mått,
+  `.vyt`-filen utan. Sidan läser den med `vy_sdk::res` (SPEC bilaga L.32). Med `include_bytes!` hamnar
+  den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 128 MB tillsammans med bilderna.
+- Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
+  bort omkring 1 000.
+- En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
+
+## 3. Laddningen: ett arbete per frame
+
+En frame får kosta 8 000 000 bränsle, också medan sidan laddar. Läs därför en fil per frame, bygg en
+del av världen per frame, ta isär en figur per frame, ladda upp en del per frame och räkna ett ljud i
+bitar. `frame` i `modules/angen/src/lib.rs` är hela mönstret, och på omkring hundra frames är scenen
+klar.
+
+## 4. Figurerna
+
+- **`figure::Figure`** för den som har en egen pose: `clip` ger posen, `go` tar figuren dit en bit i
+  taget så att språng går över i hugg utan ryck, `meshes` och `bends` ritar.
+- **Lägg klippets träff på reglernas träff.** Reglerna säger att hugget biter efter 0,18 s, klippet att
+  svärdet är framme efter 0,56 s. `through` i `modules/hamnen/src/figures.rs` spänner klippet mellan de
+  två, så att det syns när det tar.
+- **`figure::Crowd`** för många av samma: de som springer delar på fem eller sex poser, de som väntar
+  likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
+- Marken är sällan platt. Låt en funktion, som `height` i `modules/angen/src/world.rs`, svara på hur hög den
+  är, och ställ allt på den. Reglerna behöver den inte.
+
+## 5. Listan, i ordning
+
+Lagret tar sina delar i en bestämd ordning och vägrar en som kommer för sent (`E_DL_STATE`):
+
+`scene` · `mesh` · `look` · `light` · `shade` · `grade` · `relief` · `toon` · `focus` · `rim` · `air` ·
+`matter` · `cut` · `mirror` · `far` · `sheer` · `wind` · `clouds` · `bend` och `many` · `water` ·
+`glass` · `sparks` · `trail`
+
+Allt utom `scene` går att hoppa över. En delning som brukar bli rätt: himmel, mark och det figurerna håller
+som `mesh`, figurer som `bend`, allt annat som `many`.
+
+## 6. Så blir det tecknat
+
+Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färgerna, inte linjerna.
+
+| Del | Mått | Vad som händer annars |
+| --- | --- | --- |
+| `Toon` | `bands: 2`, `soft: 0.05`, `flat: 0.66`, `ink: 1.4`, `edge: 0.015`, `crease: 55.0` | utan `flat` ser målade ytor ut som plast |
+| `Toon::shadow` | en kall färg: `[0.62, 0.53, 0.86]` i solnedgång, `[0.62, 0.66, 0.9]` i morgonljus | grå skuggor ser smutsiga ut |
+| `Shade` | `ao_radius: 0.6`, `ao_strength: 0.6–0.75`, `soft: 2`, `sharp: 8` | figurerna svävar |
+| `Look` | `bloom: 0.3–0.4` från `1.1` | det som lyser ser ut som papper |
+| `Focus` | figurerna skarpa, `blur: 0.55–0.7` långt bort | bakgrunden stör striden |
+| `Scene` | dimma i himlens färg, `fog_most` 0,36–0,6 ute | världen tar slut i en kant |
+
+- **Solen snett mot ögat** ger långa skuggor och ljusa kanter. Då behöver huvudpersonen ett eget svagt
+  ljus över axeln, annars är ryggen svart.
+- **`Many { lined: false }`** för gräs, blad och skog långt bort. En linje runt varje strå är svart kludd.
+- **Kantljus (`rim`)** bara på figurer som är stora i bild. På små blir det vita prickar.
+- **Himlen** är en målad bild på en kupol runt ögat. Ett varv räcker sällan till: lägg bilden fyra
+  gånger, varannan spegelvänd, så är den skarp och utan skarv.
+- **Skuggan** har två kartor: `Scene::shadow_radius` 12–13 m runt striden, och `far` för hus och träd.
+
+## 7. Att det är rättvist
+
+- Varje slag varnar först, och varningen är formen på det som kommer. Rött på marken i tre fjärdedels
+  sekund räcker för en vanlig motståndare, en sekund för något stort.
+- Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
+- Mitt i en rullning träffar ingenting, och efter en träff får spelaren nästan en sekund i fred.
+- Spara en tangent som trycks en femtedels sekund för tidigt. Utan det känns spelet segt.
+- Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
+
+## 8. Vad det kostar
+
+En triangel kostar 8 bränsle, en byte i listan 8, en byte i en modell som laddas upp 4 och en byte som
+läses ur en fil 1, av 8 000 000 per frame.
+
+| Scen | Dyraste bilden | Vad som kostar mest |
+| --- | --- | --- |
+| Djupet | 47 % | krabban, valen och salen |
+| Hamnen | 70 % | 44 figurer på 2 500 trianglar |
+| Ängen | 79 % | omkring 300 tuvor gräs och 116 träd |
+
+`vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: gräset i Ängen räknas
+ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
+`sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
+([SDK.md](../SDK.md)).
+
+## 9. Fel som är lätta att göra
+
+- **Ett fel mitt i en bild avbryter resten av den**, och bilden ser ändå ut som en bild. `vy-cli render`
+  och `vy-cli conformance` skriver vad sidan loggade. Läs det varje gång.
+- `tint` på `mesh`, `bend` och `many` ligger i 0–2. Ett träffsken på 2,5 vägras, och då försvinner allt
+  som skulle ha ritats efter. På `glass` och `sparks` går det till 64.
+- Färger i `tint` är ljus, inte en färgs byte: 0,5 är inte halvvägs till vitt för ögat.
+- En knapps nod-id ska vara negativt, annars finns knappen inte för musen.
+- Ett ljud på en sekund är för mycket för en frame. Räkna några tusen sampel åt gången.
+- En klippningsrörelse som själv går framåt flyttar figuren två gånger. Namnge höften i `clip`.
+- Bygg inte upp en modell varje frame. Ladda upp den en gång och flytta dess matris.
+
+## 10. Klart är det när
+
+1. testspelaren vinner och den som står still förlorar,
+2. sidan har minst tre fall i `conformance/cases.toml`: starten, mitt i striden och den dyraste bilden,
+3. inget fall loggar fel och ingen frame är över budgeten,
+4. knappen går att klicka på och hela spelet går att spela med tangentbordet,
+5. `Role::Image` på hela sidan beskriver scenen för den som inte ser den.

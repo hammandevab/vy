@@ -69,6 +69,7 @@ extern "C" {
     fn draw_arrays_instanced(mode: u32, first: i32, count: i32, instances: i32);
     fn draw_buffers(ptr: *const u32, count: u32);
     fn draw_elements(mode: u32, count: i32, kind: u32, offset: i32);
+    fn draw_elements_instanced(mode: u32, count: i32, kind: u32, offset: i32, instances: i32);
     fn enable(cap: u32);
     fn enable_vertex_attrib_array(index: u32);
     fn framebuffer_renderbuffer(target: u32, attachment: u32, rb_target: u32, rb: u32);
@@ -329,6 +330,16 @@ impl Gl for WebGl {
     }
     unsafe fn draw_elements(&self, mode: u32, count: i32, element_type: u32, offset: i32) {
         draw_elements(mode, count, element_type, offset)
+    }
+    unsafe fn draw_elements_instanced(
+        &self,
+        mode: u32,
+        count: i32,
+        element_type: u32,
+        offset: i32,
+        instance_count: i32,
+    ) {
+        draw_elements_instanced(mode, count, element_type, offset, instance_count)
     }
     unsafe fn enable(&self, parameter: u32) {
         enable(parameter)

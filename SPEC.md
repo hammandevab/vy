@@ -45,7 +45,7 @@ kontraktet: ABI 1.0, manifestet, capabilities och konformanssviten.
 - **[SPEC-4.1.2]** Paketets identitet är SHA-256 av manifestets kanoniska CBOR-kodning.
 - **[SPEC-4.1.3]** Manifestet är CBOR i kanonisk kodning enligt RFC 8949 §4.2 och högst 64 KB.
 - **[SPEC-4.1.4]** Modulen är WebAssembly core; komponentmodellen krävs inte i 1.0; okomprimerad storlek högst 8 MB.
-- **[SPEC-4.1.5]** Resurser får vara PNG, WebP, AVIF, WOFF2 eller rådata; totalt högst 32 MB.
+- **[SPEC-4.1.5]** Resurser får vara PNG, WebP, AVIF, WOFF2 eller rådata; var och en högst 32 MB och totalt högst 128 MB.
 - **[SPEC-4.2.1]** Modulen exporterar exakt de sex funktionerna i §5.1 med angivna signaturer, samt sitt linjära minne under namnet `memory`; inga andra funktionsexporter.
 - **[SPEC-4.2.2]** Modulen importerar endast funktioner ur namnrymden `vy`.
 - **[SPEC-4.2.3]** Modulen importerar inte WASI och använder inte trådar i 1.0.
@@ -175,8 +175,8 @@ Loggen gör varje nyckel en utgivare tagit i bruk synlig i efterhand; den är en
 - **[SPEC-9.2.1]** Beviljade capabilities visas i adressfältet och kan återkallas var för sig av användaren.
 - **[SPEC-9.3.1]** Resursgränser per flik verkställs av värden: minne enligt `memory_max`, 8 ms CPU per frame, 0 CPU i bakgrund utan `persist_frame`, 64 samtidiga nätverksanrop, 256 MB/min nätverk, `quota_kb` lagring.
 - **[SPEC-9.3.2]** Värden kopierar högst dessa byte ur modulminnet per anrop: `log` 4 KB; `dl_text`, `text_measure`, `text_caret` 65 535; `dl_path` 65 535 × 9; `sem_node` 4 KB; `navigate`, `link_register` och `fetch_begin`-URL 2 KB; `fetch_begin`-kropp 1 MB; `state_*`-nyckel 256 byte; `state_put`-värde 1 MB; `clipboard_write` 1 MB. Ett `len` över taket ger `E_ARG` utan kopia. Per frame håller värden högst 65 536 semantiska noder, högst 4 096 länkar, högst 16 MB text i semantiskt träd och display list tillsammans och en display list på högst 32 MB, dess `END` medräknat; överskott ger `E_DL_FULL`.
-- **[SPEC-9.3.3]** Vad 3D-lagret (bilaga D) kostar i rasteriseringens budget (SPEC-D.4.1) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient räknar så här: `SCENE` och varje `MESH` som ritas kostar 64 enheter var, som varje opkod i listan, och en `MESH` därtill en enhet per pixel i rutan i fönstret kring varje polygon som klippningen ger av en av dess trianglar (SPEC-D.7.1), och, när den kastar skugga och inte är `olyst`, en enhet per texel i rutan i skuggkartan kring varje polygon som klippningen mot kartans djup ger (SPEC-D.7.5). Rutan kring en polygon är kolumnerna från `⌊min x⌋` till `⌈max x⌉ + 1` och raderna från `⌊min y⌋` till `⌈max y⌉ + 1`, det sista talet oräknat, klämda till fönstret respektive kartan. En `MESH` som inte ritas enligt SPEC-D.6.3 kostar ingenting. I ABI 1.5 (bilaga H) kostar en `LOOK` och varje `LIGHT` 64 enheter var, som varje opkod i listan, och en `LOOK` därtill två enheter per pixel i fönstret; en `GLASS` kostar som en `MESH` som inte kastar skugga; och en polygon av en `MESH` eller `GLASS` som inte är `olyst` kostar `⌊(4 + k) · u / 4⌋` enheter där dess ruta har `u` pixlar och `k` av listans `LIGHT` når triangeln den är av: de vars `at` ligger närmare än `reach` lådan kring triangelns hörn i världen, med sidorna längs axlarna. Ett ljus som inte når triangeln lyser inte på någon punkt av den (SPEC-H.3.1). En `GLASS` som inte ritas enligt SPEC-H.2.6 kostar ingenting. I ABI 1.6 (bilaga I) kostar en `SHADE`, en `GRADE` och varje `RELIEF` 64 enheter var, som varje opkod i listan, och en `SHADE` därtill en enhet per pixel i fönstret; när dess `ao_strength` eller `shafts` är över 0 kostar därtill varje polygon av en `MESH` som inte är `olyst` `⌊u / 16⌋` enheter för förpasset (SPEC-I.3.1), där dess ruta har `u` pixlar. I ABI 1.9 (bilaga L) kostar en `BEND` som den `MESH` den vore med modellens hörn böjda (SPEC-L.3.1), och därtill en enhet per hörn i modellen, som klienten böjer för att räkna rutorna; en `BEND` som inte ritas enligt SPEC-L.2.5 kostar ingenting.
-- **[SPEC-9.3.4]** Vad 3D-lagrets importer kostar av frame-budgeten (SPEC-D.4.5) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient debiterar så här: `m3_model` per byte av `len` när den läser byten; `dl_scene` och `dl_mesh` som andra `dl_*` per byte av sin opkod, och en `dl_mesh` som lägger sin `MESH` i listan därtill per triangel i modellen. `dl_look`, `dl_light` och `dl_glass` (bilaga H) debiteras likadant: per byte av sin opkod, och en `dl_glass` som lägger sin `GLASS` i listan därtill per triangel i modellen. `dl_shade`, `dl_grade` och `dl_relief` (bilaga I) debiteras per byte av sin opkod. `m3_skin` (bilaga L) debiteras per byte av `len` när den läser byten, som `m3_model`, och `dl_bend` per byte av sin opkod och, när den lägger sin `BEND` i listan, per triangel i modellen, som `dl_mesh`.
+- **[SPEC-9.3.3]** Vad 3D-lagret (bilaga D) kostar i rasteriseringens budget (SPEC-D.4.1) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient räknar så här: `SCENE` och varje `MESH` som ritas kostar 64 enheter var, som varje opkod i listan, och en `MESH` därtill en enhet per pixel i rutan i fönstret kring varje polygon som klippningen ger av en av dess trianglar (SPEC-D.7.1), och, när den kastar skugga och inte är `olyst`, en enhet per texel i rutan i skuggkartan kring varje polygon som klippningen mot kartans djup ger (SPEC-D.7.5). Rutan kring en polygon är kolumnerna från `⌊min x⌋` till `⌈max x⌉ + 1` och raderna från `⌊min y⌋` till `⌈max y⌉ + 1`, det sista talet oräknat, klämda till fönstret respektive kartan. En `MESH` som inte ritas enligt SPEC-D.6.3 kostar ingenting. I ABI 1.5 (bilaga H) kostar en `LOOK` och varje `LIGHT` 64 enheter var, som varje opkod i listan, och en `LOOK` därtill två enheter per pixel i fönstret; en `GLASS` kostar som en `MESH` som inte kastar skugga; och en polygon av en `MESH` eller `GLASS` som inte är `olyst` kostar `⌊(4 + k) · u / 4⌋` enheter där dess ruta har `u` pixlar och `k` av listans `LIGHT` når triangeln den är av: de vars `at` ligger närmare än `reach` lådan kring triangelns hörn i världen, med sidorna längs axlarna. Ett ljus som inte når triangeln lyser inte på någon punkt av den (SPEC-H.3.1). En `GLASS` som inte ritas enligt SPEC-H.2.6 kostar ingenting. I ABI 1.6 (bilaga I) kostar en `SHADE`, en `GRADE` och varje `RELIEF` 64 enheter var, som varje opkod i listan, och en `SHADE` därtill en enhet per pixel i fönstret; när dess `ao_strength` eller `shafts` är över 0 kostar därtill varje polygon av en `MESH` som inte är `olyst` `⌊u / 16⌋` enheter för förpasset (SPEC-I.3.1), där dess ruta har `u` pixlar. I ABI 1.9 (bilaga L) kostar en `BEND` som den `MESH` den vore med modellens hörn böjda (SPEC-L.3.1), och därtill en enhet per hörn i modellen, som klienten böjer för att räkna rutorna; en `BEND` som inte ritas enligt SPEC-L.2.5 kostar ingenting. En `TOON` kostar 64 enheter, som varje opkod i listan, och med `ink` över 0 därtill en enhet per pixel i fönstret för linjerna, och, när listan inte redan ritar förpasset för sin `SHADE` (SPEC-I.3.1), varje polygon av en `MESH` eller `BEND` som inte är `olyst` `⌊u / 16⌋` enheter för förpasset, där dess ruta har `u` pixlar (SPEC-L.7.3). En `FOCUS` kostar 64 enheter, som varje opkod i listan, och med `blur` över 0 därtill en enhet per pixel i fönstret, och, när listan inte redan ritar förpasset för sin `SHADE` eller `TOON`, varje polygon av en `MESH` eller `BEND` som inte är `olyst` `⌊u / 16⌋` enheter för förpasset (SPEC-L.9.1). Varje `RIM`, `MATTER`, `CUT`, `SHEER` och `WIND` och en `AIR` och en `CLOUDS` kostar 64 enheter, som varje opkod i listan; en `MESH` vars bild har en `WIND` räknas med sina hörn där vinden har flyttat dem (SPEC-L.29.1), i fönstret, i spegelbilden och i skuggkartorna. En `MIRROR` kostar 64 enheter och därtill en enhet per pixel i fönstret för spegelbildens egen yta, och varje `MESH` och `BEND` som ritas i spegelbilden därtill dess polygoners rutor i fönstret en gång till, sedda genom spegeln och räknade som i bilden (SPEC-L.23.1). En `FAR` kostar 64 enheter, och varje `MESH` och `BEND` som kastar skugga därtill en enhet per texel i rutan kring varje polygon i den andra skuggkartan, som i den första (SPEC-L.25.1). En `WATER` kostar som en `MESH` som inte kastar skugga, och därtill fyra enheter per pixel i rutan kring varje polygon för vågorna. En `MANY` kostar som de `MESH` dess instanser vore, utom att opkodens 64 enheter räknas en gång. En `SPARKS` eller `TRAIL` kostar som den `GLASS` den vore med de hörn och trianglar som klienten gör (SPEC-L.5.3), och därtill en enhet per hörn som den gör; en `SPARKS` eller `TRAIL` som inte ritas enligt SPEC-L.4.5 kostar ingenting. I en lista med `LOOK`, som ett fönster bara ritar på ett grafikkort (SPEC-11.3.4), kostar en `MESH`, `GLASS`, `BEND`, `SPARKS` eller `TRAIL` för sina polygoner bara `⌊U / 8⌋`, där `U` är summan av vad reglerna ovan ger för dess polygoner, i fönstret med ljusen och förpasset och i skuggkartan: ett grafikkort ritar de pixlar en triangel täcker och inte hela rutan kring den, och skuggkartan bara djup. Dess 64 enheter och enheterna per hörn räknas som förut, liksom opkodernas enheter per pixel i fönstret.
+- **[SPEC-9.3.4]** Vad 3D-lagrets importer kostar av frame-budgeten (SPEC-D.4.5) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient debiterar så här: `m3_model` per byte av `len` när den läser byten; `dl_scene` och `dl_mesh` som andra `dl_*` per byte av sin opkod, och en `dl_mesh` som lägger sin `MESH` i listan därtill per triangel i modellen. `dl_look`, `dl_light` och `dl_glass` (bilaga H) debiteras likadant: per byte av sin opkod, och en `dl_glass` som lägger sin `GLASS` i listan därtill per triangel i modellen. `dl_shade`, `dl_grade` och `dl_relief` (bilaga I) debiteras per byte av sin opkod. `m3_skin` (bilaga L) debiteras per byte av `len` när den läser byten, som `m3_model`, och `dl_bend` per byte av sin opkod och, när den lägger sin `BEND` i listan, per triangel i modellen, som `dl_mesh`. `dl_sparks` och `dl_trail` debiteras per byte av sin opkod och, när de lägger sin opkod i listan, per triangel som SPEC-L.4.3 räknar för den, som `dl_glass`. `dl_water` debiteras per byte av sin opkod och, när den lägger sin `WATER` i listan, per triangel i modellen, som `dl_glass`; `dl_many` likadant, per triangel i modellen för varje instans (SPEC-L.16.2). `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror`, `dl_far`, `dl_sheer`, `dl_wind` och `dl_clouds` debiteras per byte av sin opkod.
 - **[SPEC-9.3.5]** Vad ljudets importer (bilaga F) kostar av frame-budgeten (SPEC-5.3.3) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient debiterar `snd_sample` per byte av `len` när den läser byten, som `m3_model` (SPEC-9.3.4); ett ljud som nekas med `E_ARG` eller `E_QUOTA` läses inte och kostar som ett anrop, liksom `snd_drop` och `snd_play`, som inte kopierar något.
 - **[SPEC-9.3.6]** Vad Brevs importer (bilaga J) kostar av frame-budgeten (SPEC-5.3.3) är klientens eget mått på sitt arbete och inte en del av ABI:t. Vy:s klient debiterar `msg_device`, `msg_seal` och `msg_open` per byte de läser ur modulens minne, som `id_sign`; att försegla och öppna görs av plånboken utanför sidans tid och debiteras inte sidan, och svarets byte i `MSG_DONE` debiteras som texten i `TEXT_INPUT`.
 - **[SPEC-9.3.7]** Vad förseglad text (bilaga K) kostar av frame-budgeten är klientens eget mått och inte en del av ABI:t. Vy:s klient debiterar importerna per byte de läser ur modulens minne, som `msg_open`; att öppna, lägga ut och mäta görs i fönstrets process och debiteras inte sidan, och `LETTER`, `COMPOSE` och `FIND` kostar som en `RECT` av sin ruta (SPEC-K.3.4).
@@ -216,8 +216,8 @@ Loggen gör varje nyckel en utgivare tagit i bruk synlig i efterhand; den är en
 - **[SPEC-11.2.2]** En krasch i en flikprocess påverkar inte andra flikar eller huvudprocessen.
 - **[SPEC-11.3.1]** `vy-cli render <adress eller fil> --out <png> --size WxH [--scale S]` ger en deterministisk PNG utan fönster.
 - **[SPEC-11.3.2]** Headless-rendering och fönsterrendering använder samma kodväg i `vy-render` för avkodning, textformning, budget och opkodernas ordning: fönstrets mjukvaruväg får rita om bara det som ändrats sedan föregående frame och dela upp ytan i band som ritas parallellt, men varje bild den ritar är byte för byte den som headless-rendering ger för samma display list, storlek och skala; fönstret får i stället rita med en GPU-väg vars bild har högst 3 % pixlar där någon kanal avviker med mer än 2 nivåer från headless-bilden och ingen pixel där någon kanal avviker med mer än 64 nivåer, och som lämnar över till mjukvaruvägen vid varje fel; konformanssviten använder alltid headless-vägen.
-- **[SPEC-11.3.3]** 3D-lagrets referens är reglerna i bilaga D.7 och, för ABI 1.5, H.3, för ABI 1.6, I.3, och för ABI 1.9, L.3 (SPEC-D.7.7). Konformansens guldbilder för lagret ritas efter dem av `vy-render`s mjukvaruväg, som räknar i `f32` eller noggrannare. En annan implementation av lagret, till exempel fönstrets GPU-väg, får i stället för talen i SPEC-11.3.2 skilja mer än 16 av 255 i någon kanal från mjukvaruvägens bild i högst 0,5 % av fönstrets pixlar; listans 2D-del ovanpå gäller som i SPEC-11.3.2.
-- **[SPEC-11.3.4]** Ett fönster som inte ritar 3D-lagret på ett grafikkort, för att det ritar i mjukvara eller för att dess grafikkort inte kan rita lagret, ritar lagret med mjukvaruvägen (SPEC-11.3.3) när det kostar högst lika många enheter som fönstret har pixlar (SPEC-9.3.3), så att fönstret aldrig står still länge för en bild. Kostar det mer lämnas lagret oritat, som SPEC-D.7.8 tillåter: lagrets yta fylls med `clear`, listans 2D-del ritas eller kapas och redovisas som om lagret ritats, och klientens chrome säger att sidan behöver ett grafikkort. En lista med `LOOK` (bilaga H) kostar alltid mer än så, två enheter per pixel för glöden och kurvan (SPEC-9.3.3): ett lager i linjärt ljus behöver ett grafikkort i ett fönster, och lämnas det oritat fylls ytan med `clear` som det står, utan ljuset, glöden och kurvan i SPEC-H.3.3 till SPEC-H.3.5. Det är det enda en bild i fönstrets mjukvaruväg får skilja sig i från headless-renderingen (SPEC-11.3.2); headless-rendering och konformanssviten ritar alltid lagret.
+- **[SPEC-11.3.3]** 3D-lagrets referens är reglerna i bilaga D.7 och, för ABI 1.5, H.3, för ABI 1.6, I.3, och för ABI 1.9, L.3, L.5, L.7 och de avsnitt i bilaga L som säger hur dess övriga opkoder för lagret ritas (SPEC-D.7.7). Konformansens guldbilder för lagret ritas efter dem av `vy-render`s mjukvaruväg, som räknar i `f32` eller noggrannare. En annan implementation av lagret, till exempel fönstrets GPU-väg, får i stället för talen i SPEC-11.3.2 skilja mer än 16 av 255 i någon kanal från mjukvaruvägens bild i högst 0,5 % av fönstrets pixlar; listans 2D-del ovanpå gäller som i SPEC-11.3.2.
+- **[SPEC-11.3.4]** Ett fönster som inte ritar 3D-lagret på ett grafikkort, för att det ritar i mjukvara eller för att dess grafikkort inte kan rita lagret, ritar lagret med mjukvaruvägen (SPEC-11.3.3) när det kostar högst lika många enheter som fönstret har pixlar (SPEC-9.3.3), så att fönstret aldrig står still länge för en bild. Kostar det mer lämnas lagret oritat, som SPEC-D.7.8 tillåter: lagrets yta fylls med `clear`, listans 2D-del ritas eller kapas och redovisas som om lagret ritats, och klientens chrome säger att sidan behöver ett grafikkort. En lista med `LOOK` (bilaga H) kostar alltid mer än så, två enheter per pixel för glöden och kurvan (SPEC-9.3.3): ett lager i linjärt ljus behöver ett grafikkort i ett fönster, och lämnas det oritat fylls ytan med `clear` som det står, utan ljuset, glöden och kurvan i SPEC-H.3.3 till SPEC-H.3.5. Ett fönster som ritar lagret på ett grafikkort mäter vad det tar på kortet: har två av en sidas lager i rad, eller tre av dess 600 senaste, tagit mer än 500 ms lämnas sidans lager oritade på samma sätt så länge sidan är öppen, så att en sida inte kan låsa fönstret för de andra, och klientens chrome säger det. Det är det enda en bild i fönstrets mjukvaruväg får skilja sig i från headless-renderingen (SPEC-11.3.2); headless-rendering och konformanssviten ritar alltid lagret.
 - **[SPEC-11.3.5]** Musens rörelse under låset (SPEC-E.2.3) räknas i klientens eget mått och är inte en del av ABI:t. Vy:s fönster lägger ihop systemets råa rörelse av musen och delar den med fönstrets skala, så att en enhet är ungefär en logisk pixel vid systemets vanliga pekarhastighet; headless är rörelsen fallets egna tal.
 - **[SPEC-11.3.6]** Ljudet (SPEC-F.2.7) blandas i klientens eget mått, som inte är en del av ABI:t. Vy:s fönster blandar spelningarna till två kanaler om 16 bitar och 48 000 prover i sekunden: mellan två av ett ljuds prover går blandningen rakt, och klientens egen ljudstyrka är hälften av enhetens fulla utslag: det är vad en spelning på full styrka ger, och summan av allt som spelas kläms dit. Blandningen skickas till systemets vågutgång på Windows och till ALSA på Linux när biblioteket finns. Utgången öppnas när något ska höras och stängs när ingenting har spelats på en halv minut; en utgång som inte gick att öppna eller som slutade ta emot prövas igen vid en senare spelning, tidigast efter fem sekunder och med dubbelt så lång väntan för varje gång i rad, som mest fem minuter, och klientens logg får en rad när en utgång öppnas och en när ingen finns. Där ingen utgång tar emot blandningen, och på macOS, hörs ingenting; spelningarna tar då slut efter klientens klocka (SPEC-F.2.8), och allt annat är som förut. Headless öppnas ingen enhet. Märket för en sida som låter (SPEC-F.2.8) står kvar en och en halv sekund efter att det sista ljudet tog slut, så att det inte blinkar i takt med korta ljud, och försvinner genast när ljudet bryts enligt SPEC-F.2.6.
 - **[SPEC-11.3.7]** Tangenter kring muslåset är klientens eget mått utöver SPEC-F.3.1. En Ctrl-tangent som hölls nere när låset släpptes, av användaren, av klienten eller av sidan, är sidans tills den har släppts upp: tangenter som trycks med den gör inga kommandon i klienten, så en spelare som duckar när sidan släpper låset stänger inte fliken med nästa steg. Tangenten som tystar fliken (Ctrl+M i Vy) tystar också då. Meta (Cmd på en Mac) räknas inte som Ctrl i SPEC-F.3.1: klientens kommandon med Meta gäller också medan musen är låst. En flik vars sida har haft musen låst sedan den laddades stängs med Ctrl+W först vid ett andra tryck inom två sekunder från det första; efter det första står det i adressfältet, där sidan inte kan rita, att ett tryck till stänger fliken. En spelare vars lås släpptes utan att den märkte det, av spelets egen meny eller av att fönstret tappade fokus ett ögonblick, stänger alltså inte fliken, och med den sista fliken klienten, med ett enda tryck. Med Cmd+W och för en sida som inte har haft låset stängs fliken som förut med ett tryck. En nedhållen tangent är ett tryck: dess upprepningar varken frågar eller stänger. Och de tangenter som fönstersystemet självt hittar på när fönstret tappar eller får fokus, och de modifierare det då säger, räknar klienten inte som att användaren släppte eller tryckte en Ctrl-tangent: en Ctrl som hölls genom ett ögonblick utan fokus är fortfarande sidans.
@@ -227,6 +227,7 @@ Loggen gör varje nyckel en utgivare tagit i bruk synlig i efterhand; den är en
 - **[SPEC-11.3.11]** Hur klienten frågar om `messaging` och om en motpart i Brev (bilaga J) är klientens eget mått och inte en del av ABI:t. Vy:s fönster ställer frågorna i sin egen rad som SPEC-11.3.8 säger. Frågan om `messaging` säger vilken sajt som frågar och att sajten får veta vem användaren är och skicka och ta emot krypterade brev i användarens namn med nycklar som stannar i klienten; när ingen är inloggad är svaren att logga in och nej, som för identitet. Frågan om en motpart säger kontots namn och ID-tjänst, och vid en ny nyckel för ett konto som plånboken känner att nyckeln är en annan än förut. Ett ja räknas som i SPEC-11.3.8.
 - **[SPEC-11.3.12]** Hur skrivrutan och sökrutan i bilaga K ser ut, och hur klienten frågar om vidarebefordran, är klientens eget mått och inte en del av ABI:t. Vy:s fönster ritar rutorna i den fasta stil och den färg sidan valde (SPEC-K.2.4), med klientens egen markör och markering, och frågar i sin rad som SPEC-11.3.11, med båda kontonas namn och ID-tjänst. Rollen `ui` är samma typsnitt för alla sidor.
 - **[SPEC-11.3.13]** Vad klienten säger i sin egen rad om förseglad text (bilaga K) är klientens eget mått och inte en del av ABI:t. Medan en ruta har tangenterna (SPEC-K.4.1) står ett märke i Vy:s adressfält, där sidan inte kan rita (SPEC-9.6.1): "förseglad ruta: sidan ser inte det du skriver", eller "förseglad ruta" när adressen annars inte skulle ha sin plats; en ruta som sidan har ritat själv får inget märke, och i helskärm står raderna kvar så länge märket gör det (SPEC-11.3.9). Frågan om `messaging` (SPEC-11.3.11) säger i varje formulering om sidan är förseglad och aldrig ser texten i breven, eller läser breven, som en sida utan bilaga K gör. Frågan om att kopiera ett brev (SPEC-K.2.11) säger vilken sajt som frågar och att andra program kan läsa urklippet; svaren är att kopiera och att avbryta, och ett ja räknas som i SPEC-11.3.8. Frågan om att vidarebefordra ett brev (SPEC-K.2.10) säger vilken sajt som frågar, det konto brevet först var från, för ett vidarebefordrat brev som dess avsändare uppger det och då också det konto som skickade det, och det konto det skulle gå till, vart och ett med namn och ID-tjänst som i frågan om en motpart (SPEC-11.3.11) och med tjänstens värd visad som ett för långt namn i SPEC-11.3.8, och att mottagaren får det som vidarebefordrat från det första kontot (SPEC-K.2.16); svaren är att skicka och att avbryta, och ett ja räknas som i SPEC-11.3.8. När Ctrl+C har lagt användarens markering i ett brev i urklippet (SPEC-K.4.3) står "Kopierat ur ett brev" i adressfältet i några sekunder, eller "kopierat brev" när adressen annars inte skulle ha sin plats, så att användaren alltid vet att ett brev har hamnat där. Håller klienten tillbaka en text som användaren klistrar in eller som inmatningsmetoden lämnar, för att den är ett brev som klienten har kopierat (SPEC-K.2.11), står det i adressfältet i några sekunder: "Vy klistrar inte in ett kopierat brev i en sida", eller "kopierat brev klistras inte in" när adressen annars inte skulle ha sin plats.
+- **[SPEC-11.3.14]** Handkontrollen (SPEC-L.33) läses i klientens eget mått, som inte är en del av ABI:t. Vy:s fönster läser högst fyra kontroller, på Windows genom XInput och på Linux genom `/dev/input/js0` till `js3` i Xbox-drivrutinens ordning och för Sonys kontroller i deras drivrutins, och inga på macOS. Det läser dem bara medan en sida med ABI 1.9 visas, i en egen tråd ungefär 250 gånger i sekunden. De 15 procenten av en spaks väg som ligger närmast mitten är vila, och resten delas om så att den börjar på 0; av en avtryckares väg är de första 5 procenten vila. Hela vägen ges i 127 steg åt varje håll, så att det finaste i just den här kontrollen inte går att läsa. En knapp som trycks ned och släpps mellan två frames är nere i den första av dem. Medan klienten frågar användaren något som en muslåsning ger vika för (SPEC-E.2.4) är kontrollen inte sidans.
 - **[SPEC-11.4.1]** Devtools kan spela in alla events och värd-svar för en session och spela upp dem mot samma modul för exakt reproduktion.
 - **[SPEC-11.5.1]** Klienten har inget tilläggssystem.
 
@@ -843,7 +844,18 @@ process som har fönstret, som plånbokens nycklar (SPEC-J.2.7).
 Tillägg till ABI 1.8 enligt SPEC-5.3.5, SPEC-D.1.2, SPEC-E.1.2, SPEC-F.1.2, SPEC-G.1.2, SPEC-H.1.2,
 SPEC-I.1.2, SPEC-J.1.2 och SPEC-K.1.2: nya nummer, inga ändrade. §5, bilaga A, C, D, E, F, G, H, I, J och K
 står orörda och gäller fullt ut i en 1.9-klient. Bilagan gäller ABI:ts minor-version, den som står i
-manifestets `abi`. Hotanalys: `docs/reviews/hotanalys-hud-och-leder.md`; bakgrunden står i
+manifestets `abi`. Hotanalys: `docs/reviews/hotanalys-hud-och-leder.md` för L.2 och L.3 och
+`docs/reviews/hotanalys-gnistor-och-band.md` för L.4 och L.5, `docs/reviews/hotanalys-ritstil.md` för
+L.6 och L.7, `docs/reviews/hotanalys-skarpedjup.md` för L.8 och L.9 och
+`docs/reviews/hotanalys-kantljus.md` för L.10 och L.11, `docs/reviews/hotanalys-luft.md` för L.12 och
+L.13, `docs/reviews/hotanalys-vatten.md` för L.14 och L.15 och `docs/reviews/hotanalys-manga.md` för
+L.16 och L.17, `docs/reviews/hotanalys-material.md` för L.18 och L.19 och
+`docs/reviews/hotanalys-urklipp.md` för L.20 och L.21, `docs/reviews/hotanalys-spegling.md`
+för L.22 och L.23, `docs/reviews/hotanalys-skugga-langt-bort.md` för L.24 och L.25,
+`docs/reviews/hotanalys-genomsken.md` för L.26 och L.27, `docs/reviews/hotanalys-vind.md` för
+L.28 och L.29, `docs/reviews/hotanalys-molnskugga.md` för L.30 och L.31,
+`docs/reviews/hotanalys-paketets-filer.md` för L.32, `docs/reviews/hotanalys-handkontroll.md`
+för L.33 och `docs/reviews/hotanalys-malade-bilder.md` för L.34 och L.35; bakgrunden står i
 `docs/3d-lager/studio/README.md`. Bilagan fryses med den första klient som släpps med `abi_version()` 109
 (SPEC-L.1.2); statusraden överst säger vilken release det är.
 
@@ -871,7 +883,7 @@ utan dem ritas som förut.
 
 - **[SPEC-L.2.1]** `m3_skin(ptr, len)` är ny i 1.9 med signaturen ovan, den sextioandra importen i förteckningen, och läser `len` byte vid `ptr`, little-endian: `n: u32`, `k: u32`, `j: u32`, `n` hörn om 44 byte (`x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8; a0, a1, a2, a3: u8; b0, b1, b2, b3: u8`) och `k` index (`u16`). Ett hörns 36 första byte är ett hörn som i SPEC-D.5.1, `a0`–`a3` dess leder och `b0`–`b3` deras vikter. Den prövar i den här ordningen och returnerar det första som gäller: `E_ARG` när `len` är under 12 eller över 12 + 44 · 65 536 + 2 · 3 000 000 (utan kopia), eller när byten inte ligger i modulens minne; `E_ARG` när `n`, `k`, ett index, ett läge, en normal, en bildkoordinat eller ett hörns fjärde färgbyte bryter mot det SPEC-D.5.1 kräver av en modell, när `len` inte är `12 + 44·n + 2·k`, när `j` inte är 1–256, när en led i ett hörn är `j` eller större, eller när ett hörns fyra vikter inte summerar till 255; `E_QUOTA` enligt SPEC-D.4.4, där modellen räknas med sitt `len`, eller när instansen redan har fått id 2^31 − 1. Annars blir modellen levande och `m3_skin` returnerar dess id, ur samma följd som `m3_model` (SPEC-D.5.1). Den kräver ingen capability och gäller med eller utan öppen lista. Modellen har hud med `j` leder; `m3_drop` släpper den som en annan modell (SPEC-D.5.2), och en `MESH` eller `GLASS` ritar den med hörnens lägen och normaler som de står, utan att böja den.
 - **[SPEC-L.2.2]** `dl_bend(model, ptr, joints)` är ny i 1.9 med signaturen ovan, den sextiotredje importen i förteckningen, och läser `72 + 48 · joints` byte vid `ptr`: de 72 byte som `dl_mesh` läser (SPEC-D.5.4), och sedan `joints` ledmatriser `J[12]: f32`, rad för rad (3 × 4, från modellens hörn som de står till där leden har dem). Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista eller enligt SPEC-L.2.3; `E_ARG` när `joints` inte är 1–256; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2), enligt SPEC-D.4.3 och SPEC-L.2.3, när listan redan har 1 024 `BEND`, eller när dess `BEND` med den här skulle ha mer än 65 536 leder; `E_ARG` när byten inte ligger i modulens minne, när `model` inte är en levande modells id, när modellen saknar hud eller när `joints` inte är modellens antal leder; `E_RESOURCE` när `image` inte är 0 och inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när bilden inte är kvadratisk med en sida som är en 2-potens högst 1024, när ett tal i matrisen eller i en ledmatris inte är ändligt med belopp högst 2^20, när en kanal i `tint` inte ligger i 0–2 eller `gloss` inte i 0–1, eller när `flags` har en annan bit än 0, 1 och 2 satt. Ett anrop som returnerar ett fel lägger ingenting i listan.
-- **[SPEC-L.2.3]** I en lista hör `BEND` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE` och `RELIEF` och före dess `GLASS`: `dl_bend` ger `E_DL_STATE` när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF` eller `BEND`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade` eller `dl_relief` efter en `BEND` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1 och SPEC-I.2.1 säger, och en `dl_glass` lägger sin `GLASS` efter den. En lista har högst 1 024 `BEND` med sammanlagt högst 65 536 leder, och gränserna i SPEC-D.4.3 räknar varje `BEND` som en `MESH`: högst 4 096 `MESH`, `BEND` och `GLASS` tillsammans, och deras modellers trianglar och hörn tillsammans.
+- **[SPEC-L.2.3]** I en lista hör `BEND` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND` och `CLOUDS`, i vilken ordning som helst med dess `MANY`, och före dess `GLASS`: `dl_bend` ger `E_DL_STATE` när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND`, `CLOUDS`, `BEND` eller `MANY`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade` eller `dl_relief` efter en `BEND` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1 och SPEC-I.2.1 säger, och en `dl_toon` som SPEC-L.6.1, en `dl_focus` som SPEC-L.8.1, en `dl_rim` som SPEC-L.10.1, en `dl_air` som SPEC-L.12.1 en `dl_matter` som SPEC-L.18.1, en `dl_cut` som SPEC-L.20.1, en `dl_mirror` som SPEC-L.22.1, en `dl_far` som SPEC-L.24.1, en `dl_sheer` som SPEC-L.26.1, en `dl_wind` som SPEC-L.28.1 och en `dl_clouds` som SPEC-L.30.1 säger, och en `dl_glass` lägger sin `GLASS` efter den. En lista har högst 1 024 `BEND` med sammanlagt högst 65 536 leder, och gränserna i SPEC-D.4.3 räknar varje `BEND` som en `MESH`: högst 4 096 `MESH`, `BEND` och `GLASS` tillsammans, och deras modellers trianglar och hörn tillsammans.
 - **[SPEC-L.2.4]** `BEND` är opkod 0x15 med fälten ovan i den ordningen, little-endian, `74 + 48 · joints` byte med opkoden, och skapas bara av `dl_bend`: modellens id, matrisen, bildens resurs (0: ingen), färgtonen, glansen och flaggorna som i en `MESH` (SPEC-D.6.2), antalet leder och ledmatriserna, med värdena som `dl_bend` prövade dem. `flags` bit 0 är `olyst`, bit 1 `kastar skugga` och bit 2 `tar emot skugga`.
 - **[SPEC-L.2.5]** Den som ritar litar inte på listan: inget lager ritas när listans `BEND` inte står som SPEC-L.2.3 säger, är fler än den tillåter eller har fler leder, eller när en `BEND` har ett antal leder som inte är 1–256; och en `BEND` ritas inte när dess modell inte finns hos den som ritar eller saknar hud, när `joints` inte är modellens antal leder, när dess bild inte finns, inte är avkodad eller inte är kvadratisk med en sida som är en 2-potens högst 1024, eller när ett värde bryter mot SPEC-L.2.2. Listans övriga opkoder ritas ändå.
 - **[SPEC-L.2.6]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `BEND` efter dess `MESH` och före dess `GLASS`, i listans ordning. En `BEND` som inte ryms ritas inte, och inte heller någon `BEND` eller `GLASS` efter den eller någon av listans övriga opkoder, och överskridandet levereras som `KIND_BUDGET` (SPEC-5.3.3), som för en `MESH`.
@@ -881,4 +893,521 @@ utan dem ritas som förut.
 Reglerna lägger till D.7, H.3 och I.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal, och
 hur nära dem en implementation ska ligga står i SPEC-11.3.3.
 
-- **[SPEC-L.3.1]** En `BEND` ritas som den `MESH` den vore med samma modell, matris, bild, färgton, glans och flaggor, efter listans `MESH` och i listans ordning, i allt som D.7, H.3 och I.3 säger om en `MESH`, också i skuggkartan, förpasset och reliefen, med en skillnad: modellens hörn är böjda. Hörnet med läget `p`, normalen `n`, lederna `a0`–`a3` och vikterna `b0`–`b3` (SPEC-L.2.1) har matrisen `B = Σ (b_i / 255) · J_{a_i}`, summan för `i` från 0 till 3 av ledmatriserna (SPEC-L.2.2) som 3 × 4-matriser, och ritas med läget `B · (p, 1)` och normalen `n` gånger kofaktormatrisen av `B`:s övre 3 × 3, med omvänt tecken när dess determinant är negativ, som SPEC-D.7.4 gör med en `MESH`s matris, och sedan delad med sin längd: en normal med längden 0 förblir 0 (SPEC-D.7.4). Hörnets bildkoordinat och färg är som de står.
+- **[SPEC-L.3.1]** En `BEND` ritas som den `MESH` den vore med samma modell, matris, bild, färgton, glans och flaggor, efter listans `MESH` och i listans ordning, i allt som D.7, H.3 och I.3 säger om en `MESH`, också i skuggkartan, förpasset och reliefen, med två skillnader: vilken sida som ljussätts (SPEC-L.3.2) och att modellens hörn är böjda. Hörnet med läget `p`, normalen `n`, lederna `a0`–`a3` och vikterna `b0`–`b3` (SPEC-L.2.1) har matrisen `B = Σ (b_i / 255) · J_{a_i}`, summan för `i` från 0 till 3 av ledmatriserna (SPEC-L.2.2) som 3 × 4-matriser, och ritas med läget `B · (p, 1)` och normalen `n` gånger kofaktormatrisen av `B`:s övre 3 × 3, med omvänt tecken när dess determinant är negativ, som SPEC-D.7.4 gör med en `MESH`s matris, och sedan delad med sin längd: en normal med längden 0 förblir 0 (SPEC-D.7.4). Hörnets bildkoordinat och färg är som de står.
+- **[SPEC-L.3.2]** En `BEND` ljussätts på den sida som ögat ser: där normalen `n` i SPEC-D.7.4, före reliefen (SPEC-I.3.6), pekar från ögat, `n·v < 0`, används `n − 2 · (n·v) · v` i dess ställe, också för skuggans förflyttning (SPEC-D.7.5) och i spegelbilden (SPEC-L.23.1). Insidan av ett tyg som kommer fram när figuren böjs får så ljuset som sin omgivning, och inte det som faller på dess andra sida. En `MESH` och en instans av en `MANY` ljussätts som SPEC-D.7.4 säger.
+
+### L.4 Gnistor och band
+
+3D-lagret får gnistor och band: många små kvadrater vända mot ögat, för eld, gnistor, damm och
+magi, och band genom en rad punkter, för spåret efter ett svärd eller en besvärjelse. Sidan räknar
+varje gnistas och punkts läge, storlek, färg och vridning i varje bild, med sina egna slumptal ur
+ett frö om den vill ha slump (SPEC §2, princip 5); klienten gör kvadraterna och banden av listan
+och ritar dem som glas, utan slump, klocka eller tillstånd mellan bilderna. Ingen av dem kräver en
+capability, och inget i bilaga D, H, I eller L.2 och L.3 ändras: en lista utan dem ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 1.9 |
+| 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x16 | `SPARKS` | image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | 19 + 24 · count | 1.9 |
+| 0x17 | `TRAIL` | image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8 | 18 + 20 · count | 1.9 |
+
+- **[SPEC-L.4.1]** `dl_sparks(ptr, count)` är ny i 1.9 med signaturen ovan, den sextiofjärde importen i förteckningen, och läser `24 + 24 · count` byte vid `ptr`, little-endian: `image: i32`, `tint[3]: f32`, `cells: i32`, `flags: i32` och sedan `count` gnistor om 24 byte (`x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16`). Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista eller enligt SPEC-L.4.3; `E_ARG` när `count` inte är 1–16 384; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2), enligt SPEC-D.4.3 och SPEC-L.4.3, eller när listans gnistor med de här skulle vara fler än 65 536; `E_ARG` när byten inte ligger i modulens minne; `E_RESOURCE` när `image` inte är 0 och inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när bilden inte är kvadratisk med en sida som är en 2-potens högst 1024, när en kanal i `tint` inte ligger i 0–64, när `cells` inte är 1–16, när `flags` har en annan bit än 1 satt, när ett läge eller en storlek inte är ett ändligt tal med belopp högst 2^20, när en storlek är negativ, när en gnistas `cell` inte är mindre än `cells · cells` eller när dess sjätte byte inte är 0. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.4.2]** `dl_trail(ptr, count)` är ny i 1.9 med signaturen ovan, den sextiofemte importen i förteckningen, och läser `20 + 20 · count` byte vid `ptr`, little-endian: `image: i32`, `tint[3]: f32`, `flags: i32` och sedan `count` punkter om 20 byte (`x, y, z, width: f32; r, g, b, a: u8`). Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista eller enligt SPEC-L.4.3; `E_ARG` när `count` inte är 2–256; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller enligt SPEC-D.4.3 och SPEC-L.4.3; `E_ARG` när byten inte ligger i modulens minne; `E_RESOURCE` när `image` inte är 0 och inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när bilden inte är kvadratisk med en sida som är en 2-potens högst 1024, när en kanal i `tint` inte ligger i 0–64, när `flags` har en annan bit än 1 satt, när ett läge eller en bredd inte är ett ändligt tal med belopp högst 2^20 eller när en bredd är negativ. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.4.3]** I en lista hör `SPARKS` och `TRAIL` till 3D-delen (SPEC-D.4.2) och står där en `GLASS` får stå: efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF` och `BEND`, i vilken ordning som helst med dess `GLASS` och med varandra. `dl_sparks` och `dl_trail` ger `E_DL_STATE` när listan inte har en `SCENE` eller när dess senaste opkod inte hör till 3D-delen, som `dl_glass` (SPEC-H.2.1); en `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief` eller `dl_bend` efter en `SPARKS` eller `TRAIL` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1 och SPEC-L.2.3 säger. En lista har sammanlagt högst 65 536 gnistor i sina `SPARKS`, och gränserna i SPEC-D.4.3 räknar varje `SPARKS` och `TRAIL` som en `MESH` vars modell har de trianglar och hörn som SPEC-L.5.1 och SPEC-L.5.2 gör: två trianglar och fyra hörn för varje gnista, och `2 · (count − 1)` trianglar och `2 · count` hörn för ett band.
+- **[SPEC-L.4.4]** `SPARKS` och `TRAIL` är opkoderna 0x16 och 0x17 med fälten ovan i den ordningen, little-endian, `19 + 24 · count` respektive `18 + 20 · count` byte med opkoden, och skapas bara av `dl_sparks` och `dl_trail`, med värdena som de prövade dem. `flags` bit 1 är `adderande`, som i en `GLASS` (SPEC-H.2.5).
+- **[SPEC-L.4.5]** Den som ritar litar inte på listan: inget lager ritas när listans `SPARKS` och `TRAIL` inte står som SPEC-L.4.3 säger, när dess gnistor är fler än den tillåter, eller när en `SPARKS` har ett `count` som inte är 1–16 384 eller en `TRAIL` ett som inte är 2–256; och en `SPARKS` eller `TRAIL` ritas inte när dess bild inte finns, inte är avkodad eller inte är kvadratisk med en sida som är en 2-potens högst 1024, eller när ett värde bryter mot SPEC-L.4.1 eller SPEC-L.4.2. Listans övriga opkoder ritas ändå.
+- **[SPEC-L.4.6]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `SPARKS` och `TRAIL` med dess `GLASS`, efter dess `MESH` och `BEND`, i listans ordning. En `SPARKS` eller `TRAIL` som inte ryms ritas inte, och inte heller någon `GLASS`, `SPARKS` eller `TRAIL` efter den eller någon av listans övriga opkoder, och överskridandet levereras som `KIND_BUDGET` (SPEC-5.3.3), som för en `GLASS`.
+
+### L.5 Hur gnistor och band ritas
+
+Reglerna lägger till D.7, H.3, I.3 och L.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal,
+och hur nära dem en implementation ska ligga står i SPEC-11.3.3. Med `view` som `[R | t]`
+(SPEC-D.7.4) är `R0` och `R1` `R`:s första och andra rad och `o = −Rᵀ·t` ögat i världen.
+
+- **[SPEC-L.5.1]** En `SPARKS` gör av varje gnista, i opkodens ordning, en kvadrat vänd mot ögat. Med `n = cells`, `p = (x, y, z)`, `s = size / 2`, `θ = 2π · turn / 65 536` och för hörnen `k` = 0, 1, 2 och 3 talen `(dx, dy)` = (−1, −1), (1, −1), (1, 1) och (−1, 1) har hörn `k` läget `p + s · ((dx · cos θ − dy · sin θ) · R0 + (dx · sin θ + dy · cos θ) · R1)`, bildkoordinaten `((cell mod n + (1 + dx) / 2) / n, (⌊cell / n⌋ + (1 − dy) / 2) / n)`, färgen `(r, g, b)` och alfa `a / 255`, och gnistans trianglar är hörnen (0, 1, 2) och (0, 2, 3) i den ordningen. När `view` vrider utan att skala är `R0` och `R1` ögats höger och upp i världen, och kvadraten har sidan `size` och är vriden `θ` moturs som ögat ser den.
+- **[SPEC-L.5.2]** En `TRAIL` med punkterna `p_0` till `p_{m−1}` (`m = count`) gör ett band vänt mot ögat. Med `d_i = p_{i+1} − p_{i−1}`, där `p_{−1}` är `p_0` och `p_m` är `p_{m−1}`, och `e_i` vektorprodukten `d_i × (o − p_i)` normerad (en vektor med längden 0 förblir 0, som i SPEC-D.7.4), har punkt `i` två hörn: `A_i = p_i + (width_i / 2) · e_i` med bildkoordinaten `(i / (m − 1), 0)` och `B_i = p_i − (width_i / 2) · e_i` med bildkoordinaten `(i / (m − 1), 1)`, båda med punktens färg `(r, g, b)` och alfa `a / 255`. Bandets trianglar är, för `i` från 0 till `m − 2` och i den ordningen, `(A_i, B_i, B_{i+1})` och `(A_i, B_{i+1}, A_{i+1})`.
+- **[SPEC-L.5.3]** En `SPARKS` eller `TRAIL` ritas bland listans `GLASS`, i listans ordning, som den `GLASS` (SPEC-H.3.2) den vore med en modell av de hörn och trianglar som SPEC-L.5.1 eller SPEC-L.5.2 gör, i världen (matrisen är identiteten), opkodens `image` och `tint`, `gloss` 0, `olyst`, utan att ta emot skugga och `adderande` när dess `flags` säger det, med en skillnad: i stället för `opacity · α` är `a` i SPEC-H.3.2 hörnens alfa, interpolerad perspektivriktigt som deras färg, gånger `α`. Som en `GLASS` ritas de inte i skuggkartan.
+
+### L.6 Ritstil
+
+3D-lagret kan ritas tecknat, som rutor ur en handritad film: solens och lampornas ljus faller i
+några få toner i stället för en jämn övergång, skuggsidan får en egen färg, ljuset från himlen
+jämnas ut över en kropp, och tuschlinjer dras där en form slutar mot något bakom den och där en yta
+viker sig. Linjerna ritas ur förpasset i SPEC-I.3.1, som har djupet och normalen i varje pixel.
+`TOON` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.5 ändras utom att `BEND` får
+stå efter en `TOON` (SPEC-L.2.3): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 66 | `dl_toon(ptr: i32) -> i32` | `(i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x18 | `TOON` | bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32 | 46 | 1.9 |
+
+- **[SPEC-L.6.1]** I en lista hör `TOON` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE` och `RELIEF` och före dess `BEND`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver en `LOOK`: `dl_toon` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK`, när den redan har en `TOON` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE` eller `RELIEF`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade` eller `dl_relief` efter en `TOON` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1 och SPEC-I.2.1 säger.
+- **[SPEC-L.6.2]** `dl_toon(ptr)` är ny i 1.9 med signaturen ovan, den sextiosjätte importen i förteckningen, och läser 48 byte vid `ptr`, little-endian: `bands: i32`, `soft: f32`, `shadow[3]: f32`, `flat: f32`, `ink: f32`, `ink_rgb[3]: f32`, `edge: f32` och `crease: f32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.6.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när byten inte ligger i modulens minne, när `bands` inte är 0–4, när ett av talen inte är ändligt, när `soft` inte ligger i 0–0,25, en kanal i `shadow` inte i 0–2, `flat` inte i 0–1, `ink` inte i 0–4, en kanal i `ink_rgb` inte i 0–1, `edge` inte i 0,001–1 eller `crease` inte i 0–180. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.6.3]** `TOON` är opkod 0x18 med fälten ovan i den ordningen, little-endian, 46 byte med opkoden, och skapas bara av `dl_toon`, med värdena som den prövade dem (`bands` som en byte).
+- **[SPEC-L.6.4]** Den som ritar litar inte på listan: inget lager ritas när listans `TOON` inte står som SPEC-L.6.1 säger, när den har fler än en, eller när ett värde i den bryter mot SPEC-L.6.2.
+- **[SPEC-L.6.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `TOON` med dess `SCENE`, före dess `MESH`, som `SHADE` (SPEC-I.2.7).
+
+### L.7 Hur ritstilen ritas
+
+Reglerna lägger till D.7, H.3, I.3 och L.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal,
+och hur nära dem en implementation ska ligga står i SPEC-11.3.3. De gäller varje `MESH` och `BEND`
+som inte är `olyst` i en lista med en `TOON`; `GLASS`, `SPARKS` och `TRAIL` ritas som förut. `k` är
+`bands`, `h = soft · k` och `s` skalan.
+
+- **[SPEC-L.7.1]** Toner: med `k ≥ 1` ersätts solens faktor `max(0, n·l) · S` i SPEC-D.7.4 av `T(max(0, n·l) · S)` och varje ljus faktor `max(0, n·l)` i SPEC-H.3.1 av `T(max(0, n·l))`, där för `x` i 0–1 `u = k · x + ½`, `j = ⌊u⌋`, `f = u − j`, `w = clamp((f − 1 + h) / h, 0, 1)` när `h > 0` och annars 0, och `T(x) = min(1, (j + w) / k)`. Glansens term `max(0, n·h)^(8 + 120·gloss)` i SPEC-D.7.4 och SPEC-H.3.1 blir 1 där den är minst ½ och annars 0. Med `k = 0` gäller SPEC-D.7.4 och SPEC-H.3.1 som de står.
+- **[SPEC-L.7.2]** Skuggsidans färg och ljuset från himlen: med `k ≥ 1` multipliceras himlens och markens term `sky · up + ground · down` i SPEC-D.7.4, för varje kanal `c`, med `shadow_c + (1 − shadow_c) · T(max(0, n·l) · S)`; och för varje `k` är `up = ½ + ½ · (1 − flat) · n.y` och `down = ½ − ½ · (1 − flat) · n.y` före skuggan i vrår (SPEC-I.3.3), som multiplicerar dem som förut.
+- **[SPEC-L.7.3]** Linjer: med `ink` över 0 ritar listan förpasset i SPEC-I.3.1 också när den saknar `SHADE` eller dess `ao_strength` och `shafts` är 0, med dess `BEND` som de `MESH` de vore (SPEC-L.3.1). En pixel `p` med en yta, djupet `z` och normalen `N` i förpasset är en kant när en av de fyra pixlarna `q` bredvid den, `(x ± 1, y)` och `(x, y ± 1)`, i fönstret saknar yta, har ett djup `z_q` med `z_q · e > 1 + edge`, eller, med `crease` över 0, har `z_q ≥ z · (1 − edge)` och en normal `N_q` med `N·N_q < cos(crease°)`. Där är `e = min(1/z, 2/z − 1/z_o)`, med `z_o` djupet i pixeln `o` på andra sidan `p` från `q`, och `e = 0` när `o` inte är i fönstret; utan yta i `o` är `p` en kant ändå. Längs en plan yta är `1/z` rät i fönstret, så `1/e` är djupet där ytan genom `o` och `p` går vidare, och en mark som ögat ser snett ända mot horisonten är ingen kant. Med `W = max(1, ⌊ink · s + ½⌋)` ligger pixeln `(x, y)` på en linje när en kant `(x', y')` uppfyller `−⌊(W − 1) / 2⌋ ≤ x − x' ≤ ⌈(W − 1) / 2⌉` och detsamma för `y`.
+- **[SPEC-L.7.4]** Linjerna ritas in i lagret när listans `MESH`, `BEND` och `MANY` som inte är `olyst` har ritats: varje prov (SPEC-D.7.2) i en pixel på en linje får färgen `(ink_rgb − R) / exposure` per kanal i stället för sin, och det mindre av sitt djup och linjens; `R` är det solstrålarna lägger till i pixeln (SPEC-I.3.7), 0 utan dem, och med `exposure` 0 är färgen 0. En linje som inget täcker får så just `ink_rgb` som sitt `P` i SPEC-H.3.3: den är tusch i bildens ljus, och varken exponeringen eller strålarna ljusar upp den. Linjens djup är SPEC-D.7.2:s för det minsta `z` i förpasset bland de kanter `(x', y')` som gör pixeln till en på en linje (SPEC-L.7.3). Sedan ritas listans `olyst` `MESH`, `BEND` och `MANY` i listans ordning, och efter dem `WATER`, `GLASS`, `SPARKS` och `TRAIL` som förut. Det som står framför en linje täcker den alltså, och det som är genomskinligt lägger sig över den; det som står bakom den gör det inte. SPEC-H.3.3 till SPEC-H.3.5 och SPEC-I.3.8 gäller sedan för den som för allt annat i bilden. I spegelbilden (SPEC-L.23.1) finns inga linjer, och en lista utan linjer ritas i listans ordning.
+
+### L.8 Skärpedjup
+
+3D-lagret kan ritas som genom en kameras lins: skarpt på ett avstånd från ögat och allt mjukare
+framför och bakom det, så att det som står långt bort i en stor bild blir en bakgrund. Det mjuka
+räknas ur förpasset i SPEC-I.3.1, som har djupet i varje pixel, och vägs så att det som är skarpt
+inte smetas ut över det som är mjukt bakom det. `FOCUS` kräver ingen capability, och inget i bilaga
+D, H, I eller L.2–L.7 ändras utom att `BEND` får stå efter en `FOCUS` (SPEC-L.2.3): en lista utan den
+ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 67 | `dl_focus(ptr: i32) -> i32` | `(i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x19 | `FOCUS` | distance, sharp, range, blur: f32; size: u8 | 18 | 1.9 |
+
+- **[SPEC-L.8.1]** I en lista hör `FOCUS` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF` och `TOON` och före dess `BEND`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver en `LOOK`: `dl_focus` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK`, när den redan har en `FOCUS` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF` eller `TOON`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief` eller `dl_toon` efter en `FOCUS` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1 och SPEC-L.6.1 säger.
+- **[SPEC-L.8.2]** `dl_focus(ptr)` är ny i 1.9 med signaturen ovan, den sextiosjunde importen i förteckningen, och läser 20 byte vid `ptr`, little-endian: `distance: f32`, `sharp: f32`, `range: f32`, `blur: f32` och `size: i32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.8.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när byten inte ligger i modulens minne, när ett av talen inte är ändligt, när `distance` eller `sharp` inte ligger i 0–1 000 000, `range` inte i 0,001–1 000 000, `blur` inte i 0–1 eller `size` inte är 1–4. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.8.3]** `FOCUS` är opkod 0x19 med fälten ovan i den ordningen, little-endian, 18 byte med opkoden, och skapas bara av `dl_focus`, med värdena som den prövade dem (`size` som en byte).
+- **[SPEC-L.8.4]** Den som ritar litar inte på listan: inget lager ritas när listans `FOCUS` inte står som SPEC-L.8.1 säger, när den har fler än en, eller när ett värde i den bryter mot SPEC-L.8.2.
+- **[SPEC-L.8.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `FOCUS` med dess `SCENE`, före dess `MESH`, som `SHADE` (SPEC-I.2.7).
+
+### L.9 Hur skärpedjupet ritas
+
+Reglerna lägger till D.7, H.3, I.3, L.3 och L.7 och gäller som dem (SPEC-D.7.7): de är skrivna i reella
+tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3. De gäller en lista med en
+`FOCUS` vars `blur` är över 0; med `blur` 0 ritas lagret som utan den. `(x, y)` är en pixel, `x`
+kolumner från vänster och `y` rader uppifrån, och `n` är `size`.
+
+- **[SPEC-L.9.1]** Avståndet: listan ritar förpasset i SPEC-I.3.1 också när den saknar `SHADE` eller dess `ao_strength` och `shafts` är 0 och saknar en `TOON` med `ink` över 0, med dess `BEND` som de `MESH` de vore (SPEC-L.3.1). Pixelns avstånd `d` är `z` när den har en yta och annars `SCENE`s `far`, och den är mjuk med talet `t = blur · clamp((|d − distance| − sharp) / range, 0, 1)`.
+- **[SPEC-L.9.2]** Det mjuka: av `P`, pixelns färg i SPEC-H.3.3 efter solstrålarna (SPEC-I.3.7) och före glöden, görs storlek 0 med två delar i varje punkt, `C0 = t · P` per kanal och `w0 = t`, och storlek 1 till `n` som glödens i SPEC-H.3.4: varje storlek hälften av den före, varje punkt medelvärdet av de fyra i storleken före, ett index utanför ersatt av det sista, för `C` och `w` var för sig. Storlek `n` suddas sedan med vikterna `(1, 4, 6, 4, 1) / 16`, först längs raderna och sedan längs kolumnerna, med index utanför ersatta av det närmaste, till `Cn` och `wn`.
+- **[SPEC-L.9.3]** Pixeln `(x, y)` läser `Cn` och `wn` bilinjärt i punkten `((x + ½) / 2^n − ½, (y + ½) / 2^n − ½)` som glödens storlekar läses i SPEC-H.3.4, till `C` och `w`. Med `w > 0` får pixeln `P' = P + t · (C / w − P)` per kanal och annars `P' = P`, så att en skarp pixel inte bidrar till det mjuka och en mjuk pixel bara blandas med andra mjuka.
+- **[SPEC-L.9.4]** `P'` ersätter `P` i resten av SPEC-H.3.3 till SPEC-H.3.5 och i SPEC-I.3.8: glöden räknas av `P'`, och tonkurvan, bildens färg och skärpan som förut. Listans 2D-del ritas ovanpå som utan lager.
+
+### L.10 Kantljus
+
+En figur i motljus får en ljus kant där solen når förbi den, som i en film där solen står bakom
+det man ser. Kanten ges per bild, så att en sida kan ge sina figurer den och inte däcket eller
+marken, vars ytor också ses snett långt bort. `RIM` kräver ingen capability, och inget i bilaga D,
+H, I eller L.2–L.9 ändras utom att `BEND` får stå efter en `RIM` (SPEC-L.2.3): en lista utan den
+ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 68 | `dl_rim(ptr: i32) -> i32` | `(i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1A | `RIM` | image: u16; strength, width: f32 | 11 | 1.9 |
+
+- **[SPEC-L.10.1]** I en lista hör `RIM` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON` och `FOCUS` och före dess `BEND`, `GLASS`, `SPARKS` och `TRAIL`, högst 64 och högst en för varje bild. Den kräver en `LOOK`: `dl_rim` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS` eller `RIM`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon` eller `dl_focus` efter en `RIM` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1 och SPEC-L.8.1 säger.
+- **[SPEC-L.10.2]** `dl_rim(ptr)` är ny i 1.9 med signaturen ovan, den sextioåttonde importen i förteckningen, och läser 12 byte vid `ptr`, little-endian: `image: i32`, `strength: f32` och `width: f32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.10.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller redan har 64 `RIM`; `E_ARG` när byten inte ligger i modulens minne eller `image` är 0; `E_RESOURCE` när `image` inte är en resurs i paketet; `E_ARG` när listan redan har en `RIM` för bilden, när ett av talen inte är ändligt, när `strength` inte ligger i 0–16 eller `width` inte i 0,01–1. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.10.3]** `RIM` är opkod 0x1A med fälten ovan i den ordningen, little-endian, 11 byte med opkoden, och skapas bara av `dl_rim`, med värdena som den prövade dem (`image` som två byte).
+- **[SPEC-L.10.4]** Den som ritar litar inte på listan: inget lager ritas när listans `RIM` inte står som SPEC-L.10.1 säger, när den har fler än 64 eller två för samma bild, eller när ett värde i en av dem bryter mot SPEC-L.10.2. En `RIM` vars bild inte finns gäller ingen `MESH`.
+- **[SPEC-L.10.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `RIM` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.11 Hur kantljuset ritas
+
+Reglerna lägger till D.7, H.3, I.3, L.3 och L.7 och gäller som dem (SPEC-D.7.7): de är skrivna i
+reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.11.1]** Varje `MESH` och `BEND` som inte är `olyst` och vars bild har en `RIM` i listan får till färgen i SPEC-D.7.4, efter ljusen (SPEC-H.3.1) och före dimman, `strength · sun · r² · max(0, −v·l)` per kanal, där `n`, `v` och `l` är som i SPEC-D.7.4 och SPEC-H.3.3, med reliefens normal (SPEC-I.3.6), och `r = clamp((width − |n·v|) / width, 0, 1)`: ljust där ytan står på kant mot ögat och solen står bakom den, och inte på en yta som ses från baksidan. `GLASS`, `SPARKS` och `TRAIL` får inget kantljus.
+
+### L.12 Luft
+
+Diset i en hamn ligger lågt: tätt över vattnet och kajen och tunt högre upp, så att himlen över
+det har sina färger. Dimman i SPEC-D.7.6 och diset mot solen i SPEC-H.3.3 räknas efter avståndet
+ensamt; `AIR` låter dem tunnas ut med höjden. `AIR` kräver ingen capability, och inget i bilaga D,
+H, I eller L.2–L.11 ändras utom att `BEND` får stå efter en `AIR` (SPEC-L.2.3): en lista utan den
+ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 69 | `dl_air(ptr: i32) -> i32` | `(i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1B | `AIR` | base, falloff: f32 | 9 | 1.9 |
+
+- **[SPEC-L.12.1]** I en lista hör `AIR` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS` och `RIM` och före dess `BEND`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver en `LOOK`: `dl_air` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK`, när den redan har en `AIR` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS` eller `RIM`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus` eller `dl_rim` efter en `AIR` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1 och SPEC-L.10.1 säger.
+- **[SPEC-L.12.2]** `dl_air(ptr)` är ny i 1.9 med signaturen ovan, den sextionionde importen i förteckningen, och läser 8 byte vid `ptr`, little-endian: `base: f32` och `falloff: f32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.12.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när byten inte ligger i modulens minne, när ett av talen inte är ändligt, när `base` inte ligger i −1 048 576–1 048 576 eller `falloff` inte i 0,001–1 048 576. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.12.3]** `AIR` är opkod 0x1B med fälten ovan i den ordningen, little-endian, 9 byte med opkoden, och skapas bara av `dl_air`, med värdena som den prövade dem.
+- **[SPEC-L.12.4]** Den som ritar litar inte på listan: inget lager ritas när listans `AIR` inte står som SPEC-L.12.1 säger, när den har fler än en, eller när ett värde i den bryter mot SPEC-L.12.2.
+- **[SPEC-L.12.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `AIR` med dess `SCENE`, före dess `MESH`, som `GRADE` (SPEC-I.2.7).
+
+### L.13 Hur luften ritas
+
+Reglerna lägger till D.7 och H.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal, och
+hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.13.1]** I en lista med en `AIR` multipliceras dimmans andel i en punkt `p` i världen av en `MESH`, `BEND`, `GLASS`, `SPARKS` eller `TRAIL` (SPEC-D.7.6) med `exp(−max(0, p.y − base) / falloff)`: dimman och diset mot solen (SPEC-H.3.3) ligger som förut under höjden `base` och tunnas ut över den, till en del av `1/e` för varje `falloff` uppåt. Där inget ritas är bilden `clear` som förut.
+
+### L.14 Vatten
+
+Havet i en hamn är inte en blank skiva: små vågor bryter himlen i det, och solen ritar en gata av
+glitter mot ögat. `WATER` ritar en modell som vatten: upp till fyra vågor ger varje punkt en normal
+vid tiden `time` som sidan ger, och ytan speglar himlen och solen efter hur snett den ses. Inga hörn
+flyttas, och ingen klocka finns i klienten: samma `time` ger samma bild. `WATER` kräver ingen
+capability, och inget i bilaga D, H, I eller L.2–L.13 ändras: en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 70 | `dl_water(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1C | `WATER` | model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32 | 133 | 1.9 |
+
+- **[SPEC-L.14.1]** I en lista hör `WATER` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND`, `CLOUDS`, `BEND` och `MANY` och före dess `GLASS`, `SPARKS` och `TRAIL`, högst 16. Den kräver en `LOOK`: `dl_water` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND`, `CLOUDS`, `BEND`, `MANY` eller `WATER`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror`, `dl_far`, `dl_sheer`, `dl_wind`, `dl_clouds`, `dl_bend` eller `dl_many` efter en `WATER` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.2.3, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1, SPEC-L.22.1, SPEC-L.24.1, SPEC-L.26.1, SPEC-L.28.1 och SPEC-L.30.1 säger. Gränserna i SPEC-D.4.3 räknar varje `WATER` som en `MESH`, med sin modells trianglar och hörn.
+- **[SPEC-L.14.2]** `dl_water(model, ptr)` är ny i 1.9 med signaturen ovan, den sjuttionde importen i förteckningen, och läser 128 byte vid `ptr`, little-endian: matrisen `m[12]: f32` rad för rad (3 × 4, från modellen till världen), `colour[3]: f32`, `time: f32` och fyra vågor om fyra `f32`, `angle`, `length`, `height` och `speed`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.14.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2), enligt SPEC-D.4.3, eller när den redan har 16 `WATER`; `E_ARG` när byten inte ligger i modulens minne eller `model` inte är en levande modells id; `E_ARG` när ett av talen inte är ändligt, när ett tal i matrisen eller `time` har ett belopp över 2^20, när en kanal i `colour` inte ligger i 0–4, eller när en våg har ett `angle` med belopp över 1 000, en `length` utanför 0,01–100 000, en `height` utanför 0–1 000 eller en `speed` med belopp över 100 000. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.14.3]** `WATER` är opkod 0x1C med fälten ovan i den ordningen, little-endian, 133 byte med opkoden, och skapas bara av `dl_water`, med värdena som den prövade dem.
+- **[SPEC-L.14.4]** Den som ritar litar inte på listan: inget lager ritas när listans `WATER` inte står som SPEC-L.14.1 säger eller är fler än 16; och en `WATER` ritas inte när dess modell inte finns hos den som ritar eller ett värde bryter mot SPEC-L.14.2. Listans övriga opkoder ritas ändå.
+- **[SPEC-L.14.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `WATER` efter dess `MESH` och `BEND` och före dess `GLASS`, i listans ordning. En `WATER` som inte ryms ritas inte, och inte heller något efter den, och överskridandet levereras som `KIND_BUDGET` (SPEC-5.3.3), som för en `MESH`.
+
+### L.15 Hur vattnet ritas
+
+Reglerna lägger till D.7, H.3, I.3 och L.13 och gäller som dem (SPEC-D.7.7): de är skrivna i reella
+tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.15.1]** En `WATER` ritas efter listans alla `MESH` och `BEND` och före dess `GLASS`, i listans ordning, som en `MESH` av sin modell med matrisen `m`, utan bild, med `tint` 1, `gloss` 0, som tar emot skugga och inte kastar den och inte är `olyst` (SPEC-D.7.1, SPEC-D.7.2): den skriver sitt djup. I förpasset (SPEC-I.3.1) ritas den som den `MESH`. Färgen i en punkt är den i SPEC-L.15.3 i stället för den i SPEC-D.7.4 och SPEC-H.3.1; dimman (SPEC-D.7.6, SPEC-H.3.3, SPEC-L.13.1) läggs på som för en `MESH`. `TOON`, `RIM` och `RELIEF` gäller den inte.
+- **[SPEC-L.15.2]** Vågornas normal i en punkt `p` i världen: för varje våg med `height` över 0 är `k = 2π / length`, `d = (cos angle, sin angle)` och `θ = k · (d.x · p.x + d.y · p.z − speed · time)`, och `g = Σ height · k · cos θ · d`. Normalen är `n = normerad(−g.x, 1, −g.y)`, i världens koordinater: vattnet ligger i planet där `y` är uppåt, vad modellens matris än är.
+- **[SPEC-L.15.3]** Med `v` och `l` som i SPEC-D.7.4, `S` solens faktor i punkten (SPEC-D.7.5, med modellens normal), `r = 2 · (n·v) · n − v`, `F = 0,02 + 0,98 · (1 − max(0, n·v))^5`, himlen i spegeln `R = sky · (½ + ½ · r.y) + ground · (½ − ½ · r.y)`, vattnets kropp `B = colour · (½ · (sky + ground) + sun · S · max(0, l.y))` och solens glitter `G = 8 · sun · S · max(0, r·l)^256` är färgen `B · (1 − F) + F · R + G` per kanal.
+
+### L.16 Många av samma
+
+En kaj har många tunnor och lådor, ett torg många människor, en skog många träd: samma modell
+många gånger, var och en med sin matris. `MANY` ritar en modell `count` gånger med samma bild,
+glans och flaggor och en matris och en färgton för varje instans, i en opkod. `MANY` kräver ingen
+capability, och inget i bilaga D, H, I eller L.2–L.15 ändras utom att `BEND` och `WATER` får stå
+efter en `MANY` (SPEC-L.2.3, SPEC-L.14.1): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 71 | `dl_many(model: i32, ptr: i32, count: i32) -> i32` | `(i32, i32, i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1D | `MANY` | model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32 | 14 + 60 · count | 1.9 |
+
+- **[SPEC-L.16.1]** I en lista hör `MANY` till 3D-delen (SPEC-D.4.2) och står där en `BEND` får stå: efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND` och `CLOUDS`, i vilken ordning som helst med dess `BEND`, och före dess `WATER`, `GLASS`, `SPARKS` och `TRAIL`. `dl_many` ger `E_DL_STATE` när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER`, `WIND`, `CLOUDS`, `BEND` eller `MANY`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror`, `dl_far`, `dl_sheer`, `dl_wind` eller `dl_clouds` efter en `MANY` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1, SPEC-L.22.1, SPEC-L.24.1, SPEC-L.26.1, SPEC-L.28.1 och SPEC-L.30.1 säger. Gränserna i SPEC-D.4.3 räknar en `MANY` som en `MESH`, och dess modell en gång för varje instans i trianglarna och hörnen; en lista har sammanlagt högst 65 536 instanser i sina `MANY`.
+- **[SPEC-L.16.2]** `dl_many(model, ptr, count)` är ny i 1.9 med signaturen ovan, den sjuttioförsta importen i förteckningen, och läser `12 + 60 · count` byte vid `ptr`, little-endian: `image: i32`, `gloss: f32`, `flags: i32` och sedan `count` instanser om 60 byte, matrisen `m[12]: f32` rad för rad (3 × 4, från modellen till världen) och `tint[3]: f32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.16.1; `E_ARG` när `count` inte är 1–4 096; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2), enligt SPEC-D.4.3 eller när listans instanser med de här skulle vara fler än 65 536; `E_ARG` när byten inte ligger i modulens minne eller `model` inte är en levande modells id; `E_RESOURCE` när `image` inte är 0 och inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när bilden inte är kvadratisk med en sida som är en 2-potens högst 1024, när `gloss` inte ligger i 0–1, när `flags` har en annan bit än 0, 1, 2 och 3 satt, när ett tal i en matris inte är ändligt med belopp högst 2^20 eller när en kanal i en `tint` inte ligger i 0–2. Bit 0, 1 och 2 är som för en `MESH`, och bit 3 är `utan linjer` (SPEC-L.17.2). Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.16.3]** `MANY` är opkod 0x1D med fälten ovan i den ordningen, little-endian, `14 + 60 · count` byte med opkoden, och skapas bara av `dl_many`, med värdena som den prövade dem (`image` och `count` som två byte, `flags` som en).
+- **[SPEC-L.16.4]** Den som ritar litar inte på listan: inget lager ritas när listans `MANY` inte står som SPEC-L.16.1 säger, när dess instanser är fler än den tillåter, eller när en `MANY` har ett `count` som inte är 1–4 096; och en `MANY` ritas inte när dess modell inte finns, när dess bild inte finns, inte är avkodad eller inte är kvadratisk med en sida som är en 2-potens högst 1024, eller när ett värde bryter mot SPEC-L.16.2. Listans övriga opkoder ritas ändå.
+- **[SPEC-L.16.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): varje instans i listans ordning, med dess `MESH` och `BEND`. Den första instans som inte ryms ritas inte, och inte heller något efter den, och överskridandet levereras som `KIND_BUDGET` (SPEC-5.3.3), som för en `MESH`.
+
+### L.17 Hur många av samma ritas
+
+- **[SPEC-L.17.1]** En `MANY` ritas som `count` `MESH` i följd, i instansernas ordning, som SPEC-D.7 och de senare reglerna säger för en `MESH`: instans `i` som en `MESH` med modellen `model`, matrisen och `tint` från instans `i`, och `image`, `gloss` och `flags` från opkoden. Varje instans är en `MESH` också för förpasset (SPEC-I.3.1), skuggkartan (SPEC-D.7.5) och en `RELIEF`, `RIM`, `MATTER`, `CUT`, `SHEER` eller `WIND` för dess bild, och ritas i spegelbilden (SPEC-L.23.1) och den andra skuggkartan (SPEC-L.25.1) som en `MESH`.
+- **[SPEC-L.17.2]** En `MANY` med biten `utan linjer` får inga linjer av sin egen (SPEC-L.7.3): en pixel vars yta i förpasset (SPEC-I.3.1) är en av dess instanser är ingen kant. En pixel med en annan yta är en kant mot dem som mot vilken yta som helst, så att en figur i högt gräs har sin linje och stråna inte. I en lista utan linjer ändrar biten ingenting.
+
+### L.18 Material
+
+En ytas bild säger dess färg; en andra bild kan säga var den glänser och var den lyser av sig
+själv: blankt stål i ett läderbälte, en lykta vars rutor lyser, runor som glöder i en sten. `MATTER`
+ger en bild en sådan andra bild, en karta, som också kan säga var ytan är av metall, för varje `MESH`, `BEND` och instans som har bilden.
+`MATTER` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.17 ändras utom att `BEND`,
+`MANY` och `WATER` får stå efter en `MATTER` (SPEC-L.2.3, SPEC-L.16.1, SPEC-L.14.1): en lista
+utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 72 | `dl_matter(ptr: i32) -> i32` | `(i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1E | `MATTER` | image, map: u16; glow: f32 | 9 | 1.9 |
+
+- **[SPEC-L.18.1]** I en lista hör `MATTER` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM` och `AIR` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst 64 och högst en för varje bild. Den kräver en `LOOK`: `dl_matter` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR` eller `MATTER`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim` eller `dl_air` efter en `MATTER` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1 och SPEC-L.12.1 säger.
+- **[SPEC-L.18.2]** `dl_matter(ptr)` är ny i 1.9 med signaturen ovan, den sjuttioandra importen i förteckningen, och läser 12 byte vid `ptr`, little-endian: `image: i32`, `map: i32` och `glow: f32`. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.18.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller redan har 64 `MATTER`; `E_ARG` när byten inte ligger i modulens minne eller `image` eller `map` är 0; `E_RESOURCE` när `image` inte är en resurs i paketet eller `map` inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när `map` inte är kvadratisk med en sida som är en 2-potens högst 1024, när listan redan har en `MATTER` för `image`, eller när `glow` inte är ett ändligt tal i 0–64. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.18.3]** `MATTER` är opkod 0x1E med fälten ovan i den ordningen, little-endian, 9 byte med opkoden, och skapas bara av `dl_matter`, med värdena som den prövade dem (`image` och `map` som två byte).
+- **[SPEC-L.18.4]** Den som ritar litar inte på listan: inget lager ritas när listans `MATTER` inte står som SPEC-L.18.1 säger, när den har fler än 64 eller två för samma bild, eller när en har `image` eller `map` 0 eller ett `glow` som bryter mot SPEC-L.18.2. En `MATTER` vars bild eller karta inte finns, inte är avkodad eller inte är kvadratisk med en sida som är en 2-potens högst 1024 gäller ingen `MESH`.
+- **[SPEC-L.18.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `MATTER` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.19 Hur materialet ritas
+
+Reglerna lägger till D.7, H.3, I.3 och L.7 och gäller som dem (SPEC-D.7.7): de är skrivna i reella
+tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.19.1]** I en punkt av en `MESH` eller `BEND` som inte är `olyst` och vars bild har en `MATTER` som gäller läses kartan i punktens bildkoordinater som bilden läses (SPEC-D.7.3 och SPEC-H.3.3, trilinjärt och i linjärt ljus, med sin egen sida), till `(k_r, k_g, k_b)`. Glansen `gloss` i SPEC-D.7.4, SPEC-H.3.1, SPEC-H.3.3 och SPEC-L.7.1 är där `gloss · k_r`, och till färgen läggs före dimman `glow · k_b · B` per kanal, där `B` är punktens färg från bilden, hörnet och `tint` (SPEC-D.7.3), så att det som lyser har sin egen färg.
+- **[SPEC-L.19.2]** Metall: med `m = k_g` i samma punkt multipliceras `B` med `1 − m` i solens, himlens och markens ljus i SPEC-D.7.4 och SPEC-L.7.2 och i varje ljus i SPEC-H.3.1, och glansens termer, solens i SPEC-D.7.4, ljusens i SPEC-H.3.1 och himlens i SPEC-H.3.3, multipliceras per kanal med `1 − m + m · B`: metall har ingen egen ljus färg av solen och himlen, och dess glans har dess färg. Skenet i SPEC-L.19.1 räknas med `B` som det står.
+
+### L.20 Urklipp
+
+En bilds alfa kan säga var ytan inte finns: löv på en gren, ett segel med trasig kant, rep, hår, ett
+staket. `CUT` ger en bild en kant i alfan: där alfan är under kanten finns ingen yta, varken i bilden,
+i förpasset eller i skuggkartan, för varje `MESH`, `BEND` och instans som har bilden, så att en platta
+blir ett löv som också kastar ett lövs skugga. `CUT` kräver ingen capability, och inget i bilaga D, H,
+I eller L.2–L.19 ändras utom att `BEND`, `MANY` och `WATER` får stå efter en `CUT` (SPEC-L.2.3,
+SPEC-L.16.1, SPEC-L.14.1): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 73 | `dl_cut(image: i32, edge: f32) -> i32` | `(i32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x1F | `CUT` | image: u16; edge: f32 | 7 | 1.9 |
+
+- **[SPEC-L.20.1]** I en lista hör `CUT` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR` och `MATTER` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst 64 och högst en för varje bild. Den kräver ingen `LOOK`: `dl_cut` ger `E_DL_STATE` utan öppen lista, när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER` eller `CUT`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air` eller `dl_matter` efter en `CUT` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1 och SPEC-L.18.1 säger.
+- **[SPEC-L.20.2]** `dl_cut(image, edge)` är ny i 1.9 med signaturen ovan, den sjuttiotredje importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.20.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller redan har 64 `CUT`; `E_ARG` när `image` är 0; `E_RESOURCE` när `image` inte är en resurs i paketet; `E_ARG` när listan redan har en `CUT` för bilden eller när `edge` inte är ett ändligt tal i 0,01–1. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.20.3]** `CUT` är opkod 0x1F med fälten ovan i den ordningen, little-endian, 7 byte med opkoden, och skapas bara av `dl_cut`, med värdena som den prövade dem (`image` som två byte).
+- **[SPEC-L.20.4]** Den som ritar litar inte på listan: inget lager ritas när listans `CUT` inte står som SPEC-L.20.1 säger, när den har fler än 64 eller två för samma bild, eller när en har `image` 0 eller ett `edge` som bryter mot SPEC-L.20.2. En `CUT` vars bild inte finns gäller ingen `MESH`.
+- **[SPEC-L.20.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `CUT` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.21 Hur urklippet ritas
+
+Reglerna lägger till D.7, H.3, I.3 och L.17 och gäller som dem (SPEC-D.7.7): de är skrivna i reella
+tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.21.1]** En `MESH`, `BEND` eller instans som inte är en `WATER` och vars bild har en `CUT` i listan ritar i en pixel bara där `α ≥ e`, där `α` är bildens alfa `b / 255`, utan omräkning från sRGB, läst i pixelns mitt som bildens färg läses där (SPEC-D.7.3, och med `sharp` som SPEC-I.3.5 säger), och `e` är kanten där. I bildens egen storlek är kanten `edge`. I en mindre storlek är alfat ett medelvärde, och kanten är den som lämnar kvar en så lika stor del av bilden som storleken tillåter. Storleken läses då på fyra ställen i varje texel, mot vart och ett av dess hörn: `⌊(9p + 3q + 3r + s + 8) / 16⌋`, där `p` är texelns alfa, `q` och `r` alfat i de två texlar som delar en sida med den vid hörnet och `s` alfat i den som bara delar hörnet, upprepade som i SPEC-D.7.3. Kanten är `(b + b') / 510`, där `b` är det av värdena över 0 för vilket andelen av värdena om minst `b` ligger närmast andelen av bildens egna texlar med `α ≥ edge`, det största av dem när flera ligger lika nära, och `b'` är det största värdet under `b`, eller 0 när inget finns. Har ingen av bildens egna texlar `α ≥ edge`, eller storleken inget värde över 0, är kanten `edge`. Läses bilden mellan två storlekar är `e` lika långt mellan deras kanter. Så blir ett staket glesare i pixlar på håll men försvinner inte medan dess skugga ligger kvar. Där `α < e` får inget av pixelns prover triangelns färg eller djup (SPEC-D.7.2): de har det de hade, som om triangeln inte täckte dem.
+- **[SPEC-L.21.2]** I förpasset (SPEC-I.3.1) vinner en sådan `MESH`, `BEND` eller instans en pixel bara där `α ≥ e`, med `α` läst i pixelns mitt som SPEC-D.7.3 läser bilden, utan `sharp`, och `e` som SPEC-L.21.1 säger för de storlekarna. I skuggkartan (SPEC-D.7.5) täcker den en texel bara där `α ≥ edge`, med `α` läst bilinjärt i bildens egen storlek (storlek 0, upprepad som i SPEC-D.7.3) i bildkoordinaterna i texelns mitt, som där interpoleras linjärt över triangeln i kartan.
+
+### L.22 Spegling
+
+Vatten speglar det som står över det: ett skepp vid kajen, husen, fyren. `WATER` speglar himlen
+(SPEC-L.15.3); `MIRROR` ger det också det som står i lagret. Listan ritar då en spegelbild av sina
+`MESH` sedda genom vattnets plan, och vattnet läser den där det speglar, flyttad lite av vågorna.
+`MIRROR` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.21 ändras utom att
+`BEND`, `MANY` och `WATER` får stå efter en `MIRROR` (SPEC-L.2.3, SPEC-L.16.1, SPEC-L.14.1): en
+lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 74 | `dl_mirror(height: f32, ripple: f32) -> i32` | `(f32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x20 | `MIRROR` | height, ripple: f32 | 9 | 1.9 |
+
+- **[SPEC-L.22.1]** I en lista hör `MIRROR` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER` och `CUT` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver en `LOOK`: `dl_mirror` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER` eller `CUT`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter` eller `dl_cut` efter en `MIRROR` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1 och SPEC-L.20.1 säger, och så gör en andra `dl_mirror`.
+- **[SPEC-L.22.2]** `dl_mirror(height, ripple)` är ny i 1.9 med signaturen ovan, den sjuttiofjärde importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.22.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när `height` inte är ett ändligt tal med belopp högst 2^20 eller `ripple` inte är ett ändligt tal i 0–64. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.22.3]** `MIRROR` är opkod 0x20 med fälten ovan i den ordningen, little-endian, 9 byte med opkoden, och skapas bara av `dl_mirror`, med värdena som den prövade dem.
+- **[SPEC-L.22.4]** Den som ritar litar inte på listan: inget lager ritas när listans `MIRROR` inte står som SPEC-L.22.1 säger, när den har mer än en eller saknar `LOOK`, eller när ett värde bryter mot SPEC-L.22.2.
+- **[SPEC-L.22.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `MIRROR` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7), och spegelbildens polygoner med den `MESH` eller `BEND` de är av.
+
+### L.23 Hur speglingen ritas
+
+Reglerna lägger till D.7, H.3, I.3, L.7, L.15 och L.17 och gäller som dem (SPEC-D.7.7): de är skrivna
+i reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.23.1]** En lista med en `MIRROR` ritar en spegelbild innan lagret ritas: varje `MESH` och `BEND` som ritas (SPEC-D.4.1) och inte är en `WATER`, i listans ordning, i fyra prover per pixel som SPEC-D.7 och de senare reglerna säger för bilden, med tre skillnader. Ögat ser världen genom spegeln: `view` är `view · S`, där `S` tar `(x, y, z)` till `(x, 2 · height − y, z)`, och ögat i världen (SPEC-H.3.3) är `S` av ögat. Ett prov får triangelns färg och djup bara där punkten i världen i pixelns mitt har `y ≥ height`. Skuggan i hörn (SPEC-I.3.3) är 1. Spegelbildens pixel har färgen `P`, summan av färgerna i de prover som fick en triangel delad med 4, och täckningen `a`, antalet sådana prover delat med 4.
+- **[SPEC-L.23.2]** I en punkt av en `WATER` i en lista med en `MIRROR` är himlen i spegeln i SPEC-L.15.3 `P_q + (1 − a_q) · R`, med `R` som där och `q` spegelbildens pixel `(⌊x + ½ + ripple · s · n.x⌋, ⌊y + ½ + ripple · s · n.z⌋)`, varje koordinat klämd till fönstret, där `(x, y)` är punktens pixel, räknad från fönstrets övre vänstra hörn, `s` skalan (SPEC-6.3.1) och `n` vågornas normal (SPEC-L.15.2).
+
+### L.24 Skugga långt bort
+
+En skuggkarta om 2048 × 2048 texlar räcker för skarpa skuggor nära ögat eller för skuggor långt
+bort, inte för båda: på ett däck vid en kaj har figurerna skarpa skuggor medan husen, fyren och
+kajen inte har några. `FAR` ger listan en andra skuggkarta, större och grövre, som gäller där den
+första inte når. `FAR` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.23 ändras
+utom att `BEND`, `MANY` och `WATER` får stå efter en `FAR` (SPEC-L.2.3, SPEC-L.16.1, SPEC-L.14.1):
+en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 75 | `dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32` | `(f32, f32, f32, f32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x21 | `FAR` | x, y, z, radius, reach: f32 | 21 | 1.9 |
+
+- **[SPEC-L.24.1]** I en lista hör `FAR` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT` och `MIRROR` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver ingen `LOOK`: `dl_far` ger `E_DL_STATE` utan öppen lista, när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT` eller `MIRROR`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut` eller `dl_mirror` efter en `FAR` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1 och SPEC-L.22.1 säger, och så gör en andra `dl_far`.
+- **[SPEC-L.24.2]** `dl_far(x, y, z, radius, reach)` är ny i 1.9 med signaturen ovan, den sjuttiofemte importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.24.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när ett tal inte är ändligt med belopp högst 2^20, eller när `radius` eller `reach` är mindre än 2^-20. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.24.3]** `FAR` är opkod 0x21 med fälten ovan i den ordningen, little-endian, 21 byte med opkoden, och skapas bara av `dl_far`, med värdena som den prövade dem.
+- **[SPEC-L.24.4]** Den som ritar litar inte på listan: inget lager ritas när listans `FAR` inte står som SPEC-L.24.1 säger, när den har mer än en, eller när ett värde bryter mot SPEC-L.24.2.
+- **[SPEC-L.24.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `FAR` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7), och den andra kartans polygoner med den `MESH` eller `BEND` de är av.
+
+### L.25 Hur skuggan långt bort ritas
+
+Reglerna lägger till D.7, I.3, L.15, L.17 och L.23 och gäller som dem (SPEC-D.7.7): de är skrivna
+i reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.25.1]** En lista med en `FAR` ritar en andra skuggkarta före lagret, som SPEC-D.7.5, SPEC-L.3.1 och SPEC-L.21.2 säger för den första, med `shadow_c` ersatt av `(x, y, z)`, `shadow_r` av `radius` och `shadow_reach` av `reach`.
+- **[SPEC-L.25.2]** En punkt som tar emot skugga och ligger utanför den första kartan (SPEC-D.7.5) men i den andra får sin skugga `S` ur den andra, som SPEC-D.7.5 och SPEC-I.3.4 säger för den första, med kartans egna mått: punkten flyttas längs normalen efter `radius` i stället för `shadow_r`, och marginalen är `reach / 1000`. En punkt utanför båda har `S = 1`. Det gäller också i spegelbilden (SPEC-L.23.1).
+
+### L.26 Genomsken
+
+Tunt tyg, löv och öron lyser när solen står bakom dem: ett segel i motljus är varmt och ljust,
+inte grått. `SHEER` ger en bild genomsken, så att det som har bilden tar emot solens ljus också på
+sin baksida. `SHEER` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.25 ändras
+utom att `BEND`, `MANY` och `WATER` får stå efter en `SHEER` (SPEC-L.2.3, SPEC-L.16.1,
+SPEC-L.14.1): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 76 | `dl_sheer(image: i32, amount: f32) -> i32` | `(i32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x22 | `SHEER` | image: u16; amount: f32 | 7 | 1.9 |
+
+- **[SPEC-L.26.1]** I en lista hör `SHEER` till 3D-delen (SPEC-D.4.2) och står efter dess `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR` och `FAR` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst 64 och högst en för varje bild. Den kräver en `LOOK`: `dl_sheer` ger `E_DL_STATE` utan öppen lista, när listan inte har en `LOOK` eller när dess senaste opkod varken är `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR` eller `SHEER`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror` eller `dl_far` efter en `SHEER` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1, SPEC-L.22.1 och SPEC-L.24.1 säger.
+- **[SPEC-L.26.2]** `dl_sheer(image, amount)` är ny i 1.9 med signaturen ovan, den sjuttiosjätte importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.26.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller redan har 64 `SHEER`; `E_ARG` när `image` är 0; `E_RESOURCE` när `image` inte är en resurs i paketet; `E_ARG` när listan redan har en `SHEER` för bilden eller när `amount` inte är ett ändligt tal i 0–4. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.26.3]** `SHEER` är opkod 0x22 med fälten ovan i den ordningen, little-endian, 7 byte med opkoden, och skapas bara av `dl_sheer`, med värdena som den prövade dem (`image` som två byte).
+- **[SPEC-L.26.4]** Den som ritar litar inte på listan: inget lager ritas när listans `SHEER` inte står som SPEC-L.26.1 säger, när den har fler än 64 eller två för samma bild, eller när en har `image` 0 eller ett `amount` som bryter mot SPEC-L.26.2. En `SHEER` vars bild inte finns gäller ingen `MESH`.
+- **[SPEC-L.26.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `SHEER` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.27 Hur genomskenet ritas
+
+Reglerna lägger till D.7, H.3, I.3, L.7, L.17, L.19, L.23 och L.25 och gäller som dem
+(SPEC-D.7.7): de är skrivna i reella tal, och hur nära dem en implementation ska ligga står i
+SPEC-11.3.3.
+
+- **[SPEC-L.27.1]** Varje `MESH`, `BEND` och instans som inte är `olyst` eller en `WATER` och vars bild har en `SHEER` i listan får till färgen i SPEC-D.7.4, före dimman, `amount · sun · S' · max(0, −n·l) · B` per kanal, där `n` och `l` är som i SPEC-D.7.4, med reliefens normal (SPEC-I.3.6), `B` punktens färg från bilden, hörnet och `tint` (SPEC-D.7.3), och `S'` skuggan i punkten som SPEC-D.7.5, SPEC-I.3.4 och SPEC-L.25.2 säger, med punkten flyttad längs ytans normal åt andra hållet, `−n` i stället för `n`. `S'` är 1 för det som inte tar emot skugga.
+
+### L.28 Vind
+
+Gräs, löv, segel och flaggor rör sig i vinden; en värld där inget rör sig ser stilla och död ut.
+`WIND` låter vinden flytta hörnen hos det som har en bild, mer ju högre över sin fot de står, i
+vågor som går över världen i vindens riktning. Sidan ger vindens styrka och riktning och var i sin
+svängning den är, och klienten flyttar hörnen likadant i bilden, förpasset, skuggkartorna och
+spegelbilden. `WIND` kräver ingen capability, och inget i bilaga D, H, I eller L.2–L.27 ändras
+utom att `BEND`, `MANY` och `WATER` får stå efter en `WIND` (SPEC-L.2.3, SPEC-L.16.1,
+SPEC-L.14.1): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 77 | `dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32` | `(i32, f32, f32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x23 | `WIND` | image: u16; x: f32; z: f32; phase: f32 | 15 | 1.9 |
+
+- **[SPEC-L.28.1]** I en lista hör `WIND` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR` och `SHEER` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst 64 och högst en för varje bild. Den kräver ingen `LOOK`: `dl_wind` ger `E_DL_STATE` utan öppen lista, när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER` eller `WIND`. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror`, `dl_far` eller `dl_sheer` efter en `WIND` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1, SPEC-L.22.1, SPEC-L.24.1 och SPEC-L.26.1 säger.
+- **[SPEC-L.28.2]** `dl_wind(image, x, z, phase)` är ny i 1.9 med signaturen ovan, den sjuttiosjunde importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.28.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2) eller redan har 64 `WIND`; `E_ARG` när `image` är 0; `E_RESOURCE` när `image` inte är en resurs i paketet; `E_ARG` när listan redan har en `WIND` för bilden, när `x` eller `z` inte är ett ändligt tal i −1–1 eller när `phase` inte är ett ändligt tal i 0–6,2831855 (2π avrundat till närmaste f32). Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.28.3]** `WIND` är opkod 0x23 med fälten ovan i den ordningen, little-endian, 15 byte med opkoden, och skapas bara av `dl_wind`, med värdena som den prövade dem (`image` som två byte).
+- **[SPEC-L.28.4]** Den som ritar litar inte på listan: inget lager ritas när listans `WIND` inte står som SPEC-L.28.1 säger, när den har fler än 64 eller två för samma bild, eller när en har `image` 0 eller ett `x`, `z` eller `phase` som bryter mot SPEC-L.28.2. En `WIND` vars bild inte finns gäller ingen `MESH`.
+- **[SPEC-L.28.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `WIND` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.29 Hur vinden ritas
+
+Reglerna lägger till D.7, I.3, L.17, L.21, L.23 och L.25 och gäller som dem (SPEC-D.7.7): de är
+skrivna i reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.29.1]** Varje `MESH` och varje instans av en `MANY` (SPEC-L.17.1) vars bild har en `WIND` i listan ritas med sina hörn flyttade; en `BEND`, `WATER` eller `GLASS` flyttas inte. Ett hörn i punkten `p` i världen, matrisen gånger hörnet (SPEC-D.7.1), med höjden `h = p_y − t_y` över matrisens förflyttning `t` (dess fjärde kolumn), flyttas när `h > 0` och `(x, z) ≠ (0, 0)` till `p + (x, 0, z) · h · s`, där `a = (x · p_x + z · p_z) / √(x² + z²)` och `s = 0,5 + 0,35 · sin(phase − 0,8 · a) + 0,15 · sin(3 · phase − 2,3 · a + 1,7)`. Andra hörn står kvar. Hörnets normal, bildkoordinater och färg ändras inte.
+- **[SPEC-L.29.2]** Det flyttade hörnet är hörnet överallt där det ritas: i bilden, i förpasset (SPEC-I.3.1), i skuggkartan (SPEC-D.7.5), i den andra skuggkartan (SPEC-L.25.1) och i spegelbilden (SPEC-L.23.1), med urklippet (SPEC-L.21) som för det ostörda. Klippningen (SPEC-D.7.1) görs efter flytten.
+
+### L.30 Molnskugga
+
+Över en äng i solsken drar molnens skuggor fram, och under ett lövverk är ljuset prickigt: det är
+det som gör en värld utomhus levande. `CLOUDS` lägger en bild över solens ljus, ställd längs solen
+på marken och utdragen som sidan vill, så att det som tar emot skugga får mindre sol där bilden är
+mörk. Sidan flyttar bilden för att låta molnen driva. `CLOUDS` kräver ingen capability, och inget i
+bilaga D, H, I eller L.2–L.29 ändras utom att `BEND`, `MANY` och `WATER` får stå efter en `CLOUDS`
+(SPEC-L.2.3, SPEC-L.16.1, SPEC-L.14.1): en lista utan den ritas som förut.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 78 | `dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32` | `(i32, f32, f32, f32, f32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x24 | `CLOUDS` | image: u16; scale: f32; x: f32; z: f32; strength: f32 | 19 | 1.9 |
+
+- **[SPEC-L.30.1]** I en lista hör `CLOUDS` till 3D-delen (SPEC-D.4.2) och står efter dess `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER` och `WIND` och före dess `BEND`, `MANY`, `WATER`, `GLASS`, `SPARKS` och `TRAIL`, högst en. Den kräver ingen `LOOK`: `dl_clouds` ger `E_DL_STATE` utan öppen lista, när listan inte har en `SCENE` eller när dess senaste opkod varken är `SCENE`, `MESH`, `LOOK`, `LIGHT`, `SHADE`, `GRADE`, `RELIEF`, `TOON`, `FOCUS`, `RIM`, `AIR`, `MATTER`, `CUT`, `MIRROR`, `FAR`, `SHEER` eller `WIND`, så att en andra vägras. En `dl_mesh`, `dl_look`, `dl_light`, `dl_shade`, `dl_grade`, `dl_relief`, `dl_toon`, `dl_focus`, `dl_rim`, `dl_air`, `dl_matter`, `dl_cut`, `dl_mirror`, `dl_far`, `dl_sheer` eller `dl_wind` efter en `CLOUDS` ger `E_DL_STATE` som SPEC-D.4.2, SPEC-H.2.1, SPEC-I.2.1, SPEC-L.6.1, SPEC-L.8.1, SPEC-L.10.1, SPEC-L.12.1, SPEC-L.18.1, SPEC-L.20.1, SPEC-L.22.1, SPEC-L.24.1, SPEC-L.26.1 och SPEC-L.28.1 säger.
+- **[SPEC-L.30.2]** `dl_clouds(image, scale, x, z, strength)` är ny i 1.9 med signaturen ovan, den sjuttioåttonde importen i förteckningen, och läser inget minne. Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` enligt SPEC-L.30.1; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_ARG` när `image` är 0; `E_RESOURCE` när `image` inte är en bild i paketet som går att avkoda (som för `dl_image`, SPEC-6.5.1); `E_ARG` när bilden inte är kvadratisk med en sida som är en 2-potens högst 1024, när `scale` inte är ett ändligt tal i 0,01–2^20, när `x` eller `z` inte är ett ändligt tal i 0–1 eller när `strength` inte är ett ändligt tal i 0–1. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.30.3]** `CLOUDS` är opkod 0x24 med fälten ovan i den ordningen, little-endian, 19 byte med opkoden, och skapas bara av `dl_clouds`, med värdena som den prövade dem (`image` som två byte).
+- **[SPEC-L.30.4]** Den som ritar litar inte på listan: inget lager ritas när listans `CLOUDS` inte står som SPEC-L.30.1 säger, när den har fler än en, eller när den har `image` 0 eller ett tal som bryter mot SPEC-L.30.2. En `CLOUDS` vars bild inte finns, inte är kvadratisk eller inte har en sida som är en tvåpotens på högst 1024 gäller inte, och listan ritas som utan den.
+- **[SPEC-L.30.5]** Lagret räknas mot rasteriseringens budget (SPEC-D.4.1) med klientens eget mått (SPEC-9.3.3): listans `CLOUDS` med dess `SCENE`, före dess `MESH`, som `RELIEF` (SPEC-I.2.7).
+
+### L.31 Hur molnskuggan ritas
+
+Reglerna lägger till D.7, I.3, L.15, L.23, L.25 och L.27 och gäller som dem (SPEC-D.7.7): de är
+skrivna i reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3.
+
+- **[SPEC-L.31.1]** I en lista med en `CLOUDS` som gäller får varje punkt `p` som tar emot skugga (SPEC-D.7.5) sin skugga `S` (SPEC-D.7.5, SPEC-I.3.4, SPEC-L.25.2) och `S'` (SPEC-L.27.1) gånger `k = 1 − strength · (1 − m)`, också när listan inte har något som kastar skugga och `S` därför är 1. `m` är medelvärdet av bildens röda, gröna och blå, som tal 0–1 ur byten, i punkten `(u, v) = ((p_x − l_x · p_y / l_y′) / scale + x, (p_z − l_z · p_y / l_y′) / scale + z)` i bildens bredder, där `l` är riktningen mot solen (SPEC-D.7.4) och `l_y′ = max(l_y, 1/16)`: `p` ställd längs solen på planet `y = 0`.
+- **[SPEC-L.31.2]** Bilden läses upprepad och bilinjärt i sin egen storlek, storlek 0, med `(u, v)` och punkternas mitt som SPEC-D.7.3 säger och utan dess mindre storlekar.
+
+### L.32 Paketets egna filer
+
+Ett paket får bära rådata, upp till 128 MB med dess bilder (SPEC-4.1.5), men en sida har bara kunnat
+rita paketets bilder: figurer, banor och ljud har fått ligga i modulen, som är högst 8 MB
+(SPEC-4.1.4). `res_read` låter sidan läsa sina egna rådatafiler när den behöver dem. Den kräver ingen
+capability: innehållet är sidans eget, står i dess manifest med sin SHA-256 och är hämtat med den.
+Inget i bilaga D, H, I eller L.2–L.31 ändras.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 79 | `res_read(id: i32, at: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | 1.9 |
+
+- **[SPEC-L.32.1]** `res_read(id, at, dst_ptr, max)` är ny i 1.9 med signaturen ovan, den sjuttionionde importen i förteckningen. Resursen `id` (SPEC-4.5.1) ska vara rådata, `application/octet-stream` i manifestet. Med `max` över 0 kopieras `n = min(max, storleken − at)` byte ur filen från byte `at` till `dst_ptr`, och `n` returneras: 0 när `at` är filens slut. Med `max = 0` kopieras inget och `storleken − at` returneras, hur mycket som är kvar.
+- **[SPEC-L.32.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_RESOURCE` när `id` inte är en resurs i paketet (0 är modulen själv) eller är en bild eller ett typsnitt; `E_ARG` när `at` är negativt eller större än filens storlek, när `dst_ptr` eller `max` är negativt eller när de `n` byten från `dst_ptr` inte ligger i modulens minne. Ett anrop som returnerar ett fel kopierar ingenting. Samma anrop ger samma svar var i sidans liv det än görs, också utanför en frame.
+- **[SPEC-L.32.3]** Vad läsningen kostar av frame-budgeten (SPEC-5.3.3) är klientens eget mått och inte en del av ABI:t. Vy:s klient debiterar 1 ns logisk tid för varje byte som kopieras.
+
+### L.33 Handkontroll
+
+Ett spel med två spakar och analoga avtryckare går inte att bära på tangenter. En handkontroll ger
+sidan en ny händelse, `PAD`, med hela kontrollens läge i de fyra tal en händelse har. Ingen import och
+ingen capability tillkommer: sidan kan inte fråga efter en handkontroll, och får veta att en finns
+först när användaren trycker på en av dess knappar. Inget i §5, bilaga A eller bilaga D–L.32 ändras.
+
+| Nr | Händelse | a | b | c | d | Från |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | `PAD` | knappar | vänster spak | höger spak | avtryckare | 1.9 |
+
+| Bit i `a` | Knapp | Bit i `a` | Knapp |
+| --- | --- | --- | --- |
+| 0 | nedre (A, kryss) | 7 | den högra mittknappen (meny, start) |
+| 1 | högra (B, cirkel) | 8 | vänster spak intryckt |
+| 2 | vänstra (X, fyrkant) | 9 | höger spak intryckt |
+| 3 | övre (Y, triangel) | 10 | styrkors upp |
+| 4 | vänster axelknapp | 11 | styrkors ned |
+| 5 | höger axelknapp | 12 | styrkors vänster |
+| 6 | den vänstra mittknappen (visa, välj) | 13 | styrkors höger |
+
+- **[SPEC-L.33.1]** Händelsen `PAD`, nummer 13, är ny i 1.9. `a` är knapparna som är nere, en bit var enligt tabellen, och bit 14 och uppåt är 0. `b` är vänster spak och `c` höger: de lägre 16 bitarna är x och de övre 16 y, var och en ett tal med tecken från −32767 till 32767, positivt åt höger och nedåt, och 0 i vila. `d` är avtryckarna: de lägre 16 bitarna vänster och de övre 16 höger, 0 släppt till 32767 helt intryckt.
+- **[SPEC-L.33.2]** `PAD` bär läget, inte en ändring. Innan den första har kontrollen läget 0, 0, 0, 0. Värden levererar högst en `PAD` per frame, omedelbart före nästa `vy_frame` och efter en `POINTER_DELTA`, och bara när läget skiljer sig från det sidan senast fick. En ändring ber om en frame som en händelse gör.
+- **[SPEC-L.33.3]** Sidan får ingen `PAD` förrän användaren har tryckt ned en av de fjorton knapparna medan sidan visas och fönstret har tangentbordets fokus. En spak eller en avtryckare räcker inte. Vilken kontroll det är, hur många som är anslutna och om någon är det får sidan inte veta. Är flera anslutna är läget den kontrolls vars knapp senast trycktes ned.
+- **[SPEC-L.33.4]** När sidan göms, när fönstret förlorar fokus och när kontrollen försvinner blir läget 0, 0, 0, 0, och regeln om den första knappen (SPEC-L.33.3) gäller på nytt. En sida vars manifest säger en ABI före 1.9 får ingen `PAD`.
+- **[SPEC-L.33.5]** Ett tryck på en av knapparna är ett tryck för ljudet (SPEC-F.2.5) och inget annat: det låser ingen mus, läser inget urklipp, signerar ingenting och flyttar inget fokus.
+- **[SPEC-L.33.6]** Vilka kontroller klienten läser, och hur stor del av en spaks väg närmast mitten som räknas som vila, är klientens egna mått och inte en del av ABI:t. En klient som inte läser några kontroller levererar ingen `PAD`.
+
+### L.34 Målade bilder
+
+`IMAGE` och `SPRITE` tar varje pixel ur en enda källpixel. Det är rätt för pixelkonst och för en bild
+som visas i sin egen storlek, men en målad bild blir taggig när den krymps och kantig när den
+förstoras, och ett gränssnitt visas i alla storlekar och skalor. `PICTURE` ritar en del av en bild
+filtrerad, och lägger en färg över den: en ikon som är grå medan den vilar, eller en tavla som tonas in,
+är samma bild. Den kräver ingen capability, och inget i §5 eller bilaga A–L.33 ändras.
+
+| Nr | Import | Wasm-typ | Från |
+| --- | --- | --- | --- |
+| 80 | `dl_picture(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | 1.9 |
+
+| Op | Namn | Fält | Byte | Från |
+| --- | --- | --- | --- | --- |
+| 0x25 | `PICTURE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32 | 31 | 1.9 |
+
+- **[SPEC-L.34.1]** `dl_picture` är ny i 1.9 med signaturen ovan, den åttionde importen i förteckningen: den lägger en `PICTURE` i den öppna listan, kräver ingen capability, läser inget minne och avkodar och cachar bilden som `dl_image` (SPEC-6.5.1). En `PICTURE` står där en `SPRITE` får stå, och hör inte till 3D-delen (SPEC-D.4.2).
+- **[SPEC-L.34.2]** Den prövar i den här ordningen och returnerar det första som gäller: `E_DL_STATE` utan öppen lista; `E_DL_FULL` när listan inte har plats för opkoden (SPEC-6.1.6, SPEC-9.3.2); `E_RESOURCE` när `resource_id` inte är en bild i paketet som går att avkoda (som för `dl_sprite`, SPEC-D.2.2); `E_ARG` när källrektangeln `(sx, sy, sw, sh)` inte ligger helt inom bilden, som SPEC-D.2.2 säger det. `tint` är en färg som i SPEC-6.1.2, och varje värde gäller. Ett anrop som returnerar ett fel lägger ingenting i listan.
+- **[SPEC-L.34.3]** `PICTURE` är opkod 0x25 med fälten ovan i den ordningen, little-endian, 31 byte med opkoden, och skapas bara av `dl_picture`.
+- **[SPEC-L.34.4]** Den som ritar litar inte på listan: en `PICTURE` ritar ingenting, och hämtar ingen pixel ur någon bild, i de fall där en `SPRITE` med samma mål och källa inte gör det (SPEC-D.3.4).
+
+### L.35 Hur målade bilder ritas
+
+Reglerna är heltal från kanterna till den färdiga pixeln, så att processorn och grafikkortet ger samma
+byte (SPEC-2.1.5). Filtret är det vanliga triangelfiltret: en bild i sin egen storlek ritas orörd, en som
+förstoras blandas rakt mellan sina pixlar, och en som krymps är ett vägt medelvärde av dem den täcker.
+
+- **[SPEC-L.35.1]** Målet är hela pixlar: med kanterna `v` i fysiska pixlar som SPEC-D.3.2 räknar dem är `L`, `R`, `T` och `B` lika med `⌊v + ½⌋`, och `PICTURE` ritar pixlarna `L ≤ px < R`, `T ≤ py < B`, `D = R − L` breda och `B − T` höga. Är något av måtten 0 eller mindre ritas ingenting.
+- **[SPEC-L.35.2]** Vågrätt, med `S = sw` och `i = px − L`, har källrektangelns kolumn `j` tyngden `t_j = max(0, r − |(2j + 1)·D − (2i + 1)·S|)`, där `r = 2 · min(max(D, S), 4·D)`: en källpixel vars mitt är fyra källpixlar eller mer från målpixelns mitt väger alltså ingenting, hur mycket bilden än krymps. Med `N = Σ t_j` över `0 ≤ j < S` är vikten `w_j = ⌊t_j · 2^14 / N⌋`, och det som fattas till summan 2^14 läggs på den kolumn som har störst `t_j`, den första av dem när flera är lika. Lodrätt räknas raderna likadant med `sh` och `B − T`.
+- **[SPEC-L.35.3]** En källpixel `(R, G, B, A)` räknas som `(R·A, G·A, B·A, 255·A)`. Först vågrätt: varje källrad ger `h = ⌊(Σ w_j · c_j + 2^13) / 2^14⌋` för var och en av de fyra. Sedan lodrätt: `v = ⌊(Σ w_k · h_k + 2^13) / 2^14⌋` över raderna, och pixelns premultiplicerade byte är `⌊(v + 127) / 255⌋`.
+- **[SPEC-L.35.4]** Färgen läggs på sist: med `tint` som `(r, g, b, a)` och den filtrerade pixeln `(R, G, B, A)` blir alfa `⌊(A·a + 127) / 255⌋` och varje färg `⌊(R·⌊(r·a + 127) / 255⌋ + 127) / 255⌋`. Pixeln läggs över det som redan är ritat som en `SPRITE`s pixel gör. `0xFFFFFFFF` ändrar ingenting.
+- **[SPEC-L.35.5]** En `PICTURE` räknas mot rasteriseringens budget (SPEC-5.3.3) med klientens eget mått, som inte är en del av ABI:t men är detsamma för samma lista i samma fönster.

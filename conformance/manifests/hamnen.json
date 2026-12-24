@@ -1,0 +1,32 @@
+{
+  "abi": "1.9",
+  "name": "Hamnen",
+  "summary": "En trängsel att slåss mot: en svärdsman på en kaj i solnedgång mot skuggvarelser som reser sig i vågor, över fyrtio på en gång. Svärdet träffar alla i sin båge, bara några få i taget får slå tillbaka, och marken blir röd före varje slag. Ritad genom 3D-lagrets studiografik (ABI 1.9): många av samma figur i delade poser, marknadsstånd, hus och båtar, hav som speglar solen, och flaggspel över kajen. Spelas med tangentbordet eller tangentbordet och musens knappar. Sidan begär ingenting.",
+  "lang": "sv",
+  "memory_max": 128,
+  "published": "2026-12-22",
+  "resources": [
+    {"path": "../../modules/dacket/res/tra.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/sten.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/gnista.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "../../modules/dacket/res/band.png", "mime": "image/png", "w": 32, "h": 32},
+    {"path": "../../modules/dacket/res/svardsman-0.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/dacket/res/kaj.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/himmel.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "../../modules/dacket/res/fasad-korsvirke.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/fasad-tra.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/tunna-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lada-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lykta-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/rep-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/bat-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/fyr-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/dacket/res/lykta-sken.png", "mime": "image/png", "w": 256, "h": 256},
+    {"path": "../../modules/dacket/res/moln.png", "mime": "image/png", "w": 128, "h": 128},
+    {"path": "../../modules/hamnen/res/skugga-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/hamnen/res/stand-0.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "../../modules/hamnen/res/luftskepp-0.png", "mime": "image/png", "w": 512, "h": 512}
+  ],
+  "fallback": "# Hamnen\n\nEn svärdsman på en kaj i solnedgång mot en hel hop skuggvarelser. Gå med WASD eller pilarna, slå med J eller vänster musknapp, rulla undan med mellanslag eller höger musknapp och kalla på ljuset med E när mätaren är full. Sidan kräver en Vy-klient med ABI 1.9; ingen sådan klient är släppt än. Världen ritas av grafikkortet.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hamnen"
+}
