@@ -2334,7 +2334,39 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
             std::mem::swap(&mut depth, &mut fresh);
             mirror_depths = fresh;
         }
-        for d in drawn {
+        // SPEC-L.7.4: with lines, what is lit first, then the lines, then
+        // the unlit and what is seen through.
+        let lines = inked.as_ref().zip(layer.toon).filter(|_| !in_mirror);
+        let (order, inks_at) = drawing_order(drawn, lines.is_some());
+        for (turn, d) in order
+            .iter()
+            .map(|&i| Some(&drawn[i]))
+            .chain([None])
+            .enumerate()
+        {
+            if let Some((on, t)) = lines.filter(|_| turn == inks_at) {
+                // What the exposure and the shafts will make of it is taken
+                // out beforehand: a line that nothing covers is its ink.
+                let exposure = look.map_or(1.0, |l| l.exposure);
+                let sigma = shade.map_or(0.0, |sh| sh.shafts);
+                for (px, &inv) in on.iter().enumerate().filter(|(_, &inv)| inv > 0.0) {
+                    let z = za + zb * inv;
+                    let ray = shafted.as_ref().map_or(0.0, |r| r[px]);
+                    let ink: [f32; 3] = core::array::from_fn(|c| {
+                        let shaft = exposure * sigma * sc.sun[c] * ray;
+                        if exposure > 0.0 {
+                            (t.ink_rgb[c] - shaft) / exposure
+                        } else {
+                            0.0
+                        }
+                    });
+                    for s in 4 * px..4 * px + 4 {
+                        light[s] = ink;
+                        depth[s] = depth[s].min(z);
+                    }
+                }
+            }
+            let Some(d) = d else { break };
             // Water and what is laid over are not in the mirror (SPEC-L.23.1).
             if in_mirror && (d.water.is_some() || d.blend.is_some()) {
                 continue;
@@ -2902,16 +2934,6 @@ pub fn draw(layer: &Layer, w: u32, h: u32, scale: f32, meshes: usize) -> Vec<u8>
                     })
                 })
                 .collect();
-            // ABI 1.9: a pixel on a line is ink, before the glow
-            // (SPEC-L.7.4).
-            let pixels = match (&inked, layer.toon) {
-                (Some(on), Some(t)) => pixels
-                    .into_iter()
-                    .zip(on)
-                    .map(|(p, &line)| if line { t.ink_rgb } else { p })
-                    .collect(),
-                _ => pixels,
-            };
             // And the soft part of a FOCUS, before the glow, which is
             // made of it (SPEC-L.9.2 to SPEC-L.9.4).
             let pixels = match &blurred {
@@ -3018,16 +3040,40 @@ pub(crate) fn hard(shine: f32) -> f32 {
     }
 }
 
+/// In which order a layer's drawn are drawn, and before which of them its
+/// lines are (SPEC-L.7.4): the list's, or with `lines` what is lit first,
+/// then the lines, then the unlit, then what is seen through.
+pub(crate) fn drawing_order(drawn: &[Drawn], lines: bool) -> (Vec<usize>, usize) {
+    let mut order: Vec<usize> = (0..drawn.len()).collect();
+    if !lines {
+        return (order, usize::MAX);
+    }
+    let rank = |i: usize| -> u8 {
+        let d = &drawn[i];
+        if d.water.is_some() || d.blend.is_some() {
+            2
+        } else {
+            u8::from(i32::from(d.mesh.flags) & m3::UNLIT != 0)
+        }
+    };
+    // In the list's order within each.
+    order.sort_by_key(|&i| rank(i));
+    let lit = order.iter().filter(|&&i| rank(i) == 0).count();
+    (order, lit)
+}
+
 /// The pixels on a line (SPEC-L.7.3): the edges of the pass before the
 /// layer, where the depth jumps or the surface folds, widened to `W`
-/// pixels, in two passes, rows then columns.
-pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -> Vec<bool> {
+/// pixels, in two passes, rows then columns. Each is 1 over the depth of
+/// the nearest of the edges that make it one (SPEC-L.7.4), and 0 where
+/// there is no line.
+pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -> Vec<f32> {
     let cos = if t.crease > 0.0 {
         Some(t.crease.to_radians().cos())
     } else {
         None
     };
-    let mut edge = vec![false; w * h];
+    let mut edge = vec![0.0f32; w * h];
     for y in 0..h {
         for x in 0..w {
             let p = y * w + x;
@@ -3039,7 +3085,7 @@ pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -
             // Each neighbour in the window, and the pixel on the other side.
             let (left, right) = ((x > 0).then(|| p - 1), (x + 1 < w).then(|| p + 1));
             let (over, under) = ((y > 0).then(|| p - w), (y + 1 < h).then(|| p + w));
-            edge[p] = [(left, right), (right, left), (over, under), (under, over)]
+            let on = [(left, right), (right, left), (over, under), (under, over)]
                 .into_iter()
                 .any(|(q, o)| {
                     let Some(q) = q else {
@@ -3059,25 +3105,28 @@ pub(crate) fn ink_lines(dp: &Depths, t: &Toon, w: usize, h: usize, scale: f32) -
                             zq >= z * (1.0 - t.edge) && dot3(np, norm3(dp.n[q])) < c
                         })
                 });
+            if on {
+                edge[p] = 1.0 / z;
+            }
         }
     }
     let width = ((t.ink * scale + 0.5).floor() as usize).max(1);
     let (a, b) = ((width - 1) / 2, width / 2);
     // Rows: (x, y) when an edge (x', y) has x − b ≤ x' ≤ x + a.
-    let mut rows = vec![false; w * h];
+    let mut rows = vec![0.0f32; w * h];
     for y in 0..h {
         for x in 0..w {
             let from = x.saturating_sub(b);
             let to = (x + a).min(w - 1);
-            rows[y * w + x] = (from..=to).any(|xx| edge[y * w + xx]);
+            rows[y * w + x] = (from..=to).fold(0.0, |a, xx| a.max(edge[y * w + xx]));
         }
     }
-    let mut out = vec![false; w * h];
+    let mut out = vec![0.0f32; w * h];
     for y in 0..h {
         for x in 0..w {
             let from = y.saturating_sub(b);
             let to = (y + a).min(h - 1);
-            out[y * w + x] = (from..=to).any(|yy| rows[yy * w + x]);
+            out[y * w + x] = (from..=to).fold(0.0, |a, yy| a.max(rows[yy * w + x]));
         }
     }
     out

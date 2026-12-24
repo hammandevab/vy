@@ -47,6 +47,7 @@ constants! {
     HALF_FLOAT = 0x140B;
     INT = 0x1404;
     LESS = 0x0201;
+    ALWAYS = 0x0207;
     LINEAR = 0x2601;
     LINEAR_MIPMAP_LINEAR = 0x2703;
     MAX_TEXTURE_SIZE = 0x0D33;
@@ -57,6 +58,7 @@ constants! {
     ONE_MINUS_SRC_ALPHA = 0x0303;
     PACK_ALIGNMENT = 0x0D05;
     R16F = 0x822D;
+    R32F = 0x822E;
     R8 = 0x8229;
     READ_FRAMEBUFFER = 0x8CA8;
     RED = 0x1903;
@@ -852,6 +854,7 @@ mod tests {
             ("HALF_FLOAT", glow::HALF_FLOAT),
             ("INT", glow::INT),
             ("LESS", glow::LESS),
+            ("ALWAYS", glow::ALWAYS),
             ("LINEAR", glow::LINEAR),
             ("LINEAR_MIPMAP_LINEAR", glow::LINEAR_MIPMAP_LINEAR),
             ("MAX_TEXTURE_SIZE", glow::MAX_TEXTURE_SIZE),
@@ -862,6 +865,7 @@ mod tests {
             ("ONE_MINUS_SRC_ALPHA", glow::ONE_MINUS_SRC_ALPHA),
             ("PACK_ALIGNMENT", glow::PACK_ALIGNMENT),
             ("R16F", glow::R16F),
+            ("R32F", glow::R32F),
             ("R8", glow::R8),
             ("READ_FRAMEBUFFER", glow::READ_FRAMEBUFFER),
             ("RED", glow::RED),

@@ -295,7 +295,11 @@ fn spec_l_21_2_a_drawings_lines_follow_the_holes() {
         let dp = Depths::draw(&l.meshes, l.scene, 32, 32, 1.0, Some(&l));
         ink_lines(&dp, &toon, 32, 32, 1.0)
     };
-    let row = |on: &[bool]| (0..32).filter(|&x| on[16 * 32 + x]).collect::<Vec<_>>();
+    let row = |on: &[f32]| {
+        (0..32)
+            .filter(|&x| on[16 * 32 + x] > 0.0)
+            .collect::<Vec<_>>()
+    };
     let whole = lines(&[]);
     let cut = lines(&[cut(0.5)]);
     assert!(!row(&whole).contains(&16), "{:?}", row(&whole));

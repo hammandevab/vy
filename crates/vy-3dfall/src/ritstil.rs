@@ -2,10 +2,12 @@
 //! the reference does, within SPEC-11.3.3's tolerance: the tones and the
 //! shadow side's colour, the hard gloss, the sky's light made flat, and the
 //! lines from the pass before the layer, with a `SHADE` and without, one,
-//! two and three pixels wide. The cases: boxes, one turned, and a ball on
+//! two and three pixels wide, behind and before what is unlit and what is
+//! seen through (SPEC-L.7.4). The cases: boxes, one turned, and a ball on
 //! a floor before a wall, in linear light. Drawn by `motor2::run`.
 
-use vy_dl::{DisplayList, Grade, Look, Mesh, Scene, Shade, Toon};
+use vy_abi::m3;
+use vy_dl::{DisplayList, Glass, Grade, Look, Mesh, Scene, Shade, Toon};
 use vy_render::{ImageCache, Model};
 
 use crate::Case;
@@ -238,6 +240,90 @@ fn horizon(toon: Toon) -> Vec<u8> {
     dl.bytes().to_vec()
 }
 
+/// A box and a ball on the floor before the wall; an unlit box first in the
+/// list, that hides some of the ball and its line, and an unlit wall far
+/// behind; and three panes: one before all on the left, one between the
+/// ball and the wall, and one of light across the box (SPEC-L.7.4).
+fn through(toon: Toon) -> Vec<u8> {
+    let at = |x: f32, y: f32, z: f32, k: [f32; 3]| {
+        [k[0], 0.0, 0.0, x, 0.0, k[1], 0.0, y, 0.0, 0.0, k[2], z]
+    };
+    let mut dl = DisplayList::new();
+    dl.begin().unwrap();
+    dl.scene(&Scene {
+        sun_dir: [0.1, 0.3, 1.0],
+        ..scene()
+    })
+    .unwrap();
+    for m in [
+        Mesh {
+            tint: [0.4, 1.2, 0.5],
+            flags: m3::UNLIT as u8,
+            ..mesh(3, at(0.45, 0.2, -1.6, [0.5, 0.7, 0.2]), 0.0)
+        },
+        Mesh {
+            tint: [0.5, 0.4, 0.8],
+            flags: m3::UNLIT as u8,
+            ..mesh(2, at(0.0, -2.0, 3.0, [3.0, 3.0, 3.0]), 0.0)
+        },
+    ] {
+        let n = if m.model == 3 { (12, 24) } else { (2, 4) };
+        dl.mesh(&m, n.0, n.1).unwrap();
+    }
+    dl.mesh(&mesh(1, IDENTITY, 0.1), 2, 4).unwrap();
+    dl.mesh(&mesh(3, at(-1.4, 0.0, 0.2, [1.0; 3]), 0.2), 12, 24)
+        .unwrap();
+    dl.mesh(
+        &mesh(4, at(0.3, 0.7, -0.4, [0.7; 3]), 0.5),
+        24 * 32 * 2,
+        25 * 33,
+    )
+    .unwrap();
+    dl.look(&Look {
+        exposure: 1.1,
+        bloom: 0.3,
+        bloom_from: 1.0,
+        haze: 0.6,
+    })
+    .unwrap();
+    // The sun is before the eye in this one: its shafts lie over the panes
+    // and not over the lines.
+    dl.shade(&Shade {
+        ao_radius: 0.5,
+        ao_strength: 0.4,
+        soft: 1,
+        sharp: 2,
+        shafts: 0.9,
+    })
+    .unwrap();
+    dl.toon(&toon).unwrap();
+    let pane = |x: f32, z: f32, k: f32, tint: [f32; 3], opacity: f32, flags: i32| Glass {
+        model: 2,
+        matrix: at(x, 0.0, z - 3.0 * k, [0.1 * k, 0.5 * k, k]),
+        image: 0,
+        tint,
+        gloss: 0.0,
+        opacity,
+        flags: flags as u8,
+    };
+    for g in [
+        pane(-1.5, -2.0, 1.0, [0.5, 0.8, 1.2], 0.5, m3::UNLIT),
+        pane(0.9, 1.0, 1.6, [1.2, 0.5, 0.4], 0.6, m3::UNLIT),
+        pane(
+            -0.9,
+            -1.8,
+            0.8,
+            [0.9, 0.6, 0.2],
+            0.7,
+            m3::UNLIT | m3::ADDITIVE,
+        ),
+    ] {
+        dl.glass(&g, 2, 4).unwrap();
+    }
+    dl.end().unwrap();
+    dl.bytes().to_vec()
+}
+
 pub(crate) const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The cases of TOON.
@@ -314,6 +400,11 @@ pub fn cases() -> Vec<Case> {
                 edge: 0.015,
                 ..drawn
             }),
+            images(),
+        ),
+        (
+            "lines behind and before the unlit and the seen through",
+            through(Toon { ink: 3.0, ..drawn }),
             images(),
         ),
     ]

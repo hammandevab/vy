@@ -2,7 +2,8 @@
 //! the tones, the shadow side, the ink lines and their width, what a
 //! `TOON` costs, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Look, Many, Mesh, Op, Scene, Shade, Toon};
+use vy_abi::m3;
+use vy_dl::{DisplayList, Glass, Look, Many, Mesh, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, hard, layer, toned};
@@ -207,6 +208,72 @@ fn spec_l_7_3_lines_where_a_shape_ends() {
     assert_eq!(pixel(&thin, 16, 23), [0, 0, 0]);
     // Only the square is drawn as a drawing: the sky around it is not.
     assert_eq!(pixel(&thin, 2, 2), pixel(&none, 2, 2));
+}
+
+/// SPEC-L.7.4: a line stands at the depth of its edge. An unlit wall
+/// behind the square leaves its line whole, also where it is widened out
+/// over the wall; one before it covers the line; a pane before it is laid
+/// over the line, and one behind it is not.
+#[test]
+fn spec_l_7_4_a_line_stands_where_its_edge_does() {
+    // As wide as the window, at the depth `z`.
+    let wall = |z: f32| -> [f32; 12] {
+        let k = 0.5 * z;
+        [k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, 1.0, z - 8.0]
+    };
+    let red = |z: f32, unlit: bool, opacity: Option<f32>, ink: f32| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        // First in the list: it is drawn after the lines all the same.
+        if opacity.is_none() {
+            let m = Mesh {
+                matrix: wall(z),
+                tint: [1.0, 0.0, 0.0],
+                flags: if unlit { m3::UNLIT as u8 } else { 0 },
+                ..mesh()
+            };
+            dl.mesh(&m, 2, 4).unwrap();
+        }
+        dl.mesh(&mesh(), 2, 4).unwrap();
+        dl.look(&look()).unwrap();
+        dl.toon(&toon(0, ink)).unwrap();
+        if let Some(opacity) = opacity {
+            let g = Glass {
+                model: 1,
+                matrix: wall(z),
+                image: 0,
+                tint: [1.0, 0.0, 0.0],
+                gloss: 0.0,
+                opacity,
+                flags: m3::UNLIT as u8,
+            };
+            dl.glass(&g, 2, 4).unwrap();
+        }
+        dl.end().unwrap();
+        picture(dl.bytes())
+    };
+    let ink = [0, 0, 0];
+    // An unlit wall behind: three wide, the line reaches column 7, over it.
+    let behind = red(16.0, true, None, 3.0);
+    for x in 7..=9 {
+        assert_eq!(pixel(&behind, x, 16), ink, "column {x}");
+    }
+    let [r, g, b] = pixel(&behind, 6, 16);
+    assert!(r > 100 && g < 10 && b < 10, "the wall");
+    // And before: nothing of the square or its line is seen.
+    let before = red(4.0, true, None, 3.0);
+    for x in 0..32 {
+        assert_eq!(pixel(&before, x, 16), pixel(&before, 0, 16), "column {x}");
+    }
+    // A pane before the line reddens it; one behind leaves it.
+    let before = red(4.0, true, Some(0.5), 3.0);
+    let behind = red(16.0, true, Some(0.5), 3.0);
+    for x in 7..=9 {
+        let [r, g, b] = pixel(&before, x, 16);
+        assert!(r > 100 && g < 10 && b < 10, "column {x}: {r} {g} {b}");
+        assert_eq!(pixel(&behind, x, 16), ink, "column {x}");
+    }
 }
 
 /// SPEC-L.7.3: a floor the eye sees at a slant all the way to the horizon
