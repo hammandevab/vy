@@ -180,7 +180,8 @@ impl<'a> Figure<'a> {
     /// Where in the world a thing is that goes with the joint `name` and was
     /// put at `m` on the figure as its skin was bound: a hat measured
     /// against the head it is drawn with. `None` for what is no joint, or
-    /// before the first [`Figure::go`].
+    /// before the first [`Figure::go`]. In a figure of several skins it is
+    /// the first that has the joint.
     pub fn worn(&self, name: &str, m: &M34) -> Option<M34> {
         let asset = self.asset();
         let node = asset.node(name)?;
@@ -208,20 +209,29 @@ impl<'a> Figure<'a> {
     /// Draws its skin, bent, `tint` times its own colours: after the
     /// layer's settings and before its glass (SPEC-L.2.3).
     pub fn bends(&self, f: &mut Frame, tint: V3) -> Result<(), VyError> {
-        self.bends_by(f, |_| tint)
+        self.bends_by(f, |_, _| tint)
     }
 
-    /// The same with a tint for each part, by its place in
-    /// [`Asset::parts`]: a figure whose skin, hair and clothes are parts of
-    /// their own, painted grey, is drawn in the colours the player chose.
-    pub fn bends_by(&self, f: &mut Frame, tint: impl Fn(usize) -> V3) -> Result<(), VyError> {
+    /// The same with a tint for each part the skin has: a figure whose
+    /// skin, hair and clothes are parts of their own, painted grey, is drawn
+    /// in the colours the player chose. `tint` is told the part and its
+    /// place in [`Asset::parts`]. Go by the part (the name of its node, its
+    /// image, its own colour) where the file comes from `vy-dev import`: it
+    /// splits a large mesh, so a place is not the same in the next import.
+    /// What hangs stiff on a joint is drawn by [`Figure::meshes`], in its
+    /// own colour.
+    pub fn bends_by(
+        &self,
+        f: &mut Frame,
+        tint: impl Fn(usize, &Part<'_>) -> V3,
+    ) -> Result<(), VyError> {
         let b = &self.body;
         if self.world.is_empty() {
             return Ok(());
         }
         b.asset
             .bends(f, &b.ids.borrow(), &self.at, &self.world, |k, part, m| {
-                b.mesh(part, m, tint(k))
+                b.mesh(part, m, tint(k, part))
             })
     }
 }

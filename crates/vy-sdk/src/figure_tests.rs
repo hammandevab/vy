@@ -266,12 +266,20 @@ fn a_body_is_shared_and_each_part_has_its_tint() {
     assert!(!two.upload_next().unwrap());
     let pose = one.clip("Vakt", 0.0, Some("Hips")).unwrap();
     one.go(pose.clone(), 1.0, space::place([1.0, 0.0, 0.0], 0.0));
+    assert_eq!(
+        one.again().worn("Head", &Mesh::IDENTITY),
+        None,
+        "another one stands nowhere yet"
+    );
     two.go(pose, 1.0, space::place([5.0, 0.0, 0.0], 0.0));
     let mut f = Frame::begin();
     f.scene(&scene()).unwrap();
     one.bends(&mut f, [1.0; 3]).unwrap();
-    two.bends_by(&mut f, |k| [0.25 * (k + 1) as f32, 0.5, 1.0])
-        .unwrap();
+    two.bends_by(&mut f, |k, part| {
+        assert_eq!(part.model, two.asset().parts[k].model, "the part it is");
+        [0.25 * (k + 1) as f32, 0.5, 1.0]
+    })
+    .unwrap();
     f.end().unwrap();
     let ops = crate::mock::with(|h| h.ops.clone());
     let sent: Vec<(i32, f32, f32)> = ops
@@ -305,11 +313,9 @@ fn what_is_worn_goes_with_the_joint() {
     let rest = fig.asset().rest();
     fig.go(rest, 1.0, Mesh::IDENTITY);
     let at = fig.worn("Head", &hat).unwrap();
-    let still = space::apply(&at, [0.0; 3]);
-    assert!(
-        space::length(space::sub(still, [0.0, 1.6, 0.0])) < 0.25,
-        "{still:?}"
-    );
+    for (k, (a, b)) in at.iter().zip(&hat).enumerate() {
+        assert!((a - b).abs() < 1e-4, "{k}: {at:?}");
+    }
     // In a stride it keeps its way from the head, wherever that is.
     let far = |fig: &Figure| {
         let hat = space::apply(&fig.worn("Head", &hat).unwrap(), [0.0; 3]);
