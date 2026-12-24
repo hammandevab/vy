@@ -47,6 +47,11 @@ och håller summan prov för prov tills taket har kommit ned.
 | Ljus ton under fyra fulla basljud | −11,0 dB | −0,1 dB |
 | Smällen själv, 5–10 ms in | 8 019 | 11 959 |
 
+Musiken är en ton på 500 Hz, den ljusa tonen är på 3 000 Hz, och smällen är 0,2 s. Ett klick på 2 ms är slut innan
+taket ser efter, och räknas ändå: annars vore det musiken som såg starkast ut (granskning 0153). Ekot av det som var
+starkt lyder taket som en röst till. Det som tonas ut när fliken byts går ut så starkt som det hördes, vid sidan av
+den nya flikens volym.
+
 Taket ser inget i förväg: då skulle varje ljud komma 5 ms senare. Därför hörs en kort nedvridning i smällens första
 10 ms, där örat ändå är upptaget. Ljud som är lika starka ger vika lika mycket; vad som är viktigast säger sidan, med
 `Desk::duck`.

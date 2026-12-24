@@ -910,6 +910,18 @@ test('a live page\'s sound list is heard from the package\'s own files (SPEC-M.3
       p.mute(false);
       run(5);
       assert(run(5) > 1000, 'let sound again, the list was not heard');
+      // How much of it the user hears, and both sides alike (SPEC-11.3.6).
+      p.volume(10);
+      run(5);
+      const quiet = run(25);
+      p.volume(100);
+      run(5);
+      assert(quiet > 0 && quiet < run(25) / 5, 'turned down, the list is as loud');
+      p.listening(2);
+      run(5);
+      const from = pcm.length;
+      run(5);
+      assert(pcm.slice(from).every((v, i, a) => v === a[i ^ 1]), 'in mono the sides differ');
       // What was sent before the press got E_GESTURE (SPEC-F.2.5).
       const logs = p.info().logs.filter((l) => !l.includes('snd_scene: E_GESTURE'));
       assert(!logs.some((l) => /trap|E_/.test(l)), logs.join('; '));

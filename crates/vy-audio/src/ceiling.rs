@@ -46,6 +46,11 @@ impl Yield {
         }
     }
 
+    /// It was `loud` in the look that has gone by, and gave way to nothing.
+    pub fn begin(&mut self, loud: f32) {
+        (self.loud, self.gain, self.most) = (loud, 1.0, 1.0);
+    }
+
     /// The next look, in which it is `peak` at most, under `ceiling`: what
     /// it is to be multiplied with at the end of it. `begins` when nothing
     /// of it is heard yet.
@@ -63,7 +68,7 @@ impl Yield {
         to
     }
 
-    /// The loudest it is in this look.
+    /// The loudest it is in this look, or was in the one that has gone by.
     pub fn heard(&self) -> f32 {
         self.loud * self.most
     }

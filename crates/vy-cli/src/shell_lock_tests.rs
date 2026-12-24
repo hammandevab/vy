@@ -801,6 +801,19 @@ fn spec_m_3_9_a_list_is_tried_again_and_goes_on_unheard() {
     assert_eq!(shell.sound_marker(), Some(true));
     assert!(shell.key(hid::M, true, CTRL, false));
 
+    // The first place there is has the client say how they listen, once.
+    assert!(!shell.says_listening());
+    let Sound::Scene { mut bytes } = list(16_000) else {
+        unreachable!()
+    };
+    let voice = bytes.len() - vy_abi::scene::VOICE_BYTES;
+    bytes[voice + 41] = vy_abi::scene::PLACED;
+    bytes[voice + 56..voice + 60].copy_from_slice(&1f32.to_le_bytes());
+    bytes[voice + 60..].copy_from_slice(&9f32.to_le_bytes());
+    ask(&mut shell, Sound::Scene { bytes });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    shell.poll();
+    assert!(shell.says_listening());
     // How the user listens is the client's, with a word in its own row.
     assert_eq!(shell.listening(), Listening::Speakers);
     assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
@@ -817,6 +830,12 @@ fn spec_m_3_9_a_list_is_tried_again_and_goes_on_unheard() {
         assert!(shell.key(key, true, CTRL | modifier::SHIFT, false));
         assert_eq!(shell.volume(), volume);
     }
+    let mark = shell.layout().sound.unwrap();
+    shell.pointer_move(mark.x + 2.0, mark.y + 2.0);
+    (0..19).for_each(|_| shell.scroll(0.0, 1.0, false));
+    assert_eq!(shell.volume(), 91, "a touchpad, a little at a time");
+    shell.scroll(0.0, -1.0, true);
+    assert_eq!(shell.volume(), 100);
 
     // The page is left, and its list with it.
     shell.navigate_tab(tab, quiet_page(&dir), true);

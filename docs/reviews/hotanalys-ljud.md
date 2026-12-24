@@ -7,7 +7,8 @@ lyssnat på ett provbygge och beslutar att frysa den.
 Ändrad den 23 december 2026 med den nya blandaren och de nya utgångarna (SPEC-11.3.6): summan vrids
 ned i stället för att klippas, det som bryts tonas ut på högst 15 ms, spelningar som hör ihop kommer i
 ett meddelande, och utgångarna är WASAPI på Windows och AudioToolbox på macOS. Taket, kvoterna och
-svaren är desamma. Bilagan är fryst och orörd.
+svaren är desamma. Bilagan är fryst och orörd. Sedan den 24 december är det de starkaste ljuden som ger
+vika. Det kostar lite för varje ljud som hörs, och de är högst 32, och ingen sida får veta det.
 
 Ändrad efter granskning 0051 (`docs/reviews/0051-abi-1.3-ljud.md`): punkt 2, 3 och 6 under *Hur
 begränsas det* sade mer än koden gjorde, och testlistan hade namn som inte fanns. Koden och bilagan

@@ -996,8 +996,8 @@ fn spec_11_3_15_the_same_lists_are_the_same_bits() {
             })
     };
     for (listening, want) in [
-        (Listening::Speakers, 0xab59_eb2f_4530_be1cu64),
-        (Listening::Headphones, 0x5b5d_eb74_c485_c7a1),
+        (Listening::Speakers, 0x2c3f_83b0_d86a_7114u64),
+        (Listening::Headphones, 0xda71_7802_80ad_ca04),
     ] {
         let whole = hear(1_200, listening);
         assert!(power(&whole) > 1e5);
@@ -1150,4 +1150,173 @@ fn spec_11_3_15_the_user_chooses_over_the_output() {
     assert_eq!(m.listening(), Listening::Speakers);
     m.choose_listening(None);
     assert_eq!(m.listening(), Listening::Headphones);
+}
+
+/// Music (sound 1), a bang (2), a click of 2 ms (3) and a tone at full
+/// strength that goes on (4), with the music already playing.
+fn with_music() -> Mixer {
+    let mut m = mixer();
+    add(&mut m, 1, 48_000, &wave(192_000, 16.0, 3_000.0));
+    add(&mut m, 2, 48_000, &wave(9_600, 480.0, 32_000.0));
+    add(&mut m, 3, 48_000, &wave(96, 32.0, 32_000.0));
+    add(&mut m, 4, 48_000, &wave(192_000, 480.0, 32_000.0));
+    assert!(m.play(TAB, 1, 1_000, 1_000, 1_000));
+    take(&mut m, 4_800);
+    m
+}
+
+/// How much of the music there is in the next 10 ms, in dB of what there
+/// is when nothing else plays.
+fn music(m: &mut Mixer) -> f64 {
+    20.0 * (crate::tests::part(&both(m, 480), 3_000.0) / 1_500.0).log10()
+}
+
+fn both(m: &mut Mixer, frames: usize) -> Vec<i16> {
+    let mut out = vec![0; frames * 2];
+    m.mix(&mut out);
+    out
+}
+
+/// SPEC-11.3.6 (review 0153:1): sounds so short that they are over before
+/// the sum is looked at are the loudest all the same.
+#[test]
+fn spec_11_3_6_short_sounds_do_not_turn_the_music_down() {
+    let mut m = with_music();
+    (0..6).for_each(|_| assert!(m.play(TAB, 3, 1_000, 1_000, 1_000)));
+    let heard: Vec<f64> = (0..20).map(|_| music(&mut m)).collect();
+    assert!(heard[1..].iter().all(|db| *db > -3.0), "{heard:.1?}");
+}
+
+/// SPEC-11.3.6 (review 0153:2): what goes by unheard leaves nothing
+/// turned down.
+#[test]
+fn spec_11_3_6_nothing_stays_turned_down_after_a_pause() {
+    let mut m = with_music();
+    assert!(m.play(TAB, 4, 1_000, 1_000, 1_000));
+    (0..6).for_each(|_| assert!(m.play(TAB, 2, 1_000, 1_000, 1_000)));
+    take(&mut m, 4_800);
+    m.skip(4_800);
+    let most = both(&mut m, 4_800).iter().map(|s| s.abs()).max().unwrap();
+    assert!(most > 15_500, "{most}");
+}
+
+/// SPEC-11.3.6 (review 0153:3, 6): a tab is as loud as the user has said
+/// from its first sample, after another tab, after silence and after the
+/// window had no focus; and what is left of it goes out no louder.
+#[test]
+fn spec_11_3_6_a_tab_that_is_turned_down_is_never_loud() {
+    let loudest = |m: &mut Mixer| both(m, 4_800).iter().map(|s| s.abs()).max().unwrap();
+    let mut m = with_music();
+    m.set_audible(Some(9));
+    m.set_volume(TAB, 10);
+    let turned = Wish {
+        loop_to: 192_000,
+        ..voice(1, 4)
+    };
+    set(&mut m, &[turned]);
+    take(&mut m, 4_800);
+    for _ in 0..3 {
+        m.set_audible(Some(TAB));
+        assert!(m.play(TAB, 2, 1_000, 1_000, 1_000));
+        let most = loudest(&mut m);
+        assert!((1_000..=1_640).contains(&most), "{most}");
+        m.set_audible(None);
+        assert!(loudest(&mut m) <= 1_640);
+    }
+    // Turned down in silence: the same however the mix is taken.
+    let taken = |piece: usize| -> Vec<i16> {
+        let mut m = mixer();
+        add(&mut m, 2, 48_000, &wave(9_600, 480.0, 32_000.0));
+        assert!(m.play(TAB, 2, 1_000, 1_000, 1_000));
+        take(&mut m, 12_000);
+        m.set_volume(TAB, 10);
+        (0..240 / piece).for_each(|_| drop(take(&mut m, piece)));
+        assert!(m.play(TAB, 2, 1_000, 1_000, 1_000));
+        both(&mut m, 2_400)
+    };
+    assert!(taken(240) == taken(10));
+}
+
+/// SPEC-11.3.6 (review 0153:4): what is not heard, the list of another
+/// tab or plays the user has silenced, does not count among the loudest.
+#[test]
+fn spec_11_3_6_what_is_unheard_does_not_hold_the_ceiling_up() {
+    for silenced in [false, true] {
+        let mut m = mixer();
+        add(&mut m, 4, 48_000, &wave(192_000, 480.0, 32_000.0));
+        if silenced {
+            assert!(m.play(TAB, 4, 1_000, 1_000, 1_000));
+        } else {
+            set(&mut m, &[voice(1, 4)]);
+        }
+        take(&mut m, 4_800);
+        let other = 9;
+        for (id, period, most) in [(1, 16.0, 1_000.0), (2, 480.0, 6_000.0)] {
+            let pcm = wave(96_000, period, most);
+            let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+            assert!(m.add(other, id, 48_000, &bytes));
+        }
+        if silenced {
+            m.set_muted(TAB, true);
+        }
+        m.set_audible(Some(other));
+        assert!(m.play(other, 1, 1_000, 1_000, 1_000));
+        (0..24).for_each(|_| assert!(m.play(other, 2, 1_000, 1_000, 1_000)));
+        take(&mut m, 4_800);
+        let heard: Vec<f64> = (0..20).map(|_| music(&mut m)).collect();
+        // A third as strong as the music that is measured against.
+        assert!(heard.iter().all(|db| *db > -11.0), "{heard:.1?}");
+    }
+}
+
+/// SPEC-11.3.6 (review 0153:5): the echo of what was loud gives way as
+/// the loud itself does.
+#[test]
+fn spec_11_3_6_a_loud_echo_gives_way_too() {
+    let mut m = with_music();
+    let voices: Vec<Wish> = (1..=6)
+        .map(|key| Wish {
+            echo: 1_000,
+            ..voice(key, 2)
+        })
+        .collect();
+    let head = Head {
+        decay: 4_000,
+        ..head()
+    };
+    assert!(m.scene(TAB, &list(head, &voices)));
+    let heard: Vec<f64> = (0..60).map(|_| music(&mut m)).collect();
+    assert!(heard[1..].iter().all(|db| *db > -5.0), "{heard:.1?}");
+}
+
+/// SPEC-11.3.6: a play that begins while the others give way does so
+/// from its first sample.
+#[test]
+fn spec_11_3_6_a_new_sound_begins_under_the_ceiling() {
+    let mut m = with_music();
+    (0..8).for_each(|_| assert!(m.play(TAB, 4, 1_000, 1_000, 1_000)));
+    take(&mut m, 9_600);
+    let at = m.voices[1].gives.gain;
+    assert!(at < 0.2, "{at}");
+    assert!(m.play(TAB, 4, 1_000, 1_000, 1_000));
+    take(&mut m, 1);
+    let new = m.voices.last().unwrap();
+    assert!(new.gain(0) < 1.0 && new.to < 1.0, "{}", new.gain(0));
+}
+
+/// SPEC-11.3.15: whether anything heard has a place, and whether how the
+/// user listens is known.
+#[test]
+fn spec_11_3_15_the_client_knows_when_places_matter() {
+    let mut m = mixer();
+    add(&mut m, 1, 48_000, &noise(9_600));
+    set(&mut m, &[voice(1, 1)]);
+    assert!(!m.has_places(TAB) && !m.is_chosen());
+    set(&mut m, &[voice(1, 1), placed(2, 1, [1.0, 0.0, 0.0])]);
+    assert!(m.has_places(TAB) && !m.has_places(9));
+    m.set_device(Listening::Headphones);
+    assert!(m.is_chosen());
+    m.set_device(Listening::Speakers);
+    m.choose_listening(Some(Listening::Speakers));
+    assert!(m.is_chosen());
 }

@@ -897,6 +897,8 @@ pub struct Shell {
     listening_ms: Option<i64>,
     /// It has said so by itself since it was started.
     listening_said: bool,
+    /// What the wheel has turned the sound and is less than a hundredth.
+    sound_turned: f32,
     /// The window has the keyboard focus, as far as it has said.
     focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
@@ -1067,6 +1069,7 @@ impl Shell {
             sound_live: false,
             listening_ms: None,
             listening_said: false,
+            sound_turned: 0.0,
             focused: true,
             ctrl_keys: (false, false),
             ctrl_from_lock: false,
@@ -4912,6 +4915,11 @@ impl Shell {
         }
     }
 
+    /// Whether the address field says how the user listens now.
+    pub fn says_listening(&self) -> bool {
+        self.listening_ms.is_some()
+    }
+
     /// How much of the shown tab the user hears, in hundredths.
     pub fn volume(&self) -> u8 {
         self.tabs
@@ -5673,8 +5681,11 @@ impl Shell {
             return;
         }
         if self.layout.sound.is_some_and(|r| r.contains(x, y)) {
-            let by = if lines { 10.0 } else { 0.5 };
-            self.turn_sound((-dy * by) as i32);
+            // A touchpad says a little at a time.
+            self.sound_turned -= dy * if lines { 10.0 } else { 0.5 };
+            let by = self.sound_turned.trunc();
+            self.sound_turned -= by;
+            self.turn_sound(by as i32);
             return;
         }
         if self.page_point(x, y).is_some() {

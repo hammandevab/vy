@@ -400,9 +400,9 @@ adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar 
 **Så låter det i klienten** (SPEC-11.3.6; klientens eget mått, som ingen sida kan läsa av):
 
 - **Styrkan.** Styrkorna läggs ihop, och summan hålls inom det en enda spelning på full styrka ger.
-  Går den över vrids *allt* ned i samma ögonblick och upp igen strax efter. Det knastrar inte, men
-  musiken dyker när det smäller. Lämna plats: spela inget på full styrka i en sida där flera ljud
-  hörs på en gång.
+  Går den över ger de starkaste ljuden vika inom 10 ms, och det som är svagare än de hörs som förut:
+  musiken går vidare när det smäller. Lämna plats ändå: ljud på full styrka har ingen kvar att vara
+  starkare än när något ska höras över dem.
 - **Takten.** Ett ljud i 48 000 prover i sekunden som spelas i sin egen takt kopieras rakt av. Allt
   annat läses genom ett filter som kostar klienten omkring fyra gånger så mycket och hörs lika rent.
   Spara därför i 24 000 det som inte har någon diskant att tala om, så blir det hälften så stort.

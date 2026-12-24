@@ -444,6 +444,10 @@ pub struct Stage {
     ceiling: f32,
     loudest: f32,
     before: f32,
+    /// How much the echo gives way, as a voice does.
+    echo: Yield,
+    /// What it was turned down when it went out.
+    went: f32,
 }
 
 impl Stage {
@@ -470,6 +474,8 @@ impl Stage {
             ceiling: f32::INFINITY,
             loudest: 0.0,
             before: 0.0,
+            echo: Yield::new(),
+            went: 1.0,
         }
     }
 
@@ -609,6 +615,8 @@ impl Stage {
         self.settle();
         self.on = on;
         if on {
+            // From here the mixer turns it down again.
+            self.whole.at = (self.whole.at / self.went.max(1e-3)).min(1.0);
             self.whole.change = if self.whole.at >= 1.0 {
                 0.0
             } else {
@@ -620,7 +628,14 @@ impl Stage {
             let loudest = |most: f32, s: &f32| most.max(s.abs());
             let loudest = self.desk.out.iter().flatten().fold(LOUDEST, loudest);
             self.whole.at *= gain * (LOUDEST / loudest);
+            self.went = gain;
         }
+    }
+
+    /// Whether the tab is heard; if not, what is left of it is on its way
+    /// out, as loud as it was.
+    pub fn is_on(&self) -> bool {
+        self.on
     }
 
     /// Whether its blocks are made, heard or on their way out.
@@ -677,6 +692,7 @@ impl Stage {
         // less than anyone hears.
         self.taken = BLOCK;
         self.leaving.clear();
+        (self.before, self.loudest, self.echo) = (0.0, 0.0, Yield::new());
         self.desk.ears.silence();
         self.desk.echo.silence();
         for v in &mut self.voices {
@@ -851,7 +867,6 @@ impl Stage {
             self.full |= v.heard.is_some();
             v.sound_out(&mut self.desk, &mut send, &mut sought, &mut under);
         }
-        self.loudest = under.1;
         // What is left goes to the loops, long before they go round.
         for v in &mut self.voices {
             let turn = v.turn();
@@ -884,7 +899,19 @@ impl Stage {
         let desk = &mut *self.desk;
         self.full |= !desk.ears.is_silent() || !desk.echo.is_silent();
         desk.ears.mix(&mut desk.out);
-        desk.echo.mix(&send, head.decay, head.damp, &mut desk.out);
+        let mut echo = [[0.0; BLOCK]; 2];
+        desk.echo.mix(&send, head.decay, head.damp, &mut echo);
+        // The echo of all that was loud is as one more voice.
+        let peak = |most: f32, s: &f32| most.max(s.abs());
+        let peak = echo.iter().flatten().fold(0.0, peak);
+        let to = self.echo.look(peak, under.0, false);
+        self.loudest = under.1.max(self.echo.heard());
+        let give = std::mem::replace(&mut self.echo.gain, to);
+        for (out, echo) in desk.out.iter_mut().zip(&echo) {
+            for ((o, e), t) in out.iter_mut().zip(echo).zip(&RAMP) {
+                *o += e * (give + (to - give) * t);
+            }
+        }
         if !self.whole.is_still() || self.whole.at < 1.0 {
             let [left, right] = &mut desk.out;
             for (l, r) in left.iter_mut().zip(right) {
