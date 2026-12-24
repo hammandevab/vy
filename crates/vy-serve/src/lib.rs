@@ -960,34 +960,42 @@ impl Site {
             }
         };
         let manifest_bytes = package.manifest.encode().ok()?;
-        {
-            let mut blobs = self.blobs.lock().unwrap();
-            blobs.insert(
-                package.manifest.module.hash,
-                Blob {
-                    mime: vy_manifest::MIME_WASM.into(),
-                    bytes: Arc::new(package.module.clone()),
-                },
-            );
-            for (r, b) in package.manifest.resources.iter().zip(&package.resources) {
-                blobs.insert(
-                    r.hash,
-                    Blob {
-                        mime: r.mime.clone(),
-                        bytes: Arc::new(b.clone()),
-                    },
-                );
-            }
-        }
+        let identity = package.identity();
         let fit = webb::fit(
             &package.manifest,
             vy_manifest::module_imports(&package.module),
         );
+        // The module and the resources are moved to where they stay, and
+        // not copied: the server holds each once, beside the package.
+        let Package {
+            manifest,
+            module,
+            resources,
+        } = package;
+        {
+            let mut blobs = self.blobs.lock().unwrap();
+            blobs.insert(
+                manifest.module.hash,
+                Blob {
+                    mime: vy_manifest::MIME_WASM.into(),
+                    bytes: Arc::new(module),
+                },
+            );
+            for (r, b) in manifest.resources.iter().zip(resources) {
+                blobs.insert(
+                    r.hash,
+                    Blob {
+                        mime: r.mime.clone(),
+                        bytes: Arc::new(b),
+                    },
+                );
+            }
+        }
         let loaded = Arc::new(Loaded {
             modified,
             fit,
-            identity: package.identity(),
-            manifest: package.manifest,
+            identity,
+            manifest,
             package_etag: etag_of(&bytes),
             package_bytes: Arc::new(bytes),
             manifest_etag: etag_of(&manifest_bytes),
