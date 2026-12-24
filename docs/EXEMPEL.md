@@ -24,6 +24,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
 | Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
 | Ängen | `angen` | inga | 237 KB, fem filer om 2,1 MB med figurerna och träden, och tio bilder, fyra av dem Däckets och en Hamnens |
+| Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1632,3 +1633,19 @@ under arbete) och ligger inte på den publika servern.
 Fallen: `angen-1280x800@1` (den första roten går sönder), `angen-800x600@1-start` (före striden) och
 `angen-800x600@1-small` (de springer mot roten genom blommorna).
 
+## Ljud i rymden (`ljud`)
+
+**Visar:** ljudlistan (ABI 1.10, SPEC bilaga M, under arbete) genom `vy_sdk::sound`: en gård och ett hus
+uppifrån, där man går omkring och hör var allt är. Sidan kräver ABI 1.10 och ligger inte på den publika
+servern.
+
+- **Att lyssna på.** Ett bi flyger runt en stolpe, en hackspett sitter fyra meter upp i ett träd och en
+  radio står i huset. Radion är dov genom väggen och klar när man står i dörren, och inne i huset ekar det.
+- **Musiken** är en låt i tre lager, där trummorna och klockorna går att slå av, och en annan låt som tar
+  över på nästa taktstreck. Den sjunker undan medan radion talar.
+- **Väggarna** är fem sträckor och ett tak. Samma fråga, hur fri vägen är, stoppar den som går, dämpar
+  ljudet och känner av rummet.
+- **Ljuden** gör `modules/ljud/res/gora_ljud.py` från ingenting, med `tools/ljud/qoa.py`.
+
+Fallen: `ljud-1000x760@1`, `ljud-420x760@2` och `ljud-1000x760@1-hus` (in genom dörren, med musikbytet och
+radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.

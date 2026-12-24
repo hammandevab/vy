@@ -27,13 +27,13 @@ import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, keptPage, keptBars, SOUND_LOUD, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
+  randomPage, randomBars, keptPage, keptBars, SOUND_LOUD, soundsAsLoud, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
 const E_RESOURCE = -20;
 
-needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla']);
+needBuilt(['hello', 'arena', 'sprites', 'document', 'hopp', 'koppla', 'ljud']);
 const core = await WebAssembly.compile(readFileSync(coreWasm));
 const hello = readFileSync(pageWasm('hello'));
 
@@ -841,13 +841,15 @@ test('W3: a live page\'s sound is the window\'s mix, heard only while it may be 
   assert(h?.sounding === true, `nothing sounds after a play: ${JSON.stringify(h)}`);
   const pcm = p.mix(4800);
   const sides = [0, 1].map((side) => pcm.filter((_, i) => i % 2 === side));
-  assert(pcm.length === 9600 && peak(pcm) === SOUND_LOUD / 2 && sides[0].join() === sides[1].join(),
+  assert(pcm.length === 9600 && soundsAsLoud(peak(pcm)) && sides[0].join() === sides[1].join(),
     `the mix: ${pcm.length} samples, peak ${peak(pcm)} (the window's loudness gives ${SOUND_LOUD / 2}), sides alike ${sides[0].join() === sides[1].join()}`);
   // Silenced by the user, it goes on unheard, and sounds again after.
+  // (What was heard fades out in 15 ms, SPEC-11.3.6.)
   p.mute(true);
+  p.mix(720);
   assert(peak(p.mix(4800)) === 0 && p.host()?.sounding === true, 'silenced, the page was heard, or stopped');
   p.mute(false);
-  assert(peak(p.mix(4800)) === SOUND_LOUD / 2, 'let sound again, the page was not heard');
+  assert(soundsAsLoud(peak(p.mix(4800))), 'let sound again, the page was not heard');
   // Not heard: it falls silent, and does not go on when it is heard again.
   p.audible(false);
   assert(p.host()?.sounding === false && p.host() === null, 'not heard, the page still sounds');
@@ -875,6 +877,64 @@ test('W3: a live page\'s sound is the window\'s mix, heard only while it may be 
   assert(p.host()?.sounding === false, 'hidden, the page still sounds');
   const info = p.info();
   assert(!info.logs.some((l) => /trap/i.test(l)), info.logs.join('; '));
+});
+
+// ABI 1.10 (SPEC-M.2.1, SPEC-M.3.1, SPEC-M.3.7, SPEC-11.3.15): the web core
+// has the package's files for its own mixer, as the window has, and a page's
+// sound list is heard: otherwise in headphones than in speakers, unheard
+// when it is silenced, and going on where it is afterwards.
+test('a live page\'s sound list is heard from the package\'s own files (SPEC-M.3.1)', async () => {
+  const site = servedSite(['ljud']);
+  try {
+    const bytes = readFileSync(join(site.dir, 'ljud.vyp'));
+    const listen = async (headphones) => {
+      const p = await openPackage(core, bytes, null, { live: true });
+      p.init(1000, 760, 1);
+      p.listening(headphones ? 1 : 0);
+      p.audible(true);
+      let ms = 0;
+      const pcm = [];
+      const run = (frames) => {
+        const from = pcm.length;
+        for (let i = 0; i < frames; i++) {
+          p.tick((ms += 20), 1000, 760, 1);
+          pcm.push(...p.mix(960));
+        }
+        return pcm.slice(from).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+      };
+      assert(run(3) === 0 && !p.host()?.sounding && !p.host()?.going, 'heard before a press');
+      p.key({ code: 'KeyD', down: true, ms: (ms += 10) });
+      assert(run(25) > 1000 && p.host()?.sounding === true, 'the list is not heard');
+      // Silenced by the user it goes on, and is there again after.
+      p.mute(true);
+      run(5);
+      assert(run(5) === 0 && p.host()?.going === true, 'silenced, the list was heard, or stopped');
+      p.mute(false);
+      run(5);
+      assert(run(5) > 1000, 'let sound again, the list was not heard');
+      // How much of it the user hears, and both sides alike (SPEC-11.3.6).
+      p.volume(10);
+      run(5);
+      const quiet = run(25);
+      p.volume(100);
+      run(5);
+      assert(quiet > 0 && quiet < run(25) / 5, 'turned down, the list is as loud');
+      p.listening(2);
+      run(5);
+      const from = pcm.length;
+      run(5);
+      assert(pcm.slice(from).every((v, i, a) => v === a[i ^ 1]), 'in mono the sides differ');
+      // What was sent before the press got E_GESTURE (SPEC-F.2.5).
+      const logs = p.info().logs.filter((l) => !l.includes('snd_scene: E_GESTURE'));
+      assert(!logs.some((l) => /trap|E_/.test(l)), logs.join('; '));
+      return pcm;
+    };
+    const [speakers, headphones] = [await listen(false), await listen(true)];
+    assert(speakers.length === headphones.length && speakers.join() !== headphones.join(),
+      'headphones sound as speakers');
+  } finally {
+    site.close();
+  }
 });
 
 // Granskning 0144, fynd 5 (SPEC-7.2.4, SPEC-E.2.7): the viewer's own check

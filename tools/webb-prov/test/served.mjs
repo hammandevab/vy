@@ -42,7 +42,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, keptPage, keptBars, golden, differing, root,
-  decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, freePort, roomWasm, netPage, netBars,
+  decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, soundsAsLoud, freePort, roomWasm, netPage, netBars,
   vyId, approveAsVyberWeb,
 } from './common.mjs';
 
@@ -509,7 +509,7 @@ export async function servedViewer({ send, evaluate }) {
     const heard = await lockState();
     const leaveUnlocked = await asksToLeave();
     const played = (await lockBars())[5];
-    check(played === 60 && heard.audio === 'running' && heard.queued > 0 && heard.peak === SOUND_LOUD / 2
+    check(played === 60 && heard.audio === 'running' && heard.queued > 0 && soundsAsLoud(heard.peak)
       && heard.button === 'Sidan hörs: tysta',
     `a click: snd_play gave ${played - 60}; the output ${heard.audio}, ${heard.queued} frames queued, the loudest ${heard.peak} (the window's mix gives ${SOUND_LOUD / 2}); the row: "${heard.button}"`);
     // The viewer's own check (granskning 0144, fynd 5): in a document

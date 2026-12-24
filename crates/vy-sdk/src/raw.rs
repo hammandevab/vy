@@ -92,6 +92,8 @@ mod ffi {
         pub fn snd_sample(ptr: *const u8, len: i32, rate: i32) -> i32;
         pub fn snd_drop(sound: i32) -> i32;
         pub fn snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32;
+        pub fn snd_open(id: i32) -> i32;
+        pub fn snd_scene(ptr: *const u8, count: i32) -> i32;
         pub fn id_sign(ptr: *const u8, len: i32) -> i32;
         pub fn msg_device(ptr: *const u8, len: i32) -> i32;
         pub fn msg_seal(ptr: *const u8, len: i32) -> i32;
@@ -410,6 +412,15 @@ mod ffi {
     }
     pub unsafe fn snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32 {
         with(|m| m.snd_play(sound, left, right, pitch))
+    }
+    pub unsafe fn snd_open(id: i32) -> i32 {
+        with(|m| m.snd_open(id))
+    }
+    pub unsafe fn snd_scene(ptr: *const u8, count: i32) -> i32 {
+        let len = vy_abi::scene::HEAD_BYTES as i32
+            + count.clamp(0, vy_abi::scene::MAX_VOICES) * vy_abi::scene::VOICE_BYTES as i32;
+        let b = bytes(ptr, len);
+        with(|m| m.snd_scene(b, count))
     }
     pub unsafe fn id_sign(ptr: *const u8, len: i32) -> i32 {
         let b = bytes(ptr, len);

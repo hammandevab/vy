@@ -1,0 +1,30 @@
+[package]
+name = "vy-prov"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Tests of the client's shell that have no room in its own crate; no code of the client"
+publish = false
+
+# The reviews' tests of the shell. They stood in vy-cli, because vy-shell is
+# at SPEC-12.3.1's 400 000 tokens a crate; now vy-cli is too, with the
+# sound's. Nothing here is built into anything that is given out.
+[dependencies]
+
+[dev-dependencies]
+vy-abi.workspace = true
+vy-dl.workspace = true
+vy-manifest.workspace = true
+vy-proto.workspace = true
+vy-publish.workspace = true
+vy-render.workspace = true
+vy-runtime.workspace = true
+vy-serve.workspace = true
+vy-shell = { workspace = true, default-features = false }
+# The ID service in the process that the shell's identity tests log in to.
+vy-id = { workspace = true, features = ["client", "test-world"] }
+wat.workspace = true
+# What an assistive technology asks of the shell (review_0071.rs): the
+# request type of `Shell::a11y_action`; in the tree through vy-shell.
+accesskit.workspace = true

@@ -19,10 +19,12 @@
 
 use crate::error::{check, VyError};
 use crate::raw;
-use vy_abi::snd;
+use crate::ResourceId;
+use alloc::vec::Vec;
+use vy_abi::{scene, snd};
 
-/// A living sound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// A living sound; 0, the default, is none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SoundId(pub u32);
 
 /// `snd_sample`: a sound of one channel, `pcm` played at `rate` samples a
@@ -71,4 +73,34 @@ pub fn play(id: SoundId, left: f32, right: f32, pitch: f32) -> Result<(), VyErro
 pub fn play_thousandths(id: SoundId, left: i32, right: i32, pitch: i32) -> Result<(), VyError> {
     // SAFETY: no pointers.
     check(unsafe { raw::snd_play(id.0 as i32, left, right, pitch) }).map(drop)
+}
+
+/// `snd_open` (ABI 1.10): a QOA file of the package as a sound, of one
+/// channel or two, without a byte of it through the module: the client
+/// decodes it as it plays. It is played in a list ([`scene`]) and not by
+/// [`play`]. `Resource` when the package has no raw data by that id,
+/// `Arg` when it is no such file, `Quota` past 256 living sounds
+/// (SPEC-M.2.2). [`crate::sound::Clip::open`] also tells how long it is.
+pub fn open(id: ResourceId) -> Result<SoundId, VyError> {
+    // SAFETY: no pointers.
+    let id = check(unsafe { raw::snd_open(i32::from(id.0)) })?;
+    Ok(SoundId(id as u32))
+}
+
+/// `snd_scene` (ABI 1.10): the page's whole sound from now, until the next
+/// list: who listens, the echo and the voices (SPEC-M.3.1).
+/// [`crate::sound::Desk`] keeps and writes one. `Arg` for a field outside
+/// its values, `Gesture` before the user has pressed a button or a key in
+/// the page (SPEC-F.2.5), `Quota` past eight lists since the frame began.
+pub fn scene(head: &scene::Head, voices: &[scene::Voice]) -> Result<(), VyError> {
+    if voices.len() > scene::MAX_VOICES as usize {
+        return Err(VyError::Arg);
+    }
+    let mut list = Vec::with_capacity(scene::HEAD_BYTES + voices.len() * scene::VOICE_BYTES);
+    list.extend_from_slice(&head.bytes());
+    for v in voices {
+        list.extend_from_slice(&v.bytes());
+    }
+    // SAFETY: `list` is as long as `voices.len()` voices are.
+    check(unsafe { raw::snd_scene(list.as_ptr(), voices.len() as i32) }).map(drop)
 }

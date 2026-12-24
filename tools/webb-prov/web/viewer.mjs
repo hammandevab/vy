@@ -351,9 +351,11 @@ async function main() {
     if (e.code === 'Tab' || pages) e.preventDefault();
     // Ctrl+M silences the page and lets it sound again (SPEC-F.2.8), as
     // in the client, with the lock or without: the core does not give it.
+    // With Shift it says how the user listens (SPEC-11.3.15).
     if (down && !e.repeat && e.code === 'KeyM' && e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
-      setMuted(!muted);
+      if (e.shiftKey) setListening(listening + 1);
+      else setMuted(!muted);
     }
     // A press, for the lock (SPEC-E.2.1); and a gesture the browser lets
     // sound start in, which Escape is not (audioGesture).
@@ -739,6 +741,8 @@ async function main() {
   const audio = audioOut({ make: makeContext, page, clock });
   let muted = false;
   let sounding = false;
+  // Its sound list goes on, heard or not (SPEC-M.3.7).
+  let going = false;
   let timer = null;
   let pumping = false;
   const soundButton = document.createElement('button');
@@ -746,12 +750,43 @@ async function main() {
   soundButton.id = 'vy-sound';
   soundButton.hidden = true;
   document.getElementById('vy-exit')?.before(soundButton);
+  // How the user listens (SPEC-11.3.15): a browser does not say what its
+  // output is, so the user does, here or with Ctrl+Shift+M, and it is kept.
+  const ways = ['speakers', 'headphones', 'mono'];
+  let listening = 0;
+  try { listening = Math.max(0, ways.indexOf(localStorage.getItem('vy-listening'))); } catch {}
+  const listeningButton = document.createElement('button');
+  listeningButton.type = 'button';
+  listeningButton.id = 'vy-listening';
+  listeningButton.hidden = true;
+  soundButton.after(listeningButton);
+  function setListening(way) {
+    listening = way % ways.length;
+    try { localStorage.setItem('vy-listening', ways[listening]); } catch {}
+    listeningButton.textContent = `Ljud: ${['högtalare', 'hörlurar', 'mono'][listening]}`;
+    canvas.dataset.listening = ways[listening];
+    send(page.listening(listening));
+  }
+  setListening(listening);
+  listeningButton.addEventListener('click', () => {
+    setListening(listening + 1);
+    canvas.focus();
+  });
+  // How much of the page the user hears (SPEC-11.3.6), as long as it is open.
+  const volume = document.createElement('input');
+  Object.assign(volume, { type: 'range', id: 'vy-volume', min: 0, max: 100, step: 5, value: 100, hidden: true });
+  volume.setAttribute('aria-label', 'Sidans ljudvolym');
+  soundButton.after(volume);
+  volume.addEventListener('input', () => send(page.volume(+volume.value)));
   let markTimer = null;
   /** The mark: while the page sounds, MARK_HOLD_MS after, and always while it is silenced (SPEC-F.2.8). */
   const mark = (on) => {
     clearTimeout(markTimer);
     markTimer = null;
+    // A page's sound list goes on unheard (SPEC-M.3.7), without a mark.
+    on &&= canvas.dataset.heard === '1';
     soundButton.hidden = !on && !muted;
+    listeningButton.hidden = volume.hidden = soundButton.hidden;
     soundButton.textContent = muted ? 'Tystad: slå på ljudet' : 'Sidan hörs: tysta';
     soundButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
     canvas.dataset.sound = muted ? 'muted' : soundButton.hidden ? '' : 'sounding';
@@ -778,11 +813,11 @@ async function main() {
     if (pumping || stopped) return;
     pumping = true;
     try {
-      // Nothing sounds: what is queued plays out, and no silence is
+      // Nothing sounds or goes on: what is queued plays out, and no silence is
       // queued after it.
-      if (sounding) await audio.pump();
+      if (sounding || going) await audio.pump();
       told();
-      if (!sounding && audio.queued() === 0) {
+      if (!sounding && !going && audio.queued() === 0) {
         clearInterval(timer);
         timer = null;
       }
@@ -802,6 +837,8 @@ async function main() {
       // What sounded was cut off, not ended: the mark goes at once.
       sounding = false;
       mark(false);
+    } else {
+      mark(sounding);
     }
   };
   /** What the page asked of the browser, with each answer from the Worker (page.host()). */
@@ -823,7 +860,8 @@ async function main() {
     for (const r of h.ids ?? []) answerId(r);
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
-    if (h.sounding && !timer) timer = setInterval(pump, PUMP_MS);
+    going = h.going;
+    if ((h.sounding || going) && !timer) timer = setInterval(pump, PUMP_MS);
     if (h.sounding !== sounding) {
       sounding = h.sounding;
       if (h.sounding) mark(true);

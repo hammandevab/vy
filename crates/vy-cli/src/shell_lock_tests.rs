@@ -275,6 +275,16 @@ fn spec_f_3_1_a_key_with_ctrl_is_the_pages_under_the_lock() {
     want.push(format!("up {:02} {CTRL}", hid::M));
     assert_eq!(heard(&mut shell), want, "the press was not the page's");
     assert!(shell.pointer_locked());
+    // With Shift down, as for a player who runs, it silences all the
+    // same: under the lock there is no other way (review 0194:7).
+    let listening = shell.listening();
+    for silenced in [false, true] {
+        assert!(shell.key(hid::M, true, CTRL | SHIFT, false));
+        shell.key(hid::M, false, CTRL, false);
+        want.push(format!("up {:02} {CTRL}", hid::M));
+        assert_eq!(shell.sound_silenced(), silenced);
+    }
+    assert_eq!(shell.listening(), listening);
 
     // Escape lets go. The Ctrl that was held through it comes up,
     // and then Ctrl+W is the client's again: on a page that has held
@@ -523,7 +533,7 @@ fn spec_f_2_6_only_the_shown_tab_in_a_focused_window_is_heard() {
         shell.handle(Incoming::Tab(
             tab,
             generation,
-            Inbound::Message(ToShell::Sound(sound)),
+            Inbound::Message(as_sent(sound)),
         ));
     };
     // Two seconds of sound, and a play of it.
@@ -678,6 +688,173 @@ fn quiet_page(dir: &Path) -> Source {
     Source::File { path, draft: None }
 }
 
+/// The message a tab process sends for `sound`: a play goes with those
+/// asked for next to it, here alone.
+fn as_sent(sound: vy_runtime::Sound) -> ToShell {
+    match sound {
+        vy_runtime::Sound::Play {
+            id,
+            left,
+            right,
+            pitch,
+        } => ToShell::Plays(vec![(id, [left, right, pitch])]),
+        other => ToShell::Sound(other),
+    }
+}
+
+/// SPEC-11.3.6, SPEC-F.2.9: a page in a process of its own is heard: what
+/// it plays on a press reaches the window's mixer.
+#[test]
+fn spec_11_3_6_a_page_in_its_own_process_is_heard() {
+    let dir = std::env::temp_dir().join(format!("vy-heard-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let wasm = wat::parse_str(
+        r#"(module
+            (import "vy" "snd_sample" (func $sample (param i32 i32 i32) (result i32)))
+            (import "vy" "snd_play" (func $play (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                (drop (call $sample (i32.const 0) (i32.const 32000) (i32.const 8000)))
+                i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32)
+                (drop (call $play (i32.const 1) (i32.const 9) (i32.const 9) (i32.const 1000)))
+                (drop (call $play (i32.const 1) (i32.const 9) (i32.const 9) (i32.const 1000)))
+                i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+    )
+    .unwrap();
+    let path = dir.join("heard.wasm");
+    std::fs::write(&path, &wasm).unwrap();
+    let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+    let tab = shell.open_tab(Some(Source::File { path, draft: None }));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(!shell.tab_sounds(tab));
+    press_in_the_page(&mut shell);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(shell.tab_sounds(tab));
+    shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC-M.3.7, SPEC-M.3.9, SPEC-11.3.15: a sound list is taken by the
+/// window only after a press it delivered itself, goes on while its page
+/// is not heard, is heard again after, and ends with its page; the user
+/// says how they listen, and no page is told.
+#[test]
+fn spec_m_3_9_a_list_is_tried_again_and_goes_on_unheard() {
+    use vy_abi::modifier;
+    use vy_runtime::Sound;
+    use vy_shell::audio::Listening;
+    use vy_shell::shell::hid;
+    const CTRL: i32 = modifier::CTRL;
+    let dir = std::env::temp_dir().join(format!("vy-list-{}", std::process::id()));
+    let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
+    let tab = shell.open_tab(Some(quiet_page(&dir)));
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    let ask = |shell: &mut vy_shell::shell::Shell, sound: Sound| {
+        let generation = shell.tab_generation(tab);
+        ask_sound(shell, tab, generation, sound);
+    };
+    let list = |end: u32| {
+        let head = vy_abi::scene::Head {
+            at: [0.0; 3],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+            decay: 0,
+            damp: 0,
+        };
+        let mut bytes = head.bytes().to_vec();
+        // One voice of sound 1, in a loop: key, sound, loop, strength.
+        let mut voice = [0u8; vy_abi::scene::VOICE_BYTES];
+        voice[..4].copy_from_slice(&1u32.to_le_bytes());
+        voice[4..8].copy_from_slice(&1u32.to_le_bytes());
+        voice[28..32].copy_from_slice(&end.to_le_bytes());
+        voice[32..34].copy_from_slice(&1000u16.to_le_bytes());
+        voice[34..36].copy_from_slice(&1000u16.to_le_bytes());
+        bytes.extend(voice);
+        Sound::Scene { bytes }
+    };
+    let logged = |shell: &vy_shell::shell::Shell, what: &str| {
+        shell
+            .tab_logs(tab)
+            .iter()
+            .filter(|l| l.contains(what))
+            .count()
+    };
+    ask(&mut shell, a_sound(1, 2.0));
+    ask(&mut shell, list(16_000));
+    assert!(!shell.tab_sounds(tab), "before a press in the page");
+    assert_eq!(logged(&shell, "a sound list was not taken"), 1);
+    press_in_the_page(&mut shell);
+    // Bytes that are no list, and a file its package does not have.
+    ask(&mut shell, Sound::Scene { bytes: vec![0; 41] });
+    assert_eq!(logged(&shell, "a sound list was not taken"), 2);
+    ask(&mut shell, Sound::Open { id: 2, resource: 1 });
+    assert_eq!(logged(&shell, "no such file in the package"), 1);
+    assert!(!shell.tab_sounds(tab));
+
+    ask(&mut shell, list(16_000));
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), Some(false));
+    // Without the focus it goes on, unheard and without the marker.
+    shell.set_focused(false);
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), None);
+    shell.set_focused(true);
+    assert!(shell.tab_sounds(tab));
+    assert_eq!(shell.sound_marker(), Some(false));
+    // Silenced, and heard again.
+    assert!(shell.key(hid::M, true, CTRL, false));
+    assert_eq!(shell.sound_marker(), Some(true));
+    assert!(shell.key(hid::M, true, CTRL, false));
+
+    // The first place there is has the client say how they listen, once.
+    assert!(!shell.says_listening());
+    let Sound::Scene { mut bytes } = list(16_000) else {
+        unreachable!()
+    };
+    let voice = bytes.len() - vy_abi::scene::VOICE_BYTES;
+    bytes[voice + 41] = vy_abi::scene::PLACED;
+    bytes[voice + 56..voice + 60].copy_from_slice(&1f32.to_le_bytes());
+    bytes[voice + 60..].copy_from_slice(&9f32.to_le_bytes());
+    ask(&mut shell, Sound::Scene { bytes });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    shell.poll();
+    assert!(shell.says_listening());
+    // How the user listens is the client's, with a word in its own row.
+    assert_eq!(shell.listening(), Listening::Speakers);
+    assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
+    assert_eq!(shell.listening(), Listening::Headphones);
+    assert!(!shell.sound_silenced());
+    shell.frame();
+    assert!(shell.poll_in().is_some(), "the word goes by itself");
+    for next in [Listening::Mono, Listening::Speakers] {
+        assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
+        assert_eq!(shell.listening(), next);
+    }
+    // And so is how much of the tab they hear.
+    for (key, volume) in [(hid::COMMA, 90), (hid::PERIOD, 100), (hid::PERIOD, 100)] {
+        assert!(shell.key(key, true, CTRL | modifier::SHIFT, false));
+        assert_eq!(shell.volume(), volume);
+    }
+    let mark = shell.layout().sound.unwrap();
+    shell.pointer_move(mark.x + 2.0, mark.y + 2.0);
+    (0..19).for_each(|_| shell.scroll(0.0, 1.0, false));
+    assert_eq!(shell.volume(), 91, "a touchpad, a little at a time");
+    shell.scroll(0.0, -1.0, true);
+    assert_eq!(shell.volume(), 100);
+
+    // The page is left, and its list with it.
+    shell.navigate_tab(tab, quiet_page(&dir), true);
+    settle(&mut shell, 1, TIMEOUT).unwrap();
+    assert!(!shell.tab_sounds(tab));
+    shell.shutdown();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What tab `tab`'s process, as it was at `generation`, asks of sound.
 fn ask_sound(
     shell: &mut vy_shell::shell::Shell,
@@ -688,7 +865,7 @@ fn ask_sound(
     shell.handle(Incoming::Tab(
         tab,
         generation,
-        Inbound::Message(ToShell::Sound(sound)),
+        Inbound::Message(as_sent(sound)),
     ));
 }
 

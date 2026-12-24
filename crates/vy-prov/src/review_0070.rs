@@ -256,6 +256,8 @@ fn committed(address: &str) -> AddressField {
 /// else: the tests add what they try.
 fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<'a> {
     View {
+        listening: None,
+        volume: 100,
         width,
         height: 600.0,
         tabs,
@@ -1158,4 +1160,34 @@ fn review_0070_the_other_questions_stand_in_the_row_too() {
     assert!(in_sight(&mut shell));
     assert_eq!(seen(&mut shell).dialog, Some(dialog));
     done(shell, &dir);
+}
+
+/// Review 0194, finding 4: the word on how the user listens comes by
+/// itself when a page asks for places, and stood beside the sound's
+/// marker with no room left for the address. In a narrow window it stands
+/// instead of that marker, and the page's site is named all the while.
+#[test]
+fn review_0194_the_word_on_listening_leaves_room_for_the_address() {
+    let (mut text, styles) = chrome();
+    let tabs = one_tab();
+    let address = committed("vy://bank.test/ljud");
+    for (width, locked, both) in [
+        (480.0, false, false),
+        (640.0, true, false),
+        (1200.0, true, true),
+    ] {
+        let v = View {
+            sound: Some(false),
+            listening: Some(vy_shell::audio::Listening::Speakers),
+            locked,
+            ..view(&tabs, &address, width)
+        };
+        let (list, layout) = draw(&v, &mut text, &styles);
+        let (shown, room, _) = address_drawn(&list, &layout);
+        assert!(names(&shown, "bank.test"), "{width}: {shown:?} in {room}");
+        assert_eq!(layout.sound.is_some(), both, "{width}");
+        assert!(texts(&list)
+            .iter()
+            .any(|(_, t)| t.starts_with("ljud för högtalare")));
+    }
 }

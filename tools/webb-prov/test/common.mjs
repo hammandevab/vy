@@ -593,8 +593,9 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
   mkdirSync(join(dir, 'webb'));
   for (const f of WEBB_FILES) copyFileSync(join(prov, 'web', f), join(dir, 'webb', f));
   copyFileSync(coreWasm, join(dir, 'webb/vy-webb.wasm'));
+  copyFileSync(join(prov, '../../crates/vy-audio/LICENSE-SADIE-II'), join(dir, 'webb/LICENSE-SADIE-II.txt'));
   // Each with its gzip, as publish_site.sh writes them.
-  for (const f of [...WEBB_FILES, 'vy-webb.wasm']) {
+  for (const f of [...WEBB_FILES, 'vy-webb.wasm', 'LICENSE-SADIE-II.txt']) {
     writeFileSync(join(dir, 'webb', `${f}.gz`), gzipSync(readFileSync(join(dir, 'webb', f)), { level: 9 }));
   }
   return {
@@ -875,11 +876,19 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
  * The sound of eventPage({ soundOnKey: true }): two seconds of a square
  * wave at 400 Hz, 8 000 samples a second, ±SOUND_LOUD, as snd_sample
  * takes it (16 bits signed, little-endian), kept at SOUND_AT. The
- * window's mixer plays it at full strength as ±SOUND_LOUD / 2: its own
- * loudness is half the output's full swing (SPEC-11.3.6).
+ * window's mixer plays it at full strength as about ±SOUND_LOUD / 2
+ * (soundsAsLoud): its own loudness is half the output's full swing
+ * (SPEC-11.3.6).
  */
 export const SOUND_RATE = 8000;
 export const SOUND_LOUD = 8000;
+/**
+ * Whether `peak` is what that sound is mixed as. At six times its own rate
+ * a wave with corners is read through a filter, which swings past them
+ * between the wave's own samples: by a little over a quarter when it is
+ * exact.
+ */
+export const soundsAsLoud = (peak) => peak >= SOUND_LOUD / 2 && peak <= SOUND_LOUD / 2 * 1.3;
 const SOUND_AT = 1024;
 const SOUND = (() => {
   const b = Buffer.alloc(2 * 2 * SOUND_RATE);
