@@ -27,12 +27,12 @@ pub mod headless;
 pub mod history;
 pub mod identity;
 pub use vy_ipc as ipc;
+pub use vy_pad as pad;
 #[cfg(feature = "window")]
 pub mod keymap;
 pub mod markdown;
 pub mod netlimit;
 pub mod pace;
-pub mod pad;
 pub mod page;
 pub mod paths;
 pub mod process;

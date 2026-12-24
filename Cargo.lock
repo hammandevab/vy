@@ -3472,6 +3472,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-pad"
+version = "0.8.0"
+dependencies = [
+ "vy-abi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "vy-proto"
 version = "0.8.0"
 dependencies = [
@@ -3600,6 +3608,7 @@ dependencies = [
  "vy-ipc",
  "vy-keys",
  "vy-manifest",
+ "vy-pad",
  "vy-proto",
  "vy-render",
  "vy-runtime",
