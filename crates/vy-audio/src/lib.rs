@@ -95,6 +95,8 @@ struct Voice {
     /// goes for each frame of the mix.
     pos: u64,
     step: u64,
+    /// Where it was when the look began.
+    seen: u64,
     left: i16,
     right: i16,
     /// When it began: the oldest gives way.
@@ -159,12 +161,13 @@ impl Voice {
         }
     }
 
-    /// The loudest of the look that begins at `pos`, in the sum's measure.
-    fn peak(&self, pos: u64) -> f32 {
-        let from = usize::try_from(pos >> 32).unwrap_or(usize::MAX);
-        let way = ((self.step * LOOK as u64) >> 32) as usize + 1;
-        let part = self.pcm.get(from..).unwrap_or_default();
-        let most = part.iter().take(way).map(|s| s.unsigned_abs()).max();
+    /// The loudest it is between two places, in the sum's measure.
+    fn peak(&self, from: u64, to: u64) -> f32 {
+        let [from, to] = [from, to].map(|p| (p >> 32) as usize);
+        let part = self
+            .pcm
+            .get(from..=to.min(self.pcm.len().saturating_sub(1)));
+        let most = part.into_iter().flatten().map(|s| s.unsigned_abs()).max();
         f32::from(most.unwrap_or(0)) * f32::from(self.left.max(self.right))
     }
 
@@ -172,7 +175,7 @@ impl Voice {
     /// it or with one.
     fn heard(&self, none: bool) -> f32 {
         if none {
-            self.peak(self.pos.saturating_sub(self.step * LOOK as u64))
+            self.peak(self.seen, self.pos)
         } else {
             self.gives.heard()
         }
@@ -188,7 +191,9 @@ impl Voice {
 
     /// Look ahead at how loud it is, under `ceiling`.
     fn look(&mut self, ceiling: f32) {
-        self.to = self.gives.look(self.peak(self.pos), ceiling, self.new);
+        let next = self.pos.saturating_add(self.step * LOOK as u64);
+        let peak = self.peak(self.pos, next);
+        self.to = self.gives.look(peak, ceiling, self.new);
         self.new = false;
     }
 
@@ -517,6 +522,7 @@ impl Mixer {
         // After silence nothing is turned down for what was loud before.
         if !self.busy() {
             self.turn_up();
+            self.last = Limiter::new();
         }
         let on = self.audible == Some(tab) && !self.muted.contains(&tab);
         let (sounds, opened) = (&self.sounds, &self.opened);
@@ -638,6 +644,7 @@ impl Mixer {
         // After silence nothing is turned down for what was loud before.
         if !self.busy() {
             self.turn_up();
+            self.last = Limiter::new();
         }
         self.clock += 1;
         let step = (u64::from(rate) << 32) / u64::from(RATE) * pitch as u64 / 1000;
@@ -647,6 +654,7 @@ impl Mixer {
             pcm,
             pos: 0,
             step,
+            seen: 0,
             // At most 1 000: tried above.
             left: left as i16,
             right: right as i16,
@@ -667,6 +675,7 @@ impl Mixer {
         for v in &mut self.voices {
             v.gives.begin(0.0);
             v.to = 1.0;
+            v.seen = v.pos;
         }
         let (mono, volume) = self.goes_to();
         self.out.go(mono, volume);
@@ -849,6 +858,7 @@ impl Mixer {
             stage.skip(frames);
         }
         self.turn_up();
+        self.last = Limiter::new();
     }
 
     /// The next `out.len() / 2` frames of the mix, left and right in
@@ -968,6 +978,7 @@ impl Mixer {
         // What ended before the look did was in the sum too.
         let mut loudest = std::mem::take(&mut self.gone).max(from_lists * 1000.0);
         if none && sum <= MOST {
+            self.voices.iter_mut().for_each(|v| v.seen = v.pos);
             return;
         }
         for v in &mut self.voices {
@@ -991,6 +1002,7 @@ impl Mixer {
         }
         for v in &mut self.voices {
             v.look(self.ceiling.at());
+            v.seen = v.pos;
         }
     }
 }
@@ -2047,7 +2059,7 @@ mod tests {
         let h = whole.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, s| {
             (h ^ u64::from(*s as u16)).wrapping_mul(0x0000_0100_0000_01b3)
         });
-        assert_eq!(h, 0xd673_c9ec_1a4c_a0a0, "{h:#018x}");
+        assert_eq!(h, 0x3d90_4570_1f79_5d07, "{h:#018x}");
     }
 
     // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) --------------

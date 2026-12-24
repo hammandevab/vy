@@ -616,7 +616,9 @@ impl Stage {
         self.on = on;
         if on {
             // From here the mixer turns it down again.
-            self.whole.at = (self.whole.at / self.went.max(1e-3)).min(1.0);
+            let back = 1.0 / self.went.max(1e-3);
+            self.whole.at = (self.whole.at * back).min(1.0);
+            self.turn(back);
             self.whole.change = if self.whole.at >= 1.0 {
                 0.0
             } else {
@@ -627,9 +629,15 @@ impl Stage {
             // The gain is what the mixer saw, which was no more than this.
             let loudest = |most: f32, s: &f32| most.max(s.abs());
             let loudest = self.desk.out.iter().flatten().fold(LOUDEST, loudest);
-            self.whole.at *= gain * (LOUDEST / loudest);
-            self.went = gain;
+            self.went = gain * (LOUDEST / loudest);
+            self.whole.at *= self.went;
+            // And what is left of the block that is made.
+            self.turn(self.went);
         }
+    }
+
+    fn turn(&mut self, gain: f32) {
+        self.desk.out.iter_mut().flatten().for_each(|s| *s *= gain);
     }
 
     /// Whether the tab is heard; if not, what is left of it is on its way

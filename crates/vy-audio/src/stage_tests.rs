@@ -1320,3 +1320,131 @@ fn spec_11_3_15_the_client_knows_when_places_matter() {
     m.choose_listening(Some(Listening::Speakers));
     assert!(m.is_chosen());
 }
+
+/// SPEC-11.3.6 (review 0153:A): a list goes out no louder than it was
+/// heard, wherever in a block it is left, on both sides alike in mono, and
+/// is as loud as before when it is back at once.
+#[test]
+fn spec_11_3_6_a_list_goes_out_as_loud_as_it_was() {
+    for (at, muted) in (0..130).step_by(13).flat_map(|n| [(n, false), (n, true)]) {
+        let mut m = mixer();
+        m.choose_listening(Some(Listening::Mono));
+        m.set_volume(TAB, 10);
+        add(&mut m, 1, 48_000, &wave(48_000, 48.0, 32_000.0));
+        let left = Wish {
+            place: [-1.0, 0.0, 0.0],
+            ..voice(1, 1)
+        };
+        set(&mut m, &[left]);
+        let heard = |m: &mut Mixer, frames| {
+            let [l, r] = take(m, frames);
+            assert!(l == r, "{at} {muted}: the sides differ");
+            l.iter().map(|s| s.abs()).max().unwrap()
+        };
+        heard(&mut m, 4_800 + at);
+        let was = heard(&mut m, 48);
+        let mut tell = |on: bool, frames| {
+            if muted {
+                m.set_muted(TAB, !on);
+            } else {
+                m.set_audible(on.then_some(TAB));
+            }
+            heard(&mut m, frames)
+        };
+        let out = tell(false, 48);
+        assert!(out <= was + 1 && out > was / 2, "{at} {muted}: {out} {was}");
+        let back = tell(true, 48);
+        assert!(
+            back <= was + 1 && back > was / 2,
+            "{at} {muted}: {back} {was}"
+        );
+        assert!(tell(false, 4_800) <= was + 1);
+    }
+}
+
+/// SPEC-11.3.6 (review 0153:B): what is left of one tab and the next tab
+/// are held to the client's loudness together, and not after that.
+#[test]
+fn spec_11_3_6_two_tabs_are_held_together_only_while_both_are_heard() {
+    let mut m = mixer();
+    for tab in [TAB, 9] {
+        let bytes: Vec<u8> = [32_000i16; 2_400]
+            .iter()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        assert!(m.add(tab, 1, 48_000, &bytes));
+    }
+    assert!(m.play(TAB, 1, 1_000, 0, 1_000));
+    take(&mut m, 480);
+    m.set_audible(Some(9));
+    assert!(m.play(9, 1, 1_000, 1_000, 1_000));
+    let [l, r] = take(&mut m, 48);
+    assert!(l[0] > 16_000 && l.iter().all(|s| (8_000..=16_384).contains(s)));
+    assert!(r[0] < 9_000, "both sides alike: {}", r[0]);
+    take(&mut m, 480_000);
+    assert!(m.play(9, 1, 1_000, 1_000, 1_000));
+    assert_eq!(take(&mut m, 1)[0], [16_000]);
+    // A tab turned down goes out as loud as it was, in mono too.
+    let mut m = mixer();
+    m.choose_listening(Some(Listening::Mono));
+    m.set_volume(TAB, 10);
+    add(&mut m, 1, 48_000, &[32_000; 2_400]);
+    assert!(m.play(TAB, 1, 1_000, 0, 1_000));
+    let was = take(&mut m, 480)[0][479];
+    m.set_audible(None);
+    let [l, r] = take(&mut m, 48);
+    assert!((was - l[0]).abs() <= 1 && l == r, "{was} {} {}", l[0], r[0]);
+}
+
+/// SPEC-11.3.6 (review 0153:C): the same bits in however small pieces,
+/// with sounds that end, are dropped, and tabs that change.
+#[test]
+fn spec_11_3_6_the_loudest_are_the_same_in_small_pieces() {
+    let taken = |piece: usize| {
+        let mut m = with_music();
+        // Loud only until just before a look begins.
+        let mut pcm = vec![0i16; 520];
+        pcm[..230].fill(32_000);
+        pcm[230..].fill(9_000);
+        add(&mut m, 5, 48_000, &pcm);
+        let mut out = Vec::new();
+        let mut go = |m: &mut Mixer, frames: usize| {
+            (0..frames / piece).for_each(|_| out.extend(both(m, piece)));
+        };
+        assert!(m.play(TAB, 5, 1_000, 1_000, 1_000));
+        go(&mut m, 480);
+        (0..6).for_each(|_| assert!(m.play(TAB, 2, 1_000, 1_000, 1_000)));
+        go(&mut m, 120);
+        m.drop_sound(TAB, 2);
+        go(&mut m, 2_400);
+        m.set_audible(Some(9));
+        go(&mut m, 120);
+        m.set_audible(Some(TAB));
+        assert!(m.play(TAB, 1, 1_000, 1_000, 1_000));
+        go(&mut m, 2_400);
+        out
+    };
+    let whole = taken(120);
+    assert!(whole == taken(8) && whole == taken(1));
+}
+
+/// SPEC-11.3.6 (review 0153:D): plays that are cut off were in the sum
+/// too, and a deep tone a little over is not bent.
+#[test]
+fn spec_11_3_6_what_is_cut_off_was_loud_and_deep_tones_stay_whole() {
+    let mut m = with_music();
+    (0..6).for_each(|_| assert!(m.play(TAB, 2, 1_000, 1_000, 1_000)));
+    take(&mut m, 200);
+    m.drop_sound(TAB, 2);
+    let heard: Vec<f64> = (0..20).map(|_| music(&mut m)).collect();
+    assert!(heard[2..].iter().all(|db| *db > -3.0), "{heard:.1?}");
+
+    let mut m = mixer();
+    add(&mut m, 1, 48_000, &wave(96_000, 1_200.0, 32_767.0));
+    (0..2).for_each(|_| assert!(m.play(TAB, 1, 530, 530, 1_000)));
+    take(&mut m, 24_000);
+    let out = both(&mut m, 48_000);
+    let of = |hz| crate::tests::part(&out, hz);
+    let bent = of(120.0) / of(40.0);
+    assert!(bent < 0.007, "{bent}");
+}
