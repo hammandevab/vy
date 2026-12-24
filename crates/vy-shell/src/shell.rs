@@ -7345,7 +7345,7 @@ fn note_layer_left_out(tab: &mut Tab) -> bool {
         tab.layer_left_out_logged = true;
         let (why, says) = if left_out == Some(LayerDrawer::TooSlow) {
             (
-                "is left out: two frames in a row took this GPU more than half a second",
+                "is left out: too many of its frames took this GPU more than half a second",
                 chrome::TOO_SLOW,
             )
         } else {

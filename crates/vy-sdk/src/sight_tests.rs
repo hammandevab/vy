@@ -133,3 +133,32 @@ fn a_ball_holds_its_corners() {
     // Of no corners, nothing.
     assert_eq!(ball(&[]), ([0.0; 3], 0.0));
 }
+
+/// In a scene whose water mirrors, what is seen only in the water is not
+/// left out either: a lantern over the window's upper edge.
+#[test]
+fn what_the_water_shows_is_seen() {
+    let height = 1.5;
+    let under = |p: V3| [p[0], 2.0 * height - p[1], p[2]];
+    let mut only = 0;
+    for i in 0..1000 {
+        let eye = add(thrown(i, 1, 30.0), [0.0, 32.0, 0.0]);
+        let s = scene(eye, add(eye, unit(thrown(i, 2, 1.0))));
+        let sight = Sight::new(&s, SIZE).mirrored(height);
+        let r = 0.2 + 4.0 * chance(i, 9, 78);
+        let at = thrown(i, 4, 60.0);
+        let any = |to: &dyn Fn(V3) -> V3| {
+            (0..200)
+                .map(|k| add(at, scale(unit(thrown(i, 20 + k, 1.0)), r)))
+                .any(|p| p[1] > height && shows(&s, to(p)))
+        };
+        let wet = any(&under);
+        assert!(sight.sees(at, r) || !wet, "ball {i}");
+        only += u32::from(wet && !Sight::new(&s, SIZE).sees(at, r));
+        // What is all under the water is not in it.
+        if at[1] + r <= height {
+            assert_eq!(sight.sees(at, r), Sight::new(&s, SIZE).sees(at, r));
+        }
+    }
+    assert!(only > 20, "{only} seen in the water alone");
+}

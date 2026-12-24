@@ -25,7 +25,8 @@ få den att vibrera och inte skriva något till den.
 
 - **Inget förrän en knapp trycks ned** medan sidan visas och fönstret har fokus (SPEC-L.33.3), och
   bara läget: ingen modell, inget namn, inget antal. Klienten räknar vägen närmast mitten som vila
-  (SPEC-L.33.6), så en sliten spak ger 0 och inte sitt eget värde.
+  (SPEC-L.33.6), så en sliten spak ger 0 och inte sitt eget värde. Resten av vägen ges i 127 steg, så
+  att hur långt just den här spaken når åt varje håll inte heller går att läsa.
 - **Bara sidan man spelar.** När sidan göms eller fönstret förlorar fokus nollas läget, och nästa
   gång krävs ett nytt knapptryck (SPEC-L.33.4).
 - **Trycket räknas bara för ljud** (SPEC-L.33.5). Ljud kräver ett tryck så att sidor inte låter

@@ -14,30 +14,52 @@ use std::time::Duration;
 pub const SLOW_LAYER: Duration = Duration::from_millis(500);
 /// How many in a row that are slower leave the page's layers out. One may
 /// be: its models and images are on their way to the card.
-pub const SLOW_LAYERS: u8 = 2;
+pub const SLOW_LAYERS: usize = 2;
+/// And how many among so many of its last. Else a page that lays a light
+/// one after each heavy one would hold the window for as long as it likes.
+pub const SLOW_AMONG: (usize, u64) = (3, 600);
+
+/// One page's layers: how many were timed, which of the last were slow,
+/// and whether that was enough.
+#[derive(Debug, Default)]
+struct Page {
+    timed: u64,
+    slow: Vec<u64>,
+    out: bool,
+}
 
 /// The pages whose last layers were slow, by their image cache's id, which
 /// is another one when a page is opened anew.
 #[derive(Debug, Default)]
-pub struct LayerTimes(HashMap<u64, u8>);
+pub struct LayerTimes(HashMap<u64, Page>);
 
 impl LayerTimes {
     /// A layer of `page` took so long on the card.
     pub fn took(&mut self, page: u64, took: Duration) {
-        if took <= SLOW_LAYER {
-            // Those that are left out stay so: nothing more of them is timed.
-            if !self.left_out(page) {
-                self.0.remove(&page);
-            }
+        let slow = took > SLOW_LAYER;
+        if !slow && !self.0.contains_key(&page) {
             return;
         }
-        let n = self.0.entry(page).or_insert(0);
-        *n = n.saturating_add(1);
+        let p = self.0.entry(page).or_default();
+        p.timed += 1;
+        let now = p.timed;
+        p.slow.retain(|at| now - at < SLOW_AMONG.1);
+        if slow {
+            p.slow.push(now);
+        }
+        // Those that are left out stay so: nothing more of them is timed.
+        p.out |= p.slow.len() >= SLOW_AMONG.0
+            || p.slow
+                .windows(SLOW_LAYERS)
+                .any(|w| w[SLOW_LAYERS - 1] - w[0] == SLOW_LAYERS as u64 - 1);
+        if p.slow.is_empty() && !p.out {
+            self.0.remove(&page);
+        }
     }
 
     /// The layers of `page` are drawn no more.
     pub fn left_out(&self, page: u64) -> bool {
-        self.0.get(&page).is_some_and(|n| *n >= SLOW_LAYERS)
+        self.0.get(&page).is_some_and(|p| p.out)
     }
 }
 
@@ -45,23 +67,49 @@ impl LayerTimes {
 mod tests {
     use super::*;
 
+    const SLOW: Duration = Duration::from_millis(501);
+    const QUICK: Duration = SLOW_LAYER;
+
     /// SPEC-11.3.4: two slow layers in a row leave a page's layers out, and
-    /// only that page's; a quick one between them starts the count anew.
+    /// only that page's.
     #[test]
     fn spec_11_3_4_two_slow_layers_in_a_row_are_enough() {
-        let (slow, quick) = (SLOW_LAYER + Duration::from_millis(1), SLOW_LAYER);
         let mut t = LayerTimes::default();
-        t.took(1, slow);
+        t.took(1, SLOW);
         assert!(!t.left_out(1), "one is not enough");
-        t.took(1, quick);
-        t.took(1, slow);
+        t.took(1, QUICK);
+        t.took(1, SLOW);
         assert!(!t.left_out(1), "nor two with a quick one between");
-        t.took(2, slow);
-        t.took(1, slow);
+        t.took(2, SLOW);
+        t.took(1, SLOW);
         assert!(t.left_out(1));
         assert!(!t.left_out(2));
         // What was on its way when it was left out changes nothing.
-        t.took(1, quick);
+        for _ in 0..1000 {
+            t.took(1, QUICK);
+        }
         assert!(t.left_out(1));
+    }
+
+    /// SPEC-11.3.4: nor does a page get away with a quick layer after each
+    /// slow one: three among its last 600 are enough. Three that are
+    /// further apart are not.
+    #[test]
+    fn spec_11_3_4_quick_ones_between_do_not_hide_the_slow() {
+        let slow_ones_before_out = |quick_between: u64| {
+            let mut t = LayerTimes::default();
+            for n in 1..=50 {
+                t.took(1, SLOW);
+                if t.left_out(1) {
+                    return Some(n);
+                }
+                (0..quick_between).for_each(|_| t.took(1, QUICK));
+            }
+            None
+        };
+        assert_eq!(slow_ones_before_out(0), Some(2));
+        assert_eq!(slow_ones_before_out(1), Some(3));
+        assert_eq!(slow_ones_before_out(200), Some(3));
+        assert_eq!(slow_ones_before_out(300), None);
     }
 }

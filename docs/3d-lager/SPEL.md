@@ -43,7 +43,7 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   2-potens på högst 1024. Skelett och klipp följer med, och klippens namn är de du ber om i sidan.
 - `import` skriver en `.vyt` och bilden. Lägg båda i manifestets `resources`: bilden med sina mått,
   `.vyt`-filen utan. Sidan läser den med `vy_sdk::res` (SPEC bilaga L.32). Med `include_bytes!` hamnar
-  den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB tillsammans med bilderna.
+  den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 128 MB tillsammans med bilderna.
 - Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
   bort omkring 1 000.
 - En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
@@ -120,7 +120,9 @@ läses ur en fil 1, av 8 000 000 per frame.
 | Ängen | 79 % | omkring 300 tuvor gräs och 116 träd |
 
 `vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: gräset i Ängen räknas
-ut per tuva, och de utanför bilden kommer aldrig i listan.
+ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
+`sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
+([SDK.md](../SDK.md)).
 
 ## 9. Fel som är lätta att göra
 

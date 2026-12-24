@@ -75,7 +75,7 @@ de sidorna, och en delegering som får nya klienter att lita på en användares 
    slumpade byte, och servern har bara dess SHA-256; nyckeln prövas innan något mer av kroppen
    läses. `Host` väljer bara vad som serveras, och den som skickar en annan `Host` får se det som
    redan är publikt. `X-Forwarded-Host` tros bara bakom en proxy (`--behind-proxy`).
-4. **Gränser.** 8 MiB per paket, 20 sidor och 32 MiB per konto, 30 uppladdningar i timmen och en
+4. **Gränser.** 8 MiB per paket och 32 MiB uppackat (nollor packas tiotusen gånger), 20 sidor och 32 MiB per konto, 30 uppladdningar i timmen och en
    åt gången per konto, fem publiceringsnycklar, 2 GiB för hela zonen och 512 MiB fritt på
    volymen (sedan 507). En uppladdning utan uppgiven längd, med för lång längd, med `Connection:
    upgrade` eller på en användares värd vägras oläst. Huvudet (versionen och de två nycklarna)

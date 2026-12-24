@@ -377,10 +377,10 @@ CMD ["vy-dev", "host", "/sajt"]
 "#;
 
 const DOCKERIGNORE: &str = "\
-target
+**/target
 .git
-*.key
-*.vyp
+**/*.key
+**/*.vyp
 ";
 
 const CARGO_TOML: &str = r#"[package]
@@ -1060,7 +1060,7 @@ mod tests {
             "one backslash ends a line: {docker}"
         );
         let ignored = std::fs::read_to_string(dir.join("annan/.dockerignore")).unwrap();
-        assert!(ignored.lines().any(|l| l == "*.key"));
+        assert!(ignored.lines().any(|l| l == "**/*.key"), "in every folder");
         let kept_out = std::fs::read_to_string(dir.join("annan/.gitignore")).unwrap();
         assert!(kept_out.lines().any(|l| l == "*.key"));
         let bad = Scaffold {

@@ -38,6 +38,8 @@ processorn och på grafikkortet, till nästa frame.
 3. Det behållna är högst 64 MB och högst 4 096 bilder per paket, plus den som just ritades, som är
    högst så stor som fönstret; när en gräns passeras släpps den hälft som inte ritats på längst tid.
    Grafikkortet behåller lika mycket efter en frame, och en frames egna bilder ryms i rasterbudgeten.
+   Varje ny bild är en egen yta och ett eget ritanrop på kortet, så en bild kostar minst 4 096 enheter
+   hur liten den än är.
 4. Allt från kanterna till den färdiga pixeln är heltal (SPEC-L.35.1–4). Filtret räknas på processorn i
    båda vägarna, och grafikkortet lägger en färdig pixel på varje pixel: ingen division i skuggaren
    väljer en källpixel. Färgen läggs på i samma heltal som en bokstavs.

@@ -588,7 +588,8 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   en gång per frame, och `Things::draw_seen` i stället för `draw` ritar bara det som syns eller vars
   skugga syns. För egna listor finns `Part::ball` och `sight::ball` (klotet runt en modell),
   `sight::moved` (samma klot där den står), `sees` och `sees_shadow`. `least` tar bort det som är mindre
-  än så många pixlar. Hör sidan `Event::Budget` har en frame kostat för mycket, och två i rad stoppar
+  än så många pixlar. I en scen vars vatten speglar (`Frame::mirror`) är det
+  `Sight::new(..).mirrored(höjd)`: då räknas också det som bara syns i vattnet. Hör sidan `Event::Budget` har en frame kostat för mycket, och två i rad stoppar
   sidan: ett större `least` i några sekunder är ett bra sätt att svara.
 - **`res::File`** läser en av paketets egna filer (`res_read`, SPEC bilaga L.32), så att figurer, banor
   och ljud kan ligga bredvid modulen i stället för i den. Modulen får vara 8 MB och kompileras i sin

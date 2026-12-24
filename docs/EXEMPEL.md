@@ -1625,7 +1625,7 @@ under arbete) och ligger inte på den publika servern.
 - **Det vissna.** `Fight::withered` säger hur vissen ängen är på en plats: tuvorna blir låga och bruna
   utan blommor. När en rot är borta går en våg ut från den, och gräset reser sig och blommar bakom den.
 - **Figurerna och träden** ligger som filer i paketet bredvid modulen och läses en per frame med
-  `vy_sdk::res` (`res_read`, SPEC bilaga L.32). Så ryms ett större spel: modulen får vara 8 MB, filerna 32.
+  `vy_sdk::res` (`res_read`, SPEC bilaga L.32). Så ryms ett större spel: modulen får vara 8 MB, filerna 128 tillsammans.
 - **Runt om** står skogen i två avstånd ur samma fil, den bortre så grov som dess sömmar tillåter, ett
   gammalt träd i fjärran, kullar, molnens skuggor (`CLOUDS`) och en målad dal med berg.
 

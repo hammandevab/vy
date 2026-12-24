@@ -107,6 +107,10 @@ const SEAM: f64 = 0.6;
 const LINE: f64 = 8.0;
 /// How much a whole change of joints costs, in squares of the way moved.
 const BEND: f64 = 0.02;
+/// A vertex with more triangles round it than this stays where it is, as
+/// the middle of a lid does: to try each of its ways past all the others
+/// takes sixteen times as long for twice as many.
+const FAN: usize = 64;
 /// A triangle's normal turns by at most this cosine in a move.
 const TURN: f64 = 0.6;
 
@@ -311,6 +315,9 @@ impl Mesh<'_> {
         let around = self.around();
         let mut moves = Vec::new();
         for (from, fan) in around.iter().enumerate() {
+            if fan.len() > FAN {
+                continue;
+            }
             let from = from as u32;
             let mut to: Vec<u32> = fan
                 .iter()
@@ -563,6 +570,30 @@ mod tests {
 
     /// The seam stays one: no triangle has a vertex of each side of it that
     /// are far apart in the image.
+    /// A lid of a thousand triangles round one middle is done at once: the
+    /// middle stays, and the rim is made coarser as any other line is.
+    #[test]
+    fn a_lid_does_not_take_all_day() {
+        let n = 1024u32;
+        let mut p = vec![[0.0f32; 3]];
+        p.extend((0..n).map(|i| {
+            let a = std::f32::consts::TAU * i as f32 / n as f32;
+            [a.cos(), 0.0, a.sin()]
+        }));
+        let ix: Vec<u32> = (0..n).flat_map(|i| [0, 1 + (i + 1) % n, 1 + i]).collect();
+        let shape = Shape {
+            positions: &p,
+            uvs: &p.iter().map(|q| [q[0], q[2]]).collect::<Vec<_>>(),
+            skin: &[],
+            indices: &ix,
+        };
+        let started = std::time::Instant::now();
+        let few = simplify(&shape, 100);
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        assert!(few.len() / 3 <= 100, "{}", few.len() / 3);
+        assert!(few.contains(&0), "the middle stays");
+    }
+
     #[test]
     fn a_seam_stays_a_seam() {
         let (p, ix) = ball(16);

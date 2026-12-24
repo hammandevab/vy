@@ -696,6 +696,32 @@ mod tests {
             Err(PackageError::Zstd(_))
         ));
 
+        // A receiver that takes less than the format does, to the byte: what
+        // is decompressed counts, not what came. Zeros after the archive
+        // count too, and a stream cut short is not a package.
+        let size = tar.len() as u64;
+        assert_eq!(Package::unpack_within(&bytes, size).unwrap(), p);
+        assert!(matches!(
+            Package::unpack_within(&bytes, size - 1),
+            Err(PackageError::TooLarge(n)) if n == size - 1
+        ));
+        let mut long = tar.clone();
+        long.resize(tar.len() + 4_000_000, 0);
+        let z = zstd::stream::encode_all(&long[..], 1).unwrap();
+        assert!(z.len() < bytes.len() + 4_000);
+        assert_eq!(Package::unpack(&z).unwrap(), p);
+        assert!(matches!(
+            Package::unpack_within(&z, 1_000_000),
+            Err(PackageError::TooLarge(1_000_000))
+        ));
+        for cut in [0, 100, 512, 700, tar.len() - 1024] {
+            let z = zstd::stream::encode_all(&tar[..cut], 1).unwrap();
+            assert!(
+                matches!(Package::unpack(&z), Err(PackageError::Tar(_))),
+                "{cut}"
+            );
+        }
+
         // The tar subset is readable by the system tar, when there is one.
         let dir = std::env::temp_dir().join(format!("vy-manifest-tar-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

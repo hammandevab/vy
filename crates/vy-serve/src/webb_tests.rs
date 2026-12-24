@@ -590,13 +590,16 @@ fn w2_half_a_viewer_does_not_start() {
 }
 
 /// W2: the files the server serves are the prototype's own, and
-/// `tools/publish_site.sh` copies each of them.
+/// `tools/webb_site.sh`, which `tools/publish_site.sh` and a project's own
+/// image call, copies each of them.
 #[test]
 fn w2_the_files_are_the_prototypes() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let copies = std::fs::read_to_string(format!("{root}/tools/webb_site.sh")).unwrap();
     let publish = std::fs::read_to_string(format!("{root}/tools/publish_site.sh")).unwrap();
+    assert!(publish.contains("tools/webb_site.sh"));
     for (name, _) in WEBB_FILES {
-        assert!(publish.contains(name), "publish_site.sh copies {name}");
+        assert!(copies.contains(name), "webb_site.sh copies {name}");
         if name != "vy-webb.wasm" {
             let path = format!("{root}/tools/webb-prov/web/{name}");
             assert!(Path::new(&path).is_file(), "{path}");

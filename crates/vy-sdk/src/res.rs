@@ -1,7 +1,8 @@
 //! The package's own files (SPEC appendix L.32), ABI 1.9: raw data beside
 //! the module, as figures and levels are, read when the page needs it. A
 //! module is at most 8 MB and is compiled whole before its first frame; a
-//! package's files are 32 MB, and one that is not read costs nothing.
+//! package's files are 128 MB together, 32 MB each at most, and one that is
+//! not read costs nothing.
 //!
 //! A file is a resource of the manifest whose name has no image's or font's
 //! ending (`.vyt`, `.bin`), and its [`ResourceId`] is its place in the list.

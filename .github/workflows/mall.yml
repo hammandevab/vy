@@ -79,3 +79,27 @@ jobs:
           start
           curl -fsS http://localhost:8080/.well-known/vy-key | diff nyckel-1 -
           docker logs sajt 2>&1 | grep 'the one in'
+
+  # Mappen mall/ själv, som den som kopierar den får den: den hämtar Vy vid sin egen commit,
+  # som den bara kan när commiten finns på GitHub.
+  mallen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.VY_COMMIT }}
+      - name: Bilden, ur bara mappen
+        run: docker build --progress=plain -t mallen mall
+      - name: Sidan går att hämta
+        run: |
+          set -euo pipefail
+          docker run -d --name mallen -p 8080:8080 -e VY_HOST_NAME=localhost:8080 mallen > /dev/null
+          for _ in $(seq 50); do
+            curl -fsS -o /dev/null http://localhost:8080/ 2> /dev/null && break
+            sleep 0.2
+          done
+          docker logs mallen
+          curl -fsS -H 'Accept: application/vy-package+zstd' http://localhost:8080/min-sida -o sida.vyp
+          [ "$(stat -c %s sida.vyp)" -gt 1000 ]
+          curl -fsS http://localhost:8080/webb/min-sida | grep -o '/webb/assets/[0-9a-f]*/viewer.mjs' | head -1

@@ -52,8 +52,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use vy_manifest::{
-    delegation_line, dns_txt_delegation_zone_line, key_file, Hash, Manifest, Package, PublicKey,
-    SigningKey, MEDIA_MANIFEST, MEDIA_PACKAGE, WELL_KNOWN_DELEGATION_PATH,
+    delegation_line, dns_txt_delegation_zone_line, key_file, Hash, Manifest, Package, PackageError,
+    PublicKey, SigningKey, MEDIA_MANIFEST, MEDIA_PACKAGE, WELL_KNOWN_DELEGATION_PATH,
 };
 
 /// Where the interface on the site's own host begins.
@@ -72,6 +72,10 @@ pub const TICKET: usize = 32;
 pub const VERSION: u8 = 1;
 /// The largest package.
 pub const MAX_PACKAGE: usize = 8 * 1024 * 1024;
+/// The most a package may be unpacked. Eight megabytes of zeros packed are
+/// a hundred gigabytes, and the server unpacks what anyone with an account
+/// sends it, and again for whoever asks for the page.
+pub const MAX_UNPACKED: u64 = 32 * 1024 * 1024;
 /// What an upload's body starts with: the version, the publishing key and
 /// the signing key.
 pub const UPLOAD_HEAD: usize = 1 + TOKEN + 32;
@@ -648,7 +652,7 @@ impl Sidor {
             return Some(i);
         }
         let bytes = std::fs::read(pages.join(format!("{page}.vyp"))).ok()?;
-        let index = page_index(&Package::unpack(&bytes).ok()?);
+        let index = page_index(&Package::unpack_within(&bytes, MAX_UNPACKED).ok()?);
         let _ = write_index(pages, page, &index);
         Some(index)
     }
@@ -685,7 +689,7 @@ impl Sidor {
             }
         }
         let bytes = std::fs::read(path).ok()?;
-        let package = Package::unpack(&bytes).ok()?;
+        let package = Package::unpack_within(&bytes, MAX_UNPACKED).ok()?;
         let manifest_bytes = package.manifest.encode().ok()?;
         let mut blobs = vec![(
             package.manifest.module.hash,
@@ -1583,8 +1587,14 @@ impl Sidor {
                 Ok(n) => bytes.extend_from_slice(&chunk[..n]),
             }
         }
-        let package = match Package::unpack(&bytes) {
+        let package = match Package::unpack_within(&bytes, MAX_UNPACKED) {
             Ok(p) => p,
+            Err(PackageError::TooLarge(most)) => {
+                return text(
+                    400,
+                    &format!("a package is at most {} MiB unpacked", most >> 20),
+                )
+            }
             Err(e) => return text(400, &format!("not a package: {e}")),
         };
         if let Some(problem) = package.validate().first() {

@@ -388,12 +388,12 @@ fn spec_l_21_1_the_edge_of_each_size_keeps_the_part_that_is_there() {
 }
 
 /// SPEC-L.21.1: far away, where a pixel holds several of its bars, a
-/// grating that is a third there is still there, in the picture and in
-/// the pass before the layer.
+/// grating that is an eighth there is still there, in the picture and in
+/// the pass before the layer: with one edge for all sizes none of it is.
 #[test]
 fn spec_l_21_1_a_sparse_grating_does_not_vanish_far_away() {
     let mut images = ImageCache::empty(1);
-    assert!(images.set_decoded(1, grating(1, 3)));
+    assert!(images.set_decoded(1, grating(1, 8)));
     images.models.add(square(0.0, 9.0)).unwrap();
     images.models.add(square(2.0, 2.0)).unwrap();
     // The lid is 4 across seen from 8: 16 pixels, four columns in each.
@@ -402,7 +402,7 @@ fn spec_l_21_1_a_sparse_grating_does_not_vanish_far_away() {
     let dp = Depths::draw(&l.meshes, l.scene, 32, 32, 1.0, Some(&l));
     let there = dp.z.iter().filter(|&&z| (z - 8.0).abs() < 1e-3).count();
     assert!(
-        (256 / 3..=256).contains(&there),
+        (16..=128).contains(&there),
         "{there} of the lid's 256 pixels"
     );
     let p = crate::scene3d::draw(&l, 32, 32, 1.0, l.meshes.len());
@@ -410,5 +410,5 @@ fn spec_l_21_1_a_sparse_grating_does_not_vanish_far_away() {
         .chunks_exact(4)
         .filter(|c| c[0] > 40 && c[1] == 0 && c[2] == 0)
         .count();
-    assert!((256 / 3..=256).contains(&red), "{red} red of 256");
+    assert!((16..=128).contains(&red), "{red} red of 256");
 }

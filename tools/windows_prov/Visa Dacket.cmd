@@ -31,6 +31,7 @@ echo.
 echo ------------------------------------------------------------------
 findstr /i /c:"GL failed" "%LOGG%" >nul && goto slutade
 findstr /i /c:"GL cannot draw the 3D layer" "%LOGG%" >nul && goto klarade_inte
+findstr /i /c:"too heavy for this GPU" "%LOGG%" >nul && goto for_tung
 findstr /i /c:"3D layer drawn by the GPU" "%LOGG%" >nul && goto kortet
 findstr /i /c:"3D layer left out" "%LOGG%" >nul && goto utelamnat
 findstr /i /c:"3D layer drawn by the CPU" "%LOGG%" >nul && goto processorn
@@ -39,6 +40,13 @@ goto ingen_rad
 :kortet
 echo GRAFIKKORTET RITADE 3D-LAGRET.
 echo Scenen ritades av grafikkortet, i ritstil, som den ska.
+goto slut
+
+:for_tung
+echo SCENEN VAR FÖR TUNG FÖR GRAFIKKORTET.
+echo Flera bilder tog mer än en halv sekund att rita, så VyberWeb slutade rita scenen
+echo för att fönstret inte ska stå still. Säg det till den som gav dig provet, och
+echo skicka gärna med loggen.
 goto slut
 
 :slutade

@@ -268,8 +268,9 @@ mod tests {
         let mib = |b: u64| b >> 20;
         let rows = [
             format!(
-                "| Ett paket | {} MiB |",
-                mib(vy_serve::SIDOR_MAX_PACKAGE as u64)
+                "| Ett paket | {} MiB, och {} MiB uppackat |",
+                mib(vy_serve::SIDOR_MAX_PACKAGE as u64),
+                mib(vy_serve::SIDOR_MAX_UNPACKED)
             ),
             format!("| Sidor per konto | {} |", vy_serve::SIDOR_MAX_PAGES),
             format!(

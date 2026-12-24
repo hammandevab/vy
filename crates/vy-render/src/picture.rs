@@ -41,6 +41,10 @@ pub(crate) struct PicturePlace {
     part: [u32; 4],
 }
 
+/// The least a picture costs, however small: what a graphics card's driver
+/// takes for a texture and a call, as pixels (granskning 0182).
+pub(crate) const LEAST_UNITS: u64 = 4096;
+
 impl PicturePlace {
     /// An edge in whole pixels, halves up; `None` where a `SPRITE`'s edge
     /// has none either (SPEC-D.3.4).
@@ -102,6 +106,9 @@ impl PicturePlace {
     /// whether or not it was kept from a frame before, as many times as the
     /// picture is shrunk, up to the filter's reach. A pixel takes 4 to 13 ns
     /// to filter in its own size or enlarged and 67 at a quarter of it.
+    ///
+    /// And at least [`LEAST_UNITS`]: each new one is a texture of its own on
+    /// the graphics card and a call of its own to draw it.
     pub(crate) fn units(&self, src: [u16; 4], weight: u64) -> u64 {
         let of = |s: u16, d: i64| {
             let (s, d) = (u64::from(s), d.unsigned_abs());
@@ -111,6 +118,7 @@ impl PicturePlace {
         };
         self.area()
             .saturating_mul(of(src[2], self.w).max(of(src[3], self.h)))
+            .max(LEAST_UNITS)
     }
 
     /// The canvas position of the first filtered pixel.

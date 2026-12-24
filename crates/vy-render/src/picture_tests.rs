@@ -312,7 +312,13 @@ fn spec_l_35_5_what_a_picture_costs_and_keeps() {
     for (side, each) in [(19, 16), (20, 16), (21, 17), (30, 24), (40, 32), (64, 52)] {
         assert_eq!(units(&mut t, 0.0, 30.0, 20.0, side), 600 * each, "{side}");
     }
-    assert_eq!(pixels(&mut t, 0.0, 2.0, 2.0, 64), 4 * 4);
+    assert_eq!(
+        pixels(&mut t, 0.0, 10.0, 8.0, 64),
+        80 * 4,
+        "shrunk by eight"
+    );
+    // However small, it is a texture and a call.
+    assert_eq!(units(&mut t, 0.0, 2.0, 2.0, 64), LEAST_UNITS);
     // Half off the canvas it is filtered whole, once wherever it slides;
     // larger than the canvas, only what shows is.
     let before = cache.pictures.counts().0;

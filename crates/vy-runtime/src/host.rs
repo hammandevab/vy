@@ -3472,7 +3472,7 @@ pub(crate) fn res_read(
     let Some(rest) = rest.filter(|_| dst_ptr >= 0 && max >= 0) else {
         return host.refuse("res_read", &err::E_ARG.into());
     };
-    // A package's resources are 32 MB together (SPEC-4.1.5).
+    // A resource is 32 MB at most (SPEC-4.1.5).
     if max == 0 {
         return i32::try_from(rest.len()).unwrap_or(i32::MAX);
     }

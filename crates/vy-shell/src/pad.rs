@@ -62,6 +62,16 @@ impl Watch {
     }
 }
 
+/// How many steps a stick or a trigger has from rest to its end: enough for
+/// any game, and too few to know one gamepad from another by what its own
+/// parts give at their ends (granskning 0181).
+const STEPS: f32 = 127.0;
+
+/// A part of the way, −1 to 1, in those steps, as a `PAD` says it.
+fn part(v: f32) -> i32 {
+    ((v * STEPS).round() * pad::FULL as f32 / STEPS).round() as i32
+}
+
 /// A stick at `(x, y)`, −1 to 1 with y down, without the way nearest the
 /// middle: that part is 0 and the rest goes from 0 to 1, in the stick's
 /// own direction.
@@ -71,17 +81,13 @@ fn stick(x: f32, y: f32) -> i32 {
         return 0;
     }
     let to = ((far.min(1.0) - REST) / (1.0 - REST)) / far;
-    let part = |v: f32| (v * to * pad::FULL as f32).round() as i32;
-    pad::stick(part(x), part(y))
+    pad::stick(part(x * to), part(y * to))
 }
 
 /// The triggers, 0 to 1 each.
 fn triggers(left: f32, right: f32) -> i32 {
-    let part = |v: f32| {
-        let v = ((v - TRIGGER_REST) / (1.0 - TRIGGER_REST)).clamp(0.0, 1.0);
-        (v * pad::FULL as f32).round() as i32
-    };
-    pad::triggers(part(left), part(right))
+    let way = |v: f32| part(((v - TRIGGER_REST) / (1.0 - TRIGGER_REST)).clamp(0.0, 1.0));
+    pad::triggers(way(left), way(right))
 }
 
 /// What was read since the window last took it.
@@ -214,6 +220,12 @@ fn watch(shared: &Shared, wake: &dyn Fn()) {
                     now = state;
                 }
             }
+            // With no gamepad there, until a place is looked in again.
+            let rest = look_at
+                .iter()
+                .map(|next| next.saturating_duration_since(Instant::now()))
+                .min()
+                .map_or(EVERY, |until| until.max(EVERY));
             {
                 let mut slip = shared.slip();
                 if slip.closed || slip.want != Some(turn) {
@@ -236,7 +248,11 @@ fn watch(shared: &Shared, wake: &dyn Fn()) {
                     }
                 }
             }
-            std::thread::sleep(EVERY);
+            // Told at once when the page is another or the window closes.
+            let slip = shared.slip();
+            if !slip.closed && slip.want == Some(turn) {
+                let _ = shared.told.wait_timeout(slip, rest);
+            }
         }
     }
 }
@@ -350,8 +366,10 @@ mod device {
 /// A joystick device as Linux gives it: eight bytes for each change, the
 /// first of them the whole state, in the order of the Xbox driver.
 #[cfg(any(target_os = "linux", test))]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Joystick {
+    /// Which `PAD` button each of the driver's is.
+    order: &'static [i32],
     buttons: i32,
     axes: [i16; 8],
 }
@@ -374,12 +392,39 @@ impl Joystick {
         pad::RIGHT_STICK,
     ];
 
-    fn new() -> Self {
-        let mut j = Self::default();
+    /// The same of Sony's driver, which has the two triggers as buttons too:
+    /// they are read from their axes, as the others' are.
+    const SONY_BUTTONS: [i32; 13] = [
+        pad::SOUTH,
+        pad::EAST,
+        pad::NORTH,
+        pad::WEST,
+        pad::LEFT_SHOULDER,
+        pad::RIGHT_SHOULDER,
+        0,
+        0,
+        pad::SELECT,
+        pad::START,
+        0,
+        pad::LEFT_STICK,
+        pad::RIGHT_STICK,
+    ];
+
+    /// A gamepad of the maker `vendor`, as the system writes its number.
+    fn of(vendor: &str) -> Self {
+        let mut axes = [0; 8];
         // A trigger let go is at the far end of its axis, not its middle.
-        j.axes[2] = -32767;
-        j.axes[5] = -32767;
-        j
+        axes[2] = -32767;
+        axes[5] = -32767;
+        Self {
+            order: if vendor.trim() == "054c" {
+                &Self::SONY_BUTTONS
+            } else {
+                &Self::BUTTONS
+            },
+            buttons: 0,
+            axes,
+        }
     }
 
     /// One change: time in four bytes, a value in two, its type and number.
@@ -389,7 +434,7 @@ impl Joystick {
         // Bit 7 marks the state the device starts with.
         match e[6] & 0x7F {
             1 => {
-                if let Some(bit) = Self::BUTTONS.get(number) {
+                if let Some(bit) = self.order.get(number) {
                     if value != 0 {
                         self.buttons |= bit;
                     } else {
@@ -459,7 +504,9 @@ mod device {
                     .custom_flags(NONBLOCK)
                     .open(format!("/dev/input/js{i}"))
                     .ok()?;
-                *place = Some((file, super::Joystick::new()));
+                let vendor = format!("/sys/class/input/js{i}/device/id/vendor");
+                let vendor = std::fs::read_to_string(vendor).unwrap_or_default();
+                *place = Some((file, super::Joystick::of(&vendor)));
             }
             let (file, stick) = place.as_mut()?;
             for _ in 0..MOST {
@@ -544,7 +591,14 @@ mod tests {
         assert_eq!(pad::halves(stick(0.0, -1.0)), (0, -pad::FULL));
         // In a corner no farther than all the way.
         let (x, y) = pad::halves(stick(1.0, 1.0));
-        assert!((x - 23_170).abs() <= 1 && x == y, "{x}, {y}");
+        assert!((x - 23_221).abs() <= 1 && x == y, "{x}, {y}");
+        // In 127 steps, and no finer: what this gamepad's own parts give
+        // is not the page's to know.
+        let mut seen: Vec<i32> = (0..=10_000)
+            .map(|i| pad::halves(stick(i as f32 / 10_000.0, 0.0)).0)
+            .collect();
+        seen.dedup();
+        assert_eq!(seen.len(), 128);
         assert_eq!(pad::halves(triggers(0.04, 1.0)), (0, pad::FULL));
         let (left, _) = pad::halves(triggers(0.5, 0.0));
         assert!(left > 15_000 && left < 16_000, "{left}");
@@ -568,7 +622,7 @@ mod tests {
     /// SPEC-L.33.1: a joystick device's changes add up to a state.
     #[test]
     fn spec_l_33_1_a_joysticks_changes_are_a_state() {
-        let mut j = Joystick::new();
+        let mut j = Joystick::of("045e");
         assert_eq!(j.state(), REST_STATE, "the triggers rest at the end");
         let change = |value: i16, kind: u8, number: u8| {
             let v = value.to_le_bytes();
@@ -590,6 +644,30 @@ mod tests {
         j.change(change(0, 1, 0));
         j.change(change(0, 2, 7));
         assert_eq!(j.state()[0], pad::START);
+    }
+
+    /// SPEC-11.3.14: Sony's driver counts its buttons in another order.
+    #[test]
+    fn spec_11_3_14_sonys_buttons_are_in_their_own_order() {
+        let pressed = |vendor: &str, number: u8| {
+            let mut j = Joystick::of(vendor);
+            j.change([0, 0, 0, 0, 1, 0, 1, number]);
+            j.state()[0]
+        };
+        for (number, sony, other) in [
+            (0, pad::SOUTH, pad::SOUTH),
+            (2, pad::NORTH, pad::WEST),
+            (3, pad::WEST, pad::NORTH),
+            (6, 0, pad::SELECT),
+            (7, 0, pad::START),
+            (8, pad::SELECT, 0),
+            (9, pad::START, pad::LEFT_STICK),
+            (12, pad::RIGHT_STICK, 0),
+        ] {
+            assert_eq!(pressed("054c\n", number), sony, "Sony's {number}");
+            assert_eq!(pressed("045e\n", number), other, "{number}");
+            assert_eq!(pressed("", number), other, "unknown {number}");
+        }
     }
 
     /// The thread sleeps while no page wants a gamepad and ends with the

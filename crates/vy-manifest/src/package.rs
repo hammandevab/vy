@@ -37,8 +37,9 @@ const BLOCK: usize = 512;
 pub enum PackageError {
     /// Not a zstd stream.
     Zstd(String),
-    /// Decompresses to more than [`MAX_PACKAGE_BYTES`].
-    TooLarge,
+    /// Decompresses to more than this many bytes: [`MAX_PACKAGE_BYTES`], or
+    /// what the receiver takes ([`Package::unpack_within`]).
+    TooLarge(u64),
     /// Not the tar subset of SPEC-4.4.1.
     Tar(String),
     /// A required entry is missing or out of order.
@@ -55,10 +56,9 @@ impl fmt::Display for PackageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Zstd(e) => write!(f, "not a zstd stream: {e} (SPEC-4.4.1)"),
-            Self::TooLarge => write!(
-                f,
-                "package decompresses to more than {MAX_PACKAGE_BYTES} bytes"
-            ),
+            Self::TooLarge(most) => {
+                write!(f, "package decompresses to more than {most} bytes")
+            }
             Self::Tar(e) => write!(f, "not a tar stream: {e} (SPEC-4.4.1)"),
             Self::MissingEntry(e) => write!(f, "package lacks entry {e} (SPEC-4.4.1)"),
             Self::UnexpectedEntry(e) => {
@@ -119,35 +119,40 @@ impl Package {
     /// Unframe, decode the manifest and validate it against the bytes
     /// (SPEC-9.4.1). The signature is not checked here.
     pub fn unpack(bytes: &[u8]) -> Result<Package, PackageError> {
+        Self::unpack_within(bytes, MAX_PACKAGE_BYTES)
+    }
+
+    /// [`Package::unpack`] for a receiver that takes less than the format
+    /// does: at most `most` bytes decompressed. Zeros pack ten thousand
+    /// times over, so the length of `bytes` says nothing of it.
+    pub fn unpack_within(bytes: &[u8], most: u64) -> Result<Package, PackageError> {
         let decoder = zstd::stream::read::Decoder::with_buffer(bytes)
             .map_err(|e| PackageError::Zstd(e.to_string()))?;
-        let mut tar = Vec::new();
-        decoder
-            .take(MAX_PACKAGE_BYTES + 1)
-            .read_to_end(&mut tar)
-            .map_err(|e| PackageError::Zstd(e.to_string()))?;
-        if tar.len() as u64 > MAX_PACKAGE_BYTES {
-            return Err(PackageError::TooLarge);
-        }
-        let entries = tar_read(&tar).map_err(PackageError::Tar)?;
-        let mut it = entries.into_iter();
-        let manifest_bytes = match it.next() {
+        // Entry by entry, each read straight to where it stays: the stream
+        // is never held beside what is taken out of it.
+        let mut tar = Stream {
+            from: decoder,
+            left: most,
+            most,
+        };
+        let manifest_bytes = match tar.entry()? {
             Some((name, data)) if name == ENTRY_MANIFEST => data,
             _ => return Err(PackageError::MissingEntry(ENTRY_MANIFEST)),
         };
-        let module = match it.next() {
-            Some((name, data)) if name == ENTRY_MODULE => data.to_vec(),
+        let module = match tar.entry()? {
+            Some((name, data)) if name == ENTRY_MODULE => data,
             _ => return Err(PackageError::MissingEntry(ENTRY_MODULE)),
         };
         let mut resources = Vec::new();
-        for (name, data) in it {
+        while let Some((name, data)) = tar.entry()? {
             let expected = format!("{ENTRY_RESOURCE_PREFIX}{}", resources.len() + 1);
             if name != expected {
                 return Err(PackageError::UnexpectedEntry(name));
             }
-            resources.push(data.to_vec());
+            resources.push(data);
         }
-        let manifest = Manifest::decode(manifest_bytes).map_err(PackageError::Manifest)?;
+        tar.end()?;
+        let manifest = Manifest::decode(&manifest_bytes).map_err(PackageError::Manifest)?;
         let package = Package {
             manifest,
             module,
@@ -158,6 +163,77 @@ impl Package {
             return Err(PackageError::Invalid(problems));
         }
         Ok(package)
+    }
+}
+
+/// A tar stream read entry by entry, `left` bytes of it at most.
+struct Stream<R> {
+    from: R,
+    left: u64,
+    most: u64,
+}
+
+impl<R: Read> Stream<R> {
+    /// The next `n` bytes, which `what` is.
+    fn take(&mut self, n: u64, what: &str) -> Result<Vec<u8>, PackageError> {
+        if n > self.left {
+            return Err(PackageError::TooLarge(self.most));
+        }
+        self.left -= n;
+        // Room as it comes: what an entry says of its length is not yet
+        // so, and memory for it is not taken before its bytes are here.
+        let mut out = Vec::new();
+        let mut want = n;
+        while want > 0 {
+            let step = want.min((out.len() as u64).max(64 * 1024));
+            out.reserve_exact(step as usize);
+            let got = (&mut self.from)
+                .take(step)
+                .read_to_end(&mut out)
+                .map_err(|e| PackageError::Zstd(e.to_string()))?;
+            if (got as u64) < step {
+                return Err(PackageError::Tar(format!("truncated {what}")));
+            }
+            want -= step;
+        }
+        Ok(out)
+    }
+
+    /// The next entry's name and bytes; `None` at the end of the archive.
+    fn entry(&mut self) -> Result<Option<(String, Vec<u8>)>, PackageError> {
+        let head = self.take(BLOCK as u64, "header")?;
+        let Some((name, size)) = tar_head(&head).map_err(PackageError::Tar)? else {
+            return Ok(None);
+        };
+        let data = self.take(size, "entry")?;
+        let pad = size.next_multiple_of(BLOCK as u64) - size;
+        self.skip(pad)?;
+        Ok(Some((name, data)))
+    }
+
+    /// Past the padding after an entry, which may be cut short.
+    fn skip(&mut self, n: u64) -> Result<(), PackageError> {
+        if n > self.left {
+            return Err(PackageError::TooLarge(self.most));
+        }
+        self.left -= n;
+        std::io::copy(&mut (&mut self.from).take(n), &mut std::io::sink())
+            .map_err(|e| PackageError::Zstd(e.to_string()))?;
+        Ok(())
+    }
+
+    /// What is after the end of the archive is nothing, but a stream that
+    /// breaks there is broken, and one that goes on is too large.
+    fn end(mut self) -> Result<(), PackageError> {
+        let after = std::io::copy(
+            &mut (&mut self.from).take(self.left + 1),
+            &mut std::io::sink(),
+        )
+        .map_err(|e| PackageError::Zstd(e.to_string()))?;
+        if after > self.left {
+            return Err(PackageError::TooLarge(self.most));
+        }
+        Ok(())
     }
 }
 
@@ -212,6 +288,48 @@ fn parse_octal(field: &[u8]) -> Result<u64, String> {
     u64::from_str_radix(s, 8).map_err(|_| format!("bad octal field {s:?}"))
 }
 
+/// The name and size a ustar header gives its entry, a regular file;
+/// `None` for the zero block that ends an archive.
+fn tar_head(h: &[u8]) -> Result<Option<(String, u64)>, String> {
+    if h.iter().all(|&b| b == 0) {
+        // End of archive: a zero block (the second one is optional).
+        return Ok(None);
+    }
+    if &h[257..262] != b"ustar" {
+        return Err("not a ustar header".into());
+    }
+    let declared = parse_octal(&h[148..156])?;
+    let actual: u64 = h
+        .iter()
+        .enumerate()
+        .map(|(i, &b)| {
+            if (148..156).contains(&i) {
+                32
+            } else {
+                u64::from(b)
+            }
+        })
+        .sum();
+    if declared != actual {
+        return Err("header checksum mismatch".into());
+    }
+    let typeflag = h[156];
+    if typeflag != b'0' && typeflag != 0 {
+        return Err(format!(
+            "entry type {:?} is not a regular file",
+            typeflag as char
+        ));
+    }
+    if h[345] != 0 {
+        return Err("prefix field is not used by this format".into());
+    }
+    let name_len = h[..100].iter().position(|&b| b == 0).unwrap_or(100);
+    let name = std::str::from_utf8(&h[..name_len])
+        .map_err(|_| "entry name is not UTF-8")?
+        .to_string();
+    Ok(Some((name, parse_octal(&h[124..136])?)))
+}
+
 /// Read a ustar stream of regular files; returns (name, data) in order.
 pub fn tar_read(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, String> {
     let mut entries = Vec::new();
@@ -220,47 +338,14 @@ pub fn tar_read(bytes: &[u8]) -> Result<Vec<(String, &[u8])>, String> {
         let Some(h) = bytes.get(pos..pos + BLOCK) else {
             return Err("truncated header".into());
         };
-        if h.iter().all(|&b| b == 0) {
-            // End of archive: a zero block (the second one is optional).
+        let Some((name, size)) = tar_head(h)? else {
             return Ok(entries);
-        }
-        if &h[257..262] != b"ustar" {
-            return Err("not a ustar header".into());
-        }
-        let declared = parse_octal(&h[148..156])?;
-        let actual: u64 = h
-            .iter()
-            .enumerate()
-            .map(|(i, &b)| {
-                if (148..156).contains(&i) {
-                    32
-                } else {
-                    u64::from(b)
-                }
-            })
-            .sum();
-        if declared != actual {
-            return Err("header checksum mismatch".into());
-        }
-        let typeflag = h[156];
-        if typeflag != b'0' && typeflag != 0 {
-            return Err(format!(
-                "entry type {:?} is not a regular file",
-                typeflag as char
-            ));
-        }
-        if h[345] != 0 {
-            return Err("prefix field is not used by this format".into());
-        }
-        let name_len = h[..100].iter().position(|&b| b == 0).unwrap_or(100);
-        let name = std::str::from_utf8(&h[..name_len])
-            .map_err(|_| "entry name is not UTF-8")?
-            .to_string();
-        let size = parse_octal(&h[124..136])?;
+        };
         let size = usize::try_from(size).map_err(|_| "entry too large")?;
         let start = pos + BLOCK;
-        let data = bytes
-            .get(start..start + size)
+        let data = start
+            .checked_add(size)
+            .and_then(|end| bytes.get(start..end))
             .ok_or_else(|| "truncated entry".to_string())?;
         entries.push((name, data));
         pos = start + size.div_ceil(BLOCK) * BLOCK;

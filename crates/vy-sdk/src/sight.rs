@@ -30,6 +30,8 @@ pub struct Sight {
     /// edge is left out too; 0 from the start, and then nothing is too
     /// small.
     pub least: f32,
+    /// How high the water's mirror lies ([`Sight::mirrored`]).
+    mirror: Option<f32>,
 }
 
 impl Sight {
@@ -68,12 +70,31 @@ impl Sight {
             eye,
             focal: scene.focal,
             least: 0.0,
+            mirror: None,
         }
     }
 
-    /// Whether any of a ball of radius `r` round `at` may be seen. True for
-    /// some that are just outside, never false for one that is not.
+    /// The same of a scene whose water mirrors at `height` (the list's
+    /// `MIRROR`, SPEC-L.22): what stands above it is seen in it too, also
+    /// what is outside the window itself.
+    pub fn mirrored(self, height: f32) -> Self {
+        Self {
+            mirror: Some(height),
+            ..self
+        }
+    }
+
+    /// Whether any of a ball of radius `r` round `at` may be seen, itself or
+    /// in the water ([`Sight::mirrored`]). True for some that are just
+    /// outside, never false for one that is not.
     pub fn sees(&self, at: V3, r: f32) -> bool {
+        self.within(at, r)
+            || self
+                .mirror
+                .is_some_and(|h| at[1] + r > h && self.within([at[0], 2.0 * h - at[1], at[2]], r))
+    }
+
+    fn within(&self, at: V3, r: f32) -> bool {
         self.large(at, r) && self.planes.iter().all(|(n, d)| dot(*n, at) - d > -r)
     }
 

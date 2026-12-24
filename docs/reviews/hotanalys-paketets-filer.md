@@ -29,7 +29,7 @@ prövat den innan sidan startar (SPEC-9.4.1).
   dess gräns som för varje annan import som skriver dit.
 - **Varje byte kostar** 1 ns logisk tid, som är mer än kopian tar, och räknas mot framens budget
   (SPEC-5.3.3). En frame hinner högst 8 MB.
-- **Inget nytt minne i klienten.** Filerna räknas i paketets 32 MB (SPEC-4.1.5), och det sidan läser
+- **Inget nytt minne i klienten.** Filerna räknas i paketets 128 MB (SPEC-4.1.5), och det sidan läser
   hamnar i dess eget minne, som har sitt tak (SPEC-8.1.3).
 - **Ingen capability behövs** (princip 4): sidan får ingenting den inte redan hade kunnat bära i sin
   modul. Inget nät, ingen disk och inget om användaren.
