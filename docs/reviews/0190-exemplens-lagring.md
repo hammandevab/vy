@@ -1,4 +1,4 @@
-# PR – en flik tar inte tillbaka det en annan har sparat, och spelen får plats
+# PR #150 – en flik tar inte tillbaka det en annan har sparat, och spelen får plats
 
 Granskat: `0e902d5`, `f7bce70` (`spec:`), `68f7eeb`, `e9aab36` och `23f2d2a` ovanpå `c0a8561`. Jag skrev inte koden. Mina prov är
 borttagna.
