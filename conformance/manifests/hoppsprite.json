@@ -5,7 +5,7 @@
   "lang": "sv",
   "memory_max": 64,
   "published": "2026-12-01",
-  "capabilities": {"storage": {"quota_kb": 1}},
+  "capabilities": {"storage": {"quota_kb": 512}},
   "resources": [
     {"path": "../../modules/hoppsprite/res/figur.png", "mime": "image/png", "w": 480, "h": 768},
     {"path": "../../modules/hoppsprite/res/fiender.png", "mime": "image/png", "w": 448, "h": 216},

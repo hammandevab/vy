@@ -10,7 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # The SDK as `vy-dev new` pinned it (vy-dev 0.8.0).
-vy-sdk = { git = "https://github.com/hammandevab/vy", rev = "c187818829d53ba744327602a420a0545ebd5e7d" }
+vy-sdk = { git = "https://github.com/hammandevab/vy", rev = "4c811a53c49c1b23b3f00caa6f13b7ebca1a81cc" }
 
 # The wasm32 release profile of the reference pages: small, no unwinding.
 [profile.release]
