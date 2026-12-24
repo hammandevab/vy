@@ -582,7 +582,12 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 - **`figure::Figure`** är en figur med skelett. `clip("Spring", t, Some("Hips"))` ger en pose ur ett
   klipp, `go` tar figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck,
   och `point` säger var en hand eller ett svärds spets är. `meshes` ritar det figuren håller och `bends`
-  figuren själv, böjd av klienten (`BEND`).
+  figuren själv, böjd av klienten (`BEND`). `bends_by` ger varje del av skinnet sin färg: en figur vars hud,
+  hår och kläder är egna delar, målade i grått, ritas i de färger spelaren valt. Funktionen får delen och dess
+  plats i `asset().parts`. Gå på delen, till exempel namnet på dess nod (`asset().nodes[part.node as usize].name`):
+  `vy-dev import` delar stora nät, så platserna kan bli andra vid nästa import. `worn` säger var en hatt är som
+  passades in på huvudet, och `again` ger en till med samma kropp och en egen pose, utan att läsa eller
+  ladda upp något igen.
 - **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
   hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
