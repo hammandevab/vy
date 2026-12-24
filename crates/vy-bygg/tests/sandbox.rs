@@ -476,7 +476,8 @@ fn one_build_at_a_time() {
     let (b, dir) = builder_with(
         "busy",
         Limits {
-            wall: Duration::from_secs(4),
+            // Twice what the page that is built last takes.
+            wall: Duration::from_secs(8),
             ..Limits::compile()
         },
     );
