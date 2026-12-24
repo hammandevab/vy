@@ -1737,6 +1737,118 @@ pub fn abi_1_9_listing() -> String {
     out
 }
 
+/// Where the listing of what ABI 1.10 adds is kept.
+pub const PATH_1_10: &str = "docs/ABI-1.10.md";
+
+/// The human-readable listing of what ABI 1.10 adds, byte for byte what
+/// `docs/ABI-1.10.md` holds (SPEC-M.1.1). ABI 1.10 is under work (SPEC
+/// appendix M): the file is generated anew when the tables change, and
+/// pinned to its bytes when the appendix is frozen (SPEC-M.1.2).
+pub fn abi_1_10_listing() -> String {
+    use vy_abi::scene;
+    let mut out = String::new();
+    let w = &mut out;
+    let _ = writeln!(w, "# Vy ABI 1.10 – tillägg till 1.9");
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.10`; testet \\\n\
+         `spec_m_1_2_bilaga_m_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \\\n\
+         avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.9.md` gäller \\\n\
+         oförändrat; det här är det 1.10 lägger till. ABI 1.10 är under arbete (SPEC bilaga M). \\\n\
+         Normativ text står i `SPEC.md` bilaga M; detta är registret."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(
+        w,
+        "- ABI-version: 1.10 (`abi_version()` returnerar 110; `vy_init` får `abi_minor` 10)."
+    );
+    let _ = writeln!(
+        w,
+        "- Ingen ny capability, händelse eller opkod: ljud ur paketet och en ljudlista med \
+         plats, slingor och eko (SPEC bilaga M)."
+    );
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Importer ({})", vy_abi::IMPORTS_1_10.len());
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Nr | Funktion | Wasm-typ | Grupp |");
+    let _ = writeln!(w, "| --- | --- | --- | --- |");
+    // The imports of 1.0 to 1.9 come before: numbered on from them.
+    let before = vy_abi::imports().filter(|(_, minor)| *minor < 10).count();
+    for (i, s) in vy_abi::IMPORTS_1_10.iter().enumerate() {
+        let group = match s.name {
+            "snd_open" => "ljud ur en QOA-fil i paketet (SPEC-M.2.1)",
+            "snd_scene" => "ljudlistan: lyssnaren, ekot och rösterna (SPEC-M.3.1)",
+            other => unreachable!("an import of 1.10 without a group: {other}"),
+        };
+        let _ = writeln!(
+            w,
+            "| {} | {} | `{}` | {group} |",
+            before + i + 1,
+            signature(s),
+            wasm_types(s)
+        );
+    }
+    let _ = writeln!(w);
+    let _ = writeln!(w, "## Gränser");
+    let _ = writeln!(w);
+    let _ = writeln!(w, "| Gräns | Värde | Regel |");
+    let _ = writeln!(w, "| --- | --- | --- |");
+    let rows = [
+        (
+            "`snd_scene`: det den läser",
+            format!(
+                "{} byte och {} per röst",
+                scene::HEAD_BYTES,
+                scene::VOICE_BYTES
+            ),
+            "SPEC-M.3.1",
+        ),
+        (
+            "röster i en lista",
+            format!(
+                "0–{}; högst {} hörs samtidigt",
+                scene::MAX_VOICES,
+                scene::MAX_HEARD
+            ),
+            "SPEC-M.3.2, SPEC-M.3.7",
+        ),
+        (
+            "listor mellan två frames",
+            format!("{}", scene::MAX_SCENES_PER_FRAME),
+            "SPEC-M.3.2",
+        ),
+        (
+            "en slinga",
+            format!("minst {} prover", scene::MIN_LOOP),
+            "SPEC-M.3.1",
+        ),
+        (
+            "ekots längd",
+            format!("0–{} ms", scene::MAX_DECAY),
+            "SPEC-M.3.1",
+        ),
+        (
+            "platser, riktningar och avstånd",
+            format!(
+                "belopp högst {}; `near` minst {}",
+                scene::MOST,
+                scene::LEAST_NEAR
+            ),
+            "SPEC-M.3.1",
+        ),
+        (
+            "levande ljud, med dem ur paketet",
+            format!("{}", vy_abi::snd::MAX_SOUNDS),
+            "SPEC-M.2.2",
+        ),
+    ];
+    for (what, value, rule) in rows {
+        let _ = writeln!(w, "| {what} | {value} | {rule} |");
+    }
+    out
+}
+
 /// Where the listing of what ABI 1.3 adds lives.
 pub const PATH_1_3: &str = "docs/ABI-1.3.md";
 
@@ -2184,6 +2296,33 @@ mod tests {
         let spec = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../SPEC.md"))
             .unwrap();
         assert!(spec.contains("ABI 1.8 under arbete (bilaga K)"));
+    }
+
+    /// SPEC-M.1.2: ABI 1.10 is frozen with the first client released with
+    /// it. Until then `docs/ABI-1.10.md` is what the constants say, and
+    /// no earlier listing has any of it.
+    #[test]
+    fn spec_m_1_2_bilaga_m_is_frozen_with_its_first_release() {
+        let listing = abi_1_10_listing();
+        for row in [
+            "`abi_version()` returnerar 110",
+            "| 81 | `snd_open(id: i32) -> i32` | `(i32) -> i32` | ljud ur en QOA-fil i paketet (SPEC-M.2.1) |",
+            "| 82 | `snd_scene(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` |",
+            "| röster i en lista | 0–256; högst 64 hörs samtidigt |",
+        ] {
+            assert!(listing.contains(row), "{row}\n{listing}");
+        }
+        for old in [abi_listing(), abi_1_8_listing(), abi_1_9_listing()] {
+            assert!(!old.contains("snd_open") && !old.contains("snd_scene"));
+        }
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(PATH_1_10);
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            listing,
+            "vy-cli abi-dump 1.10 > {PATH_1_10}"
+        );
     }
 
     /// SPEC-L.1.1, SPEC-L.1.2: the committed listing of what ABI 1.9

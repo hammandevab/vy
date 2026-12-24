@@ -362,7 +362,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             fourth.push(name);
         } else {
             assert!(
-                ["1.6", "1.7", "1.8", "1.9"]
+                ["1.6", "1.7", "1.8", "1.9", "1.10"]
                     .iter()
                     .any(|v| draft.contains(&format!("\"abi\": \"{v}\""))),
                 "{name}"
@@ -383,11 +383,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
     // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
-    // Däcket, Djupet, Hamnen and Ängen ABI 1.9 (SPEC appendix L).
+    // Däcket, Djupet, Hamnen and Ängen ABI 1.9 (SPEC appendix L), and
+    // Ljud i rymden ABI 1.10 (SPEC appendix M).
     ahead.sort();
     assert_eq!(
         ahead,
-        ["angen", "arena", "brev", "dacket", "djupet", "hamnen"]
+        ["angen", "arena", "brev", "dacket", "djupet", "hamnen", "ljud"]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
@@ -403,12 +404,12 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             path.display()
         );
     }
-    // The client has ABI 1.9; 1.6 to 1.9 are under work (SPEC appendix I
-    // to L): no client with them is released, and a page for one joins the
+    // The client has ABI 1.10; 1.6 to 1.10 are under work (SPEC appendix I
+    // to M): no client with them is released, and a page for one joins the
     // site with the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
-        (1, 9),
+        (1, 10),
         "a client with a newer ABI: its pages join the site with its release"
     );
     assert!(
@@ -932,6 +933,8 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     ] {
         std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
     }
+    std::fs::create_dir_all(dir.join("crates/vy-audio")).unwrap();
+    std::fs::write(dir.join("crates/vy-audio/LICENSE-SADIE-II"), "licence").unwrap();
     // A stand-in core, and its dep-info as cargo writes it beside the
     // core: the files the build read, here two, older than the core.
     let ago = |secs: u64| std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
@@ -982,7 +985,8 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();
     files.sort();
-    let six = [
+    let all = [
+        "LICENSE-SADIE-II.txt",
         "viewer.mjs",
         "vy-webb-gl.mjs",
         "vy-webb-worker.mjs",
@@ -990,7 +994,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         "vy-webb.wasm",
         "webb.css",
     ];
-    let mut want: Vec<String> = six
+    let mut want: Vec<String> = all
         .iter()
         .flat_map(|f| [f.to_string(), format!("{f}.gz")])
         .collect();
@@ -1001,7 +1005,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         b"\0asm core"
     );
     // Each gzip is its file: gzip itself says so (granskning 0133, fynd 5).
-    for f in six {
+    for f in all {
         let gz = dir.join("out-webb/webb").join(format!("{f}.gz"));
         let unzipped = Command::new("gzip").arg("-dc").arg(&gz).output().unwrap();
         assert!(unzipped.status.success(), "{f}.gz");

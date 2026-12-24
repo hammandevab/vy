@@ -1,0 +1,19 @@
+[package]
+name = "vy-pad"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The gamepads of the machine, for the page a Vy client shows"
+
+[dependencies]
+vy-abi.workspace = true
+
+# XInput's structures (SPEC-L.33), and `LoadLibraryExW` to find it when a
+# page first wants one.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_XboxController",
+    "Win32_Foundation",
+] }

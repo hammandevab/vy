@@ -2,42 +2,19 @@
 //! and L.9): how soft each pixel is, the soft part and its weights, what a
 //! `FOCUS` costs, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Focus, Look, Mesh, Op, Scene, Shade, Toon};
+use vy_dl::{DisplayList, Focus, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, focused, layer, softness, Depths};
-use crate::{ImageCache, Model, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+use crate::stage::{look, mesh, models, picture, pixel, stage};
+use crate::{ImageCache, Model};
 
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
-        sun: [0.8, 0.8, 0.8],
-        sky: [0.3, 0.3, 0.35],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 5.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
         clear: [0.6, 0.7, 0.9],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
@@ -74,21 +51,8 @@ fn halves() -> Model {
     }
 }
 
-fn mesh() -> Mesh {
-    Mesh {
-        model: 1,
-        matrix: IDENTITY,
-        image: 0,
-        tint: [1.0; 3],
-        gloss: 0.0,
-        flags: 0,
-    }
-}
-
 fn cache() -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    images.models.add(halves()).unwrap();
-    images
+    models(vec![halves()])
 }
 
 fn list(focus: Option<Focus>, shade: Option<Shade>, toon: Option<Toon>) -> Vec<u8> {
@@ -108,18 +72,6 @@ fn list(focus: Option<Focus>, shade: Option<Shade>, toon: Option<Toon>) -> Vec<u
     }
     dl.end().unwrap();
     dl.bytes().to_vec()
-}
-
-fn picture(bytes: &[u8]) -> Vec<u8> {
-    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
-        .unwrap()
-        .image
-        .data
-}
-
-fn pixel(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let at = 4 * (y * 32 + x);
-    [p[at], p[at + 1], p[at + 2]]
 }
 
 /// SPEC-L.9.1: a pixel is soft by `blur · clamp((|d − distance| − sharp) /
@@ -191,10 +143,10 @@ fn spec_l_9_2_the_soft_part_is_weighted() {
 /// takes nothing of them. With `blur` 0 the layer is drawn as without.
 #[test]
 fn spec_l_9_3_sharp_at_the_distance_and_soft_away_from_it() {
-    let plain = picture(&list(None, None, None));
-    let sharp = picture(&list(Some(focus(8.0, 1.0)), None, None));
-    let none = picture(&list(Some(focus(60.0, 0.0)), None, None));
-    let soft = picture(&list(Some(focus(100.0, 1.0)), None, None));
+    let plain = picture(&list(None, None, None), &cache());
+    let sharp = picture(&list(Some(focus(8.0, 1.0)), None, None), &cache());
+    let none = picture(&list(Some(focus(60.0, 0.0)), None, None), &cache());
+    let soft = picture(&list(Some(focus(100.0, 1.0)), None, None), &cache());
     assert_eq!(sharp, plain);
     assert_eq!(none, plain);
     let (red, blue) = (pixel(&plain, 15, 16), pixel(&plain, 16, 16));

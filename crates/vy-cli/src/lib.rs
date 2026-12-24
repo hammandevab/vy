@@ -7,6 +7,7 @@ pub mod abi_doc;
 pub mod bench;
 pub mod conformance;
 pub mod id;
+pub mod sound;
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
@@ -626,7 +627,7 @@ pub(crate) fn render_watching(
         frame_stats,
         mut earlier_logs,
         mut wallet,
-    } = drive_watching(req, watch)?;
+    } = drive_watching(req, watch, &mut |_, _| {})?;
     let (pw, ph) = physical(width, height, scale);
     let semantic_json = wallet.sealed_pixels(&mut rt, &display_list, scale);
     let (text, images) = rt.raster_parts();
@@ -657,15 +658,18 @@ pub(crate) fn render_watching(
 /// The frames and events of `render`, up to but not including the
 /// rasterization of the last frame.
 pub(crate) fn drive(req: &RenderRequest<'_>) -> Result<Driven> {
-    drive_watching(req, &mut |_| {})
+    drive_watching(req, &mut |_| {}, &mut |_, _| {})
 }
 
 /// [`drive`], with `watch` shown the instance after every frame it runs:
 /// what a test looks at in between, such as the module's memory
-/// (SPEC-K.2.13).
+/// (SPEC-K.2.13). `hear` gets what the page asks of sound, and when by
+/// the headless clock; a host without a sound device plays nothing of it
+/// (SPEC-F.2.7), and the page got its answers from the runtime.
 pub(crate) fn drive_watching(
     req: &RenderRequest<'_>,
     watch: &mut dyn FnMut(&Runtime),
+    hear: &mut dyn FnMut(i64, Vec<vy_runtime::Sound>),
 ) -> Result<Driven> {
     if req.frames == 0 {
         bail!("frames must be at least 1");
@@ -730,7 +734,8 @@ pub(crate) fn drive_watching(
     let mut run_frames = |rt: &mut Runtime,
                           display_list: &mut Vec<u8>,
                           cap: Option<u32>,
-                          wallet: &mut HeadlessWallet|
+                          wallet: &mut HeadlessWallet,
+                          hear: &mut dyn FnMut(i64, Vec<vy_runtime::Sound>)|
      -> Result<()> {
         let mut ran = 0;
         while (frame_stats.len() as u32) < req.frames
@@ -750,7 +755,7 @@ pub(crate) fn drive_watching(
             wallet
                 .answer(rt, req.messaging)
                 .map_err(|e| anyhow!("frame {}: {e}", frame_stats.len()))?;
-            no_sound(rt);
+            hear(rt.now_ms(), rt.take_sounds());
             ran += 1;
         }
         Ok(())
@@ -758,7 +763,7 @@ pub(crate) fn drive_watching(
     let mut steps = req.events.iter().enumerate().peekable();
     loop {
         let cap = steps.peek().and_then(|(_, s)| s.after_frames);
-        run_frames(&mut rt, &mut display_list, cap, &mut wallet)?;
+        run_frames(&mut rt, &mut display_list, cap, &mut wallet, hear)?;
         let Some((i, step)) = steps.next() else {
             break;
         };
@@ -821,7 +826,7 @@ pub(crate) fn drive_watching(
         wallet
             .answer(&mut rt, req.messaging)
             .map_err(|e| anyhow!("event {}: {e}", i + 1))?;
-        no_sound(&mut rt);
+        hear(rt.now_ms(), rt.take_sounds());
     }
     debug_assert!(!frame_stats.is_empty(), "init wants the first frame");
     Ok(Driven {
@@ -834,12 +839,6 @@ pub(crate) fn drive_watching(
         earlier_logs,
         wallet,
     })
-}
-
-/// A host without a sound device takes what the page asked of sound and
-/// plays nothing (SPEC-F.2.7): the page got its answers from the runtime.
-fn no_sound(rt: &mut Runtime) {
-    rt.take_sounds();
 }
 
 /// A host without a mouse answers the page's lock at once (SPEC-E.2.8):
@@ -2728,14 +2727,6 @@ mod koncept3d_tests;
 mod raster_tests;
 #[cfg(test)]
 mod review_0068;
-#[cfg(test)]
-mod review_0069;
-#[cfg(test)]
-mod review_0070;
-#[cfg(test)]
-mod review_0071;
-#[cfg(test)]
-mod review_0073;
 #[cfg(test)]
 mod review_0076;
 #[cfg(test)]

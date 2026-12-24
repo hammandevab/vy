@@ -24,6 +24,8 @@ for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css; do
   cp "$web/$f" "$out/webb/$f"
 done
 cp "$core" "$out/webb/vy-webb.wasm"
-for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css vy-webb.wasm; do
+# The licence of the measured ear in the core goes with it.
+cp "$web/../../../crates/vy-audio/LICENSE-SADIE-II" "$out/webb/LICENSE-SADIE-II.txt"
+for f in viewer.mjs vy-webb.mjs vy-webb-worker.mjs vy-webb-gl.mjs webb.css vy-webb.wasm LICENSE-SADIE-II.txt; do
   gzip -9 -n -c "$out/webb/$f" > "$out/webb/$f.gz"
 done

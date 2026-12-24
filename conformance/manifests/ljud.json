@@ -1,0 +1,19 @@
+{
+  "abi": "1.10",
+  "name": "Ljud i rymden",
+  "summary": "Referenssida för ljudlistan (ABI 1.10): en gård och ett hus uppifrån, där användaren går omkring och hör var allt är. Ett bi flyger runt en stolpe, en hackspett sitter i ett träd och en radio står i huset, bakom en vägg tills man är inne. Under det går musik i tre lager, som byter låt på taktstrecket och sjunker undan när radion talar. Alla ljud är QOA-filer i paketet. Sidan begär ingenting.",
+  "lang": "sv",
+  "memory_max": 32,
+  "published": "2026-12-23",
+  "resources": [
+    {"path": "../../modules/ljud/res/bi.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/knack.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/tal.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/lugn-matta.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/lugn-slag.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/lugn-klocka.qoa", "mime": "application/octet-stream"},
+    {"path": "../../modules/ljud/res/jakt.qoa", "mime": "application/octet-stream"}
+  ],
+  "fallback": "# Ljud i rymden\n\nEn gård och ett hus där man går omkring och hör var ljuden kommer från, med musik som byter på takten. Sidan kräver en Vy-klient med ABI 1.10; ingen sådan klient är släppt än.",
+  "source_url": "https://github.com/hammandevab/vy/tree/main/modules/ljud"
+}

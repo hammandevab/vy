@@ -9,6 +9,7 @@ use vy_dl::{DisplayList, Glass, Look, Mesh, Scene};
 
 use crate::raster::{render, render_limited};
 use crate::scene3d::{bloom, tone};
+use crate::stage::IDENTITY;
 use crate::{ImageCache, LayerFate, Model, RgbaImage, TextEngine};
 
 const SIDE: u32 = 32;
@@ -60,8 +61,6 @@ fn dark() -> Scene {
         clear: [0.0; 3],
     }
 }
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 fn unlit_mesh(model: u32) -> Mesh {
     Mesh {

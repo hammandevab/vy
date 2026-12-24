@@ -37,7 +37,7 @@ fn publish(dir: &Path, name: &str, draft: &str, abi: &str, module: Vec<u8>, key:
     std::fs::write(dir.join(format!("{name}.vyp")), package.pack().unwrap()).unwrap();
 }
 
-/// The viewer's six files under `dir/webb/`, each saying its own name.
+/// The viewer's files under `dir/webb/`, each saying its own name.
 fn write_viewer(dir: &Path) {
     std::fs::create_dir_all(dir.join(WEBB_DIR)).unwrap();
     for (name, _) in WEBB_FILES {
@@ -601,7 +601,10 @@ fn w2_the_files_are_the_prototypes() {
     for (name, _) in WEBB_FILES {
         assert!(copies.contains(name), "webb_site.sh copies {name}");
         if name != "vy-webb.wasm" {
-            let path = format!("{root}/tools/webb-prov/web/{name}");
+            let path = match name {
+                "LICENSE-SADIE-II.txt" => format!("{root}/crates/vy-audio/LICENSE-SADIE-II"),
+                _ => format!("{root}/tools/webb-prov/web/{name}"),
+            };
             assert!(Path::new(&path).is_file(), "{path}");
         }
     }

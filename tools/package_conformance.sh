@@ -46,9 +46,9 @@ mkdir -p "$stage/conformance" "$stage/target/wasm"
 
 cp SPEC.md LICENSE "$stage/"
 cp conformance/cases.toml conformance/README.md "$stage/conformance/"
-for dir in golden semantic manifests; do
+for dir in golden semantic sound manifests; do
   mkdir -p "$stage/conformance/$dir"
-  find "conformance/$dir" -maxdepth 1 -type f \( -name '*.png' -o -name '*.json' \) \
+  find "conformance/$dir" -maxdepth 1 -type f \( -name '*.png' -o -name '*.json' -o -name '*.txt' \) \
     -exec cp {} "$stage/conformance/$dir/" \;
 done
 

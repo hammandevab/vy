@@ -9,11 +9,10 @@ use vy_dl::{DisplayList, Light, Look, Mesh, Scene};
 
 use crate::raster::render;
 use crate::scene3d::{bloom, tone, LINEAR_MOST};
+use crate::stage::IDENTITY;
 use crate::{ImageCache, Model, RgbaImage, TextEngine};
 
 const SIDE: u32 = 32;
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// An eye at the origin along +z, 32 x 32 at focal 32: at z = 5 a pixel is
 /// 5/32 of a metre. No sun, sky, ground or fog, and black `clear`.

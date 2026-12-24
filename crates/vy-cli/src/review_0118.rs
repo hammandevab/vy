@@ -133,6 +133,8 @@ fn view<'a>(
     page: PageView<'a>,
 ) -> View<'a> {
     View {
+        listening: None,
+        volume: 100,
         width: 1400.0,
         height: 800.0,
         tabs,

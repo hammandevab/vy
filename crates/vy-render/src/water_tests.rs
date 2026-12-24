@@ -2,12 +2,11 @@
 //! waves' normal, the mirror and the glitter, the water drawn as a mesh,
 //! what a `WATER` costs, and that the one who draws does not trust it.
 
-use vy_dl::{DisplayList, Look, Mesh, Op, Scene, Water};
+use vy_dl::{DisplayList, Mesh, Op, Scene, Water};
 
 use crate::scene3d::{charge, layer, water_colour, wave_normal, wave_phase};
-use crate::{ImageCache, Model, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+use crate::stage::{look, models, picture, stage, IDENTITY};
+use crate::{ImageCache, Model};
 
 /// The eye 2 above the water looking along it, the sun low ahead.
 fn scene() -> Scene {
@@ -15,31 +14,13 @@ fn scene() -> Scene {
         view: [
             1.0, 0.0, 0.0, 0.0, 0.0, 0.9806, -0.1961, -1.9612, 0.0, 0.1961, 0.9806, 0.3922,
         ],
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [0.0, 0.2, 1.0],
         sun: [1.5, 1.3, 1.0],
         sky: [0.4, 0.45, 0.6],
-        ground: [0.2, 0.15, 0.1],
-        fog: [0.0, 0.0, 0.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 10.0],
         shadow_radius: 20.0,
         shadow_reach: 40.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
@@ -63,9 +44,7 @@ fn sheet() -> Model {
 }
 
 fn cache() -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    images.models.add(sheet()).unwrap();
-    images
+    models(vec![sheet()])
 }
 
 fn water(time: f32) -> Water {
@@ -107,13 +86,6 @@ fn list(water: Option<Water>) -> Vec<u8> {
     }
     dl.end().unwrap();
     dl.bytes().to_vec()
-}
-
-fn picture(bytes: &[u8]) -> Vec<u8> {
-    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
-        .unwrap()
-        .image
-        .data
 }
 
 /// SPEC-L.15.2: without waves the normal is up; a wave tilts it against
@@ -173,9 +145,9 @@ fn spec_l_15_3_the_mirror_and_the_glitter() {
 /// with its own colour, and its waves move with the time.
 #[test]
 fn spec_l_15_1_the_water_is_drawn_as_a_mesh() {
-    let plain = picture(&list(None));
-    let now = picture(&list(Some(water(0.0))));
-    let later = picture(&list(Some(water(0.7))));
+    let plain = picture(&list(None), &cache());
+    let now = picture(&list(Some(water(0.0))), &cache());
+    let later = picture(&list(Some(water(0.7))), &cache());
     // The sheet covers the window's lower half; the sky (clear) the top.
     let at = |p: &[u8], x: usize, y: usize| {
         let i = 4 * (y * 32 + x);

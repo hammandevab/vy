@@ -762,6 +762,11 @@ pub enum ToShell {
     /// its quotas; the main process tries each again before it takes it
     /// (SPEC-F.2.9) and decides what is heard (SPEC-F.2.6).
     Sound(vy_runtime::Sound),
+    /// Plays the page asked for one right after the other in one call:
+    /// each a sound, its strength left and right and its pitch. They come
+    /// together so that they begin together (SPEC-11.3.6), and are tried
+    /// again as one play is.
+    Plays(Vec<(u32, [i32; 3])>),
     /// The semantic node the host holds keyboard focus on changed
     /// (SPEC-10.3.1): focus is the runtime's, in the tab process; the main
     /// process mirrors it for the chrome's own decisions (Ctrl+A in a
@@ -832,10 +837,15 @@ const S_MODEL: u8 = 82;
 const S_MODEL_DROP: u8 = 83;
 const S_POINTER_LOCK: u8 = 84;
 const S_SOUND: u8 = 85;
+const S_PLAYS: u8 = 89;
 const S_ID_REQUEST: u8 = 86;
 const S_AGAIN: u8 = 87;
 const S_MSG_REQUEST: u8 = 88;
 const S_IMAGE_DROP: u8 = 90;
+
+/// The most bytes of a sound list (SPEC-M.3.1).
+const MAX_SCENE_BYTES: usize =
+    vy_abi::scene::HEAD_BYTES + vy_abi::scene::MAX_VOICES as usize * vy_abi::scene::VOICE_BYTES;
 
 /// The most bytes of an assertion the main process hands a tab: a
 /// certificate with two names of at most 255 bytes, and its framing.
@@ -1439,6 +1449,26 @@ impl ToShell {
                         w.i32(*right);
                         w.i32(*pitch);
                     }
+                    vy_runtime::Sound::Open { id, resource } => {
+                        w.u8(3);
+                        w.u32(*id);
+                        w.u32(*resource);
+                    }
+                    vy_runtime::Sound::Scene { bytes } => {
+                        w.u8(4);
+                        w.bytes(bytes);
+                    }
+                }
+                w.finish()
+            }
+            Self::Plays(plays) => {
+                let mut w = Writer::new(S_PLAYS);
+                w.u32(plays.len() as u32);
+                for (id, how) in plays {
+                    w.u32(*id);
+                    for v in how {
+                        w.i32(*v);
+                    }
                 }
                 w.finish()
             }
@@ -1645,8 +1675,34 @@ impl ToShell {
                     right: r.i32()?,
                     pitch: r.i32()?,
                 },
+                3 => vy_runtime::Sound::Open {
+                    id: r.u32()?,
+                    resource: r.u32()?,
+                },
+                4 => {
+                    let bytes = r.bytes_max(MAX_SCENE_BYTES, "sound list")?;
+                    // One form for all (SPEC-M.3.9): what the runtime
+                    // would have refused goes no further than this.
+                    if vy_abi::scene::Scene::read(bytes).is_none() {
+                        return Err(DecodeError::Value("sound list"));
+                    }
+                    vy_runtime::Sound::Scene {
+                        bytes: bytes.to_vec(),
+                    }
+                }
                 _ => return Err(DecodeError::Value("a sound of no known kind")),
             }),
+            S_PLAYS => {
+                let n = r.count("plays")?;
+                if n > vy_abi::snd::MAX_PLAYS_PER_FRAME as usize {
+                    return Err(DecodeError::Value("plays"));
+                }
+                let mut plays = Vec::with_capacity(n);
+                for _ in 0..n {
+                    plays.push((r.u32()?, [r.i32()?, r.i32()?, r.i32()?]));
+                }
+                Self::Plays(plays)
+            }
             S_STOPPED => Self::Stopped {
                 reason: r.str_max(MAX_MESSAGE_TEXT_BYTES, "reason")?.to_string(),
             },
@@ -1678,6 +1734,33 @@ impl ToShell {
         r.finish()?;
         Ok(msg)
     }
+}
+
+/// The messages for what a page asked of sound in one call, in order.
+/// Plays asked for one right after the other go in one, so that they begin
+/// together (SPEC-11.3.6).
+pub fn sounds_sent(sounds: Vec<vy_runtime::Sound>) -> Vec<ToShell> {
+    let mut out: Vec<ToShell> = Vec::new();
+    for sound in sounds {
+        let vy_runtime::Sound::Play {
+            id,
+            left,
+            right,
+            pitch,
+        } = sound
+        else {
+            out.push(ToShell::Sound(sound));
+            continue;
+        };
+        let play = (id, [left, right, pitch]);
+        match out.last_mut() {
+            Some(ToShell::Plays(run)) if run.len() < vy_abi::snd::MAX_PLAYS_PER_FRAME as usize => {
+                run.push(play);
+            }
+            _ => out.push(ToShell::Plays(vec![play])),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1804,6 +1887,43 @@ mod tests {
         ]
     }
 
+    /// A sound list of `n` voices.
+    fn scene(n: u32) -> Vec<u8> {
+        let head = vy_abi::scene::Head {
+            at: [0.0; 3],
+            forward: [0.0, 0.0, 1.0],
+            up: [0.0, 1.0, 0.0],
+            decay: 0,
+            damp: 0,
+        };
+        let mut bytes = head.bytes().to_vec();
+        for key in 1..=n {
+            let mut v = [0; vy_abi::scene::VOICE_BYTES];
+            v[..4].copy_from_slice(&key.to_le_bytes());
+            v[34..36].copy_from_slice(&1_000u16.to_le_bytes());
+            bytes.extend(v);
+        }
+        bytes
+    }
+
+    /// SPEC-M.3.9: the main process takes no list the runtime would have
+    /// refused, whoever says it is one.
+    #[test]
+    fn spec_m_3_9_a_forged_list_is_refused_as_it_is_read() {
+        let decode = |bytes: Vec<u8>| {
+            ToShell::decode(&ToShell::Sound(vy_runtime::Sound::Scene { bytes }).encode())
+        };
+        assert!(decode(scene(0)).is_ok());
+        assert!(decode(scene(256)).is_ok());
+        let mut twice = scene(2);
+        twice[40] = 2;
+        let mut nan = scene(1);
+        nan[..4].copy_from_slice(&f32::NAN.to_le_bytes());
+        for bad in [scene(257), scene(1)[..103].to_vec(), Vec::new(), twice, nan] {
+            assert!(matches!(decode(bad), Err(DecodeError::Value(_))));
+        }
+    }
+
     fn to_shell_messages() -> Vec<ToShell> {
         vec![
             ToShell::Loaded {
@@ -1898,12 +2018,19 @@ mod tests {
                 bytes: vec![1, 2, 3, 4],
             }),
             ToShell::Sound(vy_runtime::Sound::Drop { id: 7 }),
+            ToShell::Sound(vy_runtime::Sound::Open { id: 8, resource: 3 }),
+            ToShell::Sound(vy_runtime::Sound::Scene { bytes: scene(1) }),
             ToShell::Sound(vy_runtime::Sound::Play {
                 id: 7,
                 left: 1000,
                 right: 0,
                 pitch: 250,
             }),
+            ToShell::Plays(vec![(7, [1000, 0, 250]), (u32::MAX, [-1, 5, i32::MIN])]),
+            ToShell::Plays(vec![
+                (1, [0, 0, 1000]);
+                vy_abi::snd::MAX_PLAYS_PER_FRAME as usize
+            ]),
             ToShell::Focus(Some(-10)),
             ToShell::Focus(None),
             ToShell::Stopped {
@@ -1947,6 +2074,14 @@ mod tests {
             ToShell::decode(&sample(most + 2)),
             Err(DecodeError::Value(_))
         ));
+        // Nor more plays together than a page gets in a frame.
+        let plays = |n: usize| ToShell::Plays(vec![(1, [0, 0, 1000]); n]).encode();
+        let most = vy_abi::snd::MAX_PLAYS_PER_FRAME as usize;
+        assert!(ToShell::decode(&plays(most)).is_ok());
+        assert!(matches!(
+            ToShell::decode(&plays(most + 1)),
+            Err(DecodeError::Value(_))
+        ));
         let mut odd = ToShell::Sound(vy_runtime::Sound::Drop { id: 1 }).encode();
         odd[1] = 9;
         assert!(matches!(ToShell::decode(&odd), Err(DecodeError::Value(_))));
@@ -1972,7 +2107,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 20, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 26, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 27, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();
@@ -2479,5 +2614,32 @@ mod tests {
         assert_eq!(living.skin.as_ref().map(|s| s.joints), Some(2));
         // What the tab sends is what it took: the same bytes back.
         assert_eq!(living.to_bytes(), model(1, 255));
+    }
+
+    /// SPEC-11.3.6: plays next to each other go in one message, in order,
+    /// and never more in one than the window takes.
+    #[test]
+    fn spec_11_3_6_plays_next_to_each_other_go_together() {
+        use vy_runtime::Sound;
+        let play = |id| Sound::Play {
+            id,
+            left: 1,
+            right: 2,
+            pitch: 1000,
+        };
+        let sent = super::sounds_sent(vec![play(1), play(2), Sound::Drop { id: 1 }, play(3)]);
+        let how = [1, 2, 1000];
+        assert_eq!(
+            sent,
+            [
+                ToShell::Plays(vec![(1, how), (2, how)]),
+                ToShell::Sound(Sound::Drop { id: 1 }),
+                ToShell::Plays(vec![(3, how)]),
+            ]
+        );
+        let sent = super::sounds_sent((0..65).map(play).collect());
+        assert!(matches!(&sent[..], [ToShell::Plays(a), ToShell::Plays(b)]
+            if a.len() == 64 && b.len() == 1));
+        assert!(sent.iter().all(|m| ToShell::decode(&m.encode()).is_ok()));
     }
 }

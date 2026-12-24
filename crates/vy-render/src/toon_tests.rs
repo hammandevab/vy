@@ -3,42 +3,19 @@
 //! `TOON` costs, and that the one who draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{DisplayList, Glass, Look, Many, Mesh, Op, Scene, Shade, Toon};
+use vy_dl::{DisplayList, Glass, Many, Mesh, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, hard, layer, toned};
+use crate::stage::{facing, look, mesh, models, picture, pixel, stage, IDENTITY};
 use crate::{ImageCache, Model, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 fn scene() -> Scene {
     Scene {
-        view: IDENTITY,
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
-        sun_dir: [0.3, 0.4, -1.0],
-        sun: [0.8, 0.8, 0.8],
-        sky: [0.3, 0.3, 0.35],
-        ground: [0.2, 0.15, 0.1],
         fog: [0.0, 0.0, 1.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 5.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
         clear: [0.6, 0.7, 0.9],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 
@@ -58,38 +35,11 @@ fn toon(bands: u8, ink: f32) -> Toon {
 /// A square facing the eye at depth 8, from pixel 8 to 24 across and down
 /// in a 32 x 32 window.
 fn square() -> Model {
-    let positions = vec![
-        [-2.0, -2.0, 8.0],
-        [2.0, -2.0, 8.0],
-        [2.0, 2.0, 8.0],
-        [-2.0, 2.0, 8.0],
-    ];
-    Model {
-        normals: vec![[0.0, 0.0, -1.0]; 4],
-        uvs: vec![[0.0, 0.0]; 4],
-        colors: vec![[200, 160, 120]; 4],
-        len: 8 + 36 * 4 + 2 * 6,
-        skin: None,
-        positions,
-        indices: vec![0, 1, 2, 0, 2, 3],
-    }
-}
-
-fn mesh() -> Mesh {
-    Mesh {
-        model: 1,
-        matrix: IDENTITY,
-        image: 0,
-        tint: [1.0; 3],
-        gloss: 0.0,
-        flags: 0,
-    }
+    facing(2.0, 8.0, [200, 160, 120])
 }
 
 fn cache() -> ImageCache {
-    let mut images = ImageCache::empty(0);
-    images.models.add(square()).unwrap();
-    images
+    models(vec![square()])
 }
 
 fn list(toon: Option<Toon>, shade: Option<Shade>) -> Vec<u8> {
@@ -106,18 +56,6 @@ fn list(toon: Option<Toon>, shade: Option<Shade>) -> Vec<u8> {
     }
     dl.end().unwrap();
     dl.bytes().to_vec()
-}
-
-fn picture(bytes: &[u8]) -> Vec<u8> {
-    crate::raster::render(bytes, 32, 32, 1.0, &mut TextEngine::new(), &cache())
-        .unwrap()
-        .image
-        .data
-}
-
-fn pixel(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let at = 4 * (y * 32 + x);
-    [p[at], p[at + 1], p[at + 2]]
 }
 
 /// SPEC-L.7.1: `T` gives `k` tones, the step at the half way between two,
@@ -147,8 +85,8 @@ fn spec_l_7_1_the_light_falls_in_tones() {
     }
     assert_eq!((hard(0.49), hard(0.5), hard(1.0)), (0.0, 1.0, 1.0));
     // In the picture: one tone lights the square fully, where n·l is 0.89.
-    let plain = picture(&list(None, None));
-    let toned_up = picture(&list(Some(toon(1, 0.0)), None));
+    let plain = picture(&list(None, None), &cache());
+    let toned_up = picture(&list(Some(toon(1, 0.0)), None), &cache());
     let (a, b) = (pixel(&plain, 16, 16), pixel(&toned_up, 16, 16));
     assert!(b.iter().zip(&a).all(|(b, a)| b >= a), "{a:?} {b:?}");
     assert_ne!(a, b);
@@ -173,8 +111,8 @@ fn spec_l_7_2_the_shadow_side_has_its_colour() {
         dl.end().unwrap();
         dl.bytes().to_vec()
     };
-    let plain = picture(&bytes(None));
-    let shaded = picture(&bytes(Some(toon(2, 0.0))));
+    let plain = picture(&bytes(None), &cache());
+    let shaded = picture(&bytes(Some(toon(2, 0.0))), &cache());
     let (a, b) = (pixel(&plain, 16, 16), pixel(&shaded, 16, 16));
     // Shadow 0.5, 0.4, 0.8: every channel darker, blue the least.
     assert!(b[0] < a[0] && b[1] < a[1] && b[2] <= a[2], "{a:?} {b:?}");
@@ -187,9 +125,9 @@ fn spec_l_7_2_the_shadow_side_has_its_colour() {
 /// without ink.
 #[test]
 fn spec_l_7_3_lines_where_a_shape_ends() {
-    let none = picture(&list(Some(toon(0, 0.0)), None));
-    let thin = picture(&list(Some(toon(0, 1.0)), None));
-    let wide = picture(&list(Some(toon(0, 3.0)), None));
+    let none = picture(&list(Some(toon(0, 0.0)), None), &cache());
+    let thin = picture(&list(Some(toon(0, 1.0)), None), &cache());
+    let wide = picture(&list(Some(toon(0, 3.0)), None), &cache());
     // The square's left edge is column 8: its neighbour 7 has no surface.
     assert_ne!(pixel(&none, 8, 16), [0, 0, 0]);
     assert_eq!(pixel(&thin, 8, 16), [0, 0, 0]);
@@ -251,7 +189,7 @@ fn spec_l_7_4_a_line_stands_where_its_edge_does() {
             dl.glass(&g, 2, 4).unwrap();
         }
         dl.end().unwrap();
-        picture(dl.bytes())
+        picture(dl.bytes(), &cache())
     };
     let ink = [0, 0, 0];
     // An unlit wall behind: three wide, the line reaches column 7, over it.

@@ -18,14 +18,16 @@ pub const WEBB_DIR: &str = "webb";
 /// The files of the viewer, as `tools/publish_site.sh` copies them, with
 /// their types. Nothing else under `webb/` is served. `vy-webb-gl.mjs` is
 /// the core's GL on WebGL 2, for the pages that draw with the 3D layer
-/// (W3, docs/webb/W3.md).
-pub const WEBB_FILES: [(&str, &str); 6] = [
+/// (W3, docs/webb/W3.md). The licence is that of the measured ear in the
+/// core (`crates/vy-audio`): whoever is given the core is given it too.
+pub const WEBB_FILES: [(&str, &str); 7] = [
     ("viewer.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-worker.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-gl.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.wasm", "application/wasm"),
     ("webb.css", "text/css; charset=utf-8"),
+    ("LICENSE-SADIE-II.txt", "text/plain; charset=utf-8"),
 ];
 /// `Content-Security-Policy` of the viewer's page and of its files (a
 /// Worker runs under the policy its script came with): scripts from this

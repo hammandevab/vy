@@ -341,6 +341,8 @@ const HOST_LOCK: i32 = 1;
 const HOST_LET_GO: i32 = 2;
 const HOST_SOUNDING: i32 = 4;
 const HOST_FETCH: i32 = 8;
+/// Its sound list goes on, heard or not (SPEC-M.3.7).
+const HOST_GOING: i32 = 32;
 /// A bit of [`webb_host`]: requests for an assertion wait for the main
 /// thread ([`webb_id_next`]).
 const HOST_ID: i32 = 16;
@@ -663,6 +665,10 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
         options.random = RandomSource::ChaCha20(key);
     }
     let scene = imports_scene(wasm);
+    // The files the page may open as sounds (SPEC-M.2.1).
+    let mut mixer = vy_audio::Mixer::new();
+    let files = options.resources.iter().map(|r| &r.bytes[..]);
+    mixer.set_files(TAB, vy_audio::files((1..).zip(files)));
     let mut rewritten = Vec::new();
     let loaded = Runtime::load_with(wasm, sha256, options, |start: Start<'_>| {
         let page = instrument::for_web(start.wasm, start.memory_max_pages, true)
@@ -685,7 +691,7 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     scene,
                     #[cfg(target_arch = "wasm32")]
                     gpu: None,
-                    mixer: vy_audio::Mixer::new(),
+                    mixer,
                     asks: 0,
                     ctrl: [false; 2],
                     ctrl_from_lock: false,
@@ -885,6 +891,13 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
             vy_runtime::Sound::Sample { id, rate, bytes } => {
                 p.mixer.add(TAB, id, rate, &bytes);
             }
+            vy_runtime::Sound::Open { id, resource } => {
+                p.mixer.open_file(TAB, id, resource);
+            }
+            // The runtime has a list only after a press (SPEC-M.3.2).
+            vy_runtime::Sound::Scene { bytes } => {
+                p.mixer.scene(TAB, &bytes);
+            }
             vy_runtime::Sound::Drop { id } => p.mixer.drop_sound(TAB, id),
             vy_runtime::Sound::Play {
                 id,
@@ -912,21 +925,19 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 /// (Escape, a hidden tab: the browser lets go too), each told once; and
 /// [`HOST_SOUNDING`] while anything it plays sounds, heard or silenced,
 /// for the glue to feed the browser's output ([`webb_mix`]) and show it
-/// (SPEC-F.2.8); [`HOST_FETCH`] while requests of its rooms wait for
-/// the main thread ([`webb_fetch_next`]); and [`HOST_ID`] while requests
+/// (SPEC-F.2.8); [`HOST_GOING`] while its sound list goes on, heard or not,
+/// for the glue to let its time go by; [`HOST_FETCH`] while requests of its
+/// rooms wait for the main thread ([`webb_fetch_next`]); and [`HOST_ID`] while requests
 /// for an assertion do ([`webb_id_next`]).
 #[no_mangle]
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
         let asks = std::mem::take(&mut p.asks);
-        let sounding = if p.mixer.sounding(TAB) {
-            HOST_SOUNDING
-        } else {
-            0
-        };
+        let sounding = if p.mixer.in_mix(TAB) { HOST_SOUNDING } else { 0 };
+        let going = if p.mixer.going(TAB) { HOST_GOING } else { 0 };
         let fetch = if p.fetches.is_empty() { 0 } else { HOST_FETCH };
         let id = if p.ids.is_empty() { 0 } else { HOST_ID };
-        asks | sounding | fetch | id
+        asks | sounding | going | fetch | id
     })
     .unwrap_or(0)
 }
@@ -1173,6 +1184,25 @@ pub extern "C" fn webb_audible(on: i32) {
 #[no_mangle]
 pub extern "C" fn webb_mute(on: i32) {
     with_page(|p| p.mixer.set_muted(TAB, on != 0));
+}
+
+/// The user hears `percent` hundredths of the page (SPEC-11.3.6). No page
+/// is told.
+#[no_mangle]
+pub extern "C" fn webb_volume(percent: i32) {
+    with_page(|p| p.mixer.set_volume(TAB, percent.clamp(0, 100) as u8));
+}
+
+/// The user listens to speakers (0), in headphones (1) or in mono (2)
+/// (SPEC-11.3.15). No page is told.
+#[no_mangle]
+pub extern "C" fn webb_listening(way: i32) {
+    let listening = match way {
+        1 => vy_audio::Listening::Headphones,
+        2 => vy_audio::Listening::Mono,
+        _ => vy_audio::Listening::Speakers,
+    };
+    with_page(|p| p.mixer.choose_listening(Some(listening)));
 }
 
 /// The next `frames` frames of the page's mix, at most a second of them

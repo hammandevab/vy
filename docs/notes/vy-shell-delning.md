@@ -44,3 +44,11 @@ att flytta ut delar som står för sig själva, som vy-keys.
 
 - CLAUDE.md:s lista under Struktur nämner varken vy-keys eller de två nya lådorna. Byggagenten
   ändrar inte CLAUDE.md på en annan agents ord; raderna att lägga till står i rapporten.
+
+## Tredje lådan: handkontrollerna (24 december)
+
+Ljudlistan (ABI 1.10) förde vy-shell till 401 263 token. `crates/vy-shell/src/pad.rs` (20 813 byte) är
+nu `crates/vy-pad`, som beror på vy-abi och, på Windows, på de tre delar av windows-sys som den redan
+använde. Den är oförändrad utom `#![deny(missing_docs)]`, och `vy_shell::pad` är den. `sounds_sent`, som
+lägger spelningar i rad i ett meddelande, står nu i vy-ipc bredvid meddelandet. Inget nytt externt
+beroende.

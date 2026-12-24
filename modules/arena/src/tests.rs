@@ -1711,8 +1711,8 @@ fn what_was_to_be_heard_while_hidden_is_not_played_later() {
 
 /// Granskning 0051, uppföljning: the client holds the sum of what a page
 /// plays to what one play at full strength of a full sample gives
-/// (SPEC-11.3.6), and cuts it flat there. The game's loudest moments
-/// stay under it, so nothing of the game is cut: the player's own salvo
+/// (SPEC-11.3.6), and turns all of it down there. The game's loudest
+/// moments stay under it, so nothing of the game dips: the player's own salvo
 /// with each automatic weapon, every shot at full strength as the page
 /// plays them, the player's steps, and two others firing the same
 /// weapon three and eight metres straight ahead, where both ears hear

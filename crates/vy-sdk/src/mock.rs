@@ -16,7 +16,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use vy_abi::{err, fit, level, limits, m3, snd, sprite, ABI_VERSION};
+use vy_abi::{err, fit, level, limits, m3, scene, snd, sprite, ABI_VERSION};
 
 /// Width of one character relative to the font size in the mock's text model.
 pub const CHAR_WIDTH_FACTOR: f32 = 0.6;
@@ -410,6 +410,15 @@ pub struct MockHost {
     pub sealed_refusal: i32,
     /// The living sounds: id to `(bytes, rate)` (SPEC-F.2.2).
     pub sounds: BTreeMap<i32, (usize, i32)>,
+    /// The living sounds that are files of the package (SPEC-M.2.1):
+    /// their samples and channels.
+    pub opened: BTreeMap<i32, (u32, u8)>,
+    /// Every list `snd_scene` answered with 0, in order (SPEC-M.3.1): the
+    /// bytes, which `vy_abi::scene::Scene` reads. It answers
+    /// `play_refusal` too.
+    pub sound_lists: Vec<Vec<u8>>,
+    /// Lists answered with 0 since the last `dl_begin` (SPEC-M.3.2).
+    pub lists_in_frame: i32,
     /// The last sound id given.
     pub last_sound: i32,
     /// `(sound, left, right, pitch)` of every `snd_play` answered with 0,
@@ -690,6 +699,7 @@ impl MockHost {
         self.dl_open = true;
         self.op_count = 0;
         self.plays_in_frame = 0;
+        self.lists_in_frame = 0;
         self.clip_depth = 0;
         // Links live per frame (SPEC-5.2.10), and the runtime starts a new
         // semantic tree for every `vy_frame`, which a page enters through
@@ -2452,7 +2462,7 @@ impl MockHost {
             return err::E_ARG;
         }
         let held: usize = self.sounds.values().map(|s| s.0).sum();
-        if self.sounds.len() >= snd::MAX_SOUNDS as usize
+        if self.sounds.len() + self.opened.len() >= snd::MAX_SOUNDS as usize
             || held + b.len() > snd::MAX_TOTAL_BYTES as usize
         {
             self.refuse("snd_sample", err::E_QUOTA);
@@ -2465,7 +2475,7 @@ impl MockHost {
 
     /// `snd_drop` (SPEC-F.2.3).
     pub(crate) fn snd_drop(&mut self, sound: i32) -> i32 {
-        if self.sounds.remove(&sound).is_some() {
+        if self.sounds.remove(&sound).is_some() || self.opened.remove(&sound).is_some() {
             err::OK
         } else {
             self.refuse("snd_drop", err::E_ARG);
@@ -2492,6 +2502,58 @@ impl MockHost {
             return err::OK;
         };
         self.refuse("snd_play", code);
+        code
+    }
+
+    /// `snd_open`, refusing in the order of SPEC-M.2.2.
+    pub(crate) fn snd_open(&mut self, id: i32) -> i32 {
+        let shape = self.files.get(&id).map(|f| scene::Shape::read(f));
+        let code = match shape {
+            None => err::E_RESOURCE,
+            Some(None) => err::E_ARG,
+            Some(Some(_)) if self.sounds.len() + self.opened.len() >= snd::MAX_SOUNDS as usize => {
+                err::E_QUOTA
+            }
+            Some(Some(shape)) => {
+                self.last_sound += 1;
+                let what = (shape.samples, shape.channels);
+                self.opened.insert(self.last_sound, what);
+                return self.last_sound;
+            }
+        };
+        self.refuse("snd_open", code);
+        code
+    }
+
+    /// `snd_scene`, refusing in the order of SPEC-M.3.2: the list and its
+    /// sounds, `play_refusal`, the lists of the frame. The mock plays
+    /// nothing.
+    pub(crate) fn snd_scene(&mut self, b: &[u8], count: i32) -> i32 {
+        let sound = |id: u32| {
+            let id = id as i32;
+            let made = self
+                .sounds
+                .get(&id)
+                .map(|(bytes, _)| (*bytes as u32 / 2, 1));
+            made.or_else(|| self.opened.get(&id).copied())
+        };
+        let fits = (0..=scene::MAX_VOICES).contains(&count)
+            && scene::Scene::read(b).is_some_and(|list| {
+                list.voices()
+                    .all(|v| sound(v.sound).is_some_and(|(n, c)| v.fits(n, c)))
+            });
+        let code = if !fits {
+            err::E_ARG
+        } else if self.play_refusal != err::OK {
+            self.play_refusal
+        } else if self.lists_in_frame >= scene::MAX_SCENES_PER_FRAME {
+            err::E_QUOTA
+        } else {
+            self.lists_in_frame += 1;
+            self.sound_lists.push(b.to_vec());
+            return err::OK;
+        };
+        self.refuse("snd_scene", code);
         code
     }
 

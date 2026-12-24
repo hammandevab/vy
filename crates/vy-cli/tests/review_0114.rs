@@ -426,6 +426,8 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
     }];
     let address = AddressField::new();
     let view = View {
+        listening: None,
+        volume: 100,
         width,
         height: 600.0,
         tabs: &tabs,
@@ -583,8 +585,9 @@ fn review_0114_the_note_is_true() {
         .map(|l| &l[5..l.find(']').unwrap()])
         .collect();
     // Seven since Brev step 2 added SPEC-11.3.12 (the sealed text's row),
-    // eight with the gamepad's SPEC-11.3.14.
-    assert_eq!(naming.len(), 8, "{naming:?}");
+    // eight with the gamepad's SPEC-11.3.14, nine with the sound list's
+    // SPEC-11.3.15.
+    assert_eq!(naming.len(), 9, "{naming:?}");
     assert!(
         !note.contains("Ingen normativ mening i specen namnger klienten"),
         "the note says no normative sentence names the client; {naming:?} do"

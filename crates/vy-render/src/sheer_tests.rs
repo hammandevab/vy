@@ -4,44 +4,25 @@
 //! and that the one who draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{Bend, Clouds, Look, Mesh, Op, Scene, Sheer};
+use vy_dl::{Bend, Clouds, Mesh, Op, Scene, Sheer};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, draw, layer};
+use crate::stage::{look, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage, Skin};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The eye at z = −5 looking along +z; the sun behind the sail, a little
 /// up.
 fn scene() -> Scene {
     Scene {
         view: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 5.0],
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [0.0, 0.3, 1.0],
         sun: [1.0, 0.8, 0.6],
         sky: [0.2, 0.2, 0.25],
         ground: [0.1, 0.1, 0.1],
-        fog: [0.0, 0.0, 0.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 1.0],
         shadow_radius: 8.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
-    }
-}
-
-fn look() -> Look {
-    Look {
-        exposure: 1.0,
-        bloom: 0.0,
-        bloom_from: 1.0,
-        haze: 0.0,
+        ..stage()
     }
 }
 

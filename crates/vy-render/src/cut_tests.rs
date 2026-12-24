@@ -8,9 +8,8 @@ use vy_dl::{Cut, DisplayList, Many, Mesh, Op, Scene};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, layer, Depths};
+use crate::stage::{pixel, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage, TextEngine};
-
-const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
 /// The eye 10 above the floor looking straight down, x to the right and z
 /// up the window; the sun up and to the right, so that what stands 2
@@ -18,22 +17,12 @@ const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1
 fn scene() -> Scene {
     Scene {
         view: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 10.0],
-        focal: 32.0,
-        centre: [16.0, 16.0],
-        near: 0.5,
-        far: 100.0,
         sun_dir: [1.0, 1.0, 0.0],
         sun: [0.5, 0.5, 0.5],
         sky: [0.25, 0.25, 0.25],
         ground: [0.25, 0.25, 0.25],
-        fog: [0.0, 0.0, 0.0],
-        fog_start: 50.0,
-        fog_full: 60.0,
-        fog_most: 0.0,
         shadow_centre: [0.0, 0.0, 0.0],
-        shadow_radius: 10.0,
-        shadow_reach: 20.0,
-        clear: [0.0, 0.0, 0.0],
+        ..stage()
     }
 }
 
@@ -118,11 +107,6 @@ fn picture(edge: Option<f32>) -> Vec<u8> {
     draw(&dl)
 }
 
-fn px(p: &[u8], x: usize, y: usize) -> [u8; 3] {
-    let i = 4 * (y * 32 + x);
-    [p[i], p[i + 1], p[i + 2]]
-}
-
 /// SPEC-L.21.1: where the image's alpha is below the edge the lid is not
 /// there and the floor shows through; where it is above, the lid is
 /// drawn as without the `CUT`. A lid drawn as an instance of a `MANY` is
@@ -133,17 +117,21 @@ fn spec_l_21_1_the_surface_is_not_there_below_the_edge() {
     let cut = picture(Some(0.5));
     // Column 11 is over the lid's left half, column 21 over its right.
     let red = |c: [u8; 3]| c[0] > 40 && c[1] == 0 && c[2] == 0;
-    assert!(red(px(&whole, 11, 16)), "{:?}", px(&whole, 11, 16));
-    let through = px(&cut, 11, 16);
+    assert!(red(pixel(&whole, 11, 16)), "{:?}", pixel(&whole, 11, 16));
+    let through = pixel(&cut, 11, 16);
     assert!(
         through[0] == through[1] && through[1] == through[2] && through[0] > 0,
         "the floor through the hole: {through:?}"
     );
-    assert_eq!(px(&cut, 21, 16), px(&whole, 21, 16), "the lid's right half");
+    assert_eq!(
+        pixel(&cut, 21, 16),
+        pixel(&whole, 21, 16),
+        "the lid's right half"
+    );
     // Beyond the lid nothing changes but the shadow (SPEC-L.21.2).
-    assert_eq!(px(&cut, 28, 16), px(&whole, 28, 16));
+    assert_eq!(pixel(&cut, 28, 16), pixel(&whole, 28, 16));
     // The highest edge keeps only what is fully there.
-    assert_eq!(px(&picture(Some(1.0)), 21, 16), px(&whole, 21, 16));
+    assert_eq!(pixel(&picture(Some(1.0)), 21, 16), pixel(&whole, 21, 16));
     // The lid as an instance.
     let mut dl = DisplayList::new();
     dl.begin().unwrap();
@@ -177,12 +165,16 @@ fn spec_l_21_2_the_hole_is_in_the_shadow_and_the_pass() {
     let lum = |c: [u8; 3]| u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]);
     // Column 6 is the floor 3 to the left: in the whole lid's shadow, and
     // lit when the lid's left half is not there.
-    let (dark, lit) = (px(&whole, 6, 16), px(&cut, 6, 16));
+    let (dark, lit) = (pixel(&whole, 6, 16), pixel(&cut, 6, 16));
     assert!(lum(lit) > lum(dark) + 60, "{lit:?} {dark:?}");
-    assert_eq!(lit, px(&cut, 2, 16), "as the floor far from the lid");
+    assert_eq!(lit, pixel(&cut, 2, 16), "as the floor far from the lid");
     // Column 11 shows the floor through the hole, in the shadow of the
     // lid's right half.
-    assert_eq!(px(&cut, 11, 16), dark, "the shadow seen through the hole");
+    assert_eq!(
+        pixel(&cut, 11, 16),
+        dark,
+        "the shadow seen through the hole"
+    );
     // The pass: the lid's depth 8 where it is there, the floor's 10
     // through the hole.
     let images = cache();

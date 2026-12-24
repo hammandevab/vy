@@ -465,13 +465,15 @@ async function start(core, load) {
      * steps 2 and 3): `lock` is 'ask' when it asks for the mouse lock,
      * 'release' when it let go of the lock or the core took it back
      * (Escape, a hidden tab), null otherwise; `sounding` is true while
-     * anything it plays sounds, heard or silenced. Null when there is
-     * nothing to say: no lock asked or let go, and nothing sounds now or
+     * anything it plays sounds, heard or silenced, and `going` while its
+     * sound list goes on though nothing of it is heard. Null when there is
+     * nothing to say: no lock asked or let go, and nothing sounds or goes on now or
      * did when it was last said.
      */
     host() {
       const bits = x.webb_host();
       const sounding = (bits & 4) !== 0;
+      const going = (bits & 32) !== 0;
       const lock = bits & 1 ? 'ask' : bits & 2 ? 'release' : null;
       // W4, stage B: the requests of its rooms the page made, each with its
       // id, method, URL and body, for the main thread to make (pageFetch).
@@ -492,9 +494,9 @@ async function start(core, load) {
       for (let id = x.webb_id_next(); id !== -1; id = x.webb_id_next()) {
         ids.push({ id, challenge: outBytes(), pressed: view().getInt32(io + 8, true) === 1 });
       }
-      if (lock === null && !sounding && !sounded && fetches.length === 0 && ids.length === 0) return null;
-      sounded = sounding;
-      const said = { lock, sounding };
+      if (lock === null && !sounding && !going && !sounded && fetches.length === 0 && ids.length === 0) return null;
+      sounded = sounding || going;
+      const said = { lock, sounding, going };
       if (fetches.length) said.fetches = fetches;
       if (ids.length) said.ids = ids;
       return said;
@@ -564,6 +566,14 @@ async function start(core, load) {
     /** Whether the page is heard: its tab shown, the document with the focus (W3, step 3). */
     audible(on) {
       x.webb_audible(on ? 1 : 0);
+    },
+    /** The user listens to speakers (0), in headphones (1) or in mono (2) (SPEC-11.3.15). */
+    listening(way) {
+      x.webb_listening(way);
+    },
+    /** The user hears `percent` hundredths of the page (SPEC-11.3.6). */
+    volume(percent) {
+      x.webb_volume(percent);
     },
     /** The user silences the page, or lets it sound again (SPEC-F.2.8). */
     mute(on) {
@@ -892,6 +902,8 @@ async function startWorker(opening, options, caller, onHost = null) {
     idGrant: call('idGrant'),
     audible: call('audible'),
     mute: call('mute'),
+    listening: call('listening'),
+    volume: call('volume'),
     mix: call('mix'),
     skip: call('skip'),
     displayList: call('displayList'),
@@ -1694,7 +1706,7 @@ export function audioOut({ make, page, clock }) {
       const t = clock();
       const frames = o.skipped === null ? 0 : Math.round((t - o.skipped) * MIX_RATE / 1000);
       o.skipped = t;
-      if (frames > 0) await page.skip(Math.min(frames, MIX_RATE));
+      if (frames > 0) await page.skip(Math.min(frames, 0xffffffff));
     },
     /** Blocks queued and not played yet. */
     queued: () => o.sources.size,
