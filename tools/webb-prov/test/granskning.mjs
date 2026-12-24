@@ -21,7 +21,7 @@ import {
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
   FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
-  YES_AFTER_MS, keeper,
+  YES_AFTER_MS, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
@@ -1272,12 +1272,86 @@ test('W5: a page keeps its storage in the browser and starts with it again (SPEC
     // no storage, as in the client.
     const broken = await open('minns', { ...here, kept: new Uint8Array([255, 255, 255, 255, 1]) });
     assert(broken.p.package.storage === true && broken.shown()[1] === E_RESOURCE, `broken bytes: ${broken.shown()}`);
-    // More than a page can have saved is not a page's.
-    const huge = keeper({ read: async () => [[new Uint8Array([1]), new Uint8Array((16 << 20) + 1)]], change: async () => {} });
-    assert((await huge.load()).length === 0, 'more than 16 MB was given to a page');
+    // What no page can have saved is not given to one, and is left as it is
+    // when the page saves (granskning 0189, fynd 6): a key too long, a value
+    // too long, and what is over 16 MB.
+    const odd = [[new Uint8Array(257), new Uint8Array(1)], [new Uint8Array([1]), new Uint8Array((1 << 20) + 1)],
+      ...Array.from({ length: 17 }, (_, i) => [new Uint8Array([9, i]), new Uint8Array(1 << 20)]), [new Uint8Array([110]), new Uint8Array([5, 0, 0, 0])]];
+    const dropped = [];
+    const ks = keeper({ read: async () => odd, change: async (put, drop) => { dropped.push(...drop); } });
+    const given = await ks.load();
+    assert(given.length > 15 << 20 && given.length < 17 << 20, `${given.length} bytes of the odd store were given to a page`);
+    const w = await open('minns', { ...here, kept: given });
+    assert(w.p.package.storage === true, 'the core did not take what the keeper gave it');
+    await ks.save(w.p.storage());
+    assert(dropped.length === 0, `${dropped.length} entries no page had seen were deleted`);
   } finally {
     site.close();
   }
+});
+
+// Granskning 0189, fynd 1 and 3: the first change is written at once, the
+// ones after it at most once a second, and one the browser refused again.
+test('W5: a page\'s storage is written at once, at most once a second, and again when it was refused (SPEC-7.2.8)', async () => {
+  let ms = 0;
+  let revision = 0;
+  let refuse = false;
+  let hold = null;
+  let letGo = null;
+  const written = [];
+  const told = [];
+  const timers = [];
+  const k = keepsUp({
+    revision: () => revision,
+    bytes: () => revision,
+    save: async (b) => { await hold; if (refuse) throw new Error('QuotaExceededError'); written.push(b); },
+    told: (ok) => told.push(ok),
+    later: (f, wait) => { const t = { f, at: ms + wait }; timers.push(t); return t; },
+    cancel: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    now: () => ms,
+  });
+  const settle = () => new Promise((done) => { setTimeout(done, 0); });
+  const until = async (to) => {
+    ms = to;
+    for (const t of timers.filter((x) => x.at <= to)) { timers.splice(timers.indexOf(t), 1); t.f(); }
+    await settle();
+  };
+  k.changed();
+  await settle();
+  assert(written.length === 0 && timers.length === 0, 'an unchanged storage was written');
+  // At once, then once a second however often it changes.
+  for (revision = 1; revision < 50; revision++) k.changed();
+  await settle();
+  assert(written.join() === '1' && timers.length === 1, `written ${written}, ${timers.length} waiting`);
+  await until(KEEP_EVERY_MS);
+  assert(written.join() === '1,50' && timers.length === 0, `after a second: ${written}`);
+  // The tab is hidden before the second is out.
+  revision = 51;
+  k.changed();
+  await k.flush();
+  assert(written.join() === '1,50,51' && timers.length === 0, `hidden: ${written}`);
+  // The browser refuses: it is told once, tried again, and told when it holds.
+  refuse = true;
+  await until(10000);
+  revision = 52;
+  k.changed();
+  await settle();
+  await until(10000 + KEEP_AGAIN_MS);
+  assert(written.length === 3 && told.join() === 'false' && timers.length === 1, `refused: ${written}, told ${told}, ${timers.length} waiting`);
+  refuse = false;
+  await until(10000 + 2 * KEEP_AGAIN_MS);
+  assert(written.join() === '1,50,51,52' && told.join() === 'false,true' && timers.length === 0, `taken again: ${written}, told ${told}`);
+  // One the browser never answers is told of too, and when it is answered.
+  hold = new Promise((done) => { letGo = done; });
+  await until(40000);
+  revision = 53;
+  k.changed();
+  await settle();
+  await until(40000 + KEEP_AGAIN_MS);
+  assert(told.join() === 'false,true,false', `no answer: told ${told}`);
+  letGo();
+  await settle();
+  assert(written.at(-1) === 53 && told.join() === 'false,true,false,true' && timers.length === 0, `answered: ${written}, told ${told}`);
 });
 
 // W4, stage B: the main thread makes a page's request of its rooms with the
@@ -1452,8 +1526,9 @@ test('0145 fynd 1 and 4: an origin or a name without rooms, or a signature that 
 test('0145: the row says what the page has, and a request no one answers is given up as in the client (SPEC-7.2.3, SPEC-7.2.6)', async () => {
   for (const [has, want] of [
     [{}, 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.'],
-    [{ storage: true }, 'Webbvisningens läge: sidan sparar bara i den här webbläsaren.'],
-    [{ net: true, storage: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar bara i den här webbläsaren.'],
+    [{ storage: true }, 'Webbvisningens läge: sidan sparar i den här webbläsaren.'],
+    [{ storage: 'full' }, 'Webbvisningens läge: sidan kan inte spara, webbläsaren tar inte emot det.'],
+    [{ net: true, storage: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar i den här webbläsaren.'],
     [{ ime: true }, 'Webbvisningens läge: sidan får text från tangentbordet här, och sparar inget.'],
     [{ net: true }, 'Webbvisningens läge: sidan når bara sina egna rum här, och sparar inget.'],
     [{ net: true, ime: true }, 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar inget.'],

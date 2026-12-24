@@ -22,7 +22,8 @@
 // (docs/reviews/hotanalys-webbvisning.md, "W2: vad sajten serverar").
 // Every page runs in the web view's mode (SPEC-7.2.3): no capability is
 // granted but `net` to its own rooms on this origin, to a signed page, and
-// `ime` (W4, stage B, docs/webb/W4.md), and this thread makes its requests
+// `ime` (W4, stage B, docs/webb/W4.md) and `storage`, which the page's
+// Worker keeps in the browser (SPEC-7.2.8), and this thread makes its requests
 // (pageFetch). On a site that is its own ID service and says so in this
 // page (`<meta name="vy-id">`), a page that asks for `identity` may know
 // who the user is once this browser is paired with the user's account
@@ -58,6 +59,12 @@ const canvas = document.getElementById('vy');
 const status = document.getElementById('vy-status');
 
 /** Say `text` on the row above the canvas; `state` for the stylesheet and the tests. */
+// Shown again from the browser's back/forward cache: its Worker ended when
+// it was put aside (vy-webb.mjs), so the page is loaded anew.
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload();
+});
+
 function say(text, state) {
   status.textContent = text;
   document.body.dataset.state = state;
@@ -232,7 +239,7 @@ async function main() {
     return;
   }
   // The web view's mode (SPEC-7.2.3), and what the page has in it.
-  const running = modeText(page.package ?? {});
+  let running = modeText(page.package ?? {});
   say(running, 'running');
   // Why the web view cannot confirm the page's key, as VyberWeb's address
   // field says why it restricts a page (SPEC-7.4.3).
@@ -494,7 +501,9 @@ async function main() {
   // stands in for the client's second Ctrl+W (SPEC-11.3.7), so that a
   // player who ducks with Ctrl and steps with W closes no tab. Without the
   // lock nothing is asked.
+  // What the page has saved is written before the browser leaves it.
   window.addEventListener('beforeunload', (e) => {
+    if (!stopped && page.package?.storage) page.keep().catch(() => {});
     if (stopped || !rules.underLock()) return;
     e.preventDefault();
     e.returnValue = '';
@@ -797,6 +806,14 @@ async function main() {
   };
   /** What the page asked of the browser, with each answer from the Worker (page.host()). */
   hostSaid = (h) => {
+    // The browser stopped taking what the page saves, or takes it again.
+    if (h.keeps !== undefined) {
+      const was = running;
+      running = modeText({ ...page.package, storage: h.keeps ? true : 'full' });
+      if (rowText === was) rowText = running;
+      if (!rules.held() && !stopped) say(rowText, 'running');
+      return;
+    }
     // The requests of its own rooms (W4, stage B, SPEC-7.2.6), made here
     // with the browser's fetch and answered as they come.
     for (const req of h.fetches ?? []) {

@@ -220,8 +220,11 @@ export async function servedViewer({ send, evaluate }) {
     // As large as its photo with `storage` (the web view keeps it, SPEC-7.2.8).
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
     const g = golden('hopp-1280x800@1');
+    const databases = () => evaluate('indexedDB.databases().then((all) => all.map((d) => d.name).join())');
+    let before5 = null;
     for (const path of ['/webb/hopp', '/webb/hopp?package=chat']) {
       const s = await open(path);
+      before5 ??= await databases();
       const c = await canvas();
       const diff = c.w === g.width && c.h === g.height ? differing(c.px, g) : c.w * c.h;
       check(s.state === 'running' && diff <= 0.001 * c.w * c.h,
@@ -327,31 +330,89 @@ export async function servedViewer({ send, evaluate }) {
     await open('/webb/tangenter');
 
     // ---- what a page keeps in the browser (W5, SPEC-7.2.8) --------------------------
-    // Three keys are counted; a second later they are kept, and the next
-    // visit starts with them. Another page of the site that does not ask
-    // for storage says so in its row, as before.
-    const countKey = async () => {
-      await key('KeyA', 'a', 65, 'rawKeyDown');
-      await key('KeyA', 'a', 65, 'keyUp');
-      await sleep(150);
+    // Three keys are counted, and the next visit starts with them: also
+    // when the tab is left at once, and when the page stops (granskning
+    // 0189, fynd 1 and 2). A browser that does not take it is told of
+    // in the row, and what was not kept is kept when it does (fynd 3).
+    const tap = async (code, k, vk, times = 1) => {
+      for (let i = 0; i < times; i++) {
+        await key(code, k, vk, 'rawKeyDown');
+        await key(code, k, vk, 'keyUp');
+      }
     };
-    const databases = () => evaluate('indexedDB.databases().then((all) => all.map((d) => d.name).join())');
+    const counts = async () => keptBars((await canvas()).px, 800);
+    const row = () => evaluate("document.getElementById('vy-status').textContent");
+    await open('/webb/minns');
+    const visit1 = await counts();
+    // The first key makes the database, and the tab goes on at once: the
+    // page put aside must not hold it (its Worker ends with it). That one
+    // key may be lost, for making the database takes a while.
+    await tap('KeyA', 'a', 65);
     await open('/webb/tangenter');
-    const before5 = await databases();
     await open('/webb/minns');
-    const visit1 = keptBars((await canvas()).px, 800);
-    for (let i = 0; i < 3; i++) await countKey();
-    const counted = keptBars((await canvas()).px, 800);
-    await sleep(1500);
+    const visit0 = await counts();
+    await tap('KeyA', 'a', 65, 3);
+    await sleep(100);
+    const counted = await counts();
     await open('/webb/minns');
-    const visit2 = keptBars((await canvas()).px, 800);
-    const keepsRow = await evaluate("document.getElementById('vy-status').textContent");
-    check(visit1[0] === 0 && visit1[1] === -20 && counted[0] === 3 && counted[2] === 0 && visit2[0] === 3 && visit2[1] === 4,
-      `a page's storage: first visit [${visit1}], after three keys [${counted}], the next visit [${visit2}]`);
+    const visit2 = await counts();
     const after5 = await databases();
     check(!before5.includes('vy-webb-lager') && after5.includes('vy-webb-lager'),
       `the browser's databases before a page had kept anything: "${before5}", after: "${after5}"`);
-    check(keepsRow === 'Webbvisningens läge: sidan sparar bara i den här webbläsaren.', `the row says "${keepsRow}"`);
+    check(visit1[0] === 0 && visit1[1] === -20 && (visit0[0] === 0 || visit0[0] === 1),
+      `a page's storage: first visit [${visit1}], and after a key and another page at once [${visit0}]`);
+    check(counted[0] === visit0[0] + 3 && counted[2] === 0 && visit2[1] === 4 && visit2[0] === counted[0],
+      `three keys more [${counted}], and the next visit [${visit2}]`);
+    const keepsRow = await row();
+    check(keepsRow === 'Webbvisningens läge: sidan sparar i den här webbläsaren.', `the row says "${keepsRow}"`);
+    // Ten times two keys and the tab on its way at once: the second key
+    // waits for its second to pass, and is written as the tab leaves.
+    let one = visit2;
+    let lost = 0;
+    for (let i = 0; i < 10; i++) {
+      const had = one[0];
+      await tap('KeyA', 'a', 65, 2);
+      await open('/webb/minns');
+      one = await counts();
+      lost += had + 2 - one[0];
+    }
+    check(lost === 0, `ten times two keys and the tab reloaded at once: ${lost} of 20 keys were lost`);
+    // Back to a page the browser put aside: it runs, with what it kept.
+    await open('/webb/tangenter');
+    await evaluate('history.back()');
+    await sleep(1500);
+    const back = await until((s) => s.state === 'running' && s.frames >= 1, 10000);
+    const backed = await counts();
+    check(back.state === 'running' && backed[0] === one[0], `back to the page: ${back.state}, ${backed[0]} of ${one[0]}`);
+    await tap('KeyA', 'a', 65, 3);
+    await tap('KeyX', 'x', 88);
+    const stopped5 = await until((s) => s.state === 'stopped', 5000);
+    await open('/webb/minns');
+    const stopped6 = await counts();
+    check(stopped5.state === 'stopped' && stopped6[0] === one[0] + 3, `a page that stopped had ${one[0] + 3}, and the next visit has ${stopped6[0]}`);
+    // The database is made a newer one that the Worker cannot open, as a
+    // full disk or a broken database would refuse it, and then taken away.
+    const swap = (version) => evaluate(`new Promise((done, fail) => {
+      const d = indexedDB.deleteDatabase('vy-webb-lager');
+      d.onerror = () => fail(d.error);
+      d.onsuccess = () => {
+        if (!${version}) { done(true); return; }
+        const r = indexedDB.open('vy-webb-lager', ${version});
+        r.onerror = () => fail(r.error);
+        r.onsuccess = () => { r.result.close(); done(true); };
+      };
+    })`);
+    await swap(2);
+    await tap('KeyA', 'a', 65);
+    let full = '';
+    for (let i = 0; i < 30 && !full.includes('kan inte'); i++) { await sleep(100); full = await row(); }
+    await swap(0);
+    let room = '';
+    for (let i = 0; i < 80 && !room.includes('sparar i'); i++) { await sleep(100); room = await row(); }
+    await open('/webb/minns');
+    const again5 = await counts();
+    check(full === 'Webbvisningens läge: sidan kan inte spara, webbläsaren tar inte emot det.' && room === keepsRow && again5[0] === stopped6[0] + 1,
+      `refused by the browser: "${full}"; when it takes it again: "${room}", and the next visit has ${again5[0]} of ${stopped6[0] + 1}`);
     await open('/webb/tangenter');
 
     // ---- without scripts: the page says what to do after 8 s ------------------------
@@ -653,8 +714,11 @@ export async function servedViewer({ send, evaluate }) {
     const fetched = () => evaluate(`performance.getEntriesByType('resource')
       .filter((e) => e.initiatorType === 'fetch' && e.name.includes('/_vy/')).map((e) => new URL(e.name).pathname)`);
     const pressDigit = async (n) => {
+      const { frames } = await state();
       await key(`Digit${n}`, String(n), 48 + n, 'rawKeyDown');
       await key(`Digit${n}`, String(n), 48 + n, 'keyUp');
+      // The browser may still be drawing Tassar's last frames in software.
+      await until((s) => s.frames > frames, 10000);
       await sleep(400);
       const c = await canvas();
       return netBars(c.px, c.w);
@@ -664,6 +728,11 @@ export async function servedViewer({ send, evaluate }) {
     // Its own rooms: made, and vy-serve's answer reaches the page (a page
     // without a room module has no rooms: 404).
     let nb = await pressDigit(1);
+    for (let i = 0; i < 40 && nb[1] === 0; i++) {
+      await sleep(250);
+      const c = await canvas();
+      nb = netBars(c.px, c.w);
+    }
     check(nb[0] > 100 && nb[1] === 100 + 404, `its own rooms: fetch_begin ${nb[0] - 100}, FETCH_DONE ${nb[1] - 100} from vy-serve`);
     // Arena's rooms, the ID service, a way out of its rooms, a query, an
     // escaped letter, and a page of the site: E_DENIED, made by nobody.
@@ -704,7 +773,7 @@ export async function servedViewer({ send, evaluate }) {
     const firstMs = Date.now() - navigated;
     const timing = await evaluate(`(() => { const c = document.getElementById('vy');
       return { load: c.dataset.loadMs, init: c.dataset.initMs, gpu: c.dataset.gpu ?? null }; })()`);
-    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar bara i den här webbläsaren.'
+    check(first.state === 'running' && first.status === 'Webbvisningens läge: sidan når bara sina egna rum och får text från tangentbordet här, och sparar i den här webbläsaren.'
       && typeof timing.gpu === 'string',
     `/webb/arena: ${first.state}, drawn on ${timing.gpu}, the row: "${first.status}"`);
     const [rewriteMs, compileMs, instantiateMs] = (timing.load ?? '0,0,0').split(',').map(Number);

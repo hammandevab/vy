@@ -788,6 +788,12 @@ async function startWorker(opening, options, caller, onHost = null) {
     waiting.clear();
   };
   worker.listen((m) => {
+    // What the Worker says without being asked: whether the page's storage
+    // is kept (SPEC-7.2.8).
+    if (m.id === null) {
+      if (m.host && onHost && !dead) onHost(m.host);
+      return;
+    }
     const w = waiting.get(m.id);
     if (!w) return;
     waiting.delete(m.id);
@@ -795,6 +801,14 @@ async function startWorker(opening, options, caller, onHost = null) {
     if (m.ok) w.done(m.value);
     else w.fail(m.overBudget ? new OverBudget(m.message) : new Error(m.message));
   }, (e) => stop(new Stopped(`the worker failed: ${e.message}`)));
+  // A browser that puts the page aside to show it again (its back/forward
+  // cache) freezes the Worker in what it was doing. One that was creating
+  // the database held its name until the page was thrown away, so that no
+  // page of the site could keep anything (Chrome 153): the Worker ends
+  // with the page, and viewer.mjs loads the page again if it is shown.
+  globalThis.addEventListener?.('pagehide', (e) => {
+    if (e.persisted) stop(new Stopped('the tab went on to another page'));
+  });
   const ask = (what, message, ms, transfer = []) => {
     if (dead) return Promise.reject(dead);
     const id = next++;
@@ -857,6 +871,8 @@ async function startWorker(opening, options, caller, onHost = null) {
     tick: call('tick'),
     wake: call('wake'),
     visibility: call('visibility'),
+    /** Writes what the page has saved: the tab is about to leave it (SPEC-7.2.8). */
+    keep: () => ask('keeping the storage', { op: 'keep' }, loadMs),
     lock: call('lock'),
     delta: call('delta'),
     fetched: call('fetched'),
@@ -1039,7 +1055,8 @@ export function textOf(e) {
 
 /**
  * What the row says the page has in the web view's mode (SPEC-7.2.3), by
- * `page.package`'s `net`, `ime` and `storage`: what it was given, plainly,
+ * `page.package`'s `net`, `ime` and `storage` ('full' when the browser did
+ * not take what the page last saved): what it was given, plainly,
  * and where it keeps things, or that it keeps nothing (granskning 0145,
  * fynd 3).
  */
@@ -1048,7 +1065,8 @@ export function modeText({ net = false, ime = false, storage = false } = {}) {
     net && 'når bara sina egna rum',
     ime && 'får text från tangentbordet',
   ].filter(Boolean);
-  const keeps = storage ? 'sparar bara i den här webbläsaren' : 'sparar inget';
+  const keeps = storage === 'full' ? 'kan inte spara, webbläsaren tar inte emot det'
+    : storage ? 'sparar i den här webbläsaren' : 'sparar inget';
   if (has.length === 0) {
     return storage ? `Webbvisningens läge: sidan ${keeps}.`
       : 'Webbvisningens läge: sidan får inga behörigheter här och sparar inget.';
@@ -1058,8 +1076,10 @@ export function modeText({ net = false, ime = false, storage = false } = {}) {
 
 // ---- what a page keeps in the browser (SPEC-7.2.8) ----------------------------------
 
-/** The most a page's storage holds, as `vy_runtime::kept` reads it. */
+/** The most a page's storage holds, a key of it and a value, as `vy_runtime::kept` reads them. */
 const MAX_KEPT_BYTES = 16 << 20;
+const MAX_KEPT_KEY = 256;
+const MAX_KEPT_VALUE = 1 << 20;
 /** A key as text, for a Map: one character a byte. */
 const keyText = (key) => String.fromCharCode(...key);
 
@@ -1147,10 +1167,15 @@ export function keeper(store) {
   let base = new Map();
   return {
     async load() {
-      const entries = await store.read();
-      const bytes = entries.reduce((n, [k, v]) => n + k.length + v.length, 0);
-      // More than a page can have saved is not a page's (SPEC-5.2.9).
-      const own = bytes <= MAX_KEPT_BYTES ? entries : [];
+      // What no page can have saved (SPEC-9.3.2, SPEC-5.2.9) is not given
+      // to one, and then not taken for deleted either: it stays as it is.
+      let total = 0;
+      const own = (await store.read()).filter(([k, v]) => {
+        const n = k.length + v.length;
+        if (k.length > MAX_KEPT_KEY || v.length > MAX_KEPT_VALUE || total + n > MAX_KEPT_BYTES) return false;
+        total += n;
+        return true;
+      });
       base = new Map(own.map((e) => [keyText(e[0]), e]));
       return keptBytes(own);
     },
@@ -1719,4 +1744,63 @@ export async function runCase(core, wasm, kase, open = openPage) {
   await run();
   const runMs = performance.now() - t0;
   return { page, initFuel, frames, runMs };
+}
+
+/** At least so long between two writes of a page's storage. */
+export const KEEP_EVERY_MS = 1000;
+/** So long after a write the browser refused it is tried again. */
+export const KEEP_AGAIN_MS = 5000;
+
+/**
+ * Keeps a page's storage as it changes: the first change at once, for a
+ * tab that is reloaded or left ends the Worker before a write that waits
+ * (granskning 0189, fynd 1), and then at most once in KEEP_EVERY_MS. A
+ * write the browser refused is tried again. `revision()` and `bytes()` are
+ * the page's, `save(bytes)` writes them, and `told(ok)` is called when the
+ * browser stops taking them, and when it does again: it refuses a write,
+ * or has not answered in KEEP_AGAIN_MS.
+ */
+export function keepsUp({ revision, bytes, save, told = () => {}, later = setTimeout, cancel = clearTimeout, now = () => performance.now() }) {
+  let asked = 0;
+  let last = -Infinity;
+  let soon = null;
+  let well = true;
+  let saving = Promise.resolve();
+  const said = (ok) => {
+    if (ok !== well) told(ok);
+    well = ok;
+  };
+  const write = () => {
+    cancel(soon);
+    soon = null;
+    const at = revision();
+    if (at === asked) return;
+    asked = at;
+    last = now();
+    const b = bytes();
+    saving = saving.then(() => {
+      const late = later(() => said(false), KEEP_AGAIN_MS);
+      return save(b).finally(() => cancel(late));
+    }).then(() => said(true), () => {
+      // Not kept: what the page has then is written in a while, or when it
+      // changes, or when the tab is hidden.
+      asked = -1;
+      said(false);
+      soon ??= later(write, KEEP_AGAIN_MS);
+    });
+  };
+  return {
+    /** After a call of the page. */
+    changed() {
+      if (soon !== null || revision() === asked) return;
+      const wait = last + KEEP_EVERY_MS - now();
+      if (wait <= 0) write();
+      else soon = later(write, wait);
+    },
+    /** What the page has now, written: the tab is hidden, or the page has stopped. */
+    async flush() {
+      write();
+      await saving;
+    },
+  };
 }

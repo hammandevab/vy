@@ -1023,7 +1023,7 @@ export function eventBars(rgba, width) {
 /**
  * A page that counts the keys it was given and keeps the count with
  * `state_put` under the key "n" (SPEC-5.2.9), Backspace with
- * `state_delete`. Red bars from the top left, 20 apart: the count plus 10,
+ * `state_delete`; X stops it with a trap. Red bars from the top left, 20 apart: the count plus 10,
  * what `state_get` returned in vy_init plus 50, and what the last
  * `state_put` or `state_delete` returned plus 50.
  */
@@ -1050,6 +1050,7 @@ export function keptPage() {
         ...op.i32(0),
       ],
       event: [
+        ...key(27, [0x00]),
         // Backspace (HID 42) lets the key go; every other key counts one up.
         ...key(42, [
           0x41, 0x00, ...op.i32(8), ...op.i32(1), ...op.call(2), 0x36, 0x02, ...uleb(put),
