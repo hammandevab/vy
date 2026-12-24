@@ -138,6 +138,8 @@ impl Decoder {
     /// The slice it is at, and on to the next. A frame has its state
     /// written at its head.
     fn next(&mut self, file: &[u8], sound: &Sound, out: &mut [[i16; SLICE]; 2]) {
+        #[cfg(test)]
+        tests::DECODED.with(|n| n.set(n.get() + 1));
         let channels = usize::from(sound.channels);
         let start = QOA_FILE_HEAD
             + (self.at / QOA_FRAME) as usize * qoa_frame_bytes(QOA_FRAME, sound.channels)
@@ -202,6 +204,27 @@ impl Band {
     pub fn is_far(&self, sound: &Sound, place: u32) -> bool {
         let from = place.saturating_sub(kernel::BEFORE as u32);
         !self.valid && matches!(sound.from, From::File(_)) && from % QOA_FRAME >= 8 * QOA_SLICE
+    }
+
+    /// Whether the way back to the start of the loop `turn` goes through
+    /// more than a few slices, with no [mark](Band::learn) there.
+    pub fn is_unlearned(&self, sound: &Sound, turn: Loop) -> bool {
+        let slice = turn.0 - turn.0 % QOA_SLICE;
+        turn.1 != 0
+            && matches!(sound.from, From::File(_))
+            && slice % QOA_FRAME >= 8 * QOA_SLICE
+            && self.mark.is_none_or(|m| m.at != slice)
+    }
+
+    /// Go to the start of the loop `turn` and mark it, before the voice
+    /// comes to where it goes round.
+    pub fn learn(&mut self, sound: &Sound, turn: Loop) {
+        if let From::File(file) = &sound.from {
+            let here = self.decoder;
+            self.go_to(file, sound, turn.0 - turn.0 % QOA_SLICE);
+            self.mark = Some(self.decoder);
+            self.decoder = here;
+        }
     }
 
     /// Have at least `ahead` samples from the place on, which is sample
@@ -316,6 +339,42 @@ pub fn ahead(frac: u32, step: u64, frames: usize) -> usize {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+
+    thread_local! {
+        /// Slices decoded, of all channels at once.
+        pub static DECODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// SPEC-M.2.3: the sums and the weights go round in 32 bits, also
+    /// those only a made-up file reaches.
+    #[test]
+    fn spec_m_2_3_the_sums_go_round_in_32_bits() {
+        let mut state = State {
+            last: [-32_768; 4],
+            weights: [2_000_000_000, 2_000_000_000, -7, i32::MIN],
+        };
+        let wrap = |v: i64| i64::from(v as i32);
+        let mut x = 5u64;
+        for _ in 0..200 {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            let (mut last, mut weights) = (state.last.map(i64::from), state.weights.map(i64::from));
+            let mut got = [0; SLICE];
+            state.slice(x.to_be_bytes(), &mut got);
+            for (k, got) in got.into_iter().enumerate() {
+                let q = (x >> (57 - 3 * k)) & 7;
+                let residual = i64::from(DEQUANT[(x >> 60) as usize][q as usize]);
+                let sum = (0..4).map(|i| wrap(last[i] * weights[i])).sum::<i64>();
+                let want = (wrap(sum) >> 13) + residual;
+                let want = want.clamp(-32_768, 32_767);
+                assert_eq!(i64::from(got), want);
+                for i in 0..4 {
+                    let delta = residual >> 4;
+                    weights[i] = wrap(weights[i] + if last[i] < 0 { -delta } else { delta });
+                }
+                last = [last[1], last[2], last[3], want];
+            }
+        }
+    }
 
     fn weigh(s: &State) -> i32 {
         (0..4)

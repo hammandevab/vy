@@ -28,9 +28,12 @@ const JOIN: f32 = 240.0;
 const LEAVE: f32 = 960.0;
 /// The most voices on their way out that are no longer in the list.
 const MOST_LEAVING: usize = MAX_HEARD;
-/// The most voices a block looks up a far place in a file for: each goes
-/// through up to 256 slices to get there. The others wait a block.
+/// The most far places in files a block looks up, where a voice is or
+/// where its loop begins: each goes through up to 256 slices to get there.
+/// The other voices wait a block.
 const MOST_SOUGHT: usize = 8;
+/// The most a stage gives the mixer: far over what the limiter turns down.
+const LOUDEST: f32 = 400_000.0;
 /// The most frames a stage lets go by at once: a year.
 const LONGEST: u64 = 366 * 86_400 * RATE as u64;
 
@@ -171,6 +174,9 @@ struct Voice {
     step: u64,
     /// Where in the list the voice it waits for is.
     after: Option<usize>,
+    /// Waiting, it will begin: it is not in a ring, nor after a place that
+    /// is never reached.
+    comes: bool,
     /// How it is to sound, and how strong that is.
     to: Tone,
     level: f32,
@@ -191,6 +197,7 @@ impl Voice {
             sound,
             life: Life::Waiting,
             after: None,
+            comes: false,
             to: Tone::default(),
             level: 0.0,
             heard: None,
@@ -202,6 +209,13 @@ impl Voice {
     fn turns(&self) -> Option<u64> {
         let to = u64::from(self.wish.loop_to) << 32;
         (self.pos < to).then_some(to)
+    }
+
+    /// The loop it goes round in, 0 for none: past its end it is out of
+    /// it.
+    fn turn(&self) -> (u32, u32) {
+        self.turns()
+            .map_or((0, 0), |_| (self.wish.loop_from, self.wish.loop_to))
     }
 
     /// How far it is to sample `to` as the voice goes, its loop counted
@@ -245,6 +259,11 @@ impl Voice {
         }
         // Past the end of a sound there is only more of the same.
         self.pos = u64::try_from(to).unwrap_or(u64::MAX).min(u64::MAX / 2);
+    }
+
+    /// Whether it plays or will.
+    fn goes_on(&self) -> bool {
+        self.plays() || self.life == Life::Waiting && self.comes
     }
 
     fn plays(&self) -> bool {
@@ -513,8 +532,45 @@ impl Stage {
         for v in &mut self.voices {
             v.after = at.get(&v.wish.after).copied();
         }
+        self.find_who_comes();
         // Those that begin at once have begun.
         self.begin(1);
+    }
+
+    /// Say which of those that wait will ever begin (SPEC-M.3.5). What is
+    /// so now is so until the list is another.
+    fn find_who_comes(&mut self) {
+        let mut said = vec![None; self.voices.len()];
+        let mut way = Vec::new();
+        for k in 0..self.voices.len() {
+            let mut next = Some(k);
+            let comes = loop {
+                let Some(k) = next else { break true };
+                if let Some(comes) = said[k] {
+                    break comes;
+                }
+                // Until it is known it does not: so one in a ring.
+                said[k] = Some(false);
+                way.push(k);
+                let v = &self.voices[k];
+                let other = v.after.map(|a| &self.voices[a]);
+                next = match (v.life, other) {
+                    (Life::Waiting, Some(o)) if o.life != Life::Over => {
+                        if o.way_to(v.wish.at).or(o.way_to_end()).is_none() {
+                            break false;
+                        }
+                        v.after
+                    }
+                    _ => None,
+                };
+            };
+            for k in way.drain(..) {
+                said[k] = Some(comes);
+            }
+        }
+        for (v, said) in self.voices.iter_mut().zip(said) {
+            v.comes = said == Some(true);
+        }
     }
 
     /// The tab is heard from now, or no longer (SPEC-M.3.7): the list goes
@@ -533,7 +589,10 @@ impl Stage {
             };
         } else {
             self.whole.change = -1.0 / LEAVE;
-            self.whole.at *= gain;
+            // The gain is what the mixer saw, which was no more than this.
+            let loudest = |most: f32, s: &f32| most.max(s.abs());
+            let loudest = self.desk.out.iter().flatten().fold(LOUDEST, loudest);
+            self.whole.at *= gain * (LOUDEST / loudest);
         }
     }
 
@@ -551,7 +610,7 @@ impl Stage {
     /// heard later though the page does nothing.
     pub fn is_going(&mut self) -> bool {
         self.settle();
-        self.voices.iter().any(|v| v.life != Life::Over)
+        self.voices.iter().any(Voice::goes_on)
     }
 
     /// Whether any of the voices sounds where the listener is, heard or
@@ -570,11 +629,7 @@ impl Stage {
             || !self.desk.ears.is_silent()
             || self.voices.iter().any(|v| !v.is_out());
         if self.on {
-            going
-                || self
-                    .voices
-                    .iter()
-                    .any(|v| v.life != Life::Over && v.level > 0.0)
+            going || self.voices.iter().any(|v| v.goes_on() && v.level > 0.0)
         } else {
             self.whole.at > 0.0 && going
         }
@@ -711,9 +766,8 @@ impl Stage {
             for (to, from) in [&mut *left, &mut *right].into_iter().zip(&self.desk.out) {
                 let from = &from[self.taken..self.taken + n];
                 for (to, from) in to[done..done + n].iter_mut().zip(from) {
-                    // Far over what the limiter turns down, and far from
-                    // what the sum cannot hold.
-                    *to = to.saturating_add((from * 1000.0).clamp(-4e8, 4e8) as i32);
+                    let from = from.clamp(-LOUDEST, LOUDEST);
+                    *to = to.saturating_add((from * 1000.0) as i32);
                 }
             }
             self.taken += n;
@@ -747,6 +801,17 @@ impl Stage {
         for v in self.leaving.iter_mut().chain(&mut self.voices) {
             self.full |= v.heard.is_some();
             v.sound_out(&mut self.desk, &mut send, &mut sought);
+        }
+        // What is left goes to the loops, long before they go round.
+        for v in &mut self.voices {
+            let turn = v.turn();
+            let round = v.plays() && v.way_to_end().is_none();
+            if let Some(h) = v.heard.as_mut().filter(|_| round) {
+                if sought < MOST_SOUGHT && h.source.is_unlearned(&v.sound, turn) {
+                    h.source.learn(&v.sound, turn);
+                    sought += 1;
+                }
+            }
         }
         for v in &mut self.leaving {
             v.go(BLOCK as u64);
@@ -860,12 +925,20 @@ impl Voice {
             Life::Playing(_) => self.way_to_end().map(|way| way.div_ceil(self.step)),
             _ => None,
         };
+        let turn = self.turn();
         let Some(h) = &mut self.heard else {
             return;
         };
         let place = (self.pos >> 32) as u32;
-        if h.source.is_far(&self.sound, place) {
-            if *sought == MOST_SOUGHT {
+        let frames = BLOCK - from;
+        let (frac, step) = (self.pos as u32, self.step);
+        let ahead = ahead(frac, step, frames);
+        let round = turn.1 != 0 && place as usize + ahead > turn.1 as usize;
+        let seeks = usize::from(h.source.is_far(&self.sound, place))
+            + usize::from(round && h.source.is_unlearned(&self.sound, turn));
+        if seeks > 0 {
+            if *sought + seeks > MOST_SOUGHT {
+                h.source.leave();
                 // Its turn comes: it is silent until then, and comes in
                 // where it is. One that is to go out has.
                 h.done = h.envelope.change < 0.0;
@@ -876,7 +949,7 @@ impl Voice {
                 h.band.iter_mut().for_each(|b| b.fill(0.0));
                 return;
             }
-            *sought += 1;
+            *sought += seeks;
         }
 
         if self.life == Life::Over && h.envelope.change >= 0.0 {
@@ -891,11 +964,7 @@ impl Voice {
 
         // The samples, and past the end of the sound silence.
         let channels = usize::from(self.sound.channels);
-        let frames = BLOCK - from;
-        let (frac, step) = (self.pos as u32, self.step);
-        let turn = (self.wish.loop_from, self.wish.loop_to);
-        h.source
-            .fill(&self.sound, turn, place, ahead(frac, step, frames));
+        h.source.fill(&self.sound, turn, place, ahead);
         let mut raw = [0i16; BLOCK];
         for (c, band) in h.band.iter_mut().enumerate().take(channels) {
             h.source.read(c, frac, step, &mut raw[from..]);

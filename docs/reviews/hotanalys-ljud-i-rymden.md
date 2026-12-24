@@ -30,14 +30,15 @@ gäller tills nästa kommer, så en sida kan låta utan att köra.
   bryter mot fälten stoppar flikprocessen som ett annat trasigt meddelande. Trycket prövar fönstret mot det det
   själv har lämnat, och en röst vars ljud inte finns eller inte räcker är tyst.
 - **Arbetet har ett tak som inte beror på listan.** Högst 64 röster räknas ut, och de som inte hörs kostar en
-  handfull räkneoperationer per 5 ms. En slinga är minst 64 prover, högst åtta röster per 5 ms får leta upp en plats
-  långt in i en fil, och högst 64 röster som lämnat listan tonas ut samtidigt. Ingenting av det körs i flikens
+  handfull räkneoperationer per 5 ms. En slinga är minst 64 prover, högst åtta gånger per 5 ms letas en plats
+  långt in i en fil upp, röstens egen eller slingans början, och högst 64 röster som lämnat listan tonas ut samtidigt. Ingenting av det körs i flikens
   eller fönstrets tråd. Listans byte och filens frames debiteras sidan i bränsle.
 - **Tryck, fokus och tystnad** som SPEC-F.2.5, SPEC-F.2.6 och SPEC-F.2.8, och märket i fliken står så länge något
   i listan ljuder. En sida som lämnas, laddas om eller stannar förlorar listan.
 - **Skillnaden mot 1.3:** listan går vidare ohörd när sidan inte hörs, och hörs igen när användaren kommer
   tillbaka (SPEC-M.3.7). Det är samma flik som användaren själv valde, efter ett tryck i den, och Ctrl+M tystar den som
-  förut. En lista som inte hörs håller inte ljudutgången öppen.
+  förut. En lista som inte hörs håller inte ljudutgången öppen,
+  och inte heller en röst som aldrig kan börja.
 - **Svaren beror bara på sidans egna anrop** (SPEC-M.3.8). Vilka röster som valdes bort, om en flik hörs, hörlurar
   eller högtalare och hur långt en röst har kommit går inte att fråga om.
 - **Styrkan** hålls som i dag: summan av allt går genom samma begränsare, efter örats filter och ekot.
@@ -55,4 +56,6 @@ gäller tills nästa kommer, så en sida kan låta utan att köra.
 | Samma svar hörd, ohörd och tystad; listan går vidare | `spec_m_3_7_*` i vy-shell och vy-audio |
 | Aldrig över klientens ljudstyrka | `spec_m_3_8_no_list_is_louder_than_the_client` i vy-audio |
 | Listor och filer betalas | `spec_9_3_5_lists_and_files_are_paid_for` i vy-runtime |
+| Ett block slår upp högst åtta avlägsna platser i filer, röstens egen och slingans början | `spec_11_3_15_a_block_looks_up_few_far_places` i vy-audio |
+| Röster som aldrig börjar håller inte utgången öppen | `spec_m_3_5_what_never_begins_is_not_waited_for` i vy-audio |
 | Den dyraste listan ryms | `cost_of_a_second` i vy-audio (ett mått, körs för hand) |

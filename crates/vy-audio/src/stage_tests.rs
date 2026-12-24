@@ -238,6 +238,31 @@ fn spec_m_3_6_a_distance_and_a_wall_are_heard() {
         }
         assert!(db(near, hear(90.0)) > 45.0);
         assert_eq!(hear(100.0), 0.0);
+        // Nor does it reach the echo.
+        let mut m = mixer();
+        m.choose_listening(Some(listening));
+        add(&mut m, 1, 48_000, &noise(9_600));
+        let far = Wish {
+            echo: 1_000,
+            ..placed(1, 1, [0.0, 0.0, 100.0])
+        };
+        let echoes = Head {
+            decay: 1_000,
+            ..head()
+        };
+        assert!(m.scene(TAB, &list(echoes, &[far])));
+        assert_eq!(power(&take(&mut m, 9_600)[0]), 0.0);
+        // Also when it was heard, and went there.
+        add(&mut m, 2, 48_000, &noise(480_000));
+        let goes = |z| Wish {
+            echo: 1_000,
+            ..placed(2, 2, [0.0, 0.0, z])
+        };
+        assert!(m.scene(TAB, &list(echoes, &[goes(1.0)])));
+        assert!(power(&take(&mut m, 9_600)[0]) > 0.0);
+        assert!(m.scene(TAB, &list(echoes, &[goes(100.0)])));
+        take(&mut m, 240_000);
+        assert_eq!(power(&take(&mut m, 9_600)[0]), 0.0);
 
         let open = &from_place(listening, [0.0, 0.0, 1.0], 0)[0];
         let wall = &from_place(listening, [0.0, 0.0, 1.0], 700)[0];
@@ -484,6 +509,19 @@ fn spec_m_3_5_a_voice_after_another_is_joined_to_the_sample() {
     let got = take(&mut m, 960);
     let begins = got[0].iter().position(|s| *s != 0);
     assert_eq!(begins, Some(1_000 + 50 - 480));
+
+    // The end of the loop is where it goes round, and where the voice ends
+    // when that is its `until`.
+    for until in [0, 1_000] {
+        let mut m = mixer();
+        add(&mut m, 1, 48_000, &[0; 5_000]);
+        add(&mut m, 2, 48_000, &[20_000; 500]);
+        let next = Wish { at: 1_000, ..next };
+        set(&mut m, &[Wish { until, ..round }, next]);
+        let got = take(&mut m, 2_400);
+        assert_eq!(got[0].iter().position(|s| *s != 0), Some(1_000));
+        assert_eq!(m.sounding(TAB), until == 0, "until {until}");
+    }
 }
 
 /// SPEC-M.3.5: after a voice that has ended, that ends first or that is
@@ -528,6 +566,113 @@ fn spec_m_3_5_who_waits_for_what() {
         ),
         None
     );
+}
+
+/// SPEC-M.3.5, SPEC-11.3.6: what never begins does not hold the output
+/// open: a ring, and what waits for a place its voice never comes to.
+#[test]
+fn spec_m_3_5_what_never_begins_is_not_waited_for() {
+    let after = |key, after, at| Wish {
+        after,
+        at,
+        ..voice(key, 1)
+    };
+    // A silent voice that goes round from 200 for good, already past 100.
+    let round = Wish {
+        strength: 0,
+        from: 150,
+        loop_from: 200,
+        loop_to: 700,
+        ..voice(1, 1)
+    };
+    let ring = [after(1, 3, 0), after(2, 1, 0), after(3, 1, 0)];
+    for (voices, comes) in [
+        (&ring[..], false),
+        (&[round, after(2, 1, 100), after(3, 2, 5)], false),
+        (&[round, after(2, 1, 300), after(3, 2, 5)], true),
+        (&[after(3, 2, 5), after(2, 1, 300), round], true),
+    ] {
+        let mut m = mixer();
+        add(&mut m, 1, 48_000, &[1_000; 9_600]);
+        set(&mut m, voices);
+        assert_eq!(m.busy(), comes, "{voices:?}");
+        let got = take(&mut m, 4_800);
+        assert_eq!(power(&got[0]) > 0.0, comes, "{voices:?}");
+    }
+}
+
+/// SPEC-M.3.4: a voice past its loop goes on to the end, however near
+/// past it is.
+#[test]
+fn spec_m_3_4_a_voice_past_its_loop_goes_to_the_end() {
+    let pcm = wave(4_000, 111.0, 9_000.0);
+    let heard = [(0, 0), (100, 2_000)].map(|(loop_from, loop_to)| {
+        let mut m = mixer();
+        add(&mut m, 1, 48_000, &pcm);
+        let v = Wish {
+            from: 2_002,
+            loop_from,
+            loop_to,
+            ..voice(1, 1)
+        };
+        set(&mut m, &[v]);
+        take(&mut m, 2_400)
+    });
+    assert!(power(&heard[0][0]) > 0.0 && heard[0] == heard[1]);
+}
+
+/// SPEC-11.3.15: a block goes through no more of the files than its
+/// bound, where voices begin and where their loops do, whatever the page
+/// asks; and those that wait are heard when their turn comes.
+#[test]
+fn spec_11_3_15_a_block_looks_up_few_far_places() {
+    use crate::qoa::tests::{encode, DECODED};
+    let file = encode(&wave(48_000, 111.0, 9_000.0), 1, 48_000);
+    let start = || {
+        let mut m = mixer();
+        m.set_files(TAB, [(1, &file[..])].into_iter());
+        assert!(m.open_file(TAB, 1, 1));
+        m
+    };
+    // What 64 voices at four times the pitch read in a block, and the
+    // most that eight far places are.
+    let most = 64 * (4 * BLOCK + 80) / 20 + MOST_SOUGHT * 256;
+    let mut m = start();
+    for block in 0..60u32 {
+        let voices: Vec<Wish> = (0..64)
+            .map(|k| Wish {
+                pitch: 4_000,
+                from: 5_120 + 8 * k,
+                loop_from: 5_000 - block,
+                loop_to: 5_800 + k,
+                ..voice(1 + k + 64 * (block % 3), 1)
+            })
+            .collect();
+        DECODED.with(|n| n.set(0));
+        set(&mut m, &voices);
+        take(&mut m, BLOCK);
+        let decoded = DECODED.with(|n| n.get());
+        assert!(decoded <= most, "{decoded} slices of {most}");
+    }
+    // Layers begun together go round together, all of them, and nothing
+    // is missing where they do.
+    let layers = |n: u32| -> Vec<Wish> {
+        (1..=n)
+            .map(|k| Wish {
+                strength: (640 / n) as u16,
+                loop_from: 5_000,
+                loop_to: 12_000,
+                ..voice(k, 1)
+            })
+            .collect()
+    };
+    let [mut many, mut one] = [start(), start()];
+    set(&mut many, &layers(64));
+    set(&mut one, &layers(1));
+    let (many, one) = (take(&mut many, 24_000), take(&mut one, 24_000));
+    let off = |(a, b): (&i16, &i16)| (i32::from(*a) - i32::from(*b)).abs();
+    let most = many[0].iter().zip(&one[0]).map(off).max();
+    assert!(power(&one[0]) > 0.0 && most <= Some(1), "{most:?}");
 }
 
 /// SPEC-M.3.7: the 64 of the highest priority are heard, then the
@@ -847,8 +992,8 @@ fn spec_11_3_15_the_same_lists_are_the_same_bits() {
             })
     };
     for (listening, want) in [
-        (Listening::Speakers, 0x927d_54e9_c6b6_2ac4u64),
-        (Listening::Headphones, 0x6de8_d50e_9e83_d416),
+        (Listening::Speakers, 0xb35b_ddb7_54e9_c664u64),
+        (Listening::Headphones, 0x90d7_91f5_3837_271f),
     ] {
         let whole = hear(1_200, listening);
         assert!(power(&whole) > 1e5);
@@ -884,6 +1029,13 @@ fn spec_m_3_8_no_list_is_louder_than_the_client() {
         let got = take(&mut m, 96_000);
         assert!(got.iter().flatten().all(|s| (-16_384..=16_384).contains(s)));
         assert!(got.iter().any(|side| side.iter().any(|s| *s < -14_000)));
+        // Another tab is shown: what was turned down goes out so, and the
+        // new one is as loud as it is.
+        m.set_audible(Some(2));
+        let one = i16::to_le_bytes(12_000).repeat(4_800);
+        assert!(m.add(2, 1, 48_000, &one) && m.scene(2, &list(head(), &[voice(1, 1)])));
+        take(&mut m, 1_920);
+        assert!(take(&mut m, 480)[0].iter().all(|s| *s == 6_000));
     }
 }
 
@@ -954,6 +1106,17 @@ fn cost_of_a_second() {
             sound: 3,
             loop_to: 47_000,
             ..voice(v.key, 3)
+        };
+    });
+    run("64 new, each with a new loop", ears, |v, frame| {
+        *v = Wish {
+            pitch: 4_000,
+            from: 5_128 + v.key,
+            loop_from: 5_100 - frame % 50,
+            loop_to: 5_900 + 11 * v.key,
+            echo: 1_000,
+            muffle: 500,
+            ..voice(v.key + 64 * (frame % 3), 3)
         };
     });
     run("worst: 64 stereo, pitch 4, new", ears, |v, frame| {

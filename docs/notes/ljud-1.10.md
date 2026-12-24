@@ -46,7 +46,8 @@ SSE2). Inte mätt på Windows eller macOS.
 | i rörelse, högtalare | 1,4 % |
 | i rörelse, QOA, eko och väggar | 7,6 % |
 | stereoströmmar ur QOA | 5,3 % |
-| det värsta en sida kan be om | 28 % |
+| 64 nya röster varje block, var och en med en ny slinga | 27 % |
+| det värsta en sida kan be om, av det som mätts | 28 % |
 
 Målet var högst 10 % för 64 röster. Sidans egen kostnad för musik går från 6 M bränsle per sekund till noll.
 Musik i QOA är 2,3 MB per minut i 48 kHz stereo. En fil är högst 32 MB: omkring 14 minuter.
