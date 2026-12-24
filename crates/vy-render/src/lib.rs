@@ -551,6 +551,59 @@ mod tests {
         assert_eq!(cache.decoded_bytes(), MAX_IMAGE_CACHE_BYTES);
     }
 
+    /// SPEC-9.3.11: what no list has drawn for the longest gives up its room
+    /// to what the open list draws, and is decoded again when it is drawn;
+    /// nothing the open list draws is let go, and an image without room is
+    /// tried again in the next.
+    #[test]
+    fn spec_9_3_11_an_image_no_list_draws_gives_up_its_room() {
+        let pixel = |c: u8| Resource {
+            bytes: png(1, 1, |_, _| [c, 2, 3, 4]),
+            pixels: Some((1, 1)),
+        };
+        let mut cache = ImageCache::new((1..=4).map(pixel).collect());
+        cache.hold_at_most(8);
+        cache.begin_list();
+        cache.decode(1).unwrap();
+        cache.decode(2).unwrap();
+        // One list draws three: the third has no room, and is not decoded.
+        assert_eq!(cache.decode(3), Err(ImageError::CacheFull));
+        assert_eq!((cache.decodes(), cache.decoded_bytes()), (2, 8));
+        assert!(cache.take_dropped().is_empty());
+        // The next draws 1 and 3: 2 goes.
+        cache.begin_list();
+        cache.decode(1).unwrap();
+        let before = cache.generation();
+        assert_eq!(cache.decode(3).unwrap().data[0], 3);
+        assert_ne!(cache.generation(), before);
+        assert_eq!(cache.get(2), Err(ImageError::Unknown));
+        assert_eq!(cache.take_dropped(), [2]);
+        assert!(cache.take_dropped().is_empty());
+        // Then only 3, and then 2 and 4: 1 goes before 3, each comes back as
+        // it was, and never more than the limit is held.
+        cache.begin_list();
+        cache.decode(3).unwrap();
+        cache.begin_list();
+        assert_eq!(cache.decode(2).unwrap().data, [2, 2, 3, 4]);
+        assert_eq!(cache.take_dropped(), [1]);
+        cache.decode(4).unwrap();
+        assert_eq!(cache.take_dropped(), [3]);
+        assert_eq!(cache.decoded_bytes(), 8);
+        // Whoever holds a copy lets go of its own when told, and takes it
+        // again.
+        let mut copy = ImageCache::empty(4);
+        copy.hold_at_most(4);
+        assert!(copy.set_decoded(2, cache.get(2).unwrap().clone()));
+        assert!(!copy.set_decoded(4, cache.get(4).unwrap().clone()));
+        copy.drop_decoded(2);
+        copy.drop_decoded(2);
+        copy.drop_decoded(0);
+        copy.drop_decoded(99);
+        assert_eq!(copy.get(2), Err(ImageError::Unknown));
+        assert!(copy.set_decoded(4, cache.get(4).unwrap().clone()));
+        assert!(!copy.set_decoded(2, cache.get(2).unwrap().clone()));
+    }
+
     /// SPEC-6.5.1, SPEC-12.2.2: `decode_png`, which reads goldens back, checks
     /// the declared size against the canvas limit before it allocates, like
     /// the resource path checks SPEC-6.5.1's. A 33-byte file whose header

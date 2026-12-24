@@ -3060,6 +3060,36 @@ fn spec_8_1_2_declared_image_size_is_checked() {
     );
 }
 
+/// SPEC-9.3.11: a page that draws one image after another, more than there is
+/// room for in all, draws each of them however long it goes on: a list lets
+/// go of what the lists before it drew.
+#[test]
+fn spec_9_3_11_a_page_draws_more_images_than_there_is_room_for() {
+    let two = |c: u8| vy_render::Resource::with_size(png(2, 1, [c, 0, 0, 255]), 2, 1);
+    let opts = Options {
+        resources: vec![two(1), two(2), two(3)],
+        ..Options::default()
+    };
+    let bytes = image_module();
+    let mut rt = Runtime::load(&bytes, &sha256(&bytes), opts).unwrap();
+    rt.host_mut().images.hold_at_most(16);
+    rt.init(4, 2, 1.0).unwrap();
+    let mut held = std::collections::BTreeSet::new();
+    for id in [1u16, 2, 3, 1, 2, 3, 3, 2] {
+        let dl = rt.frame_with_dt(i32::from(id) * 10).unwrap().to_vec();
+        assert_eq!(vy_dl::decode(&dl).unwrap().len(), 1, "resource {id}");
+        for gone in rt.take_dropped_images() {
+            assert!(held.remove(&gone), "{gone} was held");
+        }
+        held.insert(id);
+        assert!(held.len() <= 2, "never more than there is room for");
+        assert_eq!(rt.image_cache().get(id).unwrap().data[0], id as u8);
+        assert_eq!(rt.image_cache().decoded_bytes(), 8 * held.len());
+    }
+    assert!(host_logs(&rt).is_empty(), "{:?}", host_logs(&rt));
+    assert!(rt.image_cache().decodes() > 3);
+}
+
 /// SPEC-8.2.1, SPEC-8.2.2: the headless host grants capabilities by their
 /// six canonical names and nothing else; a granted `ime` makes `ime_begin`
 /// succeed where it was `E_DENIED` (SPEC-5.2.6, SPEC-5.3.1).

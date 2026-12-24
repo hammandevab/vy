@@ -2370,6 +2370,11 @@ impl Shell {
                     tab.rendered = None;
                 }
             }
+            ToShell::ImageDrop { id: rid } => {
+                if let Some(tab) = self.tab_mut(id) {
+                    tab.images.drop_decoded(rid);
+                }
+            }
             ToShell::Model { id: model, bytes } => {
                 if let Some(tab) = self.tab_mut(id) {
                     if let Err(why) =

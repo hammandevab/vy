@@ -1254,6 +1254,7 @@ pub(crate) fn dl_begin(host: &mut Host) -> i32 {
     match host.dl.begin() {
         Ok(()) => {
             host.links.clear();
+            host.images.begin_list();
             err::OK
         }
         Err(code) => host.refuse("dl_begin", &code.into()),

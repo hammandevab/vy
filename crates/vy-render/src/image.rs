@@ -329,16 +329,33 @@ enum Slot {
     Ready(RgbaImage),
     /// Refused on first use; the raw length is kept for accounting.
     Failed(ImageError),
+    /// No room for it beside what the open list draws. It is tried again
+    /// the next time it is drawn, when the lists may have moved on.
+    Full(Resource),
+}
+
+/// The bytes an image of `w` by `h` pixels is decoded to.
+fn decoded_len(w: u32, h: u32) -> usize {
+    (w as usize).saturating_mul(h as usize).saturating_mul(4)
 }
 
 /// Image resources of one package, decoded lazily at the first `dl_image`
-/// that names them and cached for the life of the instance (SPEC-6.5.1).
+/// that names them and cached while there is room (SPEC-6.5.1, SPEC-9.3.11).
 ///
 /// `resources[i]` is resource id `i + 1`; id 0 is the module itself
 /// (SPEC-4.5.1) and never an image. A failed decode is cached too, so a bad
 /// resource costs the host one attempt, not one per frame.
 pub struct ImageCache {
     slots: Vec<Slot>,
+    /// The bytes of what is decoded, to decode it again from: an image no
+    /// list draws gives up its room to one that a list does (SPEC-9.3.11).
+    packed: Vec<Option<Resource>>,
+    /// The list each was last drawn in, by [`ImageCache::begin_list`].
+    used: Vec<u64>,
+    list: u64,
+    dropped: Vec<u16>,
+    /// The most bytes of decoded pixels it holds.
+    most: usize,
     pub(crate) decoded_bytes: usize,
     decodes: u32,
     generation: u64,
@@ -377,6 +394,11 @@ impl ImageCache {
             mips: (0..resources.len())
                 .map(|_| std::sync::OnceLock::new())
                 .collect(),
+            packed: (0..resources.len()).map(|_| None).collect(),
+            used: vec![0; resources.len()],
+            list: 0,
+            dropped: Vec::new(),
+            most: MAX_IMAGE_CACHE_BYTES,
             slots: resources.into_iter().map(Slot::Raw).collect(),
             decoded_bytes: 0,
             decodes: 0,
@@ -402,6 +424,11 @@ impl ImageCache {
             slots: (0..count)
                 .map(|_| Slot::Failed(ImageError::Unknown))
                 .collect(),
+            packed: (0..count).map(|_| None).collect(),
+            used: vec![0; count],
+            list: 0,
+            dropped: Vec::new(),
+            most: MAX_IMAGE_CACHE_BYTES,
             decoded_bytes: 0,
             decodes: 0,
             generation: next_generation(),
@@ -423,9 +450,8 @@ impl ImageCache {
 
     /// Put an already decoded image behind resource `id`. False, and
     /// nothing kept, for an id outside the package, for an image already
-    /// in place, or when the pixels would push the cache past
-    /// [`MAX_IMAGE_CACHE_BYTES`] (SPEC-9.3.1: the limit holds whoever
-    /// decoded).
+    /// in place, or when the pixels would push the cache past what it may
+    /// hold (SPEC-9.3.11: the limit is the same whoever decoded).
     pub fn set_decoded(&mut self, id: u16, image: RgbaImage) -> bool {
         let Some(slot) = Self::index(id).and_then(|i| self.slots.get_mut(i)) else {
             return false;
@@ -437,7 +463,7 @@ impl ImageCache {
         if image.data.len() != expected
             || image.width > limits::MAX_IMAGE_SIDE_PX
             || image.height > limits::MAX_IMAGE_SIDE_PX
-            || image.data.len() > MAX_IMAGE_CACHE_BYTES.saturating_sub(self.decoded_bytes)
+            || image.data.len() > self.most.saturating_sub(self.decoded_bytes)
         {
             return false;
         }
@@ -483,39 +509,118 @@ impl ImageCache {
         usize::from(id).checked_sub(1)
     }
 
+    /// Hold at most `bytes` of decoded pixels, for a host with less than
+    /// [`MAX_IMAGE_CACHE_BYTES`] to give.
+    pub fn hold_at_most(&mut self, bytes: usize) {
+        self.most = bytes.min(MAX_IMAGE_CACHE_BYTES);
+    }
+
+    /// A new list: what the last ones drew and this one does not may give up
+    /// its room (SPEC-9.3.11).
+    pub fn begin_list(&mut self) {
+        self.list += 1;
+    }
+
+    /// The images let go since the last call, for whoever holds copies.
+    pub fn take_dropped(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// Let go of the decoded image behind `id`; its resource, where the
+    /// cache has it, is decoded again when a list draws it.
+    pub fn drop_decoded(&mut self, id: u16) {
+        let Some(i) = Self::index(id).filter(|&i| i < self.slots.len()) else {
+            return;
+        };
+        let Slot::Ready(img) = &self.slots[i] else {
+            return;
+        };
+        self.decoded_bytes = self.decoded_bytes.saturating_sub(img.data.len());
+        self.slots[i] = match self.packed[i].take() {
+            Some(resource) => Slot::Raw(resource),
+            None => Slot::Failed(ImageError::Unknown),
+        };
+        self.mips[i] = std::sync::OnceLock::new();
+        self.generation = next_generation();
+    }
+
+    /// The room there is for `len` more bytes, made where it can be: the
+    /// images that no list has drawn for the longest go first, and none
+    /// that the open list draws.
+    fn room_for(&mut self, len: usize) -> usize {
+        let room = |c: &Self| c.most.saturating_sub(c.decoded_bytes);
+        if room(self) >= len {
+            return room(self);
+        }
+        let mut idle: Vec<(u64, usize, usize)> = (0..self.slots.len())
+            .filter(|&i| self.used[i] < self.list && self.packed[i].is_some())
+            .filter_map(|i| match &self.slots[i] {
+                Slot::Ready(img) => Some((self.used[i], i, img.data.len())),
+                _ => None,
+            })
+            .collect();
+        if room(self) + idle.iter().map(|x| x.2).sum::<usize>() < len {
+            return room(self);
+        }
+        idle.sort_unstable();
+        for (_, i, _) in idle {
+            if room(self) >= len {
+                break;
+            }
+            let id = i as u16 + 1;
+            self.drop_decoded(id);
+            self.dropped.push(id);
+        }
+        room(self)
+    }
+
     /// Make sure resource `id` is decoded or marked failed. Returns the number
     /// of resource bytes the host read to do so: the whole resource on a
     /// decode attempt, 0 on a cache hit or when only the header was read.
     pub fn ensure(&mut self, id: u16) -> usize {
-        let Some(slot) = Self::index(id).and_then(|i| self.slots.get_mut(i)) else {
+        let Some(i) = Self::index(id).filter(|&i| i < self.slots.len()) else {
             return 0;
         };
-        let Slot::Raw(raw) = slot else {
+        self.used[i] = self.list;
+        let (Slot::Raw(raw) | Slot::Full(raw)) = &mut self.slots[i] else {
             return 0;
         };
+        let resource = std::mem::take(raw);
+        // What the manifest says of its size is enough to know that there
+        // is no room: it is not decoded in vain, frame after frame.
+        let says = resource.pixels.map_or(0, |(w, h)| decoded_len(w, h));
+        let mut room = self.room_for(says);
+        if says > room {
+            self.slots[i] = Slot::Full(resource);
+            return 0;
+        }
         self.decodes += 1;
-        let Resource { bytes: raw, pixels } = std::mem::take(raw);
-        let room = MAX_IMAGE_CACHE_BYTES.saturating_sub(self.decoded_bytes);
-        let (outcome, cost) =
-            match RgbaImage::decode_png_within(&raw, Some(limits::MAX_IMAGE_SIDE_PX)) {
-                Err(e @ ImageError::TooLarge { .. }) => (Slot::Failed(e), 0),
-                Err(e) => (Slot::Failed(e), raw.len()),
-                Ok(img) if pixels.is_some_and(|p| p != (img.width, img.height)) => (
-                    Slot::Failed(ImageError::SizeMismatch {
-                        actual: (img.width, img.height),
-                        declared: pixels.unwrap_or_default(),
-                    }),
-                    raw.len(),
-                ),
-                Ok(img) if img.data.len() > room => {
-                    (Slot::Failed(ImageError::CacheFull), raw.len())
-                }
-                Ok(img) => {
-                    self.decoded_bytes += img.data.len();
-                    (Slot::Ready(img), raw.len())
-                }
-            };
-        *slot = outcome;
+        let Resource { bytes: raw, pixels } = &resource;
+        let pixels = *pixels;
+        let decoded = RgbaImage::decode_png_within(raw, Some(limits::MAX_IMAGE_SIDE_PX));
+        if let Ok(img) = &decoded {
+            room = self.room_for(img.data.len());
+        }
+        let (outcome, cost) = match decoded {
+            Err(e @ ImageError::TooLarge { .. }) => (Slot::Failed(e), 0),
+            Err(e) => (Slot::Failed(e), raw.len()),
+            Ok(img) if pixels.is_some_and(|p| p != (img.width, img.height)) => (
+                Slot::Failed(ImageError::SizeMismatch {
+                    actual: (img.width, img.height),
+                    declared: pixels.unwrap_or_default(),
+                }),
+                raw.len(),
+            ),
+            Ok(img) if img.data.len() > room => (Slot::Failed(ImageError::CacheFull), raw.len()),
+            Ok(img) => {
+                self.decoded_bytes += img.data.len();
+                (Slot::Ready(img), raw.len())
+            }
+        };
+        if matches!(outcome, Slot::Ready(_)) {
+            self.packed[i] = Some(resource);
+        }
+        self.slots[i] = outcome;
         self.generation = next_generation();
         cost
     }
@@ -527,6 +632,7 @@ impl ImageCache {
         match Self::index(id).and_then(|i| self.slots.get(i)) {
             Some(Slot::Ready(img)) => Ok(img),
             Some(Slot::Failed(e)) => Err(e.clone()),
+            Some(Slot::Full(_)) => Err(ImageError::CacheFull),
             Some(Slot::Raw(_)) | None => Err(ImageError::Unknown),
         }
     }
