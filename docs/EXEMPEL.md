@@ -12,14 +12,14 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Kalkylark | `kalkyl` | `ime`, `storage` 256 KB | 64 KB |
 | Ritbord | `rita` | `storage` 64 KB | 37 KB |
 | Anteckningar | `skriv` | `ime`, `storage` 16 KB | 61 KB |
-| Block | `block` | `storage` 1 KB | 22 KB |
+| Block | `block` | `storage` 512 KB | 22 KB |
 | Rymd | `rymd` | inga | 39 KB |
-| Hopp | `hopp` | `storage` 1 KB | 154 KB |
+| Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Dockor | `dockor` | inga | 46 KB |
-| Hopp med sprites | `hoppsprite` | `storage` 1 KB | 141 KB och tre ark om 50 KB |
-| Hopp 3D | `hopp3d` | `storage` 1 KB | 274 KB och fem bilder om 88 KB |
+| Hopp med sprites | `hoppsprite` | `storage` 512 KB | 141 KB och tre ark om 50 KB |
+| Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
 | Tassar | `tassar` | inga | 186 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 1 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
 | Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
 | Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
@@ -274,7 +274,7 @@ plattformen den lämnade, så ett hopp rakt upp från en plattform som åker lan
 pausar; i pausen räknar "Avsluta" poängen och går till start. 1–5 byter grafiknivå när som
 helst. Vid fyren går Enter vidare till nästa bana.
 
-**Capabilities:** `storage` (1 KB) för topplistan: de fem bästa loppen, med banan vart och ett
+**Capabilities:** `storage` (512 KB) för topplistan: de fem bästa loppen, med banan vart och ett
 slutade på, och vilka banor som har klarats, 30 byte i allt (`board.rs`). Nekad lagring, som i
 begränsat läge från en adress utan DNS-post, spelas sidan likadant: listan finns så länge sidan
 är öppen, kortet säger "Listan sparas inte här", och värden tillfrågas inte igen. Ett sparat
@@ -446,7 +446,7 @@ halv gång, och kanterna blir trappsteg.
 publika sajten; lokalt går den att köra som de andra, och provbygget för Windows
 (`windows-prov.yml`) har den med en egen `.cmd`.
 
-**Capabilities:** `storage` (1 KB) för topplistan, under nyckeln `hoppsprite`.
+**Capabilities:** `storage` (512 KB) för topplistan, under nyckeln `hoppsprite`.
 
 **Fall:** Hopps sexton med samma händelser, och de som spelar en bana är samma bots spel.
 
@@ -517,7 +517,7 @@ cargo run -p vy-cli -- render target/wasm/hopp3d.wasm --out hopp3d.png --size 80
   --resource $r/bark.png --resource $r/leaves.png --resource $r/arrows.png
 ```
 
-**Capabilities:** `storage` (1 KB) för topplistan, under nyckeln `hopp3d`.
+**Capabilities:** `storage` (512 KB) för topplistan, under nyckeln `hopp3d`.
 
 **Fall:** fyra. De två fotolägena, kortet före start när banan är byggd, och Hopps två hopp över
 till första plattformen med myntet.
@@ -760,7 +760,7 @@ ingen gör det av misstag), och alla i rummet får veta det. Värden kan starta 
 rad och sedan en i sekunden; ett byte som kommer tätare väntar sin tur. Ett öppet rum har ingen värd och spelar det det började med, och den som väljer "Spela nu"
 släpps bara in i ett rum som är öppet och spelar det valda spelet: ett rum som någon har gjort för
 hand under ett öppet rums kod går sidan förbi. Namnet och inställningarna sparas mellan besöken
-(capability `storage`, 1 KB).
+(capability `storage`, 512 KB).
 
 **Banorna har höjd och skydd.** Varje lag börjar på en gård bakom en mur med tre utgångar, och
 ingen ser från den ena gården in i den andra, inte heller från ett hopp eller från en låda på

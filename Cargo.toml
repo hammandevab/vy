@@ -15,6 +15,7 @@ members = [
     "crates/vy-pad",
     "crates/vy-shell",
     "crates/vy-cli",
+    "crates/vy-prov",
     "crates/vy-publish",
     "crates/vy-serve",
     "crates/vy-room",

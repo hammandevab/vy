@@ -5,7 +5,7 @@
   "lang": "sv",
   "memory_max": 64,
   "published": "2026-11-28",
-  "capabilities": {"storage": {"quota_kb": 1}},
+  "capabilities": {"storage": {"quota_kb": 512}},
   "fallback": "# Hopp\n\nEtt plattformsspel i 3D med 24 banor: spring med piltangenterna eller WASD, hoppa med mellanslag. Sidan kräver en Vy-klient.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/hopp"
 }

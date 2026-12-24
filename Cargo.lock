@@ -3375,7 +3375,6 @@ dependencies = [
 name = "vy-cli"
 version = "0.8.0"
 dependencies = [
- "accesskit",
  "anyhow",
  "png",
  "serde",
@@ -3491,6 +3490,24 @@ dependencies = [
  "wat",
  "windows-sys 0.61.2",
  "zstd",
+]
+
+[[package]]
+name = "vy-prov"
+version = "0.8.0"
+dependencies = [
+ "accesskit",
+ "vy-abi",
+ "vy-dl",
+ "vy-id",
+ "vy-manifest",
+ "vy-proto",
+ "vy-publish",
+ "vy-render",
+ "vy-runtime",
+ "vy-serve",
+ "vy-shell",
+ "wat",
 ]
 
 [[package]]

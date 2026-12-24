@@ -211,7 +211,7 @@ Kommandona är de i förordet och i del 1.
    den högsta ABI sidan använder (`check-abi` säger vilken), annars vägrar `vy-dev build`.
    `memory_max` är minnet i sidor om 64 KB; mallen ger 32 (2 MB), Hopp 3D har 512 och Arena 192.
    Ska sidan spara något, som det bästa resultatet eller egna tangenter, be om `storage`
-   (`"storage": {"quota_kb": 64}` under `capabilities`) och använd `state_put` och `state_get`
+   (`"storage": {"quota_kb": 512}` under `capabilities`) och använd `state_put` och `state_get`
    (del 2, avsnitt 4).
 6. **Paketet.** `vy-dev build` prövar utkastet mot modulen och gör ett signerat paket, och
    `vy-dev serve` visar sidan i klienten medan du bygger. Att publicera för andra står i
