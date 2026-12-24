@@ -7,7 +7,7 @@
     {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 44, "y": 243.5, "w": 200, "h": 40, "text": ""},
     {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 243.5, "w": 160, "h": 40, "text": "Granska koden"},
     {"id": 5, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 303.5, "w": 560, "h": 21.25, "text": "Assistenten är kopplad"},
-    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 330.75, "w": 560, "h": 56.25, "text": "claude.ai kan bygga och publicera sidor på ada.sidor.vyber.se tills du tar bort den på sidan publicera. Gå tillbaka till webbläsaren där koden stod: den går vidare av sig själv."},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 330.75, "w": 560, "h": 56.25, "text": "claude.ai kan bygga och publicera sidor på ada.sidor.vyber.se tills du tar bort den på sidan publicera. Gå tillbaka till webbläsaren där koden stod: sidan där har en länk tillbaka till assistenten."},
     {"id": 7, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 407, "w": 560, "h": 21.25, "text": "Dina webbläsare här"},
     {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 440.25, "w": 160, "h": 40, "text": "Visa kopplade"}
   ]
