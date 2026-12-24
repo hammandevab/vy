@@ -166,6 +166,25 @@ fn spec_5_2_9_storage_saved_on_reload_and_close() {
         vec![(b"k".to_vec(), vec![0x06])],
         "saved on Ctrl+W"
     );
+    // Two tabs of the origin (granskning 0190, fynd 2): one that has
+    // changed nothing takes nothing back when it goes, and one that has
+    // writes its own key and leaves the other's.
+    let close = |shell: &mut Shell| {
+        shell.key(vy_shell::shell::hid::W, true, vy_abi::modifier::CTRL, false);
+    };
+    for (code, k) in [(None, 0x06), (Some(0x08), 0x08)] {
+        shell.open_tab_loaded(page.clone());
+        settle(&mut shell, 1, TIMEOUT).unwrap();
+        let other = vec![(b"k".to_vec(), vec![k]), (b"x".to_vec(), vec![9; 3000])];
+        vy_shell::storage::save(&data.join("storage"), origin, &other).unwrap();
+        if let Some(code) = code {
+            key(&mut shell, code);
+        }
+        close(&mut shell);
+        let_go(&mut shell);
+        assert_eq!(saved(), other, "what another tab saved is taken back");
+    }
+    vy_shell::storage::save(&data.join("storage"), origin, &[]).unwrap();
     // The window closing, with the tab still open.
     shell.open_tab_loaded(page);
     settle(&mut shell, 1, TIMEOUT).unwrap();

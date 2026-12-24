@@ -458,6 +458,9 @@ struct Tab {
     /// answered an ask with: what sets the wait before the next ask
     /// ([`storage_save_delay_ms`]).
     saved_bytes: u64,
+    /// What its page had when it began or was last saved: only what it has
+    /// changed since is written (SPEC-9.5.4).
+    seen: storage::Seen,
     /// The tab's process was asked for its page's storage and has not
     /// answered: the one snapshot that is taken from it.
     snapshot_asked: bool,
@@ -565,6 +568,7 @@ impl Tab {
             touched: std::cell::Cell::new(false),
             save_at: None,
             saved_bytes: 0,
+            seen: storage::Seen::default(),
             snapshot_asked: false,
             load_sent: None,
             memory_cap: crate::sandbox::DEFAULT_MEMORY_LIMIT,
@@ -740,6 +744,8 @@ struct Retired {
     /// it was let go of and had not answered: one may still come, ahead
     /// of its last word, and is saved (SPEC-9.5.4).
     snapshot_asked: bool,
+    /// What its page had when it began or was last saved.
+    seen: storage::Seen,
 }
 
 /// The find bar (Ctrl+F) and its search of the active page's tree.
@@ -2184,6 +2190,7 @@ impl Shell {
             .filter_map(|o| vy_runtime::origin_of(o))
             .collect();
         tab.storage_quota_bytes = storage_quota_bytes;
+        tab.seen = storage::Seen::of(&stored);
         tab.asks = resolved.iter().filter(|r| r.ask).map(|r| r.name).collect();
         // A new page: what the one before asked of identity went with it
         // (SPEC-G.2.3), and what this one may ask is decided anew.
@@ -2654,9 +2661,15 @@ impl Shell {
         let origin = tab.origin.clone();
         let granted = tab.capabilities().has(cap::STORAGE);
         let quota = tab.storage_quota_bytes;
-        if let Err(e) = self.save_storage(origin.as_deref(), granted, quota, &entries) {
-            if let Some(tab) = self.tab_mut(id) {
-                tab.log(e);
+        let seen = std::mem::take(&mut tab.seen);
+        let saved = self.save_storage(origin.as_deref(), granted, quota, &seen, &entries);
+        if let Some(tab) = self.tab_mut(id) {
+            match saved {
+                Ok(()) => tab.seen = storage::Seen::of(&entries),
+                Err(e) => {
+                    tab.seen = seen;
+                    tab.log(e);
+                }
             }
         }
     }
@@ -2670,6 +2683,7 @@ impl Shell {
         origin: Option<&str>,
         granted: bool,
         quota: u64,
+        seen: &storage::Seen,
         entries: &[crate::ipc::Entry],
     ) -> Result<(), String> {
         let size: u64 = entries
@@ -2688,7 +2702,8 @@ impl Shell {
             return Ok(());
         }
         let dir = self.config.data_dir.join("storage");
-        storage::save(&dir, origin, entries).map_err(|e| format!("[host] storage not saved: {e}"))
+        storage::save_changes(&dir, origin, seen, entries)
+            .map_err(|e| format!("[host] storage not saved: {e}"))
     }
 
     /// A message from a retired process (see [`Retired`]): its storage
@@ -2707,7 +2722,13 @@ impl Shell {
                 let saved = if r.discard {
                     Ok(())
                 } else {
-                    self.save_storage(Some(&r.origin), r.storage_granted, r.quota, &entries)
+                    self.save_storage(
+                        Some(&r.origin),
+                        r.storage_granted,
+                        r.quota,
+                        &r.seen,
+                        &entries,
+                    )
                 };
                 if let Err(e) = saved {
                     if let Some(tab) = self.tab_mut(id) {
@@ -2729,11 +2750,20 @@ impl Shell {
                 let saved = if r.discard {
                     Ok(())
                 } else {
-                    self.save_storage(Some(&r.origin), r.storage_granted, r.quota, &entries)
+                    self.save_storage(
+                        Some(&r.origin),
+                        r.storage_granted,
+                        r.quota,
+                        &r.seen,
+                        &entries,
+                    )
                 };
-                if let Err(e) = saved {
-                    if let Some(tab) = self.tab_mut(id) {
-                        tab.log(format!("{e} (the previous page)"));
+                match saved {
+                    Ok(()) => self.retired[at].seen = storage::Seen::of(&entries),
+                    Err(e) => {
+                        if let Some(tab) = self.tab_mut(id) {
+                            tab.log(format!("{e} (the previous page)"));
+                        }
                     }
                 }
             }
@@ -7118,6 +7148,7 @@ fn retire_process(
             quota: tab.storage_quota_bytes,
             discard: !tab.started,
             snapshot_asked: std::mem::take(&mut tab.snapshot_asked),
+            seen: std::mem::take(&mut tab.seen),
         });
     }
     reaper.retire(conn, deadline);

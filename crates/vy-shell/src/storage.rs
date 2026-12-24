@@ -8,6 +8,7 @@
 //! A file that does not parse is an empty storage; nothing is guessed.
 
 use crate::ipc::Entry;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 // What a tab may send of a storage and what a file of one may hold are the same.
@@ -53,6 +54,43 @@ pub fn save(dir: &Path, origin: &str, entries: &[Entry]) -> std::io::Result<()> 
     std::fs::rename(&tmp, &path)
 }
 
+/// What a tab's page began with, or last had saved: its keys, and the
+/// SHA-256 of each value. By it the client tells what the page has changed.
+#[derive(Clone, Default)]
+pub struct Seen(BTreeMap<Vec<u8>, [u8; 32]>);
+
+impl Seen {
+    /// What `entries` are.
+    pub fn of(entries: &[Entry]) -> Self {
+        let sum = |(k, v): &Entry| (k.clone(), vy_runtime::sha256(v));
+        Self(entries.iter().map(sum).collect())
+    }
+}
+
+/// Save what the page has changed since `seen`, and only that: what
+/// another tab of the origin saved meanwhile under other keys stays
+/// (SPEC-9.5.4).
+pub fn save_changes(
+    dir: &Path,
+    origin: &str,
+    seen: &Seen,
+    entries: &[Entry],
+) -> std::io::Result<()> {
+    let has = Seen::of(entries);
+    if has.0 == seen.0 {
+        return Ok(());
+    }
+    let mut kept: BTreeMap<_, _> = load(dir, origin).into_iter().collect();
+    kept.retain(|k, _| has.0.contains_key(k) || !seen.0.contains_key(k));
+    let new = |e: &&Entry| seen.0.get(&e.0) != has.0.get(&e.0);
+    kept.extend(entries.iter().filter(new).cloned());
+    let kept: Vec<Entry> = kept.into_iter().collect();
+    if decode(&encode(&kept)).is_none() {
+        return Err(std::io::Error::other("the origin's storage would be full"));
+    }
+    save(dir, origin, &kept)
+}
+
 /// Remove what a client that was ended in the middle of [`save`] left in
 /// `dir`: its temporary files, which nothing else would ever remove
 /// (granskning 0017:6). Only files at least a minute old, so that a
@@ -83,6 +121,42 @@ pub fn sweep(dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SPEC-9.5.4 (granskning 0190, fynd 2): two tabs of an origin each
+    /// have a copy from when they were opened, and neither takes back what
+    /// the other saved: only what a page changed is written.
+    #[test]
+    fn spec_9_5_4_a_tab_saves_only_what_its_page_changed() {
+        let dir = std::env::temp_dir().join(format!("vy-storage-tabs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let origin = "vy://tabs.example";
+        let e = |k: &str, v: &str| (k.as_bytes().to_vec(), v.as_bytes().to_vec());
+        let first = vec![e("a", "1"), e("b", "1"), e("c", "1")];
+        save(&dir, origin, &first).unwrap();
+        let seen = Seen::of(&first);
+        // One changes a, takes b away and adds d; the other changes c.
+        let one = vec![e("a", "2"), e("c", "1"), e("d", "1")];
+        save_changes(&dir, origin, &seen, &one).unwrap();
+        let other = vec![e("a", "1"), e("b", "1"), e("c", "2")];
+        save_changes(&dir, origin, &seen, &other).unwrap();
+        let both = vec![e("a", "2"), e("c", "2"), e("d", "1")];
+        assert_eq!(load(&dir, origin), both);
+        // A page that changed nothing writes nothing.
+        save_changes(&dir, origin, &seen, &first).unwrap();
+        assert_eq!(load(&dir, origin), both);
+        // The same key: the one that saves last.
+        save_changes(&dir, origin, &seen, &[e("a", "3")]).unwrap();
+        assert_eq!(load(&dir, origin), vec![e("a", "3"), e("d", "1")]);
+        // Together no more than a file of it may hold, which is as it was.
+        let much = |k: u8| (vec![k], vec![k; 1 << 20]);
+        let all: Vec<Entry> = (0..15).map(much).collect();
+        save_changes(&dir, origin, &Seen::default(), &all).unwrap();
+        let was = load(&dir, origin);
+        let more = [much(20), much(21)];
+        assert!(save_changes(&dir, origin, &Seen::default(), &more).is_err());
+        assert_eq!(load(&dir, origin), was);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// SPEC-9.3.2: the storage caps the main process holds a tab's
     /// messages to (`ipc`'s test of the caps) hold for the file the shell
