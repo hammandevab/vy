@@ -144,6 +144,11 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
   Värden skriver det sparade till disk inom ett par sekunder, och när fliken göms, laddas om eller
   stängs. Läs alltid tillbaka som indata (avsnitt 9, "Sparad data är indata").
 
+  Alla sidor på en sajt delar samma lagring (SPEC-9.5.1), och `quota_kb` är hur full den får vara när
+  **den här** sidan skriver. En sida som sparar lite, en topplista eller en inställning, ska därför
+  begära mer än vad sajtens andra sidor sparar tillsammans, till exempel 512, annars får den `Quota`
+  så snart någon av dem har sparat mycket. Ge också egna nycklar per sida, som `"hopp.topp"`.
+
 ### Sprites: en del av en bild (ABI 1.1)
 
 `Frame::image` ritar en hel bild i en rektangel. `Frame::sprite` ritar en **del** av en bild, så

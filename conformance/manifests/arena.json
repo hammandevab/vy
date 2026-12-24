@@ -5,7 +5,7 @@
   "lang": "sv",
   "memory_max": 192,
   "published": "2026-12-08",
-  "capabilities": {"identity": {}, "ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 1}},
+  "capabilities": {"identity": {}, "ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 512}},
   "resources": [
     {"path": "../../modules/arena/res/asphalt.png", "mime": "image/png", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/cobble.png", "mime": "image/png", "w": 512, "h": 512},

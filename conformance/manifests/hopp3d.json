@@ -5,7 +5,7 @@
   "lang": "sv",
   "memory_max": 512,
   "published": "2026-12-01",
-  "capabilities": {"storage": {"quota_kb": 1}},
+  "capabilities": {"storage": {"quota_kb": 512}},
   "resources": [
     {"path": "../../modules/hopp3d/res/grass.png", "mime": "image/png", "w": 256, "h": 256},
     {"path": "../../modules/hopp3d/res/rock.png", "mime": "image/png", "w": 256, "h": 256},
