@@ -79,8 +79,11 @@ koden utom i fynd 5, och den andra nämner inte fynd 2.
 
 - **Fynd 1: rättat.** `frames` är 128 igen och guldbilden den gamla. Fallet ger 0,000 % med dagens SDK. Förklaringarna i
   `fd379ac` och `8ea9a66` var fel: bilden ändrades för att fallet av misstag kördes en bild längre.
-- **Fynd 2: kvar till frysningen av bilaga L.** Linjerna ska ritas före det som är genomskinligt, så att en kontur inte
-  syns genom eld och rök. Det ändrar SPEC-L.7.4 och guldbilderna, och görs som ett eget PR.
+- **Fynd 2: rättat.** Linjerna ritas nu in i lagret före det som är `olyst` eller genomskinligt, på sin kants djup
+  (SPEC-L.7.4). Det som står framför täcker dem, och eld, rök och ljus lägger sig över dem. En linje som inget täcker är
+  exakt som förut. Testet `spec_l_7_4_a_line_stands_where_its_edge_does`, och ett nytt fall mot grafikkortets väg: 0,002 %
+  av pixlarna skiljer. Elva guldbilder är nya, för Däcket, Djupet, Hamnen och Ängen: skillnaden ligger bara där en kontur
+  förut syntes genom ljus.
 - **Fynd 3: rättat.** SPEC-9.3.4 säger vad varje opkod i lagret kostar och SPEC-11.3.3 nämner L.7. När meningen skrevs
   visade det sig att `dl_water` inte debiterades för sina trianglar. Det gör den nu (`spec_9_3_4_what_water_is_charged`).
 - **Fynd 4: kvar.** **Fynd 5: rättat** i hotanalysen.
