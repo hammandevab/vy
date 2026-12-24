@@ -23,8 +23,12 @@ pekar inte på något utanför sig själv.
 ## Hur begränsas det
 
 - **Kostnaden räknas före arbetet.** `MIRROR` kostar 64 enheter, och varje yta som ritas i
-  spegelbilden kostar sina rutor i fönstret en gång till (SPEC-9.3.3, SPEC-L.22.5); det som inte
-  ryms i budgeten ritas inte, i spegelbilden som i bilden. Högst en `MIRROR` i en lista.
+  spegelbilden kostar sina rutor i fönstret en gång till (SPEC-9.3.3, SPEC-L.22.5), och bilden
+  själv en enhet per pixel i fönstret; det som inte ryms i budgeten ritas inte, i spegelbilden som
+  i bilden. Högst en `MIRROR` i en lista.
+- **Minnet** på grafikkortet är lagrets eget en gång till, omkring 460 MB i ett 4K-fönster (räknat),
+  och växer inte med listan. Det släpps när en sida inte har speglat på 600 bilder, och genast när
+  en bild saknar 3D-lager.
 - **Varje tal prövas** av `dl_mirror` innan något läggs i listan (SPEC-L.22.2), och den som ritar
   prövar dem igen (SPEC-L.22.4). Läsningen i spegelbilden kläms till fönstret (SPEC-L.23.2).
 - **En lista** får ha en `MIRROR` bara efter en `LOOK`, bland lagrets inställningar (SPEC-L.22.1).
