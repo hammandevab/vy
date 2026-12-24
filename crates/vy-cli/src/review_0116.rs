@@ -132,8 +132,16 @@ pub(crate) fn copy_first(shell: &mut Shell, tab: u32) {
 
 /// A press in the page, `msg_copy` on it, and the user's yes in the row.
 pub(crate) fn copied(shell: &mut Shell, tab: u32) {
-    press_in_page(shell);
-    copy_first(shell, tab);
+    // On a slow machine more than the gesture's second may go between the
+    // press and the request: it is then pressed again, as a user would.
+    for _ in 0..5 {
+        press_in_page(shell);
+        copy_first(shell, tab);
+        shell.frame();
+        if shell.layout().allow.is_some() {
+            break;
+        }
+    }
     answer_yes(shell);
     assert_eq!(shell.clipboard_text().as_deref(), Some(LETTER), "copied");
 }

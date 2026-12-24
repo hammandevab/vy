@@ -948,8 +948,9 @@ impl Grade {
 /// The layer drawn as a drawing (SPEC-L.6.2, SPEC-L.7), ABI 1.9: the
 /// sun's and the lights' light in a few tones, the shadow side in its own
 /// colour, the sky's light the same over a body, and ink lines where a
-/// shape ends against what is behind it or a surface folds. It needs a
-/// [`Look`], and stands after the reliefs and before the bent models.
+/// shape ends against what is behind it or a surface folds. The stairs
+/// along the picture's edges are evened (SPEC-L.7.5). It needs a [`Look`],
+/// and stands after the reliefs and before the bent models.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Toon {
     /// 0–4 tones; 0 leaves the light as it is.
