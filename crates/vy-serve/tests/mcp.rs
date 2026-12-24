@@ -366,11 +366,25 @@ fn approve(server: &dyn Port, who: &Identity, code: &str) -> (Answer, Answer) {
     (inspect, approve)
 }
 
+/// Where the browser goes with the code once `redirect`'s request is
+/// approved: by itself to a program on the person's own computer, and to a
+/// site only by the link on the page (granskning 0188, fynd 1).
+fn way_back(a: &Answer, redirect: &str) -> String {
+    let home = ["http://localhost", "http://127.0.0.1", "http://[::1]"];
+    if home.iter().any(|h| redirect.starts_with(h)) {
+        assert_eq!(a.status, 302, "{}", a.text());
+        return a.header("Location").unwrap().to_string();
+    }
+    let said = a.text();
+    assert_eq!((a.status, a.header("Location")), (200, None), "{said}");
+    let from = said.split("<a rel=\"noreferrer\" href=\"").nth(1).unwrap();
+    from.split('"').next().unwrap().replace("&amp;", "&")
+}
+
 /// The tokens of an assistant: access, refresh.
 fn trade(server: &dyn Port, b: &Begun, redirect: &str) -> (String, String) {
     let back = http(server.port(), "GET", &b.page, &[], b"");
-    assert_eq!(back.status, 302, "{}", back.text());
-    let location = back.header("Location").unwrap().to_string();
+    let location = way_back(&back, redirect);
     let query = location.strip_prefix(&format!("{redirect}?")).unwrap();
     let q: HashMap<String, String> = query
         .split('&')
@@ -965,7 +979,7 @@ fn an_assistants_token_is_for_its_own_account_at_the_connector_alone() {
     let (_, ok) = approve(&server, &ada, &b.code);
     assert_eq!(ok.status, 200);
     let back = http(port, "GET", &b.page, &[], b"");
-    let location = back.header("Location").unwrap().to_string();
+    let location = way_back(&back, CALLBACK);
     let code = location
         .split("code=")
         .nth(1)
@@ -1409,7 +1423,7 @@ fn a_long_token_request_is_read_apart() {
     let (_, ok) = approve(&server, &ada, &b.code);
     assert_eq!(ok.status, 200);
     let back = http(server.port(), "GET", &b.page, &[], b"");
-    let location = back.header("Location").unwrap().to_string();
+    let location = way_back(&back, &long[3]);
     assert!(
         location.starts_with(&format!("{}&code=vyac_", long[3])),
         "{location}"

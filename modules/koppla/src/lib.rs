@@ -348,7 +348,7 @@ impl Status {
             Status::AssistantApproved(a) => (
                 "Assistenten är kopplad",
                 format!(
-                    "{} kan bygga och publicera sidor på {} tills du tar bort den på sidan publicera. Gå tillbaka till webbläsaren där koden stod: den går vidare av sig själv.",
+                    "{} kan bygga och publicera sidor på {} tills du tar bort den på sidan publicera. Gå tillbaka till webbläsaren där koden stod: sidan där har en länk tillbaka till assistenten.",
                     a.client, a.host
                 ),
             ),

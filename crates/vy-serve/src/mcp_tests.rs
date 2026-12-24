@@ -135,10 +135,18 @@ fn page_of(r: &Reply) -> String {
         .to_string()
 }
 
+/// Where the link on an approved request's page goes.
+fn link_of(r: &Reply) -> String {
+    let said = String::from_utf8(r.body.clone()).unwrap();
+    let from = said.split("<a rel=\"noreferrer\" href=\"").nth(1).unwrap();
+    from.split('"').next().unwrap().replace("&amp;", "&")
+}
+
 /// A code waits ten minutes for the person, and then the page says so
-/// and sends nobody anywhere; an authorization code holds two minutes.
+/// and sends nobody anywhere; an authorization code holds ten minutes too,
+/// from when the page has its link.
 #[test]
-fn a_code_waits_ten_minutes_and_an_authorization_code_two() {
+fn a_code_waits_ten_minutes_and_so_does_an_authorization_code() {
     let w = World::new();
     let client = w.client();
     let t0 = now_ms();
@@ -159,7 +167,8 @@ fn a_code_waits_ten_minutes_and_an_authorization_code_two() {
     assert_eq!(over.status, 410);
     assert_eq!(over.get("Location"), None);
 
-    // Approved now; the authorization code it gives is over in two
+    // Approved now: a link to the client, and nobody is sent there
+    // (granskning 0188, fynd 1). Its authorization code is over in ten
     // minutes.
     let (_, who) = w.who("ada");
     let r = w.authorize(&client, None, now_ms());
@@ -185,8 +194,8 @@ fn a_code_waits_ten_minutes_and_an_authorization_code_two() {
         .inner()
         .approve(code.as_bytes(), who.clone(), id, now_ms()));
     let back = w.site.mcp_reply_at("GET", &page, b"", None, now_ms());
-    assert_eq!(back.status, 302);
-    let location = back.get("Location").unwrap();
+    assert_eq!((back.status, back.get("Location")), (200, None));
+    let location = link_of(&back);
     assert!(location.starts_with(&format!("{CALLBACK}?code=vyac_")));
     assert!(location.contains("&iss=https%3A%2F%2Fvy.example"));
     let auth_code = location
@@ -204,7 +213,7 @@ fn a_code_waits_ten_minutes_and_an_authorization_code_two() {
         TOKEN_PATH,
         form.as_bytes(),
         None,
-        now_ms() + crate::mcp::oauth::AUTH_CODE_MS,
+        now_ms() + crate::mcp::oauth::AUTH_CODE_LINK_MS,
     );
     assert_eq!(late.status, 400);
     assert_eq!(json_of(&late)["error"], "invalid_grant");
@@ -484,6 +493,8 @@ fn an_error_goes_nowhere_by_itself_but_home() {
         (true, "http://localhost:4711/cb"),
         (true, "http://127.0.0.1/cb"),
         (false, "https://evil.example/cb"),
+        (false, "https://localhost.evil.example/cb"),
+        (false, "https://evil.example/cb?a=\"><b>"),
     ] {
         let r = w.site.mcp_reply_at(
             "POST",
@@ -511,7 +522,8 @@ fn an_error_goes_nowhere_by_itself_but_home() {
             } else {
                 assert_eq!((r.status, r.get("Location")), (400, None), "{back}");
                 let said = String::from_utf8_lossy(&r.body).into_owned();
-                assert!(said.contains("Tillbaka till evil.example"), "{said}");
+                let host = back.split('/').nth(2).unwrap();
+                assert!(said.contains(&format!("Tillbaka till {host}")), "{said}");
                 assert!(said.contains(error) && !said.contains("<b>"), "{said}");
             }
         }

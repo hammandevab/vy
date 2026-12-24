@@ -269,7 +269,8 @@ kod på åtta tecken. Öppna `vy://www.vyber.se/koppla` i VyberWeb, skriv koden 
 koden**. Sidan säger då exakt vad du godkänner: "En assistent (claude.ai) får bygga och publicera
 sidor på ada.sidor.vyber.se tills du tar bort den", och om koden begärdes från samma nätverk som du
 är på. Tryck **Godkänn**; klienten frågar i sin egen rad om sidan får veta vem du är. Sidan i
-webbläsaren går vidare av sig själv, och assistenten är kopplad. Du skriver aldrig ett lösenord
+webbläsaren säger till och har en länk tillbaka till assistenten: tryck på den, så är den kopplad
+(Claude Code, som körs på din egen dator, får svaret av sig själv). Du skriver aldrig ett lösenord
 eller en nyckel i webbläsaren. Godkänn bara en kod som du själv just fick av assistenten: ingen från
 vyber.se ber dig om en.
 
