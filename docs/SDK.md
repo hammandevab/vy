@@ -502,7 +502,10 @@ match bord.send() {
 - **Fart.** `doppler` ger takten för något som far förbi.
 - **Gränser.** 256 röster i listan, 64 hörda på en gång: `.priority` avgör vilka. 8 listor per frame.
   Innan användaren har tryckt på något svarar `send` `VyError::Gesture`. Skicka ändå i varje frame.
-- **Hörlurar.** Ctrl+Skift+M i klienten växlar mellan högtalare och hörlurar. I hörlurar hörs bakom,
+- **När allt smäller.** Ryms inte summan ger de starkaste ljuden vika, och musik och tal under dem hörs som förut.
+  Du behöver inte sänka allt för säkerhets skull. Det gäller `snd_play` också.
+- **Hörlurar.** Ctrl+Skift+M i klienten växlar mellan högtalare, hörlurar och mono. Volymen för fliken ändras med
+  hjulet över ljudmärket eller Ctrl+Skift och komma eller punkt. I hörlurar hörs bakom,
   framför, över och under; i två högtalare hörs vänster, höger, avstånd och väggar. Sidan får aldrig
   veta vilket. Säg gärna till användaren, som `modules/ljud` gör.
 

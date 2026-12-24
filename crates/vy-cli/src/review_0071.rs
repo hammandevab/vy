@@ -332,6 +332,7 @@ fn committed(text: &str) -> AddressField {
 fn view<'a>(tabs: &'a [TabInfo], address: &'a AddressField, width: f32) -> View<'a> {
     View {
         listening: None,
+        volume: 100,
         width,
         height: 600.0,
         tabs,

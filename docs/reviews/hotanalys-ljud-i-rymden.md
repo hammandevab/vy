@@ -35,6 +35,8 @@ gäller tills nästa kommer, så en sida kan låta utan att köra.
   eller fönstrets tråd. Listans byte och filens frames debiteras sidan i bränsle.
 - **Tryck, fokus och tystnad** som SPEC-F.2.5, SPEC-F.2.6 och SPEC-F.2.8, och märket i fliken står så länge något
   i listan ljuder. En sida som lämnas, laddas om eller stannar förlorar listan.
+- **Volym, mono och lyssningssätt** är klientens och syns i dess egen yta. Ingen import berättar dem. Volymen går inte
+  över klientens egen ljudstyrka.
 - **Skillnaden mot 1.3:** listan går vidare ohörd när sidan inte hörs, och hörs igen när användaren kommer
   tillbaka (SPEC-M.3.7). Det är samma flik som användaren själv valde, efter ett tryck i den, och Ctrl+M tystar den som
   förut. En lista som inte hörs håller inte ljudutgången öppen,

@@ -895,6 +895,8 @@ pub struct Shell {
     sound_live: bool,
     /// When the user last said how they listen, while the chrome says it.
     listening_ms: Option<i64>,
+    /// It has said so by itself since it was started.
+    listening_said: bool,
     /// The window has the keyboard focus, as far as it has said.
     focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
@@ -1064,6 +1066,7 @@ impl Shell {
             sound_last: None,
             sound_live: false,
             listening_ms: None,
+            listening_said: false,
             focused: true,
             ctrl_keys: (false, false),
             ctrl_from_lock: false,
@@ -1572,7 +1575,10 @@ impl Shell {
         };
         self.drop_lock(id);
         // A tab that is closed is no longer one the user has silenced.
-        self.audio.with(|m| m.set_muted(u64::from(id), false));
+        self.audio.with(|m| {
+            m.set_muted(u64::from(id), false);
+            m.set_volume(u64::from(id), 100);
+        });
         let mut tab = self.tabs.remove(index);
         retire_process(&mut tab, &mut self.retired, &self.reaper, grace_deadline());
         self.unpark();
@@ -3147,6 +3153,7 @@ impl Shell {
             withheld: self.withheld_shown(),
             close_again: self.close_again_shown(),
             sound: self.sound_shown,
+            volume: self.volume(),
             listening: self
                 .listening_ms
                 .map(|_| self.audio.with(|m| m.listening())),
@@ -4851,6 +4858,16 @@ impl Shell {
         });
         if let (true, Some(id)) = (sounds, shown) {
             self.sound_last = Some((id, now));
+            // Said once, by itself, where it matters and is not known.
+            if !self.listening_said
+                && self
+                    .audio
+                    .with(|m| !m.is_chosen() && m.has_places(u64::from(id)))
+            {
+                self.listening_said = true;
+                self.listening_ms = Some(now);
+                self.frame_dirty = true;
+            }
         }
         let lately = self
             .sound_last
@@ -4883,14 +4900,30 @@ impl Shell {
         self.mark_sound();
     }
 
-    /// The user listens the other way now, in headphones or to speakers
-    /// (SPEC-11.3.15): kept for the next time, and said in the address
+    /// The user hears `by` hundredths more of the shown tab, or less
+    /// (SPEC-11.3.6). Its page is told nothing.
+    pub fn turn_sound(&mut self, by: i32) {
+        if let Some(tab) = self.tabs.get(self.active).map(|t| u64::from(t.id)) {
+            self.audio.with(|m| {
+                let to = (i32::from(m.volume(tab)) + by).clamp(10, 100);
+                m.set_volume(tab, to as u8);
+            });
+            self.frame_dirty = true;
+        }
+    }
+
+    /// How much of the shown tab the user hears, in hundredths.
+    pub fn volume(&self) -> u8 {
+        self.tabs
+            .get(self.active)
+            .map_or(100, |t| self.audio.with(|m| m.volume(u64::from(t.id))))
+    }
+
+    /// The user listens the next way now: in headphones, in mono or to
+    /// speakers (SPEC-11.3.15): kept for the next time, and said in the address
     /// field for a moment. No page is told.
     pub fn toggle_listening(&mut self) {
-        let listening = match self.listening() {
-            Listening::Headphones => Listening::Speakers,
-            Listening::Speakers => Listening::Headphones,
-        };
+        let listening = self.listening().next();
         self.audio.with(|m| m.choose_listening(Some(listening)));
         if !self.config.headless {
             let _ = std::fs::write(self.config.data_dir.join(LISTENING_FILE), listening.name());
@@ -5639,6 +5672,11 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
+        if self.layout.sound.is_some_and(|r| r.contains(x, y)) {
+            let by = if lines { 10.0 } else { 0.5 };
+            self.turn_sound((-dy * by) as i32);
+            return;
+        }
         if self.page_point(x, y).is_some() {
             self.send_page_event(
                 event::SCROLL,
@@ -5801,6 +5839,11 @@ impl Shell {
                     if !repeat && !synthetic {
                         self.toggle_fullscreen();
                     }
+                    return true;
+                }
+                // Only while there is something to turn up or down.
+                (hid::COMMA | hid::PERIOD, true, _) if shift && self.sound_shown.is_some() => {
+                    self.turn_sound(if code == hid::COMMA { -10 } else { 10 });
                     return true;
                 }
                 (hid::M, true, _) => {
@@ -7482,6 +7525,10 @@ pub mod hid {
     pub const L: i32 = 0x0F;
     /// M.
     pub const M: i32 = 0x10;
+    /// The comma beside it.
+    pub const COMMA: i32 = 0x36;
+    /// The full stop.
+    pub const PERIOD: i32 = 0x37;
     /// T.
     pub const T: i32 = 0x17;
     /// V.

@@ -601,6 +601,17 @@ pub const CLOSE_AGAIN: &str = "Ctrl+W igen stänger fliken";
 /// silences the tab and lets it sound again. A click on the marker does
 /// the same.
 pub const SOUNDS: &str = "ljud · Ctrl+M tystar";
+
+/// [`SOUNDS`] of a tab the user hears `volume` hundredths of: the wheel
+/// over the marker, or Ctrl+Shift with comma and full stop, changes it.
+fn sound_label(silenced: bool, volume: u8) -> String {
+    match volume {
+        _ if silenced => SILENCED.into(),
+        100 => SOUNDS.into(),
+        v => format!("ljud {v} % · Ctrl+M tystar"),
+    }
+}
+
 /// See [`SOUNDS`].
 pub const SILENCED: &str = "tystad · Ctrl+M";
 
@@ -610,6 +621,7 @@ pub fn listens(listening: vy_audio::Listening) -> &'static str {
     match listening {
         vy_audio::Listening::Headphones => "ljud för hörlurar · Ctrl+Skift+M",
         vy_audio::Listening::Speakers => "ljud för högtalare · Ctrl+Skift+M",
+        vy_audio::Listening::Mono => "ljud i mono · Ctrl+Skift+M",
     }
 }
 
@@ -662,6 +674,8 @@ pub struct View<'a> {
     /// when the user has silenced the tab, the marker [`SILENCED`];
     /// `Some(false)` when it is heard, [`SOUNDS`].
     pub sound: Option<bool>,
+    /// How much of the tab the user hears, in hundredths.
+    pub volume: u8,
     /// The user just said how they listen: the marker [`listens`].
     pub listening: Option<vy_audio::Listening>,
     /// The page is loading (the bar under the address row).
@@ -1401,8 +1415,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         label
     });
     if let Some(silenced) = view.sound {
-        let label = if silenced { SILENCED } else { SOUNDS };
-        fixed += pill_w(text, styles.on, label);
+        fixed += pill_w(text, styles.on, &sound_label(silenced, view.volume));
     }
     if view.zoom != 1.0 {
         let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
@@ -1513,8 +1526,8 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         layout.sealed_box = Some(mark(&mut dl, text, styles.on, ACCENT, label));
     }
     if let Some(silenced) = view.sound {
-        let label = if silenced { SILENCED } else { SOUNDS };
-        layout.sound = Some(mark(&mut dl, text, styles.on, ACCENT, label));
+        let label = sound_label(silenced, view.volume);
+        layout.sound = Some(mark(&mut dl, text, styles.on, ACCENT, &label));
     }
     let quiet = styles.small_muted;
     if view.zoom != 1.0 {
@@ -2277,6 +2290,7 @@ mod tests {
             close_again: false,
             sound: None,
             listening: None,
+            volume: 100,
             loading: false,
             badges: &[],
             ask: None,

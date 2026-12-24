@@ -35,6 +35,22 @@ Mätningen är SADIE II, konsthuvudet D1 (University of York, Apache 2.0). `tool
 Ett mått huvud är inte användarens: vänster, höger och avstånd hörs säkert, framför och bakom oftast, upp och
 ned sämst. Så är det för alla spel utan egen mätning av spelaren.
 
+## När det blir för starkt
+
+Förut vreds hela summan ned. Sex fulla smällar tog musiken med sig 18 dB, i en tiondels sekund. Nu får ingen röst
+vara starkare än ett tak som sänks tills summan ryms, så det är smällarna som delar på platsen. Begränsaren finns kvar
+och håller summan prov för prov tills taket har kommit ned.
+
+| | Förut | Nu |
+| --- | --- | --- |
+| Musik 10–50 ms efter sex fulla smällar | −17 till −18,5 dB | −1,7 till −3,8 dB |
+| Ljus ton under fyra fulla basljud | −11,0 dB | −0,1 dB |
+| Smällen själv, 5–10 ms in | 8 019 | 11 959 |
+
+Taket ser inget i förväg: då skulle varje ljud komma 5 ms senare. Därför hörs en kort nedvridning i smällens första
+10 ms, där örat ändå är upptaget. Ljud som är lika starka ger vika lika mycket; vad som är viktigast säger sidan, med
+`Desk::duck`.
+
 ## Vad det kostar
 
 `cargo test --release -p vy-audio -- --ignored --nocapture cost`, i andel av en kärna på en molnmaskin (x86-64,

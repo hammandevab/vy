@@ -298,6 +298,7 @@ mod tests {
             sealed_box: false,
             withheld: None,
             listening: None,
+            volume: 100,
             close_again: false,
             sound: None,
             loading: false,

@@ -1137,14 +1137,21 @@ pub extern "C" fn webb_mute(on: i32) {
     with_page(|p| p.mixer.set_muted(TAB, on != 0));
 }
 
-/// The user listens in headphones (`on` 1) or to speakers (0)
+/// The user hears `percent` hundredths of the page (SPEC-11.3.6). No page
+/// is told.
+#[no_mangle]
+pub extern "C" fn webb_volume(percent: i32) {
+    with_page(|p| p.mixer.set_volume(TAB, percent.clamp(0, 100) as u8));
+}
+
+/// The user listens to speakers (0), in headphones (1) or in mono (2)
 /// (SPEC-11.3.15). No page is told.
 #[no_mangle]
-pub extern "C" fn webb_headphones(on: i32) {
-    let listening = if on != 0 {
-        vy_audio::Listening::Headphones
-    } else {
-        vy_audio::Listening::Speakers
+pub extern "C" fn webb_listening(way: i32) {
+    let listening = match way {
+        1 => vy_audio::Listening::Headphones,
+        2 => vy_audio::Listening::Mono,
+        _ => vy_audio::Listening::Speakers,
     };
     with_page(|p| p.mixer.choose_listening(Some(listening)));
 }

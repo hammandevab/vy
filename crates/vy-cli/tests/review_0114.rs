@@ -427,6 +427,7 @@ fn error_view(text: &mut TextEngine, styles: &Styles, width: f32, title: &str) -
     let address = AddressField::new();
     let view = View {
         listening: None,
+        volume: 100,
         width,
         height: 600.0,
         tabs: &tabs,

@@ -888,7 +888,7 @@ test('a live page\'s sound list is heard from the package\'s own files (SPEC-M.3
     const listen = async (headphones) => {
       const p = await openPackage(core, bytes, null, { live: true });
       p.init(1000, 760, 1);
-      p.headphones(headphones);
+      p.listening(headphones ? 1 : 0);
       p.audible(true);
       let ms = 0;
       const pcm = [];

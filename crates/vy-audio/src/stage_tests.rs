@@ -210,7 +210,11 @@ fn spec_m_3_6_the_listener_turns() {
 fn spec_m_3_6_a_place_is_heard_where_it_is_between_speakers() {
     let hear = |place| from_place(Listening::Speakers, place, 0);
     let [left, right] = hear([1.0, 0.0, 0.0]);
-    assert!(db(power(&right), power(&left).max(1e-9)) > 40.0);
+    let aside = db(power(&right), power(&left));
+    assert!(
+        (11.0..13.0).contains(&aside),
+        "never in one ear alone: {aside}"
+    );
     let [l, r] = hear([0.5, 0.0, 0.5]);
     assert_eq!(later(&l, &r), 0);
     let ahead = hear([0.0, 0.0, 1.0]);
@@ -992,8 +996,8 @@ fn spec_11_3_15_the_same_lists_are_the_same_bits() {
             })
     };
     for (listening, want) in [
-        (Listening::Speakers, 0xb35b_ddb7_54e9_c664u64),
-        (Listening::Headphones, 0x90d7_91f5_3837_271f),
+        (Listening::Speakers, 0xab59_eb2f_4530_be1cu64),
+        (Listening::Headphones, 0x5b5d_eb74_c485_c7a1),
     ] {
         let whole = hear(1_200, listening);
         assert!(power(&whole) > 1e5);

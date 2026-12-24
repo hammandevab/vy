@@ -29,6 +29,7 @@
 //! Elsewhere, and where no device opens, nothing is heard and everything
 //! else is the same.
 
+mod ceiling;
 mod ear;
 mod ear_table;
 mod echo;
@@ -41,6 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use ceiling::{Ceiling, Yield, LOOK};
 pub use stage::Listening;
 use stage::Stage;
 
@@ -58,9 +60,6 @@ const MASTER: i32 = 2;
 /// within 32 bits.
 const MOST: i32 = 32_767 * 1000;
 const LEAST: i32 = -32_768 * 1000;
-/// Frames the mix is made in at a time, in memory of its own on the
-/// stack: taking the mix allocates nothing.
-const CHUNK: usize = 480;
 /// With nothing played for this many frames, half a minute, the output
 /// is closed; the next play opens it again. A machine is not kept awake
 /// by a page that has fallen silent. (Like the block below, it is the
@@ -100,6 +99,11 @@ struct Voice {
     right: i16,
     /// When it began: the oldest gives way.
     born: u64,
+    /// How much it gives way to the others, and what it goes to within the
+    /// look; `new` until something of it is heard.
+    gives: Yield,
+    to: f32,
+    new: bool,
 }
 
 impl Voice {
@@ -155,6 +159,29 @@ impl Voice {
         }
     }
 
+    /// The loudest of its next look, in the sum's measure.
+    fn peak(&self) -> f32 {
+        let from = usize::try_from(self.pos >> 32).unwrap_or(usize::MAX);
+        let way = ((self.step * LOOK as u64) >> 32) as usize + 1;
+        let ahead = self.pcm.get(from..).unwrap_or_default();
+        let most = ahead.iter().take(way).map(|s| s.unsigned_abs()).max();
+        f32::from(most.unwrap_or(0)) * f32::from(self.left.max(self.right))
+    }
+
+    /// What it is multiplied with `phase` frames into the look.
+    fn gain(&self, phase: usize) -> f32 {
+        if self.gives.gain == self.to {
+            return self.to;
+        }
+        self.gives.gain + (self.to - self.gives.gain) * (phase as f32 / LOOK as f32)
+    }
+
+    /// Look ahead at how loud it is, under `ceiling`.
+    fn look(&mut self, ceiling: f32) {
+        self.to = self.gives.look(self.peak(), ceiling, self.new);
+        self.new = false;
+    }
+
     /// Let `frames` of the mix go by unheard.
     fn pass(&mut self, frames: u64) {
         self.pos = self.pos.saturating_add(self.step.saturating_mul(frames));
@@ -172,18 +199,21 @@ struct Fade([i32; 2]);
 impl Fade {
     /// The most frames until nothing at all is left.
     const FRAMES: u64 = 1_200;
-    const MOST: i32 = 1 << 29;
+    /// Twice the client's own loudness: what more there is has the ceiling
+    /// or the limiter turned down already, and it is gone in 15 ms.
+    const MOST: i32 = 1 << 26;
 
     fn is_over(self) -> bool {
         self.0 == [0, 0]
     }
 
-    /// `v` is cut off where it is.
-    fn cut(&mut self, v: &mut Voice) {
+    /// `v` is cut off where it is, `phase` frames into the look.
+    fn cut(&mut self, v: &mut Voice, phase: usize) {
         let mut next = [0i16];
         v.read(&mut next);
         for (at, strength) in self.0.iter_mut().zip([v.left, v.right]) {
-            *at = (*at + i32::from(next[0]) * i32::from(strength)).clamp(-Self::MOST, Self::MOST);
+            let one = given(i32::from(next[0]) * i32::from(strength), v.gain(phase));
+            *at = (*at + one).clamp(-Self::MOST, Self::MOST);
         }
     }
 
@@ -209,28 +239,36 @@ impl Fade {
 
 /// Holds the sum to the client's own loudness (SPEC-11.3.6) by turning
 /// it down, not by cutting it flat: at once when it would go over, both
-/// sides alike, and up again slowly when it has been under for a while.
-/// The wave keeps its shape, and nothing is held back to look ahead: a
-/// play is heard as soon as before. A sum that stays under is not
-/// touched.
+/// sides alike. Nothing is held back to look ahead: a play is heard as
+/// soon as before. A sum that stays under is not touched. It has to do
+/// only until the [`Ceiling`] has the loudest give way, and goes up again
+/// as quickly.
 #[derive(Clone, Copy)]
 struct Limiter {
     /// What the sum is multiplied with, of [`Limiter::ONE`].
     gain: i64,
     /// Frames until it may go up.
     hold: u32,
+    /// The most the sum has been since the last look, before it was turned
+    /// down.
+    most: i32,
+    /// Frames in which the ceiling comes down and takes over from it: it
+    /// goes up as fast as the sum comes down, so that nothing is turned
+    /// down twice.
+    handing: u32,
 }
 
 impl Limiter {
     const ONE: i64 = 1 << 30;
-    /// 20 ms: a whole wave of the lowest that is heard well, so that the
-    /// gain does not follow the wave itself.
-    const HOLD: u32 = RATE / 50;
+    /// 5 ms: a look of the ceiling.
+    const HOLD: u32 = LOOK as u32;
 
     fn new() -> Limiter {
         Limiter {
             gain: Self::ONE,
             hold: 0,
+            most: 0,
+            handing: 0,
         }
     }
 
@@ -244,6 +282,7 @@ impl Limiter {
                 (i64::from(s), MOST)
             }
         };
+        self.most = self.most.max(sum[0].abs()).max(sum[1].abs());
         for (s, most) in sum.map(over) {
             let most = i64::from(most);
             if (s * self.gain / Self::ONE).abs() > most.abs() {
@@ -251,17 +290,65 @@ impl Limiter {
                 self.hold = Self::HOLD;
             }
         }
+        self.handing = self.handing.saturating_sub(1);
         if self.gain == Self::ONE {
             return sum;
         }
         let out = sum.map(|s| ((i64::from(s) * self.gain) >> 30) as i32);
-        if self.hold > 0 {
+        if self.handing > 0 {
+            self.gain += ((Self::ONE - self.gain) >> 5) + 1;
+        } else if self.hold > 0 {
             self.hold -= 1;
         } else {
-            // Most of the way in 85 ms, and all the way.
-            self.gain += ((Self::ONE - self.gain) >> 12) + 1;
+            // Most of the way in 10 ms, and all the way.
+            self.gain += ((Self::ONE - self.gain) >> 9) + 1;
         }
         out.map(|s| s.clamp(LEAST, MOST))
+    }
+}
+
+/// What the user has done to all that is heard: both sides the same, and
+/// how much of it. Each goes to what it is to be in some 20 ms.
+struct Out {
+    /// Of 1 024.
+    mono: i32,
+    /// Of 100 times 1 024.
+    volume: i32,
+}
+
+impl Out {
+    const ALL: i32 = 100 * 1024;
+
+    fn new() -> Out {
+        Out {
+            mono: 0,
+            volume: Self::ALL,
+        }
+    }
+
+    /// Before the sum is held to the client's loudness.
+    #[inline(always)]
+    fn sides(&mut self, [l, r]: [i32; 2], mono: bool) -> [i32; 2] {
+        self.mono = (self.mono + if mono { 1 } else { -1 }).clamp(0, 1024);
+        if self.mono == 0 {
+            return [l, r];
+        }
+        let both = l / 2 + r / 2;
+        [l, r].map(|s| {
+            let way = i64::from(both) - i64::from(s);
+            (i64::from(s) + way * i64::from(self.mono) / 1024) as i32
+        })
+    }
+
+    /// After it.
+    #[inline(always)]
+    fn volume(&mut self, sum: [i32; 2], to: i32) -> [i32; 2] {
+        self.volume += (to - self.volume).clamp(-100, 100);
+        if self.volume == Self::ALL {
+            return sum;
+        }
+        let much = i64::from(self.volume);
+        sum.map(|s| (i64::from(s) * much / i64::from(Self::ALL)) as i32)
     }
 }
 
@@ -283,7 +370,14 @@ pub struct Mixer {
     voices: Vec<Voice>,
     fade: Fade,
     limiter: Limiter,
+    ceiling: Ceiling,
+    /// Frames until the next look at the sum.
+    look: usize,
     muted: HashSet<Tab>,
+    /// How much of a tab the user hears, in hundredths: all of one that is
+    /// not here.
+    volumes: HashMap<Tab, u8>,
+    out: Out,
     /// The tab that is shown in a window with the focus: the only one
     /// heard.
     audible: Option<Tab>,
@@ -313,7 +407,11 @@ impl Mixer {
             voices: Vec::new(),
             fade: Fade::default(),
             limiter: Limiter::new(),
+            ceiling: Ceiling::new(MOST as f32),
+            look: LOOK,
             muted: HashSet::new(),
+            volumes: HashMap::new(),
+            out: Out::new(),
             audible: None,
             clock: 0,
             taken: 0,
@@ -322,11 +420,11 @@ impl Mixer {
 
     /// The plays `gone` says so of are cut off where they are.
     fn cut(&mut self, gone: impl Fn(&Voice) -> bool) {
-        let (fade, muted) = (&mut self.fade, &self.muted);
+        let (fade, muted, phase) = (&mut self.fade, &self.muted, LOOK - self.look);
         self.voices.retain_mut(|v| {
             let goes = gone(v);
             if goes && !muted.contains(&v.tab) {
-                fade.cut(v);
+                fade.cut(v, phase);
             }
             !goes
         });
@@ -379,7 +477,7 @@ impl Mixer {
         };
         // After silence nothing is turned down for what was loud before.
         if !self.busy() {
-            self.limiter = Limiter::new();
+            self.turn_up();
         }
         let on = self.audible == Some(tab) && !self.muted.contains(&tab);
         let (sounds, opened) = (&self.sounds, &self.opened);
@@ -499,7 +597,7 @@ impl Mixer {
         }
         // After silence nothing is turned down for what was loud before.
         if !self.busy() {
-            self.limiter = Limiter::new();
+            self.turn_up();
         }
         self.clock += 1;
         let step = (u64::from(rate) << 32) / u64::from(RATE) * pitch as u64 / 1000;
@@ -513,8 +611,18 @@ impl Mixer {
             left: left as i16,
             right: right as i16,
             born: self.clock,
+            gives: Yield::new(),
+            to: 1.0,
+            new: true,
         });
         true
+    }
+
+    /// Nothing is turned down any more.
+    fn turn_up(&mut self) {
+        self.limiter = Limiter::new();
+        self.ceiling = Ceiling::new(MOST as f32);
+        self.look = LOOK;
     }
 
     /// Everything `tab` plays falls silent, and does not go on later
@@ -556,7 +664,7 @@ impl Mixer {
             // was turned down stays with what is left of that one.
             self.tell_stages(self.limiter.gain as f32 / Limiter::ONE as f32);
             self.fade.turn(self.limiter.gain);
-            self.limiter = Limiter::new();
+            self.turn_up();
         }
         other
     }
@@ -571,7 +679,7 @@ impl Mixer {
                 // it fades as if it had been cut.
                 for v in self.voices.iter_mut().filter(|v| v.tab == tab) {
                     let at = v.pos;
-                    self.fade.cut(v);
+                    self.fade.cut(v, LOOK - self.look);
                     v.pos = at;
                 }
             }
@@ -628,6 +736,33 @@ impl Mixer {
             || self.stages.values().chain(&self.ending).any(Stage::busy)
     }
 
+    /// The user hears `percent` of `tab`, at most all of it
+    /// (SPEC-11.3.6). Its page is told nothing.
+    pub fn set_volume(&mut self, tab: Tab, percent: u8) {
+        if percent >= 100 {
+            self.volumes.remove(&tab);
+        } else {
+            self.volumes.insert(tab, percent);
+        }
+    }
+
+    /// How much of `tab` the user hears, in hundredths.
+    pub fn volume(&self, tab: Tab) -> u8 {
+        self.volumes.get(&tab).copied().unwrap_or(100)
+    }
+
+    /// Whether how the user listens is what they have said, and not what
+    /// the system says or what is usual.
+    pub fn is_chosen(&self) -> bool {
+        self.chosen.is_some() || self.device == Listening::Headphones
+    }
+
+    /// Whether anything of `tab`'s list has a place: where it is heard
+    /// depends on how the user listens.
+    pub fn has_places(&self, tab: Tab) -> bool {
+        self.stages.get(&tab).is_some_and(Stage::has_places)
+    }
+
     /// Let `frames` of the mix go by unheard: what plays goes on and
     /// ends as if it were heard (SPEC-F.2.8).
     pub fn skip(&mut self, frames: u64) {
@@ -645,7 +780,7 @@ impl Mixer {
         for stage in self.stages.values_mut() {
             stage.skip(frames);
         }
-        self.limiter = Limiter::new();
+        self.turn_up();
     }
 
     /// The next `out.len() / 2` frames of the mix, left and right in
@@ -654,8 +789,14 @@ impl Mixer {
     /// loudness, and the sum is held to that ([`Limiter`], SPEC-11.3.6).
     pub fn mix(&mut self, out: &mut [i16]) {
         self.taken += out.len() as u64 / 2;
-        for part in out.chunks_mut(CHUNK * 2) {
+        let mut out = out;
+        while !out.is_empty() {
+            // Never past a look, so that the mix is the same in however
+            // many pieces it is taken.
+            let n = (out.len() / 2).min(self.look);
+            let (part, rest) = out.split_at_mut(2 * n);
             self.mix_part(part);
+            out = rest;
         }
     }
 
@@ -670,17 +811,30 @@ impl Mixer {
             }
             return;
         }
-        let (mut left, mut right) = ([0i32; CHUNK], [0i32; CHUNK]);
-        let mut one = [0i16; CHUNK];
+        let (mut left, mut right) = ([0i32; LOOK], [0i32; LOOK]);
+        let mut one = [0i16; LOOK];
+        let (phase, ceiling) = (LOOK - self.look, self.ceiling.at());
         for v in &mut self.voices {
             // What is not heard goes by without being worked out.
             if self.muted.contains(&v.tab) || (v.left, v.right) == (0, 0) {
                 v.pass(frames as u64);
                 continue;
             }
+            if v.new && ceiling < f32::INFINITY {
+                v.look(ceiling);
+            }
+            v.new = false;
             v.read(&mut one[..frames]);
-            add(&mut left[..frames], &one[..frames], v.left);
-            add(&mut right[..frames], &one[..frames], v.right);
+            if v.gives.gain == 1.0 && v.to == 1.0 {
+                add(&mut left[..frames], &one[..frames], v.left);
+                add(&mut right[..frames], &one[..frames], v.right);
+                continue;
+            }
+            for (n, one) in one[..frames].iter().enumerate() {
+                let gain = v.gain(phase + n + 1);
+                left[n] += given(i32::from(*one) * i32::from(v.left), gain);
+                right[n] += given(i32::from(*one) * i32::from(v.right), gain);
+            }
         }
         self.voices.retain(|v| !v.ended());
         if !self.fade.is_over() {
@@ -692,14 +846,66 @@ impl Mixer {
         }
         // Whole numbers that do not overflow: in any order the same sum.
         for stage in self.stages.values_mut().chain(&mut self.ending) {
-            stage.mix(&mut left[..frames], &mut right[..frames]);
+            stage.mix(&mut left[..frames], &mut right[..frames], ceiling);
         }
         self.ending.retain(|s| !s.is_over());
+        let mono = self.listening() == Listening::Mono;
+        let volume = self.audible.map_or(100, |tab| self.volume(tab));
+        let volume = i32::from(volume) * 1024;
         for (o, (l, r)) in out.chunks_exact_mut(2).zip(left.into_iter().zip(right)) {
-            let s = self.limiter.take([l, r]);
+            let s = self.limiter.take(self.out.sides([l, r], mono));
+            let s = self.out.volume(s, volume);
             o[0] = (s[0] / (1000 * MASTER)) as i16;
             o[1] = (s[1] / (1000 * MASTER)) as i16;
         }
+        self.look -= frames;
+        if self.look == 0 {
+            self.look_at_the_sum();
+        }
+    }
+
+    /// A look has gone by: the loudest give way when the sum was over.
+    fn look_at_the_sum(&mut self) {
+        self.look = LOOK;
+        let sum = std::mem::take(&mut self.limiter.most);
+        for v in &mut self.voices {
+            v.gives.gain = v.to;
+        }
+        let from_lists = self
+            .stages
+            .values_mut()
+            .fold(0.0, |most: f32, s| most.max(s.loudest()));
+        let none = self.ceiling.is_none();
+        if none && sum <= MOST {
+            return;
+        }
+        let mut loudest = from_lists * 1000.0;
+        for v in &mut self.voices {
+            if none {
+                // It was not looked at while there was no ceiling.
+                v.look(f32::INFINITY);
+            }
+            if Some(v.tab) == self.audible && !self.muted.contains(&v.tab) {
+                loudest = loudest.max(v.gives.heard());
+            }
+        }
+        let was = self.ceiling.at();
+        self.ceiling.look(sum as f32, loudest);
+        if self.ceiling.at() < was {
+            self.limiter.handing = 2 * LOOK as u32;
+        }
+        for v in &mut self.voices {
+            v.look(self.ceiling.at());
+        }
+    }
+}
+
+/// `one` as much as `gain` leaves of it.
+fn given(one: i32, gain: f32) -> i32 {
+    if gain == 1.0 {
+        one
+    } else {
+        (one as f32 * gain) as i32
     }
 }
 
@@ -1348,11 +1554,16 @@ mod tests {
         for _ in 0..VOICES {
             assert!(m.play(1, 2, 1000, 1000, 1000));
         }
-        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MAX / 2));
+        let most = i16::MAX / 2;
+        let near = |out: Vec<i16>, most: i16| {
+            out.iter()
+                .all(|s| (most / 2..=most).contains(s) || (most..=most / 2).contains(s))
+        };
+        assert!(near(heard(&mut m, 480), most));
         for _ in 0..VOICES {
             assert!(m.play(1, 3, 1000, 1000, 1000));
         }
-        assert!(heard(&mut m, 480).iter().all(|s| *s == i16::MIN / 2));
+        assert!(near(heard(&mut m, 480), i16::MIN / 2));
         // One play at full strength is half the swing.
         assert!(m.play(1, 2, 1000, 0, 1000));
         let out = heard(&mut m, 1);
@@ -1613,6 +1824,92 @@ mod tests {
         }
     }
 
+    /// How much there is of a tone of `hz` in `out`'s left side.
+    fn part(out: &[i16], hz: f64) -> f64 {
+        let turn = std::f64::consts::TAU * hz / f64::from(RATE);
+        let (mut a, mut b) = (0.0, 0.0);
+        for (i, s) in out.iter().step_by(2).enumerate() {
+            let (sin, cos) = (turn * i as f64).sin_cos();
+            a += f64::from(*s) * sin;
+            b += f64::from(*s) * cos;
+        }
+        a.hypot(b) * 4.0 / out.len() as f64
+    }
+
+    /// SPEC-11.3.6: when all together is too loud it is the loudest that
+    /// gives way. Something quiet under six bangs is as strong as without
+    /// them from 10 ms on, and the bangs are as loud as there is room for;
+    /// when they are gone the mix is the same bits as if they had not been.
+    #[test]
+    fn spec_11_3_6_the_loudest_give_way() {
+        let hear = |bangs: usize, list: bool| {
+            let mut m = Mixer::new();
+            m.set_audible(Some(1));
+            assert!(m.add(1, 1, 48_000, &sine(96_000, 48_000, 3_000.0, 3_000.0)));
+            assert!(m.add(1, 2, 48_000, &sine(9_600, 48_000, 100.0, 32_000.0)));
+            assert!(m.play(1, 1, 1000, 1000, 1000));
+            heard(&mut m, 4_800);
+            if list {
+                let mut bytes = vec![0u8; 40];
+                bytes[20..24].copy_from_slice(&1.0f32.to_le_bytes());
+                bytes[28..32].copy_from_slice(&1.0f32.to_le_bytes());
+                for key in 1..=bangs as u32 {
+                    let mut v = [0u8; vy_abi::scene::VOICE_BYTES];
+                    v[..4].copy_from_slice(&key.to_le_bytes());
+                    v[4] = 2;
+                    v[32..34].copy_from_slice(&1000u16.to_le_bytes());
+                    v[34..36].copy_from_slice(&1000u16.to_le_bytes());
+                    bytes.extend(v);
+                }
+                assert!(m.scene(1, &bytes));
+            } else {
+                (0..bangs).for_each(|_| assert!(m.play(1, 2, 1000, 1000, 1000)));
+            }
+            heard(&mut m, 76_800)
+        };
+        let alone = hear(0, false);
+        for list in [false, true] {
+            let out = hear(6, list);
+            assert!(out.iter().all(|s| s.unsigned_abs() <= 16_384));
+            for at in [480, 960, 4_800] {
+                let part = |of: &[i16]| part(&of[2 * at..2 * (at + 480)], 3_000.0);
+                let left = part(&out) / part(&alone);
+                assert!((0.8..1.1).contains(&left), "{list} at {at}: {left:.2}");
+            }
+            let most = |of: &[i16]| of.iter().map(|s| s.unsigned_abs()).max().unwrap();
+            assert!(most(&out[2 * 1_200..2 * 2_400]) > 14_000);
+            assert!(out[2 * 60_000..] == alone[2 * 60_000..]);
+        }
+    }
+
+    /// SPEC-11.3.6: how much the user hears of a tab is that tab's, and
+    /// both sides are the same for one who has said so; neither is heard
+    /// as a jump.
+    #[test]
+    fn spec_11_3_6_the_user_turns_a_tab_down_and_hears_both_sides_alike() {
+        let mut m = Mixer::new();
+        m.set_audible(Some(1));
+        for tab in [1, 2] {
+            assert!(m.add(tab, 1, 48_000, &tone(48_000, 10_000)));
+        }
+        assert!(m.play(1, 1, 1000, 0, 1000));
+        assert_eq!(heard(&mut m, 1), [5_000, 0]);
+        m.set_volume(1, 40);
+        let out = heard(&mut m, 2_000);
+        let left: Vec<i16> = out.iter().step_by(2).copied().collect();
+        assert!(left.windows(2).all(|w| (0..=8).contains(&(w[0] - w[1]))));
+        assert_eq!(out[3_998..], [2_000, 0]);
+        m.choose_listening(Some(Listening::Mono));
+        let out = heard(&mut m, 2_000);
+        assert!(out[..2_000].chunks(2).all(|s| s[0] >= s[1]));
+        assert_eq!(out[3_998..], [1_000, 1_000]);
+        assert_eq!((m.volume(1), m.volume(2)), (40, 100));
+        m.choose_listening(None);
+        m.set_audible(Some(2));
+        assert!(m.play(2, 1, 0, 1000, 1000));
+        assert_eq!(heard(&mut m, 2_000)[3_998..], [0, 5_000]);
+    }
+
     /// SPEC-11.3.6: the mix is the same however it is taken, in blocks of
     /// any size, and the same bits on every machine: plays at several
     /// rates and pitches, one cut off, more than there is room for.
@@ -1655,7 +1952,7 @@ mod tests {
         let h = whole.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, s| {
             (h ^ u64::from(*s as u16)).wrapping_mul(0x0000_0100_0000_01b3)
         });
-        assert_eq!(h, 0xb9e2_f4cc_2997_ff2b, "{h:#018x}");
+        assert_eq!(h, 0xa912_6357_a099_d2b6, "{h:#018x}");
     }
 
     // ---- granskning 0051 (docs/reviews/0051-abi-1.3-ljud.md) --------------

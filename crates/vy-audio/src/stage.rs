@@ -8,6 +8,7 @@
 //! whether it is heard: voices that begin together stay together. What is
 //! heard is `f32`, with nothing but `+`, `-`, `*`, `/` and square roots.
 
+use crate::ceiling::Yield;
 use crate::ear::{self, Ears, HARMONICS, LATEST};
 use crate::echo::Echo;
 use crate::qoa::{ahead, Band, Sound};
@@ -34,6 +35,10 @@ const MOST_LEAVING: usize = MAX_HEARD;
 const MOST_SOUGHT: usize = 8;
 /// The most a stage gives the mixer: far over what the limiter turns down.
 const LOUDEST: f32 = 400_000.0;
+/// How far to a side speakers have a voice go: the other one has it too,
+/// 12 dB weaker. All of it in one ear is no place, and hurts in the
+/// headphones of someone who has not said so.
+const ASIDE: f32 = 0.88;
 /// The most frames a stage lets go by at once: a year.
 const LONGEST: u64 = 366 * 86_400 * RATE as u64;
 
@@ -45,6 +50,8 @@ pub enum Listening {
     Speakers,
     /// A place is what a head does to it.
     Headphones,
+    /// Both sides are the same: for one ear, or one speaker.
+    Mono,
 }
 
 impl Listening {
@@ -53,12 +60,22 @@ impl Listening {
         match self {
             Listening::Speakers => "speakers",
             Listening::Headphones => "headphones",
+            Listening::Mono => "mono",
+        }
+    }
+
+    /// The one after it, around: what a key press chooses.
+    pub fn next(self) -> Listening {
+        match self {
+            Listening::Speakers => Listening::Headphones,
+            Listening::Headphones => Listening::Mono,
+            Listening::Mono => Listening::Speakers,
         }
     }
 
     /// The one [`Listening::name`] says.
     pub fn named(name: &str) -> Option<Listening> {
-        [Listening::Speakers, Listening::Headphones]
+        [Listening::Speakers, Listening::Headphones, Listening::Mono]
             .into_iter()
             .find(|l| l.name() == name)
     }
@@ -162,6 +179,8 @@ struct Heard {
     done: bool,
     /// The two steps of the filter that muffles, for each channel.
     dull: [[f32; 2]; 2],
+    /// How much it gives way to the others.
+    gives: Yield,
 }
 
 struct Voice {
@@ -371,10 +390,10 @@ impl Listener {
                 tone.left = left;
                 tone.open = open((1.0 - wall) * air);
             }
-            Listening::Speakers => {
+            Listening::Speakers | Listening::Mono => {
                 // As much in all, wherever it is.
                 tone.sides = [left, -left]
-                    .map(|s| ((1.0 + s) * 0.5).max(0.0).sqrt())
+                    .map(|s| ((1.0 + ASIDE * s) * 0.5).max(0.0).sqrt())
                     .map(|s| s * through * gain);
                 let behind = (-forward).max(0.0);
                 tone.open = open((1.0 - wall) * air * (1.0 - 0.2 * behind));
@@ -420,6 +439,11 @@ pub struct Stage {
     /// Frames gone by since the voices were last seen to, when nothing is
     /// heard.
     owed: u64,
+    /// What no voice is louder than, and the loudest of this block and of
+    /// those before it.
+    ceiling: f32,
+    loudest: f32,
+    before: f32,
 }
 
 impl Stage {
@@ -443,6 +467,9 @@ impl Stage {
             full: false,
             taken: BLOCK,
             owed: 0,
+            ceiling: f32::INFINITY,
+            loudest: 0.0,
+            before: 0.0,
         }
     }
 
@@ -751,10 +778,16 @@ impl Stage {
 
     /// The next `left.len()` frames, added in thousandths of a sample as
     /// the mixer's own plays are.
-    pub fn mix(&mut self, left: &mut [i32], right: &mut [i32]) {
+    /// None of its voices is louder than `ceiling`, in the mixer's
+    /// measure too.
+    pub fn mix(&mut self, left: &mut [i32], right: &mut [i32], ceiling: f32) {
         if !self.is_live() {
             self.skip(left.len() as u64);
             return;
+        }
+        if self.on {
+            // One on its way out keeps the ceiling it went out under.
+            self.ceiling = ceiling / 1000.0;
         }
         let mut done = 0;
         while done < left.len() {
@@ -775,8 +808,22 @@ impl Stage {
         }
     }
 
+    /// Whether anything that goes on in it has a place.
+    pub fn has_places(&self) -> bool {
+        self.voices.iter().any(|v| v.goes_on() && v.wish.placed)
+    }
+
+    /// The loudest a voice has been since this was last asked, and may
+    /// still be in what is left of the block.
+    pub fn loudest(&mut self) -> f32 {
+        let most = self.before.max(self.loudest);
+        self.before = self.loudest;
+        most
+    }
+
     /// Make the next block.
     fn block(&mut self) {
+        (self.before, self.loudest) = (self.before.max(self.loudest), 0.0);
         self.desk.out = [[0.0; BLOCK]; 2];
         let Some(head) = self.head else {
             return;
@@ -797,11 +844,14 @@ impl Stage {
 
         let mut send = [0.0; BLOCK];
         let mut sought = 0;
+        // The ceiling, and the loudest under it.
+        let mut under = (self.ceiling, 0.0);
         self.full = false;
         for v in self.leaving.iter_mut().chain(&mut self.voices) {
             self.full |= v.heard.is_some();
-            v.sound_out(&mut self.desk, &mut send, &mut sought);
+            v.sound_out(&mut self.desk, &mut send, &mut sought, &mut under);
         }
+        self.loudest = under.1;
         // What is left goes to the loops, long before they go round.
         for v in &mut self.voices {
             let turn = v.turn();
@@ -904,6 +954,7 @@ impl Stage {
                             change: if whole { 0.0 } else { 1.0 / JOIN },
                         },
                         dull: [[0.0; 2]; 2],
+                        gives: Yield::new(),
                     }));
                 }
                 None => {}
@@ -914,7 +965,13 @@ impl Stage {
 
 impl Voice {
     /// The voice's block, added to the desk and to what goes to the echo.
-    fn sound_out(&mut self, desk: &mut Desk, send: &mut Block, sought: &mut usize) {
+    fn sound_out(
+        &mut self,
+        desk: &mut Desk,
+        send: &mut Block,
+        sought: &mut usize,
+        under: &mut (f32, f32),
+    ) {
         let from = match self.life {
             Life::Playing(from) => from,
             // It has ended, and what is left of it goes out.
@@ -957,6 +1014,7 @@ impl Voice {
             h.envelope.change = -1.0 / JOIN;
         }
         h.done = h.envelope.is_out();
+        let begins = h.tone.is_none();
         let was = h.tone.unwrap_or(self.to);
         let mut is = was;
         is.glide(&self.to);
@@ -966,11 +1024,29 @@ impl Voice {
         let channels = usize::from(self.sound.channels);
         h.source.fill(&self.sound, turn, place, ahead);
         let mut raw = [0i16; BLOCK];
+        let mut peak = 0;
         for (c, band) in h.band.iter_mut().enumerate().take(channels) {
             h.source.read(c, frac, step, &mut raw[from..]);
+            peak = raw.iter().fold(peak, |most, s| most.max(s.unsigned_abs()));
             band.copy_within(BLOCK.., 0);
             for (b, r) in band[LATEST..].iter_mut().zip(raw) {
                 *b = f32::from(r);
+            }
+        }
+        // The loudest give way, before anything else is done to them.
+        let strong = |t: &Tone| t.ears[0].max(t.sides[0]).max(t.sides[1]);
+        let to = h.gives.look(
+            f32::from(peak) * strong(&was).max(strong(&is)),
+            under.0,
+            begins,
+        );
+        under.1 = under.1.max(h.gives.heard());
+        let give = std::mem::replace(&mut h.gives.gain, to);
+        if (give, to) != (1.0, 1.0) {
+            for band in &mut h.band[..channels] {
+                for (x, t) in band[LATEST..].iter_mut().zip(&RAMP) {
+                    *x *= give + (to - give) * t;
+                }
             }
         }
         h.source

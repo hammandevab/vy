@@ -808,8 +808,15 @@ fn spec_m_3_9_a_list_is_tried_again_and_goes_on_unheard() {
     assert!(!shell.sound_silenced());
     shell.frame();
     assert!(shell.poll_in().is_some(), "the word goes by itself");
-    assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
-    assert_eq!(shell.listening(), Listening::Speakers);
+    for next in [Listening::Mono, Listening::Speakers] {
+        assert!(shell.key(hid::M, true, CTRL | modifier::SHIFT, false));
+        assert_eq!(shell.listening(), next);
+    }
+    // And so is how much of the tab they hear.
+    for (key, volume) in [(hid::COMMA, 90), (hid::PERIOD, 100), (hid::PERIOD, 100)] {
+        assert!(shell.key(key, true, CTRL | modifier::SHIFT, false));
+        assert_eq!(shell.volume(), volume);
+    }
 
     // The page is left, and its list with it.
     shell.navigate_tab(tab, quiet_page(&dir), true);

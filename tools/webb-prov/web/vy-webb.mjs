@@ -558,9 +558,13 @@ async function start(core, load) {
     audible(on) {
       x.webb_audible(on ? 1 : 0);
     },
-    /** The user listens in headphones, or to speakers (SPEC-11.3.15). */
-    headphones(on) {
-      x.webb_headphones(on ? 1 : 0);
+    /** The user listens to speakers (0), in headphones (1) or in mono (2) (SPEC-11.3.15). */
+    listening(way) {
+      x.webb_listening(way);
+    },
+    /** The user hears `percent` hundredths of the page (SPEC-11.3.6). */
+    volume(percent) {
+      x.webb_volume(percent);
     },
     /** The user silences the page, or lets it sound again (SPEC-F.2.8). */
     mute(on) {
@@ -859,7 +863,8 @@ async function startWorker(opening, options, caller, onHost = null) {
     idGrant: call('idGrant'),
     audible: call('audible'),
     mute: call('mute'),
-    headphones: call('headphones'),
+    listening: call('listening'),
+    volume: call('volume'),
     mix: call('mix'),
     skip: call('skip'),
     displayList: call('displayList'),
