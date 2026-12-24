@@ -253,6 +253,75 @@ fn a_figure_goes_from_pose_to_pose() {
     assert_eq!((meshes, bends(&ops).len()), (rigid, skin));
 }
 
+/// Two in the same body: what is uploaded once is drawn twice, each where
+/// it stands, and each part in the tint the page says.
+#[test]
+fn a_body_is_shared_and_each_part_has_its_tint() {
+    crate::mock::reset();
+    let bytes = djupet("svardsman.vyt");
+    let mut one = Figure::new(&bytes, ResourceId(1)).unwrap();
+    let mut two = one.again();
+    while one.upload_next().unwrap() {}
+    assert!(two.ready(), "what one uploads the other has");
+    assert!(!two.upload_next().unwrap());
+    let pose = one.clip("Vakt", 0.0, Some("Hips")).unwrap();
+    one.go(pose.clone(), 1.0, space::place([1.0, 0.0, 0.0], 0.0));
+    two.go(pose, 1.0, space::place([5.0, 0.0, 0.0], 0.0));
+    let mut f = Frame::begin();
+    f.scene(&scene()).unwrap();
+    one.bends(&mut f, [1.0; 3]).unwrap();
+    two.bends_by(&mut f, |k| [0.25 * (k + 1) as f32, 0.5, 1.0])
+        .unwrap();
+    f.end().unwrap();
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let sent: Vec<(i32, f32, f32)> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Bend { model, args, .. } => {
+                let f = |i: usize| f32::from_le_bytes(args[i..i + 4].try_into().unwrap());
+                Some((*model, f(12), f(52)))
+            }
+            _ => None,
+        })
+        .collect();
+    let parts = sent.len() / 2;
+    assert!(parts > 0 && sent.len() == 2 * parts);
+    for (k, (a, b)) in sent[..parts].iter().zip(&sent[parts..]).enumerate() {
+        assert_eq!(a.0, b.0, "the same model");
+        assert_eq!((a.1, b.1), (1.0, 5.0));
+        let own = one.asset().parts[k].tint[0];
+        assert_eq!((a.2, b.2), (own, own * 0.25 * (k + 1) as f32));
+    }
+}
+
+/// A hat is measured against the head it was drawn with, and goes with it.
+#[test]
+fn what_is_worn_goes_with_the_joint() {
+    let bytes = djupet("svardsman.vyt");
+    let mut fig = Figure::new(&bytes, ResourceId(1)).unwrap();
+    let hat = space::place([0.0, 1.6, 0.0], 0.0);
+    assert_eq!(fig.worn("Head", &hat), None, "before it stands anywhere");
+    // At rest it is where it was put.
+    let rest = fig.asset().rest();
+    fig.go(rest, 1.0, Mesh::IDENTITY);
+    let at = fig.worn("Head", &hat).unwrap();
+    let still = space::apply(&at, [0.0; 3]);
+    assert!(
+        space::length(space::sub(still, [0.0, 1.6, 0.0])) < 0.25,
+        "{still:?}"
+    );
+    // In a stride it keeps its way from the head, wherever that is.
+    let far = |fig: &Figure| {
+        let hat = space::apply(&fig.worn("Head", &hat).unwrap(), [0.0; 3]);
+        space::length(space::sub(hat, fig.point("Head", [0.0; 3])))
+    };
+    let was = far(&fig);
+    let run = fig.clip("Spring", 0.3, Some("Hips")).unwrap();
+    fig.go(run, 1.0, space::place([7.0, 0.0, 2.0], 1.2));
+    assert!((far(&fig) - was).abs() < 1e-3);
+    assert_eq!(fig.worn("Hatt", &hat), None);
+}
+
 /// A crowd sends each one where it stands with the joints of the pose it
 /// shares, and has no pose it was not given this frame.
 #[test]

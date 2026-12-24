@@ -17,7 +17,9 @@
 //! in ABI 1.9 with [`Things::draw`] (`MANY`); figures and crowds need ABI
 //! 1.9 for their bent skin (`BEND`, SPEC appendix L).
 
+use alloc::rc::Rc;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 
 use crate::asset::{mul, Asset, Part, Pose, IDENTITY, M34};
 use crate::error::VyError;
@@ -27,28 +29,30 @@ use crate::prelude::ResourceId;
 use crate::sight::{moved, Sight};
 use crate::space::{apply, V3};
 
-/// An asset, its parts uploaded so far and its painted image.
+/// An asset, its parts uploaded so far and its painted image. A copy is of
+/// the same: what one uploads the others have.
+#[derive(Clone)]
 struct Uploaded<'a> {
-    asset: Asset<'a>,
-    ids: Vec<ModelId>,
+    asset: Rc<Asset<'a>>,
+    ids: Rc<RefCell<Vec<ModelId>>>,
     image: ResourceId,
 }
 
 impl<'a> Uploaded<'a> {
     fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
         Ok(Uploaded {
-            asset: Asset::parse(bytes).map_err(|_| VyError::Arg)?,
-            ids: Vec::new(),
+            asset: Rc::new(Asset::parse(bytes).map_err(|_| VyError::Arg)?),
+            ids: Rc::default(),
             image,
         })
     }
 
     fn ready(&self) -> bool {
-        self.ids.len() == self.asset.parts.len()
+        self.ids.borrow().len() == self.asset.parts.len()
     }
 
     fn upload_next(&mut self) -> Result<bool, VyError> {
-        self.asset.upload_next(&mut self.ids)
+        self.asset.upload_next(&mut self.ids.borrow_mut())
     }
 
     /// The part's mesh at `m`, `tint` times its own colour.
@@ -99,6 +103,18 @@ impl<'a> Figure<'a> {
             world: Vec::new(),
             at: IDENTITY,
         })
+    }
+
+    /// Another of the same, with a pose of its own: it shares what was read
+    /// and what is uploaded, so that a second player in the same body costs
+    /// neither memory nor a frame of reading.
+    pub fn again(&self) -> Self {
+        Figure {
+            body: self.body.clone(),
+            pose: None,
+            world: Vec::new(),
+            at: IDENTITY,
+        }
     }
 
     /// What was read: its clips, its nodes and their rest.
@@ -161,6 +177,21 @@ impl<'a> Figure<'a> {
         }
     }
 
+    /// Where in the world a thing is that goes with the joint `name` and was
+    /// put at `m` on the figure as its skin was bound: a hat measured
+    /// against the head it is drawn with. `None` for what is no joint, or
+    /// before the first [`Figure::go`].
+    pub fn worn(&self, name: &str, m: &M34) -> Option<M34> {
+        let asset = self.asset();
+        let node = asset.node(name)?;
+        let world = self.world.get(node)?;
+        let bound = asset.skins.iter().find_map(|s| {
+            let k = s.joints.iter().position(|&j| usize::from(j) == node)?;
+            s.inverse_binds.get(k)
+        })?;
+        Some(mul(&self.at, &mul(&mul(world, bound), m)))
+    }
+
     /// Draws its rigid parts, what it holds: among the frame's meshes,
     /// before [`Frame::look`] (SPEC-D.4.2).
     pub fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
@@ -169,7 +200,7 @@ impl<'a> Figure<'a> {
             return Ok(());
         }
         b.asset
-            .meshes(f, &b.ids, &self.at, &self.world, |_, part, m| {
+            .meshes(f, &b.ids.borrow(), &self.at, &self.world, |_, part, m| {
                 b.mesh(part, m, [1.0; 3])
             })
     }
@@ -177,13 +208,20 @@ impl<'a> Figure<'a> {
     /// Draws its skin, bent, `tint` times its own colours: after the
     /// layer's settings and before its glass (SPEC-L.2.3).
     pub fn bends(&self, f: &mut Frame, tint: V3) -> Result<(), VyError> {
+        self.bends_by(f, |_| tint)
+    }
+
+    /// The same with a tint for each part, by its place in
+    /// [`Asset::parts`]: a figure whose skin, hair and clothes are parts of
+    /// their own, painted grey, is drawn in the colours the player chose.
+    pub fn bends_by(&self, f: &mut Frame, tint: impl Fn(usize) -> V3) -> Result<(), VyError> {
         let b = &self.body;
         if self.world.is_empty() {
             return Ok(());
         }
         b.asset
-            .bends(f, &b.ids, &self.at, &self.world, |_, part, m| {
-                b.mesh(part, m, tint)
+            .bends(f, &b.ids.borrow(), &self.at, &self.world, |k, part, m| {
+                b.mesh(part, m, tint(k))
             })
     }
 }
@@ -259,7 +297,7 @@ impl<'a> Crowd<'a> {
     ) -> Result<(), VyError> {
         let b = &self.body;
         let joints = self.poses.get(pose).ok_or(VyError::Arg)?;
-        for (part, &id) in b.asset.parts.iter().zip(&b.ids) {
+        for (part, &id) in b.asset.parts.iter().zip(b.ids.borrow().iter()) {
             if let Some(skin) = part.skin {
                 let mut mesh = b.mesh(part, *at, tint);
                 mesh.image = mesh.image.map(|_| image);
@@ -325,7 +363,7 @@ impl<'a> Things<'a> {
                 .asset
                 .parts
                 .iter()
-                .zip(&b.ids)
+                .zip(b.ids.borrow().iter())
                 .map(|(part, &id)| {
                     let instances: Vec<Instance> = self
                         .at
