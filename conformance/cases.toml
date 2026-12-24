@@ -11652,3 +11652,68 @@ events = [
   {kind = "key_down", code = 40, after_frames = 115},
   {kind = "key_down", code = 26, after_frames = 5},
 ]
+
+# ljud: ljudlistan (ABI 1.10, bilaga M). Klienten spelar filerna ur paketet; det sidan ber om, lista
+# för lista, står i sound/<sound>.txt med ett facit för Vys egen blandning (SPEC-11.3.15).
+
+[[case]]
+name = "ljud-1000x760@1"
+module = "ljud"
+width = 1000
+height = 760
+scale = 1
+semantic = "ljud"
+resources = [
+  {path = "modules/ljud/res/bi.qoa"},
+  {path = "modules/ljud/res/knack.qoa"},
+  {path = "modules/ljud/res/tal.qoa"},
+  {path = "modules/ljud/res/lugn-matta.qoa"},
+  {path = "modules/ljud/res/lugn-slag.qoa"},
+  {path = "modules/ljud/res/lugn-klocka.qoa"},
+  {path = "modules/ljud/res/jakt.qoa"},
+]
+
+[[case]]
+name = "ljud-420x760@2"
+module = "ljud"
+width = 420
+height = 760
+scale = 2
+resources = [
+  {path = "modules/ljud/res/bi.qoa"},
+  {path = "modules/ljud/res/knack.qoa"},
+  {path = "modules/ljud/res/tal.qoa"},
+  {path = "modules/ljud/res/lugn-matta.qoa"},
+  {path = "modules/ljud/res/lugn-slag.qoa"},
+  {path = "modules/ljud/res/lugn-klocka.qoa"},
+  {path = "modules/ljud/res/jakt.qoa"},
+]
+
+# In genom dörren medan biet flyger och hackspetten hackar: jaktmusiken tar över på taktstrecket,
+# radion talar och musiken sjunker undan, och huset ekar.
+[[case]]
+name = "ljud-1000x760@1-hus"
+module = "ljud"
+width = 1000
+height = 760
+scale = 1
+frames = 260
+semantic = "ljud-hus"
+sound = "ljud-hus"
+resources = [
+  {path = "modules/ljud/res/bi.qoa"},
+  {path = "modules/ljud/res/knack.qoa"},
+  {path = "modules/ljud/res/tal.qoa"},
+  {path = "modules/ljud/res/lugn-matta.qoa"},
+  {path = "modules/ljud/res/lugn-slag.qoa"},
+  {path = "modules/ljud/res/lugn-klocka.qoa"},
+  {path = "modules/ljud/res/jakt.qoa"},
+]
+events = [
+  {kind = "key_down", code = 7, after_frames = 5},            # D: åt höger
+  {kind = "pointer_down", x = 614, y = 120, after_frames = 40},   # Jaktmusik
+  {kind = "pointer_up", x = 614, y = 120, after_frames = 2},
+  {kind = "pointer_down", x = 842, y = 120, after_frames = 100},  # Radion talar
+  {kind = "pointer_up", x = 842, y = 120, after_frames = 2},
+  {kind = "key_up", code = 7, after_frames = 20},
+]

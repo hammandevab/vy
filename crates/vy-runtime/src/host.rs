@@ -34,7 +34,8 @@ use crate::page::PageMemory;
 use crate::rng::Rng;
 use crate::{
     ClockSource, Transport, FUEL_PER_DRAW_BYTE, FUEL_PER_FILE_BYTE, FUEL_PER_HOST_BYTE,
-    FUEL_PER_MODEL_BYTE, FUEL_PER_READ_BYTE, FUEL_PER_SOUND_BYTE, FUEL_PER_TRIANGLE,
+    FUEL_PER_MODEL_BYTE, FUEL_PER_READ_BYTE, FUEL_PER_SCENE_BYTE, FUEL_PER_SOUND_BYTE,
+    FUEL_PER_SOUND_FRAME, FUEL_PER_TRIANGLE,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -992,6 +993,21 @@ pub enum Sound {
         /// The sound's id.
         id: u32,
     },
+    /// `snd_open` made sound `id` of a file in the package, whose form
+    /// (SPEC-M.2.3) the runtime has tried: its bytes are the client's own,
+    /// which has the package ([`crate::Runtime::file`]).
+    Open {
+        /// The sound's id.
+        id: u32,
+        /// The resource the file is.
+        resource: u32,
+    },
+    /// `snd_scene`: the page's sound list is this from now
+    /// (SPEC-M.3.1), read and tried as [`vy_abi::scene::Scene`] does.
+    Scene {
+        /// Its bytes as the page wrote them.
+        bytes: Vec<u8>,
+    },
     /// `snd_play`: sound `id` once from its start.
     Play {
         /// The sound's id.
@@ -1008,13 +1024,17 @@ pub enum Sound {
 /// The sounds of an instance (SPEC-F.2.2 to SPEC-F.2.5).
 #[derive(Debug, Default)]
 pub(crate) struct Sounds {
-    /// The living sounds and their lengths in bytes.
-    live: std::collections::BTreeMap<u32, usize>,
+    /// The living sounds.
+    live: std::collections::BTreeMap<u32, Living>,
     bytes: usize,
     /// The last id given; an id is never given twice.
     last: u32,
     /// Plays answered with 0 since the page's last frame began.
     pub(crate) plays: i32,
+    /// Lists answered with 0 since then (SPEC-M.3.2).
+    pub(crate) scenes: i32,
+    /// The list that holds now, as the client has it or will.
+    scene: Vec<u8>,
     /// The user has pressed a button or a key in the page since it was
     /// loaded (SPEC-F.2.5).
     pub(crate) pressed: bool,
@@ -1032,10 +1052,22 @@ pub(crate) struct Sounds {
     /// How many places of `asked` are empty, and how many hold a play.
     empty: usize,
     kept_plays: usize,
+    /// Where in `asked` the lists are.
+    unsent_scenes: std::collections::VecDeque<usize>,
     /// For a test: how many places of the queue the drops have gone
     /// through, closing up included.
     #[cfg(test)]
     pub(crate) gone_through: u64,
+}
+
+/// A living sound: what it counts for of SPEC-F.2.2's bytes, and what a
+/// voice of it is tried against. A sound of `snd_open` counts for none.
+#[derive(Clone, Copy, Debug)]
+struct Living {
+    bytes: usize,
+    samples: u32,
+    channels: u8,
+    opened: bool,
 }
 
 /// Where a sound the client has not taken is in the queue, and where
@@ -1052,6 +1084,11 @@ struct Unsent {
 /// every sound that lives (SPEC-F.2.7: a host that never takes plays
 /// nothing anyway).
 const MAX_ASKED: usize = 4_096;
+/// Nor is it kept more lists for than this: as many as a page gets in two
+/// frames. A host that takes after every call never has more than a
+/// frame's, and is handed each of them, since a voice that is gone from
+/// one list begins anew with the next (SPEC-M.3.3).
+const MAX_UNSENT_SCENES: usize = 16;
 /// The queue is closed up when more of it than this is empty places,
 /// and they are more than half of it.
 const MAX_EMPTY: usize = 64;
@@ -1074,10 +1111,36 @@ impl Sounds {
     /// A new living sound of `bytes`, at `rate`, that [`Sounds::room`]
     /// has let through: its id.
     fn add(&mut self, rate: u32, bytes: &[u8]) -> u32 {
+        let living = Living {
+            bytes: bytes.len(),
+            samples: (bytes.len() / 2) as u32,
+            channels: 1,
+            opened: false,
+        };
+        self.new_sound(living, |id| Sound::Sample {
+            id,
+            rate,
+            bytes: bytes.to_vec(),
+        })
+    }
+
+    /// A new living sound of the file `resource`, whose form is `shape`,
+    /// that [`Sounds::room`] has let through: its id.
+    fn open(&mut self, resource: u32, shape: vy_abi::scene::Shape) -> u32 {
+        let living = Living {
+            bytes: 0,
+            samples: shape.samples,
+            channels: shape.channels,
+            opened: true,
+        };
+        self.new_sound(living, |id| Sound::Open { id, resource })
+    }
+
+    fn new_sound(&mut self, living: Living, asked: impl FnOnce(u32) -> Sound) -> u32 {
         self.last += 1;
         let id = self.last;
-        self.live.insert(id, bytes.len());
-        self.bytes += bytes.len();
+        self.live.insert(id, living);
+        self.bytes += living.bytes;
         self.unsent.insert(
             id,
             Unsent {
@@ -1085,12 +1148,31 @@ impl Sounds {
                 plays: Vec::new(),
             },
         );
-        self.asked.push(Some(Sound::Sample {
-            id,
-            rate,
+        self.asked.push(Some(asked(id)));
+        id
+    }
+
+    /// The list `bytes`, which the import has let through, holds from now
+    /// and is kept for the host, unless it is the one that holds already.
+    fn set_scene(&mut self, bytes: &[u8]) {
+        if self.scene == bytes {
+            return;
+        }
+        self.scene.clear();
+        self.scene.extend_from_slice(bytes);
+        if self.unsent_scenes.len() >= MAX_UNSENT_SCENES {
+            if let Some(at) = self.unsent_scenes.pop_front() {
+                self.asked[at] = None;
+                self.empty += 1;
+                if self.empty > MAX_EMPTY && self.empty * 2 > self.asked.len() {
+                    self.close_up(true);
+                }
+            }
+        }
+        self.unsent_scenes.push_back(self.asked.len());
+        self.asked.push(Some(Sound::Scene {
             bytes: bytes.to_vec(),
         }));
-        id
     }
 
     /// A play of the living sound `id` that the import has let through,
@@ -1118,6 +1200,7 @@ impl Sounds {
         self.unsent.clear();
         self.empty = 0;
         self.kept_plays = 0;
+        self.unsent_scenes.clear();
         std::mem::take(&mut self.asked)
             .into_iter()
             .flatten()
@@ -1128,10 +1211,10 @@ impl Sounds {
     /// host has not taken yet is taken back, with its plays: the host is
     /// never handed it, and has nothing to drop.
     fn drop_sound(&mut self, id: u32) -> bool {
-        let Some(len) = self.live.remove(&id) else {
+        let Some(living) = self.live.remove(&id) else {
             return false;
         };
-        self.bytes -= len;
+        self.bytes -= living.bytes;
         match self.unsent.remove(&id) {
             Some(sound) => {
                 #[cfg(test)]
@@ -1167,16 +1250,18 @@ impl Sounds {
             .retain(|s| matches!(s, Some(s) if plays || !matches!(s, Sound::Play { .. })));
         self.empty = 0;
         self.kept_plays = 0;
+        self.unsent_scenes.clear();
         for sound in self.unsent.values_mut() {
             sound.plays.clear();
         }
         for (at, s) in self.asked.iter().enumerate() {
             match s {
-                Some(Sound::Sample { id, .. }) => {
+                Some(Sound::Sample { id, .. } | Sound::Open { id, .. }) => {
                     if let Some(sound) = self.unsent.get_mut(id) {
                         sound.at = at;
                     }
                 }
+                Some(Sound::Scene { .. }) => self.unsent_scenes.push_back(at),
                 Some(Sound::Play { id, .. }) => {
                     self.kept_plays += 1;
                     if let Some(sound) = self.unsent.get_mut(id) {
@@ -1188,8 +1273,10 @@ impl Sounds {
         }
     }
 
-    fn living(&self, id: i32) -> bool {
-        u32::try_from(id).is_ok_and(|id| self.live.contains_key(&id))
+    /// Whether `snd_play` may play `id`: a living sound that `snd_sample`
+    /// made (SPEC-F.2.4, SPEC-M.2.1).
+    fn plays_id(&self, id: i32) -> bool {
+        u32::try_from(id).is_ok_and(|id| self.live.get(&id).is_some_and(|s| !s.opened))
     }
 
     /// For a test (granskning 0051): as if `given` sounds had been made
@@ -3039,7 +3126,7 @@ pub(crate) fn snd_drop(host: &mut Host, sound: i32) -> i32 {
 pub(crate) fn snd_play(host: &mut Host, sound: i32, left: i32, right: i32, pitch: i32) -> i32 {
     // Tried in the order SPEC-F.2.4 gives: the arguments, the
     // press, then the plays of this frame.
-    let fits = host.sounds.living(sound)
+    let fits = host.sounds.plays_id(sound)
         && (0..=snd::MAX_GAIN).contains(&left)
         && (0..=snd::MAX_GAIN).contains(&right)
         && (snd::MIN_PITCH..=snd::MAX_PITCH).contains(&pitch);
@@ -3055,6 +3142,60 @@ pub(crate) fn snd_play(host: &mut Host, sound: i32, left: i32, right: i32, pitch
     host.sounds.plays += 1;
     host.sounds.play(sound as u32, left, right, pitch);
     err::OK
+}
+
+/// `snd_open` (SPEC-M.2.1, SPEC-M.2.2): a sound of a file in the package.
+pub(crate) fn snd_open(host: &mut Host, id: i32) -> i32 {
+    let Some(file) = host.files.get(&id).cloned() else {
+        return host.refuse("snd_open", &err::E_RESOURCE.into());
+    };
+    // The heads of its frames are gone through, here and in the window
+    // again, whether or not they are right.
+    let frames = file.len() / vy_abi::scene::qoa_frame_bytes(vy_abi::scene::QOA_FRAME, 1) + 1;
+    host.owe((frames as u64).saturating_mul(FUEL_PER_SOUND_FRAME));
+    let opened = match vy_abi::scene::Shape::read(&file) {
+        None => Err(err::E_ARG),
+        Some(shape) => host.sounds.room(0).map(|()| shape),
+    };
+    match opened {
+        Ok(shape) => host.sounds.open(id as u32, shape) as i32,
+        Err(code) => host.refuse("snd_open", &code.into()),
+    }
+}
+
+/// `snd_scene` (SPEC-M.3.1, SPEC-M.3.2): the page's whole sound list.
+pub(crate) fn snd_scene(host: &mut Host, mem: &mut dyn PageMemory, ptr: i32, count: i32) -> i32 {
+    use vy_abi::scene::{Scene, HEAD_BYTES, MAX_SCENES_PER_FRAME, MAX_VOICES, VOICE_BYTES};
+    let result = (|| {
+        if !(0..=MAX_VOICES).contains(&count) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        let len = HEAD_BYTES as i32 + count * VOICE_BYTES as i32;
+        let bytes = slice(host, mem, ptr, len, "sound list", len as u32)?;
+        // Read and tried here and in the window, and mixed there: paid
+        // for whatever is answered.
+        host.owe((len as u64).saturating_mul(FUEL_PER_SCENE_BYTE));
+        let fits = |v: vy_abi::scene::Voice| {
+            let sound = host.sounds.live.get(&v.sound);
+            sound.is_some_and(|s| v.fits(s.samples, s.channels))
+        };
+        if !Scene::read(&bytes).is_some_and(|s| s.voices().all(fits)) {
+            return Err(Fault::Code(err::E_ARG));
+        }
+        if !host.sounds.pressed {
+            return Err(err::E_GESTURE.into());
+        }
+        if host.sounds.scenes >= MAX_SCENES_PER_FRAME {
+            return Err(Fault::Code(err::E_QUOTA));
+        }
+        host.sounds.scenes += 1;
+        host.sounds.set_scene(&bytes);
+        Ok(err::OK)
+    })();
+    match result {
+        Ok(ok) => ok,
+        Err(fault) => host.refuse("snd_scene", &fault),
+    }
 }
 
 // network (SPEC-5.2.7): the headless host answers from canned responses

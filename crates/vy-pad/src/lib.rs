@@ -6,6 +6,8 @@
 //! Read through XInput on Windows and the joystick devices on Linux; on
 //! other systems no gamepad is read, and no page is told of one.
 
+#![deny(missing_docs)]
+
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 

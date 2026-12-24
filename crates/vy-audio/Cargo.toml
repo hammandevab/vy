@@ -12,7 +12,7 @@ description = "Vy's sound: what the pages play, mixed and sent to the system's o
 [dependencies]
 vy-abi.workspace = true
 
-# The system's wave output, `waveOut*` of winmm (SPEC-11.3.6). The same
+# WASAPI, the system's sound output (SPEC-11.3.6), over COM. The same
 # crate and version vy-shell and softbuffer already use on Windows: nothing
 # new in the tree. ALSA on Linux is opened at run time and needs no crate.
 [target.'cfg(windows)'.dependencies]
@@ -20,6 +20,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Media",
     "Win32_Media_Audio",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Threading",
 ] }
 
 # `dlopen` of libasound.so.2 on Linux: the libc crate the tree already has

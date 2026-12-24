@@ -59,6 +59,8 @@ else
   cp "$1" "$app/Contents/MacOS/vy-shell"
 fi
 chmod 755 "$app/Contents/MacOS/vy-shell"
+# The licence of the measured ear in vy-audio goes with the binary.
+cp "$root/crates/vy-audio/LICENSE-SADIE-II" "$app/Contents/Resources/"
 
 sed "s/@VERSION@/$version/g" "$root/tools/macos/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" > /dev/null

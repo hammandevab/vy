@@ -742,9 +742,7 @@ impl<T: IpcTransport> TabLoop<T> {
         }
         // What the page asked of sound, in order (SPEC appendix F): this
         // process reaches no sound device (SPEC-F.2.9).
-        for sound in rt.take_sounds() {
-            out.push(ToShell::Sound(sound));
-        }
+        out.extend(crate::ipc::sounds_sent(rt.take_sounds()));
         let ime = rt.ime_rect();
         if ime != self.last_ime {
             self.last_ime = ime;

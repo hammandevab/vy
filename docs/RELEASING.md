@@ -10,7 +10,7 @@ en GitHub Release:
 
 | Fil | Innehåll |
 | --- | --- |
-| `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp` och `LICENSE`, för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
+| `vy-<version>-<mål>.zip` | `vy-cli`, `vy-dev`, `vy-publish`, `vy-serve`, `vy-shell`, `studio.vyp`, `LICENSE` och `LICENSE-SADIE-II` (Apache 2.0, för hörlursfiltren i klienten), för `x86_64-unknown-linux-gnu`, `aarch64-apple-darwin` och `x86_64-pc-windows-msvc` |
 | `vy-<version>-macos-app.zip` | `Vy.app`: klienten som Mac-program, för Apple Silicon och Intel i en binär (`tools/macos_app.sh`, `docs/MAC.md`) |
 | `vy-site-<version>.zip` | den publika sajtens tjugosex paket (ett per utkast i `conformance/manifests/` utom Studio, som bara körs lokalt; ett utkast för en ABI som ingen släppt klient har hoppas över, om det inte namnges i `VY_SITE_AHEAD`), `dev.key.pub` och `previews/` (`tools/publish_site.sh`) |
 | `vy-conformance-<version>.zip` | konformanssviten för andra klienter (`tools/package_conformance.sh`, SPEC-12.1.2) |

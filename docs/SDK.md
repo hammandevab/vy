@@ -392,12 +392,26 @@ Det kräver ingen capability, men: ingenting spelas innan användaren har tryckt
 tangent i sidan (`VyError::Gesture` tills dess), och sidan hörs bara medan dess flik visas i ett
 fönster som har fokus. Högst 64 spelningar per frame (`VyError::Quota`) och 32 som ljuder
 samtidigt; en till tystar den äldsta. En spelning har inget handtag och ingen slinga: den tar slut
-när ljudet gör det. Styrkorna läggs ihop, och summan av allt sidan spelar kläms vid det en enda
-spelning på full styrka ger (klientens egen ljudstyrka, SPEC-11.3.6): ett spel där flera ljud hörs
-på en gång spelar därför inget av dem på full styrka. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
+när ljudet gör det. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
 adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar som en som hörs.
 `snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
 `modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
+
+**Så låter det i klienten** (SPEC-11.3.6; klientens eget mått, som ingen sida kan läsa av):
+
+- **Styrkan.** Styrkorna läggs ihop, och summan hålls inom det en enda spelning på full styrka ger.
+  Går den över ger de starkaste ljuden vika inom 10 ms, och det som är svagare än de hörs som förut:
+  musiken går vidare när det smäller. Lämna plats ändå: ljud på full styrka har ingen kvar att vara
+  starkare än när något ska höras över dem.
+- **Takten.** Ett ljud i 48 000 prover i sekunden som spelas i sin egen takt kopieras rakt av. Allt
+  annat läses genom ett filter som kostar klienten omkring fyra gånger så mycket och hörs lika rent.
+  Spara därför i 24 000 det som inte har någon diskant att tala om, så blir det hälften så stort.
+- **Slutet.** Ett ljud som bryts tonas ut på högst 15 ms. Ett ljud som tar slut av sig självt tonas
+  inte: låt det sluta i tystnad.
+- **Samtidigt.** Spelningar direkt efter varandra i samma anrop börjar på samma prov. Lager av samma
+  musik ligger därför i takt om de startas så, utan `snd::sample` eller `snd::drop` emellan.
+- **Mät.** `vy-cli sound <fall> --out <fil>.wav` kör ett konformansfall, blandar det som klienten
+  gör och skriver filen, hur starkt det är i LUFS och hur högt toppen når i dBTP.
 
 **Inspelat ljud.** Klienten avkodar inget, så en sida som har inspelat ljud bär det komprimerat och
 avkodar det själv. `vy_sdk::qoa` är avkodaren för QOA ("Quite OK Audio", en kanal): omkring 3,2
@@ -431,6 +445,79 @@ sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha d
 Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft musen låst med Ctrl+W först
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
+
+### Ljud i rymden och musik (ABI 1.10, under arbete)
+
+ABI 1.10 är under arbete: ingen klient med den är släppt. Den lägger till två saker (SPEC bilaga M).
+Klienten spelar QOA-filer direkt ur paketet, i en eller två kanaler, och sidan skickar en **ljudlista**
+i varje frame: vem som lyssnar, var allt är, vad som är i vägen och hur rummet klingar. Resten gör
+klienten. Den lägger varje ljud på sin plats runt huvudet och låter allt glida, så att inget knäpper.
+Sidan räknar aldrig på prover, och musik ligger kvar i paketet i stället för i modulens minne.
+
+`vy_sdk::sound` är vägen dit. Ett `Desk` är sidans mixerbord:
+
+```rust
+use vy_sdk::sound::{behind, Bus, Clip, Desk, Listener, Room, Tune, Voice};
+
+const MUSIK: Bus = Bus(1);
+const TAL: Bus = Bus(2);
+
+// I init: filerna ur manifestet. Kostar ingen avkodning.
+let steg = Clip::open(ResourceId(1))?;
+let matta = Clip::open(ResourceId(2))?;
+let trummor = Clip::open(ResourceId(3))?;
+let mut bord = Desk::new();
+bord.set_bus(MUSIK, 0.6);
+bord.duck(TAL, MUSIK, 0.3);                       // musiken sjunker undan när någon talar
+bord.music.bus = MUSIK;
+bord.music.play(Tune::new(vec![matta, trummor], 120.0, 4)); // två lager, 120 slag, 4/4
+
+// När något händer:
+bord.shot(Voice::new(steg).at([3.0, 0.0, 5.0]).reach(2.0, 40.0));
+
+// I varje frame:
+bord.frame(now_ms());
+bord.listener = Listener { at: öra, forward: blick, up: [0.0, 1.0, 0.0] };
+bord.hold(1, Voice::new(motor).looped().at(bilen));  // låter så länge den nämns
+match bord.send() {
+    Err(VyError::Gesture) => {} // ingen har tryckt än: rita ändå
+    svar => svar?,
+}
+```
+
+- **Plats.** Ett ljud med `.at` hörs från platsen och måste ha en kanal. Inom `reach`s första mått är
+  det fullt starkt, vid det andra tyst. Utan `.at` hörs det lika överallt: musik, menyer, berättaren.
+- **Ett ljud som saknas.** `Clip::open(id).unwrap_or_default()` ger ett tyst klipp, så att sidan fungerar
+  utan det.
+- **Två sorters ljud.** `shot` spelar en gång. `hold(namn, …)` ljuder så länge sidan nämner det i varje
+  frame, och flyttar sig dit den säger.
+- **Musik.** Lagren i en `Tune` är lika långa och går i takt på provet. `music.layer(1, 0.0, 600.0)`
+  tonar ut ett av dem, `music.next(låt)` byter vid nästa taktstreck utan skarv och `music.stop()`
+  slutar. En melodi går runt av sig själv; `.around(från, till)` ger den ett förspel och `.once()` ett slut.
+- **Väggar.** `behind(fritt, öra, plats, bredvid)` frågar ditt spel hur fri vägen är: `fritt(a, b)`
+  svarar 0–1, hur långt en stråle når. Den frågar också på sidorna, så att ljud smyger runt hörn.
+  Svaret är vad `.muffle` tar emot.
+- **Rum.** `Room::feel(fritt, öra, 2)` känner av rummet med två strålar per frame. `room.echo()` ger
+  ekot till `bord.echo` och `room.amount()` hur mycket varje ljud ska ge till det.
+- **Fart.** `doppler` ger takten för något som far förbi.
+- **Gränser.** 256 röster i listan, 64 hörda på en gång: `.priority` avgör vilka. 8 listor per frame.
+  Innan användaren har tryckt på något svarar `send` `VyError::Gesture`. Skicka ändå i varje frame.
+- **När allt smäller.** Ryms inte summan ger de starkaste ljuden vika, och musik och tal under dem hörs som förut.
+  Du behöver inte sänka allt för säkerhets skull. Det gäller `snd_play` också.
+- **Hörlurar.** Ctrl+Skift+M i klienten växlar mellan högtalare, hörlurar och mono. Volymen för fliken ändras med
+  hjulet över ljudmärket eller Ctrl+Skift och komma eller punkt. I hörlurar hörs bakom,
+  framför, över och under; i två högtalare hörs vänster, höger, avstånd och väggar. Sidan får aldrig
+  veta vilket. Säg gärna till användaren, som `modules/ljud` gör.
+
+`python3 tools/ljud/qoa.py encode in.wav ut.qoa` gör filerna, av 16 bitar i en eller två kanaler. Spara
+det som har en plats i 48 000 prover i sekunden: örat hör på diskanten om något är bakom eller framför.
+I manifestet är de resurser med `"mime": "application/octet-stream"`. En stereominut i 32 000 prover är
+1,6 MB.
+
+**Pröva.** `vy-cli sound <fall> --headphones --out fil.wav` skriver det användaren hör. Ett konformansfall
+med `sound = "namn"` har allt sidan bad om, lista för lista, som facit i `conformance/sound/namn.txt`.
+Ligg runt −23 LUFS med toppar under −1 dBTP. `modules/ljud` är hela exemplet: en gård och ett hus att gå
+omkring i. Manifestet ska ha `"abi": "1.10"`.
 
 ### Identitet (ABI 1.4)
 

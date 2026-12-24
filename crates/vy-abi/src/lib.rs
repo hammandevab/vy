@@ -5,11 +5,16 @@
 #![no_std]
 #![deny(missing_docs)]
 
+#[cfg(test)]
+extern crate std;
+
+pub mod scene;
+
 /// ABI major version.
 pub const ABI_MAJOR: u32 = 1;
-/// ABI minor version: 2 since the additions of SPEC appendix E (SPEC-E.1.1);
-/// 1 was appendix D (SPEC-D.1.1).
-pub const ABI_MINOR: u32 = 9;
+/// ABI minor version: 10 since the additions of SPEC appendix M
+/// (SPEC-M.1.1).
+pub const ABI_MINOR: u32 = 10;
 /// Value returned by the `abi_version` import: `MAJOR * 100 + MINOR` (SPEC-5.2.1).
 pub const ABI_VERSION: i32 = (ABI_MAJOR * 100 + ABI_MINOR) as i32;
 /// Import namespace every module import must use (SPEC-4.2.2).
@@ -2431,6 +2436,23 @@ pub const IMPORTS_1_9: &[Sig] = &[
     },
 ];
 
+/// The imports ABI 1.10 adds, numbered on from the 80 of 1.9: imports 81
+/// and 82 (SPEC-M.2.1, SPEC-M.3.1).
+pub const IMPORTS_1_10: &[Sig] = &[
+    Sig {
+        name: "snd_open",
+        params: &[I32],
+        result: Some(I32),
+        args: "id: i32",
+    },
+    Sig {
+        name: "snd_scene",
+        params: &[I32, I32],
+        result: Some(I32),
+        args: "ptr: i32, count: i32",
+    },
+];
+
 /// The limits of identity (SPEC appendix G.2).
 pub mod id {
     /// The most bytes of a server's challenge (SPEC-G.2.2).
@@ -2456,6 +2478,7 @@ pub fn imports() -> impl Iterator<Item = (&'static Sig, u32)> {
         .chain(IMPORTS_1_7.iter().map(|s| (s, 7)))
         .chain(IMPORTS_1_8.iter().map(|s| (s, 8)))
         .chain(IMPORTS_1_9.iter().map(|s| (s, 9)))
+        .chain(IMPORTS_1_10.iter().map(|s| (s, 10)))
 }
 
 /// Look up an import signature by name, in any minor version.
@@ -2476,7 +2499,6 @@ pub fn export(name: &str) -> Option<&'static Sig> {
 
 #[cfg(test)]
 mod tests {
-    extern crate std;
 
     use super::*;
 
@@ -3494,8 +3516,8 @@ mod tests {
 
     /// SPEC-K.1.1: ABI 1.8 only appends: the 51 imports of 1.0 to 1.7
     /// keep their numbers, minor versions and signatures, and 1.8 adds
-    /// imports 52 to 61; no name is there twice. That a 1.9 client answers
-    /// 109 is `spec_l_1_1_abi_1_9_only_adds`.
+    /// imports 52 to 61; no name is there twice. What 1.9
+    /// adds is in `spec_l_1_1_abi_1_9_only_adds`.
     #[test]
     fn spec_k_1_1_a_1_8_client_returns_108() {
         assert!(imports().count() >= 61);
@@ -3800,16 +3822,42 @@ mod tests {
         assert_eq!(&id::ASSERTION_MAGIC, b"VYA1");
     }
 
-    /// SPEC-L.1.1: a 1.9 client answers 109 and minor 9, and only appends:
-    /// the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
+    /// SPEC-M.1.1: a 1.10 client answers 110 and minor 10, and only
+    /// appends: the 80 imports of 1.0 to 1.9 keep their numbers, minor
+    /// versions and signatures, and 1.10 adds imports 81 and 82. No
+    /// opcode, event kind or capability is added: their tables are the
+    /// ones the tests of 1.0 to 1.9 hold.
+    #[test]
+    fn spec_m_1_1_abi_1_10_only_adds() {
+        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 10, 110));
+        assert_eq!(imports().count(), 82);
+        for (i, (sig, minor)) in imports().enumerate().skip(80) {
+            assert_eq!(
+                (*sig, minor),
+                (IMPORTS_1_10[i - 80], 10),
+                "import {}",
+                i + 1
+            );
+            assert_eq!(import_since(sig.name), Some(10));
+        }
+        for (i, (a, _)) in imports().enumerate() {
+            assert!(
+                imports().skip(i + 1).all(|(b, _)| a.name != b.name),
+                "{} twice",
+                a.name
+            );
+        }
+    }
+
+    /// SPEC-L.1.1: ABI 1.9 only appends (that a 1.10 client answers 110 is
+    /// `spec_m_1_1_abi_1_10_only_adds`): the 61 imports of 1.0 to 1.8 keep their numbers, minor versions and
     /// signatures, and 1.9 adds imports 62 to 80 and the opcodes 0x15 to
     /// 0x25, which no earlier version has and none reserves; no event kind
     /// or capability is added.
     #[test]
     fn spec_l_1_1_abi_1_9_only_adds() {
-        assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 9, 109));
-        assert_eq!(imports().count(), 80);
-        for (i, (sig, minor)) in imports().enumerate().skip(61) {
+        assert!(imports().count() >= 80);
+        for (i, (sig, minor)) in imports().enumerate().skip(61).take(19) {
             assert_eq!((*sig, minor), (IMPORTS_1_9[i - 61], 9), "import {}", i + 1);
             assert_eq!(import_since(sig.name), Some(9));
         }
@@ -4204,7 +4252,7 @@ mod tests {
             imports().position(|(s, _)| s.name == "dl_picture"),
             Some(79)
         );
-        assert_eq!(imports().count(), 80);
+        assert!(imports().count() >= 80);
         let d = op::ADDED_1_9[16];
         assert_eq!((d.code, d.name, d.bytes), (op::PICTURE, "PICTURE", "31"));
         assert_eq!(1 + 4 * 4 + 5 * 2 + 4, 31);

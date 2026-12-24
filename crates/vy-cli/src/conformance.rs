@@ -44,6 +44,9 @@ pub struct Case {
     pub frames: u32,
     /// Name under `conformance/semantic/` to compare the tree with, if any.
     pub semantic: Option<String>,
+    /// Name under `conformance/sound/` to compare what the page asks of
+    /// sound with ([`crate::sound::score`]), if any.
+    pub sound: Option<String>,
     /// Capabilities the headless host grants (SPEC-8.2.1).
     pub capabilities: Capabilities,
     /// Steps replayed after the first frame.
@@ -202,6 +205,12 @@ impl Case {
         root.join("conformance/manifests")
             .join(format!("{}.json", self.module))
     }
+    /// The file of what the page asks of sound, when the case has one.
+    fn sound_path(&self, root: &Path) -> Option<PathBuf> {
+        let name = self.sound.as_ref()?;
+        Some(root.join(format!("conformance/sound/{name}.txt")))
+    }
+
     fn semantic_path(&self, root: &Path) -> Option<PathBuf> {
         self.semantic
             .as_ref()
@@ -746,6 +755,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
         scale: Option<f32>,
         frames: Option<u32>,
         semantic: Option<String>,
+        sound: Option<String>,
         capabilities: Capabilities,
         events: Vec<Step>,
         resources: Vec<CaseResource>,
@@ -763,13 +773,14 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
         if d.shell
             && (!d.events.is_empty()
                 || d.semantic.is_some()
+                || d.sound.is_some()
                 || !d.fetch.is_empty()
                 || !d.state.is_empty()
                 || d.identity.is_some()
                 || d.messaging.is_some()
                 || d.capabilities != Capabilities::default())
         {
-            bail!("case {name}: a shell case has no events, fetch, state, semantic tree, identity or capabilities (the policy grants, SPEC-8.2.3)");
+            bail!("case {name}: a shell case has no events, fetch, state, semantic tree, sound, identity or capabilities (the policy grants, SPEC-8.2.3)");
         }
         // Without the capability the page cannot read what is stored, so
         // a preset would say nothing.
@@ -798,6 +809,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
             // One frame after init, then one per event that asks for it.
             frames: d.frames.unwrap_or(1 + d.events.len() as u32),
             semantic: d.semantic,
+            sound: d.sound,
             capabilities: d.capabilities,
             events: d.events,
             resources: d.resources,
@@ -850,6 +862,7 @@ pub fn parse_cases(text: &str) -> Result<Vec<Case>> {
             "semantic" => {
                 d.semantic = Some(Scalar::parse(value, line)?.str(key, line)?.to_string())
             }
+            "sound" => d.sound = Some(Scalar::parse(value, line)?.str(key, line)?.to_string()),
             "width" | "height" | "frames" => {
                 let n = Scalar::parse(value, line)?.int(key, line)?;
                 let n = u32::try_from(n).with_context(|| {
@@ -1172,6 +1185,9 @@ pub struct CaseResult {
     pub diff: Option<f64>,
     /// Semantic tree matched, or `None` when the case has none.
     pub semantic_ok: Option<bool>,
+    /// What the page asked of sound matched, or `None` when the case does
+    /// not say.
+    pub sound_ok: Option<bool>,
     /// What the case's frames cost; `None` for a shell case (the module
     /// runs in a tab process the runner does not see into) and for a case
     /// that did not run to its image.
@@ -1214,6 +1230,20 @@ pub fn run(root: &Path, update: bool, only: &[String]) -> Result<Vec<CaseResult>
     Ok(results)
 }
 
+/// What is heard of module case `name` (`vy-cli sound`).
+pub fn hear_case(
+    root: &Path,
+    name: &str,
+    listening: vy_shell::audio::Listening,
+) -> Result<crate::sound::Heard> {
+    let cases = load_cases(root)?;
+    let case = cases
+        .iter()
+        .find(|c| c.name == name && !c.shell)
+        .ok_or_else(|| anyhow!("no module case in {CASES_FILE} is named {name}"))?;
+    with_request(root, case, |req, _| crate::sound::hear(req, listening))
+}
+
 /// See [`CaseResult::errors`].
 fn page_errors(logs: &[LogEntry]) -> Option<(usize, String)> {
     let is_error = |l: &LogEntry| l.source == LogSource::Module && l.level == level::ERROR;
@@ -1235,6 +1265,7 @@ fn run_case(root: &Path, case: &Case, update: bool) -> CaseResult {
         name: case.name.clone(),
         diff: None,
         semantic_ok: None,
+        sound_ok: None,
         stats: None,
         errors: None,
         problem: None,
@@ -1354,6 +1385,60 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         let image = run_shell_case(root, case)?;
         return compare_golden(root, case, update, result, &image, None);
     }
+    let (out, score, manifest) = with_request(root, case, |req, manifest| {
+        let score = case.sound.is_some().then(|| crate::sound::score(req));
+        Ok((render(req)?, score.transpose()?, manifest.clone()))
+    })?;
+    result.errors = page_errors(&out.logs);
+    let stats = CaseStats::of(case, &out);
+    let over = stats.over_budget();
+    result.stats = Some(stats);
+    if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
+    {
+        bail!("{problem}");
+    }
+    // A page that logs an error would pass by its picture alone: what it
+    // was refused may be a button nobody looks at (granskning 0174).
+    let logged = result
+        .errors
+        .as_ref()
+        .map(|(n, first)| format!("the page logged {n} error(s), the first: {first}"));
+    // A case over the budget has no golden to write, nor has one whose
+    // page logs errors: the page is what needs to change (SPEC-12.2.4).
+    if let (true, Some(problem)) = (update, over.as_ref().or(logged.as_ref())) {
+        bail!("{problem}");
+    }
+    let compared = compare_golden(
+        root,
+        case,
+        update,
+        result,
+        &out.image,
+        Some(&out.semantic_json),
+    );
+    let heard = compare_sound(root, case, update, result, score);
+    let found: Vec<String> = [over, logged]
+        .into_iter()
+        .flatten()
+        .chain(
+            [compared, heard]
+                .into_iter()
+                .filter_map(|r| r.err().map(|e| format!("{e:#}"))),
+        )
+        .collect();
+    if !found.is_empty() {
+        bail!("{}", found.join("; "));
+    }
+    Ok(())
+}
+
+/// What a page of a module case is given: the package, the host as its
+/// manifest shapes it, and the case's own events and answers.
+fn with_request<R>(
+    root: &Path,
+    case: &Case,
+    then: impl FnOnce(&RenderRequest<'_>, &Manifest) -> Result<R>,
+) -> Result<R> {
     let CasePackage {
         wasm,
         manifest,
@@ -1422,42 +1507,45 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
             case.messaging.as_ref(),
         ),
     };
-    let out = render(&req)?;
-    result.errors = page_errors(&out.logs);
-    let stats = CaseStats::of(case, &out);
-    let over = stats.over_budget();
-    result.stats = Some(stats);
-    if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
-    {
-        bail!("{problem}");
+    then(&req, &manifest)
+}
+
+/// Compare (or, with `update`, write) what the page asked of sound, when
+/// the case says so.
+fn compare_sound(
+    root: &Path,
+    case: &Case,
+    update: bool,
+    result: &mut CaseResult,
+    score: Option<String>,
+) -> Result<()> {
+    let (Some(path), Some(score)) = (case.sound_path(root), score) else {
+        return Ok(());
+    };
+    if update {
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(&path, score).with_context(|| format!("writing {}", path.display()))?;
+        result.sound_ok = Some(true);
+        return Ok(());
     }
-    // A page that logs an error would pass by its picture alone: what it
-    // was refused may be a button nobody looks at (granskning 0174).
-    let logged = result
-        .errors
-        .as_ref()
-        .map(|(n, first)| format!("the page logged {n} error(s), the first: {first}"));
-    // A case over the budget has no golden to write, nor has one whose
-    // page logs errors: the page is what needs to change (SPEC-12.2.4).
-    if let (true, Some(problem)) = (update, over.as_ref().or(logged.as_ref())) {
-        bail!("{problem}");
+    let expected = fs::read_to_string(&path)
+        .with_context(|| format!("no sound {} (run conformance --update)", path.display()))?;
+    result.sound_ok = Some(expected == score);
+    if expected == score {
+        return Ok(());
     }
-    let compared = compare_golden(
-        root,
-        case,
-        update,
-        result,
-        &out.image,
-        Some(&out.semantic_json),
+    let new_path = path.with_extension("txt.new");
+    fs::write(&new_path, &score)?;
+    let line = 1 + expected
+        .lines()
+        .zip(score.lines())
+        .take_while(|(a, b)| a == b)
+        .count();
+    bail!(
+        "sound differs from {} at line {line}; actual written to {}",
+        path.display(),
+        new_path.display()
     );
-    let found: Vec<String> = [over, logged, compared.err().map(|e| format!("{e:#}"))]
-        .into_iter()
-        .flatten()
-        .collect();
-    if !found.is_empty() {
-        bail!("{}", found.join("; "));
-    }
-    Ok(())
 }
 
 /// Compare (or, with `update`, write) the golden image and, when the case
@@ -1691,6 +1779,7 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             scale: 1.0,
             frames: 1 + events.len() as u32,
             semantic: None,
+            sound: None,
             capabilities: Capabilities::default(),
             events,
             fetch: Vec::new(),
@@ -1843,6 +1932,9 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             if let Some(p) = c.semantic_path(&root) {
                 assert!(p.is_file(), "case {} has no semantic tree file", c.name);
             }
+            if let Some(p) = c.sound_path(&root) {
+                assert!(p.is_file(), "case {} has no sound file", c.name);
+            }
         }
         let listed = |dir: &str, ext: &str| -> Vec<String> {
             fs::read_dir(root.join(dir))
@@ -1855,6 +1947,13 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         for g in listed("conformance/golden", ".png") {
             let name = g.trim_end_matches(".png");
             assert!(cases.iter().any(|c| c.name == name), "orphan golden {g}");
+        }
+        for s in listed("conformance/sound", ".txt") {
+            let name = s.trim_end_matches(".txt");
+            assert!(
+                cases.iter().any(|c| c.sound.as_deref() == Some(name)),
+                "orphan sound {s}"
+            );
         }
         for t in listed("conformance/semantic", ".json") {
             let name = t.trim_end_matches(".json");

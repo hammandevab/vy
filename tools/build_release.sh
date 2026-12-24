@@ -67,4 +67,6 @@ for bin in vy-cli vy-dev vy-publish vy-serve vy-shell; do
 done
 VY_PUBLISH="$out/vy-publish$ext" tools/build_studio.sh "$stage/studio.vyp" > /dev/null
 cp LICENSE "$stage/"
+# The measured ear in vy-shell and vy-cli is someone else's work, under Apache 2.0.
+cp crates/vy-audio/LICENSE-SADIE-II "$stage/"
 ls -l "$stage"

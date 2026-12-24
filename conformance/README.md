@@ -33,6 +33,11 @@
   med Tillåt/Neka, som står i klientens egen rad, där adressen annars står, utan att flytta
   sidan (`shell-chat-800x600@1-ask`; SPEC-11.3.8).
 - `semantic/<modul>.json` – förväntat semantiskt träd (från M1).
+- `sound/<namn>.txt` – vad sidan ber om av ljudlistan (ABI 1.10, bilaga M), för ett fall med
+  `sound = "<namn>"`: varje öppnad fil och varje lista i ord, med de röster som är nya eller ändrade
+  sedan listan före. Det är vad varje klient ska få av sidan. De två sista raderna är ett facit för Vys
+  egen blandning i högtalare och hörlurar (SPEC-11.3.15), som en annan klient gör på sitt sätt
+  (SPEC-M.3.8). En avvikelse skrivs till `<namn>.txt.new`.
 - `manifests/<modul>.json` – manifestutkast (`vy_manifest::Draft`, samma fil som
   `vy-publish build --manifest` läser; kanonisk CBOR på tråden), ett per modul: inga hashar,
   storlekar eller signatur, resurser som sökvägar relativt utkastet med `mime` och bildens

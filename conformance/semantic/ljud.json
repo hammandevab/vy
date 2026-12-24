@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 0, "y": 0, "w": 1000, "h": 760, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 50, "y": 16, "w": 900, "h": 32, "text": "Ljud i rymden"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 50, "y": 56, "w": 900, "h": 32.5, "text": "Gå med W och S eller pil upp och ned, åt sidan med A och D, och vänd dig med pil vänster och höger. Biet flyger runt sin stolpe, hackspetten sitter högt i trädet och radion står i huset. Ctrl+Skift+M säger till Vy att du har hörlurar."},
+    {"id": -10, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 50, "y": 100.5, "w": 216, "h": 40, "text": "Trummor (markerad)"},
+    {"id": -11, "parent_id": 1, "role": 6, "role_name": "checkbox", "x": 278, "y": 100.5, "w": 216, "h": 40, "text": "Klockor (markerad)"},
+    {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 506, "y": 100.5, "w": 216, "h": 40, "text": "Jaktmusik"},
+    {"id": -13, "parent_id": 1, "role": 4, "role_name": "button", "x": 734, "y": 100.5, "w": 216, "h": 40, "text": "Radion talar"},
+    {"id": 4, "parent_id": 1, "role": 10, "role_name": "image", "x": 50, "y": 156.5, "w": 900, "h": 525, "text": "Karta uppifrån: du är på gården, biet flyger till vänster, hackspetten nere till vänster och radion i huset till höger"}
+  ]
+}

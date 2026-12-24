@@ -604,8 +604,29 @@ pub const CLOSE_AGAIN: &str = "Ctrl+W igen stänger fliken";
 /// silences the tab and lets it sound again. A click on the marker does
 /// the same.
 pub const SOUNDS: &str = "ljud · Ctrl+M tystar";
+
+/// [`SOUNDS`] of a tab the user hears `volume` hundredths of: the wheel
+/// over the marker, or Ctrl+Shift with comma and full stop, changes it.
+fn sound_label(silenced: bool, volume: u8) -> String {
+    match volume {
+        _ if silenced => SILENCED.into(),
+        100 => SOUNDS.into(),
+        v => format!("ljud {v} % · Ctrl+M tystar"),
+    }
+}
+
 /// See [`SOUNDS`].
 pub const SILENCED: &str = "tystad · Ctrl+M";
+
+/// The marker after Ctrl+Shift+M: how the user has said they listen
+/// (SPEC-11.3.15).
+pub fn listens(listening: vy_audio::Listening) -> &'static str {
+    match listening {
+        vy_audio::Listening::Headphones => "ljud för hörlurar · Ctrl+Skift+M",
+        vy_audio::Listening::Speakers => "ljud för högtalare · Ctrl+Skift+M",
+        vy_audio::Listening::Mono => "ljud i mono · Ctrl+Skift+M",
+    }
+}
 
 /// Everything the chrome draws from.
 #[derive(Clone, Debug)]
@@ -659,6 +680,10 @@ pub struct View<'a> {
     /// when the user has silenced the tab, the marker [`SILENCED`];
     /// `Some(false)` when it is heard, [`SOUNDS`].
     pub sound: Option<bool>,
+    /// How much of the tab the user hears, in hundredths.
+    pub volume: u8,
+    /// The user just said how they listen: the marker [`listens`].
+    pub listening: Option<vy_audio::Listening>,
     /// The page is loading (the bar under the address row).
     pub loading: bool,
     /// Capabilities requested by the page: name and whether granted (SPEC-9.2.1).
@@ -1392,10 +1417,22 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
         fixed += pill_w(text, styles.on, label);
         label
     });
-    if let Some(silenced) = view.sound {
-        let label = if silenced { SILENCED } else { SOUNDS };
+    let listening = view.listening.map(|l| {
+        let long = pill_w(text, styles.on, listens(l));
+        let room = w - 122.0 - fixed - long >= MIN_ADDRESS_ROOM;
+        let short = listens(l).split(" · ").next().filter(|_| !room);
+        let label = short.unwrap_or(listens(l));
         fixed += pill_w(text, styles.on, label);
-    }
+        label
+    });
+    // How they listen stands instead of it where both have no room.
+    let sound = view.sound.map(|s| sound_label(s, view.volume));
+    let sound = sound.filter(|label| {
+        let wide = fixed + pill_w(text, styles.on, label);
+        let both = view.listening.is_none() || w - 122.0 - wide >= MIN_ADDRESS_ROOM;
+        fixed = if both { wide } else { fixed };
+        both
+    });
     if view.zoom != 1.0 {
         let zoom = format!("{} %", (view.zoom * 100.0).round() as i32);
         fixed += pill_w(text, styles.small_muted, &zoom);
@@ -1495,6 +1532,9 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if view.close_again && view.ask.is_none() && view.panel.is_none() {
         mark(&mut dl, text, styles.on, ACCENT, CLOSE_AGAIN);
     }
+    if let Some(label) = listening {
+        mark(&mut dl, text, styles.on, ACCENT, label);
+    }
     if let Some(label) = withheld {
         layout.withheld = Some((mark(&mut dl, text, styles.on, ACCENT, label), label));
     }
@@ -1504,8 +1544,7 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
     if let Some(label) = sealed_box {
         layout.sealed_box = Some(mark(&mut dl, text, styles.on, ACCENT, label));
     }
-    if let Some(silenced) = view.sound {
-        let label = if silenced { SILENCED } else { SOUNDS };
+    if let Some(label) = &sound {
         layout.sound = Some(mark(&mut dl, text, styles.on, ACCENT, label));
     }
     let quiet = styles.small_muted;
@@ -2272,6 +2311,8 @@ mod tests {
             withheld: None,
             close_again: false,
             sound: None,
+            listening: None,
+            volume: 100,
             loading: false,
             badges: &[],
             ask: None,

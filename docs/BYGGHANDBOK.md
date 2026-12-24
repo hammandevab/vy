@@ -888,12 +888,26 @@ Det kräver ingen capability, men: ingenting spelas innan användaren har tryckt
 tangent i sidan (`VyError::Gesture` tills dess), och sidan hörs bara medan dess flik visas i ett
 fönster som har fokus. Högst 64 spelningar per frame (`VyError::Quota`) och 32 som ljuder
 samtidigt; en till tystar den äldsta. En spelning har inget handtag och ingen slinga: den tar slut
-när ljudet gör det. Styrkorna läggs ihop, och summan av allt sidan spelar kläms vid det en enda
-spelning på full styrka ger (klientens egen ljudstyrka, SPEC-11.3.6): ett spel där flera ljud hörs
-på en gång spelar därför inget av dem på full styrka. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
+när ljudet gör det. Sidan får aldrig veta om den hördes. En tystad flik (Ctrl+M eller märket i
 adressfältet), en flik utan fokus och en klient utan ljudenhet får samma svar som en som hörs.
 `snd_sample` kostar 4 bränsle per byte, så gör långa ljud i en egen frame, ett i taget.
 `modules/arena/src/sound.rs` räknar fram ett spels alla ljud och spelar dem där de händer.
+
+**Så låter det i klienten** (SPEC-11.3.6; klientens eget mått, som ingen sida kan läsa av):
+
+- **Styrkan.** Styrkorna läggs ihop, och summan hålls inom det en enda spelning på full styrka ger.
+  Går den över ger de starkaste ljuden vika inom 10 ms, och det som är svagare än de hörs som förut:
+  musiken går vidare när det smäller. Lämna plats ändå: ljud på full styrka har ingen kvar att vara
+  starkare än när något ska höras över dem.
+- **Takten.** Ett ljud i 48 000 prover i sekunden som spelas i sin egen takt kopieras rakt av. Allt
+  annat läses genom ett filter som kostar klienten omkring fyra gånger så mycket och hörs lika rent.
+  Spara därför i 24 000 det som inte har någon diskant att tala om, så blir det hälften så stort.
+- **Slutet.** Ett ljud som bryts tonas ut på högst 15 ms. Ett ljud som tar slut av sig självt tonas
+  inte: låt det sluta i tystnad.
+- **Samtidigt.** Spelningar direkt efter varandra i samma anrop börjar på samma prov. Lager av samma
+  musik ligger därför i takt om de startas så, utan `snd::sample` eller `snd::drop` emellan.
+- **Mät.** `vy-cli sound <fall> --out <fil>.wav` kör ett konformansfall, blandar det som klienten
+  gör och skriver filen, hur starkt det är i LUFS och hur högt toppen når i dBTP.
 
 **Inspelat ljud.** Klienten avkodar inget, så en sida som har inspelat ljud bär det komprimerat och
 avkodar det själv. `vy_sdk::qoa` är avkodaren för QOA ("Quite OK Audio", en kanal): omkring 3,2

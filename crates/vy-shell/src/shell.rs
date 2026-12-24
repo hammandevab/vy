@@ -35,6 +35,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vy_abi::{cap, event, key, modifier};
+use vy_audio::Listening;
 use vy_manifest::Manifest;
 use vy_render::{ImageCache, RasterPath, Renderer, RgbaImage, TextEngine};
 use vy_runtime::{Capabilities, Link, RandomSource, SemNode};
@@ -100,6 +101,11 @@ const SOUND_MARK_MS: i64 = 250;
 /// The marker of a page that sounds stays this long after its last
 /// sound ended, so that it does not blink with every step of a game.
 const SOUND_HOLD_MS: i64 = 1_500;
+/// How long the address field says how the user listens after they said
+/// so (SPEC-11.3.15).
+const LISTENING_MS: i64 = 2_500;
+/// The file in the data directory that keeps what they said.
+const LISTENING_FILE: &str = "listening.txt";
 /// A tab whose page has held the mouse lock is closed by the keyboard
 /// only with a second press within this long of the first (SPEC-11.3.7).
 pub const CLOSE_AGAIN_MS: i64 = 2_000;
@@ -891,6 +897,12 @@ pub struct Shell {
     /// The marker may change by itself (a sound ends, the hold runs
     /// out), so it is looked at again at `sound_check`.
     sound_live: bool,
+    /// When the user last said how they listen, while the chrome says it.
+    listening_ms: Option<i64>,
+    /// It has said so by itself since it was started.
+    listening_said: bool,
+    /// What the wheel has turned the sound and is less than a hundredth.
+    sound_turned: f32,
     /// The window has the keyboard focus, as far as it has said.
     focused: bool,
     /// The left and the right Ctrl key are held, as far as the shell has
@@ -1059,6 +1071,9 @@ impl Shell {
             synthetic: false,
             sound_last: None,
             sound_live: false,
+            listening_ms: None,
+            listening_said: false,
+            sound_turned: 0.0,
             focused: true,
             ctrl_keys: (false, false),
             ctrl_from_lock: false,
@@ -1101,6 +1116,10 @@ impl Shell {
                 .ok()
                 .or_else(|| std::fs::read_to_string(kept).ok());
             shell.last_service = chosen_service(named);
+            let kept = std::fs::read_to_string(shell.config.data_dir.join(LISTENING_FILE));
+            shell.audio.with(|m| {
+                m.choose_listening(kept.ok().and_then(|said| Listening::named(said.trim())));
+            });
             let keep = vy_id::keep::Keep::at(shell.config.data_dir.join("identity"));
             shell.start_wallet(
                 keep,
@@ -1563,7 +1582,10 @@ impl Shell {
         };
         self.drop_lock(id);
         // A tab that is closed is no longer one the user has silenced.
-        self.audio.with(|m| m.set_muted(u64::from(id), false));
+        self.audio.with(|m| {
+            m.set_muted(u64::from(id), false);
+            m.set_volume(u64::from(id), 100);
+        });
         let mut tab = self.tabs.remove(index);
         retire_process(&mut tab, &mut self.retired, &self.reaper, grace_deadline());
         self.unpark();
@@ -2218,6 +2240,12 @@ impl Shell {
         tab.clipboard_sent = Some(Vec::new());
         match conn {
             Ok(conn) => {
+                // The files the page may open as sounds: this process's own
+                // copy of the package, not the tab process's (SPEC-M.3.9).
+                let files = page.resources.iter().map(|(bytes, _)| &bytes[..]);
+                let files = (1..).zip(files).filter(|_| abi_minor >= 10);
+                let files = crate::audio::files(files);
+                self.audio.with(|m| m.set_files(u64::from(id), files));
                 let request = LoadRequest {
                     wasm: page.wasm,
                     sha256: page.sha256,
@@ -2490,6 +2518,7 @@ impl Shell {
                 bytes,
             } => self.msg_requested(id, request, kind, bytes),
             ToShell::Sound(sound) => self.sound(id, sound),
+            ToShell::Plays(plays) => self.plays(id, &plays),
             ToShell::Focus(node) => {
                 if let Some(tab) = self.tab_mut(id) {
                     tab.focus = node;
@@ -3135,6 +3164,10 @@ impl Shell {
             withheld: self.withheld_shown(),
             close_again: self.close_again_shown(),
             sound: self.sound_shown,
+            volume: self.volume(),
+            listening: self
+                .listening_ms
+                .map(|_| self.audio.with(|m| m.listening())),
             loading: tab.is_some_and(|t| t.state == State::Loading),
             badges: &badges,
             // A question in the shell's row stands where the address
@@ -4753,6 +4786,23 @@ impl Shell {
                     }
                 }
             }
+            vy_runtime::Sound::Open {
+                id: sound,
+                resource,
+            } => {
+                if !self.audio.with(|m| m.open_file(tab, sound, resource)) {
+                    if let Some(t) = self.tab_mut(id) {
+                        t.log("[host] a sound was not taken: no such file in the package, not a new id, or past the quota (SPEC-M.3.9)".into());
+                    }
+                }
+            }
+            vy_runtime::Sound::Scene { bytes } => {
+                if self.pressed_for_sound(id, "a sound list") && !self.audio.scene(tab, &bytes) {
+                    if let Some(t) = self.tab_mut(id) {
+                        t.log("[host] a sound list was not taken (SPEC-M.3.9)".into());
+                    }
+                }
+            }
             vy_runtime::Sound::Drop { id: sound } => {
                 self.audio.with(|m| m.drop_sound(tab, sound));
             }
@@ -4761,28 +4811,43 @@ impl Shell {
                 left,
                 right,
                 pitch,
-            } => {
-                // The press is the shell's own knowledge: it delivered
-                // it, to the page that is loaded now. A tab process that
-                // says its page was pressed in is not taken at its word.
-                if self.tab(id).is_some_and(|t| t.sound_pressed) {
-                    self.audio.play(tab, sound, left, right, pitch);
-                } else if let Some(t) = self.tab_mut(id) {
-                    // A replayed recording gets its presses from the
-                    // file and not from the shell, so every play of it
-                    // comes here: its log is told once, and keeps what
-                    // else it holds (granskning 0051, U4).
-                    if t.replay.is_none() || !t.sound_refused {
-                        t.sound_refused = t.replay.is_some();
-                        t.log(
-                            "[host] a play was not taken: nobody has pressed in the page (SPEC-F.2.9)"
-                                .into(),
-                        );
-                    }
-                }
-            }
+            } => return self.plays(id, &[(sound, [left, right, pitch])]),
         }
         self.mark_sound();
+    }
+
+    /// Tab `id`'s page asked for these plays one right after the other:
+    /// they begin together (SPEC-11.3.6). Tried again as [`Shell::sound`]
+    /// says.
+    fn plays(&mut self, id: TabId, plays: &[(u32, [i32; 3])]) {
+        self.audio.run_to(self.now_ms());
+        self.hear();
+        if self.pressed_for_sound(id, "a play") {
+            self.audio.play(u64::from(id), plays);
+        }
+        self.mark_sound();
+    }
+
+    /// Whether the user has pressed in tab `id`'s page, without which it
+    /// has no `what`; its log is told when not. The press is the shell's
+    /// own knowledge: it delivered it, to the page that is loaded now. A
+    /// tab process that says its page was pressed in is not taken at its
+    /// word.
+    fn pressed_for_sound(&mut self, id: TabId, what: &str) -> bool {
+        let pressed = self.tab(id).is_some_and(|t| t.sound_pressed);
+        if let Some(t) = self.tab_mut(id).filter(|_| !pressed) {
+            // A replayed recording gets its presses from the file and not
+            // from the shell, so every play of it comes here: its log is
+            // told once, and keeps what else it holds (granskning 0051,
+            // U4).
+            if t.replay.is_none() || !t.sound_refused {
+                t.sound_refused = t.replay.is_some();
+                t.log(format!(
+                    "[host] {what} was not taken: nobody has pressed in the page (SPEC-F.2.9)"
+                ));
+            }
+        }
+        pressed
     }
 
     /// The marker of the shown tab (SPEC-F.2.8): "tystad" for as long as
@@ -4794,12 +4859,26 @@ impl Shell {
     fn mark_sound(&mut self) {
         let now = self.now_ms();
         let shown = self.tabs.get(self.active).map(|t| t.id);
-        let (sounds, silenced) = shown.map_or((false, false), |id| {
+        // A list goes on while nobody hears it (SPEC-M.3.7): it is no
+        // sound of the shown page then, but is looked at again.
+        let heard = self.heard_tab() == shown;
+        let (sounds, silenced, goes_on) = shown.map_or((false, false, false), |id| {
             let t = u64::from(id);
-            self.audio.with(|m| (m.sounding(t), m.muted(t)))
+            self.audio
+                .with(|m| (heard && m.sounding(t), m.muted(t), m.going(t)))
         });
         if let (true, Some(id)) = (sounds, shown) {
             self.sound_last = Some((id, now));
+            // Said once, by itself, where it matters and is not known.
+            if !self.listening_said
+                && self
+                    .audio
+                    .with(|m| !m.is_chosen() && m.has_places(u64::from(id)))
+            {
+                self.listening_said = true;
+                self.listening_ms = Some(now);
+                self.frame_dirty = true;
+            }
         }
         let lately = self
             .sound_last
@@ -4815,7 +4894,7 @@ impl Shell {
             self.sound_shown = mark;
             self.frame_dirty = true;
         }
-        self.sound_live = sounds || (lately && !silenced);
+        self.sound_live = sounds || goes_on || (lately && !silenced);
         self.sound_check = now + SOUND_MARK_MS;
     }
 
@@ -4830,6 +4909,49 @@ impl Shell {
             m.set_muted(tab, !silenced);
         });
         self.mark_sound();
+    }
+
+    /// The user hears `by` hundredths more of the shown tab, or less
+    /// (SPEC-11.3.6). Its page is told nothing.
+    pub fn turn_sound(&mut self, by: i32) {
+        if let Some(tab) = self.tabs.get(self.active).map(|t| u64::from(t.id)) {
+            self.audio.with(|m| {
+                let to = (i32::from(m.volume(tab)) + by).clamp(10, 100);
+                m.set_volume(tab, to as u8);
+            });
+            self.frame_dirty = true;
+        }
+    }
+
+    /// Whether the address field says how the user listens now.
+    pub fn says_listening(&self) -> bool {
+        self.listening_ms.is_some()
+    }
+
+    /// How much of the shown tab the user hears, in hundredths.
+    pub fn volume(&self) -> u8 {
+        self.tabs
+            .get(self.active)
+            .map_or(100, |t| self.audio.with(|m| m.volume(u64::from(t.id))))
+    }
+
+    /// The user listens the next way now: in headphones, in mono or to
+    /// speakers (SPEC-11.3.15): kept for the next time, and said in the address
+    /// field for a moment. No page is told.
+    pub fn toggle_listening(&mut self) {
+        let listening = self.listening().next();
+        self.audio.with(|m| m.choose_listening(Some(listening)));
+        if !self.config.headless {
+            let _ = std::fs::write(self.config.data_dir.join(LISTENING_FILE), listening.name());
+        }
+        self.listening_ms = Some(self.now_ms());
+        self.frame_dirty = true;
+    }
+
+    /// How the user listens: as they said, else as the system says of the
+    /// output.
+    pub fn listening(&self) -> Listening {
+        self.audio.with(|m| m.listening())
     }
 
     /// Whether the shown tab is silenced by the user.
@@ -5566,6 +5688,14 @@ impl Shell {
             self.frame_dirty = true;
             return;
         }
+        if self.layout.sound.is_some_and(|r| r.contains(x, y)) {
+            // A touchpad says a little at a time.
+            self.sound_turned -= dy * if lines { 10.0 } else { 0.5 };
+            let by = self.sound_turned.trunc();
+            self.sound_turned -= by;
+            self.turn_sound(by as i32);
+            return;
+        }
         if self.page_point(x, y).is_some() {
             self.send_page_event(
                 event::SCROLL,
@@ -5658,6 +5788,7 @@ impl Shell {
             // every release, so that a key the page saw go down without
             // Ctrl is one it sees come up.
             if !repeat {
+                // With Shift too: a player who runs holds it (0194:7).
                 self.toggle_sound();
             }
             return true;
@@ -5726,10 +5857,17 @@ impl Shell {
                     }
                     return true;
                 }
+                // Only while there is something to turn up or down.
+                (hid::COMMA | hid::PERIOD, true, _) if shift && self.sound_shown.is_some() => {
+                    self.turn_sound(if code == hid::COMMA { -10 } else { 10 });
+                    return true;
+                }
                 (hid::M, true, _) => {
                     // Once for each press: a key held down repeats, and
                     // the repeats are the client's and do nothing.
-                    if !repeat {
+                    if !repeat && shift {
+                        self.toggle_listening();
+                    } else if !repeat {
                         self.toggle_sound();
                     }
                     return true;
@@ -6497,8 +6635,13 @@ impl Shell {
                 self.frame_dirty = true;
             }
         }
-        // And the words that a copied letter was not pasted.
+        // And the words that a copied letter was not pasted, and how the
+        // user listens.
         let now = self.now_ms();
+        if self.listening_ms.is_some_and(|at| now - at > LISTENING_MS) {
+            self.listening_ms = None;
+            self.frame_dirty = true;
+        }
         if self
             .withheld_ms
             .is_some_and(|(_, at, _)| now - at > brev::WITHHELD_MS)
@@ -6555,7 +6698,8 @@ impl Shell {
         let withheld = self
             .withheld_ms
             .map(|(_, at, _)| at + brev::WITHHELD_MS + 1);
-        let at = [live, save, sound, close, withheld]
+        let listening = self.listening_ms.map(|at| at + LISTENING_MS + 1);
+        let at = [live, save, sound, close, withheld, listening]
             .into_iter()
             .flatten()
             .min();
@@ -7409,6 +7553,10 @@ pub mod hid {
     pub const L: i32 = 0x0F;
     /// M.
     pub const M: i32 = 0x10;
+    /// The comma beside it.
+    pub const COMMA: i32 = 0x36;
+    /// The full stop.
+    pub const PERIOD: i32 = 0x37;
     /// T.
     pub const T: i32 = 0x17;
     /// V.

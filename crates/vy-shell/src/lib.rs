@@ -27,12 +27,12 @@ pub mod headless;
 pub mod history;
 pub mod identity;
 pub use vy_ipc as ipc;
+pub use vy_pad as pad;
 #[cfg(feature = "window")]
 pub mod keymap;
 pub mod markdown;
 pub mod netlimit;
 pub mod pace;
-pub mod pad;
 pub mod page;
 pub mod paths;
 pub mod process;
@@ -298,6 +298,8 @@ mod tests {
             locked: false,
             sealed_box: false,
             withheld: None,
+            listening: None,
+            volume: 100,
             close_again: false,
             sound: None,
             loading: false,
@@ -1183,24 +1185,15 @@ mod tests {
         seconds: f32,
     ) {
         let sound = if seconds > 0.0 {
-            vy_runtime::Sound::Sample {
+            ToShell::Sound(vy_runtime::Sound::Sample {
                 id,
                 rate: 8_000,
                 bytes: vec![0; 2 * (seconds * 8_000.0) as usize],
-            }
+            })
         } else {
-            vy_runtime::Sound::Play {
-                id,
-                left: 1000,
-                right: 1000,
-                pitch: 1000,
-            }
+            ToShell::Plays(vec![(id, [1000; 3])])
         };
-        shell.handle(Incoming::Tab(
-            tab,
-            generation,
-            Inbound::Message(ToShell::Sound(sound)),
-        ));
+        shell.handle(Incoming::Tab(tab, generation, Inbound::Message(sound)));
     }
 
     /// SPEC-F.2.9 (granskning 0051, U4): a play that is not taken for
