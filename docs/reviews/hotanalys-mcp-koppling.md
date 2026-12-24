@@ -82,7 +82,9 @@ ut: en token som låter ett program bygga och publicera på en människas värd.
    bara `http://` till loopback (Claude Code) får byta port (RFC 8252). En registrerad adress är
    `https://`, eller `http://` till loopback. Klientens id är sajtens ord: ett id som sajten inte
    gjort, eller en adress klienten inte registrerat, ger en sida som säger det, och ingen
-   omdirigering någonstans. PKCE med S256 krävs; en auktoriseringskod gäller två minuter, en gång,
+   omdirigering någonstans. Vem som helst får registrera en klient, så ett fel innan någon godkänt
+   något sägs på sajtens egen sida med en länk tillbaka, och sajtens adress leder aldrig vidare av
+   sig själv; bara ett program på den egna datorn (loopback) får svaret direkt. PKCE med S256 krävs; en auktoriseringskod gäller två minuter, en gång,
    och en andra användning tar bort det den första gav. Svaret har `iss` (RFC 9207).
 4. **En kopplad webbläsare** godkänner aldrig en assistent: intyget måste vara gjort med
    ID-tjänstens eget certifikat, och ett webbcertifikat vägras innan tjänsten tillfrågas.

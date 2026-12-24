@@ -1036,7 +1036,9 @@ fn an_assistants_token_is_for_its_own_account_at_the_connector_alone() {
     );
     assert_eq!(bad.status, 400);
     assert_eq!(bad.header("Location"), None);
-    // Without PKCE: back to the client with the error.
+    // Without PKCE: said here, with a link back to the client. Anyone may
+    // register a client, so this site's own address never leads anywhere
+    // else by itself (granskning 0151, fynd 4).
     let plain = http(
         port,
         "GET",
@@ -1048,11 +1050,13 @@ fn an_assistants_token_is_for_its_own_account_at_the_connector_alone() {
         &[],
         b"",
     );
-    assert_eq!(plain.status, 302);
-    assert!(plain
-        .header("Location")
-        .unwrap()
-        .contains("error=invalid_request"));
+    assert_eq!((plain.status, plain.header("Location")), (400, None));
+    let said = String::from_utf8_lossy(&plain.body);
+    assert!(said.contains("error=invalid_request"), "{said}");
+    assert!(
+        said.contains(&format!("href=\"{CALLBACK}?error=")),
+        "{said}"
+    );
 
     server.stop();
     let _ = std::fs::remove_dir_all(dir);

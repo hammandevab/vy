@@ -101,4 +101,6 @@ slås kopplingen på när det här PR:et driftsätts.
   upp avslutas assistenten. Testet provar också en tjuv som "tappar" svar med flit för att få ägarens token glömd.
 - **Fynd 3: rättat på tre sätt.** Parametrarna kopieras inte. Ett anrop över 1 MiB räknas för sig: ett per konto och fyra i
   hela sajten. Och ett anrop med fler än 100 000 värden vägras innan det tolkas, så nollorna i provet kommer inte dit.
-- **Fynd 4–6: kvar.** Fynd 4 rättas innan kopplingen annonseras.
+- **Fynd 4: rättat** i PR:en efter #148. Ett fel innan någon godkänt något sägs på sajtens egen sida, med en länk tillbaka. Bara ett
+  program på den egna datorn skickas svaret direkt.
+- **Fynd 5 och 6: kvar.**

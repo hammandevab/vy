@@ -545,9 +545,51 @@ impl Server {
         )
     }
 
-    /// Send the browser back to the client at `redirect` with `fields`, the
-    /// issuer and the client's state.
-    fn back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> Reply {
+    /// An error for the client at `redirect`, before anyone has approved
+    /// anything. A program on the person's own computer is told of it; a
+    /// site is not sent to by itself: anyone registers a client here with
+    /// an address of their own, and a link to this site that ends up there
+    /// would be a way to lend its name (granskning 0151, fynd 4). The
+    /// person sees where they would go, and goes there by a link.
+    fn astray(&self, redirect: &str, state: Option<&str>, error: &str, what: &str) -> Reply {
+        let fields = [("error", error), ("error_description", what)];
+        let host = host_of(redirect).unwrap_or("");
+        if is_loopback(host) {
+            return self.back(redirect, state, &fields);
+        }
+        let (status, why) = match error {
+            "temporarily_unavailable" => (
+                503,
+                "just nu väntar för många på att bli godkända. Försök igen om en stund",
+            ),
+            "server_error" => (503, "sajten kunde inte göra en kod just nu. Försök igen"),
+            _ => (
+                400,
+                "begäran går inte att godta. Händer det igen är det assistentens fel, inte ditt",
+            ),
+        };
+        let mut reply = page(
+            status,
+            "Assistenten kan inte kopplas",
+            &format!(
+                "<p>En assistent ({host}) vill kopplas till vyber.se, men {why}.</p>\n\
+                 <p><a rel=\"noreferrer\" href=\"{url}\">Tillbaka till {host}</a></p>\n\
+                 <p class=\"small\">{error}: {what}</p>\n",
+                host = html::escape(host),
+                url = html::escape(&self.way_back(redirect, state, &fields)),
+                error = html::escape(error),
+                what = html::escape(what),
+            ),
+            false,
+        );
+        if status == 503 {
+            reply = reply.header("Retry-After", "60");
+        }
+        reply
+    }
+
+    /// The client's address with `fields`, the issuer and its state.
+    fn way_back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> String {
         let mut url = String::from(redirect);
         url.push(if redirect.contains('?') { '&' } else { '?' });
         let mut all: Vec<(&str, &str)> = fields.to_vec();
@@ -560,6 +602,13 @@ impl Server {
             .map(|(k, v)| format!("{k}={}", form_encode(v)))
             .collect();
         url.push_str(&query.join("&"));
+        url
+    }
+
+    /// Send the browser back to the client at `redirect` with `fields`, the
+    /// issuer and the client's state.
+    fn back(&self, redirect: &str, state: Option<&str>, fields: &[(&str, &str)]) -> Reply {
+        let url = self.way_back(redirect, state, fields);
         Reply::new(302, Vec::new(), "text/plain; charset=utf-8")
             .header("Location", &url)
             .header("Cache-Control", "no-store")
@@ -612,9 +661,7 @@ impl Server {
             );
         };
         let state = q.get("state").map(String::as_str);
-        let error = |e: &str, d: &str| {
-            self.back(&redirect, state, &[("error", e), ("error_description", d)])
-        };
+        let error = |e: &str, d: &str| self.astray(&redirect, state, e, d);
         if q.get("response_type").map(String::as_str) != Some("code") {
             return error("unsupported_response_type", "response_type is code");
         }
