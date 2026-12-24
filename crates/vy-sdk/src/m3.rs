@@ -308,6 +308,17 @@ pub fn skin_bytes(model: &[u8], skin: &[u8], joints: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The bytes of `N / 4` numbers. What a frame has thousands of is written a
+/// row at a time: number by number cost a crowd's frame more than its poses
+/// did.
+fn row<const N: usize>(v: &[f32]) -> [u8; N] {
+    let mut out = [0u8; N];
+    for (to, v) in out.chunks_exact_mut(4).zip(v) {
+        to.copy_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
 /// `dl_bend` with `mesh`'s bytes and the joints' matrices (SPEC-L.2.2).
 pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<(), VyError> {
     if joints.is_empty() || joints.len() > m3::MAX_JOINTS as usize {
@@ -315,14 +326,8 @@ pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<
     }
     let mut b = Vec::with_capacity(m3::bend_arg_bytes(joints.len() as u32) as usize);
     b.extend_from_slice(&mesh.bytes());
-    // A joint at a time: byte by byte cost a crowd's frame more than its
-    // poses did.
     for j in joints {
-        let mut row = [0u8; 48];
-        for (to, v) in row.chunks_exact_mut(4).zip(j) {
-            to.copy_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&row);
+        b.extend_from_slice(&row::<48>(j));
     }
     // SAFETY: `b` holds the 72 + 48 · joints bytes `dl_bend` reads.
     check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)
@@ -422,13 +427,12 @@ pub(crate) fn sparks(look: &Sparks, sparks: &[Spark]) -> Result<(), VyError> {
     b.extend_from_slice(&i32::from(look.cells).to_le_bytes());
     b.extend_from_slice(&flags(look.additive).to_le_bytes());
     for s in sparks {
-        for v in s.at {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&s.size.to_le_bytes());
-        b.extend_from_slice(&s.rgba);
-        b.extend_from_slice(&[s.cell, 0]);
-        b.extend_from_slice(&s.turn.to_le_bytes());
+        let [x, y, z] = s.at;
+        let mut one = row::<24>(&[x, y, z, s.size]);
+        one[16..20].copy_from_slice(&s.rgba);
+        one[20] = s.cell;
+        one[22..].copy_from_slice(&s.turn.to_le_bytes());
+        b.extend_from_slice(&one);
     }
     // SAFETY: `b` holds the 24 + 24 · count bytes `dl_sparks` reads.
     check(unsafe { raw::dl_sparks(b.as_ptr(), sparks.len() as i32) }).map(drop)
@@ -447,11 +451,10 @@ pub(crate) fn trail(look: &Trail, points: &[TrailPoint]) -> Result<(), VyError> 
     }
     b.extend_from_slice(&flags(look.additive).to_le_bytes());
     for p in points {
-        for v in p.at {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
-        b.extend_from_slice(&p.width.to_le_bytes());
-        b.extend_from_slice(&p.rgba);
+        let [x, y, z] = p.at;
+        let mut one = row::<20>(&[x, y, z, p.width]);
+        one[16..].copy_from_slice(&p.rgba);
+        b.extend_from_slice(&one);
     }
     // SAFETY: `b` holds the 20 + 20 · count bytes `dl_trail` reads.
     check(unsafe { raw::dl_trail(b.as_ptr(), points.len() as i32) }).map(drop)
@@ -858,9 +861,8 @@ pub(crate) fn many(model: ModelId, many: &Many) -> Result<(), VyError> {
     b.extend_from_slice(&many.gloss.to_le_bytes());
     b.extend_from_slice(&flags.to_le_bytes());
     for i in many.instances {
-        for v in i.matrix.iter().chain(&i.tint) {
-            b.extend_from_slice(&v.to_le_bytes());
-        }
+        b.extend_from_slice(&row::<48>(&i.matrix));
+        b.extend_from_slice(&row::<12>(&i.tint));
     }
     // SAFETY: `b` holds the 12 + 60 · count bytes `dl_many` reads.
     check(unsafe { raw::dl_many(model.0 as i32, b.as_ptr(), n as i32) }).map(drop)
