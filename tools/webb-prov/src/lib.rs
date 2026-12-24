@@ -334,6 +334,8 @@ const HOST_LOCK: i32 = 1;
 const HOST_LET_GO: i32 = 2;
 const HOST_SOUNDING: i32 = 4;
 const HOST_FETCH: i32 = 8;
+/// Its sound list goes on, heard or not (SPEC-M.3.7).
+const HOST_GOING: i32 = 32;
 /// A bit of [`webb_host`]: requests for an assertion wait for the main
 /// thread ([`webb_id_next`]).
 const HOST_ID: i32 = 16;
@@ -874,21 +876,19 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 /// (Escape, a hidden tab: the browser lets go too), each told once; and
 /// [`HOST_SOUNDING`] while anything it plays sounds, heard or silenced,
 /// for the glue to feed the browser's output ([`webb_mix`]) and show it
-/// (SPEC-F.2.8), or its sound list goes on (SPEC-M.3.7); [`HOST_FETCH`] while requests of its rooms wait for
-/// the main thread ([`webb_fetch_next`]); and [`HOST_ID`] while requests
+/// (SPEC-F.2.8); [`HOST_GOING`] while its sound list goes on, heard or not,
+/// for the glue to let its time go by; [`HOST_FETCH`] while requests of its
+/// rooms wait for the main thread ([`webb_fetch_next`]); and [`HOST_ID`] while requests
 /// for an assertion do ([`webb_id_next`]).
 #[no_mangle]
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
         let asks = std::mem::take(&mut p.asks);
-        let sounding = if p.mixer.in_mix(TAB) || p.mixer.going(TAB) {
-            HOST_SOUNDING
-        } else {
-            0
-        };
+        let sounding = if p.mixer.in_mix(TAB) { HOST_SOUNDING } else { 0 };
+        let going = if p.mixer.going(TAB) { HOST_GOING } else { 0 };
         let fetch = if p.fetches.is_empty() { 0 } else { HOST_FETCH };
         let id = if p.ids.is_empty() { 0 } else { HOST_ID };
-        asks | sounding | fetch | id
+        asks | sounding | going | fetch | id
     })
     .unwrap_or(0)
 }

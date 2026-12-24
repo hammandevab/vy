@@ -456,13 +456,15 @@ async function start(core, load) {
      * steps 2 and 3): `lock` is 'ask' when it asks for the mouse lock,
      * 'release' when it let go of the lock or the core took it back
      * (Escape, a hidden tab), null otherwise; `sounding` is true while
-     * anything it plays sounds, heard or silenced. Null when there is
-     * nothing to say: no lock asked or let go, and nothing sounds now or
+     * anything it plays sounds, heard or silenced, and `going` while its
+     * sound list goes on though nothing of it is heard. Null when there is
+     * nothing to say: no lock asked or let go, and nothing sounds or goes on now or
      * did when it was last said.
      */
     host() {
       const bits = x.webb_host();
       const sounding = (bits & 4) !== 0;
+      const going = (bits & 32) !== 0;
       const lock = bits & 1 ? 'ask' : bits & 2 ? 'release' : null;
       // W4, stage B: the requests of its rooms the page made, each with its
       // id, method, URL and body, for the main thread to make (pageFetch).
@@ -483,9 +485,9 @@ async function start(core, load) {
       for (let id = x.webb_id_next(); id !== -1; id = x.webb_id_next()) {
         ids.push({ id, challenge: outBytes(), pressed: view().getInt32(io + 8, true) === 1 });
       }
-      if (lock === null && !sounding && !sounded && fetches.length === 0 && ids.length === 0) return null;
-      sounded = sounding;
-      const said = { lock, sounding };
+      if (lock === null && !sounding && !going && !sounded && fetches.length === 0 && ids.length === 0) return null;
+      sounded = sounding || going;
+      const said = { lock, sounding, going };
       if (fetches.length) said.fetches = fetches;
       if (ids.length) said.ids = ids;
       return said;

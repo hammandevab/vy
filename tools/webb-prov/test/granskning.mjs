@@ -900,13 +900,13 @@ test('a live page\'s sound list is heard from the package\'s own files (SPEC-M.3
         }
         return pcm.slice(from).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
       };
-      assert(run(3) === 0 && !p.host()?.sounding, 'heard before a press');
+      assert(run(3) === 0 && !p.host()?.sounding && !p.host()?.going, 'heard before a press');
       p.key({ code: 'KeyD', down: true, ms: (ms += 10) });
       assert(run(25) > 1000 && p.host()?.sounding === true, 'the list is not heard');
       // Silenced by the user it goes on, and is there again after.
       p.mute(true);
       run(5);
-      assert(run(5) === 0 && p.host()?.sounding === true, 'silenced, the list was heard, or stopped');
+      assert(run(5) === 0 && p.host()?.going === true, 'silenced, the list was heard, or stopped');
       p.mute(false);
       run(5);
       assert(run(5) > 1000, 'let sound again, the list was not heard');

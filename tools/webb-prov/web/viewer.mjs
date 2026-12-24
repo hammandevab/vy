@@ -732,6 +732,8 @@ async function main() {
   const audio = audioOut({ make: makeContext, page, clock });
   let muted = false;
   let sounding = false;
+  // Its sound list goes on, heard or not (SPEC-M.3.7).
+  let going = false;
   let timer = null;
   let pumping = false;
   const soundButton = document.createElement('button');
@@ -795,11 +797,11 @@ async function main() {
     if (pumping || stopped) return;
     pumping = true;
     try {
-      // Nothing sounds: what is queued plays out, and no silence is
+      // Nothing sounds or goes on: what is queued plays out, and no silence is
       // queued after it.
-      if (sounding) await audio.pump();
+      if (sounding || going) await audio.pump();
       told();
-      if (!sounding && audio.queued() === 0) {
+      if (!sounding && !going && audio.queued() === 0) {
         clearInterval(timer);
         timer = null;
       }
@@ -834,7 +836,8 @@ async function main() {
     for (const r of h.ids ?? []) answerId(r);
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
-    if (h.sounding && !timer) timer = setInterval(pump, PUMP_MS);
+    going = h.going;
+    if ((h.sounding || going) && !timer) timer = setInterval(pump, PUMP_MS);
     if (h.sounding !== sounding) {
       sounding = h.sounding;
       if (h.sounding) mark(true);
