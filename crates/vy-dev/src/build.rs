@@ -202,6 +202,10 @@ fn run(
         log.line(&format!("error: {why}"));
         bail!("{why}");
     }
+    if let Err(why) = vy_publish::asks_its_server(&draft, &module) {
+        log.line(&format!("error: {why}"));
+        bail!("{why}");
+    }
     let resources = vy_publish::load_resources(&project.manifest_path(), &draft, &[])
         .map_err(|e| anyhow!("{e}"))?;
     let package = vy_publish::build(&draft, module, resources, key).map_err(|e| anyhow!("{e}"))?;

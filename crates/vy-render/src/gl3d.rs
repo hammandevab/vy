@@ -3321,7 +3321,8 @@ impl Gl3d {
         Ok(())
     }
 
-    /// Lets go of the buffers of models no longer living in `images`.
+    /// Lets go of the buffers of models no longer living in `images`, and of
+    /// the textures of the images it has let go (SPEC-9.3.11).
     unsafe fn let_go(&mut self, gl: &dyn gles::Gl, cache: u64, images: &ImageCache) {
         let gone: Vec<(u64, u32)> = self
             .models
@@ -3332,6 +3333,13 @@ impl Gl3d {
         for k in gone {
             self.drop_model(gl, k);
         }
+        self.images.retain(|(c, id, _), (t, _)| {
+            let held = *c != cache || images.get(*id).is_ok();
+            if !held {
+                gl.delete_texture(*t);
+            }
+            held
+        });
     }
 
     unsafe fn drop_model(&mut self, gl: &dyn gles::Gl, k: (u64, u32)) {

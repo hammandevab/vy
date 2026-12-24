@@ -2742,6 +2742,8 @@ mod review_0135;
 #[cfg(test)]
 mod sealed_tests;
 #[cfg(test)]
+mod shell_image_tests;
+#[cfg(test)]
 mod shell_load_tests;
 #[cfg(test)]
 mod shell_lock_tests;

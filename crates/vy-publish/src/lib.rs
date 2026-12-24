@@ -127,6 +127,40 @@ pub fn has_origin_block(module: &[u8]) -> bool {
         .any(|w| w == ORIGIN_MARKER)
 }
 
+/// An origin a page may be given while it is made: what the manifest of one
+/// that talks to its server says.
+const ANY_ORIGIN: &str = "http://localhost:8080";
+
+/// Whether the server the page is published on can write its own address in
+/// it ([`set_origin`]), as `vy-dev host` does when it starts: `Err`,
+/// with what to change, when it cannot. The page would build and run on this
+/// computer without, and only that server would refuse it. A page without
+/// the block does not talk to its server, and there is nothing to ask of it.
+pub fn asks_its_server(draft: &Draft, module: &[u8]) -> Result<(), String> {
+    if !has_origin_block(module) {
+        return Ok(());
+    }
+    let marker = String::from_utf8_lossy(ORIGIN_MARKER);
+    let marker = marker.trim();
+    if draft.capabilities.net.is_none() {
+        return Err(format!(
+            "the page keeps its server's address ({marker}) and manifest.json does not ask for \
+             net; add \"net\": {{\"origins\": [\"{ANY_ORIGIN}\"]}} to its capabilities, and the \
+             server writes its own address there"
+        ));
+    }
+    let told = |why: String| {
+        format!(
+            "the page keeps its server's address ({marker}), and a server could not write its \
+             own there: {why}. The block is {marker}, a space, an address and spaces, {} bytes \
+             in all, once in the page",
+            ORIGIN_LEN
+        )
+    };
+    set_origin(&mut draft.clone(), &mut module.to_vec(), ANY_ORIGIN)
+        .map_err(|e| told(e.to_string()))
+}
+
 /// `origin` into the module's one block.
 fn write_origin(module: &mut [u8], origin: &str) -> Result<(), BuildError> {
     let bad = |why: String| Err(BuildError::Origin(why));
@@ -155,6 +189,15 @@ fn write_origin(module: &mut [u8], origin: &str) -> Result<(), BuildError> {
     let Some(bytes) = module.get_mut(block..block + room) else {
         return bad("the module's origin block is cut short".into());
     };
+    // An address and spaces, or it is a text that only names the marker, and
+    // what comes after it would be written over.
+    let address = bytes.iter().take_while(|&&b| b != b' ').count();
+    if !bytes[..address].is_ascii() || bytes[address..].iter().any(|&b| b != b' ') {
+        return bad(format!(
+            "other text stands in the module's origin block, which is {ORIGIN_LEN} bytes: the \
+             marker, an address and spaces"
+        ));
+    }
     bytes.fill(b' ');
     bytes[..origin.len()].copy_from_slice(origin.as_bytes());
     Ok(())
@@ -654,6 +697,54 @@ mod tests {
         set_origin(&mut d, &mut module, "http://localhost:9").unwrap();
         let block = std::str::from_utf8(&module[lead..lead + ORIGIN_LEN]).unwrap();
         assert_eq!(block.trim_end(), "VY-SITE-ORIGIN http://localhost:9");
+    }
+
+    /// A text that names the marker, or a block that is shorter than it
+    /// says, is left as it is: what stands after it is the page's own.
+    #[test]
+    fn no_origin_is_written_over_other_text() {
+        let room = ORIGIN_LEN - ORIGIN_MARKER.len();
+        for after in [
+            "is where the site is written",
+            "http://localhost:8080   code",
+        ] {
+            let mut module = format!("\0asm VY-SITE-ORIGIN {after:<room$}").into_bytes();
+            let before = module.clone();
+            let why = set_origin(&mut net_draft(), &mut module, "https://vy.example").unwrap_err();
+            assert!(why.to_string().contains("other text"), "{why}");
+            assert_eq!(module, before);
+        }
+    }
+
+    /// What the server a page is published on would refuse, the build does.
+    #[test]
+    fn a_page_that_keeps_its_servers_address_asks_for_net() {
+        let draft = |capabilities: &str| {
+            Draft::from_json(&format!(
+                r#"{{"abi": "1.9", "name": "Prov", "summary": "", "lang": "sv", "memory_max": 16,
+                    "published": "2026-12-24", "capabilities": {{{capabilities}}}}}"#
+            ))
+            .unwrap()
+        };
+        let net = r#""net": {"origins": ["http://localhost:8080"]}"#;
+        let block = |site: &str| format!("VY-SITE-ORIGIN {site:<113}").into_bytes();
+        let keeps = [b"\0asm", &block("http://localhost:8080")[..]].concat();
+        let why = asks_its_server(&draft(""), &keeps).unwrap_err();
+        assert!(why.contains(net), "says what to write: {why}");
+        assert_eq!(asks_its_server(&draft(net), &keeps), Ok(()));
+        // Two of them, one cut short, and a help text that only names it.
+        let twice = [&keeps[..], &block("")].concat();
+        let short = &keeps[..keeps.len() - 1];
+        let named = block("is where the site is written");
+        for (module, says) in [
+            (&twice[..], "2 times"),
+            (short, "cut short"),
+            (&named[..], "other text"),
+        ] {
+            let why = asks_its_server(&draft(net), module).unwrap_err();
+            assert!(why.contains(says) && why.contains("128 bytes"), "{why}");
+        }
+        assert_eq!(asks_its_server(&draft(""), b"\0asm"), Ok(()));
     }
 
     /// `vy-dev host`: a package signed with one key is signed with another,

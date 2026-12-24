@@ -669,6 +669,33 @@ mod tests {
         assert_eq!(Package::unpack(&bytes).unwrap(), p);
         // Packing is deterministic.
         assert_eq!(p.pack().unwrap(), bytes);
+        // And the same bytes as of the whole archive at once, whatever the
+        // entries' lengths are to the encoder's own blocks of 128 KB.
+        let mut large = p.clone();
+        let noise = |n: usize, by: u32| -> Vec<u8> {
+            (0..n as u32)
+                .map(|i| (i.wrapping_mul(by) >> 13) as u8)
+                .collect()
+        };
+        large.resources = vec![
+            noise(1, 7),
+            noise(131_072 - 512, 2_654_435_761),
+            noise(300_001, 40_503),
+            Vec::new(),
+            noise(131_073, 1),
+        ];
+        let manifest = large.manifest.encode().unwrap();
+        let mut entries = vec![
+            ("manifest.cbor".to_string(), &manifest[..]),
+            ("module.wasm".to_string(), &large.module[..]),
+        ];
+        for (i, r) in large.resources.iter().enumerate() {
+            entries.push((format!("res/{}", i + 1), &r[..]));
+        }
+        assert_eq!(
+            large.pack().unwrap(),
+            zstd::stream::encode_all(&tar_write(&entries)[..], ZSTD_LEVEL).unwrap()
+        );
 
         // Entries out of order or extra are refused.
         let shuffled = tar_write(&[

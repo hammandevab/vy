@@ -647,12 +647,21 @@ pub enum ToShell {
     /// its frame was cut short at the hard limit and is called again.
     Again,
     /// A resource the tab decoded for `IMAGE` (SPEC-6.5.1); sent once,
-    /// before the first frame that draws it.
+    /// before the first frame that draws it, and again after an
+    /// [`ToShell::ImageDrop`].
     Image {
         /// Resource id.
         id: u16,
         /// The pixels.
         image: RgbaImage,
+    },
+    /// The tab let go of a decoded image that no list draws, for one that a
+    /// list does (SPEC-9.3.11); sent before that one, so that the main
+    /// process holds no more than the tab does. It is sent again when it is
+    /// drawn again.
+    ImageDrop {
+        /// Resource id.
+        id: u16,
     },
     /// A model `m3_model` made living (SPEC-D.5.1), in the format it
     /// read; sent once, before the first frame that draws it. The main
@@ -832,6 +841,7 @@ const S_PLAYS: u8 = 89;
 const S_ID_REQUEST: u8 = 86;
 const S_AGAIN: u8 = 87;
 const S_MSG_REQUEST: u8 = 88;
+const S_IMAGE_DROP: u8 = 90;
 
 /// The most bytes of a sound list (SPEC-M.3.1).
 const MAX_SCENE_BYTES: usize =
@@ -1295,6 +1305,11 @@ impl ToShell {
                 w.bytes(bytes);
                 w.finish()
             }
+            Self::ImageDrop { id } => {
+                let mut w = Writer::new(S_IMAGE_DROP);
+                w.u16(*id);
+                w.finish()
+            }
             Self::ModelDrop { id } => {
                 let mut w = Writer::new(S_MODEL_DROP);
                 w.u32(*id);
@@ -1699,6 +1714,7 @@ impl ToShell {
                     .to_vec(),
             },
             S_MODEL_DROP => Self::ModelDrop { id: r.u32()? },
+            S_IMAGE_DROP => Self::ImageDrop { id: r.u16()? },
             S_CODE => {
                 let cached = r.bool()?;
                 let micros = r.u32()?;
@@ -1941,6 +1957,7 @@ mod tests {
                 bytes: vec![1, 2, 3],
             },
             ToShell::ModelDrop { id: 7 },
+            ToShell::ImageDrop { id: 3 },
             ToShell::Links(vec![Link {
                 id: 1,
                 x: 1.5,
@@ -2090,7 +2107,7 @@ mod tests {
             shell_tags.insert(body[0]);
         }
         assert_eq!(tab_tags.len(), 20, "every ToTab variant is covered");
-        assert_eq!(shell_tags.len(), 26, "every ToShell variant is covered");
+        assert_eq!(shell_tags.len(), 27, "every ToShell variant is covered");
         assert!(tab_tags.is_disjoint(&shell_tags));
         // Over a byte stream: lengths first, little-endian.
         let mut pipe = Vec::new();

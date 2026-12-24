@@ -777,6 +777,7 @@ impl<E: Engine> Runtime<E> {
             // The plays of a frame are counted from where it begins
             // (SPEC-F.2.4).
             host.sounds.plays = 0;
+            host.images.begin_frame();
             host.sounds.scenes = 0;
             host.clear_sem();
             // A list left open by an earlier export is closed here, so the
@@ -2023,6 +2024,11 @@ impl<E: Engine> Runtime<E> {
     /// (SPEC-6.5.1); the rasterizer needs it.
     pub fn image_cache(&self) -> &ImageCache {
         &self.host().images
+    }
+
+    /// The images let go since the last call (SPEC-9.3.11), by resource.
+    pub fn take_dropped_images(&mut self) -> Vec<u16> {
+        self.host_mut().images.take_dropped()
     }
 
     /// Both halves the rasterizer needs, borrowed together: the text engine

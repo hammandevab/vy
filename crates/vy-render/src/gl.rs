@@ -1771,12 +1771,15 @@ impl GlRaster {
         drawn?;
         self.stats.prepare = started.elapsed();
         gl_error(gl, "page")?;
-        // Images not drawn for a while go.
+        // Images not drawn for a while go, and those the page's own cache
+        // has let go (SPEC-9.3.11).
         let frame = self.frame;
         let stale: Vec<_> = self
             .images
             .iter()
-            .filter(|(_, (_, used))| frame - used > IMAGE_TTL_FRAMES)
+            .filter(|((cache, id), (_, used))| {
+                frame - used > IMAGE_TTL_FRAMES || *cache == images.id() && images.get(*id).is_err()
+            })
             .map(|(k, (t, _))| (*k, *t))
             .collect();
         for (k, t) in stale {
