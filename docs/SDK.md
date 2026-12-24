@@ -479,7 +479,10 @@ bord.shot(Voice::new(steg).at([3.0, 0.0, 5.0]).reach(2.0, 40.0));
 bord.frame(now_ms());
 bord.listener = Listener { at: öra, forward: blick, up: [0.0, 1.0, 0.0] };
 bord.hold(1, Voice::new(motor).looped().at(bilen));  // låter så länge den nämns
-bord.send()?;
+match bord.send() {
+    Err(VyError::Gesture) => {} // ingen har tryckt än: rita ändå
+    svar => svar?,
+}
 ```
 
 - **Plats.** Ett ljud med `.at` hörs från platsen och måste ha en kanal. Inom `reach`s första mått är

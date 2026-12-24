@@ -171,6 +171,9 @@ fn spec_m_3_2_before_a_press_nothing_begins() {
     desk.music.play(Tune::new(vec![tune], 120.0, 4));
     assert_eq!(desk.send(), Err(VyError::Gesture));
     mock::with(|h| h.play_refusal = 0);
+    // A moment later, while the shot would still go on.
+    assert_eq!(frame(&mut desk, 100, |_| {}).len(), 1);
+    desk.music.play(Tune::new(vec![tune], 120.0, 4));
     let voices = frame(&mut desk, 60_000, |_| {});
     assert_eq!(voices.len(), 1);
     // Half a second later the next bar is the second one's end: the two
@@ -243,6 +246,12 @@ fn spec_m_3_5_music_changes_on_the_bar() {
         }
         assert_eq!((voices[2].after, voices[2].at), (before[0].key, at));
         assert_eq!(voices[2].loop_to, 384_000);
+        if ask == 300 {
+            // Around the bar both are there: the two clocks differ some.
+            for ms in [1_950, 2_100] {
+                assert_eq!(frame(&mut desk, ms, |_| {}).len(), 3);
+            }
+        }
         // Past the bar and a little more, the old one is gone, and the
         // new one is the same voice.
         let voices = frame(&mut desk, ask + 2_600, |_| {});
@@ -364,4 +373,53 @@ fn a_sound_that_is_not_there_is_silent() {
     assert_eq!(list[0].loop_to, 384_000);
     desk.music.next(Tune::new(vec![none], 120.0, 4));
     assert_eq!(frame(&mut desk, 500, |_| ()).len(), 1);
+}
+
+/// SPEC-M.3.3: a shot there is no room for is over, and does not begin
+/// again from its beginning; what goes round comes back.
+#[test]
+fn spec_m_3_3_a_shot_without_room_does_not_begin_again() {
+    let [step, _, _] = clips();
+    let mut desk = Desk::new();
+    let first = frame(&mut desk, 0, |d| {
+        d.shot(Voice::new(step).priority(1));
+        d.shot(Voice::new(step).priority(1).looped());
+    });
+    assert_eq!(first.len(), 2);
+    let crowd = |d: &mut Desk| {
+        (0..260).for_each(|k| d.hold(k, Voice::new(step).looped()));
+    };
+    assert_eq!(frame(&mut desk, 100, crowd).len(), 256);
+    let after = frame(&mut desk, 200, |_| {});
+    assert_eq!(after, first[1..]);
+}
+
+/// SPEC-M.3.5: a tune that goes once ends, and the next begins at the
+/// bar, at its end when that is first, or at once when it is over; and
+/// the bars after are counted from there.
+#[test]
+fn spec_m_3_5_a_tune_that_goes_once_ends() {
+    let [short, long, _] = clips();
+    // Half a second of a bar of two seconds.
+    let sting = || Tune::new(vec![short], 120.0, 4).once();
+    let calm = || Tune::new(vec![long], 120.0, 4);
+    let mut desk = Desk::new();
+    desk.music.play(sting());
+    assert_eq!(frame(&mut desk, 0, |_| {}).len(), 1);
+    frame(&mut desk, 100, |d| d.music.next(calm()));
+    let voices = frame(&mut desk, 116, |_| {});
+    assert_eq!((voices[0].until, voices[1].at), (24_000, 24_000));
+    // The next one began at 500 ms: its bars are at 2 500, 4 500 …
+    frame(&mut desk, 3_000, |d| d.music.next(calm()));
+    let voices = frame(&mut desk, 3_016, |_| {});
+    assert_eq!(voices[0].until, 192_000);
+
+    let mut desk = Desk::new();
+    desk.music.play(sting());
+    frame(&mut desk, 0, |_| {});
+    assert!(desk.music.playing());
+    assert!(frame(&mut desk, 800, |_| {}).is_empty() && !desk.music.playing());
+    frame(&mut desk, 816, |d| d.music.next(calm()));
+    let voices = frame(&mut desk, 832, |_| {});
+    assert_eq!((voices.len(), voices[0].after), (1, 0));
 }

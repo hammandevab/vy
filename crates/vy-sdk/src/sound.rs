@@ -465,6 +465,13 @@ impl Desk {
     /// list that is taken.
     pub fn send(&mut self) -> Result<(), VyError> {
         let (head, voices) = self.list();
+        // A shot there was no room for is over: heard later it would begin
+        // from its beginning.
+        self.shots.retain(|s| {
+            s.voice.looped.is_some()
+                || s.voice.clip.samples == 0
+                || voices.iter().any(|v| v.key == s.key)
+        });
         let sent = snd::scene(&head, &voices);
         match sent {
             Ok(()) => self.music.sent(self.now_ms.unwrap_or(0)),
@@ -525,6 +532,12 @@ impl Tune {
             .iter()
             .find(|c| c.samples > 0)
             .map_or(48.0, |c| f64::from(c.rate) / 1000.0)
+    }
+
+    /// Samples until its longest layer is over.
+    fn length(&self) -> f64 {
+        let samples = self.layers.iter().map(|c| c.samples).max();
+        f64::from(samples.unwrap_or(0))
     }
 
     /// The sample it is at when it has played `ms` milliseconds.
@@ -647,7 +660,8 @@ impl Music {
         (self.going, self.next, self.wanted) = (None, None, None);
     }
 
-    /// Whether anything plays or is about to.
+    /// Whether anything plays or is about to. A tune that goes
+    /// [once](Tune::once) does until a frame after its end.
     pub fn playing(&self) -> bool {
         self.going.is_some()
     }
@@ -672,6 +686,15 @@ impl Music {
         if over.is_some_and(|(_, at)| now > at + 2.0 * AHEAD_MS) && self.next.is_some() {
             self.going = self.next.take();
         }
+        // A tune that goes once has gone.
+        let gone = |g: &Going| {
+            g.tune.around.is_none()
+                && g.since
+                    .is_some_and(|began| now - began >= g.tune.length() / g.tune.rate())
+        };
+        if self.next.is_none() && self.going.as_ref().is_some_and(gone) {
+            self.going = None;
+        }
         if self.next.is_some() || self.wanted.is_none() {
             return;
         }
@@ -693,7 +716,11 @@ impl Music {
         if f64::from(at) * tune.bar < place + ahead {
             at += 1.0;
         }
-        let at = f64::from(at) * tune.bar;
+        let mut at = f64::from(at) * tune.bar;
+        if tune.around.is_none() {
+            // Or where it ends, if that is before.
+            at = at.min(tune.length().max(place));
+        }
         let mut sample = (at + 0.5) as u32;
         if let Some((from, to)) = tune.around {
             if sample > to && to > from {
