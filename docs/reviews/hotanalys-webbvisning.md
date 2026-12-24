@@ -421,9 +421,10 @@ något ur det, eller få Worker:n att stå still.
   byggs (fyllningen och sprites, mot referensen), in i kärnans minne.
 - **Webbläsarens gränser** gäller WebGL som för varje webbsida. En förlorad kontext ger ett GL-fel,
   och sidan stoppas med skälet; den ritas inte i mjukvara.
-- **Klockan.** Efter `gpu()` har varje anrop laddningens klocka, 10 s, i stället för 2 s: webbläsaren
-  håller Worker:n medan grafikkortet ritar bilderna före, i mjukvara sekunder. Sidans egen tid hålls
-  av bränslet som förut, och huvudtråden står aldrig still.
+- **Klockan.** `gpu()` och varje anrop efter har 30 s i stället för 2 s: webbläsaren håller Worker:n
+  medan drivrutinen kompilerar lagrets shaders och medan grafikkortet ritar bilderna före, i
+  mjukvara sekunder. Sidans egen tid hålls av bränslet som förut, och huvudtråden står aldrig
+  still: en sida som hänger kan ligga kvar i en halv minut, och fliken går att stänga.
 - **CSP och Trusted Types** är oförändrade. `vy-webb-gl.mjs` är en fil till under
   `/webb/assets/<v>/`, importerad av limmet under `script-src 'self'`.
 
@@ -751,7 +752,7 @@ stoppas, och raden säger när webbläsaren inte tar emot det.
     visas där.
   - En förlorad WebGL-kontext. Att GL-felet stoppar sidan med skälet är resonerat, inte prövat.
   - Raden när WebGL 2 saknas, och raden när grafikkortet inte ritar lagret.
-  - Att en 3D-sida vars anrop hänger stoppas av klockan efter 10 s.
+  - Att en 3D-sida vars anrop hänger stoppas av klockan efter 30 s.
   - Firefox och Edge.
 - **W4 steg A:**
   - En riktig dator med mus och högtalare. Testerna kör Chrome utan fönster, där Chrome ger låset

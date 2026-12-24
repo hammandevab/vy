@@ -58,6 +58,12 @@ export class Stopped extends Error {}
  */
 export const WATCHDOG_MS = 2000;
 export const LOAD_WATCHDOG_MS = 10000;
+/**
+ * The same once the core draws with the browser's GPU: a graphics driver
+ * may take ten seconds and more to compile the 3D layer's shaders, the
+ * first time a page is seen, and the browser holds the Worker meanwhile.
+ */
+export const GPU_WATCHDOG_MS = 30000;
 
 /**
  * The client's caps on what it downloads, in bytes as they come over the
@@ -776,6 +782,7 @@ async function startWorker(opening, options, caller, onHost = null) {
   }
   let callMs = options.watchdogMs ?? WATCHDOG_MS;
   const loadMs = options.loadWatchdogMs ?? LOAD_WATCHDOG_MS;
+  const gpuMs = options.loadWatchdogMs ?? GPU_WATCHDOG_MS;
   const worker = await spawnWorker(new URL('./vy-webb-worker.mjs', import.meta.url));
   const waiting = new Map();
   let next = 0;
@@ -845,18 +852,19 @@ async function startWorker(opening, options, caller, onHost = null) {
     scene: loaded.scene,
     /**
      * Give the page its canvas, an OffscreenCanvas, moved to the Worker
-     * (W3): the core draws it with WebGL 2 from then on. Its clock is the
-     * load's: the path compiles its shaders and checks its fill first.
+     * (W3): the core draws it with WebGL 2 from then on. Its clock is
+     * GPU_WATCHDOG_MS: the path compiles its shaders and checks its fill
+     * first.
      */
     //
-    // From then on every call has the load's clock too. The browser holds
+    // From then on every call has that clock too. The browser holds
     // the Worker back while its GPU has not drawn the frames before (in
     // software, as Chrome without a graphics card draws WebGL, that is
     // seconds), and a call waits behind it: that is not the page's time,
     // which its fuel holds.
     gpu: async (canvas) => {
-      const drawnWith = await ask('starting WebGL 2', { op: 'call', method: 'gpu', args: [canvas] }, loadMs, [canvas]);
-      callMs = Math.max(callMs, loadMs);
+      const drawnWith = await ask('starting WebGL 2', { op: 'call', method: 'gpu', args: [canvas] }, gpuMs, [canvas]);
+      callMs = Math.max(callMs, gpuMs);
       return drawnWith;
     },
     gpuInfo: call('gpuInfo'),
