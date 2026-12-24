@@ -229,3 +229,199 @@ fn a_page_goes_from_vy_dev_through_the_site_and_the_service_and_is_published() {
     service.stop();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Steg 3 on top of the chain: an assistant connected to the site as
+/// claude.ai connects one (registration, the page with the code, the code
+/// approved as `koppla` approves it, the code traded for tokens with
+/// PKCE), and the connector's tools: the template's files from
+/// `vy_new_page`, built for real by this service through `vy_build`, whose
+/// answer has the checks and the picture, and published with `vy_publish`,
+/// signed by the site with the key it keeps for the account.
+#[test]
+fn a_page_goes_from_a_chat_through_the_connector_and_is_published() {
+    let dir = temp_dir("mcp");
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let builder = Builder::new(Config {
+        toolchain: Toolchain::find(None).unwrap(),
+        sdk,
+        work: dir.join("work"),
+        helper: PathBuf::from(env!("CARGO_BIN_EXE_vy-bygg")),
+        uid: None,
+        compile: Limits::compile(),
+        check: Limits::check(),
+        require_uid: false,
+        require_landlock: false,
+    })
+    .unwrap();
+    let service = vy_bygg::server::start("127.0.0.1", 0, Ok(builder), false).unwrap();
+    let pages = dir.join("site");
+    std::fs::create_dir_all(&pages).unwrap();
+    let server = start(
+        vy_serve::Config {
+            id_dir: Some(dir.join("id")),
+            sidor_zone: Some(ZONE.into()),
+            bygg_url: Some(format!("http://127.0.0.1:{}", service.port())),
+            ..vy_serve::Config::local(&pages)
+        },
+        false,
+    )
+    .unwrap();
+    let site = server.site();
+    let host = format!("localhost:{}", server.port());
+    let issuer = format!("http://{host}");
+    let callback = "https://claude.ai/api/mcp/auth_callback";
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut t = Direct(&server, host.clone());
+    let ada = client::register(&mut t, &host, "ada", "en lång fras om älgar", now).unwrap();
+    let json = |r: &vy_serve::Reply| -> serde_json::Value {
+        serde_json::from_slice(&r.body)
+            .unwrap_or_else(|_| panic!("{} {}", r.status, String::from_utf8_lossy(&r.body)))
+    };
+
+    let registered = site.mcp_reply(
+        "POST",
+        "/_vy/mcp/register",
+        serde_json::json!({"redirect_uris": [callback]})
+            .to_string()
+            .as_bytes(),
+        None,
+    );
+    let client_id = json(&registered)["client_id"].as_str().unwrap().to_string();
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    let r = site.mcp_reply(
+        "GET",
+        &format!(
+            "/_vy/mcp/authorize?response_type=code&client_id={}&redirect_uri={}&state=s&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256",
+            vy_serve::mcp_form_encode(&client_id),
+            vy_serve::mcp_form_encode(callback)
+        ),
+        b"",
+        None,
+    );
+    assert_eq!(r.status, 303);
+    let page = r
+        .get("Location")
+        .unwrap()
+        .strip_prefix(&issuer)
+        .unwrap()
+        .to_string();
+    let html = String::from_utf8(site.mcp_reply("GET", &page, b"", None).body).unwrap();
+    let code = html
+        .split("<p class=\"code\">")
+        .nth(1)
+        .unwrap()
+        .split("</p>")
+        .next()
+        .unwrap()
+        .replace(' ', "");
+    for verb in ["webb-code", "webb-approve"] {
+        let nonce = client::challenge(&mut t).unwrap();
+        let assertion = ada.assert(&format!("vy://{host}"), &nonce).unwrap();
+        let r = ask(
+            &server,
+            "POST",
+            &format!("{}{verb}", vy_id::PREFIX),
+            &host,
+            "*/*",
+            &[&[1u8][..], code.as_bytes(), &nonce, &assertion].concat(),
+        );
+        assert_eq!(
+            r.status,
+            200,
+            "{verb}: {}",
+            String::from_utf8_lossy(&r.body)
+        );
+    }
+    let back = site.mcp_reply("GET", &page, b"", None);
+    assert_eq!(back.status, 302);
+    let location = back.get("Location").unwrap().to_string();
+    let auth_code = location
+        .split("code=")
+        .nth(1)
+        .unwrap()
+        .split('&')
+        .next()
+        .unwrap();
+    let tokens = site.mcp_reply(
+        "POST",
+        "/_vy/mcp/token",
+        format!(
+            "grant_type=authorization_code&code={auth_code}&code_verifier={verifier}&client_id={}",
+            vy_serve::mcp_form_encode(&client_id)
+        )
+        .as_bytes(),
+        None,
+    );
+    assert_eq!(
+        tokens.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&tokens.body)
+    );
+    let access = json(&tokens)["access_token"].as_str().unwrap().to_string();
+    let headers = vy_serve::McpHeaders {
+        authorization: Some(format!("Bearer {access}")),
+        ..vy_serve::McpHeaders::default()
+    };
+    let tool = |name: &str, args: serde_json::Value| -> serde_json::Value {
+        let r = site.mcp_call(
+            &headers,
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
+                .to_string()
+                .as_bytes(),
+        );
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        json(&r)["result"].clone()
+    };
+
+    let new = tool("vy_new_page", serde_json::json!({"name": "min-sida"}));
+    let files: serde_json::Value =
+        serde_json::from_str(new["content"][0]["text"].as_str().unwrap()).unwrap();
+    let built = tool("vy_build", serde_json::json!({"files": files["files"]}));
+    let text = built["content"][0]["text"].as_str().unwrap();
+    assert_eq!(built["isError"], false, "{text}");
+    assert!(text.contains("ABI 1.0: OK"), "{text}");
+    assert!(text.contains("Compiling page v0.1.0 (/page)"), "{text}");
+    let picture =
+        vy_bygg::wire::from_base64(built["content"][1]["data"].as_str().unwrap()).unwrap();
+    assert_eq!(&picture[1..4], b"PNG");
+    let job = text.lines().next().unwrap().strip_prefix("job: ").unwrap();
+    let published = tool(
+        "vy_publish",
+        serde_json::json!({"job": job, "page": "min-sida"}),
+    );
+    assert_eq!(published["isError"], false, "{published}");
+    let seed: [u8; 32] = std::fs::read(
+        dir.join("sidor/accounts")
+            .join(vy_manifest::hex(&ada.who().uid))
+            .join("managed.key"),
+    )
+    .unwrap()
+    .try_into()
+    .unwrap();
+    let served = ask(
+        &server,
+        "GET",
+        "/min-sida",
+        &format!("ada.{ZONE}"),
+        MEDIA_PACKAGE,
+        b"",
+    );
+    assert_eq!(served.status, 200);
+    let package = Package::unpack(&served.body).unwrap();
+    assert!(package
+        .manifest
+        .verify(&SigningKey::from_seed(&seed).public())
+        .is_some());
+    assert_eq!(package.manifest.name, "Min sida");
+
+    server.stop();
+    service.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}

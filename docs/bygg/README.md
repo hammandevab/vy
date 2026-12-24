@@ -12,8 +12,9 @@ SPEC-7.4.5). Planen har tre steg, och varje steg är ett eget PR som ägaren kan
 | 3 | vyber.se som anpassad koppling i claude.ai (en MCP-server): Claude bygger, tittar på förhandsbilden och publicerar från en vanlig chatt | en chatt i claude.ai som publicerar en sida |
 
 Steg 1 är byggt (sist, "Byggt"). Steg 2 är byggt efter ägarens beslut ("Steg 2: byggservern" och
-"Steg 2: byggt"), och sätts på av ägaren hos Railway (sist i filen). Steg 3 står i detalj efter
-steg 2, och "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för den som bygger
+"Steg 2: byggt"), och sätts på av ägaren hos Railway (sist i filen). Steg 3 är byggt på grenen
+`bygg-mcp` ("Steg 3: byggt") och är på så snart steg 2 är det; "Steg 3: att koppla en assistent"
+säger hur. "Kedjan för utomstående" säger vad grenen `bygg-kedjan` har gjort för den som bygger
 utan Vy:s källkod.
 
 ## Steg 1: frågan om origin
@@ -324,7 +325,7 @@ steg 1 ovan är grunden.
 | --- | --- | --- |
 | A | Verktygen utan att bygga Vy: `vy-dev new` pinnar `vy-sdk` på commiten `vy-dev` byggdes av, provbygget för Windows har `vy-dev.exe` och `vy-cli.exe`, och handboken säger hur man kommer igång på Windows och publicerar på vyber.se | byggt |
 | B | Steg 2, byggservern | byggt (grenen `bygg-server`); på när ägaren har gjort stegen sist i filen |
-| C | Steg 3, kopplingen för assistenter | planen nedan; inloggningen beslutad (koden genom `koppla`) |
+| C | Steg 3, kopplingen för assistenter | byggt (grenen `bygg-mcp`); på med steg 2 |
 
 **A, byggt.** Ett projekt som `vy-dev new` gör utan `--sdk` pinnade taggen `v<version>`, som inte
 finns förrän versionen släpps; nu pinnar det commiten som `vy-dev` byggdes av (`rev = "<hela
@@ -471,7 +472,7 @@ tråd i `vy-serve`.
   att `vy-dev publish --remote` gäller, eller **Börja om**.
 - **Börja om** på `publicera` glömmer kontots nyckel, egen eller förvaltad (filen tas bort), som
   förut, och ett borttaget konto tar den med sig. `publicera` får flaggan 4 i läget när nyckeln är
-  sajtens; att sidan visar det är inte byggt.
+  sajtens, och säger det sedan steg 3.
 
 Vad det kostar: för ett konto med förvaltad nyckel räcker **publiceringsnyckeln ensam för att
 publicera**, vilket den inte gör i steg 1. Den som kommer över den kan lägga ut sidor på kontots värd
@@ -598,7 +599,7 @@ adressen; `GET /_vy/bygg/` säger om bygget är på.
 
 - En ny bild med andra mått eller capabilities utan ett nytt bygge (steg 3:s `vy_preview`); i dag
   är det ett nytt bygge med `preview` i begäran.
-- Att `publicera` visar att kontots nyckel är sajtens (flaggan 4 finns i läget).
+- Att `publicera` visar att kontots nyckel är sajtens (flaggan 4 finns i läget): byggt i steg 3.
 - Att CI bygger bilden: `Dockerfile.bygg` läses av ett test och byggs bara hos Railway; att
   sandlådans lager håller där syns i loggen första gången.
 - Fler repliker av `vy-bygg`: `vy-serve` skickar ett bygge åt gången.
@@ -651,7 +652,7 @@ talar MCP.
 
 En MCP-server i `vy-serve`, på **`https://www.vyber.se/_vy/mcp`** (Streamable HTTP), som anropar steg
 2:s API inifrån. Planen sade förut en egen värd, `mcp.vyber.se`, så att inloggningen aldrig delar
-origin med sajten. Förslaget nu är en väg på sajten:
+origin med sajten. Ägaren beslutade den 20 december 2026 en väg på sajten, med de här skälen:
 
 - Hobby-planen har två anpassade domäner per tjänst, och båda används (`www.vyber.se` och
   `*.sidor.vyber.se`). En tredje värd är en ny tjänst eller Pro-planen.
@@ -707,7 +708,8 @@ publiceringsnyckeln ensam nog för att publicera. Förslaget är koden genom `ko
 
 ### Vad claude.ai kräver, och andra assistenter
 
-Från Anthropics dokumentation, december 2026:
+Från Anthropics dokumentation, december 2026 (planen; vad koden följer, prövat mot dokumentationen
+när den byggdes, står under "Steg 3: byggt"):
 
 - En **anpassad koppling** läggs till med serverns adress, på planerna Free (en koppling), Pro, Max,
   Ultra, Team och Enterprise; ingen granskning av Anthropic. Servern ska nås över internet på port 443, och
@@ -729,6 +731,8 @@ koppling räcker för att pröva.
 
 ### Hot, utöver steg 2:s
 
+Hela står i `docs/reviews/hotanalys-mcp-koppling.md`, skriven när koden var byggd.
+
 - **En token som läcker** (hos en assistent eller i en logg): räcker för att bygga och publicera på
   kontots värd, inget annat; tas bort på `publicera`; syns med senaste användning.
 - **Nätfiske med koden**: samma skydd som W4 steg C (koden är kortlivad, `koppla` säger vad som
@@ -742,17 +746,171 @@ koppling räcker för att pröva.
 ### Ordning, efter steg 2
 
 1. MCP över Streamable HTTP i `vy-serve` med `vy_handbook`, `vy_new_page` och `vy_pages` (utan
-   bygget), och OAuth med koden genom `koppla`; prövat med MCP Inspector och som anpassad koppling.
-2. `vy_build`, `vy_preview`, `vy_publish`, `vy_unpublish` ovanpå steg 2.
-3. Hotanalysen för kopplingen och handbokens del om den.
+   bygget), och OAuth med koden genom `koppla`: **byggt**, prövat hela vägen i Rust över loopback.
+   Med MCP Inspector och som anpassad koppling prövar ägaren när det är på.
+2. `vy_build`, `vy_preview`, `vy_publish`, `vy_unpublish` ovanpå steg 2: **byggt**.
+3. Hotanalysen för kopplingen och handbokens del om den: **byggt**
+   (`docs/reviews/hotanalys-mcp-koppling.md`, `docs/DEVELOPING.md` "Bygg med en assistent genom
+   vyber.se").
 
 ### Vad ägaren beslutar
 
-1. Vägen på sajten (`/_vy/mcp`) eller en egen värd.
+1. Vägen: **beslutad** den 20 december 2026, `/_vy/mcp` på sajten.
 2. Inloggningen: **beslutad** den 20 december 2026, koden genom `koppla`.
 3. Signeringen: **beslutad** (steg 2): sajten signerar med kontots förvaltade nyckel, och steg 3
    anropar bygget för ett konto ("Byggen för ett konto, inte för en nyckel").
-4. Om kopplingen ska sökas in i Anthropics katalog senare.
+4. Om kopplingen ska sökas in i Anthropics katalog senare: **inte nu** (beslut den 20 december
+   2026); en anpassad koppling räcker för att pröva.
+
+### Steg 3: byggt
+
+Grenen `bygg-mcp`, ovanpå `bygg-server`. Vad som finns, vad testerna visar och vad som bara är
+planerat.
+
+**Koden:**
+
+- `crates/vy-serve/src/mcp.rs`: MCP-servern på `/_vy/mcp`, JSON-RPC i båda MCP:s epoker, och
+  `Site::mcp_pairing`, som svarar `webb-code` och `webb-approve` för en assistents kod.
+- `crates/vy-serve/src/mcp/oauth.rs`: metadata, registrering, sidan med koden och tokenvägen.
+- `crates/vy-serve/src/mcp/tools.rs`: de sju verktygen, och handboken (`docs/BYGGHANDBOK.md`,
+  inbyggd i binären) i delar.
+- `crates/vy-serve/src/sidor/assistants.rs`: assistenterna i kontots katalog (`assistants`, en rad
+  per assistent med SHA-256 av dess tokens), och `disconnect` på `/_vy/sidor/`.
+- `crates/vy-serve/src/lib.rs`: `mcp_request`, som läser ett anrops kropp i en egen tråd efter att
+  `Origin` och token prövats; `/_vy/id/password` tar bort kontots assistenter.
+- `crates/vy-bygg/src/template.rs`: mallens filer, delade av `vy-dev new` och `vy_new_page`.
+- `modules/koppla`: en assistents kod granskas och godkänns i samma fält som en webbläsares;
+  `modules/publicera`: assistenterna listas och tas bort, och en förvaltad nyckel sägs vara sajtens.
+
+**Vägarna**, på sajtens egen värd och bara när användares sidor och byggen är på (annars 404):
+
+| Väg | Vad |
+| --- | --- |
+| `POST /_vy/mcp` | ett JSON-RPC-meddelande med `Authorization: Bearer vyat_…`; `401` med `WWW-Authenticate: Bearer resource_metadata="…", scope="vy"` utan giltig token; `GET` och `DELETE` får `405` |
+| `GET /.well-known/oauth-protected-resource/_vy/mcp` (och utan `/_vy/mcp`) | `resource` (`https://www.vyber.se/_vy/mcp`), `authorization_servers` (`https://www.vyber.se`), `scopes_supported` (`vy`) |
+| `GET /.well-known/oauth-authorization-server` | ändpunkterna, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `authorization_response_iss_parameter_supported: true`, `client_id_metadata_document_supported: false` |
+| `POST /_vy/mcp/register` | Dynamic Client Registration (JSON): ett klient-id som är det registrerade med sajtens MAC; inget sparas |
+| `GET /_vy/mcp/authorize` | begäran prövas och hålls, webbläsaren skickas till `?request=<handtag>`, sidan med koden, som laddar om sig var tredje sekund och skickar webbläsaren tillbaka med `code`, `state` och `iss` när koden är godkänd |
+| `POST /_vy/mcp/token` | formulär: `authorization_code` med `code_verifier`, eller `refresh_token`; svaret har `access_token` (`vyat_…`, en timme), `refresh_token` (`vyrt_…`) och `expires_in`; fel är `invalid_grant` |
+| `POST /_vy/sidor/disconnect` | biljetten och assistentens id (8 byte): läget, som har assistenterna sist |
+
+**Bygget.** `vy_build` och `vy_preview` tar kontots tur som `/_vy/bygg/build` gör
+(`Bygg::take_turn` och `Bygg::queue_turn`, granskning 0149 fynd 5): ett bygge åt gången, och varje
+försök räknas mot timmen och dygnet. `vy_publish` publicerar genom `Sidor::publish_built`, som
+prövar modulen mot ABI:t och utkastets version innan den signeras (granskning 0149 fynd 2).
+
+**Protokollet.** En klient som börjar med `initialize` talar 2025-11-25, 2025-06-18 eller 2025-03-26
+(den äldre klientens val när det är en av dem, annars 2025-11-25), utan `Mcp-Session-Id`. En klient
+som har sin version i varje begärans `_meta` talar 2026-07-28: `server/discover`, `resultType`,
+`ttlMs` och `cacheScope`, och huvudena `MCP-Protocol-Version`, `Mcp-Method` och `Mcp-Name` prövas mot
+kroppen (`-32020`); en version sajten inte talar får `-32022` med de den talar.
+
+**Testerna och vad de visar** (hotanalysens numrering, `docs/reviews/hotanalys-mcp-koppling.md`):
+
+| Test | Visar |
+| --- | --- |
+| `vy-serve` `tests/mcp.rs` `an_assistant_is_connected_with_a_code_and_calls_the_tools` (1, 2, 8) | hela vägen som claude.ai går den: 401 med metadatans adress, metadatan, registrering, sidan utan skript med koden, koden granskad och godkänd som `koppla` gör, koden bytt mot tokens med PKCE, verktygen i båda epokerna, ett bygge med bild, publicerat med sajtens nyckel för kontot och borttaget, förnyelse med rotation, och en ersatt förnyelsetoken som avslutar assistenten |
+| `an_assistants_token_is_for_its_own_account_at_the_connector_alone` (2, 3, 5, 8) | en annan assistent når inte jobbet; ingen token på `/_vy/bygg/`; ingen publiceringsnyckel på `/_vy/mcp`; fel `Origin` 403; fel verifierare; en kod två gånger; oregistrerad adress och förfalskat klient-id utan omdirigering |
+| `who_approves_how_many_and_how_they_go` (1, 2, 4, 9) | ett webbcertifikat och ett spärrat konto godkänner inget; fem och inte sex; borttagen på `publicera`, av ett nytt lösenord och av **Börja om** |
+| `tokens_are_kept_hashed_and_hold_across_a_restart` (2, 10) | bara SHA-256 på disken; tokens håller efter en omstart |
+| `a_loopback_client_is_called_back_on_any_port` | Claude Codes adress utan port registrerad, anropad på en annan port, visad som `localhost` |
+| `a_long_token_request_is_read_apart` (6) | ett långt klient-id läses i egen tråd; en för lång kropp får 413 olast |
+| `a_body_that_never_comes_holds_no_worker` (6) | kroppar som deklarerats och aldrig skickas, till tokenvägen, registreringen och `/_vy/mcp`, håller ingen av serverns arbetstrådar |
+| `nothing_of_a_token_or_a_code_is_logged` (11) | binärens logg |
+| `the_connector_is_off_without_builds` | 404 på varje väg utan byggen |
+| `vy-serve` `mcp_tests.rs` (1, 2, 6) | tiderna: koden tio minuter, auktoriseringskoden två, åtkomsttoken en timme, den ersatta förnyelsetoken en minut, ett godkännande utan tokens en kvart; åtta koder per nätverk; fyra anrop per konto; protokollets kanter |
+| `vy-serve` `mcp::oauth::tests` (3) | HMAC mot RFC 4231, PKCE mot RFC 7636, base64url, klient-id:t, redirect-adresserna, formulär |
+| `vy-bygg` `tests/chain.rs` `a_page_goes_from_a_chat_through_the_connector_and_is_published` | mallen från `vy_new_page` byggd på riktigt av `vy-bygg` genom `vy_build`, med ABI-kontrollen och bilden, och publicerad med `vy_publish`, signerad av sajten |
+| `koppla` `an_assistants_code_says_what_is_approved`, `publicera` `the_assistants_are_listed_and_removed` och konformansfallen `koppla-800x600@1-assistent`, `-assistent-kopplad`, `publicera-800x1000@1-assistenter` | vad sidorna säger; de tidigare fallens bilder är oförändrade |
+| `vy-dev` `handbook::tests::part_one_…` | handbokens del om kopplingen håller sajtens adress och gränser |
+
+**Vad koden följer, prövat mot dokumentationen** den 20 december 2026:
+
+- MCP 2026-07-28 tog bort sessionerna och `initialize`, och kräver `server/discover`, versionen i
+  `_meta` och huvudena `MCP-Protocol-Version`, `Mcp-Method` och `Mcp-Name`
+  ([ändringarna](https://modelcontextprotocol.io/specification/2026-07-28/changelog),
+  [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http),
+  [versioner](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning.md),
+  [server/discover](https://modelcontextprotocol.io/specification/2026-07-28/server/discover.md)).
+  En server får tala båda epokerna, och gör det här.
+- Auktoriseringen: skyddade resursens metadata med `authorization_servers`, på vägen eller roten,
+  metadatan på `/.well-known/oauth-authorization-server` för en utfärdare utan väg, `resource`
+  (RFC 8707), `iss` i svaret (RFC 9207), DCR utfasad till förmån för CIMD men kvar
+  ([auktorisering](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/index.md),
+  [upptäckt](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery.md)).
+- Claude: `401` krävs för att börja, `resource` ska vara adressen som människan skriver, Claude
+  använder CIMD bara när metadatan säger både `client_id_metadata_document_supported: true` och
+  `"none"` och faller annars tillbaka på DCR, PKCE med S256, återanropet
+  `https://claude.ai/api/mcp/auth_callback` och för Claude Code en loopback-adress på valfri port
+  (`localhost` och `127.0.0.1`), tokenvägen formulärkodad och svar inom 10 s (förnyelse 30 s),
+  roterande förnyelsetokens med `invalid_grant`, förnyelse vid 401 och fem minuter före slutet,
+  anropen från `160.79.104.0/21`
+  ([autentisering](https://claude.com/docs/connectors/building/authentication.md)). Svar högst
+  omkring 150 000 tecken och 240 s per verktyg i claude.ai, 25 000 token i Claude Code; text och
+  bilder; Claude följer auktoriseringen i 2025-03-26, 2025-06-18 och 2025-11-25
+  ([bygga en server](https://claude.com/docs/connectors/building.md)). En anpassad koppling läggs
+  till under **Customize > Connectors** på Free (en), Pro, Max och Ultra, av en ägare på Team och
+  Enterprise ([lägga till](https://claude.com/docs/connectors/custom/add-unlisted.md)).
+- ChatGPT: egna MCP-servrar med SSE eller strömmande HTTP, OAuth med CIMD och DCR, och bekräftelse
+  för varje verktyg utan `readOnlyHint`
+  ([Developer mode](https://developers.openai.com/api/docs/guides/developer-mode.md)).
+- Claude Code: `claude mcp add --transport http <namn> <adress>`, inloggning med `/mcp`
+  ([MCP i Claude Code](https://code.claude.com/docs/en/mcp.md)).
+
+**Beroenden:** inga nya crates i `Cargo.lock`. HMAC-SHA-256, base64url, formulären och JSON-RPC
+är egen kod på den SHA-256 (`vy_manifest::Hash`), base64 (`vy_bygg::wire`) och `serde_json` som
+`vy-serve` redan har; ingen del är över 200 rader.
+
+**Skiljer sig från planen:**
+
+- Koden godkänns genom `koppla`s egna anrop (`webb-code`, `webb-approve`), som `vy-serve` svarar
+  för en assistents kod, i stället för en ny väg: sidan behöver inte fråga om kopplingen är på, och
+  en webbläsares kod går som förut. En kod är åtta tecken ur samma alfabet som en webbläsares.
+- `koppla` visar värden som koden skickas till (redirect-adressens), inte klientens namn, som vem
+  som helst kan registrera.
+- Registreringen sparar ingenting (klient-id:t bär det registrerade under sajtens MAC), så att DCR
+  inte fyller volymen hur många registreringar Claude än gör.
+- CIMD är inte byggt (se nedan).
+- Assistentens token gäller en timme; förnyelsetoken gäller tills assistenten tas bort.
+- `vy_preview` med en annan storlek bygger om (ett nytt jobb), som steg 2 sade.
+- `vy_build` svarar med JSON i ett stycke, utan SSE och förlopp: claude.ai väntar 240 s, och ett
+  bygge som inte är klart efter 200 s väntas på med `vy_preview`.
+- `publicera` säger när kontots nyckel är sajtens (flaggan 4), som steg 2 lämnade som planerat.
+
+**Bara planerat:**
+
+- Client ID Metadata Documents: sajten skulle hämta en adress som klienten väljer (en ny väg ut på
+  nätet, skydd mot SSRF, `ureq` i binären). Claude och ChatGPT faller tillbaka på DCR.
+- En återkallelseväg (RFC 7009); en assistent tas bort på `publicera`.
+- Att pröva med MCP Inspector, claude.ai, ChatGPT och Claude Code mot den riktiga sajten: görs av
+  ägaren när steg 2 är på (nedan). ChatGPT är inte prövat alls.
+- En plats i Anthropics katalog: inte nu.
+
+### Steg 3: att koppla en assistent
+
+Kopplingen är på när steg 2 är det: `vy-serve` säger i sin logg `mcp: assistants connect at
+https://www.vyber.se/_vy/mcp`. Ingen ny variabel, ingen ny tjänst, inget i DNS.
+
+**Kontroll först**, i en terminal: `curl https://www.vyber.se/.well-known/oauth-protected-resource/_vy/mcp`
+ska svara med `"resource":"https://www.vyber.se/_vy/mcp"`, och
+`curl -si -X POST https://www.vyber.se/_vy/mcp` med `401` och `WWW-Authenticate: Bearer
+resource_metadata=…`. Svarar den 404 är steg 2 inte på.
+
+**I claude.ai:**
+
+1. Öppna **Customize > Connectors** (claude.ai/customize/connectors) och tryck **Add custom
+   connector**.
+2. Skriv namnet `Vy` och adressen `https://www.vyber.se/_vy/mcp`. Låt OAuth Client ID och Secret
+   under **Advanced settings** vara tomma: Claude registrerar sig själv. Tryck **Add**.
+3. Tryck **Connect** på kopplingen. En sida på vyber.se öppnas med en kod på åtta tecken.
+4. Öppna `vy://www.vyber.se/koppla` i VyberWeb, skriv koden och tryck **Granska koden**. Sidan ska
+   säga "En assistent (claude.ai) får bygga och publicera sidor på <ditt namn>.sidor.vyber.se tills
+   du tar bort den". Tryck **Godkänn**, och svara Tillåt i klientens rad.
+5. Sidan i webbläsaren går vidare av sig själv, och claude.ai säger att kopplingen är klar. I en
+   chatt slås den på under **+**, **Connectors**. Be om en sida: "Bygg en Vy-sida som räknar ned
+   till jul, visa mig bilden och publicera den som jul."
+6. `vy://www.vyber.se/publicera` visar assistenten under **Assistenter**, och tar bort den.
+
 
 ## Öppna frågor
 
@@ -763,7 +921,7 @@ koppling räcker för att pröva.
    med en publiceringsnyckel).
 4. Steg 2 och 3: beslutat, förvaltad signeringsnyckel per konto; ett konto med egen nyckel behåller
    den.
-5. Steg 3: vägen på sajten eller en egen värd (inloggningen genom `koppla` är beslutad).
+5. Steg 3: beslutat, vägen på sajten och inloggningen genom `koppla`.
 6. SDK:t på crates.io, så att det första bygget hos en utomstående inte hämtar hela repot.
 
 ## Byggt

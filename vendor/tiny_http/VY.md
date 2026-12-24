@@ -58,6 +58,10 @@ I koden:
    på en anslutning som bar en enhets bevis (granskning 0111, fynd 2). En klient som skickar nästa
    begäran innan den har läst svaret (pipelining) hinner före flaggan; det gör ingen klient som
    Vy har.
+9. `src/util/task_pool.rs`: en ny anslutning får en ny tråd när de lediga trådarna är högst så många
+   som de uppgifter som redan ligger i kön. Förut räckte det att någon tråd räknades som ledig, och
+   två anslutningar tätt på varandra kunde få samma: den andra väntade då tills någon annan
+   anslutning tog slut (granskning 0151, fynd 1; felet är bibliotekets eget och äldre).
 
 Vad det kostar: en klient som sänder en kropp över 1 024 byte får öppna en ny anslutning till
 nästa begäran. Och en klient som ännu sänder när servern har svarat och stängt kan få ett

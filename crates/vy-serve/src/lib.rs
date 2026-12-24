@@ -77,6 +77,7 @@ mod brev;
 mod bygg;
 mod id;
 mod keep;
+mod mcp;
 mod rooms;
 mod sidor;
 mod webb;
@@ -86,15 +87,25 @@ pub use bygg::{
     KEEP_MS as BYGG_KEEP_MS, QUEUE as BYGG_QUEUE,
 };
 pub use keep::KEEP_PREFIX;
+pub use mcp::{
+    b64url as mcp_b64url, client_id as mcp_client_id, form_decode as mcp_form_decode,
+    form_encode as mcp_form_encode, handbook_parts as mcp_handbook_parts, hmac as mcp_hmac,
+    pkce_holds as mcp_pkce_holds, Client as McpClient, Headers as McpHeaders,
+    AS_PATH as MCP_AS_PATH, AUTHORIZE_PATH as MCP_AUTHORIZE_PATH,
+    CALLS_PER_ACCOUNT as MCP_CALLS_PER_ACCOUNT, CODE_LEN as MCP_CODE_LEN,
+    LEGACY_VERSIONS as MCP_LEGACY_VERSIONS, MAX_FORM_BODY as MCP_MAX_FORM_BODY, MCP_PATH,
+    MODERN_VERSIONS as MCP_MODERN_VERSIONS, PENDING_MS as MCP_PENDING_MS, PRM_PATH as MCP_PRM_PATH,
+    REGISTER_PATH as MCP_REGISTER_PATH, TOKEN_PATH as MCP_TOKEN_PATH, WAIT_S as MCP_WAIT_S,
+};
 pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
 pub use sidor::{
     label_of as sidor_label, page_name_ok as sidor_page_name_ok, parse_token_text, token_text,
     DEFAULT_MAX_BYTES as SIDOR_DEFAULT_MAX_BYTES, MAX_ACCOUNT_BYTES as SIDOR_MAX_ACCOUNT_BYTES,
-    MAX_PACKAGE as SIDOR_MAX_PACKAGE, MAX_PAGES as SIDOR_MAX_PAGES, MAX_TOKENS as SIDOR_MAX_TOKENS,
-    OWN_KEY as SIDOR_OWN_KEY, RESERVED as SIDOR_RESERVED, SIDOR_PREFIX, TOKEN as SIDOR_TOKEN,
-    TOKEN_TEXT_PREFIX, UPLOADS_PER_HOUR as SIDOR_UPLOADS_PER_HOUR,
-    UPLOAD_HEAD as SIDOR_UPLOAD_HEAD, UPLOAD_PREFIX as SIDOR_UPLOAD_PREFIX,
-    VERSION as SIDOR_VERSION,
+    MAX_ASSISTANTS as SIDOR_MAX_ASSISTANTS, MAX_PACKAGE as SIDOR_MAX_PACKAGE,
+    MAX_PAGES as SIDOR_MAX_PAGES, MAX_TOKENS as SIDOR_MAX_TOKENS, OWN_KEY as SIDOR_OWN_KEY,
+    RESERVED as SIDOR_RESERVED, SIDOR_PREFIX, TOKEN as SIDOR_TOKEN, TOKEN_TEXT_PREFIX,
+    UPLOADS_PER_HOUR as SIDOR_UPLOADS_PER_HOUR, UPLOAD_HEAD as SIDOR_UPLOAD_HEAD,
+    UPLOAD_PREFIX as SIDOR_UPLOAD_PREFIX, VERSION as SIDOR_VERSION,
 };
 pub use webb::{
     fit as webb_fit, fit_here as webb_fit_here, own_origin, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES,
@@ -448,6 +459,8 @@ pub struct Site {
     sidor: sidor::Sidor,
     /// Builds on the site, when it has a build service and users' pages.
     bygg: bygg::Bygg,
+    /// The connector for assistants, when the site builds users' pages.
+    mcp: mcp::Mcp,
 }
 
 fn etag_of(bytes: &[u8]) -> String {
@@ -542,6 +555,7 @@ impl Site {
             viewer,
             sidor: sidor::Sidor::new(),
             bygg: bygg::Bygg::new(),
+            mcp: mcp::Mcp::new(),
         };
         site.scan(&config.dir.clone(), "")?;
         Ok(site)
@@ -1044,7 +1058,26 @@ impl Site {
             return (reply, Counted::Room);
         }
         if let Some(verb) = path.strip_prefix(vy_id::PREFIX) {
+            // A code of `koppla` that an assistant's page shows is the
+            // connector's to answer (`mcp.rs`); a browser's is the ID
+            // service's.
+            if req.method == "POST" {
+                if let Some(reply) = self.mcp_pairing(verb, &req.body, req.from) {
+                    return (reply, Counted::Id);
+                }
+            }
             let reply = self.id.reply(&req.method, verb, &req.body, req.from);
+            // A new password: the account's assistants go, as its paired
+            // browsers do (docs/bygg/README.md, steg 3).
+            if verb == "password" && reply.status == 200 {
+                if let Some(uid) = req
+                    .body
+                    .get(1..17)
+                    .and_then(|u| <[u8; 16]>::try_from(u).ok())
+                {
+                    self.sidor.assistants_forget(&uid);
+                }
+            }
             // A deleted account: what pages kept for it goes too.
             if verb == "delete" && reply.status == 200 {
                 if let Some(uid) = req
@@ -1082,6 +1115,13 @@ impl Site {
             let reply = self
                 .kept
                 .reply(&req.method, rest, &req.body, req.from, has_page, &self.id);
+            return (reply, Counted::Id);
+        }
+        // The connector for assistants (`mcp.rs`): its metadata, the page
+        // for the person, registration and tokens; a call to the endpoint
+        // has headers and comes through `serve_one`.
+        if mcp::Mcp::is_path(path) {
+            let reply = self.mcp_reply(&req.method, &req.url, &req.body, req.from);
             return (reply, Counted::Id);
         }
         if req.method != "GET" && req.method != "HEAD" {
@@ -1545,6 +1585,18 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             Ok(()) => {}
             Err(e) => eprintln!("bygg: NO builds on the site: {e}"),
         }
+        // The connector for assistants is on with builds (steg 3).
+        if site.bygg.on() {
+            match site.open_mcp() {
+                Ok(()) if log => eprintln!(
+                    "mcp: assistants connect at {}{}",
+                    site.mcp_issuer().unwrap_or_default(),
+                    mcp::MCP_PATH
+                ),
+                Ok(()) => {}
+                Err(e) => eprintln!("mcp: NO connector for assistants: {e}"),
+            }
+        }
     }
     let behind_proxy = config.behind_proxy;
     let server = Arc::new(server);
@@ -1572,6 +1624,18 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
 const READ_AHEAD: usize = 1024;
 
 fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    // The connector for assistants (`mcp.rs`) reads headers, and a call's
+    // body is megabytes and may wait for a build: answered apart, and on a
+    // user's host it is nothing.
+    if mcp::Mcp::is_path(request.url().split('?').next().unwrap_or(""))
+        && site
+            .sidor
+            .zone_host(asked_host(&request, behind_proxy).as_deref())
+            .is_none()
+    {
+        mcp_request(site, request, log, behind_proxy);
+        return;
+    }
     // A build on the site (`bygg.rs`) takes `Authorization`, and its files
     // are megabytes, read apart; on a user's host it is nothing.
     if request.url().starts_with(bygg::BYGG_PREFIX)
@@ -1939,6 +2003,163 @@ fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
     finish(request, reply);
 }
 
+/// The connector's paths (`mcp.rs`). A call to the endpoint is tried on
+/// its `Origin` and its token before a byte of its body is read, and is
+/// read and answered on a thread of its own, for it may wait minutes for a
+/// build; one of the account's [`mcp::CALLS_PER_ACCOUNT`] calls. Every
+/// other body is a registration's or a token request's, at most
+/// [`mcp::MAX_FORM_BODY`]: read ahead, or read apart, one of
+/// [`mcp::READERS_AT_ONCE`]. Nothing of a header, a query or a body is
+/// logged.
+fn mcp_request(site: &Arc<Site>, request: tiny_http::Request, log: bool, behind_proxy: bool) {
+    use std::io::Read;
+    let header = |request: &tiny_http::Request, name: &'static str| -> Option<String> {
+        request
+            .headers()
+            .iter()
+            .find(|h| h.field.equiv(name))
+            .map(|h| h.value.to_string())
+    };
+    let method = request.method().as_str().to_string();
+    let url = request.url().to_string();
+    let path = url.split('?').next().unwrap_or("").to_string();
+    let from = asker(&request, behind_proxy);
+    let upgrade =
+        header(&request, "Connection").is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"));
+    // `unread`: a body was sent and not read, and never will be; the
+    // connection ends with the answer.
+    let finish = {
+        let (method, path) = (method.clone(), path.clone());
+        move |mut request: tiny_http::Request, reply: Reply, unread: bool| {
+            if log {
+                eprintln!("{method} {path} {} {}", reply.status, reply.body.len());
+            }
+            if unread || request.last_on_connection() {
+                request.end_connection();
+            }
+            respond(request, reply);
+        }
+    };
+    let posted = method == "POST";
+    if !site.mcp_on() {
+        return finish(request, sidor_text(404, "not found"), posted);
+    }
+    let length = request.body_length();
+    let most = if path == mcp::MCP_PATH && method == "POST" {
+        mcp::MAX_CALL_BODY
+    } else {
+        mcp::MAX_FORM_BODY
+    };
+    let length = if method == "POST" {
+        match length {
+            _ if upgrade => return finish(request, sidor_text(400, "no upgrade here"), true),
+            None => return finish(request, sidor_text(411, "a body states its length"), true),
+            Some(n) if n > most => {
+                return finish(
+                    request,
+                    sidor_text(413, &format!("a body here is at most {most} bytes")),
+                    true,
+                )
+            }
+            Some(n) => n,
+        }
+    } else {
+        0
+    };
+    let read = |request: &mut tiny_http::Request, length: usize| -> Result<Vec<u8>, Reply> {
+        let started = std::time::Instant::now();
+        let _ = request.set_read_timeout(Some(std::time::Duration::from_millis(
+            bygg::BODY_READ_TIMEOUT_MS,
+        )));
+        let mut body = Vec::with_capacity(length.min(1 << 20));
+        let mut chunk = vec![0u8; 64 * 1024];
+        while body.len() < length {
+            if started.elapsed().as_millis() as u64 > bygg::BODY_DEADLINE_MS {
+                return Err(sidor_text(408, "the body took too long to arrive"));
+            }
+            let want = (length - body.len()).min(chunk.len());
+            match request.as_reader().read(&mut chunk[..want]) {
+                Ok(0) | Err(_) => return Err(sidor_text(400, "the body was cut short")),
+                Ok(n) => body.extend_from_slice(&chunk[..n]),
+            }
+        }
+        Ok(body)
+    };
+    if path != mcp::MCP_PATH || method != "POST" {
+        // In memory already, which a body the library did not read whole
+        // is not (it is then the last on its connection): no worker waits
+        // for it.
+        if length == 0 || (length <= READ_AHEAD && !request.last_on_connection()) {
+            let mut request = request;
+            let mut body = Vec::new();
+            let _ = request
+                .as_reader()
+                .take(READ_AHEAD as u64 + 1)
+                .read_to_end(&mut body);
+            let reply = site.mcp_reply(&method, &url, &body, from);
+            return finish(request, reply, false);
+        }
+        let busy = || {
+            sidor_text(
+                503,
+                "too many bodies are being sent at once: try again shortly",
+            )
+        };
+        if site.mcp.reader_begins().is_none() {
+            return finish(request, busy(), true);
+        }
+        let site = Arc::clone(site);
+        std::thread::spawn(move || {
+            let Some(_reader) = site.mcp.reader_begins() else {
+                return finish(request, busy(), true);
+            };
+            let mut request = request;
+            let (reply, unread) = match read(&mut request, length) {
+                Ok(body) => (site.mcp_reply(&method, &url, &body, from), false),
+                Err(no) => (no, true),
+            };
+            finish(request, reply, unread);
+        });
+        return;
+    }
+    let headers = mcp::Headers {
+        authorization: header(&request, "Authorization"),
+        protocol_version: header(&request, "MCP-Protocol-Version"),
+        method: header(&request, "Mcp-Method"),
+        name: header(&request, "Mcp-Name"),
+        origin: header(&request, "Origin"),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    // Who, and the account's turn, before a byte of the body.
+    let who = match site.mcp_who(&headers, now) {
+        Ok(w) => w,
+        Err(no) => return finish(request, no, true),
+    };
+    if let Err(no) = site.mcp_call_begins(&who, length) {
+        return finish(request, no, true);
+    }
+    let site = Arc::clone(site);
+    std::thread::spawn(move || {
+        let _call = match site.mcp_call_begins(&who, length) {
+            Ok(c) => c,
+            Err(no) => return finish(request, no, true),
+        };
+        let mut request = request;
+        let (reply, unread) = match read(&mut request, length) {
+            Ok(body) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                (site.rpc(&who, &headers, &body, now), false)
+            }
+            Err(no) => (no, true),
+        };
+        finish(request, reply, unread);
+    });
+}
+
 /// The head of an upload's body, all of it within `limit` from now: before
 /// each read the connection may wait only what is left of it, so that a
 /// client that sends a byte now and then is cut off on time too
@@ -2013,6 +2234,8 @@ fn sidor_text(status: u16, body: &str) -> Reply {
 mod brev_tests;
 #[cfg(test)]
 mod keep_tests;
+#[cfg(test)]
+mod mcp_tests;
 #[cfg(test)]
 mod review_0083;
 #[cfg(test)]
