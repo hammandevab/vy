@@ -188,6 +188,8 @@ struct State {
     key: Option<[u8; 32]>,
     tokens: Vec<[u8; 8]>,
     pages: Vec<String>,
+    /// The assistants (steg 3): the host each one's tokens go to.
+    assistants: Vec<String>,
 }
 
 impl State {
@@ -221,6 +223,14 @@ impl State {
                 name
             })
             .collect();
+        let n = take(1)[0] as usize;
+        let assistants = (0..n)
+            .map(|_| {
+                take(24);
+                let len = take(1)[0] as usize;
+                String::from_utf8(take(len)).unwrap()
+            })
+            .collect();
         assert_eq!(at, b.len(), "the state is all read");
         State {
             label,
@@ -229,6 +239,7 @@ impl State {
             key,
             tokens,
             pages,
+            assistants,
         }
     }
 }
@@ -798,9 +809,22 @@ fn starting_over_takes_back_every_publishing_key() {
     let user = SigningKey::from_seed(&[42; 32]);
     let thief = SigningKey::from_seed(&[66; 32]);
     assert_eq!(w.upload("spel", &own, &user).status, 200);
+    let who = crate::sidor::Who {
+        uid: ada.who().uid,
+        name: "ada".into(),
+    };
+    w.site
+        .sidor
+        .assistant_begin(&who, "claude.ai", "c", now_s() * 1000)
+        .unwrap();
+    let (_, state) = w.open(&ada);
+    assert_eq!(state.assistants, ["claude.ai"]);
     let r = w.verb("restart", &ticket, &[]);
     assert_eq!(r.status, 200);
-    assert!(State::read(&r.body[1..]).tokens.is_empty());
+    let state = State::read(&r.body[1..]);
+    assert!(state.tokens.is_empty());
+    // And its assistants (steg 3).
+    assert!(state.assistants.is_empty());
     for token in [&stolen, &own] {
         let r = w.upload("spel", token, &thief);
         assert_eq!(r.status, 403, "{}", text(&r));

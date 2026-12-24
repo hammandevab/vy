@@ -12,6 +12,11 @@
 //! Ctrl+C copies it, SPEC-8.2.4), takes one back, removes a page, or
 //! starts over (the signing key forgotten and every page removed).
 //!
+//! It also lists the assistants the account has connected through the
+//! site's connector (`docs/bygg/README.md`, steg 3; approved on `koppla`),
+//! when it has any, and removes one (`disconnect`); and says so when the
+//! account's pages are signed with the key the site keeps for it.
+//!
 //! The page's server is its own site, written into the module when the
 //! site is published (`ORIGIN`, as Arena's): it reaches nothing else.
 #![cfg_attr(not(test), no_std)]
@@ -50,6 +55,7 @@ const ID_CREATE: i32 = -11;
 const ID_RESTART: i32 = -12;
 const ID_TOKEN: i32 = -100;
 const ID_PAGE: i32 = -200;
+const ID_ASSISTANT: i32 = -300;
 /// More rows than a site gives an account of either.
 const ROWS: i32 = 100;
 
@@ -134,6 +140,16 @@ struct PageRow {
     when: u64,
 }
 
+/// An assistant as the state shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AssistantRow {
+    id: [u8; 8],
+    created: u64,
+    used: u64,
+    /// The host its tokens go to.
+    client: String,
+}
+
 /// What the site says of the account (`sidor.rs`, `state_reply`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct State {
@@ -141,9 +157,12 @@ struct State {
     zone: String,
     blocked: bool,
     reserved: bool,
+    /// The key is the one the site keeps for the account.
+    managed: bool,
     key: Option<[u8; 32]>,
     tokens: Vec<TokenRow>,
     pages: Vec<PageRow>,
+    assistants: Vec<AssistantRow>,
 }
 
 /// Reads the state from `b`, all of it, or nothing.
@@ -182,14 +201,31 @@ fn read_state(b: &[u8]) -> Option<State> {
         let when = u64_at(take(8)?);
         pages.push(PageRow { name, size, when });
     }
+    let n = usize::from(take(1)?[0]);
+    let mut assistants = Vec::new();
+    for _ in 0..n {
+        let id = take(8)?.try_into().ok()?;
+        let created = u64_at(take(8)?);
+        let used = u64_at(take(8)?);
+        let len = usize::from(take(1)?[0]);
+        let client = text(take(len)?)?;
+        assistants.push(AssistantRow {
+            id,
+            created,
+            used,
+            client,
+        });
+    }
     (at == b.len()).then_some(State {
         label,
         zone,
         blocked: flags & 1 != 0,
         reserved: flags & 2 != 0,
+        managed: flags & 4 != 0,
         key,
         tokens,
         pages,
+        assistants,
     })
 }
 
@@ -223,6 +259,7 @@ enum Asked {
     Revoke,
     Restart,
     Remove,
+    Disconnect,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -282,6 +319,7 @@ struct Page {
     restart: Button,
     tokens: Vec<Button>,
     pages: Vec<Button>,
+    assistants: Vec<Button>,
     step: Step,
     state: Option<State>,
     /// A publishing key made in this session, shown until it is left.
@@ -309,6 +347,7 @@ impl Page {
             restart: Button::secondary(ID_RESTART),
             tokens: Vec::new(),
             pages: Vec::new(),
+            assistants: Vec::new(),
             step: Step::Off,
             state: None,
             fresh: None,
@@ -485,6 +524,10 @@ impl Page {
             None,
         )?;
         let signing = match state.key {
+            Some(k) if state.managed => format!(
+                "Dina sidor signeras med nyckeln {}, som sajten håller åt dig: de byggdes och publicerades på sajten. Ingen publish.key behövs. Vill du signera med en egen nyckel, börja om.",
+                &hex(&k)[..16]
+            ),
             Some(k) => format!(
                 "Dina sidor signeras med nyckeln {}. vy-dev publish skriver ut sin: de ska stämma. Spara den, publish.key, och en kopia av den: förlorar du den måste du börja om.",
                 &hex(&k)[..16]
@@ -571,6 +614,49 @@ impl Page {
                 label: "Ny publiceringsnyckel",
             });
             y += BUTTON_H + SECTION;
+        }
+
+        // The assistants, when there are any (steg 3): who gets the tokens,
+        // when it was approved and last used.
+        rows(&mut self.assistants, state.assistants.len(), ID_ASSISTANT);
+        if !state.assistants.is_empty() {
+            text(
+                &mut items,
+                &mut y,
+                s.head,
+                Role::Heading,
+                String::from("Assistenter"),
+                6.0,
+                w,
+                None,
+            )?;
+            let t = String::from("En assistent kan bygga och publicera sidor på din adress tills du tar bort den här. Ett nytt lösenord och Börja om tar bort alla.");
+            text(&mut items, &mut y, s.body, Role::Text, t, GAP, w, None)?;
+            for (i, a) in state.assistants.iter().enumerate() {
+                let used = match a.used {
+                    0 => String::from("aldrig använd"),
+                    u => format!("använd {}", date(u)),
+                };
+                let line = format!("{} · kopplad {} · {used}", a.client, date(a.created));
+                let top = text(
+                    &mut items,
+                    &mut y,
+                    s.body,
+                    Role::Text,
+                    line,
+                    GAP,
+                    row_w,
+                    None,
+                )?;
+                let b = self.assistants[i];
+                items.push(Item::Button {
+                    rect: Rect::new(x + row_w + GAP, top - 4.0, SMALL_W, SMALL_H),
+                    button: b,
+                    label: "Ta bort",
+                });
+                y = y.max(top + SMALL_H + 2.0);
+            }
+            y += SECTION - GAP;
         }
 
         text(
@@ -827,7 +913,9 @@ impl Page {
         if id != ID_RESTART {
             self.confirm = false;
         }
-        let (id, at) = if id <= ID_PAGE && id > ID_PAGE - ROWS {
+        let (id, at) = if id <= ID_ASSISTANT && id > ID_ASSISTANT - ROWS {
+            (ID_ASSISTANT, (ID_ASSISTANT - id) as usize)
+        } else if id <= ID_PAGE && id > ID_PAGE - ROWS {
             (ID_PAGE, (ID_PAGE - id) as usize)
         } else if id <= ID_TOKEN && id > ID_TOKEN - ROWS {
             (ID_TOKEN, (ID_TOKEN - id) as usize)
@@ -862,6 +950,16 @@ impl Page {
                     .map(|p| p.name.clone());
                 if let Some(name) = row {
                     self.ask("remove", Asked::Remove, name.as_bytes());
+                }
+            }
+            (ID_ASSISTANT, _) => {
+                let row = self
+                    .state
+                    .as_ref()
+                    .and_then(|s| s.assistants.get(at))
+                    .map(|a| a.id);
+                if let Some(id) = row {
+                    self.ask("disconnect", Asked::Disconnect, &id);
                 }
             }
             _ => {}
@@ -987,6 +1085,7 @@ impl App for Page {
                             .tokens
                             .iter_mut()
                             .chain(self.pages.iter_mut())
+                            .chain(self.assistants.iter_mut())
                             .find(|k| k.id().0 == id),
                     };
                     if let Some(k) = kept {

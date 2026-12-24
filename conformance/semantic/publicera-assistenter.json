@@ -1,0 +1,27 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 640, "h": 808.5, "text": ""},
+    {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 600, "h": 35, "text": "Publicera på sajten"},
+    {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 89, "w": 600, "h": 56.25, "text": "Här gör du publiceringsnycklar för dina egna sidor. Med en nyckel kan vy-dev publish lägga ut sidor på en adress som är din, under ditt Vy-ID, utan egen server. Sidan frågar först vem du är; klienten frågar dig i sin egen rad."},
+    {"id": 4, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 163.25, "w": 600, "h": 21.25, "text": "Din adress"},
+    {"id": 5, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 190.5, "w": 600, "h": 17.5, "text": "vy://ada.sidor.vyber.se/"},
+    {"id": 6, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 226, "w": 600, "h": 21.25, "text": "Signeringsnyckel"},
+    {"id": 7, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 253.25, "w": 600, "h": 56.25, "text": "Dina sidor signeras med nyckeln abababababababab, som sajten håller åt dig: de byggdes och publicerades på sajten. Ingen publish.key behövs. Vill du signera med en egen nyckel, börja om."},
+    {"id": 8, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 327.5, "w": 600, "h": 21.25, "text": "Publiceringsnycklar"},
+    {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 354.75, "w": 600, "h": 18.75, "text": "Inga nycklar."},
+    {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 383.5, "w": 230, "h": 40, "text": "Ny publiceringsnyckel"},
+    {"id": 10, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 441.5, "w": 600, "h": 21.25, "text": "Assistenter"},
+    {"id": 11, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 468.75, "w": 600, "h": 37.5, "text": "En assistent kan bygga och publicera sidor på din adress tills du tar bort den här. Ett nytt lösenord och Börja om tar bort alla."},
+    {"id": 12, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 516.25, "w": 494, "h": 18.75, "text": "claude.ai · kopplad 2026-12-20 · använd 2026-12-20"},
+    {"id": -300, "parent_id": 1, "role": 4, "role_name": "button", "x": 548, "y": 512.25, "w": 96, "h": 30, "text": "Ta bort"},
+    {"id": 13, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 548.25, "w": 494, "h": 18.75, "text": "chatgpt.com · kopplad 2026-12-20 · aldrig använd"},
+    {"id": -301, "parent_id": 1, "role": 4, "role_name": "button", "x": 548, "y": 544.25, "w": 96, "h": 30, "text": "Ta bort"},
+    {"id": 14, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 588.25, "w": 600, "h": 21.25, "text": "Sidor"},
+    {"id": 15, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 615.5, "w": 494, "h": 18.75, "text": "spel · 41 kB · 2026-12-20"},
+    {"id": -200, "parent_id": 1, "role": 4, "role_name": "button", "x": 548, "y": 611.5, "w": 96, "h": 30, "text": "Ta bort"},
+    {"id": 16, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 647.5, "w": 494, "h": 18.75, "text": "hopp-kopia · 41 kB · 2026-12-20"},
+    {"id": -201, "parent_id": 1, "role": 4, "role_name": "button", "x": 548, "y": 643.5, "w": 96, "h": 30, "text": "Ta bort"},
+    {"id": -12, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 687.5, "w": 230, "h": 40, "text": "Börja om"},
+    {"id": 17, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 737.5, "w": 600, "h": 75, "text": "Börja om tar bort alla dina sidor, tar tillbaka alla publiceringsnycklar och glömmer signeringsnyckeln. Den som har besökt dina sidor har den gamla nyckeln sparad och ser dem sedan utan rättigheter, för alltid. Spara publish.key och en kopia, så behöver du aldrig börja om."}
+  ]
+}

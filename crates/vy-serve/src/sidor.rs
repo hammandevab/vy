@@ -19,7 +19,8 @@
 //!   state. `state`, `create`, `revoke`, `restart` and `remove` take the
 //!   version and the ticket: the state again; a new publishing key, shown
 //!   this once; a key taken back by its id; the signing key forgotten and
-//!   every page removed; one page removed.
+//!   every page removed; one page removed. `disconnect` removes an
+//!   assistant by its id (`sidor/assistants.rs`, steg 3).
 //! - `upload/<page>`, with the version, a publishing key ([`TOKEN`] bytes),
 //!   the signing key (32 bytes) and a package, publishes the page.
 //!   `unpublish/<page>`, with the version and a publishing key, removes
@@ -51,6 +52,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+pub(crate) mod assistants;
+pub(crate) use assistants::Unknown as AssistantUnknown;
+pub use assistants::MAX_ASSISTANTS;
+
 use vy_manifest::{
     delegation_line, dns_txt_delegation_zone_line, key_file, Hash, Manifest, Package, PackageError,
     PublicKey, SigningKey, MEDIA_MANIFEST, MEDIA_PACKAGE, WELL_KNOWN_DELEGATION_PATH,
@@ -123,6 +128,9 @@ pub const RESERVED: [&str; 11] = [
 const CACHE_BYTES: usize = 256 * 1024 * 1024;
 /// The file of the zone's key in the directory.
 pub const ZONE_KEY_FILE: &str = "zone.key";
+/// The file of the key the site's connector for assistants signs its
+/// clients' ids with (`mcp/oauth.rs`), in the directory.
+pub const CONNECTOR_KEY_FILE: &str = "mcp.key";
 /// The file, in an account's directory, of the signing key the site
 /// keeps for the account when its pages are built and published on the
 /// site: 32 bytes, readable by the server alone.
@@ -211,6 +219,8 @@ struct Account {
     /// The signing key its pages must be signed with, once registered.
     key: Option<PublicKey>,
     tokens: Vec<Token>,
+    /// The assistants it has connected (`assistants.rs`).
+    assistants: Vec<assistants::Assistant>,
     /// Bytes of its packages.
     bytes: u64,
     /// When its last uploads began, for the hourly limit (not kept).
@@ -233,6 +243,9 @@ struct Inner {
     accounts: HashMap<[u8; 16], Account>,
     by_label: HashMap<String, [u8; 16]>,
     by_token: HashMap<[u8; 32], [u8; 16]>,
+    /// The hashes of the assistants' tokens: the account and the
+    /// assistant each is of (`assistants.rs`).
+    by_assistant: HashMap<[u8; 32], ([u8; 16], [u8; 8])>,
     tickets: HashMap<[u8; TICKET], Ticket>,
     blocked: HashSet<String>,
     max_bytes: u64,
@@ -285,9 +298,42 @@ pub(crate) struct Sidor {
 /// The account a session or a publishing key stands for, at a moment;
 /// what builds on the site are done for (`bygg.rs`), whatever proved who
 /// it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Who {
     pub(crate) uid: [u8; 16],
     pub(crate) name: String,
+}
+
+/// Whose key an account's pages are signed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SigningKind {
+    /// None yet: its first page decides.
+    None,
+    /// The site's, kept for the account ([`MANAGED_KEY_FILE`]).
+    Site,
+    /// Its own (`publish.key`).
+    Own,
+}
+
+/// What an account has published ([`Sidor::listing`]).
+#[derive(Clone, Debug)]
+pub(crate) struct Listing {
+    /// `<label>.<zone>`.
+    pub(crate) host: String,
+    pub(crate) key: SigningKind,
+    pub(crate) blocked: bool,
+    pub(crate) pages: Vec<Listed>,
+}
+
+/// A page of an account.
+#[derive(Clone, Debug)]
+pub(crate) struct Listed {
+    pub(crate) name: String,
+    pub(crate) title: String,
+    pub(crate) summary: String,
+    pub(crate) size: u64,
+    /// When it was published, in seconds since 1970.
+    pub(crate) when: u64,
 }
 
 impl Sidor {
@@ -345,6 +391,7 @@ impl Sidor {
             accounts: HashMap::new(),
             by_label: HashMap::new(),
             by_token: HashMap::new(),
+            by_assistant: HashMap::new(),
             tickets: HashMap::new(),
             blocked: blocked.iter().map(|n| n.trim().to_string()).collect(),
             max_bytes,
@@ -383,8 +430,10 @@ impl Sidor {
                 let _ = std::fs::remove_file(entry.path().join(MANAGED_KEY_FILE));
                 account.key = None;
                 account.tokens.clear();
+                account.assistants.clear();
                 account.bytes = 0;
                 let _ = write_account(dir, &uid, &account);
+                let _ = std::fs::remove_file(entry.path().join("assistants"));
                 eprintln!("sidor: the pages and keys of {} are removed", account.name);
             }
             inner.bytes += account.bytes;
@@ -393,11 +442,36 @@ impl Sidor {
                 inner.by_token.insert(t.hash, uid);
             }
             inner.accounts.insert(uid, account);
+            inner.index_assistants(uid);
         }
         let count = inner.accounts.len();
         *self.inner() = Some(inner);
         let _ = self.zone.set(zone);
         Ok(count)
+    }
+
+    /// The key the connector for assistants signs its clients' ids with
+    /// ([`CONNECTOR_KEY_FILE`]), made the first time.
+    pub(crate) fn connector_secret(&self) -> Result<[u8; 32], String> {
+        let dir = self
+            .inner()
+            .as_ref()
+            .map(|i| i.dir.clone())
+            .ok_or("users' pages are off")?;
+        secret_at(&dir.join(CONNECTOR_KEY_FILE))
+    }
+
+    /// Why the account `name` may not publish now, when it may not: the
+    /// site blocks it, or the name is the site's.
+    pub(crate) fn refusal(&self, name: &str) -> Option<Reply> {
+        let guard = self.inner();
+        let inner = guard.as_ref()?;
+        Self::refused(inner, name)
+    }
+
+    /// The host the account `name` publishes on: `<label>.<zone>`.
+    pub(crate) fn host_for(&self, name: &str) -> Option<String> {
+        Some(format!("{}.{}", label_of(name), self.zone()?))
     }
 
     /// The zone, once users' pages are on.
@@ -467,11 +541,14 @@ impl Sidor {
             let gone: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
             account.key = None;
             account.deleted = true;
+            account.assistants.clear();
             let _ = write_account(&dir, &uid, account);
+            let _ = std::fs::remove_file(account_dir(&dir, &uid).join("assistants"));
             forget_managed(&dir, &uid);
             for h in gone {
                 inner.by_token.remove(&h);
             }
+            inner.unindex_assistants(&uid);
             return;
         }
         if let Some(account) = inner.accounts.remove(&uid) {
@@ -481,6 +558,7 @@ impl Sidor {
             }
             inner.bytes = inner.bytes.saturating_sub(account.bytes);
         }
+        inner.unindex_assistants(&uid);
         let gone = account_dir(&inner.dir, &uid);
         let _ = std::fs::remove_dir_all(&gone);
         drop(guard);
@@ -827,6 +905,11 @@ impl Sidor {
             "create" => self.create(&who, now),
             "revoke" => self.revoke(&who, args),
             "restart" => self.restart(&who),
+            "disconnect" => match <[u8; 8]>::try_from(args) {
+                Ok(id) if self.assistant_remove(&who.uid, &id) => self.state_reply(&who, &[]),
+                Ok(_) => text(404, "no such assistant"),
+                Err(_) => text(400, "malformed"),
+            },
             "remove" => match std::str::from_utf8(args) {
                 Ok(page) if page_name_ok(page) => {
                     if self.remove_page(&who.uid, page) {
@@ -924,7 +1007,10 @@ impl Sidor {
     ///   bytes of its SHA-256), when it was made and last used (seconds,
     ///   8 bytes each, little-endian);
     /// - the number of pages, and for each its name with its length in one
-    ///   byte first, its size (4 bytes) and when it was published (8).
+    ///   byte first, its size (4 bytes) and when it was published (8);
+    /// - the number of assistants (`assistants.rs`), and for each its id
+    ///   (8 bytes), when it was approved and last used (8 bytes each), and
+    ///   the host its tokens go to with its length in one byte first.
     fn state_reply(&self, who: &Who, before: &[u8]) -> Reply {
         let guard = self.inner();
         let Some(inner) = guard.as_ref() else {
@@ -983,6 +1069,16 @@ impl Sidor {
             out.extend_from_slice(&size.to_le_bytes());
             out.extend_from_slice(&when.to_le_bytes());
         }
+        let assistants = self.assistants_of(&who.uid, now_ms());
+        out.push(assistants.len() as u8);
+        for a in assistants {
+            out.extend_from_slice(&a.id);
+            out.extend_from_slice(&a.created.to_le_bytes());
+            out.extend_from_slice(&a.used.to_le_bytes());
+            let client = &a.client.as_bytes()[..a.client.len().min(255)];
+            out.push(client.len() as u8);
+            out.extend_from_slice(client);
+        }
         Reply::new(200, out, "application/octet-stream").header("Cache-Control", "no-store")
     }
 
@@ -1016,6 +1112,7 @@ impl Sidor {
                 name: who.name.clone(),
                 key: None,
                 tokens: Vec::new(),
+                assistants: Vec::new(),
                 bytes: 0,
                 uploads: VecDeque::new(),
                 uploading: false,
@@ -1067,11 +1164,11 @@ impl Sidor {
         self.state_reply(who, &[])
     }
 
-    /// Forget the signing key, take back every publishing key and remove
-    /// every page: the next upload, with a publishing key made after this,
-    /// registers a signing key again. Every key is taken back, so that one
-    /// that was stolen (the reason to start over) never registers its
-    /// own (granskning 0147, fynd 2).
+    /// Forget the signing key, take back every publishing key, remove
+    /// every assistant and every page: the next upload, with a publishing
+    /// key made after this, registers a signing key again. Every key is
+    /// taken back, so that one that was stolen (the reason to start over)
+    /// never registers its own (granskning 0147, fynd 2).
     fn restart(&self, who: &Who) -> Reply {
         let pages = {
             let mut guard = self.inner();
@@ -1085,6 +1182,14 @@ impl Sidor {
                 let _ = write_account(&dir, &who.uid, account);
                 for h in gone {
                     inner.by_token.remove(&h);
+                }
+            }
+            // And every assistant: a page it published is gone, and so is
+            // the key it was signed with.
+            if let Some(account) = inner.accounts.get_mut(&who.uid) {
+                if !account.assistants.is_empty() {
+                    account.assistants.clear();
+                    inner.keep_assistants(who.uid);
                 }
             }
             forget_managed(&dir, &who.uid);
@@ -1194,6 +1299,69 @@ impl Sidor {
         let who = self.by_token(&token)?;
         self.mark_used(&who.uid, &token, now);
         Ok(who)
+    }
+
+    /// What the account `who` has published, for the connector's
+    /// `vy_pages`: its host, whose its signing key is, and its pages.
+    pub(crate) fn listing(&self, who: &Who) -> Option<Listing> {
+        let guard = self.inner();
+        let inner = guard.as_ref()?;
+        let zone = self.zone()?.to_string();
+        let account = inner.accounts.get(&who.uid);
+        let key = match account.and_then(|a| a.key) {
+            None => SigningKind::None,
+            Some(k) if is_managed(&inner.dir, &who.uid, &k) => SigningKind::Site,
+            Some(_) => SigningKind::Own,
+        };
+        let blocked = inner.is_blocked(&who.name);
+        let pages_dir = pages_dir(&inner.dir, &who.uid);
+        drop(guard);
+        let pages = self
+            .page_names(&pages_dir)
+            .into_iter()
+            .map(|name| {
+                let meta = std::fs::metadata(pages_dir.join(format!("{name}.vyp"))).ok();
+                let index = self.index_of(&pages_dir, &name).unwrap_or_default();
+                Listed {
+                    size: meta.as_ref().map_or(0, |m| m.len()),
+                    when: meta
+                        .and_then(|m| m.modified().ok())
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_secs()),
+                    title: index.name,
+                    summary: index.summary,
+                    name,
+                }
+            })
+            .collect();
+        Some(Listing {
+            host: format!("{}.{zone}", label_of(&who.name)),
+            key,
+            blocked,
+            pages,
+        })
+    }
+
+    /// Remove page `page` of `who`, as `unpublish/<page>` does with a
+    /// publishing key: for the connector's `vy_unpublish`.
+    pub(crate) fn unpublish_for(&self, who: &Who, page: &str) -> Reply {
+        {
+            let guard = self.inner();
+            let Some(inner) = guard.as_ref() else {
+                return text(404, "not found");
+            };
+            if let Some(no) = Self::refused(inner, &who.name) {
+                return no;
+            }
+        }
+        if !page_name_ok(page) {
+            return text(404, "no such page");
+        }
+        if self.remove_page(&who.uid, page) {
+            text(200, "removed")
+        } else {
+            text(404, "no such page")
+        }
     }
 
     /// Publish a page built on the site as `page` of `who`: the draft, the
@@ -1863,13 +2031,16 @@ fn forget_managed(dir: &Path, uid: &[u8; 16]) {
 /// The zone's key in `dir`, made the first time (readable by the server
 /// alone, where the system has such a thing).
 fn zone_key(dir: &Path) -> Result<SigningKey, String> {
-    let path = dir.join(ZONE_KEY_FILE);
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let seed = <[u8; 32]>::try_from(bytes.as_slice())
-                .map_err(|_| format!("{}: not a key of 32 bytes", path.display()))?;
-            Ok(SigningKey::from_seed(&seed))
-        }
+    secret_at(&dir.join(ZONE_KEY_FILE)).map(|seed| SigningKey::from_seed(&seed))
+}
+
+/// 32 secret bytes kept in the file `path`, made the first time: random,
+/// readable by the server alone where the system has such a thing, and
+/// written nowhere else.
+fn secret_at(path: &Path) -> Result<[u8; 32], String> {
+    match std::fs::read(path) {
+        Ok(bytes) => <[u8; 32]>::try_from(bytes.as_slice())
+            .map_err(|_| format!("{}: not a key of 32 bytes", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut seed = [0u8; 32];
             getrandom::getrandom(&mut seed).map_err(|e| format!("no randomness: {e}"))?;
@@ -1881,12 +2052,12 @@ fn zone_key(dir: &Path) -> Result<SigningKey, String> {
                 options.mode(0o600);
             }
             let mut file = options
-                .open(&path)
+                .open(path)
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             std::io::Write::write_all(&mut file, &seed)
                 .and_then(|()| file.sync_all())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok(SigningKey::from_seed(&seed))
+            Ok(seed)
         }
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -1935,6 +2106,7 @@ fn read_account(dir: &Path) -> Option<Account> {
         name: name?,
         key,
         tokens,
+        assistants: assistants::read(dir),
         bytes,
         uploads: VecDeque::new(),
         uploading: false,

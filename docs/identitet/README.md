@@ -261,6 +261,10 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 
 De sex sista hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
 till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
+På en sajt med kopplingen för assistenter (`docs/bygg/README.md`, steg 3) svarar `vy-serve` själv
+`webb-code` och `webb-approve` för en kod som en assistents inloggningssida visar: `webb-code` med
+`1` och värden som assistentens token går till och värden kontot publicerar på efter det vanliga
+svaret, och `webb-approve` med `1`. En annan kod går till tjänsten som förut.
 Webbcertifikaten är `VYC1` som identitetens, men från en egen utfärdare med en egen nyckel och
 värden `webb.<värd>`, och ingen annan server känner den: de gäller bara hos tjänsten själv, i
 `check` och därmed för `/_vy/keep/`, och aldrig för att koppla, lista eller ta bort en webbläsare.

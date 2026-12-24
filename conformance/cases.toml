@@ -10859,7 +10859,9 @@ events = [
 # från samma nätverk, granskning 0146 fynd 2), och sidan ber klienten om ett intyg över sajtens
 # nonce och skickar det med koden till /_vy/id/webb-approve. Sidans första fråga, GET /_vy/id/,
 # säger var den körs: tjänsten svarar 405, och webbvisningen gör den inte (E_DENIED). Svaren är
-# inspelade; identiteten är fallets egen (SPEC-G.2.8) och nycklarna finns bara här.
+# inspelade; identiteten är fallets egen (SPEC-G.2.8) och nycklarna finns bara här. Samma fält
+# godkänner en assistent (docs/bygg/README.md, steg 3): sajten svarar webb-code för en assistents
+# kod med vem som får dess token och var den får publicera, och sidan säger det före Godkänn.
 
 [[case]]
 name = "koppla-800x600@1"
@@ -10967,6 +10969,57 @@ events = [
   {kind = "fetch_done"},                          # två webbläsare, med dag för kopplingen och slutet
 ]
 
+[[case]]
+name = "koppla-800x600@1-assistent"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla-assistent"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
+  {url = "http://localhost:8080/_vy/id/webb-code", status = 200, hex = "0128000000010109636c617564652e6169126164612e7369646f722e76796265722e7365"},
+  {url = "http://localhost:8080/_vy/id/webb-approve", status = 200, hex = "0101"},
+]
+events = [
+  {kind = "fetch_done"},                          # nonce
+  {kind = "fetch_done"},                          # tjänsten svarar: VyberWeb
+  {kind = "pointer_down", x = 144, y = 263},      # fältet får fokus
+  {kind = "text_input", text = "wxyz 2345"},
+  {kind = "pointer_down", x = 336, y = 263},      # Granska koden: intyget går till webb-code
+  {kind = "fetch_done"},                          # en assistents kod: vem som får den och var den får publicera
+]
+
+[[case]]
+name = "koppla-800x600@1-assistent-kopplad"
+module = "koppla"
+width = 800
+height = 600
+scale = 1
+semantic = "koppla-assistent-kopplad"
+capabilities = ["ime", "net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
+  {url = "http://localhost:8080/_vy/id/webb-code", status = 200, hex = "0128000000010109636c617564652e6169126164612e7369646f722e76796265722e7365"},
+  {url = "http://localhost:8080/_vy/id/webb-approve", status = 200, hex = "0101"},
+]
+events = [
+  {kind = "fetch_done"},                          # nonce
+  {kind = "fetch_done"},                          # tjänsten svarar: VyberWeb
+  {kind = "pointer_down", x = 144, y = 263},      # fältet får fokus
+  {kind = "text_input", text = "wxyz 2345"},
+  {kind = "pointer_down", x = 336, y = 263},      # Granska koden
+  {kind = "fetch_done"},                          # en assistents kod
+  {kind = "fetch_done"},                          # nästa nonce
+  {kind = "pointer_down", x = 336, y = 263},      # Godkänn: intyget går till webb-approve
+  {kind = "fetch_done"},                          # assistenten är kontots
+]
+
 # publicera: sajtens sida för publiceringsnycklar (modules/publicera, docs/bygg/README.md), ABI 1.4.
 # Sidan frågar först sajten om den tar emot användares sidor (/_vy/sidor/on), sedan efter en
 # fråga, klienten om ett intyg och sajten om en session; svaren nedan är inspelade, och
@@ -11005,7 +11058,7 @@ identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1
 fetch = [
   {url = "http://localhost:8080/_vy/sidor/on", hex = "010e7369646f722e76796265722e7365"},
   {url = "http://localhost:8080/_vy/id/nonce", hex = "0107070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707000000000000000000000000"},
-  {url = "http://localhost:8080/_vy/sidor/open", hex = "010909090909090909090909090909090909090909090909090909090909090909036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab015a5a5a5a5a5a5a5a801a276b000000009028276b0000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b00000000"},
+  {url = "http://localhost:8080/_vy/sidor/open", hex = "010909090909090909090909090909090909090909090909090909090909090909036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab015a5a5a5a5a5a5a5a801a276b000000009028276b0000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b0000000000"},
 ]
 events = [
   {kind = "fetch_done"},                          # sajten tar emot användares sidor
@@ -11025,8 +11078,8 @@ identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1
 fetch = [
   {url = "http://localhost:8080/_vy/sidor/on", hex = "010e7369646f722e76796265722e7365"},
   {url = "http://localhost:8080/_vy/id/nonce", hex = "0107070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707000000000000000000000000"},
-  {url = "http://localhost:8080/_vy/sidor/open", hex = "010909090909090909090909090909090909090909090909090909090909090909036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab015a5a5a5a5a5a5a5a801a276b000000009028276b0000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b00000000"},
-  {url = "http://localhost:8080/_vy/sidor/create", hex = "013c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab025a5a5a5a5a5a5a5a801a276b000000009028276b000000003c3c3c3c3c3c3c3c9028276b00000000000000000000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b00000000"},
+  {url = "http://localhost:8080/_vy/sidor/open", hex = "010909090909090909090909090909090909090909090909090909090909090909036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab015a5a5a5a5a5a5a5a801a276b000000009028276b0000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b0000000000"},
+  {url = "http://localhost:8080/_vy/sidor/create", hex = "013c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c036164610e7369646f722e76796265722e73650001abababababababababababababababababababababababababababababababab025a5a5a5a5a5a5a5a801a276b000000009028276b000000003c3c3c3c3c3c3c3c9028276b00000000000000000000000002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b0000000000"},
 ]
 events = [
   {kind = "fetch_done"},                          # sajten tar emot användares sidor
@@ -11035,6 +11088,27 @@ events = [
   {kind = "fetch_done"},                          # sessionen: adressen, nyckeln och sidorna
   {kind = "pointer_down", x = 60, y = 405},      # Ny publiceringsnyckel
   {kind = "fetch_done"},                          # nyckeln, visad den här enda gången
+]
+
+[[case]]
+name = "publicera-800x1000@1-assistenter"
+module = "publicera"
+width = 800
+height = 1000
+scale = 1
+semantic = "publicera-assistenter"
+capabilities = ["net"]
+identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1111111111111111111111111111111111111111111111111111111111111111", service = "localhost:8080", service_key = "2222222222222222222222222222222222222222222222222222222222222222", issued = 1800000000, expires = 1800086400, origin = "vy://localhost:8080", answer = "yes"}
+fetch = [
+  {url = "http://localhost:8080/_vy/sidor/on", hex = "010e7369646f722e76796265722e7365"},
+  {url = "http://localhost:8080/_vy/id/nonce", hex = "0107070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707000000000000000000000000"},
+  {url = "http://localhost:8080/_vy/sidor/open", hex = "010909090909090909090909090909090909090909090909090909090909090909036164610e7369646f722e76796265722e73650401abababababababababababababababababababababababababababababababab0002047370656c28a000009028276b000000000a686f70702d6b6f70696128a000009028276b00000000023c3c3c3c3c3c3c3c801a276b000000009028276b0000000009636c617564652e61694d4d4d4d4d4d4d4d9028276b0000000000000000000000000b636861746770742e636f6d"},
+]
+events = [
+  {kind = "fetch_done"},                          # sajten tar emot användares sidor
+  {kind = "pointer_down", x = 60, y = 183},      # Visa mina nycklar: en fråga till sajten
+  {kind = "fetch_done"},                          # frågan: klienten intygar, sidan ber om en session
+  {kind = "fetch_done"},                          # sajtens nyckel för kontot, två sidor och två assistenter (steg 3)
 ]
 
 [[case]]

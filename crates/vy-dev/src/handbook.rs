@@ -342,6 +342,29 @@ mod tests {
         for row in &rows {
             assert!(remote.contains(row.as_str()), "{row}");
         }
+
+        // Building with an assistant through the site's connector (steg
+        // 3), with the connector's address and its limits.
+        let connector = section("Bygg med en assistent genom vyber.se");
+        for said in [
+            &format!("https://www.vyber.se{}", vy_serve::MCP_PATH)[..],
+            "claude mcp add --transport http vyber",
+            "vy://www.vyber.se/koppla",
+            "vy://www.vyber.se/publicera",
+            "Granska",
+            "Godkänn",
+            "vy_build",
+            "vy_publish",
+            "Börja om",
+        ] {
+            assert!(connector.contains(said), "{said}");
+        }
+        assert_eq!(vy_serve::SIDOR_MAX_ASSISTANTS, 5);
+        assert!(connector.contains("| Assistenter | fem per konto |"));
+        assert_eq!(vy_serve::MCP_WAIT_S, 200);
+        assert!(connector.contains("i högst 200 s"));
+        assert_eq!(vy_serve::MCP_PENDING_MS, 10 * 60 * 1000);
+        assert!(connector.contains("| Koden | gäller i tio minuter |"));
     }
 
     #[test]

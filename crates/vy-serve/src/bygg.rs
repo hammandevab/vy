@@ -17,10 +17,11 @@
 //! | `POST /_vy/bygg/job/<id>/publish` | `{"page": "<name>"}`: published, its `vy://` address |
 //!
 //! Everything here is done for an account ([`Who`]), whatever proved who it
-//! is: a publishing key today, and the assistant's token of steg 3
-//! tomorrow, which calls [`Bygg::take_turn`], [`Bygg::submit_turn`],
-//! [`Bygg::status`] and the rest with the account its token stands for. A job is its account's and no
-//! one else's: another account is told there is none.
+//! is: a publishing key here, and an assistant's token at the connector
+//! (`mcp.rs`, steg 3), which calls [`Bygg::take_turn`],
+//! [`Bygg::queue_turn`], [`Bygg::look`] and the rest with the account its
+//! token stands for. A job is its account's and no one else's: another
+//! account is told there is none.
 //!
 //! Nothing of a body or a key is logged.
 
@@ -173,6 +174,18 @@ impl Shared {
     }
 }
 
+/// A job as [`Bygg::look`] sees it.
+pub(crate) struct Look {
+    /// `queued`, `building`, `failed` or `built`.
+    pub(crate) state: &'static str,
+    /// How many wait before it, while it is queued.
+    pub(crate) queue: usize,
+    /// Its files and how its picture is drawn.
+    pub(crate) request: Arc<Request>,
+    /// What came of it, once it is done.
+    pub(crate) built: Option<Arc<Built>>,
+}
+
 /// The site's builds, when it has a build service.
 pub(crate) struct Bygg {
     shared: OnceLock<Arc<Shared>>,
@@ -254,6 +267,13 @@ impl Bygg {
             return Err("builds are on already".into());
         }
         Ok(shared)
+    }
+
+    /// Builds on with nothing ever sent to a service, for the tests: jobs
+    /// are queued and stay so.
+    #[cfg(test)]
+    pub(crate) fn open_for_tests(&self) {
+        let _ = self.open_quiet("http://127.0.0.1:9");
     }
 
     /// Whether builds are on.
@@ -354,38 +374,49 @@ impl Bygg {
     /// Queue `request` with the account's `turn`: `202` with the job and
     /// how many wait before it. The turn ends here, whatever the answer.
     pub(crate) fn submit_turn(&self, turn: Turn, request: Request) -> Reply {
+        match self.queue_turn(turn, request) {
+            Ok((id, ahead)) => json_reply(202, json!({"job": id, "queue": ahead})),
+            Err(no) => no,
+        }
+    }
+
+    /// Queue `request` with the account's `turn`: the job's id and how
+    /// many wait before it, or why not. The turn ends here, whatever the
+    /// answer.
+    pub(crate) fn queue_turn(
+        &self,
+        turn: Turn,
+        request: Request,
+    ) -> Result<(String, usize), Reply> {
         let Some(s) = self.shared.get() else {
-            return text(404, "not found");
+            return Err(text(404, "not found"));
         };
         let mut id = [0u8; 16];
         if getrandom::getrandom(&mut id).is_err() {
-            return text(503, "no randomness");
+            return Err(text(503, "no randomness"));
         }
-        let reply = {
+        let queued = {
             let mut inner = s.inner();
-            match Self::room_in(&mut inner, request.files.size()) {
-                Err(no) => no,
-                Ok(()) => {
-                    let ahead = inner.queue.len();
-                    inner.jobs.insert(
-                        id,
-                        Job {
-                            owner: turn.uid,
-                            finished: None,
-                            state: State::Queued,
-                            request: Arc::new(request),
-                            built: None,
-                        },
-                    );
-                    inner.queue.push_back(id);
-                    json_reply(202, json!({"job": hex_id(&id), "queue": ahead}))
-                }
-            }
+            Self::room_in(&mut inner, request.files.size()).map(|()| {
+                let ahead = inner.queue.len();
+                inner.jobs.insert(
+                    id,
+                    Job {
+                        owner: turn.uid,
+                        finished: None,
+                        state: State::Queued,
+                        request: Arc::new(request),
+                        built: None,
+                    },
+                );
+                inner.queue.push_back(id);
+                (hex_id(&id), ahead)
+            })
         };
         // Taken after the lock above is let go: ending the turn takes it.
         drop(turn);
         s.wake.notify_all();
-        reply
+        queued
     }
 
     /// Queue `request` for `who` at `now`: a turn taken and used at once.
@@ -395,6 +426,52 @@ impl Bygg {
             Ok(turn) => self.submit_turn(turn, request),
             Err(no) => no,
         }
+    }
+
+    /// Wait until the job `id` of `who` is done, at most `timeout`:
+    /// whether it is. A job that is not `who`'s is never done.
+    pub(crate) fn wait(&self, who: &Who, id: &str, timeout: Duration) -> bool {
+        let Some(s) = self.shared.get() else {
+            return false;
+        };
+        let Some(key) = vy_manifest::from_hex::<16>(id) else {
+            return false;
+        };
+        let deadline = Instant::now() + timeout;
+        let mut inner = s.inner();
+        loop {
+            match inner.jobs.get(&key) {
+                Some(j) if j.owner == who.uid => {
+                    if j.done() {
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || s.stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            inner = s
+                .wake
+                .wait_timeout(inner, left)
+                .map(|(g, _)| g)
+                .unwrap_or_else(|e| e.into_inner().0);
+        }
+    }
+
+    /// Where the job `id` of `who` is, with its files and what came of it
+    /// once it is done; 404 for another's or none.
+    pub(crate) fn look(&self, who: &Who, id: &str, now: u64) -> Result<Look, Reply> {
+        self.with_job(who, id, now, |job, inner| {
+            let key = vy_manifest::from_hex::<16>(id).unwrap_or_default();
+            Ok(Look {
+                state: job.state.name(),
+                queue: inner.queue.iter().position(|q| *q == key).unwrap_or(0),
+                request: Arc::clone(&job.request),
+                built: job.built.clone(),
+            })
+        })
     }
 
     /// The job `id` of `who`, in `f`; 404 for another's or none.
