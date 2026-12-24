@@ -51,6 +51,10 @@ mod review_0081;
 mod review_0084;
 #[cfg(test)]
 mod rim_tests;
+#[cfg(any(feature = "gpu", test))]
+mod rough;
+#[cfg(test)]
+mod rough_tests;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]

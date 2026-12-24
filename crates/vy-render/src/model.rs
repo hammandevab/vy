@@ -236,6 +236,10 @@ impl Model {
 #[derive(Clone, Debug, Default)]
 pub struct Models {
     live: BTreeMap<u32, Arc<Model>>,
+    /// What each costs at the most, measured the first time it is asked
+    /// for (`rough.rs`).
+    #[cfg(any(feature = "gpu", test))]
+    rough: BTreeMap<u32, std::sync::OnceLock<crate::rough::Rough>>,
     /// The last id given; ids are never given twice (SPEC-D.5.1).
     last: u32,
     bytes: u64,
@@ -255,6 +259,8 @@ impl Models {
         self.last += 1;
         self.bytes += model.len;
         self.live.insert(self.last, Arc::new(model));
+        #[cfg(any(feature = "gpu", test))]
+        self.rough.insert(self.last, Default::default());
         Ok(self.last)
     }
 
@@ -273,11 +279,15 @@ impl Models {
         self.last = id;
         self.bytes += model.len;
         self.live.insert(id, model);
+        #[cfg(any(feature = "gpu", test))]
+        self.rough.insert(id, Default::default());
         Ok(())
     }
 
     /// `m3_drop`: true when `id` was living (SPEC-D.5.2).
     pub fn drop_model(&mut self, id: u32) -> bool {
+        #[cfg(any(feature = "gpu", test))]
+        self.rough.remove(&id);
         match self.live.remove(&id) {
             Some(m) => {
                 self.bytes -= m.len;
@@ -290,6 +300,14 @@ impl Models {
     /// The living model `id`.
     pub fn get(&self, id: u32) -> Option<&Arc<Model>> {
         self.live.get(&id)
+    }
+
+    /// What the living model `id` costs at the most.
+    #[cfg(any(feature = "gpu", test))]
+    pub(crate) fn rough(&self, id: u32) -> Option<&crate::rough::Rough> {
+        let model = self.live.get(&id)?;
+        let rough = self.rough.get(&id)?;
+        Some(rough.get_or_init(|| crate::rough::Rough::of(model)))
     }
 
     /// The ids of the living models, in order.

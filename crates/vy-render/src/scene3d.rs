@@ -995,8 +995,6 @@ fn tri_units(
 /// counted on several threads, and their sum taken in order after.
 pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge {
     let (w, h) = (w as usize, h as usize);
-    let sc = layer.scene;
-    let sun = Sun::new(sc);
     let meshes = &layer.meshes;
     let mut units = vec![0u64; meshes.len()];
     let threads = std::thread::available_parallelism()
@@ -1004,39 +1002,8 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
         .clamp(1, 8);
     // A few meshes are counted on this thread alone.
     let triangles: usize = meshes.iter().map(|d| d.model.indices.len() / 3).sum();
-    let lights = &layer.lights[..];
-    let pre = layer.needs_depths();
-    let share = if layer.look.is_some() {
-        LOOK_BOX_SHARE
-    } else {
-        1
-    };
-    // ABI 1.9: what is drawn in a MIRROR's image costs its window's
-    // boxes there too (SPEC-9.3.3, SPEC-L.22.5).
-    let mirrored: Option<Scene> = layer.mirror.map(|m| Scene {
-        view: mirror_view(&sc.view, m.height),
-        ..*sc
-    });
-    // And what casts a shadow costs its boxes in a FAR's map too
-    // (SPEC-9.3.3, SPEC-L.24.5).
-    let far_sun = layer.far.map(|f| Sun::new(&far_scene(sc, &f)));
-    let count = |d: &Drawn, s: &mut Scratch| {
-        mesh_units(
-            d,
-            layer.wind_for(d).as_ref(),
-            sc,
-            mirrored.as_ref(),
-            far_sun.as_ref(),
-            &sun,
-            scale,
-            w,
-            h,
-            lights,
-            pre,
-            s,
-            share,
-        )
-    };
+    let counting = Counting::new(layer, scale, w, h);
+    let count = |d: &Drawn, s: &mut Scratch| counting.mesh(d, s);
     if threads == 1 || triangles < 50_000 {
         let mut scratch = Scratch::default();
         for (u, d) in units.iter_mut().zip(meshes) {
@@ -1071,6 +1038,322 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
             }
         });
     }
+    sum(layer, &units, beside(layer, w, h), budget)
+}
+
+/// The meshes of `layer` that fit in `budget` after `used` units, when
+/// each costs what `units` says (SPEC-D.4.1).
+fn sum(layer: &Layer, units: &[u64], mut used: u64, budget: u64) -> Charge {
+    let meshes = &layer.meshes;
+    for (k, (d, &u)) in meshes.iter().zip(units).enumerate() {
+        // The instances of a MANY after its first are of the same op: its
+        // 64 units are counted once (SPEC-9.3.3, SPEC-L.16.5).
+        let u = if k > 0 && meshes[k - 1].at == d.at {
+            u - OP_UNITS
+        } else {
+            u
+        };
+        if used.saturating_add(u) > budget {
+            return Charge {
+                meshes: k,
+                units: used,
+                cut: Some(d.at),
+            };
+        }
+        used += u;
+    }
+    Charge {
+        meshes: meshes.len(),
+        units: used,
+        cut: None,
+    }
+}
+
+/// [`charge`] for a window, which draws the layer on the GPU and asks only
+/// whether it fits, with every mesh drawn and `spare` units over for what
+/// lies on top. Each mesh is counted for the most a mesh of its model can
+/// cost where it stands (`rough.rs`), and only the parts of it that may cost
+/// the most triangle by triangle, one at a time, until all is known to fit. The units
+/// are then what the layer costs at the most. `None` when it does not fit
+/// or cannot be told so: what is charged and drawn is for [`charge`] to say.
+#[cfg(any(feature = "gpu", test))]
+pub(crate) fn charge_at_most(
+    layer: &Layer,
+    models: &crate::Models,
+    w: u32,
+    h: u32,
+    scale: f32,
+    budget: u64,
+    spare: u64,
+) -> Option<Charge> {
+    let (w, h) = (w as usize, h as usize);
+    let counting = Counting::new(layer, scale, w, h);
+    let mut scratch = Scratch::default();
+    // Of a MANY the 64 units are counted once an instance here.
+    let mut used = beside(layer, w, h) as f64;
+    let mut stands = Vec::with_capacity(layer.meshes.len());
+    let mut parts = Vec::with_capacity(layer.meshes.len());
+    let share = counting.share as f64;
+    for (k, d) in layer.meshes.iter().enumerate() {
+        // What the client makes each frame has no measures.
+        let rough = d.source.and_then(|_| models.rough(d.mesh.model));
+        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
+        let all = rough.and_then(|r| counting.at_most(d, r, 0, &stand));
+        used += match (rough, all) {
+            (Some(r), Some(most)) => {
+                parts.push(Largest {
+                    most,
+                    mesh: k as u32,
+                    part: 0,
+                });
+                let bent = if d.joints.is_some() { r.vertices() } else { 0 };
+                (OP_UNITS + bent) as f64 + most / share
+            }
+            _ => counting.mesh(d, &mut scratch) as f64,
+        };
+        stands.push(stand);
+    }
+    let fits = budget.saturating_sub(spare) as f64;
+    if used > fits {
+        let mut parts = std::collections::BinaryHeap::from(parts);
+        while let Some(Largest { most, mesh, part }) = parts.pop() {
+            let (d, stand) = (&layer.meshes[mesh as usize], &stands[mesh as usize]);
+            let rough = models.rough(d.mesh.model)?;
+            let mut it = 0.0;
+            match rough.halves(part) {
+                Some((one, other)) => {
+                    for part in [one, other] {
+                        let most = counting.at_most(d, rough, part, stand)?;
+                        parts.push(Largest { most, mesh, part });
+                        it += most;
+                    }
+                }
+                None => it = counting.triangles(d, rough.triangles(part)) as f64,
+            }
+            used += (it - most) / share;
+            if used <= fits {
+                break;
+            }
+        }
+    }
+    (used <= fits).then_some(Charge {
+        meshes: layer.meshes.len(),
+        units: used.ceil() as u64,
+        cut: None,
+    })
+}
+
+/// A part of a mesh (`rough.rs`) and what it costs at the most, before the
+/// share of a LOOK: the greater is the one that costs more.
+#[cfg(any(feature = "gpu", test))]
+struct Largest {
+    most: f64,
+    mesh: u32,
+    part: u32,
+}
+
+#[cfg(any(feature = "gpu", test))]
+impl Ord for Largest {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.most.total_cmp(&other.most)
+    }
+}
+
+#[cfg(any(feature = "gpu", test))]
+impl PartialOrd for Largest {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[cfg(any(feature = "gpu", test))]
+impl PartialEq for Largest {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+#[cfg(any(feature = "gpu", test))]
+impl Eq for Largest {}
+
+/// How the meshes of a layer are counted in a window (SPEC-9.3.3).
+pub(crate) struct Counting<'a> {
+    layer: &'a Layer<'a>,
+    sun: Sun,
+    /// ABI 1.9: what is drawn in a MIRROR's image costs its window's
+    /// boxes there too (SPEC-9.3.3, SPEC-L.22.5).
+    mirrored: Option<Scene>,
+    /// And what casts a shadow costs its boxes in a FAR's map too
+    /// (SPEC-9.3.3, SPEC-L.24.5).
+    far: Option<Sun>,
+    scale: f32,
+    w: usize,
+    h: usize,
+    /// There is a pass before the layer.
+    pre: bool,
+    /// What the boxes are divided by.
+    pub(crate) share: u64,
+}
+
+impl<'a> Counting<'a> {
+    pub(crate) fn new(layer: &'a Layer<'a>, scale: f32, w: usize, h: usize) -> Self {
+        let sc = layer.scene;
+        Self {
+            layer,
+            sun: Sun::new(sc),
+            mirrored: layer.mirror.map(|m| Scene {
+                view: mirror_view(&sc.view, m.height),
+                ..*sc
+            }),
+            far: layer.far.map(|f| Sun::new(&far_scene(sc, &f))),
+            scale,
+            w,
+            h,
+            pre: layer.needs_depths(),
+            share: if layer.look.is_some() {
+                LOOK_BOX_SHARE
+            } else {
+                1
+            },
+        }
+    }
+
+    /// What `d` costs.
+    pub(crate) fn mesh(&self, d: &Drawn, scratch: &mut Scratch) -> u64 {
+        mesh_units(
+            d,
+            self.layer.wind_for(d).as_ref(),
+            self.layer.scene,
+            self.mirrored.as_ref(),
+            self.far.as_ref(),
+            &self.sun,
+            self.scale,
+            self.w,
+            self.h,
+            &self.layer.lights,
+            self.pre,
+            scratch,
+            self.share,
+        )
+    }
+
+    /// What the triangles `of` of `d` cost, as [`mesh_units`] counts them,
+    /// before the share of a LOOK is taken.
+    #[cfg(any(feature = "gpu", test))]
+    pub(crate) fn triangles(&self, d: &Drawn, of: &[u32]) -> u64 {
+        let (sc, m, wind) = (self.layer.scene, &d.mesh.matrix, self.layer.wind_for(d));
+        let unlit = i32::from(d.mesh.flags) & m3::UNLIT != 0;
+        let lights = if unlit { &[][..] } else { &self.layer.lights };
+        let pre = self.pre && !unlit && d.blend.is_none();
+        let mirrored = self
+            .mirrored
+            .as_ref()
+            .filter(|_| d.water.is_none() && d.blend.is_none());
+        let corner = |i: usize| {
+            let p = d.model.positions[i];
+            let p = match (d.joints, &d.model.skin) {
+                (Some(joints), Some(skin)) => apply(&blended(skin, i, joints), p),
+                _ => p,
+            };
+            let q = apply(m, p);
+            wind.map_or(q, |w| swung(q, m[7], &w))
+        };
+        let window = |sc: &Scene, t: [[f32; 3]; 3]| {
+            tri_units(
+                t.map(|q| apply(&sc.view, q)),
+                sc.near,
+                sc.far,
+                |e| to_window(sc, self.scale, e),
+                self.w,
+                self.h,
+            )
+        };
+        let map = |sun: &Sun, t: [[f32; 3]; 3]| {
+            let t = t.map(|q| sun.apply(q));
+            tri_units(t, -1.0, 1.0, to_map, SHADOW, SHADOW)
+        };
+        let mut boxes = 0u64;
+        for &k in of {
+            let i = 3 * k as usize;
+            let t = [0, 1, 2].map(|c| corner(usize::from(d.model.indices[i + c])));
+            let k = if lights.is_empty() {
+                0
+            } else {
+                let (lo, hi) = bounds3(&t);
+                reaching_box(lights, lo, hi, u32::MAX).count_ones()
+            };
+            boxes = boxes.saturating_add(window_cost(window(sc, t), k, pre, d.water.is_some()));
+            if let Some(ms) = mirrored {
+                boxes = boxes.saturating_add(window_cost(window(ms, t), k, false, false));
+            }
+            if d.casts() {
+                boxes = boxes.saturating_add(map(&self.sun, t));
+                if let Some(far) = &self.far {
+                    boxes = boxes.saturating_add(map(far, t));
+                }
+            }
+        }
+        boxes
+    }
+
+    /// What the triangles in part `part` of `d`'s model cost at the most,
+    /// as [`Counting::triangles`] counts them. `None` when the numbers do
+    /// not say.
+    #[cfg(any(feature = "gpu", test))]
+    pub(crate) fn at_most(
+        &self,
+        d: &Drawn,
+        rough: &crate::rough::Rough,
+        part: u32,
+        stand: &crate::rough::Stand,
+    ) -> Option<f64> {
+        let Some(mut it) = rough.placed(part, stand) else {
+            return Some(0.0);
+        };
+        let wind = self.layer.wind_for(d);
+        let lit = i32::from(d.mesh.flags) & m3::UNLIT == 0;
+        let (sc, scale, w, h) = (self.layer.scene, self.scale, self.w, self.h);
+        let pass = if self.pre && lit && d.blend.is_none() {
+            1.0 / DEPTHS_SHARE as f64
+        } else {
+            0.0
+        };
+        let waves = if d.water.is_some() {
+            m3::WAVE_UNITS_PER_PIXEL as f64
+        } else {
+            0.0
+        };
+        let mirrored = self
+            .mirrored
+            .as_ref()
+            .filter(|_| d.water.is_none() && d.blend.is_none());
+        if let Some(wind) = &wind {
+            it = it.blown(d.mesh.matrix[7], wind);
+        }
+        let lights = if lit {
+            it.reached(&self.layer.lights)
+        } else {
+            0
+        };
+        let k = f64::from(4 + lights) / 4.0;
+        let mut boxes = (k + pass + waves) * it.window(sc, scale, w, h);
+        if let Some(ms) = mirrored {
+            boxes += k * it.window(ms, scale, w, h);
+        }
+        if d.casts() {
+            boxes += it.map(&self.sun.rows, SHADOW);
+            if let Some(far) = &self.far {
+                boxes += it.map(&far.rows, SHADOW);
+            }
+        }
+        boxes.is_finite().then_some(boxes)
+    }
+}
+
+/// What a layer costs besides its meshes (SPEC-9.3.3), in a `w` x `h`
+/// window.
+fn beside(layer: &Layer, w: usize, h: usize) -> u64 {
+    let lights = &layer.lights[..];
     // The `SCENE`, and with it its `LOOK`, with two units a pixel of the
     // window, and its `LIGHT` (SPEC-H.2.7).
     let mut used = OP_UNITS;
@@ -1131,28 +1414,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
             used = used.saturating_add(FOCUS_UNITS_PER_PIXEL * (w * h) as u64);
         }
     }
-    for (k, (d, &u)) in meshes.iter().zip(&units).enumerate() {
-        // The instances of a MANY after its first are of the same op: its
-        // 64 units are counted once (SPEC-9.3.3, SPEC-L.16.5).
-        let u = if k > 0 && meshes[k - 1].at == d.at {
-            u - OP_UNITS
-        } else {
-            u
-        };
-        if used.saturating_add(u) > budget {
-            return Charge {
-                meshes: k,
-                units: used,
-                cut: Some(d.at),
-            };
-        }
-        used += u;
-    }
-    Charge {
-        meshes: meshes.len(),
-        units: used,
-        cut: None,
-    }
+    used
 }
 
 /// What [`mesh_units`] keeps between meshes: the box of the pixels round
@@ -1160,7 +1422,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
 /// near and far, and of the texels in the shadow map, when the sun's view
 /// holds it; [`OUTSIDE`] when it does not.
 #[derive(Default)]
-struct Scratch {
+pub(crate) struct Scratch {
     win: Vec<[u32; 4]>,
     map: Vec<[u32; 4]>,
     /// As `win`, seen through a MIRROR, and as `map`, in a FAR's.
@@ -1268,6 +1530,21 @@ fn boxes_units(a: [u32; 4], b: [u32; 4], c: [u32; 4]) -> u64 {
     let y0 = a[2].min(b[2]).min(c[2]);
     let y1 = a[3].max(b[3]).max(c[3]);
     u64::from(x1.saturating_sub(x0)) * u64::from(y1.saturating_sub(y0))
+}
+
+/// What a polygon with a box of `u` pixels in the window costs (SPEC-9.3.3):
+/// (4 + `k`) / 4 of them with `k` lights that reach it, a sixteenth more
+/// with a pass before the layer, and a `WATER`'s waves four units a pixel.
+fn window_cost(u: u64, k: u32, pre: bool, water: bool) -> u64 {
+    let pass = if pre { u / DEPTHS_SHARE } else { 0 };
+    let waves = if water {
+        u.saturating_mul(m3::WAVE_UNITS_PER_PIXEL)
+    } else {
+        0
+    };
+    (u.saturating_mul(4 + u64::from(k)) / 4)
+        .saturating_add(pass)
+        .saturating_add(waves)
 }
 
 /// What one `MESH` is charged (see [`charge`]). Each vertex is placed in
@@ -1412,23 +1689,12 @@ fn mesh_units(
         } else {
             0
         };
-        let window = |u: u64| {
-            let pass = if pre { u / DEPTHS_SHARE } else { 0 };
-            // ABI 1.9: a WATER's waves, four units a pixel (SPEC-9.3.3).
-            let waves = if d.water.is_some() {
-                u.saturating_mul(m3::WAVE_UNITS_PER_PIXEL)
-            } else {
-                0
-            };
-            (u.saturating_mul(4 + u64::from(k)) / 4)
-                .saturating_add(pass)
-                .saturating_add(waves)
-        };
-        boxes = boxes.saturating_add(window(seen(sc, &s.win, t)));
+        let water = d.water.is_some();
+        boxes = boxes.saturating_add(window_cost(seen(sc, &s.win, t), k, pre, water));
         // SPEC-L.22.5: its box seen through the mirror, as in the window.
         if let Some(ms) = mirror {
             let u = seen(ms, &s.mirrored, t);
-            boxes = boxes.saturating_add(u.saturating_mul(4 + u64::from(k)) / 4);
+            boxes = boxes.saturating_add(window_cost(u, k, false, false));
         }
         // SPEC-L.24.5: its box in a FAR's map, as in the first.
         if let Some(fs) = far {

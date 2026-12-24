@@ -77,6 +77,11 @@ const MIN_BAND_ROWS: i32 = 48;
 const DAMAGE_MAX_SHARE: f64 = 0.5;
 /// Bytes of whole-canvas scratch pixmaps the bands of one frame may use.
 const SCRATCH_BYTES: usize = 64 << 20;
+/// Of the budget, how much more than the last frame's is kept for what lies
+/// on a 3D layer when the window asks if the layer fits: one part in this
+/// many.
+#[cfg(feature = "gpu")]
+const SPARE_SHARE: u64 = 16;
 /// Glyph bitmaps the run cache keeps; past this it starts over.
 pub const RUN_GLYPH_IMAGES: usize = 16_384;
 /// Placed glyphs the run cache keeps; past this it starts over.
@@ -121,6 +126,10 @@ pub struct Renderer {
     /// The page's layers took the GPU too long (SPEC-11.3.4): whatever one
     /// costs by the count, it is left out.
     no_layers: bool,
+    /// What the ops on top of the 3D layer cost in the last frame that had
+    /// one: about what they cost in the next.
+    #[cfg(feature = "gpu")]
+    on_top: u64,
 }
 
 /// A frame resolved for drawing (steps 1 and 2 of the module docs): what
@@ -184,6 +193,8 @@ impl Renderer {
             fell_back: None,
             light_layers_only: false,
             no_layers: false,
+            #[cfg(feature = "gpu")]
+            on_top: 0,
         }
     }
 
@@ -447,7 +458,8 @@ impl Renderer {
 
     /// Rasterize `display_list` on the GPU into `target`'s page
     /// framebuffer: the same arguments and report as [`Renderer::render`],
-    /// the picture within SPEC-11.3.2's tolerance. A frame the pipeline
+    /// but for a 3D layer's units, which are what it costs at the most; the
+    /// picture within SPEC-11.3.2's tolerance. A frame the pipeline
     /// does not draw is drawn by this renderer's CPU path and uploaded
     /// ([`FrameInfo::gpu`] says which); a GL failure is returned, and the
     /// caller leaves the GL path.
@@ -472,6 +484,7 @@ impl Renderer {
         // (SPEC-11.3.4); one that has already failed is not charged first.
         let mut start = 0;
         let mut charge_took = None;
+        let mut at_most = false;
         if display_list.first() == Some(&vy_abi::op::SCENE) {
             // One whose layers take too long on this card is drawn without
             // them, as in a window without a GPU (SPEC-11.3.4).
@@ -502,7 +515,16 @@ impl Renderer {
             let drawn = match crate::scene3d::layer(&ops, images) {
                 Some(layer) => {
                     let started = crate::gles::Stopwatch::start();
-                    let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
+                    // Whether it fits is asked first, which is quick; and
+                    // counted out only when it may not (SPEC-9.3.3).
+                    let spare = self.on_top.saturating_add(budget / SPARE_SHARE);
+                    let (models, w, h) = (&images.models, width, height);
+                    let quick =
+                        crate::scene3d::charge_at_most(&layer, models, w, h, scale, budget, spare);
+                    at_most = quick.is_some();
+                    let charge = quick.unwrap_or_else(|| {
+                        crate::scene3d::charge(&layer, width, height, scale, budget)
+                    });
                     charge_took = Some(started.elapsed());
                     match target.draw_layer(gl, &layer, charge.meshes, width, height, scale, images)
                     {
@@ -548,7 +570,18 @@ impl Renderer {
             }
             start = charge.units;
         }
-        let f = match self.resolve(display_list, width, height, scale, text, images, start) {
+        let mut found = self.resolve(display_list, width, height, scale, text, images, start);
+        if at_most && found.as_ref().is_ok_and(|f| f.report.truncated) {
+            // What lies on top may still fit after what the layer costs.
+            let ops = vy_dl::decode(display_list)
+                .map_err(|e| GlError::Render(crate::RenderError::Decode(e)))?;
+            if let Some(layer) = crate::scene3d::layer(&ops, images) {
+                let budget = raster::raster_budget_units(width, height);
+                start = crate::scene3d::charge(&layer, width, height, scale, budget).units;
+                found = self.resolve(display_list, width, height, scale, text, images, start);
+            }
+        }
+        let f = match found {
             Ok(f) => f,
             Err(e) => {
                 // Nothing is drawn over the layer this frame: the next one
@@ -557,6 +590,9 @@ impl Renderer {
                 return Err(GlError::Render(e));
             }
         };
+        if charge_took.is_some() {
+            self.on_top = f.report.units.saturating_sub(start);
+        }
         match target.draw_page(gl, &f, &self.runs.images, &self.runs.keys, images) {
             Ok(()) => {
                 self.report = f.report;
