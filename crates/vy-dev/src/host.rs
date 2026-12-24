@@ -181,12 +181,17 @@ impl Host {
             };
             let to = out.join(name);
             if let Some(page) = name.strip_suffix(".vyp") {
-                let bytes =
-                    std::fs::read(&from).with_context(|| format!("reading {}", from.display()))?;
-                let package = Package::unpack(&bytes).map_err(|e| anyhow!("{name}: {e}"))?;
-                let package = vy_publish::sign_again(package, &origin, key)
+                // Each is dropped as soon as the next is made of it: a
+                // package can be as large as a small host's memory.
+                let package = {
+                    let bytes = std::fs::read(&from)
+                        .with_context(|| format!("reading {}", from.display()))?;
+                    Package::unpack(&bytes).map_err(|e| anyhow!("{name}: {e}"))?
+                };
+                let bytes = vy_publish::sign_again(package, &origin, key)
+                    .map_err(|e| anyhow!("{name}: {e}"))?
+                    .pack()
                     .map_err(|e| anyhow!("{name}: {e}"))?;
-                let bytes = package.pack().map_err(|e| anyhow!("{name}: {e}"))?;
                 std::fs::write(&to, bytes)?;
                 pages.push(page.to_string());
             } else if from.is_dir() {
