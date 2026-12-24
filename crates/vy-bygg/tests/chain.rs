@@ -339,8 +339,17 @@ fn a_page_goes_from_a_chat_through_the_connector_and_is_published() {
         );
     }
     let back = site.mcp_reply("GET", &page, b"", None);
-    assert_eq!(back.status, 302);
-    let location = back.get("Location").unwrap().to_string();
+    // A site gets the code only by the link on the page (granskning 0188).
+    assert_eq!((back.status, back.get("Location")), (200, None));
+    let said = String::from_utf8(back.body).unwrap();
+    let location = said
+        .split("<a rel=\"noreferrer\" href=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&");
     let auth_code = location
         .split("code=")
         .nth(1)
