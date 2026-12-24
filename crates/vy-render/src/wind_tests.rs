@@ -299,7 +299,8 @@ fn spec_l_28_4_the_drawer_does_not_trust_a_wind() {
 }
 
 /// SPEC-L.28.5, SPEC-9.3.3: each `WIND` costs an op, one that does not
-/// hold too, and the boxes are counted where the vertices are without it.
+/// hold too, and the boxes are counted where it has the vertices: a sheet
+/// it blows into the window costs the window.
 #[test]
 fn spec_l_28_5_what_a_wind_costs() {
     let images = cache(&[]);
@@ -319,7 +320,65 @@ fn spec_l_28_5_what_a_wind_costs() {
         z: 1.0,
         ..BREEZE
     };
-    assert_eq!(units(&[strong]), plain + OP_UNITS);
+    // What the same vertices cost where the wind has them, from a list
+    // without one.
+    let blown = |w: &Wind| {
+        let images = cache(&[swayed(&pole(), &at(0.0), w)]);
+        let ops = [
+            Op::Scene(scene()),
+            Op::Mesh(mesh(3, IDENTITY, 1)),
+            Op::Mesh(mesh(2, IDENTITY, 0)),
+        ];
+        let l = layer(&ops, &images).unwrap();
+        charge(&l, 48, 48, 1.0, u64::MAX).units
+    };
+    assert_ne!(blown(&strong), plain);
+    assert_eq!(units(&[strong]), blown(&strong) + OP_UNITS);
     let gone = Wind { image: 9, ..BREEZE };
-    assert_eq!(units(&[BREEZE, gone]), plain + 2 * OP_UNITS);
+    assert_eq!(units(&[BREEZE, gone]), blown(&BREEZE) + 2 * OP_UNITS);
+    // A sheet out of the window to the left, a thousand over its foot, each
+    // corner where the wind takes it to one of the window's.
+    let wind = Wind {
+        x: 1.0,
+        z: 0.0,
+        ..BREEZE
+    };
+    let from = |to: f32, h: f32| {
+        let (mut lo, mut hi) = (-1100.0f32, to);
+        for _ in 0..60 {
+            let mid = 0.5 * (lo + hi);
+            if mid + h * sway(wind.phase, mid) < to {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    };
+    let corner = |x: f32, y: f32| [from(x, 1000.0 + y), 1000.0 + y, -1.0];
+    let sheet = Model {
+        positions: vec![
+            corner(-9.0, -9.0),
+            corner(9.0, -9.0),
+            corner(9.0, 9.0),
+            corner(-9.0, 9.0),
+        ],
+        ..floor()
+    };
+    let foot = [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -1000.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    let images = cache(&[sheet]);
+    let cost = |winds: &[Wind]| {
+        let mut ops = vec![Op::Scene(scene()), Op::Mesh(mesh(3, foot, 1))];
+        ops.extend(winds.iter().map(|w| Op::Wind(*w)));
+        let l = layer(&ops, &images).unwrap();
+        charge(&l, 48, 48, 1.0, u64::MAX).units
+    };
+    let map = cost(&[]) - 2 * OP_UNITS;
+    assert_eq!(map, 0, "outside the window and the shadow map");
+    assert!(
+        cost(&[wind]) >= 3 * OP_UNITS + 2 * 48 * 48,
+        "over all of it"
+    );
 }

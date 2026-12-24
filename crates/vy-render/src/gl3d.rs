@@ -3354,8 +3354,13 @@ impl Gl3d {
     pub(crate) unsafe fn page_drawn(&mut self, gl: &dyn gles::Gl, layer: bool) {
         self.frame += 1;
         if !layer {
-            if let Some(b) = self.instances.take() {
-                gl.delete_buffer(b);
+            // Emptied and not deleted: the arrays of every model drawn with
+            // it still point to it, and GL keeps a deleted buffer, with all
+            // it holds, until the last of them is gone (granskning 0165).
+            if let Some(b) = self.instances {
+                gl.bind_buffer(gles::ARRAY_BUFFER, Some(b));
+                gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &[], gles::STREAM_DRAW);
+                gl.bind_buffer(gles::ARRAY_BUFFER, None);
             }
             if let Some((t, _)) = self.joints.take() {
                 gl.delete_texture(t);

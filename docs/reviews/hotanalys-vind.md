@@ -20,8 +20,10 @@ utanför sig själv.
   resurser, och importen tar ingen adress.
 - **En sida som vill dölja vad den ritar.** Hörnen flyttas i lagret; 2D-delen ritas ovanpå som
   förut, och ett hörn flyttas högst sin höjd över foten, så att inget flyger iväg.
-- **En sida som vill köra över budgeten.** Rutorna räknas kring hörnen utan vinden (SPEC-9.3.3),
-  och ett hörn flyttas högst sin egen höjd; det som flyttas utanför fönstret klipps som förut.
+- **En sida som vill köra över budgeten.** Ett hörn flyttas upp till sin egen höjd över
+  foten, och den får vara stor: en sida kan ställa sina trianglar utanför fönstret och låta vinden
+  blåsa in dem över hela bilden. Därför räknas rutorna kring hörnen där vinden har dem
+  (SPEC-9.3.3). Det som flyttas utanför fönstret klipps som förut.
 
 ## Hur begränsas det
 

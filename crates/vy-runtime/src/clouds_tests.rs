@@ -198,7 +198,7 @@ fn spec_l_30_2_dl_clouds_tries_in_the_order_given() {
             "{x} {z} {strength}"
         );
     }
-    for scale in [0.0f32, -1.0, 2.0e6, f32::INFINITY, nan] {
+    for scale in [0.0f32, 0.0099, -1.0, 2.0e6, f32::INFINITY, nan] {
         assert_eq!(scaled(&mut rt, 1, scale), err::E_ARG, "scale {scale}");
     }
     assert_eq!(clouds(&mut rt, 2, 1.0, 0.0, 1.0), err::OK, "no LOOK needed");
@@ -229,7 +229,7 @@ fn spec_l_30_1_clouds_after_the_look() {
     assert_eq!(call(&mut rt, 2, 0), err::OK);
     assert_eq!(call(&mut rt, 3, 1024), err::OK);
     assert_eq!(call(&mut rt, 6, 1536), err::OK);
-    assert_eq!(scaled(&mut rt, 1, 1.0 / 1_048_576.0), err::OK);
+    assert_eq!(scaled(&mut rt, 1, 0.01), err::OK);
     assert_eq!(call(&mut rt, 5, 0), err::OK);
     assert_eq!(all_clouds(&rt).len(), 1);
 }

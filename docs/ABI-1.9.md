@@ -107,6 +107,6 @@ En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägr
 | `dl_far`: det den tar | kartans mitt, `radius` och `reach`, belopp högst 2^20 och `radius` och `reach` minst 2^-20, inget minne; högst en `FAR` i en lista | SPEC-L.24.1, SPEC-L.24.2 |
 | `dl_sheer`: det den tar | bildens nummer och `amount` 0–4, inget minne; högst 64 `SHEER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.26.1, SPEC-L.26.2 |
 | `dl_wind`: det den tar | bildens nummer, `x` och `z` −1–1 och `phase` 0–6.2831855, inget minne; högst 64 `WIND` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.28.1, SPEC-L.28.2 |
-| `dl_clouds`: det den tar | bildens nummer, `scale` 0.0000009536743–1048576, `x`, `z` och `strength` 0–1, inget minne; högst en `CLOUDS` i en lista, utan krav på `LOOK` | SPEC-L.30.1, SPEC-L.30.2 |
+| `dl_clouds`: det den tar | bildens nummer, `scale` 0.01–1048576, `x`, `z` och `strength` 0–1, inget minne; högst en `CLOUDS` i en lista, utan krav på `LOOK` | SPEC-L.30.1, SPEC-L.30.2 |
 | `res_read`: det den ger | högst `max` byte ur resursen `id` från byte `at`, eller hur mycket som är kvar med `max` 0; bara rådata, `application/octet-stream` | SPEC-L.32.1, SPEC-L.32.2 |
 | `dl_picture`: det den tar | det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst 4 källpixlar från målpixelns mitt | SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4 |

@@ -1022,6 +1022,7 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     let count = |d: &Drawn, s: &mut Scratch| {
         mesh_units(
             d,
+            layer.wind_for(d).as_ref(),
             sc,
             mirrored.as_ref(),
             far_sun.as_ref(),
@@ -1101,8 +1102,8 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
     used = used.saturating_add(OP_UNITS * layer.cut_ops as u64);
     // And its SHEER, an op each (SPEC-9.3.3, SPEC-L.26.5).
     used = used.saturating_add(OP_UNITS * layer.sheer_ops as u64);
-    // And its WIND, an op each; the boxes are where the vertices are
-    // without it (SPEC-9.3.3, SPEC-L.28.5).
+    // And its WIND, an op each (SPEC-9.3.3, SPEC-L.28.5); the boxes are
+    // counted where it has the vertices.
     used = used.saturating_add(OP_UNITS * layer.wind_ops as u64);
     // And its CLOUDS, an op (SPEC-9.3.3, SPEC-L.30.5).
     if layer.clouds_op {
@@ -1276,6 +1277,7 @@ fn boxes_units(a: [u32; 4], b: [u32; 4], c: [u32; 4]) -> u64 {
 #[allow(clippy::too_many_arguments)]
 fn mesh_units(
     d: &Drawn,
+    wind: Option<&Wind>,
     sc: &Scene,
     mirror: Option<&Scene>,
     far: Option<&Sun>,
@@ -1337,8 +1339,15 @@ fn mesh_units(
             OUTSIDE
         }
     };
-    for &p in positions {
-        let world = apply(m, p);
+    // Where a vertex is drawn: with a WIND, where it has blown it. A page
+    // could otherwise stand its triangles outside the window and have them
+    // blown in for nothing (SPEC-9.3.3).
+    let placed = |i: usize| {
+        let q = apply(m, positions[i]);
+        wind.map_or(q, |w| swung(q, m[7], w))
+    };
+    for i in 0..positions.len() {
+        let world = placed(i);
         if lit {
             s.world.push(world);
         }
@@ -1361,7 +1370,7 @@ fn mesh_units(
             return boxes_units(pa, pb, pc);
         }
         tri_units(
-            t.map(|i| apply(&sc.view, apply(m, positions[i]))),
+            t.map(|i| apply(&sc.view, placed(i))),
             sc.near,
             sc.far,
             |e| to_window(sc, scale, e),
@@ -1375,7 +1384,7 @@ fn mesh_units(
             return boxes_units(pa, pb, pc);
         }
         tri_units(
-            t.map(|i| sun.apply(apply(m, positions[i]))),
+            t.map(|i| sun.apply(placed(i))),
             -1.0,
             1.0,
             to_map,
@@ -1854,6 +1863,19 @@ pub(crate) fn sway(phase: f32, a: f32) -> f32 {
     0.5 + 0.35 * (phase - 0.8 * a).sin() + 0.15 * (3.0 * phase - 2.3 * a + 1.7).sin()
 }
 
+/// Where `wind` has the vertex that stands at `q` in the world, of a mesh
+/// whose matrix's translation is at height `foot` (SPEC-L.29.1).
+fn swung(mut q: [f32; 3], foot: f32, wind: &Wind) -> [f32; 3] {
+    let len = (wind.x * wind.x + wind.z * wind.z).sqrt();
+    let h = q[1] - foot;
+    if h > 0.0 && len > 0.0 {
+        let s = sway(wind.phase, (wind.x * q[0] + wind.z * q[2]) / len);
+        q[0] += wind.x * (h * s);
+        q[2] += wind.z * (h * s);
+    }
+    q
+}
+
 /// `model` placed in the world by `m`, with the vertices `wind` sways
 /// moved (SPEC-L.29.1): a vertex at `p` in the world, `h` above the
 /// matrix's translation, goes to `p + (x, 0, z) · h · s` when `h > 0` and
@@ -1862,21 +1884,10 @@ pub(crate) fn sway(phase: f32, a: f32) -> f32 {
 /// ([`unit_bounded`]), as the drawing would; drawn with the identity, it is
 /// the model with `m`, its vertices swayed.
 pub(crate) fn swayed(model: &Model, m: &[f32; 12], wind: &Wind) -> Model {
-    let len = (wind.x * wind.x + wind.z * wind.z).sqrt();
-    let foot = m[7];
     let positions = model
         .positions
         .iter()
-        .map(|&p| {
-            let mut q = apply(m, p);
-            let h = q[1] - foot;
-            if h > 0.0 && len > 0.0 {
-                let s = sway(wind.phase, (wind.x * q[0] + wind.z * q[2]) / len);
-                q[0] += wind.x * (h * s);
-                q[2] += wind.z * (h * s);
-            }
-            q
-        })
+        .map(|&p| swung(apply(m, p), m[7], wind))
         .collect();
     let nm = normal_matrix(m);
     let normals = model

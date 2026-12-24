@@ -4,11 +4,11 @@
 //! and that the one who draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{Look, Mesh, Op, Scene, Sheer};
+use vy_dl::{Bend, Clouds, Look, Mesh, Op, Scene, Sheer};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, draw, layer};
-use crate::{ImageCache, Model, RgbaImage};
+use crate::{ImageCache, Model, RgbaImage, Skin};
 
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
@@ -58,17 +58,23 @@ fn square(z: f32, r: f32) -> Model {
     }
 }
 
-/// Image 1 a light canvas and image 2 the same; model 1 the sail at z = 0
-/// and model 2 a board behind it, between it and the sun.
+/// Image 1 a light canvas, image 2 the same and image 3 black; model 1 the
+/// sail at z = 0, model 2 a board behind it, between it and the sun, and
+/// model 3 the sail with a joint.
 fn cache() -> ImageCache {
     let mut canvas = RgbaImage::new(4, 4);
     for px in canvas.data.chunks_exact_mut(4) {
         px.copy_from_slice(&[240, 230, 210, 255]);
     }
     let png = canvas.encode_png().unwrap();
-    let mut images = ImageCache::from_bytes(vec![png.clone(), png]);
+    canvas.data.chunks_exact_mut(4).for_each(|px| {
+        px.copy_from_slice(&[0, 0, 0, 255]);
+    });
+    let black = canvas.encode_png().unwrap();
+    let mut images = ImageCache::from_bytes(vec![png.clone(), png, black]);
     images.ensure(1);
     images.ensure(2);
+    images.ensure(3);
     images.models.add(square(0.0, 2.0)).unwrap();
     images
         .models
@@ -80,6 +86,17 @@ fn cache() -> ImageCache {
                 [-4.0, 5.0, 3.0],
             ],
             ..square(3.0, 4.0)
+        })
+        .unwrap();
+    images
+        .models
+        .add(Model {
+            skin: Some(Skin {
+                joints: 1,
+                of: vec![[0; 4]; 4],
+                weights: vec![[255, 0, 0, 0]; 4],
+            }),
+            ..square(0.0, 2.0)
         })
         .unwrap();
     images
@@ -164,9 +181,69 @@ fn spec_l_27_1_a_shaded_back_lets_nothing_through() {
     assert_eq!(px(&shaded), px(&dark));
 }
 
+/// SPEC-L.27.1: the shadow on the back is read with the point moved out on
+/// that side: a sail that casts a shadow does not lie in its own.
+#[test]
+fn spec_l_27_1_a_sail_does_not_shade_its_own_back() {
+    let casting = |sheers: &[Sheer]| {
+        let mut ops = ops(1, false, sheers);
+        ops[1] = Op::Mesh(Mesh {
+            flags: (m3::CASTS | m3::RECEIVES) as u8,
+            ..sail(1)
+        });
+        px(&picture(&ops))
+    };
+    assert_eq!(
+        casting(&[THROUGH]),
+        px(&picture(&ops(1, false, &[THROUGH])))
+    );
+    assert_ne!(casting(&[THROUGH]), casting(&[]));
+}
+
+/// SPEC-L.27.1, SPEC-L.31.1: what the clouds keep of the sun does not come
+/// through either: under a black sky of full strength the sail is as
+/// without a `SHEER`.
+#[test]
+fn spec_l_27_1_the_clouds_shade_what_comes_through() {
+    let under = |strength: f32| {
+        let mut ops = ops(1, false, &[THROUGH]);
+        ops.push(Op::Clouds(Clouds {
+            image: 3,
+            scale: 8.0,
+            x: 0.0,
+            z: 0.0,
+            strength,
+        }));
+        px(&picture(&ops))
+    };
+    assert_eq!(under(1.0), px(&picture(&ops(1, false, &[]))));
+    assert_eq!(under(0.0), px(&picture(&ops(1, false, &[THROUGH]))));
+}
+
+/// SPEC-L.27.1: a `BEND` is let through as a `MESH` is.
+#[test]
+fn spec_l_27_1_a_bent_sail_lets_the_sun_through() {
+    let bent = |sheers: &[Sheer]| {
+        let mut ops = vec![Op::Scene(scene()), Op::Look(look())];
+        ops.extend(sheers.iter().map(|s| Op::Sheer(*s)));
+        ops.push(Op::Bend(Bend {
+            mesh: Mesh {
+                model: 3,
+                ..sail(1)
+            },
+            joints: vec![IDENTITY],
+        }));
+        px(&picture(&ops))
+    };
+    let (dark, lit) = (bent(&[]), bent(&[THROUGH]));
+    let sum = |c: [u8; 3]| c.map(u32::from).iter().sum::<u32>();
+    assert!(sum(lit) > sum(dark) + 150, "{lit:?} {dark:?}");
+}
+
 /// SPEC-L.26.4: the one who draws does not trust the list: a `SHEER`
-/// without a `LOOK`, two for one image, or one with a value out of range,
-/// and there is no layer; one whose image is not there holds for none.
+/// without a `LOOK`, two for one image, more than 64, or one with a value
+/// out of range, and there is no layer; one whose image is not there holds
+/// for none.
 #[test]
 fn spec_l_26_4_the_drawer_does_not_trust_a_sheer() {
     let images = cache();
@@ -182,6 +259,9 @@ fn spec_l_26_4_the_drawer_does_not_trust_a_sheer() {
         layer(&ops(1, false, &[THROUGH, THROUGH]), &images).is_none(),
         "two"
     );
+    let many: Vec<Sheer> = (1..=65).map(|image| Sheer { image, ..THROUGH }).collect();
+    assert!(layer(&ops(1, false, &many[..64]), &images).is_some());
+    assert!(layer(&ops(1, false, &many), &images).is_none(), "65");
     for broken in [
         Sheer {
             image: 0,

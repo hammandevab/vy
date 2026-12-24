@@ -865,7 +865,7 @@ pub mod m3 {
     /// Bytes of a `CLOUDS` with its opcode (SPEC-L.30.3).
     pub const CLOUDS_BYTES: u32 = 19;
     /// Smallest and largest `scale` of a `CLOUDS` (SPEC-L.30.2).
-    pub const CLOUD_SCALE: (f32, f32) = (1.0 / 1_048_576.0, 1_048_576.0);
+    pub const CLOUD_SCALE: (f32, f32) = (0.01, 1_048_576.0);
     /// Most instances of a `MANY` (SPEC-L.16.2).
     pub const MAX_INSTANCES: u32 = 4096;
     /// Most instances of a list's `MANY` together (SPEC-L.16.1).
@@ -4162,7 +4162,7 @@ mod tests {
             )
         );
         assert_eq!(m3::CLOUDS_BYTES, 1 + 2 + 4 * 4);
-        assert_eq!(m3::CLOUD_SCALE, (1.0 / 1_048_576.0, 1_048_576.0));
+        assert_eq!(m3::CLOUD_SCALE, (0.01, 1_048_576.0));
         assert_eq!(op::CLOUDS, 0x24);
         assert_eq!(op::ADDED_1_9[15].bytes, "19");
     }

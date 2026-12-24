@@ -118,6 +118,9 @@ pub struct Renderer {
     /// A window without a GPU: a 3D layer charged more units than the
     /// window has pixels is left out (SPEC-11.3.4).
     light_layers_only: bool,
+    /// The page's layers took the GPU too long (SPEC-11.3.4): whatever one
+    /// costs by the count, it is left out.
+    no_layers: bool,
 }
 
 /// A frame resolved for drawing (steps 1 and 2 of the module docs): what
@@ -180,6 +183,7 @@ impl Renderer {
             runs: RunCache::default(),
             fell_back: None,
             light_layers_only: false,
+            no_layers: false,
         }
     }
 
@@ -272,9 +276,12 @@ impl Renderer {
                     if FAIL_REFERENCE.with(|f| f.get()) {
                         panic!("the reference path was asked to fail");
                     }
-                    let limit = self
-                        .light_layers_only
-                        .then(|| u64::from(width) * u64::from(height));
+                    let limit = if self.no_layers {
+                        Some(0)
+                    } else {
+                        self.light_layers_only
+                            .then(|| u64::from(width) * u64::from(height))
+                    };
                     raster::render_limited(display_list, width, height, scale, text, images, limit)
                 }));
                 let (r, layer) = match drawn {
@@ -470,7 +477,8 @@ impl Renderer {
             // them, as in a window without a GPU (SPEC-11.3.4).
             let slow = target.layer_too_slow(gl, images.id());
             if slow || target.layer3d_failed().is_some() {
-                let report = self.render_uploaded(
+                self.no_layers = slow;
+                let drawn = self.render_uploaded(
                     gl,
                     target,
                     display_list,
@@ -479,7 +487,9 @@ impl Renderer {
                     scale,
                     text,
                     images,
-                )?;
+                );
+                self.no_layers = false;
+                let report = drawn?;
                 if slow && self.info.layer == crate::LayerFate::LeftOut {
                     self.info.layer = crate::LayerFate::TooSlow;
                 }

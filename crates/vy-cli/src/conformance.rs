@@ -1428,10 +1428,16 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
     {
         bail!("{problem}");
     }
-    // A case over the budget has no golden to write: the page is what
-    // needs to change (SPEC-12.2.4).
-    if let (true, Some(over)) = (update, &over) {
-        bail!("{over}");
+    // A page that logs an error would pass by its picture alone: what it
+    // was refused may be a button nobody looks at (granskning 0174).
+    let logged = result
+        .errors
+        .as_ref()
+        .map(|(n, first)| format!("the page logged {n} error(s), the first: {first}"));
+    // A case over the budget has no golden to write, nor has one whose
+    // page logs errors: the page is what needs to change (SPEC-12.2.4).
+    if let (true, Some(problem)) = (update, over.as_ref().or(logged.as_ref())) {
+        bail!("{problem}");
     }
     let compared = compare_golden(
         root,
@@ -1441,11 +1447,14 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         &out.image,
         Some(&out.semantic_json),
     );
-    match (over, compared) {
-        (None, compared) => compared,
-        (Some(over), Ok(())) => bail!("{over}"),
-        (Some(over), Err(e)) => bail!("{over}; {e:#}"),
+    let found: Vec<String> = [over, logged, compared.err().map(|e| format!("{e:#}"))]
+        .into_iter()
+        .flatten()
+        .collect();
+    if !found.is_empty() {
+        bail!("{}", found.join("; "));
     }
+    Ok(())
 }
 
 /// Compare (or, with `update`, write) the golden image and, when the case
