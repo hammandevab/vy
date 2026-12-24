@@ -647,11 +647,10 @@ fn the_site_script_publishes_what_it_lists() {
     ] {
         std::fs::create_dir_all(dir.join(sub)).unwrap();
     }
-    std::fs::copy(
-        root().join("tools/publish_site.sh"),
-        dir.join("tools/publish_site.sh"),
-    )
-    .unwrap();
+    // The script, and the one it has the web view's files put in place by.
+    for script in ["tools/publish_site.sh", "tools/webb_site.sh"] {
+        std::fs::copy(root().join(script), dir.join(script)).unwrap();
+    }
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|e| e == "json") {
