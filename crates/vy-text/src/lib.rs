@@ -5,6 +5,8 @@
 //! binary and no system font is ever loaded, so the same text lays out the
 //! same way on every machine (SPEC-2.1.5).
 
+#![deny(missing_docs)]
+
 use cosmic_text::{
     fontdb, Attrs, Buffer, Fallback, Family, FontSystem, LayoutGlyph, Metrics, Shaping, SwashCache,
     SwashImage, Weight, Wrap,

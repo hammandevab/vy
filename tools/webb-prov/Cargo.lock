@@ -858,10 +858,9 @@ dependencies = [
  "cosmic-text",
  "png",
  "tiny-skia",
- "unicode-script",
  "vy-abi",
  "vy-dl",
- "zstd",
+ "vy-text",
 ]
 
 [[package]]
@@ -875,6 +874,16 @@ dependencies = [
  "vy-dl",
  "vy-render",
  "wasmparser",
+]
+
+[[package]]
+name = "vy-text"
+version = "0.8.0"
+dependencies = [
+ "cosmic-text",
+ "unicode-script",
+ "vy-abi",
+ "zstd",
 ]
 
 [[package]]

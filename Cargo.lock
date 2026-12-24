@@ -3529,10 +3529,9 @@ dependencies = [
  "glow",
  "png",
  "tiny-skia",
- "unicode-script",
  "vy-abi",
  "vy-dl",
- "zstd",
+ "vy-text",
 ]
 
 [[package]]
@@ -3634,6 +3633,16 @@ dependencies = [
  "wat",
  "windows-sys 0.61.2",
  "winit",
+]
+
+[[package]]
+name = "vy-text"
+version = "0.8.0"
+dependencies = [
+ "cosmic-text",
+ "unicode-script",
+ "vy-abi",
+ "zstd",
 ]
 
 [[package]]

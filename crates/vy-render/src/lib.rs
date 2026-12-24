@@ -60,7 +60,6 @@ mod skin_tests;
 mod sparks_tests;
 #[cfg(test)]
 mod stage;
-pub mod text;
 #[cfg(test)]
 mod toon_tests;
 #[cfg(test)]
@@ -77,6 +76,7 @@ pub use raster::{
 };
 pub use renderer::{FrameInfo, RasterPath, Renderer};
 pub use text::{pack_x100, CacheStats, Size, TextEngine};
+pub use vy_text as text;
 
 #[cfg(test)]
 mod tests {

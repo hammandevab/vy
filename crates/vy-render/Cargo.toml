@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Software rasterizer and text engine for Vy display lists"
+description = "Software rasterizer for Vy display lists"
 
 [features]
 # The GL pipeline (src/gl.rs) over the crate's own GL interface
@@ -19,10 +19,7 @@ gl = ["gpu", "dep:glow"]
 glow = { workspace = true, optional = true }
 vy-abi.workspace = true
 vy-dl.workspace = true
+vy-text.workspace = true
 tiny-skia.workspace = true
 cosmic-text.workspace = true
-unicode-script.workspace = true
 png.workspace = true
-# The bundled fonts are zstd-compressed in the binary (src/text.rs, SPEC-12.3.1):
-# the decoder every binary that links vy-render already has through vy-manifest.
-zstd.workspace = true

@@ -1729,9 +1729,18 @@ dependencies = [
  "cosmic-text",
  "png",
  "tiny-skia",
- "unicode-script",
  "vy-abi",
  "vy-dl",
+ "vy-text",
+]
+
+[[package]]
+name = "vy-text"
+version = "0.8.0"
+dependencies = [
+ "cosmic-text",
+ "unicode-script",
+ "vy-abi",
  "zstd",
 ]
 
