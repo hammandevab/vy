@@ -112,6 +112,11 @@ def encode(samples, rate):
     return bytes(out)
 
 
+def wrap(v):
+    """`v` in 32 bits with a sign, as the format counts."""
+    return ((v + 2**31) % 2**32) - 2**31
+
+
 def decode(data):
     """The samples and the rate of a QOA file: a row for each sample when it
     has two channels."""
@@ -144,11 +149,12 @@ def decode(data):
                 h, w = state[c]
                 for k in range(here):
                     q = (word >> (57 - 3 * k)) & 7
-                    predicted = (w[0] * h[0] + w[1] * h[1] + w[2] * h[2] + w[3] * h[3]) >> 13
+                    summed = w[0] * h[0] + w[1] * h[1] + w[2] * h[2] + w[3] * h[3]
+                    predicted = wrap(summed) >> 13
                     sample = max(-32768, min(32767, predicted + row[q]))
                     delta = row[q] >> 4
                     for i in range(4):
-                        w[i] += -delta if h[i] < 0 else delta
+                        w[i] = wrap(w[i] + (-delta if h[i] < 0 else delta))
                     h = [h[1], h[2], h[3], sample]
                     out[done + k, c] = sample
                 state[c] = [h, w]
