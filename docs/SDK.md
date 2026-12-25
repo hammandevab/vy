@@ -678,6 +678,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   ladda upp något igen.
 - **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
   hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
+  `drop_models` släpper dess modeller, för en sida med fler kroppar än den har plats för på en gång.
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
   (`MANY`).
 - **`sight::Sight`** är vad scenens öga ser. Klienten ritar det listan har, och varje modell kostar

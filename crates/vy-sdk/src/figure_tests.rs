@@ -369,6 +369,11 @@ fn a_crowd_shares_its_poses() {
     f.scene(&scene()).unwrap();
     assert!(crowd.draw(&mut f, run, &Mesh::IDENTITY, [1.0; 3]).is_err());
     f.end().unwrap();
+    // It may go again, and leaves nothing behind.
+    let models = || crate::mock::with(|h| (h.models.len(), h.skins.len()));
+    assert!(models().0 >= parts);
+    crowd.drop_models().unwrap();
+    assert_eq!(models(), (0, 0));
 }
 
 /// One body in two coats: the same parts and joints, another image.

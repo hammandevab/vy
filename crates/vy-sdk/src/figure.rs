@@ -24,7 +24,7 @@ use core::cell::RefCell;
 use crate::asset::{mul, Asset, Part, Pose, IDENTITY, M34};
 use crate::error::VyError;
 use crate::frame::Frame;
-use crate::m3::{Instance, Many, Mesh, ModelId};
+use crate::m3::{self, Instance, Many, Mesh, ModelId};
 use crate::prelude::ResourceId;
 use crate::sight::{moved, Sight};
 use crate::space::{apply, V3};
@@ -265,6 +265,14 @@ impl<'a> Crowd<'a> {
     /// Uploads the next part; true while there are more. One a frame.
     pub fn upload_next(&mut self) -> Result<bool, VyError> {
         self.body.upload_next()
+    }
+
+    /// Lets go of its models: for a body that is read again if it is needed,
+    /// in a page with more of them than there is room for at once
+    /// (SPEC-D.5.2). A list that was laid before is drawn with them.
+    pub fn drop_models(self) -> Result<(), VyError> {
+        let ids = self.body.ids.take();
+        ids.into_iter().try_for_each(m3::drop_model)
     }
 
     /// A pose of a clip, as [`Figure::clip`].
