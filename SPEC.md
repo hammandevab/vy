@@ -960,10 +960,11 @@ stå efter en `TOON` (SPEC-L.2.3): en lista utan den ritas som förut.
 
 ### L.7 Hur ritstilen ritas
 
-Reglerna lägger till D.7, H.3, I.3 och L.3 och gäller som dem (SPEC-D.7.7): de är skrivna i reella tal,
-och hur nära dem en implementation ska ligga står i SPEC-11.3.3. De gäller varje `MESH` och `BEND`
-som inte är `olyst` i en lista med en `TOON`; `GLASS`, `SPARKS` och `TRAIL` ritas som förut. `k` är
-`bands`, `h = soft · k` och `s` skalan.
+Reglerna lägger till D.7, H.3, I.3 och L.3 och gäller som dem (SPEC-D.7.7): SPEC-L.7.1–L.7.4 är skrivna
+i reella tal, och hur nära dem en implementation ska ligga står i SPEC-11.3.3. De gäller varje `MESH` och
+`BEND` som inte är `olyst` i en lista med en `TOON`; `GLASS`, `SPARKS` och `TRAIL` ritas som förut.
+SPEC-L.7.5 räknar i heltal och gäller hela lagrets bild, med allt som ritats i den. `k` är `bands`,
+`h = soft · k` och `s` skalan.
 
 - **[SPEC-L.7.1]** Toner: med `k ≥ 1` ersätts solens faktor `max(0, n·l) · S` i SPEC-D.7.4 av `T(max(0, n·l) · S)` och varje ljus faktor `max(0, n·l)` i SPEC-H.3.1 av `T(max(0, n·l))`, där för `x` i 0–1 `u = k · x + ½`, `j = ⌊u⌋`, `f = u − j`, `w = clamp((f − 1 + h) / h, 0, 1)` när `h > 0` och annars 0, och `T(x) = min(1, (j + w) / k)`. Glansens term `max(0, n·h)^(8 + 120·gloss)` i SPEC-D.7.4 och SPEC-H.3.1 blir 1 där den är minst ½ och annars 0. Med `k = 0` gäller SPEC-D.7.4 och SPEC-H.3.1 som de står.
 - **[SPEC-L.7.2]** Skuggsidans färg och ljuset från himlen: med `k ≥ 1` multipliceras himlens och markens term `sky · up + ground · down` i SPEC-D.7.4, för varje kanal `c`, med `shadow_c + (1 − shadow_c) · T(max(0, n·l) · S)`; och för varje `k` är `up = ½ + ½ · (1 − flat) · n.y` och `down = ½ − ½ · (1 − flat) · n.y` före skuggan i vrår (SPEC-I.3.3), som multiplicerar dem som förut.
