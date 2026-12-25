@@ -1,0 +1,15 @@
+[package]
+name = "vy-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Text shaping, the bundled fonts and the glyph cache of Vy's renderer"
+
+[dependencies]
+vy-abi.workspace = true
+cosmic-text.workspace = true
+unicode-script.workspace = true
+# The bundled fonts are zstd-compressed in the binary (SPEC-12.3.1): the
+# decoder every binary that links vy-render already has through vy-manifest.
+zstd.workspace = true

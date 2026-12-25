@@ -161,6 +161,7 @@ export function webglImports(holder, memory) {
     framebuffer_renderbuffer: (t, a, rt, r) => gl().framebufferRenderbuffer(t, a, rt, get(r)),
     framebuffer_texture_2d: (t, a, tt, x, level) => gl().framebufferTexture2D(t, a, tt, get(x), level),
     get_error: () => gl().getError(),
+    is_context_lost: () => Number(gl().isContextLost()),
     get_parameter_i32: (p) => gl().getParameter(p) | 0,
     get_parameter_string: (p, dst, cap) => write(String(gl().getParameter(p)), dst, cap),
     get_program_info_log: (p, dst, cap) => write(gl().getProgramInfoLog(get(p)), dst, cap),

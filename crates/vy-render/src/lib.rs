@@ -14,6 +14,7 @@ pub mod bench;
 mod clouds_tests;
 #[cfg(test)]
 mod cut_tests;
+mod even;
 #[cfg(test)]
 mod far_tests;
 #[cfg(any(feature = "gpu", test))]
@@ -25,7 +26,7 @@ pub mod gl;
 #[cfg(feature = "gpu")]
 mod gl3d;
 #[cfg(feature = "gpu")]
-pub mod gles;
+pub use vy_gles as gles;
 pub mod image;
 pub mod layer_time;
 #[cfg(test)]
@@ -50,6 +51,10 @@ mod review_0081;
 mod review_0084;
 #[cfg(test)]
 mod rim_tests;
+#[cfg(any(feature = "gpu", test))]
+mod rough;
+#[cfg(test)]
+mod rough_tests;
 pub mod scene3d;
 pub mod sealed;
 #[cfg(test)]
@@ -60,7 +65,6 @@ mod skin_tests;
 mod sparks_tests;
 #[cfg(test)]
 mod stage;
-pub mod text;
 #[cfg(test)]
 mod toon_tests;
 #[cfg(test)]
@@ -77,6 +81,7 @@ pub use raster::{
 };
 pub use renderer::{FrameInfo, RasterPath, Renderer};
 pub use text::{pack_x100, CacheStats, Size, TextEngine};
+pub use vy_text as text;
 
 #[cfg(test)]
 mod tests {

@@ -100,10 +100,23 @@ pub struct RasterReport {
     pub truncated: bool,
     /// Ops processed before the list ended or the budget ran out.
     pub ops_done: usize,
-    /// Work units charged.
+    /// Work units charged. For a frame the GPU drew, with a 3D layer that
+    /// fits, at the most: how much of the budget is used is not counted out
+    /// each frame ([`crate::Renderer::render_gl`]).
     pub units: u64,
     /// The budget the frame had, from [`raster_budget_units`].
     pub budget: u64,
+}
+
+impl RasterReport {
+    /// True when the GPU's report of a frame with a 3D layer agrees with
+    /// the `reference`'s of the same list: the same ops drawn within the
+    /// same budget, at no less than they cost.
+    pub fn agrees(&self, reference: &RasterReport) -> bool {
+        (self.truncated, self.ops_done, self.budget)
+            == (reference.truncated, reference.ops_done, reference.budget)
+            && (reference.units..=reference.budget).contains(&self.units)
+    }
 }
 
 /// A rasterized frame.

@@ -3,7 +3,7 @@
 //! `TOON` costs, and that the one who draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{DisplayList, Glass, Many, Mesh, Op, Scene, Shade, Toon};
+use vy_dl::{DisplayList, Glass, Grade, Many, Mesh, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, hard, layer, toned};
@@ -396,8 +396,58 @@ fn spec_l_6_4_the_drawer_does_not_trust_a_toon() {
     }
 }
 
-/// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op; with lines a unit a pixel
-/// more and the pass before the layer, as a `SHADE` that has the pass.
+/// SPEC-L.7.5: the picture of a list with a `TOON` that changes nothing
+/// else is that of the list without it, evened, with a `GRADE` or without:
+/// after the colour of the picture and its sharpness.
+#[test]
+fn spec_l_7_5_a_list_with_a_toon_is_evened() {
+    let drawn = |toon: Option<Toon>, grade: Option<Grade>| {
+        let mut dl = DisplayList::new();
+        dl.begin().unwrap();
+        dl.scene(&scene()).unwrap();
+        let (s, c) = 0.17f32.sin_cos();
+        let turned = Mesh {
+            matrix: [c, -s, 0.0, 0.0, s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            ..mesh()
+        };
+        dl.mesh(&turned, 2, 4).unwrap();
+        dl.look(&look()).unwrap();
+        if let Some(g) = grade {
+            dl.grade(&g).unwrap();
+        }
+        if let Some(t) = toon {
+            dl.toon(&t).unwrap();
+        }
+        dl.end().unwrap();
+        picture(dl.bytes(), &cache())
+    };
+    let nothing = Toon {
+        soft: 0.0,
+        shadow: [1.0; 3],
+        flat: 0.0,
+        ..toon(0, 0.0)
+    };
+    let strong = Grade {
+        saturation: 1.4,
+        contrast: 1.2,
+        warmth: 0.2,
+        vignette: 0.4,
+        sharpen: 0.8,
+    };
+    for grade in [None, Some(strong)] {
+        let without = drawn(None, grade);
+        let mut evened = without.clone();
+        crate::even::evened(&mut evened, 32, 32);
+        assert!(evened != without, "there is an edge to even: {grade:?}");
+        assert!(drawn(Some(nothing), grade) == evened, "{grade:?}");
+        // And lines on it: whole pixels of ink, but for the evening.
+        assert!(drawn(Some(toon(0, 1.0)), grade) != evened);
+    }
+}
+
+/// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op and a unit a pixel for its
+/// evened edges; with lines a unit a pixel more and the pass before the
+/// layer, as a `SHADE` that has the pass.
 #[test]
 fn spec_l_6_5_what_a_toon_costs() {
     let images = cache();
@@ -407,7 +457,9 @@ fn spec_l_6_5_what_a_toon_costs() {
         charge(&l, 32, 32, 1.0, u64::MAX).units
     };
     let plain = units(&list(None, None));
-    assert_eq!(units(&list(Some(toon(2, 0.0)), None)), plain + OP_UNITS);
+    let edges = 32 * 32;
+    let without_lines = units(&list(Some(toon(2, 0.0)), None));
+    assert_eq!(without_lines, plain + OP_UNITS + edges);
     let shade = Shade {
         ao_radius: 0.5,
         ao_strength: 0.5,
@@ -415,14 +467,14 @@ fn spec_l_6_5_what_a_toon_costs() {
         sharp: 1,
         shafts: 0.0,
     };
-    // A SHADE with its pass costs what a TOON with lines does.
+    // A SHADE with its pass costs what a TOON's lines do.
     assert_eq!(
         units(&list(Some(toon(2, 1.0)), None)),
-        units(&list(None, Some(shade)))
+        units(&list(None, Some(shade))) + edges
     );
-    // Both: the pass once, each op and each a unit a pixel.
+    // Both: the pass once, each op, and for each its units a pixel.
     assert_eq!(
         units(&list(Some(toon(2, 1.0)), Some(shade))),
-        units(&list(None, Some(shade))) + OP_UNITS + 32 * 32
+        units(&list(None, Some(shade))) + OP_UNITS + 2 * edges
     );
 }

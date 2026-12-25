@@ -7,6 +7,9 @@ members = [
     "crates/vy-proto",
     "crates/vy-dl",
     "crates/vy-runtime",
+    "crates/vy-text",
+    "crates/vy-gles",
+    "crates/vy-glsl",
     "crates/vy-render",
     "crates/vy-sdk",
     "crates/vy-audio",
@@ -43,6 +46,9 @@ vy-keys = { path = "crates/vy-keys" }
 vy-dl = { path = "crates/vy-dl" }
 vy-manifest = { path = "crates/vy-manifest" }
 vy-render = { path = "crates/vy-render" }
+vy-text = { path = "crates/vy-text" }
+vy-gles = { path = "crates/vy-gles" }
+vy-glsl = { path = "crates/vy-glsl" }
 vy-audio = { path = "crates/vy-audio" }
 # The tab process's OS sandbox and the messages between the processes, out
 # of vy-shell for SPEC-12.3.1's 400 000 tokens a crate.

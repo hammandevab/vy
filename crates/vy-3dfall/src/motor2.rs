@@ -417,7 +417,7 @@ pub fn run(
                 raster.layer3d_failed()
             ));
         }
-        if report != want.report {
+        if !report.agrees(&want.report) {
             over.push(format!(
                 "{what}: the report {report:?} is not the reference's {:?}",
                 want.report

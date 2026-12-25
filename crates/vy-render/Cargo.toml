@@ -4,25 +4,22 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Software rasterizer and text engine for Vy display lists"
+description = "Software rasterizer for Vy display lists"
 
 [features]
-# The GL pipeline (src/gl.rs) over the crate's own GL interface
-# (src/gles.rs), on a context the caller makes and gives as `gles::Gl`;
+# The GL pipeline (src/gl.rs) over Vy's own GL interface (vy-gles), on a context the caller makes and gives as `gles::Gl`;
 # off, the crate has no GPU code. The web view's core turns it on alone and
 # gives WebGL 2 (docs/webb/W3.md).
-gpu = []
+gpu = ["dep:vy-glsl"]
 # The GL pipeline with `glow` as its GL, for the window: vy-shell turns it on.
-gl = ["gpu", "dep:glow"]
+gl = ["gpu", "vy-gles/gl"]
 
 [dependencies]
-glow = { workspace = true, optional = true }
 vy-abi.workspace = true
 vy-dl.workspace = true
+vy-gles.workspace = true
+vy-glsl = { workspace = true, optional = true }
+vy-text.workspace = true
 tiny-skia.workspace = true
 cosmic-text.workspace = true
-unicode-script.workspace = true
 png.workspace = true
-# The bundled fonts are zstd-compressed in the binary (src/text.rs, SPEC-12.3.1):
-# the decoder every binary that links vy-render already has through vy-manifest.
-zstd.workspace = true

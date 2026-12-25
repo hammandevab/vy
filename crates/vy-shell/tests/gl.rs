@@ -196,9 +196,15 @@ mod imp {
         let report = r
             .render_gl(&ctx.gl, &mut ctx.raster, list, w, h, scale, text, images)
             .map_err(|e| e.to_string())?;
-        assert_eq!(
-            report, want.report,
-            "the GL path's budget report is the reference's"
+        let same = if list.first() == Some(&vy_abi::op::SCENE) {
+            report.agrees(&want.report)
+        } else {
+            report == want.report
+        };
+        assert!(
+            same,
+            "the GL path's budget report {report:?} is the reference's {:?}",
+            want.report
         );
         let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
         // VY_GL_DUMP=<dir> writes both pictures of every frame over 0.5 %.
@@ -1037,7 +1043,7 @@ mod imp {
         unsafe { glow::HasContext::finish(&ctx.gl) };
         let took = started.elapsed();
         let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
-        if report != want.report {
+        if !report.agrees(&want.report) {
             failures.push(format!(
                 "{what}: the GL path's budget report {report:?} is not the reference's {:?}",
                 want.report
@@ -1218,7 +1224,7 @@ mod imp {
             )
             .map_err(|e| e.to_string())?;
         let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
-        if report != want.report {
+        if !report.agrees(&want.report) {
             failures.push(format!(
                 "cut walls: the GL path's report {report:?} is not the reference's {:?}",
                 want.report
@@ -1306,7 +1312,7 @@ mod imp {
                 )
                 .map_err(|e| e.to_string())?;
             let got = ctx.raster.read_page(&ctx.gl).ok_or("no page")?;
-            if report != want.report {
+            if !report.agrees(&want.report) {
                 failures.push(format!(
                     "light and glass {what}: the GL path's report {report:?} is not the reference's {:?}",
                     want.report

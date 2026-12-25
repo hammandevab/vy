@@ -12,10 +12,20 @@
 //! WebGL anywhere else.
 
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 use vy_render::gles::{
     Buffer, Framebuffer, Gl, PixelPackData, PixelUnpackData, Program, Renderbuffer, Shader,
     Texture, UniformLocation, Version, VertexArray,
 };
+
+/// What `getError` says of a context that is lost, WebGL's own number.
+const CONTEXT_LOST_WEBGL: u32 = 0x9242;
+/// How many of the first questions for errors the browser is asked: the
+/// setup's, and about two hundred frames' of three each.
+const ERRORS_FIRST: u32 = 700;
+/// And then one in this many, not divisible by three so that each of a
+/// frame's comes up: once in about five seconds.
+const ERRORS_EVERY: u32 = 1009;
 
 #[link(wasm_import_module = "webgl")]
 extern "C" {
@@ -81,6 +91,7 @@ extern "C" {
         level: i32,
     );
     fn get_error() -> u32;
+    fn is_context_lost() -> u32;
     fn get_parameter_i32(parameter: u32) -> i32;
     fn get_parameter_string(parameter: u32, dst: *mut u8, cap: u32) -> u32;
     fn get_program_info_log(program: u32, dst: *mut u8, cap: u32) -> u32;
@@ -377,8 +388,23 @@ impl Gl for WebGl {
             level,
         )
     }
+    /// The browser draws in another process, and `getError` waits for it to
+    /// have done all it was asked: a quarter of a frame, each frame. An
+    /// error stays until it is asked for, so it is asked for at first, when
+    /// a browser that cannot draw a page shows it, and then seldom. A lost
+    /// context throws nothing and draws nothing: whether it is lost is told
+    /// at once, without the other process, and is asked each time.
     unsafe fn get_error(&self) -> u32 {
-        get_error()
+        if is_context_lost() != 0 {
+            return CONTEXT_LOST_WEBGL;
+        }
+        static ASKED: AtomicU32 = AtomicU32::new(0);
+        let n = ASKED.fetch_add(1, Ordering::Relaxed);
+        if n < ERRORS_FIRST || n % ERRORS_EVERY == 0 {
+            get_error()
+        } else {
+            vy_render::gles::NO_ERROR
+        }
     }
     unsafe fn get_parameter_i32(&self, parameter: u32) -> i32 {
         get_parameter_i32(parameter)
