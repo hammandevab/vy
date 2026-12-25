@@ -2030,7 +2030,7 @@ fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// `m · (p, 1)` for a 3 x 4 matrix, row by row.
-fn apply(m: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
+pub(crate) fn apply(m: &[f32; 12], p: [f32; 3]) -> [f32; 3] {
     core::array::from_fn(|r| {
         m[4 * r] * p[0] + m[4 * r + 1] * p[1] + m[4 * r + 2] * p[2] + m[4 * r + 3]
     })

@@ -31,6 +31,7 @@ constants! {
     CLAMP_TO_EDGE = 0x812F;
     COLOR_ATTACHMENT0 = 0x8CE0;
     COLOR_BUFFER_BIT = 0x0000_4000;
+    COMPARE_REF_TO_TEXTURE = 0x884E;
     CULL_FACE = 0x0B44;
     DEPTH_ATTACHMENT = 0x8D00;
     DEPTH_BUFFER_BIT = 0x0000_0100;
@@ -46,6 +47,7 @@ constants! {
     FRAMEBUFFER_COMPLETE = 0x8CD5;
     HALF_FLOAT = 0x140B;
     INT = 0x1404;
+    LEQUAL = 0x0203;
     LESS = 0x0201;
     ALWAYS = 0x0207;
     LINEAR = 0x2601;
@@ -82,6 +84,7 @@ constants! {
     TEXTURE3 = 0x84C3;
     TEXTURE6 = 0x84C6;
     TEXTURE_2D = 0x0DE1;
+    TEXTURE_COMPARE_FUNC = 0x884D;
     TEXTURE_COMPARE_MODE = 0x884C;
     TEXTURE_MAG_FILTER = 0x2800;
     TEXTURE_MAX_LEVEL = 0x813D;
@@ -872,6 +875,7 @@ mod tests {
             ("CLAMP_TO_EDGE", glow::CLAMP_TO_EDGE),
             ("COLOR_ATTACHMENT0", glow::COLOR_ATTACHMENT0),
             ("COLOR_BUFFER_BIT", glow::COLOR_BUFFER_BIT),
+            ("COMPARE_REF_TO_TEXTURE", glow::COMPARE_REF_TO_TEXTURE),
             ("CULL_FACE", glow::CULL_FACE),
             ("DEPTH_ATTACHMENT", glow::DEPTH_ATTACHMENT),
             ("DEPTH_BUFFER_BIT", glow::DEPTH_BUFFER_BIT),
@@ -887,6 +891,7 @@ mod tests {
             ("FRAMEBUFFER_COMPLETE", glow::FRAMEBUFFER_COMPLETE),
             ("HALF_FLOAT", glow::HALF_FLOAT),
             ("INT", glow::INT),
+            ("LEQUAL", glow::LEQUAL),
             ("LESS", glow::LESS),
             ("ALWAYS", glow::ALWAYS),
             ("LINEAR", glow::LINEAR),
@@ -923,6 +928,7 @@ mod tests {
             ("TEXTURE3", glow::TEXTURE3),
             ("TEXTURE6", glow::TEXTURE6),
             ("TEXTURE_2D", glow::TEXTURE_2D),
+            ("TEXTURE_COMPARE_FUNC", glow::TEXTURE_COMPARE_FUNC),
             ("TEXTURE_COMPARE_MODE", glow::TEXTURE_COMPARE_MODE),
             ("TEXTURE_MAG_FILTER", glow::TEXTURE_MAG_FILTER),
             ("TEXTURE_MAX_LEVEL", glow::TEXTURE_MAX_LEVEL),

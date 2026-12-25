@@ -244,12 +244,12 @@ uniform float u_air_base;
 uniform float u_air_falloff;
 uniform float u_offset;
 uniform float u_margin;
-uniform sampler2D u_shadow;
+uniform highp sampler2DShadow u_shadow;
 uniform mat4 u_light;
 // SPEC-L.25.2: a FAR's shadow map, where the first does not reach, and
 // its move along the normal.
 uniform bool u_far;
-uniform sampler2D u_shadow_far;
+uniform highp sampler2DShadow u_shadow_far;
 uniform mat4 u_light_far;
 uniform float u_offset_far;
 // ABI 1.5 (SPEC appendix H).
@@ -331,37 +331,42 @@ float hard(float shine) {
 // the map, lit. With `u_soft` k (SPEC-I.3.4) the (2k + 1)^2 round it,
 // weighed by (k + 1 - |i|)(k + 1 - |j|).
 // SPEC-L.25.2: the share lit in `map`, or -1 outside it.
-float lit_in(sampler2D map, mat4 light, float offset, vec3 n) {
+//
+// The texture compares and blends the four texels round where it is read,
+// so that two texels along each side, with the weights `a` and `b`, are one
+// reading at `b / (a + b)` between them: k + 1 readings a side, not 2k + 1.
+float lit_in(highp sampler2DShadow map, mat4 light, float offset, vec3 n) {
     vec3 s = (light * vec4(v_world + n * offset, 1.0)).xyz * 0.5 + 0.5;
     if (any(lessThan(s, vec3(0.0))) || any(greaterThan(s, vec3(1.0)))) {
         return -1.0;
     }
-    ivec2 size = textureSize(map, 0);
-    ivec2 at = ivec2(floor(s.xy * vec2(size)));
+    vec2 size = vec2(textureSize(map, 0));
+    vec2 at = floor(s.xy * size) + 0.5;
+    float z = s.z - u_margin;
     if (u_soft == 0) {
-        float lit = 0.0;
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
-                lit += (s.z - u_margin <= texelFetch(map, q, 0).r) ? 1.0 : 0.0;
-            }
-        }
-        return lit / 9.0;
+        vec4 q = vec4(at - 0.5, at + 1.0) / size.xyxy;
+        return (4.0 * textureLod(map, vec3(q.xy, z), 0.0)
+            + 2.0 * textureLod(map, vec3(q.zy, z), 0.0)
+            + 2.0 * textureLod(map, vec3(q.xw, z), 0.0)
+            + textureLod(map, vec3(q.zw, z), 0.0)) / 9.0;
+    }
+    // Where along a side each reading is, and its weight.
+    vec2 taps[5];
+    for (int j = 0; j <= u_soft; j++) {
+        int i = 2 * j - u_soft;
+        float a = float(u_soft + 1 - abs(i));
+        float b = j < u_soft ? float(u_soft + 1 - abs(i + 1)) : 0.0;
+        taps[j] = vec2(float(i) + b / (a + b), a + b);
     }
     float lit = 0.0;
-    float all = 0.0;
-    for (int dy = -4; dy <= 4; dy++) {
-        for (int dx = -4; dx <= 4; dx++) {
-            if (abs(dx) > u_soft || abs(dy) > u_soft) {
-                continue;
-            }
-            float w = float((u_soft + 1 - abs(dx)) * (u_soft + 1 - abs(dy)));
-            all += w;
-            ivec2 q = clamp(at + ivec2(dx, dy), ivec2(0), size - 1);
-            lit += (s.z - u_margin <= texelFetch(map, q, 0).r) ? w : 0.0;
+    for (int y = 0; y <= u_soft; y++) {
+        for (int x = 0; x <= u_soft; x++) {
+            vec2 q = (at + vec2(taps[x].x, taps[y].x)) / size;
+            lit += taps[x].y * taps[y].y * textureLod(map, vec3(q, z), 0.0);
         }
     }
-    return lit / all;
+    float side = float((u_soft + 1) * (u_soft + 1));
+    return lit / (side * side);
 }
 
 // SPEC-L.31: the share of the sun a CLOUDS lets through at p: p along
@@ -1315,7 +1320,10 @@ enum Lot {
 /// The lots of `drawn`: each run of two or more instances of one `MANY`
 /// (one op, one model, not bent, not glass or water) is drawn in one
 /// call; and the instances' data, [`INSTANCE_FLOATS`] each.
-fn lots(drawn: &[scene3d::Drawn]) -> (Vec<Lot>, Vec<f32>) {
+///
+/// `deep` says how deep in the picture the far side of each is
+/// ([`depths`]): a run's instances lie with the nearest first.
+fn lots(drawn: &[scene3d::Drawn], deep: &[f32]) -> (Vec<Lot>, Vec<f32>) {
     let mut lots = vec![Lot::One; drawn.len()];
     let mut data = Vec::new();
     let plain = |d: &scene3d::Drawn| {
@@ -1334,7 +1342,9 @@ fn lots(drawn: &[scene3d::Drawn]) -> (Vec<Lot>, Vec<f32>) {
         }
         if j - i >= 2 {
             let base = (data.len() / INSTANCE_FLOATS) as i32;
-            for d in &drawn[i..j] {
+            let mut near: Vec<usize> = (i..j).collect();
+            near.sort_by(|&a, &b| deep[a].total_cmp(&deep[b]));
+            for d in near.into_iter().map(|k| &drawn[k]) {
                 let m = d.mesh.matrix;
                 data.extend_from_slice(&m);
                 data.extend_from_slice(&normal_cols(&m));
@@ -1348,6 +1358,48 @@ fn lots(drawn: &[scene3d::Drawn]) -> (Vec<Lot>, Vec<f32>) {
         i = j;
     }
     (lots, data)
+}
+
+/// How deep along the line of sight `view` has the far side of each drawn:
+/// of the ball round its model, where its matrix puts it.
+fn depths(drawn: &[scene3d::Drawn], view: &[f32; 12], images: &ImageCache) -> Vec<f32> {
+    let deep = |d: &scene3d::Drawn| {
+        let rough = d.source.and_then(|_| images.models.rough(d.mesh.model));
+        let (mid, r) = rough.and_then(|r| r.ball()).unwrap_or(([0.0; 3], 0.0));
+        let m = &d.mesh.matrix;
+        let q = scene3d::apply(m, mid);
+        // The longest of the matrix's columns: enough to sort by.
+        let col = |c: usize| (0..3).map(|k| m[4 * k + c] * m[4 * k + c]).sum::<f32>();
+        let size = col(0).max(col(1)).max(col(2)).sqrt();
+        scene3d::apply(view, q)[2] + r * size
+    };
+    drawn.iter().map(deep).collect()
+}
+
+/// `order` with what covers what is behind it drawn from the front to the
+/// back, so that a pixel is coloured once and not for each thing that
+/// stands in it: only what is whole, whose order says nothing, and each
+/// side of `split`, where the lines are drawn, for itself. A run goes by
+/// its nearest.
+fn from_the_front(
+    order: &mut [usize],
+    split: usize,
+    drawn: &[scene3d::Drawn],
+    lots: &[Lot],
+    deep: &[f32],
+) {
+    let key = |i: usize| match lots[i] {
+        Lot::Lead(n, _) => (i..i + n as usize)
+            .map(|k| deep[k])
+            .fold(f32::INFINITY, f32::min),
+        _ => deep[i],
+    };
+    let whole = |i: &usize| drawn[*i].blend.is_none() && drawn[*i].water.is_none();
+    let (one, other) = order.split_at_mut(split.min(order.len()));
+    for part in [one, other] {
+        let n = part.iter().take_while(|i| whole(i)).count();
+        part[..n].sort_by(|&a, &b| key(a).total_cmp(&key(b)));
+    }
 }
 
 /// SPEC-L.29.1: `u_wind` for a drawn, its `WIND` or none.
@@ -2339,9 +2391,11 @@ impl Gl3d {
             gles::PixelUnpackData::Slice(None),
         );
         for (k, v) in [
-            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-            (gles::TEXTURE_COMPARE_MODE, gles::NONE),
+            // Compared where it is read, and the comparisons blended.
+            (gles::TEXTURE_MIN_FILTER, gles::LINEAR),
+            (gles::TEXTURE_MAG_FILTER, gles::LINEAR),
+            (gles::TEXTURE_COMPARE_MODE, gles::COMPARE_REF_TO_TEXTURE),
+            (gles::TEXTURE_COMPARE_FUNC, gles::LEQUAL),
             (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
             (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
         ] {
@@ -2846,7 +2900,8 @@ impl Gl3d {
         // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
         let rows = self.joints(gl, drawn)?;
         // A MANY's instances, one call a run (SPEC-L.17.1).
-        let (lots, data) = lots(drawn);
+        let deep = depths(drawn, &sc.view, images);
+        let (lots, data) = lots(drawn, &deep);
         if !data.is_empty() {
             let vbo = match self.instances {
                 Some(b) => b,
@@ -3131,7 +3186,7 @@ impl Gl3d {
                 .map(|t| t.tex);
             gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
             gl.active_texture(gles::TEXTURE2);
-            gl.bind_texture(gles::TEXTURE_2D, ao_tex.or(Some(self.shadow_map)));
+            gl.bind_texture(gles::TEXTURE_2D, ao_tex);
             gl.uniform_1_i32(at("u_ao").as_ref(), 2);
             gl.active_texture(gles::TEXTURE0);
             let relief_at = at("u_relief");
@@ -3177,7 +3232,8 @@ impl Gl3d {
             // SPEC-L.7.4: with lines, what is lit first, then the lines, then
             // the unlit and what is seen through.
             let inks = layer.toon.filter(|_| lines && !in_mirror);
-            let (order, inks_at) = scene3d::drawing_order(drawn, inks.is_some());
+            let (mut order, inks_at) = scene3d::drawing_order(drawn, inks.is_some());
+            from_the_front(&mut order, inks_at, drawn, &lots, &deep);
             for (turn, i) in order.into_iter().map(Some).chain([None]).enumerate() {
                 if let Some(t) = inks.filter(|_| turn == inks_at) {
                     let shaft = shafts(layer.look);
@@ -3538,7 +3594,8 @@ mod tests {
         });
         let ops = [Op::Scene(scene), mesh, many(3), many(1)];
         let layer = scene3d::layer(&ops, &images).unwrap();
-        let (lots, data) = lots(&layer.meshes);
+        let still = vec![0.0; layer.meshes.len()];
+        let (lots, data) = lots(&layer.meshes, &still);
         assert_eq!(
             lots,
             [Lot::One, Lot::Lead(3, 0), Lot::Rest, Lot::Rest, Lot::One]

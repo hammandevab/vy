@@ -199,6 +199,11 @@ impl Rough {
         Some(part.bent(its, &stand.joints, stand.far))
     }
 
+    /// The ball round all of the model, before it is placed.
+    pub(crate) fn ball(&self) -> Option<Ball> {
+        self.parts.first().map(|p| p.ball)
+    }
+
     /// The halves of part `k`.
     pub(crate) fn halves(&self, k: u32) -> Option<(u32, u32)> {
         self.parts[k as usize].halves
