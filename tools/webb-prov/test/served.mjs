@@ -43,7 +43,7 @@ import { randomBytes } from 'node:crypto';
 import {
   servedSite, startServe, eventPage, eventBars, randomPage, randomBars, keptPage, keptBars, golden, differing, root,
   decodePng, facit, lookDiffers, withoutFigure, FIGURE, SOUND_LOUD, soundsAsLoud, freePort, roomWasm, netPage, netBars,
-  vyId, approveAsVyberWeb,
+  vyId, approveAsVyberWeb, latePage, lateBars,
 } from './common.mjs';
 
 /** The row above the canvas, in CSS pixels (web/webb.css). */
@@ -134,7 +134,9 @@ export async function servedViewer({ send, evaluate }) {
       summary: 'W5: räknar tangenter och minns dem till nästa besök.',
     },
     wasm: keptPage(),
-  }], { origin: here, rooms: { arena: roomWasm('arena') } });
+  },
+  // SPEC-7.3.3: a page two of whose three files come while it runs.
+  latePage('sent', new Uint8Array(3000).fill(1))], { origin: here, rooms: { arena: roomWasm('arena') } });
   // W4, step C: the site is its own ID service, signing as the name it is
   // reached by here, with a web issuer key made for this run only.
   const idDir = mkdtempSync(join(tmpdir(), 'vy-webb-id-'));
@@ -144,7 +146,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -252,6 +254,28 @@ export async function servedViewer({ send, evaluate }) {
     const moved = differing(c.px, g);
     check(ran.frames > before.frames + 3 && moved > 0.05 * c.w * c.h,
       `Space reached Hopp: ${ran.frames - before.frames} frames since, ${moved} pixels from the title`);
+    // SPEC-7.3.1, SPEC-7.3.3: a page comes as its manifest and its files by
+    // hash, those its manifest says may wait while it runs. A second visit
+    // asks the site for none of the files, and one after a new version for
+    // the one file that changed.
+    const inParts = async (what, asked) => {
+      const s = await open('/webb/sent');
+      let bars = '';
+      for (const end = Date.now() + 10000; bars !== '1111' && Date.now() < end; await sleep(50)) {
+        const c = await canvas();
+        bars = lateBars(c.px, c.w);
+      }
+      const parts = JSON.parse(await evaluate(`JSON.stringify(performance.getEntriesByType('resource')
+        .filter((r) => r.name.includes('/_vy/')).map((r) => [r.decodedBodySize, r.transferSize > 0]))`));
+      const from = parts.filter(([, net]) => net).map(([size]) => size);
+      check(s.state === 'running' && bars === '1111' && parts.length === 4 && from.length === asked,
+        `/webb/sent ${what}: ${s.status} the files here ${bars}, ${parts.length} parts, ${from.length} of them from the site (${from.join(', ')} bytes)`);
+    };
+    await inParts('for the first time', 4);
+    await inParts('again', 0);
+    site.publish(latePage('sent', new Uint8Array(3000).fill(2)));
+    await inParts('in a new version', 1);
+    await open('/webb/hopp');
     // How fast it runs here, for the log: frames drawn in 2 s with the
     // right arrow held (no check; the machines differ).
     await key('ArrowRight', 'ArrowRight', 39, 'rawKeyDown');
@@ -712,7 +736,9 @@ export async function servedViewer({ send, evaluate }) {
     await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
     const rum = await open('/webb/rum');
     const fetched = () => evaluate(`performance.getEntriesByType('resource')
-      .filter((e) => e.initiatorType === 'fetch' && e.name.includes('/_vy/')).map((e) => new URL(e.name).pathname)`);
+      .filter((e) => e.initiatorType === 'fetch' && e.name.includes('/_vy/')).map((e) => new URL(e.name).pathname)
+      // Its own files are the viewer's to fetch (SPEC-7.3.3).
+      .filter((path) => !/^\\/_vy\\/[0-9a-f]{64}$/.test(path))`);
     const pressDigit = async (n) => {
       const { frames } = await state();
       await key(`Digit${n}`, String(n), 48 + n, 'rawKeyDown');

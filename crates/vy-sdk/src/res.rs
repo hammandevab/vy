@@ -90,6 +90,35 @@ impl File {
     }
 }
 
+/// Whether resource `id`, a file or an image, is here (SPEC-M.4.1). One
+/// from the manifest's `later` on may still be on its way when the page
+/// starts: until this says true it can be neither read, drawn nor played,
+/// each of which is `Resource`. The page asks again in a later frame, so
+/// one that waits for a level keeps asking for frames:
+///
+/// ```ignore
+/// if !res::all_ready(CAVE)? {
+///     vy_sdk::request_frame();
+///     return self.draw_loading();
+/// }
+/// ```
+///
+/// Any other resource is here from the start.
+pub fn ready(id: ResourceId) -> Result<bool, VyError> {
+    // SAFETY: nothing but a number is passed.
+    Ok(check(unsafe { raw::res_ready(i32::from(id.0)) })? != 0)
+}
+
+/// Whether all of `ids` are here. Each is asked about, so that a client
+/// that fetches first what the page waits for knows of them all.
+pub fn all_ready(ids: impl IntoIterator<Item = ResourceId>) -> Result<bool, VyError> {
+    let mut all = true;
+    for id in ids {
+        all &= ready(id)?;
+    }
+    Ok(all)
+}
+
 /// The whole file `id` at once: for a small one.
 pub fn read(id: ResourceId) -> Result<Vec<u8>, VyError> {
     let mut file = File::open(id)?;

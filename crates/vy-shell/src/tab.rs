@@ -419,6 +419,8 @@ impl<T: IpcTransport> TabLoop<T> {
                 .into_iter()
                 .map(|(bytes, pixels)| Resource { bytes, pixels })
                 .collect(),
+            // The client has fetched them all by now (SPEC-M.4.3).
+            coming: Default::default(),
             storage: req.storage.into_iter().collect::<BTreeMap<_, _>>(),
             storage_quota_bytes: req.storage_quota_bytes,
             fetch: Vec::new(),

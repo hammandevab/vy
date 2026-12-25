@@ -16,6 +16,7 @@ members = [
     "crates/vy-sandbox",
     "crates/vy-ipc",
     "crates/vy-pad",
+    "crates/vy-grants",
     "crates/vy-shell",
     "crates/vy-cli",
     "crates/vy-prov",
@@ -55,6 +56,7 @@ vy-audio = { path = "crates/vy-audio" }
 vy-sandbox = { path = "crates/vy-sandbox" }
 vy-ipc = { path = "crates/vy-ipc" }
 vy-pad = { path = "crates/vy-pad" }
+vy-grants = { path = "crates/vy-grants" }
 vy-runtime = { path = "crates/vy-runtime" }
 vy-room = { path = "crates/vy-room" }
 vy-sdk = { path = "crates/vy-sdk" }
@@ -72,6 +74,9 @@ cosmic-text = { version = "0.19", default-features = false, features = ["std", "
 # Only to name `Script` in cosmic-text's `Fallback` trait; same version cosmic-text uses.
 unicode-script = "0.5"
 png = "0.18"
+# WebP, the other image format of SPEC-4.1.5 the client decodes; by the authors of `png`, in safe
+# Rust with integer arithmetic. The reasons are in docs/notes/webp.md.
+image-webp = "0.2"
 wat = "1"
 # M3 (vy-manifest, vy-proto, vy-publish, vy-serve); motiveringar i docs/notes/m3-proto-serve.md.
 vy-proto = { path = "crates/vy-proto" }

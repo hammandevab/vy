@@ -508,8 +508,9 @@ SDK-glue, allokator och den 64 KB stora `vy_alloc`-arenan (i bss, kostar inte by
   bytes som inte är PNG och en full cache är alla `E_RESOURCE` (loggat med orsak). Opkoden
   skrivs inte, så rasteriseraren ser aldrig en okänd resurs från en runtime; en display list som
   renderas utanför en runtime (tester) får grå platshållare som förr.
-- **WebP och AVIF** (SPEC-4.1.5) avkodas inte i M2 och ger `E_RESOURCE`; de kräver nya
-  beroenden (`image-webp`, en AVIF-avkodare) som får motiveras när en referenssida behöver dem.
+- **WebP** (SPEC-4.1.5) avkodas som PNG sedan `docs/notes/webp.md`, som också motiverar beroendet
+  `image-webp`. **AVIF** avkodas inte och ger `E_RESOURCE`: avkodaren får motiveras när en sida
+  behöver den.
 - **Cachetak**: `MAX_IMAGE_CACHE_BYTES` = 256 MB avkodat per instans (= en maximal bild) så ett
   paket med 32 MB PNG (SPEC-4.1.5) inte kan få värden att hålla gigabyte (SPEC-9.3.1). Värdpolicy,
   inte ABI.

@@ -22,7 +22,10 @@
 //! is not here; `vy-proto`'s test `webb_package` runs this file against the
 //! client's `Fetcher` on the same packages and compares what each says.
 
-use vy_manifest::{parse_key_file, Package, PackageError, PublicKey};
+use std::collections::{BTreeSet, HashSet};
+use vy_manifest::{
+    parse_key_file, Hash, Manifest, Package, PackageError, Problem, PublicKey, MAX_MANIFEST_BYTES,
+};
 
 /// The largest package the client downloads
 /// (`vy_proto::fetch::MAX_PACKAGE_DOWNLOAD_BYTES`; the vy-proto test holds
@@ -89,6 +92,9 @@ impl Restriction {
 pub struct Opened {
     pub package: Package,
     pub restriction: Restriction,
+    /// The resources that are still on their way (SPEC-M.4.1), with no
+    /// bytes in `package`: none for a page read from a whole package.
+    pub coming: BTreeSet<u16>,
 }
 
 /// Read `bytes` as the client reads a package, and judge its signature
@@ -105,7 +111,180 @@ pub fn open(bytes: &[u8], key_file: Result<&[u8], String>) -> Result<Opened, Str
     Ok(Opened {
         package,
         restriction,
+        coming: BTreeSet::new(),
     })
+}
+
+/// A page put together from its bare manifest and its parts by hash
+/// (SPEC-7.2.1, SPEC-7.3.1), as the client's `Fetcher::fetch` puts one
+/// together: what the manifest declares is held to the caps before a part
+/// is asked for (SPEC-4.1.4, SPEC-4.1.5), and a part is taken only with the
+/// hash and the length the manifest says (SPEC-9.4.1). The glue asks this
+/// site for each at `/_vy/<hash>`, whatever `url` the manifest has: the web
+/// view reaches no other (SPEC-7.2.6).
+pub struct Parts {
+    manifest: Manifest,
+    module: Option<Vec<u8>>,
+    resources: Vec<Option<Vec<u8>>>,
+}
+
+/// One part to fetch: a hash the manifest names, once however many times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub hash: Hash,
+    pub size: u64,
+    /// The page starts without it: every resource it is comes from the
+    /// manifest's `later` on (SPEC-7.3.3).
+    pub later: bool,
+}
+
+impl Parts {
+    /// Read a manifest as the site served it: over the client's cap, not a
+    /// manifest or declaring more than a page may be is refused, with the
+    /// client's text.
+    pub fn open(bytes: &[u8]) -> Result<Parts, String> {
+        if bytes.len() > MAX_MANIFEST_BYTES {
+            return Err(format!("body over {MAX_MANIFEST_BYTES} bytes"));
+        }
+        let manifest = Manifest::decode(bytes).map_err(|e| format!("manifest: {e}"))?;
+        let declared = manifest.declared_size_problems();
+        if !declared.is_empty() {
+            return Err(invalid(&declared));
+        }
+        Ok(Parts {
+            module: None,
+            resources: vec![None; manifest.resources.len()],
+            manifest,
+        })
+    }
+
+    /// What is still to be fetched, the module first and then the
+    /// resources in the manifest's order.
+    pub fn missing(&self) -> Vec<Part> {
+        let module = &self.manifest.module;
+        let first = (0, module.hash, module.size, self.module.is_none());
+        let rest = (1..).zip(self.manifest.resources.iter().zip(&self.resources));
+        let mut seen = HashSet::new();
+        std::iter::once(first)
+            .chain(rest.map(|(id, (r, have))| (id, r.hash, r.size, have.is_none())))
+            .filter(|&(_, hash, _, wanted)| wanted && seen.insert(hash.0))
+            .map(|(id, hash, size, _)| Part {
+                hash,
+                size,
+                later: self.may_wait(id),
+            })
+            .collect()
+    }
+
+    /// Resource `id` (0 the module) may come when the page has started.
+    fn may_wait(&self, id: u32) -> bool {
+        id > 0 && self.manifest.later.is_some_and(|later| id >= later)
+    }
+
+    /// Take the bytes the site gave for `hash`, everywhere the manifest
+    /// names it. Refused, and nothing taken, when they are not that.
+    pub fn give(&mut self, hash: &Hash, bytes: Vec<u8>) -> Result<(), String> {
+        let actual = bytes.len() as u64;
+        // The client reads a part to the length the manifest says and no
+        // further; the glue to a byte past it.
+        let m = &self.manifest;
+        let mut declared = std::iter::once((m.module.hash, m.module.size))
+            .chain(m.resources.iter().map(|r| (r.hash, r.size)));
+        match declared.find(|(named, _)| named == hash) {
+            Some((_, size)) if actual > size => return Err(format!("body over {size} bytes")),
+            Some(_) => {}
+            None => return Err(format!("{hash} is no part of the page")),
+        }
+        if Hash::of(&bytes) != *hash {
+            return Err(format!("bytes do not hash to {hash} (SPEC-9.4.1)"));
+        }
+        let module = &self.manifest.module;
+        let slots = self.manifest.resources.iter().zip(&mut self.resources);
+        let named = std::iter::once((module.hash, module.size, &mut self.module))
+            .chain(slots.map(|(r, slot)| (r.hash, r.size, slot)))
+            .filter(|(named, ..)| named == hash);
+        for (_, declared, slot) in named {
+            if declared != actual {
+                return Err(format!(
+                    "it is {actual} bytes, and the manifest says {declared} (SPEC-9.4.1)"
+                ));
+            }
+            *slot = Some(bytes.clone());
+        }
+        Ok(())
+    }
+
+    /// The page, when every part it starts with is here: held to its
+    /// manifest and its signature judged, as [`open`] does for a package.
+    pub fn finish(self, key_file: Result<&[u8], String>) -> Result<Opened, String> {
+        let missing = self.missing().iter().filter(|p| !p.later).count();
+        let Some(module) = self.module.filter(|_| missing == 0) else {
+            return Err(format!("{missing} parts of the page are not here"));
+        };
+        let held: Vec<Option<&[u8]>> = self.resources.iter().map(Option::as_deref).collect();
+        let problems = self.manifest.validate_held(&module, &held);
+        if !problems.is_empty() {
+            return Err(invalid(&problems));
+        }
+        let absent = (1..=u16::MAX).zip(&self.resources);
+        let coming = absent.filter(|(_, r)| r.is_none()).map(|(id, _)| id);
+        let coming = coming.collect();
+        let package = Package {
+            manifest: self.manifest,
+            module,
+            resources: self
+                .resources
+                .into_iter()
+                .map(Option::unwrap_or_default)
+                .collect(),
+        };
+        let restriction = judge(&package, key_file);
+        Ok(Opened {
+            package,
+            restriction,
+            coming,
+        })
+    }
+}
+
+/// What a running page still waits for (SPEC-M.4.1): the resources on their
+/// way, and the manifest they are held to when they come (SPEC-M.4.4).
+pub struct Late {
+    pub manifest: Manifest,
+    pub coming: BTreeSet<u16>,
+}
+
+impl Late {
+    /// The bytes the site gave for `hash`: the resources on their way that
+    /// they are, none when all of them are here already. Refused when they
+    /// are not what the manifest says, and then the site may be asked again
+    /// for the right ones. When they are the file the manifest names and it
+    /// says something else of that file (its length, an image's size), no
+    /// other bytes will do: it stays on its way for ever, and is not asked
+    /// for again (SPEC-7.3.1, SPEC-M.4.4; granskning 0200, fynd 6).
+    pub fn take(&mut self, hash: &Hash, bytes: &[u8]) -> Result<Vec<u16>, String> {
+        let all = &self.manifest.resources;
+        let named = |id: &u16| all.get(usize::from(*id) - 1).map(|r| r.hash) == Some(*hash);
+        let ids: Vec<u16> = self.coming.iter().copied().filter(named).collect();
+        for &id in &ids {
+            let problems = self.manifest.resource_problems(u32::from(id), bytes);
+            if !problems.is_empty() {
+                return if Hash::of(bytes) == *hash {
+                    Ok(Vec::new())
+                } else {
+                    Err(invalid(&problems))
+                };
+            }
+        }
+        self.coming.retain(|id| !ids.contains(id));
+        Ok(ids)
+    }
+}
+
+/// `vy_proto::fetch::Error::Invalid`'s text.
+fn invalid(problems: &[Problem]) -> String {
+    let lines: Vec<String> = problems.iter().map(|p| format!("\n  {p}")).collect();
+    format!("manifest does not describe the page:{}", lines.concat())
 }
 
 /// `vy_proto::fetch::Error::Package`'s text.

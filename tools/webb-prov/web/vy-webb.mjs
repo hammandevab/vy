@@ -75,14 +75,17 @@ export const GPU_WATCHDOG_MS = 30000;
  */
 export const MAX_PACKAGE_DOWNLOAD_BYTES = 143720448;
 export const MAX_KEY_FILE_BYTES = 16384;
+/** The most bytes of a manifest (vy_manifest::MAX_MANIFEST_BYTES, SPEC-4.1.3). */
+export const MAX_MANIFEST_BYTES = 65536;
 
 /**
  * The body of `response`, read as it streams in, up to `cap` + 1 bytes:
  * a body over the cap comes back one byte over it, and the rest is never
  * read (the stream is cancelled), so the glue never holds more than the
- * cap plus the last chunk. The core says what is over.
+ * cap plus the last chunk. The core says what is over. `came`, if given,
+ * is told the length of each chunk as it comes.
  */
-export async function readCapped(response, cap) {
+export async function readCapped(response, cap, came = null) {
   if (response.body === null) return new Uint8Array(0);
   const reader = response.body.getReader();
   const chunks = [];
@@ -93,6 +96,7 @@ export async function readCapped(response, cap) {
     const take = Math.min(value.length, cap + 1 - total);
     chunks.push(take === value.length ? value : value.subarray(0, take));
     total += take;
+    came?.(take);
     if (total > cap) {
       await reader.cancel();
       break;
@@ -105,6 +109,72 @@ export async function readCapped(response, cap) {
     at += c.length;
   }
   return out;
+}
+
+/** Parts fetched at a time, and how many times one is asked for before the page is given up. */
+export const PARTS_AT_ONCE = 8;
+export const PART_TRIES = 6;
+/** Those the page has started without: fewer at a time, for the page's own requests go beside them. */
+export const LATE_AT_ONCE = 4;
+/** The longest wait before a part is asked for again. */
+const PART_WAIT_MS = 15000;
+
+/**
+ * Fetch `parts` (`{hash, size}`, the core's list of a manifest's), taken
+ * off the front of the list, and give each to the core: `get(part, again)`
+ * is its bytes, `again` true when what came before was not the part (then
+ * no cache may answer), and `give(hash, bytes)` throws when the core
+ * refuses them. A part that does not come, or is not what the manifest
+ * says, is asked for again after a while, `tries` times in
+ * all; then the first error stops them all. Those after it do not wait for
+ * it (granskning 0200, fynd 3). `wait(ms)` is the clock, and nothing more
+ * is asked for once `goes()` is false.
+ */
+export async function fetchParts(parts, { get, give, wait, goes = () => true, tries = PART_TRIES, atOnce = PARTS_AT_ONCE }) {
+  let failed = null;
+  const had = new Map();
+  // How many are to be asked for again, and what tells that one now is.
+  let aside = 0;
+  let ring = () => {};
+  let rung = new Promise((done) => { ring = done; });
+  const rings = () => {
+    ring();
+    rung = new Promise((done) => { ring = done; });
+  };
+  const some = async () => {
+    while (!failed && goes()) {
+      const part = parts.shift();
+      if (part === undefined) {
+        if (aside === 0) return;
+        await rung;
+        continue;
+      }
+      const its = had.get(part) ?? { tried: 0, again: false };
+      try {
+        const bytes = await get(part, its.again);
+        if (failed || !goes()) return;
+        its.again = true;
+        await give(part.hash, bytes);
+      } catch (e) {
+        its.tried++;
+        if (e instanceof Stopped || its.tried >= tries) {
+          failed ??= e;
+          rings();
+          return;
+        }
+        had.set(part, its);
+        aside++;
+        wait(Math.min(250 * 2 ** its.tried, PART_WAIT_MS)).then(() => {
+          aside--;
+          // First among those left: it was asked for before them.
+          parts.unshift(part);
+          rings();
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: atOnce }, some));
+  if (failed) throw failed;
 }
 
 const IO_FUEL = 128;
@@ -197,14 +267,52 @@ function site(x, withBytes, { origin, page }) {
  * generator, as vy-cli runs the conformance cases.
  */
 export async function openPackage(core, bytes, keyFile, options = {}) {
+  const withKeys = opening('openPackage', keyFile, options);
+  return start(core, (x, withBytes) => withBytes(bytes, (p, n) =>
+    withKeys(x, withBytes, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
+}
+
+/**
+ * The same from the page's bare manifest (SPEC-7.2.1), its bytes as the
+ * site served them, and its parts by hash (SPEC-7.3.1):
+ * `gather(parts, give)` is given the parts to fetch (`{hash, size, later}`),
+ * gives the core the bytes of each with give(hash, bytes), which throws
+ * when they are not what the manifest says, and is done when all are given
+ * but those that say `later`: the page starts without them (SPEC-7.3.3) and
+ * is given each with page.part(hash, bytes) when it comes.
+ */
+export async function openParts(core, manifest, gather, keyFile, options = {}) {
+  const withKeys = opening('openParts', keyFile, options);
+  return start(core, async (x, withBytes, outText, begins) => {
+    if (withBytes(manifest, (p, n) => x.webb_manifest(p, n)) !== 0) return -1;
+    await gather(JSON.parse(outText()), giver(x, withBytes, outText));
+    begins();
+    return withKeys(x, withBytes, (kp, kn) => x.webb_load_parts(kp, kn));
+  });
+}
+
+/** give(hash, bytes) of the core: a part of the page's package, or an error when it is not one. */
+function giver(x, withBytes, outText) {
+  return (hash, bytes) => {
+    const of = Uint8Array.from(hash.match(/../g), (h) => parseInt(h, 16));
+    const status = withBytes(of, (hp) => withBytes(bytes, (p, n) => x.webb_part(hp, p, n)));
+    if (status !== 0) throw new Error(outText());
+  };
+}
+
+/**
+ * openPackage's options and key file, checked; then, for a core about to
+ * load the page, `load(ptr, len)` with the key file, after what the options
+ * say of the page.
+ */
+function opening(caller, keyFile, options) {
   for (const key of Object.keys(options)) {
-    if (!['live', 'site', 'id', 'kept'].includes(key)) throw new Error(`openPackage: no option ${key}`);
+    if (!['live', 'site', 'id', 'kept'].includes(key)) throw new Error(`${caller}: no option ${key}`);
   }
   if (keyFile !== null && keyFile !== undefined && !(keyFile instanceof Uint8Array)) {
-    throw new Error('openPackage: the key file is bytes, as served');
+    throw new Error(`${caller}: the key file is bytes, as served`);
   }
-  const keys = keyFile ?? null;
-  return start(core, (x, withBytes) => {
+  return (x, withBytes, load) => {
     // W2: shown in a browser, on its clock and its CSPRNG (webb_live).
     if (options.live === true) live(x, withBytes);
     // W4, stage B: the web view's own origin and the page's name in its
@@ -215,13 +323,14 @@ export async function openPackage(core, bytes, keyFile, options = {}) {
     // What the browser keeps for this origin, for a page with `storage`
     // (SPEC-7.2.8); without it no page has `storage`.
     if (options.kept) withBytes(options.kept, (p, n) => x.webb_kept(p, n));
-    return withBytes(bytes, (p, n) => (keys === null
-      ? x.webb_load_package(p, n, 0, -1)
-      : withBytes(keys, (kp, kn) => x.webb_load_package(p, n, kp, kn))));
-  });
+    return keyFile ? withBytes(keyFile, load) : load(0, -1);
+  };
 }
 
-/** A page from the core: `load(x, withBytes)` is the core's status for its load. */
+/**
+ * A page from the core: `load(x, withBytes, outText, begins)` is the core's
+ * status for its load, which is timed from begins() if it is called.
+ */
 async function start(core, load) {
   let hardLimit = 0n;
   let page = null;
@@ -307,8 +416,8 @@ async function start(core, load) {
     return status;
   };
 
-  const t0 = performance.now();
-  const status = load(x, withBytes);
+  let t0 = performance.now();
+  const status = await load(x, withBytes, outText, () => { t0 = performance.now(); });
   if (status !== 0) throw new Error(`refused: ${outText()}`);
   const rewritten = outBytes();
   x.webb_package_info();
@@ -390,6 +499,8 @@ async function start(core, load) {
       x.webb_gpu_info();
       return JSON.parse(outText());
     },
+    /** A part the page started without (openParts), or an error when it is not one. */
+    part: giver(x, withBytes, outText),
     /** vy_init (SPEC-5.1.1); the fuel it used. */
     init(width, height, scale) {
       checked('vy_init', x.webb_init(width, height, scale));
@@ -494,11 +605,15 @@ async function start(core, load) {
       for (let id = x.webb_id_next(); id !== -1; id = x.webb_id_next()) {
         ids.push({ id, challenge: outBytes(), pressed: view().getInt32(io + 8, true) === 1 });
       }
-      if (lock === null && !sounding && !going && !sounded && fetches.length === 0 && ids.length === 0) return null;
+      // The parts it waits for, to be fetched first (SPEC-M.4.3).
+      const wants = x.webb_wants() > 0 ? JSON.parse(outText()) : [];
+      const none = fetches.length === 0 && ids.length === 0 && wants.length === 0;
+      if (lock === null && !sounding && !going && !sounded && none) return null;
       sounded = sounding || going;
       const said = { lock, sounding, going };
       if (fetches.length) said.fetches = fetches;
       if (ids.length) said.ids = ids;
+      if (wants.length) said.wants = wants;
       return said;
     },
     /**
@@ -768,19 +883,68 @@ export async function openWorkerPage(core, wasm, options = {}) {
  * the call's own promise is settled (W3).
  */
 export async function openWorkerPackage(core, bytes, keyFile, options = {}) {
+  const [opening, clocks] = workerOpening('openWorkerPackage', { op: 'package', core, bytes, keyFile }, options);
+  return startWorker(opening, clocks, 'openWorkerPackage', options.onHost);
+}
+
+/**
+ * openParts in a Worker, as openWorkerPackage: `fetching.get` and
+ * `fetching.wait` as fetchParts has them, and `fetching.told(parts)`, if
+ * given, is told what there is to fetch before the page starts. The parts
+ * are fetched here, on the main thread, and moved to the Worker one by one,
+ * so that no clock runs for the network and none is held twice. The page
+ * has fetchRest(), which fetches what it started without, for as long as
+ * that takes, and wants(hashes), which moves what it waits for to the front
+ * (what onHost is told as `wants`).
+ */
+export async function openWorkerParts(core, manifest, keyFile, fetching, options = {}) {
+  const { get, wait, told } = fetching;
+  const [opening, clocks] = workerOpening('openWorkerParts', { op: 'manifest', core, manifest, keyFile }, options);
+  let give = null;
+  let rest = [];
+  const page = await startWorker(opening, clocks, 'openWorkerParts', options.onHost, async (parts, ask) => {
+    give = (hash, bytes, ms) => ask('taking a part of the page', { op: 'part', hash, bytes }, [bytes.buffer], ms);
+    rest = parts.filter((p) => p.later);
+    const first = parts.filter((p) => !p.later);
+    told?.([...first]);
+    await fetchParts(first, { get, give, wait });
+    return ask('loading the page', { op: 'opened' });
+  });
+  return {
+    ...page,
+    // While the page runs a part waits behind its calls, and has the clock
+    // they have: the browser may hold the Worker while its GPU draws
+    // (granskning 0200, fynd 2). None is asked for once the page is gone.
+    fetchRest: () => fetchParts(rest, {
+      get, wait, tries: Infinity, atOnce: LATE_AT_ONCE,
+      give: (hash, bytes) => give(hash, bytes, page.clock()),
+      goes: () => !page.gone(),
+    }),
+    wants: (hashes) => {
+      const named = new Set(hashes);
+      rest.sort((a, b) => named.has(b.hash) - named.has(a.hash));
+    },
+  };
+}
+
+/** What a Worker is told to open a page with, and the clocks among `options`. */
+function workerOpening(caller, opening, options) {
   const { live, onHost, site: own, id, keeps, ...clocks } = options;
-  if (onHost !== undefined && typeof onHost !== 'function') throw new Error('openWorkerPackage: onHost is a function');
+  if (onHost !== undefined && typeof onHost !== 'function') throw new Error(`${caller}: onHost is a function`);
   const given = live === true ? { live } : {};
   if (own) given.site = { origin: String(own.origin), page: String(own.page) };
   if (id !== undefined) given.id = id | 0;
   // The Worker keeps the page's storage in the browser itself (SPEC-7.2.8).
   if (keeps === true) given.keeps = true;
-  const opening = { op: 'package', core, bytes, keyFile: keyFile ?? null, options: given };
-  return startWorker(opening, clocks, 'openWorkerPackage', onHost);
+  return [{ ...opening, keyFile: opening.keyFile ?? null, options: given }, clocks];
 }
 
-/** A Worker, given its page by `opening`, its clocks from `options`. */
-async function startWorker(opening, options, caller, onHost = null) {
+/**
+ * A Worker, given its page by `opening`, its clocks from `options`; `rest`,
+ * if given, is what is left to do with its first answer, by
+ * ask(what, message, transfer), for the page to be open.
+ */
+async function startWorker(opening, options, caller, onHost = null, rest = null) {
   const clocks = { watchdogMs: WATCHDOG_MS, loadWatchdogMs: LOAD_WATCHDOG_MS };
   for (const key of Object.keys(options)) {
     if (!(key in clocks)) throw new Error(`${caller}: no option ${key}`);
@@ -849,6 +1013,7 @@ async function startWorker(opening, options, caller, onHost = null) {
   let loaded;
   try {
     loaded = await ask('loading the page', opening, loadMs);
+    if (rest) loaded = await rest(loaded, (what, message, transfer = [], ms = loadMs) => ask(what, message, ms, transfer));
   } catch (e) {
     // A page the core refused, or any other failed load: the Worker, with
     // the core in it, ends with it (granskning 0126, fynd 3).
@@ -857,6 +1022,9 @@ async function startWorker(opening, options, caller, onHost = null) {
   }
   const call = (method) => (...args) => ask(method, { op: 'call', method, args }, callMs);
   return {
+    /** The longest a part may take now, and whether the page has stopped. */
+    clock: () => Math.max(callMs, loadMs),
+    gone: () => dead !== null,
     loadMs: loaded.loadMs,
     rewrittenBytes: loaded.rewrittenBytes,
     package: loaded.package,

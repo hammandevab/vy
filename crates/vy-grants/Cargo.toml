@@ -1,0 +1,11 @@
+[package]
+name = "vy-grants"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "What the user has allowed the pages of each origin, kept between runs of the Vy client"
+
+[dependencies]
+vy-abi.workspace = true
+vy-manifest.workspace = true

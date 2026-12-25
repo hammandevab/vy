@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 82] = [
+    const BOUND: [&str; 83] = [
         "abi_version",
         "log",
         "request_frame",
@@ -106,6 +106,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_picture",
         "snd_open",
         "snd_scene",
+        "res_ready",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -1122,6 +1123,59 @@ fn spec_5_3_3_heap_without_holes_touches_no_list() {
         assert_eq!(heap.free_blocks(), 1);
     }
     drop(backing);
+}
+
+/// SPEC-4.2.4: a block that has to move to grow takes a free block that is
+/// large enough before the heap takes new pages, also when it is the
+/// heap's last block; and a page that every frame lets a list grow and
+/// makes what it keeps anew does not grow with the frames. Before, the last
+/// block always grew into new pages: such a page grew by some kilobytes a
+/// frame, with megabytes free, until it met its cap: the second heap here
+/// had 55 pages after 4 000 frames and all of its 64 after 12 000.
+#[test]
+fn spec_4_2_4_heap_grows_a_block_into_free_ones_first() {
+    const PAGES: usize = 64;
+    let layout = |bytes: usize| Layout::from_size_align(bytes, 8).unwrap();
+    let backing = alloc::vec![0u8; PAGES * PAGE + ALIGN];
+    // SAFETY: every pointer comes from the heap it is given back to.
+    unsafe {
+        let mut heap = heap_over(&backing, PAGES);
+        let hole = heap.alloc(layout(4 * PAGE));
+        let last = heap.alloc(layout(64));
+        heap.dealloc(hole);
+        let pages = heap.source().pages;
+        last.write_bytes(7, 64);
+        let grown = heap.realloc(last, 64, 2 * PAGE);
+        assert_eq!(grown, hole, "into the free block");
+        assert_eq!(heap.source().pages, pages, "no new pages");
+        assert!((0..64).all(|i| *grown.add(i) == 7));
+        heap.check();
+    }
+
+    let mut dice = Dice(5);
+    // SAFETY: as above.
+    unsafe {
+        let mut heap = heap_over(&backing, PAGES);
+        let mut kept: Vec<*mut u8> = (0..40).map(|_| heap.alloc(layout(700))).collect();
+        for frame in 0..12_000 {
+            let mut size = 64;
+            let mut list = heap.alloc(layout(size));
+            let to = 40_000 + dice.roll(60_000);
+            while size < to {
+                list = heap.realloc(list, size, size * 2);
+                assert!(!list.is_null(), "frame {frame}");
+                size *= 2;
+                let i = dice.roll(kept.len());
+                let anew = heap.alloc(layout(300 + dice.roll(900)));
+                heap.dealloc(core::mem::replace(&mut kept[i], anew));
+            }
+            heap.dealloc(list);
+        }
+        // The list and its copy are three pages, and what is kept is one.
+        assert!(heap.check() < 2 * PAGE);
+        let pages = heap.source().pages;
+        assert!(pages <= 16, "{pages} pages");
+    }
 }
 
 /// A small generator for the heap tests: the same numbers at every run.
@@ -4396,4 +4450,27 @@ fn spec_l_32_1_a_file_is_read_a_piece_at_a_time() {
     assert_eq!(res::read(ResourceId(4)), Ok(Vec::new()));
     assert_eq!(File::open(ResourceId(5)).unwrap_err(), VyError::Resource);
     assert_eq!(res::read(ResourceId(0)).unwrap_err(), VyError::Resource);
+}
+
+/// SPEC-M.4.1, SPEC-M.4.2: a file on its way is not ready and cannot be
+/// opened, and when it has come it is as any other; the module is no
+/// resource.
+#[test]
+fn spec_m_4_1_a_file_may_be_on_its_way() {
+    use crate::res::{self, File};
+    use crate::ResourceId;
+    crate::mock::reset();
+    let ids = [3, 4].map(ResourceId);
+    crate::mock::with(|h| {
+        h.files.insert(3, [1, 2].to_vec());
+        h.files.insert(4, [3].to_vec());
+        h.coming.insert(4);
+    });
+    assert_eq!(ids.map(res::ready), [Ok(true), Ok(false)]);
+    assert_eq!(res::all_ready(ids), Ok(false));
+    assert_eq!(File::open(ids[1]).unwrap_err(), VyError::Resource);
+    crate::mock::with(|h| h.coming.remove(&4));
+    assert_eq!(res::all_ready(ids), Ok(true));
+    assert_eq!(res::read(ids[1]), Ok([3].to_vec()));
+    assert_eq!(res::ready(ResourceId(0)), Err(VyError::Resource));
 }

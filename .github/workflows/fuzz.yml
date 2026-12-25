@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [manifest, display_list, ipc, address, png, markdown, dns]
+        target: [manifest, display_list, ipc, address, png, webp, markdown, dns]
     env:
       # rust-toolchain.toml pins stable; fuzzing needs nightly.
       RUSTUP_TOOLCHAIN: nightly

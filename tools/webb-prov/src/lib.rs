@@ -251,6 +251,8 @@ thread_local! {
     /// Set by [`webb_site`] for the next package loaded: the web view's
     /// own origin and the page's name in its address.
     static SITE: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    /// The page being put together from its parts ([`webb_manifest`]).
+    static PARTS: RefCell<Option<package::Parts>> = const { RefCell::new(None) };
     /// Set by [`webb_id_offer`] for the next package loaded: what the main
     /// thread can give of `identity` (W4, step C, SPEC-7.2.7).
     static ID_OFFER: Cell<IdGrant> = const { Cell::new(IdGrant::Off) };
@@ -314,12 +316,47 @@ struct Page {
     /// `<origin>/_vy/keep/<page>/`; nothing when `identity` was not
     /// offered.
     id_paths: Option<(String, String)>,
+    /// What it still waits for of its package (SPEC-M.4.1).
+    late: Option<package::Late>,
     /// Requests of its rooms the page made, for the main thread to make
     /// with the browser's `fetch` ([`webb_fetch_next`]).
     fetches: Vec<FetchRequest>,
     /// Requests for an assertion the page got ids for, for the main
     /// thread to ask the user and sign with the web key ([`webb_id_next`]).
     ids: Vec<IdRequest>,
+}
+
+impl Page {
+    /// The bytes the site gave for a part that was still on its way
+    /// (SPEC-M.4.4): from now on it is here, for the page and the mixer.
+    fn arrived(&mut self, hash: &vy_manifest::Hash, bytes: &[u8]) -> Result<(), String> {
+        let Some(late) = &mut self.late else {
+            return Ok(());
+        };
+        for id in late.take(hash, bytes)? {
+            let r = &late.manifest.resources[usize::from(id) - 1];
+            self.mixer.add_file(TAB, u32::from(id), bytes);
+            let resource = vy_render::Resource {
+                bytes: bytes.to_vec(),
+                pixels: vy_render::Resource::declared(&r.mime, r.w, r.h),
+            };
+            self.rt.arrived(id, resource);
+        }
+        Ok(())
+    }
+
+    /// The hashes of what the page has asked about and still waits for,
+    /// since this was last asked: for a page with `net` to its own origin,
+    /// where they may be fetched first; none for any other, for they would
+    /// tell the site what the page does (SPEC-M.4.3).
+    fn asked_for(&mut self) -> Vec<String> {
+        let asked = self.rt.take_asked();
+        let (Some(late), Some(_)) = (&self.late, &self.rooms) else {
+            return Vec::new();
+        };
+        let hash = |id: &u16| late.manifest.resources[usize::from(*id) - 1].hash.hex();
+        asked.iter().map(hash).collect()
+    }
 }
 
 /// What came for a page while it rested (SPEC-11.3.10).
@@ -431,37 +468,115 @@ pub unsafe extern "C" fn webb_load_package(
     key_ptr: *const u8,
     key_len: u32,
 ) -> i32 {
+    let bytes = std::slice::from_raw_parts(ptr, len as usize);
+    load_opened(package::open(bytes, key_file(key_ptr, key_len)))
+}
+
+/// The key file as the glue gave it: `u32::MAX` long, it could not fetch it.
+unsafe fn key_file<'a>(ptr: *const u8, len: u32) -> Result<&'a [u8], String> {
+    if len == u32::MAX {
+        return Err("the glue could not fetch it".to_string());
+    }
+    Ok(std::slice::from_raw_parts(ptr, len as usize))
+}
+
+/// A page to load from its bare manifest (SPEC-7.2.1): its bytes as the
+/// site served them. 0 and the parts to fetch in `out`, as JSON: a list of
+/// `{"hash", "size", "later"}`, each to be asked for at `/_vy/<hash>` and
+/// given with [`webb_part`]; or -1 and why in `out`. Then
+/// [`webb_load_parts`], when all but those that say `later` are given: they
+/// may come while the page runs (SPEC-7.3.3).
+#[no_mangle]
+pub unsafe extern "C" fn webb_manifest(ptr: *const u8, len: u32) -> i32 {
+    match package::Parts::open(std::slice::from_raw_parts(ptr, len as usize)) {
+        Ok(parts) => {
+            let list: Vec<String> = parts
+                .missing()
+                .iter()
+                .map(|p| {
+                    let (hash, size, later) = (p.hash.hex(), p.size, p.later);
+                    format!("{{\"hash\":\"{hash}\",\"size\":{size},\"later\":{later}}}")
+                })
+                .collect();
+            out(format!("[{}]", list.join(",")).into_bytes());
+            PARTS.with(|p| *p.borrow_mut() = Some(parts));
+            0
+        }
+        Err(why) => {
+            out(why.into_bytes());
+            -1
+        }
+    }
+}
+
+/// The bytes the site gave for the part whose SHA-256 is the 32 bytes at
+/// `hash`. 0, or -1 and why in `out` when they are not that part: the glue
+/// may ask for it again.
+#[no_mangle]
+pub unsafe extern "C" fn webb_part(hash: *const u8, ptr: *const u8, len: u32) -> i32 {
+    let mut of = [0; 32];
+    of.copy_from_slice(std::slice::from_raw_parts(hash, 32));
+    let of = vy_manifest::Hash(of);
+    let bytes = std::slice::from_raw_parts(ptr, len as usize);
+    let given = PARTS.with(|p| match p.borrow_mut().as_mut() {
+        Some(parts) => parts.give(&of, bytes.to_vec()),
+        None => with_page(|page| page.arrived(&of, bytes))
+            .unwrap_or_else(|| Err("no manifest is open".to_string())),
+    });
+    match given {
+        Ok(()) => 0,
+        Err(why) => {
+            out(why.into_bytes());
+            -1
+        }
+    }
+}
+
+/// Load the page of [`webb_manifest`] whose parts are given, as
+/// [`webb_load_package`] loads one from its package.
+#[no_mangle]
+pub unsafe extern "C" fn webb_load_parts(key_ptr: *const u8, key_len: u32) -> i32 {
+    let opened = match PARTS.with(|p| p.borrow_mut().take()) {
+        Some(parts) => parts.finish(key_file(key_ptr, key_len)),
+        None => Err("no manifest is open".to_string()),
+    };
+    load_opened(opened)
+}
+
+/// Load a page that has been read, or say why it could not be.
+fn load_opened(opened: Result<package::Opened, String>) -> i32 {
     // Taken first, so that they are for this package and no later one.
     let site = SITE.with(|s| s.borrow_mut().take());
     let offer = ID_OFFER.with(|o| o.replace(IdGrant::Off));
     let kept = KEPT.with(|k| k.borrow_mut().take());
-    let bytes = std::slice::from_raw_parts(ptr, len as usize);
-    let keys = if key_len == u32::MAX {
-        Err("the glue could not fetch it".to_string())
-    } else {
-        Ok(std::slice::from_raw_parts(key_ptr, key_len as usize))
-    };
-    let opened = match package::open(bytes, keys) {
+    let opened = match opened {
         Ok(opened) => opened,
         Err(why) => {
             out(why.into_bytes());
             return -1;
         }
     };
-    let manifest = &opened.package.manifest;
+    let identity_of_page = opened.package.identity();
+    let coming = opened.coming;
+    let vy_manifest::Package {
+        manifest,
+        module,
+        resources,
+    } = opened.package;
     let options = Options {
         abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
-        resources: opened
-            .package
-            .resources
-            .iter()
+        // Taken as they are and not copied: they can be the whole of
+        // 128 MB (SPEC-4.1.5), and this memory never gives any back.
+        resources: resources
+            .into_iter()
             .zip(&manifest.resources)
             .map(|(bytes, r)| vy_render::Resource {
-                bytes: bytes.clone(),
+                bytes,
                 pixels: vy_render::Resource::declared(&r.mime, r.w, r.h),
             })
             .collect(),
+        coming: coming.clone(),
         ..Options::default()
     };
     // The web view's mode (W4, stage B, SPEC-7.2.3, SPEC-7.2.6): `ime` as
@@ -534,7 +649,7 @@ pub unsafe extern "C" fn webb_load_package(
     let info = format!(
         "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\"}}",
         json_string(&manifest.name),
-        opened.package.identity().hex(),
+        identity_of_page.hex(),
         json_string(key_id),
         restriction.code(),
         json_string(restriction.reason()),
@@ -544,13 +659,15 @@ pub unsafe extern "C" fn webb_load_package(
         storage,
         identity,
     );
-    let module = &opened.package.module;
-    let loaded = load(module, &manifest.module.hash.0, options, Some(info));
+    let loaded = load(&module, &manifest.module.hash.0, options, Some(info));
     if loaded == 0 {
         with_page(|p| {
             p.rooms = rooms;
             p.ime = ime;
             p.id_paths = id_paths;
+            if !coming.is_empty() {
+                p.late = Some(package::Late { manifest, coming });
+            }
         });
     }
     loaded
@@ -698,6 +815,7 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     rooms: None,
                     ime: false,
                     id_paths: None,
+                    late: None,
                     fetches: Vec::new(),
                     ids: Vec::new(),
                 })
@@ -933,13 +1051,30 @@ fn settle(p: &mut Page) -> Result<bool, Error> {
 pub extern "C" fn webb_host() -> i32 {
     with_page(|p| {
         let asks = std::mem::take(&mut p.asks);
-        let sounding = if p.mixer.in_mix(TAB) { HOST_SOUNDING } else { 0 };
+        let sounding = if p.mixer.in_mix(TAB) {
+            HOST_SOUNDING
+        } else {
+            0
+        };
         let going = if p.mixer.going(TAB) { HOST_GOING } else { 0 };
         let fetch = if p.fetches.is_empty() { 0 } else { HOST_FETCH };
         let id = if p.ids.is_empty() { 0 } else { HOST_ID };
         asks | sounding | going | fetch | id
     })
     .unwrap_or(0)
+}
+
+/// How many parts still on their way the page has asked about since this
+/// was last called, their hashes as a JSON list in `out`, for the glue to
+/// fetch first ([`Page::asked_for`], SPEC-M.4.3).
+#[no_mangle]
+pub extern "C" fn webb_wants() -> i32 {
+    let asked = with_page(Page::asked_for).unwrap_or_default();
+    if !asked.is_empty() {
+        let list: Vec<String> = asked.iter().map(|h| format!("\"{h}\"")).collect();
+        out(format!("[{}]", list.join(",")).into_bytes());
+    }
+    asked.len() as i32
 }
 
 /// The next request the page made of its own rooms (W4, stage B), for

@@ -117,7 +117,8 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
   lyckas ändå (SPEC-8.2.4) – `TextBox` gör det åt dig. Ctrl+V kommer som `Event::TextInput`.
 - **Bilder** är resurser: `"resources": [{"path": "bild.png", "mime": "image/png", "w": 320, "h": 200}]`.
   `w` och `h` är obligatoriska och måste stämma med filen (SPEC-8.1.2). Resurs `i` i listan är
-  `ResourceId(i + 1)` (SPEC-4.5.1).
+  `ResourceId(i + 1)` (SPEC-4.5.1). PNG och WebP (`image/webp`) ritas; WebP utan rörelse. En målad
+  bild är ofta under hälften så stor i WebP (`docs/notes/webp.md`), och en ikon med få färger är minst i PNG.
 - `memory_max` är i wasm-sidor à 64 KB och minst modulens initiala minne plus en (SPEC-8.1.3);
   `vy-cli check-abi` säger modulens.
 - **En sida som talar med sin egen server** behöver sajtens origin, och en sida får inte veta var
@@ -677,6 +678,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   ladda upp något igen.
 - **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
   hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
+  `drop_models` släpper dess modeller, för en sida med fler kroppar än den har plats för på en gång.
 - **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
   (`MANY`).
 - **`sight::Sight`** är vad scenens öga ser. Klienten ritar det listan har, och varje modell kostar
@@ -694,6 +696,16 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   Skriv filen i manifestets `resources` som en bild, fast utan mått; allt som inte har en bilds eller
   ett typsnitts filändelse är rådata. `read_next` tar en bit i taget och `keep` ger det en `Figure`
   läser ur.
+- **`res::ready`** säger om en fil eller en bild är här (`res_ready`, ABI 1.10, SPEC bilaga M.4). En stor
+  sida behöver inte vänta på allt: lägg det som behövs först överst i manifestets `resources`, och skriv
+  numret på den första resurs som får komma senare i `later` (`"later": 40`; `icon` och `skeleton` står
+  före den). I webbläsaren startar sidan då när de 39 första är här, och resten hämtas medan den körs, i
+  listans ordning. Innan en sådan resurs används: `res::all_ready(BANA)?`. Är svaret `false`, rita något
+  under tiden, be om en frame till och fråga igen i den; att läsa, rita eller spela det som inte har
+  kommit ger `Resource`. En sida med `net` till sin egen sajt får det den frågar efter först. VyberWeb
+  och `vy-cli` har alltid allt från början, så prova väntan i webbläsaren, eller i ett test med mockens
+  `coming`. En klient som är äldre än fältet säger nej till hela sidan, utan att visa dess `fallback`
+  (SPEC-4.3.3): ta med `later` först när de som ska öppna sidan har en klient med ABI 1.10.
 
 `modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
 varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid

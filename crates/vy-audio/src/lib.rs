@@ -505,6 +505,15 @@ impl Mixer {
         }
     }
 
+    /// Resource `id` of `tab`'s package has come while the page runs
+    /// (SPEC-M.4.2): a sound it may open from now on, if it is one.
+    pub fn add_file(&mut self, tab: Tab, id: u32, bytes: &[u8]) {
+        let one = files(std::iter::once((id, bytes)));
+        if !one.is_empty() {
+            self.files.entry(tab).or_default().extend(one);
+        }
+    }
+
     /// Sound `id` of `tab` is the file `resource` of its package
     /// (`snd_open`, SPEC-M.2.1). False when it is not, and nothing is kept.
     pub fn open_file(&mut self, tab: Tab, id: u32, resource: u32) -> bool {

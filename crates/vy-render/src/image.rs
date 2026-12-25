@@ -1,5 +1,5 @@
-//! Straight-alpha RGBA8 image, PNG encoding/decoding, and the per-package
-//! image cache behind `IMAGE` (SPEC-6.5.1).
+//! Straight-alpha RGBA8 image, PNG encoding, PNG and WebP decoding, and the
+//! per-package image cache behind `IMAGE` (SPEC-6.5.1).
 
 use crate::raster::MAX_CANVAS_SIDE_PX;
 use std::fmt;
@@ -36,6 +36,10 @@ impl fmt::Display for PngError {
 }
 
 impl std::error::Error for PngError {}
+
+/// What a WebP may have beside its picture's own pixels, at most: headers,
+/// a colour profile, what a camera writes.
+const WEBP_SPARE_BYTES: usize = 256 * 1024;
 
 impl RgbaImage {
     /// Transparent black image.
@@ -88,6 +92,88 @@ impl RgbaImage {
         Self::decode_png_within(bytes, Some(MAX_CANVAS_SIDE_PX)).map_err(|e| match e {
             ImageError::Decode(s) => PngError(s),
             other => PngError(format!("{other}")),
+        })
+    }
+
+    /// Decode a resource's image, a PNG or a WebP by what its first bytes
+    /// say (SPEC-4.1.5), refusing one whose header declares a side above
+    /// `max_side` before any pixel buffer is allocated (SPEC-6.5.1). The
+    /// media type in the manifest is checked against the header where the
+    /// package is read (`vy_manifest::Manifest::resource_problems`).
+    fn decode_within(bytes: &[u8], max_side: u32) -> Result<Self, ImageError> {
+        if bytes.starts_with(b"RIFF") {
+            Self::decode_webp_within(bytes, max_side)
+        } else {
+            Self::decode_png_within(bytes, Some(max_side))
+        }
+    }
+
+    /// Decode a WebP into straight-alpha RGBA8: lossy or lossless, with or
+    /// without alpha. An animated one is refused: an image has one picture.
+    ///
+    /// The same file gives the same pixels everywhere (SPEC-11.3.1): both
+    /// kinds are decoded in integers, and the lossy one's colours at half
+    /// the size are brought up as the format's own library does it.
+    pub fn decode_webp(bytes: &[u8]) -> Result<Self, ImageError> {
+        Self::decode_webp_within(bytes, MAX_CANVAS_SIDE_PX)
+    }
+
+    /// As [`RgbaImage::decode_webp`], with a panic in the decoder turned
+    /// into a refusal as for a PNG.
+    fn decode_webp_within(bytes: &[u8], max_side: u32) -> Result<Self, ImageError> {
+        std::panic::catch_unwind(|| Self::decode_webp_unguarded(bytes, max_side)).unwrap_or_else(
+            |_| {
+                Err(ImageError::Decode(
+                    "the WebP decoder failed on this file".to_string(),
+                ))
+            },
+        )
+    }
+
+    fn decode_webp_unguarded(bytes: &[u8], max_side: u32) -> Result<Self, ImageError> {
+        let bad = |what: String| ImageError::Decode(format!("WebP: {what}"));
+        let failed = |e: image_webp::DecodingError| bad(e.to_string());
+        let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(failed)?;
+        let (width, height) = dec.dimensions();
+        if width > max_side || height > max_side {
+            return Err(ImageError::TooLarge {
+                width,
+                height,
+                max_side,
+            });
+        }
+        if dec.is_animated() {
+            return Err(bad("animated".to_string()));
+        }
+        // The decoder makes room for a lossy frame of the size the frame
+        // says it has, and only then looks at whether that is the image's.
+        if webp_frame(bytes).is_some_and(|frame| frame != (width, height)) {
+            return Err(bad("the frame is not of the image's size".to_string()));
+        }
+        // What the file carries beside its picture is not read, and what it
+        // says of its own size is not allocated on its word.
+        dec.set_memory_limit(bytes.len());
+        let pixels = width as usize * height as usize;
+        // A lossless file may carry tables of codes for every four pixels
+        // by four, and says how many itself: one of 1 x 1 pixels made the
+        // decoder take a gigabyte. No picture needs more bytes than its own
+        // pixels and a little (granskning 0200, fynd 4).
+        if bytes.len() > WEBP_SPARE_BYTES + 5 * pixels {
+            return Err(bad("larger than its picture can be".to_string()));
+        }
+        let alpha = dec.has_alpha();
+        let mut data = vec![0; pixels * if alpha { 4 } else { 3 }];
+        dec.read_image(&mut data).map_err(failed)?;
+        if !alpha {
+            data = data
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect();
+        }
+        Ok(Self {
+            width,
+            height,
+            data,
         })
     }
 
@@ -155,6 +241,23 @@ impl RgbaImage {
             height: info.height,
             data,
         })
+    }
+}
+
+/// The size a WebP's lossy frame says it has in its own header, the first
+/// one in the file; `None` for a file without one.
+fn webp_frame(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut rest = bytes.get(12..)?;
+    loop {
+        let head = rest.get(..8)?;
+        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        if &head[..4] == b"VP8 " {
+            let b = rest.get(8 + 6..8 + 10)?;
+            let side = |i: usize| u32::from(u16::from_le_bytes([b[i], b[i + 1]]) & 0x3fff);
+            return Some((side(0), side(2)));
+        }
+        // A chunk of an odd length has a byte after it.
+        rest = rest.get(8usize.checked_add(len)?.checked_add(len & 1)?..)?;
     }
 }
 
@@ -238,6 +341,11 @@ impl Resource {
         }
     }
 
+    /// Raw data with none of its bytes: what an [`ImageCache`] has of it.
+    pub fn data() -> Self {
+        Self::with_size(Vec::new(), Self::DATA.0, Self::DATA.1)
+    }
+
     /// True for raw data ([`Resource::declared`]).
     pub fn is_data(&self) -> bool {
         self.pixels == Some(Self::DATA)
@@ -269,8 +377,10 @@ pub enum ImageError {
         /// The limit that was exceeded.
         max_side: u32,
     },
-    /// Not a PNG, or a PNG that does not decode. WebP and AVIF (SPEC-4.1.5)
-    /// are not decoded before M3 and land here.
+    /// Still on its way (SPEC-M.4.2).
+    Coming,
+    /// Neither a PNG nor a WebP, or one that does not decode. AVIF
+    /// (SPEC-4.1.5) is not decoded and lands here.
     Decode(String),
     /// Decoding would push the package past [`MAX_IMAGE_CACHE_BYTES`].
     CacheFull,
@@ -288,6 +398,7 @@ impl fmt::Display for ImageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unknown => f.write_str("unknown resource id"),
+            Self::Coming => f.write_str("still on its way (SPEC-M.4.2)"),
             Self::TooLarge {
                 width,
                 height,
@@ -460,6 +571,23 @@ impl ImageCache {
             mips: (0..count).map(|_| std::sync::OnceLock::new()).collect(),
             sealed: crate::sealed::Sealed::default(),
             pictures: crate::picture::Pictures::default(),
+        }
+    }
+
+    /// Resource `id` is on its way (SPEC-M.4.1): nothing is drawn with it
+    /// before [`ImageCache::set_raw`].
+    pub fn set_coming(&mut self, id: u16) {
+        self.set(id, Slot::Failed(ImageError::Coming));
+    }
+
+    /// Resource `id` is here, to be decoded when it is first drawn.
+    pub fn set_raw(&mut self, id: u16, resource: Resource) {
+        self.set(id, Slot::Raw(resource));
+    }
+
+    fn set(&mut self, id: u16, slot: Slot) {
+        if let Some(at) = Self::index(id).and_then(|i| self.slots.get_mut(i)) {
+            *at = slot;
         }
     }
 
@@ -677,7 +805,7 @@ impl ImageCache {
         self.decodes += 1;
         let Resource { bytes: raw, pixels } = &resource;
         let pixels = *pixels;
-        let decoded = RgbaImage::decode_png_within(raw, Some(limits::MAX_IMAGE_SIDE_PX));
+        let decoded = RgbaImage::decode_within(raw, limits::MAX_IMAGE_SIDE_PX);
         if let Ok(img) = &decoded {
             room = self.room_for(img.data.len());
         }

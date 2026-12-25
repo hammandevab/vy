@@ -9,12 +9,13 @@ Normativ text står i `SPEC.md` bilaga M; detta är registret.
 - ABI-version: 1.10 (`abi_version()` returnerar 110; `vy_init` får `abi_minor` 10).
 - Ingen ny capability, händelse eller opkod: ljud ur paketet och en ljudlista med plats, slingor och eko (SPEC bilaga M).
 
-## Importer (2)
+## Importer (3)
 
 | Nr | Funktion | Wasm-typ | Grupp |
 | --- | --- | --- | --- |
 | 81 | `snd_open(id: i32) -> i32` | `(i32) -> i32` | ljud ur en QOA-fil i paketet (SPEC-M.2.1) |
 | 82 | `snd_scene(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | ljudlistan: lyssnaren, ekot och rösterna (SPEC-M.3.1) |
+| 83 | `res_ready(id: i32) -> i32` | `(i32) -> i32` | om en av paketets filer har kommit (SPEC-M.4.1) |
 
 ## Gränser
 

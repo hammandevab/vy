@@ -72,6 +72,17 @@ pub const CORP: &str = "same-origin";
 pub const PACKAGE_EXTENSION: &str = "vyp";
 /// Worker threads taking connections.
 pub const WORKERS: usize = 4;
+/// A body over this is sent on a thread of its own: a visitor with a slow
+/// line holds none of the [`WORKERS`] while a page's files are on their way
+/// (granskning 0200, fynd 1). What is shorter fits in the buffers of the
+/// connection.
+pub const SENT_APART_BYTES: usize = 64 * 1024;
+/// So many bodies are sent like that at once, and so many bytes of them,
+/// for each is a copy in memory until it is sent. One more is sent by the
+/// worker that has it, as every one was before.
+pub const SENDS_AT_ONCE: usize = 256;
+/// See [`SENDS_AT_ONCE`].
+pub const SENT_AT_ONCE_BYTES: usize = 256 << 20;
 
 mod brev;
 mod bygg;
@@ -1764,6 +1775,7 @@ fn respond(mut request: tiny_http::Request, reply: Reply) {
     {
         request.end_connection();
     }
+    let long = reply.body.len();
     let mut response = tiny_http::Response::from_data(reply.body)
         .with_status_code(tiny_http::StatusCode(reply.status));
     for (name, value) in &reply.headers {
@@ -1771,7 +1783,47 @@ fn respond(mut request: tiny_http::Request, reply: Reply) {
             response = response.with_header(h);
         }
     }
-    let _ = request.respond(response);
+    let send = move || drop(request.respond(response));
+    if long <= SENT_APART_BYTES {
+        return send();
+    }
+    let Some(place) = Place::take(long) else {
+        return send();
+    };
+    // With no thread to be had the visitor gets no answer; the worker, and
+    // all the others, go on.
+    let sent = std::thread::Builder::new().spawn(move || {
+        let _place = place;
+        send();
+    });
+    if let Err(e) = sent {
+        eprintln!("vy-serve: no thread to send {long} bytes on: {e}");
+    }
+}
+
+/// A body on its way on a thread of its own: how many there are and how
+/// many bytes, given back when the thread ends, however it does.
+struct Place(usize);
+
+static SENDS: Mutex<(usize, usize)> = Mutex::new((0, 0));
+
+impl Place {
+    fn take(bytes: usize) -> Option<Self> {
+        let mut sends = SENDS.lock().unwrap_or_else(|e| e.into_inner());
+        let (many, all) = (sends.0 + 1, sends.1 + bytes);
+        if many > SENDS_AT_ONCE || all > SENT_AT_ONCE_BYTES {
+            return None;
+        }
+        *sends = (many, all);
+        Some(Place(bytes))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let mut sends = SENDS.lock().unwrap_or_else(|e| e.into_inner());
+        *sends = (sends.0 - 1, sends.1 - self.0);
+    }
 }
 
 /// `POST /_vy/sidor/upload/<page>`: refused unread when it cannot be one
@@ -2428,6 +2480,71 @@ mod tests {
         let s = site.stats().snapshot();
         assert_eq!((s.manifests, s.packages, s.not_modified), (2, 2, 1));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// SPEC-7.3.3: a visitor with a slow line, who has asked for eight of a
+    /// page's files and reads none of them, holds none of the workers: the
+    /// others are answered as before (granskning 0200, fynd 1).
+    #[test]
+    fn a_slow_visitor_holds_no_worker() {
+        use std::io::{Read, Write};
+        let (dir, package, _) = site_dir();
+        // More than a connection's buffers hold.
+        let large: Vec<u8> = (0..24u32 << 20)
+            .map(|i| (i.wrapping_mul(i) >> 7) as u8)
+            .collect();
+        let Package {
+            mut manifest,
+            module,
+            mut resources,
+        } = package;
+        manifest.resources.push(vy_manifest::Resource {
+            hash: Hash::of(&large),
+            size: large.len() as u64,
+            mime: "application/octet-stream".into(),
+            url: None,
+            w: None,
+            h: None,
+        });
+        resources.push(large);
+        manifest.sign(&SigningKey::from_seed(&SEED));
+        let url = format!(
+            "{BLOB_PREFIX}{}",
+            manifest.resources.last().unwrap().hash.hex()
+        );
+        let package = Package {
+            manifest,
+            module,
+            resources,
+        };
+        std::fs::write(dir.join("large.vyp"), package.pack().unwrap()).unwrap();
+        let mut handle = start(config(&dir), false).unwrap();
+        assert_eq!(get(handle.site(), "/large", "*/*").status, 200);
+        let asks = |path: &str| {
+            let mut s = std::net::TcpStream::connect(("127.0.0.1", handle.port())).unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(20)))
+                .unwrap();
+            write!(
+                s,
+                "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            s
+        };
+        let mut slow: Vec<_> = (0..2 * WORKERS).map(|_| asks(&url)).collect();
+        // Each has begun to come, and then nobody reads.
+        for s in &mut slow {
+            s.read_exact(&mut [0; 16]).unwrap();
+        }
+        let mut said = String::new();
+        asks("/_vy/00").read_to_string(&mut said).unwrap();
+        assert!(said.starts_with("HTTP/1.1 400"), "{said}");
+        // And the slow one gets all of it in the end.
+        let mut all = Vec::new();
+        slow.remove(0).read_to_end(&mut all).unwrap();
+        assert!(all.len() > 24 << 20, "{}", all.len());
+        drop(slow);
+        handle.shutdown();
     }
 
     /// SPEC-7.3.1: blobs are served by hash as immutable.

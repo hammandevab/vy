@@ -345,7 +345,12 @@ pub struct Host {
     pub(crate) text: TextEngine,
     pub(crate) images: ImageCache,
     /// The package's raw data by resource id (SPEC-L.32.1).
-    files: BTreeMap<i32, Arc<[u8]>>,
+    pub(crate) files: BTreeMap<i32, Arc<[u8]>>,
+    /// The resources on their way (SPEC-M.4.1), true for one the page has
+    /// asked about, and those it has asked about since they were last taken
+    /// by whoever fetches them (SPEC-M.4.3).
+    pub(crate) coming: BTreeMap<u16, bool>,
+    pub(crate) asked: Vec<u16>,
     pub(crate) sem: Vec<SemNode>,
     /// Ids registered in `sem` this frame: the duplicate check of
     /// SPEC-5.2.13 must not scan the tree, or a legal frame of 65 536 nodes
@@ -479,6 +484,7 @@ impl Host {
         let crate::Options {
             capabilities: caps,
             mut resources,
+            coming,
             storage: state,
             storage_quota_bytes: state_quota,
             fetch: canned,
@@ -501,13 +507,20 @@ impl Host {
             .zip(&mut resources)
             .filter(|(_, r)| r.is_data())
             .map(|(id, r)| (id, std::mem::take(&mut r.bytes).into()))
+            .filter(|(id, _)| !u16::try_from(*id).is_ok_and(|id| coming.contains(&id)))
             .collect();
+        let mut images = ImageCache::new(resources);
+        for &id in &coming {
+            images.set_coming(id);
+        }
         Self {
             caps,
             dl: DisplayList::new(),
             text: TextEngine::new(),
-            images: ImageCache::new(resources),
+            images,
             files,
+            coming: coming.into_iter().map(|id| (id, false)).collect(),
+            asked: Vec::new(),
             sem: Vec::new(),
             sem_ids: HashSet::new(),
             sem_text_bytes: 0,
@@ -3595,6 +3608,23 @@ pub(crate) fn link_register(
 
 pub(crate) fn now_ms(host: &Host) -> i64 {
     host.clock_ms
+}
+
+/// `res_ready` (SPEC-M.4.1): whether a resource of the package is here.
+pub(crate) fn res_ready(host: &mut Host, id: i32) -> i32 {
+    let id = match u16::try_from(id) {
+        Ok(id) if id > 0 && usize::from(id) <= host.images.resource_count() => id,
+        _ => return host.refuse("res_ready", &err::E_RESOURCE.into()),
+    };
+    match host.coming.get_mut(&id) {
+        None => 1,
+        Some(asked) => {
+            if !std::mem::replace(asked, true) {
+                host.asked.push(id);
+            }
+            0
+        }
+    }
 }
 
 /// `res_read` (SPEC-L.32.1, SPEC-L.32.2): bytes of the package's raw data,

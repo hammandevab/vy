@@ -2437,7 +2437,7 @@ pub const IMPORTS_1_9: &[Sig] = &[
 ];
 
 /// The imports ABI 1.10 adds, numbered on from the 80 of 1.9: imports 81
-/// and 82 (SPEC-M.2.1, SPEC-M.3.1).
+/// to 83 (SPEC-M.2.1, SPEC-M.3.1, SPEC-M.4.1).
 pub const IMPORTS_1_10: &[Sig] = &[
     Sig {
         name: "snd_open",
@@ -2450,6 +2450,12 @@ pub const IMPORTS_1_10: &[Sig] = &[
         params: &[I32, I32],
         result: Some(I32),
         args: "ptr: i32, count: i32",
+    },
+    Sig {
+        name: "res_ready",
+        params: &[I32],
+        result: Some(I32),
+        args: "id: i32",
     },
 ];
 
@@ -3824,13 +3830,13 @@ mod tests {
 
     /// SPEC-M.1.1: a 1.10 client answers 110 and minor 10, and only
     /// appends: the 80 imports of 1.0 to 1.9 keep their numbers, minor
-    /// versions and signatures, and 1.10 adds imports 81 and 82. No
+    /// versions and signatures, and 1.10 adds imports 81 to 83. No
     /// opcode, event kind or capability is added: their tables are the
     /// ones the tests of 1.0 to 1.9 hold.
     #[test]
     fn spec_m_1_1_abi_1_10_only_adds() {
         assert_eq!((ABI_MAJOR, ABI_MINOR, ABI_VERSION), (1, 10, 110));
-        assert_eq!(imports().count(), 82);
+        assert_eq!(imports().count(), 83);
         for (i, (sig, minor)) in imports().enumerate().skip(80) {
             assert_eq!(
                 (*sig, minor),
@@ -4230,6 +4236,19 @@ mod tests {
             )
         );
         assert_eq!(imports().position(|(s, _)| s.name == "res_read"), Some(78));
+    }
+
+    /// SPEC-M.4.1: `res_ready` takes the resource, and is the eighty-third
+    /// import, of ABI 1.10.
+    #[test]
+    fn spec_m_4_1_res_ready_signature() {
+        let s = &IMPORTS_1_10[2];
+        assert_eq!(
+            (s.name, s.params, s.result, s.args),
+            ("res_ready", &[I32][..], Some(I32), "id: i32")
+        );
+        let at = imports().position(|(s, minor)| s.name == "res_ready" && minor == 10);
+        assert_eq!(at, Some(82));
     }
 
     /// SPEC-L.34.1, SPEC-L.34.3: `dl_picture` takes what `dl_sprite` does

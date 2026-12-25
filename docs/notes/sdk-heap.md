@@ -152,6 +152,15 @@ Granskaren fann inget korrekthetsfel. Det som ändrades efter den:
   mer än nödvändigt. Det sker en gång per hög och bara om något annat än allokatorn växer
   minnet, vilket ingen sida och ingen SDK-kod gör.
 
+## Ett block som växer tar ledig plats först
+
+`realloc` lät heapens sista block växa ut i nya sidor också när ett ledigt block längre ned hade
+räckt. En sida som låter en lista växa varje bild växte därför med några kilobyte per bild, med
+megabyte ledigt, tills den nådde sin `memory_max`; en stor sida gick från 586 till 951 sidor på
+5 800 bilder medan det den använde stod still. Nu prövas de lediga blocken först, och samma sida
+står på 564. Det kostar en kopiering när listan flyttar, som när den växer mitt i heapen.
+(`spec_4_2_4_heap_grows_a_block_into_free_ones_first`)
+
 ## Inte gjort
 
 - `kalkyl` har kvar sitt eget skydd (rum reserverat i förväg, tal formaterade på stacken). Det

@@ -39,9 +39,9 @@ pub use sign::{
     parse_key_file, PublicKey, SigningKey, DNS_TXT_LABEL, DNS_TXT_PREFIX, KEY_ID_HEX_LEN,
 };
 pub use validate::{
-    is_bcp47, is_date, is_key_id, is_origin, module_imports, module_initial_pages, png_dimensions,
-    Problem, AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES,
-    RESOURCE_MIMES,
+    image_dimensions, is_bcp47, is_date, is_key_id, is_origin, module_imports,
+    module_initial_pages, png_dimensions, webp_dimensions, Problem, AUTO_STORAGE_QUOTA_KB,
+    MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES, RESOURCE_MIMES,
 };
 
 use std::fmt;
@@ -1010,10 +1010,42 @@ mod tests {
         assert!(problems.contains(&Problem::SourceUrlInvalid("http://x".into())));
         assert!(problems.contains(&Problem::MinSizeZero));
 
+        // `later`: from ABI 1.10, a resource there is, and `icon` and
+        // `skeleton` before it; in the draft and in both forms.
+        let mut big = m.clone();
+        big.resources.push(big.resources[0].clone());
+        let two = [bytes[0].clone(), bytes[0].clone()];
+        let says = |m: &Manifest| m.validate(&wasm, &two);
+        big.later = Some(2);
+        big.abi.minor = 9;
+        assert_eq!(says(&big), [Problem::LaterTooNew { declared: 9 }]);
+        big.abi.minor = 10;
+        assert_eq!(says(&big), []);
+        big.sign(&test_key());
+        assert_eq!(Manifest::decode(&big.encode().unwrap()).unwrap(), big);
+        assert_eq!(Manifest::from_json(&big.to_json()).unwrap(), big);
+        for (later, field) in [(0, "later"), (3, "later")] {
+            big.later = Some(later);
+            assert!(says(&big).contains(&Problem::ResourceIndexOutOfRange {
+                field,
+                index: later
+            }));
+        }
+        big.later = Some(1);
+        for field in ["icon", "skeleton"] {
+            assert!(says(&big).contains(&Problem::ComesLater { field }));
+        }
+        // SPEC-M.4.4: one on its way is held to the manifest when it comes.
+        big.later = Some(2);
+        assert_eq!(big.validate_held(&wasm, &[Some(&two[0]), None]), []);
+        assert_eq!(big.resource_problems(2, &two[1]), []);
+        assert_eq!(big.resource_problems(2, b"else").len(), 3);
+        assert_eq!(big.resource_problems(3, &two[1]).len(), 1);
+
         // The JSON form of a draft: every optional field, unknown fields
         // refused at any level, `min_size` is {w, h}.
         let d = Draft::from_json(&minimal_json(
-            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
+            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
         ))
         .unwrap();
         assert_eq!((d.resources[0].w, d.resources[0].h), (Some(320), Some(200)));
@@ -1021,6 +1053,7 @@ mod tests {
         assert_eq!(d.links, vec!["vy://x/".to_string()]);
         assert_eq!(d.min_size, Some(MinSize { w: 320, h: 240 }));
         assert_eq!((d.icon, d.skeleton), (Some(1), Some(1)));
+        assert_eq!(d.later, Some(2));
         for bad in [
             r#", "colour": "blue""#,
             r#", "resources": [{"path": "a.png", "alt": "x"}]"#,
@@ -1502,6 +1535,52 @@ mod tests {
         assert_eq!(mime_for_path("a/b.PNG"), "image/png");
         assert_eq!(mime_for_path("font.woff2"), "font/woff2");
         assert_eq!(mime_for_path("data.bin"), "application/octet-stream");
+    }
+
+    /// SPEC-4.1.5, SPEC-8.1.2: a WebP says its size in its header as a PNG
+    /// does, whichever of its three kinds it is; `finish` reads it, and a
+    /// manifest that says another is refused.
+    #[test]
+    fn spec_8_1_2_webp_size_is_its_header() {
+        let riff = |chunk: &[u8]| [b"RIFF\x20\0\0\0WEBP", chunk].concat();
+        // 37 x 23: a lossy key frame, a lossless image, an extended file.
+        let lossy = riff(b"VP8 \x10\0\0\0\x30\x01\x00\x9d\x01\x2a\x25\0\x17\0\0\0\0\0\0\0");
+        let lossless = riff(b"VP8L\x10\0\0\0\x2f\x24\x80\x05\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        let extended = riff(b"VP8X\x0a\0\0\0\x10\0\0\0\x24\0\0\x16\0\0\0\0\0\0\0\0");
+        for file in [&lossy, &lossless, &extended] {
+            assert_eq!(webp_dimensions(file), Some((37, 23)));
+            assert_eq!(image_dimensions("image/webp", file), Some(Some((37, 23))));
+            assert_eq!(image_dimensions("image/png", file), Some(None));
+            for cut in 0..30 {
+                assert_eq!(webp_dimensions(&file[..cut]), None);
+            }
+        }
+        // Not a key frame, without the start code, and of no width.
+        for (at, byte) in [(20, 0x31), (23, 0), (26, 0)] {
+            let mut bad = lossy.clone();
+            bad[at] = byte;
+            assert_eq!(webp_dimensions(&bad), None, "{at}");
+        }
+        assert_eq!(image_dimensions("image/avif", &lossy), None);
+        assert_eq!(mime_for_path("a/b.webp"), "image/webp");
+
+        let (gallery, _) = conformance_draft("gallery");
+        let wasm = wat::parse_str("(module (memory (export \"memory\") 1))").unwrap();
+        let input = ResourceInput {
+            mime: "image/webp".into(),
+            bytes: lossless.clone(),
+            size_hint: None,
+        };
+        let mut m = gallery.finish(&wasm, &[input]);
+        assert_eq!((m.resources[0].w, m.resources[0].h), (Some(37), Some(23)));
+        m.resources[0].w = Some(38);
+        assert!(m
+            .validate(&wasm, &[&lossless])
+            .contains(&Problem::ImageSizeMismatch {
+                index: 1,
+                declared: (38, 23),
+                actual: (37, 23)
+            }));
     }
 
     /// The JSON form round-trips and reads the hello draft.

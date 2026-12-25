@@ -22,7 +22,7 @@ pub mod external;
 pub mod find;
 #[cfg(all(feature = "gl", not(target_os = "macos")))]
 pub mod gl;
-pub mod grants;
+pub use vy_grants as grants;
 pub mod headless;
 pub mod history;
 pub mod identity;

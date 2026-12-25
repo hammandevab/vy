@@ -18,6 +18,7 @@ pub const TARGETS: &[(&str, Entry)] = &[
     ("ipc", ipc),
     ("address", address),
     ("png", png),
+    ("webp", webp),
     ("markdown", markdown),
     ("dns", dns),
 ];
@@ -105,6 +106,12 @@ pub fn address(data: &[u8]) {
 pub fn png(data: &[u8]) {
     let _ = vy_render::RgbaImage::decode_png(data);
     let _ = vy_manifest::png_dimensions(data);
+}
+
+/// WebP decoding of resources (SPEC-6.5.1, `vy-render` image.rs).
+pub fn webp(data: &[u8]) {
+    let _ = vy_render::RgbaImage::decode_webp(data);
+    let _ = vy_manifest::webp_dimensions(data);
 }
 
 /// The Markdown subset of the fallback page (SPEC-8.3.1).

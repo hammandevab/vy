@@ -6,7 +6,7 @@
 // not: a call is one method of openPage's page, by name, from a fixed list.
 // It runs the same in a browser and in Node (worker_threads).
 
-import { keeper, keepsUp, keptStore, openPage, openPackage, OverBudget } from './vy-webb.mjs';
+import { keeper, keepsUp, keptStore, openPage, openPackage, openParts, OverBudget } from './vy-webb.mjs';
 
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
@@ -18,6 +18,8 @@ const METHODS = new Set([
 
 let send = null;
 let page = null;
+/** The page being put together from its parts (openParts): its `give`, `all` when they are here, `page`. */
+let parts = null;
 
 /** So long the browser has to say what it kept, before the page starts without. */
 const KEPT_WITHIN_MS = 2000;
@@ -69,17 +71,50 @@ async function lastWrite() {
   }
 }
 
+/** The options of a page's opening, with what the browser kept for it. */
+async function withKept({ keeps, ...options } = {}) {
+  const start = keeps ? await whatWasKept() : null;
+  if (start) options.kept = start;
+  return options;
+}
+
+/** What there is to fetch of the page whose manifest `m` has. */
+async function partsOf(m) {
+  const options = await withKept(m.options);
+  return new Promise((listed, refused) => {
+    parts = {};
+    parts.page = openParts(m.core, m.manifest, (list, give) => new Promise((all) => {
+      Object.assign(parts, { give, all });
+      listed(list);
+    }), m.keyFile, options);
+    parts.page.catch(refused);
+  });
+}
+
 async function handle(m) {
   try {
-    if (m.op === 'open' || m.op === 'package') {
+    if (m.op === 'manifest') {
+      if (page || parts) throw new Error('a page is open already');
+      send({ id: m.id, ok: true, value: await partsOf(m) });
+      return;
+    }
+    if (m.op === 'part') {
+      const give = page?.part ?? parts?.give;
+      if (!give) throw new Error('no manifest is open');
+      give(m.hash, m.bytes);
+      send({ id: m.id, ok: true });
+      return;
+    }
+    if (m.op === 'open' || m.op === 'package' || m.op === 'opened') {
       if (page) throw new Error('a page is open already');
       if (m.op === 'open') {
         page = await openPage(m.core, m.wasm, m.options);
+      } else if (m.op === 'package') {
+        page = await openPackage(m.core, m.bytes, m.keyFile, await withKept(m.options));
+        keepsStorage();
       } else {
-        const { keeps, ...options } = m.options ?? {};
-        const start = keeps ? await whatWasKept() : null;
-        if (start) options.kept = start;
-        page = await openPackage(m.core, m.bytes, m.keyFile, options);
+        parts.all();
+        page = await parts.page;
         keepsStorage();
       }
       send({

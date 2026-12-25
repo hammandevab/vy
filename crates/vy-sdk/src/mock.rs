@@ -12,7 +12,7 @@
 use crate::app::App;
 use crate::error::VyError;
 use crate::frame::Frame;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
@@ -465,6 +465,11 @@ pub struct MockHost {
     /// The package's files of raw data by resource id, for `res_read`
     /// (SPEC-L.32.1).
     pub files: BTreeMap<i32, Vec<u8>>,
+    /// The resources still on their way (SPEC-M.4.1): `res_ready` says 0
+    /// of them, and what is in `files` cannot be read before it is taken
+    /// from here. The mock knows no other of the package's images, and says
+    /// 1 of any id.
+    pub coming: BTreeSet<i32>,
     /// Bytes of text handed to `text_measure`, `text_caret` and `dl_text`
     /// so far. The host charges a frame for every byte it shapes
     /// (SPEC-5.3.3), so a test can bound what a layout costs: the mock
@@ -663,10 +668,20 @@ impl MockHost {
         err::OK
     }
 
+    /// `res_ready` (SPEC-M.4.1).
+    pub(crate) fn res_ready(&mut self, id: i32) -> i32 {
+        if !(1..=i32::from(u16::MAX)).contains(&id) {
+            self.refuse("res_ready", err::E_RESOURCE);
+            return err::E_RESOURCE;
+        }
+        i32::from(!self.coming.contains(&id))
+    }
+
     /// `res_read` (SPEC-L.32.2): the bytes it would copy, or all that are
     /// left with `max` 0.
     pub(crate) fn res_read(&mut self, id: i32, at: i32, max: i32) -> Result<Vec<u8>, i32> {
-        let Some(file) = self.files.get(&id) else {
+        let here = !self.coming.contains(&id);
+        let Some(file) = self.files.get(&id).filter(|_| here) else {
             self.refuse("res_read", err::E_RESOURCE);
             return Err(err::E_RESOURCE);
         };

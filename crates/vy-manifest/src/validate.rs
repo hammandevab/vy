@@ -206,6 +206,17 @@ pub enum Problem {
         /// The index.
         index: u32,
     },
+    /// `later` in a page of an ABI before 1.10, which cannot ask whether a
+    /// resource has come (SPEC-8.1.2).
+    LaterTooNew {
+        /// The minor version the manifest declares.
+        declared: u32,
+    },
+    /// `icon` or `skeleton` names a resource from `later` on (SPEC-8.1.2).
+    ComesLater {
+        /// Field name.
+        field: &'static str,
+    },
     /// `min_size` has a zero side.
     MinSizeZero,
     /// `next_key_id` is not a key id: 16 lower-case hex digits (SPEC-7.4.4).
@@ -364,6 +375,16 @@ impl fmt::Display for Problem {
             Self::ResourceIndexOutOfRange { field, index } => {
                 write!(f, "{field} names resource {index}, which does not exist")
             }
+            Self::LaterTooNew { declared } => write!(
+                f,
+                "later is ABI 1.10 but the manifest declares 1.{declared} (SPEC-8.1.2)"
+            ),
+            Self::ComesLater { field } => {
+                write!(
+                    f,
+                    "{field} names a resource that may come later (SPEC-8.1.2)"
+                )
+            }
             Self::MinSizeZero => f.write_str("min_size has a zero side"),
             Self::NextKeyIdInvalid(k) => write!(
                 f,
@@ -394,6 +415,43 @@ pub fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         return None;
     }
     Some((w, h))
+}
+
+/// Width and height from a WebP header (RIFF, and the first chunk: `VP8 `
+/// lossy, `VP8L` lossless or `VP8X` extended), or `None`.
+pub fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 30 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    // The chunk's bytes, after its name and length.
+    let b = &bytes[20..30];
+    let le = |i: usize, n: usize| (0..n).fold(0u32, |v, k| v | u32::from(b[i + k]) << (8 * k));
+    let (w, h) = match &bytes[12..16] {
+        // A key frame's tag of three bytes, the start code, 14 bits a side.
+        b"VP8 " if b[0] & 1 == 0 && b[3..6] == [0x9d, 0x01, 0x2a] => {
+            (le(6, 2) & 0x3fff, le(8, 2) & 0x3fff)
+        }
+        // The signature, then 14 bits a side, each less one.
+        b"VP8L" if b[0] == 0x2f => {
+            let sides = le(1, 4);
+            ((sides & 0x3fff) + 1, (sides >> 14 & 0x3fff) + 1)
+        }
+        // Flags, then 24 bits a side, each less one.
+        b"VP8X" => (le(4, 3) + 1, le(7, 3) + 1),
+        _ => return None,
+    };
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// The size an image of media type `mime` says it has in its header:
+/// `None` when it has none that is right, and `None` around that for a
+/// type whose header is not read (AVIF, and what is no image).
+pub fn image_dimensions(mime: &str, bytes: &[u8]) -> Option<Option<(u32, u32)>> {
+    match mime {
+        "image/png" => Some(png_dimensions(bytes)),
+        "image/webp" => Some(webp_dimensions(bytes)),
+        _ => None,
+    }
 }
 
 /// Initial size of the module's linear memory in pages, from its memory
@@ -590,6 +648,14 @@ impl Manifest {
     /// an unsigned or badly signed package is still a package, run in
     /// restricted mode (SPEC-7.4.3).
     pub fn validate(&self, module: &[u8], resources: &[impl AsRef<[u8]>]) -> Vec<Problem> {
+        let all: Vec<Option<&[u8]>> = resources.iter().map(|r| Some(r.as_ref())).collect();
+        self.validate_held(module, &all)
+    }
+
+    /// [`Manifest::validate`] for a page some of whose resources are still
+    /// on their way (`None`, SPEC-M.4.1): each is held to the manifest with
+    /// [`Manifest::resource_problems`] when it comes.
+    pub fn validate_held(&self, module: &[u8], resources: &[Option<&[u8]>]) -> Vec<Problem> {
         let mut p = Vec::new();
 
         if self.abi.major != vy_abi::ABI_MAJOR {
@@ -662,35 +728,17 @@ impl Manifest {
                 given: resources.len(),
             });
         }
-        let mut total: u64 = 0;
+        self.resources_too_large(&mut p);
         for (i, r) in self.resources.iter().enumerate() {
             let index = i as u32 + 1;
-            total = total.saturating_add(r.size);
-            if r.size > MAX_RESOURCE_BYTES {
-                p.push(Problem::ResourceTooLarge {
-                    index,
-                    bytes: r.size,
-                });
-            }
             if !RESOURCE_MIMES.contains(&r.mime.as_str()) {
                 p.push(Problem::ResourceMimeUnknown {
                     index,
                     mime: r.mime.clone(),
                 });
             }
-            let bytes = resources.get(i).map(AsRef::as_ref);
-            if let Some(b) = bytes {
-                if r.size != b.len() as u64 {
-                    p.push(Problem::ResourceSizeMismatch {
-                        index,
-                        declared: r.size,
-                        actual: b.len() as u64,
-                    });
-                }
-                let actual = Hash::of(b);
-                if r.hash != actual {
-                    p.push(Problem::ResourceHashMismatch { index, actual });
-                }
+            if let Some(b) = resources.get(i).copied().flatten() {
+                p.extend(self.resource_problems(index, b));
             }
             if r.is_image() {
                 match (r.w, r.h) {
@@ -705,30 +753,12 @@ impl Manifest {
                                 size: (w, h),
                             });
                         }
-                        if r.mime == "image/png" {
-                            if let Some(b) = bytes {
-                                match png_dimensions(b) {
-                                    Some(actual) if actual != (w, h) => {
-                                        p.push(Problem::ImageSizeMismatch {
-                                            index,
-                                            declared: (w, h),
-                                            actual,
-                                        })
-                                    }
-                                    Some(_) => {}
-                                    None => p.push(Problem::ImageHeaderInvalid { index }),
-                                }
-                            }
-                        }
                     }
                     _ => p.push(Problem::ImageSizeMissing { index }),
                 }
             } else if r.w.is_some() || r.h.is_some() {
                 p.push(Problem::SizeOnNonImage { index });
             }
-        }
-        if total > MAX_RESOURCES_BYTES {
-            p.push(Problem::ResourcesTooLarge { bytes: total });
         }
 
         // Capabilities (SPEC-8.2.1).
@@ -790,10 +820,23 @@ impl Manifest {
                 p.push(Problem::SourceUrlInvalid(u.clone()));
             }
         }
-        for (field, index) in [("icon", self.icon), ("skeleton", self.skeleton)] {
+        let named = [("icon", self.icon), ("skeleton", self.skeleton)];
+        for (field, index) in named.into_iter().chain([("later", self.later)]) {
             if let Some(index) = index {
                 if index == 0 || index as usize > self.resources.len() {
                     p.push(Problem::ResourceIndexOutOfRange { field, index });
+                }
+            }
+        }
+        if let Some(later) = self.later {
+            if self.abi.major == vy_abi::ABI_MAJOR && self.abi.minor < 10 {
+                p.push(Problem::LaterTooNew {
+                    declared: self.abi.minor,
+                });
+            }
+            for (field, index) in named {
+                if index.is_some_and(|index| index >= later) {
+                    p.push(Problem::ComesLater { field });
                 }
             }
         }
@@ -817,6 +860,45 @@ impl Manifest {
             p.push(Problem::ManifestTooLarge { bytes: encoded });
         }
 
+        p
+    }
+}
+
+impl Manifest {
+    /// Every reason `bytes` are not resource `index` (from 1) of this
+    /// manifest: its length, its SHA-256 (SPEC-9.4.1) and, for a PNG, the
+    /// size its header gives (SPEC-8.1.2).
+    pub fn resource_problems(&self, index: u32, bytes: &[u8]) -> Vec<Problem> {
+        let mut p = Vec::new();
+        let at = (index as usize).checked_sub(1);
+        let Some(r) = at.and_then(|i| self.resources.get(i)) else {
+            return vec![Problem::ResourceIndexOutOfRange {
+                field: "resources",
+                index,
+            }];
+        };
+        if r.size != bytes.len() as u64 {
+            p.push(Problem::ResourceSizeMismatch {
+                index,
+                declared: r.size,
+                actual: bytes.len() as u64,
+            });
+        }
+        let actual = Hash::of(bytes);
+        if r.hash != actual {
+            p.push(Problem::ResourceHashMismatch { index, actual });
+        }
+        if let (Some(header), Some(declared)) = (image_dimensions(&r.mime, bytes), r.w.zip(r.h)) {
+            match header {
+                Some(actual) if actual != declared => p.push(Problem::ImageSizeMismatch {
+                    index,
+                    declared,
+                    actual,
+                }),
+                Some(_) => {}
+                None => p.push(Problem::ImageHeaderInvalid { index }),
+            }
+        }
         p
     }
 }

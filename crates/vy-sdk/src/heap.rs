@@ -27,9 +27,10 @@
 //!   and frees in a heap without holes pays for moving a pointer and not
 //!   for a list. When it is too small the smallest free block that fits is
 //!   used, and a large one of those becomes the current block.
-//! - A block grows in place when the block after it is free, and the
-//!   heap's last block grows into new pages ([`Heap::realloc`]), so a `Vec`
-//!   pushed to at the end of the heap does not move.
+//! - A block grows in place when the block after it is free, moves to a
+//!   free block that is large enough when there is one, and only then grows
+//!   into new pages, where it is if it is the heap's last
+//!   ([`Heap::realloc`]).
 //! - The heap grows by the pages a request is short of: what is free at
 //!   its end already counts.
 //!
@@ -452,15 +453,24 @@ impl<G: Grow> Heap<G> {
     }
 
     /// Give the block at `p`, which holds `old` bytes, room for `bytes`:
-    /// in place when it can be, which the heap's last block can as long as
-    /// there are pages, otherwise in a new block the old bytes are copied
-    /// to. Null, with the block untouched, at the memory cap.
+    /// in place when it can be, otherwise in a free block the old bytes are
+    /// copied to, and with new pages when there is none: in place for the
+    /// heap's last block. Null, with the block untouched, at the memory
+    /// cap.
     ///
     /// # Safety
     /// As [`Heap::dealloc`]; `old` is the size the block was asked for.
     pub unsafe fn realloc(&mut self, p: *mut u8, old: usize, bytes: usize) -> *mut u8 {
         if self.resize(p, bytes) {
             return p;
+        }
+        // A free block that is large enough comes before new pages. The
+        // other way round a page that lets a `Vec` grow at the end of the
+        // heap every frame grew by a page every few frames, with megabytes
+        // free further down.
+        let q = self.take(Self::block_size(bytes));
+        if !q.is_null() {
+            return self.moved(p, q, old.min(bytes));
         }
         // The heap's last block, with what is free after it, grows into
         // new pages where it is.
@@ -478,10 +488,17 @@ impl<G: Grow> Heap<G> {
             return p;
         }
         let q = self.alloc(Layout::from_size_align_unchecked(bytes, ALIGN));
-        if !q.is_null() {
-            ptr::copy_nonoverlapping(p, q, old.min(bytes));
-            self.dealloc(p);
+        if q.is_null() {
+            return q;
         }
+        self.moved(p, q, old.min(bytes))
+    }
+
+    /// Copy the first `bytes` of the block at `p` to the one at `q` and
+    /// free the block at `p`; `q`.
+    unsafe fn moved(&mut self, p: *mut u8, q: *mut u8, bytes: usize) -> *mut u8 {
+        ptr::copy_nonoverlapping(p, q, bytes);
+        self.dealloc(p);
         q
     }
 
