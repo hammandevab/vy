@@ -91,3 +91,7 @@ Skrivet av den som skrev koden.
 - **4, rättat:** `isContextLost()` frågas varje gång. Slut på grafikminne märks fortfarande sent.
 - **6, 7, 8 och 9, rättade,** utom strukturen i `CLAUDE.md`, som är ägarens fil.
 - **5, 10 och 11 står kvar.**
+- **Funnet efteråt, i Chrome** (det granskaren inte kunde pröva): en 3D-sida utan bild på sin första modell, som Hopp 3D,
+  stannade i webbvisningen. Skuggkartan låg kvar på enhet 0 där den hade gjorts, och WebGL 2 vägrar en vanlig sampler på en textur som
+  jämför. Rättat i `new_shadow_map`; `browser.mjs` är röd utan rättningen och 18 av 18 med den. Testet av kärnans GL-anrop väntade
+  77 i stället för 78, och `Rough::ball` fanns i byggen utan `gpu`: båda rättade.

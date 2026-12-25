@@ -1277,6 +1277,11 @@ impl Gl3d {
         ] {
             gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
         }
+        // Not left where it was made: a mesh with no image binds nothing, and
+        // WebGL 2 refuses a draw whose ordinary sampler has a texture that
+        // compares on its unit, used or not (INVALID_OPERATION), where
+        // desktop GL draws.
+        gl.bind_texture(gles::TEXTURE_2D, None);
         let shadow_fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
         gl.framebuffer_texture_2d(
