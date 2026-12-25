@@ -59,6 +59,7 @@ vy-sandbox.workspace = true
 vy-ipc.workspace = true
 # The gamepads (SPEC-L.33), the same way: `vy_shell::pad`.
 vy-pad.workspace = true
+vy-grants.workspace = true
 getrandom.workspace = true
 winit = { workspace = true, optional = true }
 softbuffer = { workspace = true, optional = true }

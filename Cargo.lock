@@ -3435,6 +3435,14 @@ name = "vy-glsl"
 version = "0.8.0"
 
 [[package]]
+name = "vy-grants"
+version = "0.8.0"
+dependencies = [
+ "vy-abi",
+ "vy-manifest",
+]
+
+[[package]]
 name = "vy-id"
 version = "0.8.0"
 dependencies = [
@@ -3632,6 +3640,7 @@ dependencies = [
  "vy-abi",
  "vy-audio",
  "vy-dl",
+ "vy-grants",
  "vy-id",
  "vy-ipc",
  "vy-keys",

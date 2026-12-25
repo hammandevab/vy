@@ -16,6 +16,7 @@ members = [
     "crates/vy-sandbox",
     "crates/vy-ipc",
     "crates/vy-pad",
+    "crates/vy-grants",
     "crates/vy-shell",
     "crates/vy-cli",
     "crates/vy-prov",
@@ -55,6 +56,7 @@ vy-audio = { path = "crates/vy-audio" }
 vy-sandbox = { path = "crates/vy-sandbox" }
 vy-ipc = { path = "crates/vy-ipc" }
 vy-pad = { path = "crates/vy-pad" }
+vy-grants = { path = "crates/vy-grants" }
 vy-runtime = { path = "crates/vy-runtime" }
 vy-room = { path = "crates/vy-room" }
 vy-sdk = { path = "crates/vy-sdk" }
