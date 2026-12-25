@@ -462,6 +462,14 @@ impl<G: Grow> Heap<G> {
         if self.resize(p, bytes) {
             return p;
         }
+        // A free block that is large enough comes before new pages. The
+        // other way round a page that lets a `Vec` grow at the end of the
+        // heap every frame grew by a page every few frames, with megabytes
+        // free further down.
+        let q = self.take(Self::block_size(bytes));
+        if !q.is_null() {
+            return self.moved(p, q, old.min(bytes));
+        }
         // The heap's last block, with what is free after it, grows into
         // new pages where it is.
         let b = p.sub(HEADER) as *mut Block;
@@ -478,10 +486,17 @@ impl<G: Grow> Heap<G> {
             return p;
         }
         let q = self.alloc(Layout::from_size_align_unchecked(bytes, ALIGN));
-        if !q.is_null() {
-            ptr::copy_nonoverlapping(p, q, old.min(bytes));
-            self.dealloc(p);
+        if q.is_null() {
+            return q;
         }
+        self.moved(p, q, old.min(bytes))
+    }
+
+    /// Copy the first `bytes` of the block at `p` to the one at `q` and
+    /// free the block at `p`; `q`.
+    unsafe fn moved(&mut self, p: *mut u8, q: *mut u8, bytes: usize) -> *mut u8 {
+        ptr::copy_nonoverlapping(p, q, bytes);
+        self.dealloc(p);
         q
     }
 

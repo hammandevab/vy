@@ -1125,6 +1125,59 @@ fn spec_5_3_3_heap_without_holes_touches_no_list() {
     drop(backing);
 }
 
+/// SPEC-4.2.4: a block that has to move to grow takes a free block that is
+/// large enough before the heap takes new pages, also when it is the
+/// heap's last block; and a page that every frame lets a list grow and
+/// makes what it keeps anew does not grow with the frames. Before, the last
+/// block always grew into new pages: such a page grew by some kilobytes a
+/// frame, with megabytes free, until it met its cap: the second heap here
+/// had 55 pages after 4 000 frames and all of its 64 after 12 000.
+#[test]
+fn spec_4_2_4_heap_grows_a_block_into_free_ones_first() {
+    const PAGES: usize = 64;
+    let layout = |bytes: usize| Layout::from_size_align(bytes, 8).unwrap();
+    let backing = alloc::vec![0u8; PAGES * PAGE + ALIGN];
+    // SAFETY: every pointer comes from the heap it is given back to.
+    unsafe {
+        let mut heap = heap_over(&backing, PAGES);
+        let hole = heap.alloc(layout(4 * PAGE));
+        let last = heap.alloc(layout(64));
+        heap.dealloc(hole);
+        let pages = heap.source().pages;
+        last.write_bytes(7, 64);
+        let grown = heap.realloc(last, 64, 2 * PAGE);
+        assert_eq!(grown, hole, "into the free block");
+        assert_eq!(heap.source().pages, pages, "no new pages");
+        assert!((0..64).all(|i| *grown.add(i) == 7));
+        heap.check();
+    }
+
+    let mut dice = Dice(5);
+    // SAFETY: as above.
+    unsafe {
+        let mut heap = heap_over(&backing, PAGES);
+        let mut kept: Vec<*mut u8> = (0..40).map(|_| heap.alloc(layout(700))).collect();
+        for frame in 0..12_000 {
+            let mut size = 64;
+            let mut list = heap.alloc(layout(size));
+            let to = 40_000 + dice.roll(60_000);
+            while size < to {
+                list = heap.realloc(list, size, size * 2);
+                assert!(!list.is_null(), "frame {frame}");
+                size *= 2;
+                let i = dice.roll(kept.len());
+                let anew = heap.alloc(layout(300 + dice.roll(900)));
+                heap.dealloc(core::mem::replace(&mut kept[i], anew));
+            }
+            heap.dealloc(list);
+        }
+        // The list and its copy are three pages, and what is kept is one.
+        assert!(heap.check() < 2 * PAGE);
+        let pages = heap.source().pages;
+        assert!(pages <= 16, "{pages} pages");
+    }
+}
+
 /// A small generator for the heap tests: the same numbers at every run.
 struct Dice(u64);
 
