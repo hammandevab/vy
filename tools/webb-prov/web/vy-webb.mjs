@@ -125,7 +125,7 @@ const PART_WAIT_MS = 15000;
  * is its bytes, `again` true when what came before was not the part (then
  * no cache may answer), and `give(hash, bytes)` throws when the core
  * refuses them. A part that does not come, or is not what the manifest
- * says, is put last and asked for again after a while, `tries` times in
+ * says, is asked for again after a while, `tries` times in
  * all; then the first error stops them all. Those after it do not wait for
  * it (granskning 0200, fynd 3). `wait(ms)` is the clock, and nothing more
  * is asked for once `goes()` is false.
@@ -166,7 +166,8 @@ export async function fetchParts(parts, { get, give, wait, goes = () => true, tr
         aside++;
         wait(Math.min(250 * 2 ** its.tried, PART_WAIT_MS)).then(() => {
           aside--;
-          parts.push(part);
+          // First among those left: it was asked for before them.
+          parts.unshift(part);
           rings();
         });
       }

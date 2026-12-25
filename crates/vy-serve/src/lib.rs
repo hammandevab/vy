@@ -1790,10 +1790,15 @@ fn respond(mut request: tiny_http::Request, reply: Reply) {
     let Some(place) = Place::take(long) else {
         return send();
     };
-    std::thread::spawn(move || {
+    // With no thread to be had the visitor gets no answer; the worker, and
+    // all the others, go on.
+    let sent = std::thread::Builder::new().spawn(move || {
         let _place = place;
         send();
     });
+    if let Err(e) = sent {
+        eprintln!("vy-serve: no thread to send {long} bytes on: {e}");
+    }
 }
 
 /// A body on its way on a thread of its own: how many there are and how

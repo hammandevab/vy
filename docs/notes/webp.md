@@ -40,8 +40,10 @@ Avkodaren läser en sidas egna byte, i samma process som för PNG, och får samm
 - En förlustfri fil kan bära kodtabeller för var fjärde pixel i sidled och höjdled och säger själv hur
   många. En giltig fil på 1 × 1 pixel och 4,7 MB fick avkodaren att ta 685 MB, för `set_memory_limit`
   gäller inte dem (granskning 0200, fynd 4). En fil som är större än bildens egna pixlar och lite till
-  avvisas därför. En stor bild fylld med sådana tabeller kan ändå ta flera hundra MB utöver sina pixlar
-  medan den avkodas. Det som håller den är flikens egen process och dess minnesgräns, inte avkodaren.
+  avvisas därför. Det räcker inte för en stor bild: en giltig fil på 1 900 × 1 900 pixlar och 16 MB, fylld
+  med sådana tabeller, tog 1 061 MB. Den håller avkodaren inte. I fönstret på Linux och Windows gör flikens
+  egen process och dess minnestak det: sidan dör och inget annat. I webbvisningen är det kärnans eget
+  minne. `vy-cli` har ingen flikprocess, och på macOS vaktas taket bara medan sidan laddas.
 - En panik i avkodaren blir ett nej till bilden, som för PNG.
 - Nattens fuzzning har fått ett mål till, `webp`.
 

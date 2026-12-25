@@ -28,10 +28,13 @@ med fönster hämtar som förut allt före start, och svarar alltid 1.
 - **Klienten bestämmer ordningen, inte sidan.** Filerna hämtas i manifestets ordning hur sidan än frågar,
   och alla hämtas (SPEC-M.4.3). Det servern ser är att sidan är öppen, och vid vilken fil den slutade
   vara det. Det är nytt: förut kom allt i ett svar. En sida utan `net` som stoppar sig själv vid en vald
-  tidpunkt kan därför säga ungefär sju bitar per besök med 600 filer (granskning 0200, fynd 5), och bara
-  medan filerna kommer, inte när webbläsaren redan har dem. Att hämta klart åt en stängd sida går inte, och
-  åt en stannad skulle det kosta alla andra 100 MB för något en sida lika gärna kan säga med hur länge
-  den får vara öppen. Det får stå så.
+  tidpunkt säger ungefär sju bitar per besök med 600 filer, och en som gör sina frames långsamma i en
+  takt den väljer syns i hur tätt filerna hämtas: i ett prov kom 12–13 frågor på 160 ms när sidan var
+  långsam och 26–33 när den var snabb (granskning 0200, fynd 5). Det är alltså en långsam kanal ut till
+  den egna sajten, så länge filerna kommer och bara om webbläsaren inte redan har dem. Den når inte dit
+  sidan vill, bara dit den hämtades ifrån. Att hämta i en jämn takt och hämta klart åt en stängd sida
+  skulle stänga den och kosta alla andra tid och 100 MB. Ägaren avgör det innan bilagan fryses; till dess
+  får det stå så.
   Undantaget är en sida som redan har fått `net` till den origin den kom ifrån: den kan säga vad den vill
   dit ändå, och för den får det sidan väntar på gå först. Kärnan lämnar bara ut vad en sådan sida har
   frågat efter (`Page::asked_for`), så att värden runt den inte kan göra fel.
