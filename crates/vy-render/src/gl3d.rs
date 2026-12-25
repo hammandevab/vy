@@ -3625,17 +3625,18 @@ mod tests {
             FRAGMENT.contains(&format!("{base:.1} + {by_gloss:.1} * gloss")),
             "the exponent of the highlight"
         );
-        let reach = m3::SHADOW_TAPS / 2;
-        for axis in ["dy", "dx"] {
-            assert!(
-                FRAGMENT.contains(&format!(
-                    "for (int {axis} = -{reach}; {axis} <= {reach}; {axis}++)"
-                )),
-                "the texels round the point, along {axis}"
-            );
-        }
+        // Three texels a side, the first two as one reading between them
+        // that counts twice, and the third for itself.
+        let reach = (m3::SHADOW_TAPS / 2) as f32;
+        let (pair, last) = (reach - 0.5, reach);
+        assert!(
+            FRAGMENT.contains(&format!("vec4(at - {pair:.1}, at + {last:.1})")),
+            "the texels round the point"
+        );
         let texels = (m3::SHADOW_TAPS * m3::SHADOW_TAPS) as f32;
-        assert!(FRAGMENT.contains(&format!("return lit / {texels:.1};")));
+        assert!(FRAGMENT.contains(&format!(
+            "+ textureLod(map, vec3(q.zw, z), 0.0)) / {texels:.1};"
+        )));
         assert_eq!(SIDE, 2048);
     }
 
