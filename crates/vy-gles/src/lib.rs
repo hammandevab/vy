@@ -1,10 +1,10 @@
-//! The GL the GPU path ([`crate::gl`]) draws with: the calls, constants
+//! The GL the GPU path (`vy_render::gl`) draws with: the calls, constants
 //! and handles of OpenGL ES 3.0 that it uses, and no others
 //! (docs/webb/W3.md). A context gives them by implementing [`Gl`]:
 //!
 //! - the window's, through `glow` (feature `gl`): each call is `glow`'s
 //!   call of the same name, with the same arguments;
-//! - the web view's core, through WebGL 2 (feature `gpu` alone): each call
+//! - the web view's core, through WebGL 2: each call
 //!   is the WebGL 2 call of the same name in the glue
 //!   (`tools/webb-prov/src/webgl.rs`).
 //!
@@ -842,21 +842,21 @@ mod with_glow {
     }
 }
 
-/// A stopwatch for the GL path's statistics ([`crate::gl::GlStats`],
-/// [`crate::FrameInfo`]): `std::time::Instant` where there is one, and
+/// A stopwatch for the GL path's statistics (`vy_render::gl::GlStats`,
+/// `vy_render::FrameInfo`): `std::time::Instant` where there is one, and
 /// none in the web view's core, where `wasm32-unknown-unknown` has no
 /// clock (`Instant::now` panics there): every reading is then zero.
-pub(crate) struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
+pub struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
 
 impl Stopwatch {
-    pub(crate) fn start() -> Stopwatch {
+    pub fn start() -> Stopwatch {
         Stopwatch(
             #[cfg(not(target_arch = "wasm32"))]
             std::time::Instant::now(),
         )
     }
 
-    pub(crate) fn elapsed(&self) -> std::time::Duration {
+    pub fn elapsed(&self) -> std::time::Duration {
         #[cfg(not(target_arch = "wasm32"))]
         return self.0.elapsed();
         #[cfg(target_arch = "wasm32")]
@@ -953,9 +953,12 @@ mod tests {
     #[test]
     fn w3_the_gpu_path_names_only_the_interface() {
         for (file, src) in [
-            ("gl.rs", include_str!("gl.rs")),
-            ("gl3d.rs", include_str!("gl3d.rs")),
-            ("renderer.rs", include_str!("renderer.rs")),
+            ("gl.rs", include_str!("../../vy-render/src/gl.rs")),
+            ("gl3d.rs", include_str!("../../vy-render/src/gl3d.rs")),
+            (
+                "renderer.rs",
+                include_str!("../../vy-render/src/renderer.rs"),
+            ),
         ] {
             assert!(!src.contains(concat!("glow", "::")), "{file} names glow");
         }

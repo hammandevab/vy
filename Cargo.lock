@@ -3424,6 +3424,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-gles"
+version = "0.8.0"
+dependencies = [
+ "glow",
+]
+
+[[package]]
+name = "vy-glsl"
+version = "0.8.0"
+
+[[package]]
 name = "vy-id"
 version = "0.8.0"
 dependencies = [
@@ -3526,11 +3537,12 @@ name = "vy-render"
 version = "0.8.0"
 dependencies = [
  "cosmic-text",
- "glow",
  "png",
  "tiny-skia",
  "vy-abi",
  "vy-dl",
+ "vy-gles",
+ "vy-glsl",
  "vy-text",
 ]
 

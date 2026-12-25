@@ -281,6 +281,28 @@ mod tests {
         }
     }
 
+    /// An edge along the columns is evened as one along the rows: a picture
+    /// turned over its diagonal gives the same turned.
+    #[test]
+    fn spec_l_7_5_columns_are_evened_as_rows() {
+        let n = 36;
+        for f in [
+            (|x, y| if y < 5 + x / 6 { 20 } else { 220 }) as fn(usize, usize) -> u8,
+            |x, y| if y == 12 - x / 6 { 20 } else { 220 },
+            |x, y| if y > 20 - x / 9 { 60 } else { 190 },
+        ] {
+            let mut rows = picture(n, n, f);
+            let mut columns = picture(n, n, |x, y| f(y, x));
+            let was = columns.clone();
+            evened(&mut rows, n, n);
+            evened(&mut columns, n, n);
+            assert!(columns != was);
+            for (x, y) in (0..n).flat_map(|x| (0..n).map(move |y| (x, y))) {
+                assert_eq!(grey(&columns, n, x, y), grey(&rows, n, y, x), "{x} {y}");
+            }
+        }
+    }
+
     /// A faint edge and one in the dark are no edges, and a pixel outside
     /// is the nearest in the window.
     #[test]

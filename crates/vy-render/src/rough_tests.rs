@@ -426,7 +426,8 @@ fn spec_9_3_3_what_is_said_to_fit_does() {
                         fits += 1;
                     }
                     // Counted out to the last triangle it is told, but for
-                    // a MANY's 64 units an instance.
+                    // a MANY's 64 units an instance: so few triangles are
+                    // never given up.
                     None => {
                         let many = 64 * lay.meshes.len() as u64;
                         assert!(exact.units + many + spare >= budget || exact.cut.is_some());
@@ -437,4 +438,132 @@ fn spec_9_3_3_what_is_said_to_fit_does() {
         }
     }
     assert!(fits > 400 && not > 400, "{fits} and {not}");
+}
+
+/// SPEC-9.3.3: nor with numbers chosen for it. A joint that pulls out a
+/// thousand times or a million what the mesh's matrix pushes in as much
+/// again: the numbers on the way are far larger than the triangles, and so
+/// is what they are off by (review 0199, finding 2).
+#[test]
+fn spec_9_3_3_a_joint_that_pulls_out_what_the_matrix_pushes_in() {
+    let mut dice = Dice(0x199);
+    let (mut positions, mut indices) = (Vec::new(), Vec::new());
+    for _ in 0..900 {
+        let at = dice.point(1.0);
+        for _ in 0..3 {
+            indices.push(positions.len() as u16);
+            let by = dice.point(0.001);
+            positions.push(core::array::from_fn(|k| at[k] + by[k]));
+        }
+    }
+    let n = positions.len();
+    let images = models(vec![Model {
+        normals: vec![[0.0, 0.0, -1.0]; n],
+        uvs: vec![[0.0, 0.0]; n],
+        colors: vec![[255; 3]; n],
+        len: (12 + 44 * n + 2 * indices.len()) as u64,
+        positions,
+        indices,
+        skin: Some(Skin {
+            joints: 1,
+            of: vec![[0; 4]; n],
+            weights: vec![[255, 0, 0, 0]; n],
+        }),
+    }]);
+    // As much longer along a way that is none of the axes.
+    let u = [0.6f64, 0.48, 0.64];
+    let along = |much: f64, z: f32| -> [f32; 12] {
+        core::array::from_fn(|k| match (k / 4, k % 4) {
+            (r, 3) => [0.0, 0.0, z][r],
+            (r, c) => (f64::from(u8::from(r == c)) + (much - 1.0) * u[r] * u[c]) as f32,
+        })
+    };
+    let mut worst = 0.0f64;
+    for much in [1.0, 1e2, 1e3, 1e4, 1e5, 1e6] {
+        let ops = [
+            Op::Scene(Scene {
+                focal: 800.0,
+                centre: [640.0, 400.0],
+                near: 0.1,
+                ..stage()
+            }),
+            Op::Bend(Bend {
+                mesh: Mesh {
+                    matrix: along(1.0 / much, 3.0),
+                    ..crate::stage::mesh()
+                },
+                joints: vec![along(much, 0.0)],
+            }),
+        ];
+        worst = worst.max(dearest(&ops, &images, 1280, 800));
+    }
+    assert!(worst <= 1.0, "{worst}");
+}
+
+/// Nor one that goes through a `near` that is next to nothing beside its
+/// numbers: what is cut there lands anywhere (the same finding).
+#[test]
+fn spec_9_3_3_triangles_through_a_near_that_is_next_to_nothing() {
+    let mut dice = Dice(0x0EA2);
+    let mut worst = 0.0f64;
+    for near in [0.1f32, 1e-2, 1e-3, 1e-4, 1e-5, vy_abi::m3::MIN_NEAR] {
+        for deep in [10.0f32, 1e2, 1e3, 1e5] {
+            let (mut positions, mut indices) = (Vec::new(), Vec::new());
+            for _ in 0..200 {
+                for z in [-deep, deep, deep] {
+                    indices.push(positions.len() as u16);
+                    // All of it to the right of the window.
+                    let x = deep * (3.0 + dice.upto(0.1).abs());
+                    let far = z * (0.5 + dice.upto(0.5).abs());
+                    positions.push([x, dice.upto(0.1 * deep), far]);
+                }
+            }
+            let n = positions.len();
+            let images = models(vec![Model {
+                normals: vec![[0.0, 0.0, -1.0]; n],
+                uvs: vec![[0.0, 0.0]; n],
+                colors: vec![[255; 3]; n],
+                len: (8 + 36 * n + 2 * indices.len()) as u64,
+                positions,
+                indices,
+                skin: None,
+            }]);
+            let ops = [
+                Op::Scene(Scene {
+                    focal: 800.0,
+                    centre: [640.0, 400.0],
+                    near,
+                    far: 1e6,
+                    ..stage()
+                }),
+                Op::Mesh(crate::stage::mesh()),
+            ];
+            worst = worst.max(dearest(&ops, &images, 1280, 800));
+        }
+    }
+    assert!(worst <= 1.0, "{worst}");
+}
+
+/// The most a part of what is drawn costs beside what is said of it.
+fn dearest(ops: &[Op], images: &ImageCache, w: usize, h: usize) -> f64 {
+    let lay = layer(ops, images).expect("a layer that holds");
+    let counting = Counting::new(&lay, 1.0, w, h);
+    let mut worst = 0.0f64;
+    for d in &lay.meshes {
+        let rough = images.models.rough(d.mesh.model).unwrap();
+        let stand = Stand::new(&d.mesh.matrix, d.joints);
+        let mut left = vec![0u32];
+        while let Some(k) = left.pop() {
+            let its = counting.triangles(d, rough.triangles(k)) as f64;
+            let most = counting.at_most(d, rough, k, &stand);
+            let most = most.unwrap_or(f64::INFINITY);
+            if its > 0.0 {
+                worst = worst.max(its / most.max(1e-9));
+            }
+            if let Some((a, b)) = rough.halves(k) {
+                left.extend([a, b]);
+            }
+        }
+    }
+    worst
 }

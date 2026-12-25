@@ -1115,6 +1115,10 @@ pub(crate) fn charge_at_most(
     }
     let fits = budget.saturating_sub(spare) as f64;
     if used > fits {
+        // Of a layer near the budget most would be counted here, one part
+        // at a time: then [`charge`] is the quicker.
+        let all: usize = layer.meshes.iter().map(|d| d.model.indices.len() / 3).sum();
+        let mut left = (all / GIVES_UP).max(LEAST_COUNTED);
         let mut parts = std::collections::BinaryHeap::from(parts);
         while let Some(Largest { most, mesh, part }) = parts.pop() {
             let (d, stand) = (&layer.meshes[mesh as usize], &stands[mesh as usize]);
@@ -1128,7 +1132,11 @@ pub(crate) fn charge_at_most(
                         it += most;
                     }
                 }
-                None => it = counting.triangles(d, rough.triangles(part)) as f64,
+                None => {
+                    let these = rough.triangles(part);
+                    left = left.checked_sub(these.len())?;
+                    it = counting.triangles(d, these) as f64;
+                }
             }
             used += (it - most) / share;
             if used <= fits {
@@ -1142,6 +1150,13 @@ pub(crate) fn charge_at_most(
         cut: None,
     })
 }
+
+/// [`charge_at_most`] gives up when it has counted one triangle in so many,
+/// but never before so many.
+#[cfg(any(feature = "gpu", test))]
+const GIVES_UP: usize = 8;
+#[cfg(any(feature = "gpu", test))]
+const LEAST_COUNTED: usize = 4096;
 
 /// A part of a mesh (`rough.rs`) and what it costs at the most, before the
 /// share of a LOOK: the greater is the one that costs more.

@@ -834,6 +834,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-gles"
+version = "0.8.0"
+
+[[package]]
+name = "vy-glsl"
+version = "0.8.0"
+
+[[package]]
 name = "vy-keys"
 version = "0.8.0"
 
@@ -860,6 +868,8 @@ dependencies = [
  "tiny-skia",
  "vy-abi",
  "vy-dl",
+ "vy-gles",
+ "vy-glsl",
  "vy-text",
 ]
 

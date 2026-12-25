@@ -56,8 +56,11 @@ pub(crate) struct Stand {
     m: ([f32; 12], f32),
     /// For a `BEND`, the same for each joint, the mesh's own after it.
     joints: Vec<([f32; 12], f32)>,
-    /// How far out the numbers go on the way there.
+    /// How far out the numbers go on the way there: what the joints and the
+    /// matrix move, and how much larger a joint makes the model at the most
+    /// before the matrix makes it smaller again.
     far: f32,
+    pulls: f32,
 }
 
 impl Stand {
@@ -66,6 +69,7 @@ impl Stand {
         let size = stretch(m);
         let joints = joints.unwrap_or(&[]);
         let most = joints.iter().map(far).fold(0.0, f32::max);
+        let pulls = joints.iter().map(stretch).fold(0.0, f32::max);
         let after = |j: &[f32; 12]| {
             let j = core::array::from_fn(|k| {
                 let (r, c) = (4 * (k / 4), k % 4);
@@ -82,6 +86,7 @@ impl Stand {
             m: (*m, size),
             joints: joints.iter().map(after).collect(),
             far: most * size + far(m),
+            pulls: pulls * size,
         }
     }
 }
@@ -196,7 +201,8 @@ impl Rough {
             return Some(part.placed(&stand.m.0, stand.m.1));
         }
         let its = &self.joints[part.joints.0 as usize..part.joints.1 as usize];
-        Some(part.bent(its, &stand.joints, stand.far))
+        let first = stand.far + stand.pulls * (len(part.ball.0) + part.ball.1);
+        Some(part.bent(its, &stand.joints, first))
     }
 
     /// The ball round all of the model, before it is placed.
@@ -497,6 +503,10 @@ impl Placed {
         let (z0, z1) = (e[2] - r, e[2] + r);
         if z1 < sc.near || z0 > sc.far {
             return 0.0;
+        }
+        if z0 < sc.near && off > 1e-4 * sc.near {
+            // What is cut at `near` may land on the other side of the eye.
+            return self.n * w as f64 * h as f64;
         }
         let near = f64::from(z0.max(sc.near));
         let far = f64::from(z1.min(sc.far)).max(near);

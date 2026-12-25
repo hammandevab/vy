@@ -3,7 +3,7 @@
 //! `TOON` costs, and that the one who draws does not trust it.
 
 use vy_abi::m3;
-use vy_dl::{DisplayList, Glass, Many, Mesh, Op, Scene, Shade, Toon};
+use vy_dl::{DisplayList, Glass, Grade, Many, Mesh, Op, Scene, Shade, Toon};
 
 use crate::raster::OP_UNITS;
 use crate::scene3d::{charge, hard, layer, toned};
@@ -396,13 +396,12 @@ fn spec_l_6_4_the_drawer_does_not_trust_a_toon() {
     }
 }
 
-/// SPEC-L.7.5: the picture of a list with a `TOON`, with a `GRADE` or
-/// without, is evened, and that of one without is not: the square turned a
-/// little has colours along its edges that are neither its own nor the
-/// sky's.
+/// SPEC-L.7.5: the picture of a list with a `TOON` that changes nothing
+/// else is that of the list without it, evened, with a `GRADE` or without:
+/// after the colour of the picture and its sharpness.
 #[test]
 fn spec_l_7_5_a_list_with_a_toon_is_evened() {
-    let between = |toon: Option<Toon>| {
+    let drawn = |toon: Option<Toon>, grade: Option<Grade>| {
         let mut dl = DisplayList::new();
         dl.begin().unwrap();
         dl.scene(&scene()).unwrap();
@@ -413,22 +412,37 @@ fn spec_l_7_5_a_list_with_a_toon_is_evened() {
         };
         dl.mesh(&turned, 2, 4).unwrap();
         dl.look(&look()).unwrap();
+        if let Some(g) = grade {
+            dl.grade(&g).unwrap();
+        }
         if let Some(t) = toon {
             dl.toon(&t).unwrap();
         }
         dl.end().unwrap();
-        let p = picture(dl.bytes(), &cache());
-        let (dark, light) = ([0, 0, 0], pixel(&p, 16, 16));
-        // Along the row through the middle of the square's upper edge.
-        (0..32)
-            .flat_map(|x| (5..11).map(move |y| (x, y)))
-            .map(|(x, y)| pixel(&p, x, y))
-            .filter(|v| *v != dark && *v != light && *v != pixel(&p, 1, 1))
-            .count()
+        picture(dl.bytes(), &cache())
     };
-    // Lines on a turned square: whole pixels of ink, but for the evening.
-    let lined = between(Some(toon(0, 1.0)));
-    assert!(lined > 12, "{lined}");
+    let nothing = Toon {
+        soft: 0.0,
+        shadow: [1.0; 3],
+        flat: 0.0,
+        ..toon(0, 0.0)
+    };
+    let strong = Grade {
+        saturation: 1.4,
+        contrast: 1.2,
+        warmth: 0.2,
+        vignette: 0.4,
+        sharpen: 0.8,
+    };
+    for grade in [None, Some(strong)] {
+        let without = drawn(None, grade);
+        let mut evened = without.clone();
+        crate::even::evened(&mut evened, 32, 32);
+        assert!(evened != without, "there is an edge to even: {grade:?}");
+        assert!(drawn(Some(nothing), grade) == evened, "{grade:?}");
+        // And lines on it: whole pixels of ink, but for the evening.
+        assert!(drawn(Some(toon(0, 1.0)), grade) != evened);
+    }
 }
 
 /// SPEC-L.6.5, SPEC-9.3.3: a `TOON` costs an op and a unit a pixel for its
