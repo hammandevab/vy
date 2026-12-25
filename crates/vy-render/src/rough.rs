@@ -206,6 +206,7 @@ impl Rough {
     }
 
     /// The ball round all of the model, before it is placed.
+    #[cfg(feature = "gpu")]
     pub(crate) fn ball(&self) -> Option<Ball> {
         self.parts.first().map(|p| p.ball)
     }
