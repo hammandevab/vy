@@ -7,10 +7,13 @@ use vy_abi::err;
 use vy_render::{Resource, RgbaImage};
 
 /// A page of one memory page whose events call `res_read(a, b, c, d)` (2),
-/// draw resource `a` in a list of its own (3), and have each frame from
-/// then on read `a` bytes from the start of file 2 (4).
+/// draw resource `a` in a list of its own (3), have each frame from then on
+/// read `a` bytes from the start of file 2 (4), ask whether resource `a` is
+/// here (5) and open it as a sound (6).
 const PAGE: &str = r#"(module
     (import "vy" "res_read" (func $res_read (param i32 i32 i32 i32) (result i32)))
+    (import "vy" "res_ready" (func $res_ready (param i32) (result i32)))
+    (import "vy" "snd_open" (func $snd_open (param i32) (result i32)))
     (import "vy" "dl_begin" (func $dl_begin (result i32)))
     (import "vy" "dl_end" (func $dl_end (result i32)))
     (import "vy" "dl_image" (func $dl_image (param f32 f32 f32 f32 i32 i32) (result i32)))
@@ -30,6 +33,10 @@ const PAGE: &str = r#"(module
             (local.set $r (call $dl_image (f32.const 0) (f32.const 0) (f32.const 2) (f32.const 2) (local.get $a) (i32.const 0)))
             (drop (call $dl_end))
             (return (local.get $r))))
+        (if (i32.eq (local.get $kind) (i32.const 5)) (then
+            (return (call $res_ready (local.get $a)))))
+        (if (i32.eq (local.get $kind) (i32.const 6)) (then
+            (return (call $snd_open (local.get $a)))))
         (global.set $max (local.get $a))
         i32.const 0)
     (func (export "vy_resize") (param i32 i32 f32))
@@ -38,9 +45,14 @@ const PAGE: &str = r#"(module
 
 /// The page with an image, a file of 1 000 bytes and an empty file.
 fn loaded() -> Runtime {
+    started(&files(), &[])
+}
+
+/// What it has: an image, a file of 1 000 bytes and an empty file.
+fn files() -> Vec<Resource> {
     let mut image = RgbaImage::new(2, 2);
     image.data.fill(200);
-    let resources = vec![
+    vec![
         Resource::with_size(image.encode_png().unwrap(), 2, 2),
         Resource {
             bytes: (0..1000u32).map(|i| (i * 7 % 251) as u8).collect(),
@@ -50,10 +62,20 @@ fn loaded() -> Runtime {
             bytes: Vec::new(),
             pixels: Some(Resource::DATA),
         },
-    ];
+    ]
+}
+
+/// The page started with `files`, those in `coming` still on their way:
+/// with none of their bytes, as whoever loads the page has none.
+fn started(files: &[Resource], coming: &[u16]) -> Runtime {
+    let mut resources = files.to_vec();
+    for &id in coming {
+        resources[usize::from(id) - 1].bytes.clear();
+    }
     let wasm = wat::parse_str(PAGE).unwrap();
     let options = Options {
         resources,
+        coming: coming.iter().copied().collect(),
         ..Options::default()
     };
     let mut rt = Runtime::load(&wasm, &sha256(&wasm), options).unwrap();
@@ -144,6 +166,79 @@ fn spec_l_32_3_every_byte_is_paid_for() {
     assert_eq!(cost(1000), 1000 * FUEL_PER_FILE_BYTE);
     assert_eq!(cost(5000), 1000 * FUEL_PER_FILE_BYTE, "what is copied");
     assert_eq!(cost(-1), 0);
+}
+
+/// Event `kind` with `id`, and what the page answered.
+fn ask(rt: &mut Runtime, kind: i32, id: i32) -> i32 {
+    rt.event(kind, id, 0, 0, 0).unwrap();
+    rt.last_event_result()
+}
+
+/// SPEC-M.4.1: every resource of a page started with all of them is here,
+/// and one on its way is not, until it has come; what is no resource is
+/// refused.
+#[test]
+fn spec_m_4_1_a_resource_is_here_or_on_its_way() {
+    let mut all = loaded();
+    let mut some = started(&files(), &[1, 2]);
+    for id in 1..=3 {
+        assert_eq!(ask(&mut all, 5, id), 1, "{id}");
+        assert_eq!(ask(&mut some, 5, id), i32::from(id == 3), "{id}");
+    }
+    for id in [0, 4, -1, 65_537, i32::MIN, i32::MAX] {
+        assert_eq!(ask(&mut some, 5, id), err::E_RESOURCE, "{id}");
+    }
+    assert!(some.arrived(2, files()[1].clone()));
+    assert_eq!([1, 2, 3].map(|id| ask(&mut some, 5, id)), [0, 1, 1]);
+    // One that is here, or that the package has not, does not come.
+    for id in [0, 2, 3, 4] {
+        assert!(!some.arrived(id, Resource::new(vec![1])), "{id}");
+    }
+    assert_eq!(read(&mut some, 2, 0, 100, 0), 1000, "and is what it was");
+}
+
+/// SPEC-M.4.2: on its way it can be neither read, drawn nor opened as a
+/// sound, and is as if it had always been here when it has come: the same
+/// list, the same bytes.
+#[test]
+fn spec_m_4_2_nothing_is_done_with_what_has_not_come() {
+    let mut all = loaded();
+    let mut some = started(&files(), &[1, 2, 3]);
+    for _ in 0..2 {
+        assert_eq!(ask(&mut some, 3, 1), err::E_RESOURCE, "drawn");
+        assert_eq!(read(&mut some, 2, 0, 0, 0), err::E_RESOURCE, "read");
+        assert_eq!(ask(&mut some, 6, 2), err::E_RESOURCE, "opened");
+    }
+    assert_eq!(some.image_cache().decodes(), 0, "and it is not tried");
+    for (id, resource) in (1..).zip(files()) {
+        assert!(some.arrived(id, resource));
+    }
+    for rt in [&mut all, &mut some] {
+        assert_eq!(ask(rt, 3, 1), err::OK);
+        assert_eq!(read(rt, 2, 0, 100, 1000), 1000);
+        // It is raw data, though no sound (SPEC-M.2.2).
+        assert_eq!(ask(rt, 6, 2), err::E_ARG);
+        assert_eq!(read(rt, 3, 0, 100, 5), 0, "an empty file");
+    }
+    assert_eq!(all.read_memory(0, 2000), some.read_memory(0, 2000));
+    assert_eq!(all.display_list(), some.display_list());
+}
+
+/// SPEC-M.4.3: what the page has asked about is told once to whoever
+/// fetches, and not what is here.
+#[test]
+fn spec_m_4_3_what_is_asked_about_is_told_once() {
+    let mut rt = started(&files(), &[1, 2]);
+    assert_eq!(rt.take_asked(), []);
+    for id in [3, 2, 2, 0, 2] {
+        ask(&mut rt, 5, id);
+    }
+    assert_eq!(rt.take_asked(), [2]);
+    for id in [2, 1] {
+        ask(&mut rt, 5, id);
+    }
+    assert!(rt.arrived(1, files()[0].clone()));
+    assert_eq!(rt.take_asked(), [], "one that came is not asked for");
 }
 
 /// SPEC-4.3.4: a page whose manifest says 1.8 may not import it.

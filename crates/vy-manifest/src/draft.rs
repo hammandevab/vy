@@ -71,6 +71,9 @@ pub struct Draft {
     /// Skeleton resource index.
     #[serde(default)]
     pub skeleton: Option<u32>,
+    /// The first resource that may come once the page has started (ABI 1.10).
+    #[serde(default)]
+    pub later: Option<u32>,
     /// Embedded pages.
     #[serde(default)]
     pub embeds: Vec<String>,
@@ -182,6 +185,7 @@ impl Draft {
             icon: self.icon,
             source_url: self.source_url.clone(),
             skeleton: self.skeleton,
+            later: self.later,
             chunks: Vec::new(),
             embeds: self.embeds.clone(),
             next_key_id: self.next_key_id.clone(),

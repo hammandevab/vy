@@ -1019,6 +1019,13 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
     )?;
     linker.func_wrap(
         m,
+        "res_ready",
+        |mut c: Caller<'_, Wasm>, id: i32| -> wasmtime::Result<i32> {
+            with_memory(&mut c, |_, host| host::res_ready(host, id))
+        },
+    )?;
+    linker.func_wrap(
+        m,
         "snd_open",
         |mut c: Caller<'_, Wasm>, id: i32| -> wasmtime::Result<i32> {
             with_memory(&mut c, |_, host| host::snd_open(host, id))

@@ -404,6 +404,10 @@ pub struct Manifest {
     /// Resource index of a skeleton display list (1.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skeleton: Option<u32>,
+    /// Resource index of the first resource that may come once the page has
+    /// started (ABI 1.10, SPEC-M.4.1): that one and those after it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub later: Option<u32>,
     /// Streamed module chunks (1.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chunks: Vec<Blob>,
@@ -539,6 +543,9 @@ impl Manifest {
         }
         if let Some(i) = self.skeleton {
             m.field("skeleton", |e| cbor::uint(e, u64::from(i)));
+        }
+        if let Some(i) = self.later {
+            m.field("later", |e| cbor::uint(e, u64::from(i)));
         }
         if !self.chunks.is_empty() {
             m.field("chunks", |e| {
@@ -808,6 +815,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
     let mut icon = None;
     let mut source_url = None;
     let mut skeleton = None;
+    let mut later = None;
     let mut chunks = Vec::new();
     let mut embeds = Vec::new();
     let mut next_key_id = None;
@@ -857,6 +865,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
             "icon" => icon = Some(r.u32("icon")?),
             "source_url" => source_url = Some(r.text()?.to_string()),
             "skeleton" => skeleton = Some(r.u32("skeleton")?),
+            "later" => later = Some(r.u32("later")?),
             "chunks" => {
                 let n = r.array()?;
                 non_empty_array(r, n, "chunks")?;
@@ -909,6 +918,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
         icon,
         source_url,
         skeleton,
+        later,
         chunks,
         embeds,
         next_key_id,

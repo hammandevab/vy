@@ -1,7 +1,7 @@
 // The web view (W2, docs/webb/W2.md): one of the site's own pages, shown
 // in the browser from the address /webb/<page>. vy-serve serves this file
 // with the HTML around it, only for the pages the web view can run; the
-// page and the core run in a Worker (vy-webb.mjs, openWorkerPackage), and
+// page and the core run in a Worker (vy-webb.mjs, openWorkerParts), and
 // this thread passes the keyboard, the pointer and the window to it and
 // puts what comes back on the canvas. A page that draws with the 3D layer
 // (W3, docs/webb/W3.md) has the canvas moved to the Worker, where the core
@@ -32,13 +32,15 @@
 // no identity key are ever here.
 
 import {
-  openWorkerPackage, readCapped, physical, Stopped, OverBudget,
-  MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
+  openWorkerParts, readCapped, physical, Stopped, OverBudget,
+  MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
 } from './vy-webb.mjs';
 
-/** The client's media type for a package (SPEC-7.2.1). */
-const MEDIA_PACKAGE = 'application/vy-package+zstd';
+/** The media type of a page's bare manifest (SPEC-7.2.1). */
+const MEDIA_MANIFEST = 'application/vy-manifest+cbor';
+/** A part of the page that has not sent a byte for so long is asked for again. */
+const PART_STALLS_MS = 15000;
 /** Where the web view lives on the site. */
 const PREFIX = '/webb/';
 /**
@@ -98,6 +100,63 @@ async function fetchHere(path, cap, accept) {
   });
   if (r.status !== 200) throw new Error(`${path}: status ${r.status}`);
   return readCapped(r, cap);
+}
+
+/**
+ * A part of the page (`{hash, size}`), by its hash: from the browser's own
+ * cache when it has been here before, for the server says it never changes
+ * (SPEC-7.3.1), and past it when `again`. `came` is told of its bytes.
+ */
+async function fetchPart(part, again, came) {
+  const stop = new AbortController();
+  let clock = null;
+  const waits = () => {
+    clearTimeout(clock);
+    clock = setTimeout(() => stop.abort(new Error('nätet svarar inte')), PART_STALLS_MS);
+  };
+  try {
+    waits();
+    const r = await fetch(here(`/_vy/${part.hash}`), {
+      credentials: 'omit', redirect: 'error', cache: again ? 'reload' : 'default', signal: stop.signal,
+    });
+    if (r.status !== 200) {
+      const e = new Error(`/_vy/${part.hash.slice(0, 8)}: status ${r.status}`);
+      e.gone = r.status === 404;
+      throw e;
+    }
+    return await readCapped(r, part.size, (n) => { waits(); came(n); });
+  } finally {
+    clearTimeout(clock);
+  }
+}
+
+/**
+ * What fetchParts needs of this browser. The row says how much of the page
+ * is here while the parts it starts with come; `gone` is called for a part
+ * the site no longer has, for it has another version of the page.
+ */
+function fetching(gone) {
+  let all = 0;
+  let here = 0;
+  const mb = (n) => (n / 1e6).toFixed(all < 10e6 ? 1 : 0).replace('.', ',');
+  return {
+    told: (parts) => { all = parts.reduce((n, p) => n + p.size, 0); },
+    get: async (part, again) => {
+      let came = 0;
+      try {
+        return await fetchPart(part, again, (n) => {
+          came += n;
+          here += n;
+          if (all > 1e6 && document.body.dataset.state === 'fetching') say(`Laddar … ${mb(Math.min(here, all))} av ${mb(all)} MB`, 'fetching');
+        });
+      } catch (e) {
+        here -= came;
+        if (e.gone) gone();
+        throw e;
+      }
+    },
+    wait: (ms) => new Promise((done) => { setTimeout(done, ms); }),
+  };
 }
 
 /** The core: vy-webb.wasm beside this file, compiled. */
@@ -175,14 +234,16 @@ async function main() {
   // vy_init, say) waits, and is taken when it is.
   const early = [];
   let hostSaid = (h) => early.push(h);
+  // The site no longer has a part of this page: it has published another.
+  let replaced = () => {};
   try {
-    const [core, bytes, keys] = await Promise.all([
+    const [core, manifest, keys] = await Promise.all([
       compileCore(),
-      fetchHere(`/${name}`, MAX_PACKAGE_DOWNLOAD_BYTES, MEDIA_PACKAGE),
+      fetchHere(`/${name}`, MAX_MANIFEST_BYTES, MEDIA_MANIFEST),
       // The site's key file, or none: the core says what that means.
       fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
-    page = await openWorkerPackage(core, bytes, keys, {
+    page = await openWorkerParts(core, manifest, keys, fetching(() => replaced()), {
       live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: true,
     });
   } catch (e) {
@@ -324,6 +385,16 @@ async function main() {
     }
   };
   requestAnimationFrame(loop);
+
+  // What the page started without comes while it runs (SPEC-7.3.3). It is
+  // asked for until it is here; the page is told nothing but that it is
+  // not (SPEC-M.4.4), and the user when it will not come.
+  replaced = () => {
+    if (stopped) return;
+    rowText = 'Sidan har fått en ny version på sajten. Ladda om för att hämta resten.';
+    if (!rules.held()) say(rowText, 'running');
+  };
+  send(page.fetchRest());
 
   // ---- the keyboard --------------------------------------------------------
   const held = new Set();
@@ -858,6 +929,7 @@ async function main() {
         .then(({ status, body }) => { if (!stopped) send(page.fetched(req.id, status, body)); });
     }
     for (const r of h.ids ?? []) answerId(r);
+    if (h.wants) page.wants(h.wants);
     if (h.lock === 'ask') askLock();
     else if (h.lock === 'release') letGoOfLock();
     going = h.going;

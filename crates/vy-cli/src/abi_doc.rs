@@ -1779,6 +1779,7 @@ pub fn abi_1_10_listing() -> String {
         let group = match s.name {
             "snd_open" => "ljud ur en QOA-fil i paketet (SPEC-M.2.1)",
             "snd_scene" => "ljudlistan: lyssnaren, ekot och rösterna (SPEC-M.3.1)",
+            "res_ready" => "om en av paketets filer har kommit (SPEC-M.4.1)",
             other => unreachable!("an import of 1.10 without a group: {other}"),
         };
         let _ = writeln!(
@@ -2308,12 +2309,15 @@ mod tests {
             "`abi_version()` returnerar 110",
             "| 81 | `snd_open(id: i32) -> i32` | `(i32) -> i32` | ljud ur en QOA-fil i paketet (SPEC-M.2.1) |",
             "| 82 | `snd_scene(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` |",
+            "| 83 | `res_ready(id: i32) -> i32` | `(i32) -> i32` | om en av paketets filer har kommit (SPEC-M.4.1) |",
             "| röster i en lista | 0–256; högst 64 hörs samtidigt |",
         ] {
             assert!(listing.contains(row), "{row}\n{listing}");
         }
         for old in [abi_listing(), abi_1_8_listing(), abi_1_9_listing()] {
-            assert!(!old.contains("snd_open") && !old.contains("snd_scene"));
+            for new in ["snd_open", "snd_scene", "res_ready"] {
+                assert!(!old.contains(new), "{new}");
+            }
         }
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")

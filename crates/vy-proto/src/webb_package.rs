@@ -390,3 +390,190 @@ fn webb_w1_the_caps_are_the_clients() {
     );
     assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 143_720_448);
 }
+
+/// A page as a site serves it in parts (SPEC-7.2.1): its bare manifest,
+/// and what the site gives at `/_vy/<hash>`.
+struct InParts {
+    manifest: Vec<u8>,
+    blobs: Vec<(Hash, Vec<u8>)>,
+}
+
+/// `package` in parts, its manifest's bytes as they are: each blob is
+/// served under the hash the manifest names, whatever its bytes are.
+fn in_parts(manifest: Vec<u8>, package: &Package) -> InParts {
+    let m = &package.manifest;
+    let hashes = std::iter::once(m.module.hash).chain(m.resources.iter().map(|r| r.hash));
+    let bytes = std::iter::once(&package.module).chain(&package.resources);
+    InParts {
+        manifest,
+        blobs: hashes.zip(bytes.cloned()).collect(),
+    }
+}
+
+/// The cases in parts: a name and what the site serves.
+fn cases_in_parts() -> Vec<(&'static str, InParts)> {
+    let a = SigningKey::from_seed(&[7; 32]);
+    let signed = |change: &dyn Fn(&mut Package)| {
+        let mut p = sprites(&a);
+        change(&mut p);
+        p.manifest.sign(&a);
+        in_parts(p.manifest.encode().unwrap(), &p)
+    };
+    let tampered = |change: &dyn Fn(&mut Package)| {
+        let mut p = sprites(&a);
+        change(&mut p);
+        in_parts(p.manifest.encode().unwrap(), &p)
+    };
+    let twice = |p: &mut Package| {
+        p.manifest.resources.push(p.manifest.resources[0].clone());
+        p.resources.push(p.resources[0].clone());
+    };
+    let mut over = tampered(&|_| {});
+    over.manifest.resize(vy_manifest::MAX_MANIFEST_BYTES + 1, 0);
+    let mut cut = tampered(&|_| {});
+    cut.manifest.truncate(cut.manifest.len() / 2);
+    let b = SigningKey::from_seed(&[8; 32]);
+    vec![
+        ("valid", signed(&|_| {})),
+        // One file named twice is fetched once and given to both.
+        ("twice", signed(&twice)),
+        (
+            "twice-of-two-sizes",
+            signed(&|p| {
+                twice(p);
+                p.manifest.resources[1].size += 1;
+            }),
+        ),
+        ("module-byte", tampered(&|p| p.module[100] ^= 1)),
+        (
+            "resource-too-long",
+            tampered(&|p| p.resources[0].extend_from_slice(&[0; 1024])),
+        ),
+        (
+            "says-it-is-a-byte",
+            signed(&|p| p.manifest.resources[0].size = 1),
+        ),
+        (
+            "declares-too-much",
+            signed(&|p| p.manifest.resources[0].size = 33 << 20),
+        ),
+        (
+            "not-the-size-of-the-image",
+            signed(&|p| p.manifest.resources[0].w = Some(7)),
+        ),
+        ("signed-before-the-name", {
+            tampered(&|p| p.manifest.name = "Banken".into())
+        }),
+        ("key-not-published", {
+            let p = sprites(&b);
+            in_parts(p.manifest.encode().unwrap(), &p)
+        }),
+        ("manifest-over-the-cap", over),
+        ("manifest-cut", cut),
+    ]
+}
+
+/// The client given a page in parts: a manifest where the page is, and
+/// each blob by its hash.
+fn parts_by_client(name: &str, page: &InParts, keys: &[u8]) -> Said {
+    let (manifest, keys) = (page.manifest.clone(), keys.to_vec());
+    let blobs = page.blobs.clone();
+    let server = TestServer::start(move |req| match req.path.as_str() {
+        WELL_KNOWN_KEY_PATH => Response::ok("text/plain", keys.clone()),
+        "/page" => Response::ok(vy_manifest::MEDIA_MANIFEST, manifest.clone()),
+        path => {
+            let hex = path.strip_prefix(crate::fetch::BLOB_PATH_PREFIX);
+            match blobs.iter().find(|(h, _)| Some(h.hex().as_str()) == hex) {
+                Some((_, bytes)) => Response::ok("application/octet-stream", bytes.clone()),
+                None => Response::new(404),
+            }
+        }
+    });
+    let id = (std::process::id(), cache::now_secs());
+    let dir = std::env::temp_dir().join(format!("vy-proto-webb-parts-{name}-{}-{}", id.0, id.1));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fetcher = Fetcher::new(Options::new(&dir)).unwrap();
+    let address = Address::parse(&format!("vy://localhost:{}/page", server.port())).unwrap();
+    let said = match fetcher.fetch(&address) {
+        Err(e) => Said::Refused(e.to_string()),
+        Ok(fetched) => match fetched.restriction() {
+            None => Said::Trusted,
+            Some(r) => Said::Restricted(code(r)),
+        },
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    said
+}
+
+/// The web view given the same: every part it asks for, by its hash.
+fn parts_by_web_view(page: &InParts, keys: &[u8]) -> Said {
+    let read = || {
+        let mut parts = package::Parts::open(&page.manifest)?;
+        for part in parts.missing() {
+            let blob = page.blobs.iter().find(|(h, _)| *h == part.hash);
+            let (hash, bytes) = blob.expect("a part the site does not have");
+            parts.give(hash, bytes.clone())?;
+        }
+        assert_eq!(parts.missing(), [], "all is given");
+        parts.finish(Ok(keys))
+    };
+    match read() {
+        Err(text) => Said::Refused(text),
+        Ok(opened) => Said::Restricted(opened.restriction.code()),
+    }
+}
+
+/// SPEC-7.2.1, SPEC-7.3.1, SPEC-9.4.1: a page in parts is refused in the
+/// web view where the client refuses it, for the same reason (its text
+/// without the address), and restricted for the client's reason. A file
+/// the manifest names twice is asked for once.
+#[test]
+fn webb_the_web_view_reads_a_page_in_parts_as_the_client_does() {
+    let keys = key_file(&[SigningKey::from_seed(&[7; 32]).public()]).into_bytes();
+    let out = root().join("target/webb-packages/parts");
+    let _ = std::fs::remove_dir_all(&out);
+    let mut expected = Vec::new();
+    for (name, page) in cases_in_parts() {
+        let client = parts_by_client(name, &page, &keys);
+        let web = parts_by_web_view(&page, &keys);
+        let same = match (&client, &web) {
+            (Said::Trusted, web) => *web == Said::Restricted("not_confirmed"),
+            // The client says where the blob or the manifest was; the web
+            // view's core does not know.
+            (Said::Refused(client), Said::Refused(web)) => {
+                client == web || client.ends_with(web.trim_start_matches("it "))
+            }
+            (client, web) => client == web,
+        };
+        assert!(
+            same,
+            "{name}: the client said {client:?}, the web view {web:?}"
+        );
+        let refused = !matches!(
+            name,
+            "valid" | "twice" | "signed-before-the-name" | "key-not-published"
+        );
+        assert_eq!(
+            matches!(client, Said::Refused(_)),
+            refused,
+            "{name}: {client:?}"
+        );
+        let dir = out.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("manifest"), &page.manifest).unwrap();
+        for (hash, bytes) in &page.blobs {
+            std::fs::write(dir.join(hash.hex()), bytes).unwrap();
+        }
+        expected.push(format!("  \"{name}\": {}", web.json()));
+    }
+    let list = expected.join(",\n");
+    std::fs::write(out.join("expected.json"), format!("{{\n{list}\n}}\n")).unwrap();
+
+    let page = &cases_in_parts()[1].1;
+    let asked = package::Parts::open(&page.manifest).unwrap().missing();
+    assert_eq!((asked.len(), page.blobs.len()), (2, 3));
+    // A page whose parts are not all here does not start.
+    let parts = package::Parts::open(&page.manifest).unwrap();
+    let why = parts.finish(Ok(&keys)).err();
+    assert_eq!(why.as_deref(), Some("2 parts of the page are not here"));
+}

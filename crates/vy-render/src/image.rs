@@ -238,6 +238,11 @@ impl Resource {
         }
     }
 
+    /// Raw data with none of its bytes: what an [`ImageCache`] has of it.
+    pub fn data() -> Self {
+        Self::with_size(Vec::new(), Self::DATA.0, Self::DATA.1)
+    }
+
     /// True for raw data ([`Resource::declared`]).
     pub fn is_data(&self) -> bool {
         self.pixels == Some(Self::DATA)
@@ -269,6 +274,8 @@ pub enum ImageError {
         /// The limit that was exceeded.
         max_side: u32,
     },
+    /// Still on its way (SPEC-M.4.2).
+    Coming,
     /// Not a PNG, or a PNG that does not decode. WebP and AVIF (SPEC-4.1.5)
     /// are not decoded before M3 and land here.
     Decode(String),
@@ -288,6 +295,7 @@ impl fmt::Display for ImageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unknown => f.write_str("unknown resource id"),
+            Self::Coming => f.write_str("still on its way (SPEC-M.4.2)"),
             Self::TooLarge {
                 width,
                 height,
@@ -460,6 +468,23 @@ impl ImageCache {
             mips: (0..count).map(|_| std::sync::OnceLock::new()).collect(),
             sealed: crate::sealed::Sealed::default(),
             pictures: crate::picture::Pictures::default(),
+        }
+    }
+
+    /// Resource `id` is on its way (SPEC-M.4.1): nothing is drawn with it
+    /// before [`ImageCache::set_raw`].
+    pub fn set_coming(&mut self, id: u16) {
+        self.set(id, Slot::Failed(ImageError::Coming));
+    }
+
+    /// Resource `id` is here, to be decoded when it is first drawn.
+    pub fn set_raw(&mut self, id: u16, resource: Resource) {
+        self.set(id, Slot::Raw(resource));
+    }
+
+    fn set(&mut self, id: u16, slot: Slot) {
+        if let Some(at) = Self::index(id).and_then(|i| self.slots.get_mut(i)) {
+            *at = slot;
         }
     }
 

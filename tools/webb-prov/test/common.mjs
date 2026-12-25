@@ -582,14 +582,16 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
   }
   // Room modules beside their pages (docs/multiplayer/README.md).
   for (const [name, path] of Object.entries(rooms)) copyFileSync(path, join(dir, `${name}.room.wasm`));
-  for (const { name, draft, wasm } of extra) {
+  const publish = ({ name, draft, wasm, files = {} }) => {
     // A page in a directory (granskning 0145, fynd 1).
     for (const d of [dir, work]) mkdirSync(dirname(join(d, `${name}.vyp`)), { recursive: true });
+    for (const [file, bytes] of Object.entries(files)) writeFileSync(join(work, file), bytes);
     writeFileSync(join(work, `${name}.json`), JSON.stringify(draft));
     writeFileSync(join(work, `${name}.wasm`), wasm);
     run('build', '--manifest', join(work, `${name}.json`), '--module', join(work, `${name}.wasm`),
       '--key', key, '--out', join(dir, `${name}.vyp`));
-  }
+  };
+  extra.forEach(publish);
   mkdirSync(join(dir, 'webb'));
   for (const f of WEBB_FILES) copyFileSync(join(prov, 'web', f), join(dir, 'webb', f));
   copyFileSync(coreWasm, join(dir, 'webb/vy-webb.wasm'));
@@ -600,6 +602,8 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
   }
   return {
     dir,
+    /** Another page, or a new version of one, as in `extra`. */
+    publish,
     close() {
       rmSync(dir, { recursive: true, force: true });
       rmSync(work, { recursive: true, force: true });
@@ -607,14 +611,8 @@ export function servedSite(names, extra = [], { origin = null, rooms = {} } = {}
   };
 }
 
-/**
- * `vyp`, a package vy-publish built, with its manifest's canonical CBOR
- * given to `edit` and the bytes it returns put in its place, packed again
- * as vy-manifest's `tar_write` and `pack` pack one: packages vy-publish
- * does not make, for the signature's part in the web view's grant
- * (granskning 0145, fynd 4).
- */
-export function repacked(vyp, edit) {
+/** The entries of `vyp`, a package vy-publish built: the name and the bytes of each, the manifest first. */
+export function unpacked(vyp) {
   const tar = zstdDecompressSync(vyp);
   const field = (h, from, to) => Buffer.from(h.subarray(from, to)).toString('latin1').replace(/[\0 ].*$/s, '');
   const entries = [];
@@ -626,6 +624,18 @@ export function repacked(vyp, edit) {
     at += 512 + Math.ceil(size / 512) * 512;
   }
   if (entries[0]?.[0] !== 'manifest.cbor') throw new Error('repacked: no manifest first');
+  return entries;
+}
+
+/**
+ * `vyp`, a package vy-publish built, with its manifest's canonical CBOR
+ * given to `edit` and the bytes it returns put in its place, packed again
+ * as vy-manifest's `tar_write` and `pack` pack one: packages vy-publish
+ * does not make, for the signature's part in the web view's grant
+ * (granskning 0145, fynd 4).
+ */
+export function repacked(vyp, edit) {
+  const entries = unpacked(vyp);
   entries[0][1] = edit(entries[0][1]);
   const out = [];
   for (const [name, data] of entries) {
@@ -1113,3 +1123,35 @@ export function randomBars(rgba, width) {
   };
   return [0, 1, 2, 3].map((i) => run(i * 20 + 5)).join(',');
 }
+
+/**
+ * A page whose first resource is here from the start and whose second, an
+ * image of 2 x 2, and third come later (SPEC-M.4.1): each frame it asks of
+ * the three and draws a bar for each, 20 long and 60 when it is here, and
+ * one as long when dl_image takes the image. `files` are its resources,
+ * the third `end`, for `servedSite`'s `extra`.
+ */
+export function latePage(name, end, capabilities = {}) {
+  const rest = [...op.i32(40), 0x6c, ...op.i32(20), 0x6a, 0xb2, ...op.f32(10), ...op.f32(0), ...op.i32(0xff0000ff | 0), ...op.call(3), ...op.drop];
+  const bar = (i, here) => [...op.f32(0), ...op.f32(i * 20), ...here, ...rest];
+  const image = [...op.f32(200), ...op.f32(0), ...op.f32(2), ...op.f32(2), ...op.i32(2), ...op.i32(0), ...op.call(4), 0x45];
+  const wasm = page({
+    imports: [['res_ready', [I32], [I32]], ['dl_begin', [], [I32]], ['dl_end', [], [I32]],
+      ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]], ['dl_image', [F32, F32, F32, F32, I32, I32], [I32]],
+      ['request_frame', [], []]],
+    frame: [
+      ...op.call(1), ...op.drop, ...[1, 2, 3].flatMap((id) => bar(id - 1, [...op.i32(id), ...op.call(0)])), ...bar(3, image),
+      ...op.call(2), ...op.drop, ...op.call(5),
+    ],
+  });
+  const draft = {
+    abi: '1.10', name: 'Sent', summary: 'Filer som kommer medan sidan körs.', lang: 'sv', memory_max: 2, published: '2026-12-25',
+    capabilities, later: 2, resources: [{ path: 'here.bin' }, { path: 'late.png' }, { path: 'end.bin' }],
+  };
+  // 2 x 2, green.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGNQOODwH4QZYAwASDQIfe+/dvIAAAAASUVORK5CYII=', 'base64');
+  return { name, draft, wasm, files: { 'here.bin': new Uint8Array(1000).fill(1), 'late.png': png, 'end.bin': end } };
+}
+
+/** The bars latePage drew, from RGBA rows `width` wide: 1 for each that is long (the ground is white). */
+export const lateBars = (rgba, width) => [0, 1, 2, 3].map((i) => +(rgba[((i * 20 + 5) * width + 40) * 4 + 1] < 50)).join('');

@@ -1010,10 +1010,42 @@ mod tests {
         assert!(problems.contains(&Problem::SourceUrlInvalid("http://x".into())));
         assert!(problems.contains(&Problem::MinSizeZero));
 
+        // `later`: from ABI 1.10, a resource there is, and `icon` and
+        // `skeleton` before it; in the draft and in both forms.
+        let mut big = m.clone();
+        big.resources.push(big.resources[0].clone());
+        let two = [bytes[0].clone(), bytes[0].clone()];
+        let says = |m: &Manifest| m.validate(&wasm, &two);
+        big.later = Some(2);
+        big.abi.minor = 9;
+        assert_eq!(says(&big), [Problem::LaterTooNew { declared: 9 }]);
+        big.abi.minor = 10;
+        assert_eq!(says(&big), []);
+        big.sign(&test_key());
+        assert_eq!(Manifest::decode(&big.encode().unwrap()).unwrap(), big);
+        assert_eq!(Manifest::from_json(&big.to_json()).unwrap(), big);
+        for (later, field) in [(0, "later"), (3, "later")] {
+            big.later = Some(later);
+            assert!(says(&big).contains(&Problem::ResourceIndexOutOfRange {
+                field,
+                index: later
+            }));
+        }
+        big.later = Some(1);
+        for field in ["icon", "skeleton"] {
+            assert!(says(&big).contains(&Problem::ComesLater { field }));
+        }
+        // SPEC-M.4.4: one on its way is held to the manifest when it comes.
+        big.later = Some(2);
+        assert_eq!(big.validate_held(&wasm, &[Some(&two[0]), None]), []);
+        assert_eq!(big.resource_problems(2, &two[1]), []);
+        assert_eq!(big.resource_problems(2, b"else").len(), 3);
+        assert_eq!(big.resource_problems(3, &two[1]).len(), 1);
+
         // The JSON form of a draft: every optional field, unknown fields
         // refused at any level, `min_size` is {w, h}.
         let d = Draft::from_json(&minimal_json(
-            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
+            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
         ))
         .unwrap();
         assert_eq!((d.resources[0].w, d.resources[0].h), (Some(320), Some(200)));
@@ -1021,6 +1053,7 @@ mod tests {
         assert_eq!(d.links, vec!["vy://x/".to_string()]);
         assert_eq!(d.min_size, Some(MinSize { w: 320, h: 240 }));
         assert_eq!((d.icon, d.skeleton), (Some(1), Some(1)));
+        assert_eq!(d.later, Some(2));
         for bad in [
             r#", "colour": "blue""#,
             r#", "resources": [{"path": "a.png", "alt": "x"}]"#,

@@ -47,6 +47,7 @@ pub use vy_render::{RasterReport, Resource};
 use host::{Host, Lock};
 use page::{Engine, Export, PageMemory, Start};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fmt;
 use vy_abi::{err, event, key, level, limits, modifier, role, ABI_MAJOR, ABI_MINOR};
 use vy_render::{ImageCache, TextEngine};
@@ -330,6 +331,10 @@ pub struct Options {
     /// the manifest declares for them when the caller passes it
     /// (SPEC-8.1.2). Until the package loader (M3) the caller supplies them.
     pub resources: Vec<Resource>,
+    /// Those of `resources`, by id, that are still on their way when the
+    /// page starts (SPEC-M.4.1): their bytes are none yet, and come with
+    /// [`Runtime::arrived`].
+    pub coming: BTreeSet<u16>,
     /// Storage the instance starts with (SPEC-5.2.9): what an earlier
     /// instance of the same origin saved, taken with
     /// [`Runtime::take_storage`]. Served only when `storage` is granted.
@@ -387,6 +392,7 @@ impl Default for Options {
             memory_max_pages: DEFAULT_MEMORY_MAX_PAGES,
             capabilities: Capabilities::default(),
             resources: Vec::new(),
+            coming: BTreeSet::new(),
             storage: Storage::new(),
             storage_quota_bytes: DEFAULT_STORAGE_QUOTA_BYTES,
             fetch: Vec::new(),
@@ -2024,6 +2030,30 @@ impl<E: Engine> Runtime<E> {
     /// (SPEC-6.5.1); the rasterizer needs it.
     pub fn image_cache(&self) -> &ImageCache {
         &self.host().images
+    }
+
+    /// Resource `id` has come and is what the manifest says (SPEC-M.4.4):
+    /// from now on it is here (SPEC-M.4.2). False, and nothing done, for
+    /// one that was not on its way.
+    pub fn arrived(&mut self, id: u16, resource: Resource) -> bool {
+        let host = self.host_mut();
+        if host.coming.remove(&id).is_none() {
+            return false;
+        }
+        host.asked.retain(|&asked| asked != id);
+        if resource.is_data() {
+            host.files.insert(i32::from(id), resource.bytes.into());
+            host.images.set_raw(id, Resource::data());
+        } else {
+            host.images.set_raw(id, resource);
+        }
+        true
+    }
+
+    /// The resources on their way that the page has asked about since the
+    /// last call (SPEC-M.4.3), for a client that may fetch them first.
+    pub fn take_asked(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.host_mut().asked)
     }
 
     /// The images let go since the last call (SPEC-9.3.11), by resource.

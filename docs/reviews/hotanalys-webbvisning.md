@@ -26,6 +26,10 @@ manifestet, modulen och resurserna (bilder och typsnitt). Den använder klienten
 `vy-manifest` byggd för wasm32 och prövar signaturen mot sajtens `/.well-known/vy-key`. Se
 avsnittet om paketet nedan.
 
+Sedan ABI 1.10 hämtar webbvisningen inte längre ett helt paket utan manifestet och sedan varje fil för
+sig (SPEC-7.3.3). Kärnan prövar dem som klienten prövar samma form, och det nya står i
+`hotanalys-filer-medan-sidan-kors.md`.
+
 W1 ritar referenssidorna utan `net`. Inget `storage`, inget urklipp, ingen identitet och inga brev.
 W2 (`docs/webb/W2.md`) låter `vy-serve` servera webbvisningen på sajten, under `/webb/<sida>`, med
 tangentbord, mus och fokus. Den beviljar fortfarande ingen capability. Det som är nytt i W2 står i

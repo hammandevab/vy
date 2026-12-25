@@ -694,6 +694,15 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   Skriv filen i manifestets `resources` som en bild, fast utan mått; allt som inte har en bilds eller
   ett typsnitts filändelse är rådata. `read_next` tar en bit i taget och `keep` ger det en `Figure`
   läser ur.
+- **`res::ready`** säger om en fil eller en bild är här (`res_ready`, ABI 1.10, SPEC bilaga M.4). En stor
+  sida behöver inte vänta på allt: lägg det som behövs först överst i manifestets `resources`, och skriv
+  numret på den första resurs som får komma senare i `later` (`"later": 40`; `icon` och `skeleton` står
+  före den). I webbläsaren startar sidan då när de 39 första är här, och resten hämtas medan den körs, i
+  listans ordning. Innan en sådan resurs används: `res::all_ready(BANA)?`. Är svaret `false`, rita något
+  under tiden, be om en frame till och fråga igen i den; att läsa, rita eller spela det som inte har
+  kommit ger `Resource`. En sida med `net` till sin egen sajt får det den frågar efter först. VyberWeb
+  och `vy-cli` har alltid allt från början, så prova väntan i webbläsaren, eller i ett test med mockens
+  `coming`.
 
 `modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
 varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid

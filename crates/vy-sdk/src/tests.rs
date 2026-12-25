@@ -23,7 +23,7 @@ fn style() -> StyleId {
 /// to 1.9, and binds nothing the ABI does not have.
 #[test]
 fn spec_5_2_all_imports_bound() {
-    const BOUND: [&str; 82] = [
+    const BOUND: [&str; 83] = [
         "abi_version",
         "log",
         "request_frame",
@@ -106,6 +106,7 @@ fn spec_5_2_all_imports_bound() {
         "dl_picture",
         "snd_open",
         "snd_scene",
+        "res_ready",
     ];
     assert_eq!(BOUND.len(), vy_abi::imports().count());
     for ((sig, _), name) in vy_abi::imports().zip(BOUND) {
@@ -4396,4 +4397,27 @@ fn spec_l_32_1_a_file_is_read_a_piece_at_a_time() {
     assert_eq!(res::read(ResourceId(4)), Ok(Vec::new()));
     assert_eq!(File::open(ResourceId(5)).unwrap_err(), VyError::Resource);
     assert_eq!(res::read(ResourceId(0)).unwrap_err(), VyError::Resource);
+}
+
+/// SPEC-M.4.1, SPEC-M.4.2: a file on its way is not ready and cannot be
+/// opened, and when it has come it is as any other; the module is no
+/// resource.
+#[test]
+fn spec_m_4_1_a_file_may_be_on_its_way() {
+    use crate::res::{self, File};
+    use crate::ResourceId;
+    crate::mock::reset();
+    let ids = [3, 4].map(ResourceId);
+    crate::mock::with(|h| {
+        h.files.insert(3, [1, 2].to_vec());
+        h.files.insert(4, [3].to_vec());
+        h.coming.insert(4);
+    });
+    assert_eq!(ids.map(res::ready), [Ok(true), Ok(false)]);
+    assert_eq!(res::all_ready(ids), Ok(false));
+    assert_eq!(File::open(ids[1]).unwrap_err(), VyError::Resource);
+    crate::mock::with(|h| h.coming.remove(&4));
+    assert_eq!(res::all_ready(ids), Ok(true));
+    assert_eq!(res::read(ids[1]), Ok([3].to_vec()));
+    assert_eq!(res::ready(ResourceId(0)), Err(VyError::Resource));
 }

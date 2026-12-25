@@ -94,6 +94,7 @@ mod ffi {
         pub fn snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32;
         pub fn snd_open(id: i32) -> i32;
         pub fn snd_scene(ptr: *const u8, count: i32) -> i32;
+        pub fn res_ready(id: i32) -> i32;
         pub fn id_sign(ptr: *const u8, len: i32) -> i32;
         pub fn msg_device(ptr: *const u8, len: i32) -> i32;
         pub fn msg_seal(ptr: *const u8, len: i32) -> i32;
@@ -412,6 +413,9 @@ mod ffi {
     }
     pub unsafe fn snd_play(sound: i32, left: i32, right: i32, pitch: i32) -> i32 {
         with(|m| m.snd_play(sound, left, right, pitch))
+    }
+    pub unsafe fn res_ready(id: i32) -> i32 {
+        with(|m| m.res_ready(id))
     }
     pub unsafe fn snd_open(id: i32) -> i32 {
         with(|m| m.snd_open(id))

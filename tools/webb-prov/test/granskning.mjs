@@ -13,12 +13,13 @@
 
 import { readFileSync, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import {
-  openPage, openWorkerPage, openPackage, openWorkerPackage, runCase, physical, OverBudget, Stopped,
-  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE,
+  openPage, openWorkerPage, openPackage, openWorkerPackage, openParts, openWorkerParts, fetchParts,
+  PARTS_AT_ONCE, PART_TRIES, runCase, physical, OverBudget, Stopped,
+  readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MAX_MANIFEST_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
   FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
   YES_AFTER_MS, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS,
@@ -27,7 +28,7 @@ import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
   coreWasm, pageWasm, needBuilt, prov, root, I32, F32, uleb, name, op, page,
   packageCases, packageKeyFile, packagesDir, cases, golden, differing, eventPage, eventBars,
-  randomPage, randomBars, keptPage, keptBars, SOUND_LOUD, soundsAsLoud, netPage, netBars, servedSite, repacked, badSignature, withoutSignature,
+  randomPage, randomBars, keptPage, keptBars, SOUND_LOUD, soundsAsLoud, netPage, netBars, servedSite, repacked, unpacked, latePage, lateBars, badSignature, withoutSignature,
   ID_CHALLENGE, startServe, freePort, vyId, approveAsVyberWeb,
 } from './common.mjs';
 
@@ -508,6 +509,160 @@ test('W1: the core reads each package as the client does', async () => {
       assert(JSON.stringify(said.page) === JSON.stringify(c.page),
         `${c.name} ${how}: the core reported ${JSON.stringify(said.page)}, the package has ${JSON.stringify(c.page)}`);
     }
+  }
+});
+
+// SPEC-7.2.1, SPEC-7.3.1: the same for a page in parts, its bare manifest
+// and each file by its hash. vy-proto's test
+// webb_the_web_view_reads_a_page_in_parts_as_the_client_does writes the
+// cases and what the native reading said of each, held to the client's.
+test('a page in parts is read as the client reads it', async () => {
+  const dir = join(packagesDir, 'parts');
+  const cases = Object.entries(JSON.parse(readFileSync(join(dir, 'expected.json'), 'utf8')));
+  assert(cases.length >= 12, `${cases.length} cases`);
+  const over = statSync(join(dir, 'manifest-over-the-cap', 'manifest')).size - 1;
+  assert(MAX_MANIFEST_BYTES === over, `${MAX_MANIFEST_BYTES}, ${over}`);
+  const keys = packageKeyFile('vy-key');
+  const at = (...path) => new Uint8Array(readFileSync(join(dir, ...path)));
+  const wait = async () => {};
+  for (const [name, expected] of cases) {
+    for (const how of ['in the thread', 'in a Worker']) {
+      const asked = [];
+      const get = async (part) => { asked.push(part.hash); return at(name, part.hash); };
+      const manifest = at(name, 'manifest');
+      const opened = how === 'in the thread'
+        ? openParts(core, manifest, (parts, give) => fetchParts(parts, { get, give, wait }), keys)
+        : openWorkerParts(core, manifest, keys, { get, wait });
+      const said = await opened.then(
+        (p) => { p.close?.(); return { kind: 'restricted', what: p.package.restriction }; },
+        (e) => ({ kind: 'refused', what: e.message.replace(/^refused: /, '') }),
+      );
+      assert(JSON.stringify(said) === JSON.stringify(expected),
+        `${name} ${how}: ${JSON.stringify(said)}, natively ${JSON.stringify(expected)}`);
+      if (expected.kind === 'restricted') {
+        assert(new Set(asked).size === asked.length, `${name} ${how}: a part was asked for twice`);
+      }
+    }
+  }
+});
+
+// The network at its worst: a part that does not come, comes cut, or comes
+// as something else is asked for again, past the browser's cache once what
+// came was wrong, and a page whose part never comes is given up after
+// PART_TRIES, with the last reason. At most PARTS_AT_ONCE are on their way.
+test('a part that does not come is asked for again', async () => {
+  const parts = Array.from({ length: 40 }, (_, i) => ({ hash: `h${i}`, size: i }));
+  const tries = new Map();
+  const waited = [];
+  const given = new Set();
+  let now = 0;
+  let most = 0;
+  await fetchParts(parts, {
+    get: async (part, again) => {
+      const n = (tries.get(part.hash) ?? 0) + 1;
+      tries.set(part.hash, n);
+      most = Math.max(most, ++now);
+      await new Promise((done) => { setTimeout(done, 1); });
+      now--;
+      if (part.hash === 'h7' && n < 3) throw new Error('no network');
+      if (part.hash === 'h9') {
+        assert(again === (n > 1), `h9 try ${n}: past the cache ${again}`);
+        return n < 2 ? 'cut' : 'whole';
+      }
+      return 'whole';
+    },
+    give: async (hash, bytes) => {
+      if (bytes !== 'whole') throw new Error('not what the manifest says');
+      assert(!given.has(hash), `${hash} given twice`);
+      given.add(hash);
+    },
+    wait: async (ms) => { waited.push(ms); },
+  });
+  assert(given.size === 40 && tries.get('h7') === 3 && tries.get('h9') === 2, `${given.size} given`);
+  assert(waited.sort((a, b) => a - b).join() === '500,500,1000', waited.join());
+  assert(most === PARTS_AT_ONCE, `${most} at once`);
+  let asked = 0;
+  const why = await fetchParts([{ hash: 'gone', size: 1 }, ...parts], {
+    get: async (part) => {
+      if (part.hash !== 'gone') return 'whole';
+      throw new Error(`status 404, ${++asked}`);
+    },
+    give: async () => {},
+    wait: async () => {},
+  }).then(() => 'opened', (e) => e.message);
+  assert(why === `status 404, ${PART_TRIES}`, why);
+});
+
+// SPEC-7.3.3, SPEC-M.4.1 to M.4.4: a page runs without what its manifest
+// says may come later, is told of each when it is here and draws with it,
+// and takes nothing the manifest does not say. What it asks about is told
+// to the glue, to be fetched first, for a page with `net` to its own origin
+// and for no other.
+test('SPEC-7.3.3: a page runs while the rest of it comes', async () => {
+  const origin = 'https://sidor.example';
+  const end = new Uint8Array(3000).fill(9);
+  const site = servedSite([], [latePage('sent', end), latePage('sent-net', end, { net: { origins: [origin] } })]);
+  try {
+    const keyFile = new Uint8Array(readFileSync(join(site.dir, 'dev.key.pub')));
+    for (const name of ['sent', 'sent-net']) {
+      const [[, manifest], ...files] = unpacked(readFileSync(join(site.dir, `${name}.vyp`)));
+      const byHash = new Map(files.map(([, b]) => [createHash('sha256').update(b).digest('hex'), b]));
+      const hashOf = (b) => [...byHash].find(([, x]) => x === b)[0];
+      const [module, here, png, last] = files.map(([, b]) => b);
+      // What comes later is held back until the test lets it go.
+      let letGo = null;
+      const held = new Promise((done) => { letGo = done; });
+      const asked = [];
+      const host = [];
+      let wrong = true;
+      const p = await openWorkerParts(core, manifest, keyFile, {
+        told: (parts) => assert(parts.length === 2, `${parts.length} parts before the start`),
+        get: async (part, again) => {
+          asked.push(part.hash);
+          if (part.hash === hashOf(png) || part.hash === hashOf(last)) await held;
+          if (part.hash === hashOf(last) && wrong) {
+            wrong = false;
+            return new Uint8Array(3000).fill(8);
+          }
+          assert(again === (part.hash === hashOf(last)), `past the cache: ${again}`);
+          return byHash.get(part.hash).slice();
+        },
+        wait: async () => {},
+      }, { live: true, site: { origin, page: name }, onHost: (h) => host.push(h) });
+      try {
+        assert(asked.join() === [module, here].map(hashOf).join(), 'the module and the first resource before the start');
+        await p.init(256, 80, 1);
+        let ms = 0;
+        const bars = async () => {
+          await p.tick(ms += 20, 256, 80, 1);
+          return lateBars(await p.render(256, 80, 1), 256);
+        };
+        const first = await bars();
+        assert(first === '1000', `the first bar alone is long: ${first}`);
+        const wants = host.flatMap((h) => h.wants ?? []);
+        const both = [png, last].map(hashOf).join();
+        assert(wants.join() === (name === 'sent-net' ? both : ''), `${name} wants ${wants.length}`);
+        // What it waits for goes first, whatever the manifest's order.
+        p.wants([hashOf(last)]);
+        const rest = p.fetchRest();
+        assert(await bars() === '1000', 'still on their way');
+        letGo();
+        await rest;
+        assert(await bars() === '1111', 'and all are here');
+        const order = [last, png, last].map(hashOf).join();
+        assert(asked.slice(2).join() === order, 'the one it waits for first, and again when it was wrong');
+        assert(host.flatMap((h) => h.wants ?? []).length === wants.length, 'each asked about once');
+      } finally {
+        p.close();
+      }
+      // From a whole package all of it is here from the start.
+      const whole = await openPackage(core, new Uint8Array(readFileSync(join(site.dir, `${name}.vyp`))), keyFile, { live: true });
+      whole.init(256, 80, 1);
+      whole.tick(20, 256, 80, 1);
+      assert(lateBars(whole.render(256, 80, 1), 256) === '1111', 'from the package');
+    }
+  } finally {
+    site.close();
   }
 });
 
