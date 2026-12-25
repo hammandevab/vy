@@ -417,6 +417,43 @@ pub fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((w, h))
 }
 
+/// Width and height from a WebP header (RIFF, and the first chunk: `VP8 `
+/// lossy, `VP8L` lossless or `VP8X` extended), or `None`.
+pub fn webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 30 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    // The chunk's bytes, after its name and length.
+    let b = &bytes[20..30];
+    let le = |i: usize, n: usize| (0..n).fold(0u32, |v, k| v | u32::from(b[i + k]) << (8 * k));
+    let (w, h) = match &bytes[12..16] {
+        // A key frame's tag of three bytes, the start code, 14 bits a side.
+        b"VP8 " if b[0] & 1 == 0 && b[3..6] == [0x9d, 0x01, 0x2a] => {
+            (le(6, 2) & 0x3fff, le(8, 2) & 0x3fff)
+        }
+        // The signature, then 14 bits a side, each less one.
+        b"VP8L" if b[0] == 0x2f => {
+            let sides = le(1, 4);
+            ((sides & 0x3fff) + 1, (sides >> 14 & 0x3fff) + 1)
+        }
+        // Flags, then 24 bits a side, each less one.
+        b"VP8X" => (le(4, 3) + 1, le(7, 3) + 1),
+        _ => return None,
+    };
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// The size an image of media type `mime` says it has in its header:
+/// `None` when it has none that is right, and `None` around that for a
+/// type whose header is not read (AVIF, and what is no image).
+pub fn image_dimensions(mime: &str, bytes: &[u8]) -> Option<Option<(u32, u32)>> {
+    match mime {
+        "image/png" => Some(png_dimensions(bytes)),
+        "image/webp" => Some(webp_dimensions(bytes)),
+        _ => None,
+    }
+}
+
 /// Initial size of the module's linear memory in pages, from its memory
 /// section (SPEC-4.2.4).
 pub fn module_initial_pages(wasm: &[u8]) -> Result<u32, String> {
@@ -851,8 +888,8 @@ impl Manifest {
         if r.hash != actual {
             p.push(Problem::ResourceHashMismatch { index, actual });
         }
-        if let (true, Some(declared)) = (r.mime == "image/png", r.w.zip(r.h)) {
-            match png_dimensions(bytes) {
+        if let (Some(header), Some(declared)) = (image_dimensions(&r.mime, bytes), r.w.zip(r.h)) {
+            match header {
                 Some(actual) if actual != declared => p.push(Problem::ImageSizeMismatch {
                     index,
                     declared,

@@ -39,9 +39,9 @@ pub use sign::{
     parse_key_file, PublicKey, SigningKey, DNS_TXT_LABEL, DNS_TXT_PREFIX, KEY_ID_HEX_LEN,
 };
 pub use validate::{
-    is_bcp47, is_date, is_key_id, is_origin, module_imports, module_initial_pages, png_dimensions,
-    Problem, AUTO_STORAGE_QUOTA_KB, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES,
-    RESOURCE_MIMES,
+    image_dimensions, is_bcp47, is_date, is_key_id, is_origin, module_imports,
+    module_initial_pages, png_dimensions, webp_dimensions, Problem, AUTO_STORAGE_QUOTA_KB,
+    MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES, RESOURCE_MIMES,
 };
 
 use std::fmt;
@@ -1535,6 +1535,52 @@ mod tests {
         assert_eq!(mime_for_path("a/b.PNG"), "image/png");
         assert_eq!(mime_for_path("font.woff2"), "font/woff2");
         assert_eq!(mime_for_path("data.bin"), "application/octet-stream");
+    }
+
+    /// SPEC-4.1.5, SPEC-8.1.2: a WebP says its size in its header as a PNG
+    /// does, whichever of its three kinds it is; `finish` reads it, and a
+    /// manifest that says another is refused.
+    #[test]
+    fn spec_8_1_2_webp_size_is_its_header() {
+        let riff = |chunk: &[u8]| [b"RIFF\x20\0\0\0WEBP", chunk].concat();
+        // 37 x 23: a lossy key frame, a lossless image, an extended file.
+        let lossy = riff(b"VP8 \x10\0\0\0\x30\x01\x00\x9d\x01\x2a\x25\0\x17\0\0\0\0\0\0\0");
+        let lossless = riff(b"VP8L\x10\0\0\0\x2f\x24\x80\x05\0\0\0\0\0\0\0\0\0\0\0\0\0");
+        let extended = riff(b"VP8X\x0a\0\0\0\x10\0\0\0\x24\0\0\x16\0\0\0\0\0\0\0\0");
+        for file in [&lossy, &lossless, &extended] {
+            assert_eq!(webp_dimensions(file), Some((37, 23)));
+            assert_eq!(image_dimensions("image/webp", file), Some(Some((37, 23))));
+            assert_eq!(image_dimensions("image/png", file), Some(None));
+            for cut in 0..30 {
+                assert_eq!(webp_dimensions(&file[..cut]), None);
+            }
+        }
+        // Not a key frame, without the start code, and of no width.
+        for (at, byte) in [(20, 0x31), (23, 0), (26, 0)] {
+            let mut bad = lossy.clone();
+            bad[at] = byte;
+            assert_eq!(webp_dimensions(&bad), None, "{at}");
+        }
+        assert_eq!(image_dimensions("image/avif", &lossy), None);
+        assert_eq!(mime_for_path("a/b.webp"), "image/webp");
+
+        let (gallery, _) = conformance_draft("gallery");
+        let wasm = wat::parse_str("(module (memory (export \"memory\") 1))").unwrap();
+        let input = ResourceInput {
+            mime: "image/webp".into(),
+            bytes: lossless.clone(),
+            size_hint: None,
+        };
+        let mut m = gallery.finish(&wasm, &[input]);
+        assert_eq!((m.resources[0].w, m.resources[0].h), (Some(37), Some(23)));
+        m.resources[0].w = Some(38);
+        assert!(m
+            .validate(&wasm, &[&lossless])
+            .contains(&Problem::ImageSizeMismatch {
+                index: 1,
+                declared: (38, 23),
+                actual: (37, 23)
+            }));
     }
 
     /// The JSON form round-trips and reads the hello draft.

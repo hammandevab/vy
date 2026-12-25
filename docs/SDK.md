@@ -117,7 +117,8 @@ policyn beviljar (SPEC-2.1.4, SPEC-8.2.1). Manifestutkastet (`manifest.json`) be
   lyckas ändå (SPEC-8.2.4) – `TextBox` gör det åt dig. Ctrl+V kommer som `Event::TextInput`.
 - **Bilder** är resurser: `"resources": [{"path": "bild.png", "mime": "image/png", "w": 320, "h": 200}]`.
   `w` och `h` är obligatoriska och måste stämma med filen (SPEC-8.1.2). Resurs `i` i listan är
-  `ResourceId(i + 1)` (SPEC-4.5.1).
+  `ResourceId(i + 1)` (SPEC-4.5.1). PNG och WebP (`image/webp`) ritas; WebP utan rörelse. En målad
+  bild är ofta under hälften så stor i WebP (`docs/notes/webp.md`), och en ikon med få färger är minst i PNG.
 - `memory_max` är i wasm-sidor à 64 KB och minst modulens initiala minne plus en (SPEC-8.1.3);
   `vy-cli check-abi` säger modulens.
 - **En sida som talar med sin egen server** behöver sajtens origin, och en sida får inte veta var

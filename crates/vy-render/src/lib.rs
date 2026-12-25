@@ -463,6 +463,17 @@ mod tests {
         );
     }
 
+    /// A test file, and the same picture as the format's own library has it.
+    macro_rules! webp_and_png {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!("../testdata/", $name, ".webp")).as_slice(),
+                include_bytes!(concat!("../testdata/", $name, ".png")).as_slice(),
+            )
+        };
+    }
+
     /// SPEC-6.5.1: an image resource is decoded at its first use and cached
     /// for the package; a side above 8192 px is refused from the header alone;
     /// bytes that are not a PNG, id 0 (SPEC-4.5.1) and unknown ids are
@@ -714,6 +725,77 @@ mod tests {
         // Honest sizes decode as before, up to the canvas limit.
         let wide = png(max, 1, |_, _| [1, 2, 3, 4]);
         assert_eq!(RgbaImage::decode_png(&wide).unwrap().width, max);
+    }
+
+    /// SPEC-4.1.5, SPEC-6.5.1: a WebP resource is drawn as a PNG is. Each
+    /// kind gives what the format's own library gives for the same file
+    /// (`testdata/*.png`, by libwebp 1.6.0): lossless and lossy, with and
+    /// without alpha, to the last bit, for the same file is to look the same
+    /// in every client (SPEC-11.3.1).
+    #[test]
+    fn spec_4_1_5_webp_decodes_as_its_own_library_does() {
+        for (name, webp, png) in [
+            webp_and_png!("lossless"),
+            webp_and_png!("lossless-alpha"),
+            webp_and_png!("lossy"),
+            webp_and_png!("lossy-alpha"),
+        ] {
+            let is = RgbaImage::decode_webp(webp).unwrap();
+            let own = RgbaImage::decode_png(png).unwrap();
+            assert_eq!((is.width, is.height), (37, 23), "{name}");
+            let far = is.data.iter().zip(&own.data).map(|(a, b)| a.abs_diff(*b));
+            assert_eq!(far.max(), Some(0), "{name}");
+
+            let mut cache = ImageCache::new(vec![Resource::with_size(webp.to_vec(), 37, 23)]);
+            assert_eq!(cache.decode(1).unwrap(), &is, "{name} as a resource");
+            let mut wrong = ImageCache::new(vec![Resource::with_size(webp.to_vec(), 23, 37)]);
+            let said = wrong.decode(1).unwrap_err();
+            assert!(matches!(said, ImageError::SizeMismatch { .. }), "{said}");
+        }
+    }
+
+    /// SPEC-6.5.1, SPEC-9.3.1: what a WebP's header says is checked before
+    /// anything is made room for, and a file that is animated, or that has a
+    /// frame of another size than the image, is refused.
+    #[test]
+    fn spec_6_5_1_webp_is_refused_by_its_header() {
+        let refused = |bytes: &[u8]| {
+            let mut cache = ImageCache::from_bytes(vec![bytes.to_vec()]);
+            let e = cache.decode(1).unwrap_err();
+            assert_eq!(cache.decoded_bytes(), 0);
+            e
+        };
+        let lossy: &[u8] = include_bytes!("../testdata/lossy.webp");
+        // 14 bits a side, at 26 and 28: 16383 is above the 8192 of a resource.
+        let mut large = lossy.to_vec();
+        large[26..30].copy_from_slice(&[0xff, 0x3f, 0xff, 0x3f]);
+        assert!(matches!(
+            refused(&large),
+            ImageError::TooLarge {
+                width: 16383,
+                height: 16383,
+                ..
+            }
+        ));
+        // The same frame in an image that says it is 37 x 23: at the frame's
+        // size the decoder would ask for 400 MB first.
+        let alpha: &[u8] = include_bytes!("../testdata/lossy-alpha.webp");
+        let at = alpha.windows(4).position(|w| w == b"VP8 ").unwrap();
+        let mut two = alpha.to_vec();
+        two[at + 14..at + 18].copy_from_slice(&[0xff, 0x3f, 0xff, 0x3f]);
+        let said = refused(&two).to_string();
+        assert!(said.contains("not of the image's size"), "{said}");
+
+        let said = refused(include_bytes!("../testdata/animated.webp")).to_string();
+        assert!(said.contains("animated"), "{said}");
+        // Cut short in its header it is refused. Further in a lossy one may
+        // be drawn as far as it goes; it never panics or changes its size.
+        for cut in 0..lossy.len() {
+            match RgbaImage::decode_webp(&lossy[..cut]) {
+                Ok(img) => assert!(cut > 30 && (img.width, img.height) == (37, 23), "{cut}"),
+                Err(e) => assert!(matches!(e, ImageError::Decode(_)), "{cut}: {e}"),
+            }
+        }
     }
 
     /// SPEC-5.2.3, SPEC-C.1.1: `fit` 0 covers the rectangle and crops, 1 fits

@@ -3,7 +3,7 @@
 //! signed [`Manifest`]; `conformance/manifests/*.json` are drafts.
 
 use crate::manifest::{Blob, CapabilityRequests, Manifest, MinSize, Resource};
-use crate::validate::png_dimensions;
+use crate::validate::image_dimensions;
 use crate::{AbiVersion, Error, Hash};
 use serde::Deserialize;
 use std::path::Path;
@@ -139,7 +139,7 @@ impl Draft {
 
     /// Fill in hashes, sizes and image dimensions: a declared size is
     /// kept as declared (and checked by [`Manifest::validate`], SPEC-8.1.2);
-    /// a PNG without one gets the size of its header. The result is
+    /// a PNG or a WebP without one gets the size of its header. The result is
     /// unsigned; call [`Manifest::sign`] next and [`Manifest::validate`] to
     /// check.
     pub fn finish(&self, module: &[u8], resources: &[ResourceInput]) -> Manifest {
@@ -148,12 +148,8 @@ impl Draft {
             .map(|r| {
                 let (w, h) = if let Some((w, h)) = r.size_hint {
                     (Some(w), Some(h))
-                } else if r.mime == "image/png" {
-                    png_dimensions(&r.bytes)
-                        .map(|(w, h)| (Some(w), Some(h)))
-                        .unwrap_or((None, None))
                 } else {
-                    (None, None)
+                    image_dimensions(&r.mime, &r.bytes).flatten().unzip()
                 };
                 Resource {
                     hash: Hash::of(&r.bytes),
