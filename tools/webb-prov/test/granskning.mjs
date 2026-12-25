@@ -593,6 +593,32 @@ test('a part that does not come is asked for again', async () => {
   assert(why === `status 404, ${PART_TRIES}`, why);
 });
 
+// Granskning 0200, fynd 3 and 6: the site has another version of the page
+// and four of its files are gone. The others come all the same, and nobody
+// asks for the four once the page is closed.
+test('one that never comes does not hold the others', async () => {
+  const gone = Array.from({ length: 4 }, (_, i) => ({ hash: `gone${i}`, size: 1 }));
+  const parts = [...gone, ...Array.from({ length: 20 }, (_, i) => ({ hash: `h${i}`, size: 1 }))];
+  const given = [];
+  let open = true;
+  let asked = 0;
+  await fetchParts(parts, {
+    get: async (part) => {
+      if (!part.hash.startsWith('gone')) return 'whole';
+      asked++;
+      throw new Error('status 404');
+    },
+    give: async (hash) => { given.push(hash); },
+    wait: () => new Promise((done) => { setTimeout(done, 1); }),
+    // Closed when each of the four has been asked for three times.
+    goes: () => open && (open = asked < 12),
+    tries: Infinity,
+    atOnce: 4,
+  });
+  assert(given.length === 20, `${given.length} came`);
+  assert(asked >= 12 && asked < 20, `asked ${asked} times for the four`);
+});
+
 // SPEC-7.3.3, SPEC-M.4.1 to M.4.4: a page runs without what its manifest
 // says may come later, is told of each when it is here and draws with it,
 // and takes nothing the manifest does not say. What it asks about is told

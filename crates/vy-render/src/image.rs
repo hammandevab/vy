@@ -37,6 +37,10 @@ impl fmt::Display for PngError {
 
 impl std::error::Error for PngError {}
 
+/// What a WebP may have beside its picture's own pixels, at most: headers,
+/// a colour profile, what a camera writes.
+const WEBP_SPARE_BYTES: usize = 256 * 1024;
+
 impl RgbaImage {
     /// Transparent black image.
     pub fn new(width: u32, height: u32) -> Self {
@@ -94,8 +98,8 @@ impl RgbaImage {
     /// Decode a resource's image, a PNG or a WebP by what its first bytes
     /// say (SPEC-4.1.5), refusing one whose header declares a side above
     /// `max_side` before any pixel buffer is allocated (SPEC-6.5.1). The
-    /// media type in the manifest is checked against the bytes where the
-    /// package is ([`vy_manifest`]'s `verify_resource`).
+    /// media type in the manifest is checked against the header where the
+    /// package is read (`vy_manifest::Manifest::resource_problems`).
     fn decode_within(bytes: &[u8], max_side: u32) -> Result<Self, ImageError> {
         if bytes.starts_with(b"RIFF") {
             Self::decode_webp_within(bytes, max_side)
@@ -150,6 +154,13 @@ impl RgbaImage {
         // says of its own size is not allocated on its word.
         dec.set_memory_limit(bytes.len());
         let pixels = width as usize * height as usize;
+        // A lossless file may carry tables of codes for every four pixels
+        // by four, and says how many itself: one of 1 x 1 pixels made the
+        // decoder take a gigabyte. No picture needs more bytes than its own
+        // pixels and a little (granskning 0200, fynd 4).
+        if bytes.len() > WEBP_SPARE_BYTES + 5 * pixels {
+            return Err(bad("larger than its picture can be".to_string()));
+        }
         let alpha = dec.has_alpha();
         let mut data = vec![0; pixels * if alpha { 4 } else { 3 }];
         dec.read_image(&mut data).map_err(failed)?;

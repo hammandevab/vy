@@ -85,6 +85,11 @@ fn cut(rt: &mut Runtime, image: i32, edge: f32) -> i32 {
 
 /// The page with `images` resources, each a 1 x 1 image.
 fn loaded(images: usize) -> Runtime {
+    started(images, false)
+}
+
+/// The same, with every image here or every one still on its way.
+fn started(images: usize, coming: bool) -> Runtime {
     let bytes = cut_module();
     let mut img = vy_render::RgbaImage::new(1, 1);
     img.data.fill(255);
@@ -93,6 +98,7 @@ fn loaded(images: usize) -> Runtime {
         resources: (0..images)
             .map(|_| vy_render::Resource::new(png.clone()))
             .collect(),
+        coming: (1..=images as u16).filter(|_| coming).collect(),
         ..Options::default()
     };
     let mut rt = Runtime::load(&bytes, &sha256(&bytes), options).unwrap();
@@ -149,6 +155,22 @@ fn spec_l_20_2_dl_cut_tries_in_the_order_given() {
             }
         ]
     );
+}
+
+/// SPEC-M.4.2: how an image is to be drawn can be said before it is here,
+/// as it could if it were: `dl_cut` draws nothing and reads nothing.
+#[test]
+fn spec_m_4_2_a_cut_may_name_what_is_on_its_way() {
+    let lists = [false, true].map(|coming| {
+        let mut rt = started(1, coming);
+        assert_eq!(call(&mut rt, 2, 0), err::OK);
+        assert_eq!(call(&mut rt, 3, 1024), err::OK);
+        assert_eq!(cut(&mut rt, 1, 0.5), err::OK, "coming: {coming}");
+        assert_eq!(cut(&mut rt, 2, 0.5), err::E_RESOURCE, "none such");
+        assert_eq!(call(&mut rt, 5, 0), err::OK);
+        rt.display_list().to_vec()
+    });
+    assert_eq!(lists[0], lists[1]);
 }
 
 /// SPEC-L.20.1, SPEC-L.20.2: a list has at most 64 `CUT`: the 65th is

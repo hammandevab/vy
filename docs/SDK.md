@@ -704,7 +704,8 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   under tiden, be om en frame till och fråga igen i den; att läsa, rita eller spela det som inte har
   kommit ger `Resource`. En sida med `net` till sin egen sajt får det den frågar efter först. VyberWeb
   och `vy-cli` har alltid allt från början, så prova väntan i webbläsaren, eller i ett test med mockens
-  `coming`.
+  `coming`. En klient som är äldre än fältet säger nej till hela sidan, utan att visa dess `fallback`
+  (SPEC-4.3.3): ta med `later` först när de som ska öppna sidan har en klient med ABI 1.10.
 
 `modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
 varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid

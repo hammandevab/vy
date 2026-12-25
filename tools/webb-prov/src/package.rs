@@ -257,7 +257,11 @@ pub struct Late {
 impl Late {
     /// The bytes the site gave for `hash`: the resources on their way that
     /// they are, none when all of them are here already. Refused when they
-    /// are not what the manifest says.
+    /// are not what the manifest says, and then the site may be asked again
+    /// for the right ones. When they are the file the manifest names and it
+    /// says something else of that file (its length, an image's size), no
+    /// other bytes will do: it stays on its way for ever, and is not asked
+    /// for again (SPEC-7.3.1, SPEC-M.4.4; granskning 0200, fynd 6).
     pub fn take(&mut self, hash: &Hash, bytes: &[u8]) -> Result<Vec<u16>, String> {
         let all = &self.manifest.resources;
         let named = |id: &u16| all.get(usize::from(*id) - 1).map(|r| r.hash) == Some(*hash);
@@ -265,7 +269,11 @@ impl Late {
         for &id in &ids {
             let problems = self.manifest.resource_problems(u32::from(id), bytes);
             if !problems.is_empty() {
-                return Err(invalid(&problems));
+                return if Hash::of(bytes) == *hash {
+                    Ok(Vec::new())
+                } else {
+                    Err(invalid(&problems))
+                };
             }
         }
         self.coming.retain(|id| !ids.contains(id));

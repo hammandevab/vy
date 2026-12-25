@@ -27,9 +27,10 @@
 //!   and frees in a heap without holes pays for moving a pointer and not
 //!   for a list. When it is too small the smallest free block that fits is
 //!   used, and a large one of those becomes the current block.
-//! - A block grows in place when the block after it is free, and the
-//!   heap's last block grows into new pages ([`Heap::realloc`]), so a `Vec`
-//!   pushed to at the end of the heap does not move.
+//! - A block grows in place when the block after it is free, moves to a
+//!   free block that is large enough when there is one, and only then grows
+//!   into new pages, where it is if it is the heap's last
+//!   ([`Heap::realloc`]).
 //! - The heap grows by the pages a request is short of: what is free at
 //!   its end already counts.
 //!
@@ -452,9 +453,10 @@ impl<G: Grow> Heap<G> {
     }
 
     /// Give the block at `p`, which holds `old` bytes, room for `bytes`:
-    /// in place when it can be, which the heap's last block can as long as
-    /// there are pages, otherwise in a new block the old bytes are copied
-    /// to. Null, with the block untouched, at the memory cap.
+    /// in place when it can be, otherwise in a free block the old bytes are
+    /// copied to, and with new pages when there is none: in place for the
+    /// heap's last block. Null, with the block untouched, at the memory
+    /// cap.
     ///
     /// # Safety
     /// As [`Heap::dealloc`]; `old` is the size the block was asked for.

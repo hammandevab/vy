@@ -435,6 +435,14 @@ fn cases_in_parts() -> Vec<(&'static str, InParts)> {
     let b = SigningKey::from_seed(&[8; 32]);
     vec![
         ("valid", signed(&|_| {})),
+        // The sheet may come while the page runs (SPEC-8.1.2).
+        (
+            "later",
+            signed(&|p| {
+                p.manifest.abi.minor = 10;
+                p.manifest.later = Some(1);
+            }),
+        ),
         // One file named twice is fetched once and given to both.
         ("twice", signed(&twice)),
         (
@@ -471,6 +479,47 @@ fn cases_in_parts() -> Vec<(&'static str, InParts)> {
         ("manifest-over-the-cap", over),
         ("manifest-cut", cut),
     ]
+}
+
+/// SPEC-M.4.4: what comes while the page runs is held to the manifest where
+/// it is received. Other bytes, or fewer, are refused, and the site is asked
+/// again; the right file under a manifest that says something else of it is
+/// taken and never here, for no other bytes will do (SPEC-7.3.1). Until it
+/// is right the page has not got it.
+#[test]
+fn spec_m_4_4_a_late_file_is_what_the_manifest_says_or_never_comes() {
+    let key = SigningKey::from_seed(&[7; 32]);
+    let Package {
+        manifest,
+        resources,
+        ..
+    } = sprites(&key);
+    let (file, hash) = (&resources[0], manifest.resources[0].hash);
+    let late = |change: &dyn Fn(&mut vy_manifest::Resource)| {
+        let mut manifest = manifest.clone();
+        change(&mut manifest.resources[0]);
+        package::Late {
+            manifest,
+            coming: [1].into(),
+        }
+    };
+    let mut it = late(&|_| {});
+    let mut other = file.clone();
+    other[100] ^= 1;
+    for wrong in [&other[..], &file[..file.len() - 1], &[]] {
+        assert!(it.take(&hash, wrong).is_err());
+        assert!(it.coming.contains(&1));
+    }
+    assert_eq!(it.take(&hash, file), Ok(vec![1]));
+    assert!(it.coming.is_empty());
+    assert_eq!(it.take(&hash, file), Ok(vec![]), "a second time");
+
+    let says: [&dyn Fn(&mut vy_manifest::Resource); 2] = [&|r| r.w = Some(7), &|r| r.size += 1];
+    for change in says {
+        let mut it = late(change);
+        assert_eq!(it.take(&hash, file), Ok(vec![]), "not asked for again");
+        assert!(it.coming.contains(&1), "and not here");
+    }
 }
 
 /// The client given a page in parts: a manifest where the page is, and
@@ -551,7 +600,7 @@ fn webb_the_web_view_reads_a_page_in_parts_as_the_client_does() {
         );
         let refused = !matches!(
             name,
-            "valid" | "twice" | "signed-before-the-name" | "key-not-published"
+            "valid" | "later" | "twice" | "signed-before-the-name" | "key-not-published"
         );
         assert_eq!(
             matches!(client, Said::Refused(_)),
@@ -569,7 +618,8 @@ fn webb_the_web_view_reads_a_page_in_parts_as_the_client_does() {
     let list = expected.join(",\n");
     std::fs::write(out.join("expected.json"), format!("{{\n{list}\n}}\n")).unwrap();
 
-    let page = &cases_in_parts()[1].1;
+    let cases = cases_in_parts();
+    let (_, page) = cases.iter().find(|(name, _)| *name == "twice").unwrap();
     let asked = package::Parts::open(&page.manifest).unwrap().missing();
     assert_eq!((asked.len(), page.blobs.len()), (2, 3));
     // A page whose parts are not all here does not start.

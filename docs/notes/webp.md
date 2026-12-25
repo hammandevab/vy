@@ -37,6 +37,11 @@ Avkodaren läser en sidas egna byte, i samma process som för PNG, och får samm
 - Kraten reserverar plats för den förstörande bildens *egna* mått innan den jämför dem med filens. En
   liten fil hade kunnat be om 400 MB. `webp_frame` läser därför bildens mått först, och en fil där de
   skiljer sig avvisas.
+- En förlustfri fil kan bära kodtabeller för var fjärde pixel i sidled och höjdled och säger själv hur
+  många. En giltig fil på 1 × 1 pixel och 4,7 MB fick avkodaren att ta 685 MB, för `set_memory_limit`
+  gäller inte dem (granskning 0200, fynd 4). En fil som är större än bildens egna pixlar och lite till
+  avvisas därför. En stor bild fylld med sådana tabeller kan ändå ta flera hundra MB utöver sina pixlar
+  medan den avkodas. Det som håller den är flikens egen process och dess minnesgräns, inte avkodaren.
 - En panik i avkodaren blir ett nej till bilden, som för PNG.
 - Nattens fuzzning har fått ett mål till, `webp`.
 

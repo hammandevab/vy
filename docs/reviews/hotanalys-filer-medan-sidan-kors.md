@@ -26,7 +26,12 @@ med fönster hämtar som förut allt före start, och svarar alltid 1.
 ## Hur begränsas det
 
 - **Klienten bestämmer ordningen, inte sidan.** Filerna hämtas i manifestets ordning hur sidan än frågar,
-  och alla hämtas (SPEC-M.4.3). Det servern ser är att sidan är öppen och hur länge, som den såg förut.
+  och alla hämtas (SPEC-M.4.3). Det servern ser är att sidan är öppen, och vid vilken fil den slutade
+  vara det. Det är nytt: förut kom allt i ett svar. En sida utan `net` som stoppar sig själv vid en vald
+  tidpunkt kan därför säga ungefär sju bitar per besök med 600 filer (granskning 0200, fynd 5), och bara
+  medan filerna kommer, inte när webbläsaren redan har dem. Att hämta klart åt en stängd sida går inte, och
+  åt en stannad skulle det kosta alla andra 100 MB för något en sida lika gärna kan säga med hur länge
+  den får vara öppen. Det får stå så.
   Undantaget är en sida som redan har fått `net` till den origin den kom ifrån: den kan säga vad den vill
   dit ändå, och för den får det sidan väntar på gå först. Kärnan lämnar bara ut vad en sådan sida har
   frågat efter (`Page::asked_for`), så att värden runt den inte kan göra fel.
@@ -42,8 +47,12 @@ med fönster hämtar som förut allt före start, och svarar alltid 1.
 - **Vad manifestet säger att filerna väger prövas före den första hämtningen**, och ingen fil läses längre
   än en byte förbi sin längd. Minnet är alltså detsamma som förut som mest: 128 MB.
 - **En fil som inte kommer** frågas efter igen, efter 0,5 sekunder och sedan allt glesare till var
-  femtonde, högst fyra åt gången. Sidan får aldrig veta varför den dröjer. Har sajten bytt version, så
+  femtonde, högst fyra åt gången; de andra väntar inte på den. Är det rätt fil men manifestet säger
+  fel om dess längd eller mått frågas det inte efter den igen. Sidan får aldrig veta varför den dröjer. Har sajten bytt version, så
   att filen inte finns kvar, säger raden ovanför sidan det till användaren.
+- **En besökare tar inte sajten från de andra.** Åtta filer på väg till någon med ett långsamt nät höll
+  alla serverns trådar. `vy-serve` skickar det som är större än 64 KB på en egen tråd, högst 256 åt gången
+  och 256 MB (granskning 0200, fynd 1).
 - **Cachen hör till origin.** En sajts filer ligger i webbläsarens egen cache för den sajten, delad efter
   webbläsarens regler, och `/_vy/` svarar med `Cross-Origin-Resource-Policy: same-origin`. En fil som har
   blivit fel i cachen hämtas förbi den.
@@ -55,6 +64,9 @@ med fönster hämtar som förut allt före start, och svarar alltid 1.
 | Bara en sida med `net` till sin egen origin får säga vad den väntar på | `SPEC-7.3.3: a page runs while the rest of it comes` i `granskning.mjs`; `spec_m_4_3_*` i vy-runtime |
 | En fil på väg kan inte läsas, ritas eller spelas | `spec_m_4_2_*` i vy-runtime |
 | Fel byte, längd eller mått nekas, före start och efter | `webb_the_web_view_reads_a_page_in_parts_as_the_client_does` i vy-proto (samma svar som klienten); `spec_8_1_2_*` i vy-manifest; testet ovan i `granskning.mjs` |
+| En sen fil med fel byte, längd eller mått når aldrig sidan | `spec_m_4_4_*` i vy-proto |
+| Den som inte kommer håller inte de andra | `one that never comes does not hold the others` i `granskning.mjs` |
+| Åtta långsamma hämtningar håller inte servern | `a_slow_visitor_holds_no_worker` i vy-serve |
 | Manifestets storlekar prövas före hämtningen | fallen `declares-too-much` och `says-it-is-a-byte` i samma test |
 | En fil som inte kommer frågas efter igen, och en felaktig förbi cachen | `a part that does not come is asked for again` i `granskning.mjs` |
 | Äldre sidor får varken importen eller fältet | `spec_4_3_4_*` i vy-runtime; `spec_8_1_2_*` i vy-manifest |

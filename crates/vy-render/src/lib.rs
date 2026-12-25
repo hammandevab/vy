@@ -798,6 +798,26 @@ mod tests {
         }
     }
 
+    /// SPEC-9.3.1: a WebP larger than its picture can be is refused before it
+    /// is decoded. A lossless one says itself how many tables of codes it
+    /// has: a valid file of 1 x 1 pixels and 16 MB made the decoder take a
+    /// gigabyte (granskning 0200, fynd 4).
+    #[test]
+    fn spec_9_3_1_a_webp_is_not_larger_than_its_picture() {
+        let with = |more: usize| {
+            let mut file = include_bytes!("../testdata/lossless.webp").to_vec();
+            file.extend_from_slice(b"JUNK");
+            file.extend_from_slice(&(more as u32).to_le_bytes());
+            file.resize(file.len() + more, 0);
+            let all = file.len() as u32 - 8;
+            file[4..8].copy_from_slice(&all.to_le_bytes());
+            RgbaImage::decode_webp(&file)
+        };
+        assert_eq!(with(100 * 1024).unwrap().width, 37, "a camera's notes");
+        let said = with(300 * 1024).unwrap_err().to_string();
+        assert!(said.contains("larger than its picture can be"), "{said}");
+    }
+
     /// SPEC-5.2.3, SPEC-C.1.1: `fit` 0 covers the rectangle and crops, 1 fits
     /// inside and letterboxes, 2 stretches; the image draws through the clip
     /// stack and scales with the DPI (SPEC-6.3.1); the same bytes give the

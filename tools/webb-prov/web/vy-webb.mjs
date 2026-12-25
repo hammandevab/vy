@@ -125,33 +125,50 @@ const PART_WAIT_MS = 15000;
  * is its bytes, `again` true when what came before was not the part (then
  * no cache may answer), and `give(hash, bytes)` throws when the core
  * refuses them. A part that does not come, or is not what the manifest
- * says, is asked for again after a while, `tries` times in all; then the
- * first error stops them all. `wait(ms)` is the clock.
+ * says, is put last and asked for again after a while, `tries` times in
+ * all; then the first error stops them all. Those after it do not wait for
+ * it (granskning 0200, fynd 3). `wait(ms)` is the clock, and nothing more
+ * is asked for once `goes()` is false.
  */
-export async function fetchParts(parts, { get, give, wait, tries = PART_TRIES, atOnce = PARTS_AT_ONCE }) {
+export async function fetchParts(parts, { get, give, wait, goes = () => true, tries = PART_TRIES, atOnce = PARTS_AT_ONCE }) {
   let failed = null;
-  const one = async (part) => {
-    let again = false;
-    for (let tried = 1; ; tried++) {
-      try {
-        const bytes = await get(part, again);
-        if (failed) return;
-        again = true;
-        await give(part.hash, bytes);
-        return;
-      } catch (e) {
-        if (e instanceof Stopped || tried >= tries) throw e;
-        await wait(Math.min(250 * 2 ** tried, PART_WAIT_MS));
-      }
-      if (failed) return;
-    }
+  const had = new Map();
+  // How many are to be asked for again, and what tells that one now is.
+  let aside = 0;
+  let ring = () => {};
+  let rung = new Promise((done) => { ring = done; });
+  const rings = () => {
+    ring();
+    rung = new Promise((done) => { ring = done; });
   };
   const some = async () => {
-    while (!failed && parts.length > 0) {
+    while (!failed && goes()) {
+      const part = parts.shift();
+      if (part === undefined) {
+        if (aside === 0) return;
+        await rung;
+        continue;
+      }
+      const its = had.get(part) ?? { tried: 0, again: false };
       try {
-        await one(parts.shift());
+        const bytes = await get(part, its.again);
+        if (failed || !goes()) return;
+        its.again = true;
+        await give(part.hash, bytes);
       } catch (e) {
-        failed ??= e;
+        its.tried++;
+        if (e instanceof Stopped || its.tried >= tries) {
+          failed ??= e;
+          rings();
+          return;
+        }
+        had.set(part, its);
+        aside++;
+        wait(Math.min(250 * 2 ** its.tried, PART_WAIT_MS)).then(() => {
+          aside--;
+          parts.push(part);
+          rings();
+        });
       }
     }
   };
@@ -885,7 +902,7 @@ export async function openWorkerParts(core, manifest, keyFile, fetching, options
   let give = null;
   let rest = [];
   const page = await startWorker(opening, clocks, 'openWorkerParts', options.onHost, async (parts, ask) => {
-    give = (hash, bytes) => ask('taking a part of the page', { op: 'part', hash, bytes }, [bytes.buffer]);
+    give = (hash, bytes, ms) => ask('taking a part of the page', { op: 'part', hash, bytes }, [bytes.buffer], ms);
     rest = parts.filter((p) => p.later);
     const first = parts.filter((p) => !p.later);
     told?.([...first]);
@@ -894,7 +911,14 @@ export async function openWorkerParts(core, manifest, keyFile, fetching, options
   });
   return {
     ...page,
-    fetchRest: () => fetchParts(rest, { get, give, wait, tries: Infinity, atOnce: LATE_AT_ONCE }),
+    // While the page runs a part waits behind its calls, and has the clock
+    // they have: the browser may hold the Worker while its GPU draws
+    // (granskning 0200, fynd 2). None is asked for once the page is gone.
+    fetchRest: () => fetchParts(rest, {
+      get, wait, tries: Infinity, atOnce: LATE_AT_ONCE,
+      give: (hash, bytes) => give(hash, bytes, page.clock()),
+      goes: () => !page.gone(),
+    }),
     wants: (hashes) => {
       const named = new Set(hashes);
       rest.sort((a, b) => named.has(b.hash) - named.has(a.hash));
@@ -988,7 +1012,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
   let loaded;
   try {
     loaded = await ask('loading the page', opening, loadMs);
-    if (rest) loaded = await rest(loaded, (what, message, transfer = []) => ask(what, message, loadMs, transfer));
+    if (rest) loaded = await rest(loaded, (what, message, transfer = [], ms = loadMs) => ask(what, message, ms, transfer));
   } catch (e) {
     // A page the core refused, or any other failed load: the Worker, with
     // the core in it, ends with it (granskning 0126, fynd 3).
@@ -997,6 +1021,9 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
   }
   const call = (method) => (...args) => ask(method, { op: 'call', method, args }, callMs);
   return {
+    /** The longest a part may take now, and whether the page has stopped. */
+    clock: () => Math.max(callMs, loadMs),
+    gone: () => dead !== null,
     loadMs: loaded.loadMs,
     rewrittenBytes: loaded.rewrittenBytes,
     package: loaded.package,
