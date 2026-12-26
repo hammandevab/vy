@@ -1,0 +1,50 @@
+# Hotanalys: konton från en annan tjänst, och mer att spara
+
+Gäller `VY_ID_TRUST` i `vy-serve` och `vy-dev host`, och `/_vy/keep/<sida>/part`. Ingen ny import och
+inget nytt i klienten: det är servern som tar emot intyg som klienten redan gör (SPEC-G.2.4).
+
+## Vad
+
+En sajt utan egna konton tar en annan ID-tjänsts. Den som driver sajten skriver in tjänstens värd och
+publika nyckel. Sajten prövar intygen själv, sparar under ett eget nummer per konto och kopplar
+webbläsare med en webbutfärdare som bara gäller där (SPEC-7.2.7). En sida får dessutom spara upp till
+32 KiB per konto, i delar som ryms i den kropp servern redan läser.
+
+## Vem kan missbruka
+
+- **En annan sajt** som fått ett intyg och vill använda det här, eller tvärtom.
+- **Den som kör sajten** och vill bli någon hos tjänsten eller hos en annan sajt.
+- **Någon på nätet mellan sajten och tjänsten** som vill byta nyckeln.
+- **Den som har ett konto** och vill fylla disken eller minnet, eller skriva över någon annans.
+- **Den som har tagit över en webbläsare** som en gång kopplades.
+
+## Hur begränsas det
+
+| Hot | Begränsning |
+| --- | --- |
+| Ett intyg för en annan sajt används här | Intyget gäller sajtens egen adress och en fråga som sajten gjorde, en gång |
+| Sajten använder besökarens intyg hos tjänsten | Intyget gäller bara sajtens adress; identitetens nyckel lämnar aldrig klienten |
+| Sajtens webbcertifikat används hos tjänsten eller någon annanstans | Det är utfärdat av `webb.<sajten>` med sajtens egen nyckel, som ingen annan litar på, och namnger sajtens eget kontonummer |
+| Tjänstens webbcertifikat används här | Bara tjänstens identitetscertifikat godtas; `webb.<tjänsten>` finns inte bland utfärdarna |
+| Nyckeln byts på vägen | Den hämtas aldrig. Den står i sajtens inställningar, och en rad som inte går att läsa stoppar starten i stället för att ge egna konton |
+| Två tjänsters kontonummer krockar | Numret här är en SHA-256 över tjänstens värd och numret där |
+| Sajten ger konton under tjänstens namn | `register` och de andra svarar 403; en katalog med egna konton startar inte |
+| Disken fylls | 32 KiB per konto och sida, 256 MiB för sajten, räknat i hela block; volymen delas med kontona, som därför får plats |
+| Minnet fylls av halva försändelser | 8 MiB på en gång; en halv minut gammal får lämna plats; en del är högst 989 byte |
+| En klient skriver över en annans nyare | 412 för den som inte har sett det senaste |
+| Kontot är borttaget eller har fått ett nytt lösenord hos tjänsten | **Begränsas bara av tiden**: sju dagar för ett certifikat, trettio för en kopplad webbläsare. Kopplingen avslutas tidigare på sajtens `koppla` |
+
+Den sista raden är ett val: alternativet är att sajten frågar tjänsten vid varje sparande, och då vet
+tjänsten vem som spelar vad och när, och sajten står stilla när tjänsten gör det.
+
+## Test som bevisar begränsningen
+
+- `spec_7_2_7_a_site_takes_another_services_accounts` (`vy-id`): fel sajt, falsk tjänst med samma
+  namn, tjänstens webbcertifikat, för gammalt certifikat, och inga egna konton.
+- `spec_7_2_7_a_browser_is_paired_with_another_services_account` (`vy-id`): kopplingen, omstarten, att
+  tjänsten inte godtar sajtens certifikat, att ett webbcertifikat inte kopplar något, och slutet.
+- `a_site_has_one_kind_of_accounts` (`vy-id`): aldrig båda.
+- `spec_7_2_7_a_site_keeps_for_another_services_accounts` (`vy-serve`): hela vägen genom servern, och
+  att nyckelfilen, egna sidor och Brev är av.
+- `what_is_large_is_kept_in_parts_or_not_at_all`, `who_has_not_seen_what_is_kept_does_not_write_over_it`
+  och `a_site_keeps_so_much_and_no_more` (`vy-serve`): delarna, 412 och taket.

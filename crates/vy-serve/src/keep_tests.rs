@@ -1,7 +1,7 @@
 //! What a page keeps for an account (`keep.rs`): through the router, and
 //! once over a socket.
 
-use crate::keep::{MOST, SESSION_MS, TOKEN};
+use crate::keep::{MOST, PART, SESSION_MS, TOKEN, WHOLE};
 use crate::tests::{config, get, site_dir};
 use crate::{start, Reply, RequestInfo, Site, KEEP_PREFIX};
 use std::io::{Read, Write};
@@ -521,4 +521,214 @@ fn review_0146_finding_1_a_removed_pairing_ends_its_sessions() {
     client::delete(&mut Direct(&site), &ada).unwrap();
     assert_eq!(save(&token, b"efter kontot"), 403);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Send `bytes` in parts of at most `each`: the last answer.
+fn send(site: &Site, page: &str, token: &[u8; TOKEN], bytes: &[u8], each: usize) -> Reply {
+    let of = bytes.len().div_ceil(each).max(1);
+    let mut last = None;
+    for k in 0..of {
+        let part = &bytes[(k * each).min(bytes.len())..((k + 1) * each).min(bytes.len())];
+        let r = send_one(site, page, token, (k as u8, of as u8), part);
+        if r.status != 200 {
+            return r;
+        }
+        last = Some(r);
+    }
+    last.expect("one part at least")
+}
+
+fn send_one(site: &Site, page: &str, token: &[u8; TOKEN], (k, of): (u8, u8), b: &[u8]) -> Reply {
+    let body = [&[1u8][..], token, &[k, of], b].concat();
+    assert!(body.len() <= vy_id::MAX_BODY, "one the server reads");
+    post(site, &format!("{KEEP_PREFIX}{page}/part"), &body)
+}
+
+fn many(n: usize, seed: u8) -> Vec<u8> {
+    (0..n).map(|i| (i * 7 + i / 251) as u8 ^ seed).collect()
+}
+
+/// What is more than one body holds is sent in parts, and kept whole or not
+/// at all: until the last part has come what was kept is there, and parts
+/// that do not follow each other are no whole.
+#[test]
+fn what_is_large_is_kept_in_parts_or_not_at_all() {
+    let (site, dir, _) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let (token, _) = open(&site, "hello", &ada);
+    let first = many(WHOLE, 0);
+    let r = send(&site, "hello", &token, &first, PART);
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let (token, kept) = open(&site, "hello", &ada);
+    assert_eq!(kept, first);
+    // Begun, and not ended: nothing is changed.
+    let second = many(3 * PART, 9);
+    for k in 0..2 {
+        let r = send_one(&site, "hello", &token, (k, 3), &second[..PART]);
+        assert_eq!(r.status, 200);
+    }
+    assert_eq!(open(&site, "hello", &ada).1, first);
+    // One left out, one again, and one of another whole.
+    for part in [(3, 4), (1, 3), (2, 4), (2, 3)] {
+        assert_eq!(send_one(&site, "hello", &token, part, b"x").status, 409);
+    }
+    for (part, bytes, status) in [
+        ((3, 3), 1, 400),
+        ((0, 0), 1, 400),
+        ((0, 1), PART + 1, 413),
+        ((0, 255), 1, 413),
+    ] {
+        let body = [&[1u8][..], &token, &[part.0, part.1], &many(bytes, 1)].concat();
+        let r = post(&site, &format!("{KEEP_PREFIX}hello/part"), &body);
+        assert_eq!(r.status, status, "{part:?} of {bytes}");
+    }
+    assert_eq!(open(&site, "hello", &ada).1, first);
+    // Too soon after the last one began, whole or in parts.
+    let (token, _) = open(&site, "hello", &ada);
+    assert_eq!(send(&site, "hello", &token, &second, PART).status, 200);
+    assert_eq!(send(&site, "hello", &token, &second, PART).status, 429);
+    assert_eq!(save(&site, "hello", &token, b"x").status, 429);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Two of one account at once: the one that saved last is not written over
+/// by one that has not seen it. That one is told, opens anew, and sees.
+#[test]
+fn who_has_not_seen_what_is_kept_does_not_write_over_it() {
+    let (site, dir, _) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let bo = client::register(&mut Direct(&site), HOST, "bosse", PASSWORD, now()).unwrap();
+    let (at_home, _) = open(&site, "hello", &ada);
+    let (away, _) = open(&site, "hello", &ada);
+    let (bosses, _) = open(&site, "hello", &bo);
+    assert_eq!(send(&site, "hello", &away, b"away", PART).status, 200);
+    let r = send(&site, "hello", &at_home, b"home", PART);
+    assert_eq!(r.status, 412, "{}", String::from_utf8_lossy(&r.body));
+    // Another account has seen nothing of it, and has nothing to see.
+    assert_eq!(send(&site, "hello", &bosses, b"bo", PART).status, 200);
+    let (at_home, kept) = open(&site, "hello", &ada);
+    assert_eq!(kept, b"away");
+    assert_eq!(send(&site, "hello", &at_home, b"home", PART).status, 200);
+    assert_eq!(open(&site, "hello", &ada).1, b"home");
+    assert_eq!(open(&site, "hello", &bo).1, b"bo");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The site keeps so much and no more: one more file is refused when there
+/// is no room for it, what is there is still kept anew as long as it takes
+/// no more, and what is saved as nothing is forgotten and leaves its room.
+/// How much there is is counted when the site starts.
+#[test]
+fn a_site_keeps_so_much_and_no_more() {
+    let (site, dir, id) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let bo = client::register(&mut Direct(&site), HOST, "bosse", PASSWORD, now()).unwrap();
+    site.kept.at_most(3 * 4096);
+    let (token, _) = open(&site, "hello", &ada);
+    assert_eq!(
+        send(&site, "hello", &token, &many(8000, 1), PART).status,
+        200
+    );
+    let (bosses, _) = open(&site, "hello", &bo);
+    assert_eq!(
+        send(&site, "hello", &bosses, &many(5000, 2), PART).status,
+        507
+    );
+    assert!(open(&site, "hello", &bo).1.is_empty());
+    let (token, _) = open(&site, "hello", &ada);
+    assert_eq!(
+        send(&site, "hello", &token, &many(7000, 3), PART).status,
+        200
+    );
+    let again = Site::open(&config(&dir)).unwrap();
+    again.set_host_name(HOST.into());
+    // One service at a time has the directory.
+    drop(site);
+    again.open_id(&id).unwrap();
+    again.kept.at_most(3 * 4096);
+    let (bosses, _) = open(&again, "hello", &bo);
+    assert_eq!(
+        send(&again, "hello", &bosses, &many(5000, 2), PART).status,
+        507
+    );
+    let (token, _) = open(&again, "hello", &ada);
+    assert_eq!(send(&again, "hello", &token, b"", PART).status, 200);
+    assert!(!id
+        .join("keep/hello")
+        .join(vy_id::hex(&ada.who().uid))
+        .exists());
+    let (bosses, _) = open(&again, "hello", &bo);
+    assert_eq!(
+        send(&again, "hello", &bosses, &many(5000, 2), PART).status,
+        200
+    );
+    assert_eq!(open(&again, "hello", &bo).1, many(5000, 2));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A site that takes another service's accounts (`Config::id_trust`) keeps
+/// for them as for its own, and is no ID service else: it has no key file,
+/// gives no accounts and starts nothing that goes by accounts of its own.
+/// One that has accounts of its own already is told so, and is none.
+#[test]
+fn spec_7_2_7_a_site_keeps_for_another_services_accounts() {
+    let (home, home_dir, _) = site_with_service();
+    let ada = client::register(&mut Direct(&home), HOST, "ada", PASSWORD, now()).unwrap();
+    let said = get(&home, vy_id::WELL_KNOWN, "*/*").body;
+    let said = String::from_utf8(said).unwrap();
+    let line = said.lines().find(|l| l.starts_with("vy-id1")).unwrap();
+    let trust = crate::IdTrust::parse(line).unwrap();
+    assert_eq!(trust.host, HOST);
+    let (dir, _, _) = site_dir();
+    let there = |dir: &std::path::Path| {
+        let site = Site::open(&crate::Config {
+            id_trust: Some(trust.clone()),
+            brev_relay: true,
+            ..config(dir)
+        })
+        .unwrap();
+        site.set_host_name("spel.example".into());
+        site
+    };
+    let site = there(&dir);
+    let id = dir.join("id-data");
+    site.open_id(&id).unwrap();
+    let opening = |origin: &str| {
+        let nonce = client::challenge(&mut Direct(&site)).unwrap();
+        let assertion = ada.assert(origin, &nonce).unwrap();
+        let body = [&[1u8][..], &nonce, &assertion].concat();
+        post(&site, &format!("{KEEP_PREFIX}hello/open"), &body)
+    };
+    assert_eq!(opening(&format!("vy://{HOST}")).status, 403);
+    let r = opening("vy://spel.example");
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    let token: [u8; TOKEN] = r.body[1..1 + TOKEN].try_into().unwrap();
+    assert_eq!(
+        send(&site, "hello", &token, &many(3000, 5), PART).status,
+        200
+    );
+    let r = opening("vy://spel.example");
+    assert_eq!(r.body[3 + TOKEN..], many(3000, 5));
+    let uid = vy_id::service::guest_uid(HOST, &ada.who().uid);
+    assert!(id.join("keep/hello").join(vy_id::hex(&uid)).exists());
+    assert_eq!(get(&site, vy_id::WELL_KNOWN, "*/*").status, 404);
+    assert_eq!(site.id_key(), None);
+    assert_eq!(post(&site, "/_vy/id/register", &[1]).status, 403);
+    assert_eq!(post(&site, "/_vy/brev/nonce", &[1]).status, 404);
+    assert!(site
+        .open_sidor(&dir.join("sidor"), "sidor.example", &[], &[], 1 << 20)
+        .is_err());
+    // It pairs browsers with a key it made, that is not said to anyone.
+    assert_eq!(site.webb_issuer().as_deref(), Some("webb.spel.example"));
+    let (other, other_dir, other_id) = site_with_service();
+    client::register(&mut Direct(&other), HOST, "bosse", PASSWORD, now()).unwrap();
+    drop(other);
+    let e = there(&other_dir).open_id(&other_id).unwrap_err();
+    assert!(e.to_string().contains("accounts of its own"), "{e}");
+    let _ = std::fs::remove_dir_all(other_dir);
+    for text in ["", HOST, "vy.example 12", &format!("{line} mer")] {
+        assert_eq!(crate::IdTrust::parse(text), None, "{text:?}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(home_dir);
 }

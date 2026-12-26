@@ -24,6 +24,7 @@ use crate::{
     MAX_BODY, VERSION,
 };
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -133,6 +134,10 @@ pub struct Answer {
 /// What a request for an account or a new password is refused with when
 /// its password was not turned into a key at the service's cost.
 const COST: &str = "the password's key is not made at the cost this service says";
+
+/// What is asked of the service that has the accounts, and of no site that
+/// takes them from it.
+const OWN_VERBS: [&str; 6] = ["params", "register", "login", "renew", "password", "delete"];
 
 fn refuse(status: u16, why: &str) -> Answer {
     Answer {
@@ -297,8 +302,30 @@ pub struct Service {
     /// that a browser waiting for its code takes nothing from what the
     /// address may ask of the service else.
     waited: HashMap<IpAddr, Window>,
+    /// The service whose accounts this site takes in place of any of its
+    /// own ([`Service::trust`]).
+    trusted: Option<Trusted>,
     /// The lock on the directory, held as long as the service is.
     _lock: Option<std::fs::File>,
+}
+
+/// Another ID service, that a site takes accounts from.
+struct Trusted {
+    host: String,
+    key: [u8; 32],
+}
+
+/// The number the account `uid` of the ID service `host` has on a site that
+/// takes accounts from it: a number is unique at the service that gave it
+/// alone, so what a site keeps goes by the two together.
+pub fn guest_uid(host: &str, uid: &Uid) -> Uid {
+    let digest = Sha256::new()
+        .chain_update(b"vy-id guest\0")
+        .chain_update((host.len() as u32).to_le_bytes())
+        .chain_update(host)
+        .chain_update(uid)
+        .finalize();
+    digest[..16].try_into().expect("16 of 32 bytes")
 }
 
 /// The address a limit is counted for: an IPv4 address as it is, and an
@@ -366,6 +393,7 @@ impl Service {
             codes: HashMap::new(),
             wrong: HashMap::new(),
             waited: HashMap::new(),
+            trusted: None,
             _lock: None,
         }
     }
@@ -482,6 +510,38 @@ impl Service {
     fn keep(&mut self, a: Account) {
         self.by_name.insert(a.name.clone(), a.uid);
         self.accounts.insert(a.uid, a);
+    }
+
+    /// Take the accounts of the ID service `host`, whose certificates are
+    /// signed with `key`, in place of any of this site's own
+    /// (docs/identitet/README.md, "Konton från en annan tjänst"): who has
+    /// an account there is known here too, by a number of this site's
+    /// ([`guest_uid`]), and browsers are paired with it here, for this
+    /// site alone. The site makes, opens and renews no accounts. Refused
+    /// when it has any: one that did both would have two kinds.
+    pub fn trust(&mut self, host: &str, key: [u8; 32]) -> Result<(), String> {
+        if host.is_empty() || host == self.host || host == self.webb_host() {
+            return Err(format!("{host:?} is not another ID service"));
+        }
+        if key == self.public || VerifyingKey::from_bytes(&key).is_err() {
+            return Err(format!("that is not the key of {host}"));
+        }
+        if !self.accounts.is_empty() {
+            return Err(format!(
+                "this site has accounts of its own ({}), and takes none from {host}",
+                self.accounts.len()
+            ));
+        }
+        self.trusted = Some(Trusted {
+            host: host.to_string(),
+            key,
+        });
+        Ok(())
+    }
+
+    /// The service whose accounts this site takes, when it is another's.
+    pub fn trusted(&self) -> Option<&str> {
+        self.trusted.as_ref().map(|t| t.host.as_str())
     }
 
     /// The host the service signs as.
@@ -643,6 +703,13 @@ impl Service {
         let mut r = R(body);
         if r.u8() != Some(VERSION) {
             return refuse(400, "malformed");
+        }
+        if let Some(t) = self.trusted.as_ref().filter(|_| OWN_VERBS.contains(&verb)) {
+            let why = format!(
+                "this site has no accounts of its own: they are at {}",
+                t.host
+            );
+            return refuse(403, &why);
         }
         let answer = match verb {
             // A nonce, and what a password costs here: who makes an
@@ -1033,9 +1100,16 @@ impl Service {
         web: bool,
     ) -> Result<Cert, Answer> {
         let webb_host = self.webb_host();
-        let mut issuers = vec![Issuer {
-            host: &self.host,
-            key: self.public,
+        // The accounts are this service's own, or all another's.
+        let mut issuers = vec![match &self.trusted {
+            Some(t) => Issuer {
+                host: &t.host,
+                key: t.key,
+            },
+            None => Issuer {
+                host: &self.host,
+                key: self.public,
+            },
         }];
         if let Some(issuer) = self.webb.as_ref().filter(|_| web) {
             issuers.push(Issuer {
@@ -1044,7 +1118,7 @@ impl Service {
             });
         }
         let origin = format!("vy://{}", self.host);
-        let Ok(cert) = verify_assertion(assertion, &origin, nonce, now / 1000, &issuers) else {
+        let Ok(mut cert) = verify_assertion(assertion, &origin, nonce, now / 1000, &issuers) else {
             return Err(refuse(403, "the assertion does not hold"));
         };
         // An account that is removed is nobody, whatever its last
@@ -1052,10 +1126,15 @@ impl Service {
         // longer paired is nobody's, whatever its last web certificate
         // says for the rest of its day.
         let live = self.accounts.get(&cert.uid).and_then(|a| a.live.as_ref());
-        let lives = if cert.issuer == self.host {
-            live.is_some_and(|l| l.key == cert.key)
+        let lives = if cert.issuer == webb_host {
+            (live.is_some() || self.trusted.is_some()) && self.paired(&cert.uid, &cert.key, now)
+        } else if self.trusted.is_some() {
+            // Whether it lives is what its service said when it gave the
+            // certificate, for the days that holds.
+            cert.uid = guest_uid(&cert.issuer, &cert.uid);
+            true
         } else {
-            live.is_some() && self.paired(&cert.uid, &cert.key, now)
+            live.is_some_and(|l| l.key == cert.key)
         };
         if !lives {
             return Err(refuse(403, "the assertion does not hold"));

@@ -54,6 +54,7 @@ impl Hosted {
         dir: &Path,
         host: &str,
         webb: Option<&[u8; 32]>,
+        trust: Option<&crate::IdTrust>,
     ) -> Result<(usize, usize), String> {
         let mut probe = [0u8; 8];
         getrandom::getrandom(&mut probe).map_err(|e| format!("no randomness: {e}"))?;
@@ -66,6 +67,16 @@ impl Hosted {
             }
         });
         let (mut service, dropped) = Service::open(dir, host, Limits::default(), random)?;
+        // One that cannot take the accounts it was told to is no service:
+        // it would give accounts of its own instead.
+        if let Some(t) = trust {
+            service.trust(&t.host, t.key)?;
+            if webb.is_none() {
+                if let Err(e) = service.own_webb_issuer() {
+                    eprintln!("id: no web certificates: {e}");
+                }
+            }
+        }
         // The web issuer (SPEC-7.2.7): a key the operator made, or none.
         // One that is the service's own is no web issuer: said, without
         // the key, and the site pairs no browser.
@@ -79,15 +90,29 @@ impl Hosted {
         Ok((accounts, dropped))
     }
 
-    /// The text of `/.well-known/vy-id`, when the site is a service.
+    /// The text of `/.well-known/vy-id`, when the site is a service with
+    /// accounts of its own.
     pub(crate) fn key_file(&self) -> Option<String> {
-        self.service().as_ref().map(Service::key_file)
+        self.service()
+            .as_ref()
+            .filter(|s| s.trusted().is_none())
+            .map(Service::key_file)
     }
 
-    /// The host the service signs as and its key, when the site is one.
+    /// The service whose accounts the site takes, when it has none of its
+    /// own (`Config::id_trust`).
+    pub(crate) fn trusted(&self) -> Option<String> {
+        let service = self.service();
+        service.as_ref()?.trusted().map(str::to_string)
+    }
+
+    /// The host the service signs as and its key, when the site is one that
+    /// gives accounts: what publishes pages, builds them and carries letters
+    /// goes by those alone.
     pub(crate) fn issuer(&self) -> Option<(String, [u8; 32])> {
         self.service()
             .as_ref()
+            .filter(|s| s.trusted().is_none())
             .map(|s| (s.host().to_string(), s.public_key()))
     }
 
@@ -117,9 +142,10 @@ impl Hosted {
             .is_some_and(|s| s.webb_holds(uid, key, now))
     }
 
-    /// The key the service signs with, as hex, for the operator.
+    /// The key the service signs with, as hex, for the operator: of one
+    /// with accounts of its own.
     pub(crate) fn public_key(&self) -> Option<String> {
-        self.service().as_ref().map(|s| vy_id::hex(&s.public_key()))
+        self.issuer().map(|(_, key)| vy_id::hex(&key))
     }
 
     /// Answer a request under [`vy_id::PREFIX`]: `verb` is the path

@@ -27,12 +27,15 @@
 
 use super::{ok, refuse, within, write_secret, Answer, Service, NONCE};
 use crate::wire::{R, W};
-use crate::{from_hex, hex, tag, Cert, Uid, VERSION};
+use crate::{from_hex, hex, name_ok, tag, Cert, Uid, VERSION};
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use std::net::IpAddr;
 
 /// Where the paired browsers are kept in the service's directory.
 pub const WEBB_FILE: &str = "webb-pairings";
+/// The web issuer's key, where the service made one of its own
+/// ([`Service::own_webb_issuer`]).
+pub const WEBB_KEY_FILE: &str = "webb-issuer.key";
 /// How long a code holds, in milliseconds.
 pub const CODE_MS: u64 = 5 * 60 * 1000;
 /// How long a web certificate holds, in seconds.
@@ -76,29 +79,39 @@ pub(super) struct Pairing {
     pub(super) key: [u8; 32],
     /// When it was approved, in seconds since 1970.
     pub(super) approved: u64,
+    /// The account's name and level, when it is another service's
+    /// ([`Service::trust`]): there is nowhere else here to ask for them.
+    pub(super) guest: Option<(String, u8)>,
 }
 
 impl Pairing {
     fn line(&self) -> String {
-        format!(
-            "{}\t{}\t{}\t{}\n",
+        let mut line = format!(
+            "{}\t{}\t{}\t{}",
             hex(&self.id),
             hex(&self.uid),
             hex(&self.key),
             self.approved
-        )
+        );
+        if let Some((name, level)) = &self.guest {
+            line += &format!("\t{name}\t{level}");
+        }
+        line + "\n"
     }
 
     fn parse(line: &str) -> Option<Pairing> {
         let f: Vec<&str> = line.split('\t').collect();
-        if f.len() != 4 {
-            return None;
-        }
+        let guest = match f.len() {
+            4 => None,
+            6 if name_ok(f[4]) => Some((f[4].to_string(), f[5].parse().ok()?)),
+            _ => return None,
+        };
         Some(Pairing {
             id: from_hex(f[0])?,
             uid: from_hex(f[1])?,
             key: from_hex(f[2])?,
             approved: f[3].parse().ok()?,
+            guest,
         })
     }
 }
@@ -127,6 +140,28 @@ impl Service {
         Ok(())
     }
 
+    /// Give web certificates with a key the service keeps beside its own,
+    /// made the first time: for a site that takes another service's
+    /// accounts ([`Service::trust`]), whose directory holds nothing that
+    /// proves who anyone is elsewhere.
+    pub fn own_webb_issuer(&mut self) -> Result<(), String> {
+        let Some(path) = self.dir.as_ref().map(|d| d.join(WEBB_KEY_FILE)) else {
+            return Err("there is no directory to keep it in".into());
+        };
+        let said = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let seed = match std::fs::read_to_string(&path) {
+            Ok(text) => from_hex(text.trim()).ok_or_else(|| said(&"not a key"))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut seed = [0u8; 32];
+                (self.random)(&mut seed);
+                write_secret(&path, &format!("{}\n", hex(&seed))).map_err(|e| said(&e))?;
+                seed
+            }
+            Err(e) => return Err(said(&e)),
+        };
+        self.set_webb_issuer(&seed)
+    }
+
     /// The host web certificates name as their issuer: `webb.` and the
     /// service's host. No server has it among the services it trusts.
     pub fn webb_host(&self) -> String {
@@ -150,7 +185,7 @@ impl Service {
     /// certificate opened (granskning 0146, fynd 1).
     pub fn webb_holds(&self, uid: &Uid, key: &[u8; 32], now: u64) -> bool {
         let live = self.accounts.get(uid).is_some_and(|a| a.live.is_some());
-        live && self.paired(uid, key, now)
+        (live || self.trusted.is_some()) && self.paired(uid, key, now)
     }
 
     /// Whether the browser of web key `key` is paired with `uid` at `now`
@@ -331,8 +366,9 @@ impl Service {
                 refuse(410, "this browser is not paired: begin again")
             });
         };
-        let account = self.accounts.get(&p.uid).cloned();
-        let Some((name, level)) = account.and_then(|a| a.live.map(|l| (a.name, l.level))) else {
+        let own = self.accounts.get(&p.uid);
+        let own = own.and_then(|a| a.live.as_ref().map(|l| (a.name.clone(), l.level)));
+        let Some((name, level)) = own.or(p.guest.filter(|_| self.trusted.is_some())) else {
             let _ = self.unpair(|q| q.uid == p.uid);
             return Some(refuse(410, "this browser is not paired: begin again"));
         };
@@ -490,6 +526,7 @@ impl Service {
             uid: cert.uid,
             key,
             approved: now / 1000,
+            guest: self.trusted.is_some().then_some((cert.name, cert.level)),
         });
         if self.save_pairings().is_err() {
             self.pairings.pop();

@@ -94,6 +94,16 @@ fn main() -> ExitCode {
             }
         },
     };
+    // Whose accounts the site takes when it has none of its own. One that
+    // cannot be read is no reason to give accounts instead: not started.
+    let id_trust = match env("VY_ID_TRUST").map(|t| vy_serve::IdTrust::parse(&t)) {
+        None => None,
+        Some(Some(t)) => Some(t),
+        Some(None) => {
+            eprintln!("error: VY_ID_TRUST is not a host and its key, as https://<host>/.well-known/vy-id says them");
+            return ExitCode::from(2);
+        }
+    };
     let mut quiet = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -165,6 +175,7 @@ fn main() -> ExitCode {
         behind_proxy,
         brev_relay,
         webb_issuer_key,
+        id_trust,
         sidor_zone,
         sidor_dir,
         sidor_blocked,

@@ -2299,6 +2299,21 @@ lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med
    behåller sidan, inställning för inställning och tangent för tangent, och sparar det på servern.
 4. `POST /_vy/keep/<sida>/save` med versionen, biljetten och högst 991 byte sparar dem i stället
    för det som fanns. Högst en gång i halvsekunden per biljett.
+5. Det som är större, högst 32 KiB, skickas i delar: `POST /_vy/keep/<sida>/part` med versionen,
+   biljetten, delens nummer från noll, hur många de är (en byte var) och högst 989 byte. Delarna
+   kommer i ordning, och den sista sparar helheten. Fram till dess är inget ändrat. Svaren:
+
+   | Status | Vad det betyder | Vad sidan gör |
+   | --- | --- | --- |
+   | 200 | delen är mottagen; efter den sista är allt sparat | nästa del |
+   | 409 | delen följer inte på den förra | börjar om från noll |
+   | 412 | en annan biljett för kontot har sparat sedan den här öppnades | öppnar en ny, ser vad som finns och avgör |
+   | 413 | för stort | ger upp |
+   | 429 | för tätt | väntar en halv sekund |
+   | 503, 507 | servern har inte plats just nu, eller inte alls | försöker senare |
+
+   `save` frågar inte om någon annan har sparat: den sista gäller. Den som sparar noll byte får det
+   sparade borttaget.
 
 Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
 volymen, en fil per konto och sida (ett block på disken, oftast 4 KiB). Bara sidor som sajten själv
@@ -2315,14 +2330,52 @@ Vad som kan gå fel och vad som hindrar det:
   certifikatet, aldrig av något i begäran. Biljetten är slumpad och visas aldrig i en logg.
 - **En annan sajt använder mitt intyg.** Intyget gäller sajtens origin och en fråga som bara den
   här tjänsten har gjort, en gång (SPEC-G.2.4).
-- **Någon fyller disken.** En fil per konto och sida, högst ett kilobyte, och bara sidor som
-  finns. Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress).
+- **Någon fyller disken.** En fil per konto och sida, högst 32 KiB, och bara sidor som finns.
+  Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress). Hela sajten
+  sparar högst 256 MiB; sedan får ingen ny fil plats, men de som finns kan sparas om.
+- **Någon fyller minnet med halva försändelser.** Högst 8 MiB delar väntar på en gång, och en
+  försändelse som inte blivit klar på en halv minut kan få lämna plats.
+- **Två klienter skriver över varandra.** Den som sparar i delar får 412 när en annan har sparat
+  sedan den öppnade, och skriver då inget.
 - **Ett konto tar alla biljetter.** Högst fyra per konto och sida; en ny tar platsen av kontots
   äldsta (granskning 0083, fynd 4).
 - **Någon tar slut på minnet.** Högst 10 000 biljetter på en gång: är de så många glöms de som
   gått ut, och finns ingen sådan den som går ut först.
 - **Ett borttaget konto finns kvar.** När tjänsten tagit bort ett konto tar servern bort det sidor
   sparat under det och kontots biljetter (granskning 0083, fynd 3).
+
+### Konton från en annan tjänst
+
+En sajt behöver inte ha egna konton för att spara åt sina besökare. Den kan ta konton från en
+ID-tjänst som finns, så att den som har ett Vy-ID på till exempel `www.vyber.se` använder det:
+
+```sh
+VY_ID_TRUST="www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee1c7417f581"
+```
+
+Det är raden på tjänstens `/.well-known/vy-id`. Den skrivs in en gång av den som driver sajten och
+hämtas aldrig över nätet: annars avgjorde svaret på vägen vem alla är. Variabeln läses av `vy-serve`
+(med `--id-dir`) och av `vy-dev host`, som sparar i `vy/id` på volymen (`docs/RAILWAY.md`).
+
+Så här blir det:
+
+- **Intygen prövas på sajten.** De är signerade av den andra tjänsten, för den här sajtens adress
+  och över en fråga som sajten själv gjorde. Sajten ringer ingen.
+- **Kontot får ett eget nummer här**, räknat ur tjänstens värd och numret där tillsammans
+  (`vy_id::service::guest_uid`). Det är under det numret allt sparas.
+- **Sajten ger inga konton.** `register`, `login` och de andra svarar 403 och säger var kontona finns.
+  `/.well-known/vy-id` svarar 404. Användarnas egna sidor, bygget och Brev kräver egna konton och går
+  inte att slå på.
+- **Webbläsare kopplas som vanligt** (SPEC-7.2.7), på sajtens egen sida `koppla`, som därför måste
+  finnas på sajten. Webbutfärdarens nyckel gör servern själv i `webb-issuer.key` bredvid det andra,
+  om `VY_WEBB_ISSUER_KEY` inte är satt.
+- **Antingen eller.** En katalog med egna konton i startar inte som en sajt som tar en annans.
+
+Två saker är sämre än med egna konton, och de hör ihop: sajten får inte veta om kontot tas bort eller
+får ett nytt lösenord hos tjänsten. Ett intyg gäller som längst i certifikatets sju dagar, och en
+kopplad webbläsare i trettio dagar från godkännandet; den som vill avsluta en koppling tidigare gör
+det på sajtens `koppla`. Det som är sparat ligger kvar tills någon sparar noll byte. Hoten står i
+`docs/reviews/hotanalys-konton-fran-en-annan-tjanst.md`.
 
 ### Tjänsten över HTTP
 
@@ -2422,7 +2475,7 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
   är densamma (steg 2).
 - Återställning av ett glömt lösenord, och inloggning med något säkrare än lösenord (steg 3).
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
-  bara på sig själv.
+  på en: sig själv, eller den i `VY_ID_TRUST`.
 - Arena sparar inställningar och tangenter under kontot, men ingen statistik än.
 
 
