@@ -11,7 +11,8 @@ hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
 ## Kom igång
 
 1. **Repot.** Skapa ett tomt repo på GitHub och lägg innehållet i `mall/` i det. Bygger du med Claude
-   räcker det att be om det:
+   räcker det att be om det, om din Claude kan skriva i repot (Claude Code på webben, eller Claude med
+   GitHub kopplat):
 
    > Hämta mappen `mall/` ur https://github.com/hammandevab/vy till det här repot. Läs `CLAUDE.md` i
    > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.

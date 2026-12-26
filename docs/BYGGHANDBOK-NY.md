@@ -1,27 +1,53 @@
 # Bygghandbok för Vy, med det nyaste
 
-**Vilken handbok ska du ha?** Det finns två, och de har samma delar i samma ordning.
-
-- **BYGGHANDBOK.md** har det som är låst (ABI 1.0–1.5). En sida för ABI 1.0–1.4 går att visa i den
-  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än. Att publicera på
-  vyber.se går när det är påslaget (del 1).
-- **Den här** har dessutom det som är under arbete (ABI 1.6–1.10): figurer med skelett, många saker i
-  en ritning, vatten, väder och tecknat ljus, handkontroll, ljud med plats och musik i lager. Välj den när
-  sidan ska ligga på en egen sajt (del 12). Där visas den i en vanlig webbläsare vad den än är byggd för.
-  Del 13 är registret över allt en 3D-scen kan ha, och del 14 visar hur det blir ett spel.
-
-Två saker följer med det nyaste:
-
-- **Det kan ändras.** En sida som använder något som är under arbete byggs mot en bestämd Vy: SDK:t i
-  `Cargo.toml` (`rev = "…"`) och verktygen i `Dockerfile` (`ARG VY=…`) är samma commit, och byts på en
-  gång. Den här handboken gäller den commit den ligger på.
-- **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
-  VyberWeb för Windows, som byggs varje gång något ändras, visar den.
-
 En fil med allt som behövs för att bygga en egen Vy-sida eller ett eget Vy-spel. Lägg den i ett
 Claude-projekt, eller ge den till en assistent i början av en chatt, och be om det du vill bygga.
-Den görs av `vy-dev handbook` ur dokumenten i Vy:s repo (github.com/hammandevab/vy), så den
+Den görs av `vy-dev handbook --newest` ur dokumenten i Vy:s repo (github.com/hammandevab/vy), så den
 stämmer med den version av Vy som `vy-dev` kom med.
+
+**Vilken handbok ska du ha?** Det finns två, och de har samma elva delar först.
+
+- **BYGGHANDBOK.md** har det som är låst (ABI 1.0–1.5). En sida för ABI 1.0–1.4 går att visa i den
+  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än.
+- **Den här** har dessutom det som är under arbete (ABI 1.6–1.10): figurer med skelett, många saker i
+  en ritning, vatten, väder och tecknat ljus, ljud med plats och musik i lager. Välj den när sidan ska
+  ligga på en egen sajt (del 12), där en vanlig webbläsare visar den. Del 13 är registret över allt en
+  3D-scen kan ha, och del 14 visar hur det blir ett spel.
+
+Tre saker följer med det nyaste:
+
+- **Det kan ändras.** Sidan byggs mot en bestämd Vy: SDK:t i `Cargo.toml` (`rev = "…"`) och verktygen i
+  `Dockerfile` (`ARG VY=…`) är samma commit och byts på en gång. Den här handboken gäller den commit den
+  ligger på. Läs därför den som hör till ditt projekt:
+  `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`, med `rev` ur din `Cargo.toml`.
+- **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
+  VyberWeb för Windows, som byggs varje gång något ändras, visar den.
+- **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den
+  sparar per konto. Brev (`messaging`) och urklipp finns inte där, och inte heller handkontroll än. Skriv
+  alltid en väg med tangenter och mus.
+
+## Så arbetar ni när inget är installerat
+
+Det här är vägen för den som bara har en webbläsare, en egen Claude, ett konto på GitHub och ett på Railway.
+Avsnittet efter det här beskriver samma arbete med verktygen på den egna datorn.
+
+1. **Repot.** Ett eget repo med innehållet i mappen `mall/` ur Vy:s repo. Assistenten måste kunna skriva i
+   repot (Claude Code på webben eller Claude med GitHub kopplat). Kan den inte det skriver den hela filer
+   här, och människan lägger in dem på GitHub själv: *Add file → Create new file*.
+2. **Railway** bygger repot och ger en adress (del 12, "Kom igång"). Gör det först, med mallen som den är, så
+   att ni vet att kedjan håller innan något eget finns i den.
+3. **En sak i taget.** Assistenten ändrar `src/lib.rs`, och manifestet när det behövs, och pushar. Bygget på
+   Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder mot
+   tidsbudgeten. Går det inte igenom ligger den förra sidan kvar. Be då om de sista raderna ur *Build Logs*.
+4. **Läs raden `warning: a frame was drawn only in part`** i samma logg. Den betyder att sidan byggdes men att
+   ett fel mitt i en bild gjorde att resten av den inte ritades. Bilden kan ändå se hel ut.
+5. **Titta** på `https://<adressen>/webb/<namn>` och be om en skärmbild. Utan den vet assistenten inte hur det
+   blev.
+6. **Räkna med väntan.** Första bygget tar lång tid, för då byggs Vy:s verktyg. Sedan tar det någon minut var. Samla det som hör ihop i en
+   push, men inte mer än att ni ser vad som gick fel.
+
+Har assistenten en egen dator att köra på, som Claude Code på webben, kan den köra `cargo test` och
+`cargo build --release --target wasm32-unknown-unknown` före varje push. Då hittas de flesta felen direkt.
 
 ## Till dig som hjälper någon att bygga (läs först)
 
@@ -70,7 +96,7 @@ assistent genom vyber.se".
   flera bilder.
 - Minsta yta. Be bara om de capabilities sidan behöver. Layout och tillstånd lever i sidan.
 - Ingen `std` i modulen: SDK:ts mall har `#![cfg_attr(not(test), no_std)]` och `alloc`.
-- Inga egna importer. Bara de som står i ABI-listningarna (del 3–8). `check-abi` fäller allt annat.
+- Inga egna importer. Bara de som står i ABI-listningarna (delarna som heter något med ABI). `check-abi` fäller allt annat.
 
 **Spel.** Hur ett spel sätts ihop, från världen och tiden till ritningen, ljudet, rummen och
 testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
@@ -90,8 +116,9 @@ vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bo
 - Manifestet ber bara om det sidan använder.
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
-**Ett spel med rum, på den egna datorn.** `vy-dev serve` har inga rum och ingen ID-tjänst. Så
-här går det i stället:
+**Ett spel med rum.** På en egen sajt (`docs/RAILWAY.md`) räcker det att projektet har regelmodulen i
+mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn har `vy-dev serve` inga rum
+och ingen ID-tjänst. Så här går det där i stället:
 
 1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
    så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med
@@ -102,12 +129,16 @@ här går det i stället:
 3. Lägg regelmodulen bredvid paketet som `sajt/<namn>.room.wasm`, och starta
    `vy-serve --dir sajt --port 8080`. Servern säger vilka sidor den har rum för när den startar.
 
-**Publicera.** Det enkla sättet är vyber.se: `vy-dev publish` ger sidan adressen
-`vy://<namn>.sidor.vyber.se/<sida>`, utan egen server (del 1, "Publicera på vyber.se"). Där finns
-inga rum och ingen egen server för sidan. Ett spel med rum, eller en sida som behöver en egen
-server, signeras med en egen nyckel och serveras av `vy-serve` på en egen värd, med nyckeln i DNS
-(del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
-`<namn>.room.wasm`, som ovan.
+**Publicera.** Tre vägar:
+
+- **En egen sajt på Railway**, ur ett GitHub-repo med mallen `mall/`: varje push bygger och byter
+  sidan, med rum om projektet har `room/`. Inga nycklar behövs för att börja. Det är vägen som
+  fungerar i dag utan att någon annan gör något (`docs/RAILWAY.md`).
+- **vyber.se:** `vy-dev publish` ger sidan adressen `vy://<namn>.sidor.vyber.se/<sida>`, utan egen
+  server (del 1, "Publicera på vyber.se"). Det är byggt men inte påslaget än, och har inga rum.
+- **En egen värd utan Railway:** sidan signeras med en egen nyckel och serveras av `vy-serve`, med
+  nyckeln i DNS (del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
+  `<namn>.room.wasm`, som ovan.
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
 `SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på den
@@ -2803,8 +2834,8 @@ med samma inmatning (determinism, del 2).
 ### 6. Ljud
 
 Ljud byggs in i modulen som QOA med `include_bytes!`, avkodas med `vy_sdk::qoa` och lämnas till
-klienten en gång med `snd::sample` (del 2, "Ljud", och del 6). Inget anrop läser en resurs som
-byte, så ett ljud kan inte ligga i manifestet. Spelet säger *vad* som hörs och var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
+klienten en gång med `snd::sample` (del 2, "Ljud", och del 6). Till och med ABI 1.5 läser inget
+anrop en resurs som byte, så där kan ett ljud inte ligga i manifestet. Spelet säger *vad* som hörs och var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
 Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plats. Musik spelas i
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
 och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
@@ -3238,7 +3269,8 @@ hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
 ### Kom igång
 
 1. **Repot.** Skapa ett tomt repo på GitHub och lägg innehållet i `mall/` i det. Bygger du med Claude
-   räcker det att be om det:
+   räcker det att be om det, om din Claude kan skriva i repot (Claude Code på webben, eller Claude med
+   GitHub kopplat):
 
    > Hämta mappen `mall/` ur https://github.com/hammandevab/vy till det här repot. Läs `CLAUDE.md` i
    > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.
@@ -3330,8 +3362,12 @@ snabbare: den bygger om vid varje ändring (`docs/DEVELOPING.md`).
 3D-lagret är den del av klienten som ritar en värld: modeller, ljus, skuggor, väder, vatten och det
 som lyser. En sida säger i varje bild vad som finns och hur det ska se ut, och klienten ritar det med
 grafikkortet. Den här sidan är registret över delarna: vad var och en gör, värden att börja med, och ett
-exempel som har allt. Hur man gör ett helt spel av det står i [SPEL.md](SPEL.md), och hur man får in
+exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 14), och hur man får in
 modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
+
+**Manifestet.** En sida som använder allt det här skriver `"abi": "1.9"` och ber om mer minne än mallens 2 MB:
+`"memory_max": 128` är 8 MB, som exempelspelen har (en enhet är 64 KB). `vy-dev build` säger till om versionen är
+för låg.
 
 **Vad som är låst.** `scene` och `mesh` finns från ABI 1.1, och `look`, `light` och `glass` från 1.5.
 Resten är ABI 1.6 och 1.9, som är under arbete: ingen släppt klient har dem, men webbvisningen på en egen
@@ -3340,43 +3376,51 @@ sajt och provbygget för Windows har dem.
 ### Delarna, i den ordning de måste komma
 
 Kommer en del för sent vägras den (`DlState`), och resten av bilden uteblir. Allt utom `scene` går att
-hoppa över. "En per bild" betyder en för varje bild i paketet: delen gäller alla modeller som ritas med
+hoppa över. Det som behöver en `look` i samma bild är `shade`, `grade`, `relief`, `toon`, `focus`, `rim`, `air`,
+`matter`, `mirror`, `sheer` och `water`; de andra klarar sig utan. "En per bild" betyder en för varje bild i paketet: delen gäller alla modeller som ritas med
 den bilden, så ge saker som ska bete sig olika var sin bild.
 
 | Del | Vad den gör | Börja med | Hur många |
 | --- | --- | --- | --- |
 | `scene` | ögat, solen, himlens och markens ljus, dimman och den skarpa skuggkartan | se exemplet; `shadow_radius` 12–13 | en, först i listan |
-| `mesh` | en modell på en plats, i sin bild och färg | himmel, mark, det en figur håller | 4 096 |
-| `look` | ljus som i verkligheten: det får gå över vitt, glöder (`bloom`) och får en filmisk kurva | `exposure: 1.0`, `bloom: 0.3` från `1.15`, `haze: 0.45` | en; det mesta nedan kräver den |
+| `mesh` | en modell på en plats, i sin bild och färg | himmel, mark, det en figur håller | se *Taket* nedan |
+| `look` | ljus som i verkligheten: det får gå över vitt, glöder (`bloom`) och får en filmisk kurva | `exposure: 1.0`, `bloom: 0.3` från `1.1`, `haze: 0.45` | en |
 | `light` | ett punktljus: eld, lyktor, ett slag. Kastar ingen skugga | färg 2–10, `reach` 4–8 | 16 |
 | `shade` | mörker i vrår och under fötter, mjuka skuggor, skarp mark långt bort, solstrålar | `0.6`, `0.6`, `soft: 2`, `sharp: 8`, `shafts: 0.4` | en |
 | `grade` | bildens färg sist av allt: mättnad, kontrast, värme, mörka hörn, skärpa | `1.05`, `1.04`, `0.05`, `0.25`, `0.15` | en |
 | `relief` | bildens alfa blir höjd: fogar, sprickor och bark fångar ljuset | `depth: 0.03` | 64, en per bild |
-| `toon` | tecknat: ljuset i toner, skuggan i en egen färg, tuschlinjer | `bands: 2`, `ink: 1.2`; `bands: 0`, `ink: 0.0` för målat utan linjer | en |
-| `focus` | skarpt på ett avstånd och mjukt längre bort, som genom en kamera | figurerna skarpa, `blur: 0.6` | en |
+| `toon` | tecknat: ljuset i toner, skuggan i en egen färg, tuschlinjer | `bands: 2`, `ink: 1.4`; `bands: 0`, `ink: 0.0` för målat utan linjer | en |
+| `focus` | skarpt på ett avstånd och mjukt både framför och bakom, som genom en kamera | figurerna skarpa, `blur: 0.6` | en |
 | `rim` | en ljus kant mot solen på det som är nära och viktigt | `strength: 0.4`, `width: 0.4`, bara figurer | 64, en per bild |
 | `air` | dimman ligger lågt och tunnar ut uppåt | `falloff: 14.0` | en |
-| `matter` | en andra bild som säger var ytan blänker (rött) och lyser (blått) | `glow: 5.0` för lyktglas | 64, en per bild |
+| `matter` | en andra bild som säger var ytan blänker (rött), är metall (grönt) och lyser (blått) | `glow: 5.0` för lyktglas | 64, en per bild |
 | `cut` | hål där bildens alfa är låg: blad, nät, hår, trasiga segel | `edge: 0.4` | 64, en per bild |
 | `mirror` | vattnet speglar det som står över det | `height` vattnets höjd, `ripple: 10.0` | en |
 | `far` | en större och grövre skuggkarta, för hus och träd långt bort | `radius` 45–60 | en |
 | `sheer` | solen lyser genom: löv, segel, öron | `amount: 0.8` | 64, en per bild |
-| `wind` | gräs, löv och flaggor svajar, mer ju högre de når | gräs `x: 0.4`, löv `x: 0.02`; vrid `phase` med tiden | 64, en per bild |
-| `clouds` | molnens skuggor drar över marken | `scale: 44.0`, `strength: 0.4` | en |
-| `bend` | en figur med skelett, böjd av sina leder | använd `Figure::bends` | 1 024 |
-| `many` | en modell på många platser med ett anrop | allt som det finns fler än ett av; `lined: false` för gräs och löv | 65 536 platser |
+| `wind` | gräs, löv och flaggor svajar, mer ju högre de når; en figur med skelett gör det inte | gräs `x: 0.4`, löv `x: 0.02`; vrid `phase` med tiden | 64, en per bild |
+| `clouds` | molnens skuggor drar över marken: där bilden är mörk är det skugga | `scale: 44.0`, `strength: 0.4` | en |
+| `bend` | en figur med skelett, böjd av sina leder | använd `Figure::bends` | 1 024, med 65 536 leder tillsammans |
+| `many` | en modell på många platser med ett anrop | allt som det finns fler än ett av; `lined: false` för gräs och löv | 1–4 096 platser i ett anrop, 65 536 i en bild |
 | `water` | en yta med vågor som speglar himlen och glittrar i solen | fyra vågor, se exemplet | 16 |
-| `glass` | det som syns igenom, eller lägger till sitt ljus (`additive`) | rita det som är längst bort först | räknas som `mesh` |
-| `sparks` | små rutor vända mot ögat: gnistor, rök, snö, damm | `Sparks::glowing` | 65 536 |
-| `trail` | ett band genom punkter: spåret efter ett svärd | 8–20 punkter | 256 punkter i ett |
+| `glass` | det som syns igenom, eller lägger till sitt ljus (`additive`) | rita det som är längst bort först | se *Taket* nedan |
+| `sparks` | små rutor vända mot ögat: gnistor, rök, snö, damm | `Sparks::glowing` | 1–16 384 i ett anrop, 65 536 i en bild |
+| `trail` | ett band genom punkter: spåret efter ett svärd | 8–20 punkter | 2–256 punkter i ett |
+
+**Taket** är gemensamt för allt som ritas: `mesh`, `bend`, `many`, `water`, `glass`, `sparks` och `trail` är
+tillsammans högst 4 096 anrop, en miljon trianglar och en miljon hörn i en bild.
+
+**En tom lista är ett fel.** `sparks` och `many` med noll saker, och `trail` med färre än två punkter, vägras
+(`Arg`), och då uteblir allt som skulle ha ritats efter. En eld som inte har några gnistor just nu ska inte anropa
+`sparks` alls: `if !gnistor.is_empty() { … }`.
 
 Delarna `bend` och `many` får komma om varandra, och `glass`, `sparks` och `trail` också. Efter lagret
 kommer det platta: text, bilder och knappar, som ligger ovanpå världen.
 
 ### Ett exempel med allt
 
-Koden är provad: den står i `crates/vy-sdk/tests/motorn.rs`, och ett test ritar den och kontrollerar att
-den är densamma här. I en sida för klienten läggs `use alloc::vec::Vec;` till.
+Koden är provad: den står i `crates/vy-sdk/tests/motorn.rs`, och ett test ger den till SDK:ts låtsasvärd, som
+vägrar det klienten vägrar, och kontrollerar att den är densamma här. I en sida för klienten läggs `use alloc::vec::Vec;` till.
 
 ```rust
 use vy_sdk::m3::{
@@ -3436,7 +3480,7 @@ fn lager(f: &mut Frame, m: &Modeller, t: f32, (w, h): (f32, f32)) -> Result<(), 
     f.look(&Look {
         exposure: 1.0,
         bloom: 0.3,
-        bloom_from: 1.15,
+        bloom_from: 1.1,
         haze: 0.45,
     })?;
     f.light(&Light {
@@ -3468,8 +3512,8 @@ fn lager(f: &mut Frame, m: &Modeller, t: f32, (w, h): (f32, f32)) -> Result<(), 
         bands: 2,
         soft: 0.05,
         shadow: [0.62, 0.55, 0.85],
-        flat: 0.6,
-        ink: 1.2,
+        flat: 0.66,
+        ink: 1.4,
         ink_rgb: [0.03, 0.02, 0.03],
         edge: 0.015,
         crease: 55.0,
@@ -3620,6 +3664,10 @@ minst. Alfan betyder olika saker beroende på vilken del bilden används i: höj
   En triangel kostar 8 varje gång den ritas, vare sig den syns eller inte. Därför är `sight::Sight` och
   `Things::draw_seen` nästan alltid värda sin plats, och en grövre modell långt bort också
   (`vy-dev import … --triangles 2000`).
+- **Bildens budget i pixlar** (SPEC-9.3.3) är en egen räkning bredvid bränslet, och två bilder i rad över den
+  stoppar också sidan. Varje modell kostar rutan den täcker, och varje ljus som når den gör den dyrare. En ruta
+  över hela skärmen, som en himmel, ett hav eller en stor `glass`, kostar alltså mest: ha få sådana ovanpå
+  varandra. `vy-cli conformance --stats` och `vy-cli render` skriver vad en bild kostar.
 - **Grafikkortet.** `look`, `shade`, `toon`, `focus`, `far` och `mirror` kostar per pixel eller ritar
   scenen en gång till. Ge spelaren ett val: utan `focus`, `mirror`, `far` och `shafts` ser scenen
   fortfarande ut som sig själv på en svag dator.
@@ -3644,13 +3692,16 @@ eller maskin, och pekar in i de tre spelen, som är hela och går att kopiera if
 
 **ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
 bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
-del av lagret gör, med värden att börja med, står i [MOTORN.md](MOTORN.md).
+del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 13).
 
 | Spelet | Vad det visar bäst |
 | --- | --- |
 | `modules/djupet` | en boss vars skelett sidan rör själv, varningar och öppningar |
 | `modules/hamnen` | en trängsel, och hur full en scen får vara |
 | `modules/angen` | en vid värld med gräs och skog, en medhjälpare, och en värld som ändras av striden |
+
+**Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
+som är för lite för en värld med figurer.
 
 ### 1. Dela spelet i fem filer
 
@@ -3761,7 +3812,7 @@ läses ur en fil 1, av 8 000 000 per frame.
 `vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: gräset i Ängen räknas
 ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
 `sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
-([SDK.md](../SDK.md)).
+(`docs/SDK.md`, del 2 i handboken).
 
 ### 9. Fel som är lätta att göra
 

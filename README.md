@@ -24,7 +24,8 @@ Att publicera på vyber.se utan en egen sajt är byggt men inte påslaget än.
 ## Status: v0.8.0
 
 Den senaste släppta VyberWeb är v0.7.0, som visar sidor för ABI 1.0–1.4. v0.8.0, med ABI 1.5, är färdig
-men inte släppt. ABI 1.6–1.10 är under arbete. Webbvisningen på en sajt och provbygget för Windows har allt.
+men inte släppt. ABI 1.6–1.10 är under arbete. Provbygget för Windows har allt. Webbvisningen på en sajt har
+det mesta: inte Brev, urklipp eller handkontroll, och en sida når där bara sin egen sajt.
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som

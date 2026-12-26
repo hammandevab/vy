@@ -147,10 +147,13 @@ pub fn handbook() -> String {
 pub fn newest() -> String {
     let parts: Vec<&Part> = PARTS.iter().chain(NEWEST).collect();
     let (title, rest) = PREFACE.split_once('\n').unwrap_or((PREFACE, ""));
+    let (how, sections) = rest.split_once("\n## ").unwrap_or((rest, ""));
     let first = format!(
-        "{title}, med det nyaste\n\n{}\n{}",
+        "{title}, med det nyaste\n\n{}\n\n{}\n\n## {}",
+        how.trim()
+            .replace("`vy-dev handbook`", "`vy-dev handbook --newest`"),
         NEWEST_FIRST.trim(),
-        rest.trim_end()
+        sections.trim_end()
     );
     put_together(&first, &parts, &[])
 }
@@ -473,7 +476,15 @@ mod tests {
             assert!(h.contains(said), "{said}");
         }
         let first = &h[..h.find("## Till dig som hjälper").unwrap()];
-        for said in ["kan ändras", "samma commit", "webbläsare", "BYGGHANDBOK.md"] {
+        for said in [
+            "kan ändras",
+            "samma commit",
+            "webbläsare",
+            "BYGGHANDBOK.md",
+            "`vy-dev handbook --newest`",
+            "Så arbetar ni när inget är installerat",
+            "warning: a frame was drawn only in part",
+        ] {
             assert!(first.contains(said), "{said}");
         }
         for (k, (title, _, _)) in PARTS.iter().enumerate() {

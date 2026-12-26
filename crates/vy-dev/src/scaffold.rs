@@ -382,7 +382,8 @@ const CLAUDE_MD: &str = r##"# {name} – en Vy-sida
 Du bygger en sida för **Vy**: en WebAssembly-modul som ritar sig själv genom ett litet värd-API.
 Ingen HTML, ingen CSS, ingen JavaScript. Sidan är `src/lib.rs`, byggd på `vy-sdk`;
 `manifest.json` beskriver den (namn, sammanfattning, capabilities, resurser, reservtext).
-Allt du behöver står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Allt du behöver för en vanlig sida står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Undantaget är ett spel eller en 3D-sida på en egen sajt ("Ut på nätet" nedan), när du når nätet.
 
 ## Loopen
 

@@ -1,17 +1,43 @@
-**Vilken handbok ska du ha?** Det finns två, och de har samma delar i samma ordning.
+**Vilken handbok ska du ha?** Det finns två, och de har samma elva delar först.
 
 - **BYGGHANDBOK.md** har det som är låst (ABI 1.0–1.5). En sida för ABI 1.0–1.4 går att visa i den
-  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än. Att publicera på
-  vyber.se går när det är påslaget (del 1).
+  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än.
 - **Den här** har dessutom det som är under arbete (ABI 1.6–1.10): figurer med skelett, många saker i
-  en ritning, vatten, väder och tecknat ljus, handkontroll, ljud med plats och musik i lager. Välj den när
-  sidan ska ligga på en egen sajt (del 12). Där visas den i en vanlig webbläsare vad den än är byggd för.
-  Del 13 är registret över allt en 3D-scen kan ha, och del 14 visar hur det blir ett spel.
+  en ritning, vatten, väder och tecknat ljus, ljud med plats och musik i lager. Välj den när sidan ska
+  ligga på en egen sajt (del 12), där en vanlig webbläsare visar den. Del 13 är registret över allt en
+  3D-scen kan ha, och del 14 visar hur det blir ett spel.
 
-Två saker följer med det nyaste:
+Tre saker följer med det nyaste:
 
-- **Det kan ändras.** En sida som använder något som är under arbete byggs mot en bestämd Vy: SDK:t i
-  `Cargo.toml` (`rev = "…"`) och verktygen i `Dockerfile` (`ARG VY=…`) är samma commit, och byts på en
-  gång. Den här handboken gäller den commit den ligger på.
+- **Det kan ändras.** Sidan byggs mot en bestämd Vy: SDK:t i `Cargo.toml` (`rev = "…"`) och verktygen i
+  `Dockerfile` (`ARG VY=…`) är samma commit och byts på en gång. Den här handboken gäller den commit den
+  ligger på. Läs därför den som hör till ditt projekt:
+  `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`, med `rev` ur din `Cargo.toml`.
 - **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
   VyberWeb för Windows, som byggs varje gång något ändras, visar den.
+- **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den
+  sparar per konto. Brev (`messaging`) och urklipp finns inte där, och inte heller handkontroll än. Skriv
+  alltid en väg med tangenter och mus.
+
+## Så arbetar ni när inget är installerat
+
+Det här är vägen för den som bara har en webbläsare, en egen Claude, ett konto på GitHub och ett på Railway.
+Avsnittet efter det här beskriver samma arbete med verktygen på den egna datorn.
+
+1. **Repot.** Ett eget repo med innehållet i mappen `mall/` ur Vy:s repo. Assistenten måste kunna skriva i
+   repot (Claude Code på webben eller Claude med GitHub kopplat). Kan den inte det skriver den hela filer
+   här, och människan lägger in dem på GitHub själv: *Add file → Create new file*.
+2. **Railway** bygger repot och ger en adress (del 12, "Kom igång"). Gör det först, med mallen som den är, så
+   att ni vet att kedjan håller innan något eget finns i den.
+3. **En sak i taget.** Assistenten ändrar `src/lib.rs`, och manifestet när det behövs, och pushar. Bygget på
+   Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder mot
+   tidsbudgeten. Går det inte igenom ligger den förra sidan kvar. Be då om de sista raderna ur *Build Logs*.
+4. **Läs raden `warning: a frame was drawn only in part`** i samma logg. Den betyder att sidan byggdes men att
+   ett fel mitt i en bild gjorde att resten av den inte ritades. Bilden kan ändå se hel ut.
+5. **Titta** på `https://<adressen>/webb/<namn>` och be om en skärmbild. Utan den vet assistenten inte hur det
+   blev.
+6. **Räkna med väntan.** Första bygget tar lång tid, för då byggs Vy:s verktyg. Sedan tar det någon minut var. Samla det som hör ihop i en
+   push, men inte mer än att ni ser vad som gick fel.
+
+Har assistenten en egen dator att köra på, som Claude Code på webben, kan den köra `cargo test` och
+`cargo build --release --target wasm32-unknown-unknown` före varje push. Då hittas de flesta felen direkt.
