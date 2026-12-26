@@ -4,8 +4,8 @@
 
 use crate::client::{self, Identity, Transport};
 use crate::service::{
-    Answer, Limits, Service, CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, NONCE, PAIRINGS,
-    PAIRING_S, WAITS_PER_ADDRESS, WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
+    guest_uid, Answer, Limits, Service, CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, NONCE,
+    PAIRINGS, PAIRING_S, WAITS_PER_ADDRESS, WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
 };
 use crate::{tag, verify_assertion, verify_cert, Cert, Error, Issuer, Kdf, VERSION};
 use ed25519_dalek::{Signer, SigningKey};
@@ -482,6 +482,212 @@ fn spec_7_2_7_pairings_are_kept_codes_are_not() {
     assert_eq!(a.body[1], 1);
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- a site that takes another service's accounts ----
+
+/// Where the accounts are, for the sites that take them from there.
+const HOME: &str = "konton.example";
+
+/// The service that has the accounts, and Ada who has one there.
+fn home() -> (Service, Identity) {
+    let mut home = Service::in_memory(HOME, &[8u8; 32], limits(), counting(2));
+    let ada = {
+        let mut t = Direct {
+            service: &mut home,
+            now: NOW,
+        };
+        client::register(&mut t, HOME, "ada", PASSWORD, NOW / 1000).unwrap()
+    };
+    (home, ada)
+}
+
+/// A site that takes the accounts of `home`.
+fn guesthouse(home: &Service) -> Service {
+    let mut s = service();
+    s.trust(HOME, home.public_key()).unwrap();
+    s
+}
+
+/// SPEC-7.2.7: a site that takes another service's accounts knows who has
+/// one there, by a number that is this site's and that service's together;
+/// it gives no accounts, and says where they are. An assertion for another
+/// site, one by a service it does not take accounts from, and one by the
+/// other service's own web certificates are nobody's.
+#[test]
+fn spec_7_2_7_a_site_takes_another_services_accounts() {
+    let (mut home, ada) = home();
+    let mut s = guesthouse(&home);
+    assert_eq!(s.trusted(), Some(HOME));
+    let a = check(&mut s, NOW, |n| ada.assert(ORIGIN, n).unwrap());
+    assert_eq!(a.status, 200, "{}", String::from_utf8_lossy(&a.body));
+    let uid = guest_uid(HOME, &ada.who().uid);
+    assert_eq!(a.body[2..18], uid);
+    assert_eq!(&a.body[19..], b"ada");
+    assert_ne!(uid, ada.who().uid);
+    assert_ne!(uid, guest_uid("andra.example", &ada.who().uid));
+    for verb in ["params", "register", "login", "renew", "password", "delete"] {
+        let a = s.reply(verb, &[VERSION, 1, 2, 3], NOW, None);
+        assert_eq!(a.status, 403, "{verb}");
+        assert!(String::from_utf8_lossy(&a.body).contains(HOME), "{verb}");
+    }
+    assert_eq!(s.accounts(), 0);
+    // For the service itself, and not for this site.
+    let a = check(&mut s, NOW, |n| {
+        ada.assert("vy://konton.example", n).unwrap()
+    });
+    assert_eq!(a.status, 403);
+    // Someone with an account at a service nobody here has heard of, that
+    // calls itself by the same name.
+    let mut false_home = Service::in_memory(HOME, &[9u8; 32], limits(), counting(3));
+    let eve = {
+        let mut t = Direct {
+            service: &mut false_home,
+            now: NOW,
+        };
+        client::register(&mut t, HOME, "ada", PASSWORD, NOW / 1000).unwrap()
+    };
+    let a = check(&mut s, NOW, |n| eve.assert(ORIGIN, n).unwrap());
+    assert_eq!(a.status, 403);
+    // A browser paired at the service is paired there alone.
+    home.set_webb_issuer(&[45; 32]).unwrap();
+    let cert = Cert {
+        level: 1,
+        uid: ada.who().uid,
+        key: Browser::new(3).public(),
+        issued: NOW / 1000,
+        expires: NOW / 1000 + 600,
+        name: "ada".into(),
+        issuer: "webb.konton.example".into(),
+    }
+    .signed(&SigningKey::from_bytes(&[45; 32]));
+    let a = check(&mut s, NOW, |n| Browser::new(3).assert(&cert, ORIGIN, n));
+    assert_eq!(a.status, 403);
+    // And its certificate holds for its own days, as everywhere.
+    let late = NOW + 8 * 24 * 3600 * 1000;
+    let a = check(&mut s, late, |n| ada.assert(ORIGIN, n).unwrap());
+    assert_eq!(a.status, 403);
+}
+
+/// SPEC-7.2.7: such a site pairs browsers itself, for itself alone: the
+/// certificate is by its own web issuer and names the site's own number,
+/// and the service that has the account does not take it. The pairing is
+/// kept with the name, and ends as every pairing does.
+#[test]
+fn spec_7_2_7_a_browser_is_paired_with_another_services_account() {
+    let dir = std::env::temp_dir().join(format!("vy-id-trust-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (mut home, ada) = home();
+    let open = |random| {
+        let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(random)).unwrap();
+        assert_eq!(dropped, 0);
+        s.trust(HOME, home.public_key()).unwrap();
+        s.own_webb_issuer().unwrap();
+        s
+    };
+    let b = Browser::new(3);
+    let uid = guest_uid(HOME, &ada.who().uid);
+    let (signed, key) = {
+        let mut s = open(1);
+        (paired(&mut s, &ada, &b, NOW), s.webb_public_key().unwrap())
+    };
+    // After a restart, with the key it made for itself.
+    let mut s = open(4);
+    assert_eq!(s.webb_public_key(), Some(key));
+    assert_ne!(key, s.public_key());
+    let cert = verify_cert(&signed, &key, NOW / 1000).unwrap();
+    assert_eq!((cert.uid, cert.name.as_str()), (uid, "ada"));
+    assert_eq!(cert.issuer, "webb.id.example");
+    let a = check(&mut s, NOW + 200_000, |n| b.assert(&signed, ORIGIN, n));
+    assert_eq!((a.status, &a.body[2..18]), (200, &uid[..]));
+    assert!(s.webb_holds(&uid, &b.public(), NOW + 200_000));
+    let a = b.cert(&mut s, NOW + 200_000);
+    assert_eq!((a.status, a.body[1]), (200, 1));
+    let a = check(&mut home, NOW + 200_000, |n| {
+        b.assert(&signed, "vy://konton.example", n)
+    });
+    assert_eq!(a.status, 403);
+    // A web certificate pairs nothing, here either.
+    let other = Browser::new(4);
+    let code = other.code(&mut s, NOW + 200_000);
+    let n = nonce(&mut s, NOW + 200_000);
+    let body = [&[VERSION][..], &code, &n, &b.assert(&signed, ORIGIN, &n)].concat();
+    let a = s.reply("webb-approve", &body, NOW + 200_000, None);
+    assert_eq!(a.status, 403);
+    assert_eq!(b.end(&mut s, NOW + 200_000).status, 200);
+    assert!(!s.webb_holds(&uid, &b.public(), NOW + 200_000));
+    let a = check(&mut s, NOW + 200_000, |n| b.assert(&signed, ORIGIN, n));
+    assert_eq!(a.status, 403);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A browser is paired under the service the site takes accounts from, and
+/// under its key: with another service, or a new key for the same one, whose
+/// old one somebody may have, nobody's pairing is left (granskning 0202,
+/// fynd 1). One of the site's own accounts' is nobody's there either.
+#[test]
+fn review_0202_finding_1_a_pairing_holds_under_the_service_it_was_made_with() {
+    let dir = std::env::temp_dir().join(format!("vy-id-byte-{}", std::process::id()));
+    let (home, ada) = home();
+    let b = Browser::new(3);
+    let uid = guest_uid(HOME, &ada.who().uid);
+    let new = SigningKey::from_bytes(&[77; 32]).verifying_key().to_bytes();
+    for (host, key, left) in [
+        (HOME, home.public_key(), 1),
+        (HOME, new, 0),
+        ("andra.example", home.public_key(), 0),
+    ] {
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = |host: &str, key: [u8; 32], random| {
+            let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(random)).unwrap();
+            assert_eq!(dropped, 0);
+            s.trust(host, key).unwrap();
+            s.own_webb_issuer().unwrap();
+            s
+        };
+        let mut s = open(HOME, home.public_key(), 1);
+        let signed = paired(&mut s, &ada, &b, NOW);
+        drop(s);
+        let mut s = open(host, key, 4);
+        assert_eq!(s.webb_paired(), left, "{host}");
+        let now = NOW + 200_000;
+        assert_eq!(s.webb_holds(&uid, &b.public(), now), left == 1);
+        let a = check(&mut s, now, |n| b.assert(&signed, ORIGIN, n));
+        assert_eq!(a.status, if left == 1 { 200 } else { 403 }, "{host}");
+        let status = if left == 1 { 200 } else { 410 };
+        assert_eq!(b.cert(&mut s, now).status, status, "{host}");
+        // Nor when the first is taken again.
+        drop(s);
+        let s = open(HOME, home.public_key(), 5);
+        assert_eq!(s.webb_paired(), left, "{host}");
+    }
+    let mut s = service();
+    let bosse = register(&mut s, "bosse");
+    paired(&mut s, &bosse, &b, NOW);
+    s.accounts_away();
+    s.trust(HOME, home.public_key()).unwrap();
+    assert_eq!(s.webb_paired(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A site has accounts of its own or takes another's, never both; and it
+/// takes none from itself, from its own web issuer or by no key at all.
+#[test]
+fn a_site_has_one_kind_of_accounts() {
+    let (home, _) = home();
+    let mut s = service();
+    register(&mut s, "bosse");
+    assert!(s.trust(HOME, home.public_key()).is_err());
+    assert_eq!(s.trusted(), None);
+    let mut s = service();
+    assert!(s.trust(HOST, home.public_key()).is_err());
+    assert!(s.trust("webb.id.example", home.public_key()).is_err());
+    assert!(s.trust("", home.public_key()).is_err());
+    let own = s.public_key();
+    assert!(s.trust(HOME, own).is_err());
+    assert!(s.trust(HOME, [2; 32]).is_err(), "no point of the curve");
+    assert_eq!(s.trusted(), None);
 }
 
 // ---- granskning 0146 (docs/reviews/0146-webb-vy-id.md) ----

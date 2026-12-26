@@ -26,6 +26,11 @@ use vy_manifest::{Package, SigningKey};
 
 /// The publisher's key in the environment, as 64 hex digits.
 pub const ENV_KEY: &str = "VY_KEY";
+/// The ID service whose accounts the site takes: its host and its key, as
+/// its `/.well-known/vy-id` says them.
+pub const ENV_TRUST: &str = "VY_ID_TRUST";
+/// Where what the pages keep for them is, on the volume.
+pub const ID_ON_VOLUME: &str = "vy/id";
 /// The key's place on the volume.
 pub const KEY_ON_VOLUME: &str = "vy/signing.key";
 /// The public key's file in the directory served.
@@ -52,6 +57,10 @@ pub struct Host {
     pub data: Option<PathBuf>,
     /// `VY_KEY`.
     pub key: Option<String>,
+    /// `VY_ID_TRUST`: the ID service whose accounts the site takes, so that
+    /// its pages can keep something for whoever has one there. It is kept
+    /// in `vy/id` in `data`; without that there is nowhere to.
+    pub id_trust: Option<vy_serve::IdTrust>,
     /// The host of the site's address, with its port when that is not 443;
     /// `localhost:<port>` without one.
     pub host_name: Option<String>,
@@ -116,6 +125,12 @@ impl Host {
             site,
             data: get("RAILWAY_VOLUME_MOUNT_PATH").map(PathBuf::from),
             key: get(ENV_KEY),
+            id_trust: match get(ENV_TRUST) {
+                None => None,
+                Some(text) => Some(vy_serve::IdTrust::parse(&text).ok_or_else(|| {
+                    anyhow!("{ENV_TRUST} is not a host and its key, as https://<host>/.well-known/vy-id says them")
+                })?),
+            },
             host_name: get("VY_HOST_NAME").or_else(|| get("RAILWAY_PUBLIC_DOMAIN")),
             bind: get("VY_BIND").unwrap_or_else(|| "0.0.0.0".into()),
             port: port
@@ -156,6 +171,12 @@ impl Host {
             host_name: self.host_name.clone(),
             public_key_file: Some(signed.join(PUBLIC_KEY)),
             behind_proxy: self.behind_proxy,
+            id_dir: self
+                .data
+                .as_ref()
+                .filter(|_| self.id_trust.is_some())
+                .map(|d| d.join(ID_ON_VOLUME)),
+            id_trust: self.id_trust.clone(),
             ..vy_serve::Config::local(&signed)
         };
         let server = vy_serve::start(config, self.log).map_err(|e| anyhow!("{e}"))?;
