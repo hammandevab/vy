@@ -18,7 +18,7 @@ fn usage() -> ExitCode {
          vy-dev publish --save-key\n  \
          vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev host <site> [--data <dir>]   (serves built packages, signed here: docs/RAILWAY.md)\n  \
-         vy-dev handbook [--out <file.md>]\n  \
+         vy-dev handbook [--newest] [--out <file.md>]\n  \
          vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]"
     );
     ExitCode::from(2)
@@ -503,10 +503,19 @@ fn cmd_unpublish(args: &[String]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `vy-dev handbook`: the build handbook to standard out, or to a file.
+/// `vy-dev handbook`: the build handbook to standard out, or to a file;
+/// with `--newest`, the edition that has what is under work.
 fn cmd_handbook(args: &[String]) -> Result<ExitCode> {
     use std::io::Write;
-    let text = vy_dev::handbook::handbook();
+    let (newest, args) = match args {
+        [flag, rest @ ..] if flag == "--newest" => (true, rest),
+        _ => (false, args),
+    };
+    let text = if newest {
+        vy_dev::handbook::newest()
+    } else {
+        vy_dev::handbook::handbook()
+    };
     match args {
         // A reader that stops reading (`| head`) is no error (granskning
         // 0098, fynd 7).
@@ -517,7 +526,7 @@ fn cmd_handbook(args: &[String]) -> Result<ExitCode> {
         [flag, path] if flag == "--out" => {
             std::fs::write(path, &text).with_context(|| format!("writing {path}"))?
         }
-        _ => bail!("usage: vy-dev handbook [--out <file.md>]"),
+        _ => bail!("usage: vy-dev handbook [--newest] [--out <file.md>]"),
     }
     Ok(ExitCode::SUCCESS)
 }

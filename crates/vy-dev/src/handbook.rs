@@ -75,6 +75,52 @@ pub const PARTS: &[Part] = &[
     ),
 ];
 
+/// What the newest edition has besides ([`newest`]): the way with a site of
+/// one's own, which shows a page in a browser whatever ABI it is built for,
+/// and the listings of the versions under work.
+pub const NEWEST: &[Part] = &[
+    (
+        "En egen sajt på Railway",
+        include_str!("../../../docs/RAILWAY.md"),
+        &[],
+    ),
+    (
+        "Grafikmotorn: allt en 3D-scen kan ha",
+        include_str!("../../../docs/3d-lager/MOTORN.md"),
+        &[],
+    ),
+    (
+        "Ett tecknat 3D-spel från början till slut",
+        include_str!("../../../docs/3d-lager/SPEL.md"),
+        &[],
+    ),
+    (
+        "ABI 1.6 (under arbete)",
+        include_str!("../../../docs/ABI-1.6.md"),
+        &[],
+    ),
+    (
+        "ABI 1.7 (under arbete): Brev",
+        include_str!("../../../docs/ABI-1.7.md"),
+        &[],
+    ),
+    (
+        "ABI 1.8 (under arbete): förseglad text",
+        include_str!("../../../docs/ABI-1.8.md"),
+        &[],
+    ),
+    (
+        "ABI 1.9 (under arbete): figurer, många av dem, och handkontroll",
+        include_str!("../../../docs/ABI-1.9.md"),
+        &[],
+    ),
+    (
+        "ABI 1.10 (under arbete): ljud i rymden",
+        include_str!("../../../docs/ABI-1.10.md"),
+        &[],
+    ),
+];
+
 /// The ABI versions under work (`SPEC.md`'s status line): a section whose
 /// heading names one is left out wherever it stands, for a page built
 /// after it would be refused by every client released (granskning 0098,
@@ -85,16 +131,39 @@ pub const UNDER_WORK: &[&str] = &["1.6", "1.7", "1.8", "1.9", "1.10"];
 /// What comes first: how to use the handbook, and how to work.
 pub const PREFACE: &str = include_str!("handbook_preface.md");
 
+/// What the newest edition begins with, before the preface of both.
+const NEWEST_FIRST: &str = include_str!("handbook_newest.md");
+
 /// The handbook: the preface, a table of the parts, and the parts.
 pub fn handbook() -> String {
-    let mut out = String::from(PREFACE.trim_end());
+    let parts: Vec<&Part> = PARTS.iter().collect();
+    put_together(PREFACE.trim_end(), &parts, UNDER_WORK)
+}
+
+/// The newest edition: all of the handbook, with the sections on versions
+/// under work and [`NEWEST`]. For a page on a site of one's own, which a
+/// browser shows there, pinned to the commit it was built from
+/// (`docs/BYGGHANDBOK-NY.md`).
+pub fn newest() -> String {
+    let parts: Vec<&Part> = PARTS.iter().chain(NEWEST).collect();
+    let (title, rest) = PREFACE.split_once('\n').unwrap_or((PREFACE, ""));
+    let first = format!(
+        "{title}, med det nyaste\n\n{}\n{}",
+        NEWEST_FIRST.trim(),
+        rest.trim_end()
+    );
+    put_together(&first, &parts, &[])
+}
+
+fn put_together(first: &str, parts: &[&Part], under_work: &[&str]) -> String {
+    let mut out = String::from(first);
     out.push_str("\n\n## Delarna\n\n");
-    for (k, (title, _, _)) in PARTS.iter().enumerate() {
+    for (k, (title, _, _)) in parts.iter().enumerate() {
         out.push_str(&format!("{}. {title}\n", k + 1));
     }
-    for (k, (title, text, skip)) in PARTS.iter().enumerate() {
+    for (k, (title, text, skip)) in parts.iter().enumerate() {
         out.push_str(&format!("\n\n# Del {}: {title}\n\n", k + 1));
-        out.push_str(down(&leave_out(text, skip)).trim());
+        out.push_str(down(&leave_out(text, skip, under_work)).trim());
         out.push('\n');
     }
     out
@@ -108,17 +177,17 @@ fn heading(line: &str) -> Option<(usize, &str)> {
 }
 
 /// Whether a section with this title is left out: it is one of `skip`,
-/// or it names an ABI version under work.
-fn left_out(title: &str, skip: &[&str]) -> bool {
+/// or it names one of the ABI versions `under_work`.
+fn left_out(title: &str, skip: &[&str], under_work: &[&str]) -> bool {
     skip.contains(&title)
-        || UNDER_WORK
+        || under_work
             .iter()
             .any(|v| title.contains(&format!("ABI {v}")) || title.contains(&format!("({v})")))
 }
 
 /// `text` without the sections [`left_out`]: from such a heading to the
 /// next of its level or above.
-fn leave_out(text: &str, skip: &[&str]) -> String {
+fn leave_out(text: &str, skip: &[&str], under_work: &[&str]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut code = false;
     let mut until: Option<usize> = None;
@@ -130,7 +199,7 @@ fn leave_out(text: &str, skip: &[&str]) -> String {
                 if until.is_some_and(|l| level <= l) {
                     until = None;
                 }
-                if until.is_none() && left_out(title, skip) {
+                if until.is_none() && left_out(title, skip, under_work) {
                     until = Some(level);
                 }
             }
@@ -376,6 +445,45 @@ mod tests {
         );
     }
 
+    /// `docs/BYGGHANDBOK-NY.md` is the newest edition as the documents
+    /// stand. It has every listing there is, the sections on what is under
+    /// work, and the way with a site of one's own; it says first what that
+    /// costs; and its parts have the numbers they have in the other one,
+    /// for the documents name parts by number.
+    #[test]
+    fn the_newest_edition_has_what_is_under_work_and_says_so() {
+        let kept = include_str!("../../../docs/BYGGHANDBOK-NY.md");
+        let h = newest();
+        assert!(
+            kept == h,
+            "docs/BYGGHANDBOK-NY.md is not as its parts are: run cargo run -p vy-dev -- handbook --newest --out docs/BYGGHANDBOK-NY.md"
+        );
+        for v in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
+            .iter()
+            .chain(UNDER_WORK)
+        {
+            assert!(h.contains(&format!("\n## Vy ABI {v} ")), "{v}");
+        }
+        for said in [
+            "### Handkontroll (ABI 1.9, under arbete)",
+            "New Project → Deploy from GitHub repo",
+            "| `clouds` |",
+            "`mall/`",
+        ] {
+            assert!(h.contains(said), "{said}");
+        }
+        let first = &h[..h.find("## Till dig som hjälper").unwrap()];
+        for said in ["kan ändras", "samma commit", "webbläsare", "BYGGHANDBOK.md"] {
+            assert!(first.contains(said), "{said}");
+        }
+        for (k, (title, _, _)) in PARTS.iter().enumerate() {
+            assert!(
+                h.contains(&format!("\n# Del {}: {title}\n", k + 1)),
+                "{title}"
+            );
+        }
+    }
+
     /// A heading goes one level down, and a `#` in code does not.
     #[test]
     fn headings_go_down_and_code_stays() {
@@ -406,8 +514,9 @@ mod tests {
         let t = "# A\n## Ljud (ABI 1.3)\nkept\n## Skugga (ABI 1.6)\ngone\n### Under\ngone\n\
                  ## Arena\ngone\n```\n## Arena\n```\n## B\nkept\n";
         assert_eq!(
-            leave_out(t, &["Arena"]),
+            leave_out(t, &["Arena"], UNDER_WORK),
             "# A\n## Ljud (ABI 1.3)\nkept\n## B\nkept\n"
         );
+        assert!(leave_out(t, &["Arena"], &[]).contains("## Skugga (ABI 1.6)\ngone\n### Under"));
     }
 }

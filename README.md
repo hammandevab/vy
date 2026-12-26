@@ -8,7 +8,23 @@ CSS, ingen JavaScript-motor.
 - `CLAUDE.md` – arbetsbeskrivning för agenterna som bygger klienten.
 - `crates/` – klienten i Rust. `modules/` – referensmoduler. `conformance/` – guldbilder.
 
+## Bygg något eget
+
+Ingen behöver fråga om lov, och ingen nyckel eller ägare behövs för att börja.
+
+| Du vill | Gör så här |
+| --- | --- |
+| ha en sida eller ett spel på nätet utan att installera något | lägg [`mall/`](mall) i ett eget repo och låt Railway bygga det: [docs/RAILWAY.md](docs/RAILWAY.md) |
+| bygga på din egen dator | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
+| bygga med en assistent, till exempel Claude | ge den handboken: [docs/BYGGHANDBOK-NY.md](docs/BYGGHANDBOK-NY.md) för en egen sajt, med allt som finns, eller [docs/BYGGHANDBOK.md](docs/BYGGHANDBOK.md) för det som är låst |
+| göra ett 3D-spel | [docs/3d-lager/MOTORN.md](docs/3d-lager/MOTORN.md), och [docs/3d-lager/SPEL.md](docs/3d-lager/SPEL.md) |
+
+Att publicera på vyber.se utan en egen sajt är byggt men inte påslaget än.
+
 ## Status: v0.8.0
+
+Den senaste släppta VyberWeb är v0.7.0, som visar sidor för ABI 1.0–1.4. v0.8.0, med ABI 1.5, är färdig
+men inte släppt. ABI 1.6–1.10 är under arbete. Webbvisningen på en sajt och provbygget för Windows har allt.
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som

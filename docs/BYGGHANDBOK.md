@@ -1038,8 +1038,10 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
   upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
   fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
 
-ABI 1.5 finns från v0.8.0. En sida som använder den skriver `"abi": "1.5"` i sitt manifest; en
-äldre klient avvisar sidan innan något körs och visar dess reservtext. Arena använder den.
+ABI 1.5 finns från v0.8.0, som inte är släppt än (den senaste släppta är v0.7.0). En sida som använder
+den skriver `"abi": "1.5"` i sitt manifest; en äldre klient avvisar sidan innan något körs och visar dess
+reservtext. Arena använder den. Vad varje del av lagret gör, också det som kom efter 1.5, står i
+`docs/3d-lager/MOTORN.md`.
 
 #### Matte, platser, former och figurer
 

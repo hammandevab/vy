@@ -452,6 +452,13 @@ och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` 
 bara den ena av `rev` i `Cargo.toml` och `ARG VY` i `Dockerfile`: de är samma commit. Nycklar (`*.key`)
 hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
 
+En sida på en egen sajt får använda allt som finns, också det som är under arbete: vatten, väder och
+figurer med skelett i 3D, ljud med plats, musik i lager, handkontroll, rum för flera spelare och sparat
+per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på samma commit som
+`rev` i `Cargo.toml`: `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`. Läs den när
+uppdraget är ett spel eller en 3D-sida. En sida som ska visas i en släppt VyberWeb håller sig till det
+som står i den här filen.
+
 ## Komponenter (`vy_sdk::ui`)
 
 Allt finns i `vy_sdk::ui`; importera det sidan använder, t.ex. `use vy_sdk::ui::{self, Button, Input, Label, TextBox, Theme};`
