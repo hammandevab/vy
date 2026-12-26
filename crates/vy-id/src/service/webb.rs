@@ -79,9 +79,21 @@ pub(super) struct Pairing {
     pub(super) key: [u8; 32],
     /// When it was approved, in seconds since 1970.
     pub(super) approved: u64,
-    /// The account's name and level, when it is another service's
-    /// ([`Service::trust`]): there is nowhere else here to ask for them.
-    pub(super) guest: Option<(String, u8)>,
+    /// Whose account it is, when it is another service's
+    /// ([`Service::trust`]).
+    pub(super) guest: Option<Guest>,
+}
+
+/// An account of another service, as it was when the browser was paired:
+/// there is nowhere else here to ask for its name, and the pairing holds
+/// for as long as that service is the one the site takes accounts from,
+/// under that key (granskning 0202, fynd 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Guest {
+    pub(super) name: String,
+    pub(super) level: u8,
+    pub(super) host: String,
+    pub(super) key: [u8; 32],
 }
 
 impl Pairing {
@@ -93,8 +105,8 @@ impl Pairing {
             hex(&self.key),
             self.approved
         );
-        if let Some((name, level)) = &self.guest {
-            line += &format!("\t{name}\t{level}");
+        if let Some(g) = &self.guest {
+            line += &format!("\t{}\t{}\t{}\t{}", g.name, g.level, g.host, hex(&g.key));
         }
         line + "\n"
     }
@@ -103,7 +115,12 @@ impl Pairing {
         let f: Vec<&str> = line.split('\t').collect();
         let guest = match f.len() {
             4 => None,
-            6 if name_ok(f[4]) => Some((f[4].to_string(), f[5].parse().ok()?)),
+            8 if name_ok(f[4]) => Some(Guest {
+                name: f[4].to_string(),
+                level: f[5].parse().ok()?,
+                host: f[6].to_string(),
+                key: from_hex(f[7])?,
+            }),
             _ => return None,
         };
         Some(Pairing {
@@ -150,6 +167,11 @@ impl Service {
         };
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         let seed = match std::fs::read_to_string(&path) {
+            // Made and never written to the end: as if it never was.
+            Ok(text) if text.trim().is_empty() => {
+                let _ = std::fs::remove_file(&path);
+                return self.own_webb_issuer();
+            }
             Ok(text) => from_hex(text.trim()).ok_or_else(|| said(&"not a key"))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut seed = [0u8; 32];
@@ -368,7 +390,8 @@ impl Service {
         };
         let own = self.accounts.get(&p.uid);
         let own = own.and_then(|a| a.live.as_ref().map(|l| (a.name.clone(), l.level)));
-        let Some((name, level)) = own.or(p.guest.filter(|_| self.trusted.is_some())) else {
+        let guest = p.guest.filter(|_| self.trusted.is_some());
+        let Some((name, level)) = own.or(guest.map(|g| (g.name, g.level))) else {
             let _ = self.unpair(|q| q.uid == p.uid);
             return Some(refuse(410, "this browser is not paired: begin again"));
         };
@@ -526,7 +549,12 @@ impl Service {
             uid: cert.uid,
             key,
             approved: now / 1000,
-            guest: self.trusted.is_some().then_some((cert.name, cert.level)),
+            guest: self.trusted.as_ref().map(|t| Guest {
+                name: cert.name,
+                level: cert.level,
+                host: t.host.clone(),
+                key: t.key,
+            }),
         });
         if self.save_pairings().is_err() {
             self.pairings.pop();

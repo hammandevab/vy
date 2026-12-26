@@ -622,6 +622,55 @@ fn spec_7_2_7_a_browser_is_paired_with_another_services_account() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A browser is paired under the service the site takes accounts from, and
+/// under its key: with another service, or a new key for the same one, whose
+/// old one somebody may have, nobody's pairing is left (granskning 0202,
+/// fynd 1). One of the site's own accounts' is nobody's there either.
+#[test]
+fn review_0202_finding_1_a_pairing_holds_under_the_service_it_was_made_with() {
+    let dir = std::env::temp_dir().join(format!("vy-id-byte-{}", std::process::id()));
+    let (home, ada) = home();
+    let b = Browser::new(3);
+    let uid = guest_uid(HOME, &ada.who().uid);
+    let new = SigningKey::from_bytes(&[77; 32]).verifying_key().to_bytes();
+    for (host, key, left) in [
+        (HOME, home.public_key(), 1),
+        (HOME, new, 0),
+        ("andra.example", home.public_key(), 0),
+    ] {
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = |host: &str, key: [u8; 32], random| {
+            let (mut s, dropped) = Service::open(&dir, HOST, limits(), counting(random)).unwrap();
+            assert_eq!(dropped, 0);
+            s.trust(host, key).unwrap();
+            s.own_webb_issuer().unwrap();
+            s
+        };
+        let mut s = open(HOME, home.public_key(), 1);
+        let signed = paired(&mut s, &ada, &b, NOW);
+        drop(s);
+        let mut s = open(host, key, 4);
+        assert_eq!(s.webb_paired(), left, "{host}");
+        let now = NOW + 200_000;
+        assert_eq!(s.webb_holds(&uid, &b.public(), now), left == 1);
+        let a = check(&mut s, now, |n| b.assert(&signed, ORIGIN, n));
+        assert_eq!(a.status, if left == 1 { 200 } else { 403 }, "{host}");
+        let status = if left == 1 { 200 } else { 410 };
+        assert_eq!(b.cert(&mut s, now).status, status, "{host}");
+        // Nor when the first is taken again.
+        drop(s);
+        let s = open(HOME, home.public_key(), 5);
+        assert_eq!(s.webb_paired(), left, "{host}");
+    }
+    let mut s = service();
+    let bosse = register(&mut s, "bosse");
+    paired(&mut s, &bosse, &b, NOW);
+    s.accounts_away();
+    s.trust(HOME, home.public_key()).unwrap();
+    assert_eq!(s.webb_paired(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A site has accounts of its own or takes another's, never both; and it
 /// takes none from itself, from its own web issuer or by no key at all.
 #[test]

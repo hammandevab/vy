@@ -199,13 +199,16 @@ impl IdTrust {
     /// asked for over the network, so that no answer on the way decides
     /// whose word is taken for who somebody is.
     pub fn parse(text: &str) -> Option<IdTrust> {
+        // With the quotation marks a value is written with in a file.
+        let text = text.trim().trim_matches(['"', '\'']);
         let mut words = text.split_whitespace().skip_while(|w| *w == "vy-id1");
         let (host, key) = (words.next()?, words.next()?);
-        if words.next().is_some() || host.len() > 255 {
+        // A host as a certificate names it, and no address.
+        if words.next().is_some() || host.len() > 255 || host.contains('/') {
             return None;
         }
         Some(IdTrust {
-            host: host.to_string(),
+            host: host.to_ascii_lowercase(),
             key: vy_id::from_hex(&key.to_ascii_lowercase())?,
         })
     }

@@ -532,11 +532,26 @@ impl Service {
                 self.accounts.len()
             ));
         }
+        // The browsers paired under another service, or under a key of this
+        // one's that is no longer its own, are nobody's now.
+        self.unpair(|p| {
+            p.guest
+                .as_ref()
+                .is_none_or(|g| g.host != host || g.key != key)
+        })
+        .map_err(|e| format!("the paired browsers: {e}"))?;
         self.trusted = Some(Trusted {
             host: host.to_string(),
             key,
         });
         Ok(())
+    }
+
+    /// Its accounts moved away, as whoever runs it may do.
+    #[cfg(test)]
+    pub(crate) fn accounts_away(&mut self) {
+        self.accounts.clear();
+        self.by_name.clear();
     }
 
     /// The service whose accounts this site takes, when it is another's.

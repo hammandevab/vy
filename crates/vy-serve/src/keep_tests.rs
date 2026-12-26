@@ -575,6 +575,7 @@ fn what_is_large_is_kept_in_parts_or_not_at_all() {
     for (part, bytes, status) in [
         ((3, 3), 1, 400),
         ((0, 0), 1, 400),
+        ((0, 2), 0, 400),
         ((0, 1), PART + 1, 413),
         ((0, 255), 1, 413),
     ] {
@@ -726,9 +727,107 @@ fn spec_7_2_7_a_site_keeps_for_another_services_accounts() {
     let e = there(&other_dir).open_id(&other_id).unwrap_err();
     assert!(e.to_string().contains("accounts of its own"), "{e}");
     let _ = std::fs::remove_dir_all(other_dir);
-    for text in ["", HOST, "vy.example 12", &format!("{line} mer")] {
+    let key = line.rsplit(' ').next().unwrap();
+    for text in [
+        "",
+        HOST,
+        "vy.example 12",
+        &format!("{line} mer"),
+        &format!("https://{HOST} {key}"),
+    ] {
         assert_eq!(crate::IdTrust::parse(text), None, "{text:?}");
+    }
+    // As it is written in a file, and as a person may write it.
+    for text in [
+        format!("\"{HOST} {key}\""),
+        format!(" 'Vy.Example {}' ", key.to_uppercase()),
+    ] {
+        assert_eq!(crate::IdTrust::parse(&text).unwrap(), trust, "{text:?}");
     }
     let _ = std::fs::remove_dir_all(dir);
     let _ = std::fs::remove_dir_all(home_dir);
+}
+
+/// Two sessions of an account whose last parts come at the same time: one
+/// is kept, and the other is told that it has not seen it (granskning 0202,
+/// fynd 2).
+#[test]
+fn review_0202_finding_2_of_two_at_once_one_is_told() {
+    let (site, dir, _) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    // As many as one address may ask for in a minute.
+    for _ in 0..14 {
+        let two = [open(&site, "hello", &ada).0, open(&site, "hello", &ada).0];
+        let at_once = std::sync::Barrier::new(2);
+        let said = std::thread::scope(|s| {
+            let each = [0u8, 1].map(|k| {
+                let (site, token, at_once) = (&site, &two[usize::from(k)], &at_once);
+                s.spawn(move || {
+                    at_once.wait();
+                    send_one(site, "hello", token, (0, 1), &[k; 600]).status
+                })
+            });
+            each.map(|t| t.join().unwrap())
+        });
+        let kept = open(&site, "hello", &ada).1;
+        match said {
+            [200, 412] => assert_eq!(kept, [0; 600]),
+            [412, 200] => assert_eq!(kept, [1; 600]),
+            other => panic!("{other:?}"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// How much is kept is what the files take, however many save at once and
+/// take it away again (granskning 0202, fynd 3); and what was being written
+/// when the server stopped is taken away when it starts (fynd 8).
+#[test]
+fn review_0202_finding_3_what_is_kept_is_what_is_there() {
+    let (site, dir, id) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    for _ in 0..12 {
+        let two = [open(&site, "hello", &ada).0, open(&site, "hello", &ada).0];
+        std::thread::scope(|s| {
+            for token in &two {
+                let site = &site;
+                s.spawn(move || save(site, "hello", token, &[7; 900]).status);
+            }
+        });
+        assert_eq!(site.kept.all_kept(), 4096);
+        let (token, _) = open(&site, "hello", &ada);
+        assert_eq!(save(&site, "hello", &token, b"").status, 200);
+        assert_eq!(site.kept.all_kept(), 0);
+    }
+    let folder = id.join("keep/hello");
+    std::fs::write(folder.join("0011.2233.tmp"), [1; 9000]).unwrap();
+    std::fs::write(folder.join("0011"), [1; 5000]).unwrap();
+    drop(site);
+    let again = Site::open(&config(&dir)).unwrap();
+    again.set_host_name(HOST.into());
+    again.open_id(&id).unwrap();
+    assert_eq!(again.kept.all_kept(), 8192);
+    assert!(!folder.join("0011.2233.tmp").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An account has one unfinished sending at a time, whichever of its
+/// sessions it is from, so that a few accounts cannot fill the room there
+/// is for everyone's (granskning 0202, fynd 5).
+#[test]
+fn review_0202_finding_5_one_unfinished_for_an_account() {
+    let (site, dir, _) = site_with_service();
+    let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
+    let bo = client::register(&mut Direct(&site), HOST, "bosse", PASSWORD, now()).unwrap();
+    let (one, _) = open(&site, "hello", &ada);
+    let (two, _) = open(&site, "hello", &ada);
+    let (bosses, _) = open(&site, "hello", &bo);
+    for token in [&one, &bosses, &two] {
+        assert_eq!(send_one(&site, "hello", token, (0, 2), b"a").status, 200);
+    }
+    assert_eq!(send_one(&site, "hello", &one, (1, 2), b"b").status, 409);
+    assert_eq!(send_one(&site, "hello", &two, (1, 2), b"b").status, 200);
+    assert_eq!(send_one(&site, "hello", &bosses, (1, 2), b"b").status, 200);
+    assert_eq!(open(&site, "hello", &ada).1, b"ab");
+    let _ = std::fs::remove_dir_all(dir);
 }

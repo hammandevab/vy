@@ -63,11 +63,13 @@ pub const PART: usize = MOST - 2;
 pub const WHOLE: usize = 32 * 1024;
 /// The most held of parts that wait for the rest, all sessions together,
 /// and how long one waits before another's may take its place.
-const PARTS_HELD: usize = 8 * 1024 * 1024;
+const PARTS_HELD: usize = 32 * 1024 * 1024;
 const PARTS_MS: u64 = 30_000;
 /// The most kept on a site in all, each file counted in whole blocks of
 /// [`BLOCK`]: a volume is shared with the accounts, and those come first.
 const KEPT: u64 = 256 * 1024 * 1024;
+/// What a session is told that has not seen what is kept.
+const BEHIND: &str = "another session has saved since this one opened";
 const BLOCK: u64 = 4096;
 /// How long a session lasts.
 pub const SESSION_MS: u64 = 12 * 3600 * 1000;
@@ -112,6 +114,8 @@ struct Inner {
     /// What the files in it take, in whole blocks, and may take at most.
     kept: u64,
     most: u64,
+    /// It has been said that there is no more room.
+    full: bool,
 }
 
 /// What a file of `len` bytes takes.
@@ -119,11 +123,18 @@ fn takes(len: u64) -> u64 {
     len.div_ceil(BLOCK) * BLOCK
 }
 
-/// What the files of `dir/<page>/` take together.
+/// Whether it is a file that was being written when the server stopped.
+fn half(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "tmp")
+}
+
+/// What the files of `dir/<page>/` take together. What was never written to
+/// the end is taken away.
 fn taken(dir: &Path) -> u64 {
     let entries = |d: &Path| std::fs::read_dir(d).into_iter().flatten().flatten();
     entries(dir)
         .flat_map(|page| entries(&page.path()).collect::<Vec<_>>())
+        .filter(|file| !half(&file.path()) || std::fs::remove_file(file.path()).is_err())
         .filter_map(|file| file.metadata().ok())
         .map(|m| takes(m.len()))
         .sum()
@@ -132,6 +143,13 @@ fn taken(dir: &Path) -> u64 {
 /// A site's keeping for its pages.
 pub(crate) struct Kept {
     inner: Mutex<Inner>,
+    /// Held from when it is asked whether something may be kept until it is,
+    /// and while what is kept is read for a session that begins: who has
+    /// seen what, and how much there is, is then true of the files too
+    /// (granskning 0202, fynd 2 and 3). The files are small and few at a
+    /// time, so one for all of them will do. Taken before `inner`, never
+    /// after.
+    files: Mutex<()>,
 }
 
 fn text(status: u16, body: &str) -> Reply {
@@ -183,8 +201,14 @@ impl Kept {
                 sessions: HashMap::new(),
                 kept: 0,
                 most: KEPT,
+                full: false,
             }),
+            files: Mutex::new(()),
         }
+    }
+
+    fn files(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.files.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn inner(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -205,10 +229,17 @@ impl Kept {
         self.inner().most = most;
     }
 
+    /// What is kept in all, for a test.
+    #[cfg(test)]
+    pub(crate) fn all_kept(&self) -> u64 {
+        self.inner().kept
+    }
+
     /// Forget all of account `uid`: what each page kept for it and its
     /// sessions, as the ID service has deleted it (granskning 0083, fynd
     /// 3: a deleted account keeps its name and its number, nothing else).
     pub(crate) fn forget(&self, uid: [u8; 16]) {
+        let _files = self.files();
         let mut inner = self.inner();
         inner.sessions.retain(|_, s| s.uid != uid);
         let Some(dir) = inner.dir.clone() else {
@@ -305,6 +336,7 @@ impl Kept {
         if getrandom::getrandom(&mut token).is_err() {
             return text(503, "no randomness");
         }
+        let _files = self.files();
         let kept = std::fs::read(dir.join(page).join(hex(&uid))).unwrap_or_default();
         let kept = &kept[..kept.len().min(WHOLE)];
         {
@@ -393,7 +425,7 @@ impl Kept {
             }
             s.saved = now;
         }
-        self.keeps(token, uid, &dir.join(page), bytes)
+        self.keeps(token, uid, &dir.join(page), bytes, false)
     }
 
     /// Take a part of what a session's page gives, and with the last of
@@ -405,7 +437,8 @@ impl Kept {
         let Some((&[k, of], bytes)) = rest.split_first_chunk::<2>() else {
             return text(400, "malformed");
         };
-        if k >= of {
+        // Only the last may be of nothing: to keep nothing is to forget.
+        if k >= of || bytes.is_empty() && k + 1 < of {
             return text(400, "malformed");
         }
         if bytes.len() > PART || usize::from(of) > WHOLE.div_ceil(PART) {
@@ -418,8 +451,11 @@ impl Kept {
         let whole = {
             let mut inner = self.inner();
             if k == 0 {
+                // One at a time for an account, whatever page and session it
+                // is from (granskning 0202, fynd 5).
                 for s in inner.sessions.values_mut() {
-                    if s.parts.as_ref().is_some_and(|p| now >= p.since + PARTS_MS) {
+                    let old = |p: &Parts| now >= p.since + PARTS_MS;
+                    if s.uid == uid || s.parts.as_ref().is_some_and(old) {
                         s.parts = None;
                     }
                 }
@@ -428,32 +464,28 @@ impl Kept {
                 .sessions
                 .values()
                 .filter_map(|s| s.parts.as_ref())
-                .map(|p| p.bytes.capacity())
+                .map(|p| p.bytes.len())
                 .sum();
             let Some(s) = inner.sessions.get_mut(token) else {
                 return text(403, "no such session");
             };
             if s.behind {
                 s.parts = None;
-                return text(412, "another session has saved since this one opened");
+                return text(412, BEHIND);
+            }
+            if held + bytes.len() > PARTS_HELD {
+                return text(503, "too much waits: try again");
             }
             if k == 0 {
                 if now < s.saved + SAVE_EVERY_MS {
                     return text(429, "too many requests");
-                }
-                s.parts = None;
-                // Only as much as it says it is, and not when there is no
-                // room for that.
-                let room = usize::from(of) * PART;
-                if held + room > PARTS_HELD {
-                    return text(503, "too much waits: try again");
                 }
                 s.saved = now;
                 s.parts = Some(Parts {
                     of,
                     have: 0,
                     since: now,
-                    bytes: Vec::with_capacity(room),
+                    bytes: Vec::new(),
                 });
             }
             let follows = |p: &&mut Parts| p.of == of && p.have == k;
@@ -472,13 +504,27 @@ impl Kept {
             }
             s.parts.take().map(|p| p.bytes).unwrap_or_default()
         };
-        self.keeps(token, uid, &dir.join(page), &whole)
+        self.keeps(token, uid, &dir.join(page), &whole, true)
     }
 
     /// Keep `bytes` for the account `uid` in `folder`, as the session
     /// `token` gave them: the account's other sessions there no longer
-    /// know what is kept.
-    fn keeps(&self, token: &[u8; TOKEN], uid: [u8; 16], folder: &Path, bytes: &[u8]) -> Reply {
+    /// know what is kept. Not when this one does not either, and it is to
+    /// have `seen` that.
+    fn keeps(
+        &self,
+        token: &[u8; TOKEN],
+        uid: [u8; 16],
+        folder: &Path,
+        bytes: &[u8],
+        seen: bool,
+    ) -> Reply {
+        let _files = self.files();
+        match self.inner().sessions.get(token) {
+            None => return text(403, "no such session"),
+            Some(s) if seen && s.behind => return text(412, BEHIND),
+            _ => {}
+        }
         // A file of the session's own to write first: two clients of one
         // account may save at once, and each puts its whole in place.
         match self.put(&folder.join(hex(&uid)), &hex(&token[..8]), bytes) {
@@ -497,7 +543,7 @@ impl Kept {
         done()
     }
 
-    /// Put `bytes` in `file`, by way of one with `own` in its name; none is
+    /// With `files` held: put `bytes` in `file`, by way of one with `own` in its name; none is
     /// to take the file away. Whether there was room.
     fn put(&self, file: &Path, own: &str, bytes: &[u8]) -> std::io::Result<bool> {
         let had = std::fs::metadata(file).map_or(0, |m| takes(m.len()));
@@ -515,6 +561,13 @@ impl Kept {
             let mut inner = self.inner();
             let kept = inner.kept.saturating_sub(had) + more;
             if kept > inner.most && more > had {
+                if !inner.full {
+                    inner.full = true;
+                    eprintln!(
+                        "keep: full: {} bytes are kept, and no new account gets anything kept",
+                        inner.kept
+                    );
+                }
                 return Ok(false);
             }
             inner.kept = kept;

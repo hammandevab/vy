@@ -30,7 +30,10 @@
 //! the environment: the web issuer's key as 64 hex digits, which the
 //! operator makes with `openssl rand -hex 32`; with it a site that is an
 //! ID service pairs browsers from VyberWeb, docs/webb/W4.md step C, and
-//! without it the web view runs every page as a guest). At startup it prints the DNS TXT
+//! without it the web view runs every page as a guest) and `VY_ID_TRUST`
+//! (only in the environment: another ID service's host and key, whose
+//! accounts the site takes in place of any of its own, with `--id-dir`
+//! for what it keeps for them; docs/identitet/README.md). At startup it prints the DNS TXT
 //! records a client's first visit needs (SPEC-7.4.5), which are also
 //! served at `/.well-known/vy-dns`.
 
