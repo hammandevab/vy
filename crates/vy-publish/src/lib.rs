@@ -395,8 +395,9 @@ pub fn check_frames(package: &Package) -> Result<Vec<FrameCost>, BuildError> {
 /// the page logged, and each drawing the host refused, once, in their
 /// order and at most [`MOST_SAID`] of them. The SDK ends a frame at its
 /// first error, so a picture that looks whole can lack all that comes
-/// after it. What a page is denied for want of a capability is not among
-/// them: this run grants none.
+/// after it. What the page logged before its first frame is not among
+/// them, nor what it was denied for want of a capability: this run grants
+/// none.
 pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), BuildError> {
     use vy_abi::{event, key};
     let manifest = &package.manifest;
@@ -422,6 +423,7 @@ pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), Bu
         .map_err(run)?;
     let (w, h, s) = CHECK_WINDOW;
     rt.init(w, h, s).map_err(run)?;
+    let before = rt.logs().len();
     let mut costs: Vec<FrameCost> = Vec::new();
     let mut frame = |rt: &mut vy_runtime::Runtime, after: &str| -> Result<bool, BuildError> {
         if !rt.wants_frame() {
@@ -474,9 +476,11 @@ pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), Bu
         }
     }
     let mut said: Vec<String> = Vec::new();
-    for entry in rt.logs() {
+    for entry in rt.logs().iter().skip(before) {
         let wrong = match entry.source {
-            vy_runtime::LogSource::Module => entry.level >= vy_abi::level::ERROR,
+            vy_runtime::LogSource::Module => {
+                entry.level >= vy_abi::level::ERROR && entry.message != "E_DENIED"
+            }
             vy_runtime::LogSource::Host => {
                 entry.level >= vy_abi::level::WARN
                     && ["dl_", "m3_"].iter().any(|p| entry.message.starts_with(p))
@@ -646,12 +650,17 @@ mod tests {
                 (memory (export "memory") 2)
                 (data (i32.const 0) "it\0abroke")
                 (data (i32.const 16) "only a warning")
-                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (data (i32.const 32) "E_DENIED")
+                (data (i32.const 48) "at start")
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32)
+                    (drop (call $log (i32.const 3) (i32.const 48) (i32.const 8)))
+                    i32.const 0)
                 (func (export "vy_frame") (param i32) (result i32)
                     (drop (call $begin))
                     (drop (call $pop))
                     (drop (call $log (i32.const 2) (i32.const 16) (i32.const 14)))
                     (drop (call $log (i32.const 3) (i32.const 0) (i32.const 8)))
+                    (drop (call $log (i32.const 3) (i32.const 32) (i32.const 8)))
                     (call $end))
                 (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
                 (func (export "vy_resize") (param i32 i32 f32))

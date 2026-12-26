@@ -37,13 +37,20 @@ Avsnittet efter det här beskriver samma arbete med verktygen på den egna dator
 2. **Railway** bygger repot och ger en adress (del 12, "Kom igång"). Gör det först, med mallen som den är, så
    att ni vet att kedjan håller innan något eget finns i den.
 3. **En sak i taget.** Assistenten ändrar `src/lib.rs`, och manifestet när det behövs, och pushar. Bygget på
-   Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder mot
-   tidsbudgeten. Går det inte igenom ligger den förra sidan kvar. Be då om de sista raderna ur *Build Logs*.
-4. **Läs raden `warning: a frame was drawn only in part`** i samma logg. Den betyder att sidan byggdes men att
-   ett fel mitt i en bild gjorde att resten av den inte ritades. Bilden kan ändå se hel ut.
+   Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder.
+   Kompilerar den inte, eller stämmer inte manifestet, ligger den förra sidan kvar. Be då om de sista raderna
+   ur *Build Logs*.
+4. **Läs raderna som börjar med `warning:`** i samma logg, också när bygget gick igenom.
+   - `warning: a frame was drawn only in part`: ett fel mitt i en bild gjorde att resten av den inte ritades.
+     Bilden kan ändå se hel ut.
+   - `over the 8 ms frame budget`: en bild kostar för mycket. Sidan läggs ut ändå, och webbläsaren stoppar den.
+
+   Att inget står där bevisar inte att allt är bra: provkörningen är de första bilderna, och ett spel som laddar
+   i hundra bilder har inte hunnit rita sin värld än. Låt därför sidan skriva sitt eget senaste fel i ett hörn
+   medan ni bygger.
 5. **Titta** på `https://<adressen>/webb/<namn>` och be om en skärmbild. Utan den vet assistenten inte hur det
    blev.
-6. **Räkna med väntan.** Första bygget tar lång tid, för då byggs Vy:s verktyg. Sedan tar det någon minut var. Samla det som hör ihop i en
+6. **Räkna med väntan.** Första bygget tar lång tid, för då byggs Vy:s verktyg. Sedan tar varje bygge någon minut. Samla det som hör ihop i en
    push, men inte mer än att ni ser vad som gick fel.
 
 Har assistenten en egen dator att köra på, som Claude Code på webben, kan den köra `cargo test` och
@@ -3665,7 +3672,8 @@ minst. Alfan betyder olika saker beroende på vilken del bilden används i: höj
   `Things::draw_seen` nästan alltid värda sin plats, och en grövre modell långt bort också
   (`vy-dev import … --triangles 2000`).
 - **Bildens budget i pixlar** (SPEC-9.3.3) är en egen räkning bredvid bränslet, och två bilder i rad över den
-  stoppar också sidan. Varje modell kostar rutan den täcker, och varje ljus som når den gör den dyrare. En ruta
+  stoppar också sidan. Varje triangel kostar rutan den täcker, en gång till i skuggkartan om den kastar skugga, och varje ljus som når
+  den gör den dyrare. En ruta
   över hela skärmen, som en himmel, ett hav eller en stor `glass`, kostar alltså mest: ha få sådana ovanpå
   varandra. `vy-cli conformance --stats` och `vy-cli render` skriver vad en bild kostar.
 - **Grafikkortet.** `look`, `shade`, `toon`, `focus`, `far` och `mirror` kostar per pixel eller ritar

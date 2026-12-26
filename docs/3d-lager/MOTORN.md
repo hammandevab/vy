@@ -306,7 +306,8 @@ minst. Alfan betyder olika saker beroende på vilken del bilden används i: höj
   `Things::draw_seen` nästan alltid värda sin plats, och en grövre modell långt bort också
   (`vy-dev import … --triangles 2000`).
 - **Bildens budget i pixlar** (SPEC-9.3.3) är en egen räkning bredvid bränslet, och två bilder i rad över den
-  stoppar också sidan. Varje modell kostar rutan den täcker, och varje ljus som når den gör den dyrare. En ruta
+  stoppar också sidan. Varje triangel kostar rutan den täcker, en gång till i skuggkartan om den kastar skugga, och varje ljus som når
+  den gör den dyrare. En ruta
   över hela skärmen, som en himmel, ett hav eller en stor `glass`, kostar alltså mest: ha få sådana ovanpå
   varandra. `vy-cli conformance --stats` och `vy-cli render` skriver vad en bild kostar.
 - **Grafikkortet.** `look`, `shade`, `toon`, `focus`, `far` och `mirror` kostar per pixel eller ritar

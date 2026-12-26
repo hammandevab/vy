@@ -96,15 +96,21 @@ pub fn main(args: &[String]) -> ExitCode {
     });
     let mut frames_said = match built {
         Err(why) => format!("error: {why}"),
-        Ok(package) => match vy_publish::check_frames(&package) {
-            Ok(costs) => {
+        Ok(package) => match vy_publish::try_frames(&package) {
+            Ok((costs, said)) => {
                 verdict["draft_ok"] = true.into();
                 let worst = costs.iter().map(|c| c.fuel).max().unwrap_or(0);
-                format!(
-                        "frames: {} run headless, the costliest {:.1} ms of logical time ({worst} fuel), within the {budget_ms} ms budget (SPEC-13.4.1)",
-                        costs.len(),
-                        ms(worst)
-                    )
+                let mut lines = format!(
+                    "frames: {} run headless, the costliest {:.1} ms of logical time ({worst} fuel), within the {budget_ms} ms budget (SPEC-13.4.1)",
+                    costs.len(),
+                    ms(worst)
+                );
+                for line in said {
+                    lines.push_str(&format!(
+                        "\nwarning: a frame was drawn only in part: {line}"
+                    ));
+                }
+                lines
             }
             Err(vy_publish::BuildError::OverBudget { frame, fuel, .. }) => {
                 verdict["draft_ok"] = true.into();
