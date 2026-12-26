@@ -5,7 +5,8 @@ vinna och förlora. Guiden är skriven för den som redan har gjort en sida med 
 eller maskin, och pekar in i de tre spelen, som är hela och går att kopiera ifrån.
 
 **ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
-bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless.
+bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
+del av lagret gör, med värden att börja med, står i [MOTORN.md](MOTORN.md).
 
 | Spelet | Vad det visar bäst |
 | --- | --- |
