@@ -176,6 +176,42 @@ pub struct Config {
     /// without it there are none, and the web view runs its pages as a
     /// guest.
     pub webb_issuer_key: Option<WebbIssuerKey>,
+    /// Another ID service whose accounts the site takes, in place of any of
+    /// its own (docs/identitet/README.md, "Konton från en annan tjänst").
+    /// `vy-serve` and `vy-dev host` take it from `VY_ID_TRUST`. `id_dir` is
+    /// still where the site keeps what it keeps for them.
+    pub id_trust: Option<IdTrust>,
+}
+
+/// An ID service a site takes accounts from: its host, and the key its
+/// certificates are signed with, as its `/.well-known/vy-id` says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdTrust {
+    /// Its host, as its certificates name it.
+    pub host: String,
+    /// Its public key.
+    pub key: [u8; 32],
+}
+
+impl IdTrust {
+    /// From the line of the service's `/.well-known/vy-id`, or the host and
+    /// the key of it: written down once by whoever runs the site, and never
+    /// asked for over the network, so that no answer on the way decides
+    /// whose word is taken for who somebody is.
+    pub fn parse(text: &str) -> Option<IdTrust> {
+        // With the quotation marks a value is written with in a file.
+        let text = text.trim().trim_matches(['"', '\'']);
+        let mut words = text.split_whitespace().skip_while(|w| *w == "vy-id1");
+        let (host, key) = (words.next()?, words.next()?);
+        // A host as a certificate names it, and no address.
+        if words.next().is_some() || host.len() > 255 || host.contains('/') {
+            return None;
+        }
+        Some(IdTrust {
+            host: host.to_ascii_lowercase(),
+            key: vy_id::from_hex(&key.to_ascii_lowercase())?,
+        })
+    }
 }
 
 /// The web issuer's key (the 32 bytes of its seed): never written out,
@@ -221,6 +257,7 @@ impl Config {
             sidor_max_bytes: None,
             bygg_url: None,
             webb_issuer_key: None,
+            id_trust: None,
         }
     }
 }
@@ -465,6 +502,8 @@ pub struct Site {
     /// The web issuer's key (`Config::webb_issuer_key`), for the ID
     /// service when the site becomes one.
     webb_issuer_key: Option<WebbIssuerKey>,
+    /// Whose accounts it takes then (`Config::id_trust`).
+    id_trust: Option<IdTrust>,
     /// The web view's files, when the site has them (`<dir>/webb/`).
     viewer: Option<webb::Viewer>,
     /// The users' pages under a zone, when the site has one.
@@ -564,6 +603,7 @@ impl Site {
             relay: brev::Relay::new(),
             brev_relay: config.brev_relay,
             webb_issuer_key: config.webb_issuer_key.clone(),
+            id_trust: config.id_trust.clone(),
             viewer,
             sidor: sidor::Sidor::new(),
             bygg: bygg::Bygg::new(),
@@ -586,7 +626,10 @@ impl Site {
     pub fn open_id(&self, dir: &Path) -> Result<(usize, usize), Error> {
         let host = self.host_name.lock().unwrap().clone();
         let webb = self.webb_issuer_key.as_ref().map(|k| &k.0);
-        let opened = self.id.open(dir, &host, webb).map_err(Error::Io)?;
+        let opened = self
+            .id
+            .open(dir, &host, webb, self.id_trust.as_ref())
+            .map_err(Error::Io)?;
         // What pages keep for an account is kept beside the accounts, and
         // so are Brev's queues (docs/brev/README.md), when the relay is
         // on: off, it is never opened and answers 404.
@@ -1554,6 +1597,15 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
         // not take the pages and the rooms down with it: the site is
         // served, says why it is no ID service, and answers 404 there.
         match site.open_id(dir) {
+            Ok(_) if site.id.trusted().is_some() => {
+                let host = site.id.trusted().unwrap_or_default();
+                if log {
+                    eprintln!(
+                        "id: the site takes the accounts of {host}, and keeps what its pages keep for them in {}",
+                        dir.display()
+                    );
+                }
+            }
             Ok((accounts, dropped)) if log => eprintln!(
                 "id: {accounts} account(s) in {}{}",
                 dir.display(),
@@ -1566,6 +1618,11 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             Ok(_) => {}
             Err(e) => eprintln!("id: NOT an ID service: {e}"),
         }
+    } else if let Some(t) = &config.id_trust {
+        eprintln!(
+            "id: the accounts of {} are NOT taken: there is no directory to keep anything for them in (on Railway: a volume)",
+            t.host
+        );
     }
     if let Some(zone) = &config.sidor_zone {
         // Beside the ID service's directory when not given: on Railway

@@ -466,7 +466,7 @@ impl Page {
     fn help(&self) -> String {
         let host = host_of(&self.origin);
         format!(
-            "En webbläsare som visar sajtens sidor kan få vara du på {host} i 30 dagar, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod: skriv den här, granska den och godkänn. {WARNING} Ingen från sajten ber dig om en kod. Ett nytt lösenord tar bort alla kopplade webbläsare."
+            "En webbläsare som visar sajtens sidor kan få vara du på {host} i 30 dagar, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod: skriv den här, granska den och godkänn. {WARNING} Ingen från sajten ber dig om en kod. En webbläsare du tar bort här slutar gälla genast."
         )
     }
 

@@ -351,7 +351,7 @@ fn review_0146_finding_2_the_code_is_granskad_before_it_is_approved() {
     assert_eq!(p.primary(), INSPECT);
     // The warning stands on the page from the start too.
     assert!(texts(&page())[1].contains(WARNING));
-    assert!(texts(&page())[1].contains("Ett nytt lösenord tar bort alla kopplade webbläsare."));
+    assert!(texts(&page())[1].contains("En webbläsare du tar bort här slutar gälla genast."));
 }
 
 /// Granskning 0146, fynd 6: in the web view the page says plainly to open

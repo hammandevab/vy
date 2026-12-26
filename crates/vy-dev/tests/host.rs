@@ -3,8 +3,8 @@
 //! it runs, with the host's own.
 
 use std::path::{Path, PathBuf};
-use vy_dev::host::{said_of_key, Host, KeyFrom, ENV_KEY, KEY_ON_VOLUME};
-use vy_manifest::{parse_key_file, Draft, Package, PublicKey, MEDIA_PACKAGE};
+use vy_dev::host::{said_of_key, Host, KeyFrom, ENV_KEY, ENV_TRUST, ID_ON_VOLUME, KEY_ON_VOLUME};
+use vy_manifest::{parse_key_file, Draft, Package, PublicKey, SigningKey, MEDIA_PACKAGE};
 use vy_serve::RequestInfo;
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -119,6 +119,36 @@ fn a_volume_keeps_the_key() {
     assert_eq!(second.key_from, KeyFrom::Volume(path, false));
     assert_eq!(served(&second, "prov").1, key);
     drop(second);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `VY_ID_TRUST` with a volume: the site takes that service's accounts and
+/// keeps what its pages keep for them there. Without a volume it is served
+/// and takes none; a value that is no host and key does not start.
+#[test]
+fn a_site_takes_accounts_when_it_has_somewhere_to_keep_for_them() {
+    let dir = temp_dir("konton");
+    let site = site(&dir);
+    // The key of a service: any point of the curve will do.
+    let key = SigningKey::from_seed(&[5; 32]).public().to_string();
+    let trust = format!("vy-id1 konton.example {key}");
+    let get = |name: &str| (name == ENV_TRUST).then(|| trust.clone());
+    let mut h = Host {
+        port: 0,
+        id_trust: Host::from_env(site.clone(), get).unwrap().id_trust,
+        ..host(&site)
+    };
+    assert_eq!(h.id_trust.as_ref().unwrap().host, "konton.example");
+    let without = h.start().unwrap();
+    assert_eq!(without.server.site().webb_issuer(), None);
+    drop(without);
+    h.data = Some(dir.join("data"));
+    let with = h.start().unwrap();
+    assert!(with.server.site().webb_issuer().is_some());
+    assert!(dir.join("data").join(ID_ON_VOLUME).exists());
+    drop(with);
+    let e = Host::from_env(site, |name| (name == ENV_TRUST).then(|| "vyber.se".into()));
+    assert!(e.unwrap_err().to_string().contains(ENV_TRUST));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
