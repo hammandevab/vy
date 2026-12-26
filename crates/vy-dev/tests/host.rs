@@ -135,8 +135,8 @@ fn a_site_takes_accounts_when_it_has_somewhere_to_keep_for_them() {
     let get = |name: &str| (name == ENV_TRUST).then(|| trust.clone());
     let mut h = Host {
         port: 0,
-        bind: "127.0.0.1".into(),
-        ..Host::from_env(site.clone(), get).unwrap()
+        id_trust: Host::from_env(site.clone(), get).unwrap().id_trust,
+        ..host(&site)
     };
     assert_eq!(h.id_trust.as_ref().unwrap().host, "konton.example");
     let without = h.start().unwrap();
