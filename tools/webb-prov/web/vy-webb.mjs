@@ -73,7 +73,7 @@ export const GPU_WATCHDOG_MS = 30000;
  * over, with the client's text (granskning 0128, fynd 1). granskning.mjs
  * holds the two to the files vy-proto's test writes from the client's own.
  */
-export const MAX_PACKAGE_DOWNLOAD_BYTES = 143720448;
+export const MAX_PACKAGE_DOWNLOAD_BYTES = 210829312;
 export const MAX_KEY_FILE_BYTES = 16384;
 /** The most bytes of a manifest (vy_manifest::MAX_MANIFEST_BYTES, SPEC-4.1.3). */
 export const MAX_MANIFEST_BYTES = 65536;

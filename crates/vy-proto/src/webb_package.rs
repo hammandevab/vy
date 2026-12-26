@@ -336,14 +336,14 @@ fn webb_w1_the_web_view_reads_a_package_as_the_client_does() {
             }
             "unsigned" => matches!(client, Said::Refused(_) | Said::Restricted("unsigned")),
             "padded-over-the-cap" | "padded-50-mib" => {
-                matches!(&client, Said::Refused(t) if t.ends_with(": body over 143720448 bytes"))
+                matches!(&client, Said::Refused(t) if t.ends_with(": body over 210829312 bytes"))
             }
             _ => matches!(client, Said::Refused(_)),
         };
         assert!(about, "{name}: the client said {client:?}");
         // A padded package is the valid one and zeros: written as how to
-        // make it and the hash of what was compared here, not as 144 and
-        // 196 MB of zeros at every run. The prototype's tests make the same
+        // make it and the hash of what was compared here, not as 211 and
+        // 263 MB of zeros at every run. The prototype's tests make the same
         // bytes, check the hash, and serve them as a stream.
         let file = out.join(format!("{name}.vyp"));
         let padded = if name.starts_with("padded-") {
@@ -388,7 +388,7 @@ fn webb_w1_the_caps_are_the_clients() {
         package::MAX_PACKAGE_DOWNLOAD_BYTES,
         MAX_PACKAGE_DOWNLOAD_BYTES
     );
-    assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 143_720_448);
+    assert_eq!(MAX_PACKAGE_DOWNLOAD_BYTES, 210_829_312);
 }
 
 /// A page as a site serves it in parts (SPEC-7.2.1): its bare manifest,

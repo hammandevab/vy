@@ -567,7 +567,7 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
         abi_minor: manifest.abi.minor,
         memory_max_pages: manifest.memory_max,
         // Taken as they are and not copied: they can be the whole of
-        // 128 MB (SPEC-4.1.5), and this memory never gives any back.
+        // 192 MB (SPEC-4.1.5), and this memory never gives any back.
         resources: resources
             .into_iter()
             .zip(&manifest.resources)

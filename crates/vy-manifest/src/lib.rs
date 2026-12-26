@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(MAX_MANIFEST_BYTES, 65_536);
         assert_eq!(MAX_MODULE_BYTES, 8_388_608);
         assert_eq!(MAX_RESOURCE_BYTES, 33_554_432);
-        assert_eq!(MAX_RESOURCES_BYTES, 134_217_728);
+        assert_eq!(MAX_RESOURCES_BYTES, 201_326_592);
         let (mut m, wasm) = hello();
         m.fallback = Some("x".repeat(MAX_MANIFEST_BYTES));
         let problems = m.validate(&wasm, &Vec::<Vec<u8>>::new());
@@ -372,21 +372,21 @@ mod tests {
             .contains(&Problem::ResourcesTooLarge {
                 bytes: MAX_RESOURCES_BYTES + 1
             }));
-        // Five at the limit of one are over the limit of all, and one byte
+        // Seven at the limit of one are over the limit of all, and one byte
         // over the limit of one is refused though all have room.
         let (mut m, _, _) = with_image();
         let one = m.resources[0].clone();
-        m.resources = vec![one; 5];
+        m.resources = vec![one; 7];
         for r in &mut m.resources {
             r.size = MAX_RESOURCE_BYTES;
         }
         assert_eq!(
             m.declared_size_problems(),
             [Problem::ResourcesTooLarge {
-                bytes: 5 * MAX_RESOURCE_BYTES
+                bytes: 7 * MAX_RESOURCE_BYTES
             }]
         );
-        m.resources.truncate(4);
+        m.resources.truncate(6);
         assert_eq!(m.declared_size_problems(), []);
         m.resources.truncate(1);
         m.resources[0].size += 1;

@@ -13,7 +13,7 @@ use vy_abi::limits;
 /// Maximum uncompressed module size in bytes (SPEC-4.1.4).
 pub const MAX_MODULE_BYTES: usize = 8 * 1024 * 1024;
 /// Maximum total resource size in bytes (SPEC-4.1.5).
-pub const MAX_RESOURCES_BYTES: u64 = 128 * 1024 * 1024;
+pub const MAX_RESOURCES_BYTES: u64 = 192 * 1024 * 1024;
 /// Maximum size of one resource in bytes (SPEC-4.1.5).
 pub const MAX_RESOURCE_BYTES: u64 = 32 * 1024 * 1024;
 /// Largest `storage` quota granted without asking (SPEC-8.2.3): 1 MB.
@@ -119,7 +119,7 @@ pub enum Problem {
         /// Its bytes.
         bytes: u64,
     },
-    /// Resources total over 128 MB (SPEC-4.1.5).
+    /// Resources total over 192 MB (SPEC-4.1.5).
     ResourcesTooLarge {
         /// Total bytes.
         bytes: u64,
@@ -603,7 +603,7 @@ fn is_url_with(s: &str, schemes: &[&str]) -> bool {
 impl Manifest {
     /// The size limits of §4 applied to what the manifest *declares*, before
     /// any bytes exist: `module.size` at most 8 MB (SPEC-4.1.4) and the
-    /// resources at most 32 MB each and 128 MB together (SPEC-4.1.5). A client fetching the
+    /// resources at most 32 MB each and 192 MB together (SPEC-4.1.5). A client fetching the
     /// bare-manifest form (SPEC-7.2.1) checks this before it downloads a
     /// single blob, so a manifest cannot make it buffer more than a package
     /// may hold; [`Manifest::validate`] checks the same against the bytes.
