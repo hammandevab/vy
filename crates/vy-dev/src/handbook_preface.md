@@ -52,7 +52,7 @@ assistent genom vyber.se".
   flera bilder.
 - Minsta yta. Be bara om de capabilities sidan behöver. Layout och tillstånd lever i sidan.
 - Ingen `std` i modulen: SDK:ts mall har `#![cfg_attr(not(test), no_std)]` och `alloc`.
-- Inga egna importer. Bara de som står i ABI-listningarna (del 3–8). `check-abi` fäller allt annat.
+- Inga egna importer. Bara de som står i ABI-listningarna (delarna som heter något med ABI). `check-abi` fäller allt annat.
 
 **Spel.** Hur ett spel sätts ihop, från världen och tiden till ritningen, ljudet, rummen och
 testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
@@ -72,8 +72,9 @@ vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bo
 - Manifestet ber bara om det sidan använder.
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
-**Ett spel med rum, på den egna datorn.** `vy-dev serve` har inga rum och ingen ID-tjänst. Så
-här går det i stället:
+**Ett spel med rum.** På en egen sajt (`docs/RAILWAY.md`) räcker det att projektet har regelmodulen i
+mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn har `vy-dev serve` inga rum
+och ingen ID-tjänst. Så här går det där i stället:
 
 1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
    så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med
@@ -84,12 +85,16 @@ här går det i stället:
 3. Lägg regelmodulen bredvid paketet som `sajt/<namn>.room.wasm`, och starta
    `vy-serve --dir sajt --port 8080`. Servern säger vilka sidor den har rum för när den startar.
 
-**Publicera.** Det enkla sättet är vyber.se: `vy-dev publish` ger sidan adressen
-`vy://<namn>.sidor.vyber.se/<sida>`, utan egen server (del 1, "Publicera på vyber.se"). Där finns
-inga rum och ingen egen server för sidan. Ett spel med rum, eller en sida som behöver en egen
-server, signeras med en egen nyckel och serveras av `vy-serve` på en egen värd, med nyckeln i DNS
-(del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
-`<namn>.room.wasm`, som ovan.
+**Publicera.** Tre vägar:
+
+- **En egen sajt på Railway**, ur ett GitHub-repo med mallen `mall/`: varje push bygger och byter
+  sidan, med rum om projektet har `room/`. Inga nycklar behövs för att börja. Det är vägen som
+  fungerar i dag utan att någon annan gör något (`docs/RAILWAY.md`).
+- **vyber.se:** `vy-dev publish` ger sidan adressen `vy://<namn>.sidor.vyber.se/<sida>`, utan egen
+  server (del 1, "Publicera på vyber.se"). Det är byggt men inte påslaget än, och har inga rum.
+- **En egen värd utan Railway:** sidan signeras med en egen nyckel och serveras av `vy-serve`, med
+  nyckeln i DNS (del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
+  `<namn>.room.wasm`, som ovan.
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
 `SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på den

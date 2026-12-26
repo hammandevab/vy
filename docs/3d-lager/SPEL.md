@@ -5,13 +5,17 @@ vinna och förlora. Guiden är skriven för den som redan har gjort en sida med 
 eller maskin, och pekar in i de tre spelen, som är hela och går att kopiera ifrån.
 
 **ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
-bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless.
+bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
+del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 13).
 
 | Spelet | Vad det visar bäst |
 | --- | --- |
 | `modules/djupet` | en boss vars skelett sidan rör själv, varningar och öppningar |
 | `modules/hamnen` | en trängsel, och hur full en scen får vara |
 | `modules/angen` | en vid värld med gräs och skog, en medhjälpare, och en värld som ändras av striden |
+
+**Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
+som är för lite för en värld med figurer.
 
 ## 1. Dela spelet i fem filer
 
@@ -122,7 +126,7 @@ läses ur en fil 1, av 8 000 000 per frame.
 `vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: gräset i Ängen räknas
 ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
 `sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
-([SDK.md](../SDK.md)).
+(`docs/SDK.md`, del 2 i handboken).
 
 ## 9. Fel som är lätta att göra
 

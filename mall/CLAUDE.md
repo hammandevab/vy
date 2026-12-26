@@ -3,7 +3,8 @@
 Du bygger en sida för **Vy**: en WebAssembly-modul som ritar sig själv genom ett litet värd-API.
 Ingen HTML, ingen CSS, ingen JavaScript. Sidan är `src/lib.rs`, byggd på `vy-sdk`;
 `manifest.json` beskriver den (namn, sammanfattning, capabilities, resurser, reservtext).
-Allt du behöver står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Allt du behöver för en vanlig sida står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Undantaget är ett spel eller en 3D-sida på en egen sajt ("Ut på nätet" nedan), när du når nätet.
 
 ## Loopen
 
@@ -72,6 +73,12 @@ i VyberWeb på `/min-sida`. Går bygget inte igenom ligger den förra versionen 
 och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. Byt aldrig
 bara den ena av `rev` i `Cargo.toml` och `ARG VY` i `Dockerfile`: de är samma commit. Nycklar (`*.key`)
 hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
+
+En sida på en egen sajt får använda allt som finns, också det som är under arbete: vatten, väder och
+figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på samma commit som
+`rev` i `Cargo.toml`: `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`. Läs den när
+uppdraget är ett spel eller en 3D-sida. En sida som ska visas i en släppt VyberWeb håller sig till det
+som står i den här filen.
 
 ## Komponenter (`vy_sdk::ui`)
 
