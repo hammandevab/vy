@@ -1009,9 +1009,10 @@ async function main() {
   });
   layer.addEventListener('pointermove', (e) => drawn.move(...finger(e)));
   layer.addEventListener('pointerup', (e) => {
+    const what = drawn.up(e.pointerId, clock());
     if (stopped) return;
     if (audioGesture('pointerup', e)) audio.gesture();
-    if (drawn.up(e.pointerId, clock()) !== 'tap') return;
+    if (what !== 'tap') return;
     // A tap where the view is turned is a click, as one of a locked mouse.
     idr.pressed(clock());
     const click = { x: 0.5 * canvas.clientWidth, y: 0.5 * canvas.clientHeight, button: 0 };

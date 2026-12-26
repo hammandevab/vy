@@ -127,7 +127,8 @@ Det gör klienten inte i dag, och det är litet att bygga.
 | W3 | 3D-lagret och låst mus | Arena går att spela i en flik i Chrome, Edge och Firefox på dator |
 | W4 | Arena: låst mus och ljud (A), `net` till sajtens egna rum (B), Vy-ID på sajtens egna sidor (C) (`docs/webb/W4.md`) | Arena går att spela på www.vyber.se/webb/arena i Chrome och Edge, som gäst och inloggad |
 | W5 | Det en sida sparar, i webbläsaren (`docs/webb/W5.md`) | lägret i ett spel finns kvar när fliken laddas om |
-| W6 | Safari | när ägaren vill betala för Apples program |
+| W6 | Handkontroll, och en ritad på en pekskärm (`docs/webb/W6.md`) | ett spel med ABI 1.9 går att spela på en telefon |
+| W7 | Safari på dator | när ägaren vill betala för Apples program |
 | – | Plånboken, efter besked från butikerna (tidigare W4) | ett konto, flera sajter, en fråga per sajt |
 
 Vid sidan av: klienten anmäler sig för `vy://` hos systemet.
@@ -160,7 +161,8 @@ som ska motiveras var för sig.
 - **Ctrl-tangenter i ett spel.** Ctrl+W stänger fliken, vad sidan än vill. Duck på Ctrl får en
   annan tangent i webbläsaren, eller helskärm i Chrome och Edge.
 - **iPhone och iPad.** Safari där har ingen låst mus, så Arena går inte att spela. Sidor utan 3D
-  och låst mus går.
+  och låst mus går. Sedan W6 ritar webbvisningen en handkontroll på en pekskärm, för sidor med
+  ABI 1.9 eller senare; det är inte prövat på en riktig iPhone.
 - **Fart.** Ritkoden körs i WebAssembly i stället för direkt på processorn. Det är långsammare, hur
   mycket vet ingen förrän W0. 3D-lagret ritas av grafikkortet som förut.
 - **Storlek.** Webbvisningen med typsnitt blir några megabyte att hämta första gången.

@@ -145,7 +145,10 @@ main { position: relative; min-height: 0; background: var(--stone); }
 /* A screen for fingers has no keys to leave the canvas with, and a
    telephone no VyberWeb to open the page in. In a narrow row the button to
    log out goes before the name of whoever is logged in. */
-@media (pointer: coarse) and (hover: none) { .exit, .open { display: none; } }
+@media (pointer: coarse) and (hover: none) {
+  .exit, .open { display: none; }
+  #vy:focus-visible { outline: none; }
+}
 @media (max-width: 40rem) { #vy-id span { display: none; } }
 /* Shown when the script has not started after 8 s: the server's
    data-state="loading" is still there (viewer.mjs changes it at once). */

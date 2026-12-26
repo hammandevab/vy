@@ -747,14 +747,15 @@ export async function servedViewer({ send, evaluate }) {
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await open('/webb/tumme');
     const fingers = new Map();
-    const touch = async (type) => {
-      await send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, [x, y]]) => ({ id, x, y })) });
+    // With touchEnd Chrome is told the finger that is lifted, and else all that are down.
+    const touch = async (type, those = [...fingers]) => {
+      await send('Input.dispatchTouchEvent', { type, touchPoints: those.map(([id, [x, y]]) => ({ id, x, y })) });
       await sleep(250);
       const c = await canvas();
       return eventBars(c.px, c.w);
     };
     const lay = (id, x, y) => { const was = fingers.has(id); fingers.set(id, [x, y]); return touch(was ? 'touchMove' : 'touchStart'); };
-    const lift = (id) => { fingers.delete(id); return touch(fingers.size ? 'touchMove' : 'touchEnd'); };
+    const lift = (id) => { const at = fingers.get(id); fingers.delete(id); return touch('touchEnd', [[id, at]]); };
     const thumbs = () => evaluate(`(() => {
       const c = document.getElementById('vy');
       const at = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
@@ -784,7 +785,8 @@ export async function servedViewer({ send, evaluate }) {
     check(tb[0] === 0 && tb[1] === 13 && tb[2] > 50, `the left thumb: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
     tb = await lay(2, ...t6.keys.X);
     check(tb[0] === 4 && tb[1] === 13 && tb[2] > 50, `and X with the other: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
-    await lift(2);
+    tb = await lift(2);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] > 50, `X lifted, and the thumb still walks: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
     tb = await lift(1);
     check(tb[0] === 0 && tb[1] === 13 && tb[2] === 0, `both lifted: PAD a ${tb[0]} b ${tb[2]} (kind ${tb[1]})`);
     // A pull where nothing is drawn is the locked mouse's way, 2.6 for each pixel.
