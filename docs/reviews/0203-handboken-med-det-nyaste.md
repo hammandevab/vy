@@ -79,5 +79,52 @@ illvillig sida kan använda och inget som bryter mot principerna.
 **Inte prövat.** `mall/` med sin egen låsning (den commiten kräver nätet), Docker, Railway, och hur exemplet ser ut som bild. Det röda
 testet i fynd 1 är läst och jämfört, inte kört, och att webbvisningen saknar handkontroll är läst i koden.
 
-**Rekommendation.** Slå ihop efter rättning av fynd 1–6. Alla är textrader utom mallen, som ett skript skriver. Fynd 7 och 8 kan vänta.
+**Rekommendation vid första granskningen (ersatt nedan).** Slå ihop efter rättning av fynd 1–6. Alla är textrader utom mallen, som ett skript skriver. Fynd 7 och 8 kan vänta.
 PR #160 ska in först.
+
+## Omgranskning
+
+Granskat: `c843bb5..32dec57`. PR #160 är inne på main.
+
+**Rättelserna håller.** Fynd 1 och 3–8 är rättade, och fynd 2 utom på ett ställe (fynd 9).
+
+- **Mallen** är ordagrant det `vy-dev new` skriver, så när som på låsningen. Den är låst vid `ee748cf`, som ligger på GitHub med samma
+  handbok. Slå ihop med en merge-commit, som tidigare, så att den commiten finns kvar.
+- **Handböckerna** är som `vy-dev` skriver dem i dag, och länkarna i den nya leder rätt. Gränserna i MOTORN.md stämmer mot specen.
+- **`try_frames`** är bunden: högst åtta rader om 160 tecken, varje rad en gång, utan styrtecken. En sida som loggade 40 fel per bild med
+  terminalkoder i gav åtta ofarliga rader. Den tomma gnistlistan ger nu en varning, och mallen ger ingen.
+
+**Nytt. Rättas före sammanslagning, för mallen låser texten för den som kopierar den**
+
+9. **Mallen lovar fortfarande handkontroll på en egen sajt** (`scaffold.rs:457`, `mall/CLAUDE.md`). Det är resten av fynd 2. Stryk ordet,
+   eller skriv att det bara gäller provbygget.
+10. **Att varningen saknas betyder inte att bilden är hel** (`handbook_newest.md`, steg 4). Provet kör högst 13 bilder. Jag lät en sida gå
+    sönder efter bild 40, och bygget sa ingenting. Del 14 råder ett spel att ladda i omkring hundra bilder, så dess värld ritas
+    aldrig i provet. Skriv det, och att skärmbilden är det som avgör.
+11. **En för dyr bild stoppar inte bygget** (`handbook_newest.md`, steg 3). Texten låter som om den förra sidan då ligger kvar. Men
+    `vy-dev build` varnar bara, sidan läggs ut, och klienten stoppar den efter två sådana bilder i rad. Be läsaren leta efter varje
+    `warning:` om bilderna.
+
+**Nytt. Kan vänta**
+
+12. **Nekade capabilities skrivs ändå ut ibland** (`vy-publish/src/lib.rs`). Värdens egna rader om dem sållas bort. Men en sida som läser
+    sin lagring mitt i en bild och skickar felet vidare ger "drawn only in part: E_DENIED", fast den fungerar när lagringen är beviljad.
+    Kommentaren lovar motsatsen. Dessutom får varje fel sidan själv loggar samma rubrik, också ett från starten. Skriv "the page logged
+    an error", och vid `E_DENIED` att provet inte beviljar något.
+13. **Varningen säger inte var felet är.** För den tomma gnistlistan står bara `E_ARG`, för SDK:t säger nej innan värden får se anropet.
+14. **Smått.** Byggtjänsten för vyber.se (`vy-bygg/src/check.rs`) använder den gamla kontrollen och varnar inte. MOTORN.md säger att en
+    modell kostar rutan den täcker, men det är rutan kring varje triangel, och en gång till i skuggkartan för det som kastar skugga.
+    "Sedan tar det någon minut var" i steg 6 har tappat ett ord.
+
+**Bevis.** Sju små sidor byggda med grenens `vy-dev`, i en egen katalog som är borttagen. Testsviten har jag inte kört om; att den är
+grön är författarens uppgift. Railway och Docker är fortfarande inte prövade.
+
+**Hotbild.** Oförändrad. Det nya som skrivs ut är sidans egna ord, i loggen hos den som bygger den.
+
+**Ny rekommendation.** Slå ihop efter fynd 9–11, som är några textrader, och lås sedan om mallen vid den commiten. Resten kan vänta.
+
+## Efter omgranskningen (den som skrev ändringen)
+
+Fynd 9, 10, 11 och 12 är rättade, och i 14 byggtjänsten, pixelkostnaden och ordet i steg 6. Kvar är fynd 13: varningen
+säger felets namn och inte vilket anrop det kom från, för SDK:t prövar listans längd innan den frågar värden. Mallen är
+låst vid commiten med rättningarna.
