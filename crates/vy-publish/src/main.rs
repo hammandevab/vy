@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use vy_manifest::parse_key_file;
 use vy_publish::{
-    build, check_frames, inspect, keygen, load_resources, read_key, write_key, BuildError,
+    build, inspect, keygen, load_resources, read_key, try_frames, write_key, BuildError,
     SignatureStatus,
 };
 
@@ -173,8 +173,11 @@ fn cmd_build(args: &[String]) -> Result<ExitCode, String> {
     };
     // SPEC-13.4.1: a module that breaks the 8 ms frame budget is not
     // published without --allow-slow.
-    match check_frames(&package) {
-        Ok(costs) => {
+    match try_frames(&package) {
+        Ok((costs, said)) => {
+            for line in said {
+                eprintln!("warning: a frame was drawn only in part: {line}");
+            }
             let worst = costs.iter().map(|c| c.fuel).max().unwrap_or(0);
             println!(
                 "frames:   {} run headless, the costliest {worst} fuel of {}",

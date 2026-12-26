@@ -261,7 +261,7 @@ pub fn held_to_draft(
     ))
 }
 
-/// Run the publish-time frame check (`vy_publish::check_frames`,
+/// Run the publish-time frame check (`vy_publish::try_frames`,
 /// SPEC-13.4.1) and log its verdict. A frame over the 8 ms budget, or a
 /// module the check cannot run, is a warning and not a failure: the dev
 /// build is served on loopback only and the page must keep running while
@@ -273,8 +273,14 @@ fn frame_check(package: &Package, log: &mut Log<'_>) {
     log.line(&format!(
         "$ vy-publish build: frame check, {budget_ms} ms per frame (SPEC-13.4.1)"
     ));
-    match vy_publish::check_frames(package) {
-        Ok(costs) => {
+    match vy_publish::try_frames(package) {
+        Ok((costs, said)) => {
+            for line in said {
+                log.line(&format!(
+                    "warning: a frame was drawn only in part: {line} (what comes after the first \
+                     error in a frame is not drawn)"
+                ));
+            }
             let worst = costs.iter().map(|c| c.fuel).max().unwrap_or(0);
             log.line(&format!(
                 "frames: {} run headless, the costliest {:.1} ms of logical time ({worst} fuel)",

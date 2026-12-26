@@ -367,6 +367,9 @@ pub struct FrameCost {
     pub fuel: u64,
 }
 
+/// The most lines [`try_frames`] gives of what went wrong.
+pub const MOST_SAID: usize = 8;
+
 /// The window of the publish-time run, then the one it is resized to.
 const CHECK_WINDOW: (u32, u32, f32) = (800, 600, 1.0);
 const CHECK_RESIZE: (u32, u32, f32) = (1280, 800, 2.0);
@@ -385,6 +388,16 @@ const CHECK_EXTRA_FRAMES: usize = 5;
 /// `vy_runtime::FRAME_BUDGET_FUEL` (8 ms of logical time), and
 /// [`BuildError::Run`] when the module does not load or start.
 pub fn check_frames(package: &Package) -> Result<Vec<FrameCost>, BuildError> {
+    try_frames(package).map(|(costs, _)| costs)
+}
+
+/// [`check_frames`], and what went wrong while the page drew: each error
+/// the page logged, and each drawing the host refused, once, in their
+/// order and at most [`MOST_SAID`] of them. The SDK ends a frame at its
+/// first error, so a picture that looks whole can lack all that comes
+/// after it. What a page is denied for want of a capability is not among
+/// them: this run grants none.
+pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), BuildError> {
     use vy_abi::{event, key};
     let manifest = &package.manifest;
     let resources = package
@@ -460,7 +473,27 @@ pub fn check_frames(package: &Package) -> Result<Vec<FrameCost>, BuildError> {
             break;
         }
     }
-    Ok(costs)
+    let mut said: Vec<String> = Vec::new();
+    for entry in rt.logs() {
+        let wrong = match entry.source {
+            vy_runtime::LogSource::Module => entry.level >= vy_abi::level::ERROR,
+            vy_runtime::LogSource::Host => {
+                entry.level >= vy_abi::level::WARN
+                    && ["dl_", "m3_"].iter().any(|p| entry.message.starts_with(p))
+            }
+        };
+        // Its own words, on one line of the terminal and no more.
+        let line: String = entry
+            .message
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(160)
+            .collect();
+        if wrong && said.len() < MOST_SAID && !said.contains(&line) {
+            said.push(line);
+        }
+    }
+    Ok((costs, said))
 }
 
 #[cfg(test)]
@@ -597,6 +630,43 @@ mod tests {
         // Under the budget after the resize too: passes.
         let mild = build(&draft(), slow_after_resize(1_000), vec![], &key).unwrap();
         assert_eq!(check_frames(&mild).unwrap().len(), 2);
+    }
+
+    /// What the page logged as an error and what the host refused to draw
+    /// come with the costs, each once; a warning of the page's own does not.
+    #[test]
+    fn the_trial_run_tells_what_went_wrong() {
+        let key = SigningKey::from_seed(&SEED);
+        let wasm = wat::parse_str(
+            r#"(module
+                (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+                (import "vy" "dl_clip_pop" (func $pop (result i32)))
+                (import "vy" "dl_begin" (func $begin (result i32)))
+                (import "vy" "dl_end" (func $end (result i32)))
+                (memory (export "memory") 2)
+                (data (i32.const 0) "it\0abroke")
+                (data (i32.const 16) "only a warning")
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32)
+                    (drop (call $begin))
+                    (drop (call $pop))
+                    (drop (call $log (i32.const 2) (i32.const 16) (i32.const 14)))
+                    (drop (call $log (i32.const 3) (i32.const 0) (i32.const 8)))
+                    (call $end))
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+        )
+        .unwrap();
+        let broken = build(&draft(), wasm, vec![], &key).unwrap();
+        let (costs, said) = try_frames(&broken).unwrap();
+        assert_eq!(costs.len(), 2);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].starts_with("dl_clip_pop: "), "{said:?}");
+        assert_eq!(said[1], "itbroke");
+        let fine = build(&draft(), module(), vec![], &key).unwrap();
+        assert!(try_frames(&fine).unwrap().1.is_empty());
     }
 
     /// SPEC-4.3.4: the build's check refuses a package whose module
