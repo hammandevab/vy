@@ -1,0 +1,76 @@
+# Hotanalys: handkontroll och pekskärm i webbvisningen (W6)
+
+SPEC-7.2.9 och SPEC-7.2.10, och ett undantag i SPEC-L.33.3. Ingen ny import, ingen ny händelse, ingen
+ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig står i
+`hotanalys-handkontroll.md`, och det som gäller låset i `hotanalys-webbvisning.md`, "W4 steg A".
+
+## Vad
+
+1. Webbvisningen läser användarens handkontroll med webbläsarens Gamepad API och ger sidan dess läge.
+2. På en pekskärm ritar webbvisningen själv en handkontroll ovanpå sidan, och svarar själv på sidans
+   begäran om muslåset: ett finger är ingen mus som webbläsaren kan låsa. Tummens drag blir
+   `POINTER_DELTA`, och ett kort tryck på fri yta blir ett klick.
+
+## Vem kan missbruka
+
+- **En sida som vill låna ett tryck.** Ljud, lås, urklipp och identitet kräver ett tryck av
+  användaren. En kontroll som webbvisningen ritar själv skulle kunna räknas som ett tryck utan att
+  någon har rört den.
+- **En sida som vill hålla kvar användaren.** Under låset har kontrollen hela skärmen, och en telefon
+  har ingen Escape.
+- **En sida som vill se ut som webbvisningen.** Raden ovanför sidan är dold medan man spelar. En sida
+  kan rita en egen rad, en egen kontroll eller en egen fråga på samma plats.
+- **En sida som vill känna igen telefonen.** Var knapparna ligger, hur stor tummen är eller att det är
+  en pekskärm säger något om den som håller den.
+- **En sida som läser en riktig handkontroll** när den inte ska, eller får veta vilken den är.
+
+## Hur begränsas det
+
+- **Inget tryck som ingen har gjort.** Webbvisningen skickar aldrig något av sig självt: knapparna är
+  nere bara medan ett finger är på dem, och RB, som ligger kvar till nästa knapp, går ned först när
+  den knappen trycks. Kärnan räknar en knapp på kontrollen som ett tryck för ljud och för inget annat
+  (SPEC-L.33.5), också på den ritade. Den första beröringen gör bara att läget är sidans (SPEC-L.33.3)
+  och är inget tryck för något. Klicket på fri yta är ett finger som användaren satte ned och lyfte.
+- **Låset prövas som förut.** Sidan får det bara efter ett tryck inom 1 s och efter det senaste
+  släppet, med fliken synlig, dokumentet i fokus och ingen fråga framme (`lockRules`, SPEC-E.2.7),
+  och kärnan prövar samma sak själv. Webbläsarens egen gest krävs inte här, för webbläsaren låser
+  ingenting: en sida får inget den inte kunde få med en mus.
+  Sekunden räknas från att sidan har svarat på trycket: är sidan upptagen när fingret sätts ned
+  vägras inte det den ber om i just det trycket.
+- **Utgången kan sidan aldrig täcka.** Knappen i hörnet ligger i webbvisningens dokument, över
+  kontrollens lager och över canvasen, och sidan ritar bara i canvasen. Den står framme så länge
+  låset gäller och släpper det som Escape gör (`b = 1`), och ett nytt lås kräver ett nytt tryck.
+  Telefonens egna sätt att lämna en sida är orörda. En flik som döljs eller ett fönster som tappar
+  fokus släpper låset med `b = 2`.
+- **Raden.** Frågor (SPEC-11.3.8), koden för Vy-ID och att sidan har stannat tar alltid fram den
+  riktiga raden över sidan, också mitt i spelet, och frågan om identitet släpper låset först. En sida
+  kan rita något som liknar raden, som den alltid har kunnat i sin egen yta, men inte täcka den och
+  inte få något av att någon trycker på dess bild: webbvisningen tar inga lösenord och ett ja räknas
+  bara i den riktiga raden. Kvar är att en ritad fråga kan lura någon som inte vet det. Därför står
+  hörnets knapp alltid kvar på samma plats.
+- **Ljudets märke** (SPEC-F.2.8) står i hörnet när raden är dold, och tystar sidan därifrån.
+- **Inget om telefonen.** Sidan får fjorton bitar, en spak i 127 steg och en rörelse, det samma som av
+  en riktig kontroll. Den får inte veta var knapparna är, hur många fingrar det är eller att det är en
+  pekskärm. Fönstrets storlek vet den sedan ABI 1.0.
+- **Den riktiga kontrollen** läses bara medan fliken visas, dokumentet har fokus och raden inte frågar
+  något, och bara de fyra första med webbläsarens standardlayout. Namnet på den läses aldrig. Vilan
+  och stegen är klientens (SPEC-11.3.14), så en sliten spak går inte att känna igen.
+- **Användaren bestämmer.** Knappen "Knappar" i raden slår av den ritade kontrollen, och valet sparas
+  i webbläsaren för den sidan. Helskärm slår bara användaren på.
+- **CSP:n är oförändrad**, och inga nya filer serveras.
+
+## Test som bevisar begränsningen
+
+| Begränsning | Test |
+| --- | --- |
+| Den första beröringen är inget tryck för ljud, och en dold sida får den inte | `spec_l_33_3_a_drawn_pad_needs_no_button` i vy-runtime |
+| Inget läge före en knapp eller en beröring, vila efter att sidan dolts, inget lås av en knapp | `W6: a live page is told of a gamepad …` i `granskning.mjs` |
+| Den riktiga: standardlayouten, vilan, stegen, vems den är och från när | `pad.mjs` |
+| Den ritade: nere bara med ett finger på, RB med nästa knapp, ett drag är inget klick | `pad.mjs` |
+| Prövningen före låset | `granskning 0144, fynd 5` i `granskning.mjs` |
+| Koden för Vy-ID syns hel i smala fönster | `served.mjs`, 360 till 844 px |
+
+## Vad som inte är prövat
+
+- En riktig telefon. Safari på iPhone är bara läst om, inte kört.
+- Att en skärmläsare hittar hörnets knapp medan kontrollen ritas.

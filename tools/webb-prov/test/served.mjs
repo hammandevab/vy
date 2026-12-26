@@ -95,6 +95,14 @@ export async function servedViewer({ send, evaluate }) {
     },
     wasm: eventPage({ lockOnKey: true, soundOnKey: true }),
   }, {
+    // W6: a page of the first ABI with a gamepad, that asks for the lock on a key.
+    name: 'tumme',
+    draft: {
+      ...hello, abi: '1.9', name: 'Tumme', memory_max: 2,
+      summary: 'W6: ber om låst mus vid en tangent, och visar den senaste händelsen som streck.',
+    },
+    wasm: eventPage({ lockOnKey: true }),
+  }, {
     name: 'rum',
     draft: {
       ...hello, name: 'Rum', memory_max: 2, capabilities: { net: { origins: [here] }, ime: {} },
@@ -146,7 +154,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar, tumme',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -731,6 +739,74 @@ export async function servedViewer({ send, evaluate }) {
     console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
     console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
 
+    // ---- W6: a gamepad drawn on a touch screen (SPEC-7.2.10) --------------------------
+    // The page is told of a gamepad and of a locked mouse, and of nothing
+    // else: the fingers are the web view's own.
+    const [tw, th] = [844, 390];
+    await send('Emulation.setDeviceMetricsOverride', { width: tw, height: th, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await open('/webb/tumme');
+    const fingers = new Map();
+    const touch = async (type) => {
+      await send('Input.dispatchTouchEvent', { type, touchPoints: [...fingers].map(([id, [x, y]]) => ({ id, x, y })) });
+      await sleep(250);
+      const c = await canvas();
+      return eventBars(c.px, c.w);
+    };
+    const lay = (id, x, y) => { const was = fingers.has(id); fingers.set(id, [x, y]); return touch(was ? 'touchMove' : 'touchStart'); };
+    const lift = (id) => { fingers.delete(id); return touch(fingers.size ? 'touchMove' : 'touchEnd'); };
+    const thumbs = () => evaluate(`(() => {
+      const c = document.getElementById('vy');
+      const at = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+      const menu = document.getElementById('vy-menu');
+      const pad = document.getElementById('vy-pad');
+      const [mx, my] = at(menu);
+      return { pad: c.dataset.pad, high: c.clientHeight, lock: document.pointerLockElement !== null,
+        bar: getComputedStyle(document.querySelector('.bar')).display, menu: [mx, my], out: document.elementFromPoint(mx, my) === menu,
+        keys: Object.fromEntries([...pad.querySelectorAll('.key')].map((e) => [e.textContent, at(e)])) };
+    })()`);
+    let t6 = await thumbs();
+    check(t6.pad === '' && t6.bar === 'flex' && t6.high === th - BAR, `a telephone, before the lock: the pad "${t6.pad}", the row ${t6.bar}, the page ${t6.high} high`);
+    let tb = await lay(1, 300, 200);
+    check(tb[1] === 2, `a finger is the page's pointer: kind ${tb[1]}`);
+    await lift(1);
+    await key('Space', ' ', 32, 'rawKeyDown');
+    await key('Space', ' ', 32, 'keyUp');
+    await sleep(400);
+    t6 = await thumbs();
+    let c6 = await canvas();
+    check(t6.pad === '1' && !t6.lock && t6.bar === 'none' && t6.high === th && t6.out && eventBars(c6.px, c6.w)[6] === 11,
+      `it asks for the lock: the pad "${t6.pad}", the browser's own lock ${t6.lock}, the row ${t6.bar}, the page ${t6.high} high, the way out on top ${t6.out}, POINTER_LOCK ${eventBars(c6.px, c6.w)[6]}`);
+    // The left thumb walks before any button is pressed (SPEC-L.33.3), and
+    // the right one presses X meanwhile.
+    await lay(1, 100, 280);
+    tb = await lay(1, 190, 280);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] > 50, `the left thumb: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
+    tb = await lay(2, ...t6.keys.X);
+    check(tb[0] === 4 && tb[1] === 13 && tb[2] > 50, `and X with the other: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
+    await lift(2);
+    tb = await lift(1);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] === 0, `both lifted: PAD a ${tb[0]} b ${tb[2]} (kind ${tb[1]})`);
+    // A pull where nothing is drawn is the locked mouse's way, 2.6 for each pixel.
+    await lay(3, 480, 100);
+    await lay(3, 490, 100);
+    tb = await lay(3, 491, 100);
+    check(tb[1] === 12 && tb[0] === 260, `a pull of one pixel: POINTER_DELTA a ${tb[0]} (kind ${tb[1]}), not 260`);
+    tb = await lift(3);
+    check(tb[1] === 12, `and no click after it: kind ${tb[1]}`);
+    // The corner lets go of the lock as Escape does, and then brings the row.
+    await lay(4, ...t6.menu);
+    tb = await lift(4);
+    t6 = await thumbs();
+    check(tb[6] === 2 && t6.pad === '' && t6.bar === 'none' && t6.high === th,
+      `the corner: POINTER_LOCK a × 10 + b + 1 = ${tb[6]} (2: let go by the user); the pad "${t6.pad}", the row ${t6.bar}, the page still ${t6.high} high`);
+    await lay(4, ...t6.menu);
+    await lift(4);
+    t6 = await thumbs();
+    check(t6.bar === 'flex' && t6.out, `the corner again: the row ${t6.bar}, the way back on top ${t6.out}`);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
+
     // ---- W4, stage B: its own rooms and nothing else ---------------------------------
     const w4 = Date.now();
     await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
@@ -916,6 +992,22 @@ export async function servedViewer({ send, evaluate }) {
       const asked = await waitId((x) => x.code.length === 8);
       check(/^[A-HJ-NP-Z2-9]{8}$/.test(asked.code) && asked.status.includes(`vy://${idHost}/koppla`),
         `${what}: the code ${asked.code}, the row: "${asked.status}"`);
+      // The code is read whole on a telephone too, upright and lying, and in a narrow window.
+      for (const width of [360, 390, 760, 844]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 390, deviceScaleFactor: 1, mobile: false });
+        const seen = await evaluate(`(() => {
+          const code = document.getElementById('vy-code');
+          const r = code.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const words = document.getElementById('vy-status');
+          const no = [...document.querySelectorAll('#vy-id button')].at(-1).getBoundingClientRect();
+          return { text: code.textContent, left: r.left, right: r.right, cut: code.scrollWidth > code.clientWidth + 1,
+            shown: top === code, words: words.scrollHeight <= words.clientHeight + 2, no: no.right };
+        })()`);
+        check(seen.text.replace(' ', '') === asked.code && seen.left >= 0 && seen.right <= width && !seen.cut && seen.shown
+          && seen.words && seen.no <= width, `${what}: ${width} px wide the row shows the whole code: ${JSON.stringify(seen)}`);
+      }
+      await send('Emulation.clearDeviceMetricsOverride');
       const yes = await approveAsVyberWeb(origin, idHost, adaFile, asked.code);
       check(yes.status === 200, `${what}: VyberWeb approved the code (${yes.status})`);
       // The viewer asks, gets its certificate and starts the page again, paired.

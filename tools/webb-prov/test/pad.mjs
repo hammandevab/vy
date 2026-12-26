@@ -1,0 +1,244 @@
+// The gamepad in the web view (SPEC-7.2.9, SPEC-7.2.10, docs/webb/W6.md):
+// the browser's own and the one drawn on a touch screen, as the rules in
+// vy-webb.mjs have them, without a browser and without anything built. What
+// a page is given of them is tried in granskning.mjs, with the core.
+//
+//   node tools/webb-prov/test/pad.mjs
+
+import {
+  PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, touchPad, finePixels, ARMED_MS, STICK_REACH,
+} from '../web/vy-webb.mjs';
+
+const tests = [];
+const test = (title, fn) => tests.push({ title, fn });
+const assert = (ok, message) => {
+  if (!ok) throw new Error(message);
+};
+const same = (a, b, what) => assert(JSON.stringify(a) === JSON.stringify(b), `${what}: ${JSON.stringify(a)}, not ${JSON.stringify(b)}`);
+const x = (v) => (v << 16) >> 16;
+const y = (v) => v >> 16;
+
+/** A gamepad as the browser has it, with these buttons down. */
+const gamepad = (down = [], axes = [0, 0, 0, 0], more = {}) => ({
+  index: 0, connected: true, mapping: 'standard', axes,
+  buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })), ...more,
+});
+
+test('SPEC-L.33.1, SPEC-7.2.9: the browser\'s standard layout is the event\'s', () => {
+  // The browser's numbers, 6 and 7 being the triggers, which are no buttons here.
+  const bits = [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15].map((i) => padOf(gamepad([i]))[0]);
+  same(bits, Array.from({ length: 14 }, (_, i) => 1 << i), 'the fourteen buttons');
+  same(padOf(gamepad([6, 7, 16])), [0, 0, 0, 32767 | (32767 << 16)], 'the triggers, and the button of the browser\'s own');
+  const s = padOf(gamepad([], [1, 0, 0, -1]));
+  same([x(s[1]), y(s[1]), x(s[2]), y(s[2])], [32767, 0, 0, -32767], 'the sticks, y down');
+  assert(padOf(null) === null && padOf(gamepad([0], [], { mapping: '' })) === null
+    && padOf(gamepad([0], [], { connected: false })) === null, 'one without the standard layout is read');
+  // What a browser never says is no number either.
+  same(padOf(gamepad([], [NaN, undefined, 5, -9]))[1], 0, 'a stick that says nothing');
+  same(x(padOf(gamepad([], [0, 0, 5, 0]))[2]), 32767, 'a stick that says too much');
+});
+
+test('SPEC-11.3.14, SPEC-7.2.9: the rest and the steps are the client\'s', () => {
+  assert(padStick(0.1, 0.1) === 0 && padStick(0.15, 0) === 0, 'a worn stick is told of');
+  assert(padStick(0.16, 0) !== 0, 'no way out of the rest');
+  assert(padTriggers(0.05, 0.04) === 0 && padTriggers(1, 0) === 32767, 'the triggers');
+  const seen = new Set();
+  for (let i = 0; i <= 5000; i++) seen.add(x(padStick(i / 5000, 0)));
+  assert(seen.size === 128, `${seen.size} steps from rest to the end, not 128`);
+  for (let a = 0; a < 6.28; a += 0.1) {
+    const s = padStick(Math.cos(a), Math.sin(a));
+    assert(Math.abs(Math.hypot(x(s), y(s)) - 32767) < 260, 'the end of the way is not a round');
+  }
+});
+
+test('SPEC-L.33.2, SPEC-L.33.3, SPEC-L.33.4: whose the pad is, and from when', () => {
+  const w = padWatch();
+  const pad = (id, bits, stick = 0, more = {}) => ({ id, state: [bits, stick, 0, 0], ...more });
+  // A button held since before the page's turn is no press.
+  w.look([pad(0, 1)]);
+  assert(w.next() === null, 'a button held since before');
+  w.look([pad(0, 0, 77)]);
+  assert(w.next() === null, 'a stick alone');
+  w.look([pad(0, 2)]);
+  same(w.next(), [2, 0, 0, 0], 'the first press');
+  assert(w.next() === null, 'the page has it');
+  w.look([pad(0, 0, 77)]);
+  same(w.next(), [0, 77, 0, 0], 'and from then on the stick');
+  // Pressed and let go between two frames: down in the first.
+  w.look([pad(0, 4)]);
+  w.look([pad(0, 0)]);
+  same(w.next(), [4, 0, 0, 0], 'a short press');
+  same(w.next(), [0, 0, 0, 0], 'and its end');
+  // Another gamepad, whose button is pressed; the browser shows it only then.
+  w.look([pad(0, 0, 55), pad(1, 8, 66)]);
+  same(w.next(), [8, 66, 0, 0], 'the one last pressed');
+  w.look([pad(0, 0, 55), pad(1, 0, 66)]);
+  same(w.next(), [0, 66, 0, 0], 'still that one');
+  w.look([pad(0, 0, 55)]);
+  same(w.next(), [0, 0, 0, 0], 'gone: at rest');
+  w.look([pad(0, 0, 56)]);
+  assert(w.next() === null, 'the other one without a press');
+  // The turn ends: at rest, and nothing before a new press.
+  w.look([pad(0, 1, 56)]);
+  w.next();
+  w.rest();
+  same(w.next(), [0, 0, 0, 0], 'the turn is over');
+  w.look([pad(0, 1, 56)]);
+  assert(w.next() === null, 'held since before the new turn');
+  // The drawn one is the page's while a finger is on it.
+  w.look([pad(0, 0), pad('drawn', 0, 99, { drawn: true })]);
+  same(w.next(), [0, 99, 0, 0], 'the drawn one, without a button');
+  assert(w.whose() === 'drawn', 'whose it is');
+});
+
+const SCREENS = [
+  [844, 390, {}], [844, 390, { left: 47, right: 47, bottom: 21 }], [932, 430, {}], [915, 412, {}], [852, 340, {}],
+  [740, 360, {}], [667, 375, {}], [640, 360, {}], [1180, 820, {}], [390, 844, {}], [360, 740, {}],
+];
+
+test('SPEC-7.2.10: the drawn buttons have room for a thumb, lie apart, inside the safe edges, and leave the middle free', () => {
+  for (const [w, h, safe] of SCREENS) {
+    const at = `${w}x${h} ${JSON.stringify(safe)}`;
+    const { left = 0, right = 0, top = 0, bottom = 0 } = safe;
+    const plan = padLayout(w, h, safe);
+    const all = Object.entries(plan.buttons);
+    same(all.map(([n]) => n).sort(), Object.keys(PAD_BITS).sort(), `${at}: the fourteen`);
+    for (const [name, b] of all) {
+      const most = ['A', 'B', 'X', 'Y'].includes(name) ? 48 : ['LB', 'RB'].includes(name) ? 42 : ['LEFT', 'RIGHT', 'DOWN', 'LS'].includes(name) ? 36 : 29;
+      assert(2 * b.r >= most, `${at}: ${name} is ${2 * b.r} px`);
+      assert(b.x - b.r >= left + 6 && b.x + b.r <= w - right - 6 && b.y - b.r >= top + 6 && b.y + b.r <= h - bottom - 6,
+        `${at}: ${name} is not inside the safe edges`);
+      for (const [other, o] of all) {
+        if (other === name) continue;
+        const gap = Math.hypot(b.x - o.x, b.y - o.y) - b.r - o.r;
+        assert(gap >= 5, `${at}: ${name} and ${other} lie ${gap.toFixed(1)} px apart`);
+      }
+      if (w > h) {
+        const middle = Math.abs(b.x - 0.5 * w) < 0.17 * w;
+        assert(!middle, `${at}: ${name} is over the middle`);
+      }
+    }
+    const { stick } = plan;
+    assert(stick.x - stick.r >= left && stick.y + stick.r <= h - bottom, `${at}: the stick is off the screen`);
+    if (w > h) assert(stick.x + stick.r < 0.33 * w, `${at}: the stick is over the middle`);
+  }
+});
+
+const laid = (whole = true) => {
+  const pad = touchPad();
+  const plan = padLayout(844, 390);
+  pad.lay(plan, whole);
+  const press = (id, name, ms) => pad.down(id, plan.buttons[name].x + 3, plan.buttons[name].y - 3, ms);
+  return { pad, plan, press };
+};
+
+test('SPEC-7.2.10: the stick stands where the thumb is laid, and comes along past its end', () => {
+  const { pad, plan } = laid();
+  assert(pad.down(1, 150, 250, 0) === 'stick', 'the left side is not the stick\'s');
+  same(pad.take(1).state, [0, 0, 0, 0], 'laid down, not moved');
+  pad.move(1, 150 + plan.stick.r, 250);
+  same(x(pad.take(2).state[1]), 32767, 'to its end');
+  pad.move(1, 350, 250);
+  assert(Math.abs(pad.shows().stick.x - (350 - plan.stick.r)) < 0.01, 'it does not come along');
+  pad.move(1, 350 - plan.stick.r, 250);
+  same(pad.take(3).state[1], 0, 'and back from there is rest at once');
+  // A second finger there does not take the stick.
+  assert(pad.down(2, 120, 200, 4) === 'view', 'two sticks');
+  pad.up(1, 5);
+  assert(pad.shows().stick === null && pad.take(6).state[1] === 0, 'lifted, it is not at rest');
+  assert(STICK_REACH >= 40, 'a stick shorter than a thumb turns');
+});
+
+test('SPEC-7.2.10: two thumbs at once, a button that turns the view too, and a tap', () => {
+  const { pad, plan, press } = laid();
+  pad.down(1, 100, 300, 0);
+  pad.move(1, 100, 200);
+  assert(press(2, 'LB', 10) === 'button', 'no button');
+  let t = pad.take(11);
+  assert(t.state[0] === PAD_BITS.LB && y(t.state[1]) === -32767 && t.touched, 'walking and guarding');
+  const b = plan.buttons.LB;
+  pad.move(2, b.x + 6, b.y);
+  t = pad.take(12);
+  assert(t.dx === 0 && t.dy === 0, 'a thumb that shakes turns the view');
+  pad.move(2, b.x + 30, b.y);
+  pad.move(2, b.x + 60, b.y + 5);
+  t = pad.take(13);
+  assert(t.dx === 30 && t.dy === 5 && t.state[0] === PAD_BITS.LB, 'drawn on from a button, the view does not turn');
+  pad.up(2, 14);
+  same(pad.take(15).state[0], 0, 'let go');
+  // Where there is no button the thumb turns the view, and clicks when it only taps.
+  assert(pad.down(3, 480, 120, 1000) === 'view', 'the right side does not turn the view');
+  assert(pad.up(3, 1100) === 'tap', 'a tap is no click');
+  pad.down(3, 480, 120, 2000);
+  assert(pad.up(3, 2600) === null, 'a finger that rested there clicks');
+  pad.down(3, 480, 120, 3000);
+  for (let i = 1; i <= 10; i++) pad.move(3, 480 + 10 * i, 120);
+  assert(pad.take(3050).dx >= 80, 'the view lags behind the finger');
+  assert(pad.up(3, 3100) === null, 'a short pull clicks');
+});
+
+test('SPEC-7.2.10, SPEC-11.3.14: a tap between two frames is not lost', () => {
+  const { pad, press } = laid();
+  press(1, 'X', 0);
+  pad.up(1, 5);
+  const t = pad.take(6);
+  assert(t.pressed === PAD_BITS.X && t.state[0] === 0 && t.touched, 'the tap is lost');
+  const w = padWatch();
+  w.look([{ id: 'drawn', state: t.state, pressed: t.pressed, drawn: t.touched }]);
+  same(w.next(), [PAD_BITS.X, 0, 0, 0], 'the frame after it');
+  same(w.next(), [0, 0, 0, 0], 'and the next');
+});
+
+test('SPEC-7.2.10: RB tapped goes down with the next button, for a while', () => {
+  const { pad, press } = laid();
+  const tap = (name, ms) => { press(1, name, ms); const t = pad.take(ms); pad.up(1, ms + 80); return t; };
+  assert(tap('RB', 0).state[0] === PAD_BITS.RB, 'RB is a button too');
+  assert(pad.take(100).state[0] === 0 && pad.shows().armed, 'it does not wait for the next');
+  let t = tap('X', 900);
+  same([t.state[0], t.pressed], [PAD_BITS.RB | PAD_BITS.X, PAD_BITS.RB | PAD_BITS.X], 'the next goes without it');
+  same(tap('X', 1200).state[0], PAD_BITS.X, 'and the one after with it');
+  tap('RB', 2000);
+  tap('RB', 2300);
+  same(tap('X', 2600).state[0], PAD_BITS.X, 'a second tap does not take it back');
+  tap('RB', 3000);
+  same(tap('Y', 3080 + ARMED_MS + 1).state[0], PAD_BITS.Y, 'it waits for ever');
+  // Held, as on a gamepad, with another finger on the next: no tap.
+  press(1, 'RB', 20_000);
+  press(2, 'B', 20_050);
+  same(pad.take(20_060).state[0], PAD_BITS.RB | PAD_BITS.B, 'held together');
+  pad.up(2, 20_100);
+  pad.up(1, 20_120);
+  assert(!pad.shows().armed, 'held together, it waits for one more');
+  // Put away, nothing is held.
+  press(1, 'A', 21_000);
+  pad.clear();
+  same(pad.take(21_001), { state: [0, 0, 0, 0], pressed: 0, dx: 0, dy: 0, touched: false }, 'put away');
+});
+
+test('SPEC-7.2.10: without the lock only the stick\'s ring and the buttons are the gamepad\'s', () => {
+  const { pad, plan, press } = laid(false);
+  assert(pad.down(1, 480, 120, 0) === null && pad.down(1, 300, 200, 0) === null, 'the page\'s own finger is taken');
+  assert(pad.down(1, plan.stick.x + 9, plan.stick.y, 0) === 'stick' && press(2, 'A', 0) === 'button', 'the gamepad\'s own is not');
+});
+
+test('a slow telephone draws fewer pixels, a hidden page none fewer', () => {
+  const f = finePixels([9, 6, 3]);
+  const run = (ms, n) => { let last = null; for (let i = 0; i < n; i++) last = f.took(ms) ?? last; return last; };
+  assert(run(16, 1000) === null && run(900, 50) === null && f.pixels() === 9, 'a quick one, or one that was hidden');
+  assert(run(50, 41) === null, 'one slow spell');
+  assert(run(50, 40) === 6 && f.pixels() === 6, 'two in a row');
+  assert(run(50, 81) === 3 && run(50, 400) === null && f.pixels() === 3, 'to the last step and no further');
+});
+
+let failed = 0;
+for (const { title, fn } of tests) {
+  try {
+    await fn();
+    console.log(`ok   ${title}`);
+  } catch (e) {
+    failed += 1;
+    console.log(`FAIL ${title}\n     ${e.message}`);
+  }
+}
+console.log(`${tests.length - failed} of ${tests.length} hold`);
+process.exit(failed ? 1 : 0);

@@ -84,7 +84,24 @@ body[data-lock="held"] #vy-status {
    buttons to log in, out, and answer the question. While the row asks,
    the question has the row as the lock's words have it: the mark, the
    page's name, the way out and the link give way, and the words wrap. */
-#vy-id { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; color: var(--muted); font-size: .85rem; }
+#vy-id { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; max-width: 15rem; color: var(--muted); font-size: .85rem; }
+/* The buttons stay whole; the name of whoever is logged in gives way. */
+#vy-id button { flex-shrink: 0; }
+#vy-id span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* While a code waits to be approved it stands first and whole at any width,
+   and the words about it wrap beside it: the rest of the row goes. */
+#vy-code { flex-shrink: 0; font-size: 1.2rem; letter-spacing: .03em; white-space: nowrap; }
+#vy-code[hidden] { display: none; }
+body[data-code="1"] .bar { gap: .75rem; padding-right: .5rem; }
+body[data-code="1"] .bar > :not(#vy-code, #vy-status, #vy-id) { display: none; }
+body[data-code="1"] #vy-status {
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .75rem;
+  line-height: 1.1;
+  max-height: 2.6rem;
+}
 #vy-id:empty { display: none; }
 #vy-id button {
   font: inherit;
@@ -125,6 +142,11 @@ main { position: relative; min-height: 0; background: var(--stone); }
   .brand, .name { display: none; }
   .bar { gap: .75rem; padding: 0 .5rem; }
 }
+/* A screen for fingers has no keys to leave the canvas with, and a
+   telephone no VyberWeb to open the page in. In a narrow row the button to
+   log out goes before the name of whoever is logged in. */
+@media (pointer: coarse) and (hover: none) { .exit, .open { display: none; } }
+@media (max-width: 40rem) { #vy-id span { display: none; } }
 /* Shown when the script has not started after 8 s: the server's
    data-state="loading" is still there (viewer.mjs changes it at once). */
 .stuck { display: none; }
@@ -142,3 +164,138 @@ body[data-state="loading"] .stuck {
   animation: vy-stuck 0s 8s forwards;
 }
 @keyframes vy-stuck { to { visibility: visible; } }
+/* W6 (docs/webb/W6.md, SPEC-7.2.10): the gamepad the web view draws on a
+   touch screen, in a layer over the page. Its places come from padLayout
+   in vy-webb.mjs; the padding is the screen's safe edges, for that to
+   read. Faint, so that the game is seen through it. */
+#vy-pad {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  pointer-events: none;
+  color: rgb(255 255 255 / .82);
+  font-weight: 700;
+}
+#vy-pad[hidden] { display: none; }
+#vy-pad.other { opacity: 0; }
+/* While the page has the lock, all of the screen is the gamepad's. */
+#vy-pad.whole { pointer-events: auto; }
+#vy-pad i { position: absolute; font-style: normal; border-radius: 50%; }
+#vy-pad .key, #vy-pad .base { pointer-events: auto; }
+#vy-pad .key {
+  display: grid;
+  place-items: center;
+  background: rgb(20 14 18 / .26);
+  border: 1.5px solid rgb(255 255 255 / .42);
+  text-shadow: 0 0 3px rgb(0 0 0 / .8);
+  line-height: 1;
+}
+#vy-pad .key.down { background: rgb(255 255 255 / .42); border-color: #fff; color: #fff; }
+/* RB was tapped and goes with the next button: those it goes with are lit. */
+#vy-pad.armed .key:nth-of-type(-n + 7) { border-color: #ffcf6a; color: #ffdf9a; }
+#vy-pad .base {
+  left: 0;
+  top: 0;
+  background: rgb(20 14 18 / .16);
+  border: 1.5px solid rgb(255 255 255 / .28);
+}
+#vy-pad .base.down { border-color: rgb(255 255 255 / .6); }
+#vy-pad .knob {
+  left: 26%;
+  top: 26%;
+  width: 48%;
+  height: 48%;
+  background: rgb(255 255 255 / .22);
+  border: 1.5px solid rgb(255 255 255 / .5);
+}
+/* The corner, on a telephone in play: out of the lock, and the sound. */
+#vy-corner { display: none; }
+body[data-phone="1"] #vy-corner {
+  position: absolute;
+  z-index: 3;
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  top: calc(6px + env(safe-area-inset-top, 0px));
+  display: flex;
+  gap: 8px;
+}
+#vy-corner button {
+  min-width: 44px;
+  height: 40px;
+  padding: 0 .5rem;
+  font: 700 14px var(--sans);
+  color: rgb(255 255 255 / .85);
+  background: rgb(20 14 18 / .34);
+  border: 1.5px solid rgb(255 255 255 / .36);
+  border-radius: 10px;
+}
+#vy-corner button[hidden] { display: none; }
+#vy-corner #vy-menu { font-size: 20px; }
+/* The page has the whole screen then, and the row lies over it when it is
+   asked for, asks something itself, or says that the page has stopped. */
+body[data-phone="1"] {
+  grid-template-rows: minmax(0, 1fr);
+  position: fixed;
+  inset: 0;
+  background: #000;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+body[data-phone="1"] main { background: #000; }
+body[data-phone="1"] .bar { display: none; }
+body[data-phone="1"][data-row="1"] .bar,
+body[data-phone="1"][data-asking="1"] .bar,
+body[data-phone="1"][data-code="1"] .bar,
+body[data-phone="1"][data-state="failed"] .bar,
+body[data-phone="1"][data-state="stopped"] .bar {
+  display: flex;
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding-left: calc(64px + env(safe-area-inset-left, 0px));
+  background: var(--paper);
+  overflow-x: auto;
+  touch-action: pan-x;
+}
+body[data-phone="1"][data-row="1"] #vy-corner { z-index: 5; }
+body[data-phone="1"][data-row="1"] #vy-menu { color: var(--ink); background: var(--paper); border-color: var(--rule); }
+body[data-phone="1"][data-row="1"] #vy-quiet { display: none; }
+body[data-phone="1"] .brand, body[data-phone="1"] .exit { display: none; }
+#vy-pads, #vy-full, #vy-turn button {
+  flex-shrink: 0;
+  font: inherit;
+  font-size: .85rem;
+  color: var(--accent);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: .3rem .6rem;
+}
+#vy-pads[hidden], #vy-full[hidden], #vy-turn button[hidden] { display: none; }
+/* A telephone held upright before a page made for a lying one. */
+#vy-turn { display: none; }
+@media (orientation: portrait) and (max-width: 37.5rem) {
+  #vy-turn {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    right: 0;
+    top: 0;
+    margin: 0;
+    padding: .6rem 1rem;
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule);
+  }
+  body[data-phone="1"] #vy-turn { top: calc(54px + env(safe-area-inset-top, 0px)); }
+}

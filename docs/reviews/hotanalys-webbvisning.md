@@ -701,6 +701,11 @@ fel signatur, ingen lagring, trasiga byte, poster ingen sida skrivit), `W5: a pa
 ett nytt försök), och `served.mjs` i Chrome: nästa besök har det som räknades, också när fliken laddas om genast och när sidan
 stoppas, och raden säger när webbläsaren inte tar emot det.
 
+### W6: handkontroll och pekskärm (1)
+
+Webbvisningen läser användarens handkontroll och ritar en egen på en pekskärm (SPEC-7.2.9,
+SPEC-7.2.10). Det står för sig, i `hotanalys-pekskarm.md`.
+
 ## Test som bevisar begränsningen
 
 | Begränsning | Test | Läge |

@@ -647,7 +647,7 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
     // `key_id` is any text and not signed: escaped like the name
     // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\"}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\",\"abi\":{}}}",
         json_string(&manifest.name),
         identity_of_page.hex(),
         json_string(key_id),
@@ -658,6 +658,7 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
         ime,
         storage,
         identity,
+        manifest.abi.minor,
     );
     let loaded = load(&module, &manifest.module.hash.0, options, Some(info));
     if loaded == 0 {
@@ -762,7 +763,8 @@ fn room_path(url: &str, rooms: &str) -> bool {
 
 /// What [`webb_load_package`] found, as JSON in `out`: the page's name,
 /// identity and signing key, and why it is in restricted mode (`code`
-/// and the client's Swedish reason); `null` for a page loaded as a bare
+/// and the client's Swedish reason), and the minor ABI it is made for;
+/// `null` for a page loaded as a bare
 /// module.
 #[no_mangle]
 pub extern "C" fn webb_package_info() {
@@ -944,6 +946,14 @@ pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
         }
     })
     .unwrap_or(-1)
+}
+
+/// The user touched the gamepad the web view draws on a touch screen
+/// (SPEC-7.2.10): the page is told of it from now on, by [`webb_event`]
+/// with `PAD`, though no button was pressed (SPEC-L.33.3).
+#[no_mangle]
+pub extern "C" fn webb_pad_drawn() {
+    with_page(|p| p.rt.pad_drawn());
 }
 
 /// After a call that may have locked the mouse or let it go: a lock

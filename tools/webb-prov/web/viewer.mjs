@@ -16,6 +16,13 @@
 // heard only while the tab is shown and the document has the focus, and
 // the row says when the page sounds, with a button that silences it.
 //
+// The gamepad and the touch screen (SPEC-7.2.9, SPEC-7.2.10,
+// docs/webb/W6.md): this thread reads the browser's gamepads for a page
+// that takes one, and on a touch screen draws one itself, in a layer over
+// the page, while the page has the mouse locked. It answers the page's
+// request for the lock then, for a finger is no mouse that the browser
+// could lock.
+//
 // The page's name comes from this document's own address and nowhere
 // else: there is no parameter, and the package and the key file are
 // fetched from this origin only, without following a redirect
@@ -35,6 +42,7 @@ import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
+  PAD, PAD_ABI, PAD_BITS, padOf, padWatch, padLayout, touchPad, finePixels,
 } from './vy-webb.mjs';
 
 /** The media type of a page's bare manifest (SPEC-7.2.1). */
@@ -50,6 +58,16 @@ const PREFIX = '/webb/';
  * here, and Hopp redraws the whole window each frame.
  */
 const MAX_PIXELS = 1_600_000;
+/**
+ * And a page with the 3D layer on a touch screen: a telephone's screen has
+ * more pixels than its GPU fills in time, so it begins with fewer and goes
+ * on with fewer yet where its pictures come slowly (finePixels).
+ */
+const TOUCH_PIXELS = [1_100_000, 800_000, 560_000, 400_000];
+/** So long a tap on the view is held down for the page. */
+const CLICK_MS = 60;
+/** The drawn view turns by so much of a mouse's way for each pixel a finger goes. */
+const FINGER_TURNS = 2.6;
 /** How long a page rests after its forced vy_suspend (SPEC-11.3.10). */
 const REST_MS = 250;
 /** How often the mix is fed while something sounds, in ms. */
@@ -168,12 +186,15 @@ async function compileCore() {
   return WebAssembly.compileStreaming(r);
 }
 
+/** The most pixels now: MAX_PIXELS, or fewer (TOUCH_PIXELS). */
+let maxPixels = MAX_PIXELS;
+
 /** The canvas's size in logical pixels and the scale it is drawn at. */
 function measure() {
   const w = Math.max(1, Math.floor(canvas.clientWidth));
   const h = Math.max(1, Math.floor(canvas.clientHeight));
   const dpr = devicePixelRatio || 1;
-  const fit = Math.sqrt(MAX_PIXELS / (w * h));
+  const fit = Math.sqrt(maxPixels / (w * h));
   const scale = Math.min(dpr, Math.max(1, Math.floor(fit * 4) / 4));
   const [pw, ph] = physical(w, h, scale);
   return { w, h, scale, pw, ph };
@@ -256,9 +277,12 @@ async function main() {
   canvas.dataset.loadMs = ['rewrite', 'compile', 'instantiate'].map((k) => (load[k] ?? 0).toFixed(0)).join(',');
   const t0 = performance.now();
   const clock = () => performance.now() - t0;
-  let size = measure();
   // W3: the 3D layer is drawn by the GPU, in the Worker, or not at all.
   const gpu = page.scene === true;
+  // A screen for fingers, and no mouse beside it.
+  const fine = gpu && matchMedia('(pointer: coarse)').matches ? finePixels(TOUCH_PIXELS) : null;
+  if (fine) maxPixels = fine.pixels();
+  let size = measure();
   if (gpu) {
     canvas.width = size.pw;
     canvas.height = size.ph;
@@ -280,6 +304,7 @@ async function main() {
     page.close();
     // A page that has stopped holds no lock and plays nothing (SPEC-E.2.4, SPEC-F.2.6).
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    padAway();
     silenceAll();
     const why = e instanceof Stopped ? 'den svarade inte i tid och stoppades'
       : e instanceof OverBudget ? 'den gick över sin tid och stoppades'
@@ -290,6 +315,8 @@ async function main() {
   const send = (p) => p.catch(stop);
   // Set with the sound below; until then there is nothing to silence.
   let silenceAll = () => {};
+  // And with the drawn gamepad: until then it is not there.
+  let padAway = () => {};
 
   try {
     const init0 = performance.now();
@@ -319,6 +346,8 @@ async function main() {
   const idr = idRules();
   /** What the drawing of the last frames took in the Worker (W3), at most DRAWS. */
   const draws = [];
+  /** When the last picture came, for `fine`. */
+  let drawnAt = 0;
   /** What the page's last frames took in the core (W4), at most DRAWS. */
   const frameTimes = [];
   const DRAWS = 30;
@@ -343,6 +372,7 @@ async function main() {
         }
       }
       const { pw, ph } = size;
+      padTurn();
       const r = await page.tick(clock(), pw, ph, size.scale);
       if (r?.resting) {
         resting = true;
@@ -357,6 +387,11 @@ async function main() {
         }
         frames++;
         canvas.dataset.frames = String(frames);
+        if (fine) {
+          const at = performance.now();
+          maxPixels = fine.took(at - drawnAt) ?? maxPixels;
+          drawnAt = at;
+        }
         canvas.dataset.frameLastMs = r.frameMs.toFixed(1);
         frameTimes.push(r.frameMs);
         if (frameTimes.length > DRAWS) frameTimes.shift();
@@ -407,7 +442,8 @@ async function main() {
     const what = rules.key(e.code, down, e.repeat);
     if (what !== 'page') {
       e.preventDefault();
-      if (what === 'release' && document.pointerLockElement === canvas) document.exitPointerLock();
+      if (what === 'release' && ownLock) lockEnds(1);
+      else if (what === 'release' && document.pointerLockElement === canvas) document.exitPointerLock();
       return;
     }
     // Under the lock, and with a Ctrl held since it was let go, a chord
@@ -430,18 +466,18 @@ async function main() {
     }
     // A press, for the lock (SPEC-E.2.1); and a gesture the browser lets
     // sound start in, which Escape is not (audioGesture).
-    if (down && !e.repeat && pages) {
-      rules.pressed(clock());
-      idr.pressed(clock());
-    }
+    const pressed = down && !e.repeat && pages;
+    if (pressed) idr.pressed(clock());
     if (down && pages && audioGesture('keydown', e)) audio.gesture();
     if (down) held.add(e.code);
     else held.delete(e.code);
     rules.ctrl(ctrlDown());
-    send(page.key({
+    const given = page.key({
       code: e.code, down, repeat: e.repeat, ms: clock(),
       shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
-    }));
+    });
+    if (pressed) rules.pressed(clock(), given);
+    send(given);
     // The text the key gives, after it, for a page with `ime` (SPEC-7.2.6):
     // one character, never a paste or a composition (textOf).
     const text = down && pages && page.package?.ime ? textOf(e) : null;
@@ -473,9 +509,12 @@ async function main() {
   /** The request is answered by its promise, not by pointerlockerror. */
   let byPromise = false;
   const shownWithFocus = () => document.visibilityState === 'visible' && document.hasFocus();
+  /** The lock is the web view's own, given to a page whose gamepad it draws (SPEC-7.2.10). */
+  let ownLock = false;
   const lockRow = () => {
-    say(rules.held() ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
-    document.body.dataset.lock = rules.held() ? 'held' : '';
+    const locked = rules.held() && !ownLock;
+    say(locked ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
+    document.body.dataset.lock = locked ? 'held' : '';
   };
   const refuse = (why) => {
     rules.refused();
@@ -506,9 +545,18 @@ async function main() {
       again.then(() => { canvas.dataset.lockRaw = '0'; }, () => refuse(3));
     });
   };
+  /** The own lock ends, by the user (`b` 1) or because the page is not looked at (2). */
+  const lockEnds = (b) => {
+    ownLock = false;
+    rules.released(false, false);
+    lockRow();
+    padSeen();
+    send(page.lock(false, b, clock()));
+  };
   const askLock = () => {
+    const own = padDrawnHere();
     const answer = rules.ask(clock(), {
-      supported: typeof canvas.requestPointerLock === 'function',
+      supported: own || typeof canvas.requestPointerLock === 'function',
       visible: document.visibilityState === 'visible',
       focused: document.hasFocus(),
       // No lock while the row asks the user something (SPEC-11.3.8).
@@ -516,6 +564,14 @@ async function main() {
     });
     if (answer !== 'ask') {
       refuse(answer);
+      return;
+    }
+    if (own) {
+      rules.granted();
+      ownLock = true;
+      lockRow();
+      padSeen();
+      send(page.lock(true, 0, clock()));
       return;
     }
     try {
@@ -526,6 +582,13 @@ async function main() {
   };
   const letGoOfLock = () => {
     rules.letGo();
+    if (ownLock) {
+      ownLock = false;
+      rules.released(true, false);
+      lockRow();
+      padSeen();
+      return;
+    }
     if (document.pointerLockElement === canvas) {
       ours = true;
       document.exitPointerLock();
@@ -621,6 +684,19 @@ async function main() {
     idBox.replaceChildren(...(label ? [Object.assign(document.createElement('span'), { textContent: label })] : []), ...buttons);
   };
   let pairing = null;
+  /**
+   * The code to approve, first in the row in an element of its own that
+   * never gives way: the words after it do, and the rest of the row goes
+   * while it stands (webb.css). Null takes it away.
+   */
+  const codeBox = Object.assign(document.createElement('strong'), { id: 'vy-code', hidden: true });
+  codeBox.setAttribute('role', 'status');
+  status.before(codeBox);
+  const showCode = (code) => {
+    codeBox.textContent = code ?? '';
+    codeBox.hidden = code === null;
+    document.body.dataset.code = code === null ? '' : '1';
+  };
   const login = async () => {
     canvas.dataset.idState = 'begun';
     idRow('', button('Avbryt', cancel));
@@ -642,7 +718,8 @@ async function main() {
     const code = `${begun.code.slice(0, 4)} ${begun.code.slice(4)}`;
     canvas.dataset.idCode = begun.code;
     canvas.dataset.idState = 'waiting';
-    rowText = `Godkänn koden ${code} i VyberWeb på vy://${idHost}/koppla inom fem minuter.`;
+    showCode(code);
+    rowText = `Godkänn koden i VyberWeb: vy://${idHost}/koppla, inom fem minuter.`;
     lockRow();
     const until = Date.now() + CODE_MS;
     pairing = setInterval(async () => {
@@ -658,6 +735,7 @@ async function main() {
       } else if (state === 'gone' || Date.now() > until) {
         clearInterval(pairing);
         canvas.dataset.idState = 'expired';
+        showCode(null);
         rowText = 'Koden gick ut. Sidan körs som gäst.';
         lockRow();
         idRow('', button('Logga in', login));
@@ -667,6 +745,7 @@ async function main() {
   const cancel = async () => {
     clearInterval(pairing);
     canvas.dataset.idState = '';
+    showCode(null);
     await id.end().catch(() => {});
     rowText = running;
     lockRow();
@@ -695,12 +774,17 @@ async function main() {
     if (yes) yes.disabled = !idr.yesCounts(clock());
     canvas.dataset.idNeedsMove = idr.needsMove() ? '1' : '';
   };
-  window.addEventListener('pointermove', (e) => {
+  const pointerIs = (e) => {
     pointerAt = { x: e.clientX, y: e.clientY };
     if (idr.asking()) {
       idr.moved(e.clientX, e.clientY);
       yesReady();
     }
+  };
+  window.addEventListener('pointermove', pointerIs, { capture: true, passive: true });
+  // A finger moves from one place to another through the air.
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') pointerIs(e);
   }, { capture: true, passive: true });
   /**
    * The question stands from now: Tillåt counts after YES_AFTER_MS, and,
@@ -744,7 +828,9 @@ async function main() {
     }
     // The lock first: let go for the page with b = 2 (SPEC-E.2.4), before
     // the question stands, and none while it does.
-    if (rules.held()) {
+    if (ownLock) {
+      lockEnds(2);
+    } else if (rules.held()) {
       rules.released(false, ctrlDown());
       ours = true;
       document.exitPointerLock();
@@ -788,6 +874,216 @@ async function main() {
     idRow('', yes, no);
     questionShown();
   };
+
+  // ---- the gamepad (SPEC-7.2.9, SPEC-7.2.10) ------------------------------------
+  // For a page of an ABI that has the event: the browser's gamepads, and on
+  // a touch screen one drawn over the page (touchPad in vy-webb.mjs), which
+  // is there while the page has the mouse locked. A game lets go of the lock
+  // in its menus, and there the fingers are the page's own pointer again. A
+  // page that never locks the mouse has it when the user turns it on.
+  const takesPad = (page.package?.abi ?? 0) >= PAD_ABI;
+  const watch = padWatch();
+  const drawn = touchPad();
+  const main_ = canvas.parentElement;
+  const element = (tag, more, ...inside) => {
+    const e = Object.assign(document.createElement(tag), more);
+    e.append(...inside);
+    return e;
+  };
+  const NAMES = {
+    LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', SELECT: 'Välj', START: 'Meny',
+  };
+  const keys = Object.keys(PAD_BITS).map((name) => [name, element('i', { className: 'key', textContent: NAMES[name] ?? name })]);
+  const knob = element('i', { className: 'knob' });
+  const base = element('i', { className: 'base' }, knob);
+  const layer = element('div', { id: 'vy-pad', hidden: true }, base, ...keys.map(([, e]) => e));
+  layer.setAttribute('aria-hidden', 'true');
+  main_.append(layer);
+  /** The last press was a finger's. */
+  let touching = false;
+  let padOn = false;
+  // Whether the user has it: kept for the page, on unless they said no; a
+  // page that never locks the mouse has it only when they said yes.
+  const PAD_KEPT = `vy-pad:${name}`;
+  let choice = null;
+  try { choice = localStorage.getItem(PAD_KEPT); } catch {}
+  const padDrawnHere = () => takesPad && touching && choice !== 'off';
+  let laid = '';
+  let plan = null;
+  /** Lays the parts out for the size the page has now, inside the screen's safe edges. */
+  const padLay = () => {
+    const [w, h] = [layer.clientWidth, layer.clientHeight];
+    const edge = getComputedStyle(layer);
+    const [top, right, bottom, left] = ['Top', 'Right', 'Bottom', 'Left'].map((k) => parseFloat(edge[`padding${k}`]) || 0);
+    const now = [w, h, top, right, bottom, left, ownLock].join();
+    if (now === laid) return;
+    laid = now;
+    plan = padLayout(w, h, { top, right, bottom, left });
+    drawn.lay(plan, ownLock);
+    for (const [name_, e] of keys) {
+      const { x, y, r } = plan.buttons[name_];
+      Object.assign(e.style, { left: `${x - r}px`, top: `${y - r}px`, width: `${2 * r}px`, height: `${2 * r}px`, fontSize: `${(name_.length > 2 ? 0.62 : 0.78) * r}px` });
+    }
+    Object.assign(base.style, { width: `${2 * plan.stick.r}px`, height: `${2 * plan.stick.r}px` });
+  };
+  let painted = '';
+  const padPaint = () => {
+    const { down, armed, stick } = drawn.shows();
+    const now = JSON.stringify([down, armed, stick, laid]);
+    if (now === painted) return;
+    painted = now;
+    for (const [name_, e] of keys) e.classList.toggle('down', (down & PAD_BITS[name_]) !== 0);
+    layer.classList.toggle('armed', armed);
+    const { x, y, dx, dy } = stick ?? { ...plan.stick, dx: 0, dy: 0 };
+    base.style.transform = `translate(${x - plan.stick.r}px, ${y - plan.stick.r}px)`;
+    base.classList.toggle('down', stick !== null);
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  /** Shows the gamepad or puts it away, as it is to be now. */
+  const padSeen = () => {
+    const on = !stopped && padDrawnHere() && (ownLock || (choice === 'on' && !rules.held()));
+    if (ownLock) {
+      // From here on the page has the whole screen, and the row is behind the corner's button.
+      document.body.dataset.phone = '1';
+      document.body.dataset.row = '';
+    }
+    layer.classList.toggle('whole', ownLock);
+    canvas.dataset.pad = on ? '1' : '';
+    padButton.textContent = `Knappar: ${choice === 'off' || (choice === null && !gpu && document.body.dataset.phone !== '1') ? 'av' : 'på'}`;
+    if (on !== padOn) {
+      padOn = on;
+      layer.hidden = !on;
+      drawn.clear();
+    }
+    if (on) {
+      padLay();
+      padPaint();
+    }
+  };
+  padAway = () => {
+    ownLock = false;
+    padSeen();
+  };
+  /** Before each frame: what the gamepads say, for the page (SPEC-L.33.2). */
+  const padTurn = () => {
+    if (!takesPad) return;
+    if (!shownWithFocus() || idr.asking()) {
+      watch.rest();
+      drawn.clear();
+    } else {
+      const all = [];
+      for (const g of navigator.getGamepads?.() ?? []) {
+        const state = padOf(g);
+        if (state) all.push({ id: g.index, state });
+      }
+      if (padOn) {
+        padLay();
+        const t = drawn.take(clock());
+        all.push({ id: 'drawn', state: t.state, pressed: t.pressed, drawn: t.touched });
+        if (t.dx !== 0 || t.dy !== 0) {
+          delta.x += FINGER_TURNS * t.dx;
+          delta.y += FINGER_TURNS * t.dy;
+          delta.last = { buttons: 0 };
+          sendDelta();
+        }
+      }
+      watch.look(all);
+      // Whoever plays with a gamepad of their own has the drawn one out of the way.
+      layer.classList.toggle('other', watch.whose() !== null && watch.whose() !== 'drawn');
+    }
+    const next = watch.next();
+    if (next) send(page.event(PAD, ...next));
+    if (padOn) padPaint();
+  };
+  const finger = (e) => {
+    const r = layer.getBoundingClientRect();
+    return [e.pointerId, e.clientX - r.left, e.clientY - r.top];
+  };
+  layer.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (stopped) return;
+    if (drawn.down(...finger(e), clock()) === null) return;
+    layer.setPointerCapture(e.pointerId);
+    // It is the page's from the first touch (SPEC-L.33.3).
+    send(page.padDrawn());
+  });
+  layer.addEventListener('pointermove', (e) => drawn.move(...finger(e)));
+  layer.addEventListener('pointerup', (e) => {
+    if (stopped) return;
+    if (audioGesture('pointerup', e)) audio.gesture();
+    if (drawn.up(e.pointerId, clock()) !== 'tap') return;
+    // A tap where the view is turned is a click, as one of a locked mouse.
+    idr.pressed(clock());
+    const click = { x: 0.5 * canvas.clientWidth, y: 0.5 * canvas.clientHeight, button: 0 };
+    const given = page.pointer('down', { ...click, ms: clock() });
+    rules.pressed(clock(), given);
+    send(given);
+    setTimeout(() => {
+      if (!stopped) send(page.pointer('up', { ...click, ms: clock() }));
+    }, CLICK_MS);
+  });
+  layer.addEventListener('pointercancel', (e) => drawn.lost(e.pointerId));
+  layer.addEventListener('contextmenu', (e) => e.preventDefault());
+  // A finger held on it is no selection, no loupe and no zoom of the browser's.
+  layer.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturestart', (e) => {
+    if (document.body.dataset.phone === '1') e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('pointerdown', (e) => {
+    const was = touching;
+    touching = e.pointerType === 'touch';
+    if (was !== touching && !ownLock) padSeen();
+  }, { capture: true, passive: true });
+
+  // The corner: lets go of the lock as Escape does, and without a lock
+  // brings the row and takes it away; and the sound's mark, which the row
+  // says otherwise (SPEC-F.2.8).
+  const menuButton = element('button', { type: 'button', id: 'vy-menu', textContent: '☰' });
+  menuButton.setAttribute('aria-label', 'Lämna spelet, eller visa raden');
+  menuButton.addEventListener('click', () => {
+    if (ownLock) lockEnds(1);
+    else document.body.dataset.row = document.body.dataset.row === '1' ? '' : '1';
+    canvas.focus();
+  });
+  const quietButton = element('button', { type: 'button', id: 'vy-quiet', hidden: true });
+  quietButton.addEventListener('click', () => {
+    setMuted(!muted);
+    canvas.focus();
+  });
+  main_.append(element('div', { id: 'vy-corner' }, menuButton, quietButton));
+  // In the row: the drawn gamepad on or off, and the whole screen, which
+  // the user alone asks for (SPEC-11.3.9). On an iPhone a page cannot have it.
+  const padButton = button('', () => {
+    choice = padButton.textContent.endsWith('av') ? 'on' : 'off';
+    try { localStorage.setItem(PAD_KEPT, choice); } catch {}
+    padSeen();
+    canvas.focus();
+  });
+  padButton.id = 'vy-pads';
+  const wholeScreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        // A telephone held upright turns the page too, where it may.
+        await screen.orientation?.lock?.('landscape');
+      }
+    } catch {
+      // No whole screen here, or no turning: the page goes on as it is.
+    }
+    canvas.focus();
+  };
+  const fullButtons = [button('Helskärm', wholeScreen), button('Helskärm', wholeScreen)];
+  const byHand = takesPad && matchMedia('(any-pointer: coarse)').matches;
+  for (const b of fullButtons) b.hidden = document.fullscreenEnabled !== true;
+  padButton.hidden = !byHand;
+  fullButtons[0].id = 'vy-full';
+  if (byHand) document.getElementById('vy-exit')?.before(padButton, fullButtons[0]);
+  // A page with the 3D layer that takes a gamepad is made for a lying screen.
+  const turn = element('p', { id: 'vy-turn' }, element('span', { textContent: 'Vänd telefonen: sidan är gjord för en liggande skärm.' }), fullButtons[1]);
+  if (byHand && gpu) main_.append(turn);
+  padSeen();
 
   // ---- sound (W3, step 3; SPEC-7.2.5) ----------------------------------------
   // The core mixes what the page plays with the window's mixer; this
@@ -861,6 +1157,9 @@ async function main() {
     soundButton.textContent = muted ? 'Tystad: slå på ljudet' : 'Sidan hörs: tysta';
     soundButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
     canvas.dataset.sound = muted ? 'muted' : soundButton.hidden ? '' : 'sounding';
+    quietButton.hidden = soundButton.hidden;
+    quietButton.textContent = muted ? 'Tyst' : 'Ljud';
+    quietButton.setAttribute('aria-label', soundButton.textContent);
   };
   /** What the tests read of the output. */
   const told = () => {
@@ -950,7 +1249,8 @@ async function main() {
   window.addEventListener('focus', hear);
   window.addEventListener('blur', () => {
     // A window without the focus has no lock (SPEC-E.2.4) and is not heard (SPEC-F.2.6).
-    if (rules.held()) document.exitPointerLock();
+    if (ownLock) lockEnds(2);
+    else if (rules.held()) document.exitPointerLock();
     hear();
   });
 
@@ -979,7 +1279,7 @@ async function main() {
     });
   };
   canvas.addEventListener('pointermove', (e) => {
-    if (stopped) return;
+    if (stopped || second(e)) return;
     if (rules.held()) {
       // The locked mouse: its movement, not where the pointer is.
       delta.x += e.movementX;
@@ -990,22 +1290,30 @@ async function main() {
     }
     move(at(e));
   });
+  // The page has one pointer: of several fingers it is told of the first.
+  const second = (e) => e.pointerType === 'touch' && !e.isPrimary;
   canvas.addEventListener('pointerdown', (e) => {
-    if (stopped) return;
+    if (stopped || second(e)) return;
     canvas.focus();
-    rules.pressed(clock());
     idr.pressed(clock());
     if (audioGesture('pointerdown', e)) audio.gesture();
-    send(page.pointer('down', at(e)));
+    const given = page.pointer('down', at(e));
+    rules.pressed(clock(), given);
+    send(given);
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (stopped) return;
+    if (stopped || second(e)) return;
     // A finger or a pen lifted is the browser's gesture, not its touch.
     if (audioGesture('pointerup', e)) audio.gesture();
     send(page.pointer('up', at(e)));
   });
-  canvas.addEventListener('pointerleave', () => {
-    if (stopped || rules.held()) return;
+  // A finger the browser took is let go outside the page: no click there.
+  canvas.addEventListener('pointercancel', (e) => {
+    if (stopped || second(e)) return;
+    send(page.pointer('up', { ...at(e), x: -1, y: -1, button: 0, buttons: 0 }));
+  });
+  canvas.addEventListener('pointerleave', (e) => {
+    if (stopped || rules.held() || second(e)) return;
     nextMove = null;
     send(page.pointer('leave', { ms: clock() }));
   });
