@@ -26,6 +26,14 @@ use vy_runtime::{
 /// (SPEC-11.3.10), in ms of the shell's clock.
 pub const REST_MS: i64 = 250;
 
+/// A page at every limit of its package (SPEC-4.1.3–SPEC-4.1.5), with all
+/// that it may have saved (SPEC-8.2.1), fits in the one message that loads
+/// it, and leaves room for what else is said there (granskning 0201, fynd 1).
+const _: () = assert!(
+    vy_manifest::MAX_PACKAGE_BYTES + crate::ipc::MAX_STORAGE_BYTES as u64 + (4 << 20)
+        < crate::ipc::MAX_FRAME_BYTES as u64
+);
+
 /// The tab loop's state around the runtime.
 pub struct TabLoop<T: IpcTransport> {
     transport: T,
@@ -119,7 +127,11 @@ impl<T: IpcTransport> TabLoop<T> {
     /// [`ToTab::Shutdown`].
     pub fn run(&mut self) -> io::Result<()> {
         while let Some(body) = self.transport.recv()? {
-            let msg = match ToTab::decode(&body) {
+            let decoded = ToTab::decode(&body);
+            // A load carries the whole page (SPEC-4.1.5): one copy of it is
+            // enough while its module is compiled and started.
+            drop(body);
+            let msg = match decoded {
                 Ok(m) => m,
                 Err(e) => {
                     self.send(&ToShell::Stopped {

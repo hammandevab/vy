@@ -1081,24 +1081,26 @@ impl Fetcher {
     ) -> Result<Response, Error> {
         let now = now_secs();
         let key = http_key(url, reach.page);
-        let cached = lock(&self.http).get(&key);
-        if let Some(rec) = &cached {
-            if rec.is_fresh(now) {
+        // What is held is given on and not copied: it can be a whole package
+        // (SPEC-4.1.5), and no signature has been checked yet.
+        let cached = match lock(&self.http).get(&key) {
+            Some(rec) if rec.is_fresh(now) => {
                 return Ok(Response {
-                    url: rec.url.clone(),
+                    url: rec.url,
                     status: 200,
-                    media_type: rec.media_type.clone(),
-                    etag: rec.etag.clone(),
+                    media_type: rec.media_type,
+                    etag: rec.etag,
                     cache: crate::url::CacheControl {
                         max_age: rec.max_age,
                         no_store: false,
                     },
-                    body: rec.body.clone(),
+                    body: rec.body,
                 });
             }
-        }
+            held => held,
+        };
         let etag = cached.as_ref().and_then(|r| r.etag.clone());
-        let resp = self.get(url, ACCEPT, &page_limit, etag.as_deref(), reach, requests)?;
+        let mut resp = self.get(url, ACCEPT, &page_limit, etag.as_deref(), reach, requests)?;
         if resp.status == 304 {
             if let Some(mut rec) = cached {
                 rec.fetched_at = now;
@@ -1134,9 +1136,10 @@ impl Fetcher {
                 max_age: resp.cache.max_age,
                 fetched_at: now,
                 media_type: resp.media_type.clone(),
-                body: resp.body.clone(),
+                body: std::mem::take(&mut resp.body),
             };
             let _ = lock(&self.http).put(&key, &rec);
+            resp.body = rec.body;
         }
         Ok(resp)
     }

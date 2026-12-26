@@ -5,7 +5,7 @@ opkod, händelse eller capability.
 
 ## Vad
 
-En stor sida har upp till 128 MB filer (SPEC-4.1.5), och hittills har alla måst vara hämtade innan den
+En stor sida har upp till 192 MB filer (SPEC-4.1.5), och hittills har alla måst vara hämtade innan den
 börjar. Med `later` säger sidans manifest vilka den klarar sig utan i början. Klienten hämtar dem medan
 sidan körs, och sidan frågar med `res_ready` om en viss fil har kommit. I webbvisningen hämtas samtidigt
 varje fil för sig under sin SHA-256, så att webbläsaren behåller dem mellan besök och versioner. Klienten
@@ -48,7 +48,7 @@ med fönster hämtar som förut allt före start, och svarar alltid 1.
   gäller hela manifestet och prövas före start, så att en fil inte kan bytas mot en annan utan att
   manifestet byts.
 - **Vad manifestet säger att filerna väger prövas före den första hämtningen**, och ingen fil läses längre
-  än en byte förbi sin längd. Minnet är alltså detsamma som förut som mest: 128 MB.
+  än en byte förbi sin längd. Minnet är alltså detsamma som förut som mest: 192 MB.
 - **En fil som inte kommer** frågas efter igen, efter 0,5 sekunder och sedan allt glesare till var
   femtonde, högst fyra åt gången; de andra väntar inte på den. Är det rätt fil men manifestet säger
   fel om dess längd eller mått frågas det inte efter den igen. Sidan får aldrig veta varför den dröjer. Har sajten bytt version, så

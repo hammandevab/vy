@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use vy_manifest::Hash;
@@ -25,8 +25,18 @@ pub fn now_secs() -> u64 {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_parts(path, &[bytes])
+}
+
+/// The same with a file in parts, which need not be put together first: a
+/// page can be a package's whole size (SPEC-4.1.5).
+fn write_parts(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
+    let mut file = fs::File::create(&tmp)?;
+    for part in parts {
+        file.write_all(part)?;
+    }
+    drop(file);
     fs::rename(&tmp, path)
 }
 
@@ -210,7 +220,8 @@ impl HttpRecord {
         now < self.fetched_at.saturating_add(self.max_age)
     }
 
-    fn encode(&self) -> Vec<u8> {
+    /// The record's bytes up to its body, which is the last of it.
+    fn encode_head(&self) -> Vec<u8> {
         let mut e = minicbor::Encoder::new(Vec::new());
         e.array(6)
             .and_then(|e| e.str(&self.url))
@@ -221,13 +232,14 @@ impl HttpRecord {
             .and_then(|e| e.u64(self.max_age))
             .and_then(|e| e.u64(self.fetched_at))
             .and_then(|e| e.str(&self.media_type))
-            .and_then(|e| e.bytes(&self.body))
+            .and_then(|e| e.bytes_len(self.body.len() as u64))
             .expect("vec write cannot fail");
         e.into_writer()
     }
 
-    fn decode(bytes: &[u8]) -> Option<HttpRecord> {
-        let mut d = minicbor::Decoder::new(bytes);
+    /// The record in `bytes`, whose memory becomes its body's.
+    fn decode(mut bytes: Vec<u8>) -> Option<HttpRecord> {
+        let mut d = minicbor::Decoder::new(&bytes);
         if d.array().ok()? != Some(6) {
             return None;
         }
@@ -241,7 +253,11 @@ impl HttpRecord {
         let max_age = d.u64().ok()?;
         let fetched_at = d.u64().ok()?;
         let media_type = d.str().ok()?.to_string();
-        let body = d.bytes().ok()?.to_vec();
+        let long = d.bytes().ok()?.len();
+        let end = d.position();
+        bytes.truncate(end);
+        bytes.drain(..end - long);
+        let body = bytes;
         Some(HttpRecord {
             url,
             etag,
@@ -374,7 +390,7 @@ impl HttpCache {
         }
         let read = fs::read(self.path(&key)).ok().and_then(|b| {
             let size = b.len() as u64;
-            HttpRecord::decode(&b).map(|r| (r, size))
+            HttpRecord::decode(b).map(|r| (r, size))
         });
         match read {
             Some((record, size)) => {
@@ -393,9 +409,9 @@ impl HttpCache {
     /// records until the cap holds; the record just stored is never evicted.
     pub fn put(&mut self, url: &str, record: &HttpRecord) -> io::Result<()> {
         let key = Self::key(url);
-        let bytes = record.encode();
-        write_atomic(&self.path(&key), &bytes)?;
-        self.touch(&key, bytes.len() as u64);
+        let head = record.encode_head();
+        write_parts(&self.path(&key), &[&head, &record.body])?;
+        self.touch(&key, (head.len() + record.body.len()) as u64);
         while self.total_bytes() > self.cap && self.index.len() > 1 {
             let Some(victim) = self
                 .index
@@ -518,7 +534,8 @@ mod tests {
             media_type: "application/vy-package+zstd".into(),
             body: vec![n; 1000],
         };
-        let size = record(0).encode().len() as u64;
+        let first = record(0);
+        let size = (first.encode_head().len() + first.body.len()) as u64;
         let cap = size * 2 + size / 2;
         {
             let mut cache = HttpCache::open(&dir, cap).unwrap();
