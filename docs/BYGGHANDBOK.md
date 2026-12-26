@@ -2312,11 +2312,15 @@ lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med
    | 429 | för tätt | väntar en halv sekund |
    | 503, 507 | servern har inte plats just nu, eller inte alls | försöker senare |
 
+   Ett konto har en försändelse i taget, från vilken biljett den än kommer. Den som är på väg får bli
+   klar, och en annan får 429 så länge. En som ingen har fortsatt på fem sekunder, eller som tagit en
+   halv minut, glöms.
+
    `save` frågar inte om någon annan har sparat: den sista gäller. Den som sparar noll byte får det
    sparade borttaget.
 
 Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
-volymen, en fil per konto och sida (ett block på disken, oftast 4 KiB). Bara sidor som sajten själv
+volymen, en fil per konto och sida (hela block på disken, oftast 4 KiB styck). Bara sidor som sajten själv
 har får något sparat. Sidans namn är en plats, inte en vägg: sajtens sidor har samma origin, och ett
 intyg en av dem fått öppnar en annan sidas förvaring på samma sajt, som klientens egen lagring också
 gäller per origin. En biljett gäller tolv timmar och glöms när servern startar om; sidan öppnar då en
@@ -2332,11 +2336,13 @@ Vad som kan gå fel och vad som hindrar det:
   här tjänsten har gjort, en gång (SPEC-G.2.4).
 - **Någon fyller disken.** En fil per konto och sida, högst 32 KiB, och bara sidor som finns.
   Konton kan bara skapas i den takt tjänsten tillåter (tio om dygnet från en adress). Hela sajten
-  sparar högst 256 MiB; sedan får ingen ny fil plats, men de som finns kan sparas om.
-- **Någon fyller minnet med halva försändelser.** Högst 8 MiB delar väntar på en gång, och en
-  försändelse som inte blivit klar på en halv minut kan få lämna plats.
+  sparar högst 256 MiB; sedan får ingen ny fil plats, och loggen säger det en gång. De som finns
+  kan sparas om så länge de inte kräver fler block.
+- **Någon fyller minnet med halva försändelser.** Ett konto har en i taget, bara det som har kommit
+  räknas, högst 32 MiB väntar på en gång, och en som stannat i fem sekunder lämnar plats.
 - **Två klienter skriver över varandra.** Den som sparar i delar får 412 när en annan har sparat
-  sedan den öppnade, och skriver då inget.
+  sedan den öppnade, och skriver då inget. Från prövningen tills filen är på plats håller servern ett
+  lås, så att två som sparar samtidigt aldrig båda får höra att det gick.
 - **Ett konto tar alla biljetter.** Högst fyra per konto och sida; en ny tar platsen av kontots
   äldsta (granskning 0083, fynd 4).
 - **Någon tar slut på minnet.** Högst 10 000 biljetter på en gång: är de så många glöms de som
@@ -2361,20 +2367,25 @@ Så här blir det:
 
 - **Intygen prövas på sajten.** De är signerade av den andra tjänsten, för den här sajtens adress
   och över en fråga som sajten själv gjorde. Sajten ringer ingen.
-- **Kontot får ett eget nummer här**, räknat ur tjänstens värd och numret där tillsammans
-  (`vy_id::service::guest_uid`). Det är under det numret allt sparas.
+- **Kontot får ett annat nummer här**, räknat ur tjänstens värd och numret där tillsammans
+  (`vy_id::service::guest_uid`), samma på alla sajter som tar den tjänstens konton. Det är under det
+  numret allt sparas.
 - **Sajten ger inga konton.** `register`, `login` och de andra svarar 403 och säger var kontona finns.
   `/.well-known/vy-id` svarar 404. Användarnas egna sidor, bygget och Brev kräver egna konton och går
   inte att slå på.
 - **Webbläsare kopplas som vanligt** (SPEC-7.2.7), på sajtens egen sida `koppla`, som därför måste
   finnas på sajten. Webbutfärdarens nyckel gör servern själv i `webb-issuer.key` bredvid det andra,
   om `VY_WEBB_ISSUER_KEY` inte är satt.
-- **Antingen eller.** En katalog med egna konton i startar inte som en sajt som tar en annans.
+- **Antingen eller.** Finns det egna konton i katalogen tar sajten inte en annans: den visas som
+  vanligt, är ingen ID-tjänst och säger varför i loggen.
+- **Byter sajten tjänst, eller tjänsten nyckel**, slutar alla kopplade webbläsare att gälla. Den som
+  har tjänstens gamla nyckel är alltså ingen här när den nya är inskriven.
 
 Två saker är sämre än med egna konton, och de hör ihop: sajten får inte veta om kontot tas bort eller
 får ett nytt lösenord hos tjänsten. Ett intyg gäller som längst i certifikatets sju dagar, och en
-kopplad webbläsare i trettio dagar från godkännandet; den som vill avsluta en koppling tidigare gör
-det på sajtens `koppla`. Det som är sparat ligger kvar tills någon sparar noll byte. Hoten står i
+webbläsare som kopplas den sista av dem i trettio dagar till: trettiosju som mest. Den som vill
+avsluta en koppling tidigare gör det på sajtens `koppla`. Det som är sparat ligger kvar tills någon
+sparar noll byte; servern städar inte bort det som ingen använder. Hoten står i
 `docs/reviews/hotanalys-konton-fran-en-annan-tjanst.md`.
 
 ### Tjänsten över HTTP

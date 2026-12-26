@@ -169,7 +169,7 @@ impl Service {
         let seed = match std::fs::read_to_string(&path) {
             // Made and never written to the end: as if it never was.
             Ok(text) if text.trim().is_empty() => {
-                let _ = std::fs::remove_file(&path);
+                std::fs::remove_file(&path).map_err(|e| said(&e))?;
                 return self.own_webb_issuer();
             }
             Ok(text) => from_hex(text.trim()).ok_or_else(|| said(&"not a key"))?,

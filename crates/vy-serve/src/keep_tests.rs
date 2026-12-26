@@ -811,23 +811,38 @@ fn review_0202_finding_3_what_is_kept_is_what_is_there() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// An account has one unfinished sending at a time, whichever of its
-/// sessions it is from, so that a few accounts cannot fill the room there
-/// is for everyone's (granskning 0202, fynd 5).
+/// An account has one sending at a time, whichever of its sessions it is
+/// from, so that a few accounts cannot fill the room there is for everyone's
+/// (granskning 0202, fynd 5); and the one that is on its way is let through,
+/// while the other waits for it, so that both get there (fynd 11). One that
+/// nobody goes on with stands in nobody's way for long.
 #[test]
-fn review_0202_finding_5_one_unfinished_for_an_account() {
+fn review_0202_finding_11_the_one_on_its_way_is_let_through() {
     let (site, dir, _) = site_with_service();
     let ada = client::register(&mut Direct(&site), HOST, "ada", PASSWORD, now()).unwrap();
     let bo = client::register(&mut Direct(&site), HOST, "bosse", PASSWORD, now()).unwrap();
     let (one, _) = open(&site, "hello", &ada);
     let (two, _) = open(&site, "hello", &ada);
     let (bosses, _) = open(&site, "hello", &bo);
-    for token in [&one, &bosses, &two] {
-        assert_eq!(send_one(&site, "hello", token, (0, 2), b"a").status, 200);
-    }
-    assert_eq!(send_one(&site, "hello", &one, (1, 2), b"b").status, 409);
-    assert_eq!(send_one(&site, "hello", &two, (1, 2), b"b").status, 200);
-    assert_eq!(send_one(&site, "hello", &bosses, (1, 2), b"b").status, 200);
-    assert_eq!(open(&site, "hello", &ada).1, b"ab");
+    let send = |token, part, bytes: &[u8]| send_one(&site, "hello", token, part, bytes).status;
+    assert_eq!(send(&one, (0, 3), b"a"), 200);
+    assert_eq!(send(&two, (0, 2), b"x"), 429);
+    assert_eq!(send(&bosses, (0, 2), b"m"), 200);
+    assert_eq!(send(&one, (1, 3), b"b"), 200);
+    assert_eq!(send(&two, (0, 1), b"x"), 429);
+    assert_eq!(send(&one, (2, 3), b"c"), 200);
+    assert_eq!(send(&bosses, (1, 2), b"n"), 200);
+    // It has not seen that; and with a session that has, it is its turn.
+    assert_eq!(send(&two, (0, 2), b"x"), 412);
+    let (two, kept) = open(&site, "hello", &ada);
+    assert_eq!(kept, b"abc");
+    assert_eq!(send(&two, (0, 2), b"x"), 200);
+    // Left there: after a while another begins.
+    let (three, _) = open(&site, "hello", &ada);
+    assert_eq!(send(&three, (0, 1), b"y"), 429);
+    std::thread::sleep(std::time::Duration::from_millis(5_100));
+    assert_eq!(send(&three, (0, 1), b"y"), 200);
+    assert_eq!(send(&two, (1, 2), b"z"), 412);
+    assert_eq!(open(&site, "hello", &ada).1, b"y");
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -62,9 +62,10 @@ pub const PART: usize = MOST - 2;
 /// The most kept for an account on a page, sent in parts.
 pub const WHOLE: usize = 32 * 1024;
 /// The most held of parts that wait for the rest, all sessions together,
-/// and how long one waits before another's may take its place.
+/// how long one may take, and how long it may be silent.
 const PARTS_HELD: usize = 32 * 1024 * 1024;
 const PARTS_MS: u64 = 30_000;
+const QUIET_MS: u64 = 5_000;
 /// The most kept on a site in all, each file counted in whole blocks of
 /// [`BLOCK`]: a volume is shared with the accounts, and those come first.
 const KEPT: u64 = 256 * 1024 * 1024;
@@ -104,7 +105,16 @@ struct Parts {
     of: u8,
     have: u8,
     since: u64,
+    /// When the last of them came.
+    last: u64,
     bytes: Vec<u8>,
+}
+
+impl Parts {
+    /// Whether nobody goes on with it, or it has gone on for too long.
+    fn over(&self, now: u64) -> bool {
+        now >= self.last + QUIET_MS || now >= self.since + PARTS_MS
+    }
 }
 
 struct Inner {
@@ -450,14 +460,9 @@ impl Kept {
         };
         let whole = {
             let mut inner = self.inner();
-            if k == 0 {
-                // One at a time for an account, whatever page and session it
-                // is from (granskning 0202, fynd 5).
-                for s in inner.sessions.values_mut() {
-                    let old = |p: &Parts| now >= p.since + PARTS_MS;
-                    if s.uid == uid || s.parts.as_ref().is_some_and(old) {
-                        s.parts = None;
-                    }
+            for s in inner.sessions.values_mut() {
+                if s.parts.as_ref().is_some_and(|p| p.over(now)) {
+                    s.parts = None;
                 }
             }
             let held: usize = inner
@@ -466,6 +471,12 @@ impl Kept {
                 .filter_map(|s| s.parts.as_ref())
                 .map(|p| p.bytes.len())
                 .sum();
+            // One sending at a time for an account, whatever page and session
+            // it is from (granskning 0202, fynd 5): the one that is on its
+            // way is let through, and the other one waits for it (fynd 11).
+            let other =
+                |(t, s): (&[u8; TOKEN], &Session)| t != token && s.uid == uid && s.parts.is_some();
+            let waits = k == 0 && inner.sessions.iter().any(other);
             let Some(s) = inner.sessions.get_mut(token) else {
                 return text(403, "no such session");
             };
@@ -473,18 +484,19 @@ impl Kept {
                 s.parts = None;
                 return text(412, BEHIND);
             }
+            if waits || k == 0 && now < s.saved + SAVE_EVERY_MS {
+                return text(429, "too many requests");
+            }
             if held + bytes.len() > PARTS_HELD {
                 return text(503, "too much waits: try again");
             }
             if k == 0 {
-                if now < s.saved + SAVE_EVERY_MS {
-                    return text(429, "too many requests");
-                }
                 s.saved = now;
                 s.parts = Some(Parts {
                     of,
                     have: 0,
                     since: now,
+                    last: now,
                     bytes: Vec::new(),
                 });
             }
@@ -495,6 +507,7 @@ impl Kept {
             };
             p.bytes.extend_from_slice(bytes);
             p.have += 1;
+            p.last = now;
             if p.bytes.len() > WHOLE {
                 s.parts = None;
                 return text(413, "too much to keep");

@@ -219,14 +219,15 @@ lagring (`state_put`) gäller per origin och dator, och en ny klient börjar med
    | 429 | för tätt | väntar en halv sekund |
    | 503, 507 | servern har inte plats just nu, eller inte alls | försöker senare |
 
-   Ett konto har en ofärdig försändelse i taget, från vilken biljett den än kommer: börjar en ny
-   glöms den förra.
+   Ett konto har en försändelse i taget, från vilken biljett den än kommer. Den som är på väg får bli
+   klar, och en annan får 429 så länge. En som ingen har fortsatt på fem sekunder, eller som tagit en
+   halv minut, glöms.
 
    `save` frågar inte om någon annan har sparat: den sista gäller. Den som sparar noll byte får det
    sparade borttaget.
 
 Det sparade ligger i `keep/<sida>/<kontonummer>` i tjänstens katalog, på Railway alltså på
-volymen, en fil per konto och sida (ett block på disken, oftast 4 KiB). Bara sidor som sajten själv
+volymen, en fil per konto och sida (hela block på disken, oftast 4 KiB styck). Bara sidor som sajten själv
 har får något sparat. Sidans namn är en plats, inte en vägg: sajtens sidor har samma origin, och ett
 intyg en av dem fått öppnar en annan sidas förvaring på samma sajt, som klientens egen lagring också
 gäller per origin. En biljett gäller tolv timmar och glöms när servern startar om; sidan öppnar då en
@@ -245,7 +246,7 @@ Vad som kan gå fel och vad som hindrar det:
   sparar högst 256 MiB; sedan får ingen ny fil plats, och loggen säger det en gång. De som finns
   kan sparas om så länge de inte kräver fler block.
 - **Någon fyller minnet med halva försändelser.** Ett konto har en i taget, bara det som har kommit
-  räknas, högst 32 MiB väntar på en gång, och en som inte blivit klar på en halv minut lämnar plats.
+  räknas, högst 32 MiB väntar på en gång, och en som stannat i fem sekunder lämnar plats.
 - **Två klienter skriver över varandra.** Den som sparar i delar får 412 när en annan har sparat
   sedan den öppnade, och skriver då inget. Från prövningen tills filen är på plats håller servern ett
   lås, så att två som sparar samtidigt aldrig båda får höra att det gick.

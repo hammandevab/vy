@@ -25,14 +25,14 @@ webbläsare med en webbutfärdare som bara gäller där (SPEC-7.2.7). En sida f�
 | --- | --- |
 | Ett intyg för en annan sajt används här | Intyget gäller sajtens egen adress och en fråga som sajten gjorde, en gång |
 | Sajten använder besökarens intyg hos tjänsten | Intyget gäller bara sajtens adress; identitetens nyckel lämnar aldrig klienten |
-| Sajtens webbcertifikat används hos tjänsten eller någon annanstans | Det är utfärdat av `webb.<sajten>` med sajtens egen nyckel, som ingen annan litar på, och namnger sajtens eget kontonummer |
+| Sajtens webbcertifikat används hos tjänsten eller någon annanstans | Det är utfärdat av `webb.<sajten>` med sajtens egen nyckel, som ingen annan litar på, och namnger ett kontonummer som bara gäller på sajter som tar tjänstens konton |
 | Tjänstens webbcertifikat används här | Bara tjänstens identitetscertifikat godtas; `webb.<tjänsten>` finns inte bland utfärdarna |
 | Nyckeln byts på vägen | Den hämtas aldrig. Den står i sajtens inställningar, och en rad som inte går att läsa stoppar starten i stället för att ge egna konton |
 | Två tjänsters kontonummer krockar | Numret här är en SHA-256 över tjänstens värd och numret där |
 | Tjänstens nyckel är stulen och har bytts, eller sajten tar en annan tjänst | Varje koppling minns tjänstens värd och nyckel. När de inte är de som står i `VY_ID_TRUST` tas den bort vid starten |
 | Sajten ger konton under tjänstens namn | `register` och de andra svarar 403; med egna konton i katalogen är sajten ingen ID-tjänst alls |
 | Disken fylls | 32 KiB per konto och sida, 256 MiB för sajten, räknat i hela block under samma lås som filerna skrivs; volymen delas med kontona, som därför får plats. Loggen säger när det är fullt |
-| Minnet fylls av halva försändelser | Ett konto har en i taget; bara det som har kommit räknas, 32 MiB på en gång; en halv minut gammal lämnar plats |
+| Minnet fylls av halva försändelser | Ett konto har en i taget; bara det som har kommit räknas, 32 MiB på en gång; en som stannat i fem sekunder lämnar plats. Den som är på väg får bli klar, så att två klienter inte avbryter varandra |
 | En klient skriver över en annans nyare, eller två samtidigt | 412 för den som inte har sett det senaste, prövat under samma lås som filen skrivs |
 | Kontot är borttaget eller har fått ett nytt lösenord hos tjänsten | **Begränsas bara av tiden**: sju dagar för ett certifikat och trettio för en kopplad webbläsare, tillsammans högst trettiosju. Kopplingen avslutas tidigare på sajtens `koppla` |
 
