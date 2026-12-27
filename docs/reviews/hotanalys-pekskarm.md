@@ -40,8 +40,8 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 - **Utgången kan sidan aldrig täcka.** Knappen i hörnet ligger i webbvisningens dokument, över
   kontrollens lager och över canvasen, och sidan ritar bara i canvasen. Den står framme så länge
   låset gäller och släpper det som Escape gör (`b = 1`), och ett nytt lås kräver ett nytt tryck.
-  Telefonens egna sätt att lämna en sida är orörda, och webbläsaren frågar inte först under det egna
-  låset. En flik som döljs eller ett fönster som tappar
+  Telefonens egna sätt att lämna en sida är orörda: under det egna låset frågar webbläsaren först bara
+  om en tangent har tryckts, alltså där Ctrl+W kan ha menats för spelet. En flik som döljs eller ett fönster som tappar
   fokus släpper låset med `b = 2`.
 - **Raden.** Frågor (SPEC-11.3.8), koden för Vy-ID och att sidan har stannat tar alltid fram den
   riktiga raden över sidan, också mitt i spelet, och frågan om identitet släpper låset först. En sida
@@ -52,9 +52,11 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 - **Ett ja som ingen menade.** En fråga kan komma där ett finger just trycker, om och om igen, för att
   sidan bad om det. Med en mus räknas ett ja då först när pekaren har flyttats; ett finger flyttas
   alltid genom luften, så varje nytt tryck vore en flytt. Därför räknas ett finger som flyttat först när
-  det trycker utanför raden, och då börjar frågans tid om, eller minst 60 pixlar från varje ställe i raden
-  där det trycktes de senaste tre sekunderna före frågan. Inte heller två fingrar som turas om, eller två
-  ställen som sidan låter en trycka på växelvis, går förbi det. Kvar är någon som trycker på Tillåt med flit utan att läsa.
+  det trycker minst 60 pixlar från varje ställe i raden, eller intill den, där det trycktes de senaste tre
+  sekunderna före frågan. Ligger trycket utanför raden börjar frågans tid om. Raden säger att man ska
+  trycka på ett annat ställe först, så att ett menat ja inte ser trasigt ut. Kvar är den som sidan har fått
+  att trycka växelvis där Tillåt kommer och långt därifrån, långsammare än frågans tid: det andra trycket
+  ser ut som ett menat, som en mus som flyttas. Kvar är också någon som trycker på Tillåt utan att läsa.
 - **Frågan syns hel.** Medan raden frågar, eller visar en kod, är allt annat i den borta utom ljudets
   märke, och den är så hög som orden behöver, från 360 pixlars bredd.
 - **En dator med pekskärm.** Ett tryck med en mus släpper det egna låset, och från en mus eller en tangent
