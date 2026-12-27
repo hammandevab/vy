@@ -97,3 +97,49 @@ har jag läst men inte kört här; CI visar att allt i `gates` före webbproven 
 
 **Rekommendation.** Slå inte ihop än. Rätta fynd 1, 2 och 13, som är små, och 3–7 i samma vända. Resten kan vänta. Rättningarna, som
 började med `36afb3e`, är inte granskade här och behöver en omgranskning.
+
+## Omgranskning vid 0312903
+
+Granskat: rättningarna sedan `3a111fb`. Jag skrev dem inte. Inget hinder är kvar.
+
+| Fynd | Läge | Var |
+| --- | --- | --- |
+| 1 Frågan syns inte hel | Rättat: allt utom frågan, svaren och ljudets märke göms, och raden blir så hög som orden. | `webb.css:98–121`, mäts i `served.mjs:1201` |
+| 2 Samma ställe är ett ja | Delvis: tryck i raden räknas rätt, men ett tryck strax utanför öppnar för ett ja (fynd 14). | `vy-webb.mjs:2141–2158`, `viewer.mjs:793, 809` |
+| 3 Mus efter finger | Rättat: ett musklick släpper låset, och raden kommer tillbaka, också efter en tangent utan lås. | `viewer.mjs:1051–1070` |
+| 4 Koden täcker ☰ | Rättat: hörnet ligger överst. | `webb.css:278` |
+| 5 Dold rad i menyerna | Rättat: specen säger nu att det är så, och "Knappar: av" ger raden tillbaka. | `SPEC.md:137`, `viewer.mjs:1095` |
+| 6 Spec och hotanalys | Rättat, alla fyra ställena. | `SPEC.md:131, 137`, `hotanalys-pekskarm.md:38, 63` |
+| 7 Proven | Rättat: fem av de sex missade reglerna fälls nu av `pad.mjs`, och 1–5, 8 och 9 prövas i webbläsaren. | `pad.mjs`, `served.mjs:809–912` |
+| 8 Klick efter låset | Rättat: inget klick när låset har släppts. | `viewer.mjs:1029` |
+| 9 Det andra fingret | Rättat: sidans egna fingrar räknas (se 18). | `viewer.mjs:1335–1338` |
+| 10 Fem kontroller | Rättat: högst fyra riktiga och den ritade. Inget prov. | `viewer.mjs:989` |
+| 11 Knapp i dold flik | Rättat: allt går till vila när fliken döljs. Inget prov. | `viewer.mjs:1387` |
+| 12 Smått | Rättat, men frågan när sidan lämnas gav fynd 16. | `viewer.mjs:644, 1122, 1261` |
+| 13 Rött CI | Rättat: `gates` är grönt på `4351f01`. De två senaste commitarna är inte pushade och inte körda i CI. | `served.mjs:1122` |
+
+### Bör rättas före sammanslagning
+14. **Samma ställe kan ändå bli ett ja** (`vy-webb.mjs:2144`). Ett tryck utanför raden räknas som en flytt hur nära det än är. På en
+    smal skärm slutar Tillåt 4 px från radens kant (läst i `webb.css`). Tryck på y = 42, 41, 46 och 34, med 0,8 s emellan, gav ett ja. Det gjorde också
+    Tillåt och ett ställe på sidan växelvis, fast hotanalysen säger att två ställen inte går förbi skyddet. En mus har samma lucka,
+    så det är inget hinder. *Förslag:* kräv 60 px från varje ställe också utanför raden, och minns ställen inom 60 px från den.
+    Skriv i hotanalysen att växlingen är kvar.
+15. **Ett menat ja kan vara dött utan att något säger varför** (`viewer.mjs:775`). Ligger sidans knapp där raden växer ut, och Tillåt
+    närmare än 60 px från den, är Tillåt grå hur många gånger man än trycker, tills man trycker någon annanstans. Neka fungerar.
+    *Förslag:* säg det i raden medan `needsMove` gäller, till exempel "Tryck först på sidan".
+16. **Ctrl+W stänger fliken utan fråga under det egna låset** (`viewer.mjs:644`). Kommentaren säger att ingen tangent där stänger en
+    flik, men på en dator med pekskärm fungerar tangenterna under låset, och Ctrl och W är att ducka och gå. SPEC-7.2.4 lovar frågan
+    medan musen är låst. *Förslag:* fråga om en tangent har tryckts under låset, och skriv undantaget för fingrar i specen.
+
+### Kan vänta
+17. **En tangent på en platta utan muslås** (`viewer.mjs:1070`). Efter ☰ gör en tangent låset till webbläsarens, och sidans begäran får
+    `b = 4` tills ett finger trycker. Låt tangenten byta bara där `requestPointerLock` finns. Tangenten prövas inte i webbläsaren.
+18. **`first` har ingen reserv** (`viewer.mjs:1335`). Uteblir `pointerleave` en gång når inget finger sidan förrän den laddas om. Jag hittade
+    ingen väg dit. Ett finger med `isPrimary` är alltid det första: låt det skriva över.
+19. **Tre sekunder gäller inte det sista fingret** (`viewer.mjs:807`). Ett äldre tryck räknas också, strängare än SPEC-7.2.10.
+
+**Spec och kod** säger samma sak i de ändrade meningarna, utom i fynd 16 och 19.
+**Inte prövat.** Ingen webbläsare, telefon eller Safari här. Fynd 14 och 19 är körda i Node mot reglerna; 15 delvis; 16–18 är lästa.
+`pad.mjs` ger 15 av 15. Nio av tio ändringar i en kopia av reglerna föll; gränsen på fem i `padWatch` märks inte.
+
+**Rekommendation.** Rätta 14–16, som är små, med ett prov för 14. Slå sedan ihop när CI är grönt på den nya HEAD. 17–19 kan vänta.
