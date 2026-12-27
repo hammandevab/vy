@@ -106,8 +106,8 @@ med samma inmatning (determinism, del 2).
 ## 6. Ljud
 
 Ljud byggs in i modulen som QOA med `include_bytes!`, avkodas med `vy_sdk::qoa` och lämnas till
-klienten en gång med `snd::sample` (del 2, "Ljud", och del 6). Inget anrop läser en resurs som
-byte, så ett ljud kan inte ligga i manifestet. Spelet säger *vad* som hörs och var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
+klienten en gång med `snd::sample` (del 2, "Ljud", och del 6). Till och med ABI 1.5 läser inget
+anrop en resurs som byte, så där kan ett ljud inte ligga i manifestet. Spelet säger *vad* som hörs och var. Sidan räknar fram styrkan och vänster–höger efter avståndet och riktningen till lyssnaren.
 Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plats. Musik spelas i
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
 och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).

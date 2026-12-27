@@ -655,9 +655,10 @@ impl Water {
 
 /// An image's map (SPEC-L.18, SPEC-L.19), ABI 1.9: a second image of the
 /// package, read where the first is, whose red multiplies the meshes'
-/// gloss and whose blue makes them glow in their own colour, `glow`
+/// gloss, whose green makes them metal (their shine in their own colour,
+/// SPEC-L.19.2) and whose blue makes them glow in their own colour, `glow`
 /// strong: steel in a leather belt, a lantern's panes, runes in a stone.
-/// Its green is not used in 1.9. It needs a [`Look`]; one an image.
+/// It needs a [`Look`]; one an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matter {
     /// The image whose meshes have the map.
