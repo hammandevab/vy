@@ -1235,7 +1235,8 @@ export async function servedViewer({ send, evaluate }) {
     const asksThere = await asksUnder(...yesAt);
     for (let i = 0; i < 8; i++) await fingerTap(yesAt[0] + (i % 3) * 3, yesAt[1]);
     s = await idState();
-    check(asksThere.asked && s.id === 'asking', `the place of Tillåt tapped on and on: asked ${asksThere.said}, the row ${s.id || 'answered'}`);
+    check(asksThere.asked && s.id === 'asking' && s.status.includes('Tryck först på ett annat ställe'),
+      `the place of Tillåt tapped on and on: asked ${asksThere.said}, the row ${s.id || 'answered'} and says "${s.status.slice(-40)}"`);
     // Tapped outside the row, the question stands its time anew, and is then answered.
     const outside = Date.now();
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 480, y: 250 }] });

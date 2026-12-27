@@ -511,6 +511,8 @@ async function main() {
   const shownWithFocus = () => document.visibilityState === 'visible' && document.hasFocus();
   /** The lock is the web view's own, given to a page whose gamepad it draws (SPEC-7.2.10). */
   let ownLock = false;
+  /** Whether a real key has been pressed under it (beforeunload). */
+  let keysUsed = false;
   const lockRow = () => {
     const locked = rules.held() && !ownLock;
     say(locked ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
@@ -569,6 +571,7 @@ async function main() {
     if (own) {
       rules.granted();
       ownLock = true;
+      keysUsed = false;
       lockRow();
       padSeen();
       send(page.lock(true, 0, clock()));
@@ -640,8 +643,9 @@ async function main() {
   // What the page has saved is written before the browser leaves it.
   window.addEventListener('beforeunload', (e) => {
     if (!stopped && page.package?.storage) page.keep().catch(() => {});
-    // Not under the web view's own lock: no key there closes a tab.
-    if (stopped || ownLock || !rules.underLock()) return;
+    // Under the web view's own lock only where there are keys: a telephone's
+    // way out of a page is the user's, and nothing they press by mistake.
+    if (stopped || (ownLock && !keysUsed) || !rules.underLock()) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -774,6 +778,8 @@ async function main() {
     const yes = idBox.querySelector('button[data-yes]');
     if (yes) yes.disabled = !idr.yesCounts(clock());
     canvas.dataset.idNeedsMove = idr.needsMove() ? '1' : '';
+    // A finger does not see why it is grey: the row says it.
+    if (yes) say(idr.needsMove() && pointerAt?.finger ? `${rowText} Tryck först på ett annat ställe.` : rowText, 'running');
   };
   const pointerIs = (e) => {
     if (e.pointerType === 'touch') return;
@@ -788,7 +794,7 @@ async function main() {
   const rowAt = () => document.querySelector('.bar').getBoundingClientRect();
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
-    pointerAt = { x: e.clientX, y: e.clientY };
+    pointerAt = { x: e.clientX, y: e.clientY, finger: true };
     const r = rowAt();
     idr.finger(e.clientX, e.clientY, clock(), e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom);
     if (!idr.asking()) return;
@@ -804,7 +810,7 @@ async function main() {
    */
   const questionShown = () => {
     const bar = document.querySelector('.bar')?.getBoundingClientRect();
-    const under = pointerAt && bar && pointerAt.x >= bar.left && pointerAt.x < bar.right
+    const under = pointerAt && !pointerAt.finger && bar && pointerAt.x >= bar.left && pointerAt.x < bar.right
       && pointerAt.y >= bar.top && pointerAt.y < bar.bottom ? { ...pointerAt } : null;
     const pressed = bar ? idr.pressedIn(bar, clock()) : null;
     idr.shown(clock(), { under: under ?? pressed });
@@ -1067,7 +1073,10 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     // The keys drawn on the telephone's own screen have no code, or 229.
     const drawnKey = !e.code || e.code === 'Unidentified' || e.keyCode === 229;
-    if (!ownLock && e.isTrusted && !drawnKey) atComputer();
+    if (!e.isTrusted || drawnKey) return;
+    keysUsed = true;
+    // Where the browser has no lock of its own, the web view's is the only one.
+    if (!ownLock && typeof canvas.requestPointerLock === 'function') atComputer();
   }, { capture: true, passive: true });
 
   // The corner: lets go of the lock as Escape does, and without a lock
@@ -1335,7 +1344,7 @@ async function main() {
   let first = null;
   const second = (e) => e.pointerType === 'touch' && first !== e.pointerId;
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') first ??= e.pointerId;
+    if (e.pointerType === 'touch' && (first === null || e.isPrimary)) first = e.pointerId;
     if (stopped || second(e)) return;
     canvas.focus();
     idr.pressed(clock());

@@ -294,6 +294,12 @@ test('SPEC-7.2.10, SPEC-11.3.8: a finger that keeps pressing where the question 
   assert(q.needsMove() && !q.yesCounts(20_000), 'the same place pressed again is a yes');
   q.finger(700 - FINGER_AWAY, 20, 20_000, true);
   assert(!q.needsMove() && q.yesCounts(20_000), 'a press well away from there is none');
+  // Beside the row it is the same place still (fynd 14): the way over its edge and back.
+  q = asked([[700, 42, 9900]]);
+  for (const [i, py] of [41, 46, 34].entries()) q.finger(700, py, 10_800 + 800 * i, py < 44);
+  assert(q.needsMove() && !q.yesCounts(13_200), 'a press just under the row opens for a yes');
+  assert(asked([[700, 44 + FINGER_AWAY - 1, 9900]]).needsMove(), 'a press beside the row is forgotten');
+  assert(!asked([[700, 44 + FINGER_AWAY, 9900]]).needsMove(), 'a press well away from it is not');
   // Outside the row: it is seen, and the question stands its time anew.
   q = asked([[700, 20, 9900]]);
   q.finger(700, 300, 12_000, false);

@@ -2132,26 +2132,21 @@ export function idRules() {
      * A finger is laid at `x`, `y` at `ms`, in the row (`inRow`) or not. It
      * goes from place to place through the air, so where it was says
      * nothing of what it means: a question that came where a finger has
-     * been pressing waits for a press outside the row, and then stands its
-     * time anew, or for one well away (FINGER_AWAY) from every place in
-     * the row that was pressed shortly before it: a page may have the user
-     * press two places in turn. The same place pressed again is never a
-     * yes (granskning 0204, fynd 2 and 14).
+     * been pressing waits for a press well away (FINGER_AWAY) from every
+     * place in the row or beside it that was pressed shortly before it.
+     * Outside the row, the question then stands its time anew. The same
+     * place pressed again is never a yes (granskning 0204, fynd 2 and 14).
      */
     finger(x, y, ms, inRow) {
       s.fingers = [...s.fingers.slice(-31), { x, y, ms }];
-      if (!s.at) return;
-      if (!inRow) {
-        s.at = null;
-        s.shownAt = ms;
-      } else if ([s.at, ...s.places].every(away(x, y))) {
-        s.at = null;
-      }
+      if (!s.at || ![s.at, ...s.places].every(away(x, y))) return;
+      s.at = null;
+      if (!inRow) s.shownAt = ms;
     },
-    /** Where a finger last pressed inside `row` ({left, top, right, bottom}) shortly before `ms`, or null; the others are remembered too. */
+    /** Where a finger last pressed in `row` ({left, top, right, bottom}) or beside it shortly before `ms`, or null; the others are remembered too. */
     pressedIn(row, ms) {
       s.places = s.fingers.filter((f) => ms - f.ms <= FINGER_RECENT_MS
-        && f.x >= row.left && f.x < row.right && f.y >= row.top && f.y < row.bottom);
+        && Math.hypot(Math.max(row.left - f.x, f.x - row.right, 0), Math.max(row.top - f.y, f.y - row.bottom, 0)) < FINGER_AWAY);
       const last = s.places.at(-1);
       return last ? { x: last.x, y: last.y } : null;
     },
