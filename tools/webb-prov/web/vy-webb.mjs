@@ -2096,7 +2096,8 @@ const FINGER_RECENT_MS = 3000;
  * YES_AFTER_MS without a break (SPEC-11.3.8).
  */
 export function idRules() {
-  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null, fingers: [] };
+  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null, fingers: [], places: [] };
+  const away = (x, y) => (p) => Math.hypot(x - p.x, y - p.y) >= FINGER_AWAY;
   return {
     /** The viewer gave the page a press at `ms`. */
     pressed(ms) {
@@ -2132,24 +2133,27 @@ export function idRules() {
      * goes from place to place through the air, so where it was says
      * nothing of what it means: a question that came where a finger has
      * been pressing waits for a press outside the row, and then stands its
-     * time anew, or for one well away from there (FINGER_AWAY). The same
-     * place pressed again is never a yes (granskning 0204, fynd 2).
+     * time anew, or for one well away (FINGER_AWAY) from every place in
+     * the row that was pressed shortly before it: a page may have the user
+     * press two places in turn. The same place pressed again is never a
+     * yes (granskning 0204, fynd 2 and 14).
      */
     finger(x, y, ms, inRow) {
-      s.fingers = [...s.fingers.slice(-7), { x, y, ms }];
+      s.fingers = [...s.fingers.slice(-31), { x, y, ms }];
       if (!s.at) return;
       if (!inRow) {
         s.at = null;
         s.shownAt = ms;
-      } else if (Math.hypot(x - s.at.x, y - s.at.y) >= FINGER_AWAY) {
+      } else if ([s.at, ...s.places].every(away(x, y))) {
         s.at = null;
       }
     },
-    /** Where a finger last pressed inside `row` ({left, top, right, bottom}) shortly before `ms`, or null. */
+    /** Where a finger last pressed inside `row` ({left, top, right, bottom}) shortly before `ms`, or null; the others are remembered too. */
     pressedIn(row, ms) {
-      const there = s.fingers.filter((f) => ms - f.ms <= FINGER_RECENT_MS
-        && f.x >= row.left && f.x < row.right && f.y >= row.top && f.y < row.bottom).at(-1);
-      return there ? { x: there.x, y: there.y } : null;
+      s.places = s.fingers.filter((f) => ms - f.ms <= FINGER_RECENT_MS
+        && f.x >= row.left && f.x < row.right && f.y >= row.top && f.y < row.bottom);
+      const last = s.places.at(-1);
+      return last ? { x: last.x, y: last.y } : null;
     },
     /** Whether a yes waits for the pointer to move. */
     needsMove: () => s.asking && s.at !== null,

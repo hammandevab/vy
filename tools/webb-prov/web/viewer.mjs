@@ -806,7 +806,8 @@ async function main() {
     const bar = document.querySelector('.bar')?.getBoundingClientRect();
     const under = pointerAt && bar && pointerAt.x >= bar.left && pointerAt.x < bar.right
       && pointerAt.y >= bar.top && pointerAt.y < bar.bottom ? { ...pointerAt } : null;
-    idr.shown(clock(), { under: under ?? (bar ? idr.pressedIn(bar, clock()) : null) });
+    const pressed = bar ? idr.pressedIn(bar, clock()) : null;
+    idr.shown(clock(), { under: under ?? pressed });
     yesReady();
     clearTimeout(questionTimer);
     questionTimer = setTimeout(() => {
@@ -1057,7 +1058,8 @@ async function main() {
   window.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse') {
       atComputer();
-    } else if (!touching) {
+    } else if (e.pointerType === 'touch' && !touching) {
+      // A pen is no finger: whoever draws with one has keys by it.
       touching = true;
       padSeen();
     }

@@ -301,6 +301,13 @@ test('SPEC-7.2.10, SPEC-11.3.8: a finger that keeps pressing where the question 
   // Two fingers in turn: the last one is on the page, and the one before it there.
   q = asked([[700, 20, 9000], [300, 300, 9900]]);
   assert(q.needsMove(), 'another finger beside it hides the first');
+  // Two places in turn, the last of them far from Tillåt: the other is one
+  // that was pressed too (fynd 14).
+  q = asked([[700, 20, 8200], [300, 20, 9050], [700, 20, 9100], [300, 20, 9900]]);
+  q.finger(704, 22, 11_000, true);
+  assert(q.needsMove() && !q.yesCounts(11_000), 'the other of two places pressed in turn is a yes');
+  q.finger(500, 22, 11_500, true);
+  assert(q.yesCounts(11_500), 'a press away from both is none');
   // Long ago, or never in the row: nothing to wait for.
   assert(!asked([[700, 20, 6000], [300, 300, 9900]]).needsMove(), 'a press long ago');
   assert(!asked([[300, 300, 9900]]).needsMove(), 'a press on the page alone');
