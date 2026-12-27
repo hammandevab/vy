@@ -7,6 +7,7 @@
 
 import {
   PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, touchPad, finePixels, ARMED_MS, STICK_REACH,
+  idRules, FINGER_AWAY, YES_AFTER_MS,
 } from '../web/vy-webb.mjs';
 
 const tests = [];
@@ -213,6 +214,96 @@ test('SPEC-7.2.10: RB tapped goes down with the next button, for a while', () =>
   press(1, 'A', 21_000);
   pad.clear();
   same(pad.take(21_001), { state: [0, 0, 0, 0], pressed: 0, dx: 0, dy: 0, touched: false }, 'put away');
+});
+
+test('SPEC-7.2.10: RB that waits in vain is seen to wait no more', () => {
+  const { pad, press } = laid();
+  press(1, 'RB', 0);
+  pad.up(1, 80);
+  pad.take(80 + ARMED_MS);
+  assert(pad.shows().armed, 'it waits too short');
+  pad.take(81 + ARMED_MS);
+  assert(!pad.shows().armed, 'it is drawn as waiting for ever');
+  same((press(1, 'X', 82 + ARMED_MS), pad.take(83 + ARMED_MS).state[0]), PAD_BITS.X, 'and goes along');
+});
+
+test('SPEC-7.2.10: a finger the browser takes lets go, and is no tap', () => {
+  const { pad, press } = laid();
+  press(1, 'X', 0);
+  pad.down(2, 100, 300, 0);
+  pad.move(2, 100, 200);
+  same(pad.take(1).state[0], PAD_BITS.X, 'down');
+  pad.lost(1);
+  const t = pad.take(2);
+  assert(t.state[0] === 0 && y(t.state[1]) === -32767, 'the button is still down, or the stick went with it');
+  pad.lost(2);
+  same(pad.take(3).state, [0, 0, 0, 0], 'the stick');
+  // Taken, RB waits for nothing, and a lift that comes after it is nothing.
+  press(3, 'RB', 100);
+  pad.lost(3);
+  assert(pad.up(3, 110) === null && !pad.shows().armed, 'RB waits after it');
+  pad.down(4, 480, 120, 200);
+  pad.lost(4);
+  assert(pad.up(4, 210) === null, 'a finger that was taken clicks');
+});
+
+test('SPEC-7.2.10: two fingers on one button, and it is down till both are lifted', () => {
+  const { pad, press } = laid();
+  press(1, 'X', 0);
+  press(2, 'X', 5);
+  same(pad.take(6).state[0], PAD_BITS.X, 'both');
+  pad.up(1, 10);
+  let t = pad.take(11);
+  same([t.state[0], t.pressed], [PAD_BITS.X, 0], 'one lifted');
+  pad.up(2, 20);
+  t = pad.take(21);
+  same([t.state[0], t.pressed], [0, 0], 'both lifted');
+});
+
+test('SPEC-7.2.10: a turn not yet given is forgotten when it is put away, and a button turns nothing without the lock', () => {
+  const { pad } = laid();
+  pad.down(1, 480, 120, 0);
+  pad.move(1, 520, 120);
+  pad.move(1, 560, 120);
+  pad.clear();
+  pad.move(1, 700, 120);
+  same([pad.take(5).dx, pad.up(1, 6)], [0, null], 'put away');
+  const free = laid(false);
+  const b = free.plan.buttons.X;
+  assert(free.pad.down(1, b.x, b.y, 0) === 'button', 'no button');
+  for (let i = 1; i <= 8; i++) free.pad.move(1, b.x - 12 * i, b.y);
+  const t = free.pad.take(1);
+  same([t.dx, t.dy, t.state[0]], [0, 0, PAD_BITS.X], 'without the lock');
+});
+
+// Granskning 0204, fynd 2: a finger goes through the air, so that each press
+// of the same place was a move, and a place a page had the user tap a yes.
+test('SPEC-7.2.10, SPEC-11.3.8: a finger that keeps pressing where the question came says no yes', () => {
+  const row = { left: 0, top: 0, right: 844, bottom: 44 };
+  const asked = (fingers, at = 10_000) => {
+    const q = idRules();
+    for (const [px, py, ms] of fingers) q.finger(px, py, ms, py < 44);
+    q.pressed(at - 100);
+    assert(q.ask(at - 50, { visible: true, focused: true }), 'not asked');
+    q.shown(at, { under: q.pressedIn(row, at) });
+    return q;
+  };
+  let q = asked([[700, 20, 9900]]);
+  assert(q.needsMove(), 'a finger just there is not seen');
+  for (let i = 1; i <= 30; i++) q.finger(700 + (i % 7) * 4, 14 + (i % 5) * 4, 10_000 + 200 * i, true);
+  assert(q.needsMove() && !q.yesCounts(20_000), 'the same place pressed again is a yes');
+  q.finger(700 - FINGER_AWAY, 20, 20_000, true);
+  assert(!q.needsMove() && q.yesCounts(20_000), 'a press well away from there is none');
+  // Outside the row: it is seen, and the question stands its time anew.
+  q = asked([[700, 20, 9900]]);
+  q.finger(700, 300, 12_000, false);
+  assert(!q.needsMove() && !q.yesCounts(12_000 + YES_AFTER_MS - 1) && q.yesCounts(12_000 + YES_AFTER_MS), 'the time does not begin anew');
+  // Two fingers in turn: the last one is on the page, and the one before it there.
+  q = asked([[700, 20, 9000], [300, 300, 9900]]);
+  assert(q.needsMove(), 'another finger beside it hides the first');
+  // Long ago, or never in the row: nothing to wait for.
+  assert(!asked([[700, 20, 6000], [300, 300, 9900]]).needsMove(), 'a press long ago');
+  assert(!asked([[300, 300, 9900]]).needsMove(), 'a press on the page alone');
 });
 
 test('SPEC-7.2.10: without the lock only the stick\'s ring and the buttons are the gamepad\'s', () => {

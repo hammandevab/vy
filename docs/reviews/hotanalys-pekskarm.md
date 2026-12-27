@@ -35,12 +35,13 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
   släppet, med fliken synlig, dokumentet i fokus och ingen fråga framme (`lockRules`, SPEC-E.2.7),
   och kärnan prövar samma sak själv. Webbläsarens egen gest krävs inte här, för webbläsaren låser
   ingenting: en sida får inget den inte kunde få med en mus.
-  Sekunden räknas från att sidan har svarat på trycket: är sidan upptagen när fingret sätts ned
-  vägras inte det den ber om i just det trycket.
+  Sekunden räknas från trycket. Ett tryck som sidan inte har svarat på än räknas också efter den: en
+  upptagen sida får trycket senare än det gjordes, och kärnan prövar det då själv, med sin egen klocka.
 - **Utgången kan sidan aldrig täcka.** Knappen i hörnet ligger i webbvisningens dokument, över
   kontrollens lager och över canvasen, och sidan ritar bara i canvasen. Den står framme så länge
   låset gäller och släpper det som Escape gör (`b = 1`), och ett nytt lås kräver ett nytt tryck.
-  Telefonens egna sätt att lämna en sida är orörda. En flik som döljs eller ett fönster som tappar
+  Telefonens egna sätt att lämna en sida är orörda, och webbläsaren frågar inte först under det egna
+  låset. En flik som döljs eller ett fönster som tappar
   fokus släpper låset med `b = 2`.
 - **Raden.** Frågor (SPEC-11.3.8), koden för Vy-ID och att sidan har stannat tar alltid fram den
   riktiga raden över sidan, också mitt i spelet, och frågan om identitet släpper låset först. En sida
@@ -48,10 +49,21 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
   inte få något av att någon trycker på dess bild: webbvisningen tar inga lösenord och ett ja räknas
   bara i den riktiga raden. Kvar är att en ritad fråga kan lura någon som inte vet det. Därför står
   hörnets knapp alltid kvar på samma plats.
+- **Ett ja som ingen menade.** En fråga kan komma där ett finger just trycker, om och om igen, för att
+  sidan bad om det. Med en mus räknas ett ja då först när pekaren har flyttats; ett finger flyttas
+  alltid genom luften, så varje nytt tryck vore en flytt. Därför räknas ett finger som flyttat först när
+  det trycker utanför raden, och då börjar frågans tid om, eller minst 60 pixlar från det senaste trycket
+  i raden. Tryck i raden de senaste tre sekunderna före frågan räknas in, så att två fingrar som turas om
+  inte går förbi det. Kvar är någon som trycker på Tillåt med flit utan att läsa.
+- **Frågan syns hel.** Medan raden frågar, eller visar en kod, är allt annat i den borta utom ljudets
+  märke, och den är så hög som orden behöver, från 360 pixlars bredd.
+- **En dator med pekskärm.** Ett tryck med en mus släpper det egna låset, och från en mus eller en tangent
+  är låset webbläsarens igen och raden på sin plats.
 - **Ljudets märke** (SPEC-F.2.8) står i hörnet när raden är dold, och tystar sidan därifrån.
-- **Inget om telefonen.** Sidan får fjorton bitar, en spak i 127 steg och en rörelse, det samma som av
-  en riktig kontroll. Den får inte veta var knapparna är, hur många fingrar det är eller att det är en
-  pekskärm. Fönstrets storlek vet den sedan ABI 1.0.
+- **Lite om telefonen.** Sidan får fjorton bitar, en spak i 127 steg och en rörelse. Den får inte veta var
+  knapparna är, hur stor tummen är eller hur många fingrar det är. Men att det är den ritade kontrollen kan
+  den räkna ut: bara den ger en spak före någon knapp (SPEC-L.33.3), och dess rörelse går i steg om 2,6.
+  Alltså att det är en pekskärm. Fönstrets storlek, som säger nästan detsamma, vet den sedan ABI 1.0.
 - **Den riktiga kontrollen** läses bara medan fliken visas, dokumentet har fokus och raden inte frågar
   något, och bara de fyra första med webbläsarens standardlayout. Namnet på den läses aldrig. Vilan
   och stegen är klientens (SPEC-11.3.14), så en sliten spak går inte att känna igen.
@@ -68,7 +80,11 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 | Den riktiga: standardlayouten, vilan, stegen, vems den är och från när | `pad.mjs` |
 | Den ritade: nere bara med ett finger på, RB med nästa knapp, ett drag är inget klick | `pad.mjs` |
 | Prövningen före låset | `granskning 0144, fynd 5` i `granskning.mjs` |
-| Koden för Vy-ID syns hel i smala fönster | `served.mjs`, 360 till 844 px |
+| Koden och frågan syns hela i smala fönster | `served.mjs`, 360 till 844 px |
+| Samma ställe tryckt igen är inget ja | `granskning.mjs` (reglerna) och `served.mjs` (fingrar) |
+| Hörnets knapp överst, också över koden under låset | `served.mjs` |
+| En mus efter ett finger: låset och raden | `served.mjs` |
+| Ett finger som webbläsaren tar lyfter knappen | `pad.mjs` och `served.mjs` |
 
 ## Vad som inte är prövat
 

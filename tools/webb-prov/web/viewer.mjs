@@ -42,7 +42,7 @@ import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
-  PAD, PAD_ABI, PAD_BITS, padOf, padWatch, padLayout, touchPad, finePixels,
+  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, touchPad, finePixels,
 } from './vy-webb.mjs';
 
 /** The media type of a page's bare manifest (SPEC-7.2.1). */
@@ -640,7 +640,8 @@ async function main() {
   // What the page has saved is written before the browser leaves it.
   window.addEventListener('beforeunload', (e) => {
     if (!stopped && page.package?.storage) page.keep().catch(() => {});
-    if (stopped || !rules.underLock()) return;
+    // Not under the web view's own lock: no key there closes a tab.
+    if (stopped || ownLock || !rules.underLock()) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -775,6 +776,7 @@ async function main() {
     canvas.dataset.idNeedsMove = idr.needsMove() ? '1' : '';
   };
   const pointerIs = (e) => {
+    if (e.pointerType === 'touch') return;
     pointerAt = { x: e.clientX, y: e.clientY };
     if (idr.asking()) {
       idr.moved(e.clientX, e.clientY);
@@ -782,9 +784,18 @@ async function main() {
     }
   };
   window.addEventListener('pointermove', pointerIs, { capture: true, passive: true });
-  // A finger moves from one place to another through the air.
+  // A finger's press is no move by itself (idRules.finger).
+  const rowAt = () => document.querySelector('.bar').getBoundingClientRect();
   window.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') pointerIs(e);
+    if (e.pointerType !== 'touch') return;
+    pointerAt = { x: e.clientX, y: e.clientY };
+    const r = rowAt();
+    idr.finger(e.clientX, e.clientY, clock(), e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom);
+    if (!idr.asking()) return;
+    yesReady();
+    // Pressed outside the row, the question stands its time anew.
+    clearTimeout(questionTimer);
+    questionTimer = setTimeout(yesReady, YES_AFTER_MS);
   }, { capture: true, passive: true });
   /**
    * The question stands from now: Tillåt counts after YES_AFTER_MS, and,
@@ -795,7 +806,7 @@ async function main() {
     const bar = document.querySelector('.bar')?.getBoundingClientRect();
     const under = pointerAt && bar && pointerAt.x >= bar.left && pointerAt.x < bar.right
       && pointerAt.y >= bar.top && pointerAt.y < bar.bottom ? { ...pointerAt } : null;
-    idr.shown(clock(), { under });
+    idr.shown(clock(), { under: under ?? (bar ? idr.pressedIn(bar, clock()) : null) });
     yesReady();
     clearTimeout(questionTimer);
     questionTimer = setTimeout(() => {
@@ -974,7 +985,7 @@ async function main() {
       const all = [];
       for (const g of navigator.getGamepads?.() ?? []) {
         const state = padOf(g);
-        if (state) all.push({ id: g.index, state });
+        if (state && all.length < PADS) all.push({ id: g.index, state });
       }
       if (padOn) {
         padLay();
@@ -1001,7 +1012,8 @@ async function main() {
   };
   layer.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    if (stopped) return;
+    // A mouse's press has just put it away (atComputer), and is no finger on it.
+    if (stopped || !padOn) return;
     if (drawn.down(...finger(e), clock()) === null) return;
     layer.setPointerCapture(e.pointerId);
     // It is the page's from the first touch (SPEC-L.33.3).
@@ -1012,7 +1024,8 @@ async function main() {
     const what = drawn.up(e.pointerId, clock());
     if (stopped) return;
     if (audioGesture('pointerup', e)) audio.gesture();
-    if (what !== 'tap') return;
+    // The lock may have ended under the finger: then it is no click.
+    if (what !== 'tap' || !ownLock) return;
     // A tap where the view is turned is a click, as one of a locked mouse.
     idr.pressed(clock());
     const click = { x: 0.5 * canvas.clientWidth, y: 0.5 * canvas.clientHeight, button: 0 };
@@ -1030,10 +1043,29 @@ async function main() {
   document.addEventListener('gesturestart', (e) => {
     if (document.body.dataset.phone === '1') e.preventDefault();
   }, { passive: false });
+  // Whoever takes a mouse or a key is at a computer, with a touch screen
+  // perhaps: the lock is the browser's own from there on, and the row is
+  // back in its place. A mouse has nothing to do under the drawn gamepad:
+  // its press lets go of the lock.
+  const atComputer = () => {
+    if (!touching && document.body.dataset.phone !== '1') return;
+    touching = false;
+    if (ownLock) lockEnds(2);
+    document.body.dataset.phone = '';
+    padSeen();
+  };
   window.addEventListener('pointerdown', (e) => {
-    const was = touching;
-    touching = e.pointerType === 'touch';
-    if (was !== touching && !ownLock) padSeen();
+    if (e.pointerType === 'mouse') {
+      atComputer();
+    } else if (!touching) {
+      touching = true;
+      padSeen();
+    }
+  }, { capture: true, passive: true });
+  window.addEventListener('keydown', (e) => {
+    // The keys drawn on the telephone's own screen have no code, or 229.
+    const drawnKey = !e.code || e.code === 'Unidentified' || e.keyCode === 229;
+    if (!ownLock && e.isTrusted && !drawnKey) atComputer();
   }, { capture: true, passive: true });
 
   // The corner: lets go of the lock as Escape does, and without a lock
@@ -1057,6 +1089,8 @@ async function main() {
   const padButton = button('', () => {
     choice = padButton.textContent.endsWith('av') ? 'on' : 'off';
     try { localStorage.setItem(PAD_KEPT, choice); } catch {}
+    // Without it the row has its own place again.
+    if (choice === 'off') document.body.dataset.phone = '';
     padSeen();
     canvas.focus();
   });
@@ -1082,7 +1116,8 @@ async function main() {
   fullButtons[0].id = 'vy-full';
   if (byHand) document.getElementById('vy-exit')?.before(padButton, fullButtons[0]);
   // A page with the 3D layer that takes a gamepad is made for a lying screen.
-  const turn = element('p', { id: 'vy-turn' }, element('span', { textContent: 'Vänd telefonen: sidan är gjord för en liggande skärm.' }), fullButtons[1]);
+  const turn = element('p', { id: 'vy-turn' }, element('span', { textContent: 'Vänd telefonen: sidan är gjord för en liggande skärm.' }),
+    fullButtons[1], button('Stäng', () => { turn.remove(); canvas.focus(); }));
   if (byHand && gpu) main_.append(turn);
   padSeen();
 
@@ -1219,7 +1254,9 @@ async function main() {
       const was = running;
       running = modeText({ ...page.package, storage: h.keeps ? true : 'full' });
       if (rowText === was) rowText = running;
-      if (!rules.held() && !stopped) say(rowText, 'running');
+      if ((!rules.held() || ownLock) && !stopped) say(rowText, 'running');
+      // What it saves is no longer kept: said also where the row is hidden.
+      if (!h.keeps) document.body.dataset.row = '1';
       return;
     }
     // The requests of its own rooms (W4, stage B, SPEC-7.2.6), made here
@@ -1291,9 +1328,12 @@ async function main() {
     }
     move(at(e));
   });
-  // The page has one pointer: of several fingers it is told of the first.
-  const second = (e) => e.pointerType === 'touch' && !e.isPrimary;
+  // The page has one pointer: of several fingers on it it is told of the
+  // first, whatever fingers are on the drawn gamepad.
+  let first = null;
+  const second = (e) => e.pointerType === 'touch' && first !== e.pointerId;
   canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') first ??= e.pointerId;
     if (stopped || second(e)) return;
     canvas.focus();
     idr.pressed(clock());
@@ -1314,7 +1354,9 @@ async function main() {
     send(page.pointer('up', { ...at(e), x: -1, y: -1, button: 0, buttons: 0 }));
   });
   canvas.addEventListener('pointerleave', (e) => {
-    if (stopped || rules.held() || second(e)) return;
+    const other = second(e);
+    if (e.pointerType === 'touch' && !other) first = null;
+    if (stopped || rules.held() || other) return;
     nextMove = null;
     send(page.pointer('leave', { ms: clock() }));
   });
@@ -1336,7 +1378,13 @@ async function main() {
   document.addEventListener('visibilitychange', () => {
     if (stopped) return;
     const shown = document.visibilityState === 'visible';
-    if (!shown) letGo();
+    if (!shown) {
+      letGo();
+      // No frame comes meanwhile to say it: a button pressed now is no
+      // press when the page is back (SPEC-L.33.4).
+      watch.rest();
+      drawn.clear();
+    }
     // A question that was hidden counts its 0.7 s again (SPEC-11.3.8).
     if (idr.asking()) {
       if (shown) questionShown();

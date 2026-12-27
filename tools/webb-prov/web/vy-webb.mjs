@@ -1256,8 +1256,8 @@ const PAD_FULL = 32767;
 const PAD_STEPS = 127;
 const STICK_REST = 0.15;
 const TRIGGER_REST = 0.05;
-/** How many gamepads are looked at. */
-const PADS = 4;
+/** How many of the user's gamepads are looked at. */
+export const PADS = 4;
 
 const between = (v, low, high) => Math.min(high, Math.max(low, v));
 /** A part of the way, −1 to 1, in the client's steps. */
@@ -2082,6 +2082,11 @@ export function webId({
   };
 }
 
+/** So far from where a finger pressed before the question another press is meant for it, in CSS pixels. */
+export const FINGER_AWAY = 60;
+/** So long before a question a finger's press in the row's place still counts. */
+const FINGER_RECENT_MS = 3000;
+
 /**
  * The main thread's checks before the user is asked who they are
  * (SPEC-G.2.5, as the window's process makes them): a press it gave the
@@ -2091,7 +2096,7 @@ export function webId({
  * YES_AFTER_MS without a break (SPEC-11.3.8).
  */
 export function idRules() {
-  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null };
+  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null, fingers: [] };
   return {
     /** The viewer gave the page a press at `ms`. */
     pressed(ms) {
@@ -2121,6 +2126,30 @@ export function idRules() {
     /** The pointer is at `x`, `y`: when that is not where the question came under it, it has moved. */
     moved(x, y) {
       if (s.at && (x !== s.at.x || y !== s.at.y)) s.at = null;
+    },
+    /**
+     * A finger is laid at `x`, `y` at `ms`, in the row (`inRow`) or not. It
+     * goes from place to place through the air, so where it was says
+     * nothing of what it means: a question that came where a finger has
+     * been pressing waits for a press outside the row, and then stands its
+     * time anew, or for one well away from there (FINGER_AWAY). The same
+     * place pressed again is never a yes (granskning 0204, fynd 2).
+     */
+    finger(x, y, ms, inRow) {
+      s.fingers = [...s.fingers.slice(-7), { x, y, ms }];
+      if (!s.at) return;
+      if (!inRow) {
+        s.at = null;
+        s.shownAt = ms;
+      } else if (Math.hypot(x - s.at.x, y - s.at.y) >= FINGER_AWAY) {
+        s.at = null;
+      }
+    },
+    /** Where a finger last pressed inside `row` ({left, top, right, bottom}) shortly before `ms`, or null. */
+    pressedIn(row, ms) {
+      const there = s.fingers.filter((f) => ms - f.ms <= FINGER_RECENT_MS
+        && f.x >= row.left && f.x < row.right && f.y >= row.top && f.y < row.bottom).at(-1);
+      return there ? { x: there.x, y: there.y } : null;
     },
     /** Whether a yes waits for the pointer to move. */
     needsMove: () => s.asking && s.at !== null,
