@@ -52,9 +52,9 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 - **Ett ja som ingen menade.** En fråga kan komma där ett finger just trycker, om och om igen, för att
   sidan bad om det. Med en mus räknas ett ja då först när pekaren har flyttats; ett finger flyttas
   alltid genom luften, så varje nytt tryck vore en flytt. Därför räknas ett finger som flyttat först när
-  det trycker utanför raden, och då börjar frågans tid om, eller minst 60 pixlar från det senaste trycket
-  i raden. Tryck i raden de senaste tre sekunderna före frågan räknas in, så att två fingrar som turas om
-  inte går förbi det. Kvar är någon som trycker på Tillåt med flit utan att läsa.
+  det trycker utanför raden, och då börjar frågans tid om, eller minst 60 pixlar från varje ställe i raden
+  där det trycktes de senaste tre sekunderna före frågan. Inte heller två fingrar som turas om, eller två
+  ställen som sidan låter en trycka på växelvis, går förbi det. Kvar är någon som trycker på Tillåt med flit utan att läsa.
 - **Frågan syns hel.** Medan raden frågar, eller visar en kod, är allt annat i den borta utom ljudets
   märke, och den är så hög som orden behöver, från 360 pixlars bredd.
 - **En dator med pekskärm.** Ett tryck med en mus släpper det egna låset, och från en mus eller en tangent
