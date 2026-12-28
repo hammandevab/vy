@@ -357,6 +357,28 @@ pub fn free(land: &impl Land, p: V2, r: f32) -> bool {
     free
 }
 
+/// Whether a body may go straight from `from` to `to`, on foot: past what
+/// stands about, up no ledge, over no hole and into no water deeper than
+/// `deep`. For [`ways`](crate::ways).
+pub fn clear(land: &impl Land, gait: &Gait, from: V2, to: V2, deep: f32) -> bool {
+    let way = sub(to, from);
+    let far = crate::math::sqrt(way[0] * way[0] + way[1] * way[1]);
+    let n = crate::math::ceil(far / gait.radius.max(0.1)).clamp(1.0, 4096.0) as u32;
+    let mut was = from;
+    for k in 1..=n {
+        let p = add(from, way, k as f32 / n as f32);
+        let ok = land.ground(p).is_some()
+            && land.water(p) - land.height(p) <= deep
+            && free(land, p, gait.radius)
+            && goes(land, gait, was, p, land.height(was));
+        if !ok {
+            return false;
+        }
+        was = p;
+    }
+    true
+}
+
 /// `to` as far as the land lets a body go from `from`, `y` over the ground:
 /// along a wall when it meets one. One move, no longer than the body is wide.
 pub fn moves(land: &impl Land, gait: &Gait, from: V2, to: V2, y: f32) -> V2 {
@@ -473,6 +495,17 @@ mod tests {
             "{:?}",
             b.at
         );
+    }
+
+    #[test]
+    fn a_way_is_clear_when_one_can_walk_it() {
+        let mut yard = yard(|p| (p[0] < 8.0).then_some(if p[1] > 3.0 { 1.5 } else { 0.0 }));
+        yard.solids.push(Solid::Post([3.0, 0.0], 0.4));
+        let clear = |a, b| clear(&yard, &Gait::HUMAN, a, b, 0.4);
+        assert!(clear([0.0, 2.0], [6.0, 2.0]));
+        assert!(!clear([0.0, 0.0], [6.0, 0.0]), "through the post");
+        assert!(!clear([0.0, 0.0], [0.0, 5.0]), "up the ledge");
+        assert!(!clear([0.0, 2.0], [9.0, 2.0]), "over the edge");
     }
 
     #[test]

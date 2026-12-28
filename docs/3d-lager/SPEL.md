@@ -85,6 +85,43 @@ ett arbete per frame: `frame` i `modules/angen/src/lib.rs`.
 - Marken är sällan platt. Låt en funktion, som `height` i `modules/angen/src/world.rs`, svara på hur hög den
   är, och ställ allt på den. Reglerna behöver den inte.
 
+### Fötter som står
+
+Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bort det, var och en för sig:
+
+1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
+   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
+   konstanter. Gissa inte steglängden: springklippet i `modules/djupet` är 3,6 m långt på 0,73 s.
+2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
+   `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
+3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och
+   `feet.stand(...)` efter att posen är tagen: en fot ligger kvar där den är tills kroppen har kommit för långt
+   ifrån den, och tar då ett steg. I trappor sänks höften tills båda når.
+
+`vy_sdk::limb` är samma böjning för sig: `Limb::reach` för en hand till ett rep eller en fot till en sten.
+
+### Slagets takt
+
+`vy_sdk::beat::Beat { warn, blow, open }` är ett slags tre tider. Reglerna frågar `went(förut, nu)`, som säger
+`Bites` i exakt ett steg hur långt steget än är. Posen frågar `draws`, `lands` och `rests`: slaget dras tillbaka,
+hålls, släpps och är snabbast just när det biter. `stop(hårt)` är hur länge båda står stilla vid träffen (det hör
+till reglerna), `flinch` och `shake` är ryckt i kroppen och i ögat (låt spelaren stänga av det). `Tokens` håller hur
+många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står emellan, ur några få punkter lagda för hand.
+
+### Kameran bakom ryggen
+
+`vy_sdk::follow::Follow` vrids av spelaren och hittar sin egen plats: tillbaka från axeln så långt det är fritt, över
+den andra axeln när något är i vägen, upp när det inte finns plats alls. In går den fort och ut långsamt, och aldrig in
+i en vägg. Den ställer en enda fråga till sidan, `open(p)`: får ögat vara här? Med `Held::foe` satt hålls en hög
+motståndare i bild ända upp. `Veil` säger vilka saker som skymmer: rita dem som `Glass` med `veil.left(k)` som
+täckning, och utan sitt `Mesh`, så länge talet är under 1. En `Shape` räknas en gång per modell, vid laddningen.
+
+### Gnistor och det som hände
+
+`vy_sdk::burst` är gnistor som följer av ett nummer och en ålder: reglernas lista över vad som hänt räcker, och inget
+minns mellan två bilder. `Burst::air` faller, `Burst::water` stiger. `vy_sdk::once::Once` släpper igenom samma händelse
+en gång, också när rummet rättar den, och `Takes` väljer en annan inspelning än den förra.
+
 ## 5. Listan, i ordning
 
 Lagret tar sina delar i en bestämd ordning och vägrar en som kommer för sent (`E_DL_STATE`):

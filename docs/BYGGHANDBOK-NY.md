@@ -1063,6 +1063,16 @@ match bord.send() {
   det fullt starkt, vid det andra tyst. Utan `.at` hörs det lika överallt: musik, menyer, berättaren.
 - **Ett ljud som saknas.** `Clip::open(id).unwrap_or_default()` ger ett tyst klipp, så att sidan fungerar
   utan det.
+- **Många ljud i en fil.** `Voice::new(fil).part(från, prover)` spelar en bit av filen. En fil är en rad i
+  manifestet och ett av sidans 256 ljud, en bit är ingetdera. Lägg 10 ms tystnad mellan bitarna och börja
+  varje på en egen frame i filen (jämna 5 120 prover).
+- **Musik under tal.** `duck_over(TAL, MUSIK, 0.36, DuckTimes::SPEECH)` går ned mjukare, väntar mellan två
+  meningar och kommer långsamt igen. Säg `bord.soon(TAL)` i varje frame medan repliken hämtas, så är det
+  tyst vid första ordet. `bord.gate = 0.0` tystar allt, även ekots svans.
+- **Från ett stycke till ett annat.** `music.next` byter på taktstrecket, `music.fade_to(stycke, 1800.0)`
+  tonar över på tid och `music.fade_out` till tystnad.
+- **Vem som talar.** `vy_sdk::lines::Lines` är kön: en röst åt gången, efter vikt, och en replik som har
+  väntat för länge för att vara sann sägs inte. Den ger undertexten och hur mycket av den som syns.
 - **Två sorters ljud.** `shot` spelar en gång. `hold(namn, …)` ljuder så länge sidan nämner det i varje
   frame, och flyttar sig dit den säger.
 - **Musik.** Lagren i en `Tune` är lika långa och går i takt på provet. `music.layer(1, 0.0, 600.0)`
@@ -4014,6 +4024,43 @@ ett arbete per frame: `frame` i `modules/angen/src/lib.rs`.
   likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
 - Marken är sällan platt. Låt en funktion, som `height` i `modules/angen/src/world.rs`, svara på hur hög den
   är, och ställ allt på den. Reglerna behöver den inte.
+
+#### Fötter som står
+
+Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bort det, var och en för sig:
+
+1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
+   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
+   konstanter. Gissa inte steglängden: springklippet i `modules/djupet` är 3,6 m långt på 0,73 s.
+2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
+   `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
+3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och
+   `feet.stand(...)` efter att posen är tagen: en fot ligger kvar där den är tills kroppen har kommit för långt
+   ifrån den, och tar då ett steg. I trappor sänks höften tills båda når.
+
+`vy_sdk::limb` är samma böjning för sig: `Limb::reach` för en hand till ett rep eller en fot till en sten.
+
+#### Slagets takt
+
+`vy_sdk::beat::Beat { warn, blow, open }` är ett slags tre tider. Reglerna frågar `went(förut, nu)`, som säger
+`Bites` i exakt ett steg hur långt steget än är. Posen frågar `draws`, `lands` och `rests`: slaget dras tillbaka,
+hålls, släpps och är snabbast just när det biter. `stop(hårt)` är hur länge båda står stilla vid träffen (det hör
+till reglerna), `flinch` och `shake` är ryckt i kroppen och i ögat (låt spelaren stänga av det). `Tokens` håller hur
+många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står emellan, ur några få punkter lagda för hand.
+
+#### Kameran bakom ryggen
+
+`vy_sdk::follow::Follow` vrids av spelaren och hittar sin egen plats: tillbaka från axeln så långt det är fritt, över
+den andra axeln när något är i vägen, upp när det inte finns plats alls. In går den fort och ut långsamt, och aldrig in
+i en vägg. Den ställer en enda fråga till sidan, `open(p)`: får ögat vara här? Med `Held::foe` satt hålls en hög
+motståndare i bild ända upp. `Veil` säger vilka saker som skymmer: rita dem som `Glass` med `veil.left(k)` som
+täckning, och utan sitt `Mesh`, så länge talet är under 1. En `Shape` räknas en gång per modell, vid laddningen.
+
+#### Gnistor och det som hände
+
+`vy_sdk::burst` är gnistor som följer av ett nummer och en ålder: reglernas lista över vad som hänt räcker, och inget
+minns mellan två bilder. `Burst::air` faller, `Burst::water` stiger. `vy_sdk::once::Once` släpper igenom samma händelse
+en gång, också när rummet rättar den, och `Takes` väljer en annan inspelning än den förra.
 
 ### 5. Listan, i ordning
 

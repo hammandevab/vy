@@ -11,6 +11,8 @@
 //! - [`math`]: the numbers, for `no_std`.
 //! - [`walk`]: a body that walks, slides, leaps and falls on a ground given
 //!   as heights.
+//! - [`ways`]: which way to go round what stands between.
+//! - [`beat`]: the time of a blow: its warning, its bite and its weight.
 //! - [`wire`]: how a world is written as bytes and read again, without a
 //!   field that can be forgotten.
 //! - [`room`]: the room itself, a page's mirror of it, and
@@ -23,7 +25,9 @@
 
 extern crate alloc;
 
+pub mod beat;
 pub mod math;
 pub mod room;
 pub mod walk;
+pub mod ways;
 pub mod wire;
