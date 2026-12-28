@@ -342,6 +342,9 @@ fn words(why: &Failure) -> String {
             )
         }
         Failure::Taken => "Namnet är upptaget hos den här tjänsten.".to_string(),
+        Failure::Code => {
+            "Koden gäller inte. Hämta en ny på kontots sida i webbläsaren.".to_string()
+        }
         Failure::Wrong => "Fel namn eller lösenord.".to_string(),
         Failure::Wait => "För många försök. Vänta en stund och försök igen.".to_string(),
         Failure::Network(_) => "ID-tjänsten gick inte att nå.".to_string(),
@@ -414,6 +417,9 @@ fn run(
                     host: host.clone(),
                     made: None,
                 };
+                // A name with a code is an account made in a browser, taken
+                // here with a password of its own, whichever key was pressed.
+                let new = new || name.contains('+');
                 let got = match std::str::from_utf8(&password) {
                     Ok(text) if new => client::register(&mut service, &host, &name, text, clock()),
                     Ok(text) => client::login(&mut service, &host, &name, text, clock()),

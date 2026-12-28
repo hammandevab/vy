@@ -2558,9 +2558,12 @@ Inget lösenord till Vy-ID skrivs någonsin i en webbläsare. Det finns två vä
 Det som passnyckeln öppnar är webbläsaren, inte identiteten: webbläsaren har en egen nyckel som inte går
 att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
 
-**Ett konto som är gjort i en webbläsare öppnas bara med sina passnycklar.** Det går inte att logga in
-med i programmet VyberWeb än, och försvinner den enda passnyckeln går kontot inte att öppna igen. Därför
-ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
+**I programmet VyberWeb** tas ett sådant konto in med en kod (SPEC-7.2.14): `/konto` visar `ada_l+K7QM2RTX`,
+som skrivs som namn i VyberWeb, och där väljer man ett lösenord. Kontot är detsamma och har sedan båda
+vägarna in.
+
+**Tills dess öppnas ett konto från en webbläsare bara med sina passnycklar.** Försvinner den enda går det inte
+att öppna igen. Därför ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
 användarens konto hos Google, Apple eller Microsoft, så att den följer med till nästa telefon.)
 
 #### En inloggning, alla sajter
@@ -2719,6 +2722,8 @@ med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än
 | `pk-list` | webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
 | `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, webbnyckel, nonce, signatur | – |
 | `pk-delete` | webbnyckel, nonce, signatur | kontots nummer |
+| `pk-code` | webbnyckel, nonce, signatur | en kod på åtta tecken för programmet, i tio minuter |
+| `claim` | som `register`, med koden före noncen, signerad med den nya identiteten | certifikatet |
 | `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
 | `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
 
@@ -2791,7 +2796,6 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
   identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
   är densamma (steg 2).
-- Att logga in i programmet VyberWeb med ett konto som är gjort i en webbläsare.
 - Återställning av ett glömt lösenord eller en förlorad passnyckel (steg 3).
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   på en: sig själv, eller den i `VY_ID_TRUST`.

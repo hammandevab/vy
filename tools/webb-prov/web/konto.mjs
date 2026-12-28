@@ -173,6 +173,11 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
       const r = await id.ask('pk-remove', 'vy-id passkey remove 1\0', { before: joined(Uint8Array.of(what), which) });
       return r.status === 200 ? { ok: true } : of(r.status, { 409: 'sista' });
     },
+    /** A code the program VyberWeb takes this account with, or why not. */
+    async code() {
+      const r = await id.ask('pk-code', 'vy-id passkey code 1\0');
+      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status, { 409: 'lösen' });
+    },
     /** The account, and all that sites keep for it here. */
     async destroy() {
       const r = await id.ask('pk-delete', 'vy-id passkey delete 1\0');
@@ -242,6 +247,7 @@ export const WHY = {
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',
   sista: 'Det går inte: antingen är det enda vägen in i kontot, eller så har kontot redan så många det får.',
   nekad: 'Det gick inte. Passnyckeln hör inte till något konto här.',
+  lösen: 'Kontot har redan ett lösenord. Logga in med det i VyberWeb.',
   nej: 'Kontot får inte publicera här.',
   borta: 'Det finns inte längre.',
   många: 'Kontot har redan så många assistenter och nycklar det får. Ta bort en först.',
@@ -457,7 +463,7 @@ async function start() {
   };
 
   const day = (ms) => new Date(ms).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' });
-  const account = async (who) => {
+  const account = async (who, code = null) => {
     main.dataset.state = 'konto';
     h1.textContent = who.name;
     const has = await keys.list();
@@ -476,6 +482,16 @@ async function start() {
     };
     const row = (text, note, act) => element('li', {}, element('span', { textContent: text }), element('span', { className: 'fine', textContent: note }), act);
     const others = has.browsers.filter((b) => !b.here);
+    /** The code for the program: shown until something else is done here. */
+    const programme = async () => {
+      let r = await keys.code();
+      if (r.why === 'färsk') {
+        const again = await keys.login();
+        if (!again.ok) return again;
+        r = await keys.code();
+      }
+      return r.ok ? account(who, r.code) : r;
+    };
     const sites = yes.of(who.uid);
     show(
       element('section', {},
@@ -487,13 +503,19 @@ async function start() {
           const r = await keys.add();
           return r.ok ? account(who) : r;
         }, 'plain'),
-        has.passkeys.length === 1 && !has.password ? element('p', { className: 'fine', textContent: 'Lägg till en på en annan telefon eller dator också. Försvinner din enda passnyckel går kontot inte att öppna igen.' }) : null),
+        has.passkeys.length === 1 && !has.password ? element('p', { className: 'fine', textContent: 'Lägg till en på en annan telefon eller dator också. Försvinner din enda passnyckel, och du inte har valt ett lösenord i programmet, går kontot inte att öppna igen.' }) : null),
       element('section', {},
         element('h2', { textContent: 'Här är du inloggad' }),
         element('ul', {}, ...has.browsers.map((b) => row(b.here ? 'Den här webbläsaren' : 'En annan webbläsare', `sedan ${day(b.opened)}, till ${day(b.ends)}`,
           b.here ? button('Logga ut', async () => { await id.end().catch(() => {}); loggedOut(); }, 'link')
             : button('Logga ut', async () => { const r = await keys.remove(1, b.id); return r.ok ? account(who) : r; }, 'link')))),
         others.length > 1 ? button('Logga ut överallt utom här', async () => { const r = await keys.remove(2); return r.ok ? account(who) : r; }, 'plain') : null),
+      has.password ? null : element('section', {},
+        element('h2', { textContent: 'I programmet VyberWeb' }),
+        code ? element('p', { textContent: 'Öppna VyberWeb, tryck på Logga in och skriv det här som namn. Välj ett lösenord som du bara använder där, och tryck Skapa konto. Det gäller i tio minuter.' })
+          : element('p', { textContent: 'Använd samma konto i programmet på datorn. Du väljer ett lösenord där, och det fungerar sedan också om passnyckeln försvinner.' }),
+        code ? element('p', { className: 'code small', textContent: `${who.name}+${code}` }) : null,
+        button(code ? 'Ny kod' : 'Använd kontot i programmet', programme, 'plain')),
       sites.length ? element('section', {},
         element('h2', { textContent: 'Sajter som får veta vem du är' }),
         element('ul', {}, ...sites.map((s) => row(s, 'loggar in dig utan att fråga', button('Fråga mig igen', async () => { yes.drop(s); return account(who); }, 'link')))),

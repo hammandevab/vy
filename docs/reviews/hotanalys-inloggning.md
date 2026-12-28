@@ -38,6 +38,7 @@ ställer inte in något.
 | Den som lånar datorn lägger till en egen passnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot kräver en inloggning under de senaste tio minuterna, alltså personens passnyckel igen |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
 | Någon har fått en webbläsare inloggad | `/konto` visar alla, och loggar ut en eller alla andra |
+| Någon gissar koden som ger programmet kontot, eller lurar till sig den | Åtta tecken, tio minuter, en gång, och fem fel avslutar den. Den ges bara till en webbläsare som loggade in nyss, och bara för ett konto utan lösenord, så ett konto med ett kan ingen ta över med en kod. Koden står med namnet, och sidan säger att den skrivs i VyberWeb |
 | `passkeys` stjäls | Den har bara publika halvor |
 | Bottar tar namn | Ett namn i taget och webbläsare, högst åtta på en gång från en adress, och tjänstens vanliga gränser per minut. **Det stoppar inte den som har många adresser och tid**; det gjorde inte lösenorden heller |
 | Webbutfärdarens nyckel | Servern gör den själv, i en fil som bara den läser, bredvid `issuer.key`. Den gäller bara hos sajten som gjorde den |
@@ -53,7 +54,8 @@ ställer inte in något.
 - **`www.vyber.se` är det alla litar på.** Den som tar över den servern är vem som helst på alla sajter
   som tar dess konton. Det är priset för att ingen ska behöva ställa in något; en sajt som inte vill
   det har `VY_ID_TRUST=nej` eller sin egen tjänst.
-- **Försvinner kontots enda passnyckel är kontot borta.** Det finns ingen e-post att återställa med.
+- **Försvinner kontots enda passnyckel är kontot borta**, om man inte har tagit in det i VyberWeb med ett
+  lösenord. Det finns ingen e-post att återställa med.
 - **En webbläsare med ett elakt tillägg** ser allt som sidan ser.
 
 ## Test som bevisar begränsningen

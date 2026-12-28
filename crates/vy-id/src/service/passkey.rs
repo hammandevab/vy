@@ -167,6 +167,20 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// A code that gives the program VyberWeb an account that was made in a
+/// browser ([`Service::claim`]).
+pub(super) struct Claim {
+    code: [u8; webb::CODE_LEN],
+    until: u64,
+    /// How many times another code was tried for the account.
+    wrong: u8,
+}
+
+/// How long such a code holds, in milliseconds, and how many wrong ones
+/// end it.
+pub const CLAIM_MS: u64 = 10 * 60 * 1000;
+const CLAIM_TRIES: u8 = 5;
+
 /// A name held for a browser while the person makes the passkey.
 pub(super) struct Held {
     key: [u8; 32],
@@ -657,6 +671,115 @@ impl Service {
                 .u64(p.approved + webb::PAIRING_S)
                 .u8(u8::from(p.key == key));
         }
+        Some(ok(w))
+    }
+
+    /// `pk-code`: a code the program VyberWeb takes the account with
+    /// ([`Service::claim`]), for a browser opened moments ago of an account
+    /// that has no password.
+    pub(super) fn pk_code(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
+        let (uid, _, fresh) = match self.by_browser(tag::PK_CODE, body, r, now)? {
+            Ok(who) => who,
+            Err(no) => return Some(no),
+        };
+        if !fresh {
+            return Some(refuse(401, "log in again first"));
+        }
+        if !self.without_password(&uid) {
+            return Some(refuse(409, "the account has a password already"));
+        }
+        self.claims.retain(|_, c| c.until > now);
+        let mut raw = [0u8; webb::CODE_LEN];
+        (self.random)(&mut raw);
+        let code = raw.map(|b| webb::CODE_ALPHABET[usize::from(b & 31)]);
+        self.claims.insert(
+            uid,
+            Claim {
+                code,
+                until: now + CLAIM_MS,
+                wrong: 0,
+            },
+        );
+        let mut w = W::new();
+        w.u8(VERSION).put(&code);
+        Some(ok(w))
+    }
+
+    fn without_password(&self, uid: &Uid) -> bool {
+        let live = self.accounts.get(uid).and_then(|a| a.live.as_ref());
+        live.is_some_and(|l| l.level == level::PASSKEY)
+    }
+
+    /// `claim`: the account `name`, made in a browser, gets a password and
+    /// an identity, both made in the program that asks, for a code the
+    /// person was shown in a browser logged in there. As `register`, with
+    /// the code before the nonce; its number, its passkeys and its open
+    /// browsers are as they were, and it is opened with either from now on.
+    pub(super) fn claim(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
+        let name = std::str::from_utf8(r.str8()?).ok()?.to_string();
+        let kdf = crate::Kdf::read(&mut r)?;
+        let salt: [u8; 16] = r.arr()?;
+        let auth: [u8; 32] = r.arr()?;
+        let key: [u8; 32] = r.arr()?;
+        let sealed: [u8; SEALED] = r.arr()?;
+        let code: [u8; webb::CODE_LEN] = r.arr()?;
+        let nonce: [u8; NONCE] = r.arr()?;
+        let sig: [u8; 64] = r.arr()?;
+        if !r.done() {
+            return None;
+        }
+        if kdf != self.limits.kdf {
+            return Some(refuse(400, super::COST));
+        }
+        if auth == key || VerifyingKey::from_bytes(&auth).is_err() {
+            return Some(refuse(400, "malformed"));
+        }
+        if !self.signed(tag::CLAIM, body, &key, &sig) {
+            return Some(refuse(403, "the signature does not hold"));
+        }
+        if !self.take(&nonce, now) {
+            return Some(refuse(403, "the nonce does not hold"));
+        }
+        // The same words for a name nobody has, one that asked for no code
+        // and one whose code is another.
+        let no = || refuse(410, "the code does not hold: get a new one");
+        let Some(uid) = self.by_name.get(&name).copied() else {
+            return Some(no());
+        };
+        let Some(c) = self.claims.get_mut(&uid).filter(|c| c.until > now) else {
+            return Some(no());
+        };
+        if c.code != code {
+            c.wrong += 1;
+            if c.wrong >= CLAIM_TRIES {
+                self.claims.remove(&uid);
+            }
+            return Some(no());
+        }
+        self.claims.remove(&uid);
+        if !self.without_password(&uid) {
+            return Some(no());
+        }
+        let before = self.accounts[&uid].clone();
+        let mut account = before.clone();
+        let live = Live {
+            kdf,
+            salt,
+            auth,
+            key,
+            sealed,
+            created: before.live.as_ref().map_or(now / 1000, |l| l.created),
+            level: level::PASSWORD,
+        };
+        account.live = Some(live.clone());
+        let cert = self.cert(&account, &live, now);
+        self.keep(account);
+        if self.rewrite().is_err() {
+            self.keep(before);
+            return Some(refuse(500, "the account could not be kept"));
+        }
+        let mut w = W::new();
+        w.u8(VERSION).put(&cert);
         Some(ok(w))
     }
 

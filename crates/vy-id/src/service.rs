@@ -141,7 +141,7 @@ const COST: &str = "the password's key is not made at the cost this service says
 
 /// What is asked of the service that has the accounts, and of no site that
 /// takes them from it.
-const OWN_VERBS: [&str; 14] = [
+const OWN_VERBS: [&str; 16] = [
     "params",
     "register",
     "login",
@@ -155,6 +155,8 @@ const OWN_VERBS: [&str; 14] = [
     "pk-list",
     "pk-remove",
     "pk-delete",
+    "pk-code",
+    "claim",
     "pass",
 ];
 
@@ -331,6 +333,8 @@ pub struct Service {
     passkeys: Vec<passkey::Passkey>,
     /// The names held while the person makes a passkey, by name.
     held_names: HashMap<String, passkey::Held>,
+    /// The codes that give the program an account made in a browser.
+    claims: HashMap<Uid, passkey::Claim>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so
     /// that a browser waiting for its code takes nothing from what the
     /// address may ask of the service else.
@@ -427,6 +431,7 @@ impl Service {
             wrong: HashMap::new(),
             passkeys: Vec::new(),
             held_names: HashMap::new(),
+            claims: HashMap::new(),
             waited: HashMap::new(),
             trusted: None,
             _lock: None,
@@ -793,6 +798,8 @@ impl Service {
             "pk-list" => self.pk_list(body, r, now),
             "pk-remove" => self.pk_remove(body, r, now),
             "pk-delete" => self.pk_delete(body, r, now),
+            "pk-code" => self.pk_code(body, r, now),
+            "claim" => self.claim(body, r, now),
             "pass" => self.pass(r, now),
             "pass-in" => self.pass_in(r, now),
             _ => return refuse(404, "not found"),

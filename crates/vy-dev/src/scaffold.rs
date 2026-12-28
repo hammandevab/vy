@@ -309,7 +309,10 @@ RUN apt-get update \
 ARG VY={vy}
 WORKDIR /vy
 RUN git init -q . \
-    && git fetch -q --depth 1 https://github.com/hammandevab/vy "$VY" \
+    && for paus in 5 20 60 0; do \
+         git fetch -q --depth 1 https://github.com/hammandevab/vy "$VY" && break; \
+         [ "$paus" != 0 ] && sleep "$paus" || exit 1; \
+       done \
     && git checkout -q FETCH_HEAD
 RUN cargo build --release --locked -p vy-dev
 # Webbvisningen, som visar sidan i en vanlig webbläsare.

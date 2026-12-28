@@ -106,6 +106,11 @@ pub mod tag {
     pub const PK_REMOVE: &[u8] = b"vy-id passkey remove 1\0";
     /// The account removed.
     pub const PK_DELETE: &[u8] = b"vy-id passkey delete 1\0";
+    /// A code for the program VyberWeb to take an account with that was made
+    /// in a browser, asked for by a browser of it.
+    pub const PK_CODE: &[u8] = b"vy-id passkey code 1\0";
+    /// The program takes it: a password and an identity, by that identity.
+    pub const CLAIM: &[u8] = b"vy-id claim 1\0";
     /// What a page of the service's own site asks the site for, by the web
     /// key of a browser that is logged in there.
     pub const SITE: &[u8] = b"vy-id site 1\0";

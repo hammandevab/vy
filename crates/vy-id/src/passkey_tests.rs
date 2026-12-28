@@ -508,6 +508,82 @@ fn spec_7_2_11_the_person_sees_and_ends_what_is_open() {
     assert!(eva.who(s, now).is_some());
 }
 
+/// SPEC-7.2.14: an account made in a browser is taken into the program
+/// VyberWeb with a code from a browser that was opened moments ago: the same
+/// account, with a password, and its passkeys as they were.
+#[test]
+fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
+    let s = &mut home();
+    struct T<'a>(&'a mut Service, u64);
+    impl client::Transport for T<'_> {
+        fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+            let a = self.0.reply(verb, body, self.1, None);
+            Ok((a.status, a.body))
+        }
+        fn key_file(&mut self) -> Result<String, String> {
+            Ok(self.0.key_file())
+        }
+    }
+    let word = "en lång fras om älgar";
+    let take = |s: &mut Service, name: &str, now: u64| {
+        client::register(&mut T(s, now), HOST, name, word, now / 1000)
+    };
+    let (b, d) = (Browser::at(HOST, 31), Device::new(b"31"));
+    made(s, "ada", &b, &d);
+    let uid = b.who(s, NOW).unwrap().uid;
+    let code = |s: &mut Service, now: u64| {
+        let a = b.ask(s, "pk-code", tag::PK_CODE, &[], now);
+        assert_eq!(a.status, 200, "{}", said(&a));
+        String::from_utf8(a.body[1..].to_vec()).unwrap()
+    };
+    // Not without the code, nor with another, nor for another's name.
+    assert_eq!(take(s, "ada", NOW).unwrap_err(), client::Failure::Taken);
+    let c = code(s, NOW);
+    for bad in ["ada+AAAAAAAA", "ada+", "ada+AAAA", "eva+AAAAAAAA"] {
+        assert_eq!(take(s, bad, NOW).unwrap_err(), client::Failure::Code);
+    }
+    assert_eq!(
+        take(s, &format!("eva+{c}"), NOW).unwrap_err(),
+        client::Failure::Code
+    );
+    // As a person writes it.
+    let written = format!("ada+{} {}", c[..4].to_lowercase(), &c[4..]);
+    let ada = take(s, &written, NOW).unwrap();
+    assert_eq!((ada.who().uid, ada.who().name.as_str()), (uid, "ada"));
+    // Once, and an account with a password gets no more of them.
+    assert_eq!(take(s, &written, NOW).unwrap_err(), client::Failure::Code);
+    assert_eq!(b.ask(s, "pk-code", tag::PK_CODE, &[], NOW).status, 409);
+    // Opened with either from now on, and still the same browser's.
+    let in_program = client::login(&mut T(s, NOW), HOST, "ada", word, NOW / 1000).unwrap();
+    assert_eq!(in_program.who().uid, uid);
+    assert_eq!(b.login(s, &d, NOW).status, 200);
+    assert_eq!(b.who(s, NOW).unwrap().uid, uid);
+
+    // Five wrong ones end a code; ten minutes do; and it takes a login of
+    // moments ago to get one.
+    let (b, d) = (Browser::at(HOST, 32), Device::new(b"32"));
+    made(s, "eva", &b, &d);
+    let ask = |s: &mut Service, now: u64| b.ask(s, "pk-code", tag::PK_CODE, &[], now);
+    let a = ask(s, NOW);
+    let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
+    for _ in 0..5 {
+        assert!(take(s, "eva+AAAAAAAA", NOW).is_err());
+    }
+    assert!(take(s, &format!("eva+{c}"), NOW).is_err(), "five wrong");
+    let a = ask(s, NOW);
+    let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
+    let late = NOW + 10 * 60 * 1000;
+    assert!(take(s, &format!("eva+{c}"), late).is_err(), "too late");
+    assert_eq!(ask(s, late).status, 401);
+    // A removed account is nobody's to take.
+    assert_eq!(b.login(s, &d, late).status, 200);
+    let a = ask(s, late);
+    let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
+    let gone = b.ask(s, "pk-delete", tag::PK_DELETE, &[], late);
+    assert_eq!(gone.status, 200);
+    assert!(take(s, &format!("eva+{c}"), late).is_err(), "removed");
+}
+
 #[test]
 fn spec_7_2_11_a_new_password_ends_every_passkey() {
     let s = &mut home();
