@@ -1098,6 +1098,7 @@ async function main() {
     const drawnKey = !e.code || e.code === 'Unidentified' || e.keyCode === 229;
     if (!e.isTrusted || drawnKey) return;
     keysUsed = true;
+    computer = true;
     // Where the browser has no lock of its own, the web view's is the only one.
     if (!ownLock && typeof canvas.requestPointerLock === 'function') atComputer();
   }, { capture: true, passive: true });

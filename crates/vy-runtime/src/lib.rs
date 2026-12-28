@@ -383,8 +383,8 @@ pub struct Options {
     /// client the main process holds the cache and hands a tab process
     /// the code it has for the module ([`CompileCache::Host`]).
     pub compile_cache: CompileCache,
-    /// Lines of the page's log that begin with [`MARK`] are marks and not
-    /// lines: [`Runtime::parts`] says what lies between them. For tools
+    /// Lines of the page's log at the lowest level (debug) that begin with
+    /// [`MARK`] are marks and not lines: [`Runtime::parts`] says what lies between them. For tools
     /// that weigh a page; off in a client, which has no use for them.
     pub marks: bool,
 }
