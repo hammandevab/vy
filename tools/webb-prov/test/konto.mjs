@@ -13,8 +13,11 @@ import { randomBytes, webcrypto } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root, freePort, servedSite, startServe, eventPage, eventBars } from './common.mjs';
-import { askedBy, wayBack, publicOf, saidYes, toUrl, fromUrl } from '../web/konto.mjs';
+import {
+  root, freePort, servedSite, startServe, eventPage, eventBars, keptPage, keptBars, vyId,
+} from './common.mjs';
+import { askedBy, wayBack, publicOf, saidYes, toUrl, fromUrl, known, assistantIn } from '../web/konto.mjs';
+import { commandFor } from '../web/bygg.mjs';
 
 const dump = process.argv.includes('--dump') ? process.argv[process.argv.indexOf('--dump') + 1] : null;
 let failed = 0;
@@ -56,6 +59,11 @@ const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   yes.drop('a.example');
   storage.setItem('vy-id-sajter', '[1');
   check(once && !yes.has('a.example', ada), 'a yes is one account\'s, for one site, and can be taken back');
+  check(known('claude.ai') === 'Claude' && known('claude.ai.evil.example') === null && known('evilclaude.ai') === null
+    && known('chatgpt.com') === 'ChatGPT' && known('localhost') !== null && known('localhost.evil.example') === null,
+  'an assistant is called by its name only at its own host');
+  check(assistantIn(`?assistent=${'0f'.repeat(16)}`)?.length === 16 && assistantIn('?assistent=0f') === null && assistantIn('') === null, 'an assistant\'s request in the address');
+  check(commandFor('https://a.example/_vy/mcp', 'vybk_0f') === 'claude mcp add --transport http vy https://a.example/_vy/mcp --header "Authorization: Bearer vybk_0f"', 'the line with the link and the key');
   const bytes = randomBytes(200);
   check(Buffer.compare(Buffer.from(fromUrl(toUrl(new Uint8Array(bytes)))), bytes) === 0, 'base64 for URLs, there and back');
 }
@@ -74,12 +82,19 @@ const page = (host) => ({
   },
   wasm: eventPage({ idSign: true }),
 });
-const [siteA, siteB] = [servedSite([], [page(hostA)]), servedSite([], [page(hostB)])];
+// A page somebody publishes: it counts its keys and remembers them.
+const kept = {
+  name: 'raknare',
+  draft: { ...hello, name: 'Räknare', memory_max: 2, summary: 'Räknar tangenter och minns dem.', capabilities: { storage: { quota_kb: 1 } } },
+  wasm: keptPage(),
+};
+const [siteA, siteB] = [servedSite([], [page(hostA), kept]), servedSite([], [page(hostB)])];
 const dirs = [mkdtempSync(join(tmpdir(), 'vy-konto-a-')), mkdtempSync(join(tmpdir(), 'vy-konto-b-'))];
 const profile = mkdtempSync(join(tmpdir(), 'vy-konto-chrome-'));
 let [serveA, serveB, chrome] = [];
 try {
-  serveA = await startServe(siteA, portA, { idDir: dirs[0], hostName: hostA });
+  // It shows people's pages, and its build service does not answer.
+  serveA = await startServe(siteA, portA, { idDir: join(dirs[0], 'id'), hostName: hostA, args: ['--sidor-browser', '--bygg-url', 'http://127.0.0.1:9'] });
   const known = (await (await fetch(`http://127.0.0.1:${portA}/.well-known/vy-id`)).text()).split('\n').find((l) => l.startsWith('vy-id1 '));
   serveB = await startServe(siteB, portB, { idDir: dirs[1], hostName: hostB, trust: known });
   console.log(`the accounts at ${hostA}, another site at ${hostB} that takes them`);
@@ -103,10 +118,12 @@ try {
   let next = 1;
   const waiting = new Map();
   const went = [];
+  const requests = [];
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     waiting.get(msg.id)?.(msg);
     waiting.delete(msg.id);
+    if (msg.method === 'Network.requestWillBeSent') requests.push(msg.params.request.url);
     if (msg.method === 'Page.frameNavigated') went.push(msg.params.frame.url + (msg.params.frame.urlFragment ?? ''));
   };
   const send = (method, params = {}) => new Promise((ok, fail) => {
@@ -131,7 +148,7 @@ try {
 
   /** What the tab shows: the login and account page, or a page's row. */
   const seen = () => evaluate(`(() => {
-    const m = document.getElementById('konto');
+    const m = document.getElementById('konto') ?? document.getElementById('bygg');
     const b = document.getElementById('vy-id');
     return { at: location.host + location.pathname, search: location.search, hash: location.hash,
       state: m?.dataset.state ?? document.body?.dataset.state ?? '', h1: m?.querySelector('h1')?.textContent ?? '',
@@ -149,7 +166,7 @@ try {
     await sleep(150);
   };
   const press = async (label) => {
-    const find = `[...document.querySelectorAll('#konto button, #vy-id button, #konto summary')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled)`;
+    const find = `[...document.querySelectorAll('main button, #vy-id button, main summary')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled)`;
     for (const end = Date.now() + 10000; Date.now() < end; await sleep(80)) if (await evaluate(`!!${find}`).catch(() => false)) break;
     const at = await evaluate(`(() => { const b = ${find}; if (!b) return null; b.scrollIntoView({ block: 'center' });
       const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -266,6 +283,82 @@ try {
   const csp = framed.headers.get('content-security-policy') ?? '';
   check(csp.includes("frame-ancestors 'none'") && csp.includes("script-src 'self'") && !csp.includes('unsafe-inline')
     && framed.headers.get('cache-control')?.includes('no-cache'), `/logga-in: ${csp}; ${framed.headers.get('cache-control')}`);
+
+  // ---- the link and the key for an assistant ----
+  await open(`http://${hostA}/bygg`);
+  s = await until((x) => x.state === 'inne');
+  check(s.state === 'inne' && s.text.includes(`http://${hostA}/_vy/mcp`) && s.text.includes('Byggtjänsten är inte igång'),
+    `/bygg: ${s.state}, the link is there, and that nothing is built just now`);
+  await picture('bygg');
+  await press('Gör en nyckel');
+  s = await until((x) => /vybk_[0-9a-f]{64}/.test(x.text));
+  const made = s.text.match(/vybk_[0-9a-f]{64}/)?.[0] ?? '';
+  const mcp = (bearer, body) => fetch(`http://127.0.0.1:${portA}/_vy/mcp`, {
+    method: 'POST', headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: JSON.stringify(body),
+  });
+  const tools = await mcp(made, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'prov', version: '1' } } });
+  check(tools.status === 200 && (await tools.json()).result?.serverInfo, `an assistant with the key: ${tools.status}`);
+  await picture('bygg-nyckel');
+  // An assistant that asks, as claude.ai does: from its own page to ours, and back.
+  const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+  const ask = async (callback) => {
+    const reg = await (await fetch(`http://127.0.0.1:${portA}/_vy/mcp/register`, { method: 'POST', body: JSON.stringify({ redirect_uris: [callback] }) })).json();
+    return `http://${hostA}/_vy/mcp/authorize?${new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: callback, code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', code_challenge_method: 'S256', state: 'x' })}`;
+  };
+  await open(await ask(CALLBACK));
+  s = await until((x) => x.state === 'assistent' && x.buttons.includes('Tillåt'));
+  check(s.h1 === 'Koppla Claude?' && s.text.includes('claude.ai') && s.buttons.slice(0, 2).join() === 'Tillåt,Nej', `an assistant asks: "${s.h1}" [${s.buttons.join(', ')}]`);
+  await picture('koppla');
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['https://claude.ai/*'] });
+  went.length = 0;
+  let asked = null;
+  requests.length = 0;
+  await press('Tillåt');
+  for (const end = Date.now() + 10000; !asked && Date.now() < end; await sleep(100)) asked = requests.find((u) => u.startsWith(CALLBACK));
+  check(/[?&]code=vyac_/.test(asked ?? '') && asked.includes('state=x'), `Tillåt: back to ${asked?.split('=')[0]}=… with its state`);
+  await open(await ask('https://evil.example/tillbaka'));
+  s = await until((x) => x.state === 'assistent' && x.buttons.includes('Tillåt'));
+  check(s.h1 === 'Koppla en assistent?' && s.text.includes('Vi känner inte igen evil.example'), `one nobody knows is said to be: "${s.said}"`);
+  await open(`http://${hostA}/bygg`);
+  s = await until((x) => x.state === 'inne');
+  check(s.text.includes('claude.ai') && !s.text.includes('evil.example') && s.buttons.filter((b) => b === 'Ta bort').length === 2, `both are listed: ${s.buttons.join(', ')}`);
+
+  // ---- a page somebody has published, in the browser ----
+  const file = join(dirs[0], 'bo.identity');
+  vyId(['register', hostA, 'bo_ek', '--file', file]);
+  const at = (path, body) => fetch(`http://127.0.0.1:${portA}${path}`, { method: 'POST', body }).then(async (r) => ({ status: r.status, body: new Uint8Array(await r.arrayBuffer()) }));
+  const nonce = (await at('/_vy/id/nonce', Uint8Array.of(1))).body.slice(1, 89);
+  const yes = Buffer.from(vyId(['assert', `vy://${hostA}`, Buffer.from(nonce).toString('hex'), '--file', file]).trim(), 'hex');
+  const ticket = (await at('/_vy/sidor/open', new Uint8Array([1, ...nonce, ...yes]))).body.slice(1, 33);
+  const token = (await at('/_vy/sidor/create', new Uint8Array([1, ...ticket]))).body.slice(1, 33);
+  const key64 = readFileSync(join(siteA.dir, 'dev.key.pub'), 'utf8').match(/[0-9a-f]{64}/)[0];
+  const up = await at('/_vy/sidor/upload/raknare', new Uint8Array([1, ...token, ...Buffer.from(key64, 'hex'), ...readFileSync(join(siteA.dir, 'raknare.vyp'))]));
+  const link = new TextDecoder().decode(up.body).trim();
+  check(up.status === 200 && link === `http://${hostA}/~bo-ek/raknare`, `published: ${up.status} ${link}`);
+  const pressed = async (code, n) => { for (let i = 0; i < n; i++) { for (const t of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type: t, code, key: 'a', windowsVirtualKeyCode: 65 }); } };
+  const count = async () => {
+    const px2 = await evaluate(`(() => { const c = document.getElementById('vy'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let s = ''; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000)); return btoa(s); })()`);
+    return keptBars(Buffer.from(px2, 'base64'), 800);
+  };
+  await open(link);
+  s = await until((x) => x.state === 'running');
+  const by = await evaluate("document.querySelector('.by')?.textContent ?? ''");
+  await pressed('KeyA', 3);
+  await sleep(1500);
+  const first = await count();
+  await picture('en-anvandares-sida');
+  await open(link);
+  await until((x) => x.state === 'running');
+  await sleep(500);
+  const again = await count();
+  await open(`http://${hostA}/webb/raknare`);
+  await until((x) => x.state === 'running');
+  await sleep(500);
+  const sites = await count();
+  check(s.state === 'running' && by === 'av bo_ek' && s.buttons.length === 0, `${link}: ${s.state}, "${by}", and no login in its row`);
+  check(first[0] === 3 && again[0] === 3 && sites[0] === 0, `it remembers its own (${first} and ${again}), and the site's page of the same name does not have it (${sites})`);
 
   // ---- one more passkey, and the first removed ----
   await open(`http://${hostA}/konto`);

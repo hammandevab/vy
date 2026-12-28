@@ -43,7 +43,7 @@ use vy_serve::{start, Config};
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-dir <dir>] [--bygg-url http://<host>:<port>] [--quiet]"
+        "usage: vy-serve [--dir <dir>] [--port <n>] [--bind <addr>] [--host-name <host[:port]>] [--public-key <dev.key.pub>] [--id-dir <dir>] [--behind-proxy] [--brev-relay] [--sidor-zone <zone>] [--sidor-browser] [--sidor-dir <dir>] [--bygg-url http://<host>:<port>] [--quiet]"
     );
     ExitCode::from(2)
 }
@@ -65,6 +65,8 @@ fn main() -> ExitCode {
     // 0109): an ID service is no relay by itself.
     let mut brev_relay = env("VY_BREV_RELAY").is_some_and(|v| v == "1");
     let mut sidor_zone = env("VY_SIDOR_ZONE");
+    // Users' pages in a browser, at /~<name>/ on the site itself.
+    let mut sidor_in_browser = env("VY_SIDOR_BROWSER").is_some_and(|v| v == "1");
     let mut bygg_url = env("VY_BYGG_URL");
     let mut sidor_dir = env("VY_SIDOR_DIR");
     let names = |var: &str| -> Vec<String> {
@@ -121,6 +123,7 @@ fn main() -> ExitCode {
             "--behind-proxy" => behind_proxy = true,
             "--brev-relay" => brev_relay = true,
             "--sidor-zone" => sidor_zone = value(),
+            "--sidor-browser" => sidor_in_browser = true,
             "--sidor-dir" => sidor_dir = value(),
             "--bygg-url" => bygg_url = value(),
             "--quiet" => quiet = true,
@@ -153,19 +156,20 @@ fn main() -> ExitCode {
             .and_then(|d| std::path::Path::new(d).parent())
             .map(|p| p.join("sidor"))
     });
-    if let (Some(dir), Some(zone), true) = (
+    if let (Some(dir), true, true) = (
         &sidor_dir,
-        &sidor_zone,
+        sidor_zone.is_some() || sidor_in_browser,
         env("RAILWAY_PUBLIC_DOMAIN").is_some(),
     ) {
         let mounted =
             env("RAILWAY_VOLUME_MOUNT_PATH").is_some_and(|mount| dir.starts_with(mount.trim_end()));
         if !mounted {
             eprintln!(
-                "sidor: NO users' pages under *.{zone}: {} is not on a volume, and pages kept there would be gone at the next deploy",
+                "sidor: NO users' pages: {} is not on a volume, and pages kept there would be gone at the next deploy",
                 dir.display()
             );
             sidor_zone = None;
+            sidor_in_browser = false;
         }
     }
     let config = Config {
@@ -181,6 +185,7 @@ fn main() -> ExitCode {
         id_trust,
         id_fleeting: false,
         sidor_zone,
+        sidor_in_browser,
         sidor_dir,
         sidor_blocked,
         sidor_removed,

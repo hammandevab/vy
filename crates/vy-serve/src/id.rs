@@ -144,6 +144,32 @@ impl Hosted {
             .is_some_and(|s| s.webb_holds(uid, key, now))
     }
 
+    /// What the service answers `verb` at `now`, for the tests of times.
+    #[cfg(test)]
+    pub(crate) fn at(&self, verb: &str, body: &[u8], now: u64) -> Vec<u8> {
+        let mut service = self.service();
+        let service = service.as_mut().expect("a service");
+        service.reply(verb, body, now, None).body
+    }
+
+    /// Who asks this site for something with `body` ([`Service::browser`]):
+    /// on a site that gives accounts, and nowhere else.
+    pub(crate) fn browser(
+        &self,
+        body: &[u8],
+        asked: usize,
+        now: u64,
+    ) -> Result<([u8; 16], String, bool), Reply> {
+        let mut service = self.service();
+        let Some(service) = service.as_mut().filter(|s| s.trusted().is_none()) else {
+            return Err(text(404, "not found"));
+        };
+        service.browser(body, asked, now).map_err(|a| {
+            Reply::new(a.status, a.body, "text/plain; charset=utf-8")
+                .header("Cache-Control", "no-store")
+        })
+    }
+
     /// The key the service signs with, as hex, for the operator: of one
     /// with accounts of its own.
     pub(crate) fn public_key(&self) -> Option<String> {

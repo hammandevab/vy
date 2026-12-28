@@ -128,6 +128,15 @@ pub const RESERVED: [&str; 11] = [
 const CACHE_BYTES: usize = 256 * 1024 * 1024;
 /// The file of the zone's key in the directory.
 pub const ZONE_KEY_FILE: &str = "zone.key";
+/// Where users' pages are on the site itself, in a browser: `/~ada/spel`.
+pub const IN_BROWSER: &str = "/~";
+/// What visitors have reported, a line each, beside the accounts.
+pub const REPORTS_FILE: &str = "reports.log";
+/// The most reports an hour, the most characters of one, and the most bytes
+/// that are kept of them; past that they are only in the server's log.
+const REPORTS_PER_HOUR: usize = 60;
+const REPORT_CHARS: usize = 300;
+const MAX_REPORTS_BYTES: u64 = 1024 * 1024;
 /// The file of the key the site's connector for assistants signs its
 /// clients' ids with (`mcp/oauth.rs`), in the directory.
 pub const CONNECTOR_KEY_FILE: &str = "mcp.key";
@@ -252,12 +261,16 @@ struct Inner {
     bytes: u64,
     /// What an upload leaves free on the volume.
     min_free: u64,
+    /// When the reports of the last hour came.
+    reports: VecDeque<u64>,
 }
 
 /// A user's package as it is served.
-struct Loaded {
+pub(crate) struct Loaded {
     modified: Option<SystemTime>,
-    manifest: Manifest,
+    pub(crate) manifest: Manifest,
+    /// Whether the web view runs it.
+    pub(crate) fit: crate::Fit,
     identity: Hash,
     package: Arc<Vec<u8>>,
     package_etag: String,
@@ -286,6 +299,12 @@ pub(crate) enum ZoneHost {
 /// The site's users' pages, when the site has a zone for them.
 pub(crate) struct Sidor {
     zone: OnceLock<String>,
+    /// The site's origin (`https://www.vyber.se`), when it shows users'
+    /// pages in a browser at [`IN_BROWSER`].
+    shown_at: OnceLock<String>,
+    /// Whether the zone is not in DNS: its hosts are names only, and no
+    /// address under them is said to anybody.
+    names_only: std::sync::atomic::AtomicBool,
     inner: Mutex<Option<Inner>>,
     cache: Mutex<Cache>,
     in_flight: AtomicUsize,
@@ -340,6 +359,8 @@ impl Sidor {
     pub(crate) fn new() -> Sidor {
         Sidor {
             zone: OnceLock::new(),
+            shown_at: OnceLock::new(),
+            names_only: std::sync::atomic::AtomicBool::new(false),
             inner: Mutex::new(None),
             cache: Mutex::new(Cache::default()),
             in_flight: AtomicUsize::new(0),
@@ -397,6 +418,7 @@ impl Sidor {
             max_bytes,
             bytes: 0,
             min_free: MIN_FREE_BYTES,
+            reports: VecDeque::new(),
         };
         let removed: HashSet<String> = removed.iter().map(|n| n.trim().to_string()).collect();
         let entries =
@@ -448,6 +470,132 @@ impl Sidor {
         *self.inner() = Some(inner);
         let _ = self.zone.set(zone);
         Ok(count)
+    }
+
+    /// Show users' pages in a browser too, on the site itself at `origin`:
+    /// `/~<label>/<page>`. `names_only` when the zone has no DNS, so that
+    /// is the only place they are.
+    pub(crate) fn show_at(&self, origin: String, names_only: bool) {
+        self.names_only.store(names_only, Ordering::SeqCst);
+        let _ = self.shown_at.set(origin);
+    }
+
+    /// Whether users' pages are shown in a browser on the site.
+    pub(crate) fn is_shown(&self) -> bool {
+        self.shown_at.get().is_some()
+    }
+
+    /// Where page `page` of the account whose host's label is `label` is
+    /// opened: in a browser, in VyberWeb, or both, the one that works for
+    /// most first. An empty `page` is the list of them.
+    pub(crate) fn addresses(&self, label: &str, page: &str) -> Vec<String> {
+        let shown = self
+            .shown_at
+            .get()
+            .map(|o| format!("{o}{IN_BROWSER}{label}/{page}"));
+        let zone = self
+            .zone()
+            .filter(|_| !self.names_only.load(Ordering::SeqCst));
+        shown
+            .into_iter()
+            .chain(zone.map(|z| format!("vy://{label}.{z}/{page}")))
+            .collect()
+    }
+
+    /// Page `page` of the account whose host's label is `label`, for the
+    /// web view: its manifest, whether the web view runs it, and the
+    /// account's name. `None` when there is none, or it is taken down.
+    pub(crate) fn for_view(&self, label: &str, page: &str) -> Option<(Arc<Loaded>, String)> {
+        let (pages, name) = {
+            let guard = self.inner();
+            let inner = guard.as_ref()?;
+            let uid = inner.by_label.get(label)?;
+            let account = inner.accounts.get(uid)?;
+            if inner.is_blocked(&account.name) {
+                return None;
+            }
+            (pages_dir(&inner.dir, uid), account.name.clone())
+        };
+        let page = Some(page).filter(|p| page_name_ok(p))?;
+        Some((self.load(&pages.join(format!("{page}.vyp")))?, name))
+    }
+
+    /// The text of page `page`, for a browser on the site itself: where it
+    /// is opened, `why` the browser cannot run it, and where to report it.
+    pub(crate) fn text_page(
+        &self,
+        label: &str,
+        page: &str,
+        loaded: &Loaded,
+        name: &str,
+        why: Option<&str>,
+    ) -> String {
+        let at = Where {
+            host: &label_host(label, self.zone()),
+            base: &format!("{IN_BROWSER}{label}"),
+            addresses: match why {
+                // The browser is no way to open it.
+                Some(_) => self
+                    .addresses(label, page)
+                    .into_iter()
+                    .filter(|a| a.starts_with("vy://"))
+                    .collect(),
+                None => self.addresses(label, page),
+            },
+        };
+        let html = page_html(&at, name, loaded);
+        let why = why.map_or(String::new(), |w| {
+            format!(
+                "<p>Sidan körs inte i webbläsaren: {}.</p>\n",
+                html::escape(w)
+            )
+        });
+        let form = format!(
+            "{why}<form method=\"post\" action=\"{IN_BROWSER}{label}/{page}?anmal\">\n\
+             <h2>Anmäl sidan</h2>\n<p><label for=\"varfor\">Vad är det för fel på den?</label></p>\n\
+             <p><textarea id=\"varfor\" name=\"varfor\" rows=\"3\" cols=\"40\" maxlength=\"160\" required></textarea></p>\n\
+             <p><button>Skicka till den som driver webbplatsen</button></p>\n</form>\n</main>",
+            label = html::escape(label),
+            page = html::escape(page),
+        );
+        html.replacen("</main>", &form, 1)
+    }
+
+    /// What a visitor says is wrong with a page, written down for whoever
+    /// runs the site ([`REPORTS_FILE`]) and said in the server's log. So
+    /// many an hour, and so much of each: nobody fills the volume or the
+    /// log with them.
+    pub(crate) fn report(&self, label: &str, page: &str, why: &str, now: u64) -> Reply {
+        if self.for_view(label, page).is_none() {
+            return text(404, "no such page");
+        }
+        let mut guard = self.inner();
+        let Some(inner) = guard.as_mut() else {
+            return text(404, "not found");
+        };
+        inner.reports.retain(|t| t + 3_600_000 > now);
+        if inner.reports.len() >= REPORTS_PER_HOUR {
+            return text(429, "too many reports now: try again later");
+        }
+        inner.reports.push_back(now);
+        let why: String = why
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(REPORT_CHARS)
+            .collect();
+        let line = format!("{} ~{label}/{page}: {}\n", now / 1000, why.trim());
+        eprint!("sidor: REPORTED {line}");
+        let path = inner.dir.join(REPORTS_FILE);
+        let room = std::fs::metadata(&path).map_or(0, |m| m.len()) < MAX_REPORTS_BYTES;
+        if room {
+            use std::io::Write;
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&path)
+                .and_then(|mut f| f.write_all(line.as_bytes()));
+        }
+        text(200, "reported")
     }
 
     /// The key the connector for assistants signs its clients' ids with
@@ -565,10 +713,13 @@ impl Sidor {
         self.cache().forget_under(&gone);
     }
 
-    /// Answer a request on a host in the zone.
+    /// Answer a request on a host in the zone, or under the account's place
+    /// on the site itself, `base` (`/~ada`; empty on its own host): `path`
+    /// is what follows it.
     pub(crate) fn serve_host(
         &self,
         host: ZoneHost,
+        base: &str,
         method: &str,
         path: &str,
         accept: &str,
@@ -685,7 +836,12 @@ impl Sidor {
                 .into_iter()
                 .filter_map(|p| self.index_of(&pages, &p).map(|i| (p, i)))
                 .collect();
-            return html_reply(index_html(&host, &name, &listed));
+            let at = Where {
+                host: &host,
+                base,
+                addresses: self.addresses(&label, ""),
+            };
+            return html_reply(index_html(&at, &name, &listed));
         }
         let Some(page) = path.strip_prefix('/').filter(|p| page_name_ok(p)) else {
             return not_found();
@@ -708,7 +864,12 @@ impl Sidor {
                 MEDIA_MANIFEST,
             )
         } else {
-            return html_reply(page_html(&host, &name, page, &loaded));
+            let at = Where {
+                host: &host,
+                base,
+                addresses: self.addresses(&label, page),
+            };
+            return html_reply(page_html(&at, &name, &loaded));
         };
         if if_none_match == Some(etag.as_str()) {
             return (not_modified(etag).header("Vary", "Accept"), kind);
@@ -769,6 +930,10 @@ impl Sidor {
         let bytes = std::fs::read(path).ok()?;
         let package = Package::unpack_within(&bytes, MAX_UNPACKED).ok()?;
         let manifest_bytes = package.manifest.encode().ok()?;
+        let fit = crate::webb::fit(
+            &package.manifest,
+            vy_manifest::module_imports(&package.module),
+        );
         let mut blobs = vec![(
             package.manifest.module.hash,
             vy_manifest::MIME_WASM.to_string(),
@@ -782,6 +947,7 @@ impl Sidor {
             + blobs.iter().map(|(_, _, b)| b.len()).sum::<usize>();
         let loaded = Arc::new(Loaded {
             modified,
+            fit,
             identity: package.manifest.identity(),
             manifest: package.manifest,
             package_etag: etag_of(&bytes),
@@ -1530,8 +1696,7 @@ impl Sidor {
         if let Some(token) = token {
             self.mark_used(&who.uid, token, now);
         }
-        let zone = self.zone().unwrap_or_default();
-        text(200, &format!("vy://{}.{zone}/{page}", label_of(&who.name)))
+        text(200, &self.addresses(&label_of(&who.name), page).join("\n"))
     }
 
     /// `unpublish/<page>`: the version is read, `body` is the key.
@@ -2152,6 +2317,45 @@ fn html_reply(body: String) -> (Reply, Counted) {
     )
 }
 
+/// The host of the account whose label is `label`.
+fn label_host(label: &str, zone: Option<&str>) -> String {
+    format!("{label}.{}", zone.unwrap_or_default())
+}
+
+/// What whoever reported a page is told.
+pub(crate) fn reported() -> String {
+    "<!DOCTYPE html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
+     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Tack</title>\n\
+     <style>body{font:16px/1.5 system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;color:#1a1a2e}</style>\n\
+     </head>\n<body>\n<main>\n<h1>Tack</h1>\n<p>Den som driver webbplatsen har fått din anmälan.</p>\n\
+     <p><a href=\"/\">Till webbplatsen</a></p>\n</main>\n</body>\n</html>\n"
+        .into()
+}
+
+/// Where a user's HTML page is shown: the account's host, what its links
+/// begin with, and where the page (or the list) is opened.
+struct Where<'a> {
+    host: &'a str,
+    base: &'a str,
+    addresses: Vec<String>,
+}
+
+impl Where<'_> {
+    /// A line for each place it is opened.
+    fn lines(&self) -> String {
+        let one = |a: &String| {
+            let a = html::escape(a);
+            let what = if a.starts_with("vy://") {
+                "Öppna i VyberWeb"
+            } else {
+                "Öppna i webbläsaren"
+            };
+            format!("<p>{what}: <a href=\"{a}\">{a}</a></p>\n")
+        };
+        self.addresses.iter().map(one).collect()
+    }
+}
+
 /// The frame of a user's HTML page: no script, nothing of the site's look
 /// that could be taken for the site's own, and who published it.
 fn user_document(lang: &str, title: &str, host: &str, name: &str, body: &str) -> String {
@@ -2170,9 +2374,8 @@ fn user_document(lang: &str, title: &str, host: &str, name: &str, body: &str) ->
     )
 }
 
-fn page_html(host: &str, name: &str, page: &str, loaded: &Loaded) -> String {
+fn page_html(at: &Where<'_>, name: &str, loaded: &Loaded) -> String {
     let m = &loaded.manifest;
-    let address = format!("vy://{host}/{page}");
     let mut body = format!(
         "<main>\n<h1>{}</h1>\n<p>{}</p>\n",
         html::escape(&m.name),
@@ -2182,16 +2385,16 @@ fn page_html(host: &str, name: &str, page: &str, loaded: &Loaded) -> String {
         body.push_str(&html::markdown(fallback));
     }
     body.push_str(&format!(
-        "<p>Öppna i VyberWeb: <a href=\"{a}\">{a}</a></p>\n<p>Paket: {}</p>\n\
-         <p><a href=\"/\">Alla sidor av {}</a></p>\n</main>\n",
+        "{}<p>Paket: {}</p>\n<p><a href=\"{}/\">Alla sidor av {}</a></p>\n</main>\n",
+        at.lines(),
         loaded.identity,
+        html::escape(at.base),
         html::escape(name),
-        a = html::escape(&address),
     ));
-    user_document(&m.lang, &m.name, host, name, &body)
+    user_document(&m.lang, &m.name, at.host, name, &body)
 }
 
-fn index_html(host: &str, name: &str, pages: &[(String, PageIndex)]) -> String {
+fn index_html(at: &Where<'_>, name: &str, pages: &[(String, PageIndex)]) -> String {
     let mut body = format!("<main>\n<h1>Sidor av {}</h1>\n", html::escape(name));
     if pages.is_empty() {
         body.push_str("<p>Här finns inga sidor än.</p>\n");
@@ -2199,14 +2402,15 @@ fn index_html(host: &str, name: &str, pages: &[(String, PageIndex)]) -> String {
         body.push_str("<ul>\n");
         for (page, i) in pages {
             body.push_str(&format!(
-                "<li><a href=\"/{p}\">{}</a>: {}</li>\n",
+                "<li><a href=\"{b}/{p}\">{}</a>: {}</li>\n",
                 html::escape(&i.name),
                 html::escape(&i.summary),
+                b = html::escape(at.base),
                 p = html::escape(page),
             ));
         }
         body.push_str("</ul>\n");
     }
     body.push_str("</main>\n");
-    user_document("sv", &format!("Sidor av {name}"), host, name, &body)
+    user_document("sv", &format!("Sidor av {name}"), at.host, name, &body)
 }

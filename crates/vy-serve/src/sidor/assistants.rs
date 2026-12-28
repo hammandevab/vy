@@ -44,6 +44,11 @@ pub const UNCLAIMED_MS: u64 = 15 * 60 * 1000;
 pub const ACCESS_PREFIX: &str = "vyat_";
 /// What a refresh token's text form starts with.
 pub const REFRESH_PREFIX: &str = "vyrt_";
+/// What a key's text form starts with: a token that a person makes on the
+/// page `bygg` and gives an assistant that takes one, such as Claude Code.
+pub const KEY_PREFIX: &str = "vybk_";
+/// How long a key holds: a year.
+pub const KEY_MS: u64 = 365 * 24 * 3600 * 1000;
 /// The most answers of one assistant that may be lost on their way: past
 /// that it ends, for each has a token that is still to be known.
 const MAX_SKIPPED: usize = 32;
@@ -189,9 +194,20 @@ impl Assistant {
             .chain(self.skipped.iter().copied())
     }
 
-    /// Approved and never given tokens, for longer than [`UNCLAIMED_MS`].
+    /// Approved and never given tokens, for longer than [`UNCLAIMED_MS`];
+    /// or a key whose time is over.
     fn unclaimed(&self, now: u64) -> bool {
-        self.refresh.is_none() && self.created * 1000 + UNCLAIMED_MS <= now
+        match (self.refresh, self.access) {
+            (None, None) => self.created * 1000 + UNCLAIMED_MS <= now,
+            (None, Some((_, until))) => until <= now,
+            _ => false,
+        }
+    }
+
+    /// Whether it is a key ([`Sidor::assistant_key`]), which is never
+    /// renewed, and not one that was approved.
+    pub(crate) fn is_key(&self) -> bool {
+        self.refresh.is_none() && self.access.is_some()
     }
 
     /// New tokens: the access token and the refresh token, with the
@@ -283,6 +299,31 @@ impl Sidor {
         client_id: &str,
         now: u64,
     ) -> Result<[u8; 8], Reply> {
+        self.assistant_new(who, client, hash(client_id.as_bytes()), None, now)
+    }
+
+    /// A key called `label` for an assistant of the account `who` that is
+    /// given one instead of asking: its text, which is said this once. It
+    /// opens what an approved assistant's token does and nothing else,
+    /// holds [`KEY_MS`], and is listed and removed as an assistant.
+    pub(crate) fn assistant_key(&self, who: &Who, label: &str, now: u64) -> Result<String, Reply> {
+        let no = || text(503, "no randomness");
+        let key: [u8; 32] = random().ok_or_else(no)?;
+        // Of no OAuth client: no code and no refresh token is ever its.
+        let nobody: [u8; 32] = random().ok_or_else(no)?;
+        let access = Some((hash(&key), now + KEY_MS));
+        self.assistant_new(who, label, nobody, access, now)?;
+        Ok(format!("{KEY_PREFIX}{}", vy_manifest::hex(&key)))
+    }
+
+    fn assistant_new(
+        &self,
+        who: &Who,
+        client: &str,
+        client_id: [u8; 32],
+        access: Option<([u8; 32], u64)>,
+        now: u64,
+    ) -> Result<[u8; 8], Reply> {
         let mut guard = self.inner();
         let Some(inner) = guard.as_mut() else {
             return Err(text(404, "not found"));
@@ -315,13 +356,13 @@ impl Sidor {
         account.assistants.push(Assistant {
             id,
             client: client.to_string(),
-            client_id: hash(client_id.as_bytes()),
+            client_id,
             created: now / 1000,
             used: 0,
             refresh: None,
             previous: None,
             skipped: Vec::new(),
-            access: None,
+            access,
         });
         // An account that had published nothing yet is one from now on:
         // its first page is built and published through the assistant.
@@ -361,7 +402,7 @@ impl Sidor {
             .assistants
             .iter_mut()
             .find(|a| &a.id == id)?;
-        if a.refresh.is_some() || a.client_id != hash(client_id.as_bytes()) {
+        if a.refresh.is_some() || a.is_key() || a.client_id != hash(client_id.as_bytes()) {
             return None;
         }
         let tokens = a.rotate(now)?;
@@ -434,8 +475,8 @@ impl Sidor {
         }
     }
 
-    /// The account the access token in `authorization` (`Bearer vyat_…`)
-    /// is an assistant's of, at `now`.
+    /// The account the access token in `authorization` (`Bearer vyat_…`),
+    /// or the key (`Bearer vybk_…`), is an assistant's of, at `now`.
     pub(crate) fn who_by_assistant(
         &self,
         authorization: Option<&str>,
@@ -448,7 +489,9 @@ impl Sidor {
                     .or_else(|| a.strip_prefix("bearer "))
             })
             .ok_or(Unknown::Missing)?;
-        let token = parse(given, ACCESS_PREFIX).ok_or(Unknown::Invalid)?;
+        let token = parse(given, ACCESS_PREFIX)
+            .or_else(|| parse(given, KEY_PREFIX))
+            .ok_or(Unknown::Invalid)?;
         let h = hash(&token);
         let mut guard = self.inner();
         let inner = guard.as_mut().ok_or(Unknown::Invalid)?;

@@ -549,7 +549,7 @@ export function page({ imports = [], frame = [], pages = 1, data = null, extra =
 // --- W2: a site served by vy-serve, with the web view -----------------------
 
 /** The viewer's files beside the core, as tools/publish_site.sh copies them. */
-export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'vy-webb-gl.mjs', 'webb.css', 'konto.mjs', 'konto.css'];
+export const WEBB_FILES = ['viewer.mjs', 'vy-webb.mjs', 'vy-webb-worker.mjs', 'vy-webb-gl.mjs', 'webb.css', 'konto.mjs', 'konto.css', 'bygg.mjs'];
 
 /**
  * A site as tools/publish_site.sh makes one, in a new directory: the
@@ -712,7 +712,7 @@ export function withoutSignature(cbor) {
  * vy-serve on 127.0.0.1 with `site` (servedSite), on a free port: its
  * origin, what it printed when it started, and close().
  */
-export async function startServe(site, port = 0, { idDir = null, webbKey = null, hostName = null, trust = null } = {}) {
+export async function startServe(site, port = 0, { idDir = null, webbKey = null, hostName = null, trust = null, args = [] } = {}) {
   // W4, step C: an ID service in `idDir`, signing as `hostName`, with the
   // web issuer's key `webbKey` (64 hex digits, made by the test) given as
   // the operator gives it, in the environment.
@@ -726,7 +726,7 @@ export async function startServe(site, port = 0, { idDir = null, webbKey = null,
   if (webbKey) env.VY_WEBB_ISSUER_KEY = webbKey;
   const child = spawn(vyServe, [
     '--dir', site.dir, '--bind', '127.0.0.1', '--port', String(port), '--public-key', join(site.dir, 'dev.key.pub'),
-    ...id, ...named, '--quiet',
+    ...id, ...named, ...args, '--quiet',
   ], { stdio: ['ignore', 'ignore', 'pipe'], env });
   let said = '';
   const listening = await new Promise((ok, fail) => {

@@ -106,6 +106,9 @@ pub mod tag {
     pub const PK_REMOVE: &[u8] = b"vy-id passkey remove 1\0";
     /// The account removed.
     pub const PK_DELETE: &[u8] = b"vy-id passkey delete 1\0";
+    /// What a page of the service's own site asks the site for, by the web
+    /// key of a browser that is logged in there.
+    pub const SITE: &[u8] = b"vy-id site 1\0";
     /// A pass for another site, by the service's key (SPEC-7.2.12).
     pub const PASS: &[u8] = b"vy-id pass 1\0";
 }

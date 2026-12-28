@@ -86,6 +86,7 @@ pub const SENT_AT_ONCE_BYTES: usize = 256 << 20;
 
 mod brev;
 mod bygg;
+mod connect;
 mod id;
 mod keep;
 mod mcp;
@@ -97,6 +98,7 @@ pub use bygg::{
     BUILDS_PER_DAY as BYGG_BUILDS_PER_DAY, BUILDS_PER_HOUR as BYGG_BUILDS_PER_HOUR, BYGG_PREFIX,
     KEEP_MS as BYGG_KEEP_MS, QUEUE as BYGG_QUEUE,
 };
+pub use connect::{BROWSER_PATH, BYGG_PAGE};
 pub use keep::KEEP_PREFIX;
 pub use mcp::{
     b64url as mcp_b64url, client_id as mcp_client_id, form_decode as mcp_form_decode,
@@ -155,6 +157,11 @@ pub struct Config {
     /// `<name>.<zone>`. Off without it, and on a site that is no ID
     /// service.
     pub sidor_zone: Option<String>,
+    /// Show the pages users publish in a browser too, on the site itself:
+    /// `https://<host>/~<name>/<page>`. Then the zone needs no DNS: without
+    /// `sidor_zone` it is `sidor.` and the site's name, and nothing is said
+    /// of `vy://` addresses under it.
+    pub sidor_in_browser: bool,
     /// Where the users' pages, publishing keys and the zone's key are
     /// kept; `sidor` beside the ID service's directory when not given.
     pub sidor_dir: Option<PathBuf>,
@@ -261,6 +268,7 @@ impl Config {
             behind_proxy: false,
             brev_relay: false,
             sidor_zone: None,
+            sidor_in_browser: false,
             sidor_dir: None,
             sidor_blocked: Vec::new(),
             sidor_removed: Vec::new(),
@@ -1107,11 +1115,34 @@ impl Site {
         if let Some(host) = self.sidor.zone_host(req.host.as_deref()) {
             return self.sidor.serve_host(
                 host,
+                "",
                 &req.method,
                 path,
                 req.accept.as_deref().unwrap_or(""),
                 req.if_none_match.as_deref(),
             );
+        }
+        // The mark, for the browser's tab; an icon of the site's own by that
+        // name is a package's, and goes first.
+        if path == html::ICON_PATH && self.load(&path[1..]).is_none() {
+            let etag = etag_of(html::ICON.as_bytes());
+            if req.if_none_match.as_deref() == Some(etag.as_str()) {
+                return (not_modified(&etag), Counted::None);
+            }
+            return (
+                Reply::new(200, html::ICON.as_bytes().to_vec(), "image/svg+xml")
+                    .header("ETag", &etag)
+                    .header("Cache-Control", CACHE_CONTROL_PAGE)
+                    .header("Content-Security-Policy", CSP_HTML)
+                    .header("X-Content-Type-Options", "nosniff"),
+                Counted::None,
+            );
+        }
+        if path == BROWSER_PATH {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            return (self.browser_asks(&req.method, &req.body, now), Counted::Id);
         }
         if let Some(rest) = path.strip_prefix(sidor::SIDOR_PREFIX) {
             let reply = self
@@ -1119,10 +1150,17 @@ impl Site {
                 .reply(&req.method, rest, &req.body, req.from, &self.id);
             return (reply, Counted::Id);
         }
+        if let Some(rest) = path
+            .strip_prefix(sidor::IN_BROWSER)
+            .filter(|_| self.sidor.is_shown())
+        {
+            return self.users_page(req, rest);
+        }
         // Where a person logs in, and sees what is open in their name: on
         // the site that has the accounts, and nowhere else (SPEC-7.2.11).
         // A package of the site's by that name is that page.
         let account = webb::account_page(path)
+            .filter(|p| *p != webb::Account::Bygg || self.sidor.is_shown())
             .filter(|_| self.id.issuer().is_some() && self.load(&path[1..]).is_none());
         if let Some(page) = account {
             if let (Some(viewer), Some(host)) = (&self.viewer, self.id.paired_host()) {
@@ -1356,7 +1394,7 @@ impl Site {
                     browser: self.in_browser(name, l),
                 })
                 .collect();
-            let html = html::index(&self.host_for(req), &entries);
+            let html = html::index(&self.host_for(req), &entries, self.sidor.is_shown());
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
                     .header("Cache-Control", CACHE_CONTROL_PAGE)
@@ -1468,6 +1506,84 @@ impl Site {
         }
     }
 
+    /// `/~<label>/<page>` (docs/bygg/README.md, "I webbläsaren"): a user's
+    /// page, in the web view for a browser and as on its own host for what
+    /// the viewer asks: the manifest, its files and the account's key.
+    /// `?om` is the page's text, with where to report it.
+    ///
+    /// The page's program runs in the browser's own WebAssembly sandbox and
+    /// is given nothing of the site's: no network, for its name is no
+    /// single segment (SPEC-7.2.6), no identity (SPEC-7.2.7), and a storage
+    /// of the account's own (SPEC-7.2.8).
+    fn users_page(&self, req: &RequestInfo, rest: &str) -> (Reply, Counted) {
+        let accept = req.accept.as_deref().unwrap_or("");
+        let Some((label, page)) = rest.split_once('/') else {
+            let to = format!("{}{rest}/", sidor::IN_BROWSER);
+            let ok = !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            return match ok {
+                true => (
+                    Reply::new(308, Vec::new(), "text/plain; charset=utf-8")
+                        .header("Location", &to)
+                        .header("Cache-Control", CACHE_CONTROL_PAGE),
+                    Counted::None,
+                ),
+                false => (self.not_found("/", accept), Counted::None),
+            };
+        };
+        let query = req.url.split_once('?').map_or("", |(_, q)| q);
+        if req.method == "POST" && query == "anmal" {
+            let form = std::str::from_utf8(&req.body)
+                .ok()
+                .and_then(mcp::form_params);
+            let why = form
+                .and_then(|mut f| f.remove("varfor"))
+                .unwrap_or_default();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            let reply = self.sidor.report(label, page, &why, now);
+            let reply = match reply.status {
+                200 => users_html(sidor::reported()),
+                _ => reply,
+            };
+            return (reply, Counted::None);
+        }
+        let wants_html = !accepts(accept, MEDIA_MANIFEST) && !accepts(accept, MEDIA_PACKAGE);
+        if wants_html && matches!(req.method.as_str(), "GET" | "HEAD") {
+            if let Some((loaded, name)) = self.sidor.for_view(label, page) {
+                let href = format!("~{label}/{page}?om");
+                let addresses = self.sidor.addresses(label, page);
+                let vy = addresses.iter().find(|a| a.starts_with("vy://"));
+                let host = self.host_name.lock().unwrap().clone();
+                let fit = webb::fit_here(&loaded.manifest, loaded.fit, &host);
+                let viewer = self.viewer.as_ref().filter(|_| query != "om");
+                let why = match (viewer, fit) {
+                    (Some(viewer), Fit::Runs) => {
+                        let vy = vy.map(String::as_str);
+                        let reply = viewer.users_page(&loaded.manifest, &href, vy, &name);
+                        return (reply, Counted::Html);
+                    }
+                    (_, Fit::NeedsVyberWeb(why)) => Some(why),
+                    (_, Fit::Runs) => None,
+                };
+                let page = self.sidor.text_page(label, page, &loaded, &name, why);
+                return (users_html(page), Counted::Html);
+            }
+        }
+        let host = sidor::ZoneHost::User(label.to_string());
+        self.sidor.serve_host(
+            host,
+            &format!("{}{label}", sidor::IN_BROWSER),
+            &req.method,
+            &format!("/{page}"),
+            accept,
+            req.if_none_match.as_deref(),
+        )
+    }
+
     /// The address of the web view for package `name`, when the site has
     /// the viewer and the viewer runs the page.
     fn in_browser(&self, name: &str, loaded: &Loaded) -> Option<String> {
@@ -1527,6 +1643,17 @@ fn hostname_of(host: &str) -> &str {
 
 fn bad_request() -> Reply {
     Reply::new(400, b"bad request\n".to_vec(), "text/plain; charset=utf-8")
+}
+
+/// An HTML page about a user's page: as every page without a script, and it
+/// may send its one form to this site.
+fn users_html(body: String) -> Reply {
+    let csp = CSP_HTML.replace("form-action 'none'", "form-action 'self'");
+    Reply::new(200, body.into_bytes(), "text/html; charset=utf-8")
+        .header("Cache-Control", CACHE_CONTROL_PAGE)
+        .header("Content-Security-Policy", &csp)
+        .header("Referrer-Policy", "no-referrer")
+        .header("Vary", "Accept")
 }
 
 fn not_modified(etag: &str) -> Reply {
@@ -1662,7 +1789,14 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             t.host
         );
     }
-    if let Some(zone) = &config.sidor_zone {
+    // Users' pages in a browser need the viewer, and the site's own accounts.
+    let shown = config.sidor_in_browser && site.viewer.is_some() && site.id.issuer().is_some();
+    let zone = config.sidor_zone.clone().or_else(|| {
+        let host = site.host_name.lock().unwrap().clone();
+        let name = host.split(':').next().unwrap_or(&host);
+        shown.then(|| format!("sidor.{}", name.strip_prefix("www.").unwrap_or(name)))
+    });
+    if let Some(zone) = &zone {
         // Beside the ID service's directory when not given: on Railway
         // /data/sidor, on the volume.
         let dir = config.sidor_dir.clone().or_else(|| {
@@ -1677,13 +1811,28 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             let o = site.open_sidor(&d, zone, &config.sidor_blocked, &config.sidor_removed, max);
             (o, d)
         });
+        if shown && matches!(opened, Some((Ok(_), _))) {
+            let host = site.host_name.lock().unwrap().clone();
+            let scheme = if is_loopback_host(&host) {
+                "http"
+            } else {
+                "https"
+            };
+            let names_only = config.sidor_zone.is_none();
+            site.sidor.show_at(format!("{scheme}://{host}"), names_only);
+        }
         match opened {
             Some((Ok(accounts), dir)) if log => {
+                let place = match (&config.sidor_zone, shown) {
+                    (Some(zone), false) => format!("under *.{zone}"),
+                    (Some(zone), true) => format!("under *.{zone} and at /~<name>/"),
+                    (None, _) => "at /~<name>/, in a browser".to_string(),
+                };
                 eprintln!(
-                    "sidor: users' pages under *.{zone}, kept in {}: {accounts} account(s)",
+                    "sidor: users' pages {place}, kept in {}: {accounts} account(s)",
                     dir.display()
                 );
-                if let Some((_, line)) = site.sidor_dns() {
+                if let (Some((_, line)), true) = (site.sidor_dns(), config.sidor_zone.is_some()) {
                     eprintln!("sidor: the zone's TXT record (SPEC-7.4.9): {line}");
                 }
             }
@@ -1785,6 +1934,7 @@ fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behin
         && (request.url().starts_with(vy_id::PREFIX)
             || request.url().starts_with(KEEP_PREFIX)
             || request.url().starts_with(BREV_PREFIX)
+            || request.url().starts_with(sidor::IN_BROWSER)
             || request.url().starts_with(sidor::SIDOR_PREFIX));
     let most = if to_id {
         // A passkey's answer is larger than what else the service is asked.
@@ -2391,6 +2541,8 @@ fn sidor_text(status: u16, body: &str) -> Reply {
 #[cfg(test)]
 mod brev_tests;
 #[cfg(test)]
+mod connect_tests;
+#[cfg(test)]
 mod keep_tests;
 #[cfg(test)]
 mod mcp_tests;
@@ -2690,7 +2842,7 @@ mod tests {
         let r = get(&site, "/docs/intro", "*/*");
         assert_eq!(r.status, 200);
         assert!(r.get("content-type").unwrap().starts_with("text/html"));
-        let html = String::from_utf8(r.body).unwrap();
+        let html = html::unmarked(&String::from_utf8(r.body).unwrap());
         assert!(!html.contains("<img"), "docs/intro has no preview");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2743,7 +2895,7 @@ mod tests {
         assert_eq!(r.get("content-type"), Some("text/html; charset=utf-8"));
         assert_eq!(r.get("cache-control"), Some(CACHE_CONTROL_PAGE));
         assert_eq!(r.get("content-security-policy"), Some(CSP_HTML));
-        let html = String::from_utf8(r.body).unwrap();
+        let html = html::unmarked(&String::from_utf8(r.body).unwrap());
         assert!(html.contains("<title>VyberWeb – sidor på vy.example</title>"));
         assert!(html.contains("2 sidor"));
         assert!(html.contains("<h3><a href=\"/hello\">Hej från Vy</a></h3>"));

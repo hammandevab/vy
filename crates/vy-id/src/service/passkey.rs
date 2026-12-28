@@ -573,6 +573,25 @@ impl Service {
         Some(Ok((p.uid, key, fresh)))
     }
 
+    /// Who asks the service's own site for something with `body`: `asked`
+    /// bytes that say what, the browser's web key, a nonce of this
+    /// service's and the key's signature over them. The account, its name,
+    /// and whether the browser was opened moments ago. For the site's
+    /// server, which does what is asked.
+    pub fn browser(
+        &mut self,
+        body: &[u8],
+        asked: usize,
+        now: u64,
+    ) -> Result<(Uid, String, bool), Answer> {
+        let malformed = || refuse(400, "malformed");
+        let rest = body.get(asked..).ok_or_else(malformed)?;
+        let who = self.by_browser(tag::SITE, body, R(rest), now);
+        let (uid, _, fresh) = who.ok_or_else(malformed)??;
+        let name = self.accounts[&uid].name.clone();
+        Ok((uid, name, fresh))
+    }
+
     /// `pk-add`: one more passkey for the account, from a browser opened
     /// moments ago.
     pub(super) fn pk_add(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {

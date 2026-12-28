@@ -37,10 +37,13 @@ macOS och Linux). Vy:s källkod behövs inte, och `vy-dev new` behöver ingen `-
 
 **Genom kopplingen på vyber.se.** Är du kopplad till vyber.se, med verktygen `vy_handbook`,
 `vy_new_page`, `vy_build`, `vy_preview`, `vy_publish`, `vy_pages` och `vy_unpublish`, behöver
-människan inget av det ovan utom VyberWeb, och du kör stegen själv: `vy_new_page` ger mallens
+människan inget av det ovan, och du kör stegen själv: `vy_new_page` ger mallens
 filer, `vy_build` bygger dem på sajten och svarar med kompilatorns fel, ABI-kontrollen, budgeten
-och en bild av sidan, och `vy_publish` publicerar ett bygge på människans egen adress. Titta på
-bilden innan du publicerar. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
+och en bild av sidan, och `vy_publish` publicerar ett bygge och svarar med adressen: ge den till
+människan. Titta på bilden innan du publicerar. Den som får adressen öppnar den i en vanlig
+webbläsare, oftast på en telefon: låt allt gå att göra med ett finger, låt texten gå att läsa på 360
+logiska pixlars bredd, och bygg inte på nät, rum eller identitet, för det får en publicerad sida inte
+där. Det den sparar finns kvar i den webbläsaren. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
 render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
 assistent genom vyber.se".
 
@@ -360,9 +363,10 @@ det sidan lagt i sin lagring inom ett par sekunder och när fliken göms, laddas
 ### Bygg med en assistent genom vyber.se
 
 Med vyber.se som koppling i claude.ai, ChatGPT eller Claude Code bygger assistenten sidan själv:
-den skriver filerna, bygger dem på sajten, tittar på en bild av sidan och publicerar den på din
-adress, `vy://<namn>.sidor.vyber.se/<sida>`. På din dator behövs bara VyberWeb, där du godkänner
-kopplingen en gång. Kopplingens adress är:
+den skriver filerna, bygger dem på sajten, tittar på en bild av sidan och publicerar den på
+`https://www.vyber.se/~<namn>/<sida>`, som vem som helst öppnar i sin webbläsare. På din dator
+behöver du inte installera något. **`https://www.vyber.se/bygg` gör det här åt dig:** logga in där, så får du
+länken, och en nyckel om du vill ha en. Kopplingens adress är:
 
 ```
 https://www.vyber.se/_vy/mcp
@@ -379,20 +383,21 @@ Svarar adressen 404 tar sajten inte emot användares sidor, eller bygger dem int
   Connectors**, **Add**, **Custom**, och var och en trycker **Connect** under **Customize >
   Connectors**. I en chatt slås kopplingen på och av under **+**, **Connectors**.
 - **Claude Code**: `claude mcp add --transport http vyber https://www.vyber.se/_vy/mcp`, sedan `/mcp`
-  i Claude Code, välj `vyber` och logga in.
+  i Claude Code, välj `vyber` och logga in. Eller med en nyckel från `/bygg`, i en enda rad: samma
+  kommando och `--header "Authorization: Bearer vybk_…"` sist. Nyckeln gäller i ett år och öppnar bara
+  kopplingen; lägg den inte i ett repo.
 - **ChatGPT**: slå på utvecklarläget (Developer mode) och lägg till en egen MCP-server med adressen
   ovan och OAuth som inloggning. Menyernas namn ändras ofta; OpenAI:s guide om Developer mode
   säger var de står nu. ChatGPT frågar före varje verktyg som ändrar något.
 
-**Godkänn den i VyberWeb.** När assistenten kopplas öppnas en sida på vyber.se i webbläsaren, med en
-kod på åtta tecken. Öppna `vy://www.vyber.se/koppla` i VyberWeb, skriv koden och tryck **Granska
-koden**. Sidan säger då exakt vad du godkänner: "En assistent (claude.ai) får bygga och publicera
-sidor på ada.sidor.vyber.se tills du tar bort den", och om koden begärdes från samma nätverk som du
-är på. Tryck **Godkänn**; klienten frågar i sin egen rad om sidan får veta vem du är. Sidan i
-webbläsaren säger till och har en länk tillbaka till assistenten: tryck på den, så är den kopplad
-(Claude Code, som körs på din egen dator, får svaret av sig själv). Du skriver aldrig ett lösenord
-eller en nyckel i webbläsaren. Godkänn bara en kod som du själv just fick av assistenten: ingen från
-vyber.se ber dig om en.
+**Godkänn den.** När assistenten kopplas öppnas en sida på vyber.se i webbläsaren. Logga in med ditt
+Vy-ID om du inte redan är det. Sidan säger vem som frågar och vad den får: bygga sidor, lägga ut dem i ditt
+namn och ta bort dem. Tryck **Tillåt**, så skickas du tillbaka till assistenten. Tillåt bara det du själv
+just började.
+
+Har du ditt konto i VyberWeb och inte i webbläsaren: välj koden från VyberWeb på inloggningssidan, öppna
+`vy://www.vyber.se/koppla`, skriv koden, tryck **Granska koden** och sedan **Godkänn**. Du skriver aldrig
+ett lösenord till Vy-ID i webbläsaren.
 
 **Verktygen.**
 

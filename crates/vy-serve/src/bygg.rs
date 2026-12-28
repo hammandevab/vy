@@ -287,6 +287,13 @@ impl Bygg {
         (self.readers.fetch_add(1, Ordering::SeqCst) < READERS_AT_ONCE).then_some(r)
     }
 
+    /// Whether the build service said it builds when it was last asked.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.shared
+            .get()
+            .is_some_and(|s| matches!(s.inner().health, Some(Ok(_))))
+    }
+
     /// `GET /_vy/bygg/`: on, and what the service said when last asked.
     pub(crate) fn about(&self) -> Reply {
         let Some(s) = self.shared.get() else {

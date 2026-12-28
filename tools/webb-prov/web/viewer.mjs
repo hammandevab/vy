@@ -90,8 +90,25 @@ function say(text, state) {
   document.body.dataset.state = state;
 }
 
+/**
+ * A page somebody has published on the site (docs/bygg/README.md): its
+ * account and its name, from /~<account>/<page>; null for the site's own.
+ * Its files and its key are the account's, under /~<account>/, and so is
+ * what it keeps in this browser.
+ */
+function usersPage() {
+  const m = /^\/~([a-z0-9][a-z0-9-]{0,62})\/([a-z0-9][a-z0-9_-]{0,63})$/.exec(location.pathname);
+  return m && { account: m[1], page: m[2] };
+}
+const USERS = usersPage();
+/** What the page's files and key file are under, before `/`. */
+const BASE = USERS ? `/~${USERS.account}` : '';
+
 /** The page's name: what follows /webb/ in this document's path, as served. */
 function pageName() {
+  // Of more than one segment, so that it has no rooms and no identity
+  // (SPEC-7.2.6), whatever its manifest asks for.
+  if (USERS) return `~${USERS.account}/${USERS.page}`;
   const path = location.pathname;
   if (!path.startsWith(PREFIX)) return null;
   const rest = path.slice(PREFIX.length);
@@ -134,7 +151,7 @@ async function fetchPart(part, again, came) {
   };
   try {
     waits();
-    const r = await fetch(here(`/_vy/${part.hash}`), {
+    const r = await fetch(here(`${BASE}/_vy/${part.hash}`), {
       credentials: 'omit', redirect: 'error', cache: again ? 'reload' : 'default', signal: stop.signal,
     });
     if (r.status !== 200) {
@@ -269,10 +286,10 @@ async function main() {
       compileCore(),
       fetchHere(`/${name}`, MAX_MANIFEST_BYTES, MEDIA_MANIFEST),
       // The site's key file, or none: the core says what that means.
-      fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
+      fetchHere(`${BASE}/.well-known/vy-key`, MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
     page = await openWorkerParts(core, manifest, keys, fetching(() => replaced()), {
-      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: true,
+      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: USERS ? USERS.account : true,
     });
   } catch (e) {
     say(`Webbvisningen kan inte öppna sidan: ${e.message.replace(/^refused: /, '')}`, 'failed');

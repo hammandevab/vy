@@ -942,7 +942,8 @@ function workerOpening(caller, opening, options) {
   if (own) given.site = { origin: String(own.origin), page: String(own.page) };
   if (id !== undefined) given.id = id | 0;
   // The Worker keeps the page's storage in the browser itself (SPEC-7.2.8).
-  if (keeps === true) given.keeps = true;
+  // For a page somebody has published on the site, the account's own.
+  if (keeps === true || typeof keeps === 'string') given.keeps = keeps;
   return [{ ...opening, keyFile: opening.keyFile ?? null, options: given }, clocks];
 }
 
@@ -1703,11 +1704,14 @@ export function keptBytes(entries) {
 /**
  * The site's IndexedDB, `vy-webb-lager`, store `kept`: a page's key to its
  * value, both bytes. It is the origin's, as in the client (SPEC-9.5.1):
- * every page of the site that asks for `storage` has the same.
+ * every page of the site that asks for `storage` has the same. The pages an
+ * `account` has published there (`/~ada/…`) are another origin's in the
+ * client, and have a store of their own here, `vy-webb-lager~ada`.
  */
-export function keptStore(indexedDB = globalThis.indexedDB) {
+export function keptStore(indexedDB = globalThis.indexedDB, account = null) {
+  const NAME = account === null ? 'vy-webb-lager' : `vy-webb-lager~${account}`;
   const open = () => new Promise((done, fail) => {
-    const r = indexedDB.open('vy-webb-lager', 1);
+    const r = indexedDB.open(NAME, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kept');
     r.onsuccess = () => done(r.result);
     r.onerror = () => fail(r.error);
@@ -1731,7 +1735,7 @@ export function keptStore(indexedDB = globalThis.indexedDB) {
     read: async () => {
       // A visitor for whom no page has kept anything gets no database of it.
       const all = await indexedDB.databases?.();
-      if (all && !all.some((d) => d.name === 'vy-webb-lager')) return [];
+      if (all && !all.some((d) => d.name === NAME)) return [];
       const [keys, values] = await run('readonly', (s) => [s.getAllKeys(), s.getAll()]);
       return keys.result.map((k, i) => [new Uint8Array(k), new Uint8Array(values.result[i])]);
     },
@@ -1984,7 +1988,8 @@ export function webId({
 }) {
   const post = async (verb, body) => {
     try {
-      const r = await fetchImpl(`${origin}/_vy/id/${verb}`, {
+      // A verb of the service's, or a path of the site it is the service of.
+      const r = await fetchImpl(verb.startsWith('/') ? `${origin}${verb}` : `${origin}/_vy/id/${verb}`, {
         method: 'POST',
         body,
         credentials: 'omit',

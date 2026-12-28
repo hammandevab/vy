@@ -32,9 +32,9 @@ let store = null;
 let keeping = null;
 
 /** What the browser kept for the page to start with, or null: it keeps nothing here. */
-async function whatWasKept() {
+async function whatWasKept(account) {
   try {
-    store = keeper(keptStore());
+    store = keeper(keptStore(globalThis.indexedDB, account));
     let clock = null;
     const late = new Promise((_, fail) => {
       clock = setTimeout(() => fail(new Error('the browser did not say in time what it kept')), KEPT_WITHIN_MS);
@@ -73,7 +73,8 @@ async function lastWrite() {
 
 /** The options of a page's opening, with what the browser kept for it. */
 async function withKept({ keeps, ...options } = {}) {
-  const start = keeps ? await whatWasKept() : null;
+  // `keeps` is true, or the account whose page it is.
+  const start = keeps ? await whatWasKept(keeps === true ? null : keeps) : null;
   if (start) options.kept = start;
   return options;
 }

@@ -20,7 +20,7 @@ pub const WEBB_DIR: &str = "webb";
 /// the core's GL on WebGL 2, for the pages that draw with the 3D layer
 /// (W3, docs/webb/W3.md). The licence is that of the measured ear in the
 /// core (`crates/vy-audio`): whoever is given the core is given it too.
-pub const WEBB_FILES: [(&str, &str); 9] = [
+pub const WEBB_FILES: [(&str, &str); 10] = [
     ("viewer.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-worker.mjs", "text/javascript; charset=utf-8"),
@@ -29,6 +29,7 @@ pub const WEBB_FILES: [(&str, &str); 9] = [
     ("webb.css", "text/css; charset=utf-8"),
     ("konto.mjs", "text/javascript; charset=utf-8"),
     ("konto.css", "text/css; charset=utf-8"),
+    ("bygg.mjs", "text/javascript; charset=utf-8"),
     ("LICENSE-SADIE-II.txt", "text/plain; charset=utf-8"),
 ];
 /// `Content-Security-Policy` of the viewer's page and of its files (a
@@ -148,14 +149,40 @@ impl Viewer {
         id_host: Option<String>,
         home: Option<String>,
     ) -> Reply {
-        let body = html::viewer(
+        self.shows(&html::View {
             manifest,
-            name,
-            vy_address,
-            &self.assets(),
-            id_host.as_deref(),
-            home.as_deref(),
-        );
+            href: name,
+            address: Some(vy_address),
+            assets: &self.assets(),
+            id_host: id_host.as_deref(),
+            home: home.as_deref(),
+            by: None,
+        })
+    }
+
+    /// The viewer's page for a page of the account `by`, whose text is at
+    /// `href` on the site: nothing is said of the ID service, for such a
+    /// page never learns who the user is there.
+    pub fn users_page(
+        &self,
+        manifest: &Manifest,
+        href: &str,
+        vy_address: Option<&str>,
+        by: &str,
+    ) -> Reply {
+        self.shows(&html::View {
+            manifest,
+            href,
+            address: vy_address,
+            assets: &self.assets(),
+            id_host: None,
+            home: None,
+            by: Some(by),
+        })
+    }
+
+    fn shows(&self, view: &html::View<'_>) -> Reply {
+        let body = html::viewer(view);
         with_viewer_headers(Reply::new(
             200,
             body.into_bytes(),
@@ -171,14 +198,18 @@ pub enum Account {
     /// `/logga-in`: log in, or go back to the site that asked.
     LogIn,
     /// `/konto`: what the account has.
-    Account,
+    Mine,
+    /// `/bygg`: the link and the key for an assistant that builds pages
+    /// (`connect.rs`), on a site that shows the pages people publish.
+    Bygg,
 }
 
 /// The account's page at `path`, when it is one.
 pub fn account_page(path: &str) -> Option<Account> {
     match path {
         "/logga-in" => Some(Account::LogIn),
-        "/konto" => Some(Account::Account),
+        "/konto" => Some(Account::Mine),
+        crate::BYGG_PAGE => Some(Account::Bygg),
         _ => None,
     }
 }
@@ -189,11 +220,20 @@ impl Viewer {
     /// nothing in from elsewhere and no other site show it in a frame.
     pub fn account(&self, page: Account, host: &str) -> Reply {
         let body = html::account(page, &self.assets(), host);
-        with_viewer_headers(Reply::new(
+        let mut reply = with_viewer_headers(Reply::new(
             200,
             body.into_bytes(),
             "text/html; charset=utf-8",
-        ))
+        ));
+        if page == Account::Bygg {
+            // The link and the key are copied from it with a button.
+            for (name, value) in &mut reply.headers {
+                if name == "Permissions-Policy" {
+                    *value = value.replace("clipboard-write=()", "clipboard-write=(self)");
+                }
+            }
+        }
+        reply
     }
 }
 

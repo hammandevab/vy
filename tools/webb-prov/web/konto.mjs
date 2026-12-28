@@ -205,7 +205,35 @@ export function saidYes(storage = globalThis.localStorage) {
 
 // ---- the page ----------------------------------------------------------------------
 
-const WHY = {
+/** What the site's own pages ask it for (crates/vy-serve/src/connect.rs), by its byte. */
+export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant: 6, dropPage: 7 };
+/**
+ * Ask the site for something in the name of who is logged in here: `named`
+ * is 16 bytes that name what it is about, `text` a name. The answer, or
+ * { ok: false, why } as with the passkeys.
+ */
+export async function askSite(id, what, { named = new Uint8Array(16), text = '' } = {}) {
+  const arg = new Uint8Array(16);
+  arg.set(named.slice(0, 16));
+  const r = await id.ask('/_vy/sidor/browser', 'vy-id site 1\0', { before: joined(Uint8Array.of(what), arg, b8(utf8(text))) });
+  if (r.status === 200) return { ok: true, ...JSON.parse(new TextDecoder().decode(r.body)) };
+  const why = { 401: 'färsk', 403: 'nej', 404: 'borta', 409: 'många', 410: what === ASK.state ? 'nekad' : 'begäran' }[r.status] ?? 'nätet';
+  return { ok: false, why, status: r.status };
+}
+/** The assistants a person may know by the host their tokens go to; null for another. */
+export function known(client) {
+  if (/^([a-z0-9-]+\.)?claude\.(ai|com)$/.test(client)) return 'Claude';
+  if (/^([a-z0-9-]+\.)?(chatgpt|openai)\.com$/.test(client)) return 'ChatGPT';
+  if (/^(localhost|127\.0\.0\.1|\[?::1\]?)$/.test(client)) return 'Ett program på den här datorn';
+  return null;
+}
+/** The request of an assistant that is in the address, as its 16 bytes; or null. */
+export function assistantIn(search) {
+  const h = new URLSearchParams(search).get('assistent') ?? '';
+  return /^[0-9a-f]{32}$/.test(h) ? Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16)) : null;
+}
+
+export const WHY = {
   avbrutet: 'Det avbröts, eller så finns ingen passnyckel för Vy-ID här.',
   upptaget: 'Namnet är upptaget. Välj ett annat.',
   namnet: 'Namnet ska vara 3 till 20 tecken: a till z, siffror och _, och börja med en bokstav.',
@@ -214,18 +242,21 @@ const WHY = {
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',
   sista: 'Det går inte: antingen är det enda vägen in i kontot, eller så har kontot redan så många det får.',
   nekad: 'Det gick inte. Passnyckeln hör inte till något konto här.',
+  nej: 'Kontot får inte publicera här.',
+  borta: 'Det finns inte längre.',
+  många: 'Kontot har redan så många assistenter och nycklar det får. Ta bort en först.',
+  begäran: 'Assistentens begäran gäller inte längre. Börja om i assistenten.',
   nätet: 'Tjänsten svarade inte. Försök igen om en stund.',
 };
 
-const element = (tag, more = {}, ...inside) => {
+export const element = (tag, more = {}, ...inside) => {
   const e = Object.assign(document.createElement(tag), more);
   e.append(...inside.filter((i) => i !== null));
   return e;
 };
 
-async function start() {
-  const host = document.querySelector('meta[name="vy-id"]')?.content ?? '';
-  const main = document.getElementById('konto');
+/** What a page of the account's does with its words and its buttons, in `main`. */
+export function frame(main) {
   const said = document.getElementById('vad');
   const h1 = main.querySelector('h1');
   const say = (text, bad = false) => {
@@ -235,15 +266,6 @@ async function start() {
   const show = (...parts) => {
     main.replaceChildren(h1, said, ...parts.filter(Boolean));
   };
-  if (host !== location.host || !globalThis.isSecureContext || !globalThis.crypto?.subtle) {
-    say(`Inloggningen finns på ${host}.`, true);
-    return;
-  }
-  const id = webId({ origin: location.origin, host, store: idbStore() });
-  const keys = passkeys({ id, host });
-  const yes = saidYes();
-  const asked = askedBy(location.search, host);
-  const back = wayBack(new URLSearchParams(location.search).get('till'));
   /** A button that does one thing at a time, and says what went wrong. */
   const button = (text, act, className = 'button') => {
     const b = element('button', { type: 'button', textContent: text, className });
@@ -268,6 +290,29 @@ async function start() {
     setTimeout(() => { b.disabled = false; }, YES_AFTER_MS);
     return b;
   };
+  return { h1, say, show, button, later };
+}
+
+/** The account's service here, and what the browser does with it; null where there is none. */
+export function here() {
+  const host = document.querySelector('meta[name="vy-id"]')?.content ?? '';
+  if (host !== location.host || !globalThis.isSecureContext || !globalThis.crypto?.subtle) return { host, id: null };
+  const id = webId({ origin: location.origin, host, store: idbStore() });
+  return { host, id, keys: passkeys({ id, host }) };
+}
+
+async function start() {
+  const main = document.getElementById('konto');
+  const { h1, say, show, button, later } = frame(main);
+  const { host, id, keys } = here();
+  if (!id) {
+    say(`Inloggningen finns på ${host}.`, true);
+    return;
+  }
+  const yes = saidYes();
+  const asked = askedBy(location.search, host);
+  const assistant = assistantIn(location.search);
+  const back = wayBack(new URLSearchParams(location.search).get('till'));
 
   // ---- nobody is logged in ----
   const waitForCode = async () => {
@@ -299,7 +344,8 @@ async function start() {
     main.dataset.state = 'ute';
     main.dataset.code = '';
     h1.textContent = 'Logga in med Vy-ID';
-    say(asked ? `${asked.site} vill veta vem du är. Logga in här, så kommer du tillbaka dit.` : 'Ett konto för alla sidor som använder Vy-ID.');
+    say(assistant ? 'En assistent vill bygga och publicera sidor åt dig. Logga in först.'
+      : asked ? `${asked.site} vill veta vem du är. Logga in här, så kommer du tillbaka dit.` : 'Ett konto för alla sidor som använder Vy-ID.');
     const name = element('input', {
       id: 'namn', name: 'username', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, maxLength: 20,
       placeholder: 'till exempel ada_l',
@@ -342,11 +388,48 @@ async function start() {
     location.replace(`${asked.back}#vy-pass=${toUrl(pass)}`);
     return null;
   };
+  /** An assistant asks to build and publish for the person (docs/bygg/README.md, "En länk och en nyckel"). */
+  const assists = async (who) => {
+    const it = await askSite(id, ASK.look, { named: assistant });
+    main.dataset.state = 'assistent';
+    if (!it.ok) {
+      if (it.why === 'nekad') return loggedOut();
+      h1.textContent = 'Koppla en assistent';
+      show(element('p', {}, element('a', { href: '/bygg', textContent: 'Bygg med Claude' })));
+      say(WHY[it.why] ?? WHY.nätet, true);
+      return null;
+    }
+    const name = known(it.client);
+    h1.textContent = name && !/^Ett program/.test(name) ? `Koppla ${name}?` : 'Koppla en assistent?';
+    say(`${name ?? it.client} vill bygga och publicera sidor åt dig.`);
+    const answers = (what) => async () => {
+      let r = await askSite(id, what, { named: assistant });
+      if (r.why === 'färsk') {
+        // Whoever only borrows the computer connects nothing: the passkey again.
+        const again = await keys.login();
+        if (!again.ok) return again;
+        r = await askSite(id, what, { named: assistant });
+      }
+      if (!r.ok) return r;
+      say('Klart. Du skickas tillbaka.');
+      location.replace(r.to);
+      return null;
+    };
+    show(
+      element('p', { textContent: `Den får bygga sidor och lägga ut dem som ${who.name}, och ta bort dem. Alla på nätet kan öppna sidorna. Den kan inte logga in som du eller göra något annat i ditt namn, och du kan ta bort den när du vill.` }),
+      name ? null : element('p', { className: 'warn', textContent: `Vi känner inte igen ${it.client}. Tillåt bara om du själv började det här därifrån.` }),
+      element('p', { className: 'fine', textContent: `Svaret går till ${it.client}. Har du inte själv bett en assistent koppla sig, tryck Nej.` }),
+      element('p', { className: 'row' }, later(button('Tillåt', answers(ASK.allow))), button('Nej', answers(ASK.deny), 'plain')),
+      element('p', { className: 'fine' }, `Inloggad som ${who.name}. `, button('Logga ut', async () => { await id.end().catch(() => {}); loggedOut(); }, 'link')),
+    );
+    return null;
+  };
   const loggedIn = async () => {
     const who = await id.who();
     if (!who) return loggedOut();
     main.dataset.state = 'inne';
     main.dataset.name = who.name;
+    if (assistant) return assists(who);
     if (asked) {
       if (yes.has(asked.site, who.uid) && document.visibilityState === 'visible') {
         say(`Loggar in dig på ${asked.site} …`);

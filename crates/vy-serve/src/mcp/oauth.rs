@@ -415,6 +415,9 @@ pub(crate) struct Server {
     /// The site's host, which VyberWeb's `koppla` is on.
     pub(crate) host: String,
     pub(crate) secret: [u8; 32],
+    /// Whether people log in to the site in a browser (SPEC-7.2.11): then
+    /// they approve an assistant there (`connect.rs`).
+    pub(crate) in_browser: bool,
 }
 
 impl Server {
@@ -619,6 +622,32 @@ impl Server {
             .header("Referrer-Policy", "no-referrer")
     }
 
+    /// The request `handle` allowed in the browser it stands in, by `who`
+    /// as its assistant `assistant`: where that browser goes with its code.
+    pub(crate) fn allow(
+        &self,
+        inner: &mut Inner,
+        handle: &[u8; 16],
+        who: Who,
+        assistant: [u8; 8],
+        now: u64,
+    ) -> Option<String> {
+        inner.client_of(handle, now)?;
+        let p = inner.pending.remove(handle)?;
+        let text = inner.issue(&p, who, assistant, now + AUTH_CODE_MS)?;
+        Some(self.way_back(&p.redirect, p.state.as_deref(), &[("code", &text)]))
+    }
+
+    /// The request `handle` answered with no: where the browser goes.
+    pub(crate) fn deny(&self, inner: &mut Inner, handle: &[u8; 16]) -> Option<String> {
+        let p = inner.pending.remove(handle)?;
+        let fields = [
+            ("error", "access_denied"),
+            ("error_description", "the person said no"),
+        ];
+        Some(self.way_back(&p.redirect, p.state.as_deref(), &fields))
+    }
+
     /// `GET /_vy/mcp/authorize?…`: the client's request tried and kept,
     /// and the browser sent on to the page for it; or `?request=<handle>`:
     /// the page, and once the code is approved the way back to the client
@@ -731,16 +760,14 @@ impl Server {
                 approved: None,
             },
         );
+        let handle = vy_manifest::hex(&handle);
+        let to = if self.in_browser {
+            format!("{}/logga-in?assistent={handle}", self.issuer)
+        } else {
+            format!("{}{}?request={handle}", self.issuer, super::AUTHORIZE_PATH)
+        };
         Reply::new(303, Vec::new(), "text/plain; charset=utf-8")
-            .header(
-                "Location",
-                &format!(
-                    "{}{}?request={}",
-                    self.issuer,
-                    super::AUTHORIZE_PATH,
-                    vy_manifest::hex(&handle)
-                ),
-            )
+            .header("Location", &to)
             .header("Cache-Control", "no-store")
     }
 
@@ -779,34 +806,20 @@ impl Server {
         let Some(p) = inner.pending.remove(&key) else {
             return gone();
         };
-        let mut code = [0u8; 32];
-        if getrandom::getrandom(&mut code).is_err() {
-            return page(
-                503,
-                "Försök igen",
-                "<p>Sajten kunde inte göra en kod just nu.</p>\n",
-                true,
-            );
-        }
-        let text = format!("vyac_{}", vy_manifest::hex(&code));
         let home = is_loopback(&p.recipient);
         let holds = if home {
             AUTH_CODE_MS
         } else {
             AUTH_CODE_LINK_MS
         };
-        inner.codes.insert(
-            Hash::of(text.as_bytes()).0,
-            Issued {
-                who,
-                assistant,
-                client_id: p.client_id,
-                redirect: p.redirect.clone(),
-                challenge: p.challenge,
-                until: now + holds,
-                spent: false,
-            },
-        );
+        let Some(text) = inner.issue(&p, who, assistant, now + holds) else {
+            return page(
+                503,
+                "Försök igen",
+                "<p>Sajten kunde inte göra en kod just nu.</p>\n",
+                true,
+            );
+        };
         let fields = [("code", text.as_str())];
         if home {
             return self.back(&p.redirect, p.state.as_deref(), &fields);
@@ -934,6 +947,42 @@ impl Inner {
     pub(crate) fn prune(&mut self, now: u64) {
         self.pending.retain(|_, p| p.created + PENDING_MS > now);
         self.codes.retain(|_, c| c.until > now);
+    }
+
+    /// Who the request `handle` is from, waiting and not yet approved: the
+    /// host its tokens go to, as a person is shown it.
+    pub(crate) fn asks(&mut self, handle: &[u8; 16], now: u64) -> Option<String> {
+        Some(self.client_of(handle, now)?.0)
+    }
+
+    /// That, and the client's id.
+    pub(crate) fn client_of(&mut self, handle: &[u8; 16], now: u64) -> Option<(String, String)> {
+        self.prune(now);
+        self.pending
+            .get(handle)
+            .filter(|p| p.approved.is_none())
+            .map(|p| (p.recipient.clone(), p.client_id.clone()))
+    }
+
+    /// An authorization code for the request `p`, approved by `who` as its
+    /// assistant `assistant`, that holds until `until`.
+    fn issue(&mut self, p: &Pending, who: Who, assistant: [u8; 8], until: u64) -> Option<String> {
+        let mut code = [0u8; 32];
+        getrandom::getrandom(&mut code).ok()?;
+        let text = format!("vyac_{}", vy_manifest::hex(&code));
+        self.codes.insert(
+            Hash::of(text.as_bytes()).0,
+            Issued {
+                who,
+                assistant,
+                client_id: p.client_id.clone(),
+                redirect: p.redirect.clone(),
+                challenge: p.challenge.clone(),
+                until,
+                spent: false,
+            },
+        );
+        Some(text)
     }
 
     /// The request whose code is `code`, waiting and not yet approved.

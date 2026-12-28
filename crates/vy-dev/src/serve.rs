@@ -207,6 +207,7 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         id_trust: None,
         id_fleeting: false,
         sidor_zone: None,
+        sidor_in_browser: false,
         sidor_dir: None,
         sidor_blocked: Vec::new(),
         sidor_removed: Vec::new(),

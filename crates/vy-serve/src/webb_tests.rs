@@ -38,7 +38,7 @@ fn publish(dir: &Path, name: &str, draft: &str, abi: &str, module: Vec<u8>, key:
 }
 
 /// The viewer's files under `dir/webb/`, each saying its own name.
-fn write_viewer(dir: &Path) {
+pub(crate) fn write_viewer(dir: &Path) {
     std::fs::create_dir_all(dir.join(WEBB_DIR)).unwrap();
     for (name, _) in WEBB_FILES {
         std::fs::write(dir.join(WEBB_DIR).join(name), format!("// {name}\n")).unwrap();
