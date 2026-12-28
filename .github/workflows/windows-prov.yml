@@ -454,13 +454,122 @@ jobs:
             min-sida.png
           retention-days: 14
 
+  # Installeraren (tools/installera/VyberWeb.nsi): samma VyberWeb.exe som i
+  # mappen, i en fil som lägger programmet hos användaren, i Start och för
+  # länkar som börjar med vy://. Den byggs med NSIS ur Ubuntus paket.
+  installerare:
+    needs: prov
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The installer around the client
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ARTIFACT: ${{ needs.prov.outputs.artifact }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends nsis
+          gh run download "$GITHUB_RUN_ID" --repo "$REPO" --name "$ARTIFACT" --dir mapp
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          mkdir -p ut
+          makensis -V2 -DVERSION="$version" -DEXE="$PWD/mapp/VyberWeb.exe" \
+            -DUT="$PWD/ut/VyberWeb-installera.exe" tools/installera/VyberWeb.nsi
+          ls -l ut
+          echo "::notice title=installeraren::VyberWeb $version, $(wc -c < ut/VyberWeb-installera.exe) bytes"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: VyberWeb-installera
+          path: ut/VyberWeb-installera.exe
+          retention-days: 14
+
+  # Den på en riktig Windows, som en person gör det: fönstret, installationen
+  # utan administratör, programmet med sin ikon, en ny version ovanpå, och
+  # borttagningen, som inte lämnar något. Bilderna sparas så att de kan ses.
+  prova-installeraren:
+    needs: installerare
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Installed, opened, installed again and removed
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download $env:GITHUB_RUN_ID --repo $env:REPO --name VyberWeb-installera --dir ut
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Bild($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
+            $img.Save("$PWD\$name.png")
+          }
+          function Kolla($ok, $what) {
+            if (-not $ok) { Write-Error "$what" }
+            Write-Output "ok: $what"
+          }
+          $setup = (Resolve-Path ut\VyberWeb-installera.exe).Path
+          $dir = "$env:LOCALAPPDATA\Programs\VyberWeb"
+          $lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\VyberWeb.lnk"
+          $app = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VyberWeb'
+          # The window as a person meets it.
+          $p = Start-Process $setup -PassThru
+          Start-Sleep 6
+          Bild 'installeraren'
+          taskkill /im VyberWeb-installera.exe /f | Out-Null
+          # Without a question, and without an administrator.
+          $p = Start-Process $setup -ArgumentList '/S' -PassThru -Wait
+          Kolla ($p.ExitCode -eq 0) "installed: $($p.ExitCode)"
+          Kolla (Test-Path "$dir\VyberWeb.exe") 'the program is there'
+          Kolla (Test-Path $lnk) 'the shortcut is in Start'
+          $command = (Get-ItemProperty 'HKCU:\Software\Classes\vy\shell\open\command').'(default)'
+          Kolla ($command -eq "`"$dir\VyberWeb.exe`" --open `"%1`"") "vy:// opens it: $command"
+          Kolla ((Get-ItemProperty $app).DisplayName -eq 'VyberWeb') 'it is among the installed apps'
+          $said = (Get-Item "$dir\VyberWeb.exe").VersionInfo
+          Kolla ($said.FileDescription -eq 'VyberWeb') "Windows calls it $($said.FileDescription) $($said.FileVersion)"
+          [System.Drawing.Icon]::ExtractAssociatedIcon("$dir\VyberWeb.exe").ToBitmap().Save("$PWD\ikon.png")
+          # A link opens a window; an address that is none opens one too.
+          $w = Start-Process "$dir\VyberWeb.exe" -ArgumentList '--open', 'vy://localhost:9/finns-inte' -PassThru
+          Start-Sleep 8
+          Kolla (-not $w.HasExited) 'the link opened a window'
+          Bild 'fonstret'
+          # A new version over one that runs is not half a one.
+          $p = Start-Process $setup -ArgumentList '/S' -PassThru -Wait
+          Kolla ($p.ExitCode -eq 3) "it waits for the program to end: $($p.ExitCode)"
+          taskkill /im VyberWeb.exe /f | Out-Null
+          Start-Sleep 2
+          $p = Start-Process $setup -ArgumentList '/S' -PassThru -Wait
+          Kolla ($p.ExitCode -eq 0) "installed over the one before: $($p.ExitCode)"
+          # Removed, and nothing is left.
+          Start-Process "$dir\Ta bort VyberWeb.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 40 -and (Test-Path $dir); $i++) { Start-Sleep -Milliseconds 500 }
+          Kolla (-not (Test-Path $dir)) 'the program is gone'
+          Kolla (-not (Test-Path $lnk)) 'the shortcut is gone'
+          Kolla (-not (Test-Path 'HKCU:\Software\Classes\vy')) 'vy:// is nobody''s again'
+          Kolla (-not (Test-Path $app)) 'it is no installed app'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: installeraren-skarmbild
+          path: |
+            installeraren.png
+            fonstret.png
+            ikon.png
+          retention-days: 14
+
   # Mappen från main, publikt: förhandsversionen `provbygge`, gjord en gång,
   # där zip-filen och texten byts vid varje bygge, så att länken är densamma
   # (https://github.com/<repo>/releases/download/provbygge/VyberWeb-Windows-provbygge.zip).
   # Ingen nyckel och inget en ID-tjänst gjort följer med; det prövas en gång
   # till här, på det som faktiskt läggs ut.
   publicera:
-    needs: prov
+    needs: [prov, prova-installeraren]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -489,6 +598,9 @@ jobs:
           # 2026 the only one, so that a link to it still gives today's build.
           cp VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip
           ls -l VyberWeb-Windows-provbygge.zip
+          # The installer, tried on Windows by the job before.
+          gh run download "$GITHUB_RUN_ID" --repo "$REPO" --name VyberWeb-installera --dir .
+          [ -s VyberWeb-installera.exe ] || { echo "::error::no installer"; exit 1; }
       - name: Published as the pre-release provbygge
         env:
           GH_TOKEN: ${{ github.token }}
@@ -526,12 +638,12 @@ jobs:
           EOF
           title="VyberWeb – senaste provbygge för Windows"
           if gh release view provbygge --repo "$REPO" > /dev/null 2>&1; then
-            gh release upload provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip \
+            gh release upload provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip VyberWeb-installera.exe \
               --repo "$REPO" --clobber
             gh release edit provbygge --repo "$REPO" --prerelease --latest=false --title "$title" \
               --notes-file notes.md
           else
-            gh release create provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip --repo "$REPO" --prerelease --latest=false \
+            gh release create provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip VyberWeb-installera.exe --repo "$REPO" --prerelease --latest=false \
               --target "$GITHUB_SHA" --title "$title" --notes-file notes.md
           fi
           echo "::notice title=provbygge::https://github.com/$REPO/releases/download/provbygge/VyberWeb-Windows-provbygge.zip"
