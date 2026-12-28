@@ -31,7 +31,7 @@ publicerar sidor. Sidorna körs i vem som helsts webbläsare, på sajtens egen v
 | Någon får mig att godkänna sin assistent | Koden går till **min** webbläsare och vidare till den assistent som begäran nämner, och assistentens klient vägrar en kod den inte bad om där (`state`). Frågan säger vart svaret går, och varnar för en värd vi inte känner igen. "Claude" står bara när svaret går till Claudes egen svarsadress, inte till vilken sida som helst på claude.ai |
 | En elak assistent med egen adress | Den får det frågan säger om jag trycker Tillåt: bygga, publicera och ta bort sidor. Inte logga in, läsa det sparade eller göra en nyckel |
 | Nyckeln läcker | Den öppnar bara kopplingen: inte publiceringen med egen nyckel, inte `/_vy/bygg/`, inte kontot. Den syns på `/bygg` med när den användes, och tas bort där. Den gäller i ett år |
-| Den som lånar datorn kopplar något som blir kvar | Godkänna, göra en nyckel och ta bort en sida kräver en inloggning under de senaste tio minuterna: passnyckeln igen. Publiceringsnycklar från VyberWeb syns och tas bort på `/bygg` också |
+| Den som lånar datorn kopplar något som blir kvar | Godkänna, göra en nyckel och ta bort en sida kräver en inloggning alldeles nyss (en minut, eller tio för ett konto utan passnyckel): passnyckeln igen. Publiceringsnycklar från VyberWeb syns och tas bort på `/bygg` också |
 | Någons fil används som något annat än den är, på sajtens värd | Fem sorters filer tas emot, och de skickas med `nosniff` och en policy som inte tillåter något |
 | Loggen säger vem som loggar in var | Serverns logg har sökvägen, inte det som står efter `?` |
 | En annan sajt får webbläsaren att göra något | Varje begäran är signerad med webbläsarens nyckel, som inte går att läsa ut, över en fråga som gäller en gång |

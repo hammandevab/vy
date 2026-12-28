@@ -595,7 +595,7 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     };
     let day = 24 * 3600 * 1000;
     assert_eq!(b.login(s, &d, NOW + day - 2_000).status, 200);
-    assert_eq!(ask(s, &b, NOW + day - 1_000).0, 409, "a new passkey");
+    assert_eq!(ask(s, &b, NOW + day - 1_000).0, 425, "a new passkey");
     let later = NOW + day;
     let other = Browser::at(HOST, 33);
     for browser in [&other, &b] {
@@ -649,12 +649,14 @@ fn review_0207_a_paired_browser_does_not_take_the_account() {
         (a.status, String::from_utf8_lossy(&a.body[1..]).to_string())
     };
     pair(s, &ada, NOW);
-    assert_eq!(ask(s, &thief, NOW).0, 401, "paired with a code");
+    assert_eq!(ask(s, &thief, NOW).0, 425, "paired with a code");
     // With a passkey it adds, and logs in with.
     let theirs = Device::new(b"71");
     assert_eq!(thief.add(s, &theirs, NOW).status, 200);
     assert_eq!(thief.login(s, &theirs, NOW).status, 200);
-    assert_eq!(ask(s, &thief, NOW).0, 409, "a passkey of a moment ago");
+    assert_eq!(ask(s, &thief, NOW).0, 425, "a passkey of a moment ago");
+    let gone = thief.mine(s, "pk-delete", tag::PK_DELETE, &[], NOW);
+    assert_eq!(gone.status, 425, "nor is the account its to remove");
     // The person sees it and changes the password: all of it is out.
     client::change_password(&mut T(s, NOW), &ada, "en annan fras om björnar").unwrap();
     assert_eq!(thief.login(s, &theirs, NOW).status, 403);
@@ -1015,4 +1017,41 @@ fn review_0206_an_address_with_its_accounts_is_told_before_the_passkey() {
     let other = Some(IpAddr::from([10, 1, 9, 3]));
     assert_eq!(b.name(s, "en_till", NOW, other).status, 200);
     assert_eq!(b.name(s, "en_till", NOW + 86_400_000, from).status, 200);
+}
+
+/// Granskning 0206, fynd 24, and 0207, fynd 9: whoever sits down where the
+/// person has just logged in has a minute, and a new passkey puts out no
+/// older one; one that is removed takes the browsers it opened with it.
+#[test]
+fn review_0206_a_new_passkey_puts_out_no_older_one() {
+    let s = &mut home();
+    let (b, d) = (Browser::at(HOST, 81), Device::new(b"81"));
+    let (thief, theirs) = (Browser::at(HOST, 82), Device::new(b"82"));
+    made(s, "ada", &b, &d);
+    let of = |id: &[u8]| -> [u8; 8] { Sha256::digest(id)[..8].try_into().unwrap() };
+    // Two days later the person logs in and leaves the computer.
+    let now = NOW + 48 * 3600 * 1000;
+    assert_eq!(b.login(s, &d, now).status, 200);
+    let after = now + crate::service::FRESH_PASSKEY_S * 1000;
+    assert_eq!(b.add(s, &theirs, after).status, 401);
+    // Within the minute one is added, and logged in with elsewhere.
+    assert_eq!(b.add(s, &theirs, after - 1_000).status, 200);
+    let then = after + 1_000;
+    assert_eq!(thief.login(s, &theirs, then).status, 200);
+    assert_eq!(thief.remove(s, 0, &of(b"81"), then).status, 425);
+    let gone = thief.mine(s, "pk-delete", tag::PK_DELETE, &[], then);
+    assert_eq!(gone.status, 425);
+    // The person removes it, and it is out everywhere.
+    assert_eq!(b.login(s, &d, then).status, 200);
+    assert!(thief.who(s, then).is_some());
+    assert_eq!(b.remove(s, 0, &of(b"82"), then).status, 200);
+    assert!(thief.who(s, then).is_none(), "in with a removed passkey");
+    assert_eq!(b.who(s, then).unwrap().name, "ada");
+    // A new one goes as it came, by itself too.
+    assert_eq!(b.add(s, &Device::new(b"83"), then).status, 200);
+    let (c, new) = (Browser::at(HOST, 83), Device::new(b"84"));
+    assert_eq!(b.add(s, &new, then + 1_000).status, 200);
+    assert_eq!(c.login(s, &new, then + 1_000).status, 200);
+    assert_eq!(c.remove(s, 0, &of(b"83"), then + 1_000).status, 425);
+    assert_eq!(c.remove(s, 0, &of(b"84"), then + 1_000).status, 200);
 }

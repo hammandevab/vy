@@ -278,7 +278,7 @@ impl Service {
             all.any(|p| p.uid == *uid && p.key == *key)
         };
         self.claims.retain(|uid, c| still(uid, c.browser()));
-        self.by_passkey.retain(|key, (uid, _)| still(uid, key));
+        self.by_passkey.retain(|key, with| still(&with.uid, key));
         Ok(())
     }
 

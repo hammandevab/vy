@@ -42,7 +42,10 @@ mod pass;
 mod passkey;
 mod webb;
 pub use pass::PASS_S;
-pub use passkey::{FRESH_S, MAX_PASSKEY_BODY, NAMES_PER_ADDRESS, NAME_MS, PASSKEYS, PASSKEY_FILE};
+pub use passkey::{
+    FRESH_PASSKEY_S, FRESH_S, MAX_PASSKEY_BODY, NAMES_PER_ADDRESS, NAME_MS, PASSKEYS, PASSKEY_FILE,
+    SETTLED_S,
+};
 pub use webb::{
     CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WAITS_PER_ADDRESS,
     WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
@@ -353,10 +356,9 @@ pub struct Service {
     claims: HashMap<Uid, passkey::Claim>,
     /// Wrong ones of them, by the address that tried.
     claims_wrong: HashMap<IpAddr, Window>,
-    /// The browsers that were logged in with a passkey, by web key: whose,
-    /// and when the passkey was added (seconds). Not after a restart: the
-    /// person logs in again.
-    by_passkey: HashMap<[u8; 32], (Uid, u64)>,
+    /// What each browser was logged in with, by its web key, when that was
+    /// a passkey. Not after a restart: the person logs in again.
+    by_passkey: HashMap<[u8; 32], passkey::With>,
     /// Whose password a `claim` has replaced ([`Service::replaced`]).
     replaced: Vec<Uid>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so

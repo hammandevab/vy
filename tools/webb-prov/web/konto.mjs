@@ -83,7 +83,7 @@ export async function publicOf(alg, spki, subtle = globalThis.crypto.subtle) {
 export function passkeys({ id, host, credentials = globalThis.navigator?.credentials, subtle = globalThis.crypto?.subtle }) {
   const rpId = host.split(':')[0];
   const no = (why) => ({ ok: false, why });
-  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 412: 'bytt', 429: 'vänta' }[status] ?? 'nätet');
+  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 412: 'bytt', 425: 'ny', 429: 'vänta' }[status] ?? 'nätet');
   const asked = async (f) => {
     try {
       return (await f()) ?? null;
@@ -199,7 +199,7 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
     /** A code the program VyberWeb takes this account with, or why not. */
     async code() {
       const r = await id.mine('pk-code', 'vy-id passkey code 1\0');
-      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status, { 409: 'ny' });
+      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status);
     },
     /** The account, and all that sites keep for it here. */
     async destroy() {
@@ -268,7 +268,7 @@ export const WHY = {
   vänta: 'Det blev för många försök. Vänta en stund och försök igen.',
   färsk: 'Logga in en gång till först, så att vi vet att det är du.',
   kod: 'Det var ett tag sedan du loggade in. Logga ut här, och logga in igen med en ny kod från VyberWeb.',
-  ny: 'Passnyckeln är för ny. Med en som har funnits i ett dygn går det att byta lösenord här.',
+  ny: 'Passnyckeln är för ny. Det här går med en som har funnits på kontot i ett dygn.',
   annans: 'Passnyckeln hör till ett annat konto. Inget har ändrats. Välj den som hör till det här kontot.',
   bytt: 'Någon annan har loggat in här under tiden. Inget har ändrats. Ladda om sidan.',
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',

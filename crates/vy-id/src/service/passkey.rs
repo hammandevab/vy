@@ -34,6 +34,10 @@ pub const PASSKEY_FILE: &str = "passkeys";
 pub const PASSKEYS: usize = 10;
 /// How long a browser counts as opened moments ago, in seconds.
 pub const FRESH_S: u64 = 10 * 60;
+/// The same for an account that has a passkey: the page asks for it again,
+/// so nobody needs ten minutes, and whoever sits down at a computer where
+/// somebody has just logged in has none (granskning 0206, fynd 24).
+pub const FRESH_PASSKEY_S: u64 = 60;
 /// How long a name is held for the browser that asked for it while the
 /// person makes the passkey, in milliseconds.
 pub const NAME_MS: u64 = 5 * 60 * 1000;
@@ -128,6 +132,15 @@ impl Passkey {
         Sha256::digest(&self.id)[..8].try_into().expect("8 of 32")
     }
 
+    /// What a browser that logs in with it was logged in with.
+    fn with(&self) -> With {
+        With {
+            uid: self.uid,
+            id: self.short(),
+            added: self.created,
+        }
+    }
+
     fn line(&self) -> String {
         format!(
             "{}\t{}\t{}\t{}\t{}\n",
@@ -165,6 +178,15 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
     t.chunks(2)
         .map(|p| from_hex::<1>(std::str::from_utf8(p).ok()?).map(|b| b[0]))
         .collect()
+}
+
+/// What a browser was logged in with: the account, and the passkey's id and
+/// when it was added (seconds).
+#[derive(Clone)]
+pub(super) struct With {
+    pub(super) uid: Uid,
+    id: [u8; 8],
+    added: u64,
 }
 
 /// A code that gives the program VyberWeb an account a browser is logged in
@@ -487,7 +509,12 @@ impl Service {
             return Some(refuse(500, "the account could not be kept"));
         }
         self.keep(account);
-        Some(self.opened(uid, key, now))
+        let answer = self.opened(uid, key, now);
+        let with = self.passkeys.iter().find(|p| p.uid == uid);
+        if let Some(with) = with.map(Passkey::with).filter(|_| answer.status == 200) {
+            self.by_passkey.insert(key, with);
+        }
+        Some(answer)
     }
 
     /// What an account without a password has where one has its keys: two
@@ -588,7 +615,7 @@ impl Service {
         }
         let answer = self.opened(p.uid, key, now);
         if answer.status == 200 {
-            self.by_passkey.insert(key, (p.uid, p.created));
+            self.by_passkey.insert(key, p.with());
         }
         Some(answer)
     }
@@ -630,7 +657,9 @@ impl Service {
         if want != ANYBODY && want != p.uid {
             return Some(Err(refuse(412, "another account is logged in here now")));
         }
-        let fresh = now / 1000 < p.approved + FRESH_S;
+        let has = self.passkeys.iter().any(|k| k.uid == p.uid);
+        let span = if has { FRESH_PASSKEY_S } else { FRESH_S };
+        let fresh = now / 1000 < p.approved + span;
         Some(Ok((p.uid, key, fresh)))
     }
 
@@ -737,15 +766,8 @@ impl Service {
         // one who had it is out: for whoever has had a passkey here a while,
         // and never for a browser that was paired with a code.
         if !self.without_password(&uid) {
-            let with = self.by_passkey.get(&browser);
-            let Some((_, added)) = with.filter(|(of, _)| *of == uid) else {
-                return Some(refuse(401, "log in with a passkey first"));
-            };
-            if now / 1000 < added + SETTLED_S {
-                return Some(refuse(
-                    409,
-                    "the passkey is new: wait until it is a day old",
-                ));
+            if let Err(no) = self.stands(&uid, &browser, None, now) {
+                return Some(no);
             }
         }
         self.claims.retain(|_, c| c.until > now);
@@ -763,6 +785,27 @@ impl Service {
         let mut w = W::new();
         w.u8(VERSION).put(&code);
         Some(ok(w))
+    }
+
+    /// Whether the browser of web key `key` was logged in with a passkey
+    /// that may decide over the ways into the account `uid`: one that has
+    /// been the account's for [`SETTLED_S`], or that was there no later
+    /// than what it decides over, added at `than`. Without this a browser
+    /// that was let in once could add a passkey of its own and put the
+    /// person out (granskning 0206, fynd 24; 0207, fynd 1).
+    fn stands(&self, uid: &Uid, key: &[u8; 32], than: Option<u64>, now: u64) -> Result<(), Answer> {
+        let new = || refuse(425, "it takes a passkey that is a day old");
+        let Some(with) = self.by_passkey.get(key).filter(|w| w.uid == *uid) else {
+            return Err(match self.passkeys.iter().any(|p| p.uid == *uid) {
+                true => refuse(401, "log in with a passkey first"),
+                false => new(),
+            });
+        };
+        let settled = now / 1000 >= with.added + SETTLED_S;
+        match settled || than.is_some_and(|t| with.added <= t) {
+            true => Ok(()),
+            false => Err(new()),
+        }
     }
 
     fn without_password(&self, uid: &Uid) -> bool {
@@ -892,12 +935,27 @@ impl Service {
                 if level == level::PASSKEY && self.passkeys.iter().filter(mine).count() < 2 {
                     return Some(refuse(409, "it is the only way into the account"));
                 }
+                let of = self.passkeys.iter().find(|p| mine(p) && p.short() == id);
+                if let Some(added) = of.map(|p| p.created) {
+                    if let Err(no) = self.stands(&uid, &key, Some(added), now) {
+                        return Some(no);
+                    }
+                }
                 let left = self
                     .passkeys
                     .iter()
                     .filter(|p| p.uid != uid || p.short() != id);
                 let left = left.cloned().collect();
+                // Whoever came in with it is out with it, but for the one
+                // who removes it.
+                let others: Vec<[u8; 32]> = self
+                    .by_passkey
+                    .iter()
+                    .filter(|(k, w)| **k != key && w.uid == uid && w.id == id)
+                    .map(|(k, _)| *k)
+                    .collect();
                 self.passkeys_be(left)
+                    .and_then(|()| self.unpair(|p| others.contains(&p.key)))
             }
             1 => self.unpair(|p| p.uid == uid && p.id == id),
             _ => self.unpair(|p| p.uid == uid && p.key != key),
@@ -914,12 +972,21 @@ impl Service {
     /// `pk-delete`: the account removed, from a browser opened moments ago.
     /// The answer is its number, for whoever kept things under it.
     pub(super) fn pk_delete(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
-        let (uid, _, fresh) = match self.by_browser(tag::PK_DELETE, body, r, now)? {
+        let (uid, key, fresh) = match self.by_browser(tag::PK_DELETE, body, r, now)? {
             Ok(who) => who,
             Err(no) => return Some(no),
         };
         if !fresh {
             return Some(refuse(401, "log in again first"));
+        }
+        // An account that the program has too is not a new passkey's to
+        // remove; one made in a browser is its first passkey's from the
+        // beginning.
+        let first = self.passkeys.iter().filter(|p| p.uid == uid);
+        let first = first.map(|p| p.created).min();
+        let than = first.filter(|_| self.without_password(&uid));
+        if let Err(no) = self.stands(&uid, &key, than, now) {
+            return Some(no);
         }
         Some(match self.removed(&uid) {
             Ok(()) => {

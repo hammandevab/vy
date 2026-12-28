@@ -76,3 +76,34 @@ en passnyckel eller ta bort kontot", som om koden inte gav mer. Den ger mer: äg
 identitet. Hela sviten och CI är inte körda på grenen.
 
 **Rekommendation.** Merge efter fynd 1, 2 och 3, med en omgranskning av dem. Rummens del och Dockerfilen kan slås ihop redan nu om de läggs för sig.
+
+## Efter granskningen
+
+Granskat: `e5dc7f4`, `69d56f9` och sammanslagningen `10ce99c`. Jag skrev dem inte, och försökte ta kontot igen.
+
+| Fynd | Läge |
+| --- | --- |
+| 1 Hela kontot med en godkänd kod | Rättat: nej för webbläsaren som kopplades med koden, och nej med en egen ny passnyckel. Efter ett dygn går det, se nedan |
+| 2 Koden överlever | Rättat: den dör med ett nytt lösenord och när webbläsaren loggas ut |
+| 3 Vem som helst avslutar koden | Rättat: tio fel stänger bara den egna adressen i en timme, och ägarens kod gällde fortfarande |
+| 4 Den gamla identiteten | Rättat: sessionen för det sparade nekas efter bytet. Brevs sju dagar står nu i hotanalysen |
+| 5, 6 | Står i hotanalysen |
+| 7 Kommentaren | Rättad |
+
+**Kvar och nytt**
+
+8. **Måttligt: ett konto utan lösenord kan tas för gott, och hotanalysen säger motsatsen.** *Säkert.* Där står att den som tar in ett sådant konto "kan kastas
+   ut av den som har passnyckeln". Det gäller bara tills angriparen byter lösenord en gång till i programmet, för det tar bort alla passnycklar. Adas
+   passnyckel öppnade sedan inget. Det kräver en dator där hon loggade in för högst tio minuter sedan, och den som sitter där kan redan
+   göra samma sak på annat sätt (granskning 0206, fynd 24). Därför är det inget hinder, men meningen ska rättas.
+   *Förslag:* be om passnyckeln varje gång en kod hämtas, i stället för att lita på tio minuter.
+9. **Ringa: en borttagen passnyckel loggar inte ut den som använde den.** *Säkert.* Sidan säger "Ta först bort de passnycklar du inte känner igen". Den som
+   nyss loggat in med en sådan, som har funnits i ett dygn, kunde ändå hämta en kod och ta kontot efteråt.
+   *Förslag:* logga ut de webbläsare som kom in med den.
+
+**Det som är kvar av fynd 1.** Den som har lurat till sig ett godkännande, lagt till en egen passnyckel och väntat ett dygn tar kontot om ingen har tittat
+under tiden. *Säkert.* Ingen säger till ägaren. *Förslag före den första inbjudan:* låt VyberWeb berätta när en passnyckel har lagts till.
+
+**Bevis.** Gröna hos mig på `10ce99c`: `passkey_tests` (18) och `connect_tests` (11), och mina egna prov. CI har inte kört grenen.
+
+**Slutlig rekommendation: Merge**, efter PR 163 och 164, när meningen i fynd 8 är rättad och CI är grönt.
