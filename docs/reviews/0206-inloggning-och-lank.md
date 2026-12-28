@@ -194,3 +194,27 @@ Granskat: `170d814`, `4d9f3f6`, `2530270`, sammanslagningen `5df923b` och `b8e84
 
 **Rekommendation, ändrad.** Merge efter fynd 18, som är litet, och när PR 163 är inne med gröna prov. Ta 19 och 20 i samma vända om det går,
 annars före den första inbjudan. 21–23 kan vänta.
+
+## Sista omgranskningen
+
+Granskat: `3577c23` och sammanslagningen `8abcc73`. Jag skrev dem inte.
+
+| Fynd | Läge |
+| --- | --- |
+| 18 Oläslig rad raderar sidorna | Rättat. Jag skadade raden på sju sätt och startade om: sidorna låg kvar varje gång, och ett nyare format skrivs tillbaka orört |
+| 19 Falskt klart | Rättat: andra gången säger också nej, så länge disken inte tar emot |
+| 20 Tabellen över frågor | Rättat (läst): 1 048 576 platser. Det kräver omkring 900 nät, och ett hem har högst 256 |
+| 21 Sparat utan sidor | Rättat: filen var borta efter omstarten |
+| 22 `till=/webb/../` | Rättat för `.` och `..`. En sida som inte finns, som `/webb/finns-inte`, lämnar fortfarande passet i adressen. Ringa |
+| 23 Fel konto i passet | Rättat, i Chrome: "Någon annan har loggat in här under tiden" |
+
+**Nytt, inget är hinder**
+
+24. **Måttligt: den som sätter sig vid en dator där någon just har loggat in kan byta ut ägarens passnyckel** (`passkey.rs:696`). *Säkert.* Inom tio minuter
+    gick det att lägga till en egen och ta bort Adas. Hennes öppnade sedan inget. Har kontot inget lösenord är det borta för henne. Samma
+    person kunde redan ta bort kontot, och hotanalysen nämner de tio minuterna, men jag borde ha sagt det här första gången. *Förslag:*
+    låt bara en inloggning med en passnyckel som är minst ett dygn gammal ta bort en annan.
+25. **Ringa: en rad där numret eller namnet är skadat försvinner** när filen skrivs om nästa gång. *Säkert.* Sidorna ligger kvar, men kontot går inte
+    att laga för hand. Så var det redan före PR:en. *Förslag:* spara varje rad som inte gick att läsa.
+
+**Slutlig rekommendation: Merge**, efter PR 163 och när `gates` är grönt. Ta 24 före den första inbjudan. Resten kan vänta.
