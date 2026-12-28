@@ -930,6 +930,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         "vy-webb-worker.mjs",
         "vy-webb-gl.mjs",
         "webb.css",
+        "konto.mjs",
+        "konto.css",
+        "bygg.mjs",
     ] {
         std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
     }
@@ -987,6 +990,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     files.sort();
     let all = [
         "LICENSE-SADIE-II.txt",
+        "bygg.mjs",
+        "konto.css",
+        "konto.mjs",
         "viewer.mjs",
         "vy-webb-gl.mjs",
         "vy-webb-worker.mjs",
