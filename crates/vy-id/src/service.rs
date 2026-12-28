@@ -85,7 +85,8 @@ const RESERVED: &[&str] = &[
 pub struct Limits {
     /// The most accounts.
     pub accounts: usize,
-    /// The most requests from one address in a minute.
+    /// The most requests from one address in a minute: a school or a mobile
+    /// network may have one between them all, and a page asks some ten times.
     pub per_address_minute: u32,
     /// The most accounts made from one address in a day.
     pub registers_per_address_day: u32,
@@ -116,8 +117,8 @@ impl Default for Limits {
     fn default() -> Limits {
         Limits {
             accounts: 100_000,
-            per_address_minute: 120,
-            registers_per_address_day: 10,
+            per_address_minute: 600,
+            registers_per_address_day: 40,
             login_failures: 5,
             lock_ms: 30_000,
             lock_max_ms: 3_600_000,

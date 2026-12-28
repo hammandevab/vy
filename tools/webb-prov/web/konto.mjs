@@ -129,8 +129,8 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
      * that account and no other, with one of the passkeys `only`.
      */
     async login({ uid = new Uint8Array(16), only = [] } = {}) {
-      const { pub, nonce } = await id.fresh();
-      if (!nonce) return no('nätet');
+      const { pub, nonce, status } = await id.fresh();
+      if (!nonce) return of(status);
       const allowCredentials = only.map((c) => ({ type: 'public-key', id: c }));
       const got = await asked(() => credentials.get({
         publicKey: { rpId, challenge: joined(nonce, pub), userVerification: 'required', allowCredentials, timeout: 120_000 },

@@ -226,8 +226,8 @@ fn the_limits_count_by_the_address_a_proxy_wrote_only_behind_one() {
         )
         .0
     };
-    let refused = (0..130).filter(|_| ask("192.0.2.1") == 429).count();
-    assert_eq!(refused, 10, "120 a minute from one address");
+    let refused = (0..610).filter(|_| ask("192.0.2.1") == 429).count();
+    assert_eq!(refused, 10, "600 a minute from one address");
     assert_eq!(ask("192.0.2.2"), 200, "another address is not held up");
     server.stop();
     let _ = std::fs::remove_dir_all(&id);
@@ -236,7 +236,7 @@ fn the_limits_count_by_the_address_a_proxy_wrote_only_behind_one() {
     let server = serve("direct", Some(&id), None, false);
     let port = server.port();
     let mut refused = 0;
-    for k in 0..130 {
+    for k in 0..610 {
         let named = format!("192.0.2.{k}");
         let status = send(
             port,
@@ -277,7 +277,7 @@ fn review_0065_an_address_a_caller_wrote_before_the_proxy_s_is_not_counted_by() 
     let server = serve("review-two", Some(&id), None, true);
     let port = server.port();
     let mut answered = 0;
-    for k in 0..130 {
+    for k in 0..610 {
         let own = format!("198.51.100.{k}");
         let headers = [("X-Real-IP", own.as_str()), ("X-Real-IP", "192.0.2.7")];
         let status = send(port, "POST", "/_vy/id/nonce", &headers, &[VERSION]).0;
@@ -286,8 +286,8 @@ fn review_0065_an_address_a_caller_wrote_before_the_proxy_s_is_not_counted_by() 
     server.stop();
     let _ = std::fs::remove_dir_all(&id);
     assert!(
-        answered <= 120,
-        "{answered} of 130 answered in a minute to one asker who wrote an address of its own first"
+        answered <= 600,
+        "{answered} of 610 answered in a minute to one asker who wrote an address of its own first"
     );
 }
 
@@ -308,10 +308,10 @@ fn review_0065_behind_a_proxy_askers_without_an_address_share_one_limit() {
         &[("X-Real-IP", "192.0.2.1:4000")],
         &[("X-Forwarded-For", "192.0.2.1")],
     ];
-    let refused = (0..130)
+    let refused = (0..610)
         .filter(|k| send(port, "POST", "/_vy/id/nonce", unknown[k % 5], &[VERSION]).0 == 429)
         .count();
-    assert_eq!(refused, 10, "120 a minute for all of them together");
+    assert_eq!(refused, 10, "600 a minute for all of them together");
     let known = [("X-Real-IP", " 2001:db8::7 ")];
     assert_eq!(
         send(port, "POST", "/_vy/id/nonce", &known, &[VERSION]).0,
@@ -546,7 +546,7 @@ fn review_0065_the_server_as_the_image_starts_it() {
         Failure::Wrong
     );
     // Eight requests so far from 192.0.2.1 this minute: two for the new
-    // account, three for each login. It gets 120, and another address is
+    // account, three for each login. It gets 600, and another address is
     // not held up: the header is what is counted by.
     let ask = |address: &str| {
         send(
@@ -558,14 +558,14 @@ fn review_0065_the_server_as_the_image_starts_it() {
         )
         .0
     };
-    let refused = (0..122).filter(|_| ask("192.0.2.1") == 429).count();
+    let refused = (0..602).filter(|_| ask("192.0.2.1") == 429).count();
     assert_eq!(refused, 10);
     assert_eq!(ask("192.0.2.2"), 200);
 
     let log = started.stop();
     let to_id: Vec<&String> = log.iter().filter(|l| l.contains("/_vy/id/")).collect();
     assert!(
-        to_id.len() >= 130,
+        to_id.len() >= 610,
         "every request to the service is written"
     );
     for line in &to_id {

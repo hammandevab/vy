@@ -2004,8 +2004,11 @@ export function webId({
       return { status: E_NET, body: new Uint8Array(0) };
     }
   };
+  /** What the service last answered when it was asked for a nonce: 429 is one who asks too often. */
+  let answered = 0;
   const nonce = async () => {
     const r = await post('nonce', u8(ID_VERSION));
+    answered = r.status;
     if (r.status !== 200 || r.body.length < 1 + NONCE_LEN) return null;
     return r.body.slice(1, 1 + NONCE_LEN);
   };
@@ -2016,7 +2019,7 @@ export function webId({
    */
   const byKey = async (record, verb, tag, { before = new Uint8Array(0), after = new Uint8Array(0), given = null } = {}) => {
     const n = given ?? await nonce();
-    if (!n) return { status: E_NET, body: new Uint8Array(0) };
+    if (!n) return { status: answered === 429 ? 429 : E_NET, body: new Uint8Array(0) };
     const body = joined(u8(ID_VERSION), before, record.pub, after, n);
     const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, joined(ascii(tag), str8(ascii(host)), body)));
     return post(verb, joined(body, sig));
@@ -2061,7 +2064,7 @@ export function webId({
   return {
     post,
     /** The web key's public half and a nonce, for a passkey to sign (SPEC-7.2.11). */
-    fresh: async () => ({ pub: (await own()).pub, nonce: await nonce() }),
+    fresh: async () => ({ pub: (await own()).pub, nonce: await nonce(), status: answered }),
     /** From now on this page is about the account `uid`, and does nothing with another's (`mine`). */
     speaksFor(uid) { account = uid.slice(); },
     /** Ask for something that is the account's: 412 when somebody else has logged in here since. */
