@@ -462,7 +462,8 @@ struct Pad {
     /// The buttons down in the last state the host gave, the page's or
     /// not: a press is one that was not among them.
     held: i32,
-    /// A button was pressed while the page was shown, so the state is its.
+    /// A button was pressed while the page was shown, or the pad the client
+    /// draws was touched, so the state is its.
     given: bool,
     /// The state for the next frame.
     now: [i32; 4],
@@ -1106,6 +1107,13 @@ impl<E: Engine> Runtime<E> {
             self.host_mut().wants_frame = true;
         }
         new
+    }
+
+    /// The user touched a gamepad that the client itself draws on a touch
+    /// screen (SPEC-7.2.10): it is the page's from now on, without a button
+    /// (SPEC-L.33.3). A hidden page and one of an earlier ABI get none.
+    pub fn pad_drawn(&mut self) {
+        self.pad.given |= self.pad.wanted && self.visible;
     }
 
     /// The gamepad's state as one `PAD` right before the frame, when it is

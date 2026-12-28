@@ -795,8 +795,11 @@ export async function approveAsVyberWeb(origin, host, file, code, verb = 'webb-a
  * press (a key or a button going down) plays it at full strength; a sixth
  * bar, blue, 20 pixels lower, is as wide as what the last snd_play
  * returned, plus 60 (60 for 0, 20 for E_GESTURE), none before one.
+ * `lockOnPress` (W6): as `lockOnKey`, with the lock asked for by a pointer
+ * going down; with `idSign` a pointer going down under the lock asks who
+ * the user is instead, as the key I does.
  */
-export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = false } = {}) {
+export function eventPage({ lockOnKey = false, lockOnPress = false, soundOnKey = false, idSign = false } = {}) {
   const f32 = (v) => {
     const b = Buffer.alloc(4);
     b.writeFloatLE(v);
@@ -810,7 +813,7 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
   const store = (local, offset) => [0x41, 0x00, ...op.get(local), 0x36, 0x02, ...uleb(offset)];
   const imports = [
     ['dl_begin', [], [I32]], ['dl_end', [], [I32]], ['dl_rect', [F32, F32, F32, F32, F32, I32], [I32]],
-    ...(lockOnKey ? [['pointer_lock', [I32], [I32]]] : []),
+    ...(lockOnKey || lockOnPress ? [['pointer_lock', [I32], [I32]]] : []),
     ...(soundOnKey ? [['snd_sample', [I32, I32, I32], [I32]], ['snd_play', [I32, I32, I32, I32], [I32]]] : []),
     ...(idSign ? [['id_sign', [I32, I32], [I32]]] : []),
   ];
@@ -821,11 +824,18 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
   const lock = lockOnKey
     ? [...op.get(0), ...op.i32(5), 0x46, ...notI, 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
     : [];
+  // With lockOnPress, a POINTER_DOWN while the last POINTER_LOCK, kept at
+  // 24 as below, is not the lock itself (11), or is.
+  const pressed = (locked) => [...op.get(0), ...op.i32(2), 0x46, 0x41, 0x00, 0x28, 0x02, 0x18, ...op.i32(11), locked ? 0x46 : 0x47, 0x71];
+  const lockPressed = lockOnPress
+    ? [...pressed(false), 0x04, 0x40, ...op.i32(1), ...op.call(fn('pointer_lock')), ...op.drop, 0x0b]
+    : [];
   // With idSign (W4, step C): the key I asks id_sign for ID_CHALLENGE (at
   // 160), and what it returned plus 100 is kept at 36; an ID_SIGNED's b
   // plus 100 at 40 and its d at 44; a CAPABILITY 7's b plus 1 at 48.
   const ask = idSign
-    ? [...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(12), 0x46, 0x71, 0x04, 0x40,
+    ? [...op.get(0), ...op.i32(5), 0x46, ...op.get(1), ...op.i32(12), 0x46, 0x71,
+      ...(lockOnPress ? [...pressed(true), 0x72] : []), 0x04, 0x40,
       0x41, 0x00, ...op.i32(160), ...op.i32(ID_CHALLENGE.length), ...op.call(fn('id_sign')), ...op.i32(100), 0x6a,
       0x36, 0x02, ...uleb(36), 0x0b,
       ...op.get(0), ...op.i32(21), 0x46, 0x04, 0x40,
@@ -836,7 +846,7 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
     : [];
   // With lockOnKey, a POINTER_LOCK is kept at 24 as a × 10 + b + 1, and
   // a KEY_DOWN or KEY_UP at 28 as a + 300 for an up + 600 for a repeat.
-  const lockSeen = lockOnKey
+  const lockSeen = lockOnKey || lockOnPress
     ? [...op.get(0), ...op.i32(11), 0x46, 0x04, 0x40, 0x41, 0x00, ...op.get(1), ...op.i32(10), 0x6c,
       ...op.get(2), 0x6a, ...op.i32(1), 0x6a, 0x36, 0x02, 0x18, 0x0b,
       ...op.get(0), ...op.i32(5), 0x46, ...op.get(0), ...op.i32(6), 0x46, 0x72, 0x04, 0x40,
@@ -865,7 +875,7 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
       ...bar(60, 12, 10, 0xff0000ff),
       ...bar(80, 16, 1, 0x00ff00ff),
       ...(soundOnKey ? bar(100, 20, 1, 0x0000ffff) : []),
-      ...(lockOnKey ? [...bar(120, 24, 10, 0xff0000ff), ...bar(140, 28, 1, 0x00ff00ff)] : []),
+      ...(lockOnKey || lockOnPress ? [...bar(120, 24, 10, 0xff0000ff), ...bar(140, 28, 1, 0x00ff00ff)] : []),
       ...(idSign ? [...bar(160, 36, 1, 0x0000ffff), ...bar(180, 40, 1, 0x0000ffff), ...bar(200, 44, 1, 0x0000ffff),
         ...bar(220, 48, 1, 0x0000ffff)] : []),
       ...op.call(1), ...op.drop,
@@ -875,7 +885,7 @@ export function eventPage({ lockOnKey = false, soundOnKey = false, idSign = fals
       init,
       // Text is written at 4096 (SPEC-5.1.6), an assertion too.
       ...(idSign ? { alloc: op.i32(4096) } : {}),
-      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...play, ...lockSeen, ...ask, ...op.i32(1)],
+      event: [...store(0, 0), ...store(1, 4), ...store(2, 8), ...store(3, 12), ...lock, ...lockPressed, ...play, ...lockSeen, ...ask, ...op.i32(1)],
       // vy_suspend: the kind of the last event before it, plus 100.
       suspend: [0x41, 0x00, 0x41, 0x00, 0x28, 0x02, 0x00, ...op.i32(100), 0x6a, 0x36, 0x02, 0x10, ...op.i32(0)],
     },

@@ -22,7 +22,7 @@ import {
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MAX_MANIFEST_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
   FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
-  YES_AFTER_MS, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS,
+  YES_AFTER_MS, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS, PAD, PAD_BITS, padStick,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
@@ -993,6 +993,52 @@ test('W3: a live page\'s mouse lock is the browser\'s to give, under the client\
   assert(hk === 5 && hl.host() === null, `headless, the core leaves the lock to its host: kind ${hk}`);
 });
 
+// W6 (SPEC-7.2.9, SPEC-7.2.10, docs/webb/W6.md): the gamepad's state goes
+// to a page through the client's own rules (SPEC-L.33): one PAD before a
+// frame, none before a button, and none twice; and the one the web view
+// draws on a touch screen is the page's from the first touch, with the lock
+// the web view gives itself. What the viewer makes of gamepads and fingers
+// is tried in pad.mjs, which this file runs too.
+test('W6: a live page is told of a gamepad as in the client, and of a drawn one without a button (SPEC-7.2.9, SPEC-7.2.10)', async () => {
+  const W = 1024;
+  const p = await openPage(core, eventPage({ lockOnKey: true }), { memoryMax: 2, live: true });
+  p.init(W, 130, 1);
+  const shown = () => {
+    while (p.wantsFrame()) p.frame();
+    return eventBars(p.render(W, 130, 1), W);
+  };
+  shown();
+  const stick = padStick(1, 0);
+  assert(p.event(PAD, 0, stick, 0, 0) === false, 'a stick alone asks for a frame');
+  assert(p.event(PAD, PAD_BITS.B, 0, 0, 0) === true, 'a button asks for none');
+  assert(p.host() === null, 'a button of a gamepad asked something of the browser (SPEC-L.33.5)');
+  let [a, kind] = shown();
+  assert(kind === PAD && a === PAD_BITS.B, `kind ${kind}, a ${a}: not the button`);
+  assert(p.event(PAD, PAD_BITS.B, 0, 0, 0) === false, 'told again of what it has');
+  // Hidden, it is at rest, and nobody's until a button, or a touch.
+  p.visibility(false, 200);
+  p.visibility(true, 300);
+  shown();
+  assert(p.event(PAD, 0, padStick(0.5, 0), 0, 0) === false, 'after it was hidden the stick is told of');
+  p.padDrawn();
+  assert(p.event(PAD, 0, padStick(0, 0.5), 0, 0) === true, 'the drawn one is not told of');
+  [a, kind] = shown();
+  assert(kind === PAD && a === 0, `kind ${kind}, a ${a}: not the drawn stick`);
+  // The web view's own lock is the page's as the browser's is: the finger's
+  // way is the mouse's, and the corner's button lets go as Escape does.
+  p.key({ code: 'Space', down: true, ms: 400 });
+  assert(p.host()?.lock === 'ask', 'no request');
+  p.lock(true, 0, 410);
+  p.delta({ dx: 3, dy: 0, buttons: 0, ms: 420 });
+  [a, kind] = shown();
+  assert(kind === 12 && a === 300, `kind ${kind}, a ${a}: not the finger's way`);
+  p.lock(false, 1, 430);
+  let b;
+  [a, kind, b] = shown();
+  assert(kind === 11 && a === 0 && b === 1, `kind ${kind}, a ${a}, b ${b}: not let go by the user`);
+  execFileSync(process.execPath, [join(prov, 'test/pad.mjs')], { stdio: ['ignore', 'pipe', 'pipe'] });
+});
+
 // W3, step 3 (SPEC-7.2.5): what a live page plays is mixed by the window's
 // own mixer (vy-audio, SPEC-11.3.6) for the browser's Web Audio. Nothing
 // plays before a press (SPEC-F.2.5); the user's silence goes on unheard;
@@ -1149,6 +1195,16 @@ test('granskning 0144, fynd 5: the viewer asks the browser for the lock only aft
   assert(r.ask(1900, shown) === 'ask', 'the page\'s own release cost it its press');
   r.refused();
   assert(r.ask(1950, shown) === 'ask', 'a refusal left the request with the browser');
+  // A press a busy page has not taken yet is one, however long it waits,
+  // and none past its second once the page has answered it.
+  r = lockRules();
+  let answer;
+  r.pressed(1000, new Promise((done) => { answer = done; }));
+  assert(r.ask(9000, shown) === 'ask', 'a press on its way to the page is forgotten');
+  r.refused();
+  answer();
+  await new Promise((done) => { setTimeout(done); });
+  assert(r.ask(9000, shown) === 3, 'a press the page has answered counts past its second');
   // A press that goes backwards on the clock is none.
   r = lockRules();
   r.pressed(5000);

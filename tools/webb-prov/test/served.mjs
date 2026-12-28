@@ -95,6 +95,22 @@ export async function servedViewer({ send, evaluate }) {
     },
     wasm: eventPage({ lockOnKey: true, soundOnKey: true }),
   }, {
+    // W6: a page of the first ABI with a gamepad, that asks for the lock when it is pressed.
+    name: 'tumme',
+    draft: {
+      ...hello, abi: '1.9', name: 'Tumme', memory_max: 2,
+      summary: 'W6: ber om låst mus vid ett tryck, och visar den senaste händelsen som streck.',
+    },
+    wasm: eventPage({ lockOnPress: true }),
+  }, {
+    // Granskning 0204: the same, and pressed under the lock it asks who the user is.
+    name: 'fingrar',
+    draft: {
+      ...hello, abi: '1.9', name: 'Fingrar', memory_max: 2, capabilities: { net: { origins: [here] }, identity: {} },
+      summary: 'W6: ber om låst mus vid ett tryck, och under låset om vem användaren är.',
+    },
+    wasm: eventPage({ lockOnPress: true, idSign: true }),
+  }, {
     name: 'rum',
     draft: {
       ...hello, name: 'Rum', memory_max: 2, capabilities: { net: { origins: [here] }, ime: {} },
@@ -146,7 +162,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar',
+    check(started?.[2] === 'arena, docs/intro, document, fingrar, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar, tumme',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -731,6 +747,166 @@ export async function servedViewer({ send, evaluate }) {
     console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
     console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
 
+    // ---- W6: a gamepad drawn on a touch screen (SPEC-7.2.10) --------------------------
+    // The page is told of a gamepad and of a locked mouse, and of nothing
+    // else: the fingers are the web view's own.
+    const [tw, th] = [844, 390];
+    const telephone = async (width, height) => {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    };
+    await telephone(tw, th);
+    await open('/webb/tumme');
+    const fingers = new Map();
+    // With touchEnd Chrome is told the finger that is lifted, and else all that are down.
+    const touch = async (type, those = [...fingers]) => {
+      await send('Input.dispatchTouchEvent', { type, touchPoints: those.map(([id, [x, y]]) => ({ id, x, y })) });
+      await sleep(250);
+      const c = await canvas();
+      return eventBars(c.px, c.w);
+    };
+    const lay = (id, x, y) => { const was = fingers.has(id); fingers.set(id, [x, y]); return touch(was ? 'touchMove' : 'touchStart'); };
+    const lift = (id) => { const at = fingers.get(id); fingers.delete(id); return touch('touchEnd', [[id, at]]); };
+    /** The browser takes every finger, as for a gesture of the telephone's own. */
+    const taken = () => { fingers.clear(); return touch('touchCancel', []); };
+    /** A tap: down and up at once. */
+    const fingerTap = async (x, y) => {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x, y }] });
+      return touch('touchEnd', [[9, [x, y]]]);
+    };
+    const thumbs = () => evaluate(`(() => {
+      const c = document.getElementById('vy');
+      const at = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+      const menu = document.getElementById('vy-menu');
+      const pad = document.getElementById('vy-pad');
+      const [mx, my] = at(menu);
+      return { pad: c.dataset.pad, high: c.clientHeight, lock: document.pointerLockElement !== null,
+        bar: getComputedStyle(document.querySelector('.bar')).display, menu: [mx, my], out: document.elementFromPoint(mx, my) === menu,
+        keys: Object.fromEntries([...pad.querySelectorAll('.key')].map((e) => [e.textContent, at(e)])) };
+    })()`);
+    let t6 = await thumbs();
+    check(t6.pad === '' && t6.bar === 'flex' && t6.high === th - BAR, `a telephone, before the lock: the pad "${t6.pad}", the row ${t6.bar}, the page ${t6.high} high`);
+    let tb = await lay(1, 300, 200);
+    // The answer to the lock it asks for comes after it, on a slow machine later than this.
+    check(tb[1] === 2 || tb[1] === 11, `a finger is the page's pointer: kind ${tb[1]} last (2: down, 11: and the lock)`);
+    await lift(1);
+    await sleep(400);
+    t6 = await thumbs();
+    let c6 = await canvas();
+    check(t6.pad === '1' && !t6.lock && t6.bar === 'none' && t6.high === th && t6.out && eventBars(c6.px, c6.w)[6] === 11,
+      `it asks for the lock: the pad "${t6.pad}", the browser's own lock ${t6.lock}, the row ${t6.bar}, the page ${t6.high} high, the way out on top ${t6.out}, POINTER_LOCK ${eventBars(c6.px, c6.w)[6]}`);
+    // The left thumb walks before any button is pressed (SPEC-L.33.3), and
+    // the right one presses X meanwhile.
+    await lay(1, 100, 280);
+    tb = await lay(1, 190, 280);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] > 50, `the left thumb: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
+    tb = await lay(2, ...t6.keys.X);
+    check(tb[0] === 4 && tb[1] === 13 && tb[2] > 50, `and X with the other: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
+    tb = await lift(2);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] > 50, `X lifted, and the thumb still walks: PAD a ${tb[0]} b over ${tb[2]} (kind ${tb[1]})`);
+    tb = await lift(1);
+    check(tb[0] === 0 && tb[1] === 13 && tb[2] === 0, `both lifted: PAD a ${tb[0]} b ${tb[2]} (kind ${tb[1]})`);
+    // Granskning 0204, fynd 7: two fingers on one button, and fingers the browser takes.
+    const [xx, xy] = t6.keys.X;
+    await lay(1, xx - 8, xy);
+    await lay(2, xx + 8, xy);
+    const oneOf = await lift(1);
+    tb = await lift(2);
+    check(oneOf[0] === 4 && tb[0] === 0 && tb[1] === 13, `two fingers on X: one lifted a ${oneOf[0]}, both ${tb[0]}`);
+    await lay(1, 100, 280);
+    await lay(1, 190, 280);
+    const beforeTaken = await lay(2, xx, xy);
+    tb = await taken();
+    check(beforeTaken[0] === 4 && beforeTaken[2] > 50 && tb[0] === 0 && tb[2] === 0 && tb[1] === 13,
+      `taken by the browser: PAD a ${beforeTaken[0]} b over ${beforeTaken[2]}, then a ${tb[0]} b ${tb[2]} (kind ${tb[1]})`);
+    // A pull where nothing is drawn is the locked mouse's way, 2.6 for each pixel.
+    await lay(3, 480, 100);
+    await lay(3, 490, 100);
+    tb = await lay(3, 491, 100);
+    check(tb[1] === 12 && tb[0] === 260, `a pull of one pixel: POINTER_DELTA a ${tb[0]} (kind ${tb[1]}), not 260`);
+    tb = await lift(3);
+    check(tb[1] === 12, `and no click after it: kind ${tb[1]}`);
+    // On a busy machine a tap can come out longer than one is (260 ms).
+    let taps = 0;
+    do {
+      tb = await fingerTap(480, 100);
+      taps++;
+    } while (tb[1] !== 3 && taps < 5);
+    check(tb[1] === 3, `a tap there is a click: kind ${tb[1]} last (3: let go), at tap ${taps}`);
+    // The corner lets go of the lock as Escape does, and then brings the row.
+    await lay(4, ...t6.menu);
+    tb = await lift(4);
+    t6 = await thumbs();
+    check(tb[6] === 2 && t6.pad === '' && t6.bar === 'none' && t6.high === th,
+      `the corner: POINTER_LOCK a × 10 + b + 1 = ${tb[6]} (2: let go by the user); the pad "${t6.pad}", the row ${t6.bar}, the page still ${t6.high} high`);
+    await lay(4, ...t6.menu);
+    await lift(4);
+    t6 = await thumbs();
+    check(t6.bar === 'flex' && t6.out, `the corner again: the row ${t6.bar}, the way back on top ${t6.out}`);
+    // Granskning 0204, fynd 3: a mouse after the fingers. Its press lets go
+    // of the web view's own lock and brings the row back; at the next one
+    // the page asks again, and gets the browser's, and the row says so.
+    await fingerTap(480, 200);
+    t6 = await thumbs();
+    const ownBefore = t6.pad === '1' && !t6.lock && t6.bar === 'none';
+    const mouseClick = async () => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 480, y: 200, button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 480, y: 200, button: 'left', buttons: 0, clickCount: 1 });
+      await sleep(300);
+    };
+    await mouseClick();
+    t6 = await thumbs();
+    c6 = await canvas();
+    check(ownBefore && t6.pad === '' && !t6.lock && t6.bar === 'flex' && t6.high === th - BAR && eventBars(c6.px, c6.w)[6] === 3,
+      `a mouse after the fingers (the own lock before: ${ownBefore}): POINTER_LOCK ${eventBars(c6.px, c6.w)[6]} (3 is b = 2), the pad "${t6.pad}", the row ${t6.bar}`);
+    await mouseClick();
+    for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) {
+      t6 = await thumbs();
+      if (t6.lock) break;
+    }
+    await sleep(300);
+    const mouseRow = (await state()).status;
+    c6 = await canvas();
+    check(t6.pad === '' && t6.lock && t6.bar === 'flex' && mouseRow.startsWith('Musen är låst') && eventBars(c6.px, c6.w)[6] === 11,
+      `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, the row ${t6.bar}: "${mouseRow}"`);
+    await evaluate('document.exitPointerLock()');
+    await sleep(300);
+    // Fynd 9, 8 and 5: with the buttons kept on there is a gamepad without a lock.
+    const padsPress = async () => {
+      await fingerTap(...await evaluate(`(() => { const r = document.getElementById('vy-pads').getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
+      return evaluate("document.getElementById('vy-pads').textContent");
+    };
+    await open('/webb/tumme');
+    const padsOn = await padsPress();
+    await sleep(200);
+    t6 = await thumbs();
+    const ring = await evaluate(`(() => { const r = document.querySelector('#vy-pad .base').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await lay(1, ...ring);
+    const steers = await lay(1, ring[0] + 60, ring[1]);
+    tb = await lay(2, 480, 200);
+    check(padsOn === 'Knappar: på' && t6.pad === '1' && t6.bar === 'flex' && steers[1] === 13 && steers[2] > 50 && tb[6] === 11,
+      `"${padsOn}" without a lock: the pad "${t6.pad}", the thumb PAD b over ${steers[2]}, and the next finger is the page's: it asks for the lock (POINTER_LOCK ${tb[6]})`);
+    await lift(2);
+    await lift(1);
+    // The window loses the focus under a short press: the lock ends with
+    // b = 2, and the finger's lift is no click in the middle of the page.
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 480, y: 100 }] });
+    await evaluate("window.dispatchEvent(new Event('blur'))");
+    tb = await touch('touchEnd', [[9, [480, 100]]]);
+    check(tb[6] === 3 && tb[1] !== 2 && tb[1] !== 3, `the focus lost under a finger: POINTER_LOCK ${tb[6]} (3 is b = 2), and no click (kind ${tb[1]})`);
+    const inPlay = await thumbs();
+    await fingerTap(...inPlay.menu);
+    const padsOff = await padsPress();
+    await sleep(200);
+    t6 = await thumbs();
+    check(inPlay.bar === 'none' && padsOff === 'Knappar: av' && t6.pad === '' && t6.bar === 'flex' && t6.high === th - BAR,
+      `"${padsOff}": the row ${inPlay.bar} before, ${t6.bar} after, and the page under it, ${t6.high} high`);
+    await evaluate("localStorage.removeItem('vy-pad:tumme')");
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
+
     // ---- W4, stage B: its own rooms and nothing else ---------------------------------
     const w4 = Date.now();
     await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
@@ -908,6 +1084,23 @@ export async function servedViewer({ send, evaluate }) {
         };
       };
     })`);
+    /** What of these is not to be seen whole, and why: nothing, when all is. */
+    const notWhole = (parts) => evaluate(`(() => {
+      const no = [];
+      for (const e of document.querySelectorAll(${JSON.stringify(parts)})) {
+        const r = e.getBoundingClientRect();
+        const name = e.id || e.textContent;
+        const y = (r.top + r.bottom) / 2;
+        if (r.width < 1 || r.left < 0 || r.right > innerWidth + 0.5 || r.top < 0 || r.bottom > innerHeight) {
+          no.push(name + ' is outside: ' + [r.left, r.top, r.right, r.bottom].map(Math.round));
+        } else if (e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 1) {
+          no.push(name + ' is cut: ' + [e.scrollWidth, e.scrollHeight, e.clientWidth, e.clientHeight]);
+        } else if (![r.left + 3, (r.left + r.right) / 2, r.right - 3].every((x) => document.elementFromPoint(x, y) === e)) {
+          no.push(name + ' is covered');
+        }
+      }
+      return no;
+    })()`);
     const adaFile = join(idDir, 'ada.identity');
     vyId(['register', idHost, 'ada', '--file', adaFile]);
     const adaUid = vyId(['who', '--file', adaFile]).match(/account ([0-9a-f]{32})/)?.[1];
@@ -916,6 +1109,18 @@ export async function servedViewer({ send, evaluate }) {
       const asked = await waitId((x) => x.code.length === 8);
       check(/^[A-HJ-NP-Z2-9]{8}$/.test(asked.code) && asked.status.includes(`vy://${idHost}/koppla`),
         `${what}: the code ${asked.code}, the row: "${asked.status}"`);
+      // The code is read whole on a telephone too, upright and lying, and in a narrow window.
+      const hidden = [];
+      for (const width of [360, 390, 667, 760, 844]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: 390, deviceScaleFactor: 1, mobile: false });
+        await sleep(100);
+        const text = await evaluate("document.getElementById('vy-code').textContent");
+        if (text.replace(' ', '') !== asked.code) hidden.push(`${width}: "${text}"`);
+        for (const why of await notWhole('#vy-code, #vy-status, #vy-id button')) hidden.push(`${width}: ${why}`);
+      }
+      check(hidden.length === 0, `${what}: the code and its words whole from 360 to 844 px: ${hidden.join('; ') || 'yes'}`);
+      await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+      await sleep(100);
       const yes = await approveAsVyberWeb(origin, idHost, adaFile, asked.code);
       check(yes.status === 200, `${what}: VyberWeb approved the code (${yes.status})`);
       // The viewer asks, gets its certificate and starts the page again, paired.
@@ -993,6 +1198,65 @@ export async function servedViewer({ send, evaluate }) {
       `VyberWeb removed the browser (${listed.body[1]} paired, ${removed.status}): the row's buttons ${s.buttons.join(', ')}`);
     // Paired again, and unpaired from the browser: Logga ut.
     s = await pair('pairing again');
+    // Granskning 0204, fynd 1 and 2: the question on a telephone, under the
+    // web view's own lock. It is read whole at any width, with its answers. A
+    // yes is the whole site's, so this comes before the next one is given,
+    // and the browser is paired anew after it.
+    const middleOf = (label) => evaluate(`(() => {
+      const r = [...document.querySelectorAll('#vy-id button')].find((x) => x.textContent === ${JSON.stringify(label)})?.getBoundingClientRect();
+      return r ? [r.left + r.width / 2, r.top + r.height / 2] : null;
+    })()`);
+    const asksUnder = async (x, y) => {
+      await telephone(tw, th);
+      await open('/webb/fingrar');
+      let seen = await fingerTap(480, 200);
+      for (const end = Date.now() + 5000; seen[6] !== 11 && Date.now() < end;) seen = await touch('touchCancel', []);
+      const said = [`POINTER_LOCK ${seen[6]}`];
+      if (seen[6] !== 11) return { asked: false, said };
+      for (let i = 1; i <= 5; i++) {
+        seen = await fingerTap(x, y);
+        if ((await waitId((q) => q.id === 'asking', 2000)).id === 'asking') return { asked: true, said: `at tap ${i}, ${said}` };
+        said.push(`tap ${i} gave kind ${seen[1]}, id_sign ${seen[8] - 100}`);
+      }
+      return { asked: false, said };
+    };
+    const asksOnce = await asksUnder(480, 200);
+    const unread = [];
+    for (const [width, height] of [[360, 740], [390, 844], [667, 375], [760, 390], [844, 390]]) {
+      await telephone(width, height);
+      await sleep(100);
+      for (const why of await notWhole('#vy-status, #vy-id button, #vy-menu')) unread.push(`${width}: ${why}`);
+    }
+    s = await idState();
+    check(asksOnce.asked && unread.length === 0 && s.status.includes('ditt kontonummer') && s.buttons.join() === 'Tillåt,Neka',
+      `the question on a telephone, whole from 360 to 844 px: ${unread.join('; ') || 'yes'} (asked: ${asksOnce.said})`);
+    const yesAt = await middleOf('Tillåt') ?? [740, 22];
+    // A page that has the user tap just there: no such tap is a yes, however long.
+    const asksThere = await asksUnder(...yesAt);
+    for (let i = 0; i < 8; i++) await fingerTap(yesAt[0] + (i % 3) * 3, yesAt[1]);
+    s = await idState();
+    check(asksThere.asked && s.id === 'asking' && s.status.includes('Tryck först på ett annat ställe'),
+      `the place of Tillåt tapped on and on: asked ${asksThere.said}, the row ${s.id || 'answered'} and says "${s.status.slice(-40)}"`);
+    // Tapped outside the row, the question stands its time anew, and is then answered.
+    const outside = Date.now();
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 480, y: 250 }] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id: 9, x: 480, y: 250 }] });
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: yesAt[0], y: yesAt[1] }] });
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id: 9, x: yesAt[0], y: yesAt[1] }] });
+    // Slower than the 0.7 s themselves, it says nothing of them.
+    const took = Date.now() - outside;
+    await sleep(100);
+    const tooSoon = (await idState()).id;
+    await sleep(800);
+    await fingerTap(...yesAt);
+    s = await waitId((x) => x.id !== 'asking', 5000);
+    check((tooSoon === 'asking' || took > 600) && s.box.includes('Inloggad som ada'), `then the page tapped, and Tillåt after ${took} ms: ${tooSoon || 'answered'}; after 0.9 s the row "${s.box}"`);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+    await open('/webb/konto');
+    await pressButton('Logga ut');
+    await waitId((x) => x.buttons.join() === 'Logga in', 20000);
+    s = await pair('pairing after that');
     // Granskning 0146, fynd 4 (SPEC-11.3.8): a question that comes under
     // the pointer counts a yes only once the pointer has moved. The
     // pointer stands where Tillåt comes; a press there without a move is
@@ -1022,6 +1286,20 @@ export async function servedViewer({ send, evaluate }) {
     const left = await approveAsVyberWeb(origin, idHost, adaFile, new Uint8Array(0), 'webb-list');
     check(s.buttons.join() === 'Logga in' && left.body[1] === 0 && await webKey() === null,
       `Logga ut: the row's buttons ${s.buttons.join(', ')}, ${left.body[1]} browser(s) paired at the service, the key ${await webKey() === null ? 'gone' : 'kept'}`);
+    // Granskning 0204, fynd 4: a code that stands when the page gets the
+    // web view's own lock. The way out is over it, and the code whole.
+    await telephone(tw, th);
+    await open('/webb/fingrar');
+    await fingerTap(...await middleOf('Logga in'));
+    s = await waitId((x) => x.code.length === 8);
+    await fingerTap(480, 250);
+    t6 = await thumbs();
+    const behind = await notWhole('#vy-menu, #vy-code, #vy-status, #vy-id button');
+    check(s.code.length === 8 && t6.pad === '1' && t6.bar === 'flex' && t6.out && behind.length === 0,
+      `a code under the lock: the pad "${t6.pad}", the row ${t6.bar}, the way out on top ${t6.out}, and whole: ${behind.join('; ') || 'yes'}`);
+    tb = await fingerTap(...t6.menu);
+    check(tb[6] === 2 && (await thumbs()).pad === '', `and it lets go: POINTER_LOCK ${tb[6]} (2: by the user)`);
+    await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     console.log(`  info   W4 step C's part of this test took ${((Date.now() - w4c) / 1000).toFixed(0)} s`);
   } finally {
     // Leave Arena before the next part of the run: the viewer asks before

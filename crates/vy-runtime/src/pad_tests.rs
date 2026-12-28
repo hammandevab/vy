@@ -156,6 +156,38 @@ fn spec_l_33_3_nothing_before_a_button() {
     assert_eq!(seen(&rt, &mut from), [state(0, 7), FRAME]);
 }
 
+/// SPEC-L.33.3, SPEC-7.2.10: the pad a client draws on a touch screen is the
+/// page's from the first touch, without a button; hidden, it is not any more,
+/// and it is no press for sound.
+#[test]
+fn spec_l_33_3_a_drawn_pad_needs_no_button() {
+    let mut rt = loaded(9);
+    let mut from = 0;
+    rt.pad_drawn();
+    rt.frame().unwrap();
+    assert_eq!(seen(&rt, &mut from), [FRAME], "at rest: nothing to tell");
+    assert!(give(&mut rt, state(0, 20_000)));
+    rt.frame().unwrap();
+    assert_eq!(seen(&rt, &mut from), [state(0, 20_000), FRAME]);
+    rt.event(203, 0, 0, 0, 0).unwrap();
+    assert_eq!(rt.last_event_result(), err::E_GESTURE);
+    rt.event(event::VISIBILITY, 0, 0, 0, 0).unwrap();
+    rt.pad_drawn();
+    rt.event(event::VISIBILITY, 1, 0, 0, 0).unwrap();
+    rt.frame().unwrap();
+    seen(&rt, &mut from);
+    assert!(
+        !give(&mut rt, state(0, 9000)),
+        "touched while it was hidden"
+    );
+    rt.pad_drawn();
+    assert!(give(&mut rt, state(0, 9000)));
+    // A page of an earlier ABI has no gamepad, drawn or not.
+    let mut old = loaded(8);
+    old.pad_drawn();
+    assert!(!give(&mut old, state(0, 9000)));
+}
+
 /// SPEC-L.33.4: hidden, the pad is at rest and the page's again from the
 /// next button pressed; one held down since before is no press.
 #[test]

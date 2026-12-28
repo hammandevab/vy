@@ -518,6 +518,13 @@ async function start(core, load) {
       return checked(`event ${kind}`, x.webb_event(kind, a, b, cc, d)) === 1;
     },
     /**
+     * The user touched the gamepad the web view draws (SPEC-7.2.10): the
+     * page is told of it, by event(PAD, ...), though no button was pressed.
+     */
+    padDrawn() {
+      x.webb_pad_drawn();
+    },
+    /**
      * A key of the browser's keyboard (W2): `e` has the KeyboardEvent's
      * code, repeat and modifier keys, `down`, and for a live page `ms`,
      * the browser's clock as tick() takes it. The core looks the code
@@ -1051,6 +1058,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),
     event: call('event'),
+    padDrawn: call('padDrawn'),
     key: call('key'),
     pointer: call('pointer'),
     wheel: call('wheel'),
@@ -1104,6 +1112,9 @@ export const GESTURE_MS = 1000;
 export function lockRules() {
   const s = {
     pressMs: null,
+    // Presses the page has not answered yet: a busy Worker may take one
+    // later than GESTURE_MS, and what it asks then is asked in that press.
+    onTheWay: 0,
     pressSinceRelease: false,
     asked: false,
     held: false,
@@ -1111,10 +1122,18 @@ export function lockRules() {
     ctrlFromLock: false,
   };
   return {
-    /** The viewer gave the page a press at `ms` (SPEC-E.2.1). */
-    pressed(ms) {
+    /**
+     * The viewer gave the page a press at `ms` (SPEC-E.2.1). With `given`,
+     * the promise of the page's answer, the press has not reached the page
+     * until that is settled.
+     */
+    pressed(ms, given = null) {
       s.pressMs = ms;
       s.pressSinceRelease = true;
+      if (given === null) return;
+      s.onTheWay += 1;
+      const there = () => { s.onTheWay -= 1; };
+      given.then(there, there);
     },
     /**
      * The page asks for the lock at `ms`: 'ask' when the browser may be
@@ -1127,7 +1146,7 @@ export function lockRules() {
      */
     ask(ms, { supported, visible, focused, asking = false }) {
       if (!supported) return 4;
-      const recent = s.pressMs !== null && ms >= s.pressMs && ms - s.pressMs <= GESTURE_MS;
+      const recent = s.pressMs !== null && ms >= s.pressMs && (s.onTheWay > 0 || ms - s.pressMs <= GESTURE_MS);
       if (s.asked || s.held || !recent || !s.pressSinceRelease || !visible || !focused || asking) return 3;
       s.asked = true;
       return 'ask';
@@ -1211,6 +1230,352 @@ export function lockRules() {
     underLock: () => s.held || s.ctrlFromLock,
     /** The canvas has the pointer. */
     held: () => s.held,
+  };
+}
+
+// ---- the gamepad (SPEC appendix L.33, SPEC-7.2.9, SPEC-7.2.10) ------------------------
+//
+// The browser's own gamepads, and the one the web view draws on a touch
+// screen, as the page is told of them: kept apart from the browser, as the
+// lock's rules are, so that pad.mjs can try them in Node. viewer.mjs reads
+// the browser's gamepads and fingers, and draws.
+
+/** The event a page of ABI 1.9 is told of a gamepad with (SPEC-L.33.1). */
+export const PAD = 13;
+/** The first minor ABI that has it. */
+export const PAD_ABI = 9;
+/** The buttons, in the order of the event's bits, which is the browser's own but for its triggers. */
+export const PAD_BITS = Object.freeze({
+  A: 1, B: 1 << 1, X: 1 << 2, Y: 1 << 3, LB: 1 << 4, RB: 1 << 5, SELECT: 1 << 6, START: 1 << 7,
+  LS: 1 << 8, RS: 1 << 9, UP: 1 << 10, DOWN: 1 << 11, LEFT: 1 << 12, RIGHT: 1 << 13,
+});
+/** The browser's standard layout: the button of its own number, and the triggers among them. */
+const STANDARD = ['A', 'B', 'X', 'Y', 'LB', 'RB', null, null, 'SELECT', 'START', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
+/** The client's own measures (SPEC-11.3.14), as vy-pad has them. */
+const PAD_FULL = 32767;
+const PAD_STEPS = 127;
+const STICK_REST = 0.15;
+const TRIGGER_REST = 0.05;
+/** How many of the user's gamepads are looked at. */
+export const PADS = 4;
+
+const between = (v, low, high) => Math.min(high, Math.max(low, v));
+/** A part of the way, −1 to 1, in the client's steps. */
+const padPart = (v) => Math.sign(v) * Math.round((Math.round(Math.abs(v) * PAD_STEPS) * PAD_FULL) / PAD_STEPS);
+const padPair = (first, second) => (first & 0xffff) | (second << 16);
+
+/** A stick at x, y (−1 to 1, y down) as `b` or `c` of a PAD: without the way nearest the middle. */
+export function padStick(x, y) {
+  const far = Math.hypot(x, y);
+  if (!(far > STICK_REST)) return 0;
+  const to = (Math.min(far, 1) - STICK_REST) / (1 - STICK_REST) / far;
+  return padPair(padPart(x * to), padPart(y * to));
+}
+
+/** The triggers, 0 to 1 each, as `d` of a PAD. */
+export function padTriggers(left, right) {
+  const way = (v) => padPart(between((v - TRIGGER_REST) / (1 - TRIGGER_REST), 0, 1) || 0);
+  return padPair(way(left), way(right));
+}
+
+/** One of the browser's gamepads as the four numbers of a PAD, or null when its layout is not the standard one. */
+export function padOf(gamepad) {
+  if (!gamepad || gamepad.connected === false || gamepad.mapping !== 'standard') return null;
+  const { buttons, axes } = gamepad;
+  let bits = 0;
+  STANDARD.forEach((name, i) => {
+    if (name && buttons[i]?.pressed) bits |= PAD_BITS[name];
+  });
+  const at = (i) => between(Number(axes[i]) || 0, -1, 1);
+  return [bits, padStick(at(0), at(1)), padStick(at(2), at(3)), padTriggers(buttons[6]?.value ?? 0, buttons[7]?.value ?? 0)];
+}
+
+/**
+ * Which gamepad the page is told of, and what it is told next. A turn begins
+ * when the page is shown in a document with the focus and nothing is asked
+ * of the user, and ends with rest() (SPEC-L.33.4). In a turn the gamepad
+ * whose button was last pressed is the page's (SPEC-L.33.3): a button held
+ * since before the turn is no press. The browser shows a gamepad only once
+ * one of its buttons is pressed, so one that appears during a turn with a
+ * button down was pressed in it.
+ */
+export function padWatch() {
+  let held = null;
+  let who = null;
+  let now = [0, 0, 0, 0];
+  let pressed = 0;
+  let told = [0, 0, 0, 0];
+  const same = (a, b) => a.every((v, i) => v === b[i]);
+  return {
+    /**
+     * What there is now: a list of `{ id, state, pressed }`, `pressed` the
+     * buttons that went down since the last look, for a gamepad that says
+     * so itself (the drawn one, a tap on which may be over by now).
+     */
+    look(pads) {
+      const before = held;
+      held = new Map();
+      for (const p of pads.slice(0, PADS + 1)) {
+        const had = before === null ? p.state[0] : before.get(p.id) ?? 0;
+        const news = (p.state[0] & ~had) | (p.pressed ?? 0);
+        held.set(p.id, p.state[0]);
+        if (news !== 0 || p.drawn) {
+          if (who !== p.id) pressed = 0;
+          who = p.id;
+        }
+        if (who === p.id) {
+          now = p.state;
+          pressed |= news;
+        }
+      }
+      if (who !== null && !held.has(who)) {
+        who = null;
+        now = [0, 0, 0, 0];
+      }
+    },
+    /** The page's turn is over: the pad is at rest, and the next turn begins without a press. */
+    rest() {
+      held = null;
+      who = null;
+      now = [0, 0, 0, 0];
+      pressed = 0;
+    },
+    /**
+     * The state for the next frame, or null when the page has it. A button
+     * that went down and up again since the last one is down in this frame
+     * (SPEC-11.3.14).
+     */
+    next() {
+      const state = [now[0] | pressed, now[1], now[2], now[3]];
+      pressed = 0;
+      if (same(state, told)) return null;
+      told = state;
+      return state;
+    },
+    /** The id of the gamepad that is the page's, or null. */
+    whose: () => who,
+  };
+}
+
+/** How far a finger goes from where it was laid to the end of the drawn stick, in CSS pixels. */
+export const STICK_REACH = 52;
+/** A finger laid on a button turns the view only once it has gone so far. */
+const TURNS_AFTER = 12;
+/** A touch this short that has not moved is a tap. */
+const TAP_MS = 260;
+/** How long RB stays for the next button after a tap on it. */
+export const ARMED_MS = 3000;
+/** How far outside a button's edge a thumb still finds it. */
+const NEAR = 8;
+
+/**
+ * Where the drawn gamepad's parts are on a page `w` × `h` CSS pixels,
+ * inside the screen's safe edges: each button's middle and radius, where
+ * the stick rests and where it may be laid. The right thumb has the four
+ * buttons in the corner with the shoulder buttons round them, and the cross
+ * over them; the middle, where a game has who one is and its own board, is
+ * left free. On a small screen all of it is a little smaller, never so that
+ * a button of the first row is under 48 pixels across.
+ */
+export function padLayout(w, h, { left = 0, right = 0, top = 0, bottom = 0 } = {}) {
+  const edge = 10;
+  const [x0, x1, y1] = [left + edge, w - right - edge, h - bottom - edge];
+  const k = between(Math.min((x1 - x0) / 700, (y1 - top - edge) / 350), 0.86, 1.15);
+  const big = 28 * k;
+  const off = 53 * k;
+  const small = 21 * k;
+  const cx = x1 - off - big;
+  const cy = y1 - off - big;
+  const b = (x, y, r) => ({ x, y, r });
+  const row = cy - off - big - small - 14 * k;
+  const step = 2 * small + 9 * k;
+  const reach = STICK_REACH * k;
+  return {
+    k,
+    buttons: {
+      A: b(cx, cy + off, big),
+      B: b(cx + off, cy, big),
+      X: b(cx - off, cy, big),
+      Y: b(cx, cy - off, big),
+      LB: b(cx - off - big - 32 * k, cy + 10 * k, 25 * k),
+      RB: b(cx - off - 34 * k, cy - off - 12 * k, 25 * k),
+      LEFT: b(x1 - small - 2 * step, row, small),
+      DOWN: b(x1 - small - step, row, small),
+      RIGHT: b(x1 - small, row, small),
+      UP: b(x1 - small - step, row - step, 17 * k),
+      RS: b(x1 - small - 2 * step, row - step, 17 * k),
+      LS: b(x0 + small, cy - off - 12 * k, small),
+      SELECT: b(x1 - small - 3 * step, row - step, 17 * k),
+      START: b(x1 - small, row - step, 17 * k),
+    },
+    // Where the stick is drawn until a thumb is laid down, and where one may be.
+    stick: { x: x0 + reach + 26 * k, y: y1 - reach - 14 * k, r: reach },
+    zone: { x0: 0, y0: top + 0.3 * (h - top - bottom), x1: 0.42 * w, y1: h },
+  };
+}
+
+/**
+ * The drawn gamepad's rules: what each finger does. `lay` with a layout,
+ * then the fingers as the browser has them, and take() for what they come
+ * to. The thumb in the left zone has the stick, which stands where it is
+ * laid and follows one that goes past its end; one on a button holds it, and
+ * turns the view when it is drawn on from there; one anywhere else turns the
+ * view (`whole`, while the page has the lock) and clicks when it only taps.
+ * RB is a button others are pressed with, which one thumb cannot do: tapped,
+ * it goes down with the next button too, for ARMED_MS.
+ */
+export function touchPad() {
+  let plan = null;
+  let whole = true;
+  const fingers = new Map();
+  let pressed = 0;
+  let armed = null;
+  let dx = 0;
+  let dy = 0;
+  const on = (x, y) => {
+    let best = null;
+    for (const [name, b] of Object.entries(plan.buttons)) {
+      const far = Math.hypot(x - b.x, y - b.y) - b.r;
+      if (far <= NEAR && (best === null || far < best.far)) best = { name, far };
+    }
+    return best?.name ?? null;
+  };
+  const stick = () => [...fingers.values()].find((f) => f.does === 'stick');
+  const bits = () => {
+    let all = 0;
+    for (const f of fingers.values()) if (f.does === 'button') all |= PAD_BITS[f.name] | f.along;
+    return all;
+  };
+  return {
+    lay(layout, all = true) {
+      plan = layout;
+      whole = all;
+    },
+    /** A finger laid at x, y: 'stick', 'button', 'view', or null when it is not the gamepad's. */
+    down(id, x, y, ms) {
+      if (!plan) return null;
+      const f = { x, y, x0: x, y0: y, ms, moved: false, along: 0 };
+      const name = on(x, y);
+      const { zone } = plan;
+      const ring = Math.hypot(x - plan.stick.x, y - plan.stick.y) <= 1.5 * plan.stick.r;
+      if (name) {
+        f.does = 'button';
+        f.name = name;
+        if (name !== 'RB' && armed !== null && ms <= armed) f.along = PAD_BITS.RB;
+        pressed |= PAD_BITS[name] | f.along;
+        if (name === 'RB') f.disarms = armed !== null && ms <= armed;
+        // Whoever holds RB itself has pressed it with another: it is no tap.
+        for (const o of fingers.values()) if (o.name === 'RB') o.moved = true;
+        armed = null;
+      } else if (!stick() && (whole ? x >= zone.x0 && x < zone.x1 && y >= zone.y0 && y < zone.y1 : ring)) {
+        f.does = 'stick';
+      } else if (whole) {
+        f.does = 'view';
+      } else {
+        return null;
+      }
+      fingers.set(id, f);
+      return f.does;
+    },
+    move(id, x, y) {
+      const f = fingers.get(id);
+      if (!f) return;
+      if (f.does === 'stick') {
+        // Past its end the stick comes along, so that it turns at once.
+        const { r } = plan.stick;
+        const far = Math.hypot(x - f.x0, y - f.y0);
+        if (far > r) {
+          f.x0 += (x - f.x0) * (1 - r / far);
+          f.y0 += (y - f.y0) * (1 - r / far);
+        }
+      } else if (whole) {
+        const far = Math.hypot(x - f.x0, y - f.y0);
+        if (!f.turns && far > (f.does === 'button' ? TURNS_AFTER : TURNS_AFTER / 3)) {
+          f.turns = true;
+          if (f.does === 'view') f.moved = true;
+        } else if (f.turns) {
+          dx += x - f.x;
+          dy += y - f.y;
+        }
+      }
+      f.x = x;
+      f.y = y;
+    },
+    /** The finger is lifted at `ms`: 'tap' when it only touched where the view is turned. */
+    up(id, ms) {
+      const f = fingers.get(id);
+      if (!f) return null;
+      fingers.delete(id);
+      const brief = ms - f.ms <= TAP_MS && !f.moved;
+      if (f.does === 'button' && f.name === 'RB' && brief) {
+        // A second tap takes it back.
+        armed = f.disarms ? null : ms + ARMED_MS;
+      }
+      return f.does === 'view' && brief ? 'tap' : null;
+    },
+    /** The browser took the finger. */
+    lost(id) {
+      fingers.delete(id);
+    },
+    /** All fingers lifted: the gamepad is put away. */
+    clear() {
+      fingers.clear();
+      pressed = 0;
+      armed = null;
+      dx = 0;
+      dy = 0;
+    },
+    /** What the fingers come to since the last time, the state as a PAD has it. */
+    take(ms) {
+      if (armed !== null && ms > armed) armed = null;
+      const s = stick();
+      const { r } = plan?.stick ?? { r: 1 };
+      const out = {
+        state: [bits(), s ? padStick((s.x - s.x0) / r, (s.y - s.y0) / r) : 0, 0, 0],
+        pressed,
+        dx,
+        dy,
+        touched: fingers.size > 0 || pressed !== 0,
+      };
+      pressed = 0;
+      dx = 0;
+      dy = 0;
+      return out;
+    },
+    /** What is to be seen of it: the buttons down, whether RB waits for the next, and the stick. */
+    shows() {
+      const s = stick();
+      return { down: bits(), armed: armed !== null, stick: s ? { x: s.x0, y: s.y0, dx: s.x - s.x0, dy: s.y - s.y0 } : null };
+    },
+  };
+}
+
+/**
+ * How fine a 3D page is drawn on a touch screen: the most physical pixels,
+ * fewer when its pictures come slowly. `ms` is the time since the last
+ * picture; the answer is null, or a new number of pixels.
+ */
+export function finePixels(steps) {
+  let at = 0;
+  let n = 0;
+  let all = 0;
+  let slow = 0;
+  return {
+    pixels: () => steps[at],
+    took(ms) {
+      // A page that was hidden or waited for something is not slow.
+      if (!(ms > 0 && ms < 400)) return null;
+      n += 1;
+      all += ms;
+      if (all < 2000) return null;
+      slow = all / n > 28 ? slow + 1 : 0;
+      n = 0;
+      all = 0;
+      if (slow < 2 || at + 1 >= steps.length) return null;
+      slow = 0;
+      at += 1;
+      return steps[at];
+    },
   };
 }
 
@@ -1717,6 +2082,11 @@ export function webId({
   };
 }
 
+/** So far from where a finger pressed before the question another press is meant for it, in CSS pixels. */
+export const FINGER_AWAY = 60;
+/** So long before a question a finger's press in the row's place still counts. */
+const FINGER_RECENT_MS = 3000;
+
 /**
  * The main thread's checks before the user is asked who they are
  * (SPEC-G.2.5, as the window's process makes them): a press it gave the
@@ -1726,7 +2096,8 @@ export function webId({
  * YES_AFTER_MS without a break (SPEC-11.3.8).
  */
 export function idRules() {
-  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null };
+  const s = { pressMs: null, used: true, asking: false, shownAt: null, at: null, fingers: [], places: [] };
+  const away = (x, y) => (p) => Math.hypot(x - p.x, y - p.y) >= FINGER_AWAY;
   return {
     /** The viewer gave the page a press at `ms`. */
     pressed(ms) {
@@ -1756,6 +2127,28 @@ export function idRules() {
     /** The pointer is at `x`, `y`: when that is not where the question came under it, it has moved. */
     moved(x, y) {
       if (s.at && (x !== s.at.x || y !== s.at.y)) s.at = null;
+    },
+    /**
+     * A finger is laid at `x`, `y` at `ms`, in the row (`inRow`) or not. It
+     * goes from place to place through the air, so where it was says
+     * nothing of what it means: a question that came where a finger has
+     * been pressing waits for a press well away (FINGER_AWAY) from every
+     * place in the row or beside it that was pressed shortly before it.
+     * Outside the row, the question then stands its time anew. The same
+     * place pressed again is never a yes (granskning 0204, fynd 2 and 14).
+     */
+    finger(x, y, ms, inRow) {
+      s.fingers = [...s.fingers.slice(-31), { x, y, ms }];
+      if (!s.at || ![s.at, ...s.places].every(away(x, y))) return;
+      s.at = null;
+      if (!inRow) s.shownAt = ms;
+    },
+    /** Where a finger last pressed in `row` ({left, top, right, bottom}) or beside it shortly before `ms`, or null; the others are remembered too. */
+    pressedIn(row, ms) {
+      s.places = s.fingers.filter((f) => ms - f.ms <= FINGER_RECENT_MS
+        && Math.hypot(Math.max(row.left - f.x, f.x - row.right, 0), Math.max(row.top - f.y, f.y - row.bottom, 0)) < FINGER_AWAY);
+      const last = s.places.at(-1);
+      return last ? { x: last.x, y: last.y } : null;
     },
     /** Whether a yes waits for the pointer to move. */
     needsMove: () => s.asking && s.at !== null,
