@@ -650,18 +650,21 @@ impl Host {
 
     /// The name in `text` when marks are kept ([`crate::Options::marks`])
     /// and it is one: it is then no line of the log.
-    fn is_mark(&mut self, text: &str) -> bool {
+    /// Only what is said at the lowest level: an error is a line whatever it
+    /// begins with, and so is a mark past the most there is room for.
+    fn is_mark(&mut self, lvl: i32, text: &str) -> bool {
         let (Some(marks), Some(name)) = (&mut self.marks, text.strip_prefix(MARK)) else {
             return false;
         };
-        if marks.len() < MAX_MARKS {
-            marks.push(Mark {
-                name: name.to_string(),
-                called: 0,
-                back: 0,
-            });
-            self.marked = true;
+        if lvl != level::DEBUG || marks.len() >= MAX_MARKS {
+            return false;
         }
+        marks.push(Mark {
+            name: name.to_string(),
+            called: 0,
+            back: 0,
+        });
+        self.marked = true;
         true
     }
 
@@ -1381,7 +1384,7 @@ pub(crate) fn log(host: &mut Host, mem: &mut dyn PageMemory, lvl: i32, ptr: i32,
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             host.charge(text.len());
-            if !host.is_mark(&text) {
+            if !host.is_mark(level::clamp(lvl), &text) {
                 // A level outside 0..=3 is recorded as error; the
                 // call itself never fails on its level (SPEC-5.2.1).
                 host.log(LogSource::Module, level::clamp(lvl), text);

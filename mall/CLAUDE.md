@@ -121,8 +121,8 @@ Allt finns i `vy_sdk::ui`; importera det sidan använder, t.ex. `use vy_sdk::ui:
   och `dt_ms`, slump bara via `random()`; ingen `HashMap`, inga globala räknare.
 - `frame` har 8 ms logisk tid, och värdens textformning räknas in; rasteriseringen av listan har
   samma budget räknad i pixlar. Rita bara det som syns, mät inte samma text många gånger per frame,
-  sätt tak på listor och fält. `vy-dev build` varnar för en sida över budgeten
-  och skriver sist hur mycket som är kvar till varje gräns (`room left: …`). Ta en varning där när den kommer.
+  sätt tak på listor och fält. `vy-dev build` varnar för en sida över budgeten och skriver sist hur
+  mycket som är kvar till varje gräns (`room left: …`). Ta en varning där när den kommer.
 
 ## Vanliga misstag
 
