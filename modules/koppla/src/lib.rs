@@ -382,7 +382,7 @@ impl Status {
             ),
             Status::PasskeysRemoved => (
                 "Borttagna",
-                s("Kontot har inga passnycklar kvar, och alla webbläsare är utloggade. Du är kvar här i VyberWeb."),
+                s("Kontot har inga passnycklar kvar, och alla webbläsare är utloggade. Assistenter och nycklar som du inte känner igen tar du bort på sajtens sida /bygg."),
             ),
             Status::Service(404) => (
                 "Koden finns inte",

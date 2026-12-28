@@ -126,3 +126,15 @@ Mot angriparen håller de: tio minuter har blivit en, en ny passnyckel får inte
 
 **Slutlig rekommendation, ändrad: Merge efter fynd 10, helst också 11.** Jag läste `c332140` och körde ett eget prov. Det som låg ocommittat i `vy-c` är
 inte granskat, men löser inte fynd 10.
+
+### Sista rättningarna: `ea47f60`, `38a8dd3` och `e8e29ab`
+
+Lästa, inte körda. **Fynd 10 är rättat:** ägaren tar bort alla passnycklar och webbläsare på `koppla` med identitetens eget intyg. En webbläsares certifikat
+duger inte, och en hämtad kod dör med webbläsaren. Kontot har alltid lösenordet kvar, så ägaren låser inte ut sig. **Fynd 11 är rättat:** sidan frågar innan
+passnyckeln görs, och ger sedan fem minuter, en gång, för den webbläsaren. Att kontots första passnyckel räknas som gammal öppnar inget för den som kommer senare.
+
+13. **Ringa: assistenter och nycklar är kvar efter "ta bort alla passnycklar".** En främling som hann göra en `vybk_`-nyckel kan publicera tills den tas bort på
+    `/bygg`. *Förslag:* säg det i texten på `koppla` efteråt.
+
+**Slutlig rekommendation: Merge**, efter PR 163 och 164 och när CI är grönt. De två handböckerna låg omgjorda men ocommittade i `vy-c` och ska med först;
+annars stämmer de inte med `docs/identitet/README.md`.
