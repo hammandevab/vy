@@ -1172,6 +1172,16 @@ impl Site {
                 package_name(&format!("/{name}"))
                     .is_some_and(|n| n == name && self.load(&n).is_some())
             };
+            // Who a player is, which the site's ID service answers.
+            if let Some(page) = rest.strip_suffix("/who").filter(|_| req.method == "POST") {
+                let reply = match has_page(page) {
+                    true => self
+                        .rooms
+                        .who(page, &req.body, |said| self.id.who(said, req.from)),
+                    false => sidor_text(404, "not found"),
+                };
+                return (reply, Counted::Room);
+            }
             let mut reply = self.rooms.reply(&req.method, rest, &req.body, has_page);
             // The status page also says where the page was signed to
             // reach: unless this server's address is there, the page
@@ -1940,6 +1950,8 @@ fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behin
         // A passkey's answer is larger than what else the service is asked.
         let verb = request.url().strip_prefix(vy_id::PREFIX).unwrap_or("");
         vy_id::service::max_body(verb)
+    } else if request.url().ends_with("/who") {
+        rooms::WHO_BODY
     } else {
         site.max_body()
     };

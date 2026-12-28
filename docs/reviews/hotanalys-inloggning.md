@@ -38,7 +38,8 @@ ställer inte in något.
 | Den som lånar datorn lägger till en egen passnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot kräver en inloggning under de senaste tio minuterna, alltså personens passnyckel igen |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
 | Någon har fått en webbläsare inloggad | `/konto` visar alla, och loggar ut en eller alla andra |
-| Någon gissar koden som ger programmet kontot, eller lurar till sig den | Åtta tecken, tio minuter, en gång, och fem fel avslutar den. Den ges bara till en webbläsare som loggade in nyss, och bara för ett konto utan lösenord, så ett konto med ett kan ingen ta över med en kod. Koden står med namnet, och sidan säger att den skrivs i VyberWeb |
+| Någon gissar koden som ger programmet kontot, eller lurar till sig den | Åtta tecken, tio minuter, en gång, och fem fel avslutar den. Den ges bara till en webbläsare som loggade in nyss, som redan kan lägga till en passnyckel eller ta bort kontot. Koden står med namnet, och sidan säger att den skrivs i VyberWeb |
+| Någon har användarens lösenord, eller filen med identiteten från hens dator | Den som har en passnyckel loggar in på `/konto`, trycker "Byt lösenord" och väljer ett nytt i VyberWeb. Kontot får en ny identitet, så den stulna är ingens, på sajten som har kontona genast och hos andra inom sju dagar, när certifikatet går ut. Alla andra webbläsare loggas ut |
 | `passkeys` stjäls | Den har bara publika halvor |
 | Bottar tar namn | Ett namn i taget och webbläsare, högst åtta på en gång från en adress, och tjänstens vanliga gränser per minut. **Det stoppar inte den som har många adresser och tid**; det gjorde inte lösenorden heller |
 | Webbutfärdarens nyckel | Servern gör den själv, i en fil som bara den läser, bredvid `issuer.key`. Den gäller bara hos sajten som gjorde den |

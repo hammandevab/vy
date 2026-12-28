@@ -176,6 +176,44 @@ impl Hosted {
         self.issuer().map(|(_, key)| vy_id::hex(&key))
     }
 
+    /// Who a nonce of this service's and an assertion over it are from:
+    /// the account's number and its name. It takes the nonce, once
+    /// (`check`).
+    pub(crate) fn who(
+        &self,
+        body: &[u8],
+        from: Option<IpAddr>,
+    ) -> Result<([u8; 16], String), Reply> {
+        let say = |status, what: &str| {
+            Reply::new(
+                status,
+                format!("{what}\n").into_bytes(),
+                "text/plain; charset=utf-8",
+            )
+            .header("Cache-Control", "no-store")
+        };
+        if body.len() <= vy_id::service::NONCE {
+            return Err(say(400, "malformed"));
+        }
+        let checked = self.reply(
+            "POST",
+            "check",
+            &[&[vy_id::VERSION][..], body].concat(),
+            from,
+        );
+        if checked.status != 200 {
+            return Err(checked);
+        }
+        // The version, the level, the account's number and its name.
+        let parsed = checked.body.get(2..18).and_then(|u| {
+            let uid = <[u8; 16]>::try_from(u).ok()?;
+            let len = usize::from(*checked.body.get(18)?);
+            let name = std::str::from_utf8(checked.body.get(19..19 + len)?).ok()?;
+            Some((uid, name.to_string()))
+        });
+        parsed.ok_or_else(|| say(500, "the service said nothing of use"))
+    }
+
     /// Answer a request under [`vy_id::PREFIX`]: `verb` is the path
     /// after the prefix, `from` the asker's address when it is known.
     pub(crate) fn reply(

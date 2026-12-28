@@ -1028,3 +1028,79 @@ fn a_room_whose_module_says_too_much_in_a_list_is_closed() {
         "{why:?}"
     );
 }
+
+/// The echo module with `room_who`: `room_sync` answers what it was last
+/// told instead: the place, how many bytes, and the bytes.
+fn echo_with_who() -> Vec<u8> {
+    let who = r#"(global $told (mut i32) (i32.const 0))
+  (func (export "room_who") (param $now i64) (param $slot i32) (param $ptr i32) (param $len i32)
+    (if (i32.eq (i32.load8_u offset=16 (local.get $ptr)) (i32.const 33)) (then (unreachable)))
+    (i32.store8 (i32.const 3072) (local.get $slot))
+    (memory.copy (i32.const 3073) (local.get $ptr) (local.get $len))
+    (global.set $told (i32.add (local.get $len) (i32.const 1))))
+  (func (export "room_abi")"#;
+    let told = r#"(local $cmd i32)
+    (if (global.get $told) (then
+      (return (i64.or (i64.shl (i64.const 3072) (i64.const 32)) (i64.extend_i32_u (global.get $told))))))"#;
+    let wat = ECHO
+        .replace(r#"(func (export "room_abi")"#, who)
+        .replace("(local $cmd i32)", told);
+    wat::parse_str(wat).unwrap()
+}
+
+/// A module that asks who a player is is told once, by the server; one
+/// that does not is never told, and nobody without a place is anybody.
+#[test]
+fn a_room_is_told_who_a_player_is_once() {
+    let mut rooms = rooms();
+    rooms.add_module("named", &echo_with_who()).unwrap();
+    let ada = [7u8; UID];
+    let first = rooms.join(0, "named", &[0]).unwrap();
+    let second = rooms.join(0, "named", &[0]).unwrap();
+    let (one, two) = (&first[..TICKET], &second[..TICKET]);
+    assert_eq!(rooms.may_name(1, "named", two), Ok(()));
+    assert_eq!(rooms.who(1, "named", two, &ada, "ada"), Ok(()));
+    let told = rooms.sync(2, "named", one).unwrap();
+    assert_eq!(told, [&[1u8][..], &ada, b"ada"].concat());
+    // Once a place, whoever it is said to be.
+    assert_eq!(rooms.may_name(3, "named", two), Err(Refusal::Malformed));
+    assert_eq!(
+        rooms.who(3, "named", two, &[8; UID], "eva"),
+        Err(Refusal::Malformed)
+    );
+    assert_eq!(rooms.sync(4, "named", one).unwrap(), told);
+    // Nobody's ticket, one that has left, and another page's.
+    assert_eq!(
+        rooms.who(5, "named", &[9; TICKET], &ada, "ada"),
+        Err(Refusal::Gone)
+    );
+    let echo = rooms.join(5, "echo", &[0]).unwrap();
+    assert_eq!(
+        rooms.who(5, "named", &echo[..TICKET], &ada, "ada"),
+        Err(Refusal::Gone)
+    );
+    assert_eq!(
+        rooms.who(5, "echo", &echo[..TICKET], &ada, "ada"),
+        Err(Refusal::NoNames)
+    );
+    assert_eq!(
+        rooms.who(5, "nowhere", one, &ada, "ada"),
+        Err(Refusal::NoRooms)
+    );
+    rooms.leave(6, "named", two).unwrap();
+    assert_eq!(rooms.who(7, "named", two, &ada, "ada"), Err(Refusal::Gone));
+    // A module that falls over closes its room and no other.
+    assert!(matches!(
+        rooms.who(8, "named", one, &ada, "!"),
+        Err(Refusal::Broken(_))
+    ));
+    assert_eq!(rooms.sync(9, "named", one), Err(Refusal::Gone));
+    assert!(rooms.sync(9, "echo", &echo[..TICKET]).is_ok());
+    // The export has its type or the module is none.
+    let wrong = ECHO.replace(
+        r#"(func (export "room_abi")"#,
+        r#"(func (export "room_who") (param i64)) (func (export "room_abi")"#,
+    );
+    let no = rooms.add_module("wrong", &wat::parse_str(wrong).unwrap());
+    assert!(no.unwrap_err().0.contains("room_who has the wrong type"));
+}

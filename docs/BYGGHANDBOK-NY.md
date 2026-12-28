@@ -2240,7 +2240,7 @@ ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 ### Regelmodulen
 
 En regelmodul är WebAssembly core utan importer, med minnet exporterat som `memory` och de här
-funktionerna, och inga andra; den sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
+funktionerna, och inga andra; de två sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
 ett `now` som inte är mindre än det förra.
 
 | Export | Betydelse |
@@ -2252,6 +2252,7 @@ ett `now` som inte är mindre än det förra.
 | `room_leave(now: i64, slot: i32)` | spelaren på platsen lämnar |
 | `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till det spelaren ska få |
 | `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
+| `room_who(now: i64, slot: i32, ptr: i32, len: i32)` | får saknas: vem spelaren på platsen är, när servern har kontrollerat det: kontots nummer (16 byte) och efter det namnet (UTF-8). En gång för varje plats, efter `room_join` |
 
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
@@ -2260,7 +2261,7 @@ håller Arenas modul, körd av värden, mot reglerna körda direkt.
 
 ### Protokollet mellan sida och server
 
-Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
+Sex anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
@@ -2269,6 +2270,7 @@ Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 | `leave` | biljett | tomt |
 | `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
 | `list` | tom | antalet rum (högst 64, `vy_room::MAX_LIST`), och för varje rumskodens längd och koden, hur många spelare det har, och längden och byten av det `room_info` säger om det (inget när modulen saknar den) |
+| `who` | biljett, en nonce från `/_vy/id/nonce` (88 byte) och klientens intyg över den | tomt |
 
 `count` räknar bara rum som får räknas, och `list` tar bara upp dem: ett rum vars första spelare satte biten `0x80` i kodens
 längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
@@ -2289,6 +2291,25 @@ regelmodul avvisades. En fråga som får svar skrivs inte i serverns logg.
 
 Gränserna står i hotanalysen: 64 rum, 16 spelare i ett rum, 120 frågor i sekunden per spelare,
 tio sekunders tystnad innan en spelare räknas som borta, 100 miljoner bränsle per anrop.
+
+### Vem en spelare är
+
+Ett spel som sparar något åt sina spelare, visar deras namn eller stänger av någon behöver veta vem som
+sitter på platsen. Det sidan själv säger i `join` duger inte till det. `who` låter servern ta reda på det,
+med samma Vy-ID som spelaren redan är inloggad med:
+
+1. Sidan går in som vanligt med `join` och får sin biljett. En gäst spelar vidare utan namn.
+2. Sidan hämtar en nonce: `POST /_vy/id/nonce` med kroppen `1`. Svaret är versionen (en byte) och noncen
+   (88 byte).
+3. Sidan ber klienten intyga den: `vy_sdk::id::sign(nonce)`, med capabilityn `identity`. Klienten frågar
+   användaren den första gången. Intyget kommer som händelsen `IdSigned`.
+4. Sidan skickar `biljett + nonce + intyg` till `/_vy/room/<namn>/who`.
+
+Servern kontrollerar intyget (det gäller bara den här sajten, och noncen en gång) och säger det till regelmodulen
+genom `room_who`. Kontots nummer är detsamma varje gång, i programmet och i webbläsaren, även om namnet byts:
+spara under numret, visa namnet. En plats får ett namn en gång. Att samma konto redan sitter på en annan plats
+är spelets sak att se. Svaren är de andra anropens, och dessutom `403` för ett intyg som inte håller och `404`
+när regelmodulen inte har `room_who` eller servern inte tar emot några konton.
 
 En regelmodul läses när servern startar. Byts ett pakets regler ska servern startas om; annars
 kör den de gamla reglerna mot den nya sidan.
@@ -2792,7 +2813,6 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ### Det som inte är byggt än
 
-- Rummen (`/_vy/room/`) vet inte vem en spelare är.
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
   identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
   är densamma (steg 2).
@@ -2935,8 +2955,10 @@ står till (del 9).
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak
   (`modules/arena/room`). Servern kräver sex exporter: `room_abi`, `room_alloc`, `room_open`,
-  `room_join`, `room_sync` och `room_leave`; `room_info` får saknas (tabellen i del 9). Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets
-  kostnad nere.
+  `room_join`, `room_sync` och `room_leave`; `room_info` och `room_who` får saknas (tabellen i del 9).
+  Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets kostnad nere.
+- **Vem en spelare är.** Tro inte på ett namn eller ett nummer som sidan skickar. Med `room_who` säger servern
+  vem det är, kontrollerat med spelarens Vy-ID (del 9, "Vem en spelare är").
 - **Inmatning med nummer och tid.** Sidan skickar varje sak spelaren gör med ett löpnummer och
   rummets tid, så som sidan räknar den ur rummets svar: med sidans egen klocka kan rummet inte
   jämföra. Rummet tar det som är nytt och låter ett drag gälla från när det gjordes, högst

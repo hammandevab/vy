@@ -17,6 +17,11 @@
 //! 3. The answer comes as [`crate::Event::IdSigned`]: send the assertion
 //!    in it to the server before the handler returns, or copy it.
 //!
+//! A page with rooms needs no server of its own for this: the question is
+//! the site's (`POST /_vy/id/nonce`), the answer goes to the page's rooms
+//! (`who`), and the room's module is told who the player is by `room_who`
+//! (docs/multiplayer/README.md, "Vem en spelare är").
+//!
 //! The manifest must ask for the capability `identity` and say
 //! `"abi": "1.4"` or later (SPEC-8.2.5).
 

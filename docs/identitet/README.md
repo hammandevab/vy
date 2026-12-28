@@ -205,7 +205,8 @@ att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
 
 **I programmet VyberWeb** tas ett sådant konto in med en kod (SPEC-7.2.14): `/konto` visar `ada_l+K7QM2RTX`,
 som skrivs som namn i VyberWeb, och där väljer man ett lösenord. Kontot är detsamma och har sedan båda
-vägarna in.
+vägarna in. Samma väg byter ett lösenord som är glömt eller som någon annan har: kontot får då en ny
+identitet, den förra gäller inte, och alla andra webbläsare loggas ut.
 
 **Tills dess öppnas ett konto från en webbläsare bara med sina passnycklar.** Försvinner den enda går det inte
 att öppna igen. Därför ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
@@ -489,11 +490,10 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ## Det som inte är byggt än
 
-- Rummen (`/_vy/room/`) vet inte vem en spelare är.
-- Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
-  identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
-  är densamma (steg 2).
-- Återställning av ett glömt lösenord eller en förlorad passnyckel (steg 3).
+- Att byta tjänstens nyckel.
+- Återställning för den som varken har lösenordet eller en passnyckel. Den som bara har ett lösenord och
+  tappar det kommer inte in. En stulen identitet spärras från `/konto`, och det kräver också en passnyckel;
+  `vy-cli id password` byter bara lösenordet.
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   på en: sig själv, eller den i `VY_ID_TRUST`.
 - Arena sparar inställningar och tangenter under kontot, men ingen statistik än.

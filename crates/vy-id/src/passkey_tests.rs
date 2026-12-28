@@ -550,14 +550,40 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     let written = format!("ada+{} {}", c[..4].to_lowercase(), &c[4..]);
     let ada = take(s, &written, NOW).unwrap();
     assert_eq!((ada.who().uid, ada.who().name.as_str()), (uid, "ada"));
-    // Once, and an account with a password gets no more of them.
+    // Once.
     assert_eq!(take(s, &written, NOW).unwrap_err(), client::Failure::Code);
-    assert_eq!(b.ask(s, "pk-code", tag::PK_CODE, &[], NOW).status, 409);
     // Opened with either from now on, and still the same browser's.
     let in_program = client::login(&mut T(s, NOW), HOST, "ada", word, NOW / 1000).unwrap();
     assert_eq!(in_program.who().uid, uid);
     assert_eq!(b.login(s, &d, NOW).status, 200);
     assert_eq!(b.who(s, NOW).unwrap().uid, uid);
+
+    // The password is forgotten, or somebody else has it or the identity's
+    // file: a new code, a new password and a new identity. Whoever had the
+    // old ones is nobody, in the program and in another browser, and the
+    // browser the code was shown in is where it was.
+    let other = Browser::at(HOST, 33);
+    assert_eq!(other.login(s, &d, NOW).status, 200);
+    let c = code(s, NOW);
+    let another = "en annan fras om björnar";
+    let name = format!("ada+{c}");
+    let new = client::register(&mut T(s, NOW), HOST, &name, another, NOW / 1000).unwrap();
+    assert_eq!(new.who().uid, uid);
+    let mut old = ada;
+    let gone = client::renew(&mut T(s, NOW), &mut old, NOW / 1000);
+    assert!(gone.is_err(), "the old identity was renewed");
+    let mut check = |s: &mut Service, who: &client::Identity| {
+        let n = client::challenge(&mut T(s, NOW)).unwrap();
+        let a = who.assert(&format!("vy://{HOST}"), &n).unwrap();
+        client::check(&mut T(s, NOW), &n, &a)
+    };
+    assert!(check(s, &old).is_err(), "the old identity is somebody");
+    assert_eq!(check(s, &new).unwrap().1, uid);
+    let old_word = client::login(&mut T(s, NOW), HOST, "ada", word, NOW / 1000);
+    assert_eq!(old_word.unwrap_err(), client::Failure::Wrong);
+    assert!(client::login(&mut T(s, NOW), HOST, "ada", another, NOW / 1000).is_ok());
+    assert_eq!(b.who(s, NOW).unwrap().uid, uid);
+    assert!(other.who(s, NOW).is_err(), "another browser is still in");
 
     // Five wrong ones end a code; ten minutes do; and it takes a login of
     // moments ago to get one.

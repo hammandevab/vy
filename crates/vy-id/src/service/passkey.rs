@@ -167,11 +167,13 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// A code that gives the program VyberWeb an account that was made in a
-/// browser ([`Service::claim`]).
+/// A code that gives the program VyberWeb an account a browser is logged in
+/// to ([`Service::claim`]).
 pub(super) struct Claim {
     code: [u8; webb::CODE_LEN],
     until: u64,
+    /// The browser it was shown in.
+    browser: [u8; 32],
     /// How many times another code was tried for the account.
     wrong: u8,
 }
@@ -678,15 +680,12 @@ impl Service {
     /// ([`Service::claim`]), for a browser opened moments ago of an account
     /// that has no password.
     pub(super) fn pk_code(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
-        let (uid, _, fresh) = match self.by_browser(tag::PK_CODE, body, r, now)? {
+        let (uid, browser, fresh) = match self.by_browser(tag::PK_CODE, body, r, now)? {
             Ok(who) => who,
             Err(no) => return Some(no),
         };
         if !fresh {
             return Some(refuse(401, "log in again first"));
-        }
-        if !self.without_password(&uid) {
-            return Some(refuse(409, "the account has a password already"));
         }
         self.claims.retain(|_, c| c.until > now);
         let mut raw = [0u8; webb::CODE_LEN];
@@ -697,6 +696,7 @@ impl Service {
             Claim {
                 code,
                 until: now + CLAIM_MS,
+                browser,
                 wrong: 0,
             },
         );
@@ -710,11 +710,16 @@ impl Service {
         live.is_some_and(|l| l.level == level::PASSKEY)
     }
 
-    /// `claim`: the account `name`, made in a browser, gets a password and
-    /// an identity, both made in the program that asks, for a code the
-    /// person was shown in a browser logged in there. As `register`, with
-    /// the code before the nonce; its number, its passkeys and its open
-    /// browsers are as they were, and it is opened with either from now on.
+    /// `claim`: the account `name` gets a password and an identity, both
+    /// made in the program that asks, for a code the person was shown in a
+    /// browser logged in there. As `register`, with the code before the
+    /// nonce. Its number and its passkeys are as they were.
+    ///
+    /// An account made in a browser had neither and is opened with either
+    /// from now on. One that had a password has another now, and the
+    /// identity it had is nobody's: whoever had it, by knowing the old
+    /// password or by having taken its file, is out, and so is every
+    /// browser but the one the code was shown in.
     pub(super) fn claim(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
         let name = std::str::from_utf8(r.str8()?).ok()?.to_string();
         let kdf = crate::Kdf::read(&mut r)?;
@@ -756,9 +761,17 @@ impl Service {
             }
             return Some(no());
         }
+        let browser = c.browser;
         self.claims.remove(&uid);
-        if !self.without_password(&uid) {
+        if self.accounts.get(&uid).is_none_or(|a| a.live.is_none()) {
             return Some(no());
+        }
+        if !self.without_password(&uid)
+            && self
+                .unpair(|p| p.uid == uid && p.key != browser)
+                .is_err()
+        {
+            return Some(refuse(500, "the browsers could not be logged out"));
         }
         let before = self.accounts[&uid].clone();
         let mut account = before.clone();
@@ -778,6 +791,8 @@ impl Service {
             self.keep(before);
             return Some(refuse(500, "the account could not be kept"));
         }
+        // Wrong tries at the old password say nothing of the new one.
+        self.failed.remove(&uid);
         let mut w = W::new();
         w.u8(VERSION).put(&cert);
         Some(ok(w))

@@ -54,6 +54,20 @@ pub const MAX_INFO: usize = 32;
 /// [`MAX_INFO`] bytes. A module without it is listed with nothing said.
 pub const INFO: (&str, &[ValType], &[ValType]) = ("room_info", &[ValType::I64], &[ValType::I64]);
 
+/// An export a room module may have besides [`EXPORTS`]: who a player is,
+/// for a game that keeps something for its players or shows their names
+/// ([`Rooms::who`]): `room_who(now, slot, ptr, len)`, with the account's
+/// number ([`UID`] bytes) and its name. It comes from the server, which has
+/// checked it, and never from the page. A module without it is not told.
+pub const WHO: (&str, &[ValType], &[ValType]) = (
+    "room_who",
+    &[ValType::I64, ValType::I32, ValType::I32, ValType::I32],
+    &[],
+);
+
+/// Bytes of an account's number, first in what [`WHO`] is given.
+pub const UID: usize = 16;
+
 /// The exports of a room module, with their WebAssembly types.
 pub const EXPORTS: [(&str, &[ValType], &[ValType]); 6] = [
     ("room_abi", &[], &[ValType::I32]),
@@ -123,6 +137,8 @@ impl Default for Limits {
 pub enum Refusal {
     /// The page has no room module here.
     NoRooms,
+    /// The page's rooms do not ask who a player is ([`WHO`]).
+    NoNames,
     /// The body is not what the request should carry.
     Malformed,
     /// The ticket is for no player: it left, was away too long, or its
@@ -140,7 +156,7 @@ impl Refusal {
     /// The HTTP status a server answers with.
     pub fn status(&self) -> u16 {
         match self {
-            Refusal::NoRooms => 404,
+            Refusal::NoRooms | Refusal::NoNames => 404,
             Refusal::Malformed => 400,
             Refusal::Gone => 410,
             Refusal::Full => 503,
@@ -154,6 +170,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::NoRooms => write!(f, "the page has no rooms"),
+            Refusal::NoNames => write!(f, "the page's rooms do not ask who a player is"),
             Refusal::Malformed => write!(f, "malformed request"),
             Refusal::Gone => write!(f, "no such player"),
             Refusal::Full => write!(f, "full"),
@@ -186,8 +203,8 @@ fn engine() -> Result<Engine, NotARoomModule> {
 }
 
 /// Check that `module` is a room module by its shape: no imports, the six
-/// functions with their types and the memory, perhaps [`INFO`], and no
-/// other export.
+/// functions with their types and the memory, perhaps [`INFO`] and
+/// [`WHO`], and no other export.
 fn check_shape(module: &Module) -> Result<(), NotARoomModule> {
     let bad = |why: String| Err(NotARoomModule(why));
     if let Some(import) = module.imports().next() {
@@ -208,8 +225,8 @@ fn check_shape(module: &Module) -> Result<(), NotARoomModule> {
                     have.len() == want.len()
                         && have.iter().zip(want).all(|(a, b)| ValType::eq(a, b))
                 };
-                if export.name() == INFO.0 {
-                    if !same(&mut ty.params(), INFO.1) || !same(&mut ty.results(), INFO.2) {
+                if let Some(may) = [INFO, WHO].iter().find(|e| e.0 == export.name()) {
+                    if !same(&mut ty.params(), may.1) || !same(&mut ty.results(), may.2) {
                         return bad(format!("{} has the wrong type", export.name()));
                     }
                     continue;
@@ -243,6 +260,7 @@ struct Machine {
     leave: TypedFunc<(i64, i32), ()>,
     sync: TypedFunc<(i64, i32, i32, i32), i64>,
     info: Option<TypedFunc<i64, i64>>,
+    who: Option<TypedFunc<(i64, i32, i32, i32), ()>>,
     fuel: u64,
     /// The most fuel any call of any room has used.
     peak: Arc<AtomicU64>,
@@ -295,6 +313,7 @@ impl Machine {
                 .get_typed_func(&mut store, "room_sync")
                 .map_err(err)?,
             info: instance.get_typed_func(&mut store, INFO.0).ok(),
+            who: instance.get_typed_func(&mut store, WHO.0).ok(),
             store,
             memory,
             fuel: limits.fuel,
@@ -424,10 +443,30 @@ impl Machine {
     }
 }
 
+impl Machine {
+    /// Tell the module who the player at `slot` is. `false` when it has no
+    /// place for a name that long, which is as if it was never told.
+    fn who(&mut self, now: i64, slot: i32, who: &[u8]) -> Result<bool, String> {
+        let Some(call) = self.who.clone() else {
+            return Ok(false);
+        };
+        let Some((ptr, len)) = self.give(who)? else {
+            return Ok(false);
+        };
+        self.refuel()?;
+        call.call(&mut self.store, (now, slot, ptr, len))
+            .map_err(|e| format!("room_who: {e:#}"))?;
+        self.spent();
+        Ok(true)
+    }
+}
+
 struct Player {
     ticket: [u8; TICKET],
     slot: i32,
     seen: u64,
+    /// The account the server has said it is ([`Rooms::who`]).
+    who: Option<[u8; UID]>,
     /// What it may still ask, in thousandths of a request.
     allowance: u64,
     refilled: u64,
@@ -729,6 +768,7 @@ impl Rooms {
             ticket,
             slot,
             seen: now,
+            who: None,
             allowance: u64::from(limits.asks_per_second) * 1000,
             refilled: now,
         });
@@ -863,6 +903,57 @@ impl Rooms {
             }
             // Longer than the module takes: a no to whoever asked.
             Ok(None) => Err(Refusal::Malformed),
+            Err(why) => {
+                self.close_broken(index, &why);
+                Err(Refusal::Broken(why))
+            }
+        }
+    }
+
+    /// Whether the player `ticket` is for may be named: it is here, its
+    /// module asks who a player is, and nobody has said so already. For a
+    /// server to ask before it does the work of finding out.
+    pub fn may_name(&mut self, now: u64, page: &str, ticket: &[u8]) -> Result<(), Refusal> {
+        if !self.has(page) {
+            return Err(Refusal::NoRooms);
+        }
+        self.sweep(now);
+        let (index, player) = self.holder(page, ticket)?;
+        let room = &self.rooms[index];
+        if room.machine.who.is_none() {
+            return Err(Refusal::NoNames);
+        }
+        // One place is one person's for as long as it is held.
+        match room.players[player].who {
+            Some(_) => Err(Refusal::Malformed),
+            None => Ok(()),
+        }
+    }
+
+    /// The player `ticket` is for is the account `uid`, called `name`: the
+    /// **server** has checked it, and says so to the room's module
+    /// ([`WHO`]). Once for each place. That the same account is in the room
+    /// from somewhere else already is the module's to see and to decide on.
+    pub fn who(
+        &mut self,
+        now: u64,
+        page: &str,
+        ticket: &[u8],
+        uid: &[u8; UID],
+        name: &str,
+    ) -> Result<(), Refusal> {
+        self.may_name(now, page, ticket)?;
+        let (index, player) = self.holder(page, ticket)?;
+        let room = &mut self.rooms[index];
+        let clock = room.clock(now);
+        let slot = room.players[player].slot;
+        let told = [&uid[..], name.as_bytes()].concat();
+        match room.machine.who(clock, slot, &told) {
+            Ok(true) => {
+                room.players[player].who = Some(*uid);
+                Ok(())
+            }
+            Ok(false) => Err(Refusal::Malformed),
             Err(why) => {
                 self.close_broken(index, &why);
                 Err(Refusal::Broken(why))

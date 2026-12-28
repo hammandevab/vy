@@ -685,3 +685,105 @@ fn review_0064_count_over_http_is_refused_as_what_it_is() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The ID service as a client reaches it, without a socket.
+struct Direct<'a>(&'a Site);
+
+impl vy_id::client::Transport for Direct<'_> {
+    fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        let r = post(self.0, &format!("{}{verb}", vy_id::PREFIX), body);
+        Ok((r.status, r.body))
+    }
+    fn key_file(&mut self) -> Result<String, String> {
+        let r = ask(self.0, "GET", vy_id::WELL_KNOWN, &[]);
+        Ok(text(&r))
+    }
+}
+
+/// A room learns who a player is from the site, and from nobody else: an
+/// assertion for this site over a nonce of its own, taken once, and only
+/// for a module that asks (docs/multiplayer/README.md, "Vem en spelare är").
+#[test]
+fn a_room_learns_who_a_player_is_from_the_site() {
+    const HOST: &str = "spel.example:8080";
+    let named = SMALL
+        .replace(
+            r#"(func (export "room_abi")"#,
+            r#"(global $told (mut i32) (i32.const 0))
+  (func (export "room_who") (param i64 i32 i32 i32)
+    (memory.copy (i32.const 4096) (local.get 2) (local.get 3))
+    (global.set $told (local.get 3)))
+  (func (export "room_abi")"#,
+        )
+        .replace(
+            "(i32.store (i32.const 4096) (local.get 1))",
+            "(if (global.get $told) (then (return (i64.or (i64.shl (i64.const 4096) (i64.const 32))
+        (i64.extend_i32_u (global.get $told))))))
+    (i32.store (i32.const 4096) (local.get 1))",
+        );
+    let (dir, _, _) = site_dir();
+    let hello = std::fs::read(dir.join("hello.vyp")).unwrap();
+    std::fs::write(dir.join("plain.vyp"), &hello).unwrap();
+    std::fs::write(dir.join("hello.room.wasm"), wat::parse_str(named).unwrap()).unwrap();
+    std::fs::write(dir.join("plain.room.wasm"), small()).unwrap();
+    let mut config = config(&dir);
+    config.id_dir = Some(dir.join("id"));
+    config.host_name = Some(HOST.into());
+    let server = start(config, false).unwrap();
+    let site = server.site();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let ada =
+        vy_id::client::register(&mut Direct(site), HOST, "ada", "en fras om älgar", now).unwrap();
+    let join = |page: &str| {
+        let r = post(site, &format!("{ROOM_PREFIX}{page}/join"), &[0]);
+        assert_eq!(r.status, 200, "{}", text(&r));
+        r.body[..vy_room::TICKET].to_vec()
+    };
+    let said = |origin: &str| {
+        let nonce = vy_id::client::challenge(&mut Direct(site)).unwrap();
+        [&nonce[..], &ada.assert(origin, &nonce).unwrap()].concat()
+    };
+    let who = |page: &str, ticket: &[u8], said: &[u8]| {
+        post(
+            site,
+            &format!("{ROOM_PREFIX}{page}/who"),
+            &[ticket, said].concat(),
+        )
+    };
+    let here = format!("vy://{HOST}");
+    let (one, two) = (join("hello"), join("hello"));
+    // Another site's assertion, one that is cut, and none.
+    assert_eq!(who("hello", &one, &said("vy://annan.example")).status, 403);
+    let cut = said(&here);
+    assert_ne!(who("hello", &one, &cut[..cut.len() - 1]).status, 200);
+    assert_eq!(who("hello", &one, &[]).status, 400);
+    assert_eq!(who("hello", &[], &[]).status, 400);
+    assert_eq!(
+        who("hello", &one, &vec![0; crate::rooms::WHO_BODY]).status,
+        413
+    );
+    // This site's, once: the same bytes name no other player.
+    let good = said(&here);
+    let r = who("hello", &one, &good);
+    assert_eq!((r.status, r.body.len()), (200, 0), "{}", text(&r));
+    assert_eq!(who("hello", &two, &good).status, 403);
+    assert_eq!(
+        who("hello", &one, &said(&here)).status,
+        400,
+        "named already"
+    );
+    let told = post(site, &format!("{ROOM_PREFIX}hello/sync"), &two).body;
+    assert_eq!(told, [&ada.who().uid[..], b"ada"].concat());
+    // A ticket of nobody's costs no nonce, and a room that does not ask
+    // is not told.
+    let kept = said(&here);
+    assert_eq!(who("hello", &[7; vy_room::TICKET], &kept).status, 410);
+    assert_eq!(who("plain", &join("plain"), &kept).status, 404);
+    assert_eq!(who("nope", &two, &kept).status, 404);
+    assert_eq!(who("hello", &two, &kept).status, 200);
+    // And over the socket the largest body arrives.
+    const { assert!(crate::rooms::WHO_BODY <= crate::READ_AHEAD) };
+}
