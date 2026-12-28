@@ -20,13 +20,15 @@ pub const WEBB_DIR: &str = "webb";
 /// the core's GL on WebGL 2, for the pages that draw with the 3D layer
 /// (W3, docs/webb/W3.md). The licence is that of the measured ear in the
 /// core (`crates/vy-audio`): whoever is given the core is given it too.
-pub const WEBB_FILES: [(&str, &str); 7] = [
+pub const WEBB_FILES: [(&str, &str); 9] = [
     ("viewer.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-worker.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb-gl.mjs", "text/javascript; charset=utf-8"),
     ("vy-webb.wasm", "application/wasm"),
     ("webb.css", "text/css; charset=utf-8"),
+    ("konto.mjs", "text/javascript; charset=utf-8"),
+    ("konto.css", "text/css; charset=utf-8"),
     ("LICENSE-SADIE-II.txt", "text/plain; charset=utf-8"),
 ];
 /// `Content-Security-Policy` of the viewer's page and of its files (a
@@ -135,13 +137,16 @@ impl Viewer {
 
     /// The viewer's page for package `name`, which [`fit`] lets it run;
     /// `id_host` is the host of the site's ID service when it pairs
-    /// browsers (SPEC-7.2.7), for the viewer to know it may.
+    /// browsers (SPEC-7.2.7), for the viewer to know it may, and `home` the
+    /// service whose accounts the site takes, for the viewer to go there
+    /// with whoever logs in (SPEC-7.2.12).
     pub fn page(
         &self,
         manifest: &Manifest,
         name: &str,
         vy_address: &str,
         id_host: Option<String>,
+        home: Option<String>,
     ) -> Reply {
         let body = html::viewer(
             manifest,
@@ -149,7 +154,41 @@ impl Viewer {
             vy_address,
             &self.assets(),
             id_host.as_deref(),
+            home.as_deref(),
         );
+        with_viewer_headers(Reply::new(
+            200,
+            body.into_bytes(),
+            "text/html; charset=utf-8",
+        ))
+    }
+}
+
+/// The pages of the viewer's that are about a person's account, by their
+/// address: where they log in and see what is open in their name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Account {
+    /// `/logga-in`: log in, or go back to the site that asked.
+    LogIn,
+    /// `/konto`: what the account has.
+    Account,
+}
+
+/// The account's page at `path`, when it is one.
+pub fn account_page(path: &str) -> Option<Account> {
+    match path {
+        "/logga-in" => Some(Account::LogIn),
+        "/konto" => Some(Account::Account),
+        _ => None,
+    }
+}
+
+impl Viewer {
+    /// A page of the account's ([`Account`]) on the site whose service signs
+    /// as `host`: the same headers as the viewer's own pages, which let
+    /// nothing in from elsewhere and no other site show it in a frame.
+    pub fn account(&self, page: Account, host: &str) -> Reply {
+        let body = html::account(page, &self.assets(), host);
         with_viewer_headers(Reply::new(
             200,
             body.into_bytes(),

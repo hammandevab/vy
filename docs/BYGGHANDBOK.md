@@ -2228,7 +2228,8 @@ Per konto: namnet, kontots nummer, hur lösenordet räknas om (ett salt och Argo
 publika nycklar och den låsta identiteten. Det ligger i `accounts.log` i tjänstens katalog, en rad
 per konto. Bredvid ligger `issuer.key`, tjänstens egen nyckel, som den signerar certifikat med, och
 `lock`, en tom fil som tjänsten håller låst så länge den kör: två tjänster på samma katalog skulle
-skriva över varandras konton, så den andra startar inte.
+skriva över varandras konton, så den andra startar inte. `passkeys` håller den publika halvan av
+kontonas passnycklar; det finns ingenting i den som loggar in någon.
 
 Den som stjäl **kontofilen** kan inte logga in som någon. Den kan börja gissa lösenord, och varje
 gissning kostar då 64 MiB minne och tre varv Argon2id. Därför är ett långt lösenord viktigt: minst
@@ -2286,6 +2287,39 @@ ett certifikat från någon av dem duger.
 
 En sida utan egen server kan låta ID-tjänsten svara, när sidan ligger på samma sajt: `nonce` ger en
 fråga och `check` säger vem intyget är från.
+
+### I webbläsaren
+
+En webbläsare loggar in på **en** sida: `/logga-in` på sajten som har kontona. `/konto` på samma sajt
+visar vad kontot har. Webbvisningens knapp "Logga in" går dit och kommer tillbaka till sidan man var på.
+Inget lösenord till Vy-ID skrivs någonsin i en webbläsare. Det finns två vägar in (SPEC-7.2.11):
+
+- **En passnyckel**: ansiktet, fingret eller kodlåset. Den som är ny väljer ett namn och får en på ett par
+  sekunder, utan e-post och utan VyberWeb. Nyckeln ligger i telefonen eller datorn och fungerar bara på den
+  sajtens adress, så den går inte att lura av någon på en sida som ser likadan ut.
+- **En kod som godkänns i VyberWeb**, på sidan `koppla`, för den som redan har ett konto där. Kontot kan
+  sedan få en passnyckel på `/konto`.
+
+Det som passnyckeln öppnar är webbläsaren, inte identiteten: webbläsaren har en egen nyckel som inte går
+att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
+
+**Ett konto som är gjort i en webbläsare öppnas bara med sina passnycklar.** Det går inte att logga in
+med i programmet VyberWeb än, och försvinner den enda passnyckeln går kontot inte att öppna igen. Därför
+ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
+användarens konto hos Google, Apple eller Microsoft, så att den följer med till nästa telefon.)
+
+#### En inloggning, alla sajter
+
+En sajt som tar en annan tjänsts konton skickar webbläsaren till tjänstens `/logga-in`. Är man inloggad
+där frågar den en gång om sajten ska få veta vem man är; sedan går det av sig självt, och ingen skriver
+något (SPEC-7.2.12). Tillbaka följer ett *pass*: tjänstens signatur för den sajten, den webbläsaren och
+två minuter. Sajten prövar det själv, med nyckeln den har, och ringer ingen.
+
+**Den som gör en sajt gör ingenting för det.** `vy-dev host`, som sajtmallen använder, tar kontona hos
+`www.vyber.se` av sig själv. `VY_ID_TRUST` byter tjänst, och `VY_ID_TRUST=nej` stänger av. Utan volym kan
+folk logga in, men sidorna sparar inget åt dem på sajten, och de loggas ut när sajten startar om.
+
+Vad som händer när någon försöker lura det står i `docs/reviews/hotanalys-inloggning.md`.
 
 ### Det en sida sparar
 
@@ -2368,7 +2402,8 @@ VY_ID_TRUST="www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee
 
 Det är raden på tjänstens `/.well-known/vy-id`. Den skrivs in en gång av den som driver sajten och
 hämtas aldrig över nätet: annars avgjorde svaret på vägen vem alla är. Variabeln läses av `vy-serve`
-(med `--id-dir`) och av `vy-dev host`, som sparar i `vy/id` på volymen (`docs/RAILWAY.md`).
+(med `--id-dir`) och av `vy-dev host`, som sparar i `vy/id` på volymen (`docs/RAILWAY.md`) och tar
+`www.vyber.se` när ingenting är sagt.
 
 Så här blir det:
 
@@ -2380,8 +2415,8 @@ Så här blir det:
 - **Sajten ger inga konton.** `register`, `login` och de andra svarar 403 och säger var kontona finns.
   `/.well-known/vy-id` svarar 404. Användarnas egna sidor, bygget och Brev kräver egna konton och går
   inte att slå på.
-- **Webbläsare kopplas som vanligt** (SPEC-7.2.7), på sajtens egen sida `koppla`, som därför måste
-  finnas på sajten. Webbutfärdarens nyckel gör servern själv i `webb-issuer.key` bredvid det andra,
+- **Webbläsare loggar in hos tjänsten** och kommer tillbaka med ett pass ("En inloggning, alla sajter").
+  Har sajten sidan `koppla` kan en kod också godkännas där från VyberWeb. Webbutfärdarens nyckel gör servern själv i `webb-issuer.key` bredvid det andra,
   om `VY_WEBB_ISSUER_KEY` inte är satt.
 - **Antingen eller.** Finns det egna konton i katalogen tar sajten inte en annans: den visas som
   vanligt, är ingen ID-tjänst och säger varför i loggen.
@@ -2391,7 +2426,7 @@ Så här blir det:
 Två saker är sämre än med egna konton, och de hör ihop: sajten får inte veta om kontot tas bort eller
 får ett nytt lösenord hos tjänsten. Ett intyg gäller som längst i certifikatets sju dagar, och en
 webbläsare som kopplas den sista av dem i trettio dagar till: trettiosju som mest. Den som vill
-avsluta en koppling tidigare gör det på sajtens `koppla`. Det som är sparat ligger kvar tills någon
+avsluta en koppling tidigare trycker "Logga ut" på sajten, eller gör det på dess `koppla`. Det som är sparat ligger kvar tills någon
 sparar noll byte; servern städar inte bort det som ingen använder. Hoten står i
 `docs/reviews/hotanalys-konton-fran-en-annan-tjanst.md`.
 
@@ -2402,7 +2437,7 @@ signerar som det värdnamn sajten startades med (`--host-name`), aldrig som ett 
 med sig. Dess publika nyckel står på `/.well-known/vy-id`.
 
 Varje anrop är en `POST` till `/_vy/id/<verb>` med en binär kropp på högst 1 024 byte, som börjar
-med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
+med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än 200 är några ord på engelska.
 
 | Verb | Kropp efter versionen | Svar efter versionen |
 | --- | --- | --- |
@@ -2422,8 +2457,17 @@ med versionen 1. Ett svar med annan status än 200 är några ord på engelska.
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
 | `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
+| `pk-name` | namnet, webbnyckel, nonce, signatur med webbnyckeln | numret kontot får; namnet hålls i fem minuter |
+| `pk-register` | namnet, webbnyckel, nonce, signatur, passnyckelns id och publika halva | – ; webbläsaren är kopplad |
+| `pk-login` | webbnyckel, nonce, passnyckelns id, authenticatorData, clientDataJSON, signatur | – ; webbläsaren är kopplad |
+| `pk-add` | passnyckelns id och publika halva, webbnyckel, nonce, signatur | – |
+| `pk-list` | webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
+| `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, webbnyckel, nonce, signatur | – |
+| `pk-delete` | webbnyckel, nonce, signatur | kontots nummer |
+| `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
+| `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
 
-De sex sista hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
+De som börjar med `webb-` hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
 till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
 På en sajt med kopplingen för assistenter (`docs/bygg/README.md`, steg 3) svarar `vy-serve` själv
 `webb-code` och `webb-approve` för en kod som en assistents inloggningssida visar: `webb-code` med
@@ -2432,7 +2476,8 @@ svaret, och `webb-approve` med `1`. En annan kod går till tjänsten som förut.
 Webbcertifikaten är `VYC1` som identitetens, men från en egen utfärdare med en egen nyckel och
 värden `webb.<värd>`, och ingen annan server känner den: de gäller bara hos tjänsten själv, i
 `check` och därmed för `/_vy/keep/`, och aldrig för att koppla, lista eller ta bort en webbläsare.
-Ett konto har högst fem kopplade webbläsare, och en koppling gäller 30 dagar från godkännandet.
+Ett konto har högst fem kopplade webbläsare (en sjätte tar den äldstas plats), och en koppling gäller 30
+dagar från godkännandet.
 En adress (en IPv4-adress, eller ett IPv6-nät på 64 bitar) har högst åtta koder som väntar. Ett
 nytt lösenord tar bort kontots alla kopplingar, och så gör det att kontot tas bort; en session
 under `/_vy/keep/` som en webbläsare öppnade slutar gälla när dess koppling tas bort. Kopplingarna
@@ -2491,7 +2536,8 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 - Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
   identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
   är densamma (steg 2).
-- Återställning av ett glömt lösenord, och inloggning med något säkrare än lösenord (steg 3).
+- Att logga in i programmet VyberWeb med ett konto som är gjort i en webbläsare.
+- Återställning av ett glömt lösenord eller en förlorad passnyckel (steg 3).
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   på en: sig själv, eller den i `VY_ID_TRUST`.
 - Arena sparar inställningar och tangenter under kontot, men ingen statistik än.

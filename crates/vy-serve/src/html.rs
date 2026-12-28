@@ -360,19 +360,24 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
 /// script are the viewer's files under `assets` (`/webb/assets/<v>/`),
 /// and the script reads the page's name from the address. `id_host`, when
 /// the site is an ID service that pairs browsers (SPEC-7.2.7), is said in
-/// `<meta name="vy-id">` for the script.
+/// `<meta name="vy-id">` for the script, and `home`, the service it takes its
+/// accounts from when they are another's, in `<meta name="vy-id-home">`.
 pub fn viewer(
     manifest: &Manifest,
     name: &str,
     vy_address: &str,
     assets: &str,
     id_host: Option<&str>,
+    home: Option<&str>,
 ) -> String {
     let title = escape(&manifest.name);
     let lang = escape(&manifest.lang);
-    let id = id_host.map_or(String::new(), |h| {
-        format!("<meta name=\"vy-id\" content=\"{}\">\n", escape(h))
-    });
+    let meta = |name: &str, host: Option<&str>| {
+        host.map_or(String::new(), |h| {
+            format!("<meta name=\"{name}\" content=\"{}\">\n", escape(h))
+        })
+    };
+    let id = meta("vy-id", id_host) + &meta("vy-id-home", home);
     format!(
         "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
@@ -395,6 +400,32 @@ pub fn viewer(
         assets = escape(assets),
         address = escape(vy_address),
         href = escape(name),
+    )
+}
+
+/// The page where a person logs in, or sees what their account has
+/// (docs/identitet/README.md, "I webbläsaren"): its words are the script's,
+/// for they depend on whether somebody is logged in here.
+pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
+    let (title, name) = match page {
+        crate::webb::Account::LogIn => ("Logga in med Vy-ID", "logga-in"),
+        crate::webb::Account::Account => ("Ditt Vy-ID", "konto"),
+    };
+    format!(
+        "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light\">\n\
+         <meta name=\"vy-id\" content=\"{host}\">\n\
+         <meta name=\"robots\" content=\"noindex\">\n\
+         <title>{title}</title>\n\
+         <link rel=\"stylesheet\" href=\"{assets}konto.css\">\n\
+         <script type=\"module\" src=\"{assets}konto.mjs\"></script>\n</head>\n\
+         <body data-page=\"{name}\">\n<header class=\"wrap top\">\n{BRAND}\n</header>\n\
+         <main id=\"konto\" class=\"wrap\">\n<h1>{title}</h1>\n\
+         <p id=\"vad\" role=\"status\">Ett ögonblick …</p>\n\
+         <noscript><p>Inloggningen behöver JavaScript.</p></noscript>\n</main>\n</body>\n</html>\n",
+        host = escape(host),
+        assets = escape(assets),
     )
 }
 

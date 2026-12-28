@@ -132,6 +132,7 @@ jobs:
           node tools/webb-prov/test/fuel.mjs
           node tools/webb-prov/test/granskning.mjs
           node tools/webb-prov/test/browser.mjs --runs 3
+          node tools/webb-prov/test/konto.mjs
       # SPEC-9.6.1, SPEC-11.3.2: the windowed client builds, and its headless
       # screenshot is the same pipeline the window presents.
       - name: Build the client

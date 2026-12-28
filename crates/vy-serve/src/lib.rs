@@ -181,7 +181,17 @@ pub struct Config {
     /// `vy-serve` and `vy-dev host` take it from `VY_ID_TRUST`. `id_dir` is
     /// still where the site keeps what it keeps for them.
     pub id_trust: Option<IdTrust>,
+    /// `id_dir` is gone with this start: people are known by the accounts of
+    /// `id_trust`, and nothing is kept for them, for it would be lost
+    /// without a word at the next.
+    pub id_fleeting: bool,
 }
+
+/// The accounts of www.vyber.se, as its `/.well-known/vy-id` says it: what a
+/// site made from the template takes when it says nothing else, so that who
+/// has logged in once is the same person there (SPEC-7.2.12).
+pub const VYBER_ID: &str =
+    "www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee1c7417f581";
 
 /// An ID service a site takes accounts from: its host, and the key its
 /// certificates are signed with, as its `/.well-known/vy-id` says it.
@@ -258,6 +268,7 @@ impl Config {
             bygg_url: None,
             webb_issuer_key: None,
             id_trust: None,
+            id_fleeting: false,
         }
     }
 }
@@ -504,6 +515,8 @@ pub struct Site {
     webb_issuer_key: Option<WebbIssuerKey>,
     /// Whose accounts it takes then (`Config::id_trust`).
     id_trust: Option<IdTrust>,
+    /// Nothing is kept for them (`Config::id_fleeting`).
+    id_fleeting: bool,
     /// The web view's files, when the site has them (`<dir>/webb/`).
     viewer: Option<webb::Viewer>,
     /// The users' pages under a zone, when the site has one.
@@ -604,6 +617,7 @@ impl Site {
             brev_relay: config.brev_relay,
             webb_issuer_key: config.webb_issuer_key.clone(),
             id_trust: config.id_trust.clone(),
+            id_fleeting: config.id_fleeting,
             viewer,
             sidor: sidor::Sidor::new(),
             bygg: bygg::Bygg::new(),
@@ -633,7 +647,9 @@ impl Site {
         // What pages keep for an account is kept beside the accounts, and
         // so are Brev's queues (docs/brev/README.md), when the relay is
         // on: off, it is never opened and answers 404.
-        self.kept.open(dir);
+        if !self.id_fleeting {
+            self.kept.open(dir);
+        }
         if let Some((host, key)) = self.id.issuer().filter(|_| self.brev_relay) {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1103,6 +1119,16 @@ impl Site {
                 .reply(&req.method, rest, &req.body, req.from, &self.id);
             return (reply, Counted::Id);
         }
+        // Where a person logs in, and sees what is open in their name: on
+        // the site that has the accounts, and nowhere else (SPEC-7.2.11).
+        // A package of the site's by that name is that page.
+        let account = webb::account_page(path)
+            .filter(|_| self.id.issuer().is_some() && self.load(&path[1..]).is_none());
+        if let Some(page) = account {
+            if let (Some(viewer), Some(host)) = (&self.viewer, self.id.paired_host()) {
+                return (viewer.account(page, &host), Counted::Html);
+            }
+        }
         if let Some(rest) = path.strip_prefix(ROOM_PREFIX) {
             let has_page = |name: &str| {
                 package_name(&format!("/{name}"))
@@ -1141,13 +1167,15 @@ impl Site {
                     self.sidor.assistants_forget(&uid);
                 }
             }
-            // A deleted account: what pages kept for it goes too.
-            if verb == "delete" && reply.status == 200 {
-                if let Some(uid) = req
-                    .body
-                    .get(1..17)
-                    .and_then(|u| <[u8; 16]>::try_from(u).ok())
-                {
+            // A deleted account: what pages kept for it goes too. One that
+            // its passkey deleted says its number in the answer.
+            if ["delete", "pk-delete"].contains(&verb) && reply.status == 200 {
+                let said = if verb == "delete" {
+                    &req.body
+                } else {
+                    &reply.body
+                };
+                if let Some(uid) = said.get(1..17).and_then(|u| <[u8; 16]>::try_from(u).ok()) {
                     self.kept.forget(uid);
                     self.relay.forget(uid);
                     self.sidor.forget(uid);
@@ -1413,7 +1441,13 @@ impl Site {
         let address = self.vy_address(req, &page);
         match self.fit_of(&loaded) {
             Fit::Runs => (
-                viewer.page(&loaded.manifest, &name, &address, self.id.paired_host()),
+                viewer.page(
+                    &loaded.manifest,
+                    &name,
+                    &address,
+                    self.id.paired_host(),
+                    self.id.trusted(),
+                ),
                 Counted::Html,
             ),
             Fit::NeedsVyberWeb(why) => {
@@ -1600,10 +1634,14 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             Ok(_) if site.id.trusted().is_some() => {
                 let host = site.id.trusted().unwrap_or_default();
                 if log {
-                    eprintln!(
-                        "id: the site takes the accounts of {host}, and keeps what its pages keep for them in {}",
-                        dir.display()
-                    );
+                    if config.id_fleeting {
+                        eprintln!("id: the site takes the accounts of {host}; its pages keep nothing for them here (on Railway: with a volume they do)");
+                    } else {
+                        eprintln!(
+                            "id: the site takes the accounts of {host}, and keeps what its pages keep for them in {}",
+                            dir.display()
+                        );
+                    }
                 }
             }
             Ok((accounts, dropped)) if log => eprintln!(
@@ -1749,7 +1787,9 @@ fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behin
             || request.url().starts_with(BREV_PREFIX)
             || request.url().starts_with(sidor::SIDOR_PREFIX));
     let most = if to_id {
-        vy_id::MAX_BODY
+        // A passkey's answer is larger than what else the service is asked.
+        let verb = request.url().strip_prefix(vy_id::PREFIX).unwrap_or("");
+        vy_id::service::max_body(verb)
     } else {
         site.max_body()
     };

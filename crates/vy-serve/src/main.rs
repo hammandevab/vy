@@ -179,6 +179,7 @@ fn main() -> ExitCode {
         brev_relay,
         webb_issuer_key,
         id_trust,
+        id_fleeting: false,
         sidor_zone,
         sidor_dir,
         sidor_blocked,

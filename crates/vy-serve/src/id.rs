@@ -71,14 +71,16 @@ impl Hosted {
         // it would give accounts of its own instead.
         if let Some(t) = trust {
             service.trust(&t.host, t.key)?;
-            if webb.is_none() {
-                if let Err(e) = service.own_webb_issuer() {
-                    eprintln!("id: no web certificates: {e}");
-                }
+        }
+        // Its web issuer's key (SPEC-7.2.7) is the operator's, or one the
+        // service makes and keeps beside its own: nobody has to make one
+        // for people to log in in a browser.
+        if webb.is_none() {
+            if let Err(e) = service.own_webb_issuer() {
+                eprintln!("id: no web certificates: {e}");
             }
         }
-        // The web issuer (SPEC-7.2.7): a key the operator made, or none.
-        // One that is the service's own is no web issuer: said, without
+        // One of the operator's that is the service's own is no web issuer: said, without
         // the key, and the site pairs no browser.
         if let Some(seed) = webb {
             if let Err(e) = service.set_webb_issuer(seed) {

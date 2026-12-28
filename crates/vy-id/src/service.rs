@@ -38,7 +38,11 @@ pub const NONCE: usize = 16 + 8 + 64;
 /// and the seal's tag.
 pub const SEALED: usize = 12 + 32 + 16;
 
+mod pass;
+mod passkey;
 mod webb;
+pub use pass::PASS_S;
+pub use passkey::{FRESH_S, MAX_PASSKEY_BODY, NAMES_PER_ADDRESS, NAME_MS, PASSKEYS, PASSKEY_FILE};
 pub use webb::{
     CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WAITS_PER_ADDRESS,
     WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
@@ -137,7 +141,32 @@ const COST: &str = "the password's key is not made at the cost this service says
 
 /// What is asked of the service that has the accounts, and of no site that
 /// takes them from it.
-const OWN_VERBS: [&str; 6] = ["params", "register", "login", "renew", "password", "delete"];
+const OWN_VERBS: [&str; 14] = [
+    "params",
+    "register",
+    "login",
+    "renew",
+    "password",
+    "delete",
+    "pk-name",
+    "pk-register",
+    "pk-login",
+    "pk-add",
+    "pk-list",
+    "pk-remove",
+    "pk-delete",
+    "pass",
+];
+
+/// The most bytes of a request `verb`'s body: more for those that carry a
+/// passkey than for the rest ([`MAX_BODY`]).
+pub fn max_body(verb: &str) -> usize {
+    if verb.starts_with("pk-") {
+        MAX_PASSKEY_BODY
+    } else {
+        MAX_BODY
+    }
+}
 
 fn refuse(status: u16, why: &str) -> Answer {
     Answer {
@@ -298,6 +327,10 @@ pub struct Service {
     codes: HashMap<[u8; CODE_LEN], webb::Pending>,
     /// The wrong codes each account has given lately.
     wrong: HashMap<Uid, Window>,
+    /// The passkeys of the accounts, kept in [`PASSKEY_FILE`].
+    passkeys: Vec<passkey::Passkey>,
+    /// The names held while the person makes a passkey, by name.
+    held_names: HashMap<String, passkey::Held>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so
     /// that a browser waiting for its code takes nothing from what the
     /// address may ask of the service else.
@@ -392,6 +425,8 @@ impl Service {
             pairings: Vec::new(),
             codes: HashMap::new(),
             wrong: HashMap::new(),
+            passkeys: Vec::new(),
+            held_names: HashMap::new(),
             waited: HashMap::new(),
             trusted: None,
             _lock: None,
@@ -504,6 +539,7 @@ impl Service {
             Err(e) => return Err(format!("{}: {e}", path.display())),
         }
         dropped += service.load_pairings()?;
+        dropped += service.load_passkeys()?;
         Ok((service, dropped))
     }
 
@@ -699,7 +735,7 @@ impl Service {
     /// (milliseconds since 1970) from the address `from` (none when the
     /// caller does not know it: all such askers share one limit).
     pub fn reply(&mut self, verb: &str, body: &[u8], now: u64, from: Option<IpAddr>) -> Answer {
-        if body.len() > MAX_BODY {
+        if body.len() > max_body(verb) {
             return refuse(413, "body too large");
         }
         self.born.get_or_insert(now);
@@ -750,6 +786,15 @@ impl Service {
             "webb-approve" => self.webb_approve(r, now),
             "webb-list" => self.webb_list(r, now),
             "webb-remove" => self.webb_remove(r, now),
+            "pk-name" => self.pk_name(body, r, now, from),
+            "pk-register" => self.pk_register(body, r, now, from),
+            "pk-login" => self.pk_login(r, now),
+            "pk-add" => self.pk_add(body, r, now),
+            "pk-list" => self.pk_list(body, r, now),
+            "pk-remove" => self.pk_remove(body, r, now),
+            "pk-delete" => self.pk_delete(body, r, now),
+            "pass" => self.pass(r, now),
+            "pass-in" => self.pass_in(r, now),
             _ => return refuse(404, "not found"),
         };
         answer.unwrap_or_else(|| refuse(400, "malformed"))
@@ -818,7 +863,9 @@ impl Service {
         if !within(&mut self.made, from, now, 86_400_000, most, room) {
             return Some(refuse(429, "too many accounts from this address today"));
         }
-        if self.by_name.contains_key(&name) {
+        // Somebody's, or one a browser is making a passkey for just now.
+        self.held_names.retain(|_, h| h.holds(now));
+        if self.by_name.contains_key(&name) || self.held_names.contains_key(&name) {
             return Some(refuse(409, "the name is taken"));
         }
         if self.accounts.len() >= self.limits.accounts {
@@ -827,13 +874,7 @@ impl Service {
         // The account's number is the service's to give: it is what a
         // page's server keeps a person's things under, and nobody gets
         // one they chose.
-        let uid = loop {
-            let mut uid: Uid = [0u8; 16];
-            (self.random)(&mut uid);
-            if !self.accounts.contains_key(&uid) {
-                break uid;
-            }
-        };
+        let uid = self.new_uid();
         let live = Live {
             kdf,
             salt,
@@ -856,6 +897,17 @@ impl Service {
         let mut w = W::new();
         w.u8(VERSION).put(&cert);
         Some(ok(w))
+    }
+
+    /// A number no account has.
+    fn new_uid(&mut self) -> Uid {
+        loop {
+            let mut uid: Uid = [0u8; 16];
+            (self.random)(&mut uid);
+            if !self.accounts.contains_key(&uid) {
+                return uid;
+            }
+        }
     }
 
     /// Whether `sig` is `key`'s over `tag`, this service's host and the
@@ -1027,7 +1079,8 @@ impl Service {
         // (granskning 0146, fynd 2): it is what a person does first who
         // thinks somebody else is them. Before the password, so that a
         // pairing that could not be removed leaves the password as it was.
-        if self.unpair(|p| p.uid == uid).is_err() {
+        // And so does every passkey: whoever added one is out with it.
+        if self.unpair(|p| p.uid == uid).is_err() || self.passkeys_forget(&uid).is_err() {
             return Some(refuse(
                 500,
                 "the browsers paired with the account could not be removed",
@@ -1061,26 +1114,38 @@ impl Service {
         if !r.done() {
             return None;
         }
-        let (a, l) = match self.speaks(tag::DELETE, body, &uid, &nonce, &sig, now) {
-            Ok(found) => found,
-            Err(no) => return Some(no),
+        if let Err(no) = self.speaks(tag::DELETE, body, &uid, &nonce, &sig, now) {
+            return Some(no);
+        }
+        if let Err(no) = self.removed(&uid) {
+            return Some(no);
+        }
+        let mut w = W::new();
+        w.u8(VERSION);
+        Some(ok(w))
+    }
+
+    /// Remove the living account `uid`: its browsers and its passkeys with
+    /// it, and its name stays taken.
+    fn removed(&mut self, uid: &Uid) -> Result<(), Answer> {
+        let no = || refuse(500, "the account could not be removed");
+        let Some(a) = self.accounts.get(uid).cloned() else {
+            return Err(no());
         };
         // Its browsers are nobody's either (docs/webb/W4.md, step C): first,
         // so that an account is never removed with its pairings left.
-        if self.unpair(|p| p.uid == uid).is_err() {
-            return Some(refuse(500, "the account could not be removed"));
+        if self.unpair(|p| &p.uid == uid).is_err() || self.passkeys_forget(uid).is_err() {
+            return Err(no());
         }
         self.keep(Account {
             live: None,
             ..a.clone()
         });
         if self.rewrite().is_err() {
-            self.keep(Account { live: Some(l), ..a });
-            return Some(refuse(500, "the account could not be removed"));
+            self.keep(a);
+            return Err(no());
         }
-        let mut w = W::new();
-        w.u8(VERSION);
-        Some(ok(w))
+        Ok(())
     }
 
     /// Who an assertion is from, for a page of this site that has no

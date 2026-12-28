@@ -50,20 +50,23 @@ som en hemlighet hos värden i stället, sätt variabeln `VY_KEY` till 64 hextec
 (`openssl rand -hex 32`) och spara en kopia. Nyckeln hör aldrig hemma i repot; `.gitignore` och
 `.dockerignore` håller `*.key` utanför.
 
-## Spara under besökarens Vy-ID
+## Besökarna loggar in med sitt Vy-ID
 
-En sida kan spara upp till 32 KiB per person på sajten, så att det följer med från dator till dator.
-Personen använder det Vy-ID den redan har, till exempel på `www.vyber.se`; sajten ger inga egna konton.
+Det är på från början. En besökare trycker "Logga in", loggar in på `www.vyber.se` om den inte redan är
+det, och kommer tillbaka inloggad. Du ställer inte in något, och sajten ger inga egna konton.
 
-1. Lägg till en **volym** som ovan.
-2. Sätt variabeln `VY_ID_TRUST` till raden på tjänstens `/.well-known/vy-id`, utan det första ordet:
+En sida kan också spara upp till 32 KiB per person på sajten, så att det följer med från dator till dator.
+För det behövs en **volym**, som ovan. Utan den loggas besökarna ut när sajten startar om.
+
+Vill du ta en annan tjänsts konton:
+
+1. Sätt variabeln `VY_ID_TRUST` till raden på tjänstens `/.well-known/vy-id`, utan det första ordet:
 
    ```sh
    VY_ID_TRUST="www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee1c7417f581"
    ```
 
-3. Låt sajten ha sidan `koppla` (`modules/koppla` i Vy), om den som spelar i webbläsaren också ska
-   kunna spara: där godkänner man sin webbläsare från VyberWeb.
+2. `VY_ID_TRUST=nej` stänger av inloggningen helt.
 
 Loggen säger då att sajten tar tjänstens konton. Hur sidan frågar och sparar står i
 `docs/identitet/README.md`, "Det en sida sparar" och "Konton från en annan tjänst".

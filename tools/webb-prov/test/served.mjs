@@ -1049,10 +1049,10 @@ export async function servedViewer({ send, evaluate }) {
     const idState = () => evaluate(`(() => {
       const c = document.getElementById('vy');
       const b = document.getElementById('vy-id');
-      return { id: c?.dataset.idState ?? '', code: c?.dataset.idCode ?? '', box: b?.textContent ?? '',
+      return { id: c?.dataset.idState ?? '', box: b?.textContent ?? '',
         status: document.getElementById('vy-status')?.textContent ?? '',
         buttons: [...(b?.querySelectorAll('button') ?? [])].map((x) => x.textContent) };
-    })()`).catch(() => ({ id: '', code: '', box: '', status: '', buttons: [] }));
+    })()`).catch(() => ({ id: '', box: '', status: '', buttons: [] }));
     const waitId = async (f, ms = 20000) => {
       let s = await idState();
       for (const end = Date.now() + ms; !f(s) && Date.now() < end; await sleep(150)) s = await idState();
@@ -1104,26 +1104,55 @@ export async function servedViewer({ send, evaluate }) {
     const adaFile = join(idDir, 'ada.identity');
     vyId(['register', idHost, 'ada', '--file', adaFile]);
     const adaUid = vyId(['who', '--file', adaFile]).match(/account ([0-9a-f]{32})/)?.[1];
+    const account = () => evaluate(`(() => {
+      const m = document.getElementById('konto');
+      return { at: location.pathname + location.search, state: m?.dataset.state ?? '', code: m?.dataset.code ?? '',
+        said: document.getElementById('vad')?.textContent ?? '', h1: m?.querySelector('h1')?.textContent ?? '',
+        buttons: [...(m?.querySelectorAll('button') ?? [])].map((x) => x.textContent) };
+    })()`).catch(() => ({ at: '', state: '', code: '', said: '', h1: '', buttons: [] }));
+    const waitAccount = async (f, ms = 20000) => {
+      let s = await account();
+      for (const end = Date.now() + ms; !f(s) && Date.now() < end; await sleep(100)) s = await account();
+      return s;
+    };
+    /** A real click on the login page's button `label`, once it can be pressed. */
+    const pressThere = async (label) => {
+      const find = `[...document.querySelectorAll('#konto button')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled)`;
+      for (const end = Date.now() + 10000; Date.now() < end; await sleep(100)) if (await evaluate(`!!${find}`).catch(() => false)) break;
+      const at = await evaluate(`(() => { const b = ${find}; if (!b) return null; b.scrollIntoView({ block: 'center' });
+        const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      if (!at) return false;
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', buttons: 1, clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 });
+      return true;
+    };
+    // SPEC-7.2.7, SPEC-7.2.11: Logga in goes to the page of the site that
+    // has the accounts, where a code from VyberWeb is one way in, and comes
+    // back to the page it was pressed on.
     const pair = async (what) => {
       await pressButton('Logga in');
-      const asked = await waitId((x) => x.code.length === 8);
-      check(/^[A-HJ-NP-Z2-9]{8}$/.test(asked.code) && asked.status.includes(`vy://${idHost}/koppla`),
-        `${what}: the code ${asked.code}, the row: "${asked.status}"`);
+      const there = await waitAccount((x) => x.state === 'ute');
+      check(there.at === '/logga-in?till=%2Fwebb%2Fkonto' && there.buttons.includes('Logga in med passnyckel') && there.buttons.includes('Skapa konto'),
+        `${what}: Logga in went to ${there.at} [${there.buttons.join(', ')}]`);
+      await pressThere('Logga in med en kod därifrån');
+      const asked = await waitAccount((x) => x.code.length === 8);
+      check(/^[A-HJ-NP-Z2-9]{8}$/.test(asked.code) && asked.said.includes(`vy://${idHost}/koppla`),
+        `${what}: the code ${asked.code}, and "${asked.said}"`);
       // The code is read whole on a telephone too, upright and lying, and in a narrow window.
       const hidden = [];
-      for (const width of [360, 390, 667, 760, 844]) {
-        await send('Emulation.setDeviceMetricsOverride', { width, height: 390, deviceScaleFactor: 1, mobile: false });
+      for (const [width, height] of [[360, 640], [390, 844], [667, 375], [844, 390]]) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         await sleep(100);
-        const text = await evaluate("document.getElementById('vy-code').textContent");
+        const text = await evaluate("document.querySelector('#konto .code')?.textContent ?? ''");
         if (text.replace(' ', '') !== asked.code) hidden.push(`${width}: "${text}"`);
-        for (const why of await notWhole('#vy-code, #vy-status, #vy-id button')) hidden.push(`${width}: ${why}`);
+        for (const why of await notWhole('#konto .code, #vad, #konto button')) hidden.push(`${width}: ${why}`);
       }
       check(hidden.length === 0, `${what}: the code and its words whole from 360 to 844 px: ${hidden.join('; ') || 'yes'}`);
       await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
       await sleep(100);
       const yes = await approveAsVyberWeb(origin, idHost, adaFile, asked.code);
       check(yes.status === 200, `${what}: VyberWeb approved the code (${yes.status})`);
-      // The viewer asks, gets its certificate and starts the page again, paired.
+      // The page asks, gets its certificate and goes back, logged in.
       return waitId((x) => x.box.includes('Inloggad som ada'), 30000);
     };
     let k = await open('/webb/konto');
@@ -1286,19 +1315,6 @@ export async function servedViewer({ send, evaluate }) {
     const left = await approveAsVyberWeb(origin, idHost, adaFile, new Uint8Array(0), 'webb-list');
     check(s.buttons.join() === 'Logga in' && left.body[1] === 0 && await webKey() === null,
       `Logga ut: the row's buttons ${s.buttons.join(', ')}, ${left.body[1]} browser(s) paired at the service, the key ${await webKey() === null ? 'gone' : 'kept'}`);
-    // Granskning 0204, fynd 4: a code that stands when the page gets the
-    // web view's own lock. The way out is over it, and the code whole.
-    await telephone(tw, th);
-    await open('/webb/fingrar');
-    await fingerTap(...await middleOf('Logga in'));
-    s = await waitId((x) => x.code.length === 8);
-    await fingerTap(480, 250);
-    t6 = await thumbs();
-    const behind = await notWhole('#vy-menu, #vy-code, #vy-status, #vy-id button');
-    check(s.code.length === 8 && t6.pad === '1' && t6.bar === 'flex' && t6.out && behind.length === 0,
-      `a code under the lock: the pad "${t6.pad}", the row ${t6.bar}, the way out on top ${t6.out}, and whole: ${behind.join('; ') || 'yes'}`);
-    tb = await fingerTap(...t6.menu);
-    check(tb[6] === 2 && (await thumbs()).pad === '', `and it lets go: POINTER_LOCK ${tb[6]} (2: by the user)`);
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     console.log(`  info   W4 step C's part of this test took ${((Date.now() - w4c) / 1000).toFixed(0)} s`);
   } finally {

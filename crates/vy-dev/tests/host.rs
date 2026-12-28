@@ -3,7 +3,9 @@
 //! it runs, with the host's own.
 
 use std::path::{Path, PathBuf};
-use vy_dev::host::{said_of_key, Host, KeyFrom, ENV_KEY, ENV_TRUST, ID_ON_VOLUME, KEY_ON_VOLUME};
+use vy_dev::host::{
+    said_of_key, Host, KeyFrom, ENV_KEY, ENV_TRUST, ID_ON_VOLUME, KEY_ON_VOLUME, TRUST_NOBODY,
+};
 use vy_manifest::{parse_key_file, Draft, Package, PublicKey, SigningKey, MEDIA_PACKAGE};
 use vy_serve::RequestInfo;
 
@@ -122,11 +124,13 @@ fn a_volume_keeps_the_key() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `VY_ID_TRUST` with a volume: the site takes that service's accounts and
-/// keeps what its pages keep for them there. Without a volume it is served
-/// and takes none; a value that is no host and key does not start.
+/// SPEC-7.2.12: a site takes the accounts of www.vyber.se with nobody having
+/// set anything, another service's with `VY_ID_TRUST`, and nobody's with
+/// `nej`. With a volume it keeps what its pages keep for them there; without
+/// one people can log in all the same. A value that is no host and key does
+/// not start.
 #[test]
-fn a_site_takes_accounts_when_it_has_somewhere_to_keep_for_them() {
+fn spec_7_2_12_a_site_takes_accounts_without_being_told_to() {
     let dir = temp_dir("konton");
     let site = site(&dir);
     // The key of a service: any point of the curve will do.
@@ -140,13 +144,23 @@ fn a_site_takes_accounts_when_it_has_somewhere_to_keep_for_them() {
     };
     assert_eq!(h.id_trust.as_ref().unwrap().host, "konton.example");
     let without = h.start().unwrap();
-    assert_eq!(without.server.site().webb_issuer(), None);
+    assert!(without.server.site().webb_issuer().is_some());
     drop(without);
     h.data = Some(dir.join("data"));
     let with = h.start().unwrap();
     assert!(with.server.site().webb_issuer().is_some());
     assert!(dir.join("data").join(ID_ON_VOLUME).exists());
     drop(with);
+    let unsaid = Host::from_env(site.clone(), |_| None).unwrap();
+    assert_eq!(unsaid.id_trust.unwrap().host, "www.vyber.se");
+    let nobody = Host::from_env(site.clone(), |name| {
+        (name == ENV_TRUST).then(|| TRUST_NOBODY.into())
+    });
+    h.id_trust = nobody.unwrap().id_trust;
+    assert!(h.id_trust.is_none());
+    let none = h.start().unwrap();
+    assert_eq!(none.server.site().webb_issuer(), None);
+    drop(none);
     let e = Host::from_env(site, |name| (name == ENV_TRUST).then(|| "vyber.se".into()));
     assert!(e.unwrap_err().to_string().contains(ENV_TRUST));
     let _ = std::fs::remove_dir_all(&dir);
@@ -174,7 +188,10 @@ fn a_secret_or_none() {
     assert_eq!(hosted.key_from, KeyFrom::Environment);
     let own = vy_manifest::SigningKey::from_seed(&[0x0f; 32]).public();
     assert_eq!(served(&hosted, "prov").1, own);
-    assert!(!dir.join("data").exists(), "the volume is not touched");
+    assert!(
+        !dir.join("data").join(KEY_ON_VOLUME).exists(),
+        "no key is made on the volume"
+    );
     drop(hosted);
 
     h.key = Some("0f0f-hemligt".into());

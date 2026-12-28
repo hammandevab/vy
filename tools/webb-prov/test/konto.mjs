@@ -1,0 +1,334 @@
+// One login for every site (docs/identitet/README.md, "I webbläsaren";
+// SPEC-7.2.11, SPEC-7.2.12), in Chrome with a passkey device of its own
+// (the DevTools protocol's virtual authenticator): an account made in the
+// browser on the site that has the accounts, taken along to another site
+// with one yes, and what must not work.
+//
+//   node test/konto.mjs [--dump <dir>]
+//
+// Needs vy-serve, vy-publish and vy-cli built, and the web view's core.
+
+import { spawn } from 'node:child_process';
+import { randomBytes, webcrypto } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { root, freePort, servedSite, startServe, eventPage, eventBars } from './common.mjs';
+import { askedBy, wayBack, publicOf, saidYes, toUrl, fromUrl } from '../web/konto.mjs';
+
+const dump = process.argv.includes('--dump') ? process.argv[process.argv.indexOf('--dump') + 1] : null;
+let failed = 0;
+const check = (ok, what) => {
+  if (!ok) failed++;
+  console.log(`  ${ok ? 'ok    ' : 'FAIL  '} ${what}`);
+};
+const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+// ---- what needs no page ------------------------------------------------------------
+
+{
+  const code = 'ABCD2345';
+  const to = (q) => askedBy(`?${new URLSearchParams(q)}`, 'www.vyber.se');
+  check(to({ sajt: 'spel.example.org', kod: code, till: '/webb/hopp' })?.back === 'https://spel.example.org/webb/hopp'
+    && to({ sajt: 'localhost:8080', kod: code })?.back === 'http://localhost:8080/', 'the way back is to the site that is named, over HTTPS but on this computer');
+  const no = [
+    { sajt: 'spel.example.org/x', kod: code }, { sajt: 'ada@spel.example.org', kod: code }, { sajt: 'spel.example.org#', kod: code },
+    { sajt: 'Spel.example.org', kod: code }, { sajt: 'spel..org', kod: code }, { sajt: '', kod: code }, { sajt: 'www.vyber.se', kod: code },
+    { sajt: 'spel.example.org', kod: 'abcd2345' }, { sajt: 'spel.example.org', kod: `${code}9` }, { sajt: 'spel.example.org' },
+    { sajt: 'spel.example.org:0', kod: code }, { sajt: 'x'.repeat(201), kod: code }, { sajt: 'evil.org\\.example.org', kod: code },
+  ].filter((q) => to(q) !== null);
+  check(no.length === 0, `no site at all: ${JSON.stringify(no)}`);
+  const off = ['//evil.org', '/\\evil.org', 'https://evil.org', 'javascript:alert(1)', '', '/a//b', '/x?y', '/x#y', '/%2f%2fevil.org', `/${'a'.repeat(201)}`, null]
+    .filter((p) => wayBack(p) !== null);
+  check(off.length === 0 && wayBack('/webb/hopp') === '/webb/hopp', `a path back that could lead off the site is none: ${JSON.stringify(off)}`);
+  const ec = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const rsa = await webcrypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: Uint8Array.of(1, 0, 1), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const spki = async (k) => new Uint8Array(await webcrypto.subtle.exportKey('spki', k.publicKey));
+  const [p, r, n] = [await publicOf(-7, await spki(ec), webcrypto.subtle), await publicOf(-257, await spki(rsa), webcrypto.subtle), await publicOf(-8, new Uint8Array(44), webcrypto.subtle)];
+  check(p.length === 70 && p[0] === 1 && p[3] === 4 && r[0] === 2 && r[1] + 256 * r[2] === 256 && r.at(-1) === 1 && n === null,
+    'a passkey\'s public half: P-256 as its point, RSA as its modulus and exponent, nothing else');
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const yes = saidYes(storage);
+  const [ada, bo] = [new Uint8Array(16).fill(1), new Uint8Array(16).fill(2)];
+  yes.add('a.example', ada);
+  const once = yes.has('a.example', ada) && !yes.has('a.example', bo) && !yes.has('__proto__', ada) && yes.of(ada).join() === 'a.example';
+  yes.drop('a.example');
+  storage.setItem('vy-id-sajter', '[1');
+  check(once && !yes.has('a.example', ada), 'a yes is one account\'s, for one site, and can be taken back');
+  const bytes = randomBytes(200);
+  check(Buffer.compare(Buffer.from(fromUrl(toUrl(new Uint8Array(bytes)))), bytes) === 0, 'base64 for URLs, there and back');
+}
+
+// ---- two sites -----------------------------------------------------------------------
+
+const [portA, portB] = [await freePort(), await freePort()];
+const [hostA, hostB] = [`localhost:${portA}`, `localhost:${portB}`];
+const hello = JSON.parse(readFileSync(join(root, 'conformance/manifests/hello.json')));
+const page = (host) => ({
+  name: 'fraga',
+  draft: {
+    ...hello, abi: '1.4', name: 'Fråga', memory_max: 2,
+    summary: 'Frågar vem användaren är på tangenten I, och visar svaren som streck.',
+    capabilities: { net: { origins: [`http://${host}`] }, identity: {} },
+  },
+  wasm: eventPage({ idSign: true }),
+});
+const [siteA, siteB] = [servedSite([], [page(hostA)]), servedSite([], [page(hostB)])];
+const dirs = [mkdtempSync(join(tmpdir(), 'vy-konto-a-')), mkdtempSync(join(tmpdir(), 'vy-konto-b-'))];
+const profile = mkdtempSync(join(tmpdir(), 'vy-konto-chrome-'));
+let [serveA, serveB, chrome] = [];
+try {
+  serveA = await startServe(siteA, portA, { idDir: dirs[0], hostName: hostA });
+  const known = (await (await fetch(`http://127.0.0.1:${portA}/.well-known/vy-id`)).text()).split('\n').find((l) => l.startsWith('vy-id1 '));
+  serveB = await startServe(siteB, portB, { idDir: dirs[1], hostName: hostB, trust: known });
+  console.log(`the accounts at ${hostA}, another site at ${hostB} that takes them`);
+
+  const args = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'];
+  if (process.getuid?.() === 0 || process.env.CI === 'true') args.unshift('--no-sandbox');
+  chrome = spawn(process.env.CHROME ?? 'google-chrome', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const browserWs = await new Promise((ok, fail) => {
+    let err = '';
+    const timer = setTimeout(() => fail(new Error(`Chrome did not start:\n${err}`)), 30000);
+    chrome.stderr.on('data', (d) => {
+      err += d;
+      const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) { clearTimeout(timer); ok(m[1]); }
+    });
+  });
+  const http = browserWs.replace(/^ws:\/\/([^/]+)\/.*$/, 'http://$1');
+  const target = (await (await fetch(`${http}/json/list`)).json()).find((t) => t.type === 'page');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
+  let next = 1;
+  const waiting = new Map();
+  const went = [];
+  ws.onmessage = (m) => {
+    const msg = JSON.parse(m.data);
+    waiting.get(msg.id)?.(msg);
+    waiting.delete(msg.id);
+    if (msg.method === 'Page.frameNavigated') went.push(msg.params.frame.url + (msg.params.frame.urlFragment ?? ''));
+  };
+  const send = (method, params = {}) => new Promise((ok, fail) => {
+    const id = next++;
+    waiting.set(id, (msg) => (msg.error ? fail(new Error(`${method}: ${msg.error.message}`)) : ok(msg.result)));
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+    return r.result.value;
+  };
+  const BAR = 44;
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await send('WebAuthn.enable');
+  const device = (transport) => send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport, hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  }).then((r) => r.authenticatorId);
+  const phone = await device('internal');
+
+  /** What the tab shows: the login and account page, or a page's row. */
+  const seen = () => evaluate(`(() => {
+    const m = document.getElementById('konto');
+    const b = document.getElementById('vy-id');
+    return { at: location.host + location.pathname, search: location.search, hash: location.hash,
+      state: m?.dataset.state ?? document.body?.dataset.state ?? '', h1: m?.querySelector('h1')?.textContent ?? '',
+      said: (document.getElementById('vad') ?? document.getElementById('vy-status'))?.textContent ?? '',
+      box: b?.textContent ?? '', id: document.getElementById('vy')?.dataset.idState ?? '', text: m?.textContent ?? '',
+      buttons: [...((m ?? b)?.querySelectorAll('button') ?? [])].map((x) => x.textContent) };
+  })()`).catch(() => ({ at: '', search: '', hash: '', state: '', h1: '', said: '', box: '', id: '', text: '', buttons: [] }));
+  const until = async (f, ms = 20000) => {
+    let s = await seen();
+    for (const end = Date.now() + ms; !f(s) && Date.now() < end; await sleep(60)) s = await seen();
+    return s;
+  };
+  const open = async (url) => {
+    await send('Page.navigate', { url });
+    await sleep(150);
+  };
+  const press = async (label) => {
+    const find = `[...document.querySelectorAll('#konto button, #vy-id button, #konto summary')].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled)`;
+    for (const end = Date.now() + 10000; Date.now() < end; await sleep(80)) if (await evaluate(`!!${find}`).catch(() => false)) break;
+    const at = await evaluate(`(() => { const b = ${find}; if (!b) return null; b.scrollIntoView({ block: 'center' });
+      const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    if (!at) {
+      check(false, `there is a button "${label}": ${JSON.stringify(await seen())}`);
+      return;
+    }
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0] - 5, y: at[1] });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', buttons: 1, clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 });
+  };
+  const type = async (text) => {
+    await evaluate("(() => { const n = document.getElementById('namn'); n.focus(); n.select(); })()");
+    await send('Input.insertText', { text });
+  };
+  const picture = async (name) => {
+    if (!dump) return;
+    mkdirSync(dump, { recursive: true });
+    for (const [size, width, height] of [['dator', 1100, 760], ['telefon', 390, 844]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(150);
+      writeFileSync(join(dump, `${name}-${size}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600 + BAR, deviceScaleFactor: 1, mobile: false });
+  };
+  const inRow = (name) => (s) => s.state === 'running' && s.box.includes(`Inloggad som ${name}`);
+
+  // ---- an account, made in the browser ----
+  await open(`http://${hostA}/webb/fraga`);
+  let s = await until((x) => x.buttons.includes('Logga in'));
+  check(s.buttons.join() === 'Logga in', `a guest on the site with the accounts: ${s.buttons.join(', ')} (${s.state})`);
+  await press('Logga in');
+  s = await until((x) => x.state === 'ute');
+  check(s.at === `${hostA}/logga-in` && s.buttons.includes('Skapa konto'), `Logga in went to ${s.at}: ${s.buttons.join(', ')}`);
+  await picture('logga-in');
+  await type('9x');
+  await press('Skapa konto');
+  s = await until((x) => x.said.startsWith('Namnet ska'));
+  check(s.said.startsWith('Namnet ska'), `a name that is none: "${s.said}"`);
+  await type('Ada_L');
+  await press('Skapa konto');
+  s = await until(inRow('ada_l'));
+  check(s.at === `${hostA}/webb/fraga` && inRow('ada_l')(s), `made, and back on the page: ${s.at}, "${s.box}" ${s.said}`);
+
+  // ---- another site: asked once ----
+  await open(`http://${hostB}/webb/fraga`);
+  s = await until((x) => x.buttons.includes('Logga in'));
+  check(s.at.startsWith(hostB) && s.buttons.join() === 'Logga in', `a guest on the other site: ${s.buttons.join(', ')}`);
+  await press('Logga in');
+  s = await until((x) => x.state === 'frågar');
+  check(s.at === `${hostA}/logga-in` && s.said.includes(hostB) && s.text.includes('ada_l') && s.buttons.slice(0, 2).join() === 'Fortsätt som ada_l,Nej',
+    `asked once at ${s.at}: "${s.said}" [${s.buttons.join(', ')}]`);
+  await picture('fortsatt');
+  went.length = 0;
+  await press('Fortsätt som ada_l');
+  s = await until(inRow('ada_l'));
+  check(s.at === `${hostB}/webb/fraga` && s.hash === '' && inRow('ada_l')(s), `back on ${s.at}${s.hash}: "${s.box}" ${s.said}`);
+  const pass = went.map((u) => u.match(/#vy-pass=([\w-]+)/)?.[1]).find(Boolean);
+
+  // ---- its pages may know who the user is: that was the yes ----
+  const key = async (type) => send('Input.dispatchKeyEvent', { type, code: 'KeyI', key: 'i', windowsVirtualKeyCode: 73 });
+  await key('rawKeyDown');
+  await key('keyUp');
+  await sleep(1500);
+  s = await seen();
+  const px = await evaluate(`(() => { const c = document.getElementById('vy'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let s = ''; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode.apply(null, d.subarray(i, i + 0x8000)); return btoa(s); })()`);
+  const bars = eventBars(Buffer.from(px, 'base64'), 800);
+  check(bars[9] === 100 && bars[10] > 150 && s.id !== 'asking', `the page there got ID_SIGNED, ${bars[10]} bytes, and nobody was asked again`);
+
+  // ---- the second time nobody is asked ----
+  await press('Logga ut');
+  await until((x) => x.buttons.join() === 'Logga in');
+  went.length = 0;
+  await press('Logga in');
+  s = await until(inRow('ada_l'));
+  check(s.at === `${hostB}/webb/fraga` && inRow('ada_l')(s), `logged out and in again on the other site, with one press: "${s.box}"`);
+
+  // ---- a pass is good once, for one browser and one site ----
+  if (pass) {
+    await press('Logga ut');
+    await until((x) => x.buttons.join() === 'Logga in');
+    await open(`http://${hostB}/webb/fraga#vy-pass=${pass}`);
+    await evaluate('location.reload()');
+    await sleep(1500);
+    s = await until((x) => x.state === 'running' && x.buttons.length > 0);
+    check(s.buttons.join() === 'Logga in' && s.hash === '', `an old pass in the address logs nobody in: ${s.buttons.join(', ')} ${s.hash}`);
+  } else {
+    console.log(`  info   the pass was not seen in ${went.length} navigations`);
+  }
+
+  // ---- no is no ----
+  await open(`http://${hostA}/konto`);
+  s = await until((x) => x.state === 'konto');
+  check(s.h1 === 'ada_l' && s.text.includes(hostB) && s.buttons.includes('Fråga mig igen'), `the account: ${s.buttons.join(', ')}`);
+  await picture('konto');
+  await press('Fråga mig igen');
+  await until((x) => x.state === 'konto' && !x.buttons.includes('Fråga mig igen'));
+  await open(`http://${hostB}/webb/fraga`);
+  await until((x) => x.buttons.join() === 'Logga in');
+  await press('Logga in');
+  await until((x) => x.state === 'frågar');
+  await press('Nej');
+  s = await until((x) => x.at === `${hostB}/webb/fraga` && x.state === 'running' && x.buttons.length > 0);
+  check(s.at === `${hostB}/webb/fraga` && s.buttons.join() === 'Logga in' && s.hash === '', `Nej: back on ${s.at} as a guest`);
+
+  // ---- a site that lies about where it is ----
+  const lied = await evaluate(`fetch('http://${hostA}/_vy/id/pass', { method: 'POST', body: new Uint8Array(200) }).then((r) => r.status, () => 'blocked')`);
+  check(lied === 'blocked', `another site's page asks for a pass itself: ${lied}`);
+  await open(`http://${hostA}/logga-in?sajt=evil.example%2Fx&kod=ABCD2345`);
+  s = await until((x) => x.state === 'konto' || x.state === 'frågar');
+  check(s.state === 'konto', `a site that is no host is no site: the ${s.state} page`);
+  const framed = await fetch(`http://127.0.0.1:${portA}/logga-in`, { headers: { Host: hostA } });
+  const csp = framed.headers.get('content-security-policy') ?? '';
+  check(csp.includes("frame-ancestors 'none'") && csp.includes("script-src 'self'") && !csp.includes('unsafe-inline')
+    && framed.headers.get('cache-control')?.includes('no-cache'), `/logga-in: ${csp}; ${framed.headers.get('cache-control')}`);
+
+  // ---- one more passkey, and the first removed ----
+  await open(`http://${hostA}/konto`);
+  await until((x) => x.state === 'konto');
+  await press('Lägg till en passnyckel');
+  s = await until((x) => x.said.startsWith('Den här enheten har redan'));
+  check(s.said.startsWith('Den här enheten har redan'), `the same device again: "${s.said}"`);
+  await send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: phone, enabled: false });
+  const second = await device('usb');
+  await press('Lägg till en passnyckel');
+  s = await until((x) => x.buttons.filter((b) => b === 'Ta bort').length === 2, 30000);
+  check(s.buttons.filter((b) => b === 'Ta bort').length === 2, `two passkeys: ${s.buttons.join(', ')} "${s.said}"`);
+  await send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: second });
+  await send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: phone, enabled: true });
+
+  // ---- logged out, and in with the passkey ----
+  await press('Logga ut');
+  s = await until((x) => x.state === 'ute');
+  check(s.state === 'ute', `logged out: ${s.h1}`);
+  await press('Logga in med passnyckel');
+  s = await until((x) => x.state === 'konto');
+  check(s.state === 'konto' && s.h1 === 'ada_l', `in with the passkey: ${s.h1} "${s.said}"`);
+  // The person says no to the device.
+  await press('Logga ut');
+  await until((x) => x.state === 'ute');
+  await send('WebAuthn.setUserVerified', { authenticatorId: phone, isUserVerified: false });
+  await press('Logga in med passnyckel');
+  s = await until((x) => x.said.startsWith('Det avbröts') || x.state === 'konto', 130000);
+  check(s.state === 'ute' && s.said.startsWith('Det avbröts'), `without the person's finger or code: ${s.state}, "${s.said}"`);
+  await send('WebAuthn.setUserVerified', { authenticatorId: phone, isUserVerified: true });
+
+  // ---- the account is removed ----
+  await press('Logga in med passnyckel');
+  await until((x) => x.state === 'konto');
+  await press('Ta bort kontot');
+  await press('Ta bort kontot för alltid');
+  s = await until((x) => x.said === 'Kontot är borttaget.');
+  check(s.said === 'Kontot är borttaget.' && s.state === 'ute', `removed: "${s.said}"`);
+  await press('Logga in med passnyckel');
+  s = await until((x) => x.said.includes('hör inte till') || x.state === 'konto');
+  check(s.state === 'ute' && s.said.includes('hör inte till'), `its passkey opens nothing: "${s.said}"`);
+  await type('ada_l');
+  await press('Skapa konto');
+  s = await until((x) => x.said.startsWith('Namnet är upptaget') || x.state !== 'ute');
+  check(s.said.startsWith('Namnet är upptaget'), `nor is its name anybody's: "${s.said}"`);
+  ws.close();
+} catch (e) {
+  check(false, `it ran to the end: ${e.stack}`);
+} finally {
+  if (chrome) {
+    const gone = new Promise((ok) => { chrome.on('exit', ok); });
+    chrome.kill('SIGTERM');
+    await Promise.race([gone, sleep(8000)]);
+    chrome.kill('SIGKILL');
+  }
+  await serveA?.close();
+  await serveB?.close();
+  siteA.close();
+  siteB.close();
+  await sleep(300);
+  for (const d of [...dirs, profile]) {
+    try { rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+  }
+}
+console.log(failed ? `one login: ${failed} FAILED` : 'one login: all held');
+process.exit(failed ? 1 : 0);

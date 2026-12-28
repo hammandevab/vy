@@ -86,16 +86,12 @@ body[data-lock="held"] #vy-status {
 /* The buttons stay whole; the name of whoever is logged in gives way. */
 #vy-id button { flex-shrink: 0; }
 #vy-id span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* While a code waits to be approved, or the row asks who the user is, the
-   row has nothing else but the mark of a page that sounds (SPEC-F.2.8), and
+/* While the row asks who the user is, the row has nothing else but the mark of a page that sounds (SPEC-F.2.8), and
    it is as high as its words need, over the page: a question that cannot be
    read whole is none (granskning 0204, fynd 1). In a narrow window the words
-   have a line of their own, under the code and over the answers. */
-#vy-code { flex-shrink: 0; font-size: 1.2rem; letter-spacing: .03em; white-space: nowrap; }
-#vy-code[hidden] { display: none; }
-body[data-code="1"] .bar > :not(#vy-code, #vy-status, #vy-id, #vy-sound),
+   have a line of their own, over the answers. */
 body[data-asking="1"] .bar > :not(#vy-status, #vy-id, #vy-sound) { display: none; }
-body[data-code="1"] .bar, body[data-asking="1"] .bar {
+body[data-asking="1"] .bar {
   position: relative;
   z-index: 4;
   align-self: start;
@@ -107,7 +103,7 @@ body[data-code="1"] .bar, body[data-asking="1"] .bar {
   background: var(--paper);
   overflow: visible;
 }
-body[data-code="1"] #vy-status, body[data-asking="1"] #vy-status {
+body[data-asking="1"] #vy-status {
   color: var(--ink);
   white-space: normal;
   overflow: visible;
@@ -116,8 +112,7 @@ body[data-code="1"] #vy-status, body[data-asking="1"] #vy-status {
 }
 body[data-asking="1"] #vy-status { font-weight: 700; }
 @media (max-width: 40rem) {
-  body[data-code="1"] .bar, body[data-asking="1"] .bar { flex-wrap: wrap; }
-  body[data-code="1"] #vy-status { order: 1; flex-basis: 100%; font-size: .85rem; }
+  body[data-asking="1"] .bar { flex-wrap: wrap; }
   body[data-asking="1"] #vy-status { flex-basis: 100%; font-size: .95rem; }
 }
 #vy-id:empty { display: none; }
@@ -263,7 +258,6 @@ body[data-phone="1"] main { background: #000; }
 body[data-phone="1"] .bar { display: none; }
 body[data-phone="1"][data-row="1"] .bar,
 body[data-phone="1"][data-asking="1"] .bar,
-body[data-phone="1"][data-code="1"] .bar,
 body[data-phone="1"][data-state="failed"] .bar,
 body[data-phone="1"][data-state="stopped"] .bar {
   display: flex;
@@ -277,13 +271,13 @@ body[data-phone="1"][data-state="stopped"] .bar {
 }
 body[data-phone="1"][data-row="1"] .bar { overflow-x: auto; touch-action: pan-x; }
 /* The corner is over it, so that the way out of the lock never is under it. */
-body[data-phone="1"]:is([data-row="1"], [data-code="1"], [data-asking="1"]) #vy-corner { z-index: 5; }
-body[data-phone="1"]:is([data-row="1"], [data-code="1"], [data-asking="1"]) #vy-menu {
+body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-corner { z-index: 5; }
+body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-menu {
   color: var(--ink);
   background: var(--paper);
   border-color: var(--rule);
 }
-body[data-phone="1"]:is([data-row="1"], [data-code="1"], [data-asking="1"]) #vy-quiet { display: none; }
+body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-quiet { display: none; }
 body[data-phone="1"] .brand, body[data-phone="1"] .exit { display: none; }
 #vy-pads, #vy-full, #vy-turn button {
   flex-shrink: 0;
