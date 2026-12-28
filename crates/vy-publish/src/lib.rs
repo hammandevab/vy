@@ -370,7 +370,9 @@ pub struct FrameCost {
     pub fuel: u64,
     /// The page's memory after it, in wasm pages of 64 KiB.
     pub memory_pages: u64,
-    /// Bytes of its living models after it, as SPEC-D.4.4 counts them.
+    /// Its living models after it.
+    pub models: u32,
+    /// Their bytes, as SPEC-D.4.4 counts them.
     pub model_bytes: u64,
 }
 
@@ -447,6 +449,7 @@ pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), Bu
             frame: format!("frame {n} ({after})"),
             fuel,
             memory_pages: rt.memory_pages(),
+            models: rt.models().0,
             model_bytes: rt.models().1,
         };
         if fuel > vy_runtime::FRAME_BUDGET_FUEL {
@@ -719,7 +722,7 @@ mod tests {
             of("frame").used,
             costs.iter().map(|c| c.fuel).max().unwrap()
         );
-        assert!(!limits.iter().any(|l| l.what == "models"));
+        assert!(!limits.iter().any(|l| l.what.contains("models")));
         let said = room_said(&limits);
         let warned: Vec<&String> = said.iter().filter(|l| l.starts_with("warning: ")).collect();
         assert_eq!(warned.len(), 1, "{said:?}");

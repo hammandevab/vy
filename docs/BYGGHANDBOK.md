@@ -1222,7 +1222,7 @@ En sida över en gräns vägras den dagen den kommer dit, och säger inget innan
 modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
 raden nedan.
 
-**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl fight` skriver en rad JSON för varje frame i fallet:
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
 bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
 två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
 
