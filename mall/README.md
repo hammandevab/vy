@@ -6,3 +6,6 @@ bygger en `Dockerfile`, till exempel Railway. Inget behöver installeras på den
 - **Kom igång:** <https://github.com/hammandevab/vy/blob/main/docs/RAILWAY.md>
 - **Bygg med Claude:** be den läsa `CLAUDE.md` här i repot och säg vad sidan ska vara.
 - **Sidan** är `src/lib.rs`. **Vad den heter och får göra** står i `manifest.json`.
+- **Inloggning med Vy-ID.** Säg till Claude att sidan ska veta vem besökaren är. Då visas "Logga in", och
+  besökaren är samma person som på <https://www.vyber.se> och alla andra sajter som tar Vy-ID. På servern
+  ställer du inte in något; `VY_ID_TRUST=nej` stänger av det.
