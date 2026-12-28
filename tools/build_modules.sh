@@ -12,7 +12,7 @@
 #
 # The bytes are the same in any checkout of the same commit (SPEC-9.7.1, docs/RELEASING.md):
 # - tools/repro_rustc.rs, compiled with plain rustc into target/tools/, is the RUSTC_WRAPPER:
-#   cargo's `-C metadata` for crates/vy-sdk and crates/vy-abi (path dependencies outside each
+#   cargo's `-C metadata` for crates/vy-sdk, crates/vy-rules and crates/vy-abi (path dependencies outside each
 #   module's own workspace) hashes their absolute path and so orders the functions in the
 #   module; the wrapper gives it a value without the path.
 # - tools/repro_env.sh: --remap-path-prefix turns the checkout's path into /vy in anything

@@ -23,12 +23,12 @@ ENV CARGO_NET_RETRY=10 CARGO_BUILD_JOBS=4
 # Railway ger den som byggargument.
 ARG RAILWAY_GIT_COMMIT_SHA=
 RUN VY_BUILD_COMMIT="$RAILWAY_GIT_COMMIT_SHA" cargo build --release --locked -p vy-bygg
-# SDK:t som byggen ser det: arbetsytans Cargo.toml, vy-abi och vy-sdk, inget annat. Ingen av
+# SDK:t som byggen ser det: arbetsytans Cargo.toml, vy-abi, vy-rules och vy-sdk, inget annat. Ingen av
 # dem har byggskript, proc-makron eller andra beroenden (vy-bygg:s test
 # `the_image_has_the_sdk_alone_and_no_secret`).
 RUN mkdir -p /opt/vy/sdk/crates \
     && cp Cargo.toml /opt/vy/sdk/ \
-    && cp -r crates/vy-abi crates/vy-sdk /opt/vy/sdk/crates/ \
+    && cp -r crates/vy-abi crates/vy-rules crates/vy-sdk /opt/vy/sdk/crates/ \
     && rm -rf /opt/vy/sdk/crates/vy-sdk/tests
 
 FROM rust:1.97-slim-bookworm

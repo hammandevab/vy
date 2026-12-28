@@ -32,7 +32,6 @@ pub mod frame;
 pub mod id;
 pub mod load;
 pub mod m3;
-pub mod math;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mock;
 pub mod msg;
@@ -44,13 +43,19 @@ pub mod sealed;
 pub mod sem;
 pub mod shapes;
 pub mod sight;
+pub mod site;
 pub mod snd;
 pub mod sound;
 pub mod space;
 pub mod store;
+pub mod table;
 pub mod ui;
 
 pub mod heap;
+
+/// The rules a page and its room share: the numbers, the wire, a body that
+/// walks, and the room itself (docs/multiplayer/README.md).
+pub use vy_rules::{math, room, walk, wire};
 
 pub use api::{
     abi_version, clipboard_read, clipboard_write, exit, fetch_begin, fetch_cancel, fetch_poll,

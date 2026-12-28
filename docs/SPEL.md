@@ -126,6 +126,20 @@ musiken, talet och menyerna, var och en med ett reglage i inställningarna. Exem
 Ett rum är världen körd på servern. Sidorna skickar vad spelarna gör och får tillbaka hur det
 står till (del 9).
 
+**Börja med biblioteket.** `vy_rules` är gjort för att byggas in i både sidan och rummet, och `vy_sdk::table::Table` gör
+allt som går över nätet. Ett spel för en och ett för fyra skrivs likadant (guiden, "Ensam eller flera vid samma bord"):
+
+- `vy_rules::room::Rules` är spelet: hur en värld öppnas, vad ett steg gör, vem som kommer och går, vad en order är. Börja med
+  det, också om spelet först bara är för en: det är svårt att göra ett färdigt spel gemensamt efteråt.
+- `vy_rules::wire!` skriver och läser en struct eller en enum. Ett fält som glöms går inte att bygga.
+- `vy_rules::room!(rules::Game, 4);` är hela regelmodulen.
+- Sidans egen värld ligger före rummets och är en gissning. Ge belöningar, spara och spela ljud som inte får upprepas ur
+  `table.news()`, som är rummets ord och kommer en gång var.
+- Den som går ut och in får tillbaka det `leaves` sparade. Annars får någon full hälsa genom dörren.
+
+Resten av delen är hur Arena gör. Den räknar ut *när* något händer i stället för att stega, och det passar ett skjutspel
+med många rum på en server. Välj det bara när du måste.
+
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak
   (`modules/arena/room`). Servern kräver sex exporter: `room_abi`, `room_alloc`, `room_open`,

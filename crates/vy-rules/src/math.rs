@@ -106,8 +106,8 @@ mod instruction {
 }
 
 /// The nearest f32 to the root of `v`, by the four operations.
-#[cfg(any(test, not(target_arch = "wasm32")))]
-pub(crate) fn worked_out(v: f32) -> f32 {
+#[cfg(not(target_arch = "wasm32"))]
+fn worked_out(v: f32) -> f32 {
     if v == 0.0 || v.is_infinite() && v > 0.0 {
         return v;
     }
@@ -322,5 +322,61 @@ pub fn pow(v: f32, p: f32) -> f32 {
         }
     } else {
         exp(p * ln(v))
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    fn lot(seed: &mut u32) -> u32 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 17;
+        *seed ^= *seed << 5;
+        *seed
+    }
+
+    /// What tests and tools work out is what a page's instruction gives: the
+    /// nearest f32. Here the machine's own stands in for the instruction.
+    #[test]
+    fn the_two_roots_are_one() {
+        let mut seed = 7;
+        for _ in 0..2_000_000 {
+            let v = f32::from_bits(lot(&mut seed) & 0x7FFF_FFFF);
+            let (a, b) = (super::worked_out(v), v.sqrt());
+            assert!(
+                a.to_bits() == b.to_bits() || v.is_nan(),
+                "{v:e}: {a:e} {b:e}"
+            );
+            assert_eq!(super::sqrt(v).is_nan(), v.is_nan());
+        }
+        for v in [0.0, -0.0, 1.0, f32::MIN_POSITIVE, 1e-45, f32::MAX] {
+            assert_eq!(super::sqrt(v).to_bits(), v.sqrt().to_bits(), "{v:e}");
+        }
+        for v in [-1.0, f32::NEG_INFINITY, -f32::NAN] {
+            assert_eq!(super::sqrt(v).to_bits(), f32::NAN.to_bits());
+        }
+    }
+
+    /// One alone is the one of both, also where there is no angle.
+    #[test]
+    fn a_sine_alone_is_the_one_of_both() {
+        let mut seed = 11;
+        let odd = [
+            0.0,
+            -0.0,
+            f32::NAN,
+            f32::INFINITY,
+            3e9,
+            -3e9,
+            2_147_483_648.0,
+        ];
+        let some = (0..400_000).map(|k| match k % 2 {
+            0 => (lot(&mut seed) as f32 / u32::MAX as f32 - 0.5) * 200.0,
+            _ => f32::from_bits(lot(&mut seed)),
+        });
+        for v in odd.into_iter().chain(some) {
+            let (s, c) = super::sin_cos(v);
+            assert_eq!(super::sin(v).to_bits(), s.to_bits(), "sin {v:e}");
+            assert_eq!(super::cos(v).to_bits(), c.to_bits(), "cos {v:e}");
+        }
     }
 }

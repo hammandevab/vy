@@ -1,0 +1,546 @@
+//! A game at a table: alone, or with others in a room on the page's own
+//! server, with the same rules and the same few calls.
+//!
+//! The rules are a [`Rules`], built into the page and into the room's module
+//! (docs/multiplayer/README.md). A [`Table`] has the world, steps it sixty
+//! times a second and, when there are others, does all that goes over the
+//! wire: comes in, asks, goes over to the room's word, comes back when the
+//! seat was lost, and says who the player is when the client may.
+//!
+//! ```ignore
+//! // In init:
+//! let table = Table::<Game, 4>::new("my-game");         // one plays alone from here on
+//! // When the player wants others: any room, or the one with this code.
+//! self.table.joins("", b"Bo")?;
+//! // In each frame:
+//! let mut pressed = core::mem::take(&mut self.pressed);
+//! self.table.frame(dt, false, |_| Ask { go: self.go, leap: core::mem::take(&mut pressed) });
+//! for what in self.table.news() { self.rewards(what); } // each thing that happened, once
+//! self.draw(f, self.table.world(), self.table.me())?;
+//! // In event, before anything else:
+//! if self.table.event(&event) { return true; }
+//! ```
+//!
+//! The manifest asks for `net` to the page's own site ([`crate::site`]), and
+//! for `identity` when [`Table::says_who`] is to be used.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::room::{Heard, Link, Mirror, Now, Rules};
+use crate::{fetch_begin, fetch_read, id, Event, Method, VyError};
+
+/// So much of a stop in the page's frames is caught up with. After a longer
+/// one the world goes on from where it was.
+const CATCHES_UP: f32 = 0.1;
+/// Bytes of a room's ticket.
+const TICKET: usize = 16;
+/// Letters and digits of a room's code, at most.
+const CODE: usize = 8;
+/// Bytes of a nonce from the ID service.
+const NONCE: usize = 88;
+
+/// How it is at the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// One plays alone, and nothing goes over a wire.
+    Alone,
+    /// One is on the way in to a room. The world stands still.
+    Joins,
+    /// One is in a room.
+    Plays,
+    /// The room has not answered for a second: the world stands still until
+    /// it does.
+    Waits,
+    /// It did not go, and one is at no table: [`Table::joins`] or
+    /// [`Table::alone`] is next.
+    Lost(Why),
+}
+
+/// Why one is not in a room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The page may not reach its server: `net` was not granted.
+    Denied,
+    /// Nothing answers.
+    Silent,
+    /// The server has no room for more, or this one is full.
+    Full,
+    /// The site has no rooms for this page.
+    NoRooms,
+    /// The room speaks another version of the game: the page is to be loaded
+    /// anew when this is the older.
+    Version(u8),
+    /// The seat was lost twice in a short while.
+    Dropped,
+    /// The server answered something else, with this status.
+    Status(i32),
+}
+
+enum State<R: Rules<N>, const N: usize> {
+    Alone,
+    /// The request to come in, if it is on its way.
+    Joins(Option<i32>),
+    /// In, with a ticket, but the room's world has not come.
+    First,
+    Plays(Mirror<R, N>),
+    Lost(Why),
+}
+
+/// What has been done to say who the player is.
+enum Says {
+    Nothing,
+    /// Wants to, as soon as one is in.
+    Wants,
+    Nonce(i32),
+    Signs(i32, Vec<u8>),
+    Tells(i32),
+    /// The room knows.
+    Said,
+}
+
+/// A game's world, and who is at it. See the [module](self).
+pub struct Table<R: Rules<N>, const N: usize> {
+    /// Under which name the site has the page.
+    page: String,
+    world: R::World,
+    me: usize,
+    state: State<R, N>,
+    link: Link,
+    ticket: [u8; TICKET],
+    code: String,
+    hello: Vec<u8>,
+    /// What the room knows this page again by.
+    who: u64,
+    says: Says,
+    /// Steps not yet taken, less than one.
+    part: f32,
+    news: Vec<R::News>,
+    /// What had happened when one played alone and last asked.
+    last: u32,
+}
+
+impl<R: Rules<N>, const N: usize> Table<R, N> {
+    /// A table one sits at alone. `page` is the page's name in its address
+    /// on the site: `my-game` for `vy://games.example/my-game`.
+    pub fn new(page: &str) -> Self {
+        let mut table = Table {
+            page: page.into(),
+            world: R::opens(0),
+            me: 0,
+            state: State::Alone,
+            link: Link::default(),
+            ticket: [0; TICKET],
+            code: String::new(),
+            hello: Vec::new(),
+            who: 0,
+            says: Says::Nothing,
+            part: 0.0,
+            news: Vec::new(),
+            last: 0,
+        };
+        table.alone(0, &[]);
+        table
+    }
+
+    /// Begins anew, alone, with this chance and this hello. Whoever was in a
+    /// room leaves it.
+    pub fn alone(&mut self, seed: u64, hello: &[u8]) {
+        self.leaves();
+        self.world = R::opens(seed);
+        self.me = 0;
+        R::joins(&mut self.world, 0, hello, None);
+        self.last = R::count(&self.world);
+        self.news.clear();
+        self.part = 0.0;
+        self.state = State::Alone;
+    }
+
+    /// Goes to a room: the one with this code, which is made when there is
+    /// none, or with no code the fullest open one that has a seat. `hello` is
+    /// what the rules are told of the player, a name most often. What has
+    /// been done alone is left behind.
+    ///
+    /// `Arg` for a code that is not eight letters and digits at most.
+    pub fn joins(&mut self, code: &str, hello: &[u8]) -> Result<(), VyError> {
+        if code.len() > CODE || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(VyError::Arg);
+        }
+        self.leaves();
+        self.hello = hello.into();
+        self.code = code.into();
+        if self.who == 0 {
+            // Its own, for as long as the page lives: the room gives back
+            // what was left behind to the page that says it.
+            let mut drawn = [0; 8];
+            crate::random(&mut drawn)?;
+            self.who = u64::from_le_bytes(drawn).max(1);
+        }
+        self.link.begins();
+        self.comes_in();
+        Ok(())
+    }
+
+    fn url(&self, what: &str) -> String {
+        let origin = crate::site::origin();
+        alloc::format!("{origin}/_vy/room/{}/{what}", self.page)
+    }
+
+    fn comes_in(&mut self) {
+        let mut body = Vec::with_capacity(17 + self.hello.len());
+        body.push(self.code.len() as u8);
+        body.extend_from_slice(self.code.as_bytes());
+        body.extend_from_slice(&self.who.to_le_bytes());
+        body.extend_from_slice(&self.hello);
+        self.state = match fetch_begin(Method::Post, &self.url("join"), &body) {
+            Ok(request) => State::Joins(Some(request.0)),
+            Err(VyError::Denied) => State::Lost(Why::Denied),
+            // Too many requests at once: again in the next frame.
+            Err(VyError::Rate) => State::Joins(None),
+            Err(_) => State::Lost(Why::NoRooms),
+        };
+    }
+
+    /// Goes out of the room, if one is in one: the others see it at once. The
+    /// world is as it was seen last, and no longer steps.
+    pub fn leaves(&mut self) {
+        match self.state {
+            State::First | State::Plays(_) => {
+                // If it does not get there the room lets go by itself.
+                let leave = fetch_begin(Method::Post, &self.url("leave"), &self.ticket);
+                if let Ok(request) = leave {
+                    self.link.passes(request.0);
+                }
+                self.state = State::Lost(Why::Dropped);
+            }
+            State::Joins(Some(request)) => {
+                self.link.passes(request);
+                self.state = State::Lost(Why::Dropped);
+            }
+            _ => {}
+        }
+        self.link.begins();
+        self.unsaid();
+    }
+
+    /// Another seat is another place to say who one is.
+    fn unsaid(&mut self) {
+        match self.says {
+            Says::Nothing => return,
+            Says::Nonce(request) | Says::Tells(request) => self.link.passes(request),
+            _ => {}
+        }
+        self.says = Says::Wants;
+    }
+
+    /// Lets the room know whose account the player has (Vy-ID): the server
+    /// sees to it, and the rules are told ([`Rules::knows`]). The client asks
+    /// the player the first time, so call it in the press on a button that
+    /// says so. Without `identity` nothing comes of it.
+    pub fn says_who(&mut self) {
+        if matches!(self.says, Says::Nothing) {
+            self.says = Says::Wants;
+        }
+    }
+
+    /// Whether the room knows whose account it is.
+    pub fn is_known(&self) -> bool {
+        matches!(self.says, Says::Said)
+    }
+
+    /// The world, as it is to be shown: in a room the page's own guess, a
+    /// little ahead of the room.
+    pub fn world(&self) -> &R::World {
+        &self.world
+    }
+
+    /// The seat that is this player's.
+    pub fn me(&self) -> usize {
+        self.me
+    }
+
+    /// How it is at the table.
+    pub fn seat(&self) -> Seat {
+        match &self.state {
+            State::Alone => Seat::Alone,
+            State::Joins(_) | State::First => Seat::Joins,
+            State::Plays(m) if m.ahead() >= crate::room::ASKS => Seat::Waits,
+            State::Plays(_) => Seat::Plays,
+            State::Lost(why) => Seat::Lost(*why),
+        }
+    }
+
+    /// The room's code, for a friend to come to the same: empty when one is
+    /// in none.
+    pub fn code(&self) -> &str {
+        match self.state {
+            State::First | State::Plays(_) => &self.code,
+            _ => "",
+        }
+    }
+
+    /// How far it is to the next step, 0 to 1: what moves fast is drawn so
+    /// much further on than the world has it.
+    pub fn part(&self) -> f32 {
+        self.part
+    }
+
+    /// Asks for something once ([`Rules::does`]). False when it was not
+    /// taken: too many wait, or one is at no table.
+    pub fn order(&mut self, order: R::Order) -> bool {
+        match &mut self.state {
+            State::Alone => {
+                R::does(&mut self.world, self.me, order);
+                true
+            }
+            State::Plays(mirror) => mirror.order(order),
+            _ => false,
+        }
+    }
+
+    /// What has happened since this was last asked, each thing once: give
+    /// rewards and save from this, and not from what the world tells of,
+    /// which in a room is a guess that may change.
+    pub fn news(&mut self) -> Vec<R::News> {
+        core::mem::take(&mut self.news)
+    }
+
+    /// One frame, `dt` seconds after the last: the world's steps, each with
+    /// what `ask` gives for it, and all that goes over the wire. Give what
+    /// was pressed in one ask alone. `loads` while a place is read in and
+    /// nothing is played: the world stands still, and the seat is kept.
+    ///
+    /// When the room has put the page's guess right, the world as it was and
+    /// as it is are handed back, for what is to slide to its place instead of
+    /// leaping there ([`Slide`](crate::room::Slide)).
+    pub fn frame(
+        &mut self,
+        dt: f32,
+        loads: bool,
+        mut ask: impl FnMut(&R::World) -> R::Ask,
+    ) -> Option<R::World> {
+        let dt = dt.clamp(0.0, 1.0);
+        let was = self.wire(dt, loads);
+        if loads {
+            return was;
+        }
+        self.part += dt.min(CATCHES_UP) * R::HZ as f32;
+        while self.part >= 1.0 {
+            self.part -= 1.0;
+            match &mut self.state {
+                State::Alone => {
+                    let mut asks = [R::Ask::default(); N];
+                    asks[self.me] = ask(&self.world);
+                    R::step(&mut self.world, &asks);
+                    let count = R::count(&self.world);
+                    if count < self.last {
+                        self.last = 0;
+                    }
+                    R::news(&self.world, self.last, &mut self.news);
+                    self.last = count;
+                }
+                State::Plays(mirror) => {
+                    let ask = ask(&self.world);
+                    if !mirror.step(&mut self.world, ask) {
+                        // Silent for a second: no use in going on.
+                        self.part = 0.0;
+                    }
+                }
+                _ => self.part = 0.0,
+            }
+        }
+        was
+    }
+
+    /// What goes over the wire in a frame.
+    fn wire(&mut self, dt: f32, loads: bool) -> Option<R::World> {
+        match &mut self.state {
+            State::Joins(None) => {
+                self.comes_in();
+                return None;
+            }
+            State::First | State::Plays(_) => {}
+            _ => return None,
+        }
+        match self.link.frame(dt, loads) {
+            Now::Nothing => {}
+            Now::Ask => self.asks(),
+            back => self.comes_back(back),
+        }
+        if matches!(self.says, Says::Wants) {
+            // The first nonce of a service is a request like any other.
+            let url = alloc::format!("{}/_vy/id/nonce", crate::site::origin());
+            if let Ok(request) = fetch_begin(Method::Post, &url, &[1]) {
+                self.says = Says::Nonce(request.0);
+            }
+        }
+        let State::Plays(mirror) = &mut self.state else {
+            return None;
+        };
+        let some = mirror.some();
+        mirror.catches(&mut self.world, some)
+    }
+
+    fn asks(&mut self) {
+        let question = match &self.state {
+            State::Plays(mirror) => mirror.question(),
+            _ => Mirror::<R, N>::first(),
+        };
+        let mut body = Vec::with_capacity(TICKET + question.len());
+        body.extend_from_slice(&self.ticket);
+        body.extend_from_slice(&question);
+        if let Ok(request) = fetch_begin(Method::Post, &self.url("sync"), &body) {
+            self.link.sent(request.0);
+        }
+    }
+
+    /// The seat is gone. The page goes back by itself, but not again and
+    /// again.
+    fn comes_back(&mut self, now: Now) {
+        self.unsaid();
+        match now {
+            Now::Return => self.comes_in(),
+            _ => self.state = State::Lost(Why::Dropped),
+        }
+    }
+
+    /// Whether `event` was the table's: the answer to something it asked.
+    /// Hand it every event first.
+    pub fn event(&mut self, event: &Event<'_>) -> bool {
+        match event {
+            Event::FetchDone {
+                request, status, ..
+            } => self.answered(*request, *status),
+            Event::IdSigned { request, assertion } => self.signed(*request, *assertion),
+            _ => false,
+        }
+    }
+
+    fn answered(&mut self, request: i32, status: i32) -> bool {
+        if self.link.was(request) {
+            body_of(request);
+            return true;
+        }
+        if matches!(self.state, State::Joins(Some(r)) if r == request) {
+            self.came_in(status, &body_of(request));
+            return true;
+        }
+        match self.says {
+            Says::Nonce(r) if r == request => {
+                self.nonce(status, &body_of(request));
+                return true;
+            }
+            Says::Tells(r) if r == request => {
+                body_of(request);
+                // A refusal is no use to repeat: one plays on as a guest.
+                self.says = if status == 200 {
+                    Says::Said
+                } else {
+                    Says::Nothing
+                };
+                return true;
+            }
+            _ => {}
+        }
+        let Some(now) = self.link.answered(request, status) else {
+            return false;
+        };
+        let word = body_of(request);
+        match now {
+            Now::Nothing if status == 200 => self.hears(&word),
+            Now::Nothing => {}
+            back => self.comes_back(back),
+        }
+        true
+    }
+
+    fn came_in(&mut self, status: i32, said: &[u8]) {
+        let seat = (|| {
+            let (ticket, rest) = said.split_first_chunk::<TICKET>()?;
+            let (_seat, rest) = rest.split_first()?;
+            let (n, code) = rest.split_first()?;
+            let code = core::str::from_utf8(code.get(..usize::from(*n))?).ok()?;
+            Some((*ticket, String::from(code)))
+        })();
+        self.state = match (status, seat) {
+            (200, Some((ticket, code))) => {
+                (self.ticket, self.code) = (ticket, code);
+                State::First
+            }
+            (404, _) => State::Lost(Why::NoRooms),
+            (503, _) => State::Lost(Why::Full),
+            (s, _) if s < 0 => State::Lost(Why::Silent),
+            (s, _) => State::Lost(Why::Status(s)),
+        };
+    }
+
+    fn hears(&mut self, word: &[u8]) {
+        let refused = match &mut self.state {
+            State::First => match Mirror::new(word) {
+                Ok((mirror, world)) => {
+                    self.me = mirror.me;
+                    self.world = world;
+                    self.part = 0.0;
+                    self.state = State::Plays(mirror);
+                    return;
+                }
+                Err(why) => why,
+            },
+            State::Plays(mirror) => {
+                let heard = mirror.hears(word);
+                self.news.append(&mut mirror.news());
+                heard
+            }
+            _ => return,
+        };
+        if let Heard::Version(v) = refused {
+            self.leaves();
+            self.state = State::Lost(Why::Version(v));
+        }
+    }
+
+    fn nonce(&mut self, status: i32, said: &[u8]) {
+        self.says = Says::Nothing;
+        // A byte for its version, and the nonce.
+        let Some(nonce) = said.get(1..1 + NONCE).filter(|_| status == 200) else {
+            return;
+        };
+        if let Ok(request) = id::sign(nonce) {
+            self.says = Says::Signs(request, nonce.into());
+        }
+    }
+
+    fn signed(&mut self, request: i32, assertion: Result<&[u8], VyError>) -> bool {
+        let Says::Signs(r, nonce) = &self.says else {
+            return false;
+        };
+        if *r != request {
+            return false;
+        }
+        let mut body = Vec::with_capacity(TICKET + NONCE + 512);
+        body.extend_from_slice(&self.ticket);
+        body.extend_from_slice(nonce);
+        self.says = Says::Nothing;
+        if let Ok(assertion) = assertion {
+            body.extend_from_slice(assertion);
+            if let Ok(request) = fetch_begin(Method::Post, &self.url("who"), &body) {
+                self.says = Says::Tells(request.0);
+            }
+        }
+        true
+    }
+}
+
+/// All of a request's answer; the host then lets go of it.
+fn body_of(request: i32) -> Vec<u8> {
+    let mut all = Vec::new();
+    let mut some = [0u8; 1024];
+    // `Err` is a request without a body to read, closed already.
+    while let Ok(n @ 1..) = fetch_read(crate::api::Request(request), &mut some) {
+        all.extend_from_slice(&some[..n]);
+    }
+    all
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

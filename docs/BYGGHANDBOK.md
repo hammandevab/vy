@@ -1139,6 +1139,52 @@ Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör lad
 prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
 `docs/notes/laddaren.md`.
 
+#### Ensam eller flera vid samma bord: `Rules` och `Table`
+
+Reglerna är en egen crate, `no_std`, som bara beror på `vy-rules`. Sidan och servern kör samma kod.
+
+```rust
+// rules/src/lib.rs
+use vy_rules::{room::Rules, walk::{Ask as Step, Gait, Walker}, wire};
+
+pub struct Game;
+#[derive(Clone, Debug, Default)]
+pub struct World { pub heroes: [Walker; 4], pub here: [bool; 4], pub count: u32, pub happened: Vec<(u32, What)> }
+wire!(struct World { heroes, here, count, happened });
+// Ask är vad en spelare ber om i ett steg, Order det man ber om en gång.
+
+impl Rules<4> for Game {
+    const VERSION: u8 = 1; // höj den när ett steg eller en struct ändras
+    // opens, step, joins, leaves, does, held, both, count, news
+}
+```
+
+```rust
+// room/src/lib.rs, en cdylib: hela regelmodulen
+vy_rules::room!(rules::Game, 4);
+```
+
+```rust
+// Sidan
+let table = Table::<Game, 4>::new("mitt-spel");   // man är ensam härifrån
+self.table.joins("", b"Bo")?;                     // tills man vill ha sällskap: ett öppet rum, eller en kod
+self.table.frame(dt, false, |_| self.asks());     // steg i 60 Hz, och allt som går över nätet
+self.table.seat();                                // Alone, Joins, Plays, Waits eller Lost(varför)
+```
+
+- Manifestet ska be om `net` till sidans egen sajt. Adressen skrivs in i sidan när den ges ut (`vy_sdk::site::origin`).
+- `table.says_who()` i trycket på en knapp låter rummet veta vems konto det är. Servern kontrollerar det, och reglerna får det
+  i `Rules::knows`. Det kräver `identity`.
+- Medan en plats läses in: `table.frame(dt, true, …)`. Världen står still och man behåller sin plats i rummet.
+- `frame` ger tillbaka världen som den var när rummet har rättat gissningen. Låt det som flyttade sig glida dit med
+  `room::Slide`.
+- `vy_sdk::walk` är en kropp som går, glider längs väggar, kliver, hoppar och faller på en mark som du beskriver som höjder
+  (`Land`). Den ger samma bitar på båda sidor.
+- Inget i reglerna får vara maskinens eget: ta `vy_rules::math` för sinus och rot, slump ur världen, och aldrig en klocka.
+
+`vy-dev host` och `vy-serve` ger sidan rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`
+(`docs/multiplayer/README.md`).
+
 ### 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
@@ -2071,6 +2117,9 @@ ett `now` som inte är mindre än det förra.
 | `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
 | `room_who(now: i64, slot: i32, ptr: i32, len: i32)` | får saknas: vem spelaren på platsen är, när servern har kontrollerat det: kontots nummer (16 byte) och efter det namnet (UTF-8). En gång för varje plats, efter `room_join` |
 
+Ett nytt spel skriver inte de här funktionerna själv: `vy_rules::room!(spelets regler, antal platser)` gör alla åtta, och
+`vy_sdk::table::Table` är sidans halva (guiden, "Ensam eller flera vid samma bord").
+
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
 som helst (princip 5). Testet `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes`
@@ -2766,6 +2815,20 @@ och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
 
 Ett rum är världen körd på servern. Sidorna skickar vad spelarna gör och får tillbaka hur det
 står till (del 9).
+
+**Börja med biblioteket.** `vy_rules` är gjort för att byggas in i både sidan och rummet, och `vy_sdk::table::Table` gör
+allt som går över nätet. Ett spel för en och ett för fyra skrivs likadant (guiden, "Ensam eller flera vid samma bord"):
+
+- `vy_rules::room::Rules` är spelet: hur en värld öppnas, vad ett steg gör, vem som kommer och går, vad en order är. Börja med
+  det, också om spelet först bara är för en: det är svårt att göra ett färdigt spel gemensamt efteråt.
+- `vy_rules::wire!` skriver och läser en struct eller en enum. Ett fält som glöms går inte att bygga.
+- `vy_rules::room!(rules::Game, 4);` är hela regelmodulen.
+- Sidans egen värld ligger före rummets och är en gissning. Ge belöningar, spara och spela ljud som inte får upprepas ur
+  `table.news()`, som är rummets ord och kommer en gång var.
+- Den som går ut och in får tillbaka det `leaves` sparade. Annars får någon full hälsa genom dörren.
+
+Resten av delen är hur Arena gör. Den räknar ut *när* något händer i stället för att stega, och det passar ett skjutspel
+med många rum på en server. Välj det bara när du måste.
 
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak

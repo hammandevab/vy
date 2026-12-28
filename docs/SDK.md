@@ -827,6 +827,52 @@ Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör lad
 prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
 `docs/notes/laddaren.md`.
 
+### Ensam eller flera vid samma bord: `Rules` och `Table`
+
+Reglerna är en egen crate, `no_std`, som bara beror på `vy-rules`. Sidan och servern kör samma kod.
+
+```rust
+// rules/src/lib.rs
+use vy_rules::{room::Rules, walk::{Ask as Step, Gait, Walker}, wire};
+
+pub struct Game;
+#[derive(Clone, Debug, Default)]
+pub struct World { pub heroes: [Walker; 4], pub here: [bool; 4], pub count: u32, pub happened: Vec<(u32, What)> }
+wire!(struct World { heroes, here, count, happened });
+// Ask är vad en spelare ber om i ett steg, Order det man ber om en gång.
+
+impl Rules<4> for Game {
+    const VERSION: u8 = 1; // höj den när ett steg eller en struct ändras
+    // opens, step, joins, leaves, does, held, both, count, news
+}
+```
+
+```rust
+// room/src/lib.rs, en cdylib: hela regelmodulen
+vy_rules::room!(rules::Game, 4);
+```
+
+```rust
+// Sidan
+let table = Table::<Game, 4>::new("mitt-spel");   // man är ensam härifrån
+self.table.joins("", b"Bo")?;                     // tills man vill ha sällskap: ett öppet rum, eller en kod
+self.table.frame(dt, false, |_| self.asks());     // steg i 60 Hz, och allt som går över nätet
+self.table.seat();                                // Alone, Joins, Plays, Waits eller Lost(varför)
+```
+
+- Manifestet ska be om `net` till sidans egen sajt. Adressen skrivs in i sidan när den ges ut (`vy_sdk::site::origin`).
+- `table.says_who()` i trycket på en knapp låter rummet veta vems konto det är. Servern kontrollerar det, och reglerna får det
+  i `Rules::knows`. Det kräver `identity`.
+- Medan en plats läses in: `table.frame(dt, true, …)`. Världen står still och man behåller sin plats i rummet.
+- `frame` ger tillbaka världen som den var när rummet har rättat gissningen. Låt det som flyttade sig glida dit med
+  `room::Slide`.
+- `vy_sdk::walk` är en kropp som går, glider längs väggar, kliver, hoppar och faller på en mark som du beskriver som höjder
+  (`Land`). Den ger samma bitar på båda sidor.
+- Inget i reglerna får vara maskinens eget: ta `vy_rules::math` för sinus och rot, slump ur världen, och aldrig en klocka.
+
+`vy-dev host` och `vy-serve` ger sidan rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`
+(`docs/multiplayer/README.md`).
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

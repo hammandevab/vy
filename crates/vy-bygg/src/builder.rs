@@ -74,7 +74,7 @@ pub struct Config {
     /// The toolchain.
     pub toolchain: Toolchain,
     /// The SDK: a directory with the workspace's `Cargo.toml` and
-    /// `crates/vy-sdk` and `crates/vy-abi`, read only.
+    /// `crates/vy-sdk`, `crates/vy-rules` and `crates/vy-abi`, read only.
     pub sdk: PathBuf,
     /// Where each build's directory is made and removed again.
     pub work: PathBuf,
