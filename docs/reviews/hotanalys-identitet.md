@@ -73,7 +73,7 @@ Det som är nytt att skydda:
    räknas i kontot självt: de är aldrig fler än kontona, och ingen kan få dem glömda eller oräknade
    genom att gissa på andra namn. Namn som inte är någons räknas i en egen tabell om 65 536, så att
    de väntar som de andra; är den full får det namn vars väntan tar slut först lämna plats. Därtill
-   tar tjänsten högst 120 anrop i minuten från en adress, och ett IPv6-nät (de första 64 bitarna)
+   tar tjänsten högst 600 anrop i minuten från en adress, och ett IPv6-nät (de första 64 bitarna)
    räknas som en adress.
 
 4. **Ett namn som inte finns svarar som ett som finns.** `params` ger ett salt som är detsamma
@@ -92,7 +92,7 @@ Det som är nytt att skydda:
 
 6. **Servern läser lite och håller lite.** En kropp över 1 024 byte läses inte (413), och inte en
    utan angiven längd (411). Varje kropp tolkas med en läsare som aldrig går utanför sina byte.
-   Tjänsten har högst 100 000 konton, tar högst tio nya konton per adress och dygn, och minns högst
+   Tjänsten har högst 100 000 konton, tar högst 40 nya konton per adress och dygn, och minns högst
    65 536 av varje sak den räknar med (tagna nonces, adresser, okända namn som misslyckats); när
    ett minne för nonces eller adresser är fullt glöms det som har gått ut, och finns ändå ingen
    plats nekas den nya. Ett lösenord kan bytas högst en gång i minuten per konto, eftersom varje

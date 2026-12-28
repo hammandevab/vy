@@ -342,21 +342,22 @@ fn review_0065_a_name_s_failures_are_not_forgotten_when_other_names_fail() {
 /// may ask together.
 ///
 /// On the branch: each of the 2^64 addresses has a limit of its own, so
-/// the limits per address (120 a minute, ten accounts a day) are no limit
-/// for anyone with IPv6, and the tables behind them (65 536 addresses)
+/// the limits per address (so many a minute, so many accounts a day)
+/// are no limit for anyone with IPv6, and the tables behind them (65 536 addresses)
 /// are theirs to fill: then every new address is refused.
 #[test]
 fn review_0065_the_addresses_of_one_ipv6_network_share_a_limit() {
     let mut s = service(limits());
-    let answered = (0..200u16)
+    let most = limits().per_address_minute as usize;
+    let answered = (0..most as u16 + 80)
         .filter(|k| {
             let from = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0, 0, 0, *k));
             s.reply("nonce", &[VERSION], NOW, Some(from)).status == 200
         })
         .count();
     assert!(
-        answered <= 120,
-        "{answered} of 200 requests from one /64 answered in one minute"
+        answered <= most,
+        "{answered} requests from one /64 answered in one minute"
     );
 }
 

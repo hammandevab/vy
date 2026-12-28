@@ -157,7 +157,7 @@ nyckel i stället: kontots nummer är detsamma, och det är numret som sidor kä
   förnyas med nyckeln.
 - **Ta bort konto:** allt utom namnet och kontots nummer försvinner från tjänsten. Båda förblir
   upptagna, så att ingen annan kan bli du.
-- **Adresser:** högst 120 anrop i minuten och tio nya konton om dygnet från en adress. Ett helt
+- **Adresser:** högst 600 anrop i minuten och 40 nya konton om dygnet från en adress. Ett helt
   IPv6-nät (de första 64 bitarna) räknas som en adress.
 
 ## För den som bygger en sidas server

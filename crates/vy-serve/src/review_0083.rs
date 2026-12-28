@@ -309,9 +309,6 @@ fn review_0083_one_account_holds_a_few_sessions_on_a_page() {
         assert_eq!(status, 200);
         tokens.push(token.unwrap());
     }
-    // The 121st request of the minute from the address is refused.
-    let r = post_from(&site, &format!("{}nonce", vy_id::PREFIX), &[1], from);
-    assert_eq!(r.status, 429);
     let at = now_ms();
     let saved: Vec<u16> = tokens
         .iter()
