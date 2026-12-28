@@ -16,6 +16,7 @@ fn usage() -> ExitCode {
          vy-cli conformance [--update] [--stats] [--frames <jsonl>] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
          \x20   --frames: a line of JSON for every frame: fuel, living models, memory, and each part marked with vy_sdk::span!;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
+         vy-cli weigh <jsonl> --out <weights.rs>   (what each job of a page's loader costs, from --frames, docs/SDK.md)\n  \
          vy-cli sound <case> [--headphones] [--out <wav>] [--root <dir>]   (what a conformance case sounds like, mixed as the client does, SPEC-11.3.6)\n  \
          vy-cli abi-dump [1.1|1.2|1.3|1.4] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1 to 1.4 what it adds)\n  \
          vy-cli bench [--runs N] [--only <row-prefix>] [--json] [--compare <baseline.json>] [--root <dir>]   (SPEC §13, headless; --compare: SPEC-12.2.3)\n  \
@@ -48,6 +49,7 @@ fn main() -> ExitCode {
         Some("render") => render(&args[1..]),
         Some("conformance") => conformance(&args[1..]),
         Some("sound") => sound(&args[1..]),
+        Some("weigh") => weigh(&args[1..]),
         Some("abi-dump") => {
             match args.get(1).map(String::as_str) {
                 None | Some("1.0") => print!("{}", vy_cli::abi_doc::abi_listing()),
@@ -367,6 +369,18 @@ fn find_root(explicit: Option<&str>) -> Result<PathBuf> {
             );
         }
     }
+}
+
+fn weigh(args: &[String]) -> Result<ExitCode> {
+    let a = Args::parse(args, &["out"], &[])?;
+    let (Some(from), Some(to)) = (a.positional.first(), a.value("out")) else {
+        return Ok(usage());
+    };
+    let frames = std::fs::read_to_string(from).with_context(|| format!("reading {from}"))?;
+    let weights = vy_cli::weigh::weights(&frames)?;
+    std::fs::write(to, vy_cli::weigh::table(&weights)).with_context(|| format!("writing {to}"))?;
+    println!("{} job(s) weighed, written to {to}", weights.len());
+    Ok(ExitCode::SUCCESS)
 }
 
 fn conformance(args: &[String]) -> Result<ExitCode> {

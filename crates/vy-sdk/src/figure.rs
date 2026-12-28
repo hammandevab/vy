@@ -29,30 +29,75 @@ use crate::prelude::ResourceId;
 use crate::sight::{moved, Sight};
 use crate::space::{apply, V3};
 
-/// An asset, its parts uploaded so far and its painted image. A copy is of
-/// the same: what one uploads the others have.
+/// An asset, its parts uploaded so far and its painted image: what a
+/// [`Figure`], a [`Crowd`] and [`Things`] are drawn from. A copy is of the
+/// same: what one uploads the others have, and what one lets go of the
+/// others draw no more until it is uploaded again. [`crate::store`] keeps
+/// them for a page that has more of them than there is room for at once.
 #[derive(Clone)]
-struct Uploaded<'a> {
+pub struct Body<'a> {
     asset: Rc<Asset<'a>>,
     ids: Rc<RefCell<Vec<ModelId>>>,
     image: ResourceId,
 }
 
-impl<'a> Uploaded<'a> {
-    fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
-        Ok(Uploaded {
+impl<'a> Body<'a> {
+    /// Reads an asset `vy-dev import` made, whose painted image is `image`:
+    /// `Arg` when the bytes are not one. For a large one a frame of its own.
+    pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
+        Ok(Body {
             asset: Rc::new(Asset::parse(bytes).map_err(|_| VyError::Arg)?),
             ids: Rc::default(),
             image,
         })
     }
 
-    fn ready(&self) -> bool {
+    /// What was read.
+    pub fn asset(&self) -> &Asset<'a> {
+        &self.asset
+    }
+
+    /// Every part is uploaded.
+    pub fn ready(&self) -> bool {
         self.ids.borrow().len() == self.asset.parts.len()
     }
 
-    fn upload_next(&mut self) -> Result<bool, VyError> {
+    /// Uploads the next part; true while there are more. One a frame.
+    pub fn upload_next(&self) -> Result<bool, VyError> {
         self.asset.upload_next(&mut self.ids.borrow_mut())
+    }
+
+    /// The bytes the next part takes with the client (SPEC-D.4.4), and
+    /// whether it is a skin; 0 when every one is uploaded.
+    pub fn next_bytes(&self) -> (usize, bool) {
+        let next = self.asset.parts.get(self.ids.borrow().len());
+        next.map_or((0, false), |p| (p.bytes(), p.skin.is_some()))
+    }
+
+    /// The bytes all its parts take with the client.
+    pub fn bytes(&self) -> usize {
+        self.asset.parts.iter().map(Part::bytes).sum()
+    }
+
+    /// The bytes the client holds of it now.
+    pub fn held(&self) -> usize {
+        let there = self.ids.borrow().len();
+        self.asset.parts.iter().take(there).map(Part::bytes).sum()
+    }
+
+    /// How much of it the client has, 0 to 1.
+    pub fn share(&self) -> f32 {
+        match self.bytes() {
+            0 => 1.0,
+            all => self.held() as f32 / all as f32,
+        }
+    }
+
+    /// Lets go of its models (SPEC-D.5.2), for this and all its copies:
+    /// they draw nothing until it is uploaded again. A list that was laid
+    /// before is drawn with them.
+    pub fn drop_models(&self) -> Result<(), VyError> {
+        self.ids.take().into_iter().try_for_each(m3::drop_model)
     }
 
     /// The part's mesh at `m`, `tint` times its own colour.
@@ -87,7 +132,7 @@ fn pose_of(asset: &Asset<'_>, clip: &str, t: f32, root: Option<&str>) -> Option<
 /// One figure: its skeleton posed and moved by the page, bent by the
 /// client.
 pub struct Figure<'a> {
-    body: Uploaded<'a>,
+    body: Body<'a>,
     pose: Option<Pose>,
     world: Vec<M34>,
     at: M34,
@@ -97,24 +142,24 @@ impl<'a> Figure<'a> {
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
     /// `Arg` when the bytes are not one. For a large one a frame of its own.
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
-        Ok(Figure {
-            body: Uploaded::new(bytes, image)?,
+        Ok(Self::of(Body::new(bytes, image)?))
+    }
+
+    /// One of `body`, which others may be of too.
+    pub fn of(body: Body<'a>) -> Self {
+        Figure {
+            body,
             pose: None,
             world: Vec::new(),
             at: IDENTITY,
-        })
+        }
     }
 
     /// Another of the same, with a pose of its own: it shares what was read
     /// and what is uploaded, so that a second player in the same body costs
     /// neither memory nor a frame of reading.
     pub fn again(&self) -> Self {
-        Figure {
-            body: self.body.clone(),
-            pose: None,
-            world: Vec::new(),
-            at: IDENTITY,
-        }
+        Self::of(self.body.clone())
     }
 
     /// What was read: its clips, its nodes and their rest.
@@ -238,7 +283,7 @@ impl<'a> Figure<'a> {
 
 /// Many of one figure, in a few poses they share.
 pub struct Crowd<'a> {
-    body: Uploaded<'a>,
+    body: Body<'a>,
     /// Each pose's joint matrices, a list a skin.
     poses: Vec<Vec<Vec<M34>>>,
 }
@@ -246,10 +291,15 @@ pub struct Crowd<'a> {
 impl<'a> Crowd<'a> {
     /// Reads an asset, as [`Figure::new`].
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
-        Ok(Crowd {
-            body: Uploaded::new(bytes, image)?,
+        Ok(Self::of(Body::new(bytes, image)?))
+    }
+
+    /// Many of `body`, which others may be of too.
+    pub fn of(body: Body<'a>) -> Self {
+        Crowd {
+            body,
             poses: Vec::new(),
-        })
+        }
     }
 
     /// What was read.
@@ -271,8 +321,7 @@ impl<'a> Crowd<'a> {
     /// in a page with more of them than there is room for at once
     /// (SPEC-D.5.2). A list that was laid before is drawn with them.
     pub fn drop_models(self) -> Result<(), VyError> {
-        let ids = self.body.ids.take();
-        ids.into_iter().try_for_each(m3::drop_model)
+        self.body.drop_models()
     }
 
     /// A pose of a clip, as [`Figure::clip`].
@@ -329,7 +378,7 @@ impl<'a> Crowd<'a> {
 /// Things that stand still: one asset at rest in many places, each part
 /// drawn once with all of them (`MANY`, SPEC-L.16).
 pub struct Things<'a> {
-    body: Uploaded<'a>,
+    body: Body<'a>,
     at: Vec<(M34, V3)>,
     /// They cast shadows; true from the start.
     pub casts: bool,
@@ -342,7 +391,6 @@ pub struct Things<'a> {
 
 /// A part at all its places.
 struct Laid {
-    id: ModelId,
     image: Option<ResourceId>,
     unlit: bool,
     instances: Vec<Instance>,
@@ -354,14 +402,26 @@ impl<'a> Things<'a> {
     /// Reads an asset, as [`Figure::new`], to stand at each of `at`, with
     /// a tint each.
     pub fn new(bytes: &'a [u8], image: ResourceId, at: Vec<(M34, V3)>) -> Result<Self, VyError> {
-        Ok(Things {
-            body: Uploaded::new(bytes, image)?,
+        Ok(Self::bare(Body::new(bytes, image)?, at))
+    }
+
+    /// Of `body`, which others may be of too, at each of `at`: where every
+    /// part is, in every place, is worked out here and now.
+    pub fn of(body: Body<'a>, at: Vec<(M34, V3)>) -> Self {
+        let mut things = Self::bare(body, at);
+        things.lays();
+        things
+    }
+
+    fn bare(body: Body<'a>, at: Vec<(M34, V3)>) -> Self {
+        Things {
+            body,
             at,
             casts: true,
             gloss: 0.0,
             lined: true,
             laid: Vec::new(),
-        })
+        }
     }
 
     /// Every part is uploaded.
@@ -374,35 +434,44 @@ impl<'a> Things<'a> {
     /// for all.
     pub fn upload_next(&mut self) -> Result<bool, VyError> {
         let more = self.body.upload_next()?;
-        if !more && self.laid.is_empty() {
-            let b = &self.body;
-            let world = b.asset.world(&b.asset.rest());
-            self.laid = b
-                .asset
-                .parts
-                .iter()
-                .zip(b.ids.borrow().iter())
-                .map(|(part, &id)| {
-                    let instances: Vec<Instance> = self
-                        .at
-                        .iter()
-                        .map(|(at, tint)| Instance {
-                            matrix: mul(at, &world[part.node as usize]),
-                            tint: core::array::from_fn(|k| part.tint[k] * tint[k]),
-                        })
-                        .collect();
-                    let ball = part.ball();
-                    Laid {
-                        id,
-                        image: part.image.map(|_| b.image),
-                        unlit: part.unlit,
-                        balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
-                        instances,
-                    }
-                })
-                .collect();
+        if !more {
+            self.lays();
         }
         Ok(more)
+    }
+
+    /// Each part's place in every thing, once for all.
+    fn lays(&mut self) {
+        if !self.laid.is_empty() {
+            return;
+        }
+        let b = &self.body;
+        let world = b.asset.world(&b.asset.rest());
+        let laid = b.asset.parts.iter().map(|part| {
+            let instances: Vec<Instance> = self
+                .at
+                .iter()
+                .map(|(at, tint)| Instance {
+                    matrix: mul(at, &world[part.node as usize]),
+                    tint: core::array::from_fn(|k| part.tint[k] * tint[k]),
+                })
+                .collect();
+            let ball = part.ball();
+            Laid {
+                image: part.image.map(|_| b.image),
+                unlit: part.unlit,
+                balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
+                instances,
+            }
+        });
+        self.laid = laid.collect();
+    }
+
+    /// The parts that are uploaded, each with its model: all of them or, for
+    /// a body that was let go of, none.
+    fn parts(&self) -> impl Iterator<Item = (ModelId, &Laid)> {
+        let ids: Vec<ModelId> = self.body.ids.borrow().clone();
+        ids.into_iter().zip(&self.laid)
     }
 
     /// Draws them all as a mesh each, among the frame's meshes, right after
@@ -415,7 +484,7 @@ impl<'a> Things<'a> {
     /// [`Things::meshes`] with every place moved by `at`: one thing that
     /// moves whole, a boat or a cart, or a group that keeps together.
     pub fn meshes_at(&self, f: &mut Frame, at: &M34) -> Result<(), VyError> {
-        for part in &self.laid {
+        for (id, part) in self.parts() {
             for one in &part.instances {
                 let mut mesh = Mesh::new(mul(at, &one.matrix));
                 mesh.image = part.image;
@@ -424,7 +493,7 @@ impl<'a> Things<'a> {
                 mesh.unlit = part.unlit;
                 mesh.casts = self.casts;
                 mesh.receives = !part.unlit;
-                f.mesh(part.id, &mesh)?;
+                f.mesh(id, &mesh)?;
             }
         }
         Ok(())
@@ -433,8 +502,8 @@ impl<'a> Things<'a> {
     /// Draws them all, a call a part, once they are uploaded: where
     /// [`Frame::many`] may stand. None is nothing drawn. ABI 1.9.
     pub fn draw(&self, f: &mut Frame) -> Result<(), VyError> {
-        for part in &self.laid {
-            self.lay(f, part, &part.instances)?;
+        for (id, part) in self.parts() {
+            self.lay(f, id, part, &part.instances)?;
         }
         Ok(())
     }
@@ -443,24 +512,30 @@ impl<'a> Things<'a> {
     /// others would cost the frame their triangles for nothing.
     pub fn draw_seen(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
         let mut here = Vec::new();
-        for part in &self.laid {
+        for (id, part) in self.parts() {
             here.clear();
             for (one, &(at, r)) in part.instances.iter().zip(&part.balls) {
                 if sight.sees(at, r) || self.casts && sight.sees_shadow(at, r) {
                     here.push(*one);
                 }
             }
-            self.lay(f, part, &here)?;
+            self.lay(f, id, part, &here)?;
         }
         Ok(())
     }
 
-    fn lay(&self, f: &mut Frame, part: &Laid, instances: &[Instance]) -> Result<(), VyError> {
+    fn lay(
+        &self,
+        f: &mut Frame,
+        id: ModelId,
+        part: &Laid,
+        instances: &[Instance],
+    ) -> Result<(), VyError> {
         if instances.is_empty() {
             return Ok(());
         }
         f.many(
-            part.id,
+            id,
             &Many {
                 image: part.image,
                 gloss: self.gloss,

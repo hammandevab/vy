@@ -112,14 +112,66 @@ pub fn upload(bytes: &[u8]) -> Result<ModelId, VyError> {
     // SAFETY: `bytes` is valid for its length.
     let id = unsafe { raw::m3_model(bytes.as_ptr(), bytes.len() as i32) };
     check(id)?;
+    tally::adds(id as u32, bytes.len());
     Ok(ModelId(id as u32))
+}
+
+/// The bytes of all models this page has living now, as SPEC-D.4.4 counts
+/// them, however they were uploaded through this SDK: 64 MiB is the most,
+/// and past it [`upload`] is `Quota`.
+pub fn held() -> usize {
+    tally::held()
+}
+
+/// What [`held`] adds up. In a page a list of its own, since the host does
+/// not say; natively the mock host's.
+mod tally {
+    #[cfg(target_arch = "wasm32")]
+    mod own {
+        use alloc::collections::BTreeMap;
+        use core::cell::RefCell;
+
+        struct Living(RefCell<(BTreeMap<u32, usize>, usize)>);
+        // SAFETY: modules are single-threaded (SPEC-4.2.3).
+        unsafe impl Sync for Living {}
+        static LIVING: Living = Living(RefCell::new((BTreeMap::new(), 0)));
+
+        pub fn adds(id: u32, bytes: usize) {
+            let mut all = LIVING.0.borrow_mut();
+            all.0.insert(id, bytes);
+            all.1 += bytes;
+        }
+
+        pub fn drops(id: u32) {
+            let mut all = LIVING.0.borrow_mut();
+            let bytes = all.0.remove(&id).unwrap_or(0);
+            all.1 -= bytes;
+        }
+
+        pub fn held() -> usize {
+            LIVING.0.borrow().1
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub use own::{adds, drops, held};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn adds(_: u32, _: usize) {}
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn drops(_: u32) {}
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn held() -> usize {
+        crate::mock::with(|h| h.models.values().map(|m| m.0 as usize).sum())
+    }
 }
 
 /// `m3_drop`: the model is no longer living, and its id never is again
 /// (SPEC-D.5.2).
 pub fn drop_model(id: ModelId) -> Result<(), VyError> {
     // SAFETY: no pointers.
-    check(unsafe { raw::m3_drop(id.0 as i32) }).map(drop)
+    check(unsafe { raw::m3_drop(id.0 as i32) })?;
+    tally::drops(id.0);
+    Ok(())
 }
 
 /// The scene of a frame (SPEC-D.6.1): the eye, the light, the fog and the
@@ -274,7 +326,19 @@ pub fn upload_skin(bytes: &[u8]) -> Result<ModelId, VyError> {
     // SAFETY: `bytes` is valid for its length.
     let id = unsafe { raw::m3_skin(bytes.as_ptr(), bytes.len() as i32) };
     check(id)?;
+    tally::adds(id as u32, bytes.len());
     Ok(ModelId(id as u32))
+}
+
+/// The bytes of a `T`, moved.
+///
+/// # Safety
+///
+/// `from` may be read and `to` written for the size of a `T`, a number.
+#[inline(always)]
+unsafe fn copies<T: Copy>(from: *const u8, to: *mut u8) {
+    to.cast::<T>()
+        .write_unaligned(from.cast::<T>().read_unaligned());
 }
 
 /// The bytes `m3_skin` reads (SPEC-L.2.1) from a model's (SPEC-D.5.1) and,
@@ -286,15 +350,29 @@ pub fn skin_bytes(model: &[u8], skin: &[u8], joints: u32) -> Option<Vec<u8>> {
     if model.len() != 8 + 36 * n + 2 * k || skin.len() != 8 * n {
         return None;
     }
-    let mut out = alloc::vec![0u8; 12 + 44 * n + 2 * k];
-    out[..8].copy_from_slice(&model[..8]);
-    out[8..12].copy_from_slice(&joints.to_le_bytes());
-    for i in 0..n {
-        let at = 12 + 44 * i;
-        out[at..at + 36].copy_from_slice(&model[8 + 36 * i..8 + 36 * (i + 1)]);
-        out[at + 36..at + 44].copy_from_slice(&skin[8 * i..8 * (i + 1)]);
+    let mut out = Vec::with_capacity(12 + 44 * n + 2 * k);
+    out.extend_from_slice(&model[..8]);
+    out.extend_from_slice(&joints.to_le_bytes());
+    let (corners, indices) = model[8..].split_at(36 * n);
+    // Eight bytes at a time, written out: ten thousand vertices are read in
+    // a frame, and a copy of 36 bytes is a call where a page is built small.
+    // SAFETY: `n` corners of 36 bytes and `n` of 8 are read, as the lengths
+    // above say, and there is room for `n` of 44; no alignment is needed.
+    unsafe {
+        let (mut corner, mut on) = (corners.as_ptr(), skin.as_ptr());
+        let mut to = out.as_mut_ptr().add(out.len());
+        for _ in 0..n {
+            copies::<u64>(corner, to);
+            copies::<u64>(corner.add(8), to.add(8));
+            copies::<u64>(corner.add(16), to.add(16));
+            copies::<u64>(corner.add(24), to.add(24));
+            copies::<u32>(corner.add(32), to.add(32));
+            copies::<u64>(on, to.add(36));
+            (corner, on, to) = (corner.add(36), on.add(8), to.add(44));
+        }
+        out.set_len(out.len() + 44 * n);
     }
-    out[12 + 44 * n..].copy_from_slice(&model[8 + 36 * n..]);
+    out.extend_from_slice(indices);
     Some(out)
 }
 

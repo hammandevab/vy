@@ -54,6 +54,11 @@ impl File {
         self.size
     }
 
+    /// How many of its bytes have been read.
+    pub fn done(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// The whole file is read.
     pub fn ready(&self) -> bool {
         self.bytes.len() == self.size

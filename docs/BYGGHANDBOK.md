@@ -1101,6 +1101,44 @@ tunnor.meshes(f)?;
 1,5 % av en frame varje gång den ritas. `vy-dev import modell.glb res --triangles 2000 --name modell-langt`
 gör en grövre variant bredvid den hela, med samma bild. Formen, bildens sömmar och öppna kanter håller.
 
+#### Ladda utan att räkna: `store` och `load`
+
+Ett spel med flera platser når två gränser: 8 ms per frame och 64 MiB modeller. `vy_sdk::store` håller reda på båda för
+kroppar ur `vy-dev import`:
+
+```rust
+use vy_sdk::{load::ALL, store::{Store, Ware}};
+
+const TOWN: u32 = 0;
+const CAVE: u32 = 1;
+static WARES: [Ware; 3] = [
+    Ware::file("hero", HERO_VYT, HERO_PNG, ALL),          // behövs överallt
+    Ware::file("house", HOUSE_VYT, HOUSE_PNG, 1 << TOWN),
+    Ware::file("rock", ROCK_VYT, ROCK_PNG, 1 << CAVE),
+];
+// I init: store: Store::new(&WARES)
+```
+
+- `store.goes(plats)` säger var man är. `store.frame(använt)` gör så mycket som framen rymmer och svarar vad den nu har tagit
+  på sig, `is_there()` om allt är framme och `share()` hur långt det är kvar, 0 till 1.
+- `store.body("hero")` ger kroppen när den är läst. `Figure::of`, `Crowd::of` och `Things::of` gör något av den, och det
+  gäller så länge sidan lever: medan kroppen är undanlagd ritas inget, och sedan ritas den som förut.
+- `store.ahead(plats, använt)` laddar nästa plats medan man spelar, om det finns plats, och släpper aldrig något för den.
+- Svara på `Event::Budget` med `store.too_much()`.
+- `m3::held()` är hur många byte modeller klienten håller just nu, dina egna också.
+
+Det sidan bygger själv blir arbeten i `vy_sdk::load::Loader`: `Job::file` och `Job::model` med namn, platser och vad de görs
+av. Vikterna mäts ur en körning av sidan, byggd med tillvalet `spans`:
+
+```sh
+vy-cli conformance --frames ut.jsonl ladda
+vy-cli weigh ut.jsonl --out src/weights.rs
+```
+
+Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
+prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
+`docs/notes/laddaren.md`.
+
 ### 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

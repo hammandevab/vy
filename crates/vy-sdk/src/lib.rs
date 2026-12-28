@@ -30,6 +30,7 @@ pub mod event;
 pub mod figure;
 pub mod frame;
 pub mod id;
+pub mod load;
 pub mod m3;
 pub mod math;
 #[cfg(not(target_arch = "wasm32"))]
@@ -46,6 +47,7 @@ pub mod sight;
 pub mod snd;
 pub mod sound;
 pub mod space;
+pub mod store;
 pub mod ui;
 
 pub mod heap;
@@ -219,7 +221,7 @@ macro_rules! span {
 /// `vy_runtime::MARK` has it.
 #[doc(hidden)]
 #[inline(always)]
-pub fn begins_a_part(mark: &'static str) {
+pub fn begins_a_part(mark: &str) {
     #[cfg(feature = "spans")]
     let _ = log(Level::Debug, mark);
     #[cfg(not(feature = "spans"))]

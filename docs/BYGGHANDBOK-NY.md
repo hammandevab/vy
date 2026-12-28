@@ -1354,6 +1354,44 @@ något eget att trycka på medan man spelar. Spelet får samma
 händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
 ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).
 
+#### Ladda utan att räkna: `store` och `load`
+
+Ett spel med flera platser når två gränser: 8 ms per frame och 64 MiB modeller. `vy_sdk::store` håller reda på båda för
+kroppar ur `vy-dev import`:
+
+```rust
+use vy_sdk::{load::ALL, store::{Store, Ware}};
+
+const TOWN: u32 = 0;
+const CAVE: u32 = 1;
+static WARES: [Ware; 3] = [
+    Ware::file("hero", HERO_VYT, HERO_PNG, ALL),          // behövs överallt
+    Ware::file("house", HOUSE_VYT, HOUSE_PNG, 1 << TOWN),
+    Ware::file("rock", ROCK_VYT, ROCK_PNG, 1 << CAVE),
+];
+// I init: store: Store::new(&WARES)
+```
+
+- `store.goes(plats)` säger var man är. `store.frame(använt)` gör så mycket som framen rymmer och svarar vad den nu har tagit
+  på sig, `is_there()` om allt är framme och `share()` hur långt det är kvar, 0 till 1.
+- `store.body("hero")` ger kroppen när den är läst. `Figure::of`, `Crowd::of` och `Things::of` gör något av den, och det
+  gäller så länge sidan lever: medan kroppen är undanlagd ritas inget, och sedan ritas den som förut.
+- `store.ahead(plats, använt)` laddar nästa plats medan man spelar, om det finns plats, och släpper aldrig något för den.
+- Svara på `Event::Budget` med `store.too_much()`.
+- `m3::held()` är hur många byte modeller klienten håller just nu, dina egna också.
+
+Det sidan bygger själv blir arbeten i `vy_sdk::load::Loader`: `Job::file` och `Job::model` med namn, platser och vad de görs
+av. Vikterna mäts ur en körning av sidan, byggd med tillvalet `spans`:
+
+```sh
+vy-cli conformance --frames ut.jsonl ladda
+vy-cli weigh ut.jsonl --out src/weights.rs
+```
+
+Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
+prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
+`docs/notes/laddaren.md`.
+
 ### 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).
@@ -3881,12 +3919,26 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   bort omkring 1 000.
 - En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
 
-### 3. Laddningen: ett arbete per frame
+### 3. Laddningen: så mycket en frame rymmer, plats för plats
 
-En frame får kosta 8 000 000 bränsle, också medan sidan laddar. Läs därför en fil per frame, bygg en
-del av världen per frame, ta isär en figur per frame, ladda upp en del per frame och räkna ett ljud i
-bitar. `frame` i `modules/angen/src/lib.rs` är hela mönstret, och på omkring hundra frames är scenen
-klar.
+En frame får kosta 8 000 000 bränsle, också medan sidan laddar, och klienten håller högst 64 MiB modeller. Låt SDK:t hålla
+räkningen på båda:
+
+- **Kroppar ur `vy-dev import`** lägger du i ett förråd, `vy_sdk::store::Store`, med namn och vilka platser som behöver dem.
+  Förrådet läser och lämnar över så mycket varje frame rymmer, släpper det som bara andra platser behöver när det blir fullt,
+  och vet själv vad varje steg kostar. En `Figure` eller `Things` som är gjord av en kropp gäller så länge sidan lever.
+- **Det sidan bygger själv** (mark, murar, en egen fil) blir arbeten i `vy_sdk::load::Loader`. Vikterna mäter
+  `vy-cli weigh` ur en körning. Skriv dem aldrig för hand.
+
+```rust
+self.store.goes(CAVE);                       // någon går dit
+let spent = self.store.frame(0)?;            // varje frame: så mycket som ryms
+if !self.store.is_there() { return self.curtain(f, self.store.share()); }
+self.store.ahead(TOWN, spent + drawn)?;      // och medan man spelar: nästa plats i förväg
+```
+
+Ge en laddande frame inget annat att göra än ridån. Har sidan bara en plats och några få föremål räcker det gamla mönstret,
+ett arbete per frame: `frame` i `modules/angen/src/lib.rs`.
 
 ### 4. Figurerna
 
