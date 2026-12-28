@@ -52,6 +52,26 @@ impl Source {
         })
     }
 
+    /// The address in what the system starts the client with for a `vy://`
+    /// link anywhere on the computer: `--open` and the link, and `args` is
+    /// what follows `--open`. Any page and any program can make such a
+    /// link, so it is one address or nothing: no file, no second word, and
+    /// nothing in it is a flag.
+    pub fn linked(args: &[String]) -> Option<Source> {
+        let [link] = args else {
+            return None;
+        };
+        let plain = link.len() <= 2048 && link.bytes().all(|b| (0x21..0x7f).contains(&b));
+        // The scheme in any case, as a browser may hand it over.
+        let rest = link.get(5..).filter(|_| {
+            link.get(..5)
+                .is_some_and(|s| s.eq_ignore_ascii_case("vy://"))
+        })?;
+        Source::parse(&format!("vy://{rest}"))
+            .ok()
+            .filter(|s| plain && matches!(s, Source::Address(_)))
+    }
+
     /// What the address bar shows for it.
     pub fn display(&self) -> String {
         match self {
@@ -881,6 +901,52 @@ fn load_file_source(source: &Source) -> Result<LoadedPage, LoadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `assets/logga/vy.res`, which the Windows build links in (build.rs),
+    /// says this version: `python3 tools/logga/gor.py` makes it anew.
+    #[test]
+    fn the_windows_resources_are_of_this_version() {
+        let res = std::fs::read(root().join("assets/logga/vy.res")).unwrap();
+        let version: Vec<u8> = env!("CARGO_PKG_VERSION")
+            .encode_utf16()
+            .chain([0])
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(res.windows(version.len()).any(|w| w == version));
+    }
+
+    /// A link that anybody can make opens an address and nothing else
+    /// (tools/installera/VyberWeb.nsi registers `--open "%1"`).
+    #[test]
+    fn a_link_from_outside_is_one_address_or_nothing() {
+        let of = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            Source::linked(&args).map(|s| s.display())
+        };
+        assert_eq!(
+            of(&["vy://www.vyber.se/hopp"]).as_deref(),
+            Some("vy://www.vyber.se/hopp")
+        );
+        assert_eq!(
+            of(&["VY://www.vyber.se/hopp"]).as_deref(),
+            Some("vy://www.vyber.se/hopp")
+        );
+        for bad in [
+            &[][..],
+            &[""],
+            &["vy:"],
+            &["vy://"],
+            &["https://www.vyber.se"],
+            &["C:\\Users\\ada\\x.vyp"],
+            &["--tab"],
+            &["vy://www.vyber.se/hopp", "--screenshot"],
+            &["vy://www.vyber.se/a b"],
+            &["vy://www.vyber.se/\u{202e}"],
+            &["åy://www.vyber.se/"],
+        ] {
+            assert_eq!(of(bad), None, "{bad:?}");
+        }
+    }
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

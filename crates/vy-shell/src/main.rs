@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! vy-shell [<vy-address | file.vyp | file.wasm>]          open a window
+//! vy-shell --open <vy://address>                          a link somewhere on the computer
 //! vy-shell --screenshot <png> --size WxH [--scale S] [--manifest <draft.json>] <address or file>
 //! vy-shell --tab                                          a tab process (started by the shell)
 //! vy-shell --tab --sandbox-probe                          lock down, try file/socket/process, report
@@ -61,6 +62,12 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.first().map(String::as_str) == Some("--open") {
+        // What is no address opens the window all the same, on its first
+        // page: somebody pressed a link and waits for something.
+        let linked = vy_shell::page::Source::linked(&args[1..]);
+        return shown(linked.into_iter().collect());
+    }
     if args.iter().any(|a| a == "--screenshot") {
         return match screenshot(&args) {
             Ok(()) => ExitCode::SUCCESS,
@@ -83,6 +90,10 @@ fn main() -> ExitCode {
             }
         }
     }
+    shown(sources)
+}
+
+fn shown(sources: Vec<vy_shell::page::Source>) -> ExitCode {
     match window(sources) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
