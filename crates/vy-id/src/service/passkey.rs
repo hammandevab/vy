@@ -174,14 +174,25 @@ pub(super) struct Claim {
     until: u64,
     /// The browser it was shown in.
     browser: [u8; 32],
-    /// How many times another code was tried for the account.
-    wrong: u8,
 }
 
-/// How long such a code holds, in milliseconds, and how many wrong ones
-/// end it.
+impl Claim {
+    pub(super) fn browser(&self) -> &[u8; 32] {
+        &self.browser
+    }
+}
+
+/// How long such a code holds, in milliseconds.
 pub const CLAIM_MS: u64 = 10 * 60 * 1000;
-const CLAIM_TRIES: u8 = 5;
+/// How many wrong ones an address may try in an hour. They cost the address
+/// and not the account: whoever knows a name does not end its code
+/// (granskning 0207, fynd 3). A code is one of 2^40, for ten minutes.
+pub const WRONG_CLAIMS_HOUR: u32 = 10;
+/// How long a passkey must have been the account's before a login with it
+/// can replace a password, in seconds: whoever got a browser paired, or
+/// borrows one, and adds a passkey of their own has given the person this
+/// long to see it and to remove it (granskning 0207, fynd 1).
+pub const SETTLED_S: u64 = 24 * 3600;
 
 /// No account's number: a request that is for whoever is logged in.
 const ANYBODY: Uid = [0; 16];
@@ -575,7 +586,11 @@ impl Service {
                 return Some(refuse(500, "the passkey could not be kept"));
             }
         }
-        Some(self.opened(p.uid, key, now))
+        let answer = self.opened(p.uid, key, now);
+        if answer.status == 200 {
+            self.by_passkey.insert(key, (p.uid, p.created));
+        }
+        Some(answer)
     }
 
     /// The account of the browser that signed `body` with its web key and
@@ -707,8 +722,9 @@ impl Service {
     }
 
     /// `pk-code`: a code the program VyberWeb takes the account with
-    /// ([`Service::claim`]), for a browser opened moments ago of an account
-    /// that has no password.
+    /// ([`Service::claim`]), for a browser opened moments ago. For an
+    /// account that has a password already only when it was opened with a
+    /// passkey the account has had for [`SETTLED_S`]: 409 for a newer one.
     pub(super) fn pk_code(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
         let (uid, browser, fresh) = match self.by_browser(tag::PK_CODE, body, r, now)? {
             Ok(who) => who,
@@ -716,6 +732,21 @@ impl Service {
         };
         if !fresh {
             return Some(refuse(401, "log in again first"));
+        }
+        // Another password in place of one is the whole account, and the
+        // one who had it is out: for whoever has had a passkey here a while,
+        // and never for a browser that was paired with a code.
+        if !self.without_password(&uid) {
+            let with = self.by_passkey.get(&browser);
+            let Some((_, added)) = with.filter(|(of, _)| *of == uid) else {
+                return Some(refuse(401, "log in with a passkey first"));
+            };
+            if now / 1000 < added + SETTLED_S {
+                return Some(refuse(
+                    409,
+                    "the passkey is new: wait until it is a day old",
+                ));
+            }
         }
         self.claims.retain(|_, c| c.until > now);
         let mut raw = [0u8; webb::CODE_LEN];
@@ -727,7 +758,6 @@ impl Service {
                 code,
                 until: now + CLAIM_MS,
                 browser,
-                wrong: 0,
             },
         );
         let mut w = W::new();
@@ -750,7 +780,13 @@ impl Service {
     /// identity it had is nobody's: whoever had it, by knowing the old
     /// password or by having taken its file, is out, and so is every
     /// browser but the one the code was shown in.
-    pub(super) fn claim(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
+    pub(super) fn claim(
+        &mut self,
+        body: &[u8],
+        mut r: R<'_>,
+        now: u64,
+        from: IpAddr,
+    ) -> Option<Answer> {
         let name = std::str::from_utf8(r.str8()?).ok()?.to_string();
         let kdf = crate::Kdf::read(&mut r)?;
         let salt: [u8; 16] = r.arr()?;
@@ -775,27 +811,30 @@ impl Service {
         if !self.take(&nonce, now) {
             return Some(refuse(403, "the nonce does not hold"));
         }
+        let hour = 3_600_000;
+        let tried = self.claims_wrong.get(&from);
+        if tried.is_some_and(|w| now < w.since + hour && w.n >= WRONG_CLAIMS_HOUR) {
+            return Some(refuse(429, "too many wrong codes: wait"));
+        }
+        let uid = self.by_name.get(&name).copied();
+        let live = |uid: &Uid| self.accounts.get(uid).is_some_and(|a| a.live.is_some());
+        let paired = |uid: &Uid, key: &[u8; 32]| {
+            let mut all = self.pairings.iter();
+            all.any(|p| p.uid == *uid && p.key == *key)
+        };
+        let good = uid.filter(live).and_then(|uid| {
+            let c = self.claims.get(&uid)?;
+            let holds = c.until > now && c.code == code && paired(&uid, &c.browser);
+            holds.then_some((uid, c.browser))
+        });
         // The same words for a name nobody has, one that asked for no code
         // and one whose code is another.
-        let no = || refuse(410, "the code does not hold: get a new one");
-        let Some(uid) = self.by_name.get(&name).copied() else {
-            return Some(no());
+        let Some((uid, browser)) = good else {
+            let room = self.limits.remembered;
+            within(&mut self.claims_wrong, from, now, hour, u32::MAX, room);
+            return Some(refuse(410, "the code does not hold: get a new one"));
         };
-        let Some(c) = self.claims.get_mut(&uid).filter(|c| c.until > now) else {
-            return Some(no());
-        };
-        if c.code != code {
-            c.wrong += 1;
-            if c.wrong >= CLAIM_TRIES {
-                self.claims.remove(&uid);
-            }
-            return Some(no());
-        }
-        let browser = c.browser;
         self.claims.remove(&uid);
-        if self.accounts.get(&uid).is_none_or(|a| a.live.is_none()) {
-            return Some(no());
-        }
         let replaces = !self.without_password(&uid);
         if replaces && self.unpair(|p| p.uid == uid && p.key != browser).is_err() {
             return Some(refuse(500, "the browsers could not be logged out"));

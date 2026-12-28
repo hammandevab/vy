@@ -266,7 +266,20 @@ impl Service {
         if self.pairings.len() == before.len() {
             return Ok(());
         }
-        self.save_pairings().inspect_err(|_| self.pairings = before)
+        if let Err(e) = self.save_pairings() {
+            self.pairings = before;
+            return Err(e);
+        }
+        // A code for the program goes with the browser it was shown in, and
+        // so does what the browser was logged in with.
+        let pairings = &self.pairings;
+        let still = |uid: &Uid, key: &[u8; 32]| {
+            let mut all = pairings.iter();
+            all.any(|p| p.uid == *uid && p.key == *key)
+        };
+        self.claims.retain(|uid, c| still(uid, c.browser()));
+        self.by_passkey.retain(|key, (uid, _)| still(uid, key));
+        Ok(())
     }
 
     /// Forget the pairings whose time is over, and the codes. A pairing
@@ -335,6 +348,8 @@ impl Service {
         now: u64,
     ) -> std::io::Result<()> {
         self.prune(now);
+        // However it was logged in before, it is by what pairs it now.
+        self.by_passkey.remove(&key);
         let before = self.pairings.clone();
         self.pairings.retain(|p| p.key != key);
         while self.held(&uid, now) >= PAIRINGS {

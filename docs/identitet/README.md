@@ -206,7 +206,8 @@ att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
 **I programmet VyberWeb** tas ett sådant konto in med en kod (SPEC-7.2.14): `/konto` visar `ada_l+K7QM2RTX`,
 som skrivs som namn i VyberWeb, och där väljer man ett lösenord. Kontot är detsamma och har sedan båda
 vägarna in. Samma väg byter ett lösenord som är glömt eller som någon annan har: kontot får då en ny
-identitet, den förra gäller inte, och alla andra webbläsare loggas ut.
+identitet, den förra gäller inte, och alla andra webbläsare loggas ut. Till det krävs en passnyckel som har
+funnits på kontot i ett dygn. Den som har fått en webbläsare godkänd, eller lånar en, kan alltså inte ta kontot.
 
 **Tills dess öppnas ett konto från en webbläsare bara med sina passnycklar.** Försvinner den enda går det inte
 att öppna igen. Därför ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i

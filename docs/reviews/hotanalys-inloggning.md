@@ -44,8 +44,9 @@ ställer inte in något.
 | En server som dör mitt i ett borttaget konto | När den startar tar den bort det som hör till konton som är borttagna |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
 | Någon har fått en webbläsare inloggad | `/konto` visar alla, och loggar ut en eller alla andra |
-| Någon gissar koden som ger programmet kontot, eller lurar till sig den | Åtta tecken, tio minuter, en gång, och fem fel avslutar den. Den ges bara till en webbläsare som loggade in nyss, som redan kan lägga till en passnyckel eller ta bort kontot. Koden står med namnet, och sidan säger att den skrivs i VyberWeb |
-| Någon har användarens lösenord, eller filen med identiteten från hens dator | Den som har en passnyckel loggar in på `/konto`, trycker "Byt lösenord" och väljer ett nytt i VyberWeb. Kontot får en ny identitet, så den stulna är ingens, på sajten som har kontona genast och hos andra inom sju dagar, när certifikatet går ut. Alla andra webbläsare loggas ut |
+| Någon gissar koden som ger programmet kontot | Åtta tecken, tio minuter, en gång. Tio fel från en adress får den att vänta en timme; koden är kvar, så ingen avslutar någon annans genom att gissa. Den slutar gälla när webbläsaren den visades i loggas ut och när lösenordet byts |
+| Den som har fått en webbläsare godkänd på `koppla`, eller lånar en, tar hela kontot med koden | Har kontot ett lösenord ges koden bara efter en inloggning med en passnyckel som har varit kontots i ett dygn. En webbläsare som är kopplad med en kod får den aldrig, inte heller med en passnyckel den själv nyss har lagt till: personen har ett dygn på sig att se den på `koppla` eller `/konto`, eller att byta lösenord, och då är den borta. Har kontot inget lösenord räcker en inloggning nyss, och den som då tar in kontot kan kastas ut av den som har passnyckeln |
+| Någon har användarens lösenord, eller filen med identiteten från hens dator | Den som har en passnyckel loggar in på `/konto`, trycker "Byt lösenord" och väljer ett nytt i VyberWeb. Kontot får en ny identitet, så den stulna är ingens, på sajten som har kontona genast, och hos andra sajter och i Brevs relä inom sju dagar, när certifikatet går ut. Alla andra webbläsare loggas ut, och sessionerna för det sidor sparar avslutas |
 | `passkeys` stjäls | Den har bara publika halvor |
 | Bottar tar namn | Ett namn i taget och webbläsare, högst åtta på en gång från en adress, och tjänstens vanliga gränser per minut. **Det stoppar inte den som har många adresser och tid**; det gjorde inte lösenorden heller |
 | Webbutfärdarens nyckel | Servern gör den själv, i en fil som bara den läser, bredvid `issuer.key`. Den gäller bara hos sajten som gjorde den |
@@ -64,6 +65,11 @@ ställer inte in något.
 - **Försvinner kontots enda passnyckel är kontot borta**, om man inte har tagit in det i VyberWeb med ett
   lösenord. Det finns ingen e-post att återställa med.
 - **En webbläsare med ett elakt tillägg** ser allt som sidan ser.
+- **Att byta lösenordet med en kod tar inte bort passnycklarna**, för det är en av dem som gör det. En främmande som
+  har funnits i mer än ett dygn är kvar tills personen tar bort den på samma sida. Den visar bara när var och en
+  lades till. Ett nytt lösenord med `vy-cli id password` tar bort alla.
+- **Dör servern precis när lösenordet har bytts** kan kontots publiceringsnycklar vara kvar efter omstarten. De syns
+  och tas bort på `/bygg`.
 - **Den som driver tjänsten kan stänga ett kontots sidor men inte dess inloggning.**
 - **Den som har väldigt många adresser** (ett helt IPv6-nät av storleken /48) kan göra tjänsten upptagen för andra,
   och ta namn. Det var så förut också (granskning 0065).

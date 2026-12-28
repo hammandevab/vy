@@ -1228,6 +1228,9 @@ impl Site {
                 "claim" => self.id.replaced(),
                 _ => Vec::new(),
             };
+            for uid in &changed {
+                self.kept.end(uid);
+            }
             // Every one of them, whether or not one before it could be kept.
             let left = changed.iter().filter(|u| !self.sidor.new_password(u));
             if left.count() > 0 {

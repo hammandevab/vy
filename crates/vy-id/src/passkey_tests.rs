@@ -532,22 +532,24 @@ fn spec_7_2_11_the_person_sees_and_ends_what_is_open() {
     assert!(eva.who(s, now).is_some());
 }
 
+/// The service as a client reaches it, at a time.
+struct T<'a>(&'a mut Service, u64);
+impl client::Transport for T<'_> {
+    fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+        let a = self.0.reply(verb, body, self.1, None);
+        Ok((a.status, a.body))
+    }
+    fn key_file(&mut self) -> Result<String, String> {
+        Ok(self.0.key_file())
+    }
+}
+
 /// SPEC-7.2.14: an account made in a browser is taken into the program
 /// VyberWeb with a code from a browser that was opened moments ago: the same
 /// account, with a password, and its passkeys as they were.
 #[test]
 fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     let s = &mut home();
-    struct T<'a>(&'a mut Service, u64);
-    impl client::Transport for T<'_> {
-        fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-            let a = self.0.reply(verb, body, self.1, None);
-            Ok((a.status, a.body))
-        }
-        fn key_file(&mut self) -> Result<String, String> {
-            Ok(self.0.key_file())
-        }
-    }
     let word = "en lång fras om älgar";
     let take = |s: &mut Service, name: &str, now: u64| {
         client::register(&mut T(s, now), HOST, name, word, now / 1000)
@@ -583,43 +585,159 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     assert_eq!(b.who(s, NOW).unwrap().uid, uid);
 
     // The password is forgotten, or somebody else has it or the identity's
-    // file: a new code, a new password and a new identity. Whoever had the
+    // file: a new code, a new password and a new identity, after a login
+    // with a passkey that has been the account's for a day. Whoever had the
     // old ones is nobody, in the program and in another browser, and the
     // browser the code was shown in is where it was.
+    let ask = |s: &mut Service, b: &Browser, now: u64| {
+        let a = b.mine(s, "pk-code", tag::PK_CODE, &[], now);
+        (a.status, String::from_utf8_lossy(&a.body[1..]).to_string())
+    };
+    let day = 24 * 3600 * 1000;
+    assert_eq!(b.login(s, &d, NOW + day - 2_000).status, 200);
+    assert_eq!(ask(s, &b, NOW + day - 1_000).0, 409, "a new passkey");
+    let later = NOW + day;
     let other = Browser::at(HOST, 33);
-    assert_eq!(other.login(s, &d, NOW).status, 200);
-    let c = code(s, NOW);
+    for browser in [&other, &b] {
+        assert_eq!(browser.login(s, &d, later).status, 200);
+    }
+    let (status, c) = ask(s, &b, later);
+    assert_eq!(status, 200, "{c}");
     let another = "en annan fras om björnar";
     let name = format!("ada+{c}");
-    let new = client::register(&mut T(s, NOW), HOST, &name, another, NOW / 1000).unwrap();
+    let new = client::register(&mut T(s, later), HOST, &name, another, later / 1000).unwrap();
     assert_eq!(new.who().uid, uid);
     let mut old = ada;
-    let gone = client::renew(&mut T(s, NOW), &mut old, NOW / 1000);
+    let gone = client::renew(&mut T(s, later), &mut old, later / 1000);
     assert!(gone.is_err(), "the old identity was renewed");
     let check = |s: &mut Service, who: &client::Identity| {
-        let n = client::challenge(&mut T(s, NOW)).unwrap();
+        let n = client::challenge(&mut T(s, later)).unwrap();
         let a = who.assert(&format!("vy://{HOST}"), &n).unwrap();
-        client::check(&mut T(s, NOW), &n, &a)
+        client::check(&mut T(s, later), &n, &a)
     };
     assert!(check(s, &old).is_err(), "the old identity is somebody");
     assert_eq!(check(s, &new).unwrap().1, uid);
-    let old_word = client::login(&mut T(s, NOW), HOST, "ada", word, NOW / 1000);
-    assert_eq!(old_word.unwrap_err(), client::Failure::Wrong);
-    assert!(client::login(&mut T(s, NOW), HOST, "ada", another, NOW / 1000).is_ok());
-    assert_eq!(b.who(s, NOW).unwrap().uid, uid);
-    assert!(other.who(s, NOW).is_none(), "another browser is still in");
+    let enter = |s: &mut Service, word: &str| {
+        client::login(&mut T(s, later), HOST, "ada", word, later / 1000)
+    };
+    assert_eq!(enter(s, word).unwrap_err(), client::Failure::Wrong);
+    assert!(enter(s, another).is_ok());
+    assert_eq!(b.who(s, later).unwrap().uid, uid);
+    assert!(other.who(s, later).is_none(), "another browser is still in");
+}
 
-    // Five wrong ones end a code; ten minutes do; and it takes a login of
-    // moments ago to get one.
+/// Granskning 0207, fynd 1 to 3: whoever got a browser paired with a code
+/// does not get the account with it, with a passkey of their own or
+/// without; a code goes with the browser it was shown in and with the old
+/// password; and nobody ends one by trying.
+#[test]
+fn review_0207_a_paired_browser_does_not_take_the_account() {
+    let s = &mut home();
+    let word = "en lång fras om älgar";
+    let mut ada = client::register(&mut T(s, NOW), HOST, "ada", word, NOW / 1000).unwrap();
+    let uid = ada.who().uid;
+    let thief = Browser::at(HOST, 71);
+    let pair = |s: &mut Service, ada: &client::Identity, now: u64| {
+        let code = thief.code(s, now);
+        let n = nonce(s, now);
+        let yes = ada.assert(&format!("vy://{HOST}"), &n).unwrap();
+        let body = [&[VERSION][..], &code, &n, &yes].concat();
+        assert_eq!(s.reply("webb-approve", &body, now, None).status, 200);
+    };
+    let ask = |s: &mut Service, b: &Browser, now: u64| {
+        let a = b.mine(s, "pk-code", tag::PK_CODE, &[], now);
+        (a.status, String::from_utf8_lossy(&a.body[1..]).to_string())
+    };
+    pair(s, &ada, NOW);
+    assert_eq!(ask(s, &thief, NOW).0, 401, "paired with a code");
+    // With a passkey it adds, and logs in with.
+    let theirs = Device::new(b"71");
+    assert_eq!(thief.add(s, &theirs, NOW).status, 200);
+    assert_eq!(thief.login(s, &theirs, NOW).status, 200);
+    assert_eq!(ask(s, &thief, NOW).0, 409, "a passkey of a moment ago");
+    // The person sees it and changes the password: all of it is out.
+    client::change_password(&mut T(s, NOW), &ada, "en annan fras om björnar").unwrap();
+    assert_eq!(thief.login(s, &theirs, NOW).status, 403);
+
+    // A passkey of the person's own, two days old, and a code.
+    let (b, d) = (Browser::at(HOST, 72), Device::new(b"72"));
+    let begun = NOW + 200_000;
+    let code = b.code(s, begun);
+    let n = nonce(s, begun);
+    let yes = ada.assert(&format!("vy://{HOST}"), &n).unwrap();
+    let body = [&[VERSION][..], &code, &n, &yes].concat();
+    assert_eq!(s.reply("webb-approve", &body, begun, None).status, 200);
+    assert_eq!(b.add(s, &d, begun).status, 200);
+    let now = begun + 48 * 3600 * 1000;
+    client::renew(&mut T(s, now), &mut ada, now / 1000).unwrap();
+    let take = |s: &mut Service, c: &str, now: u64| {
+        let name = format!("ada+{c}");
+        client::register(
+            &mut T(s, now),
+            HOST,
+            &name,
+            "en tredje fras om rävar",
+            now / 1000,
+        )
+    };
+    // One that is paired with a code after that login is by the code again.
+    assert_eq!(thief.login(s, &d, now).status, 200);
+    let a = thief.ask(s, "webb-end", tag::WEBB_END, &[], now);
+    assert_eq!(a.status, 200, "{}", said(&a));
+    pair(s, &ada, now);
+    assert_eq!(ask(s, &thief, now).0, 401);
+    // The browser is logged out; the password is changed.
+    assert_eq!(b.login(s, &d, now).status, 200);
+    let (status, c) = ask(s, &b, now);
+    assert_eq!(status, 200, "{c}");
+    let a = b.ask(s, "webb-end", tag::WEBB_END, &[], now);
+    assert_eq!(a.status, 200, "{}", said(&a));
+    assert_eq!(take(s, &c, now).unwrap_err(), client::Failure::Code);
+    assert_eq!(b.login(s, &d, now).status, 200);
+    let (_, c) = ask(s, &b, now);
+    client::change_password(&mut T(s, now), &ada, "en fjärde fras om möss").unwrap();
+    assert_eq!(take(s, &c, now).unwrap_err(), client::Failure::Code);
+
+    // Wrong ones cost whoever tries, and nobody else.
+    let (b, d) = (Browser::at(HOST, 73), Device::new(b"73"));
+    let eva = made(s, "eva", &b, &d);
+    let (_, c) = ask(s, &b, NOW);
+    struct From<'a>(&'a mut Service, u8);
+    impl client::Transport for From<'_> {
+        fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+            let from = Some(IpAddr::from([10, 9, 0, self.1]));
+            let a = self.0.reply(verb, body, NOW, from);
+            Ok((a.status, a.body))
+        }
+        fn key_file(&mut self) -> Result<String, String> {
+            Ok(self.0.key_file())
+        }
+    }
+    let try_from = |s: &mut Service, from: u8, c: &str| {
+        let name = format!("eva+{c}");
+        client::register(&mut From(s, from), HOST, &name, word, NOW / 1000)
+    };
+    for _ in 0..10 {
+        let no = try_from(s, 1, "AAAAAAAA").unwrap_err();
+        assert_eq!(no, client::Failure::Code);
+    }
+    assert_eq!(try_from(s, 1, &c).unwrap_err(), client::Failure::Wait);
+    assert_eq!(try_from(s, 2, &c).unwrap().who().uid, eva);
+    assert_ne!(eva, uid);
+}
+
+/// SPEC-7.2.14: a code holds for ten minutes, for a browser opened within
+/// ten, and for an account there is.
+#[test]
+fn spec_7_2_14_a_code_is_over_after_ten_minutes_and_with_the_account() {
+    let s = &mut home();
+    let word = "en lång fras om älgar";
+    let take = |s: &mut Service, name: &str, now: u64| {
+        client::register(&mut T(s, now), HOST, name, word, now / 1000)
+    };
     let (b, d) = (Browser::at(HOST, 32), Device::new(b"32"));
     made(s, "eva", &b, &d);
     let ask = |s: &mut Service, now: u64| b.mine(s, "pk-code", tag::PK_CODE, &[], now);
-    let a = ask(s, NOW);
-    let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
-    for _ in 0..5 {
-        assert!(take(s, "eva+AAAAAAAA", NOW).is_err());
-    }
-    assert!(take(s, &format!("eva+{c}"), NOW).is_err(), "five wrong");
     let a = ask(s, NOW);
     let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
     let late = NOW + 10 * 60 * 1000;
@@ -637,16 +755,6 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
 #[test]
 fn spec_7_2_11_a_new_password_ends_every_passkey() {
     let s = &mut home();
-    struct T<'a>(&'a mut Service, u64);
-    impl client::Transport for T<'_> {
-        fn post(&mut self, verb: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-            let a = self.0.reply(verb, body, self.1, None);
-            Ok((a.status, a.body))
-        }
-        fn key_file(&mut self) -> Result<String, String> {
-            Ok(self.0.key_file())
-        }
-    }
     let word = "en lång fras om älgar";
     let ada = client::register(&mut T(s, NOW), HOST, "ada", word, NOW / 1000).unwrap();
     // A browser approved in VyberWeb, which then gets a passkey.

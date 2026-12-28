@@ -341,6 +341,12 @@ pub struct Service {
     held_names: HashMap<String, passkey::Held>,
     /// The codes that give the program an account made in a browser.
     claims: HashMap<Uid, passkey::Claim>,
+    /// Wrong ones of them, by the address that tried.
+    claims_wrong: HashMap<IpAddr, Window>,
+    /// The browsers that were logged in with a passkey, by web key: whose,
+    /// and when the passkey was added (seconds). Not after a restart: the
+    /// person logs in again.
+    by_passkey: HashMap<[u8; 32], (Uid, u64)>,
     /// Whose password a `claim` has replaced ([`Service::replaced`]).
     replaced: Vec<Uid>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so
@@ -440,6 +446,8 @@ impl Service {
             passkeys: Vec::new(),
             held_names: HashMap::new(),
             claims: HashMap::new(),
+            claims_wrong: HashMap::new(),
+            by_passkey: HashMap::new(),
             replaced: Vec::new(),
             waited: HashMap::new(),
             trusted: None,
@@ -808,7 +816,7 @@ impl Service {
             "pk-remove" => self.pk_remove(body, r, now),
             "pk-delete" => self.pk_delete(body, r, now),
             "pk-code" => self.pk_code(body, r, now),
-            "claim" => self.claim(body, r, now),
+            "claim" => self.claim(body, r, now, from),
             "pass" => self.pass(r, now),
             "pass-in" => self.pass_in(r, now),
             _ => return refuse(404, "not found"),

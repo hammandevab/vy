@@ -74,7 +74,7 @@ export async function publicOf(alg, spki, subtle = globalThis.crypto.subtle) {
  * answers { ok: true }, or { ok: false, why } with one of 'avbrutet' (the
  * person said no, or has none here), 'upptaget', 'namnet', 'vänta', 'färsk'
  * (log in again first), 'kod' (the same, with a code from VyberWeb),
- * 'annans' (another account's passkey), 'bytt' (somebody else has logged in
+ * 'ny' (the passkey is not a day old), 'annans' (another account's passkey), 'bytt' (somebody else has logged in
  * here since), 'finns' (this device has one), 'sista' (the only way in, or
  * one too many), 'nekad' and 'nätet'.
  */
@@ -197,7 +197,7 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
     /** A code the program VyberWeb takes this account with, or why not. */
     async code() {
       const r = await id.mine('pk-code', 'vy-id passkey code 1\0');
-      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status);
+      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status, { 409: 'ny' });
     },
     /** The account, and all that sites keep for it here. */
     async destroy() {
@@ -266,6 +266,7 @@ export const WHY = {
   vänta: 'Det blev för många försök. Vänta en stund och försök igen.',
   färsk: 'Logga in en gång till först, så att vi vet att det är du.',
   kod: 'Det var ett tag sedan du loggade in. Logga ut här, och logga in igen med en ny kod från VyberWeb.',
+  ny: 'Passnyckeln är för ny. Med en som har funnits i ett dygn går det att byta lösenord här.',
   annans: 'Passnyckeln hör till ett annat konto. Inget har ändrats. Välj den som hör till det här kontot.',
   bytt: 'Någon annan har loggat in här under tiden. Inget har ändrats. Ladda om sidan.',
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',
@@ -539,10 +540,12 @@ async function start() {
         element('h2', { textContent: 'I programmet VyberWeb' }),
         code ? element('p', { textContent: 'Öppna VyberWeb, tryck på Logga in och skriv det här som namn. Välj ett lösenord som du bara använder där, och tryck Skapa konto. Det gäller i tio minuter.' })
           : element('p', { textContent: has.password
-            ? 'Kontot har ett lösenord för programmet. Har du glömt det, eller tror du att någon annan har det, så väljer du ett nytt. Då loggas kontot ut på alla andra ställen. Ta också bort de passnycklar du inte känner igen.'
+            ? has.passkeys.length
+              ? 'Kontot har ett lösenord för programmet. Har du glömt det, eller tror du att någon annan har det, så väljer du ett nytt. Då loggas kontot ut på alla andra ställen. Ta först bort de passnycklar du inte känner igen: de fungerar annars fortfarande.'
+              : 'Kontot har ett lösenord för programmet. Lägg till en passnyckel, så kan du välja ett nytt lösenord här om du glömmer det. Det går när passnyckeln har funnits i ett dygn.'
             : 'Använd samma konto i programmet på datorn. Du väljer ett lösenord där, och det fungerar sedan också om passnyckeln försvinner.' }),
         code ? element('p', { className: 'code small', textContent: `${who.name}+${code}` }) : null,
-        button(code ? 'Ny kod' : has.password ? 'Byt lösenord' : 'Använd kontot i programmet', programme, 'plain')),
+        has.password && !has.passkeys.length ? null : button(code ? 'Ny kod' : has.password ? 'Byt lösenord' : 'Använd kontot i programmet', programme, 'plain')),
       sites.length ? element('section', {},
         element('h2', { textContent: 'Sajter som får veta vem du är' }),
         element('ul', {}, ...sites.map((s) => row(s, 'loggar in dig utan att fråga', button('Fråga mig igen', async () => { yes.drop(s); return account(who); }, 'link')))),
