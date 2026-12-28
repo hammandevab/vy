@@ -330,6 +330,7 @@ async function main() {
     page.close();
     // A page that has stopped holds no lock and plays nothing (SPEC-E.2.4, SPEC-F.2.6).
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    lockAway();
     padAway();
     silenceAll();
     const why = e instanceof Stopped ? 'den svarade inte i tid och stoppades'
@@ -341,6 +342,8 @@ async function main() {
   const send = (p) => p.catch(stop);
   // Set with the sound below; until then there is nothing to silence.
   let silenceAll = () => {};
+  // With the mouse lock: a page that has stopped holds none, whatever the browser says after.
+  let lockAway = () => {};
   // And with the drawn gamepad: until then it is not there.
   let padAway = () => {};
 
@@ -551,11 +554,19 @@ async function main() {
   /** The keys of the whole screen, as the lock is now (keysToKeep). F11 is the browser's own and gives none. */
   let kept = '';
   const keepKeys = () => {
-    const keys = keysToKeep({ whole: document.fullscreenElement !== null, locked: rules.held() && !ownLock });
+    // While the row asks something the keys are the browser's again, and so
+    // they are when the page has stopped.
+    const locked = rules.held() && !ownLock && document.body.dataset.asking !== '1';
+    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, locked });
     if (kept === String(keys)) return;
     kept = String(keys);
     if (keys) navigator.keyboard?.lock?.(keys)?.catch(() => {});
     else navigator.keyboard?.unlock?.();
+  };
+  lockAway = () => {
+    if (rules.held()) rules.released(true, false);
+    document.body.dataset.lock = '';
+    keepKeys();
   };
   const refuse = (why) => {
     rules.refused();
@@ -888,6 +899,7 @@ async function main() {
     });
     document.body.dataset.asking = '1';
     document.body.dataset.lock = '';
+    keepKeys();
     canvas.dataset.idState = 'asking';
     rowText = `${idHost} vill veta vem du är. Den får ditt namn (${who?.name ?? '?'}), ditt kontonummer och din ID-tjänst (${idHost}).`;
     say(rowText, 'running');
@@ -1058,11 +1070,14 @@ async function main() {
   document.addEventListener('gesturestart', (e) => {
     if (document.body.dataset.phone === '1') e.preventDefault();
   }, { passive: false });
+  /** A mouse or a key has been used here: the row does not go away by itself. */
+  let computer = false;
   // Whoever takes a mouse or a key is at a computer, with a touch screen
   // perhaps: the lock is the browser's own from there on, and the row is
   // back in its place. A mouse has nothing to do under the drawn gamepad:
   // its press lets go of the lock.
   const atComputer = () => {
+    computer = true;
     if (!touching && document.body.dataset.phone !== '1') return;
     touching = false;
     if (ownLock) lockEnds(2);
@@ -1168,7 +1183,8 @@ async function main() {
     window.addEventListener('pointerdown', counts(1), { capture: true, passive: true });
     for (const up of ['pointerup', 'pointercancel']) window.addEventListener(up, counts(-1), { capture: true, passive: true });
     const away = () => {
-      if (stopped || document.body.dataset.phone === '1' || !matchMedia('(pointer: coarse)').matches) return;
+      // Nor for one who has put the drawn gamepad away.
+      if (stopped || computer || choice === 'off' || document.body.dataset.phone === '1') return;
       if (down > 0 || idr.asking()) setTimeout(away, 300);
       else document.body.dataset.phone = '1';
     };

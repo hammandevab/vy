@@ -80,6 +80,31 @@ fn marks_are_kept_apart_from_the_log() {
     assert_eq!(lines, ["spans are no marks"; 2]);
 }
 
+/// An error is a line of the log whatever it begins with: a mark hides
+/// nothing that went wrong.
+#[test]
+fn an_error_is_never_a_mark() {
+    let said = |level: i32| {
+        let wat = format!(
+            r#"(module
+            (import "vy" "log" (func $log (param i32 i32 i32) (result i32)))
+            (memory (export "memory") 2)
+            (data (i32.const 0) "span: a")
+            (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+            (func (export "vy_frame") (param i32) (result i32)
+                (call $log (i32.const {level}) (i32.const 0) (i32.const 7)))
+            (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+            (func (export "vy_resize") (param i32 i32 f32))
+            (func (export "vy_suspend") (result i32) i32.const 0)
+            (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#
+        );
+        let rt = run(&wat::parse_str(wat).unwrap(), true);
+        (rt.logs().len(), rt.parts().len())
+    };
+    assert_eq!(said(vy_abi::level::DEBUG), (0, 3));
+    assert_eq!(said(vy_abi::level::ERROR), (1, 0));
+}
+
 /// A client does not keep them: there `log` is as SPEC-5.2.1 says of every
 /// line, and the frame costs the same.
 #[test]

@@ -5,7 +5,9 @@
 //! says how much room there is left, in one place, and warns in time.
 
 use crate::FrameCost;
-use vy_manifest::{Package, MAX_MANIFEST_BYTES, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES};
+use vy_manifest::{
+    Package, MAX_MANIFEST_BYTES, MAX_MODULE_BYTES, MAX_RESOURCES_BYTES, MAX_RESOURCE_BYTES,
+};
 use vy_runtime::{check_abi_bytes, compile_limit, FRAME_BUDGET_FUEL};
 
 /// The share of a limit, in per cent, from which it is warned of.
@@ -89,12 +91,19 @@ pub fn room_left(package: &Package, costs: &[FrameCost]) -> Vec<Limit> {
         then,
     };
     let resources: u64 = package.resources.iter().map(|r| r.len() as u64).sum();
-    let mut all = vec![
+    let mut all =
+        vec![
         bytes(
             "resources",
             resources,
             MAX_RESOURCES_BYTES,
             "above it the package is refused (SPEC-4.1.5): smaller images and models, or fewer",
+        ),
+        bytes(
+            "largest resource",
+            package.resources.iter().map(|r| r.len() as u64).max().unwrap_or(0),
+            MAX_RESOURCE_BYTES,
+            "above it the package is refused (SPEC-4.1.5): make two of it",
         ),
         bytes(
             "manifest",
@@ -174,8 +183,17 @@ pub fn room_left(package: &Package, costs: &[FrameCost]) -> Vec<Limit> {
         ));
     }
     if let Some(models) = worst(|c| c.model_bytes).filter(|b| *b > 0) {
+        all.push(count(
+            "living models",
+            "",
+            worst(|c| u64::from(c.models)).unwrap_or(0),
+            u64::from(vy_abi::m3::MAX_MODELS),
+            "above it m3_model answers E_QUOTA (SPEC-D.4.4): put what stands together in one \
+             (vy_sdk::m3::RawModel::add), and draw many of the same with one model"
+                .into(),
+        ));
         all.push(bytes(
-            "models",
+            "bytes of models",
             models,
             MODELS,
             "above it m3_model answers E_QUOTA (SPEC-D.4.4): drop what no place near needs \
