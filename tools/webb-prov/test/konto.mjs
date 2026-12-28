@@ -470,10 +470,19 @@ try {
   await open(`http://${hostA}/konto`);
   s = await until((x) => x.state === 'konto');
   check(s.h1 === 'ada_l' && s.buttons.includes('Byt lösenord'), `it has a password now, which can be changed: ${s.buttons.join(', ')}`);
-  // A new one takes a passkey that has been the account's for a day; that it works then is tried in Rust.
+  // A new one, for whoever forgot it or lost the identity: the old identity is nobody's.
   await press('Byt lösenord');
-  s = await until((x) => x.said.startsWith('Passnyckeln är för ny'));
-  check(s.said.startsWith('Passnyckeln är för ny') && s.state === 'konto', `with a passkey of today: "${s.said}"`);
+  await until((x) => x.buttons.includes('Ny kod'));
+  const newer = await evaluate(`document.querySelector('.code')?.textContent ?? ''`);
+  const anew = vyId(['register', hostA, newer, '--file', join(dirs[1], 'ada-2.id')], 'en annan fras om björnar');
+  const renewed = (file) => {
+    try {
+      return vyId(['renew', '--file', join(dirs[1], file)]);
+    } catch (e) {
+      return `error ${e.stderr}`;
+    }
+  };
+  check(/ada_l/.test(anew) && renewed('ada.id').startsWith('error') && !renewed('ada-2.id').startsWith('error'), 'with another password the identity that was before is refused, and the new one is not');
   await press('Logga ut');
   await until((x) => x.state === 'ute');
 

@@ -107,3 +107,22 @@ under tiden. *Säkert.* Ingen säger till ägaren. *Förslag före den första i
 **Bevis.** Gröna hos mig på `10ce99c`: `passkey_tests` (18) och `connect_tests` (11), och mina egna prov. CI har inte kört grenen.
 
 **Slutlig rekommendation: Merge**, efter PR 163 och 164, när meningen i fynd 8 är rättad och CI är grönt.
+
+### Passnyckeln vid en öppen dator: `8fde71f` och `c332140`
+
+Mot angriparen håller de: tio minuter har blivit en, en ny passnyckel får inte ta bort en äldre, och fynd 8:s mening är rättad. Men de drabbar ägaren.
+
+10. **Hinder: ägaren till ett konto från VyberWeb kan inte längre ta bort en främmande passnyckel, och främlingen hinner före** (`passkey.rs`, `stands`).
+    *Säkert.* Ada godkände en främmande kod, och främlingen lade till en egen passnyckel. En timme senare loggade Ada in med en ny kod för att ta bort
+    den. Svaret var att logga in med en passnyckel, och den enda som fanns var främlingens. Med en ny egen fick hon vänta ett dygn. Främlingens är
+    äldre och blir gammal nog först: den tog då bort Adas och fick koden till hela kontot. Före ändringen gick det att ta bort den direkt. `koppla` och
+    hotanalysen säger fortfarande att det görs på `/konto`. Kvar finns bara `vy-cli id password`.
+    *Förslag:* låt VyberWeb ta bort passnycklar på `koppla`, med identitetens eget intyg som `webb-remove`. Det har inte främlingen.
+11. **Bör rättas samtidigt: en passnyckel till kan bli omöjlig att lägga till** (`konto.mjs:161`, `FRESH_PASSKEY_S`). *Säkert i tjänsten, läst i sidan.* Sidan
+    gör passnyckeln först och får veta efteråt att inloggningen är för gammal. Har det gått en minut får personen alltså logga in och göra den en gång till.
+    Tar det mer än en minut, som med en annan telefon och en QR-kod, blir det nej igen, fast sidan själv ger två minuter.
+    *Förslag:* fråga om inloggningen före, och räkna minuten till när passnyckeln börjar göras.
+12. **Ringa: "utloggad" gäller bara tills servern startar om.** *Läst.* Vilken passnyckel en webbläsare kom in med finns bara i minnet.
+
+**Slutlig rekommendation, ändrad: Merge efter fynd 10, helst också 11.** Jag läste `c332140` och körde ett eget prov. Det som låg ocommittat i `vy-c` är
+inte granskat, men löser inte fynd 10.

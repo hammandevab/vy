@@ -164,6 +164,9 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
       // One a device, or the new one would be written over the old there.
       const has = await this.list();
       if (has.status !== 200) return of(has.status);
+      // Whether it will be taken is asked first: making one may take a while, with another telephone.
+      const may = await id.mine('pk-adding', 'vy-id passkey adding 1\0');
+      if (may.status !== 200) return of(may.status);
       const { passkey, why } = await make(who.uid, who.name, has.passkeys.map((k) => k.raw));
       if (!passkey) return no(why);
       const r = await id.mine('pk-add', 'vy-id passkey add 1\0', { before: passkey });

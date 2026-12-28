@@ -362,9 +362,11 @@ med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
 | `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut; sist hur många passnycklar kontot har |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
+| `webb-passkeys` | nonce, intyg med identitetens eget certifikat | – ; alla passnycklar är borttagna och alla webbläsare utloggade |
 | `pk-name` | namnet, webbnyckel, nonce, signatur med webbnyckeln | numret kontot får; namnet hålls i fem minuter |
 | `pk-register` | namnet, webbnyckel, nonce, signatur, passnyckelns id och publika halva | – ; webbläsaren är kopplad |
 | `pk-login` | vilket konto (16 byte), webbnyckel, passnyckelns id, authenticatorData, clientDataJSON, dess signatur, nonce, signatur med webbnyckeln | – ; webbläsaren är kopplad |
+| `pk-adding` | vilket konto, webbnyckel, nonce, signatur | – ; `pk-add` därifrån går bra i fem minuter |
 | `pk-add` | passnyckelns id och publika halva, vilket konto, webbnyckel, nonce, signatur | – |
 | `pk-list` | vilket konto, webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
 | `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, vilket konto, webbnyckel, nonce, signatur | – |

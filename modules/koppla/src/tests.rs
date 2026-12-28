@@ -278,7 +278,8 @@ fn spec_7_2_7_the_browsers_are_listed_and_removed() {
     assert_eq!(sent, want);
     assert_eq!(p.status, Status::Listed(2, 1));
     let l = p.layout().unwrap();
-    assert_eq!(l.rows.len(), 2);
+    assert_eq!(l.rows.len(), 3);
+    assert_eq!(l.rows[2].2, "En passnyckel");
     assert_eq!(l.rows[0].2, "Kopplad 2026-12-19, gäller till 2027-01-18");
     answer(&mut p, "nonce", 200, nonce_answer(3));
     // The client answered the first request: a second may be asked.
@@ -292,6 +293,24 @@ fn spec_7_2_7_the_browsers_are_listed_and_removed() {
     assert_eq!(&sent[..9], &[VERSION, 2, 2, 2, 2, 2, 2, 2, 2]);
     assert_eq!(p.status, Status::Removed);
     assert_eq!(p.paired.as_ref().map(Vec::len), Some(1));
+    // The passkeys go with one press, and every browser with them
+    // (granskning 0207, fynd 10).
+    answer(&mut p, "nonce", 200, nonce_answer(4));
+    mock::with(|h| h.id_waiting = false);
+    let l = p.layout().unwrap();
+    assert_eq!(l.rows.len(), 2);
+    click(&mut p, l.rows[1].1);
+    p.event(Event::IdSigned {
+        request: 3,
+        assertion: Ok(b"VYA1 passkeys"),
+    });
+    let sent = answer(&mut p, "webb-passkeys", 200, vec![VERSION]);
+    let mut want = vec![VERSION];
+    want.extend([4u8; NONCE]);
+    want.extend(b"VYA1 passkeys");
+    assert_eq!(sent, want);
+    assert_eq!(p.status, Status::PasskeysRemoved);
+    assert!(p.layout().unwrap().rows.is_empty());
 }
 
 /// The page as a frame at 800 and at 400 wide: the card inside the

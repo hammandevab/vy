@@ -39,7 +39,7 @@ ställer inte in något.
 | En länk till inloggningen som leder till en falsk sajt, också för den som säger nej | Ett nej stannar på tjänstens sida, med en länk tillbaka |
 | Ett pass används som intyg eller certifikat, eller tvärtom | Var sak signeras med sin egen etikett (`vy_id::tag`), och ett pass har sina egna första byte |
 | Den som lånar datorn lägger till en egen passnyckel eller en publiceringsnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot, godkänna en assistent och göra en nyckel kräver en inloggning alldeles nyss (en minut, eller tio för ett konto utan passnyckel), alltså personens passnyckel igen. `/_vy/sidor/open`, som VyberWeb använder, tar inte emot en webbläsares certifikat alls |
-| Den som en gång fick sin webbläsare godkänd på `koppla` lägger till en egen passnyckel | Den syns på `/konto` och räknas på `koppla`, som säger var den tas bort. Den loggar in igen tills någon gör det, eller byter lösenord. **Den som godkänner någon annans kod ger bort mer än 30 dagar**, och sidan säger det innan |
+| Den som en gång fick sin webbläsare godkänd på `koppla` lägger till en egen passnyckel | Den räknas på `koppla` i VyberWeb, och därifrån tar ägaren bort alla passnycklar och webbläsare med ett tryck, hur gamla de än är: det kan bara den som har identiteten. Den loggar in igen tills någon gör det, eller byter lösenord. **Den som godkänner någon annans kod ger bort mer än 30 dagar**, och sidan säger det innan |
 | Någon annan har personens lösenord eller en nyckel | Ett nytt lösenord avslutar varje webbläsare, passnyckel, session, publiceringsnyckel och assistent. Går det inte att skriva ner säger servern det |
 | En server som dör mitt i ett borttaget konto | När den startar tar den bort det som hör till konton som är borttagna |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
@@ -69,6 +69,8 @@ ställer inte in något.
 - **Att byta lösenordet med en kod tar inte bort passnycklarna**, för det är en av dem som gör det. En främmande som
   har funnits i mer än ett dygn är kvar tills personen tar bort den på samma sida. Den visar bara när var och en
   lades till. Ett nytt lösenord med `vy-cli id password` tar bort alla.
+- **Vilken passnyckel en webbläsare kom in med** finns bara i minnet. Efter en omstart loggar en borttagen passnyckel
+  inte ut sin webbläsare; det gör `/konto` och `koppla`.
 - **Dör servern precis när lösenordet har bytts** kan kontots publiceringsnycklar vara kvar efter omstarten. De syns
   och tas bort på `/bygg`.
 - **Den som driver tjänsten kan stänga ett kontots sidor men inte dess inloggning.**

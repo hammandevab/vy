@@ -175,6 +175,8 @@ enum Action {
     Approve([u8; CODE_LEN]),
     List,
     Remove([u8; 8]),
+    /// Every passkey of the account, and every browser with them.
+    Passkeys,
 }
 
 impl Action {
@@ -184,6 +186,7 @@ impl Action {
             Action::Approve(_) => "webb-approve",
             Action::List => "webb-list",
             Action::Remove(_) => "webb-remove",
+            Action::Passkeys => "webb-passkeys",
         }
     }
 
@@ -191,7 +194,7 @@ impl Action {
     fn head(&self) -> &[u8] {
         match self {
             Action::Inspect(code) | Action::Approve(code) => code,
-            Action::List => &[],
+            Action::List | Action::Passkeys => &[],
             Action::Remove(id) => id,
         }
     }
@@ -282,6 +285,7 @@ enum Status {
     /// So many browsers, and so many passkeys.
     Listed(usize, u8),
     Removed,
+    PasskeysRemoved,
     /// The service said no, with its status.
     Service(i32),
     /// The client gave no assertion, or refused to ask for one.
@@ -374,7 +378,11 @@ impl Status {
             ),
             Status::Removed => (
                 "Borttagen",
-                s("Webbläsaren är utloggad. Har den en passnyckel kan den logga in igen: den tar du bort på sajtens sida /konto."),
+                s("Webbläsaren är utloggad. Har den en passnyckel kan den logga in igen, tills du tar bort den också."),
+            ),
+            Status::PasskeysRemoved => (
+                "Borttagna",
+                s("Kontot har inga passnycklar kvar, och alla webbläsare är utloggade. Du är kvar här i VyberWeb."),
             ),
             Status::Service(404) => (
                 "Koden finns inte",
@@ -460,6 +468,8 @@ pub struct Page {
     step: Option<Step>,
     status: Status,
     paired: Option<Vec<Paired>>,
+    /// How many passkeys the account has, as the list said.
+    passkeys: u8,
 }
 
 const TITLE: &str = "Koppla en webbläsare";
@@ -641,6 +651,7 @@ impl Page {
                 Some((list, keys)) => {
                     let n = list.len();
                     self.paired = Some(list);
+                    self.passkeys = keys;
                     Status::Listed(n, keys)
                 }
                 None => Status::Service(500),
@@ -650,6 +661,11 @@ impl Page {
                     list.retain(|p| p.id != id);
                 }
                 Status::Removed
+            }
+            (200, Action::Passkeys) => {
+                self.paired = Some(Vec::new());
+                self.passkeys = 0;
+                Status::PasskeysRemoved
             }
             (s, _) if s == VyError::Denied.code() => Status::WebView,
             (s, _) if s < 0 => Status::Net,
@@ -710,12 +726,19 @@ impl Page {
         let list = Rect::new(x, y, BUTTON_W.min(w), BUTTON_H);
         y += BUTTON_H + GAP;
         let mut rows = Vec::new();
-        for p in self.paired.iter().flatten() {
-            let text = format!(
+        let browsers = self.paired.iter().flatten().map(|p| {
+            format!(
                 "Kopplad {}, gäller till {}",
                 day_of(p.approved),
                 day_of(p.ends)
-            );
+            )
+        });
+        let keys = match self.passkeys {
+            0 => None,
+            1 => Some(String::from("En passnyckel")),
+            n => Some(format!("{n} passnycklar")),
+        };
+        for text in browsers.chain(keys) {
             let button = Rect::new(x + w - 100.0_f32.min(w), y, 100.0_f32.min(w), ROW_H - 8.0);
             rows.push((
                 Rect::new(x, y + 8.0, (w - 112.0).max(0.0), ROW_H - 8.0),
@@ -740,12 +763,12 @@ impl Page {
 }
 
 /// What the list says of the account's passkeys, which log a browser in
-/// without a code and are seen on the site's own page.
+/// without a code: each is seen on the site's own page, `/konto`.
 fn passkeys(n: u8) -> String {
     match n {
         0 => String::new(),
-        1 => " Kontot har också en passnyckel, som loggar in utan kod. Den ser du på sajtens sida /konto.".into(),
-        n => format!(" Kontot har också {n} passnycklar, som loggar in utan kod. Dem ser du på sajtens sida /konto."),
+        1 => " Kontot har också en passnyckel, som loggar in utan kod. Ta bort den om den inte är din.".into(),
+        n => format!(" Kontot har också {n} passnycklar, som loggar in utan kod. Ta bort dem om någon inte är din."),
     }
 }
 
@@ -790,7 +813,7 @@ impl App for Page {
             code: TextBox::new(ID_CODE).with_max_len(9),
             approve: Button::new(ID_APPROVE),
             list: Button::new(ID_LIST),
-            remove: (0..PAIRINGS as i32)
+            remove: (0..=PAIRINGS as i32)
                 .map(|i| Button::new(ID_REMOVE - i))
                 .collect(),
             nonce: None,
@@ -801,6 +824,7 @@ impl App for Page {
             step: None,
             status: Status::Idle,
             paired: None,
+            passkeys: 0,
         };
         // The first nonce, so that a press can be signed at once; and where
         // the page runs: the service answers this, the web view does not.
@@ -905,11 +929,14 @@ impl App for Page {
                     self.begin(Action::List);
                     ui.set_redraw();
                 }
-                let ids: Vec<[u8; 8]> = self.paired.iter().flatten().map(|p| p.id).collect();
-                for ((_, at, _), (button, id)) in l.rows.iter().zip(self.remove.iter_mut().zip(ids))
+                // As the rows stand: the browsers, and the passkeys last.
+                let each = self.paired.iter().flatten().map(|p| Action::Remove(p.id));
+                let each: Vec<Action> = each.chain([Action::Passkeys]).collect();
+                for ((_, at, _), (button, act)) in
+                    l.rows.iter().zip(self.remove.iter_mut().zip(each))
                 {
                     if button.event(&mut ui, *at, &theme).activated() {
-                        self.begin(Action::Remove(id));
+                        self.begin(act);
                         ui.set_redraw();
                         break;
                     }

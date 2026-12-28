@@ -216,6 +216,9 @@ pub const WRONG_CLAIMS_HOUR: u32 = 10;
 /// long to see it and to remove it (granskning 0207, fynd 1).
 pub const SETTLED_S: u64 = 24 * 3600;
 
+/// How long a person has to make one more passkey, in milliseconds.
+const ADDING_MS: u64 = 5 * 60 * 1000;
+
 /// No account's number: a request that is for whoever is logged in.
 const ANYBODY: Uid = [0; 16];
 
@@ -682,15 +685,35 @@ impl Service {
         Ok((uid, name, fresh))
     }
 
-    /// `pk-add`: one more passkey for the account, from a browser opened
-    /// moments ago.
-    pub(super) fn pk_add(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
-        let (id, public) = Service::credential(&mut r)?;
-        let (uid, _, fresh) = match self.by_browser(tag::PK_ADD, body, r, now)? {
+    /// `pk-adding`: the person is about to make one more passkey, in a
+    /// browser opened moments ago. That may take longer than moments, with
+    /// another telephone and its camera, so `pk-add` from this browser is
+    /// good for [`ADDING_MS`] from here (granskning 0207, fynd 11).
+    pub(super) fn pk_adding(&mut self, body: &[u8], r: R<'_>, now: u64) -> Option<Answer> {
+        let (_, key, fresh) = match self.by_browser(tag::PK_ADDING, body, r, now)? {
             Ok(who) => who,
             Err(no) => return Some(no),
         };
         if !fresh {
+            return Some(refuse(401, "log in again first"));
+        }
+        self.adding.retain(|_, until| now < *until);
+        self.adding.insert(key, now + ADDING_MS);
+        let mut w = W::new();
+        w.u8(VERSION);
+        Some(ok(w))
+    }
+
+    /// `pk-add`: one more passkey for the account, from a browser opened
+    /// moments ago.
+    pub(super) fn pk_add(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
+        let (id, public) = Service::credential(&mut r)?;
+        let (uid, key, fresh) = match self.by_browser(tag::PK_ADD, body, r, now)? {
+            Ok(who) => who,
+            Err(no) => return Some(no),
+        };
+        let begun = self.adding.remove(&key).is_some_and(|until| now < until);
+        if !fresh && !begun {
             return Some(refuse(401, "log in again first"));
         }
         if self.passkeys.iter().any(|p| p.id == id) {
@@ -789,8 +812,8 @@ impl Service {
 
     /// Whether the browser of web key `key` was logged in with a passkey
     /// that may decide over the ways into the account `uid`: one that has
-    /// been the account's for [`SETTLED_S`], or that was there no later
-    /// than what it decides over, added at `than`. Without this a browser
+    /// been the account's for [`SETTLED_S`], that the account was made with,
+    /// or that was there no later than what it decides over, added at `than`. Without this a browser
     /// that was let in once could add a passkey of its own and put the
     /// person out (granskning 0206, fynd 24; 0207, fynd 1).
     fn stands(&self, uid: &Uid, key: &[u8; 32], than: Option<u64>, now: u64) -> Result<(), Answer> {
@@ -802,7 +825,9 @@ impl Service {
             });
         };
         let settled = now / 1000 >= with.added + SETTLED_S;
-        match settled || than.is_some_and(|t| with.added <= t) {
+        let live = self.accounts.get(uid).and_then(|a| a.live.as_ref());
+        let first = live.is_some_and(|l| with.added <= l.created);
+        match settled || first || than.is_some_and(|t| with.added <= t) {
             true => Ok(()),
             false => Err(new()),
         }

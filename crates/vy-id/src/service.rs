@@ -157,7 +157,7 @@ const COST: &str = "the password's key is not made at the cost this service says
 
 /// What is asked of the service that has the accounts, and of no site that
 /// takes them from it.
-const OWN_VERBS: [&str; 16] = [
+const OWN_VERBS: [&str; 17] = [
     "params",
     "register",
     "login",
@@ -167,6 +167,7 @@ const OWN_VERBS: [&str; 16] = [
     "pk-name",
     "pk-register",
     "pk-login",
+    "pk-adding",
     "pk-add",
     "pk-list",
     "pk-remove",
@@ -356,6 +357,9 @@ pub struct Service {
     claims: HashMap<Uid, passkey::Claim>,
     /// Wrong ones of them, by the address that tried.
     claims_wrong: HashMap<IpAddr, Window>,
+    /// The browsers whose person is making one more passkey, by web key,
+    /// and until when they may bring it ([`Service::pk_adding`]).
+    adding: HashMap<[u8; 32], u64>,
     /// What each browser was logged in with, by its web key, when that was
     /// a passkey. Not after a restart: the person logs in again.
     by_passkey: HashMap<[u8; 32], passkey::With>,
@@ -460,6 +464,7 @@ impl Service {
             held_names: HashMap::new(),
             claims: HashMap::new(),
             claims_wrong: HashMap::new(),
+            adding: HashMap::new(),
             by_passkey: HashMap::new(),
             replaced: Vec::new(),
             waited: HashMap::new(),
@@ -831,6 +836,8 @@ impl Service {
             "webb-approve" => self.webb_approve(r, now),
             "webb-list" => self.webb_list(r, now),
             "webb-remove" => self.webb_remove(r, now),
+            "webb-passkeys" => self.webb_passkeys(r, now),
+            "pk-adding" => self.pk_adding(body, r, now),
             "pk-name" => self.pk_name(body, r, now, from),
             "pk-register" => self.pk_register(body, r, now, from),
             "pk-login" => self.pk_login(body, r, now),

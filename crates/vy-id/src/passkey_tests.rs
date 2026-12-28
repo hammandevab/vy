@@ -594,8 +594,16 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
         (a.status, String::from_utf8_lossy(&a.body[1..]).to_string())
     };
     let day = 24 * 3600 * 1000;
-    assert_eq!(b.login(s, &d, NOW + day - 2_000).status, 200);
-    assert_eq!(ask(s, &b, NOW + day - 1_000).0, 425, "a new passkey");
+    // The one the account was made with is as old as the account; one that
+    // came after it waits.
+    assert_eq!(b.login(s, &d, NOW + 1_000).status, 200);
+    assert_eq!(ask(s, &b, NOW + 1_000).0, 200);
+    let second = Device::new(b"31-2");
+    assert_eq!(b.add(s, &second, NOW + 1_000).status, 200);
+    assert_eq!(b.login(s, &second, NOW + day).status, 200);
+    assert_eq!(ask(s, &b, NOW + day).0, 425, "a new passkey");
+    assert_eq!(b.login(s, &second, NOW + day + 1_000).status, 200);
+    assert_eq!(ask(s, &b, NOW + day + 1_000).0, 200);
     let later = NOW + day;
     let other = Browser::at(HOST, 33);
     for browser in [&other, &b] {
@@ -648,18 +656,19 @@ fn review_0207_a_paired_browser_does_not_take_the_account() {
         let a = b.mine(s, "pk-code", tag::PK_CODE, &[], now);
         (a.status, String::from_utf8_lossy(&a.body[1..]).to_string())
     };
-    pair(s, &ada, NOW);
-    assert_eq!(ask(s, &thief, NOW).0, 425, "paired with a code");
+    let soon = NOW + 5_000;
+    pair(s, &ada, soon);
+    assert_eq!(ask(s, &thief, soon).0, 425, "paired with a code");
     // With a passkey it adds, and logs in with.
     let theirs = Device::new(b"71");
-    assert_eq!(thief.add(s, &theirs, NOW).status, 200);
-    assert_eq!(thief.login(s, &theirs, NOW).status, 200);
-    assert_eq!(ask(s, &thief, NOW).0, 425, "a passkey of a moment ago");
-    let gone = thief.mine(s, "pk-delete", tag::PK_DELETE, &[], NOW);
+    assert_eq!(thief.add(s, &theirs, soon).status, 200);
+    assert_eq!(thief.login(s, &theirs, soon).status, 200);
+    assert_eq!(ask(s, &thief, soon).0, 425, "a passkey of a moment ago");
+    let gone = thief.mine(s, "pk-delete", tag::PK_DELETE, &[], soon);
     assert_eq!(gone.status, 425, "nor is the account its to remove");
     // The person sees it and changes the password: all of it is out.
     client::change_password(&mut T(s, NOW), &ada, "en annan fras om björnar").unwrap();
-    assert_eq!(thief.login(s, &theirs, NOW).status, 403);
+    assert_eq!(thief.login(s, &theirs, soon).status, 403);
 
     // A passkey of the person's own, two days old, and a code.
     let (b, d) = (Browser::at(HOST, 72), Device::new(b"72"));
@@ -1054,4 +1063,72 @@ fn review_0206_a_new_passkey_puts_out_no_older_one() {
     assert_eq!(c.login(s, &new, then + 1_000).status, 200);
     assert_eq!(c.remove(s, 0, &of(b"83"), then + 1_000).status, 425);
     assert_eq!(c.remove(s, 0, &of(b"84"), then + 1_000).status, 200);
+}
+
+/// Granskning 0207, fynd 10: whoever has the account in VyberWeb puts out
+/// every passkey and every browser from there, whatever came first and
+/// however old it is; nobody else does.
+#[test]
+fn review_0207_the_program_puts_out_every_passkey() {
+    let s = &mut home();
+    let word = "en lång fras om älgar";
+    let ada = client::register(&mut T(s, NOW), HOST, "ada", word, NOW / 1000).unwrap();
+    let (thief, theirs) = (Browser::at(HOST, 91), Device::new(b"91"));
+    let speaks = |s: &mut Service, verb: &str, head: &[u8], now: u64| {
+        let n = nonce(s, now);
+        let yes = ada.assert(&format!("vy://{HOST}"), &n).unwrap();
+        s.reply(verb, &[&[VERSION][..], head, &n, &yes].concat(), now, None)
+    };
+    let begun = NOW + 5_000;
+    let code = thief.code(s, begun);
+    assert_eq!(speaks(s, "webb-approve", &code, begun).status, 200);
+    assert_eq!(thief.add(s, &theirs, begun).status, 200);
+    // Another account's is not touched.
+    let (b, d) = (Browser::at(HOST, 92), Device::new(b"92"));
+    let eva = made(s, "eva", &b, &d);
+    let hour = begun + 3_600_000;
+    assert_eq!(thief.login(s, &theirs, hour).status, 200);
+    let listed = speaks(s, "webb-list", &[], hour);
+    assert_eq!((listed.body[1], *listed.body.last().unwrap()), (1, 1));
+    // Not with a browser's certificate, though it is the account's.
+    let cert = thief.cert(s, hour).unwrap();
+    let n = nonce(s, hour);
+    let web = thief.assertion(&cert, &format!("vy://{HOST}"), &n);
+    let no = s.reply(
+        "webb-passkeys",
+        &[&[VERSION][..], &n, &web].concat(),
+        hour,
+        None,
+    );
+    assert_eq!(no.status, 403, "{}", said(&no));
+    assert_eq!(speaks(s, "webb-passkeys", &[], hour).status, 200);
+    assert!(thief.who(s, hour).is_none());
+    assert_eq!(thief.login(s, &theirs, hour).status, 403);
+    let listed = speaks(s, "webb-list", &[], hour);
+    assert_eq!((listed.body[1], *listed.body.last().unwrap()), (0, 0));
+    assert_eq!(b.who(s, hour).unwrap().uid, eva);
+}
+
+/// Granskning 0207, fynd 11: the time it takes to make a passkey is not
+/// the time since the login: whoever may add one when they begin may bring
+/// it for five minutes, once, from that browser.
+#[test]
+fn review_0207_a_passkey_may_take_minutes_to_make() {
+    let s = &mut home();
+    let (b, d) = (Browser::at(HOST, 93), Device::new(b"93"));
+    made(s, "ada", &b, &d);
+    let adding = |s: &mut Service, now: u64| {
+        let a = b.mine(s, "pk-adding", tag::PK_ADDING, &[], now);
+        a.status
+    };
+    let minute = 60_000;
+    assert_eq!(adding(s, NOW + minute), 401, "a minute after the login");
+    assert_eq!(adding(s, NOW + minute - 1_000), 200);
+    let more = |n: u8| Device::new(&[93, n]);
+    assert_eq!(b.add(s, &more(1), NOW + 5 * minute).status, 200);
+    assert_eq!(b.add(s, &more(2), NOW + 5 * minute).status, 401, "once");
+    let late = NOW + 10 * minute;
+    assert_eq!(b.login(s, &d, late).status, 200);
+    assert_eq!(adding(s, late), 200);
+    assert_eq!(b.add(s, &more(3), late + 5 * minute).status, 401);
 }

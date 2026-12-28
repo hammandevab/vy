@@ -100,6 +100,8 @@ pub mod tag {
     pub const PK_REGISTER: &[u8] = b"vy-id passkey register 1\0";
     /// A passkey's answer, brought by the browser it logs in.
     pub const PK_LOGIN: &[u8] = b"vy-id passkey login 1\0";
+    /// One more passkey is about to be made.
+    pub const PK_ADDING: &[u8] = b"vy-id passkey adding 1\0";
     /// One more passkey.
     pub const PK_ADD: &[u8] = b"vy-id passkey add 1\0";
     /// What the account has.
