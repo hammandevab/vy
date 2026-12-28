@@ -1344,6 +1344,7 @@ manifestet vilka knappar ditt spel använder och vad som ska stå på dem, så s
 
 Bara de knappar du nämner ritas. Knapparna är `A`, `B`, `X`, `Y`, `LB`, `RB`, `SELECT`, `START`, `LS`, `RS`,
 `UP`, `DOWN`, `LEFT` och `RIGHT`, och texten är högst tio tecken; en tom text ger knappens eget tecken.
+De stora knapparna `A`, `B`, `X` och `Y` rymmer omkring sju tecken och de små omkring fem; det som inte får plats klipps.
 `"no_stick": true` tar bort spaken och `"no_look": true` att höger tumme vrider blicken. Spelet får samma
 händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
 ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).

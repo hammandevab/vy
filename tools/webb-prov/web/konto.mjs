@@ -51,7 +51,9 @@ export function askedBy(search, here) {
 
 /** A path on a site, and nothing that could lead off it; or null. */
 export function wayBack(path) {
-  return typeof path === 'string' && /^\/(?!\/)[\w~./-]{0,200}$/.test(path) && !path.includes('//') ? path : null;
+  return typeof path === 'string' && /^\/(?!\/)[\w~./-]{0,200}$/.test(path) && !path.includes('//')
+    // `/webb/../` is `/` to a browser (granskning 0206, fynd 22).
+    && !path.split('/').some((p) => p === '.' || p === '..') ? path : null;
 }
 
 /** The public half of a new passkey as the service takes it: its kind, and the point or the modulus and exponent. */
@@ -425,6 +427,8 @@ async function start() {
 
   // ---- somebody is ----
   const goBack = async (who) => {
+    // The question was about this account, whoever has logged in in another tab since.
+    if (hexOf((await id.who())?.uid ?? new Uint8Array(0)) !== hexOf(who.uid)) return { ok: false, why: 'bytt' };
     const pass = await id.pass(asked.site, asked.code);
     if (!pass) return { ok: false, why: 'nätet' };
     yes.add(asked.site, who.uid);

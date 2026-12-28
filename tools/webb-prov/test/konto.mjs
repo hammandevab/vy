@@ -41,7 +41,7 @@ const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
     { sajt: 'spel.example.org:0', kod: code }, { sajt: 'x'.repeat(201), kod: code }, { sajt: 'evil.org\\.example.org', kod: code },
   ].filter((q) => to({ till: '/webb/hopp', ...q }) !== null);
   // Nor one whose way back is not to the web view, which takes the pass out of the address.
-  for (const till of ['/', '/webb', '/konto', '//evil.org/webb/', undefined]) if (to({ sajt: 'spel.example.org', kod: code, ...(till && { till }) })) no.push(till);
+  for (const till of ['/', '/webb', '/konto', '//evil.org/webb/', '/webb/../', '/webb/x/../../konto', '/webb/./..', undefined]) if (to({ sajt: 'spel.example.org', kod: code, ...(till && { till }) })) no.push(till);
   check(no.length === 0, `no site at all: ${JSON.stringify(no)}`);
   const off = ['//evil.org', '/\\evil.org', 'https://evil.org', 'javascript:alert(1)', '', '/a//b', '/x?y', '/x#y', '/%2f%2fevil.org', `/${'a'.repeat(201)}`, null]
     .filter((p) => wayBack(p) !== null);

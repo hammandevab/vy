@@ -59,3 +59,27 @@ bara användarens egen mapp och tar bort allt den lade dit. Texten på knapparna
 `242623d` när jag skrev det här.
 
 **Rekommendation.** Merge efter fynd 1, som är en rad i stilmallen och ett prov, när CI är grönt. Resten kan vänta.
+
+## Efter granskningen
+
+Granskat: `61d28df` och `04ef2fb`. Jag skrev dem inte.
+
+| Fynd | Läge |
+| --- | --- |
+| 1 Text utanför knappen | Rättat: den klipps vid kanten, och `served.mjs` mäter det med tio W (läst, inte kört här) |
+| 2 Tecken som vänder eller staplas | Rättat: specen och manifestet nekar dem, och testet är grönt hos mig |
+| 3 SHA-256 | Lämnas: GitHub visar summan för varje fil i ett släpp, och ägaren ändrar texten på provbyggets sida |
+| 4 Kommentaren | Rättat |
+| 5 Ett rött test | Rättat, men två till är röda (fynd 6) |
+
+6. **Hinder: två äldre prov känner inte till installeraren.** *Säkert.* Jag körde bara `release.rs` förra gången och missade dem.
+   - `review_0091_the_publication_runs_as_written_and_stops_on_a_key` gör `gates` rött i CI på `04ef2fb`. Det faller först på att de nya jobben har
+     egna `permissions`. Rättas bara det faller det igen, för provets låtsas-`gh` har ingen installerare att ladda ner. Listan över väntade
+     anrop behöver också den nya filen.
+   - `review_0114_the_first_publication_makes_the_pre_release_with_both_names` är också rött hos mig.
+
+   Det är proven som är gamla. Det nya jobbet ger inga fler rättigheter: de två nya läser bara, och bara `publicera` skriver.
+7. **Ringa: långa ord syns nu inte hela på de små knapparna.** "Mycket län" är 48 px på en knapp som är 29. SDK.md säger bara "högst tio
+   tecken". *Förslag:* skriv att `START`, `SELECT`, pilarna och de andra små rymmer omkring fem.
+
+**Rekommendation.** Merge efter fynd 6, när `gates` är grönt.

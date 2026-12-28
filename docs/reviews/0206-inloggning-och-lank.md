@@ -135,3 +135,62 @@ persons länk till claude.ai inte fungerar beror på att claude.ai prövar `stat
 
 **Rekommendation.** Merge efter fynd 1 och 2, och 8 så att CI går att lita på. Ta 3–7 i samma vända eller före den första inbjudan till andra
 användare. 9–17 kan vänta. Fynd 1 och 2 behöver en omgranskning.
+
+## Efter granskningen
+
+Granskat: `170d814`, `4d9f3f6`, `2530270`, sammanslagningen `5df923b` och `b8e8414` (högre gränser per adress). Jag skrev dem inte.
+
+**Fynd 1 och 2 är rättade.** Jag försökte igen:
+
+- `open` nekar en webbläsares certifikat (403), också ett nytt. Ett nytt lösenord avslutar biljetter, publiceringsnycklar och
+  assistenter, och nycklarna syns på `/bygg`.
+- I Chrome nekades Bos passnyckel på Adas konto ("hör till ett annat konto"), och Ada var kvar som inloggad. Med Adas egen togs Adas konto
+  bort, och Bos fanns kvar. Har någon annan loggat in under tiden händer ingenting (412).
+
+| Fynd | Läge |
+| --- | --- |
+| 3 Främmande passnyckel | Rättat: `koppla` säger det innan, och räknar dem |
+| 4 Ja utan att frågan syns | Rättat: ett klick direkt när en dold flik blev synlig gjorde ingenting |
+| 5 Anmälningarna | Rättat: fem per adress. En sida med tjugo skrivs inte upp igen den timmen, fast anmälaren får sitt tack |
+| 6 Disk och omstart | Delvis, se 18, 19 och 21 |
+| 7 Den elfte från en adress | Rättat, och gränsen är nu 40 |
+| 8 `konto.mjs` | Rättat: grönt här, också medan datorn var hårt belastad |
+| 9, 11, 12, 16 | Rättade; författarens prov täcker 9, 11 och 12 |
+| 13, 14 | Rättade (läst) |
+| 17 Smått | Rättat, utom att passnycklarna fortfarande bara har ett datum |
+| 10 Passet kvar i adressen | Delvis, se 22 |
+| 15 `vy://…/~ada/spel` | Står nu i hotanalysen |
+
+### Nytt
+
+**Rättas före sammanslagning**
+
+18. **En rad som inte går att läsa raderar personens sidor vid nästa start** (`lib.rs:693`, `service.rs:1237`). *Säkert.* Städningen frågar om kontot är
+    "borttaget", och en skadad rad i `accounts.log` räknas som det. Jag ändrade ett tecken i Adas rad och startade om: sidorna, nycklarna och
+    kontots mapp var borta. Det går inte att ångra. Samma sak hände när raden hade ett fält till, som efter en återgång från en nyare
+    version med nytt format: då gäller det alla konton på en gång. Före rättningen låg sidorna kvar.
+    *Förslag:* städa bara det som filen uttryckligen säger är borttaget (raden som börjar med `0`), aldrig en rad som inte gick att läsa.
+
+**Bör rättas**
+
+19. **"Byt en gång till" ger ett falskt klart** (`assistants.rs:570`). *Säkert.* Går nycklarna inte att skriva bort svarar servern 500 och ber
+    personen byta lösenord igen. Andra gången är minnet redan tomt, så svaret blir "klart" utan att något skrivs. Efter en omstart
+    fungerade den gamla publiceringsnyckeln. *Förslag:* skriv alltid filen, också när minnet är tomt.
+20. **De högre gränserna gör det billigare att stänga inloggningen** (`service.rs`, `b8e8414`). *Säkert, i en sextondels skala.* Tabellen över
+    använda frågor rymmer 65 536 i två minuter, för alla tillsammans. Med 600 anrop i minuten räcker omkring 110 nät för att fylla den; med
+    120 behövdes omkring 550. Ett hem med ett vanligt IPv6-abonnemang (/56) har 256. Då kan ingen logga in så länge det pågår.
+    Gränsen i sig är rimlig för skolor. *Förslag:* gör just den tabellen minst tio gånger större. Full tar den då omkring 25 MB.
+
+**Ringa**
+
+21. **Det sidor har sparat städas bara för den som har publicerat** (`lib.rs:693`). *Säkert.* För ett konto utan sidor låg filen i `keep/` kvar.
+22. **`till=/webb/../` går förbi rättningen av fynd 10** (`konto.mjs:48`). *Säkert, i Chrome.* Webbläsaren gör om den till `/`, och passet
+    blir kvar i adressen. *Förslag:* neka `..`, eller pröva adressen efter att den har tolkats.
+23. **"Fortsätt som ada_l" kan skicka Bo** (`konto.mjs:422`). *Säkert, i Chrome.* Loggar Bo in i en annan flik medan Adas fråga står, får sajten
+    Bos namn och nummer. Passet är den enda begäran som inte säger vilket konto sidan visar. *Förslag:* jämför numret före.
+
+**Bevis.** Gröna hos mig på `b8e8414`: `connect_tests` (8), `passkey_tests` (15) och `tests/id.rs` (11). `konto.mjs` är grön på `5df923b`. Resten av sviten har jag inte kört om.
+**CI.** `gates` blir rött så länge PR 163:s två prov är det (granskning 0205, fynd 6). `b8e8414` var inte pushad när jag tittade.
+
+**Rekommendation, ändrad.** Merge efter fynd 18, som är litet, och när PR 163 är inne med gröna prov. Ta 19 och 20 i samma vända om det går,
+annars före den första inbjudan. 21–23 kan vänta.

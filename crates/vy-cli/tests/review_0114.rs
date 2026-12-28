@@ -261,7 +261,9 @@ fn review_0114_the_build_and_the_publication_name_the_client_alike() {
 /// publication's last branch, which makes the pre-release, runs.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
-if [ "$1 $2" = "run download" ]; then
+if [ "$1 $2" = "run download" ] && [[ "$*" == *"--name VyberWeb-installera "* ]]; then
+  printf 'MZ' > VyberWeb-installera.exe
+elif [ "$1 $2" = "run download" ]; then
   dir=
   while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && dir=$2; shift; done
   mkdir -p "$dir/arena-sajt"
@@ -341,9 +343,11 @@ fn review_0114_the_first_publication_makes_the_pre_release_with_both_names() {
         [
             "run download 1 --repo owner/vy --name vy-windows-prov-ofryst-abi --dir VyberWeb"
                 .to_string(),
+            "run download 1 --repo owner/vy --name VyberWeb-installera --dir .".to_string(),
             "release view provbygge --repo owner/vy".to_string(),
             format!(
                 "release create provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip \
+                 VyberWeb-installera.exe \
                  --repo owner/vy --prerelease --latest=false --target {SHA} --title VyberWeb – \
                  senaste provbygge för Windows --notes-file notes.md"
             ),

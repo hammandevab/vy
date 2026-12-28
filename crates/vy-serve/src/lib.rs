@@ -690,10 +690,8 @@ impl Site {
             .map_err(Error::Io)?;
         // A server that died between an account's removal and that of what it
         // had finishes the work now (granskning 0206, fynd 6).
-        for uid in self.sidor.uids() {
-            if self.id.removed(&uid) {
-                self.forget(uid);
-            }
+        for uid in self.id.removed() {
+            self.forget(uid);
         }
         Ok(opened)
     }

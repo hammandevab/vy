@@ -184,12 +184,12 @@ impl Hosted {
         service.as_mut().map_or(Vec::new(), Service::replaced)
     }
 
-    /// Whether `uid` was an account here and is removed
-    /// ([`Service::removed_account`]).
-    pub(crate) fn removed(&self, uid: &[u8; 16]) -> bool {
-        self.service()
-            .as_ref()
-            .is_some_and(|s| s.removed_account(uid))
+    /// The accounts here that are removed ([`Service::removed_accounts`]);
+    /// none on a site that takes another service's.
+    pub(crate) fn removed(&self) -> Vec<[u8; 16]> {
+        let service = self.service();
+        let own = service.as_ref().filter(|s| s.trusted().is_none());
+        own.map_or(Vec::new(), Service::removed_accounts)
     }
 
     /// The key the service signs with, as hex, for the operator: of one

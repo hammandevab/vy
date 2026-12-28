@@ -3633,6 +3633,7 @@ dependencies = [
  "arena-rules",
  "getrandom 0.2.17",
  "libc",
+ "ring",
  "serde_json",
  "tiny_http",
  "vy-brev",

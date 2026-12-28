@@ -106,6 +106,12 @@ pub struct Limits {
     /// The most of each thing remembered for the limits above: used
     /// nonces, addresses, and names without an account that failed.
     pub remembered: usize,
+    /// The most nonces that are remembered as taken, for as long as they
+    /// would hold: full, it is some 25 MB, and nobody logs in. It is all
+    /// addresses' together, so it is larger than the others: filling it
+    /// takes some 900 networks at [`Limits::per_address_minute`] each
+    /// (granskning 0206, fynd 20).
+    pub used: usize,
     /// What a password costs to turn into a key at this service: every
     /// account is made with it and every new password, so that how a
     /// name's password becomes a key says nothing of whether the name
@@ -126,6 +132,7 @@ impl Default for Limits {
             cert_s: 7 * 24 * 3600,
             password_ms: 60_000,
             remembered: 65_536,
+            used: 1 << 20,
             kdf: Kdf::DEFAULT,
         }
     }
@@ -314,6 +321,9 @@ pub struct Service {
     /// a restart is forgotten with it, so a nonce from before is not
     /// taken at all.
     born: Option<u64>,
+    /// The lines of accounts that could not be read, as they stood: such an
+    /// account opens for nobody, and is not a removed one.
+    unread: HashMap<Uid, String>,
     /// When each account last got a new password, since the start.
     changed: HashMap<Uid, u64>,
     asked: HashMap<IpAddr, Window>,
@@ -434,6 +444,7 @@ impl Service {
             by_name: HashMap::new(),
             used: HashMap::new(),
             born: None,
+            unread: HashMap::new(),
             changed: HashMap::new(),
             asked: HashMap::new(),
             made: HashMap::new(),
@@ -548,10 +559,14 @@ impl Service {
                     let same = named == Some(a.uid) && numbered.as_deref() == Some(a.name.as_str());
                     if whole.is_some() && (same || (named.is_none() && numbered.is_none())) {
                         // A later line of an account is what it became.
+                        service.unread.remove(&a.uid);
                         service.keep(a);
                     } else {
                         dropped += 1;
                         if named.is_none() && numbered.is_none() {
+                            if whole.is_none() {
+                                service.unread.insert(a.uid, line.to_string());
+                            }
                             service.keep(a);
                         }
                     }
@@ -681,7 +696,13 @@ impl Service {
         };
         let mut all: Vec<&Account> = self.accounts.values().collect();
         all.sort_by(|a, b| a.name.cmp(&b.name));
-        let text: String = all.iter().map(|a| a.line()).collect();
+        // A line that could not be read is written back as it was, for
+        // whoever can read it: a later version, or a person.
+        let line = |a: &&Account| match self.unread.get(&a.uid) {
+            Some(line) => format!("{line}\n"),
+            None => a.line(),
+        };
+        let text: String = all.iter().map(line).collect();
         let tmp = dir.join(format!("{ACCOUNTS_FILE}.tmp"));
         write_secret(&tmp, &text)?;
         std::fs::rename(&tmp, dir.join(ACCOUNTS_FILE))?;
@@ -721,9 +742,9 @@ impl Service {
         if expires < self.born.unwrap_or(now) + self.limits.nonce_ms {
             return false;
         }
-        if self.used.len() >= self.limits.remembered {
+        if self.used.len() >= self.limits.used {
             self.used.retain(|_, e| *e > now);
-            if self.used.len() >= self.limits.remembered {
+            if self.used.len() >= self.limits.used {
                 return false;
             }
         }
@@ -1249,11 +1270,15 @@ impl Service {
         Ok(cert)
     }
 
-    /// Whether `uid` had an account here that is removed: one whose number
-    /// and name are kept so that nobody gets them again. Of a number this
-    /// service has never given it says nothing.
-    pub fn removed_account(&self, uid: &Uid) -> bool {
-        self.trusted.is_none() && self.accounts.get(uid).is_some_and(|a| a.live.is_none())
+    /// The accounts that are removed, whose numbers and names are kept so
+    /// that nobody gets them again: those the file says so of, and none
+    /// that it could not be read for (granskning 0206, fynd 18).
+    pub fn removed_accounts(&self) -> Vec<Uid> {
+        self.accounts
+            .values()
+            .filter(|a| a.live.is_none() && !self.unread.contains_key(&a.uid))
+            .map(|a| a.uid)
+            .collect()
     }
 
     /// Whether `assertion` says it is a browser's: its certificate names

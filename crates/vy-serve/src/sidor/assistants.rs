@@ -578,12 +578,14 @@ impl Sidor {
             return true;
         };
         let tokens: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
-        let had = !account.assistants.is_empty();
         account.assistants.clear();
-        let mut kept = tokens.is_empty() || super::write_account(&dir, uid, account).is_ok();
-        if had {
-            kept &= write(&dir, uid, &[]).is_ok()
-                || std::fs::remove_file(account_dir(&dir, uid).join("assistants")).is_ok();
+        // Written whether or not there is anything here: what could not be
+        // written the last time is still in the files (granskning 0206,
+        // fynd 19).
+        let mut kept = super::write_account(&dir, uid, account).is_ok();
+        let file = account_dir(&dir, uid).join("assistants");
+        if file.exists() {
+            kept &= write(&dir, uid, &[]).is_ok() || std::fs::remove_file(&file).is_ok();
         }
         for hash in tokens {
             inner.by_token.remove(&hash);
