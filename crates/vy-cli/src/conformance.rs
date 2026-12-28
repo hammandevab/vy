@@ -11,7 +11,7 @@
 //! budget of SPEC-5.3.3 fails unless it scripts the breach itself.
 
 use crate::{
-    render, CannedResponse, Letters, Persona, RenderOutput, RenderRequest, ScriptedEvent, Step, Who,
+    CannedResponse, Letters, Persona, RenderOutput, RenderRequest, ScriptedEvent, Step, Who,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;
@@ -1079,6 +1079,62 @@ pub fn load_case_package(root: &Path, case: &Case) -> Result<CasePackage> {
     })
 }
 
+/// What one frame of a case cost and left behind it: a line of
+/// `vy-cli conformance --frames`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EachFrame {
+    /// Its fuel, the host's work in imports included.
+    pub fuel: u64,
+    /// The host's share of it.
+    pub host_fuel: u64,
+    /// Living models after it.
+    pub models: u32,
+    /// Their bytes, as SPEC-D.4.4 counts them.
+    pub model_bytes: u64,
+    /// Linear memory after it, in wasm pages.
+    pub memory_pages: u64,
+    /// What each part of it cost that the page marked with
+    /// `vy_sdk::span!`, or nothing when it marked none. All of them
+    /// together are `fuel`.
+    pub parts: Vec<(String, u64)>,
+}
+
+impl EachFrame {
+    /// What the frame `rt` has just run cost.
+    fn of(rt: &vy_runtime::Runtime) -> Self {
+        let frame = rt.last_frame();
+        let (models, model_bytes) = rt.models();
+        Self {
+            fuel: frame.fuel,
+            host_fuel: frame.host_fuel,
+            models,
+            model_bytes,
+            memory_pages: rt.memory_pages(),
+            parts: rt.parts(),
+        }
+    }
+
+    /// The line: an object of JSON with its keys in a fixed order, so that
+    /// two runs are compared line by line.
+    pub fn line(&self, case: &str, number: usize) -> String {
+        let name = |s: &str| serde_json::Value::from(s).to_string();
+        let mut line = format!(
+            "{{\"case\":{},\"frame\":{number},\"fuel\":{},\"host_fuel\":{},\"models\":{},\"model_bytes\":{},\"memory_pages\":{}",
+            name(case), self.fuel, self.host_fuel, self.models, self.model_bytes, self.memory_pages
+        );
+        if !self.parts.is_empty() {
+            let parts: Vec<String> = self
+                .parts
+                .iter()
+                .map(|(part, fuel)| format!("{}:{fuel}", name(part)))
+                .collect();
+            line.push_str(&format!(",\"parts\":{{{}}}", parts.join(",")));
+        }
+        line.push('}');
+        line
+    }
+}
+
 /// What the frames of a module case cost (SPEC-12.2.4): what
 /// `vy-cli conformance --stats` prints.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1102,11 +1158,13 @@ pub struct CaseStats {
     /// True when the case scripts a `budget` event: the breach is what it
     /// is about, so its frames are measured but not held to the budget.
     pub scripts_breach: bool,
+    /// Every frame, for `--frames`.
+    pub each: Vec<EachFrame>,
 }
 
 impl CaseStats {
     /// The stats of a case's run.
-    pub fn of(case: &Case, out: &RenderOutput) -> Self {
+    pub fn of(case: &Case, out: &RenderOutput, each: Vec<EachFrame>) -> Self {
         let worst = out
             .frame_stats
             .iter()
@@ -1123,6 +1181,7 @@ impl CaseStats {
             raster_truncated: out.raster.truncated,
             memory_pages: out.memory_pages,
             scripts_breach: case.events.iter().any(|s| s.event == ScriptedEvent::Budget),
+            each,
         }
     }
 
@@ -1385,12 +1444,14 @@ fn run_case_inner(root: &Path, case: &Case, update: bool, result: &mut CaseResul
         let image = run_shell_case(root, case)?;
         return compare_golden(root, case, update, result, &image, None);
     }
+    let mut each = Vec::new();
     let (out, score, manifest) = with_request(root, case, |req, manifest| {
         let score = case.sound.is_some().then(|| crate::sound::score(req));
-        Ok((render(req)?, score.transpose()?, manifest.clone()))
+        let out = crate::render_watching(req, &mut |rt| each.push(EachFrame::of(rt)))?;
+        Ok((out, score.transpose()?, manifest.clone()))
     })?;
     result.errors = page_errors(&out.logs);
-    let stats = CaseStats::of(case, &out);
+    let stats = CaseStats::of(case, &out, each);
     let over = stats.over_budget();
     result.stats = Some(stats);
     if let Some(problem) = ime_requirement(&out.semantic, &out.sealed_nodes, &manifest.capabilities)
@@ -1617,6 +1678,7 @@ fn compare_golden(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render;
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1712,6 +1774,31 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         .unwrap()
     }
 
+    /// A frame's line is JSON whatever a part is called, with the parts in
+    /// the order they came.
+    #[test]
+    fn a_frame_is_a_line_of_json() {
+        let frame = EachFrame {
+            fuel: 30,
+            host_fuel: 4,
+            models: 1,
+            model_bytes: 96,
+            memory_pages: 18,
+            parts: vec![("".into(), 10), ("det \"höga\" gräset".into(), 20)],
+        };
+        let line = frame.line("a", 2);
+        assert!(!line.contains('\n'));
+        let read: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(read["frame"], 2);
+        assert_eq!(read["parts"]["det \"höga\" gräset"], 20);
+        assert!(line.starts_with(r#"{"case":"a","frame":2,"fuel":30,"#));
+        let bare = EachFrame {
+            parts: vec![],
+            ..frame
+        };
+        assert!(!bare.line("a", 1).contains("parts"));
+    }
+
     /// SPEC-12.2.4: the suite measures every frame of every module case
     /// against the 8 ms budget of SPEC-5.3.3; a case with a frame over it,
     /// in fuel or in rasterization, fails unless the case itself scripts
@@ -1797,6 +1884,11 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
         assert!(r.ok(), "{:?}", r.problem);
         let stats = r.stats.unwrap();
         assert_eq!((stats.frames, stats.worst.0), (2, 2), "{stats}");
+        // Every frame has its line, and the costliest is among them.
+        assert_eq!(stats.each.len(), 2);
+        assert_eq!(stats.each[1].fuel, stats.worst.1);
+        assert_eq!(stats.each[1].memory_pages, stats.memory_pages);
+        assert!(stats.each.iter().all(|f| f.parts.is_empty()));
         assert!(
             stats.worst.1 > 200_000 && stats.worst.1 < FRAME_BUDGET_FUEL,
             "{stats}"

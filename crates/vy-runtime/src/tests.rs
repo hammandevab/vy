@@ -5688,6 +5688,40 @@ fn spec_e_2_3_a_locked_mouse_moves_the_page_not_the_pointer() {
     assert_eq!(rt.focus(), None);
 }
 
+/// SPEC-7.2.10, SPEC-8.1.2: a finger's tap under the lock is a click in the
+/// middle as the mouse's, or where the finger was for a page that asked for
+/// it; and only that tap, not the click after it. It is a press as any.
+#[test]
+fn spec_7_2_10_a_tap_is_where_the_page_asked_for_it() {
+    let mut rt = lock_runtime();
+    let mut seen = 0;
+    rt.event(event::POINTER_DOWN, 1, 1, 1, 0).unwrap();
+    lock_call(&mut rt, 1);
+    rt.event(event::POINTER_LOCK, 1, 0, 0, 0).unwrap();
+    lock_log(&mut rt, &mut seen);
+    let (middle, there) = ((32_000, 24_000), (1234, 5678));
+    for (asked, (x, y)) in [(false, middle), (true, there)] {
+        rt.tapped(true, 1234, 5678, asked).unwrap();
+        rt.tapped(false, 1234, 5678, asked).unwrap();
+        assert_eq!(
+            lock_log(&mut rt, &mut seen),
+            [(event::POINTER_DOWN, x, y), (event::POINTER_UP, x, y)]
+        );
+    }
+    rt.event(event::POINTER_DOWN, 1234, 5678, 1, 0).unwrap();
+    assert_eq!(
+        lock_log(&mut rt, &mut seen),
+        [(event::POINTER_DOWN, middle.0, middle.1)]
+    );
+    // The lock ends under the finger: it is still let go for the page.
+    rt.tapped(true, 1234, 5678, true).unwrap();
+    rt.event(event::KEY_DOWN, key::ESCAPE, 0, 0, 0).unwrap();
+    rt.tapped(false, 1234, 5678, true).unwrap();
+    let log = lock_log(&mut rt, &mut seen);
+    assert_eq!(log.first(), Some(&(event::POINTER_DOWN, 1234, 5678)));
+    assert_eq!(log.last(), Some(&(event::POINTER_UP, 1234, 5678)));
+}
+
 /// SPEC-E.2.3, SPEC-E.2.6: under a lock a click moves no focus, though
 /// a focusable node lies under the middle it carries, and Tab moves none
 /// either: both are the page's. Without a lock the same click focuses.

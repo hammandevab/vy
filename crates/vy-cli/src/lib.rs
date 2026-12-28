@@ -701,6 +701,7 @@ pub(crate) fn drive_watching(
             } else {
                 vy_runtime::Sealing::Plain
             },
+            marks: true,
             ..Options::default()
         };
         let mut rt = Runtime::load(req.wasm, &hash, options).map_err(|e| anyhow!("{e}"))?;

@@ -103,6 +103,14 @@ export async function servedViewer({ send, evaluate }) {
     },
     wasm: eventPage({ lockOnPress: true }),
   }, {
+    // The same, with things of its own to press beside the buttons (SPEC-7.2.10).
+    name: 'tryck',
+    draft: {
+      ...hello, abi: '1.9', name: 'Tryck', memory_max: 2, touch: { buttons: { A: 'Hoppa' }, taps: true },
+      summary: 'W6: ber om låst mus vid ett tryck, och får veta var ett finger trycker.',
+    },
+    wasm: eventPage({ lockOnPress: true }),
+  }, {
     // Granskning 0204: the same, and pressed under the lock it asks who the user is.
     name: 'fingrar',
     draft: {
@@ -162,7 +170,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, fingrar, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar, tumme',
+    check(started?.[2] === 'arena, docs/intro, document, fingrar, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar, tryck, tumme',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -667,6 +675,74 @@ export async function servedViewer({ send, evaluate }) {
     check(afterEscape.audio !== 'running' && afterClick.audio === 'running' && afterClick.queued > 0,
       `Escape first: the output ${afterEscape.audio}; then a click: ${afterClick.audio}, ${afterClick.queued} frames queued`);
 
+    // Two buttons at once (SPEC-A.2.2): the browser says the second of a
+    // move, and the page hears of each. Without the lock and under it.
+    const both = async () => {
+      const heard = [];
+      for (const [type, button, buttons] of [['mousePressed', 'right', 2], ['mousePressed', 'left', 3], ['mouseReleased', 'right', 1], ['mouseReleased', 'left', 0]]) {
+        await send('Input.dispatchMouseEvent', { type, x: 103, y: 100 + BAR, button, buttons, clickCount: 1 });
+        await sleep(200);
+        const [, kind, , c] = await lockBars();
+        heard.push(`${kind}:${c}`);
+      }
+      return heard.join(' ');
+    };
+    await open('/webb/las');
+    const inWindow = await both();
+    await key('KeyA', 'a', 65, 'rawKeyDown');
+    await key('KeyA', 'a', 65, 'keyUp');
+    await sleep(500);
+    const twoLocked = (await lockState()).locked;
+    const underLock = await both();
+    check(inWindow === '2:2 2:1 3:2 3:1' && twoLocked && underLock === inWindow,
+      `right down, left down, right up, left up: the page got ${inWindow}; under the lock (${twoLocked}) ${underLock}`);
+    await evaluate('document.exitPointerLock()');
+    await sleep(300);
+
+    // The whole screen (SPEC-7.2.15): the page has all of it, the row is
+    // behind the corner, and under the lock its words are over the page.
+    const screenNow = () => evaluate(`(() => {
+      const bar = document.querySelector('.bar');
+      const b = bar.getBoundingClientRect();
+      const menu = document.getElementById('vy-menu').getBoundingClientRect();
+      const status = document.getElementById('vy-status');
+      return { full: document.fullscreenElement !== null, said: document.body.dataset.full, bar: getComputedStyle(bar).display,
+        page: document.getElementById('vy').clientHeight === innerHeight, corner: menu.width > 0,
+        words: status.textContent, whole: status.scrollWidth <= status.clientWidth && b.left >= 0 && b.right <= innerWidth,
+        locked: document.pointerLockElement !== null, seen: [...bar.children].filter((e) => e.getClientRects().length > 0).map((e) => e.id).join() };
+    })()`);
+    await open('/webb/las');
+    const [fx, fy] = await evaluate(`(() => { const r = document.getElementById('vy-full').getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x: fx, y: fy, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+    await sleep(800);
+    const wide1 = await screenNow();
+    check(wide1.full && wide1.said === '1' && wide1.bar === 'none' && wide1.page && wide1.corner,
+      `the whole screen: ${wide1.full}, the row ${wide1.bar}, the page all of it ${wide1.page}, the corner there ${wide1.corner}`);
+    await evaluate("document.getElementById('vy-menu').click()");
+    const wide2 = await screenNow();
+    await evaluate("document.getElementById('vy-menu').click()");
+    check(wide2.bar === 'flex' && (await screenNow()).bar === 'none', `the corner brings the row (${wide2.bar}) and takes it away`);
+    await key('KeyA', 'a', 65, 'rawKeyDown');
+    await key('KeyA', 'a', 65, 'keyUp');
+    await sleep(600);
+    const wide3 = await screenNow();
+    check(wide3.locked && wide3.bar === 'flex' && !wide3.corner && wide3.whole && wide3.page
+      && wide3.words === `${new URL(here).host}: Musen är låst. Escape släpper den.` && ['vy-status', 'vy-status,vy-sound'].includes(wide3.seen),
+      `the lock there: "${wide3.words}", whole ${wide3.whole}, and beside it only the sound's mark: ${wide3.seen}`);
+    await key('Escape', 'Escape', 27, 'rawKeyDown');
+    await key('Escape', 'Escape', 27, 'keyUp');
+    await sleep(400);
+    const wide4 = await screenNow();
+    check(!wide4.locked && wide4.bar === 'none' && (await lockBars())[6] === 2, `Escape lets go of the mouse: the row ${wide4.bar}, POINTER_LOCK ${(await lockBars())[6]} (2)`);
+    console.log(`  info   and the whole screen is there still: ${wide4.full} (the browser's Keyboard Lock)`);
+    await evaluate('document.fullscreenElement && document.exitFullscreen()');
+    await sleep(500);
+    const wide5 = await screenNow();
+    check(!wide5.full && wide5.said === '' && wide5.bar === 'flex' && !wide5.corner, `and back: the row ${wide5.bar}, the corner ${wide5.corner}`);
+
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
     const w3 = Date.now();
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800 + BAR, deviceScaleFactor: 1, mobile: false });
@@ -871,6 +947,22 @@ export async function servedViewer({ send, evaluate }) {
       `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, the row ${t6.bar}: "${mouseRow}"`);
     await evaluate('document.exitPointerLock()');
     await sleep(300);
+    // A page that asked for it is told where the finger was (SPEC-7.2.10),
+    // and one that did not gets the middle, as of a locked mouse (SPEC-E.2.3).
+    const tapped = [];
+    for (const name of ['tumme', 'tryck']) {
+      await open(`/webb/${name}`);
+      await fingerTap(300, 200);
+      await sleep(500);
+      let at;
+      // On a busy machine a tap can come out longer than one is.
+      for (let i = 0; i < 5; i++) {
+        at = await fingerTap(5, 90);
+        if (at[1] === 3) break;
+      }
+      tapped.push(at[1] === 3 ? at[0] : `kind ${at[1]}`);
+    }
+    check(tapped[0] > 800 && tapped[1] === 500, `a tap at x 5: a = ${tapped[0]} as before (the middle, past the canvas), and ${tapped[1]} where it is asked for (500)`);
     // Fynd 9, 8 and 5: with the buttons kept on there is a gamepad without a lock.
     const padsPress = async () => {
       await fingerTap(...await evaluate(`(() => { const r = document.getElementById('vy-pads').getBoundingClientRect();

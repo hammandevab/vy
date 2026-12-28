@@ -450,6 +450,8 @@ impl<T: IpcTransport> TabLoop<T> {
                 2 => vy_runtime::Sealing::Page,
                 _ => vy_runtime::Sealing::Plain,
             },
+            // A client weighs nothing: a page's log is its log.
+            marks: false,
             compile_cache: match code_cache {
                 None => CompileCache::Off,
                 Some(code) => CompileCache::Host { code },

@@ -287,16 +287,29 @@ fn frame_check(package: &Package, log: &mut Log<'_>) {
                 costs.len(),
                 ms(worst)
             ));
+            room_left(package, &costs, log);
         }
-        Err(vy_publish::BuildError::OverBudget { frame, fuel, .. }) => log.line(&format!(
-            "warning: {frame} used {:.1} ms of logical time ({fuel} fuel), over the {budget_ms} ms \
-             frame budget (SPEC-13.4.1); served here, but vy-publish build refuses it without \
-             --allow-slow",
-            ms(fuel)
-        )),
+        Err(vy_publish::BuildError::OverBudget { frame, fuel, .. }) => {
+            log.line(&format!(
+                "warning: {frame} used {:.1} ms of logical time ({fuel} fuel), over the \
+                 {budget_ms} ms frame budget (SPEC-13.4.1); served here, but vy-publish build \
+                 refuses it without --allow-slow",
+                ms(fuel)
+            ));
+            room_left(package, &[], log);
+        }
         Err(e) => log.line(&format!(
             "warning: the frame check (SPEC-13.4.1) could not run the module: {e}"
         )),
+    }
+}
+
+/// How near the page is to each limit a client holds it to, and a warning
+/// for each it is about to pass: a page over one stops working the day it
+/// gets there, and says nothing before.
+fn room_left(package: &Package, costs: &[vy_publish::FrameCost], log: &mut Log<'_>) {
+    for line in vy_publish::room_said(&vy_publish::room_left(package, costs)) {
+        log.line(&line);
     }
 }
 

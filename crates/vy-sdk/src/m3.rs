@@ -75,36 +75,26 @@ impl Model {
         self.indices.len() / 3
     }
 
-    /// The bytes `m3_model` reads (SPEC-D.5.1). Written into a buffer of
-    /// the right size, a vertex's 36 bytes at a time: a page counts its
-    /// fuel, and pushing byte by byte costs several times as much.
+    /// The bytes `m3_model` reads (SPEC-D.5.1), each vertex put together as
+    /// the client has it and written whole. A page that builds much uses a
+    /// [`RawModel`], where they lie so from the start.
     pub fn to_bytes(&self) -> Vec<u8> {
         let n = self.positions.len();
-        let k = self.indices.len();
-        let mut out = alloc::vec![0u8; 8 + 36 * n + 2 * k];
-        let (head, rest) = out.split_at_mut(8);
-        head[..4].copy_from_slice(&(n as u32).to_le_bytes());
-        head[4..].copy_from_slice(&(k as u32).to_le_bytes());
-        let (vertices, indices) = rest.split_at_mut(36 * n);
-        for (i, dst) in vertices.chunks_exact_mut(36).enumerate() {
-            let floats = [
-                self.positions[i][0],
-                self.positions[i][1],
-                self.positions[i][2],
-                self.normals[i][0],
-                self.normals[i][1],
-                self.normals[i][2],
-                self.uvs[i][0],
-                self.uvs[i][1],
-            ];
-            for (d, v) in dst[..32].chunks_exact_mut(4).zip(floats) {
-                d.copy_from_slice(&v.to_le_bytes());
-            }
-            dst[32..35].copy_from_slice(&self.colors[i]);
+        let indices = as_laid(&self.indices);
+        let mut out = Vec::with_capacity(8 + 36 * n + indices.len());
+        out.extend_from_slice(&(n as u32).to_le_bytes());
+        out.extend_from_slice(&(self.indices.len() as u32).to_le_bytes());
+        for i in 0..n {
+            let corner = Corner {
+                at: self.positions[i],
+                normal: self.normals[i],
+                uv: self.uvs[i],
+                color: self.colors[i],
+                rest: 0,
+            };
+            out.extend_from_slice(as_laid(core::slice::from_ref(&corner)));
         }
-        for (d, i) in indices.chunks_exact_mut(2).zip(&self.indices) {
-            d.copy_from_slice(&i.to_le_bytes());
-        }
+        out.extend_from_slice(indices);
         out
     }
 }
@@ -308,6 +298,150 @@ pub fn skin_bytes(model: &[u8], skin: &[u8], joints: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// What lies in the page's memory as the ABI reads it: numbers of four
+/// bytes and colours, without a gap between them.
+///
+/// # Safety
+///
+/// The type is `repr(C)` or an array, has no padding and holds nothing but
+/// `f32`, `u16` and `u8`.
+unsafe trait Laid: Copy {}
+
+// SAFETY: twelve numbers.
+unsafe impl Laid for [f32; 12] {}
+// SAFETY: 60 bytes, a matrix and a tint: `rows_lie_as_the_abi_reads_them`.
+unsafe impl Laid for Instance {}
+// SAFETY: 20 bytes, a place, a width and a colour: the same test.
+unsafe impl Laid for TrailPoint {}
+// SAFETY: 36 bytes, with the last one a field of its own: the same test.
+unsafe impl Laid for Corner {}
+// SAFETY: a number.
+unsafe impl Laid for u16 {}
+
+/// The bytes of `rows` as they lie. A page counts its fuel, and this costs
+/// it next to none, where a row written number by number costs more than
+/// what it took to work out.
+fn as_laid<T: Laid>(rows: &[T]) -> &[u8] {
+    const _: () = assert!(cfg!(target_endian = "little"), "the ABI is little-endian");
+    // SAFETY: `Laid` has no padding, so every byte is initialised, and a
+    // byte needs no alignment; the length is what the slice covers.
+    unsafe { core::slice::from_raw_parts(rows.as_ptr().cast::<u8>(), core::mem::size_of_val(rows)) }
+}
+
+/// A corner of a model as the client reads it (SPEC-D.5.1): 36 bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[repr(C)]
+struct Corner {
+    at: [f32; 3],
+    normal: [f32; 3],
+    uv: [f32; 2],
+    color: [u8; 3],
+    /// Always 0.
+    rest: u8,
+}
+
+/// A [`Model`] whose corners lie as the client reads them from the start.
+///
+/// For what a page builds itself and much of: ground, walls, a wood of the
+/// same few trees laid out as one model. A [`Model`] keeps five lists and
+/// writes all of them again in [`Model::to_bytes`]; this one is copied as
+/// it is. The bytes are the same, one by one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RawModel {
+    corners: Vec<Corner>,
+    indices: Vec<u16>,
+}
+
+impl RawModel {
+    /// An empty one with room for so much: a list that grows is copied each
+    /// time it does.
+    pub fn with_room(vertices: usize, triangles: usize) -> Self {
+        Self {
+            corners: Vec::with_capacity(vertices),
+            indices: Vec::with_capacity(3 * triangles),
+        }
+    }
+
+    /// Adds a vertex and returns its index, or `None` past 65 536.
+    pub fn vertex(
+        &mut self,
+        position: [f32; 3],
+        normal: [f32; 3],
+        uv: [f32; 2],
+        color: [u8; 3],
+    ) -> Option<u16> {
+        let i = u16::try_from(self.corners.len()).ok()?;
+        self.corners.push(Corner {
+            at: position,
+            normal,
+            uv,
+            color,
+            rest: 0,
+        });
+        Some(i)
+    }
+
+    /// Adds a triangle of three vertices already added.
+    pub fn triangle(&mut self, a: u16, b: u16, c: u16) {
+        self.indices.extend_from_slice(&[a, b, c]);
+    }
+
+    /// Adds all of `model` where `matrix` puts it (3 x 4, row by row, as a
+    /// [`Mesh`]'s), its colours times `tint`. Normals go with the matrix's
+    /// turning part, which is right for one that turns, moves and scales
+    /// all ways alike. False, and nothing is added, when there would be
+    /// more than 65 536 vertices.
+    pub fn add(&mut self, model: &RawModel, matrix: &[f32; 12], tint: [f32; 3]) -> bool {
+        let first = self.corners.len();
+        if first + model.corners.len() > m3::MAX_VERTICES as usize {
+            return false;
+        }
+        let m = matrix;
+        self.corners.extend(model.corners.iter().map(|c| {
+            let ([x, y, z], [a, b, d]) = (c.at, c.normal);
+            Corner {
+                at: core::array::from_fn(|k| {
+                    m[4 * k] * x + m[4 * k + 1] * y + m[4 * k + 2] * z + m[4 * k + 3]
+                }),
+                normal: core::array::from_fn(|k| {
+                    m[4 * k] * a + m[4 * k + 1] * b + m[4 * k + 2] * d
+                }),
+                // A cast to u8 stops at 0 and 255.
+                color: core::array::from_fn(|k| (f32::from(c.color[k]) * tint[k] + 0.5) as u8),
+                ..*c
+            }
+        }));
+        self.indices.extend(
+            model
+                .indices
+                .iter()
+                .map(|i| (first + usize::from(*i)) as u16),
+        );
+        true
+    }
+
+    /// Number of vertices.
+    pub fn vertices(&self) -> usize {
+        self.corners.len()
+    }
+
+    /// Number of triangles.
+    pub fn triangles(&self) -> usize {
+        self.indices.len() / 3
+    }
+
+    /// The bytes `m3_model` reads (SPEC-D.5.1), for [`upload`].
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let (corners, indices) = (as_laid(&self.corners), as_laid(&self.indices));
+        let mut out = Vec::with_capacity(8 + corners.len() + indices.len());
+        out.extend_from_slice(&(self.corners.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(self.indices.len() as u32).to_le_bytes());
+        out.extend_from_slice(corners);
+        out.extend_from_slice(indices);
+        out
+    }
+}
+
 /// The bytes of `N / 4` numbers. What a frame has thousands of is written a
 /// row at a time: number by number cost a crowd's frame more than its poses
 /// did.
@@ -326,9 +460,7 @@ pub(crate) fn bend(model: ModelId, mesh: &Mesh, joints: &[[f32; 12]]) -> Result<
     }
     let mut b = Vec::with_capacity(m3::bend_arg_bytes(joints.len() as u32) as usize);
     b.extend_from_slice(&mesh.bytes());
-    for j in joints {
-        b.extend_from_slice(&row::<48>(j));
-    }
+    b.extend_from_slice(as_laid(joints));
     // SAFETY: `b` holds the 72 + 48 · joints bytes `dl_bend` reads.
     check(unsafe { raw::dl_bend(model.0 as i32, b.as_ptr(), joints.len() as i32) }).map(drop)
 }
@@ -384,6 +516,7 @@ impl Sparks {
 
 /// A point of a trail (SPEC-L.4.2). ABI 1.9.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub struct TrailPoint {
     /// Where it is in the world.
     pub at: [f32; 3],
@@ -450,12 +583,7 @@ pub(crate) fn trail(look: &Trail, points: &[TrailPoint]) -> Result<(), VyError> 
         b.extend_from_slice(&v.to_le_bytes());
     }
     b.extend_from_slice(&flags(look.additive).to_le_bytes());
-    for p in points {
-        let [x, y, z] = p.at;
-        let mut one = row::<20>(&[x, y, z, p.width]);
-        one[16..].copy_from_slice(&p.rgba);
-        b.extend_from_slice(&one);
-    }
+    b.extend_from_slice(as_laid(points));
     // SAFETY: `b` holds the 20 + 20 · count bytes `dl_trail` reads.
     check(unsafe { raw::dl_trail(b.as_ptr(), points.len() as i32) }).map(drop)
 }
@@ -815,6 +943,7 @@ pub(crate) fn matter(matter: &Matter) -> Result<(), VyError> {
 
 /// One instance of a [`Many`]: where it stands and its tint.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
 pub struct Instance {
     /// Model to world, 3 x 4, row by row.
     pub matrix: [f32; 12],
@@ -861,10 +990,7 @@ pub(crate) fn many(model: ModelId, many: &Many) -> Result<(), VyError> {
     b.extend_from_slice(&image.to_le_bytes());
     b.extend_from_slice(&many.gloss.to_le_bytes());
     b.extend_from_slice(&flags.to_le_bytes());
-    for i in many.instances {
-        b.extend_from_slice(&row::<48>(&i.matrix));
-        b.extend_from_slice(&row::<12>(&i.tint));
-    }
+    b.extend_from_slice(as_laid(many.instances));
     // SAFETY: `b` holds the 12 + 60 · count bytes `dl_many` reads.
     check(unsafe { raw::dl_many(model.0 as i32, b.as_ptr(), n as i32) }).map(drop)
 }

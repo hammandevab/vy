@@ -110,6 +110,10 @@ pub fn main(args: &[String]) -> ExitCode {
                         "\nwarning: a frame was drawn only in part: {line}"
                     ));
                 }
+                for line in vy_publish::room_said(&vy_publish::room_left(&package, &costs)) {
+                    lines.push('\n');
+                    lines.push_str(&line);
+                }
                 lines
             }
             Err(vy_publish::BuildError::OverBudget { frame, fuel, .. }) => {

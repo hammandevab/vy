@@ -6,6 +6,12 @@ license.workspace = true
 repository.workspace = true
 description = "Module-side SDK for Vy pages: typed ABI bindings, frame builder, layout, events, exports"
 
+[features]
+# `span!` marks the parts of a frame for `vy-cli conformance --frames`. For
+# a build that is measured, not for one that is published: without it the
+# marks are nothing at all.
+spans = []
+
 [dependencies]
 vy-abi.workspace = true
 

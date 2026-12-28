@@ -7,7 +7,7 @@
 
 import {
   PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, padParts, signSize, touchPad, finePixels, ARMED_MS, STICK_REACH,
-  idRules, FINGER_AWAY, YES_AFTER_MS,
+  idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep,
 } from '../web/vy-webb.mjs';
 
 const tests = [];
@@ -362,6 +362,22 @@ test('SPEC-7.2.10, SPEC-8.1.2: the page says which buttons there are and what st
 });
 
 let failed = 0;
+test('SPEC-A.2.2: a second mouse button is pressed and let go though the browser says it of a move', () => {
+  // Right down, left down, right up, left up, as Chrome gives them.
+  const as = [[2, 2], [0, 3], [2, 1], [0, 0]].map(([button, buttons]) => chordOf({ button, buttons }));
+  same(as, ['down', 'down', 'up', 'up'], 'right, left, right, left');
+  same(chordOf({ button: 1, buttons: 5 }), 'down', 'the wheel pressed under the left');
+  same([chordOf({ button: -1, buttons: 3 }), chordOf({ button: 9, buttons: 3 })], [null, null], 'a move, and a button no page is given');
+});
+
+test('SPEC-7.2.15: Escape is the web view\'s on the whole screen alone, and never the way to another window', () => {
+  same(keysToKeep({ whole: false, locked: true }), null, 'in a window');
+  same(keysToKeep({ whole: true, locked: false }), ['Escape'], 'without the lock Ctrl+W closes the tab');
+  const all = keysToKeep({ whole: true, locked: true });
+  assert(all.includes('Escape') && all.includes('KeyW'), `under the lock: ${all}`);
+  assert(!all.some((k) => /Tab|Meta|OS|Alt|F\d/.test(k)), `the system's own ways stay: ${all}`);
+});
+
 for (const { title, fn } of tests) {
   try {
     await fn();

@@ -196,6 +196,36 @@ pub struct StyleId(pub i32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResourceId(pub u16);
 
+/// The part of the frame called `name` begins here, and goes on to the next
+/// `span!` or to the frame's end. `vy-cli conformance --frames` then says
+/// what each part cost, in fuel.
+///
+/// ```
+/// vy_sdk::span!("the grass");
+/// // draw the grass
+/// vy_sdk::span!("the others");
+/// ```
+///
+/// Only in a page built with vy-sdk's feature `spans`; without it a span
+/// is no code at all, so marks may stay in the source.
+#[macro_export]
+macro_rules! span {
+    ($name:literal) => {
+        $crate::begins_a_part(concat!("span: ", $name))
+    };
+}
+
+/// What [`span!`] calls. `mark` is the name after `span: `, as
+/// `vy_runtime::MARK` has it.
+#[doc(hidden)]
+#[inline(always)]
+pub fn begins_a_part(mark: &'static str) {
+    #[cfg(feature = "spans")]
+    let _ = log(Level::Debug, mark);
+    #[cfg(not(feature = "spans"))]
+    let _ = mark;
+}
+
 /// Everything a page normally needs, for `use vy_sdk::prelude::*`.
 pub mod prelude {
     pub use crate::api::{log, request_frame, text_measure, text_style, Level};
@@ -207,6 +237,8 @@ pub mod prelude {
     pub use crate::{Color, Font, Rect, ResourceId, Size, StyleId};
 }
 
+#[cfg(test)]
+mod cheap_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod figure_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
