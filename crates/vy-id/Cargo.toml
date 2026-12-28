@@ -13,6 +13,9 @@ description = "Vy-ID: an identity a client holds as a key, the accounts that kee
 # Brev (docs/brev/README.md): the device keys and sessions the wallet
 # holds, with vy-brev's crypto.
 client = ["dep:argon2", "dep:ring", "dep:zeroize", "dep:vy-brev"]
+# What an ID service needs to check a passkey's answer (ES256 and RS256).
+# Without it no passkey opens anything.
+passkeys = ["dep:ring", "ring/alloc"]
 # `wallet::world`: an ID service in the process, for the tests of a
 # client that holds an identity (vy-shell's).
 test-world = ["client"]
@@ -28,4 +31,4 @@ vy-brev = { workspace = true, optional = true }
 
 # The tests make accounts and open them: with what a client has.
 [dev-dependencies]
-vy-id = { path = ".", features = ["client"] }
+vy-id = { path = ".", features = ["client", "passkeys"] }

@@ -31,7 +31,8 @@
 pub(crate) mod oauth;
 mod tools;
 
-use oauth::network;
+pub(crate) use oauth::network;
+pub(crate) use oauth::params as form_params;
 pub use oauth::{
     b64url, client_id, form_decode, form_encode, hmac, pkce_holds, Client, CODE_LEN, MAX_FORM_BODY,
     PENDING_MS, SCOPE,
@@ -273,6 +274,11 @@ impl Mcp {
         }
     }
 
+    /// The authorization server, when the connector is on.
+    pub(crate) fn server(&self) -> Option<&oauth::Server> {
+        self.server.get()
+    }
+
     /// One of the [`READERS_AT_ONCE`] bodies read apart.
     pub(crate) fn reader_begins(&self) -> Option<Reader<'_>> {
         let r = Reader(self);
@@ -422,6 +428,7 @@ impl Site {
                 issuer: format!("{scheme}://{host}"),
                 host,
                 secret,
+                in_browser: self.viewer.is_some() && self.id.paired_host().is_some(),
             })
             .map_err(|_| "the connector is on already".to_string())
     }
@@ -529,7 +536,7 @@ impl Site {
         cors(
             text(
                 401,
-                "an assistant's token is needed: connect the assistant to the site, and approve it in VyberWeb on koppla",
+                "an assistant's token is needed: connect the assistant to the site and approve it there, or give it a key made on the site's page bygg",
             )
             .header("WWW-Authenticate", &self.mcp.challenge(error)),
         )

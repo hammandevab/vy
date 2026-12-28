@@ -29,6 +29,8 @@ pub const ENV_KEY: &str = "VY_KEY";
 /// The ID service whose accounts the site takes: its host and its key, as
 /// its `/.well-known/vy-id` says them.
 pub const ENV_TRUST: &str = "VY_ID_TRUST";
+/// What it says for a site that takes nobody's accounts.
+pub const TRUST_NOBODY: &str = "nej";
 /// Where what the pages keep for them is, on the volume.
 pub const ID_ON_VOLUME: &str = "vy/id";
 /// The key's place on the volume.
@@ -58,8 +60,9 @@ pub struct Host {
     /// `VY_KEY`.
     pub key: Option<String>,
     /// `VY_ID_TRUST`: the ID service whose accounts the site takes, so that
-    /// its pages can keep something for whoever has one there. It is kept
-    /// in `vy/id` in `data`; without that there is nowhere to.
+    /// its pages know who somebody is and can keep something for them. It is
+    /// kept in `vy/id` in `data`; without that nothing is kept, and people
+    /// are known until the next start.
     pub id_trust: Option<vy_serve::IdTrust>,
     /// The host of the site's address, with its port when that is not 443;
     /// `localhost:<port>` without one.
@@ -84,13 +87,14 @@ pub struct Hosted {
     pub public: vy_manifest::PublicKey,
     /// The pages' names.
     pub pages: Vec<String>,
-    /// What is served: the packages as they were signed here.
-    signed: PathBuf,
+    /// This start's own: what is served, as it was signed here, and who is
+    /// logged in when there is no volume.
+    own: PathBuf,
 }
 
 impl Drop for Hosted {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.signed);
+        let _ = std::fs::remove_dir_all(&self.own);
     }
 }
 
@@ -126,9 +130,12 @@ impl Host {
             data: get("RAILWAY_VOLUME_MOUNT_PATH").map(PathBuf::from),
             key: get(ENV_KEY),
             id_trust: match get(ENV_TRUST) {
-                None => None,
+                // Who has logged in at www.vyber.se is the same person here,
+                // and whoever runs the site has done nothing for it.
+                None => vy_serve::IdTrust::parse(vy_serve::VYBER_ID),
+                Some(text) if text.trim() == TRUST_NOBODY => None,
                 Some(text) => Some(vy_serve::IdTrust::parse(&text).ok_or_else(|| {
-                    anyhow!("{ENV_TRUST} is not a host and its key, as https://<host>/.well-known/vy-id says them")
+                    anyhow!("{ENV_TRUST} is not a host and its key, as https://<host>/.well-known/vy-id says them, nor {TRUST_NOBODY:?}")
                 })?),
             },
             host_name: get("VY_HOST_NAME").or_else(|| get("RAILWAY_PUBLIC_DOMAIN")),
@@ -156,12 +163,15 @@ impl Host {
     /// Signs what is in the site and serves it.
     pub fn start(&self) -> Result<Hosted> {
         let (key, key_from) = key(self.key.as_deref(), self.data.as_deref())?;
-        let signed = scratch()?;
+        let own = scratch()?;
+        let signed = own.join("sajt");
+        std::fs::create_dir_all(&signed)
+            .with_context(|| format!("creating {}", signed.display()))?;
         let made = self.sign(&key, &signed);
         let pages = match made {
             Ok(pages) => pages,
             Err(e) => {
-                let _ = std::fs::remove_dir_all(&signed);
+                let _ = std::fs::remove_dir_all(&own);
                 return Err(e);
             }
         };
@@ -171,11 +181,11 @@ impl Host {
             host_name: self.host_name.clone(),
             public_key_file: Some(signed.join(PUBLIC_KEY)),
             behind_proxy: self.behind_proxy,
-            id_dir: self
-                .data
-                .as_ref()
-                .filter(|_| self.id_trust.is_some())
-                .map(|d| d.join(ID_ON_VOLUME)),
+            id_dir: self.id_trust.as_ref().map(|_| match &self.data {
+                Some(d) => d.join(ID_ON_VOLUME),
+                None => own.join("id"),
+            }),
+            id_fleeting: self.data.is_none(),
             id_trust: self.id_trust.clone(),
             ..vy_serve::Config::local(&signed)
         };
@@ -185,7 +195,7 @@ impl Host {
             key_from,
             public: key.public(),
             pages,
-            signed,
+            own,
         })
     }
 

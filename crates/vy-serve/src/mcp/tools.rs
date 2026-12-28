@@ -30,7 +30,7 @@ pub const MAX_RESULT_CHARS: usize = 140_000;
 pub const WAIT_S: u64 = 200;
 
 /// What the connector tells an assistant when it connects.
-pub const INSTRUCTIONS: &str = "vyber.se builds and publishes Vy pages: WebAssembly modules written in Rust against vy-sdk, which draw themselves through a small host API, with no HTML, CSS or JavaScript, and open in the VyberWeb client. Begin with vy_handbook (part 0 lists the parts; read parts 1 and 2 before you write code). vy_new_page gives a new page's files; change src/lib.rs and manifest.json, then vy_build them: the answer has the compiler's errors, the ABI check, the frame budget and a picture of the page. Look at the picture, and fix what is wrong, before you vy_publish the job: it is published on the account's own host, vy://<host>/<page>, which vy_pages names. vy_pages lists the account's pages, and vy_unpublish removes one. You work on the account's own pages only, and nothing else of the person's.";
+pub const INSTRUCTIONS: &str = "vyber.se builds and publishes Vy pages: WebAssembly modules written in Rust against vy-sdk, which draw themselves through a small host API, with no HTML, CSS or JavaScript, and open in an ordinary browser and in the VyberWeb client. Begin with vy_handbook (part 0 lists the parts; read parts 1 and 2 before you write code). vy_new_page gives a new page's files; change src/lib.rs and manifest.json, then vy_build them: the answer has the compiler's errors, the ABI check, the frame budget and a picture of the page. Look at the picture, and fix what is wrong, before you vy_publish the job: the answer has the address to give the person, and anybody can open it. vy_pages lists the account's pages, and vy_unpublish removes one. You work on the account's own pages only, and nothing else of the person's.";
 
 /// The handbook in parts: part 0 is what comes before the first part (how
 /// to use it, how to work, and the list of the parts), and part `n` is
@@ -129,7 +129,7 @@ pub fn list() -> Value {
         {
             "name": "vy_publish",
             "title": "Publish a Vy page",
-            "description": "Publish a job that built and holds as a page of the account, at vy://<the account's host>/<page>, signed with the key the site keeps for the account; a page of the same name is replaced. Anyone can open it in VyberWeb. Look at the picture first.",
+            "description": "Publish a job that built and holds as a page of the account, signed with the key the site keeps for the account; a page of the same name is replaced. The answer has its address, which anyone can open in a browser: give it to the person. Look at the picture first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -298,11 +298,20 @@ impl Site {
                     Err(no) => no,
                 };
                 if published.status == 200 {
-                    let address = reply_text(&published);
-                    said(
-                        &format!("published: {address}\nIt opens in VyberWeb at that address; a browser that is sent to https://{} gets a page that says so.", address.trim_start_matches("vy://")),
-                        false,
-                    )
+                    let all = reply_text(&published);
+                    let (vy, web): (Vec<&str>, Vec<&str>) =
+                        all.lines().partition(|a| a.starts_with("vy://"));
+                    let mut text = String::new();
+                    for a in &web {
+                        text.push_str(&format!("published: {a}\nAnyone can open it there, in a browser on a computer or a telephone.\n"));
+                    }
+                    for a in &vy {
+                        text.push_str(&match web.is_empty() {
+                            true => format!("published: {a}\nIt opens in VyberWeb at that address; a browser that is sent to https://{} gets a page that says so.\n", a.trim_start_matches("vy://")),
+                            false => format!("In the VyberWeb client: {a}\n"),
+                        });
+                    }
+                    said(text.trim_end(), false)
                 } else {
                     failed(&format!(
                         "not published ({}): {}",
@@ -315,13 +324,15 @@ impl Site {
                 let Some(l) = self.sidor.listing(who) else {
                     return Some(failed("the site takes no users' pages now"));
                 };
+                let label = crate::sidor_label(&who.name);
                 let pages: Vec<Value> = l
                     .pages
                     .iter()
                     .map(|p| {
                         json!({
                             "page": p.name,
-                            "address": format!("vy://{}/{}", l.host, p.name),
+                            "address": self.sidor.addresses(&label, &p.name).first(),
+                            "addresses": self.sidor.addresses(&label, &p.name),
                             "title": p.title,
                             "summary": p.summary,
                             "bytes": p.size,
@@ -336,7 +347,7 @@ impl Site {
                 };
                 let answer = json!({
                     "host": l.host,
-                    "address": format!("vy://{}/", l.host),
+                    "address": self.sidor.addresses(&label, "").first(),
                     "signing": signing,
                     "blocked": l.blocked,
                     "pages": pages,
@@ -353,8 +364,9 @@ impl Site {
                 };
                 let r = self.sidor.unpublish_for(who, page);
                 if r.status == 200 {
-                    let host = self.sidor.host_for(&who.name).unwrap_or_default();
-                    said(&format!("removed: vy://{host}/{page}"), false)
+                    let label = crate::sidor_label(&who.name);
+                    let was = self.sidor.addresses(&label, page).join(", ");
+                    said(&format!("removed: {was}"), false)
                 } else {
                     failed(&format!("not removed ({}): {}", r.status, reply_text(&r)))
                 }

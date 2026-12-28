@@ -37,10 +37,13 @@ macOS och Linux). Vy:s källkod behövs inte, och `vy-dev new` behöver ingen `-
 
 **Genom kopplingen på vyber.se.** Är du kopplad till vyber.se, med verktygen `vy_handbook`,
 `vy_new_page`, `vy_build`, `vy_preview`, `vy_publish`, `vy_pages` och `vy_unpublish`, behöver
-människan inget av det ovan utom VyberWeb, och du kör stegen själv: `vy_new_page` ger mallens
+människan inget av det ovan, och du kör stegen själv: `vy_new_page` ger mallens
 filer, `vy_build` bygger dem på sajten och svarar med kompilatorns fel, ABI-kontrollen, budgeten
-och en bild av sidan, och `vy_publish` publicerar ett bygge på människans egen adress. Titta på
-bilden innan du publicerar. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
+och en bild av sidan, och `vy_publish` publicerar ett bygge och svarar med adressen: ge den till
+människan. Titta på bilden innan du publicerar. Den som får adressen öppnar den i en vanlig
+webbläsare, oftast på en telefon: låt allt gå att göra med ett finger, låt texten gå att läsa på 360
+logiska pixlars bredd, och bygg inte på nät, rum eller identitet, för det får en publicerad sida inte
+där. Det den sparar finns kvar i den webbläsaren. Där handboken säger `vy-dev build`, `vy-cli check-abi`, `vy-cli
 render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
 assistent genom vyber.se".
 

@@ -102,7 +102,8 @@ fn review_0118_every_html_answer_has_a_policy_that_stops_scripts() {
             "{url}"
         );
         assert_eq!(r.get("content-security-policy"), Some(CSP_HTML), "{url}");
-        let page = String::from_utf8(r.body).unwrap();
+        // But for the mark, a picture and an icon from this site.
+        let page = html::unmarked(&String::from_utf8(r.body).unwrap());
         assert_eq!(page.matches("<style>").count(), 1, "{url}");
         assert!(!page.contains(" style="), "{url}");
         for never in [
@@ -111,7 +112,7 @@ fn review_0118_every_html_answer_has_a_policy_that_stops_scripts() {
             assert!(!page.contains(never), "{url}: {never}");
         }
         assert_eq!(handlers(&page), Vec::<String>::new(), "{url}");
-        // No `url(` at all: the mark is a word, not a picture.
+        // No `url(` at all: the mark is a file of its own.
         assert!(!page.contains("url("), "{url}");
         for src in page.split(" src=\"").skip(1) {
             let src = src.split('"').next().unwrap();
@@ -153,7 +154,7 @@ fn review_0118_the_lifted_out_pages_escape_their_manifests() {
             browser: None,
         },
     ];
-    let page = html::index("vy.example\"><script>", &entries);
+    let page = html::index("vy.example\"><script>", &entries, false);
     assert!(!page.contains("<script"), "{page}");
     assert!(!page.contains("<img src=x"));
     assert_eq!(handlers(&page), Vec::<String>::new());

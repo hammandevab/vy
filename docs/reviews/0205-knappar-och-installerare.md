@@ -83,3 +83,6 @@ Granskat: `61d28df` och `04ef2fb`. Jag skrev dem inte.
    tecken". *Förslag:* skriv att `START`, `SELECT`, pilarna och de andra små rymmer omkring fem.
 
 **Rekommendation.** Merge efter fynd 6, när `gates` är grönt.
+
+**Sista omgranskningen, `a4f65eb`.** Fynd 6 och 7 är rättade. `review_0091` (5) och `review_0114` (8) är gröna hos mig, och de prövar fortfarande att
+inget före `publicera` får skriva. **Slutlig rekommendation: Merge**, när `gates` är grönt. Det kördes fortfarande när jag skrev det här.

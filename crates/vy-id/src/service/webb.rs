@@ -61,7 +61,7 @@ pub const CODES_PER_ADDRESS: usize = 8;
 pub const WAITS_PER_ADDRESS: u32 = 600;
 
 /// What a browser is told when the site gives no web certificates.
-const NO_WEBB: &str = "this site gives no web certificates";
+pub(super) const NO_WEBB: &str = "this site gives no web certificates";
 
 /// The issuer of web certificates.
 pub(super) struct Issuer {
@@ -272,7 +272,7 @@ impl Service {
     /// Forget the pairings whose time is over, and the codes. A pairing
     /// over its time that could not be written away stays in the file,
     /// and counts for nothing: every use of a pairing asks its time.
-    fn prune(&mut self, now: u64) {
+    pub(super) fn prune(&mut self, now: u64) {
         let s = now / 1000;
         let _ = self.unpair(|p| s >= p.approved + PAIRING_S);
         self.codes.retain(|_, c| c.until > now);
@@ -315,6 +315,60 @@ impl Service {
             return Some(Err(refuse(403, "the nonce does not hold")));
         }
         Some(Ok(key))
+    }
+
+    /// Take the code `code`, when it waits for the browser of web key `key`.
+    pub(super) fn take_code(&mut self, code: &[u8; CODE_LEN], key: &[u8; 32], now: u64) -> bool {
+        self.prune(now);
+        let waits = self.codes.get(code).is_some_and(|c| &c.key == key);
+        waits && self.codes.remove(code).is_some()
+    }
+
+    /// Pair the browser of web key `key` with `uid` from now, in place of
+    /// any pairing it has: of one that has [`PAIRINGS`] the oldest goes,
+    /// for somebody who has logged in again has nowhere else to remove it.
+    pub(super) fn pair(
+        &mut self,
+        uid: Uid,
+        key: [u8; 32],
+        guest: Option<Guest>,
+        now: u64,
+    ) -> std::io::Result<()> {
+        self.prune(now);
+        let before = self.pairings.clone();
+        self.pairings.retain(|p| p.key != key);
+        while self.held(&uid, now) >= PAIRINGS {
+            let oldest = self
+                .pairings
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.uid == uid)
+                .min_by_key(|(_, p)| p.approved)
+                .map(|(i, _)| i);
+            let Some(oldest) = oldest else { break };
+            self.pairings.remove(oldest);
+        }
+        let id = self.pairing_id();
+        self.pairings.push(Pairing {
+            id,
+            uid,
+            key,
+            approved: now / 1000,
+            guest,
+        });
+        self.codes.retain(|_, c| c.key != key);
+        self.save_pairings().inspect_err(|_| self.pairings = before)
+    }
+
+    /// A name for a pairing that no other has.
+    fn pairing_id(&mut self) -> [u8; 8] {
+        loop {
+            let mut id = [0u8; 8];
+            (self.random)(&mut id);
+            if !self.pairings.iter().any(|p| p.id == id) {
+                return id;
+            }
+        }
     }
 
     /// `webb-begin`: a code for a browser's web key, which the person
@@ -536,13 +590,7 @@ impl Service {
                 "five browsers are paired with the account: remove one first",
             ));
         }
-        let id = loop {
-            let mut id = [0u8; 8];
-            (self.random)(&mut id);
-            if !self.pairings.iter().any(|p| p.id == id) {
-                break id;
-            }
-        };
+        let id = self.pairing_id();
         self.codes.remove(&code);
         self.pairings.push(Pairing {
             id,
@@ -581,6 +629,8 @@ impl Service {
         for p in mine {
             w.put(&p.id).u64(p.approved).u64(p.approved + PAIRING_S);
         }
+        // And how many passkeys, which log a browser in without a code.
+        w.u8(self.passkeys.iter().filter(|p| p.uid == cert.uid).count() as u8);
         Some(ok(w))
     }
 

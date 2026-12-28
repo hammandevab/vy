@@ -942,7 +942,8 @@ function workerOpening(caller, opening, options) {
   if (own) given.site = { origin: String(own.origin), page: String(own.page) };
   if (id !== undefined) given.id = id | 0;
   // The Worker keeps the page's storage in the browser itself (SPEC-7.2.8).
-  if (keeps === true) given.keeps = true;
+  // For a page somebody has published on the site, the account's own.
+  if (keeps === true || typeof keeps === 'string') given.keeps = keeps;
   return [{ ...opening, keyFile: opening.keyFile ?? null, options: given }, clocks];
 }
 
@@ -1703,11 +1704,14 @@ export function keptBytes(entries) {
 /**
  * The site's IndexedDB, `vy-webb-lager`, store `kept`: a page's key to its
  * value, both bytes. It is the origin's, as in the client (SPEC-9.5.1):
- * every page of the site that asks for `storage` has the same.
+ * every page of the site that asks for `storage` has the same. The pages an
+ * `account` has published there (`/~ada/…`) are another origin's in the
+ * client, and have a store of their own here, `vy-webb-lager~ada`.
  */
-export function keptStore(indexedDB = globalThis.indexedDB) {
+export function keptStore(indexedDB = globalThis.indexedDB, account = null) {
+  const NAME = account === null ? 'vy-webb-lager' : `vy-webb-lager~${account}`;
   const open = () => new Promise((done, fail) => {
-    const r = indexedDB.open('vy-webb-lager', 1);
+    const r = indexedDB.open(NAME, 1);
     r.onupgradeneeded = () => r.result.createObjectStore('kept');
     r.onsuccess = () => done(r.result);
     r.onerror = () => fail(r.error);
@@ -1731,7 +1735,7 @@ export function keptStore(indexedDB = globalThis.indexedDB) {
     read: async () => {
       // A visitor for whom no page has kept anything gets no database of it.
       const all = await indexedDB.databases?.();
-      if (all && !all.some((d) => d.name === 'vy-webb-lager')) return [];
+      if (all && !all.some((d) => d.name === NAME)) return [];
       const [keys, values] = await run('readonly', (s) => [s.getAllKeys(), s.getAll()]);
       return keys.result.map((k, i) => [new Uint8Array(k), new Uint8Array(values.result[i])]);
     },
@@ -1870,6 +1874,8 @@ const joined = (...parts) => {
   return out;
 };
 const u8 = (n) => Uint8Array.of(n);
+/** Bytes in hex. */
+export const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const str8 = (bytes) => joined(u8(bytes.length), bytes);
 const u16le = (n) => Uint8Array.of(n & 0xff, (n >> 8) & 0xff);
 
@@ -1982,7 +1988,8 @@ export function webId({
 }) {
   const post = async (verb, body) => {
     try {
-      const r = await fetchImpl(`${origin}/_vy/id/${verb}`, {
+      // A verb of the service's, or a path of the site it is the service of.
+      const r = await fetchImpl(verb.startsWith('/') ? `${origin}${verb}` : `${origin}/_vy/id/${verb}`, {
         method: 'POST',
         body,
         credentials: 'omit',
@@ -1997,16 +2004,23 @@ export function webId({
       return { status: E_NET, body: new Uint8Array(0) };
     }
   };
+  /** What the service last answered when it was asked for a nonce: 429 is one who asks too often. */
+  let answered = 0;
   const nonce = async () => {
     const r = await post('nonce', u8(ID_VERSION));
+    answered = r.status;
     if (r.status !== 200 || r.body.length < 1 + NONCE_LEN) return null;
     return r.body.slice(1, 1 + NONCE_LEN);
   };
-  /** The version, the public key, a nonce and the key's signature over the tag, the host and those. */
-  const byKey = async (record, verb, tag) => {
-    const n = await nonce();
-    if (!n) return { status: E_NET, body: new Uint8Array(0) };
-    const body = joined(u8(ID_VERSION), record.pub, n);
+  /**
+   * The version, the public key, a nonce and the key's signature over the
+   * tag, the host and those; with what stands before the key and after it,
+   * for the requests that say more.
+   */
+  const byKey = async (record, verb, tag, { before = new Uint8Array(0), after = new Uint8Array(0), given = null } = {}) => {
+    const n = given ?? await nonce();
+    if (!n) return { status: answered === 429 ? 429 : E_NET, body: new Uint8Array(0) };
+    const body = joined(u8(ID_VERSION), before, record.pub, after, n);
     const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, joined(ascii(tag), str8(ascii(host)), body)));
     return post(verb, joined(body, sig));
   };
@@ -2030,7 +2044,61 @@ export function webId({
     }
     return 'net';
   };
+  /** The number of the account the page is about; sixteen zeros for whichever is logged in. */
+  let account = new Uint8Array(16);
+  /** The browser's web key, made when it has none. */
+  const own = async () => {
+    const kept = await store.get();
+    if (kept) return kept;
+    const pair = await subtle.generateKey({ name: 'Ed25519' }, false, ['sign']);
+    const pub = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
+    const record = { priv: pair.privateKey, pub, cert: null, yes: false };
+    await store.put(record);
+    return record;
+  };
+  /** An assertion of the record's over `challenge`, for the service's own site. */
+  const signs = async (record, challenge) => {
+    const message = await assertionMessage(`vy://${host}`, challenge, record.cert, subtle);
+    return assertionOf(record.cert, new Uint8Array(await subtle.sign('Ed25519', record.priv, message)));
+  };
   return {
+    post,
+    /** The web key's public half and a nonce, for a passkey to sign (SPEC-7.2.11). */
+    fresh: async () => ({ pub: (await own()).pub, nonce: await nonce(), status: answered }),
+    /** From now on this page is about the account `uid`, and does nothing with another's (`mine`). */
+    speaksFor(uid) { account = uid.slice(); },
+    /** Ask for something that is the account's: 412 when somebody else has logged in here since. */
+    async mine(verb, tag, { before = new Uint8Array(0), ...parts } = {}) {
+      return this.ask(verb, tag, { ...parts, before: joined(before, account) });
+    },
+    /** Ask the service `verb`, signed with the web key, over the nonce `given` or a new one: `make` makes a key when there is none. */
+    async ask(verb, tag, { make = false, ...parts } = {}) {
+      const record = make ? await own() : await store.get();
+      return record ? byKey(record, verb, tag, parts) : { status: 410, body: new Uint8Array(0) };
+    },
+    /**
+     * This service's word to the site `site` on who the person is, for the
+     * browser there that has the code `code` (SPEC-7.2.12): the pass, or null.
+     */
+    async pass(site, code) {
+      const n = await nonce();
+      const record = await store.get();
+      if (!n || !record?.cert || (account.some(Boolean) && hexOf(certOf(record.cert).uid) !== hexOf(account))) return null;
+      const body = joined(u8(ID_VERSION), str8(ascii(site)), ascii(code), n, await signs(record, n));
+      const r = await post('pass', body);
+      return r.status === 200 ? r.body.slice(1) : null;
+    },
+    /** Bring a pass for the code this browser was given here: whether it is paired now. The person said yes where the pass was given. */
+    async passIn(pass) {
+      const record = await store.get();
+      if (!record || pass.length > 1024) return false;
+      const r = await post('pass-in', joined(u8(ID_VERSION), record.pub, u16le(pass.length), pass));
+      if (r.status !== 200 || (await renew(record)) !== 'paired') return false;
+      await store.put({ ...(await store.get()), yes: true });
+      return true;
+    },
+    /** Forget the key here, when the service has forgotten it already. */
+    forget: () => store.clear(),
     /** What is kept: the record, or null. */
     record: () => store.get(),
     /** Who the certificate kept says the browser is, or null. */
@@ -2043,13 +2111,7 @@ export function webId({
      * has none: the code, or null and the status the service gave.
      */
     async begin() {
-      let record = await store.get();
-      if (!record) {
-        const pair = await subtle.generateKey({ name: 'Ed25519' }, false, ['sign']);
-        const pub = new Uint8Array(await subtle.exportKey('raw', pair.publicKey));
-        record = { priv: pair.privateKey, pub, cert: null, yes: false };
-        await store.put(record);
-      }
+      const record = await own();
       const r = await byKey(record, 'webb-begin', 'vy-id webb begin 1\0');
       if (r.status !== 200 || r.body.length !== 1 + CODE_LEN) return { code: null, status: r.status };
       return { code: new TextDecoder().decode(r.body.subarray(1)), status: 200 };
@@ -2091,9 +2153,7 @@ export function webId({
         const fresh = record?.cert ? certOf(record.cert) : null;
         if (!fresh || fresh.expires <= now()) return { status: E_NET };
       }
-      const message = await assertionMessage(`vy://${host}`, challenge, record.cert, subtle);
-      const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, message));
-      return { status: 0, bytes: assertionOf(record.cert, sig) };
+      return { status: 0, bytes: await signs(record, challenge) };
     },
     /** The user said yes for the site (SPEC-G.2.1): kept until the browser is unpaired. */
     async remember() {

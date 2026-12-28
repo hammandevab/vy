@@ -10960,7 +10960,7 @@ identity = {name = "ada", account = "0123456789abcdef0123456789abcdef", key = "1
 fetch = [
   {url = "http://localhost:8080/_vy/id/nonce", status = 200, hex = "015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a000000000000000000000000"},
   {url = "http://localhost:8080/_vy/id/", status = 405, body = "method not allowed"},
-  {url = "http://localhost:8080/_vy/id/webb-list", status = 200, hex = "0102111111111111111100d2496b00000000005f716b0000000022222222222222228080486b00000000800d706b00000000"},
+  {url = "http://localhost:8080/_vy/id/webb-list", status = 200, hex = "0102111111111111111100d2496b00000000005f716b0000000022222222222222228080486b00000000800d706b0000000001"},
 ]
 events = [
   {kind = "fetch_done"},                          # nonce

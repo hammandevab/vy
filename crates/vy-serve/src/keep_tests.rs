@@ -340,14 +340,14 @@ fn spec_7_2_7_a_paired_browser_keeps_for_the_account() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// SPEC-7.2.7: without `VY_WEBB_ISSUER_KEY` the site that is an ID
-/// service pairs no browser, and says so.
+/// SPEC-7.2.7: without `VY_WEBB_ISSUER_KEY` the site that is an ID service
+/// makes a web issuer's key of its own, once, beside the service's.
 #[test]
-fn spec_7_2_7_no_web_issuer_key_no_pairing() {
+fn spec_7_2_7_a_site_makes_its_own_web_issuers_key() {
     let (site, dir, _) = site_with_service();
-    assert_eq!(site.webb_issuer(), None);
+    assert_eq!(site.webb_issuer(), Some(format!("webb.{HOST}")));
     let r = post(&site, "/_vy/id/webb-begin", &[1u8; 1 + 32 + 88 + 64]);
-    assert_eq!(r.status, 503, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(r.status, 403, "{}", String::from_utf8_lossy(&r.body));
     let _ = std::fs::remove_dir_all(dir);
 }
 

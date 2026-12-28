@@ -93,12 +93,34 @@ pub mod tag {
     pub const WEBB_CERT: &[u8] = b"vy-id webb cert 1\0";
     /// A browser ends its pairing, by its web key.
     pub const WEBB_END: &[u8] = b"vy-id webb end 1\0";
+    /// A browser asks for a name to be held while a passkey is made, by its
+    /// web key, as the rest here (docs/identitet/README.md, SPEC-7.2.11).
+    pub const PK_NAME: &[u8] = b"vy-id passkey name 1\0";
+    /// An account with a passkey.
+    pub const PK_REGISTER: &[u8] = b"vy-id passkey register 1\0";
+    /// A passkey's answer, brought by the browser it logs in.
+    pub const PK_LOGIN: &[u8] = b"vy-id passkey login 1\0";
+    /// One more passkey.
+    pub const PK_ADD: &[u8] = b"vy-id passkey add 1\0";
+    /// What the account has.
+    pub const PK_LIST: &[u8] = b"vy-id passkey list 1\0";
+    /// A passkey or a browser removed.
+    pub const PK_REMOVE: &[u8] = b"vy-id passkey remove 1\0";
+    /// The account removed.
+    pub const PK_DELETE: &[u8] = b"vy-id passkey delete 1\0";
+    /// What a page of the service's own site asks the site for, by the web
+    /// key of a browser that is logged in there.
+    pub const SITE: &[u8] = b"vy-id site 1\0";
+    /// A pass for another site, by the service's key (SPEC-7.2.12).
+    pub const PASS: &[u8] = b"vy-id pass 1\0";
 }
 
 /// How sure the service is of who holds the account.
 pub mod level {
     /// A name and a password, and nothing known of the person.
     pub const PASSWORD: u8 = 1;
+    /// A name and a passkey, and nothing known of the person.
+    pub const PASSKEY: u8 = 2;
 }
 
 /// How a password becomes a key: Argon2id (RFC 9106, version 1.3) with
@@ -437,6 +459,8 @@ pub const VERSION: u8 = 1;
 
 #[cfg(test)]
 mod brev_tests;
+#[cfg(test)]
+mod passkey_tests;
 #[cfg(test)]
 mod review_0065;
 #[cfg(test)]

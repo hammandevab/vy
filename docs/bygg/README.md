@@ -11,6 +11,12 @@ SPEC-7.4.5). Planen har tre steg, och varje steg är ett eget PR som ägaren kan
 | 2 | En byggserver: tar emot källkod, bygger den i en sandlåda (bara `vy-sdk`), kontrollerar ABI:t, ritar en förhandsbild och publicerar | en sida byggd utan Rust på den egna datorn |
 | 3 | vyber.se som anpassad koppling i claude.ai (en MCP-server): Claude bygger, tittar på förhandsbilden och publicerar från en vanlig chatt | en chatt i claude.ai som publicerar en sida |
 
+**Så här är det nu, på www.vyber.se:** en person loggar in på `/bygg`, får en länk (och en nyckel för den
+som vill ha en), och låter Claude bygga. Sidan öppnas i vilken webbläsare som helst, på
+`https://www.vyber.se/~<namn>/<sida>`. Se "I webbläsaren" och "En länk och en nyckel", sist. Det enda
+ägaren behöver göra är att skapa byggtjänsten ("Steg 2 hos Railway"). DNS och `VY_SIDOR_ZONE` behövs bara
+för `vy://`-adresserna i VyberWeb.
+
 Steg 1 är byggt (sist, "Byggt"). Steg 2 är byggt efter ägarens beslut ("Steg 2: byggservern" och
 "Steg 2: byggt"), och sätts på av ägaren hos Railway (sist i filen). Steg 3 är byggt på grenen
 `bygg-mcp` ("Steg 3: byggt") och är på så snart steg 2 är det; "Steg 3: att koppla en assistent"
@@ -984,8 +990,9 @@ Steg 1 är byggt som planen säger, med det här som skiljer sig eller som plane
 ## Steg 2 hos Railway: vad ägaren gör
 
 Byggtjänsten är en ny ruta i samma projekt som sajten. Den får ingen adress på internet och inga
-hemligheter; bara sajten når den, inne i Railway. Sajten måste redan ta emot användares sidor
-(`VY_SIDOR_ZONE`, steg 1:s "Vad ägaren gör"); annars bygger den inget, och säger det i sin logg.
+hemligheter; bara sajten når den, inne i Railway. Sajtens bild vet redan vad den heter
+(`VY_SIDOR_BROWSER=1` och `VY_BYGG_URL=http://vy-bygg.railway.internal:8080` i `Dockerfile`), så steg 10
+behövs bara om tjänsten heter något annat. Tills den finns säger `/bygg` att byggtjänsten inte är igång.
 
 **Två saker att veta först.**
 
@@ -1050,7 +1057,7 @@ Gör så här, i den här ordningen.
    felstavad, eller så startade den första driftsättningen innan variabeln fanns. Rätta variabeln
    om den är fel, och välj sedan **Redeploy** i menyn (de tre prickarna) på den senaste
    driftsättningen under **Deployments**.
-10. **Säg till sajten var tjänsten finns:** klicka på sajtens ruta, fliken **Variables**, **New
+10. **(Bara om den inte heter `vy-bygg`.) Säg till sajten var tjänsten finns:** klicka på sajtens ruta, fliken **Variables**, **New
     Variable**: `VY_BYGG_URL` med värdet `http://vy-bygg.railway.internal:8080`. Tryck **Details**
     och **Deploy** på raden högst upp. Sajten startar om, och i dess **Deploy Logs** ska det stå
     `bygg: pages are built on the site by the build service at
@@ -1081,3 +1088,46 @@ redan är publicerade ligger kvar.
   standard, och `vy-bygg` `Dockerfile.bygg` genom sin variabel. Hälsokontrollen och omstartsregeln
   står kvar i filen så länge Railway läser den för sajten, med samma värden som i steg 2; när den
   inte läses längre gäller det som står i inställningarna.
+
+## I webbläsaren
+
+`VY_SIDOR_BROWSER=1` (`--sidor-browser`) visar användares sidor på sajten själv, i webbvisningen
+(SPEC-7.2.13). Då behövs inget i DNS:
+
+| Adress | Vad |
+| --- | --- |
+| `/~ada/` | Adas sidor, som en lista |
+| `/~ada/spel` | sidan, körd i webbläsaren; i raden ovanför står "av ada" |
+| `/~ada/spel?om` | sidans text, var den öppnas och ett formulär för att anmäla den |
+| `/~ada/_vy/<hash>`, `/~ada/.well-known/vy-key` | sidans filer och Adas nyckel, för webbvisningen |
+
+**Varför det går här och inte i VyberWeb.** "Varför inte en sökväg på www.vyber.se" ovan gäller klienten:
+där är en sida sin origin. I webbvisningen är det sajtens egen kod som avgör vad en sida får, och den ger
+en användares sida ingenting av sajtens: inget nät, ingen identitet, och ett eget lager per konto. Sidans
+program är WebAssembly och når bara det webbvisningen räcker det. Det som blir kvar är att sidan ritar på
+www.vyber.se: den kan rita något som liknar en inloggning, men den har inget nät att skicka det någon
+skriver med, och raden ovanför säger vem som har gjort den.
+
+**Vad en användares sida inte kan än:** ha flera spelare (rum är sajtens egna), eller spara på sajten.
+Den sparar i besökarens webbläsare.
+
+**Anmälningar** skrivs i sajtens logg (`sidor: REPORTED …`) och i `reports.log` bredvid kontona, högst 60 i
+timmen. `VY_SIDOR_BLOCKED=<namn>` hos Railway tar ned ett kontos sidor, som förut.
+
+## En länk och en nyckel
+
+`/bygg` är sidan för den som vill bygga. Koden är `tools/webb-prov/web/bygg.mjs`, och på servern
+`crates/vy-serve/src/connect.rs`.
+
+1. Logga in med Vy-ID (`docs/identitet/README.md`, "I webbläsaren").
+2. **I Claude:** klistra in länken, `https://www.vyber.se/_vy/mcp`, som en anpassad koppling. Claude öppnar
+   sajten, som frågar "Koppla Claude?". Ett tryck på Tillåt räcker; ingen kod skrivs av. Den som är
+   inloggad i VyberWeb och inte i webbläsaren kan fortfarande godkänna med koden på `koppla`.
+3. **I Claude Code**, och annat som tar en nyckel: "Gör en nyckel" ger en rad att köra, med länken och
+   nyckeln (`vybk_…`) i. Nyckeln visas en gång, gäller i ett år och öppnar det en godkänd assistent får
+   göra och ingenting annat. Servern har bara dess SHA-256.
+4. Be om en sida. `vy_publish` svarar med adressen som fungerar i webbläsaren.
+
+Att godkänna en assistent eller göra en nyckel kräver en inloggning under de senaste tio minuterna. Kontot
+har högst fem assistenter och nycklar tillsammans, och `/bygg` visar och tar bort dem. Hoten står i
+`docs/reviews/hotanalys-lank-och-nyckel.md`.

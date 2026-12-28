@@ -58,6 +58,11 @@ pub fn markdown(md: &str) -> String {
 /// Where the Windows test build of VyberWeb is downloaded: the release
 /// `provbygge` on GitHub (docs/notes/vyberweb.md).
 pub const DOWNLOAD: &str =
+    "https://github.com/hammandevab/vy/releases/download/provbygge/VyberWeb-installera.exe";
+
+/// The same build as a folder, with the example pages and the tools for
+/// whoever builds pages.
+pub const FOLDER: &str =
     "https://github.com/hammandevab/vy/releases/download/provbygge/VyberWeb-Windows-provbygge.zip";
 
 /// The project on GitHub: a plain link, nothing loaded from there.
@@ -96,9 +101,9 @@ a{color:var(--ink);text-decoration-thickness:1px;text-underline-offset:.2em}a:ho
 a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}\
 .wrap{width:min(72rem,100% - 2.5rem);margin-left:auto;margin-right:auto}\
 .skip{position:absolute;left:-999rem}.skip:focus{left:1rem;top:1rem;background:var(--paper);padding:.5rem 1rem;z-index:1}\
-.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 2rem;\
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 2rem;\
 padding:1.4rem 0 1.2rem;border-bottom:1px solid var(--rule)}\
-.brand{font-weight:800;font-size:1.15rem;letter-spacing:-.02em;text-decoration:none}\
+.brand{display:inline-flex;align-items:center;gap:.55rem;font-weight:800;font-size:1.15rem;letter-spacing:-.02em;text-decoration:none}\
 .top nav{display:flex;gap:clamp(1rem,3vw,1.75rem);font-size:.95rem}.top nav a{text-decoration:none}.top nav a:hover{text-decoration:underline}\
 .hero{padding:clamp(2.5rem,8vw,6.5rem) 0 clamp(3rem,7vw,6rem)}\
 h1{margin:0 0 0 -.025em;font-size:clamp(3.75rem,15.5vw,12.5rem);line-height:.9;font-weight:800;letter-spacing:-.055em}\
@@ -143,16 +148,35 @@ display:grid;gap:.4rem 3rem}\
 @media(min-width:56rem){footer.wrap{grid-template-columns:repeat(3,1fr)}}\
 footer p{margin:0;overflow-wrap:anywhere}footer a{color:var(--muted)}";
 
-/// The name of VyberWeb as its mark: a word in heavy type, linking home.
-const BRAND: &str =
-    "<a class=\"brand\" href=\"/\" aria-label=\"VyberWeb, förstasidan\">VyberWeb</a>";
+/// The mark (`assets/logga/vy.svg`, drawn by `tools/logga/gor.py`), served
+/// at [`ICON_PATH`].
+pub const ICON: &str = include_str!("../../../assets/logga/vy.svg");
+/// Where the mark is, for the browser's tab and for the top of each page.
+pub const ICON_PATH: &str = "/favicon.svg";
+
+/// The one `<link>` of a page: the mark, from this site.
+const ICON_LINK: &str = "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">";
+/// The mark in [`BRAND`]. The word after it says what it is.
+#[cfg(test)]
+const MARK: &str = "<img src=\"/favicon.svg\" alt=\"\" width=\"26\" height=\"26\">";
+
+/// `page` without the mark, for what the tests say of everything else.
+#[cfg(test)]
+pub(crate) fn unmarked(page: &str) -> String {
+    page.replacen(ICON_LINK, "", 1).replacen(MARK, "", 1)
+}
+
+/// The name of VyberWeb after its mark, linking home. The picture says
+/// nothing the word does not.
+const BRAND: &str = "<a class=\"brand\" href=\"/\" aria-label=\"VyberWeb, förstasidan\">\
+     <img src=\"/favicon.svg\" alt=\"\" width=\"26\" height=\"26\">VyberWeb</a>";
 
 /// A document with `title`, in `lang`, around `body`.
 fn document(lang: &str, title: &str, body: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <meta name=\"color-scheme\" content=\"light\">\n<title>{title}</title>\n\
+         <meta name=\"color-scheme\" content=\"light\">\n{ICON_LINK}\n<title>{title}</title>\n\
          <style>{STYLE}</style>\n</head>\n<body>\n{body}</body>\n</html>\n",
         lang = escape(lang),
         title = escape(title),
@@ -225,7 +249,7 @@ pub fn needs_vyberweb(
 ) -> String {
     let top = format!(
         "<p class=\"needs\">Den här sidan behöver VyberWeb: {}. \
-         <a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n{}",
+         <a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a></p>\n{}",
         escape(why),
         open_lines(vy_address, None)
     );
@@ -250,7 +274,7 @@ fn fallback(manifest: &Manifest, top: &str, identity: &Hash, preview: Option<&st
          <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i VyberWeb. \
          Webbläsaren visar reservtexten ur manifestet.</p>\n\
          <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a></p>\n\
-         <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
+         <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a></p>\n\
          </footer>\n</main>\n",
         header = header(),
         open = top,
@@ -304,7 +328,7 @@ fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
 /// [`FEATURED`] pages the site has, and every package with its name,
 /// summary, "open in VyberWeb" link and preview, for the host `host` of
 /// the `vy://` links.
-pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
+pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
     let featured: Vec<(&Entry<'_>, &str)> = FEATURED
         .iter()
         .filter_map(|(name, line)| entries.iter().find(|e| e.name == *name).map(|e| (e, *line)))
@@ -323,6 +347,15 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
              <ul class=\"featured\">\n{lifted}</ul>\n</section>\n"
         )
     };
+    let build = if builds {
+        "<section class=\"wrap list\" aria-labelledby=\"bygg\">\n<div class=\"head\">\
+         <h2 id=\"bygg\">Bygg en egen</h2>\n\
+         <p>Berätta för Claude vad du vill ha. Claude bygger det och lägger ut det här, på en länk du kan \
+         skicka till vem som helst.</p></div>\n\
+         <p class=\"get\"><a class=\"button\" href=\"/bygg\">Bygg med Claude</a></p>\n</section>\n"
+    } else {
+        ""
+    };
     let mut items = String::new();
     for e in entries {
         items.push_str(&card(host, e, &e.manifest.summary, true));
@@ -333,10 +366,11 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
          <h1 id=\"rubrik\">VyberWeb</h1>\n<div class=\"intro\">\n\
          <p class=\"lead\">Webben utan HTML, CSS och JavaScript. Sidorna är små program som ritar \
          sig själva och körs i en sandlåda.</p>\n<div>\n\
-         <p class=\"get\"><a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a></p>\n\
-         <p class=\"fine\">En zip-fil från GitHub. Packa upp den och starta en av filerna i mappen \
-         VyberWeb. Programmet är inte signerat, så Windows kan fråga först.</p>\n\
-         </div>\n</div>\n</section>\n{lifted}\
+         <p class=\"get\"><a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a></p>\n\
+         <p class=\"fine\">Ett provbygge, som installeras på några sekunder och bara för dig. Det är inte \
+         signerat än, så Windows kan varna: välj Mer information och sedan Kör ändå. Hellre en mapp med \
+         exempel och verktyg? <a href=\"{FOLDER}\">Ladda ner zip-filen</a>.</p>\n\
+         </div>\n</div>\n</section>\n{lifted}{build}\
          <section class=\"wrap list\" aria-labelledby=\"sidor\">\n<div class=\"head\">\
          <h2 id=\"sidor\">Alla sidor</h2>\n\
          <p>{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
@@ -352,6 +386,24 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
     document("sv", &format!("VyberWeb – sidor på {host}"), &main)
 }
 
+/// What the viewer's page says of the package it shows.
+#[derive(Clone, Copy)]
+pub struct View<'a> {
+    pub manifest: &'a Manifest,
+    /// Where its text is on the site, after the first `/`.
+    pub href: &'a str,
+    /// Its `vy://` address, when it has one.
+    pub address: Option<&'a str>,
+    /// Where the viewer's files are.
+    pub assets: &'a str,
+    /// The host of the site's ID service, in `<meta name="vy-id">`.
+    pub id_host: Option<&'a str>,
+    /// Whose accounts the site takes, in `<meta name="vy-id-home">`.
+    pub home: Option<&'a str>,
+    /// The account that published it, when it is a user's page.
+    pub by: Option<&'a str>,
+}
+
 /// The web view's page for package `name` (docs/webb/W2.md): one row
 /// with the site's mark, the page's name, what the viewer says, how to
 /// leave the canvas with the keyboard and the page's `vy://` address,
@@ -360,31 +412,53 @@ pub fn index(host: &str, entries: &[Entry<'_>]) -> String {
 /// script are the viewer's files under `assets` (`/webb/assets/<v>/`),
 /// and the script reads the page's name from the address. `id_host`, when
 /// the site is an ID service that pairs browsers (SPEC-7.2.7), is said in
-/// `<meta name="vy-id">` for the script.
-pub fn viewer(
-    manifest: &Manifest,
-    name: &str,
-    vy_address: &str,
-    assets: &str,
-    id_host: Option<&str>,
-) -> String {
+/// `<meta name="vy-id">` for the script, and `home`, the service it takes its
+/// accounts from when they are another's, in `<meta name="vy-id-home">`.
+pub fn viewer(view: &View<'_>) -> String {
+    let View {
+        manifest,
+        href,
+        address,
+        assets,
+        id_host,
+        home,
+        by,
+    } = *view;
     let title = escape(&manifest.name);
     let lang = escape(&manifest.lang);
-    let id = id_host.map_or(String::new(), |h| {
-        format!("<meta name=\"vy-id\" content=\"{}\">\n", escape(h))
+    let meta = |name: &str, host: Option<&str>| {
+        host.map_or(String::new(), |h| {
+            format!("<meta name=\"{name}\" content=\"{}\">\n", escape(h))
+        })
+    };
+    let id = meta("vy-id", id_host) + &meta("vy-id-home", home);
+    let open = address.map_or(String::new(), |a| {
+        format!(
+            "<a class=\"open\" href=\"{}\">Öppna i VyberWeb</a>\n",
+            escape(a)
+        )
+    });
+    // Whose page it is, where it cannot draw: the site has not looked at it.
+    let by = by.map_or(String::new(), |by| {
+        format!(
+            "<a class=\"by\" href=\"/{href}\" title=\"Webbplatsen har inte granskat sidan. Här kan du anmäla den.\">av {by}</a>\n",
+            href = escape(href),
+            by = escape(by),
+        )
     });
     format!(
         "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <meta name=\"color-scheme\" content=\"light\">\n{id}\
          <title>{title} – VyberWeb i webbläsaren</title>\n\
+         {ICON_LINK}\n\
          <link rel=\"stylesheet\" href=\"{assets}webb.css\">\n\
          <script type=\"module\" src=\"{assets}viewer.mjs\"></script>\n</head>\n\
          <body data-state=\"loading\">\n<header class=\"bar\">\n{BRAND}\n\
-         <span class=\"name\" lang=\"{lang}\">{title}</span>\n\
+         <span class=\"name\" lang=\"{lang}\">{title}</span>\n{by}\
          <p id=\"vy-status\" role=\"status\">Laddar sidan …</p>\n\
          <p class=\"exit\" id=\"vy-exit\">F6 eller Ctrl+L (Cmd+L på Mac) tar dig ut ur sidan</p>\n\
-         <a class=\"open\" href=\"{address}\">Öppna i VyberWeb</a>\n</header>\n\
+         {open}</header>\n\
          <main>\n<canvas id=\"vy\" tabindex=\"0\" lang=\"{lang}\" \
          aria-label=\"{title}, en Vy-sida ritad i webbläsaren\"></canvas>\n\
          <p class=\"stuck\">Startar inte sidan? Webbvisningen behöver JavaScript och \
@@ -393,8 +467,36 @@ pub fn viewer(
          <noscript><p>Webbvisningen kör sidan med JavaScript och WebAssembly. Utan dem finns \
          <a href=\"/{href}\">sidans reservtext</a>.</p></noscript>\n</main>\n</body>\n</html>\n",
         assets = escape(assets),
-        address = escape(vy_address),
-        href = escape(name),
+        href = escape(href),
+    )
+}
+
+/// The page where a person logs in, or sees what their account has
+/// (docs/identitet/README.md, "I webbläsaren"): its words are the script's,
+/// for they depend on whether somebody is logged in here.
+pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
+    use crate::webb::Account;
+    let (title, name, script) = match page {
+        Account::LogIn => ("Logga in med Vy-ID", "logga-in", "konto"),
+        Account::Mine => ("Ditt Vy-ID", "konto", "konto"),
+        Account::Bygg => ("Bygg med Claude", "bygg", "bygg"),
+    };
+    format!(
+        "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light\">\n\
+         <meta name=\"vy-id\" content=\"{host}\">\n\
+         <meta name=\"robots\" content=\"noindex\">\n\
+         <title>{title}</title>\n\
+         {ICON_LINK}\n\
+         <link rel=\"stylesheet\" href=\"{assets}konto.css\">\n\
+         <script type=\"module\" src=\"{assets}{script}.mjs\"></script>\n</head>\n\
+         <body data-page=\"{name}\">\n<header class=\"wrap top\">\n{BRAND}\n</header>\n\
+         <main id=\"{script}\" class=\"wrap\">\n<h1>{title}</h1>\n\
+         <p id=\"vad\" role=\"status\">Ett ögonblick …</p>\n\
+         <noscript><p>Inloggningen behöver JavaScript.</p></noscript>\n</main>\n</body>\n</html>\n",
+        host = escape(host),
+        assets = escape(assets),
     )
 }
 
@@ -460,7 +562,7 @@ mod tests {
                 browser: None,
             },
         ];
-        let html = index("vy.example:8443", &entries);
+        let html = unmarked(&index("vy.example:8443", &entries, false));
         assert!(html.contains("<title>VyberWeb – sidor på vy.example:8443</title>"));
         assert!(html.contains("2 sidor"));
         assert!(html.contains("<h3><a href=\"/hello\">Hej från Vy</a></h3>"));
@@ -476,13 +578,13 @@ mod tests {
             !html.contains("class=\"featured\""),
             "none of FEATURED here"
         );
-        let page = page(
+        let page = unmarked(&page(
             &plain,
             "vy://vy.example/hello",
             &plain.identity(),
             None,
             None,
-        );
+        ));
         assert!(!page.contains("<img"));
         let page = page_with_preview(&plain);
         assert!(page.contains("<img src=\"/_previews/hello.png\""));
@@ -525,12 +627,12 @@ mod tests {
                 browser: None,
             },
         ];
-        let html = index("www.vyber.se", &entries);
+        let html = unmarked(&index("www.vyber.se", &entries, true));
         assert!(html.contains("<h1 id=\"rubrik\">VyberWeb</h1>"));
         assert!(html.contains("Webben utan HTML, CSS och JavaScript."));
         assert!(html.contains("sandlåda"));
         assert!(html.contains(&format!(
-            "<a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows (provbygge)</a>"
+            "<a class=\"button\" href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a>"
         )));
         let (_, lifted) = html.split_once("<ul class=\"featured\">").unwrap();
         let (lifted, _) = lifted.split_once("</ul>").unwrap();
@@ -568,7 +670,9 @@ mod tests {
             .filter(|h| h.starts_with("http"))
             .collect();
         assert!(
-            outside.iter().all(|h| *h == DOWNLOAD || *h == SOURCE),
+            outside
+                .iter()
+                .all(|h| [DOWNLOAD, FOLDER, SOURCE].contains(h)),
             "{outside:?}"
         );
         assert!(html.contains("ingen spårning"));

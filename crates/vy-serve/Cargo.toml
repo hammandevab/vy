@@ -15,7 +15,7 @@ vy-manifest.workspace = true
 vy-room.workspace = true
 # The ID service (docs/identitet/README.md): what it checks is signatures,
 # so without the crate's `client` feature and what that brings.
-vy-id.workspace = true
+vy-id = { workspace = true, features = ["passkeys"] }
 # Brev's relay (docs/brev/README.md): the forms of what is published, sent
 # and proven, and the signatures on them; nothing that opens an envelope.
 vy-brev.workspace = true

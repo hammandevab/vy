@@ -41,7 +41,7 @@
 import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
-  textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
+  textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, YES_AFTER_MS,
   PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels,
 } from './vy-webb.mjs';
 
@@ -90,8 +90,25 @@ function say(text, state) {
   document.body.dataset.state = state;
 }
 
+/**
+ * A page somebody has published on the site (docs/bygg/README.md): its
+ * account and its name, from /~<account>/<page>; null for the site's own.
+ * Its files and its key are the account's, under /~<account>/, and so is
+ * what it keeps in this browser.
+ */
+function usersPage() {
+  const m = /^\/~([a-z0-9][a-z0-9-]{0,62})\/([a-z0-9][a-z0-9_-]{0,63})$/.exec(location.pathname);
+  return m && { account: m[1], page: m[2] };
+}
+const USERS = usersPage();
+/** What the page's files and key file are under, before `/`. */
+const BASE = USERS ? `/~${USERS.account}` : '';
+
 /** The page's name: what follows /webb/ in this document's path, as served. */
 function pageName() {
+  // Of more than one segment, so that it has no rooms and no identity
+  // (SPEC-7.2.6), whatever its manifest asks for.
+  if (USERS) return `~${USERS.account}/${USERS.page}`;
   const path = location.pathname;
   if (!path.startsWith(PREFIX)) return null;
   const rest = path.slice(PREFIX.length);
@@ -134,7 +151,7 @@ async function fetchPart(part, again, came) {
   };
   try {
     waits();
-    const r = await fetch(here(`/_vy/${part.hash}`), {
+    const r = await fetch(here(`${BASE}/_vy/${part.hash}`), {
       credentials: 'omit', redirect: 'error', cache: again ? 'reload' : 'default', signal: stop.signal,
     });
     if (r.status !== 200) {
@@ -236,9 +253,16 @@ async function main() {
     && typeof indexedDB !== 'undefined'
     ? webId({ origin: location.origin, host: idHost, store: idbStore() })
     : null;
+  // The service whose accounts the site takes, when they are another's; and
+  // what this browser comes back from it with (SPEC-7.2.12), which is read
+  // once and leaves the address before anything else is done.
+  const idHome = document.querySelector('meta[name="vy-id-home"]')?.content ?? null;
+  const came = /^#vy-(pass=([\w-]{1,1400})|nej)$/.exec(location.hash);
+  if (came) history.replaceState(null, '', location.pathname + location.search);
   let offer = 0;
   if (id) {
     try {
+      if (came?.[2]) await id.passIn(Uint8Array.from(atob(came[2].replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0)));
       const kept = await id.record();
       if (kept?.cert) {
         const state = await id.renew();
@@ -262,10 +286,10 @@ async function main() {
       compileCore(),
       fetchHere(`/${name}`, MAX_MANIFEST_BYTES, MEDIA_MANIFEST),
       // The site's key file, or none: the core says what that means.
-      fetchHere('/.well-known/vy-key', MAX_KEY_FILE_BYTES).catch(() => null),
+      fetchHere(`${BASE}/.well-known/vy-key`, MAX_KEY_FILE_BYTES).catch(() => null),
     ]);
     page = await openWorkerParts(core, manifest, keys, fetching(() => replaced()), {
-      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: true,
+      live: true, onHost: (h) => hostSaid(h), site: { origin: location.origin, page: name }, id: offer, keeps: USERS ? USERS.account : true,
     });
   } catch (e) {
     say(`Webbvisningen kan inte öppna sidan: ${e.message.replace(/^refused: /, '')}`, 'failed');
@@ -688,23 +712,19 @@ async function main() {
   const idRow = (label, ...buttons) => {
     idBox.replaceChildren(...(label ? [Object.assign(document.createElement('span'), { textContent: label })] : []), ...buttons);
   };
-  let pairing = null;
   /**
-   * The code to approve, first in the row in an element of its own that
-   * never gives way: the words after it do, and the rest of the row goes
-   * while it stands (webb.css). Null takes it away.
+   * Logging in is on the site that has the accounts (SPEC-7.2.11), never
+   * here: this browser goes there and comes back. From a site that takes
+   * another's accounts it goes with a code for this browser, and comes
+   * back with a pass for it (SPEC-7.2.12).
    */
-  const codeBox = Object.assign(document.createElement('strong'), { id: 'vy-code', hidden: true });
-  codeBox.setAttribute('role', 'status');
-  status.before(codeBox);
-  const showCode = (code) => {
-    codeBox.textContent = code ?? '';
-    codeBox.hidden = code === null;
-    document.body.dataset.code = code === null ? '' : '1';
-  };
   const login = async () => {
     canvas.dataset.idState = 'begun';
-    idRow('', button('Avbryt', cancel));
+    if (idHome === null) {
+      location.assign(`/logga-in?${new URLSearchParams({ till: location.pathname })}`);
+      return;
+    }
+    idRow('');
     let begun;
     try {
       begun = await id.begin();
@@ -715,46 +735,13 @@ async function main() {
       canvas.dataset.idState = 'refused';
       rowText = begun.status === 0
         ? 'Webbläsaren kan inte göra en nyckel här, så sidan körs som gäst. VyberWeb kan.'
-        : 'Sajten gav ingen kod just nu. Sidan körs som gäst.';
+        : 'Sajten kunde inte logga in dig just nu. Sidan körs som gäst.';
       lockRow();
       idRow('', button('Logga in', login));
       return;
     }
-    const code = `${begun.code.slice(0, 4)} ${begun.code.slice(4)}`;
-    canvas.dataset.idCode = begun.code;
-    canvas.dataset.idState = 'waiting';
-    showCode(code);
-    rowText = `Godkänn koden i VyberWeb: vy://${idHost}/koppla, inom fem minuter.`;
-    lockRow();
-    const until = Date.now() + CODE_MS;
-    pairing = setInterval(async () => {
-      // webb-wait while the code waits, by a limit of its own at the
-      // service; the certificate once it is approved.
-      let state = await id.wait(begun.code).catch(() => 'net');
-      if (state === 'approved') state = await id.poll().catch(() => 'net');
-      if (state === 'paired') {
-        clearInterval(pairing);
-        canvas.dataset.idState = 'paired';
-        // The page starts again, paired: it asks, and is asked.
-        location.reload();
-      } else if (state === 'gone' || Date.now() > until) {
-        clearInterval(pairing);
-        canvas.dataset.idState = 'expired';
-        showCode(null);
-        rowText = 'Koden gick ut. Sidan körs som gäst.';
-        lockRow();
-        idRow('', button('Logga in', login));
-      }
-    }, PAIR_POLL_MS);
-  };
-  const cancel = async () => {
-    clearInterval(pairing);
-    canvas.dataset.idState = '';
-    showCode(null);
-    await id.end().catch(() => {});
-    rowText = running;
-    lockRow();
-    idRow('', button('Logga in', login));
+    const to = new URLSearchParams({ sajt: idHost, kod: begun.code, till: location.pathname });
+    location.assign(`${/^(localhost|127\.0\.0\.1)(:|$)/.test(idHome) ? 'http' : 'https'}://${idHome}/logga-in?${to}`);
   };
   const logout = async () => {
     await id.end().catch(() => {});

@@ -102,13 +102,14 @@ COPY --from=build /srv /srv
 # Brevs relä (/_vy/brev/) är på i bilden: kuverten ligger bredvid kontona i
 # /data/id, och utan en monterad volym svarar reläet 404 som ID-tjänsten
 # (docs/brev/README.md, beslut 20). vy-serve har det av utan variabeln.
-# Webbvisningens inloggning (docs/webb/W4.md, steg C): webbutfärdarens nyckel är
-# ägarens, satt hos Railway som variabeln VY_WEBB_ISSUER_KEY (openssl rand -hex 32).
-# Servern läser den när den startar; den är ingen del av bygget eller bilden.
-# Utan den kopplas inga webbläsare, och webbvisningen kör sidorna som gäst.
-# Användares sidor (docs/bygg/README.md) är av tills ägaren sätter VY_SIDOR_ZONE hos Railway
-# (sidor.vyber.se), när DNS-posterna finns: sidorna, publiceringsnycklarna och zonens nyckel
-# ligger då i /data/sidor bredvid kontona, och bara på en monterad volym.
-ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id VY_BREV_RELAY=1
+# Webbvisningens inloggning (docs/identitet/README.md, "I webbläsaren"): servern gör
+# webbutfärdarens nyckel själv i /data/id, om inte VY_WEBB_ISSUER_KEY är satt hos Railway.
+# Användares sidor (docs/bygg/README.md, "I webbläsaren"): VY_SIDOR_BROWSER visar dem på sajten,
+# https://<värd>/~<namn>/<sida>, utan något i DNS. De ligger i /data/sidor bredvid kontona, och
+# bara på en monterad volym. Byggtjänsten är en egen tjänst hos Railway som heter vy-bygg; tills
+# den finns bygger sajten inget, och säger det på /bygg. VY_SIDOR_ZONE (sidor.vyber.se) lägger till
+# vy://-adresserna när DNS-posterna finns.
+ENV VY_DIR=/srv VY_PUBLIC_KEY=/srv/dev.key.pub PORT=8080 VY_ID_DIR=/data/id VY_BREV_RELAY=1 \
+    VY_SIDOR_BROWSER=1 VY_BYGG_URL=http://vy-bygg.railway.internal:8080
 EXPOSE 8080
 ENTRYPOINT ["/vy-serve"]

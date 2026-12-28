@@ -71,14 +71,16 @@ impl Hosted {
         // it would give accounts of its own instead.
         if let Some(t) = trust {
             service.trust(&t.host, t.key)?;
-            if webb.is_none() {
-                if let Err(e) = service.own_webb_issuer() {
-                    eprintln!("id: no web certificates: {e}");
-                }
+        }
+        // Its web issuer's key (SPEC-7.2.7) is the operator's, or one the
+        // service makes and keeps beside its own: nobody has to make one
+        // for people to log in in a browser.
+        if webb.is_none() {
+            if let Err(e) = service.own_webb_issuer() {
+                eprintln!("id: no web certificates: {e}");
             }
         }
-        // The web issuer (SPEC-7.2.7): a key the operator made, or none.
-        // One that is the service's own is no web issuer: said, without
+        // One of the operator's that is the service's own is no web issuer: said, without
         // the key, and the site pairs no browser.
         if let Some(seed) = webb {
             if let Err(e) = service.set_webb_issuer(seed) {
@@ -140,6 +142,48 @@ impl Hosted {
         self.service()
             .as_ref()
             .is_some_and(|s| s.webb_holds(uid, key, now))
+    }
+
+    /// What the service answers `verb` at `now`, for the tests of times.
+    #[cfg(test)]
+    pub(crate) fn at(&self, verb: &str, body: &[u8], now: u64) -> Vec<u8> {
+        let mut service = self.service();
+        let service = service.as_mut().expect("a service");
+        service.reply(verb, body, now, None).body
+    }
+
+    /// Who asks this site for something with `body` ([`Service::browser`]):
+    /// on a site that gives accounts, and nowhere else.
+    pub(crate) fn browser(
+        &self,
+        body: &[u8],
+        asked: usize,
+        now: u64,
+    ) -> Result<([u8; 16], String, bool), Reply> {
+        let mut service = self.service();
+        let Some(service) = service.as_mut().filter(|s| s.trusted().is_none()) else {
+            return Err(text(404, "not found"));
+        };
+        service.browser(body, asked, now).map_err(|a| {
+            Reply::new(a.status, a.body, "text/plain; charset=utf-8")
+                .header("Cache-Control", "no-store")
+        })
+    }
+
+    /// Whether `assertion` is a browser's and not the identity's own
+    /// ([`Service::is_a_browsers`]).
+    pub(crate) fn is_a_browsers(&self, assertion: &[u8]) -> bool {
+        self.service()
+            .as_ref()
+            .is_some_and(|s| s.is_a_browsers(assertion))
+    }
+
+    /// The accounts here that are removed ([`Service::removed_accounts`]);
+    /// none on a site that takes another service's.
+    pub(crate) fn removed(&self) -> Vec<[u8; 16]> {
+        let service = self.service();
+        let own = service.as_ref().filter(|s| s.trusted().is_none());
+        own.map_or(Vec::new(), Service::removed_accounts)
     }
 
     /// The key the service signs with, as hex, for the operator: of one
