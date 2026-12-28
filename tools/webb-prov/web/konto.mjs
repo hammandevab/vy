@@ -76,14 +76,14 @@ export async function publicOf(alg, spki, subtle = globalThis.crypto.subtle) {
  * answers { ok: true }, or { ok: false, why } with one of 'avbrutet' (the
  * person said no, or has none here), 'upptaget', 'namnet', 'vänta', 'färsk'
  * (log in again first), 'kod' (the same, with a code from VyberWeb),
- * 'annans' (another account's passkey), 'bytt' (somebody else has logged in
+ * 'ny' (the passkey is not a day old), 'annans' (another account's passkey), 'bytt' (somebody else has logged in
  * here since), 'finns' (this device has one), 'sista' (the only way in, or
  * one too many), 'nekad' and 'nätet'.
  */
 export function passkeys({ id, host, credentials = globalThis.navigator?.credentials, subtle = globalThis.crypto?.subtle }) {
   const rpId = host.split(':')[0];
   const no = (why) => ({ ok: false, why });
-  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 412: 'bytt', 429: 'vänta' }[status] ?? 'nätet');
+  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 412: 'bytt', 425: 'ny', 429: 'vänta' }[status] ?? 'nätet');
   const asked = async (f) => {
     try {
       return (await f()) ?? null;
@@ -164,6 +164,9 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
       // One a device, or the new one would be written over the old there.
       const has = await this.list();
       if (has.status !== 200) return of(has.status);
+      // Whether it will be taken is asked first: making one may take a while, with another telephone.
+      const may = await id.mine('pk-adding', 'vy-id passkey adding 1\0');
+      if (may.status !== 200) return of(may.status);
       const { passkey, why } = await make(who.uid, who.name, has.passkeys.map((k) => k.raw));
       if (!passkey) return no(why);
       const r = await id.mine('pk-add', 'vy-id passkey add 1\0', { before: passkey });
@@ -195,6 +198,11 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
     async remove(what, which = new Uint8Array(8)) {
       const r = await id.mine('pk-remove', 'vy-id passkey remove 1\0', { before: joined(Uint8Array.of(what), which) });
       return r.status === 200 ? { ok: true } : of(r.status, { 409: 'sista' });
+    },
+    /** A code the program VyberWeb takes this account with, or why not. */
+    async code() {
+      const r = await id.mine('pk-code', 'vy-id passkey code 1\0');
+      return r.status === 200 ? { ok: true, code: new TextDecoder().decode(r.body.slice(1)) } : of(r.status);
     },
     /** The account, and all that sites keep for it here. */
     async destroy() {
@@ -263,6 +271,7 @@ export const WHY = {
   vänta: 'Det blev för många försök. Vänta en stund och försök igen.',
   färsk: 'Logga in en gång till först, så att vi vet att det är du.',
   kod: 'Det var ett tag sedan du loggade in. Logga ut här, och logga in igen med en ny kod från VyberWeb.',
+  ny: 'Passnyckeln är för ny. Det här går med en som har funnits på kontot i ett dygn.',
   annans: 'Passnyckeln hör till ett annat konto. Inget har ändrats. Välj den som hör till det här kontot.',
   bytt: 'Någon annan har loggat in här under tiden. Inget har ändrats. Ladda om sidan.',
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',
@@ -502,7 +511,7 @@ async function start() {
   };
 
   const day = (ms) => new Date(ms).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' });
-  const account = async (who) => {
+  const account = async (who, code = null) => {
     const has = await keys.list();
     if (has.status === 410) return loggedOut();
     if (has.status !== 200) return { ok: false, why: 'nätet' };
@@ -515,6 +524,11 @@ async function start() {
     };
     const row = (text, note, act) => element('li', {}, element('span', { textContent: text }), element('span', { className: 'fine', textContent: note }), act);
     const others = has.browsers.filter((b) => !b.here);
+    /** The code for the program: shown until something else is done here. */
+    const programme = async () => {
+      const r = await keys.sure(() => keys.code());
+      return r.ok ? account(who, r.code) : r;
+    };
     const sites = yes.of(who.uid);
     show(
       element('section', {},
@@ -522,13 +536,23 @@ async function start() {
         has.passkeys.length ? element('ul', {}, ...has.passkeys.map((k) => row('Passnyckel', `tillagd ${day(k.added)}`,
           button('Ta bort', fresh(() => keys.remove(0, k.id)), 'link')))) : element('p', { textContent: 'Du har ingen passnyckel. Med en kan du logga in här utan VyberWeb.' }),
         button('Lägg till en passnyckel', fresh(() => keys.add()), 'plain'),
-        has.passkeys.length === 1 && !has.password ? element('p', { className: 'fine', textContent: 'Lägg till en på en annan telefon eller dator också. Försvinner din enda passnyckel går kontot inte att öppna igen.' }) : null),
+        has.passkeys.length === 1 && !has.password ? element('p', { className: 'fine', textContent: 'Lägg till en på en annan telefon eller dator också. Försvinner din enda passnyckel, och du inte har valt ett lösenord i programmet, går kontot inte att öppna igen.' }) : null),
       element('section', {},
         element('h2', { textContent: 'Här är du inloggad' }),
         element('ul', {}, ...has.browsers.map((b) => row(b.here ? 'Den här webbläsaren' : 'En annan webbläsare', `sedan ${day(b.opened)}, till ${day(b.ends)}`,
           b.here ? button('Logga ut', async () => { await id.end().catch(() => {}); loggedOut(); }, 'link')
             : button('Logga ut', async () => { const r = await keys.remove(1, b.id); return r.ok ? account(who) : r; }, 'link')))),
         others.length > 1 ? button('Logga ut överallt utom här', async () => { const r = await keys.remove(2); return r.ok ? account(who) : r; }, 'plain') : null),
+      element('section', {},
+        element('h2', { textContent: 'I programmet VyberWeb' }),
+        code ? element('p', { textContent: 'Öppna VyberWeb, tryck på Logga in och skriv det här som namn. Välj ett lösenord som du bara använder där, och tryck Skapa konto. Det gäller i tio minuter.' })
+          : element('p', { textContent: has.password
+            ? has.passkeys.length
+              ? 'Kontot har ett lösenord för programmet. Har du glömt det, eller tror du att någon annan har det, så väljer du ett nytt. Då loggas kontot ut på alla andra ställen. Ta först bort de passnycklar du inte känner igen: de fungerar annars fortfarande.'
+              : 'Kontot har ett lösenord för programmet. Lägg till en passnyckel, så kan du välja ett nytt lösenord här om du glömmer det. Det går när passnyckeln har funnits i ett dygn.'
+            : 'Använd samma konto i programmet på datorn. Du väljer ett lösenord där, och det fungerar sedan också om passnyckeln försvinner.' }),
+        code ? element('p', { className: 'code small', textContent: `${who.name}+${code}` }) : null,
+        has.password && !has.passkeys.length ? null : button(code ? 'Ny kod' : has.password ? 'Byt lösenord' : 'Använd kontot i programmet', programme, 'plain')),
       sites.length ? element('section', {},
         element('h2', { textContent: 'Sajter som får veta vem du är' }),
         element('ul', {}, ...sites.map((s) => row(s, 'loggar in dig utan att fråga', button('Fråga mig igen', async () => { yes.drop(s); return account(who); }, 'link')))),

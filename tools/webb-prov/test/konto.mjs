@@ -449,6 +449,43 @@ try {
   check(s.state === 'ute' && s.said.startsWith('Det avbröts'), `without the person's finger or code: ${s.state}, "${s.said}"`);
   await send('WebAuthn.setUserVerified', { authenticatorId: phone, isUserVerified: true });
 
+  // ---- taken into the program VyberWeb with a code ----
+  await press('Logga in med passnyckel');
+  await until((x) => x.state === 'konto');
+  await press('Använd kontot i programmet');
+  s = await until((x) => x.buttons.includes('Ny kod'));
+  const written = await evaluate(`document.querySelector('.code')?.textContent ?? ''`);
+  await picture('koden');
+  check(/^ada_l\+[A-Z2-9]{8}$/.test(written), `the name to write in the program: ${written.replace(/.{4}$/, '....')}`);
+  const inProgram = (name) => {
+    try {
+      return vyId(['register', hostA, name, '--file', join(dirs[1], 'ada.id')]);
+    } catch (e) {
+      return String(e.stderr);
+    }
+  };
+  const [wrong, right, twice] = [inProgram('ada_l+AAAAAAAA'), inProgram(written), inProgram(written)];
+  check(wrong.includes('code') && /ada_l/.test(right) && !right.includes('error') && twice.includes('code'),
+    `another code: "${wrong.trim().split('\n')[0]}"; this one: "${right.trim().split('\n')[0]}"; again: "${twice.trim().split('\n')[0]}"`);
+  await open(`http://${hostA}/konto`);
+  s = await until((x) => x.state === 'konto');
+  check(s.h1 === 'ada_l' && s.buttons.includes('Byt lösenord'), `it has a password now, which can be changed: ${s.buttons.join(', ')}`);
+  // A new one, for whoever forgot it or lost the identity: the old identity is nobody's.
+  await press('Byt lösenord');
+  await until((x) => x.buttons.includes('Ny kod'));
+  const newer = await evaluate(`document.querySelector('.code')?.textContent ?? ''`);
+  const anew = vyId(['register', hostA, newer, '--file', join(dirs[1], 'ada-2.id')], 'en annan fras om björnar');
+  const renewed = (file) => {
+    try {
+      return vyId(['renew', '--file', join(dirs[1], file)]);
+    } catch (e) {
+      return `error ${e.stderr}`;
+    }
+  };
+  check(/ada_l/.test(anew) && renewed('ada.id').startsWith('error') && !renewed('ada-2.id').startsWith('error'), 'with another password the identity that was before is refused, and the new one is not');
+  await press('Logga ut');
+  await until((x) => x.state === 'ute');
+
   // ---- the account is removed ----
   await press('Logga in med passnyckel');
   await until((x) => x.state === 'konto');

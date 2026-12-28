@@ -2,8 +2,8 @@
 //!
 //! A page that has a room module beside its package, `<name>.room.wasm`
 //! next to `<name>.vyp`, has rooms under `/_vy/room/<name>/`: `join`,
-//! `sync`, `leave` and `count`, each a `POST` with a small binary body
-//! and a binary answer. What the bodies mean is `vy_room`'s business and the
+//! `sync`, `leave`, `count`, `list` and `who`, each a `POST` with a small
+//! binary body and a binary answer. What the bodies mean is `vy_room`'s business and the
 //! module's; this file reads the request, asks, and writes the answer.
 //!
 //! `GET /_vy/room/<name>` answers in plain text how many rooms and
@@ -30,6 +30,11 @@ pub const ROOM_EXTENSION: &str = "room.wasm";
 pub fn max_body(limits: &Limits) -> usize {
     vy_room::TICKET + 1 + vy_room::MAX_CODE + limits.ask_bytes
 }
+
+/// The most bytes of the body of `who`: a ticket, a nonce of the site's ID
+/// service and an assertion over it (SPEC-G.2.4), whose service has a host
+/// of at most 255 characters.
+pub const WHO_BODY: usize = vy_room::TICKET + vy_id::service::NONCE + 512;
 
 /// A site's rooms.
 pub(crate) struct Hosted {
@@ -126,6 +131,55 @@ impl Hosted {
             eprintln!("room of {page} failed: {why}");
         }
         failures.len()
+    }
+
+    /// `who`: the player whose ticket is first in `body` is who the rest,
+    /// a nonce and an assertion over it, says. `check` asks the site's ID
+    /// service, which takes the nonce; the room's module is told the answer.
+    /// What needs no signature checked is tried first.
+    pub(crate) fn who(
+        &self,
+        page: &str,
+        body: &[u8],
+        check: impl FnOnce(&[u8]) -> Result<([u8; vy_room::UID], String), Reply>,
+    ) -> Reply {
+        if body.len() > WHO_BODY {
+            return text(413, "body too large");
+        }
+        let Some((ticket, said)) = body.split_at_checked(vy_room::TICKET) else {
+            return text(400, "malformed request");
+        };
+        let no = |r: Refusal| {
+            let shown = match &r {
+                Refusal::Broken(_) => "the room failed".to_string(),
+                other => other.to_string(),
+            };
+            text(r.status(), &shown)
+        };
+        let now = || self.started.elapsed().as_millis() as u64;
+        let ask = |ask: &mut dyn FnMut(&mut Rooms) -> Result<(), Refusal>| {
+            let mut rooms = self.rooms();
+            let answer = rooms.as_mut().map_or(Err(Refusal::NoRooms), |rooms| {
+                let answer = ask(rooms);
+                Self::log_failures(rooms);
+                answer
+            });
+            answer.map_err(no)
+        };
+        // The lock is let go of while the signatures are checked: a room
+        // that is played in does not wait for them.
+        if let Err(no) = ask(&mut |rooms| rooms.may_name(now(), page, ticket)) {
+            return no;
+        }
+        let (uid, name) = match check(said) {
+            Ok(who) => who,
+            Err(no) => return no,
+        };
+        if let Err(no) = ask(&mut |rooms| rooms.who(now(), page, ticket, &uid, &name)) {
+            return no;
+        }
+        self.answered.fetch_add(1, Ordering::Relaxed);
+        Reply::new(200, Vec::new(), "application/octet-stream").header("Cache-Control", "no-store")
     }
 
     /// Answer a request under [`ROOM_PREFIX`]: `rest` is the path after

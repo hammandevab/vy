@@ -42,7 +42,10 @@ mod pass;
 mod passkey;
 mod webb;
 pub use pass::PASS_S;
-pub use passkey::{FRESH_S, MAX_PASSKEY_BODY, NAMES_PER_ADDRESS, NAME_MS, PASSKEYS, PASSKEY_FILE};
+pub use passkey::{
+    FRESH_PASSKEY_S, FRESH_S, MAX_PASSKEY_BODY, NAMES_PER_ADDRESS, NAME_MS, PASSKEYS, PASSKEY_FILE,
+    SETTLED_S,
+};
 pub use webb::{
     CODES_PER_ADDRESS, CODE_ALPHABET, CODE_LEN, CODE_MS, PAIRINGS, PAIRING_S, WAITS_PER_ADDRESS,
     WEBB_CERT_S, WEBB_FILE, WRONG_CODES_HOUR,
@@ -154,7 +157,7 @@ const COST: &str = "the password's key is not made at the cost this service says
 
 /// What is asked of the service that has the accounts, and of no site that
 /// takes them from it.
-const OWN_VERBS: [&str; 14] = [
+const OWN_VERBS: [&str; 17] = [
     "params",
     "register",
     "login",
@@ -164,10 +167,13 @@ const OWN_VERBS: [&str; 14] = [
     "pk-name",
     "pk-register",
     "pk-login",
+    "pk-adding",
     "pk-add",
     "pk-list",
     "pk-remove",
     "pk-delete",
+    "pk-code",
+    "claim",
     "pass",
 ];
 
@@ -347,6 +353,18 @@ pub struct Service {
     passkeys: Vec<passkey::Passkey>,
     /// The names held while the person makes a passkey, by name.
     held_names: HashMap<String, passkey::Held>,
+    /// The codes that give the program an account made in a browser.
+    claims: HashMap<Uid, passkey::Claim>,
+    /// Wrong ones of them, by the address that tried.
+    claims_wrong: HashMap<IpAddr, Window>,
+    /// The browsers whose person is making one more passkey, by web key,
+    /// and until when they may bring it ([`Service::pk_adding`]).
+    adding: HashMap<[u8; 32], u64>,
+    /// What each browser was logged in with, by its web key, when that was
+    /// a passkey. Not after a restart: the person logs in again.
+    by_passkey: HashMap<[u8; 32], passkey::With>,
+    /// Whose password a `claim` has replaced ([`Service::replaced`]).
+    replaced: Vec<Uid>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so
     /// that a browser waiting for its code takes nothing from what the
     /// address may ask of the service else.
@@ -444,6 +462,11 @@ impl Service {
             wrong: HashMap::new(),
             passkeys: Vec::new(),
             held_names: HashMap::new(),
+            claims: HashMap::new(),
+            claims_wrong: HashMap::new(),
+            adding: HashMap::new(),
+            by_passkey: HashMap::new(),
+            replaced: Vec::new(),
             waited: HashMap::new(),
             trusted: None,
             _lock: None,
@@ -813,6 +836,8 @@ impl Service {
             "webb-approve" => self.webb_approve(r, now),
             "webb-list" => self.webb_list(r, now),
             "webb-remove" => self.webb_remove(r, now),
+            "webb-passkeys" => self.webb_passkeys(r, now),
+            "pk-adding" => self.pk_adding(body, r, now),
             "pk-name" => self.pk_name(body, r, now, from),
             "pk-register" => self.pk_register(body, r, now, from),
             "pk-login" => self.pk_login(body, r, now),
@@ -820,6 +845,8 @@ impl Service {
             "pk-list" => self.pk_list(body, r, now),
             "pk-remove" => self.pk_remove(body, r, now),
             "pk-delete" => self.pk_delete(body, r, now),
+            "pk-code" => self.pk_code(body, r, now),
+            "claim" => self.claim(body, r, now, from),
             "pass" => self.pass(r, now),
             "pass-in" => self.pass_in(r, now),
             _ => return refuse(404, "not found"),

@@ -38,12 +38,16 @@ ställer inte in något.
 | Ett dubbelklick på en annan sida blir ett ja här | Ja-knappen är av tills frågan har synts i 0,7 s i ett fönster som används. Tiden börjar om när fönstret döljs, täcks så att det tappar fokus, eller ändrar storlek |
 | En länk till inloggningen som leder till en falsk sajt, också för den som säger nej | Ett nej stannar på tjänstens sida, med en länk tillbaka |
 | Ett pass används som intyg eller certifikat, eller tvärtom | Var sak signeras med sin egen etikett (`vy_id::tag`), och ett pass har sina egna första byte |
-| Den som lånar datorn lägger till en egen passnyckel eller en publiceringsnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot, godkänna en assistent och göra en nyckel kräver en inloggning under de senaste tio minuterna, alltså personens passnyckel igen. `/_vy/sidor/open`, som VyberWeb använder, tar inte emot en webbläsares certifikat alls |
-| Den som en gång fick sin webbläsare godkänd på `koppla` lägger till en egen passnyckel | Den syns på `/konto` och räknas på `koppla`, som säger var den tas bort. Den loggar in igen tills någon gör det, eller byter lösenord. **Den som godkänner någon annans kod ger bort mer än 30 dagar**, och sidan säger det innan |
+| Den som lånar datorn lägger till en egen passnyckel eller en publiceringsnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot, godkänna en assistent och göra en nyckel kräver en inloggning alldeles nyss (en minut, eller tio för ett konto utan passnyckel), alltså personens passnyckel igen. `/_vy/sidor/open`, som VyberWeb använder, tar inte emot en webbläsares certifikat alls |
+| Den som en gång fick sin webbläsare godkänd på `koppla` lägger till en egen passnyckel | Den räknas på `koppla` i VyberWeb, och därifrån tar ägaren bort alla passnycklar och webbläsare med ett tryck, hur gamla de än är: det kan bara den som har identiteten. Den loggar in igen tills någon gör det, eller byter lösenord. **Den som godkänner någon annans kod ger bort mer än 30 dagar**, och sidan säger det innan |
 | Någon annan har personens lösenord eller en nyckel | Ett nytt lösenord avslutar varje webbläsare, passnyckel, session, publiceringsnyckel och assistent. Går det inte att skriva ner säger servern det |
 | En server som dör mitt i ett borttaget konto | När den startar tar den bort det som hör till konton som är borttagna |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
 | Någon har fått en webbläsare inloggad | `/konto` visar alla, och loggar ut en eller alla andra |
+| Någon gissar koden som ger programmet kontot | Åtta tecken, tio minuter, en gång. Tio fel från en adress får den att vänta en timme; koden är kvar, så ingen avslutar någon annans genom att gissa. Den slutar gälla när webbläsaren den visades i loggas ut och när lösenordet byts |
+| Den som har fått en webbläsare godkänd på `koppla`, eller lånar en, tar hela kontot med koden | Har kontot ett lösenord ges koden bara efter en inloggning med en passnyckel som har varit kontots i ett dygn. En webbläsare som är kopplad med en kod får den aldrig, inte heller med en passnyckel den själv nyss har lagt till: personen har ett dygn på sig att se den på `koppla` eller `/konto`, eller att byta lösenord, och då är den borta. Har kontot inget lösenord räcker en inloggning under den senaste minuten: alltså kontots passnyckel |
+| Den som sätter sig vid en dator där någon just har loggat in, eller har fått en webbläsare godkänd, lägger till en egen passnyckel och tar bort personens | Har kontot en passnyckel frågas den om igen när det har gått en minut. En passnyckel som är yngre än ett dygn tar inte bort en som är äldre än den själv, och inte ett konto som har ett lösenord. En borttagen passnyckel loggar ut de webbläsare som kom in med den |
+| Någon har användarens lösenord, eller filen med identiteten från hens dator | Den som har en passnyckel loggar in på `/konto`, trycker "Byt lösenord" och väljer ett nytt i VyberWeb. Kontot får en ny identitet, så den stulna är ingens, på sajten som har kontona genast, och hos andra sajter och i Brevs relä inom sju dagar, när certifikatet går ut. Alla andra webbläsare loggas ut, och sessionerna för det sidor sparar avslutas |
 | `passkeys` stjäls | Den har bara publika halvor |
 | Bottar tar namn | Ett namn i taget och webbläsare, högst åtta på en gång från en adress, och tjänstens vanliga gränser per minut. **Det stoppar inte den som har många adresser och tid**; det gjorde inte lösenorden heller |
 | Webbutfärdarens nyckel | Servern gör den själv, i en fil som bara den läser, bredvid `issuer.key`. Den gäller bara hos sajten som gjorde den |
@@ -59,8 +63,16 @@ ställer inte in något.
 - **`www.vyber.se` är det alla litar på.** Den som tar över den servern är vem som helst på alla sajter
   som tar dess konton. Det är priset för att ingen ska behöva ställa in något; en sajt som inte vill
   det har `VY_ID_TRUST=nej` eller sin egen tjänst.
-- **Försvinner kontots enda passnyckel är kontot borta.** Det finns ingen e-post att återställa med.
+- **Försvinner kontots enda passnyckel är kontot borta**, om man inte har tagit in det i VyberWeb med ett
+  lösenord. Det finns ingen e-post att återställa med.
 - **En webbläsare med ett elakt tillägg** ser allt som sidan ser.
+- **Att byta lösenordet med en kod tar inte bort passnycklarna**, för det är en av dem som gör det. En främmande som
+  har funnits i mer än ett dygn är kvar tills personen tar bort den på samma sida. Den visar bara när var och en
+  lades till. Ett nytt lösenord med `vy-cli id password` tar bort alla.
+- **Vilken passnyckel en webbläsare kom in med** finns bara i minnet. Efter en omstart loggar en borttagen passnyckel
+  inte ut sin webbläsare; det gör `/konto` och `koppla`.
+- **Dör servern precis när lösenordet har bytts** kan kontots publiceringsnycklar vara kvar efter omstarten. De syns
+  och tas bort på `/bygg`.
 - **Den som driver tjänsten kan stänga ett kontots sidor men inte dess inloggning.**
 - **Den som har väldigt många adresser** (ett helt IPv6-nät av storleken /48) kan göra tjänsten upptagen för andra,
   och ta namn. Det var så förut också (granskning 0065).

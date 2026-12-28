@@ -1,18 +1,20 @@
 {
   "nodes": [
-    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 352, "h": 718.25, "text": ""},
+    {"id": 1, "parent_id": 0, "role": 15, "role_name": "main", "x": 24, "y": 24, "w": 352, "h": 758.25, "text": ""},
     {"id": 2, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 44, "w": 312, "h": 70, "text": "Koppla en webbläsare"},
     {"id": 3, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 126, "w": 312, "h": 168.75, "text": "En webbläsare som visar sajtens sidor kan få vara du på localhost:8080 i 30 dagar, utan ditt lösenord och utan din nyckel, och lägga till en passnyckel att logga in med sedan. Den visar en kod: skriv den här, granska den och godkänn. Godkänn bara en kod som din egen webbläsare visar just nu. Ingen från sajten ber dig om en kod."},
     {"id": 4, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 314.75, "w": 312, "h": 20, "text": "Koden från webbläsaren"},
     {"id": -1, "parent_id": 1, "role": 5, "role_name": "textbox", "x": 44, "y": 334.75, "w": 200, "h": 40, "text": ""},
     {"id": -10, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 386.75, "w": 160, "h": 40, "text": "Granska koden"},
     {"id": 5, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 446.75, "w": 312, "h": 21.25, "text": "Kopplade webbläsare"},
-    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 474, "w": 312, "h": 75, "text": "2 av högst 5. Ta bort en som du inte känner igen. Kontot har också en passnyckel, som loggar in utan kod. Den ser du på sajtens sida /konto."},
+    {"id": 6, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 474, "w": 312, "h": 75, "text": "2 av högst 5. Ta bort en som du inte känner igen. Kontot har också en passnyckel, som loggar in utan kod. Ta bort den om den inte är din."},
     {"id": 7, "parent_id": 1, "role": 2, "role_name": "heading", "x": 44, "y": 569, "w": 312, "h": 21.25, "text": "Dina webbläsare här"},
     {"id": -11, "parent_id": 1, "role": 4, "role_name": "button", "x": 44, "y": 602.25, "w": 160, "h": 40, "text": "Visa kopplade"},
     {"id": 8, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 662.25, "w": 200, "h": 32, "text": "Kopplad 2027-01-15, gäller till 2027-02-14"},
     {"id": -20, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 654.25, "w": 100, "h": 32, "text": "Ta bort"},
     {"id": 9, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 702.25, "w": 200, "h": 32, "text": "Kopplad 2027-01-14, gäller till 2027-02-13"},
-    {"id": -21, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 694.25, "w": 100, "h": 32, "text": "Ta bort"}
+    {"id": -21, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 694.25, "w": 100, "h": 32, "text": "Ta bort"},
+    {"id": 10, "parent_id": 1, "role": 1, "role_name": "text", "x": 44, "y": 742.25, "w": 200, "h": 32, "text": "En passnyckel"},
+    {"id": -22, "parent_id": 1, "role": 4, "role_name": "button", "x": 256, "y": 734.25, "w": 100, "h": 32, "text": "Ta bort"}
   ]
 }

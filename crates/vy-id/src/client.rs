@@ -40,6 +40,8 @@ pub enum Failure {
     Password,
     /// The name is taken.
     Taken,
+    /// The code after the name is none, or holds no more.
+    Code,
     /// The name or the password is wrong.
     Wrong,
     /// Too many tries: wait.
@@ -58,6 +60,7 @@ impl std::fmt::Display for Failure {
             Failure::Name => f.write_str("the name is not allowed"),
             Failure::Password => f.write_str("the password is too short"),
             Failure::Taken => f.write_str("the name is taken"),
+            Failure::Code => f.write_str("the code does not hold"),
             Failure::Wrong => f.write_str("the name or the password is wrong"),
             Failure::Wait => f.write_str("too many tries: wait"),
             Failure::Network(why) => write!(f, "the service could not be reached: {why}"),
@@ -405,12 +408,29 @@ fn taken(
     Ok(identity)
 }
 
+/// A code as a person writes it: in any case, with a space or `-` in it.
+fn code_of(text: &str) -> Option<[u8; 8]> {
+    let code: Vec<u8> = text
+        .bytes()
+        .filter(|b| !b" -".contains(b))
+        .map(|b| b.to_ascii_uppercase())
+        .collect();
+    let code: [u8; 8] = code.try_into().ok()?;
+    code.iter()
+        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        .then_some(code)
+}
+
 /// Make an account `name` with `password` at the service `host`, reached
 /// through `t`, at `now` (seconds since 1970): a new identity key, made
 /// here, that the service gets only sealed. The password becomes a key
 /// at the cost the service says, when that is one a client works with;
 /// the account's number is the service's to give, and comes back in the
 /// certificate.
+///
+/// A `name` with `+` and a code after it is an account that was made in a
+/// browser (SPEC-7.2.11), and the code one its page there shows: the account
+/// gets the password and an identity made here, and is the same account.
 pub fn register(
     t: &mut dyn Transport,
     host: &str,
@@ -418,6 +438,10 @@ pub fn register(
     password: &str,
     now: u64,
 ) -> Result<Identity, Failure> {
+    let (name, code) = match name.split_once('+') {
+        Some((name, code)) => (name.trim(), Some(code_of(code).ok_or(Failure::Code)?)),
+        None => (name, None),
+    };
     if !name_ok(name) {
         return Err(Failure::Name);
     }
@@ -442,10 +466,18 @@ pub fn register(
         .put(&auth)
         .put(&public)
         .put(&sealed)
+        .put(code.as_ref().map_or(&[][..], |c| &c[..]))
         .put(&nonce);
-    let sig = signed(&identity_key, tag::REGISTER, host, &w.0);
+    let (tag, verb) = match code {
+        Some(_) => (tag::CLAIM, "claim"),
+        None => (tag::REGISTER, "register"),
+    };
+    let sig = signed(&identity_key, tag, host, &w.0);
     w.put(&sig);
-    let cert = ask(t, "register", &w.0)?;
+    let cert = ask(t, verb, &w.0).map_err(|e| match e {
+        Failure::Refused(410, _) => Failure::Code,
+        other => other,
+    })?;
     taken(host, issuer_key, seed, cert, name, now)
 }
 

@@ -1186,6 +1186,16 @@ impl Site {
                 package_name(&format!("/{name}"))
                     .is_some_and(|n| n == name && self.load(&n).is_some())
             };
+            // Who a player is, which the site's ID service answers.
+            if let Some(page) = rest.strip_suffix("/who").filter(|_| req.method == "POST") {
+                let reply = match has_page(page) {
+                    true => self
+                        .rooms
+                        .who(page, &req.body, |said| self.id.who(said, req.from)),
+                    false => sidor_text(404, "not found"),
+                };
+                return (reply, Counted::Room);
+            }
             let mut reply = self.rooms.reply(&req.method, rest, &req.body, has_page);
             // The status page also says where the page was signed to
             // reach: unless this server's address is there, the page
@@ -1210,21 +1220,23 @@ impl Site {
             let reply = self.id.reply(&req.method, verb, &req.body, req.from);
             // A new password: the account's sessions, publishing keys and
             // assistants go, as its paired browsers do.
-            if verb == "password" && reply.status == 200 {
-                if let Some(uid) = req
-                    .body
-                    .get(1..17)
-                    .and_then(|u| <[u8; 16]>::try_from(u).ok())
-                {
-                    if !self.sidor.new_password(&uid) {
-                        let why =
-                            "the password is changed, but a key or an assistant could not be \
-                                   removed for good: change it once more\n";
-                        let reply = Reply::new(500, why.into(), "text/plain; charset=utf-8")
-                            .header("Cache-Control", "no-store");
-                        return (reply, Counted::Id);
-                    }
-                }
+            let of = |body: &[u8]| body.get(1..17)?.try_into().ok();
+            let changed: Vec<[u8; 16]> = match verb {
+                "password" if reply.status == 200 => of(&req.body).into_iter().collect(),
+                "claim" => self.id.replaced(),
+                _ => Vec::new(),
+            };
+            for uid in &changed {
+                self.kept.end(uid);
+            }
+            // Every one of them, whether or not one before it could be kept.
+            let left = changed.iter().filter(|u| !self.sidor.new_password(u));
+            if left.count() > 0 {
+                let why = "the password is changed, but a key or an assistant could not be \
+                           removed for good: change it once more\n";
+                let reply = Reply::new(500, why.into(), "text/plain; charset=utf-8")
+                    .header("Cache-Control", "no-store");
+                return (reply, Counted::Id);
             }
             // A deleted account: what pages kept for it goes too. One that
             // its passkey deleted says its number in the answer.
@@ -1959,6 +1971,8 @@ fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behin
         // A passkey's answer is larger than what else the service is asked.
         let verb = request.url().strip_prefix(vy_id::PREFIX).unwrap_or("");
         vy_id::service::max_body(verb)
+    } else if request.url().ends_with("/who") {
+        rooms::WHO_BODY
     } else {
         site.max_body()
     };

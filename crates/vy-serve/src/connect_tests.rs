@@ -759,3 +759,96 @@ fn review_0206_the_second_new_password_writes_what_the_first_could_not() {
     drop(site);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// What a passkey made for this site says to `challenge`, and its public
+/// half as a request has it (SPEC-7.2.11).
+struct Passkey(ring::signature::EcdsaKeyPair);
+
+impl Passkey {
+    fn new() -> Passkey {
+        use ring::signature::{EcdsaKeyPair, ECDSA_P256_SHA256_ASN1_SIGNING as ALG};
+        let rng = ring::rand::SystemRandom::new();
+        let made = EcdsaKeyPair::generate_pkcs8(&ALG, &rng).unwrap();
+        Passkey(EcdsaKeyPair::from_pkcs8(&ALG, made.as_ref(), &rng).unwrap())
+    }
+
+    fn public(&self) -> Vec<u8> {
+        use ring::signature::KeyPair;
+        let key = self.0.public_key().as_ref();
+        [&b16(b"nyckel")[..], &[1], &b16(key), &b16(&[])].concat()
+    }
+
+    fn answer(&self, challenge: &[u8]) -> Vec<u8> {
+        let hash = |b: &[u8]| vy_manifest::Hash::of(b).0;
+        // Somebody was there and was known; it does not count.
+        let said = [&hash(HOST.as_bytes())[..], &[0b101], &[0; 4]].concat();
+        let asked = format!(
+            r#"{{"type":"webauthn.get","challenge":"{}","origin":"https://{HOST}","crossOrigin":false}}"#,
+            crate::mcp::b64url(challenge)
+        );
+        let message = [&said[..], &hash(asked.as_bytes())].concat();
+        let rng = ring::rand::SystemRandom::new();
+        let sig = self.0.sign(&rng, &message).unwrap();
+        [&b"nyckel"[..], &said, asked.as_bytes(), sig.as_ref()]
+            .iter()
+            .flat_map(|b| b16(b))
+            .collect()
+    }
+}
+
+fn b16(bytes: &[u8]) -> Vec<u8> {
+    [&(bytes.len() as u16).to_le_bytes()[..], bytes].concat()
+}
+
+/// SPEC-7.2.14: an account made in VyberWeb gets another password there
+/// with a code from a browser whose passkey is a day old, and what the old
+/// one had opened on the site is out, as after any new password.
+#[test]
+fn spec_7_2_14_a_password_replaced_with_a_code_ends_what_the_old_one_opened() {
+    let (site, dir, _) = world();
+    let ada = register(&site, "ada_l");
+    let b = Browser::new(51);
+    b.login(&site, &ada);
+    let key = b.told(&site, 4, &[], "nyckel")["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(site.mcp_who(&by(&key), now_ms()).is_ok());
+    let uid = ada.who().uid;
+    // A passkey today, and a login with it a day from now.
+    let ask = |verb: &str, tag: &[u8], before: &[u8], now: u64| {
+        let nonce = site.id.at("nonce", &[1], now)[1..89].to_vec();
+        site.id.at(verb, &b.signed(tag, before, &nonce), now)
+    };
+    let passkey = Passkey::new();
+    let now = now_ms();
+    let added = [&passkey.public()[..], &uid].concat();
+    assert_eq!(ask("pk-add", vy_id::tag::PK_ADD, &added, now)[0], 1);
+    let later = now + 24 * 3600 * 1000 + 1_000;
+    let nonce = site.id.at("nonce", &[1], later)[1..89].to_vec();
+    let answer = passkey.answer(&[&nonce[..], &b.public].concat());
+    let host = [&[HOST.len() as u8][..], HOST.as_bytes()].concat();
+    let mut login = [&[1u8][..], &uid, &b.public, &answer, &nonce].concat();
+    let sig = b
+        .key
+        .sign_bytes(&[vy_id::tag::PK_LOGIN, &host, &login].concat());
+    login.extend(sig);
+    assert_eq!(site.id.at("pk-login", &login, later), [1]);
+    let code = ask("pk-code", vy_id::tag::PK_CODE, &uid, later);
+    assert_eq!(code[0], 1, "{}", String::from_utf8_lossy(&code));
+    let name = format!("ada_l+{}", String::from_utf8_lossy(&code[1..]));
+    let word = "en annan lång fras om älgar";
+    let new = client::register(&mut Direct(&site), HOST, &name, word, now_ms() / 1000).unwrap();
+    assert_eq!(new.who().uid, uid);
+    assert!(site.mcp_who(&by(&key), now_ms()).is_err());
+    let nonce = client::challenge(&mut Direct(&site)).unwrap();
+    let old = ada.assert(&format!("vy://{HOST}"), &nonce).unwrap();
+    let r = post(
+        &site,
+        "/_vy/sidor/open",
+        &[&[1u8][..], &nonce, &old].concat(),
+    );
+    assert_eq!(r.status, 403, "the old identity publishes");
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}

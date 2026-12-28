@@ -2241,7 +2241,7 @@ ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 ### Regelmodulen
 
 En regelmodul är WebAssembly core utan importer, med minnet exporterat som `memory` och de här
-funktionerna, och inga andra; den sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
+funktionerna, och inga andra; de två sista får saknas. `now` är millisekunder sedan rummet öppnades, och varje anrop har
 ett `now` som inte är mindre än det förra.
 
 | Export | Betydelse |
@@ -2253,6 +2253,7 @@ ett `now` som inte är mindre än det förra.
 | `room_leave(now: i64, slot: i32)` | spelaren på platsen lämnar |
 | `room_sync(now: i64, slot: i32, ptr: i32, len: i32) -> i64` | spelarens fråga (dess byte är spelets egna); svaret är `ptr << 32 \| len` till det spelaren ska få |
 | `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
+| `room_who(now: i64, slot: i32, ptr: i32, len: i32)` | får saknas: vem spelaren på platsen är, när servern har kontrollerat det: kontots nummer (16 byte) och efter det namnet (UTF-8). En gång för varje plats, efter `room_join` |
 
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
@@ -2261,7 +2262,7 @@ håller Arenas modul, körd av värden, mot reglerna körda direkt.
 
 ### Protokollet mellan sida och server
 
-Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
+Sex anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 
 | Väg | Kropp | Svar |
 | --- | --- | --- |
@@ -2270,6 +2271,7 @@ Fem anrop, alla `POST` med binär kropp, under `/_vy/room/<namn>/`:
 | `leave` | biljett | tomt |
 | `count` | antalet rumskoder (högst 32), och för varje dess längd och koden | en byte per kod: hur många spelare rummet har, 0 för en kod inget rum har |
 | `list` | tom | antalet rum (högst 64, `vy_room::MAX_LIST`), och för varje rumskodens längd och koden, hur många spelare det har, och längden och byten av det `room_info` säger om det (inget när modulen saknar den) |
+| `who` | biljett, en nonce från `/_vy/id/nonce` (88 byte) och klientens intyg över den | tomt |
 
 `count` räknar bara rum som får räknas, och `list` tar bara upp dem: ett rum vars första spelare satte biten `0x80` i kodens
 längd, och de rum servern ger den som ber om vilket som helst. En sida sätter biten för de rum den
@@ -2290,6 +2292,25 @@ regelmodul avvisades. En fråga som får svar skrivs inte i serverns logg.
 
 Gränserna står i hotanalysen: 64 rum, 16 spelare i ett rum, 120 frågor i sekunden per spelare,
 tio sekunders tystnad innan en spelare räknas som borta, 100 miljoner bränsle per anrop.
+
+### Vem en spelare är
+
+Ett spel som sparar något åt sina spelare, visar deras namn eller stänger av någon behöver veta vem som
+sitter på platsen. Det sidan själv säger i `join` duger inte till det. `who` låter servern ta reda på det,
+med samma Vy-ID som spelaren redan är inloggad med:
+
+1. Sidan går in som vanligt med `join` och får sin biljett. En gäst spelar vidare utan namn.
+2. Sidan hämtar en nonce: `POST /_vy/id/nonce` med kroppen `1`. Svaret är versionen (en byte) och noncen
+   (88 byte).
+3. Sidan ber klienten intyga den: `vy_sdk::id::sign(nonce)`, med capabilityn `identity`. Klienten frågar
+   användaren den första gången. Intyget kommer som händelsen `IdSigned`.
+4. Sidan skickar `biljett + nonce + intyg` till `/_vy/room/<namn>/who`.
+
+Servern kontrollerar intyget (det gäller bara den här sajten, och noncen en gång) och säger det till regelmodulen
+genom `room_who`. Kontots nummer är detsamma varje gång, i programmet och i webbläsaren, även om namnet byts:
+spara under numret, visa namnet. En plats får ett namn en gång. Att samma konto redan sitter på en annan plats
+är spelets sak att se. Svaren är de andra anropens, och dessutom `403` för ett intyg som inte håller och `404`
+när regelmodulen inte har `room_who` eller servern inte tar emot några konton.
 
 En regelmodul läses när servern startar. Byts ett pakets regler ska servern startas om; annars
 kör den de gamla reglerna mot den nya sidan.
@@ -2559,9 +2580,14 @@ Inget lösenord till Vy-ID skrivs någonsin i en webbläsare. Det finns två vä
 Det som passnyckeln öppnar är webbläsaren, inte identiteten: webbläsaren har en egen nyckel som inte går
 att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
 
-**Ett konto som är gjort i en webbläsare öppnas bara med sina passnycklar.** Det går inte att logga in
-med i programmet VyberWeb än, och försvinner den enda passnyckeln går kontot inte att öppna igen. Därför
-ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
+**I programmet VyberWeb** tas ett sådant konto in med en kod (SPEC-7.2.14): `/konto` visar `ada_l+K7QM2RTX`,
+som skrivs som namn i VyberWeb, och där väljer man ett lösenord. Kontot är detsamma och har sedan båda
+vägarna in. Samma väg byter ett lösenord som är glömt eller som någon annan har: kontot får då en ny
+identitet, den förra gäller inte, och alla andra webbläsare loggas ut. Till det krävs en passnyckel som har
+funnits på kontot i ett dygn. Den som har fått en webbläsare godkänd, eller lånar en, kan alltså inte ta kontot.
+
+**Tills dess öppnas ett konto från en webbläsare bara med sina passnycklar.** Försvinner den enda går det inte
+att öppna igen. Därför ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
 användarens konto hos Google, Apple eller Microsoft, så att den följer med till nästa telefon.)
 
 #### En inloggning, alla sajter
@@ -2713,18 +2739,22 @@ med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
 | `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut; sist hur många passnycklar kontot har |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
+| `webb-passkeys` | nonce, intyg med identitetens eget certifikat | – ; alla passnycklar är borttagna och alla webbläsare utloggade |
 | `pk-name` | namnet, webbnyckel, nonce, signatur med webbnyckeln | numret kontot får; namnet hålls i fem minuter |
 | `pk-register` | namnet, webbnyckel, nonce, signatur, passnyckelns id och publika halva | – ; webbläsaren är kopplad |
 | `pk-login` | vilket konto (16 byte), webbnyckel, passnyckelns id, authenticatorData, clientDataJSON, dess signatur, nonce, signatur med webbnyckeln | – ; webbläsaren är kopplad |
+| `pk-adding` | vilket konto, webbnyckel, nonce, signatur | – ; `pk-add` därifrån går bra i fem minuter |
 | `pk-add` | passnyckelns id och publika halva, vilket konto, webbnyckel, nonce, signatur | – |
 | `pk-list` | vilket konto, webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
 | `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, vilket konto, webbnyckel, nonce, signatur | – |
 | `pk-delete` | vilket konto, webbnyckel, nonce, signatur | kontots nummer |
+| `pk-code` | vilket konto, webbnyckel, nonce, signatur | en kod på åtta tecken för programmet, i tio minuter |
+| `claim` | som `register`, med koden före noncen, signerad med den nya identiteten | certifikatet |
+| `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
+| `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
 
 "Vilket konto" är numret på det sidan visar, eller nollor för det som är inloggat. Är det ett annat svarar
 tjänsten `409` på en passnyckel och `412` på resten, och gör ingenting.
-| `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
-| `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
 
 De som börjar med `webb-` hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
 till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
@@ -2791,12 +2821,10 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ### Det som inte är byggt än
 
-- Rummen (`/_vy/room/`) vet inte vem en spelare är.
-- Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
-  identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
-  är densamma (steg 2).
-- Att logga in i programmet VyberWeb med ett konto som är gjort i en webbläsare.
-- Återställning av ett glömt lösenord eller en förlorad passnyckel (steg 3).
+- Att byta tjänstens nyckel.
+- Återställning för den som varken har lösenordet eller en passnyckel. Den som bara har ett lösenord och
+  tappar det kommer inte in. En stulen identitet spärras från `/konto`, och det kräver också en passnyckel;
+  `vy-cli id password` byter bara lösenordet.
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   på en: sig själv, eller den i `VY_ID_TRUST`.
 - Arena sparar inställningar och tangenter under kontot, men ingen statistik än.
@@ -2935,8 +2963,10 @@ står till (del 9).
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak
   (`modules/arena/room`). Servern kräver sex exporter: `room_abi`, `room_alloc`, `room_open`,
-  `room_join`, `room_sync` och `room_leave`; `room_info` får saknas (tabellen i del 9). Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets
-  kostnad nere.
+  `room_join`, `room_sync` och `room_leave`; `room_info` och `room_who` får saknas (tabellen i del 9).
+  Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets kostnad nere.
+- **Vem en spelare är.** Tro inte på ett namn eller ett nummer som sidan skickar. Med `room_who` säger servern
+  vem det är, kontrollerat med spelarens Vy-ID (del 9, "Vem en spelare är").
 - **Inmatning med nummer och tid.** Sidan skickar varje sak spelaren gör med ett löpnummer och
   rummets tid, så som sidan räknar den ur rummets svar: med sidans egen klocka kan rummet inte
   jämföra. Rummet tar det som är nytt och låter ett drag gälla från när det gjordes, högst

@@ -245,6 +245,12 @@ impl Kept {
         self.inner().kept
     }
 
+    /// End the sessions of account `uid`: what opened them may be somebody
+    /// else's now (granskning 0207, fynd 4). A page opens a new one.
+    pub(crate) fn end(&self, uid: &[u8; 16]) {
+        self.inner().sessions.retain(|_, s| s.uid != *uid);
+    }
+
     /// Forget all of account `uid`: what each page kept for it and its
     /// sessions, as the ID service has deleted it (granskning 0083, fynd
     /// 3: a deleted account keeps its name and its number, nothing else).

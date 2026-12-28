@@ -14,7 +14,7 @@ granskningssidan under "Efter granskningen" och "Efter uppföljningen".
 ## Vad
 
 En sida som har en rumsmodul bredvid sitt paket (`<namn>.room.wasm` bredvid `<namn>.vyp`) har rum
-under `/_vy/room/<namn>/`: `join`, `sync`, `leave` och `count`, alla `POST` med en liten binär kropp, och
+under `/_vy/room/<namn>/`: `join`, `sync`, `leave`, `count`, `list` och `who`, alla `POST` med en liten binär kropp, och
 `GET /_vy/room/<namn>` som svarar i klartext hur många rum och spelare som finns.
 
 Rumsmodulen är WebAssembly utan en enda import, med sex exporter. `vy-room` kör den med wasmtime,
@@ -157,6 +157,25 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
    (granskning 0075 mätte 0,16 ms mot 0,019 ms), men båda är små, och en sida ber om listan var
    fjärde sekund medan startmenyn är uppe.
 
+### 10. Vem en spelare är (`who`)
+
+*Vad.* Ett rum får veta vilket konto en spelare är, om regelmodulen har exporten `room_who`. *Vem.* En spelare
+som vill vara någon annan i spelet, någon som har hört ett annat spels intyg, och någon som vill låta servern
+arbeta.
+
+- Det är sajtens ID-tjänst som svarar, med samma kontroll som när någon publicerar (`check`): intyget ska vara
+  gjort för den här sajtens adress, över en nonce som tjänsten gav, och noncen gäller en gång. Ett intyg från en
+  annan sajt, eller ett som redan är använt, ger `403`.
+- Servern pekar ut spelaren med biljetten, som bara den spelaren har. Sidan kan alltså bara säga vem den själv är.
+- En plats får ett namn en gång. Ingen byter konto mitt i ett spel för att komma undan något.
+- Biljetten prövas före underskrifterna, så ett anrop utan plats i ett rum kostar servern ett uppslag. En biljett
+  som redan har ett namn kostar lika lite. Noncerna är begränsade per adress av ID-tjänsten.
+- Rummets lås hålls inte medan underskrifterna räknas. Andras spel väntar inte.
+- Sidan får inget svar om kontot, bara att det gick. Den som ska veta det är regelmodulen, som är sajtens.
+
+*Kvar.* Regelmodulen får veta numret och namnet och kan visa dem för de andra i rummet. Det är spelets sak, och
+användaren har sagt ja till att sidan får veta vem hen är (SPEC-11.3.8).
+
 ## Test som bevisar begränsningen
 
 | Hot | Test |
@@ -186,6 +205,7 @@ katalogen), och kroppar från vem som helst på nätet. Det nya som går ut: mod
 | 9 egna rum syns inte | `review_0064_a_count_does_not_find_a_room_of_one_s_own`, `a_count_tells_how_many_play_in_the_rooms_one_names`, `a_list_tells_of_the_rooms_for_anyone_and_what_their_modules_say` (vy-room) |
 | 9 listan: för mycket sagt, fel typ, och vad den kostar | `a_room_whose_module_says_too_much_in_a_list_is_closed` (vy-room), `the_list_tells_what_each_arena_room_plays` (`tests/arena.rs`) |
 | 9 nya matcher | `review_0064_a_question_full_of_restarts_does_not_close_the_room`, `review_0064_a_second_of_a_host_s_restarts_holds_the_server_a_tenth_of_it_at_most`, `review_0064_a_question_full_of_setups_in_turn_does_not_close_the_room` (`tests/arena.rs`) |
+| 10 vem en spelare är | `a_room_is_told_who_a_player_is_once` (vy-room), `a_room_learns_who_a_player_is_from_the_site` (vy-serve) |
 
 ## Vad som inte är prövat
 

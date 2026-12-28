@@ -116,8 +116,6 @@ pub const TICKET_MS: u64 = 10 * 60 * 1000;
 /// The most tickets at once, and of one account.
 const TICKETS: usize = 10_000;
 const TICKETS_PER_ACCOUNT: usize = 4;
-/// The length of a nonce of the ID service (`vy_id::service`).
-const NONCE: usize = 88;
 /// The longest page name: a project's (`vy-dev new`).
 pub const MAX_PAGE_NAME: usize = 64;
 /// Names that cannot publish: the site's own, and what looks like it.
@@ -1130,31 +1128,21 @@ impl Sidor {
         id: &crate::id::Hosted,
         now: u64,
     ) -> Reply {
-        if body.len() <= NONCE {
-            return text(400, "malformed");
-        }
         // What a browser may do here is asked for at `/_vy/sidor/browser`,
         // which knows how long ago the person showed who they are
         // (granskning 0206, fynd 1).
-        if id.is_a_browsers(&body[NONCE..]) {
+        if body
+            .get(vy_id::service::NONCE..)
+            .is_some_and(|said| id.is_a_browsers(said))
+        {
             return text(
                 403,
                 "a browser is no identity: publish from VyberWeb, or see /bygg",
             );
         }
-        let checked = id.reply("POST", "check", &[&[VERSION][..], body].concat(), from);
-        if checked.status != 200 {
-            return checked;
-        }
-        // The version, the level, the account's number and its name.
-        let parsed = checked.body.get(2..18).and_then(|u| {
-            let uid = <[u8; 16]>::try_from(u).ok()?;
-            let len = usize::from(*checked.body.get(18)?);
-            let name = std::str::from_utf8(checked.body.get(19..19 + len)?).ok()?;
-            Some((uid, name.to_string()))
-        });
-        let Some((uid, name)) = parsed else {
-            return text(500, "the service said nothing of use");
+        let (uid, name) = match id.who(body, from) {
+            Ok(who) => who,
+            Err(no) => return no,
         };
         let mut ticket = [0u8; TICKET];
         if getrandom::getrandom(&mut ticket).is_err() {

@@ -1128,6 +1128,6 @@ timmen. `VY_SIDOR_BLOCKED=<namn>` hos Railway tar ned ett kontos sidor, som för
    göra och ingenting annat. Servern har bara dess SHA-256.
 4. Be om en sida. `vy_publish` svarar med adressen som fungerar i webbläsaren.
 
-Att godkänna en assistent eller göra en nyckel kräver en inloggning under de senaste tio minuterna. Kontot
+Att godkänna en assistent eller göra en nyckel kräver en inloggning alldeles nyss (en minut, eller tio för ett konto utan passnyckel). Kontot
 har högst fem assistenter och nycklar tillsammans, och `/bygg` visar och tar bort dem. Hoten står i
 `docs/reviews/hotanalys-lank-och-nyckel.md`.

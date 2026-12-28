@@ -129,8 +129,10 @@ står till (del 9).
 - **En regelcrate, två mål.** Arenas regler kompileras både in i sidan och till en egen
   regelmodul: wasm utan importer, `no_std`, som servern kör med bränsle och ett minnestak
   (`modules/arena/room`). Servern kräver sex exporter: `room_abi`, `room_alloc`, `room_open`,
-  `room_join`, `room_sync` och `room_leave`; `room_info` får saknas (tabellen i del 9). Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets
-  kostnad nere.
+  `room_join`, `room_sync` och `room_leave`; `room_info` och `room_who` får saknas (tabellen i del 9).
+  Håll tillståndet i fasta fält, utan att allokera i varje steg, så hålls rummets kostnad nere.
+- **Vem en spelare är.** Tro inte på ett namn eller ett nummer som sidan skickar. Med `room_who` säger servern
+  vem det är, kontrollerat med spelarens Vy-ID (del 9, "Vem en spelare är").
 - **Inmatning med nummer och tid.** Sidan skickar varje sak spelaren gör med ett löpnummer och
   rummets tid, så som sidan räknar den ur rummets svar: med sidans egen klocka kan rummet inte
   jämföra. Rummet tar det som är nytt och låter ett drag gälla från när det gjordes, högst
